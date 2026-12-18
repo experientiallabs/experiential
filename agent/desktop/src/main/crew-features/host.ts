@@ -33,7 +33,7 @@ const unavailable = (name: string) => () => Promise.reject(new Error(`${name} is
 /** Stand-ins for a host started without app services (unit tests of other features). */
 const NO_SERVICES: CrewAppServices = {
   workingDirectory: unavailable("The working folder"), gateway: async () => null,
-  skills: { list: unavailable("Skills"), read: unavailable("Skills"), save: unavailable("Skills"), remove: unavailable("Skills") },
+  skills: { list: unavailable("Skills"), read: unavailable("Skills"), save: unavailable("Skills"), remove: unavailable("Skills"), excludeAppSkills: () => {} },
   reveal: unavailable("Show in folder"), openPath: unavailable("Open"), pickFiles: async () => [], pickSaveTarget: async () => null, confirm: async () => false,
 };
 
