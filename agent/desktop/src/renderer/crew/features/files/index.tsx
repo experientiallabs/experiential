@@ -23,7 +23,7 @@ function FilesNav() {
   return <Section title="Files">
     <button type="button" className="files-side-row" aria-current={open && place.root === "team" ? "page" : undefined} onClick={() => filesPage.open("team")}>
       <FolderClosed size={15} aria-hidden="true" /><span>Team files</span></button>
-    <button type="button" className="files-side-row" aria-current={open && place.root !== "team" ? "page" : undefined} onClick={() => filesPage.open("activity")}>
+    <button type="button" className="files-side-row" aria-current={open && place.root === "activity" ? "page" : undefined} onClick={() => filesPage.open("activity")}>
       <History size={15} aria-hidden="true" /><span>Recent changes</span></button>
   </Section>;
 }

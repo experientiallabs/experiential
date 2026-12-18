@@ -58,7 +58,7 @@ export function Comments({ root, path, composing, line, closeComposer, target, c
         }} />
       {problem && <p role="alert" className="files-problem">{problem}</p>}
       <div className="files-actions"><button type="button" className="button" onClick={closeComposer}>Cancel</button>
-        <button type="submit" className="button files-primary" disabled={!text.trim()}>Add comment</button></div>
+        <button type="submit" className="button primary" disabled={!text.trim()}>Add comment</button></div>
     </form>}
     {[...open, ...resolved].map((comment) => <article key={comment.id} className="files-comment" data-state={comment.state}>
       <div className="files-meta">{comment.line ? `Line ${comment.line}` : "Whole file"} · {formatWhen(comment.createdAt)} · {STATE_TEXT[comment.state]}</div>

@@ -106,8 +106,8 @@ export function TeamList({ files, folders, folder, selected, goFolder, open, rep
         {crumbs.map((part, index) => <span key={index} className="contents"><ChevronRight size={12} aria-hidden="true" />
           <button type="button" onClick={() => goFolder(crumbs.slice(0, index + 1).join("/"))} aria-current={index === crumbs.length - 1 ? "page" : undefined}>{part}</button></span>)}
       </nav>
-      <button type="button" className="button" onClick={() => setMaking(true)}><FolderPlus size={14} />New folder</button>
-      <button type="button" className="button" onClick={() => run(() => api.upload(folder))}><Upload size={14} />Upload</button>
+      <button type="button" className="button" aria-label="New folder" title="New folder" onClick={() => setMaking(true)}><FolderPlus size={14} /><span className="files-button-label">New folder</span></button>
+      <button type="button" className="button" aria-label="Upload" title="Upload files (or drop them here)" onClick={() => run(() => api.upload(folder))}><Upload size={14} /><span className="files-button-label">Upload</span></button>
     </div>
     {(status || dropping) && <p className="files-status" role="status">{status ?? "Drop to upload here"}</p>}
     <div className="files-list-body">
