@@ -31,7 +31,7 @@ function setup(driver = new StubComputerDriver()) {
 
 it("offers the screen tools with schemas, and every action names its target for the approval", () => {
   const { tools } = setup();
-  expect([...tools.keys()]).toEqual(["computer_screenshot", "computer_click", "computer_move", "computer_drag", "computer_scroll", "computer_type", "computer_key", "computer_open_app", "computer_open_url", "computer_wait", "request_hand_off"]);
+  expect([...tools.keys()]).toEqual(["computer_screenshot", "computer_displays", "computer_click", "computer_move", "computer_drag", "computer_scroll", "computer_type", "computer_key", "computer_open_app", "computer_open_url", "computer_wait", "request_hand_off"]);
   expect(tools.get("computer_click")!.parameters).toMatchObject({ required: ["x", "y", "target"] });
   expect(tools.get("computer_screenshot")!.readOnly).toBe(true);
   expect(tools.get("computer_click")!.approval).toBeUndefined();
@@ -125,4 +125,20 @@ it("looks at another display when asked, and maps clicks on it to that display's
   expect(shot.text).toContain("2 Studio display (this one)");
   await call("computer_click", { x: 240, y: 135, target: "Window on the second display" });
   expect(driver.actions.at(-1)).toMatchObject({ kind: "click", at: { x: 1440 + 960, y: 540 } });
+});
+
+it("drops a picture taken while the user took the screen, and runs sandbox jobs in the background", async () => {
+  const driver = new StubComputerDriver();
+  const { call, control, deps, sandboxes } = setup(driver);
+  const capture = driver.capture.bind(driver);
+  driver.capture = async (...args) => { control.take(); return capture(...args); };
+  await expect(call("computer_screenshot")).rejects.toThrow(/took control of the screen/);
+  control.handBack();
+  driver.capture = capture;
+  expect(await call("computer_displays")).toContain("1: Built-in display, 1440×900 points at 0,0 (main)");
+  const tools = new Map(computerTools(plan, deps, "sandbox").map((tool) => [tool.name, tool]));
+  expect(await tools.get("sandbox_exec")!.run({ command: "npm run dev", background: true }, { plan, signal: signal() })).toMatch(/^Started job-[a-z0-9]+ in the background/);
+  expect((sandboxes.run as unknown as { mock: { calls: string[][] } }).mock.calls.at(-1)![1]).toContain("'npm run dev'");
+  await tools.get("sandbox_exec_status")!.run({ job: "job-abc123" }, { plan, signal: signal() });
+  await expect(tools.get("sandbox_exec_status")!.run({ job: "x; rm -rf /" }, { plan, signal: signal() })).rejects.toThrow(/Give a job id/);
 });

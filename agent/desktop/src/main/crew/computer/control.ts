@@ -13,8 +13,10 @@ export interface ComputerActionMeta {
 export type ActivityOutcome = "done" | "failed" | "stopped" | "paused";
 export interface ActivityEntry extends ComputerActionMeta { id: string; at: number; outcome: ActivityOutcome; detail?: string }
 
+export const HAND_OFF_KINDS = ["sign_in", "check", "payment", "approval", "other"] as const;
+export type HandOffKind = typeof HAND_OFF_KINDS[number];
 /** A bot asked the user to do something on the screen themselves (sign in, enter a code). */
-export interface HandOffRequest { id: string; conversationId: string; botId: string; botName: string; reason: string; at: number }
+export interface HandOffRequest { id: string; conversationId: string; botId: string; botName: string; reason: string; kind?: HandOffKind; at: number }
 
 export interface ComputerControlState {
   /** The user has the screen; bots' computer actions wait until they hand it back. */

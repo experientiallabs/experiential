@@ -1,5 +1,5 @@
 import type { CrewRunPlan, CrewTool, CrewToolResult } from "../crew-features/types.js";
-import { type ComputerControl, type ComputerActionMeta } from "./computer/control.js";
+import { HAND_OFF_KINDS, type ComputerControl, type ComputerActionMeta, type HandOffKind } from "./computer/control.js";
 import type { FrameRecord, FrameStore } from "./computer/frames.js";
 import type { LocalSandboxes } from "./computer/sandbox.js";
 import { displaysOf, parseKeys, permissionsReady, type ComputerDriver, type MouseButton, type Point } from "./computer/types.js";
@@ -47,6 +47,9 @@ const pause = (ms: number, signal: AbortSignal) => new Promise<void>((resolve, r
   signal.addEventListener("abort", stop, { once: true });
 });
 
+/** A shell word: the text in single quotes, safe for sh. */
+const quote = (value: string) => `'${value.replaceAll("'", "'\\''")}'`;
+
 const PAUSED = "The user took control of the screen while this waited, then handed it back. Nothing was done. Take a new screenshot before acting.";
 const target = { type: "string", description: "What you act on, in a few words a person recognizes, such as \"Send button in Mail\". Shown on the approval." };
 const point = (what: string) => ({
@@ -71,6 +74,8 @@ export function computerTools(plan: CrewRunPlan, deps: ComputerToolsDeps, place:
     // Actions look again at the display the bot last saw; a screenshot may name another.
     const display = displayId ?? (await deps.frames.latest(plan.conversationId))?.display?.id ?? deps.displayFor?.(bot.id);
     const frame = await driver.capture(MODEL_FRAME_WIDTH, "jpeg", signal, display);
+    // The user may have taken the screen while it was captured: that picture is theirs, never the bot's.
+    if (deps.control.isTaken) throw new Error("The user took control of the screen. Wait until they hand it back, then look again.");
     const saved = await deps.frames.add(plan.conversationId, bot.id, frame, caption);
     if (!saved.unchanged) deps.framed(saved.record);
     return { ...saved, image: [{ data: frame.data.toString("base64"), mimeType: frame.mimeType }] };
@@ -107,12 +112,30 @@ export function computerTools(plan: CrewRunPlan, deps: ComputerToolsDeps, place:
     return [...desktopTools, {
       name: "sandbox_exec",
       description: "Run a shell command in your private Linux sandbox on this computer (Debian, user root). Its /work folder is your own folder; nothing else of the user's computer is visible. Use it for installs, builds and experiments that should not touch the user's Mac.",
-      parameters: { type: "object", properties: { command: { type: "string", description: "A shell command (sh -lc)" }, timeout_seconds: { type: "number", description: "Up to 600; default 120" } }, required: ["command"], additionalProperties: false },
+      parameters: { type: "object", properties: { command: { type: "string", description: "A shell command (sh -lc)" }, timeout_seconds: { type: "number", description: "Up to 600; default 120" },
+        background: { type: "boolean", description: "Start it and return at once with a job id (for servers and long builds)" } }, required: ["command"], additionalProperties: false },
       async run(args, { signal }) {
         const command = text(args.command, "a command", 8000);
+        if (args.background === true) {
+          const job = `job-${Date.now().toString(36)}`;
+          // The job writes its output and, when it ends, its exit code into the bot's folder.
+          const result = await deps.sandboxes.run(bot.id, `mkdir -p /work/.jobs && (sh -lc ${quote(command)} > /work/.jobs/${job}.log 2>&1; echo $? > /work/.jobs/${job}.code) > /dev/null 2>&1 &`, 15_000, signal);
+          if (result.code !== 0) throw new Error(result.output || "The job did not start.");
+          return `Started ${job} in the background. Check it with sandbox_exec_status.`;
+        }
         const timeout = Math.min(600, Math.max(1, typeof args.timeout_seconds === "number" ? args.timeout_seconds : 120));
         const result = await deps.sandboxes.run(bot.id, command, timeout * 1000, signal);
         return `${result.output || "(no output)"}\n[exit code ${result.code}]`;
+      },
+    }, {
+      name: "sandbox_exec_status", readOnly: true, approval: "never",
+      description: "See a background sandbox job: whether it ended, its exit code and the end of its output.",
+      parameters: { type: "object", properties: { job: { type: "string" } }, required: ["job"], additionalProperties: false },
+      async run(args, { signal }) {
+        const job = typeof args.job === "string" && /^job-[a-z0-9]{4,16}$/.test(args.job) ? args.job : null;
+        if (!job) throw new Error("Give a job id from sandbox_exec, such as job-abc123.");
+        const result = await deps.sandboxes.run(bot.id, `test -f /work/.jobs/${job}.log || { echo "No such job."; exit 3; }; if test -f /work/.jobs/${job}.code; then echo "Ended with exit code $(cat /work/.jobs/${job}.code)."; else echo "Still running."; fi; tail -c 6000 /work/.jobs/${job}.log`, 15_000, signal);
+        return result.output;
       },
     }];
   }
@@ -134,6 +157,15 @@ export function computerTools(plan: CrewRunPlan, deps: ComputerToolsDeps, place:
         const { record, unchanged, image } = done.ok;
         const others = displays.length > 1 ? ` Displays: ${displays.map((entry) => `${entry.id} ${entry.name}${entry.id === record.display?.id ? " (this one)" : ""}`).join(", ")}.` : "";
         return { text: `Screenshot ${record.id} (${record.width}×${record.height} pixels).${unchanged ? " Nothing changed since the last one." : ""}${others}`, images: image };
+      },
+    },
+    {
+      name: "computer_displays", readOnly: true, approval: "never",
+      description: `List the displays of ${screen}: ids, names, sizes in points and which is the main one.`,
+      parameters: { type: "object", properties: {}, additionalProperties: false },
+      async run() {
+        const driver = await ready();
+        return displaysOf(driver).map((entry) => `${entry.id}: ${entry.name}, ${entry.width}×${entry.height} points at ${entry.x},${entry.y}${entry.primary ? " (main)" : ""}`).join("\n");
       },
     },
     act("computer_click", "Click", "Click a point of the screen. Double-click with clicks: 2.",
@@ -199,10 +231,14 @@ export function computerTools(plan: CrewRunPlan, deps: ComputerToolsDeps, place:
     {
       name: "request_hand_off", approval: "never",
       description: "Ask the user to take the screen for something only they should do: sign in, enter a password or code, approve a payment, solve a check. Waits until they hand it back.",
-      parameters: { type: "object", properties: { reason: { type: "string", description: "What the user should do, in one sentence" } }, required: ["reason"], additionalProperties: false },
+      parameters: { type: "object", properties: {
+        kind: { type: "string", enum: HAND_OFF_KINDS, description: "sign_in, check (a captcha or a human check), payment, approval or other" },
+        reason: { type: "string", description: "What the user should do, in one sentence" },
+      }, required: ["reason"], additionalProperties: false },
       async run(args, { signal }) {
         const reason = text(args.reason, "a reason", 300);
-        const done = await (deps.control.handOff({ conversationId: plan.conversationId, botId: bot.id, botName: bot.name, reason }, signal));
+        const kind = typeof args.kind === "string" && (HAND_OFF_KINDS as readonly string[]).includes(args.kind) ? args.kind as HandOffKind : "other";
+        const done = await (deps.control.handOff({ conversationId: plan.conversationId, botId: bot.id, botName: bot.name, reason, kind }, signal));
         return done ? "The user did it and handed the screen back. Take a new screenshot before continuing." : "The user declined to take over. Continue another way or ask them in your reply.";
       },
     },
