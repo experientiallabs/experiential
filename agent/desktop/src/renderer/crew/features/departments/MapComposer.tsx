@@ -1,0 +1,84 @@
+import { useMemo, useRef, useState } from "react";
+import { ArrowUp } from "lucide-react";
+import { crewAgentName, type CrewBot } from "../../../../shared.js";
+import type { Department } from "../../../../crew-departments.js";
+import { mentionMatches, mentionQuery, parseMentions, type MentionTarget } from "../../../../crew-mentions.js";
+import { BotAvatar } from "../../Avatar.js";
+import { api, message } from "./store.js";
+
+type Target = MentionTarget & { bot?: CrewBot; department?: Department };
+const EVERYONE: Target = { id: "everyone", name: "everyone" };
+
+/** Which bots a map message reaches: tagged bots, departments' bots, or every visible bot for @everyone. */
+export function mapRecipients(text: string, bots: readonly CrewBot[], departments: readonly Department[]): string[] {
+  const targets: MentionTarget[] = [...bots.map((bot) => ({ id: bot.id, name: bot.name, aliases: [crewAgentName(bot)] })),
+    ...departments.map((entry) => ({ id: entry.id, name: entry.name, botIds: entry.botIds }))];
+  const found = parseMentions(text, targets);
+  const everyone = found.everyone ? bots.filter((bot) => !bot.hidden).map((bot) => bot.id) : [];
+  return [...new Set([...found.botIds, ...everyone])];
+}
+
+/** The team map's message box: tag bots, a department or @everyone; each tagged bot gets it in its own chat. */
+export function MapComposer({ bots, departments, tagged, sent, report }: {
+  bots: CrewBot[]; departments: Department[]; tagged: (ids: string[]) => void; sent: (ids: string[]) => void; report: (problem: string) => void;
+}) {
+  const [text, setText] = useState("");
+  const [caret, setCaret] = useState(0);
+  const [active, setActive] = useState(0);
+  const [dismissed, setDismissed] = useState<number | null>(null);
+  const [busy, setBusy] = useState(false);
+  const input = useRef<HTMLTextAreaElement>(null);
+  const recipients = useMemo(() => mapRecipients(text, bots, departments), [text, bots, departments]);
+  const targets: Target[] = useMemo(() => [...bots.filter((bot) => !bot.hidden).map((bot) => ({ id: bot.id, name: bot.name, aliases: [crewAgentName(bot)], bot })),
+    ...departments.map((entry) => ({ id: entry.id, name: entry.name, botIds: entry.botIds, department: entry })), EVERYONE], [bots, departments]);
+  const query = mentionQuery(text, caret);
+  const options = query && dismissed !== query.start ? mentionMatches(targets, query.query).slice(0, 8) : [];
+  const names = recipients.map((id) => bots.find((bot) => bot.id === id)?.name).filter(Boolean);
+
+  function change(value: string, at: number) {
+    setText(value); setCaret(at); setActive(0); setDismissed(null);
+    tagged(mapRecipients(value, bots, departments));
+  }
+  function pick(target: Target) {
+    if (!query) return;
+    const value = `${text.slice(0, query.start)}@${target.name} ${text.slice(caret)}`;
+    const at = query.start + target.name.length + 2;
+    change(value, at);
+    requestAnimationFrame(() => { input.current?.focus(); input.current?.setSelectionRange(at, at); });
+  }
+  async function send() {
+    if (!text.trim() || !recipients.length || busy) return;
+    setBusy(true);
+    try {
+      await api.send(recipients, text);
+      sent(recipients);
+      change("", 0);
+    } catch (error) { report(message(error)); } finally { setBusy(false); }
+  }
+  return <form className="crew-map-composer" onSubmit={(event) => { event.preventDefault(); void send(); }}>
+    {options.length > 0 && <div className="crew-map-mentions" role="listbox" aria-label="Mention">
+      {options.map((option, index) => <button key={option.id} type="button" role="option" aria-selected={index === active}
+        onMouseDown={(event) => event.preventDefault()} onClick={() => pick(option)} onMouseEnter={() => setActive(index)}>
+        {option.bot ? <BotAvatar bot={option.bot} size={22} /> : <span className="crew-dept-dot" data-color={option.department?.color ?? undefined} aria-hidden="true" />}
+        <span className="min-w-0 flex-1 truncate"><strong>{option.bot ? option.name : option.department ? option.name : "@everyone"}</strong>
+          <span>{option.bot ? option.bot.role : option.department ? `${option.department.botIds.length} ${option.department.botIds.length === 1 ? "bot" : "bots"}` : "Every bot"}</span></span>
+      </button>)}
+    </div>}
+    <div className="crew-map-box">
+      <textarea ref={input} rows={1} aria-label="Message your bots" value={text} placeholder="Message your bots: tag one with @, a department, or @everyone"
+        onChange={(event) => change(event.target.value, event.target.selectionStart)}
+        onSelect={(event) => setCaret(event.currentTarget.selectionStart)}
+        onKeyDown={(event) => {
+          if (options.length) {
+            if (event.key === "ArrowDown" || event.key === "ArrowUp") { event.preventDefault(); setActive((active + (event.key === "ArrowDown" ? 1 : -1) + options.length) % options.length); return; }
+            if (event.key === "Enter" || event.key === "Tab") { event.preventDefault(); pick(options[active]!); return; }
+            if (event.key === "Escape") { event.preventDefault(); event.stopPropagation(); setDismissed(query!.start); return; }
+          }
+          if (event.key === "Enter" && !event.shiftKey && !event.nativeEvent.isComposing) { event.preventDefault(); void send(); }
+        }} />
+      <button type="submit" aria-label="Send to tagged bots" className="crew-map-send" disabled={!text.trim() || !recipients.length || busy}><ArrowUp size={16} strokeWidth={2.2} /></button>
+    </div>
+    <p className="crew-map-summary" role="status">{!text.trim() ? "" : !recipients.length ? "Tag a bot, a department or @everyone."
+      : recipients.length === 1 ? `Goes to ${names[0]}, in its own chat.` : `Goes to ${recipients.length} tagged bots, each in its own chat.`}</p>
+  </form>;
+}

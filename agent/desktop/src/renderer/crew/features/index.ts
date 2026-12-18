@@ -4,3 +4,4 @@
  * See `../EXTENDING.md`.
  */
 import "./rooms/index.js";
+import "./departments/index.js";

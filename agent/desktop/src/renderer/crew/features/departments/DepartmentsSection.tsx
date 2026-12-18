@@ -1,0 +1,139 @@
+import { useCallback, useEffect, useRef, useState, type KeyboardEvent, type MouseEvent } from "react";
+import { ChevronRight, Map as MapIcon, MoreHorizontal, Plus } from "lucide-react";
+import { crewColors, type CrewColor } from "../../../../shared.js";
+import type { Department } from "../../../../crew-departments.js";
+import { BotAvatar, avatarState } from "../../Avatar.js";
+import type { CrewView } from "../../slots/types.js";
+import { act, api, membersOf, openDialog, reload, setMap, useDepartments } from "./store.js";
+
+const COLLAPSED = "crew-departments-collapsed";
+function readCollapsed(): Set<string> {
+  try { return new Set(JSON.parse(localStorage.getItem(COLLAPSED) ?? "[]") as string[]); } catch { return new Set(); }
+}
+
+/** Moves the department at `index` by `delta` and saves the new order. */
+export function reorder(list: Department[], index: number, delta: number, report: (problem: string) => void): Promise<unknown> {
+  const target = index + delta;
+  if (target < 0 || target >= list.length) return Promise.resolve();
+  const ids = list.map((entry) => entry.id);
+  [ids[index], ids[target]] = [ids[target]!, ids[index]!];
+  return act(async () => { await api.reorder(ids); await reload(); }, report);
+}
+
+/** A department's actions, with a row of color swatches. */
+export function DepartmentMenu({ view, department, index, list, at, close }: {
+  view: CrewView; department: Department; index: number; list: Department[]; at: { x: number; y: number }; close: () => void;
+}) {
+  const menu = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    menu.current?.querySelector<HTMLButtonElement>("button")?.focus();
+    const away = (event: globalThis.MouseEvent) => { if (!menu.current?.contains(event.target as Node)) close(); };
+    window.addEventListener("mousedown", away);
+    return () => window.removeEventListener("mousedown", away);
+  }, [close]);
+  const run = (action: () => unknown) => () => { close(); void Promise.resolve().then(action); };
+  const color = (value: CrewColor | null) => run(() => act(async () => { await api.setColor(department.id, value); await reload(); }, view.report));
+  const markRead = () => act(async () => {
+    await Promise.all(department.botIds.map((id) => window.desktop.crew.markRead({ kind: "bot", id })));
+    await view.refresh();
+  }, () => view.report("Could not mark every chat as read. The ones already read stay read. Try again."));
+  function keys(event: KeyboardEvent<HTMLDivElement>) {
+    const items = [...menu.current?.querySelectorAll<HTMLButtonElement>("button") ?? []];
+    const at = items.indexOf(document.activeElement as HTMLButtonElement);
+    const move = (next: number) => { event.preventDefault(); items[(next + items.length) % items.length]?.focus(); };
+    if (event.key === "Escape") { event.preventDefault(); event.stopPropagation(); close(); }
+    else if (event.key === "ArrowDown" || event.key === "ArrowRight") move(at + 1);
+    else if (event.key === "ArrowUp" || event.key === "ArrowLeft") move(at - 1);
+    else if (event.key === "Tab") close();
+  }
+  const item = (label: string, action: () => unknown, extra?: { danger?: boolean; disabled?: boolean }) =>
+    <button type="button" role="menuitem" disabled={extra?.disabled} data-danger={extra?.danger ? "" : undefined} onClick={run(action)}>{label}</button>;
+  return <div ref={menu} role="menu" aria-label={`Actions for ${department.name}`} className="crew-menu" onKeyDown={keys}
+    style={{ left: Math.max(4, Math.min(at.x, window.innerWidth - 216)), top: Math.max(4, Math.min(at.y, window.innerHeight - 380)) }}>
+    {item(department.botIds.length ? "Add or remove bots" : "Add bots", () => openDialog({ kind: "members", id: department.id }))}
+    {item("Shared instructions", () => openDialog({ kind: "instructions", id: department.id }))}
+    {item("New bot defaults", () => openDialog({ kind: "defaults", id: department.id }))}
+    {item("New bot", () => openDialog({ kind: "new-bot", id: department.id }))}
+    {item("Rename", () => openDialog({ kind: "rename", id: department.id }))}
+    <hr />
+    <div className="crew-swatches" role="group" aria-label="Color">
+      <button type="button" role="menuitemradio" aria-checked={department.color === null} aria-label="No color" className="crew-swatch" data-none="" onClick={color(null)} />
+      {crewColors.map((value) => <button key={value} type="button" role="menuitemradio" aria-checked={department.color === value} aria-label={value}
+        className="crew-swatch crew-dept-dot" data-color={value} onClick={color(value)} />)}
+    </div>
+    <hr />
+    {item("Move up", () => reorder(list, index, -1, view.report), { disabled: index === 0 })}
+    {item("Move down", () => reorder(list, index, 1, view.report), { disabled: index === list.length - 1 })}
+    {item("Mark all as read", markRead, { disabled: !department.botIds.length })}
+    <hr />
+    {item(department.botIds.length ? "Delete" : "Delete empty department", () => openDialog({ kind: "delete", id: department.id }), { danger: true })}
+  </div>;
+}
+
+/** The sidebar's Departments: each one folds open to its bots. */
+export function DepartmentsSection({ view }: { view: CrewView }) {
+  const { list, problem } = useDepartments();
+  const [collapsed, setCollapsed] = useState(readCollapsed);
+  const [menu, setMenu] = useState<{ id: string; at: { x: number; y: number } } | null>(null);
+  const toggle = (id: string) => setCollapsed((current) => {
+    const next = new Set(current);
+    if (!next.delete(id)) next.add(id);
+    try { localStorage.setItem(COLLAPSED, JSON.stringify([...next])); } catch { /* the fold is a convenience */ }
+    return next;
+  });
+  const open = (id: string) => (event: MouseEvent) => {
+    event.preventDefault();
+    const box = (event.currentTarget as HTMLElement).getBoundingClientRect();
+    setMenu({ id, at: event.type === "contextmenu" && event.clientX ? { x: event.clientX, y: event.clientY } : { x: box.right - 8, y: box.bottom } });
+  };
+  const closeMenu = useCallback(() => setMenu(null), []);
+  const menuOf = menu ? list.find((entry) => entry.id === menu.id) : undefined;
+  return <section className="crew-section" aria-label="Departments">
+    <div className="sidebar-group-heading"><h2 className="pl-2">Departments</h2>
+      <span className="flex">
+        <button className="icon-button" aria-label="Open team map" title="Team map" onClick={() => setMap(true)}><MapIcon size={15} /></button>
+        <button className="icon-button" aria-label="Create department" title="Create department" onClick={() => openDialog({ kind: "create" })}><Plus size={15} /></button>
+      </span>
+    </div>
+    {problem && <p role="alert" className="px-2 py-1 text-xs text-danger">{problem}</p>}
+    {!list.length && <p className="px-2 py-1 text-xs leading-5 text-muted">Group bots by what they work on.</p>}
+    <div className="flex flex-col gap-0.5">
+      {list.map((department, index) => {
+        const members = membersOf(department, view.roster.bots);
+        const shut = collapsed.has(department.id);
+        const working = members.filter((bot) => view.activity({ kind: "bot", id: bot.id }).working).length;
+        const waiting = members.filter((bot) => view.activity({ kind: "bot", id: bot.id }).awaitingApproval).length;
+        const unread = members.some((bot) => bot.unread);
+        return <div key={department.id} className="crew-row-wrap group relative" onContextMenu={open(department.id)}>
+          <button className="crew-dept-head" aria-expanded={!shut} aria-label={`${department.name}, ${members.length} ${members.length === 1 ? "bot" : "bots"}${waiting ? `, ${waiting} waiting for you` : ""}. Alt+Up or Down reorders it.`}
+            onClick={() => toggle(department.id)}
+            onKeyDown={(event) => {
+              if (event.altKey && (event.key === "ArrowUp" || event.key === "ArrowDown")) { event.preventDefault(); void reorder(list, index, event.key === "ArrowUp" ? -1 : 1, view.report); }
+              if (event.key === "ContextMenu" || (event.shiftKey && event.key === "F10")) open(department.id)(event as unknown as MouseEvent);
+            }}>
+            <ChevronRight size={13} className="crew-dept-chevron" aria-hidden="true" />
+            {department.color && <span className="crew-dept-dot" data-color={department.color} aria-hidden="true" />}
+            <span className="min-w-0 flex-1 truncate">{department.name}</span>
+            {shut && waiting > 0 && <span className="crew-row-tag" data-tone="approval">{waiting} waiting</span>}
+            {shut && !waiting && working > 0 && <span className="crew-row-tag">{working} working</span>}
+            {shut && !waiting && !working && unread && <span className="crew-unread" aria-hidden="true" />}
+            <span className="crew-dept-count">{members.length}</span>
+          </button>
+          <button className="crew-row-more icon-button" aria-label={`Actions for ${department.name}`} aria-haspopup="menu" onClick={open(department.id)}><MoreHorizontal size={14} /></button>
+          {!shut && <div className="crew-dept-members">
+            {members.length ? members.map((bot) => {
+              const activity = view.activity({ kind: "bot", id: bot.id });
+              return <button key={bot.id} className="crew-dept-member" aria-current={view.selected?.kind === "bot" && view.selected.id === bot.id ? "page" : undefined}
+                onClick={() => view.select({ kind: "bot", id: bot.id })}>
+                <BotAvatar bot={bot} size={20} state={avatarState(activity)} />
+                <span className="min-w-0 flex-1 truncate">{bot.name}</span>
+                {bot.id === department.chiefId && <span className="crew-row-tag">Chief</span>}
+              </button>;
+            }) : <p className="px-2 py-1 text-[11px] text-muted">No bots yet.</p>}
+          </div>}
+        </div>;
+      })}
+    </div>
+    {menu && menuOf && <DepartmentMenu view={view} department={menuOf} index={list.indexOf(menuOf)} list={list} at={menu.at} close={closeMenu} />}
+  </section>;
+}
