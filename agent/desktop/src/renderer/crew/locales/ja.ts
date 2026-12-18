@@ -1,6 +1,9 @@
+import { areasEn } from "./areas/index.js";
 import type { Messages } from "./index.js";
 
 export const ja: Messages = {
+  // Untranslated area text until the next translation pass.
+  ...areasEn,
   "common.back": "戻る",
   "common.cancel": "キャンセル",
   "common.continue": "続ける",

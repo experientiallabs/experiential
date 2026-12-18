@@ -1,6 +1,9 @@
+import { areasEn } from "./areas/index.js";
 import type { Messages } from "./index.js";
 
 export const zhTw: Messages = {
+  // Untranslated area text until the next translation pass.
+  ...areasEn,
   "common.back": "返回",
   "common.cancel": "取消",
   "common.continue": "繼續",

@@ -1,6 +1,9 @@
+import { areasEn } from "./areas/index.js";
 import type { Messages } from "./index.js";
 
 export const ko: Messages = {
+  // Untranslated area text until the next translation pass.
+  ...areasEn,
   "common.back": "뒤로",
   "common.cancel": "취소",
   "common.continue": "계속",

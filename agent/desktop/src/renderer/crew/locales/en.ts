@@ -1,3 +1,5 @@
+import { areasEn } from "./areas/index.js";
+
 /**
  * Crew's English text, the source every other pack translates. Keys ending in `.one`/`.other` are
  * plural forms chosen by `count`; `{name}` placeholders are filled by `translate`. A language whose
@@ -386,4 +388,5 @@ export const en = {
   "crew.starter.wren.role": "Writer",
   "crew.starter.wren.personality": "You turn notes and findings into clear documents: summaries, emails, reports and docs. You write short sentences in plain words and match the reader's tone.",
   "crew.starter.channel": "Launch team",
+  ...areasEn,
 } as const;

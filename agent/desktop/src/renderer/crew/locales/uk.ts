@@ -1,6 +1,9 @@
+import { areasEn } from "./areas/index.js";
 import type { Messages } from "./index.js";
 
 export const uk: Messages = {
+  // Untranslated area text until the next translation pass.
+  ...areasEn,
   "common.back": "Назад",
   "common.cancel": "Скасувати",
   "common.continue": "Продовжити",
