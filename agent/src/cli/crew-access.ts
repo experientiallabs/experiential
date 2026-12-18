@@ -4,7 +4,7 @@
 
 import { resolve } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
-import { BOT_REFUSAL, clientName, type CrewKeyView, type CrewScope, forgetLogin, insideBot, loginsPath, pair, resolveKey, saveLogin, savedLogin } from "./crew-auth.js";
+import { BOT_REFUSAL, clientName, type CrewKeyView, type CrewScope, forgetLogin, insideBot, loginsPath, pair, resolveKey, saveLogin, savedLogin, savedLoginInfo } from "./crew-auth.js";
 import { CREW_EXIT, exitForError, parseCrewDuration, UsageError } from "./crew-args.js";
 import { CrewControlClient, CrewControlError, type CrewHealth } from "./crew-client.js";
 import { call, type Context, plural, printJson, table, type VerbAction, writeOut } from "./crew-context.js";
@@ -61,31 +61,45 @@ export const accessVerbs: Record<string, VerbAction> = {
   async login(ctx) {
     notInBot(ctx);
     const scope = scopeOf(ctx);
-    const earlier = await savedLogin(ctx.env, ctx.dataDir);
+    // Metadata only: reading the earlier key would show a keychain prompt.
+    const earlier = await savedLoginInfo(ctx.env, ctx.dataDir);
     if (!ctx.quiet && !ctx.json) ctx.io.stderr.write("exp-code crew: allow this computer in the Crew app window...\n");
     const minted = await pair(ctx.dataDir, { name: clientName(ctx.parsed.values.get("--name")), scope }, ctx.signal);
-    await saveLogin(ctx.env, ctx.dataDir, { id: minted.key.id, name: minted.key.name, scope: minted.key.scope, token: minted.token, savedAt: new Date().toISOString() });
-    // The key this one replaces is ended in the app, best effort.
+    const where = await saveLogin(ctx.env, ctx.dataDir, { id: minted.key.id, name: minted.key.name, scope: minted.key.scope, token: minted.token, savedAt: new Date().toISOString() });
+    // The key this one replaces is ended in the app, best effort: by id with the new key when it
+    // may, else with the earlier key itself when it is still in the file (a key only in the
+    // keychain is left for Settings, Sharing, so login shows no second prompt).
     if (earlier !== undefined && earlier.id !== minted.key.id) {
-      await CrewControlClient.open(ctx.dataDir, earlier.token).then(async (client) => {
-        try { await client.request("tokens.revokeSelf"); } finally { client.close(); }
-      }).catch(() => undefined);
+      const revoke = minted.key.scope === "control"
+        ? { token: minted.token, method: "tokens.revoke", params: { id: earlier.id } }
+        : earlier.token !== undefined ? { token: earlier.token, method: "tokens.revokeSelf", params: {} } : undefined;
+      if (revoke !== undefined) {
+        await CrewControlClient.open(ctx.dataDir, revoke.token).then(async (client) => {
+          try { await client.request(revoke.method, revoke.params); } finally { client.close(); }
+        }).catch(() => undefined);
+      }
     }
-    if (ctx.json) printJson(ctx, { key: minted.key, saved: loginsPath(ctx.env) });
-    else if (!ctx.quiet) ctx.io.stdout.write(`Signed in to Crew as ${minted.key.name} (${minted.key.scope}). The key is saved in ${loginsPath(ctx.env)}.\n`);
+    const place = where === "keychain" ? "your login keychain (macOS asks before each use; click Allow, not Always Allow)" : loginsPath(ctx.env);
+    if (ctx.json) printJson(ctx, { key: minted.key, saved: where === "keychain" ? "keychain" : loginsPath(ctx.env) });
+    else if (!ctx.quiet) ctx.io.stdout.write(`Signed in to Crew as ${minted.key.name} (${minted.key.scope}). The key is saved in ${place}.\n`);
     return CREW_EXIT.ok;
   },
 
   async logout(ctx) {
     notInBot(ctx);
-    const saved = await savedLogin(ctx.env, ctx.dataDir);
-    if (saved === undefined) {
+    const info = await savedLoginInfo(ctx.env, ctx.dataDir);
+    if (info === undefined) {
       if (!ctx.quiet && !ctx.json) ctx.io.stdout.write("This computer has no Crew key for this profile.\n");
       if (ctx.json) printJson(ctx, { loggedOut: false });
       return CREW_EXIT.ok;
     }
     let revoked = false;
-    try {
+    // On macOS this reads the keychain; a denied prompt still forgets the key here.
+    const saved = await savedLogin(ctx.env, ctx.dataDir, (line) => ctx.io.stderr.write(line)).catch((error: unknown) => {
+      if (error instanceof CrewControlError) return undefined;
+      throw error;
+    });
+    if (saved !== undefined) try {
       const client = await CrewControlClient.open(ctx.dataDir, saved.token);
       try {
         await client.request("tokens.revokeSelf", {}, ctx.signal);
@@ -101,7 +115,7 @@ export const accessVerbs: Record<string, VerbAction> = {
     if (ctx.json) printJson(ctx, { loggedOut: true, revokedInApp: revoked });
     else if (!ctx.quiet) {
       ctx.io.stdout.write("Forgot this computer's Crew key.\n");
-      if (!revoked) ctx.fail(`the app was not reachable, so the key (${saved.id}) still exists there. Revoke it in Settings, Sharing, or with exp-code crew token revoke ${saved.id}.`);
+      if (!revoked) ctx.fail(`${saved === undefined ? "the keychain did not give the key" : "the app was not reachable"}, so the key (${info.id}) still exists in the app. Revoke it in Settings, Sharing, or with exp-code crew token revoke ${info.id}.`);
     }
     return CREW_EXIT.ok;
   },

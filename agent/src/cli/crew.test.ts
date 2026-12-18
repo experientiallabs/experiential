@@ -9,6 +9,8 @@ import { CREW_EXIT, parseCrewDuration } from "./crew-args.js";
 import { runCrewCommand } from "./crew.js";
 import { SUBCOMMANDS, unknownSubcommandMessage } from "./run.js";
 import { mayOpenTerminalUi } from "./early-input.js";
+import { memoryKeyStore } from "../testing/crew-keychain.js";
+import { setCrewKeyStore } from "./crew-keychain.js";
 
 const TOKEN = `ect_abcdefabcdef_${"k".repeat(43)}`;
 
@@ -111,10 +113,15 @@ async function crew(fake: FakeCrew | string, args: string[], stdin = "", env: No
 }
 
 let fake: FakeCrew;
+let keychain = memoryKeyStore();
 beforeEach(async () => {
+  // Never the real login keychain in tests.
+  keychain = memoryKeyStore();
+  setCrewKeyStore(keychain);
   fake = await startFakeCrew({ ...HANDLERS });
 });
 afterEach(async () => {
+  setCrewKeyStore(undefined);
   await fake.close();
 });
 
@@ -362,7 +369,7 @@ describe("wiring", () => {
 
 describe("output text", () => {
   it("uses no em or en dashes", async () => {
-    const files = ["crew.ts", "crew-client.ts", "crew-mcp.ts", "crew-args.ts", "crew-access.ts", "crew-auth.ts", "crew-context.ts", "crew-doctor.ts", "crew-fleet.ts", "crew-serve.ts", "crew-mcp-tools.ts"];
+    const files = ["crew.ts", "crew-client.ts", "crew-mcp.ts", "crew-args.ts", "crew-access.ts", "crew-auth.ts", "crew-context.ts", "crew-doctor.ts", "crew-fleet.ts", "crew-serve.ts", "crew-mcp-tools.ts", "crew-keychain.ts"];
     const source = (await Promise.all(files.map((file) => readFile(new URL(`./${file}`, import.meta.url), "utf8")))).join("\n");
     expect(source).not.toMatch(/[\u2013\u2014]/);
   });
@@ -392,6 +399,8 @@ describe("fleet, keys and care", () => {
     expect(login.stdout).toContain("Signed in to Crew as ci box (read)");
     const saved = join(fake.dataDir, "home", "crew-logins.json");
     expect((await import("node:fs/promises")).stat(saved).then((info) => info.mode & 0o777)).resolves.toBe(0o600);
+    expect(await readFile(saved, "utf8")).not.toContain(TOKEN);
+    expect([...keychain.items.values()]).toEqual([TOKEN]);
     expect((await crew(fake, ["list"], "", {})).code).toBe(0);
     fake.handlers["tokens.create"] = () => ({ token: TOKEN, key: { id: "k1", name: "ci", scope: "control", origin: "created", createdAt: 0, expiresAt: 0, lastUsedAt: null } });
     expect((await crew(fake, ["token", "create", "ci"])).stderr).toContain("--out FILE");
@@ -402,6 +411,7 @@ describe("fleet, keys and care", () => {
     expect((await crew(fake, ["list", "--token-file", "ci.key"], "", {})).code).toBe(0);
     fake.handlers["tokens.revokeSelf"] = () => ({ revoked: {} });
     expect((await crew(fake, ["logout"], "", {})).stdout).toBe("Forgot this computer's Crew key.\n");
+    expect(keychain.items.size).toBe(0);
     expect((await crew(fake, ["list"], "", {})).code).toBe(CREW_EXIT.timeout);
   });
 

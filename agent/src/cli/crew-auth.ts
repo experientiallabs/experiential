@@ -2,8 +2,12 @@
  * Keys for the Crew app's control socket, on the CLI side.
  *
  * `exp-code crew login` asks the app to pair: the app shows the user an Allow/Deny question naming
- * this program, and on Allow returns a key once. The key is saved in `<EXP_CODE_HOME>/crew-logins.json`
- * (owner-only), one per Crew profile. Scripts can pass a key instead through `--token-file FILE` or
+ * this program, and on Allow returns a key once. One key is saved per Crew profile. On macOS the key
+ * itself goes into the login keychain behind the system prompt (crew-keychain.ts) and
+ * `<EXP_CODE_HOME>/crew-logins.json` (owner-only) keeps only its id, name, scope and keychain
+ * account, because a bot's shell runs as the same user and can read any file this CLI can. A login
+ * saved in the file by an older version is moved into the keychain the next time it is read.
+ * Elsewhere the key stays in that owner-only file. Scripts can pass a key instead through `--token-file FILE` or
  * `EXP_CODE_CREW_TOKEN` (there is no flag that takes the key itself: argv is visible to other users).
  *
  * Inside a bot's run the runner sets `EXP_CODE_CREW_BOT_ID` and `EXP_CODE_CREW_RUN_ID`. There this
@@ -17,6 +21,7 @@ import { hostname } from "node:os";
 import { join, resolve } from "node:path";
 import { expCodeHome } from "./environment.js";
 import { CrewControlClient, CrewControlError } from "./crew-client.js";
+import { crewKeyStore, keychainAccount } from "./crew-keychain.js";
 
 export const CREW_BOT_ID_ENV = "EXP_CODE_CREW_BOT_ID";
 export const CREW_RUN_ID_ENV = "EXP_CODE_CREW_RUN_ID";
@@ -29,7 +34,9 @@ const PAIR_WAIT_MS = 2 * 60 * 1000;
 export type CrewScope = "read" | "control";
 export interface CrewKeyView { id: string; name: string; scope: CrewScope; origin: string; createdAt: number; expiresAt: number | null; lastUsedAt: number | null; current?: boolean }
 export interface SavedLogin { id: string; name: string; scope: CrewScope; token: string; savedAt: string }
-interface LoginsFile { version: 1; logins: Record<string, SavedLogin> }
+/** A saved login as the file keeps it: with `store: "keychain"` the token is in the keychain under `account`. */
+export interface StoredLogin { id: string; name: string; scope: CrewScope; savedAt: string; token?: string; store?: "keychain"; account?: string }
+interface LoginsFile { version: 1; logins: Record<string, StoredLogin> }
 
 export const BOT_REFUSAL =
   "This command runs inside a Crew bot's run (EXP_CODE_CREW_BOT_ID is set), so it does not use your saved Crew key. " +
@@ -83,22 +90,69 @@ async function writeLogins(env: NodeJS.ProcessEnv, logins: LoginsFile): Promise<
   await chmod(path, 0o600);
 }
 
-/** The saved login for a Crew profile, if any. */
-export async function savedLogin(env: NodeJS.ProcessEnv, dataDir: string): Promise<SavedLogin | undefined> {
+/** The saved login's metadata for a Crew profile, without reading the key (no keychain prompt). */
+export async function savedLoginInfo(env: NodeJS.ProcessEnv, dataDir: string): Promise<StoredLogin | undefined> {
   return (await readLogins(env)).logins[resolve(dataDir)];
 }
 
-export async function saveLogin(env: NodeJS.ProcessEnv, dataDir: string, login: SavedLogin): Promise<void> {
+/**
+ * The saved login for a Crew profile, if any, with its key. On macOS this reads the keychain (the
+ * system prompt), and a key an older version left in the file is moved into the keychain first.
+ */
+export async function savedLogin(env: NodeJS.ProcessEnv, dataDir: string, notice: (line: string) => void = (line) => void process.stderr.write(line)): Promise<SavedLogin | undefined> {
   const logins = await readLogins(env);
-  logins.logins[resolve(dataDir)] = login;
-  await writeLogins(env, logins);
+  const key = resolve(dataDir);
+  const stored = logins.logins[key];
+  if (stored === undefined) return undefined;
+  const { id, name, scope, savedAt } = stored;
+  if (stored.store === "keychain") {
+    const store = crewKeyStore(env);
+    if (store === undefined || stored.account === undefined) throw new CrewControlError("unavailable", "The saved Crew key is in the macOS login keychain, which this process does not use (EXP_CODE_CREW_KEYCHAIN=off or not macOS). Run exp-code crew login.");
+    const token = await store.read(stored.account);
+    if (token === undefined || !TOKEN.test(token)) throw new CrewControlError("unauthorized", "The saved Crew key is missing from the login keychain. Run exp-code crew login (the app asks you to allow it).");
+    return { id, name, scope, savedAt, token };
+  }
+  if (typeof stored.token !== "string") throw new CrewControlError("unavailable", `${loginsPath(env)} is damaged. Remove it and run exp-code crew login.`);
+  const token = stored.token;
+  const store = crewKeyStore(env);
+  if (store !== undefined) {
+    const account = keychainAccount(key, id);
+    await store.save(account, token);
+    logins.logins[key] = { id, name, scope, savedAt, store: store.kind, account };
+    await writeLogins(env, logins);
+    notice(`exp-code crew: moved the saved Crew key from ${loginsPath(env)} into the login keychain.\n`);
+  }
+  return { id, name, scope, savedAt, token };
 }
 
-export async function forgetLogin(env: NodeJS.ProcessEnv, dataDir: string): Promise<SavedLogin | undefined> {
+/** Saves a login: the key into the keychain when there is one, else into the owner-only file. */
+export async function saveLogin(env: NodeJS.ProcessEnv, dataDir: string, login: SavedLogin): Promise<"keychain" | "file"> {
+  const logins = await readLogins(env);
+  const key = resolve(dataDir);
+  const store = crewKeyStore(env);
+  const earlier = logins.logins[key];
+  const { token, ...meta } = login;
+  if (store === undefined) logins.logins[key] = { ...meta, token };
+  else {
+    const account = keychainAccount(key, login.id);
+    await store.save(account, token);
+    logins.logins[key] = { ...meta, store: store.kind, account };
+  }
+  await writeLogins(env, logins);
+  if (store !== undefined && earlier?.account !== undefined && earlier.account !== logins.logins[key]!.account) await store.remove(earlier.account).catch(() => undefined);
+  return store === undefined ? "file" : "keychain";
+}
+
+/** Forgets the saved login of a Crew profile, removing its keychain item too. */
+export async function forgetLogin(env: NodeJS.ProcessEnv, dataDir: string): Promise<StoredLogin | undefined> {
   const logins = await readLogins(env);
   const key = resolve(dataDir);
   const found = logins.logins[key];
   if (found === undefined) return undefined;
+  if (found.store === "keychain" && found.account !== undefined) {
+    const store = crewKeyStore(env);
+    if (store !== undefined) await store.remove(found.account);
+  }
   delete logins.logins[key];
   if (Object.keys(logins.logins).length === 0) await rm(loginsPath(env), { force: true });
   else await writeLogins(env, logins);
