@@ -19,7 +19,7 @@ function Faces({ members, channel }: { members: CrewBot[]; channel: CrewChannel 
   const shown = list.slice(0, 3), more = list.length - shown.length;
   return <span className="crew-room-faces" role="group" aria-label={`${list.length} bots in ${channel.name}`}>
     {shown.map((face) => <span key={face.bot.id} className="crew-room-face" data-state={face.state} title={face.title} aria-label={face.title}>
-      <BotAvatar bot={face.bot} size={22} state={face.state === "working" ? "working" : undefined} />
+      <BotAvatar bot={face.bot} size={22} />
     </span>)}
     {more > 0 && <span className="crew-room-face-more" title={list.slice(3).map((face) => face.title).join("\n")}>+{more}</span>}
   </span>;

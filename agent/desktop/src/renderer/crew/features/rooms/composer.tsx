@@ -85,13 +85,13 @@ export function MentionMenu({ chat, view, input, value, setValue }: ComposerAddo
   });
 
   if (!open) return null;
-  return <div className="crew-mention-menu" role="listbox" aria-label="Mention a bot">
+  return <div className="crew-mention-anchor"><div className="crew-mention-menu" role="listbox" aria-label="Mention a bot">
     {options.map((option, index) => <button type="button" key={option.id} role="option" aria-selected={index === active}
       onMouseDown={(event) => event.preventDefault()} onMouseEnter={() => setActive(index)} onClick={() => pick(option)}>
       {option.bot ? <BotAvatar bot={option.bot} size={24} /> : <span className="crew-mention-group" aria-hidden="true">@</span>}
       <span className="min-w-0 flex-1"><strong>{option.kind === "everyone" ? "@everyone" : option.name}</strong>{option.detail && <span>{option.detail}</span>}</span>
     </button>)}
-  </div>;
+  </div></div>;
 }
 
 /** "Finish together": a draft that starts with /goal runs as a goal the members finish together. */
