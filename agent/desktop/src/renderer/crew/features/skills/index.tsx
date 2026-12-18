@@ -49,5 +49,5 @@ chatMenuItems.register({ id: "skills-save", label: "Save as skill", appliesTo: [
   const result = await skillsApi.learnNow(chat);
   if (!result.proposalId) view.report(result.notice);
 } });
-settingsSections.register({ id: "skills", label: "Skills", render: () => <SkillsSettings /> });
+settingsSections.register({ id: "skills", label: "Skill learning", render: () => <SkillsSettings /> });
 overlays.register({ id: "skill-finder", render: () => <SkillFinder /> });
