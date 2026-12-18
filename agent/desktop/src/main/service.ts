@@ -15,7 +15,7 @@ import { desktopGateway } from "./connection.js";
 import { AccountCredits, readAccountUsage } from "./account-usage.js";
 import { DesktopModelCache } from "./model-cache.js";
 import type { DesktopConnectors } from "./connectors.js";
-import { serveDesktopTools, type ConnectorSession } from "./connector-tools.js";
+import { serveDesktopTools, type ConnectorSession, type ToolGate } from "./connector-tools.js";
 import { ToolApprovals } from "./tool-approvals.js";
 import type { HostBrowserAccess } from "./host-browser-access.js";
 import { runEnding, waitForPreviousRunner } from "./recovery.js";
@@ -34,7 +34,11 @@ const BROWSER_INSTRUCTIONS = "Use only the host_browser tool for this chat's Chr
  * What a host adds to one run: standing instructions ahead of the app's own, agents it may delegate
  * to, and tools the host serves over the run's IPC pipe (beside the chat's connectors).
  */
-export interface RunAdditions { instructions?: string; agents?: RunAgent[]; tools?: ConnectorSession[] }
+export interface RunAdditions {
+  instructions?: string; agents?: RunAgent[]; tools?: ConnectorSession[];
+  /** Holds every tool call of the run (the runner's own and the host's) until it resolves. */
+  gate?: ToolGate;
+}
 /** Observes runs and conversations, so a host module can react without the service knowing it. */
 export interface RunListener {
   started?(run: ActiveRunRef): void;
@@ -310,7 +314,7 @@ export class DesktopService {
       }
       let done!: () => void;
       const run: ActiveRun = { toolsAbort, conversationId: id, runId, index: conversation.runs.length - 1, child, directory, tail: new EventTail(join(directory, "events.jsonl")), poll: Promise.resolve(), timer: setInterval(() => this.poll(run), 100), done: new Promise((resolve) => { done = resolve; }) };
-      serveDesktopTools(child, sessions, workspace, (request, signal) => this.approvals.confirm(conversation, request, signal), toolsAbort.signal);
+      serveDesktopTools(child, sessions, workspace, (request, signal) => this.approvals.confirm(conversation, request, signal), toolsAbort.signal, additions?.gate);
       this.active.set(id, run);
       launched = true;
       if (this.browser?.enabled) child.on("message", (message) => this.browserRequest(run, message));

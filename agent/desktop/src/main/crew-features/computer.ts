@@ -103,6 +103,15 @@ export function createComputerFeature(options: ComputerFeatureOptions = {}): Cre
       if (place === "sandbox") return sandboxInstructions(sandboxFolder(ctx, plan.speaker.id));
       return undefined;
     },
+    // Take control pauses a bot that may use this Mac entirely: its shell, files and connectors wait too.
+    // Its computer tools handle the hold themselves (they must look again after it).
+    holdTools(plan) {
+      if (placeOf(plan.speaker) !== "mac") return undefined;
+      return async (tool, signal) => {
+        if (tool.startsWith("computer_") || tool === "request_hand_off") return;
+        await control.untilHandedBack(signal);
+      };
+    },
     tools(plan, ctx) {
       if (!platform || !frames) return [];
       const place = placeOf(plan.speaker);

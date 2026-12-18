@@ -148,6 +148,20 @@ test("Computer use: Take control pauses the bot until Hand back", async ({}, tes
     await expect(bar).toHaveCount(0);
     await expect(page.getByText("Now I can see your screen.")).toBeVisible({ timeout: 30_000 });
     expect(gateway.completions().length).toBe(before + 2);
+
+    // The hold covers the bot's other tools too: a file read waits until Hand back.
+    await page.getByRole("region", { name: "Screen" }).getByRole("button", { name: "Take control" }).click();
+    gateway.script([{ calls: [{ name: "write", arguments: { path: "notes.md", content: "hi" } }] }, { text: "Wrote the notes." }]);
+    const held = gateway.completions().length;
+    await send(page, "Write a note");
+    await expect.poll(() => gateway.completions().length, { timeout: 30_000 }).toBe(held + 1);
+    await page.waitForTimeout(2500);
+    expect(gateway.completions().length).toBe(held + 1);
+    await expect(review).toHaveCount(0);
+    await bar.getByRole("button", { name: "Hand back" }).click();
+    await expect(review.getByRole("heading", { name: "Write file", exact: true })).toBeVisible({ timeout: 30_000 });
+    await review.getByRole("button", { name: "Allow for this chat" }).click();
+    await expect(page.getByText("Wrote the notes.")).toBeVisible({ timeout: 30_000 });
   } finally {
     await app?.close(); await gateway.close(); await rm(root, { recursive: true, force: true });
   }

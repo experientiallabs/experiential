@@ -144,7 +144,9 @@ export class CrewFeatureHost implements CrewHooks {
       }
       if (offered.length) tools.push(toolSession(feature, offered, plan));
     }
-    return { ...(instructions.length ? { instructions: instructions.join("\n\n") } : {}), ...(tools.length ? { tools } : {}) };
+    const gates = this.features.flatMap((feature) => feature.holdTools?.(plan, this.context(feature)) ?? []);
+    const gate = gates.length ? async (tool: string, signal: AbortSignal) => { for (const hold of gates) await hold(tool, signal); } : undefined;
+    return { ...(instructions.length ? { instructions: instructions.join("\n\n") } : {}), ...(tools.length ? { tools } : {}), ...(gate ? { gate } : {}) };
   }
 }
 

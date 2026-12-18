@@ -72,6 +72,11 @@ export interface CrewFeature {
   handlers?: Record<string, CrewHandler>;
   /** Tools this run's bots may call. */
   tools?(plan: CrewRunPlan, ctx: CrewFeatureContext): CrewTool[];
+  /**
+   * Holds this run's tool calls (every tool, the runner's own included) until the promise resolves:
+   * for example while the user has taken the screen from the bot. Called before each call.
+   */
+  holdTools?(plan: CrewRunPlan, ctx: CrewFeatureContext): ((tool: string, signal: AbortSignal) => Promise<void>) | undefined;
   /** Standing instructions added to this run, after the bot's own. */
   instructions?(plan: CrewRunPlan, ctx: CrewFeatureContext): string | undefined;
   /** Rewrites this feature's extension data at startup when its format changed; return it unchanged otherwise. */

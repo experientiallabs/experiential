@@ -105,3 +105,21 @@ it("fails closed without Screen Recording", async () => {
   await expect(call("preview", null)).rejects.toThrow(/Allow Screen Recording/);
   await expect(call("pointCapture", bot.conversationId)).rejects.toThrow(/Allow Screen Recording/);
 });
+
+it("Take control holds every tool of a bot that may use the Mac, but not its computer tools", async () => {
+  const { call, bot, app, plan } = await start();
+  await call("setPlace", bot.id, "mac");
+  const gate = (await app.extend(plan(roster.roster().bots[0]!))).gate!;
+  await gate("bash", new AbortController().signal);
+  await call("take");
+  let passed = false;
+  const held = gate("write", new AbortController().signal).then(() => { passed = true; });
+  await gate("computer_screenshot", new AbortController().signal);
+  await new Promise((resolve) => setTimeout(resolve, 10));
+  expect(passed).toBe(false);
+  await call("handBack");
+  await held;
+  expect(passed).toBe(true);
+  await call("setPlace", bot.id, "off");
+  expect((await app.extend(plan(roster.roster().bots[0]!))).gate).toBeUndefined();
+});

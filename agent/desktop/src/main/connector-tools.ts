@@ -88,7 +88,9 @@ export async function openConnectorSession(id: BuiltinConnectorId, grant: { labe
 }
 
 /** The run owns this pipe. The host supplies the chat, workspace and connector identity for every review. */
-export function serveDesktopTools(child: ChildProcess, sessions: ConnectorSession[], workspace: string, confirm: ConfirmTool, signal: AbortSignal): void {
+/** Holds a tool call before it runs (a Crew bot whose screen the user took); resolves when it may proceed. */
+export type ToolGate = (tool: string, signal: AbortSignal) => Promise<void>;
+export function serveDesktopTools(child: ChildProcess, sessions: ConnectorSession[], workspace: string, confirm: ConfirmTool, signal: AbortSignal, gate?: ToolGate): void {
   const registered = new Map(sessions.flatMap(s => s.tools.map(t => [t.name, s] as const)));
   const pending = new Map<string, AbortController>();
   const seen = new Set<string>();
@@ -105,6 +107,7 @@ export function serveDesktopTools(child: ChildProcess, sessions: ConnectorSessio
     pending.set(message.id, controller);
     try {
       const active = AbortSignal.any([signal, controller.signal]);
+      if (gate && typeof message.name === "string") { await gate(message.name, active); active.throwIfAborted(); }
       if (message.kind === "local-tool-review") {
         if (typeof message.name !== "string" || !/^[\w.-]{1,128}$/.test(message.name) || registered.has(message.name) ||
             !message.args || typeof message.args !== "object" || Array.isArray(message.args)) throw new Error("Invalid local tool request.");

@@ -95,6 +95,10 @@ export class ComputerControl {
     this.emit();
   }
   get isTaken(): boolean { return this.taken; }
+  /** Resolves once the user does not hold the screen (at once when they do not). */
+  async untilHandedBack(signal: AbortSignal): Promise<void> {
+    while (this.taken) await this.nextChange(signal);
+  }
 
   /**
    * Runs one action under the screen lease. Resolves `{ paused: true }` without running it when the
