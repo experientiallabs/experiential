@@ -5,7 +5,7 @@ import { ChiefBadge, ChiefLabel } from "../ChiefBadge.js";
 import { BotAvatar, avatarState } from "../Avatar.js";
 import { ChatMenu, type MenuAction } from "../ChatMenu.js";
 import { useModelName } from "../../components/ModelPicker.js";
-import { profileTabs } from "../slots/profile-tabs.js";
+import { onOpenProfileTab, profileTabs } from "../slots/profile-tabs.js";
 import { useCrewShell, type CrewPanelTab } from "../shell.js";
 import { useCrewView } from "../view.js";
 import { ActivityTab } from "./ActivityTab.js";
@@ -55,13 +55,19 @@ export function BotPanel(props: BotPanelProps) {
   const [extra, setExtra] = useState<string | null>(null);
   const [menu, setMenu] = useState<{ x: number; y: number } | null>(null);
   const tablist = useRef<HTMLDivElement>(null);
-  const features = profileTabs.entries().filter((entry) => entry.appliesTo.includes("bot"));
+  const botTabs = profileTabs.entries().filter((entry) => entry.appliesTo.includes("bot"));
+  // A feature's bot files join the Library tab; the rest are tabs of their own.
+  const library = botTabs.filter((entry) => entry.inLibrary);
+  const features = botTabs.filter((entry) => !entry.inLibrary);
   const tabs = [...builtIn, ...features.map((entry) => ({ id: entry.id, label: entry.label }))];
   const feature = features.find((entry) => entry.id === extra);
   const current = feature ? feature.id : tab;
   // A tab the shell opens wins over a feature tab chosen before.
   useEffect(() => { setExtra(null); }, [tab]);
   useEffect(() => { setExtra(null); setMenu(null); }, [bot.id]);
+  // A feature asked for a tab (Memory from a bot's menu, say): open it here.
+  const chooseRef = useRef<(id: string) => void>(() => {});
+  useEffect(() => onOpenProfileTab((id) => chooseRef.current(id)), []);
 
   const crew = window.desktop.crew, chat = { kind: "bot" as const, id: bot.id };
   const actions: MenuAction[] = [
@@ -73,8 +79,11 @@ export function BotPanel(props: BotPanelProps) {
   ];
 
   function choose(id: string) {
-    if (builtIn.some((entry) => entry.id === id)) { setExtra(null); setTab(id as CrewPanelTab); } else setExtra(id);
+    const target = library.some((entry) => entry.id === id) ? "library" : id;
+    if (builtIn.some((entry) => entry.id === target)) { setExtra(null); setTab(target as CrewPanelTab); }
+    else if (features.some((entry) => entry.id === target)) setExtra(target);
   }
+  chooseRef.current = choose;
   function arrows(event: KeyboardEvent<HTMLDivElement>) {
     const index = tabs.findIndex((entry) => entry.id === current);
     const next = event.key === "ArrowRight" ? index + 1 : event.key === "ArrowLeft" ? index - 1 : event.key === "Home" ? 0 : event.key === "End" ? tabs.length - 1 : null;
@@ -119,7 +128,9 @@ export function BotPanel(props: BotPanelProps) {
       {feature ? <Fragment key={feature.id}>{feature.render({ chat, bot, view })}</Fragment>
         : tab === "activity" ? <ActivityTab bot={bot} />
         : tab === "threads" ? <ThreadsTab bot={bot} />
-        : tab === "library" ? <LibraryTab {...props} />
+        : tab === "library" ? <LibraryTab {...props} files={library.length ? null : props.files}>
+          {library.map((entry) => <Fragment key={entry.id}>{entry.render({ chat, bot, view })}</Fragment>)}
+        </LibraryTab>
         : <About bot={bot} conversation={props.conversation} connectors={props.connectors} />}
     </div>
   </aside>;

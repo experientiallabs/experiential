@@ -327,10 +327,10 @@ test("Crew sharing: a bot asks for an app in chat, exports itself as a card, and
     await starterCrew(page);
     const sidebar = page.getByRole("navigation", { name: "Crew" });
 
-    // A new bot from a starting role gets that role's profile.
+    // A new bot started from a bundled bot ("Start from": the gallery's bots, then saved templates) gets its profile.
     await page.getByRole("button", { name: "New bot" }).click();
     const editor = page.getByRole("dialog", { name: "New bot" });
-    await editor.getByLabel("Starting role").selectOption({ label: "Analyst (Quinn)" });
+    await editor.getByLabel("Start from").selectOption({ label: "Quinn (Analyst)" });
     await expect(editor.getByRole("textbox", { name: "Name" })).toHaveValue("Quinn");
     await shots(page, testInfo, "share-starting-role");
     await editor.getByRole("button", { name: "Create bot" }).click();

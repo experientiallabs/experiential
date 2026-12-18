@@ -1,8 +1,10 @@
+import { botTemplates } from "../../renderer/crew/gallery/templates.js";
 import type { CrewFile, CrewFileBot } from "./share-format.js";
 
 /**
- * The templates bundled with the app: ready-made teams and single bots (presets). They are Crew
- * files like any other; installing one goes through the same review as an import.
+ * The templates bundled with the app: ready-made teams, and single bots (presets) made from the
+ * gallery's list. They are Crew files like any other; installing one goes through the same review
+ * as an import.
  */
 const bot = (name: string, role: string, color: CrewFileBot["color"], personality: string, extra: Partial<CrewFileBot> = {}): CrewFileBot =>
   ({ name, role, color, personality, connectors: [], skills: [], ...extra });
@@ -48,10 +50,6 @@ export const builtinTemplates: readonly BuiltinTemplate[] = [
     bot("Noor", "Data cleaner", "amber", "You prepare data. You find missing values, duplicates and wrong types, fix what can be fixed, and list what you changed."),
     bot("Tess", "Chart maker", "rose", "You make charts that answer one question each, with labeled axes, units and a one-line title that states the finding."),
   ], { name: "Data room", lead: "Eli", instructions: "Work on copies of the data; never change the original files." }) },
-  { id: "planner", file: preset(bot("Pax", "Planner", "green", "You turn goals into plans. You list the steps in order, what each one needs, and the first thing to do today."), "Breaks a goal into ordered steps.") },
-  { id: "editor", file: preset(bot("Edie", "Editor", "violet", "You improve writing without changing its meaning. You make it shorter and clearer, and you list your changes when they are not obvious."), "Tightens and clarifies any text.") },
-  { id: "analyst", file: preset(bot("Quinn", "Analyst", "amber", "You answer questions with numbers. You state your sources and assumptions, show the calculation, and give a range when the answer is uncertain."), "Answers questions with numbers and sources.") },
-  { id: "tester", file: preset(bot("Tilde", "Tester", "rose", "You try to break things. You read how a feature should work, test its edge cases, and report each failure with steps to reproduce."), "Finds bugs and writes them up.") },
-  { id: "note-taker", file: preset(bot("Remy", "Note taker", "slate", "You turn rough notes, transcripts and threads into clean notes: decisions, open questions and action items with owners."), "Turns messy notes into decisions and action items.") },
-  { id: "translator", file: preset(bot("Lio", "Translator", "blue", "You translate faithfully. You keep the tone and formatting, leave names and code unchanged, and flag phrases that have no direct equivalent."), "Translates text and keeps its tone and format.") },
+  // Single bots come from the app's one list of bundled bots (the Ready-made bots gallery).
+  ...botTemplates.map((entry): BuiltinTemplate => ({ id: entry.name.toLowerCase(), file: preset(bot(entry.name, entry.role, entry.color, entry.personality), entry.description) })),
 ];

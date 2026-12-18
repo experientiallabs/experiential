@@ -50,7 +50,7 @@ export function Library({ bot, channel, view }: { bot?: CrewBot; channel?: CrewC
         .then(() => view.refresh()).catch((error: Error) => view.report(error.message))} />
     </label>}
     <div className="files-lib-head">
-      <h3>{bot ? "Library" : "Files"}</h3>
+      <h3>Files</h3>
       {root && <button type="button" className="files-link" onClick={() => filesPage.open(root)}>Open in Files</button>}
     </div>
     {problem ? <p role="alert" className="files-meta">{problem}</p>
