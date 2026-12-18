@@ -1,0 +1,42 @@
+import { composerAccessories, composerBanners } from "../../slots/composer.js";
+import { headerActions } from "../../slots/header.js";
+import { messageFooters, messageRenderers, toolRenderer } from "../../slots/messages.js";
+import { overlays } from "../../slots/overlays.js";
+import { profileTabs } from "../../slots/profile-tabs.js";
+import { settingsSections } from "../../slots/settings.js";
+import { AttachButton, AttachmentStrip } from "./Attachments.js";
+import { AutoRead } from "./AutoRead.js";
+import { BotVoiceTab } from "./BotVoiceTab.js";
+import { CallBar, CallButton, CallRecordRow } from "./Call.js";
+import { DictationButton } from "./Dictation.js";
+import { MediaToolCard, VoiceNoteCard } from "./MediaCards.js";
+import { MediaViewer } from "./MediaViewer.js";
+import { MediaGenerationSettings, VoiceSettings } from "./Settings.js";
+import { SpeakButton } from "./SpeakButton.js";
+
+// Voice and media: read aloud, dictation, take-turns calls, voice notes, media cards and the viewer,
+// bot voices and avatars. The host module is `main/crew-features/voice.ts`.
+
+for (const tool of ["generate_image", "edit_image", "generate_video", "speak", "transcribe"]) {
+  messageRenderers.register(toolRenderer({ id: `voice-${tool.replace(/_/g, "-")}`, tool, render: (props) => <MediaToolCard {...props} /> }));
+}
+messageRenderers.register(toolRenderer({ id: "voice-note", tool: "send_voice_note", render: ({ tool, running }) => <VoiceNoteCard tool={tool} running={running} /> }));
+
+messageFooters.register({ id: "voice-read-aloud", render: ({ turn, text, running, speaker, view }) =>
+  <div className="crew-message-footer">
+    {!running && <SpeakButton id={`read-${turn.id}`} text={text} bot={speaker} />}
+    <CallRecordRow turn={turn} view={view} />
+  </div> });
+
+composerAccessories.register({ id: "voice-attach", order: 40, render: ({ view }) => <AttachButton view={view} /> });
+composerAccessories.register({ id: "voice-dictation", order: 50, render: ({ view }) => <DictationButton view={view} /> });
+composerBanners.register({ id: "voice-call", order: 10, render: ({ view }) => <CallBar view={view} /> });
+composerBanners.register({ id: "voice-attachments", order: 20, render: ({ view }) => <AttachmentStrip view={view} /> });
+headerActions.register({ id: "voice-call", order: 20, render: (view) => <CallButton view={view} /> });
+
+profileTabs.register({ id: "voice", label: "Voice", appliesTo: ["bot"], render: ({ bot, view }) => bot ? <BotVoiceTab bot={bot} view={view} /> : null });
+settingsSections.register({ id: "voice", label: "Voice", render: () => <VoiceSettings /> });
+settingsSections.register({ id: "media", label: "Images and video", render: () => <MediaGenerationSettings /> });
+
+overlays.register({ id: "voice-viewer", render: (view) => <MediaViewer view={view} /> });
+overlays.register({ id: "voice-auto-read", render: (view) => <AutoRead view={view} /> });

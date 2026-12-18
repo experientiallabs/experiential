@@ -1,0 +1,283 @@
+import { randomUUID } from "node:crypto";
+import { copyFile, mkdir, readFile, rm, stat, writeFile } from "node:fs/promises";
+import { basename, extname, join } from "node:path";
+import { BrowserWindow, clipboard, ClipboardItem, dialog, nativeImage, Notification } from "electron";
+import { sniffMime } from "../../../../src/media/files.js";
+import {
+  checkedBotVoice, checkedSettings, DEFAULT_MEDIA_SETTINGS, effectiveVoice, MAX_ATTACHED_IMAGE_BYTES, MAX_ATTACHED_IMAGES, MAX_VOICE_NOTE_CHARS, redactSecrets, VOICE_FEATURE,
+  type BotVoice, type CallRecord, type MediaSettings, type VoiceApi, type VoiceNote,
+} from "../../crew-media.js";
+import type { CrewBot } from "../../shared.js";
+import { workspaceFile } from "../storage.js";
+import { microphoneStatus, openMicrophoneSettings, requestMicrophone } from "./microphone.js";
+import { defineCrewFeature, type CrewFeatureContext, type CrewRunPlan } from "./types.js";
+import { VoiceGateway } from "./voice-gateway.js";
+
+/** The largest file a media card or the viewer reads (a long clip). */
+const MAX_MEDIA_BYTES = 150 * 1024 * 1024;
+const MAX_AVATAR_SOURCE_BYTES = 10 * 1024 * 1024;
+const MAX_ATTACHED_TOTAL_BYTES = 40 * 1024 * 1024;
+const AVATAR_PIXELS = 256;
+const MAX_CALLS = 200;
+const ID = /^[0-9a-f-]{36}$/;
+
+const MEDIA_TYPES: Record<string, string> = {
+  ".png": "image/png", ".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".gif": "image/gif", ".webp": "image/webp",
+  ".mp3": "audio/mpeg", ".wav": "audio/wav", ".ogg": "audio/ogg", ".m4a": "audio/mp4", ".flac": "audio/flac", ".aac": "audio/aac",
+  ".mp4": "video/mp4", ".webm": "video/webm", ".mov": "video/quicktime", ".txt": "text/plain",
+};
+
+const text = (value: unknown, what: string, max: number) => {
+  if (typeof value !== "string" || !value.trim()) throw new Error(`${what} is missing.`);
+  if (value.length > max) throw new Error(`${what} is longer than ${max} characters.`);
+  return value.trim();
+};
+const bytesOf = (value: unknown, what: string) => {
+  if (value instanceof Uint8Array) return value;
+  if (value instanceof ArrayBuffer) return new Uint8Array(value);
+  throw new Error(`${what} is not a file.`);
+};
+
+/** Shared by every handler: the settings file, the gateway calls and in-flight speech. */
+class VoiceHost {
+  readonly calls = new Map<string, AbortController>();
+  /** Pictures attached to each chat's next message: path and size. */
+  readonly attached = new Map<string, { path: string; bytes: number }[]>();
+  private gatewayClient: VoiceGateway | undefined;
+  constructor(readonly fetchImpl: typeof globalThis.fetch = globalThis.fetch) {}
+  gateway(ctx: CrewFeatureContext) { return this.gatewayClient ??= new VoiceGateway(() => ctx.gateway(), this.fetchImpl); }
+  /** The last settings read, for the synchronous instructions hook. */
+  latest: MediaSettings = DEFAULT_MEDIA_SETTINGS;
+  async settings(ctx: CrewFeatureContext): Promise<MediaSettings> { return this.latest = checkedSettings(await ctx.readJson("settings.json", DEFAULT_MEDIA_SETTINGS)); }
+  bot(ctx: CrewFeatureContext, id: unknown): CrewBot {
+    const bot = ctx.roster().bots.find((entry) => entry.id === id);
+    if (!bot) throw new Error("That bot no longer exists.");
+    return bot;
+  }
+  botVoice(bot: CrewBot | undefined): BotVoice { return checkedBotVoice(bot?.extensions[VOICE_FEATURE]); }
+  async file(ctx: CrewFeatureContext, conversationId: unknown, path: unknown): Promise<string> {
+    if (typeof conversationId !== "string" || !ctx.chatFor(conversationId)) throw new Error("That chat no longer exists.");
+    return workspaceFile(await ctx.workingDirectory(conversationId), path);
+  }
+}
+
+/** Shrinks a picture to a square avatar data URL the roster accepts. */
+function avatarDataUrl(bytes: Uint8Array): string {
+  if (bytes.byteLength > MAX_AVATAR_SOURCE_BYTES) throw new Error("Pick a picture smaller than 10 MB.");
+  const source = nativeImage.createFromBuffer(Buffer.from(bytes));
+  const size = source.getSize();
+  if (source.isEmpty() || size.width < 64 || size.height < 64) throw new Error("Pick a PNG, JPEG, GIF or WebP picture at least 64 pixels wide.");
+  const side = Math.min(size.width, size.height);
+  const square = source.crop({ x: Math.floor((size.width - side) / 2), y: Math.floor((size.height - side) / 2), width: side, height: side });
+  const small = square.resize({ width: AVATAR_PIXELS, height: AVATAR_PIXELS, quality: "best" });
+  const png = small.toPNG();
+  return png.byteLength < 280_000 ? `data:image/png;base64,${png.toString("base64")}` : `data:image/jpeg;base64,${small.toJPEG(88).toString("base64")}`;
+}
+
+/** The media instructions a bot runs with. */
+function mediaInstructions(plan: CrewRunPlan, settings: MediaSettings, bot: BotVoice): string {
+  const lines = [
+    "## Voice and media",
+    `- Make at most ${settings.imagesPerReply} image${settings.imagesPerReply === 1 ? "" : "s"} and ${settings.clipsPerReply} video clip${settings.clipsPerReply === 1 ? "" : "s"} per reply unless the user asks for more. Never remake a clip that failed or timed out without asking: clips cost credits.`,
+    "- Pictures the user attaches are saved in attachments/ of your folder; open them with read.",
+  ];
+  const voice = effectiveVoice(bot, settings);
+  if (bot.voiceNotes) lines.push("- You can send the user a short spoken note with send_voice_note (plain spoken words, no markdown). Do not repeat the note's words in your reply.");
+  if (voice.everyReplyNote) lines.push("- With every reply, also call send_voice_note once with a one or two sentence spoken summary of the reply.");
+  if (plan.channel) lines.push("- Your teammates speak in their own voices when the user calls this channel.");
+  return lines.join("\n");
+}
+
+export function createVoiceFeature(host = new VoiceHost()) {
+  return defineCrewFeature<VoiceApi>({
+    id: VOICE_FEATURE,
+    title: "Voice",
+    handlers: {
+      catalog: (ctx) => host.gateway(ctx).catalog(true),
+      settings: (ctx) => host.settings(ctx),
+      saveSettings: async (ctx, patch) => {
+        if (typeof patch !== "object" || patch === null) throw new Error("Invalid voice settings.");
+        const next = checkedSettings({ ...await host.settings(ctx), ...patch });
+        await ctx.writeJson("settings.json", next);
+        return host.latest = next;
+      },
+      saveBotVoice: async (ctx, botId, patch) => {
+        if (typeof patch !== "object" || patch === null) throw new Error("Invalid voice settings.");
+        const bot = host.bot(ctx, botId);
+        const next = checkedBotVoice({ ...host.botVoice(bot), ...patch });
+        await ctx.setExtension({ kind: "bot", id: bot.id }, next);
+        return next;
+      },
+      speak: async (ctx, request) => {
+        const { text: said, botId, voice, requestId } = (request ?? {}) as { text?: unknown; botId?: unknown; voice?: unknown; requestId?: unknown };
+        const settings = await host.settings(ctx);
+        const bot = botId === undefined ? undefined : host.bot(ctx, botId);
+        const chosen = typeof voice === "string" && voice ? voice : effectiveVoice(host.botVoice(bot), settings).voice;
+        if (!chosen) throw new Error(bot ? `Pick a voice for ${bot.name} in its Voice tab, or a default voice in Settings > Voice.` : "Pick a default voice in Settings > Voice.");
+        const controller = new AbortController();
+        const id = typeof requestId === "string" && requestId.length <= 64 ? requestId : undefined;
+        if (id) host.calls.set(id, controller);
+        try { return await host.gateway(ctx).speak(settings, redactSecrets(text(said, "The text", 2_000)), chosen, controller.signal); }
+        finally { if (id) host.calls.delete(id); }
+      },
+      cancel: (_ctx, requestId) => { if (typeof requestId === "string") host.calls.get(requestId)?.abort(); },
+      transcribe: async (ctx, audio, mimeType) => ({
+        text: await host.gateway(ctx).transcribe(await host.settings(ctx), bytesOf(audio, "The recording"), typeof mimeType === "string" ? mimeType : ""),
+      }),
+      microphone: () => microphoneStatus(),
+      requestMicrophone: () => requestMicrophone(),
+      openMicrophoneSettings: () => openMicrophoneSettings(),
+      readMedia: async (ctx, conversationId, path) => {
+        const file = await host.file(ctx, conversationId, path);
+        if ((await stat(file)).size > MAX_MEDIA_BYTES) throw new Error("This file is too large to show here. Use Show in folder.");
+        const bytes = new Uint8Array(await readFile(file));
+        return { bytes, mimeType: sniffMime(bytes)?.mime ?? MEDIA_TYPES[extname(file).toLowerCase()] ?? "application/octet-stream" };
+      },
+      saveMedia: async (ctx, conversationId, path) => {
+        const file = await host.file(ctx, conversationId, path);
+        const owner = BrowserWindow.getFocusedWindow() ?? BrowserWindow.getAllWindows()[0];
+        const options = { defaultPath: basename(file) };
+        const chosen = owner ? await dialog.showSaveDialog(owner, options) : await dialog.showSaveDialog(options);
+        if (chosen.canceled || !chosen.filePath) return false;
+        await copyFile(file, chosen.filePath);
+        return true;
+      },
+      copyImage: async (ctx, conversationId, path) => {
+        const image = nativeImage.createFromPath(await host.file(ctx, conversationId, path));
+        if (image.isEmpty()) throw new Error("Couldn't copy the image.");
+        await clipboard.write([new ClipboardItem({ "image/png": new Blob([new Uint8Array(image.toPNG())], { type: "image/png" }) })]);
+      },
+      voiceNote: async (ctx, id) => {
+        if (typeof id !== "string" || !ID.test(id)) throw new Error("That voice note no longer exists.");
+        const notes = await ctx.readJson<VoiceNote[]>("notes.json", []);
+        const note = notes.find((entry) => entry.id === id);
+        if (!note) throw new Error("That voice note no longer exists.");
+        const audio = new Uint8Array(await readFile(join(ctx.dataDir, "notes", `${id}.mp3`)));
+        return { note, audio, mimeType: sniffMime(audio)?.mime ?? "audio/mpeg" };
+      },
+      attachImage: async (ctx, conversationId, name, data) => {
+        if (typeof conversationId !== "string" || !ctx.chatFor(conversationId)) throw new Error("That chat no longer exists.");
+        const bytes = bytesOf(data, "The image");
+        if (bytes.byteLength > MAX_ATTACHED_IMAGE_BYTES) throw new Error("Images are limited to 10 MB each.");
+        const kind = sniffMime(bytes);
+        if (!kind?.mime.startsWith("image/")) throw new Error("Could not read the clipboard image. Paste a PNG, JPEG, GIF or WebP picture.");
+        const pending = host.attached.get(conversationId) ?? [];
+        if (pending.length >= MAX_ATTACHED_IMAGES) throw new Error(`Attach at most ${MAX_ATTACHED_IMAGES} images to one message.`);
+        if (pending.reduce((sum, entry) => sum + entry.bytes, 0) + bytes.byteLength > MAX_ATTACHED_TOTAL_BYTES) throw new Error("Attach at most 40 MB of images to one message.");
+        const stem = (typeof name === "string" ? basename(name, extname(name)) : "").toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "").slice(0, 40) || "image";
+        const folder = join(await ctx.workingDirectory(conversationId), "attachments");
+        await mkdir(folder, { recursive: true, mode: 0o700 });
+        const file = `${stem}-${randomUUID().slice(0, 6)}.${kind.ext}`;
+        await writeFile(join(folder, file), bytes, { mode: 0o600, flag: "wx" });
+        const path = `attachments/${file}`;
+        host.attached.set(conversationId, [...pending, { path, bytes: bytes.byteLength }]);
+        return path;
+      },
+      detachImage: async (ctx, conversationId, path) => {
+        if (typeof conversationId !== "string" || typeof path !== "string") return;
+        const pending = host.attached.get(conversationId) ?? [];
+        if (!pending.some((entry) => entry.path === path)) return;
+        host.attached.set(conversationId, pending.filter((entry) => entry.path !== path));
+        await rm(await host.file(ctx, conversationId, path), { force: true });
+      },
+      attachedImages: (_ctx, conversationId) => typeof conversationId === "string" ? (host.attached.get(conversationId) ?? []).map((entry) => entry.path) : [],
+      generateAvatar: async (ctx, botId, direction) => {
+        const bot = host.bot(ctx, botId);
+        const prompt = `A friendly square profile picture for an assistant named ${bot.name}${bot.role ? `, ${bot.role}` : ""}. ${text(direction, "The direction", 500)} Centered subject, simple background, no text or letters.`;
+        const settings = await host.settings(ctx);
+        return avatarDataUrl(await host.gateway(ctx).image(effectiveVoice(host.botVoice(bot), settings).imageModel, prompt));
+      },
+      avatarFromImage: (_ctx, data) => avatarDataUrl(bytesOf(data, "The picture")),
+      testImages: async (ctx) => {
+        const settings = await host.settings(ctx);
+        const catalog = await host.gateway(ctx).catalog(true);
+        if (catalog.problem) return `Could not read the model list: ${catalog.problem}`;
+        if (!catalog.image.length) return "No image model is available to this key.";
+        return settings.imageModel && !catalog.image.includes(settings.imageModel) ? `${settings.imageModel} is not available to this key. Bots will use ${catalog.image[0]}.` : "Ready.";
+      },
+      testVideo: async (ctx) => {
+        const settings = await host.settings(ctx);
+        const catalog = await host.gateway(ctx).catalog(true);
+        if (catalog.problem) return `Could not read the model list: ${catalog.problem}`;
+        if (!catalog.video.length) return "No video model is available to this key.";
+        return settings.videoModel && !catalog.video.includes(settings.videoModel) ? `${settings.videoModel} is not available to this key. Bots will use ${catalog.video[0]}.` : "Ready.";
+      },
+      calls: async (ctx, conversationId) => {
+        if (typeof conversationId !== "string" || !ID.test(conversationId)) return [];
+        return ctx.readJson<CallRecord[]>(`calls-${conversationId}.json`, []);
+      },
+      recordCall: async (ctx, value) => {
+        const record = value as CallRecord;
+        if (!record || typeof record.conversationId !== "string" || !ID.test(record.conversationId) || !ctx.chatFor(record.conversationId)) throw new Error("That chat no longer exists.");
+        // A call that never connected leaves no record.
+        if (!Array.isArray(record.runIds) || record.runIds.length === 0) return;
+        const clean: CallRecord = {
+          id: randomUUID(), conversationId: record.conversationId, chatName: String(record.chatName ?? "").slice(0, 80),
+          startedAt: Number(record.startedAt) || Date.now(), endedAt: Number(record.endedAt) || Date.now(),
+          runIds: record.runIds.filter((id): id is string => typeof id === "string").slice(0, 200),
+          requests: (Array.isArray(record.requests) ? record.requests : []).filter((entry): entry is string => typeof entry === "string").map((entry) => entry.slice(0, 2_000)).slice(0, 200),
+          approvals: (Array.isArray(record.approvals) ? record.approvals : []).flatMap((entry: { tool?: unknown; outcome?: unknown }) =>
+            typeof entry?.tool === "string" && (entry.outcome === "allowed" || entry.outcome === "denied") ? [{ tool: entry.tool.slice(0, 120), outcome: entry.outcome as "allowed" | "denied" }] : []).slice(0, 100),
+        };
+        const file = `calls-${record.conversationId}.json`;
+        await ctx.writeJson(file, [...await ctx.readJson<CallRecord[]>(file, []), clean].slice(-MAX_CALLS));
+      },
+    },
+    tools: (plan, ctx) => host.botVoice(plan.speaker).voiceNotes ? [{
+      name: "send_voice_note",
+      description: `Send the user a short spoken note in your own voice, played with your reply. Write plain speakable words (no markdown, code or links), at most ${MAX_VOICE_NOTE_CHARS} characters. Do not repeat the note's words in your reply.`,
+      parameters: { type: "object", properties: { text: { type: "string", description: "The words to say." } }, required: ["text"], additionalProperties: false },
+      approval: "never",
+      run: async (args, { signal }) => {
+        const said = typeof args.text === "string" ? args.text.trim() : "";
+        if (!said) throw new Error("send_voice_note needs text: the words to say.");
+        if (said.length > MAX_VOICE_NOTE_CHARS) throw new Error(`Voice notes are limited to ${MAX_VOICE_NOTE_CHARS} characters; this one is ${said.length}. Shorten the note.`);
+        const settings = await host.settings(ctx);
+        const voice = effectiveVoice(host.botVoice(plan.speaker), settings).voice;
+        if (!voice) throw new Error("No voice is set up for you. Answer in text; the user can pick a voice in your Voice tab.");
+        const { audio } = await host.gateway(ctx).speak(settings, redactSecrets(said), voice, signal);
+        const note: VoiceNote = { id: randomUUID(), conversationId: plan.conversationId, botId: plan.speaker.id, text: said, bytes: audio.byteLength, createdAt: Date.now() };
+        await mkdir(join(ctx.dataDir, "notes"), { recursive: true, mode: 0o700 });
+        await writeFile(join(ctx.dataDir, "notes", `${note.id}.mp3`), audio, { mode: 0o600 });
+        await ctx.writeJson("notes.json", [...await ctx.readJson<VoiceNote[]>("notes.json", []), note]);
+        return `Voice note ${note.id} attached. The user hears it with your reply.`;
+      },
+    }] : [],
+    instructions: (plan) => {
+      const pictures = host.attached.get(plan.conversationId) ?? [];
+      const attached = pictures.length ? `\n- With this message the user attached: ${pictures.map((entry) => entry.path).join(", ")}. Look at them with read before answering.` : "";
+      return mediaInstructions(plan, host.latest, host.botVoice(plan.speaker)) + attached;
+    },
+    onRunStart: (run, ctx) => {
+      if (!host.attached.has(run.conversationId)) return;
+      host.attached.delete(run.conversationId);
+      ctx.emit("attachments", { conversationId: run.conversationId });
+    },
+    onReady: async (ctx) => { await host.settings(ctx); },
+    media: async (plan, ctx) => {
+      const settings = await host.settings(ctx);
+      const voice = effectiveVoice(host.botVoice(plan.speaker), settings);
+      const catalog = await host.gateway(ctx).catalog().catch(() => null);
+      const speech = catalog ? settings.speechModel && catalog.speech.includes(settings.speechModel) ? settings.speechModel : catalog.speech[0] : undefined;
+      const transcription = catalog ? settings.transcriptionModel && catalog.transcription.includes(settings.transcriptionModel) ? settings.transcriptionModel : catalog.transcription[0] : undefined;
+      return {
+        ...(voice.imageModel ? { image: voice.imageModel } : {}), ...(voice.videoModel ? { video: voice.videoModel } : {}),
+        ...(speech ? { speech } : {}), ...(transcription ? { transcription } : {}), ...(voice.voice && speech ? { voice: voice.voice } : {}),
+      };
+    },
+    onRunEnd: (run, ctx) => {
+      if (BrowserWindow.getFocusedWindow() || !Notification.isSupported() || run.status === "aborted") return;
+      const bot = run.chat.kind === "bot" ? ctx.roster().bots.find((entry) => entry.id === run.chat.id) : undefined;
+      const channel = run.chat.kind === "channel" ? ctx.roster().channels.find((entry) => entry.id === run.chat.id) : undefined;
+      if (bot && !host.botVoice(bot).notifications) return;
+      const name = bot?.name ?? channel?.name;
+      if (!name) return;
+      const notice = new Notification({ title: name, body: run.status === "complete" ? "Replied." : "Stopped before finishing.", silent: false });
+      notice.on("click", () => { const window = BrowserWindow.getAllWindows()[0]; window?.show(); window?.focus(); });
+      notice.show();
+    },
+  });
+}
+
+export const voice = createVoiceFeature();
+export { mediaInstructions, VoiceHost };

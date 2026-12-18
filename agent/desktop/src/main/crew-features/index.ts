@@ -1,4 +1,5 @@
 import type { CrewFeature } from "./types.js";
+import { voice } from "./voice.js";
 
 /**
  * Every Crew feature's host module, in the order their tools, instructions and hooks apply.
@@ -6,4 +7,5 @@ import type { CrewFeature } from "./types.js";
  * See `renderer/crew/EXTENDING.md`.
  */
 export const crewFeatures: readonly CrewFeature[] = [
+  voice,
 ];

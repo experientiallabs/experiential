@@ -14,6 +14,7 @@ import { ConversationStore, workspaceFile, writeJson } from "./storage.js";
 import { CrewRosterStore } from "./crew.js";
 import { CrewFeatureHost } from "./crew-features/host.js";
 import { crewFeatures } from "./crew-features/index.js";
+import { audioOnly, microphoneStatus, requestMicrophone } from "./crew-features/microphone.js";
 import { desktopVariant, variantProfileName } from "./variant.js";
 
 const ORIGIN = "exp-code://app";
@@ -56,8 +57,14 @@ function handle<Args extends unknown[]>(channel: string, action: (...args: Args)
 async function openWindow(): Promise<void> {
   // The composer saves drafts in localStorage for this desktop profile.
   const isolated = session.fromPath(join(app.getPath("userData"), "renderer"), { cache: false });
-  isolated.setPermissionRequestHandler((_contents, _permission, callback) => callback(false));
-  isolated.setPermissionCheckHandler(() => false);
+  // Crew's voice records from the microphone (audio only, in the app window, after macOS agrees);
+  // every other permission stays denied.
+  const microphone = (contents: Electron.WebContents | null) => variant === "crew" && !!window && contents === window.webContents;
+  isolated.setPermissionRequestHandler((contents, permission, callback, details) => {
+    if (microphone(contents) && audioOnly(permission, details)) { void requestMicrophone().then(callback, () => callback(false)); return; }
+    callback(false);
+  });
+  isolated.setPermissionCheckHandler((contents, permission, _origin, details) => microphone(contents) && permission === "media" && details.mediaType !== "video" && microphoneStatus() === "granted");
   const assets: Record<string, [string, string]> = {
     "/index.html": ["index.html", "text/html"], "/app.js": [variant === "crew" ? "crew.js" : "app.js", "text/javascript"], "/app.css": ["app.css", "text/css"],
     "/fonts/geist.woff2": ["fonts/geist.woff2", "font/woff2"], "/fonts/geist-mono.woff2": ["fonts/geist-mono.woff2", "font/woff2"],
@@ -68,7 +75,7 @@ async function openWindow(): Promise<void> {
     if (!asset || request.method !== "GET") return new Response("Not found", { status: 404 });
     return new Response(new Uint8Array(await readFile(join(__dirname, "renderer", asset[0]))), { headers: {
       "content-type": asset[1],
-      "Content-Security-Policy": "default-src 'none'; script-src 'self'; style-src 'self'; img-src data:; font-src 'self'; connect-src 'none'; base-uri 'none'; form-action 'none'; frame-src 'none'",
+      "Content-Security-Policy": "default-src 'none'; script-src 'self'; style-src 'self'; img-src data: blob:; media-src blob:; font-src 'self'; connect-src 'none'; base-uri 'none'; form-action 'none'; frame-src 'none'",
       "X-Content-Type-Options": "nosniff",
     } });
   });
@@ -182,6 +189,8 @@ if (ownsLock) void app.whenReady().then(async () => {
         if (loginController) throw new Error("Finish or cancel sign-in before sending a message.");
         return crew.send(chat, prompt);
       },
+      gateway: () => service.gatewayConfig(),
+      workingDirectory: (conversationId) => service.store.workingDirectory(conversationId),
     }).start();
   }
   const appearancePath = join(app.getPath("userData"), "appearance.json");
