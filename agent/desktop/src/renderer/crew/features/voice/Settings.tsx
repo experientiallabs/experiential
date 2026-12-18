@@ -4,6 +4,7 @@ import { SettingsGroup, SettingsRow } from "../../../components/SettingsSections
 import { useModelName } from "../../../components/ModelPicker.js";
 import { problemText, saveSettings, useMediaCatalog, useMediaSettings, voiceApi } from "./api.js";
 import { VoicePicker } from "./VoicePicker.js";
+import { useT } from "../../locales/use-locale.js";
 
 export const rateLabel = (rate: number) => `${rate}×`;
 
@@ -73,9 +74,21 @@ export function VoiceSettings() {
       <SettingsRow title="Microphone" description="Dictation (⌘D) and calls record here and send the clip to the gateway to be transcribed.">
         <button type="button" className="button" onClick={() => void voiceApi.openMicrophoneSettings()}>Open System Settings</button>
       </SettingsRow>
+      <TalkAnywhereRow on={settings.talkAnywhere} save={save} />
     </SettingsGroup>
     {saveProblem && <p role="alert" className="text-xs text-danger">{saveProblem}</p>}
   </div>;
+}
+
+/** The talk key from any app, heard by the native key helper; without it, the app window's own keys say what still works. */
+function TalkAnywhereRow({ on, save }: { on: boolean; save: (patch: Partial<MediaSettings>) => void }) {
+  const t = useT();
+  const [available, setAvailable] = useState<boolean | null>(null);
+  useEffect(() => { void voiceApi.talkKeyAvailable().then(setAvailable, () => setAvailable(false)); }, []);
+  const title = t("voice.talkAnywhere.title");
+  return <SettingsRow title={title} description={available === false ? t("voice.talkAnywhere.unavailable") : t("voice.talkAnywhere.description")}>
+    <Switch label={title} checked={on && available !== false} disabled={available !== true} onChange={(talkAnywhere) => save({ talkAnywhere })} />
+  </SettingsRow>;
 }
 
 function TestButton({ run }: { run: () => Promise<string> }) {

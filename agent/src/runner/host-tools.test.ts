@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { hostToolContent } from "./host-tools.js";
+import { hostToolContent, hostToolDetails } from "./host-tools.js";
 
 describe("hostToolContent", () => {
   it("keeps a plain result as text", () => {
@@ -21,5 +21,14 @@ describe("hostToolContent", () => {
   it("keeps at most four pictures", () => {
     const images = Array.from({ length: 6 }, () => ({ data: "aGk=", mimeType: "image/jpeg" as const }));
     expect(hostToolContent({ text: "x", images })).toHaveLength(5);
+  });
+});
+
+describe("hostToolDetails", () => {
+  it("passes the pictures the host saved to the chat, and nothing for text", () => {
+    const media = [{ kind: "image" as const, path: "generated/chart.png", mimeType: "image/png", bytes: 68, model: "fixture" }];
+    expect(hostToolDetails({ text: "Chart", media })).toEqual({ media });
+    expect(hostToolDetails("done")).toEqual({});
+    expect(hostToolDetails({ text: "x", media: [] })).toEqual({});
   });
 });

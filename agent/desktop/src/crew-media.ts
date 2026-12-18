@@ -82,10 +82,12 @@ export interface MediaSettings {
   clipsPerReply: number;
   /** Credits a day bots may spend on clips (1 credit = 1 cent), counted from each clip's cost or published price. */
   videoDailyCredits: number;
+  /** Hold the talk key (Control+Shift) in any app to talk on a call or dictate; needs the native key helper. */
+  talkAnywhere: boolean;
 }
 export const DEFAULT_MEDIA_SETTINGS: MediaSettings = {
   speechModel: null, transcriptionModel: null, defaultVoice: DEFAULT_VOICE, playbackRate: 1, everyReplyNote: false, turnPause: 1.7, language: null,
-  imageModel: null, imagesPerReply: 4, imageQuality: "auto", pictureModel: null, videoModel: null, clipsPerReply: 12, videoDailyCredits: 2_000,
+  imageModel: null, imagesPerReply: 4, imageQuality: "auto", pictureModel: null, videoModel: null, clipsPerReply: 12, videoDailyCredits: 2_000, talkAnywhere: false,
 };
 
 /** One bot's voice and media settings: `extensions.voice` on the bot. Null fields follow the app's. */
@@ -124,6 +126,7 @@ export function checkedSettings(value: unknown): MediaSettings {
     pictureModel: modelId(raw.pictureModel),
     videoModel: modelId(raw.videoModel), clipsPerReply: range(raw.clipsPerReply, 1, 30, d.clipsPerReply),
     videoDailyCredits: range(raw.videoDailyCredits, 100, 100_000, d.videoDailyCredits),
+    talkAnywhere: raw.talkAnywhere === true,
   };
 }
 
@@ -287,6 +290,8 @@ export interface VoiceApi {
   microphone(): Promise<"granted" | "denied" | "restricted" | "not-determined" | "unknown">;
   requestMicrophone(): Promise<boolean>;
   openMicrophoneSettings(): Promise<void>;
+  /** Whether the talk key can be heard in other apps on this computer (the native key helper is there). */
+  talkKeyAvailable(): Promise<boolean>;
   /** A file of a chat's folder, for media cards and the viewer (images, audio, clips). */
   readMedia(conversationId: string, path: string): Promise<{ bytes: Uint8Array; mimeType: string }>;
   saveMedia(conversationId: string, path: string): Promise<boolean>;

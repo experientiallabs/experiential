@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { Copy, Download, FolderOpen, LoaderCircle, Maximize2, Pause, Pencil, Play } from "lucide-react";
 import { clock, type VoiceNote } from "../../../../crew-media.js";
-import type { Turn } from "../../../../shared.js";
+import type { RunEvent, Turn } from "../../../../shared.js";
 import type { ToolView } from "../../../events.js";
 import { useModelName } from "../../../components/ModelPicker.js";
 import type { CrewView } from "../../slots/types.js";
@@ -53,15 +53,16 @@ function Actions({ view, item, edit }: { view: CrewView; item: MediaItem; edit?:
   </div>;
 }
 
-function ImageMedia({ view, item }: { view: CrewView; item: MediaItem }) {
+function ImageMedia({ view, item, label }: { view: CrewView; item: MediaItem; label?: string }) {
   const [retry, setRetry] = useState(0);
   const { url, problem } = useMediaUrl(view.conversationId, item.path, retry);
   const modelName = useModelName();
   const [width, height] = (item.size ?? "1024x1024").split("x").map(Number);
-  return <figure className="crew-media" aria-label={`Generated image ${fileName(item.path)}`}>
+  const named = label ?? `Generated image ${fileName(item.path)}`;
+  return <figure className="crew-media" aria-label={named}>
     <button type="button" className="crew-media-frame" style={{ aspectRatio: `${width || 1} / ${height || 1}` }} disabled={!url}
       aria-label={`Open ${fileName(item.path)}`} onClick={() => view.conversationId && openViewer(view.conversationId, chatMedia(view.turns), item.path)}>
-      {url ? <img src={url} alt={`Generated image ${fileName(item.path)}`} />
+      {url ? <img src={url} alt={named} />
         : problem ? <span className="crew-media-note">The image didn't load. <span className="underline" role="button" tabIndex={0} onClick={(event) => { event.stopPropagation(); setRetry(retry + 1); }}>Retry</span></span>
           : <span className="crew-media-note">Loading {fileName(item.path)}...</span>}
     </button>
@@ -150,6 +151,19 @@ export function MediaToolCard({ tool, toolId, turn, running, view }: { tool: Too
       : item.kind === "video" ? <VideoMedia key={item.path} view={view} item={item} firstClip={firstClip === `${turn.id}:${toolId}`} />
         : item.kind === "audio" ? <AudioMedia key={item.path} view={view} item={item} />
           : <TranscriptMedia key={item.path} item={item} />)}</div>;
+}
+
+/**
+ * Pictures a tool without its own card returned (a connector's chart or screenshot): the host saved
+ * them in the chat's folder and the tool's end event lists them. Shown like generated images.
+ */
+export function ToolImagesCard({ event, view }: { event: RunEvent; view: CrewView }) {
+  const t = useT();
+  if (event.type !== "tool_end" || event.isError) return null;
+  const images = ((event.media ?? []) as MediaItem[]).filter((item) => item.kind === "image");
+  if (!images.length) return null;
+  return <div className="crew-media-group">{images.map((item) =>
+    <ImageMedia key={item.path} view={view} item={item} label={t("voice.toolImage", { source: item.model || event.name, name: fileName(item.path) })} />)}</div>;
 }
 
 /** A voice note a bot sent: a player with its words under a Transcript toggle. */

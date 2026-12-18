@@ -21,9 +21,12 @@ const providers = {
 };
 const githubWriteAccessHelp = "Check your write access to this repository and have the installation owner approve Contents, Issues, and Pull requests read and write permissions.";
 /** A tool result: text, plus images when the server returned some (a text-only model gets a note instead). */
-export interface ToolOutput { text: string; images?: { data: string; mimeType: string }[] }
-/** Where one run keeps files: results too long for the model are saved here to read back. */
-export interface CallContext { spillDir?: string }
+export interface ToolOutput { text: string; images?: { data: string; mimeType: string }[]; media?: HostToolResult["media"] }
+/**
+ * Where one run keeps files: results too long for the model are saved in `spillDir` to read back;
+ * a connector's pictures are saved in `workDir` (the chat's working folder) for the chat to show.
+ */
+export interface CallContext { spillDir?: string; workDir?: string }
 export interface ConnectorSession {
   tools: HostTool[];
   /** Text, or text with pictures (a connector's image, a Crew feature's screenshot). */
@@ -108,7 +111,7 @@ export type ToolGate = (tool: string, signal: AbortSignal) => Promise<void>;
 export function serveDesktopTools(child: ChildProcess, sessions: ConnectorSession[], workspace: string, confirm: ConfirmTool, signal: AbortSignal, options: ServeOptions = {}): void {
   const registered = new Map(sessions.flatMap(s => s.tools.map(t => [t.name, s] as const)));
   const menu = toolMenu(sessions, { explicitSelection: options.explicitToolSelection });
-  const context: CallContext = { spillDir: options.spillDir };
+  const context: CallContext = { spillDir: options.spillDir, workDir: workspace };
   const pending = new Map<string, AbortController>();
   const seen = new Set<string>();
   function reply(id: string, value: object) { if (child.connected) child.send({ kind: "tools-result", id, ...value }, () => {}); }
