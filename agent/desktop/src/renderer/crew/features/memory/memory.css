@@ -24,7 +24,7 @@
 .memory-note:hover, .memory-note:focus-within { background: var(--color-hover); }
 /* Note tools float over the end of the row and show on hover or focus, so they take no layout space (S15). */
 .memory-note > .memory-icon, .memory-note-tools { position: absolute; inset-block-start: 4px; inset-inline-end: 4px; border-radius: 6px; background: var(--color-hover); opacity: 0; transition: opacity 120ms ease; }
-.memory-note-tools { display: flex; }
+.memory-note-tools { display: flex; padding-inline-start: 6px; }
 .memory-note:is(:hover, :focus-within) > .memory-icon, .memory-note:is(:hover, :focus-within) .memory-note-tools { opacity: 1; }
 .memory-note-text[data-clamped] { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; overflow: hidden; }
 .memory-note > .memory-link { align-self: flex-start; }
@@ -47,7 +47,8 @@
 .memory-row:is(:hover, :focus-within) > .memory-icon { opacity: 1; }
 .memory-row-open { display: flex; flex: 1; min-width: 0; align-items: center; gap: 8px; padding: 6px 8px; font-size: 13px; text-align: start; border-radius: 6px; }
 
-.memory-change { position: relative; display: flex; flex-direction: column; gap: 2px; padding: 6px 48px 6px 0; }
+.memory-change { position: relative; display: flex; flex-direction: column; gap: 2px; padding: 6px 0; }
+.memory-change > .memory-change-text { padding-inline-end: 48px; }
 .memory-change + .memory-change { border-top: 1px solid var(--color-line); }
 .memory-change-undo { position: absolute; inset-block-start: 6px; inset-inline-end: 0; margin: 0; opacity: 0; transition: opacity 120ms ease; }
 .memory-change:is(:hover, :focus-within) .memory-change-undo { opacity: 1; }

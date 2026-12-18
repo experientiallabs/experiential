@@ -37,3 +37,7 @@
 
 /* The knowledge forms (new work, schedule) inside the shared Dialog. */
 .knowledge-form .ui-select { width: 100%; font-weight: 400; }
+.knowledge-form .crew-fields { padding: 0; }
+
+/* Back chevrons point toward the start edge in right-to-left languages too. */
+[dir="rtl"] :is(.data-back .ui-button-icon, .memory-back) svg { transform: scaleX(-1); }
