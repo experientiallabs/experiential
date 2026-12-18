@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type PointerEvent } from "react";
 import { Trash2, X } from "lucide-react";
-import { originOf, problemText, skillsApi, useSkillsData, type Snapshot } from "./api.js";
+import { originOf, problemText, skillsApi, usageLine, useSkillsData, type Snapshot } from "./api.js";
 import type { ActiveSkill } from "./Finder.js";
 import { Warnings } from "./SkillDialogs.js";
 import { SkillSwitch } from "./SkillsTab.js";
@@ -32,7 +32,7 @@ export function FinderInspector({ item, snapshot, file, setFile, close, say, dia
   async function save() {
     if (editing === null) return;
     const path = current;
-    if (await run(skillsApi.saveFile(item.key, path, editing))) setEditing(null);
+    if (await run(skillsApi.saveFile(item.key, path, editing, item.sha))) setEditing(null);
   }
   function resize(event: PointerEvent<HTMLDivElement>) {
     const start = event.clientX, from = width;
@@ -57,7 +57,16 @@ export function FinderInspector({ item, snapshot, file, setFile, close, say, dia
     </header>
     <div className="skill-finder-inspector-body">
       <p className="text-[13px] leading-5">{item.description}</p>
+      <p className="text-xs text-muted">{usageLine(item.usage)}</p>
       <Warnings warnings={item.warnings} />
+      {item.plugin && own && <div className="skill-finder-callout">
+        <span>Part of the plugin {item.plugin}.</span>
+        <span className="flex gap-2">
+          <button type="button" className="button" onClick={() => void run(skillsApi.setPlugin(item.location, item.plugin!, !item.on))}>{item.on ? "Turn plugin off here" : "Turn plugin on here"}</button>
+          <button type="button" className="button" data-danger="" onClick={() => dialogs.confirm(`Remove the plugin ${item.plugin}?`, "Removes all of its skills from this folder. Cmd Z puts them back.", "Remove plugin",
+            async () => { await run(skillsApi.removePlugin(item.location, item.plugin!)); })}>Remove plugin</button>
+        </span>
+      </div>}
       {!item.reviewed && <p className="text-xs text-muted">Off until you review it.<button type="button" className="skills-link ml-2" onClick={() => void dialogs.view(item, true)}>Review</button></p>}
       {item.origin === "found" && <div className="skill-finder-callout">
         <span>Found on this computer. Add it to your library to assign or edit it.</span>

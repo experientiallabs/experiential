@@ -90,7 +90,7 @@ function FinderPage({ start }: { start: string }) {
     if (clipboard) { const { keys, mode } = clipboard; if (mode === "move") { clipboard = null; setCut([]); } return transfer(keys, to, mode); }
     try {
       const text = await navigator.clipboard.readText();
-      if (text.trim()) await act(skillsApi.importText(to, text));
+      if (text.trim()) await dialogs.run(skillsApi.importText(to, text));
     } catch { say("Nothing to paste.", { error: true }); }
   }
   const newSkill = (to = location) => writable || to !== location ? dialogs.create(to, titleAt(snapshot, to), (keys) => { setSelected(new Set(keys)); setAnchor(keys[0] ?? null); })
@@ -103,7 +103,8 @@ function FinderPage({ start }: { start: string }) {
       ...(can ? [{ id: "new", label: "New skill...", run: () => newSkill(to) },
         ...(clipboard ? [{ id: "paste", label: "Paste", run: () => void paste(to) }] : []),
         { id: "paste-text", label: "Paste SKILL.md...", run: () => dialogs.paste(to) },
-        { id: "folder", label: "Import folder...", run: () => void act(skillsApi.importFolder(to)) }] : []),
+        { id: "folder", label: "Import folder...", run: () => void dialogs.run(skillsApi.importFolder(to)) },
+        { id: "files", label: "Import files or archives...", run: () => void dialogs.run(skillsApi.importPicked(to)) }] : []),
       { id: "link", label: "Link local folder...", separated: can, run: () => void act(skillsApi.link().then((result) => { reload(); return result; })) },
     ] });
   }
@@ -166,7 +167,7 @@ function FinderPage({ start }: { start: string }) {
     }
     if (!hasFiles(event.dataTransfer)) return;
     if (!snapshot?.folders.some((entry) => entry.location === to && !entry.readOnly)) return say("Drop skills on a bot or the library.", { error: true });
-    try { await act(skillsApi.importFiles(to, await readDrop(event.dataTransfer))); } catch (error) { say(problemText(error), { error: true }); }
+    try { await dialogs.run(skillsApi.importFiles(to, await readDrop(event.dataTransfer))); } catch (error) { say(problemText(error), { error: true }); }
   }
 
   const count = isSkillLocation(location) ? (openSkill?.files.length ?? 0) : location === "root" && !query ? (snapshot?.folders.length ?? 0) : rows.length;
@@ -209,7 +210,7 @@ function FinderPage({ start }: { start: string }) {
         <FinderCanvas snapshot={snapshot} location={location} rows={rows} view={view} query={query} selected={selected} anchor={anchor} cut={cut} sort={sort} writable={writable}
           renaming={renaming} setSort={setSort} go={go}
           select={(keys, key) => { setSelected(keys); setAnchor(key); }}
-          rename={(key, name) => { setRenaming(null); if (name && name !== key.split("/").at(-1)) void act(skillsApi.rename(key, name)); }}
+          rename={(key, name) => { setRenaming(null); const sha = rows.find((row) => row.key === key)?.sha; if (name && name !== key.split("/").at(-1)) void act(skillsApi.rename(key, name, sha)); }}
           cancelRename={() => setRenaming(null)}
           toggle={(row, on) => {
             if (on && !row.reviewed && !row.forLocation) return void dialogs.view(row, true);
