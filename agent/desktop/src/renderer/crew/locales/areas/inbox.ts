@@ -1,14 +1,10 @@
 /** English text of Crew's inbox screens; merged into `en` (see ../en.ts). */
 export const inboxEn = {
   "inbox.title": "Notifications",
-  "inbox.bellUnread.one": "Notifications, {count} unread",
-  "inbox.bellUnread.other": "Notifications, {count} unread",
-  "inbox.markAllRead": "Mark all read",
   "inbox.clear": "Clear",
   "inbox.close": "Close",
   "inbox.today": "Today",
   "inbox.earlier": "Earlier",
-  "inbox.empty": "No notifications yet.",
   "inbox.new": "New",
   "inbox.newReplies": "New replies below",
   "tour.label": "Tour of Crew",
@@ -32,13 +28,8 @@ export const inboxEn = {
   "tour.replay": "Replay the tour",
   "tour.shortcuts": "Keyboard shortcuts",
   "tour.shortcut.settings": "Open settings",
-  "tour.shortcut.notifications": "Show notifications",
   "tour.shortcut.help": "Show keyboard shortcuts",
   "tour.shortcut.send": "Send a message",
   "tour.shortcut.newline": "New line",
   "tour.shortcut.close": "Close a panel or dialog",
-  "tour.key.ctrl": "Ctrl",
-  "tour.key.shift": "Shift",
-  "tour.key.enter": "Enter",
-  "tour.key.escape": "Esc",
 } as const;

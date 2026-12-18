@@ -2,10 +2,12 @@ import type { Messages } from "./index.js";
 import { autoChatPacks } from "./areas/auto-chat.js";
 
 import { chatSlotsPacks } from "./areas/chat-slots-packs.js";
+import { dedupePacks } from "./areas/dedupe.js";
 
 export const fr: Messages = {
   ...autoChatPacks["fr"],
   ...chatSlotsPacks["fr"],
+  ...dedupePacks["fr"],
   "common.back": "Retour",
   "common.cancel": "Annuler",
   "common.continue": "Continuer",
@@ -578,14 +580,10 @@ export const fr: Messages = {
   "pm.itemRule": "Saisissez le nom ou l'id de l'élément Bitwarden.",
   "pm.readAtUse": "Lu dans le gestionnaire chaque fois qu'une commande en a besoin. Jamais enregistré ici.",
   "inbox.title": "Notifications",
-  "inbox.bellUnread.one": "Notifications, {count} non lue",
-  "inbox.bellUnread.other": "Notifications, {count} non lues",
-  "inbox.markAllRead": "Tout marquer comme lu",
   "inbox.clear": "Effacer",
   "inbox.close": "Fermer",
   "inbox.today": "Aujourd'hui",
   "inbox.earlier": "Plus tôt",
-  "inbox.empty": "Aucune notification pour l'instant.",
   "inbox.new": "Nouveau",
   "inbox.newReplies": "Nouvelles réponses ci-dessous",
   "tour.label": "Visite de Crew",
@@ -609,15 +607,10 @@ export const fr: Messages = {
   "tour.replay": "Relancer la visite",
   "tour.shortcuts": "Raccourcis clavier",
   "tour.shortcut.settings": "Ouvrir les réglages",
-  "tour.shortcut.notifications": "Afficher les notifications",
   "tour.shortcut.help": "Afficher les raccourcis clavier",
   "tour.shortcut.send": "Envoyer un message",
   "tour.shortcut.newline": "Nouvelle ligne",
   "tour.shortcut.close": "Fermer un panneau ou une boîte de dialogue",
-  "tour.key.ctrl": "Ctrl",
-  "tour.key.shift": "Shift",
-  "tour.key.enter": "Enter",
-  "tour.key.escape": "Esc",
   "appearance.section": "Apparence",
   "appearance.theme.group": "Thème",
   "appearance.theme.title": "Couleurs",

@@ -2,10 +2,12 @@ import type { Messages } from "./index.js";
 import { autoChatPacks } from "./areas/auto-chat.js";
 
 import { chatSlotsPacks } from "./areas/chat-slots-packs.js";
+import { dedupePacks } from "./areas/dedupe.js";
 
 export const ru: Messages = {
   ...autoChatPacks["ru"],
   ...chatSlotsPacks["ru"],
+  ...dedupePacks["ru"],
   "common.back": "Назад",
   "common.cancel": "Отмена",
   "common.continue": "Продолжить",
@@ -598,16 +600,10 @@ export const ru: Messages = {
   "pm.itemRule": "Введите имя или id элемента Bitwarden.",
   "pm.readAtUse": "Читается из менеджера каждый раз, когда нужен команде. Здесь не сохраняется.",
   "inbox.title": "Уведомления",
-  "inbox.bellUnread.one": "Уведомления, {count} непрочитанное",
-  "inbox.bellUnread.other": "Уведомления, {count} непрочитанных",
-  "inbox.bellUnread.few": "Уведомления, {count} непрочитанных",
-  "inbox.bellUnread.many": "Уведомления, {count} непрочитанных",
-  "inbox.markAllRead": "Отметить все как прочитанные",
   "inbox.clear": "Очистить",
   "inbox.close": "Закрыть",
   "inbox.today": "Сегодня",
   "inbox.earlier": "Ранее",
-  "inbox.empty": "Уведомлений пока нет.",
   "inbox.new": "Новое",
   "inbox.newReplies": "Новые ответы ниже",
   "tour.label": "Знакомство с Crew",
@@ -631,15 +627,10 @@ export const ru: Messages = {
   "tour.replay": "Пройти тур снова",
   "tour.shortcuts": "Сочетания клавиш",
   "tour.shortcut.settings": "Открыть настройки",
-  "tour.shortcut.notifications": "Показать уведомления",
   "tour.shortcut.help": "Показать сочетания клавиш",
   "tour.shortcut.send": "Отправить сообщение",
   "tour.shortcut.newline": "Новая строка",
   "tour.shortcut.close": "Закрыть панель или диалог",
-  "tour.key.ctrl": "Ctrl",
-  "tour.key.shift": "Shift",
-  "tour.key.enter": "Enter",
-  "tour.key.escape": "Esc",
   "appearance.section": "Оформление",
   "appearance.theme.group": "Тема",
   "appearance.theme.title": "Цвета",

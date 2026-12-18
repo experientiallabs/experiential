@@ -2,10 +2,12 @@ import type { Messages } from "./index.js";
 import { autoChatPacks } from "./areas/auto-chat.js";
 
 import { chatSlotsPacks } from "./areas/chat-slots-packs.js";
+import { dedupePacks } from "./areas/dedupe.js";
 
 export const vi: Messages = {
   ...autoChatPacks["vi"],
   ...chatSlotsPacks["vi"],
+  ...dedupePacks["vi"],
   "common.back": "Quay lại",
   "common.cancel": "Hủy",
   "common.continue": "Tiếp tục",
@@ -578,14 +580,10 @@ export const vi: Messages = {
   "pm.itemRule": "Nhập tên hoặc id của mục Bitwarden.",
   "pm.readAtUse": "Đọc từ trình quản lý mỗi khi lệnh cần. Không bao giờ lưu tại đây.",
   "inbox.title": "Thông báo",
-  "inbox.bellUnread.one": "Thông báo, {count} chưa đọc",
-  "inbox.bellUnread.other": "Thông báo, {count} chưa đọc",
-  "inbox.markAllRead": "Đánh dấu tất cả đã đọc",
   "inbox.clear": "Xóa",
   "inbox.close": "Đóng",
   "inbox.today": "Hôm nay",
   "inbox.earlier": "Trước đó",
-  "inbox.empty": "Chưa có thông báo.",
   "inbox.new": "Mới",
   "inbox.newReplies": "Có trả lời mới bên dưới",
   "tour.label": "Giới thiệu Crew",
@@ -609,15 +607,10 @@ export const vi: Messages = {
   "tour.replay": "Xem lại hướng dẫn",
   "tour.shortcuts": "Phím tắt",
   "tour.shortcut.settings": "Mở cài đặt",
-  "tour.shortcut.notifications": "Hiện thông báo",
   "tour.shortcut.help": "Hiện phím tắt",
   "tour.shortcut.send": "Gửi tin nhắn",
   "tour.shortcut.newline": "Xuống dòng",
   "tour.shortcut.close": "Đóng bảng hoặc hộp thoại",
-  "tour.key.ctrl": "Ctrl",
-  "tour.key.shift": "Shift",
-  "tour.key.enter": "Enter",
-  "tour.key.escape": "Esc",
   "appearance.section": "Giao diện",
   "appearance.theme.group": "Chủ đề",
   "appearance.theme.title": "Màu sắc",

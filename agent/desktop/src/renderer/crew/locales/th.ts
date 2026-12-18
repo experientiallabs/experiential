@@ -2,10 +2,12 @@ import type { Messages } from "./index.js";
 import { autoChatPacks } from "./areas/auto-chat.js";
 
 import { chatSlotsPacks } from "./areas/chat-slots-packs.js";
+import { dedupePacks } from "./areas/dedupe.js";
 
 export const th: Messages = {
   ...autoChatPacks["th"],
   ...chatSlotsPacks["th"],
+  ...dedupePacks["th"],
   "common.back": "ย้อนกลับ",
   "common.cancel": "ยกเลิก",
   "common.continue": "ดำเนินการต่อ",
@@ -578,14 +580,10 @@ export const th: Messages = {
   "pm.itemRule": "ใส่ชื่อหรือ id ของรายการ Bitwarden",
   "pm.readAtUse": "อ่านจากตัวจัดการทุกครั้งที่คำสั่งต้องใช้ ไม่บันทึกไว้ที่นี่",
   "inbox.title": "การแจ้งเตือน",
-  "inbox.bellUnread.one": "การแจ้งเตือน, ยังไม่อ่าน {count}",
-  "inbox.bellUnread.other": "การแจ้งเตือน, ยังไม่อ่าน {count}",
-  "inbox.markAllRead": "ทำเครื่องหมายว่าอ่านทั้งหมด",
   "inbox.clear": "ล้าง",
   "inbox.close": "ปิด",
   "inbox.today": "วันนี้",
   "inbox.earlier": "ก่อนหน้านี้",
-  "inbox.empty": "ยังไม่มีการแจ้งเตือน",
   "inbox.new": "ใหม่",
   "inbox.newReplies": "มีคำตอบใหม่ด้านล่าง",
   "tour.label": "ทัวร์ Crew",
@@ -609,15 +607,10 @@ export const th: Messages = {
   "tour.replay": "เล่นทัวร์อีกครั้ง",
   "tour.shortcuts": "แป้นพิมพ์ลัด",
   "tour.shortcut.settings": "เปิดการตั้งค่า",
-  "tour.shortcut.notifications": "แสดงการแจ้งเตือน",
   "tour.shortcut.help": "แสดงแป้นพิมพ์ลัด",
   "tour.shortcut.send": "ส่งข้อความ",
   "tour.shortcut.newline": "ขึ้นบรรทัดใหม่",
   "tour.shortcut.close": "ปิดแผงหรือกล่องโต้ตอบ",
-  "tour.key.ctrl": "Ctrl",
-  "tour.key.shift": "Shift",
-  "tour.key.enter": "Enter",
-  "tour.key.escape": "Esc",
   "appearance.section": "ลักษณะที่ปรากฏ",
   "appearance.theme.group": "ธีม",
   "appearance.theme.title": "สี",

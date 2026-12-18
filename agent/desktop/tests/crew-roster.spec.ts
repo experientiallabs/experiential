@@ -368,12 +368,26 @@ test("Crew: the command palette finds bots and conversations, and every listed s
         await expect(page.getByRole("dialog", { name: /Settings/ })).toBeVisible(); await page.keyboard.press("Escape");
       },
       find: async () => {
+        // The chat's own find bar, and only one.
         await row(page, "Nova").click();
         await page.keyboard.press("ControlOrMeta+F");
-        const find = page.getByRole("searchbox", { name: "Find in this conversation" });
-        await expect(find).toBeFocused();
+        const find = page.getByRole("search", { name: "Find in this conversation" });
+        await expect(find).toHaveCount(1);
+        await expect(find.getByRole("textbox")).toBeFocused();
         await page.keyboard.press("Escape");
         await expect(find).toHaveCount(0);
+      },
+      "start-fresh": async () => {
+        // Nova's chat has the message the stop check sent.
+        await row(page, "Nova").click();
+        await expect(page.getByText("Take your time")).toBeVisible();
+        await page.keyboard.press("ControlOrMeta+Shift+K");
+        await expect(page.getByRole("separator").filter({ hasText: "Fresh start" })).toBeVisible();
+      },
+      "new-channel": async () => {
+        await page.keyboard.press("ControlOrMeta+Alt+N"); await expect(page.getByRole("dialog", { name: "New channel" })).toBeVisible();
+        await page.keyboard.press("Escape");
+        await expect(page.getByRole("dialog", { name: "New channel" })).toHaveCount(0);
       },
       inbox: async () => {
         await page.keyboard.press("ControlOrMeta+Shift+I");

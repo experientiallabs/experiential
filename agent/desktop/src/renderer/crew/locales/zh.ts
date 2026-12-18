@@ -2,10 +2,12 @@ import type { Messages } from "./index.js";
 import { autoChatPacks } from "./areas/auto-chat.js";
 
 import { chatSlotsPacks } from "./areas/chat-slots-packs.js";
+import { dedupePacks } from "./areas/dedupe.js";
 
 export const zh: Messages = {
   ...autoChatPacks["zh"],
   ...chatSlotsPacks["zh"],
+  ...dedupePacks["zh"],
   "common.back": "返回",
   "common.cancel": "取消",
   "common.continue": "继续",
@@ -577,14 +579,10 @@ export const zh: Messages = {
   "pm.itemRule": "请输入 Bitwarden 项目的名称或 ID。",
   "pm.readAtUse": "每次命令需要时从管理器读取，不会保存在此处。",
   "inbox.title": "通知",
-  "inbox.bellUnread.one": "通知，{count} 条未读",
-  "inbox.bellUnread.other": "通知，{count} 条未读",
-  "inbox.markAllRead": "全部标为已读",
   "inbox.clear": "清除",
   "inbox.close": "关闭",
   "inbox.today": "今天",
   "inbox.earlier": "更早",
-  "inbox.empty": "暂无通知。",
   "inbox.new": "新",
   "inbox.newReplies": "下方有新回复",
   "tour.label": "Crew 导览",
@@ -608,15 +606,10 @@ export const zh: Messages = {
   "tour.replay": "重新观看导览",
   "tour.shortcuts": "键盘快捷键",
   "tour.shortcut.settings": "打开设置",
-  "tour.shortcut.notifications": "显示通知",
   "tour.shortcut.help": "显示键盘快捷键",
   "tour.shortcut.send": "发送消息",
   "tour.shortcut.newline": "换行",
   "tour.shortcut.close": "关闭面板或对话框",
-  "tour.key.ctrl": "Ctrl",
-  "tour.key.shift": "Shift",
-  "tour.key.enter": "Enter",
-  "tour.key.escape": "Esc",
   "appearance.section": "外观",
   "appearance.theme.group": "主题",
   "appearance.theme.title": "颜色",

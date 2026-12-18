@@ -2,10 +2,12 @@ import type { Messages } from "./index.js";
 import { autoChatPacks } from "./areas/auto-chat.js";
 
 import { chatSlotsPacks } from "./areas/chat-slots-packs.js";
+import { dedupePacks } from "./areas/dedupe.js";
 
 export const ko: Messages = {
   ...autoChatPacks["ko"],
   ...chatSlotsPacks["ko"],
+  ...dedupePacks["ko"],
   "common.back": "뒤로",
   "common.cancel": "취소",
   "common.continue": "계속",
@@ -577,14 +579,10 @@ export const ko: Messages = {
   "pm.itemRule": "Bitwarden 항목의 이름 또는 ID를 입력하세요.",
   "pm.readAtUse": "명령에 필요할 때마다 관리자에서 읽습니다. 여기에는 저장되지 않습니다.",
   "inbox.title": "알림",
-  "inbox.bellUnread.one": "알림, 읽지 않음 {count}개",
-  "inbox.bellUnread.other": "알림, 읽지 않음 {count}개",
-  "inbox.markAllRead": "모두 읽음으로 표시",
   "inbox.clear": "지우기",
   "inbox.close": "닫기",
   "inbox.today": "오늘",
   "inbox.earlier": "이전",
-  "inbox.empty": "아직 알림이 없습니다.",
   "inbox.new": "새 알림",
   "inbox.newReplies": "아래에 새 답글이 있습니다",
   "tour.label": "Crew 둘러보기",
@@ -608,15 +606,10 @@ export const ko: Messages = {
   "tour.replay": "투어 다시 보기",
   "tour.shortcuts": "키보드 단축키",
   "tour.shortcut.settings": "설정 열기",
-  "tour.shortcut.notifications": "알림 보기",
   "tour.shortcut.help": "키보드 단축키 보기",
   "tour.shortcut.send": "메시지 보내기",
   "tour.shortcut.newline": "줄 바꿈",
   "tour.shortcut.close": "패널 또는 대화 상자 닫기",
-  "tour.key.ctrl": "Ctrl",
-  "tour.key.shift": "Shift",
-  "tour.key.enter": "Enter",
-  "tour.key.escape": "Esc",
   "appearance.section": "모양",
   "appearance.theme.group": "테마",
   "appearance.theme.title": "색상",

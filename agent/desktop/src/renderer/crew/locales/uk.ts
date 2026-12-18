@@ -2,10 +2,12 @@ import type { Messages } from "./index.js";
 import { autoChatPacks } from "./areas/auto-chat.js";
 
 import { chatSlotsPacks } from "./areas/chat-slots-packs.js";
+import { dedupePacks } from "./areas/dedupe.js";
 
 export const uk: Messages = {
   ...autoChatPacks["uk"],
   ...chatSlotsPacks["uk"],
+  ...dedupePacks["uk"],
   "common.back": "Назад",
   "common.cancel": "Скасувати",
   "common.continue": "Продовжити",
@@ -598,16 +600,10 @@ export const uk: Messages = {
   "pm.itemRule": "Введіть назву або id елемента Bitwarden.",
   "pm.readAtUse": "Читається з менеджера щоразу, коли потрібен команді. Тут не зберігається.",
   "inbox.title": "Сповіщення",
-  "inbox.bellUnread.one": "Сповіщення, {count} непрочитане",
-  "inbox.bellUnread.other": "Сповіщення, {count} непрочитані",
-  "inbox.bellUnread.few": "Сповіщення, {count} непрочитані",
-  "inbox.bellUnread.many": "Сповіщення, {count} непрочитаних",
-  "inbox.markAllRead": "Позначити всі прочитаними",
   "inbox.clear": "Очистити",
   "inbox.close": "Закрити",
   "inbox.today": "Сьогодні",
   "inbox.earlier": "Раніше",
-  "inbox.empty": "Сповіщень поки немає.",
   "inbox.new": "Нове",
   "inbox.newReplies": "Нові відповіді нижче",
   "tour.label": "Знайомство з Crew",
@@ -631,15 +627,10 @@ export const uk: Messages = {
   "tour.replay": "Пройти тур знову",
   "tour.shortcuts": "Комбінації клавіш",
   "tour.shortcut.settings": "Відкрити налаштування",
-  "tour.shortcut.notifications": "Показати сповіщення",
   "tour.shortcut.help": "Показати комбінації клавіш",
   "tour.shortcut.send": "Надіслати повідомлення",
   "tour.shortcut.newline": "Новий рядок",
   "tour.shortcut.close": "Закрити панель або діалог",
-  "tour.key.ctrl": "Ctrl",
-  "tour.key.shift": "Shift",
-  "tour.key.enter": "Enter",
-  "tour.key.escape": "Esc",
   "appearance.section": "Вигляд",
   "appearance.theme.group": "Тема",
   "appearance.theme.title": "Кольори",

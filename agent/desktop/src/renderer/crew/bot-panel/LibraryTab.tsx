@@ -17,7 +17,8 @@ export function LibraryTab({ bot, conversation, connectors, files, canRun, launc
   const [all, setAll] = useState(false);
   const shown = !files ? [] : all ? files : files.slice(0, SHOWN);
   return <div className="crew-bp-stack">
-    {!files ? <section aria-label="Files">{children}</section> : <section aria-label="Files">
+    <section aria-label="Files">
+      {!files ? children : <>
       <h3>Files</h3>
       {files.length ? <>
         {shown.map((file) => <button type="button" className="file-item" key={file.path} title={file.path} onClick={() => openFile(file.path)}>
@@ -25,7 +26,8 @@ export function LibraryTab({ bot, conversation, connectors, files, canRun, launc
         {files.length > SHOWN && <button type="button" className="crew-bp-toggle" aria-expanded={all} onClick={() => setAll((value) => !value)}>
           {all ? "Show fewer" : `Show all (${files.length})`}</button>}
       </> : <p className="crew-bp-empty">Files {bot.name} makes show up here.</p>}
-    </section>}
+      </>}
+    </section>
     <Skills conversationId={bot.conversationId} canRun={canRun} launch={launch} />
     <Connectors bot={bot} conversation={conversation} rows={connectors} changed={changed} />
   </div>;

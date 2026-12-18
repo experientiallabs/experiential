@@ -3,6 +3,7 @@ import type { CrewBot, CrewChannel } from "../../../../shared.js";
 import type { FilesApi, FilesBotExtension, FilesEntry, FilesLibraryGroup, FilesRootKey } from "../../../../main/crew-features/files-types.js";
 import type { CrewView } from "../../slots/types.js";
 import { crewFeature, extensionOf, useCrewFeatureEvent } from "../../view.js";
+import { useT } from "../../locales/use-locale.js";
 import { baseName, NOT_SHARED_HINT, rowMeta } from "./format.js";
 import { WorkingFolder } from "./WorkingFolder.js";
 import { filesPage } from "./state.js";
@@ -26,6 +27,7 @@ function Group({ group, single, open }: { group: FilesLibraryGroup; single: bool
 
 /** A bot's Library (its folder, and what it changed in channels and team files) or a channel's files, in the profile panel. */
 export function Library({ bot, channel, view }: { bot?: CrewBot; channel?: CrewChannel; view: CrewView }) {
+  const t = useT();
   const [groups, setGroups] = useState<FilesLibraryGroup[] | null>(null);
   const [problem, setProblem] = useState<string | null>(null);
   const root: FilesRootKey | null = bot ? `bot:${bot.id}` : channel ? `channel:${channel.id}` : null;
@@ -50,7 +52,7 @@ export function Library({ bot, channel, view }: { bot?: CrewBot; channel?: CrewC
         .then(() => view.refresh()).catch((error: Error) => view.report(error.message))} />
     </label>}
     <div className="files-lib-head">
-      <h3>Files</h3>
+      <h3>{t("crew.profile.files")}</h3>
       {root && <button type="button" className="files-link" onClick={() => filesPage.open(root)}>Open in Files</button>}
     </div>
     {problem ? <p role="alert" className="files-meta">{problem}</p>

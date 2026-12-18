@@ -2,10 +2,12 @@ import type { Messages } from "./index.js";
 import { autoChatPacks } from "./areas/auto-chat.js";
 
 import { chatSlotsPacks } from "./areas/chat-slots-packs.js";
+import { dedupePacks } from "./areas/dedupe.js";
 
 export const es: Messages = {
   ...autoChatPacks["es"],
   ...chatSlotsPacks["es"],
+  ...dedupePacks["es"],
   "common.back": "Atrás",
   "common.cancel": "Cancelar",
   "common.continue": "Continuar",
@@ -578,14 +580,10 @@ export const es: Messages = {
   "pm.itemRule": "Escribe el nombre o el id del elemento de Bitwarden.",
   "pm.readAtUse": "Se lee del gestor cada vez que un comando lo necesita. Nunca se guarda aquí.",
   "inbox.title": "Notificaciones",
-  "inbox.bellUnread.one": "Notificaciones, {count} sin leer",
-  "inbox.bellUnread.other": "Notificaciones, {count} sin leer",
-  "inbox.markAllRead": "Marcar todo como leído",
   "inbox.clear": "Borrar",
   "inbox.close": "Cerrar",
   "inbox.today": "Hoy",
   "inbox.earlier": "Antes",
-  "inbox.empty": "Aún no hay notificaciones.",
   "inbox.new": "Nuevo",
   "inbox.newReplies": "Nuevas respuestas abajo",
   "tour.label": "Recorrido por Crew",
@@ -609,15 +607,10 @@ export const es: Messages = {
   "tour.replay": "Repetir el recorrido",
   "tour.shortcuts": "Atajos de teclado",
   "tour.shortcut.settings": "Abrir configuración",
-  "tour.shortcut.notifications": "Mostrar notificaciones",
   "tour.shortcut.help": "Mostrar atajos de teclado",
   "tour.shortcut.send": "Enviar un mensaje",
   "tour.shortcut.newline": "Nueva línea",
   "tour.shortcut.close": "Cerrar un panel o diálogo",
-  "tour.key.ctrl": "Ctrl",
-  "tour.key.shift": "Shift",
-  "tour.key.enter": "Enter",
-  "tour.key.escape": "Esc",
   "appearance.section": "Apariencia",
   "appearance.theme.group": "Tema",
   "appearance.theme.title": "Colores",

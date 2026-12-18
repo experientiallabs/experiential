@@ -25,7 +25,7 @@ const bots = (page: Page, names: string[]) => page.evaluate(async (list) => {
   return ids;
 }, names);
 
-test("Crew inbox: the drawer opens on its shortcut, a row opens its chat, and a New divider marks the first unseen reply", async ({}, testInfo) => {
+test("Crew inbox: notifications open in the Inbox on its shortcut, a row opens its chat, and a New divider marks the first unseen reply", async ({}, testInfo) => {
   const root = await mkdtemp(join(tmpdir(), "exp-desktop-crew-inbox-"));
   const gateway = await startFakeGateway([], MODELS);
   let app: ElectronApplication | undefined;
@@ -59,21 +59,23 @@ test("Crew inbox: the drawer opens on its shortcut, a row opens its chat, and a 
     await page.evaluate((id) => window.desktop.crew.send({ kind: "bot", id }, "Third"), ada!);
     await expect(page.getByText("Unseen reply two.")).toHaveCount(0);
     await expect.poll(() => page.evaluate(() => window.desktop.crew.invoke("shell", "feed").then((feed) => (feed as unknown[]).length)), { timeout: 30_000 }).toBe(3);
-    await expect(page.getByRole("button", { name: "Notifications, 2 unread", exact: true })).toBeVisible();
+    // The sidebar's Inbox row is the one way in: its notifications are counted there.
+    await expect(sidebar.getByRole("button", { name: "Inbox, 2 unread", exact: true })).toBeVisible();
 
-    // Cmd/Ctrl+Shift+Y opens the drawer; Escape closes it.
-    await page.keyboard.press("ControlOrMeta+Shift+Y");
-    const drawer = page.getByRole("dialog", { name: "Notifications" });
-    await expect(drawer).toBeVisible();
-    await expect(drawer.getByRole("region", { name: "Today" }).getByRole("button")).toHaveCount(3);
+    // Cmd/Ctrl+Shift+I opens the Inbox; its Notifications list the feed. The same keys close it.
+    await page.keyboard.press("ControlOrMeta+Shift+I");
+    const inbox = page.getByRole("complementary", { name: "Inbox" });
+    const notices = inbox.getByRole("region", { name: "Notifications" });
+    await expect(notices).toBeVisible();
+    await expect(notices.getByRole("region", { name: "Today" }).getByRole("button")).toHaveCount(3);
     // The reply the person saw is already read; the two others are not.
-    await expect(drawer.locator(".inbox-row[data-unread]")).toHaveCount(2);
-    await page.screenshot({ path: testInfo.outputPath("inbox-drawer.png") });
-    await page.keyboard.press("Escape");
-    await expect(drawer).toHaveCount(0);
-    await page.keyboard.press("ControlOrMeta+Shift+Y");
-    await drawer.getByRole("button", { name: /Unseen reply one/ }).click();
-    await expect(drawer).toHaveCount(0);
+    await expect(notices.locator("[data-unread]")).toHaveCount(2);
+    await page.screenshot({ path: testInfo.outputPath("inbox-notifications.png") });
+    await page.keyboard.press("ControlOrMeta+Shift+I");
+    await expect(inbox).toHaveCount(0);
+    await page.keyboard.press("ControlOrMeta+Shift+I");
+    await notices.getByRole("button", { name: /Unseen reply one/ }).click();
+    await expect(inbox).toHaveCount(0);
 
     // Ada opens; "New" sits above the first unseen reply, below the one already seen.
     const divider = page.getByRole("separator", { name: "New replies below" });
@@ -137,7 +139,7 @@ test("Crew inbox: the guided tour runs once, the first chat shows one hint, and 
     // Cmd/Ctrl+/ shows the shortcuts.
     await page.keyboard.press("ControlOrMeta+/");
     const sheet = page.getByRole("dialog", { name: "Keyboard shortcuts" });
-    await expect(sheet).toContainText("Show notifications");
+    await expect(sheet).toContainText("Show or hide the inbox");
     await page.screenshot({ path: testInfo.outputPath("inbox-shortcuts.png") });
     await page.keyboard.press("Escape");
     await expect(sheet).toHaveCount(0);

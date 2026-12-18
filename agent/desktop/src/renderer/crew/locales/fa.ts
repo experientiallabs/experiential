@@ -2,10 +2,12 @@ import type { Messages } from "./index.js";
 import { autoChatPacks } from "./areas/auto-chat.js";
 
 import { chatSlotsPacks } from "./areas/chat-slots-packs.js";
+import { dedupePacks } from "./areas/dedupe.js";
 
 export const fa: Messages = {
   ...autoChatPacks["fa"],
   ...chatSlotsPacks["fa"],
+  ...dedupePacks["fa"],
   "common.back": "بازگشت",
   "common.cancel": "لغو",
   "common.continue": "ادامه",
@@ -577,14 +579,10 @@ export const fa: Messages = {
   "pm.itemRule": "نام یا id مورد Bitwarden را وارد کنید.",
   "pm.readAtUse": "هر بار که فرمانی به آن نیاز دارد از مدیر گذرواژه خوانده می‌شود. هرگز اینجا ذخیره نمی‌شود.",
   "inbox.title": "اعلان‌ها",
-  "inbox.bellUnread.one": "اعلان‌ها، {count} خوانده‌نشده",
-  "inbox.bellUnread.other": "اعلان‌ها، {count} خوانده‌نشده",
-  "inbox.markAllRead": "علامت‌گذاری همه به‌عنوان خوانده‌شده",
   "inbox.clear": "پاک کردن",
   "inbox.close": "بستن",
   "inbox.today": "امروز",
   "inbox.earlier": "قبل‌تر",
-  "inbox.empty": "هنوز اعلانی نیست.",
   "inbox.new": "جدید",
   "inbox.newReplies": "پاسخ‌های جدید در پایین",
   "tour.label": "گشتی در Crew",
@@ -608,15 +606,10 @@ export const fa: Messages = {
   "tour.replay": "پخش دوباره گشت",
   "tour.shortcuts": "میان‌برهای صفحه‌کلید",
   "tour.shortcut.settings": "باز کردن تنظیمات",
-  "tour.shortcut.notifications": "نمایش اعلان‌ها",
   "tour.shortcut.help": "نمایش میان‌برهای صفحه‌کلید",
   "tour.shortcut.send": "فرستادن پیام",
   "tour.shortcut.newline": "خط جدید",
   "tour.shortcut.close": "بستن پنل یا پنجره گفتگو",
-  "tour.key.ctrl": "Ctrl",
-  "tour.key.shift": "Shift",
-  "tour.key.enter": "Enter",
-  "tour.key.escape": "Esc",
   "appearance.section": "ظاهر",
   "appearance.theme.group": "پوسته",
   "appearance.theme.title": "رنگ‌ها",

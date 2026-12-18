@@ -2,10 +2,12 @@ import type { Messages } from "./index.js";
 import { autoChatPacks } from "./areas/auto-chat.js";
 
 import { chatSlotsPacks } from "./areas/chat-slots-packs.js";
+import { dedupePacks } from "./areas/dedupe.js";
 
 export const hi: Messages = {
   ...autoChatPacks["hi"],
   ...chatSlotsPacks["hi"],
+  ...dedupePacks["hi"],
   "common.back": "वापस",
   "common.cancel": "रद्द करें",
   "common.continue": "जारी रखें",
@@ -577,14 +579,10 @@ export const hi: Messages = {
   "pm.itemRule": "Bitwarden आइटम का नाम या id डालें।",
   "pm.readAtUse": "हर बार जब किसी कमांड को ज़रूरत हो, मैनेजर से पढ़ा जाता है। यहाँ कभी सहेजा नहीं जाता।",
   "inbox.title": "सूचनाएँ",
-  "inbox.bellUnread.one": "सूचनाएँ, {count} अपठित",
-  "inbox.bellUnread.other": "सूचनाएँ, {count} अपठित",
-  "inbox.markAllRead": "सभी को पढ़ा हुआ मार्क करें",
   "inbox.clear": "साफ़ करें",
   "inbox.close": "बंद करें",
   "inbox.today": "आज",
   "inbox.earlier": "पहले",
-  "inbox.empty": "अभी कोई सूचना नहीं।",
   "inbox.new": "नया",
   "inbox.newReplies": "नीचे नए जवाब",
   "tour.label": "Crew का टूर",
@@ -608,15 +606,10 @@ export const hi: Messages = {
   "tour.replay": "टूर फिर से चलाएँ",
   "tour.shortcuts": "कीबोर्ड शॉर्टकट",
   "tour.shortcut.settings": "सेटिंग्स खोलें",
-  "tour.shortcut.notifications": "सूचनाएँ दिखाएँ",
   "tour.shortcut.help": "कीबोर्ड शॉर्टकट दिखाएँ",
   "tour.shortcut.send": "संदेश भेजें",
   "tour.shortcut.newline": "नई लाइन",
   "tour.shortcut.close": "पैनल या डायलॉग बंद करें",
-  "tour.key.ctrl": "Ctrl",
-  "tour.key.shift": "Shift",
-  "tour.key.enter": "Enter",
-  "tour.key.escape": "Esc",
   "appearance.section": "रूप-रंग",
   "appearance.theme.group": "थीम",
   "appearance.theme.title": "रंग",

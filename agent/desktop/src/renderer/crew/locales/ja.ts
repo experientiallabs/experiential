@@ -2,10 +2,12 @@ import type { Messages } from "./index.js";
 import { autoChatPacks } from "./areas/auto-chat.js";
 
 import { chatSlotsPacks } from "./areas/chat-slots-packs.js";
+import { dedupePacks } from "./areas/dedupe.js";
 
 export const ja: Messages = {
   ...autoChatPacks["ja"],
   ...chatSlotsPacks["ja"],
+  ...dedupePacks["ja"],
   "common.back": "戻る",
   "common.cancel": "キャンセル",
   "common.continue": "続ける",
@@ -577,14 +579,10 @@ export const ja: Messages = {
   "pm.itemRule": "Bitwarden アイテムの名前または ID を入力してください。",
   "pm.readAtUse": "コマンドが必要とするたびにマネージャーから読み取ります。ここには保存されません。",
   "inbox.title": "通知",
-  "inbox.bellUnread.one": "通知、未読 {count} 件",
-  "inbox.bellUnread.other": "通知、未読 {count} 件",
-  "inbox.markAllRead": "すべて既読にする",
   "inbox.clear": "クリア",
   "inbox.close": "閉じる",
   "inbox.today": "今日",
   "inbox.earlier": "それ以前",
-  "inbox.empty": "通知はまだありません。",
   "inbox.new": "新着",
   "inbox.newReplies": "新しい返信があります",
   "tour.label": "Crew のツアー",
@@ -608,15 +606,10 @@ export const ja: Messages = {
   "tour.replay": "ツアーをもう一度見る",
   "tour.shortcuts": "キーボードショートカット",
   "tour.shortcut.settings": "設定を開く",
-  "tour.shortcut.notifications": "通知を表示",
   "tour.shortcut.help": "キーボードショートカットを表示",
   "tour.shortcut.send": "メッセージを送信",
   "tour.shortcut.newline": "改行",
   "tour.shortcut.close": "パネルやダイアログを閉じる",
-  "tour.key.ctrl": "Ctrl",
-  "tour.key.shift": "Shift",
-  "tour.key.enter": "Enter",
-  "tour.key.escape": "Esc",
   "appearance.section": "外観",
   "appearance.theme.group": "テーマ",
   "appearance.theme.title": "カラー",
