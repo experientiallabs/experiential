@@ -1,0 +1,107 @@
+import { randomUUID } from "node:crypto";
+import { mkdtemp, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import type { Conversation, CrewBot } from "../../shared.js";
+import type { ComputerOverview } from "../crew/computer/api.js";
+import { memoryPlatform } from "../crew/computer/platform.js";
+import type { LocalSandboxes } from "../crew/computer/sandbox.js";
+import { StubComputerDriver } from "../crew/computer/stub-driver.js";
+import { CrewRosterStore, type CrewHost, type CrewRunPlan } from "../crew.js";
+import { createComputerFeature, placeOf, STOP_SHORTCUT } from "./computer.js";
+import { CrewFeatureHost } from "./host.js";
+
+let root: string;
+let roster: CrewRosterStore;
+let handlers: Map<string, (...args: unknown[]) => unknown>;
+const conversations = new Map<string, Conversation>();
+beforeEach(async () => {
+  root = await mkdtemp(join(tmpdir(), "crew-computer-"));
+  handlers = new Map();
+  const host: CrewHost = {
+    store: {
+      newConversation: async () => {
+        const conversation: Conversation = { id: randomUUID(), title: "New conversation", workspace: root, updatedAt: 0, runs: [], connectors: [] };
+        conversations.set(conversation.id, conversation);
+        return conversation;
+      },
+      get: (id) => conversations.get(id)!, save: async () => {}, setConnectors: async (id) => conversations.get(id)!,
+    },
+    send: async (id) => conversations.get(id)!, deleteConversation: async (id) => { conversations.delete(id); },
+    connectedAccounts: async () => [], confirm: async () => true,
+  };
+  roster = new CrewRosterStore(join(root, "crew"), host);
+  await roster.load();
+});
+afterEach(async () => { await rm(root, { recursive: true, force: true }); });
+
+async function start(granted = true) {
+  const platform = memoryPlatform(new StubComputerDriver(granted));
+  const sandboxes = { status: vi.fn(async () => ({ state: "missing" })), remove: vi.fn() } as unknown as LocalSandboxes;
+  const feature = createComputerFeature({ platform: async () => platform, sandboxes, settleMs: 0 });
+  const send = vi.fn(async () => conversations.values().next().value!);
+  const stop = vi.fn(async () => {});
+  const app = new CrewFeatureHost([feature], {
+    root: join(root, "crew"), roster, emit: () => {}, listen: () => {}, handle: (channel, action) => { handlers.set(channel, action); }, send, stop,
+  });
+  await app.start();
+  const call = (name: string, ...args: unknown[]) => handlers.get(`desktop:crew-computer:${name}`)!(...args);
+  const bot = await roster.saveBot(null, { name: "Nova", role: "Engineer", personality: "", model: "m", color: "green" });
+  const plan = (speaker: CrewBot): CrewRunPlan => ({ chat: { kind: "bot", id: speaker.id }, conversationId: speaker.conversationId, prompt: "", speaker, teammates: [] });
+  const names = async () => ((await app.extend(plan(roster.roster().bots.find((entry) => entry.id === bot.id)!))).tools ?? []).flatMap((session) => session.tools.map((tool) => tool.name));
+  return { app, platform, call, bot, names, send, stop, plan };
+}
+
+it("offers nothing until the user lets a bot use the Mac and turns computer use on", async () => {
+  const { call, bot, names, platform } = await start();
+  expect(await names()).toEqual([]);
+  await call("setPlace", bot.id, "mac");
+  expect(placeOf(roster.roster().bots[0])).toBe("mac");
+  expect(await names()).toEqual([]);
+  expect(platform.shortcuts.has(STOP_SHORTCUT)).toBe(false);
+  const overview = await call("setSettings", { enabled: true }) as ComputerOverview;
+  expect(overview).toMatchObject({ settings: { enabled: true }, shortcut: { accelerator: STOP_SHORTCUT, registered: true }, driver: "stub", permissions: { screen: "granted", accessibility: true } });
+  expect(platform.shortcuts.has(STOP_SHORTCUT)).toBe(true);
+  expect(await names()).toContain("computer_click");
+  expect(await names()).toContain("computer_view_frame");
+  await call("setPlace", bot.id, "sandbox");
+  expect(await names()).toEqual(["sandbox_exec", "computer_view_frame"]);
+  await call("setPlace", bot.id, "off");
+  expect(roster.roster().bots[0]!.extensions.computer).toBeUndefined();
+  await expect(call("setPlace", bot.id, "cloud")).rejects.toThrow(/Choose where/);
+  await expect(call("setSettings", { enabled: "yes" })).rejects.toThrow(/Invalid settings/);
+  await call("setSettings", { enabled: false });
+  expect(platform.shortcuts.has(STOP_SHORTCUT)).toBe(false);
+});
+
+it("the stop shortcut stops the runs that use the screen", async () => {
+  const { call, bot, platform, stop, app, plan } = await start();
+  await call("setSettings", { enabled: true });
+  await call("setPlace", bot.id, "mac");
+  const tools = (await app.extend(plan(roster.roster().bots[0]!))).tools!;
+  const waiting = tools[0]!.call("computer_wait", { seconds: 20 }, new AbortController().signal, async () => true);
+  await new Promise((resolve) => setTimeout(resolve, 20));
+  platform.shortcuts.get(STOP_SHORTCUT)!();
+  await expect(waiting).rejects.toThrow(/Computer use stopped/);
+  expect(stop).toHaveBeenCalledWith(bot.conversationId);
+});
+
+it("point and ask sends the question with the captured picture's id; previews skip unchanged pictures", async () => {
+  const { call, bot, send } = await start();
+  const capture = await call("pointCapture", bot.conversationId) as { id: string; dataUrl: string };
+  expect(capture.dataUrl).toMatch(/^data:image\/png;base64,/);
+  await call("ask", { kind: "bot", id: bot.id }, capture.id, { x: 10, y: 20, width: 100, height: 50 }, "What is this button?");
+  expect(send).toHaveBeenCalledWith({ kind: "bot", id: bot.id }, expect.stringContaining(`What is this button?\n\n(I pointed at the area from 10,20 to 110,70 of picture ${capture.id}`));
+  await expect(call("ask", { kind: "bot", id: bot.id }, "f-nope", null, "?")).rejects.toThrow(/Capture the screen again/);
+  const first = await call("preview", null) as { hash: string };
+  expect(await call("preview", first.hash)).toBeNull();
+  expect(await call("frames", bot.conversationId)).toHaveLength(1);
+  await expect(call("frames", "not-a-chat")).rejects.toThrow(/no longer exists/);
+});
+
+it("fails closed without Screen Recording", async () => {
+  const { call, bot } = await start(false);
+  await expect(call("preview", null)).rejects.toThrow(/Allow Screen Recording/);
+  await expect(call("pointCapture", bot.conversationId)).rejects.toThrow(/Allow Screen Recording/);
+});

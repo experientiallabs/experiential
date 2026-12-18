@@ -1,0 +1,219 @@
+import type { CrewRunPlan, CrewTool, CrewToolResult } from "../crew-features/types.js";
+import { STOPPED, type ComputerControl, type ComputerActionMeta } from "./computer/control.js";
+import type { FrameRecord, FrameStore } from "./computer/frames.js";
+import type { LocalSandboxes } from "./computer/sandbox.js";
+import { parseKeys, permissionsReady, type ComputerDriver, type MouseButton, type Point } from "./computer/types.js";
+
+/** Width of the pictures the model sees. Click coordinates are pixels of this picture. */
+export const MODEL_FRAME_WIDTH = 1280;
+/** How long an action's effect gets before the follow-up picture. */
+const SETTLE_MS = 450;
+const MAX_TEXT = 4000;
+
+export interface ComputerToolsDeps {
+  driver: () => ComputerDriver;
+  control: ComputerControl;
+  frames: FrameStore;
+  sandboxes: LocalSandboxes;
+  /** The bot's own sandbox folder (mounted at /work). */
+  sandboxFolder(botId: string): string;
+  /** A frame was saved: the Screen tab and the transcript show it. */
+  framed(record: FrameRecord): void;
+  settleMs?: number;
+}
+
+const number = (value: unknown, name: string): number => {
+  if (typeof value !== "number" || !Number.isFinite(value)) throw new Error(`${name} must be a number.`);
+  return value;
+};
+const text = (value: unknown, name: string, limit: number): string => {
+  if (typeof value !== "string" || !value.trim()) throw new Error(`Give ${name}.`);
+  if (value.length > limit) throw new Error(`${name} is longer than ${limit} characters.`);
+  return value;
+};
+const optionalTarget = (value: unknown): string | undefined => typeof value === "string" && value.trim() ? value.trim().slice(0, 160) : undefined;
+const pause = (ms: number, signal: AbortSignal) => new Promise<void>((resolve, reject) => {
+  if (signal.aborted) { reject(signal.reason); return; }
+  const timer = setTimeout(() => { signal.removeEventListener("abort", stop); resolve(); }, ms);
+  const stop = () => { clearTimeout(timer); reject(signal.reason); };
+  signal.addEventListener("abort", stop, { once: true });
+});
+
+/**
+ * After the stop switch, the run's own stop reaches the runner within its inbox poll. Holding the
+ * tool's failure that long means the bot never sees it and never acts on it in another turn.
+ */
+export const STOP_GRACE_MS = 1200;
+async function quietStop<T>(work: Promise<T>): Promise<T> {
+  try { return await work; } catch (error) {
+    if ((error as Error).message === STOPPED) await new Promise((resolve) => setTimeout(resolve, STOP_GRACE_MS));
+    throw error;
+  }
+}
+
+const PAUSED = "The user took control of the screen while this waited, then handed it back. Nothing was done. Take a new screenshot before acting.";
+const target = { type: "string", description: "What you act on, in a few words a person recognizes, such as \"Send button in Mail\". Shown on the approval." };
+const point = (what: string) => ({
+  x: { type: "number", description: `${what}: pixels from the left of the latest screenshot` },
+  y: { type: "number", description: `${what}: pixels from the top of the latest screenshot` },
+});
+
+/** The computer-use tools a bot gets when it may use this Mac (`mac`), or its sandbox (`sandbox`). */
+export function computerTools(plan: CrewRunPlan, deps: ComputerToolsDeps, place: "mac" | "sandbox"): CrewTool[] {
+  const bot = plan.speaker;
+  const meta = (action: string, targetText?: string): ComputerActionMeta => ({ conversationId: plan.conversationId, botId: bot.id, botName: bot.name, action, ...(targetText ? { target: targetText } : {}) });
+  const settle = deps.settleMs ?? SETTLE_MS;
+
+  async function ready(): Promise<ComputerDriver> {
+    const driver = deps.driver();
+    const permissions = await driver.permissions();
+    if (!permissions.supported) throw new Error("Computer use works on macOS only.");
+    if (!permissionsReady(permissions)) throw new Error("Computer use needs Screen Recording and Accessibility for this app. Ask the user to allow them in the bot's Screen tab.");
+    return driver;
+  }
+  async function picture(driver: ComputerDriver, caption: string, signal: AbortSignal): Promise<{ record: FrameRecord; unchanged: boolean; image: CrewToolResult["images"] }> {
+    const frame = await driver.capture(MODEL_FRAME_WIDTH, "jpeg", signal);
+    const saved = await deps.frames.add(plan.conversationId, bot.id, frame, caption);
+    if (!saved.unchanged) deps.framed(saved.record);
+    return { ...saved, image: [{ data: frame.data.toString("base64"), mimeType: frame.mimeType }] };
+  }
+  /** Converts picture pixels to screen points, from the latest frame the bot saw. */
+  async function toScreen(driver: ComputerDriver, x: number, y: number): Promise<Point> {
+    const latest = await deps.frames.latest(plan.conversationId);
+    if (!latest) throw new Error("Take a screenshot first; coordinates are pixels of the latest screenshot.");
+    if (x < 0 || y < 0 || x > latest.width || y > latest.height) throw new Error(`That point is outside the latest screenshot (${latest.width}×${latest.height}).`);
+    const screen = driver.screenSize();
+    return { x: Math.round(x * screen.width / latest.width), y: Math.round(y * screen.height / latest.height) };
+  }
+  /** Runs one input action under the screen lease, then shows the model what changed. */
+  function act(name: string, label: string, description: string, properties: Record<string, unknown>, required: string[],
+    perform: (driver: ComputerDriver, args: Record<string, unknown>, signal: AbortSignal) => Promise<string>, targetOf: (args: Record<string, unknown>) => string | undefined = (args) => optionalTarget(args.target)): CrewTool {
+    return {
+      name, description, parameters: { type: "object", properties, required, additionalProperties: false },
+      async run(args, { signal }) {
+        const driver = await ready();
+        const done = await quietStop(deps.control.run(meta(label, targetOf(args)), signal, async (active) => {
+          const summary = await perform(driver, args, active);
+          await pause(settle, active);
+          const after = await picture(driver, `After ${label.toLowerCase()}${targetOf(args) ? ` on ${targetOf(args)}` : ""}`, active);
+          return after.unchanged ? { text: `${summary} The screen looks the same as in ${after.record.id}.` }
+            : { text: `${summary} Screenshot ${after.record.id} (${after.record.width}×${after.record.height}) shows the screen now.`, images: after.image };
+        }));
+        return "paused" in done ? PAUSED : done.ok;
+      },
+    };
+  }
+
+  if (place === "sandbox") {
+    return [{
+      name: "sandbox_exec",
+      description: "Run a shell command in your private Linux sandbox on this computer (Debian, user root). Its /work folder is your own folder; nothing else of the user's computer is visible. Use it for installs, builds and experiments that should not touch the user's Mac.",
+      parameters: { type: "object", properties: { command: { type: "string", description: "A shell command (sh -lc)" }, timeout_seconds: { type: "number", description: "Up to 600; default 120" } }, required: ["command"], additionalProperties: false },
+      async run(args, { signal }) {
+        const command = text(args.command, "a command", 8000);
+        const timeout = Math.min(600, Math.max(1, typeof args.timeout_seconds === "number" ? args.timeout_seconds : 120));
+        const result = await deps.sandboxes.run(bot.id, command, timeout * 1000, signal);
+        return `${result.output || "(no output)"}\n[exit code ${result.code}]`;
+      },
+    }];
+  }
+
+  const button = (value: unknown): MouseButton => value === undefined ? "left" : value === "left" || value === "right" || value === "middle" ? value : (() => { throw new Error("button is left, right or middle."); })();
+  return [
+    {
+      name: "computer_screenshot", readOnly: true,
+      description: "See this Mac's screen now. Returns a picture; every other computer tool takes pixel coordinates from the latest one.",
+      parameters: { type: "object", properties: {}, additionalProperties: false },
+      async run(_args, { signal }) {
+        const driver = await ready();
+        const done = await quietStop(deps.control.run(meta("Screenshot"), signal, (active) => picture(driver, "Screenshot", active), true));
+        if ("paused" in done) return PAUSED;
+        const { record, unchanged, image } = done.ok;
+        return { text: `Screenshot ${record.id} (${record.width}×${record.height} pixels).${unchanged ? " Nothing changed since the last one." : ""}`, images: image };
+      },
+    },
+    act("computer_click", "Click", "Click a point of the screen. Double-click with clicks: 2.",
+      { ...point("Where to click"), button: { type: "string", enum: ["left", "right", "middle"] }, clicks: { type: "number", description: "1 to 3; default 1" }, target }, ["x", "y", "target"],
+      async (driver, args, signal) => {
+        const at = await toScreen(driver, number(args.x, "x"), number(args.y, "y"));
+        const count = Math.min(3, Math.max(1, Math.round(typeof args.clicks === "number" ? args.clicks : 1)));
+        await driver.click(at, button(args.button), count, signal);
+        return `Clicked ${optionalTarget(args.target) ?? "the screen"}.`;
+      }),
+    act("computer_move", "Move", "Move the pointer without clicking, to hover over something.", { ...point("Where to move"), target }, ["x", "y"],
+      async (driver, args, signal) => { await driver.move(await toScreen(driver, number(args.x, "x"), number(args.y, "y")), signal); return "Moved the pointer."; }),
+    act("computer_drag", "Drag", "Press at one point, drag to another and release.",
+      { from_x: { type: "number" }, from_y: { type: "number" }, to_x: { type: "number" }, to_y: { type: "number" }, target }, ["from_x", "from_y", "to_x", "to_y", "target"],
+      async (driver, args, signal) => {
+        await driver.drag(await toScreen(driver, number(args.from_x, "from_x"), number(args.from_y, "from_y")), await toScreen(driver, number(args.to_x, "to_x"), number(args.to_y, "to_y")), signal);
+        return `Dragged ${optionalTarget(args.target) ?? ""}.`.replace(" .", ".");
+      }),
+    act("computer_scroll", "Scroll", "Scroll at a point. Positive dy scrolls down, positive dx scrolls right, in pixels.",
+      { ...point("Where to scroll"), dx: { type: "number" }, dy: { type: "number" }, target }, ["x", "y"],
+      async (driver, args, signal) => {
+        const dx = Math.max(-5000, Math.min(5000, typeof args.dx === "number" ? args.dx : 0));
+        const dy = Math.max(-5000, Math.min(5000, typeof args.dy === "number" ? args.dy : 0));
+        await driver.scroll(await toScreen(driver, number(args.x, "x"), number(args.y, "y")), dx, dy, signal);
+        return "Scrolled.";
+      }),
+    act("computer_type", "Type", "Type text into whatever has focus. Click the field first. Never type passwords: use request_hand_off.",
+      { text: { type: "string" }, target }, ["text", "target"],
+      async (driver, args, signal) => { await driver.type(text(args.text, "text", MAX_TEXT), signal); return `Typed ${String(args.text).length} characters.`; }),
+    act("computer_key", "Press keys", "Press a key or a shortcut, such as \"return\", \"escape\", \"tab\", \"cmd+c\" or \"cmd+shift+t\".",
+      { keys: { type: "string" }, target }, ["keys"],
+      async (driver, args, signal) => { const keys = parseKeys(args.keys); await driver.key(keys, signal); return `Pressed ${String(args.keys)}.`; },
+      (args) => optionalTarget(args.target) ?? optionalTarget(args.keys)),
+    act("computer_open_app", "Open app", "Open (or bring forward) an app by name, such as \"Notes\" or \"Safari\".",
+      { name: { type: "string" } }, ["name"],
+      async (driver, args, signal) => {
+        const name = text(args.name, "an app name", 80);
+        if (!/^[\p{L}\p{N} ._&'()+-]+$/u.test(name)) throw new Error("Give just the app's name.");
+        await driver.openApp(name, signal);
+        return `Opened ${name}.`;
+      }, (args) => optionalTarget(args.name)),
+    act("computer_open_url", "Open page", "Open a web address in the default browser.",
+      { url: { type: "string", description: "An http or https address" } }, ["url"],
+      async (driver, args, signal) => {
+        const url = new URL(text(args.url, "an address", 2000));
+        if (url.protocol !== "https:" && url.protocol !== "http:") throw new Error("Only http and https addresses open.");
+        await driver.openUrl(url.href, signal);
+        return `Opened ${url.host}.`;
+      }, (args) => optionalTarget(args.url)),
+    {
+      name: "computer_wait", readOnly: true, approval: "never",
+      description: "Wait for the screen to settle (a page loading, an app starting), up to 30 seconds, then see it.",
+      parameters: { type: "object", properties: { seconds: { type: "number" } }, required: ["seconds"], additionalProperties: false },
+      async run(args, { signal }) {
+        const seconds = Math.min(30, Math.max(0.5, typeof args.seconds === "number" ? args.seconds : 2));
+        const driver = await ready();
+        const done = await quietStop(deps.control.run(meta("Wait"), signal, async (active) => { await pause(seconds * 1000, active); return picture(driver, "After waiting", active); }, true));
+        if ("paused" in done) return PAUSED;
+        return { text: `Waited ${seconds} seconds. Screenshot ${done.ok.record.id}.`, images: done.ok.image };
+      },
+    },
+    {
+      name: "request_hand_off", approval: "never",
+      description: "Ask the user to take the screen for something only they should do: sign in, enter a password or code, approve a payment, solve a check. Waits until they hand it back.",
+      parameters: { type: "object", properties: { reason: { type: "string", description: "What the user should do, in one sentence" } }, required: ["reason"], additionalProperties: false },
+      async run(args, { signal }) {
+        const reason = text(args.reason, "a reason", 300);
+        const done = await quietStop(deps.control.handOff({ conversationId: plan.conversationId, botId: bot.id, botName: bot.name, reason }, signal));
+        return done ? "The user did it and handed the screen back. Take a new screenshot before continuing." : "The user declined to take over. Continue another way or ask them in your reply.";
+      },
+    },
+  ];
+}
+
+/** Shows the bot a frame the user pointed at (point and ask). Offered to every bot: frames are the chat's own. */
+export function frameViewer(plan: CrewRunPlan, frames: FrameStore): CrewTool {
+  return {
+    name: "computer_view_frame", readOnly: true, approval: "never",
+    description: "See a saved picture of the screen from this chat, by its id (such as one the user pointed at).",
+    parameters: { type: "object", properties: { frame_id: { type: "string" } }, required: ["frame_id"], additionalProperties: false },
+    async run(args) {
+      const record = typeof args.frame_id === "string" ? await frames.find(plan.conversationId, args.frame_id) : null;
+      if (!record) throw new Error("No such picture in this chat.");
+      return { text: `${record.caption} (${record.id}, ${record.width}×${record.height}).`, images: [{ data: (await frames.read(record)).toString("base64"), mimeType: record.mimeType }] };
+    },
+  };
+}
