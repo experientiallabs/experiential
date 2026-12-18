@@ -25,7 +25,12 @@ const toolActions: Readonly<Record<string, string>> = {
   slack_send_message: "Send message", slack_read_channel: "Read channel", slack_read_thread: "Read thread",
   computer_screenshot: "See your screen", computer_click: "Click on your screen", computer_move: "Move the pointer", computer_drag: "Drag on your screen",
   computer_scroll: "Scroll on your screen", computer_type: "Type on your screen", computer_key: "Press keys", computer_open_app: "Open an app",
-  computer_open_url: "Open a web page", sandbox_exec: "Run a command in the sandbox", request_computer: "Let the bot use a computer", computer_run_steps: "Run saved steps",
+  computer_open_url: "Open a web page", sandbox_exec: "Run a command in the sandbox", request_computer: "Let the bot use a computer",
+  browser_open: "Open the bot's browser", browser_navigate: "Go to a page", browser_snapshot: "Read the page", browser_read: "Read the page text",
+  browser_screenshot: "See the page", browser_click: "Click in the bot's browser", browser_fill: "Fill a field", browser_type: "Type in the bot's browser",
+  browser_press: "Press a key in the bot's browser", browser_select: "Choose an option", browser_check: "Tick a box", browser_hover: "Point at the page",
+  browser_drag: "Drag on the page", browser_scroll: "Scroll the page", browser_upload: "Upload a file", browser_eval: "Run a script on the page",
+  browser_dialog: "Answer a page dialog", browser_tabs: "List the browser's tabs", browser_close: "Close a tab", browser_restart: "Restart the bot's browser", computer_run_steps: "Run saved steps",
   slack_search_public: "Search public channels", slack_search_public_and_private: "Search Slack conversations", slack_list_user_channels: "List your conversations",
 };
 

@@ -1,4 +1,5 @@
 import type { CrewFeature } from "./types.js";
+import { botBrowser } from "./bot-browser.js";
 import { computer } from "./computer.js";
 import { sandboxDesktop } from "./sandbox-desktop.js";
 
@@ -9,5 +10,6 @@ import { sandboxDesktop } from "./sandbox-desktop.js";
  */
 export const crewFeatures: readonly CrewFeature[] = [
   computer,
+  botBrowser,
   sandboxDesktop,
 ];
