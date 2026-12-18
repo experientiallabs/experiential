@@ -3,6 +3,12 @@ import { inboxFeature } from "./inbox/index.js";
 import { insightsFeature } from "./insights/index.js";
 import { shellFeature } from "./shell/index.js";
 import { updatesFeature } from "./updates/index.js";
+import { skills } from "./skills.js";
+import { board } from "./board.js";
+import { memory } from "./memory.js";
+import { meetings } from "./meetings.js";
+import { files } from "./files.js";
+import { data } from "./data.js";
 import type { CrewFeature } from "./types.js";
 import { departments } from "./departments.js";
 import { rooms } from "./rooms.js";
@@ -42,4 +48,10 @@ export const crewFeatures: readonly CrewFeature[] = [
   backup,
   localapps,
   voice,
+  skills,
+  board,
+  memory,
+  meetings,
+  files,
+  data,
 ];

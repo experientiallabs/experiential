@@ -1,5 +1,5 @@
 import { PanelLeftClose, PanelLeftOpen, PanelRightClose, PanelRightOpen } from "lucide-react";
-import { useRef, useState, useSyncExternalStore, type CSSProperties, type PointerEvent, type ReactElement, type ReactNode } from "react";
+import { useEffect, useRef, useState, useSyncExternalStore, type CSSProperties, type PointerEvent, type ReactElement, type ReactNode } from "react";
 
 type Side = "left" | "right";
 const panels = {
@@ -74,8 +74,10 @@ function SidebarDivider({ side, width, max, resize, collapse }: {
     }} />;
 }
 
-export function DesktopLayout({ navigation, heading, notices, workspace, children }: {
+export function DesktopLayout({ navigation, heading, notices, workspace, children, revealWorkspace }: {
   navigation: ReactNode; heading: ReactNode; notices: ReactNode; workspace: ReactElement; children: ReactNode;
+  /** Bumping this number shows the right panel (a feature opened one of its tabs). */
+  revealWorkspace?: number;
 }) {
   const [open, setOpen] = useState({ left: true, right: true });
   // A panel the person reopens in a narrow window stays open until they hide it again.
@@ -105,6 +107,12 @@ export function DesktopLayout({ navigation, heading, notices, workspace, childre
     setPinned((current) => ({ ...current, [side]: false }));
     document.getElementById(`${panels[side].id}-toggle`)?.focus();
   }
+  useEffect(() => {
+    if (!revealWorkspace) return;
+    setOpen((current) => current.right ? current : { ...current, right: true });
+    setPinned((current) => ({ ...current, right: current.right || viewport < AUTO_HIDE_BELOW.right }));
+    // Only a new request reveals; a resize must not reopen a panel the person closed.
+  }, [revealWorkspace]);
   function toggle(side: Side) {
     const next = !visible[side];
     setOpen((current) => ({ ...current, [side]: next }));

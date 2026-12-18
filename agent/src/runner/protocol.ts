@@ -77,6 +77,13 @@ export interface RunSpec {
    * gateway does not list for that kind is ignored, never called.
    */
   media?: RunMediaDefaults | null;
+  /**
+   * Context the host recalled for this message (relevant memory, for example), or null or absent
+   * for none. The runner puts it before the user's message in the model's input, once, so the
+   * system prompt stays byte-stable for prompt caching; run_start and the transcript show the
+   * user's own prompt only.
+   */
+  context?: string | null;
 }
 
 /** A host's default media models and speech voice for one run. */

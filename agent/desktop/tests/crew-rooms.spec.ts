@@ -4,6 +4,7 @@ import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { startFakeGateway, type FakeGateway, type FakeTurn } from "../../src/testing/fake-gateway.js";
 import { encryptTestCredentials, holdTestCredentials, installTestEncryption } from "./credentials.js";
+import { openProfileTab } from "./crew-profile-tabs.js";
 
 const MODELS = ["experiential-large", "experiential-small", "experiential-medium"].map((id) => ({ id, object: "model", created: 0, owned_by: "exp" }));
 type Message = { role: string; content: unknown };
@@ -113,7 +114,7 @@ test("Crew channels: who answers, mention chains, turns per member, queue and Fi
     expect(everyone.map((body) => body.model)).toEqual(["experiential-large", "experiential-small", "experiential-medium"]);
 
     // 4. Two turns per member: everyone answers twice in order, and the last turn says to wrap up.
-    await page.getByRole("tab", { name: "Room" }).click();
+    await openProfileTab(page, "Room");
     await page.getByRole("radiogroup", { name: "Turns per member" }).getByRole("radio", { name: "2" }).click();
     const twice = await send(page, gateway, "plan the launch", Array.from({ length: 6 }, (_, index) => ({ text: `pass ${index}` })));
     expect(twice.map((body) => body.model)).toEqual(["experiential-large", "experiential-small", "experiential-medium", "experiential-large", "experiential-small", "experiential-medium"]);

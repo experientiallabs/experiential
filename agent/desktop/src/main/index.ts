@@ -237,6 +237,7 @@ if (ownsLock) void app.whenReady().then(async () => {
         }
       },
       changed: () => emit({ type: "crew-roster" }),
+      working: (id) => service.isWorking(id),
     });
     await crew.load();
     handle("desktop:crew-roster", () => crew.roster());
@@ -249,6 +250,7 @@ if (ownsLock) void app.whenReady().then(async () => {
     handle("desktop:crew-mark-read", (chat: CrewChat) => crew.markRead(chat));
     handle("desktop:crew-speakers", (id: string) => crew.speakers(id));
     handle("desktop:crew-set-connectors", (id: string, ids: unknown) => crew.setConnectors(id, ids));
+    handle("desktop:crew-set-folder", (chat: CrewChat, folder: unknown) => crew.setFolder(chat, folder));
     handle("desktop:crew-send", (chat: CrewChat, prompt: string, skill?: SkillRef) => crew.send(chat, prompt, skill));
     crewShell = attachCrewShell({ window: () => window, service, encryption, emit });
     crewAppearance = attachCrewAppearance({ window: () => window, showWindow: () => { if (!window || window.isDestroyed()) return; if (window.isMinimized()) window.restore(); window.show(); window.focus(); } });
@@ -354,6 +356,26 @@ if (ownsLock) void app.whenReady().then(async () => {
           return result.response === 1;
         },
         reloadRoster: async () => { await crew.load(); emit({ type: "crew-roster" }); },
+        gateway: () => service.gatewayConfig().catch(() => null),
+        skillLibrary: service.skills,
+        reveal: async (path) => shell.showItemInFolder(path),
+        openPath: async (path) => { const problem = await shell.openPath(path); if (problem) throw new Error(problem); },
+        pickFiles: async ({ title, filters, folders, multiple }) => {
+          if (!window || window.isDestroyed()) return [];
+          const result = await dialog.showOpenDialog(window, { title, filters, properties: [folders ? "openDirectory" : "openFile", ...(multiple ? ["multiSelections" as const] : [])] });
+          return result.canceled ? [] : result.filePaths;
+        },
+        pickSaveTarget: async ({ title, defaultName }) => {
+          if (!window || window.isDestroyed()) return null;
+          const result = await dialog.showSaveDialog(window, { title, defaultPath: join(app.getPath("documents"), defaultName), properties: ["createDirectory", "showOverwriteConfirmation"] });
+          return result.canceled || !result.filePath ? null : result.filePath;
+        },
+        confirm: async (message, detail, action) => {
+          if (headless || !window || window.isDestroyed()) return false;
+          return (await dialog.showMessageBox(window, { type: "warning", buttons: ["Cancel", action], defaultId: 0, cancelId: 0, message, detail })).response === 1;
+        },
+        runSlots: () => service.slots(),
+        isWorking: (id) => service.isWorking(id),
       },
       handle: (channel, action) => handle(channel, action),
       send: (chat, prompt, skill) => {

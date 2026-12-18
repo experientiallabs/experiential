@@ -5,6 +5,7 @@ import { homedir, tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { startFakeGateway, type FakeGateway } from "../../src/testing/fake-gateway.js";
 import { encryptTestCredentials, holdTestCredentials, installTestEncryption } from "./credentials.js";
+import { openProfileTab } from "./crew-profile-tabs.js";
 
 const MODELS = ["experiential-large", "experiential-small"].map((id) => ({ id, object: "model", created: 0, owned_by: "exp" }));
 const SHOTS = join(homedir(), ".explabs-ops/desktop-ui/parity/built/p8");
@@ -107,7 +108,7 @@ test("Crew tools: per-bot groups, an excluded app tool and the tool-call limit s
 
     // Turning Web off for Nova removes it from Nova's next request, not Orin's.
     await sidebar.getByRole("button", { name: "Nova", exact: true }).click();
-    await page.getByRole("tablist", { name: "Profile sections" }).getByRole("tab", { name: "Tools" }).click();
+    await openProfileTab(page, "Tools");
     const tab = page.getByRole("region", { name: "Tool groups" });
     await expect(page.getByTestId("tool-budget")).toContainText("Its last message listed");
     await tab.getByRole("switch", { name: "Web" }).uncheck();
@@ -123,7 +124,7 @@ test("Crew tools: per-bot groups, an excluded app tool and the tool-call limit s
 
     // Excluding one of the app's tools removes it and keeps the app's other tools.
     await sidebar.getByRole("button", { name: "Nova", exact: true }).click();
-    await page.getByRole("tablist", { name: "Profile sections" }).getByRole("tab", { name: "Tools" }).click();
+    await openProfileTab(page, "Tools");
     await page.locator("summary", { hasText: "Tool selection" }).click();
     await page.getByRole("radio", { name: "Custom selection" }).check();
     await page.getByRole("textbox", { name: "Exclude" }).fill(`mcp:${trackerId}:create_issue`);
@@ -135,7 +136,7 @@ test("Crew tools: per-bot groups, an excluded app tool and the tool-call limit s
 
     // A bad selector is refused with its line, and nothing is saved.
     await sidebar.getByRole("button", { name: "Nova", exact: true }).click();
-    await page.getByRole("tablist", { name: "Profile sections" }).getByRole("tab", { name: "Tools" }).click();
+    await openProfileTab(page, "Tools");
     await page.getByRole("textbox", { name: "Exclude" }).fill("native:we*");
     await page.getByRole("button", { name: "Save tool selection" }).click();
     await expect(page.getByRole("alert").filter({ hasText: "Exclude, line 1" })).toBeVisible();

@@ -1,7 +1,9 @@
-import type { AccountUsage, ActiveRun, ConnectorStatus, Conversation, DesktopModel, SkillDraft, SkillRef, SkillSummary, ToolApproval, Turn } from "../../shared.js";
+import type { AccountUsage, ActiveRun, ConnectorStatus, Conversation, DesktopModel, RunSlots, SkillDraft, SkillRef, SkillSummary, ToolApproval, Turn } from "../../shared.js";
+import type { CrewGateway } from "./types.js";
 import type { CrewRosterStore } from "../crew.js";
 import type { RunListener } from "../service.js";
 import type { CredentialEncryption } from "../credentials.js";
+import type { DesktopSkills } from "../skills.js";
 import type { CustomServerSpec } from "../../connector-spec.js";
 
 /** A file the user picks in a native dialog. `null` when they cancel. */
@@ -24,8 +26,9 @@ export interface CrewAppServices {
   roster: Pick<CrewRosterStore, "saveBot" | "saveChannel" | "setConnectors" | "speakers" | "removeBot" | "removeChannel">;
   conversation(id: string): Conversation;
   skills: {
-    list(conversationId: string): Promise<SkillSummary[]>;
-    read(conversationId: string, ref: SkillRef): Promise<SkillDraft>;
+    /** A conversation's skills with the app's and the built-in ones; `null` lists only the app's and the built-in ones. */
+    list(conversationId: string | null): Promise<SkillSummary[]>;
+    read(conversationId: string | null, ref: SkillRef): Promise<SkillDraft>;
     /** Adds a skill to a conversation's own library (`chat` scope). */
     add(conversationId: string, draft: SkillDraft): Promise<void>;
     /** Removes one of a conversation's own skills. */
@@ -79,9 +82,48 @@ export interface CrewAppServices {
   ask?(question: { message: string; detail: string; allow: string }, signal?: AbortSignal): Promise<boolean>;
   /** Reads `crew/roster.json` again after it was replaced on disk (a backup restore), and refreshes the window. */
   reloadRoster?(): Promise<void>;
+  /** The signed-in gateway (root, key, trace headers), or null when the user is signed out. */
+  gateway(): Promise<CrewGateway | null>;
+  /** The skill libraries themselves (per conversation, app-wide and built in), for the skills feature; `skills` above is a chat's own. */
+  skillLibrary: Pick<DesktopSkills, "list" | "read" | "save" | "remove" | "excludeAppSkills">;
+  /** Shows a file or folder in the system file manager. */
+  reveal(path: string): Promise<void>;
+  /** Opens a file with its default app (a PDF in the system viewer, for example). */
+  openPath(path: string): Promise<void>;
+  /** Native open dialog for one or several files or folders; [] when cancelled. */
+  pickFiles(options: { title: string; filters?: { name: string; extensions: string[] }[]; folders?: boolean; multiple?: boolean }): Promise<string[]>;
+  /** Native save dialog; null when cancelled. Same dialog as `dialogs.save`, without filters. */
+  pickSaveTarget(options: { title: string; defaultName: string }): Promise<string | null>;
+  /** A yes/no question in a native dialog; destructive actions confirm here. False without a window. */
+  confirm(message: string, detail: string, action: string): Promise<boolean>;
+  /** The app's run slots: running and waiting conversations, and how many may run at once. */
+  runSlots?(): RunSlots;
+  /** Whether a conversation is running, starting or waiting for a slot. */
+  isWorking?(conversationId: string): boolean;
+  /** Local transcript search (the roster package's index), when the host has one. */
+  search?(query: string, options: { botId?: string; limit?: number }): Promise<{ conversationId: string; turnIndex: number; snippet: string }[]>;
 }
+
+/** Members a feature reads with `?.` to check whether the host has them; a host without services answers undefined for these. */
+const OPTIONAL_SERVICES = new Set<PropertyKey>(["then", "runSlots", "isWorking", "search", "appSkills", "restart", "headless", "ask", "reloadRoster"]);
 
 /** Services for a host built without them (tests of other features): every use says so. */
 export const missingServices: CrewAppServices = new Proxy({} as CrewAppServices, {
-  get: (_target, name) => { if (name === "then") return undefined; throw new Error(`This Crew host has no app services (${String(name)}).`); },
+  get: (_target, name) => {
+    if (OPTIONAL_SERVICES.has(name)) return undefined;
+    // Signed out and nothing picked, like an app with no window; every other use says what is missing.
+    if (name === "gateway") return async () => null;
+    if (name === "history") return async () => [];
+    if (name === "pickFiles") return async () => [];
+    if (name === "pickSaveTarget") return async () => null;
+    if (name === "confirm") return async () => false;
+    throw new Error(`This Crew host has no app services (${String(name)}).`);
+  },
 });
+
+/** A test's services: the members it gives, every other one as in `missingServices`. */
+export function testServices(given: Partial<CrewAppServices>): CrewAppServices {
+  return new Proxy(given as CrewAppServices, {
+    get: (target, name, receiver) => Object.hasOwn(target, name) ? Reflect.get(target, name, receiver) : (missingServices as unknown as Record<PropertyKey, unknown>)[name],
+  });
+}

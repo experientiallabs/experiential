@@ -141,8 +141,8 @@ it("remembers facts for a department: user entries at once, bot proposals after 
   expect(entries).toMatchObject([{ status: "accepted", name: "Dana" }]);
   await expect(call("addMemory", a.id, { kind: "pets", name: "x", detail: "y" })).rejects.toThrow(/People, Places/);
   const tools = (await app.extend(plan(roster.bot(nova.id)))).tools!;
-  const memory = tools.find((session) => session.tools.some((tool) => tool.name === "propose_team_memory"))!;
-  await memory.call("propose_team_memory", { kind: "terms", name: "GA", detail: "General availability." }, new AbortController().signal, async () => true);
+  const memory = tools.find((session) => session.tools.some((tool) => tool.name === "propose_department_memory"))!;
+  await memory.call("propose_department_memory", { kind: "terms", name: "GA", detail: "General availability." }, new AbortController().signal, async () => true);
   entries = await call<Entry[]>("memory", a.id);
   const pending = entries.find((entry) => entry.status === "pending")!;
   expect((await app.extend(plan(roster.bot(nova.id)))).instructions).not.toContain("GA");

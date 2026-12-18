@@ -6,6 +6,7 @@ import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { startFakeGateway, type FakeGateway } from "../../src/testing/fake-gateway.js";
 import { encryptTestCredentials, holdTestCredentials, installTestEncryption } from "./credentials.js";
+import { openProfileTab } from "./crew-profile-tabs.js";
 
 const MODELS = ["experiential-large", "experiential-small"].map((id) => ({ id, object: "model", created: 0, owned_by: "exp" }));
 type Banner = { title: string; body: string; closed: boolean };
@@ -81,7 +82,7 @@ test("Crew shell: notifications, the dock badge, a spend cap that pauses a bot, 
     await input.fill("And one more"); await input.press("Enter");
     await expect(held).toContainText("1 message waits");
     expect(gateway.completions().length).toBe(before);
-    await page.getByRole("tab", { name: "Usage" }).click();
+    await openProfileTab(page, "Usage");
     await expect(page.getByRole("meter", { name: "Spend cap for Ada" })).toHaveAttribute("aria-valuenow", "100");
     await page.screenshot({ path: testInfo.outputPath("crew-cap-light.png") });
     // Raising the cap sends the waiting message.
@@ -206,6 +207,8 @@ test("Crew shell: settings search and Advanced mode, a bot's approval level and 
     const ids = await twoBots(page);
     const channel = await page.evaluate((bots) => window.desktop.crew.saveChannel(null, { name: "Team", leadId: bots.ada, memberIds: [bots.bo] }), ids);
     await page.reload();
+    // The window listens for the menu's Settings event once it has drawn the roster.
+    await expect(page.getByRole("button", { name: "Ada", exact: true })).toBeVisible();
     const openSettings = () => app!.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0]!.webContents.send("desktop:event", { type: "open-settings" }));
     await openSettings();
     const dialog = page.getByRole("dialog", { name: "Settings", exact: true });
@@ -230,7 +233,7 @@ test("Crew shell: settings search and Advanced mode, a bot's approval level and 
     // Full access: the bot writes a file without the approval strip.
     const sidebar = page.getByRole("navigation", { name: "Crew" });
     await sidebar.getByRole("button", { name: "Ada", exact: true }).click();
-    await page.getByRole("tab", { name: "Usage" }).click();
+    await openProfileTab(page, "Usage");
     await page.getByRole("combobox", { name: "Approvals for Ada" }).selectOption("full");
     gateway.script([{ calls: [{ name: "write", arguments: { path: "note.md", content: "hi\n" } }] }, { text: "Wrote it." }]);
     const input = page.getByRole("textbox", { name: "Message" });

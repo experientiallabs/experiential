@@ -244,7 +244,7 @@ test("Crew departments: pause, coordination and hand-offs, group chats, settings
 
     // Department memory: a bot's proposal waits for review; remembered facts reach the next turn.
     await sidebar.getByRole("button", { name: "Wren", exact: true }).first().click();
-    gateway.script([{ calls: [{ name: "propose_team_memory", arguments: { kind: "terms", name: "GA", detail: "General availability.", quote: "we ship GA Friday" } }] }, { text: "Proposed." }]);
+    gateway.script([{ calls: [{ name: "propose_department_memory", arguments: { kind: "terms", name: "GA", detail: "General availability.", quote: "we ship GA Friday" } }] }, { text: "Proposed." }]);
     await input.fill("Remember GA");
     await input.press("Enter");
     await expect(page.getByText("Proposed.", { exact: true })).toBeVisible({ timeout: 30_000 });

@@ -91,6 +91,8 @@ export interface CrewApi {
   /** Which bot answered each run of a channel, by run id. */
   speakers(channelId: string): Promise<Record<string, string>>;
   setConnectors(botId: string, connectors: ConnectorId[]): Promise<Conversation>;
+  /** Where a bot or channel works from now on: a project folder or its private folder. */
+  setFolder(chat: CrewChat, folder: CrewFolder): Promise<CrewFolder>;
   send(chat: CrewChat, prompt: string, skill?: SkillRef): Promise<Conversation>;
   /** Calls the handler a Crew feature's host module registered (`desktop:crew-<feature>:<name>`). */
   invoke(feature: string, name: string, ...args: unknown[]): Promise<unknown>;

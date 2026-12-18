@@ -52,6 +52,8 @@ export interface RunAdditions {
   media?: RunMediaDefaults;
   /** A model for this one run instead of the bot's (a Crew feature's choice, such as a picture-reading model). */
   model?: string;
+  /** Recalled context placed before this message only (see RunSpec.context). */
+  context?: string;
 }
 /** Observes runs and conversations, so a host module can react without the service knowing it. */
 export interface RunListener {
@@ -66,8 +68,6 @@ export interface RunListener {
    * reported and never blocks the tool.
    */
   beforeTool?(conversationId: string, runId: string, request: ToolRequest): void | Promise<void>;
-  /** A run's new events, as they are read from its log. */
-  events?(run: ActiveRunRef, events: RunEvent[]): void;
   /** A local tool call (the runner's own tools, such as subagent) before the user reviews it. Throw to refuse it with that message. */
   review?(run: ActiveRunRef, request: { tool: string; arguments: Record<string, unknown> }): void | Promise<void>;
 }
@@ -322,6 +322,7 @@ export class DesktopService {
         ...(additions?.agents?.length ? { agents: additions.agents } : {}),
         ...(additions?.toolPolicy ? { toolPolicy: additions.toolPolicy } : {}),
         ...(additions?.media ? { media: additions.media } : {}),
+        ...(additions?.context?.trim() ? { context: additions.context } : {}),
       };
       const previous = { title: conversation.title, updatedAt: conversation.updatedAt };
       let child: ChildProcess;

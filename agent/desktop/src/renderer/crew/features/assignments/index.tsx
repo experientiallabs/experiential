@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState, type FormEvent } from "react";
-import { KeyRound, Plug, Sparkles } from "lucide-react";
+import { KeyRound, Plug } from "lucide-react";
 import type { AssignmentsApi, CredentialRequest } from "../../../../main/crew-features/assignments.js";
 import type { ToolView } from "../../../events.js";
 import { messageRenderers, toolRenderer } from "../../slots/messages.js";
@@ -59,20 +59,6 @@ function CredentialCard({ tool, running, view }: { tool: ToolView; running: bool
 }
 
 /** The review of a bot's change to its own skills. */
-function SkillCard({ tool }: { tool: ToolView }) {
-  const action = String(tool.args.action ?? "");
-  const name = String(tool.args.name ?? "");
-  const verb = action === "add" ? "Add skill" : action === "update" ? "Update skill" : action === "remove" ? "Remove skill" : "Skill";
-  const status = tool.done ? tool.error ? "not changed" : action === "remove" ? "removed" : action === "add" ? "added" : "updated" : "waiting for approval";
-  return <section className="assignment-card" aria-label={`${verb} ${name}`}>
-    <div className="assignment-card-head"><Sparkles size={14} aria-hidden="true" /><strong>{verb}</strong><span className="font-mono text-xs">{name}</span>
-      <span className={`ml-auto text-xs ${tool.error ? "text-danger" : "text-muted"}`}>{status}</span>
-    </div>
-    {typeof tool.args.description === "string" && <p className="text-xs text-muted">{tool.args.description}</p>}
-    {typeof tool.args.instructions === "string" && <details className="assignment-details"><summary className="text-xs">Instructions</summary><pre>{tool.args.instructions}</pre></details>}
-    {tool.done && tool.error && <p className="text-xs text-danger">{tool.output}</p>}
-  </section>;
-}
 
 /** A bot listing or adding an MCP server; an added one is saved off until the user turns it on. */
 function ServerCard({ tool }: { tool: ToolView }) {
@@ -92,5 +78,4 @@ function ServerCard({ tool }: { tool: ToolView }) {
 
 // Hand-offs (the subagent tool) are drawn by the one hand-off card in rooms/handoffs.tsx, which reads these records.
 messageRenderers.register(toolRenderer({ id: "assignments-credential", tool: "request_credential", render: ({ tool, running, view }) => <CredentialCard tool={tool} running={running} view={view} /> }));
-messageRenderers.register(toolRenderer({ id: "assignments-skill", tool: "skill_manage", render: ({ tool }) => <SkillCard tool={tool} /> }));
 messageRenderers.register(toolRenderer({ id: "assignments-mcp", tool: "mcp_server", render: ({ tool }) => <ServerCard tool={tool} /> }));

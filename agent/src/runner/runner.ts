@@ -628,7 +628,8 @@ export async function runOnce(options: RunnerOptions): Promise<RunEndStatus> {
     pollInbox();
     if (endStatus === "complete" && !answered) {
       const attachmentNote = spec.attachments.length > 0 ? `\n\n(Attached files, in the working directory: ${spec.attachments.join(", ")})` : "";
-      await prompt(state.promptDelivered ? RESUME_NOTE : spec.prompt + attachmentNote);
+      const recalled = spec.context?.trim() ? `<context>\n${spec.context.trim()}\n</context>\n\n` : "";
+      await prompt(state.promptDelivered ? RESUME_NOTE : recalled + spec.prompt + attachmentNote);
     }
     // Messages that arrived after the agent stopped working become one more prompt.
     pollInbox();

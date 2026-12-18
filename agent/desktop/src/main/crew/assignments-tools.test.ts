@@ -39,25 +39,11 @@ describe("assignment tools", () => {
   it("offers the same tool list on every run, so a conversation's tools never change between turns", () => {
     const shape = (tools: CrewTool[]) => JSON.stringify(tools.map(({ name, description, parameters, readOnly, approval }) => ({ name, description, parameters, readOnly, approval })));
     expect(shape(setup("one").tools)).toBe(shape(setup("another message").tools));
-    expect(setup().tools.map((tool) => tool.name)).toEqual(["assignment_status", "usage_limits", "skills_list", "skill_manage", "mcp_server", "request_credential"]);
-    expect(setup().tools.find((tool) => tool.name === "skill_manage")!.approval).toBeUndefined();
+    expect(setup().tools.map((tool) => tool.name)).toEqual(["assignment_status", "usage_limits", "mcp_server", "request_credential"]);
   });
 
   it("reads credits and daily allowances", async () => {
     expect(await setup().call("usage_limits", {})).toBe("Credits left: 1,234.\nDaily allowances:\n- Model M: 50 of 200 credits (25% used)");
-  });
-
-  it("lists, adds, updates and removes the bot's own skills", async () => {
-    const { call, drafts } = setup();
-    expect(await call("skills_list", { query: "pdf" })).toBe("- pdf (builtin): Read PDF files");
-    expect(await call("skill_manage", { action: "add", name: "release-notes", description: "Write release notes", instructions: "Group by feature." })).toContain("Added the skill release-notes");
-    await expect(call("skill_manage", { action: "add", name: "release-notes", description: "d", instructions: "i" })).rejects.toThrow("use action update");
-    await call("skill_manage", { action: "update", name: "release-notes", description: "Write notes", instructions: "Group by area." });
-    expect(drafts.get("release-notes")!.instructions).toBe("Group by area.");
-    expect(await call("skills_list", {})).toContain("release-notes (chat): Write notes");
-    await call("skill_manage", { action: "remove", name: "release-notes" });
-    await expect(call("skill_manage", { action: "remove", name: "release-notes" })).rejects.toThrow("no skill");
-    await expect(call("skill_manage", { action: "add", name: "Bad Name", description: "d", instructions: "i" })).rejects.toThrow("lowercase");
   });
 
   it("adds only an MCP server the user named, always saved off, with credential handles resolved in the app", async () => {

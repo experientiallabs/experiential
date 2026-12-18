@@ -7,7 +7,8 @@ import { requestChat } from "../../chat/commands-bus.js";
 
 /** The sidebar's bot and channel rows in the order shown, hidden bots left out. */
 function rows(): HTMLButtonElement[] {
-  return [...document.querySelectorAll<HTMLButtonElement>("nav[aria-label=\"Crew\"] .crew-row:not([data-hidden])")];
+  // Bots and channels only, in sidebar order; feature rows (Library, Automations) are not chats.
+  return [...document.querySelectorAll<HTMLButtonElement>("nav[aria-label=\"Crew\"] .crew-row[data-chat]:not([data-hidden])")];
 }
 function step(direction: 1 | -1): void {
   const list = rows();

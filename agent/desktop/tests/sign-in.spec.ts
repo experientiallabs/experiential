@@ -84,7 +84,7 @@ test("remote sign-in, cancellation, account switching, branding, and saved login
     expect((await approve(second, "xpl_desktop_signed_in")).status).toBe(200);
     await expect(page.getByText("Remote gateway connected", { exact: true })).toBeVisible();
     const usage = page.getByRole("region", { name: "Account usage" });
-    await expect(usage.getByText("1,240")).toBeVisible();
+    await expect(usage.getByRole("link").getByText("1,240")).toBeVisible();
     await expect.poll(() => page.evaluate(async () => (await window.desktop.state()).models[0]?.promotion)).toBe("20% off");
     expect(gateway.requests.filter((request) => request.path === "/api/v1/credits")).toHaveLength(1);
     await expect(usage.getByRole("progressbar", { name: "Daily plan usage" })).toHaveAttribute("aria-valuetext", "42% used. 84,000 of 200,000 tokens used today");
@@ -129,7 +129,8 @@ test("remote sign-in, cancellation, account switching, branding, and saved login
     expect((await approve(await approval(4), "xpl_desktop_second_account", undefined, "sam@example.test")).status).toBe(200);
     await expect(page.getByRole("button", { name: "sam@example.test" })).toBeVisible();
     await expect(page.getByRole("button", { name: "jordan@example.test" })).toHaveCount(0);
-    await expect(usage.getByText("0", { exact: true })).toBeVisible();
+    // The summary link, not the credits hover card beside it, which shows a second "0".
+    await expect(usage.getByRole("link").getByText("0", { exact: true })).toBeVisible();
     await expect(usage.getByRole("link").getByText("View on Credits", { exact: true })).toBeVisible();
     await expect(usage.getByRole("progressbar")).toHaveCount(0);
     const encrypted = await readFile(join(root, "app/login.enc"));

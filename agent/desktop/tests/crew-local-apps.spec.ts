@@ -4,6 +4,7 @@ import { homedir, tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { startFakeGateway, type FakeGateway } from "../../src/testing/fake-gateway.js";
 import { encryptTestCredentials, holdTestCredentials, installTestEncryption } from "./credentials.js";
+import { openProfileTab } from "./crew-profile-tabs.js";
 
 const MODELS = ["experiential-large", "experiential-small"].map((id) => ({ id, object: "model", created: 0, owned_by: "exp" }));
 const SHOTS = join(homedir(), ".explabs-ops/desktop-ui/parity/built/p8");
@@ -97,7 +98,7 @@ test("Crew local apps: save a page a bot wrote, open it sandboxed in its own win
     await shots(app, page, "inline-page");
 
     // The Pages tab lists the page: preview it beside the chat.
-    await page.getByRole("tab", { name: "Pages" }).click();
+    await openProfileTab(page, "Pages");
     const pages = page.getByRole("region", { name: "Pages" });
     await pages.getByRole("button", { name: "board/index.html", exact: true }).click();
     const preview = page.getByRole("complementary", { name: "Preview of index.html" });

@@ -24,6 +24,8 @@ Preload, `shared.ts`, `CrewApp.tsx` and the runner never change per feature.
 | `toolPolicy(plan, ctx)` | Which tools the run may list and call: `{ allow?, deny?, scopes?, maxToolCalls? }` (names or `prefix*`; `src/runner/tool-policy.ts`). Covers the runner's own tools, connectors and every feature's tools. Features merge: allow lists intersect, deny lists add up, the lowest `maxToolCalls` wins; `{ allow: [] }` lists no tools. A thrown error stops the message. |
 | `model(plan, ctx)` | A model for this run instead of the speaker's own (the last feature naming one wins). |
 | `media(plan, ctx)` | Default media models and speech voice for the run's media tools (`RunSpec.media`); later features win per field. |
+| `context(plan, ctx)` | Text recalled for this message (relevant memory, for example). It goes before the user's message in the model's input, for this turn only; the transcript shows the user's own words and the system prompt stays byte-stable for prompt caching. |
+| `teammateInstructions(plan, teammate, ctx)` | Text added to a teammate's instructions when the answering bot can delegate to it (its memory, for example). |
 | `migrateExtension(value, kind)` | Rewrites the feature's data on each bot and channel at startup. |
 | `dispatch(message, ctx)` | Takes a message sent to a channel instead of the roster's single run (the `rooms` feature runs rounds). Resolve true once taken. |
 | `onReady`, `onRunStart`, `onRunEnd`, `onRunEvents`, `onRemoved`, `onConversationDeleted` | Lifecycle hooks; `onRunEvents` gets each Crew run's new events in order. Errors are shown, never fatal. |
@@ -40,6 +42,9 @@ signed out, for a feature's own model calls such as voice; models are reached on
 `plan.origin` says whether a person or a feature (`ctx.send`) started the run. A feature may show a
 sandboxed page in the chat at `exp-code://frame/<feature id>/<uuid>`, served from
 `<dataDir>/frames/<uuid>.html` with no network and no access to the app.
+`ctx.app` reaches shared app services (`services.ts`): skills, connectors, models, run state,
+dialogs (`pickFiles`, `pickSaveTarget`, `confirm`, `reveal`, `openPath`), the gateway and, when the
+host has one, `search`. `instructions` may return a promise.
 
 A `CrewTool` has `name` (lowercase and underscores; never one of exp-code's own tools or a
 connector prefix), `description`, `parameters` (JSON Schema), `readOnly`, `approval`
@@ -67,7 +72,7 @@ feature's file. Every entry has a unique `id` and an optional `order` (default 1
 | `sidebarSections` (`sidebar.ts`) | `render(view)` | Sidebar, below Bots and Channels. `Section` from `CrewSidebar.tsx` gives the same heading. |
 | `messageRenderers` (`messages.ts`) | `toolRenderer({ tool, render })` or `eventRenderer({ event, render })` | Cards in the transcript. A tool with a renderer leaves the "Work completed" list. |
 | `promptRenderers` (`prompts.ts`) | `render({ turn, prompt, bubble, view })` | A turn's user message; return `bubble` for turns the feature does not own. |
-| `profileTabs` (`profile-tabs.ts`) | `label`, `appliesTo: ["bot" \| "channel"]`, `render({ chat, bot, channel, view })` | Tabs beside About in the right panel. |
+| `profileTabs` (`profile-tabs.ts`) | `label`, `appliesTo: ["bot" \| "channel"]`, `render({ chat, bot, channel, view })` | Tabs beside About in the right panel; `openProfileTab(id)` from the same file shows the panel and opens a tab (or `"about"`). |
 | `composerAccessories` (`composer.ts`) | `render({ chat, view })` | Beside the model name under the message box. |
 | `composerBanners` (`composer.ts`) | `render({ chat, view })` | Strips above the message box, above any tool review (a call in progress, attached pictures). |
 | `messageFooters` (`messages.ts`) | `render({ turn, text, running, speaker, view })` | Under a reply, after its text (read aloud, a call's row). |
@@ -96,6 +101,9 @@ name, listener)` and `extensionOf<T>(record, id)`.
 Feature data does not need a roster migration: it lives in `extensions[<feature id>]` on each bot
 and channel (at most about 200 KB per record) and changes shape through `migrateExtension`.
 Larger or many-record data belongs in the feature's own files under `ctx.dataDir`.
+
+A bot's or channel's working folder changes through `window.desktop.crew.setFolder(chat, folder)`
+(`{ kind: "project", path }` or `{ kind: "private" }`); it is refused while the chat works.
 
 Bots: `name`, `role`, `personality`, `model`, `color`, `avatar` (`initial` or an `image` data
 URL), `pinned`, `hidden`, `unread`, `conversationId`, `extensions`. Voice settings, for example,

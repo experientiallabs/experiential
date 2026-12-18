@@ -42,14 +42,19 @@ export async function readSkillFile(path: string): Promise<SkillDraft> {
   } finally { await file.close(); }
 }
 
-function markdown({ name, description, instructions, manualOnly, category }: SkillDraft): string {
+/** A skill draft as SKILL.md text, the one format every library stores. */
+export function markdown({ name, description, instructions, manualOnly, category }: SkillDraft): string {
   const metadata = category ? `metadata:\n  category: ${category}\n` : "";
   return `---\nname: ${JSON.stringify(name)}\ndescription: ${JSON.stringify(description)}\n${metadata}${manualOnly ? "disable-model-invocation: true\n" : ""}---\n\n${instructions}\n`;
 }
 
 export class DesktopSkills {
   private writing: Promise<void> = Promise.resolve();
+  private appFilter: (id: string) => Promise<ReadonlySet<string>> = async () => new Set();
   constructor(private readonly store: ConversationStore, private readonly bundled: string) {}
+
+  /** Lets Crew turn single all-chat skills off for one conversation's runs; a skill chosen to launch still runs. */
+  excludeAppSkills(filter: (id: string) => Promise<ReadonlySet<string>>): void { this.appFilter = filter; }
 
   private folder(id: string | null, scope: SkillScope): string {
     if (scope === "builtin") return this.bundled;
@@ -133,7 +138,8 @@ export class DesktopSkills {
 
   /** The explicit selection wins a name collision, followed by this chat, then the app. */
   async forRun(id: string, directory: string, selected?: SkillRef): Promise<string[]> {
-    const files = [...await this.files(id, "chat"), ...await this.files(id, "app")];
+    const off = await this.appFilter(id);
+    const files = [...await this.files(id, "chat"), ...(await this.files(id, "app")).filter((file) => !off.has(file.name))];
     const paths = new Map<string, string>();
     if (selected !== undefined) {
       const file = await this.find(id, selected);

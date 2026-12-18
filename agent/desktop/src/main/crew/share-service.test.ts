@@ -11,6 +11,7 @@ import type { CrewAppServices } from "../crew-features/services.js";
 import { closeShareControl, share, type ShareApi } from "../crew-features/share.js";
 import type { RunListener } from "../service.js";
 import { parseCrewFile } from "./share-format.js";
+import { testServices } from "../crew-features/services.js";
 
 let root: string;
 let conversations: Map<string, Conversation>;
@@ -69,11 +70,11 @@ beforeEach(async () => {
   };
   store = new CrewRosterStore(join(root, "crew"), host);
   await store.load();
-  const services: CrewAppServices = {
+  const services: CrewAppServices = testServices({
     version: "9.9.9", roster: store, conversation: (id) => host.store.get(id),
     skills: {
-      list: async (id) => (skills.get(id) ?? []).map((skill) => ({ name: skill.name, scope: "chat" as const, description: skill.description })),
-      read: async (id, ref) => skills.get(id)!.find((skill) => skill.name === ref.name)!,
+      list: async (id) => (skills.get(id ?? "") ?? []).map((skill) => ({ name: skill.name, scope: "chat" as const, description: skill.description })),
+      read: async (id, ref) => skills.get(id ?? "")!.find((skill) => skill.name === ref.name)!,
       add: async (id, draft) => { skills.set(id, [...skills.get(id) ?? [], draft]); },
       remove: async (id, name) => { skills.set(id, (skills.get(id) ?? []).filter((skill) => skill.name !== name)); },
     },
@@ -88,7 +89,7 @@ beforeEach(async () => {
     addCustomServer: async () => { throw new Error("Not used in these tests."); },
     callConnectorTool: async (connector, tool, args) => { github_calls.push({ connector, tool, args }); return githubReply(tool, args); },
     openGitHub: async (url) => { opened.push(url); },
-  };
+  });
   await new CrewFeatureHost([share], { root: join(root, "crew"), roster: store, listen: () => {}, emit: () => {},
     handle: (channel, action) => handlers.set(channel, action), send: (chat, prompt) => store.send(chat, prompt), services }).start();
 });

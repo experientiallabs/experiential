@@ -55,6 +55,7 @@ const bot = (name: string) => ({ name, role: "", personality: "", model: "m", co
 
 it("ships a valid registry and refuses bad or duplicate feature ids", () => {
   expect(() => checkFeatures(crewFeatures)).not.toThrow();
+  expect(crewFeatures.some((feature) => feature.id === "hello")).toBe(false);
   expect(() => checkFeatures([hello, hello])).toThrow(/Two Crew features use the id "hello"/);
   expect(() => checkFeatures([{ ...hello, id: "Hello" }])).toThrow(/must be lowercase/);
   expect(() => checkFeatures([{ ...hello, handlers: { "bad name": () => 1 } }])).toThrow(/invalid handler name/);
@@ -85,6 +86,20 @@ it("adds a feature's instructions and tools to a run, and its tool saves data on
   expect(await session!.call("hello_wave", {}, new AbortController().signal, confirm)).toBe("Nova waved (2 so far).");
   expect(confirm).not.toHaveBeenCalled();
   expect(roster.roster().bots[0]?.extensions).toEqual({ hello: { waves: 2 } });
+});
+
+it("adds recalled context and per-teammate instructions from features", async () => {
+  const recall = { ...hello, id: "recall", tools: undefined, instructions: undefined,
+    context: async (plan: { speaker: { name: string } }) => `${plan.speaker.name} remembers tea.`,
+    teammateInstructions: (_plan: unknown, teammate: { name: string }) => teammate.name === "Orin" ? "Orin remembers coffee." : undefined };
+  const { app, ready } = start([recall]);
+  await ready;
+  const nova = await roster.saveBot(null, bot("Nova"));
+  const orin = await roster.saveBot(null, bot("Orin"));
+  const wren = await roster.saveBot(null, bot("Wren"));
+  const additions = await app.extend({ chat: { kind: "bot", id: nova.id }, conversationId: nova.conversationId, prompt: "hi", speaker: nova, teammates: [orin, wren] });
+  expect(additions.context).toBe("Nova remembers tea.");
+  expect(additions.teammateInstructions).toEqual({ [orin.id]: "Orin remembers coffee." });
 });
 
 it("asks before a first-use tool, and refuses a tool named like exp-code's own", async () => {

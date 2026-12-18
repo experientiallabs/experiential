@@ -76,7 +76,7 @@ export function CrewSidebar({ view, newBot, newChannel, actions }: { view: CrewV
       setMenu({ kind, record, at: event.type === "contextmenu" && event.clientX ? { x: event.clientX, y: event.clientY } : { x: box.right - 8, y: box.bottom } });
     };
     return <div key={record.id} className="crew-row-wrap group relative" onContextMenu={open}>
-      <button className="crew-row" data-hidden={hidden ? "" : undefined} aria-current={isSelected(kind, record.id) ? "page" : undefined}
+      <button className="crew-row" data-chat={kind} data-hidden={hidden ? "" : undefined} aria-current={isSelected(kind, record.id) ? "page" : undefined}
         onClick={() => view.select({ kind, id: record.id })} aria-label={`${title}${label}`}
         onKeyDown={(event) => { if (event.key === "ContextMenu" || (event.shiftKey && event.key === "F10")) open(event as unknown as MouseEvent); }}>
         {avatar}

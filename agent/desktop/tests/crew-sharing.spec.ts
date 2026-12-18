@@ -7,6 +7,7 @@ import { join, resolve } from "node:path";
 import { McpClient, StdioTransport } from "@earendil-works/pi-mcp";
 import { startFakeGateway, type FakeGateway } from "../../src/testing/fake-gateway.js";
 import { encryptTestCredentials, holdTestCredentials, installTestEncryption } from "./credentials.js";
+import { openProfileTab } from "./crew-profile-tabs.js";
 
 const MODELS = ["experiential-large", "experiential-small"].map((id) => ({ id, object: "model", created: 0, owned_by: "exp" }));
 const CLI = resolve("../dist/cli.js");
@@ -148,7 +149,7 @@ test("Crew sharing: export a team, delete it, import it back with skills off; te
 
     // The skill waits in Nova's Sharing tab until turned on.
     await sidebar.getByRole("button", { name: "Nova", exact: true }).click();
-    await page.getByRole("tablist", { name: "Profile sections" }).getByRole("tab", { name: "Sharing" }).click();
+    await openProfileTab(page, "Sharing");
     const waiting = page.getByRole("region", { name: "Skills to turn on" });
     await waiting.getByText("release-notes").click();
     await shots(page, testInfo, "share-profile-tab");

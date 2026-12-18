@@ -117,10 +117,10 @@ export function memoryInstructions(department: Department): string | undefined {
   return [`What the ${department.name} department remembers${count < total ? ` (${count} of ${total} entries)` : ""}:`, ...lines].join("\n");
 }
 
-/** `propose_team_memory`: a bot proposes a fact for its department to remember, or to forget; the user reviews it. */
+/** `propose_department_memory`: a bot proposes a fact for its department to remember, or to forget; the user reviews it. */
 export function memoryTool(plan: CrewRunPlan, ctx: CrewFeatureContext, department: Department): CrewTool {
   return {
-    name: "propose_team_memory", approval: "never",
+    name: "propose_department_memory", approval: "never",
     description: `Proposes a fact every bot of the ${department.name} department should know (a person, a place, a decision or a term), or proposes forgetting one. The user reviews it before it is remembered.`,
     parameters: {
       type: "object", required: ["kind", "name"],

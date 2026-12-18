@@ -40,15 +40,12 @@ function membersOf(roster: CrewRoster, channel: CrewChannel): CrewBot[] {
 }
 
 const PLAN_PAGES = 24, PAGE_BYTES = 4096;
-const PAGE_NAME = /^[a-z0-9][a-z0-9-]{0,63}$/;
-type Plan = Record<string, string>;
 
 /** Tools a bot uses in a channel: list channels and teammates, post into another channel, keep a shared plan. */
 export function roomTools(plan: CrewRunPlan, ctx: CrewFeatureContext, engine: RoomEngine, budget: PostBudget): CrewTool[] {
   const talk = talkTool(plan, ctx, engine, budget);
   if (!plan.channel) return [talk];
   const speaker = plan.speaker, here = plan.channel;
-  const planFile = `plan-${here.id}.json`;
   return [
     talk,
     {
@@ -114,32 +111,7 @@ export function roomTools(plan: CrewRunPlan, ctx: CrewFeatureContext, engine: Ro
         return `Posted in ${target.name}.${names.length ? ` ${names.join(", ")} will answer there, one at a time.` : ""}`;
       },
     },
-    {
-      name: "room_plan", approval: "never",
-      description: "This channel's shared plan, in named pages every member can read and edit: list pages, read one, write (replace) one, or append to one.",
-      parameters: {
-        type: "object", required: ["action"],
-        properties: {
-          action: { type: "string", enum: ["list", "read", "write", "append"] },
-          page: { type: "string", description: "Page name: lowercase letters, digits and hyphens, such as \"tasks\"." },
-          text: { type: "string" },
-        },
-      },
-      run: async (args) => {
-        const pages = await ctx.readJson<Plan>(planFile, {});
-        if (args.action === "list") return Object.keys(pages).length ? Object.entries(pages).map(([name, body]) => `- ${name} (${Buffer.byteLength(body)} bytes)`).join("\n") : "The plan has no pages yet.";
-        const page = typeof args.page === "string" ? args.page : "";
-        if (!PAGE_NAME.test(page)) throw new Error("Name the page with lowercase letters, digits and hyphens.");
-        if (args.action === "read") return pages[page] ?? `There is no page "${page}".`;
-        if (args.action !== "write" && args.action !== "append") throw new Error("Choose list, read, write or append.");
-        const text = typeof args.text === "string" ? args.text : "";
-        const body = args.action === "append" && pages[page] ? `${pages[page]}\n${text}` : text;
-        if (Buffer.byteLength(body) > PAGE_BYTES) throw new Error(`A page holds at most ${PAGE_BYTES} bytes. Write a shorter page or start another.`);
-        if (!(page in pages) && Object.keys(pages).length >= PLAN_PAGES) throw new Error(`The plan holds at most ${PLAN_PAGES} pages.`);
-        await ctx.writeJson(planFile, { ...pages, [page]: body });
-        return `Saved the page "${page}".`;
-      },
-    },
+    // The channel's shared plan (room_plan) is the meetings feature's: one versioned page with a Plan tab.
   ];
 }
 

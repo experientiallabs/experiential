@@ -1,5 +1,4 @@
 import type { CustomServerSpec } from "../../connector-spec.js";
-import type { SkillDraft, SkillSummary } from "../../shared.js";
 import type { CrewAppServices } from "../crew-features/services.js";
 import type { CrewRunPlan, CrewTool } from "../crew-features/types.js";
 import type { AssignmentBook } from "./assignments.js";
@@ -8,7 +7,6 @@ import { CREDENTIAL_ID, handleOf, type CredentialVault } from "./credential-vaul
 /** The connector directory's add, when the app has it; an added server is saved switched off. */
 export type AddCustomServer = (spec: CustomServerSpec, options: { enabled: boolean }) => Promise<unknown>;
 
-const SKILL_NAME = /^[a-z0-9][a-z0-9-]{0,63}$/;
 const text = (value: unknown, field: string, limit: number): string => {
   if (typeof value !== "string" || !value.trim()) throw new Error(`Give "${field}".`);
   if (value.length > limit) throw new Error(`"${field}" is longer than ${limit} characters.`);
@@ -59,46 +57,7 @@ export function assignmentTools(plan: CrewRunPlan, deps: ToolDeps): CrewTool[] {
           `- ${entry.model?.name ?? "all models"}: ${entry.used.toLocaleString("en-US")} of ${entry.limit.toLocaleString("en-US")} ${entry.unit} (${Math.round(entry.percent)}% used)`)].join("\n");
       },
     },
-    {
-      name: "skills_list",
-      description: "List your skills (name, scope, description), optionally only those matching a query. Your own skills have scope chat; app and builtin skills are shared.",
-      parameters: { type: "object", properties: { query: { type: "string", maxLength: 300 } }, additionalProperties: false },
-      readOnly: true, approval: "never",
-      run: async (args) => {
-        const query = typeof args.query === "string" ? args.query.trim().toLowerCase().slice(0, 300) : "";
-        const words = query.split(/\s+/).filter(Boolean);
-        const skills = (await app.skills.list(ownSkills)).filter((skill) => !words.length || words.some((word) => `${skill.name} ${skill.description}`.toLowerCase().includes(word)));
-        if (!skills.length) return query ? `No skill matches "${query}".` : "You have no skills yet.";
-        return skills.map((skill: SkillSummary) => `- ${skill.name} (${skill.scope}): ${skill.description}`).join("\n");
-      },
-    },
-    {
-      name: "skill_manage",
-      description: "Add, update or remove one of your own skills (scope chat): reusable instructions you load when a task fits. action=add needs name, description and instructions; update replaces them; remove needs only name. The user approves the first change in each chat and sees each change in the chat.",
-      parameters: { type: "object", properties: {
-        action: { type: "string", enum: ["add", "update", "remove"] },
-        name: { type: "string", description: "Lowercase letters, digits and hyphens." },
-        description: { type: "string", description: "One line: when to use it." },
-        instructions: { type: "string", description: "The skill's instructions, in Markdown." },
-      }, required: ["action", "name"], additionalProperties: false },
-      run: async (args) => {
-        const name = text(args.name, "name", 64);
-        if (!SKILL_NAME.test(name)) throw new Error("A skill name is lowercase letters, digits and hyphens.");
-        const own = (await app.skills.list(ownSkills)).find((skill) => skill.scope === "chat" && skill.name === name);
-        if (args.action === "remove") {
-          if (!own) throw new Error(`You have no skill "${name}".`);
-          await app.skills.remove(ownSkills, name);
-          return `Removed the skill ${name}.`;
-        }
-        if (args.action !== "add" && args.action !== "update") throw new Error("Use action add, update or remove.");
-        const draft: SkillDraft = { name, description: text(args.description, "description", 500), instructions: text(args.instructions, "instructions", 64_000) };
-        if (args.action === "add" && own) throw new Error(`You already have a skill "${name}"; use action update.`);
-        if (args.action === "update" && !own) throw new Error(`You have no skill "${name}"; use action add.`);
-        if (own) await app.skills.remove(ownSkills, name);
-        await app.skills.add(ownSkills, draft);
-        return `${args.action === "add" ? "Added" : "Updated"} the skill ${name}. It is available from your next message.`;
-      },
-    },
+    // Skills (skills_list, skill_manage, skill_propose) belong to the skills feature, which stages every change for review.
     {
       name: "mcp_server",
       description: "List the user's MCP servers, or add one the user asked for in their message. An added server is saved turned off: tell the user to turn it on in Settings, Connectors. For a secret in a header or env value, first get a handle with request_credential and write it as {{credential:<id>}}.",

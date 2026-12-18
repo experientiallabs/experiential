@@ -17,6 +17,7 @@ import { ChatHeading } from "./chat/ChatHeading.js";
 import type { ComposerHandle } from "./composer/CrewComposer.js";
 import { BotProfile, ChannelProfile } from "./CrewProfile.js";
 import { CrewEmpty } from "./CrewEmpty.js";
+import { onOpenProfileTab } from "./slots/profile-tabs.js";
 import { useFilePreview } from "./FilePreview.js";
 import { ModelNames, modelNamer } from "../components/ModelPicker.js";
 import { CrewViewContext } from "./view.js";
@@ -65,6 +66,9 @@ export function CrewApp() {
   const [signingIn, setSigningIn] = useState(false);
   const [checking, setChecking] = useState(true);
   const [completedRuns, setCompletedRuns] = useState(0);
+  // A feature opened a profile tab: the layout shows the right-hand panel.
+  const [reveal, setReveal] = useState(0);
+  useEffect(() => onOpenProfileTab(() => setReveal((count) => count + 1)), []);
   const connectors = useConnectors();
   const composer = useRef<ComposerHandle>(null);
   const runCount = useRef(0);
@@ -224,7 +228,7 @@ export function CrewApp() {
     : startingHere ? t("crew.app.starting") : running ? t("crew.app.isWorking", { name: speakerOf(state.active.find((run) => run.conversationId === conversationId)?.runId ?? "")?.name ?? t("crew.app.theBot") }) : "";
   return <ModelNames.Provider value={modelNamer(state.models)}>
     <CrewViewContext.Provider value={view}>
-      <DesktopLayout navigation={navigation} heading={heading} notices={notices} workspace={profile}>
+      <DesktopLayout navigation={navigation} heading={heading} notices={notices} workspace={profile} revealWorkspace={reveal}>
         {signedOut ? <WelcomeScreen checking={checking} signingIn={signingIn} problem={state.problem} signIn={() => void signIn()} cancel={() => void window.desktop.cancelLogin()} retry={() => { setChecking(true); void refresh(true).catch((failure) => setError(message(failure))); }} />
           : !selected ? <CrewEmpty models={state.models} defaultModel={defaultModel} hasBots={roster.bots.length > 0} created={(chat) => saved(chat)} failed={(problem) => setError(problem)}
             newBot={() => setEditing({ kind: "bot", bot: null })} />

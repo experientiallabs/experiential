@@ -165,6 +165,16 @@ describe("runner", () => {
     expect(turn).toMatchObject({ costUsd: 0, byok: true, byokListUsd: 0.0004 });
   });
 
+  it("puts recalled context before the user's message for the model only", async () => {
+    writeSpec({ context: "Nova remembers: prefers short answers." });
+    expect(await run([{ text: "Done." }])).toBe("complete");
+    const user = (gateway.completions()[0]!.messages as { role: string; content: unknown }[]).find((message) => message.role === "user")!;
+    const text = typeof user.content === "string" ? user.content : (user.content as { text?: string }[]).map((part) => part.text ?? "").join("");
+    expect(text).toContain("<context>\nNova remembers: prefers short answers.\n</context>");
+    expect(text.indexOf("<context>")).toBeLessThan(text.indexOf("do the thing"));
+    expect(events().find((event) => event.type === "run_start")).toMatchObject({ prompt: "do the thing" });
+  });
+
   it("marks a free turn with its list price", async () => {
     writeSpec();
     expect(await run([{ text: "Done.", cost: 0, listUsd: 0.003 }])).toBe("complete");

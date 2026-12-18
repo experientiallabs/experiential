@@ -6,6 +6,7 @@ import { deflateSync } from "node:zlib";
 import { startFakeGateway, type FakeGateway, type FakeTurn, type PostAnswer, type RecordedRequest } from "../../src/testing/fake-gateway.js";
 type FakeTurnList = FakeTurn[];
 import { encryptTestCredentials, holdTestCredentials, installTestEncryption } from "./credentials.js";
+import { openProfileTab } from "./crew-profile-tabs.js";
 
 const CHAT = ["experiential-large", "experiential-small"];
 /** What `GET /v1/models` lists: chat models plus the gateway's Deepgram audio models. */
@@ -115,7 +116,7 @@ test("Crew voice and media: image card and viewer on the bot's model, read aloud
     const errors: string[] = []; page.on("pageerror", (error) => errors.push(error.message));
 
     // Nova's Voice tab: its own voice and its own image model.
-    await page.getByRole("tab", { name: "Voice" }).click();
+    await openProfileTab(page, "Voice");
     const tab = page.locator(".crew-voice-tab");
     await tab.getByRole("searchbox", { name: "Search voices for Nova" }).fill("luna");
     await tab.getByRole("button", { name: "Luna", exact: true }).click();
@@ -358,7 +359,7 @@ test("Crew media: working files, a widget, a clip with its cost and the first-cl
     await page.keyboard.press("Escape");
 
     // An uploaded picture is cropped and drawn in the chosen shape everywhere.
-    await page.getByRole("tab", { name: "Voice" }).click();
+    await openProfileTab(page, "Voice");
     await page.locator(".crew-voice-tab").getByLabel("Upload a picture").setInputFiles({ name: "me.png", mimeType: "image/png", buffer: png(200, [30, 160, 90]) });
     const crop = page.getByRole("dialog", { name: "Crop the picture" });
     await crop.getByRole("slider", { name: "Zoom" }).fill("2");
