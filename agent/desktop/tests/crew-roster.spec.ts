@@ -50,7 +50,8 @@ test("Crew: bots run in parallel, a bot at its thread limit queues, and a paused
     await expect(page.locator("main > header")).toContainText("New conversation");
     await expect(page.getByRole("button", { name: "Stop", exact: true })).toHaveCount(0);
     await message(page, "Third job");
-    const waiting = page.getByRole("region", { name: "Waiting messages" });
+    // The chat's queue list is the run scheduler's one queue, with why each message waits.
+    const waiting = page.getByRole("region", { name: "Queued messages" });
     await expect(waiting).toContainText("Third job");
     await expect(waiting).toContainText(/waiting for a free slot/i);
     await page.screenshot({ path: testInfo.outputPath("queued-limit-light.png") });

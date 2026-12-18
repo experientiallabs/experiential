@@ -6,8 +6,7 @@ import { overlays } from "../../slots/overlays.js";
 import { profileTabs } from "../../slots/profile-tabs.js";
 import { settingsSections } from "../../slots/settings.js";
 import type { ProfileTab, SettingsSectionEntry } from "../../slots/types.js";
-import { extensionOf } from "../../view.js";
-import { lastShellStatus, problemOf, shell } from "./api.js";
+import { problemOf, shell } from "./api.js";
 import { ShellBridge } from "./bridge.js";
 import { ShellLinks } from "./links.js";
 import { BotUsageTab, ChannelAlertsTab, HeldRow } from "./chat-controls.js";
@@ -39,14 +38,7 @@ profileTabs.register(labeled<ProfileTab>("tab.usage", { id: "shell-alerts", orde
 
 composerAccessories.register({ id: "shell-held", order: 5, render: ({ chat, view }) => <HeldRow chat={chat} view={view} /> });
 
-const paused = (record: CrewBot | CrewChannel) => extensionOf<{ paused?: boolean }>(record, "shell")?.paused === true;
 const chatOf = (record: CrewBot | CrewChannel): CrewChat => ({ kind: "leadId" in record ? "channel" : "bot", id: record.id });
-chatMenuItems.register({ id: "shell-pause", order: 60, get label() { return t("pause.menuPause"); }, appliesTo: ["bot"], hidden: paused,
-  run: (record, view) => void shell.setPaused(record.id, true).catch((error) => view.report(problemOf(error))) });
-chatMenuItems.register({ id: "shell-resume", order: 60, get label() { return t("pause.menuResume"); }, appliesTo: ["bot"], hidden: (record) => !paused(record),
-  run: (record, view) => void shell.setPaused(record.id, false).catch((error) => view.report(problemOf(error))) });
-const allPaused = () => lastShellStatus()?.settings.pausedAll === true;
-chatMenuItems.register({ id: "shell-pause-all", order: 61, get label() { return allPaused() ? t("tray.resumeAll") : t("pause.menuPauseAll"); }, appliesTo: ["bot"],
-  run: (_record, view) => void shell.setPausedAll(!allPaused()).catch((error) => view.report(problemOf(error))) });
+// Pause bot and Pause every bot are the sidebar's own items (sidebar/menus.ts): one pause state, the roster's.
 chatMenuItems.register({ id: "shell-copy-link", order: 70, get label() { return t("link.copy"); }, appliesTo: ["bot", "channel"],
   run: (record, view) => void shell.copyLink(chatOf(record)).catch((error) => view.report(problemOf(error))) });
