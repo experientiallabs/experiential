@@ -14,6 +14,7 @@ import { HostBrowserAccess } from "./host-browser-access.js";
 import { connectHostBrowser } from "./host-browser-driver.js";
 import { DesktopService } from "./service.js";
 import { ConversationStore, workspaceFile, writeJson } from "./storage.js";
+import { FollowUps } from "./follow-ups.js";
 import { CrewRosterStore } from "./crew.js";
 import { installBotApprovals } from "./crew-approvals.js";
 import { CrewFeatureHost } from "./crew-features/host.js";
@@ -226,6 +227,26 @@ if (ownsLock) void app.whenReady().then(async () => {
     .catch((error: Error) => emit({ type: "error", message: error.message }));
   service.listen({ deleted: (id) => void service.approvals.forget(id) });
   stopConnectorHealth = connectors.startHealthChecks();
+  // The classic app's follow-ups (Crew queues through its run scheduler, with the same rules).
+  let followUps: FollowUps | null = null;
+  if (variant !== "crew") {
+    const queue = new FollowUps(join(app.getPath("userData"), "follow-ups.json"), {
+      isWorking: (id) => service.isWorking(id), steer: (id, text) => service.steer(id, text),
+      start: (id, text, model) => {
+        if (loginController) throw new Error("Finish or cancel sign-in before sending a message.");
+        return service.send(id, text, model);
+      },
+      changed: (items) => emit({ type: "follow-ups", items }), report: (message) => emit({ type: "error", message }),
+    });
+    await queue.load();
+    service.listen({ ended: (run) => queue.ended(run.conversationId, run.status), deleted: (id) => void queue.forget(id) });
+    handle("desktop:follow-ups", () => queue.list());
+    handle("desktop:follow-up-add", (id: string, text: string, model: string) => queue.add(id, text, model));
+    handle("desktop:follow-up-remove", (id: string) => queue.remove(id));
+    handle("desktop:follow-up-steer", (id: string) => queue.steer(id));
+    handle("desktop:follow-up-resume", (id: string) => queue.resume(id));
+    followUps = queue;
+  }
   if (variant === "crew") {
     const crew = new CrewRosterStore(join(app.getPath("userData"), "crew"), {
       store: service.store,
@@ -534,9 +555,16 @@ if (ownsLock) void app.whenReady().then(async () => {
     const result = await dialog.showOpenDialog(window!, { title: "Import skill instructions", properties: ["openFile"], filters: [{ name: "Markdown skill", extensions: ["md"] }] });
     return result.canceled || !result.filePaths[0] ? null : readSkillFile(result.filePaths[0]);
   });
-  handle("desktop:send", (target: ConversationTarget, prompt: string, model: string, skill?: SkillRef) => {
+  handle("desktop:send", async (target: ConversationTarget, prompt: string, model: string, skill?: SkillRef) => {
     if (loginController) throw new Error("Finish or cancel sign-in before sending a message.");
-    return service.send(target, prompt, model, skill);
+    const conversation = await service.send(target, prompt, model, skill);
+    // A new message lets a queue the person stopped go on, after this turn.
+    if (followUps) await followUps.resume(conversation.id);
+    return conversation;
+  });
+  handle("desktop:steer", (id: unknown, text: unknown) => {
+    if (typeof id !== "string" || typeof text !== "string") throw new Error("Choose the conversation to send into.");
+    return service.steer(id, text);
   });
   handle("desktop:stop", (id: unknown) => {
     if (typeof id !== "string") throw new Error("Choose the conversation to stop.");

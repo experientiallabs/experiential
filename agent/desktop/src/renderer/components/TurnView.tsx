@@ -4,6 +4,8 @@ import { turnView } from "../events.js";
 import { Markdown } from "./Markdown.js";
 import { BrandMark } from "./BrandMark.js";
 import { requestTarget } from "./Connectors.js";
+import { replySegments } from "../crew/chat/message-model.js";
+import { t } from "../crew/locales/use-locale.js";
 
 /** 1 credit = 1 cent, the unit the platform shows customers. */
 export function creditsLabel(costUsd: number) {
@@ -16,6 +18,8 @@ export function TurnView({ turn, running, awaitingApproval = false, answer, mode
   turn: Turn; running: boolean; awaitingApproval?: boolean; answer: (value: string) => void; modelName?: (id: string) => string;
 }) {
   const view = turnView(turn.events);
+  // The reply split where the person steered the running turn, as Crew's transcript shows it.
+  const segments = replySegments(turn.events);
   return <article className="space-y-7" data-testid="turn">
     {turn.loadError && <p role="alert" className="text-sm text-muted">{turn.loadError}</p>}
     {view.prompt && <div className="flex justify-end"><div className="max-w-[90%] whitespace-pre-wrap rounded-[16px] bg-surface-subtle px-5 py-3.5 text-[15px] leading-6">{view.prompt}</div></div>}
@@ -31,7 +35,12 @@ export function TurnView({ turn, running, awaitingApproval = false, answer, mode
           {tool.output && <pre className="mt-2 max-h-64 overflow-auto whitespace-pre-wrap break-all text-xs text-muted">{tool.output}</pre>}
         </details>)}</div>
       </details>}
-      {view.text && <Markdown content={view.text} />}
+      {segments.map((segment, index) => segment.kind === "steer"
+        ? <div key={`steer-${index}`} className="flex flex-col items-end" data-testid="steered-message">
+          <div className="max-w-[90%] whitespace-pre-wrap rounded-[10px] bg-surface-subtle px-4 py-2.5 text-[15px] leading-6">{segment.text}</div>
+          <p className="mt-1 text-xs text-muted">{t("chatui.message.sentMidTurn")}</p>
+        </div>
+        : <Markdown key={`text-${index}`} content={segment.text} />)}
       {!view.text && running && !view.tools.length && <p className="text-sm text-muted">Thinking about your request...</p>}
       {view.question && <div className="rounded-[10px] border border-line p-4"><p>{view.question.question}</p><div className="mt-3 flex flex-wrap gap-2">{view.question.options.map((option) => <button className="button" disabled={running} key={option} onClick={() => answer(option)}>{option}</button>)}</div></div>}
       {view.errors.map((error, index) => <p role="alert" className="text-sm text-danger" key={index}>{error}</p>)}

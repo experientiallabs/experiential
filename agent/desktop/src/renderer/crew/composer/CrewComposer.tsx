@@ -13,6 +13,7 @@ import { builtinCommands, type CommandContext } from "./commands.js";
 import { chatPreferences } from "../chat/preferences.js";
 import type { ComposerChipItem, SlashCommandItem } from "../slots/types.js";
 import { t, useT } from "../locales/use-locale.js";
+import { queuesFollowUp } from "../../steering.js";
 
 export interface ComposerHandle { focus(): void; insert(text: string): void; setText(text: string): void; reply(quote: string): void }
 
@@ -240,9 +241,15 @@ export function CrewComposer(props: CrewComposerProps) {
       return;
     }
     const mod = event.metaKey || event.ctrlKey;
+    // While the turn works, a follow-up key queues the message for after it (the shared steering keys);
+    // Tab on a list item still indents.
+    if (working && (draft.text.trim() || draft.attachments.length) && queuesFollowUp(event, working, chatPreferences().sendKey === "mod-enter")
+      && !(event.key === "Tab" && indentList(draft.text, element.selectionStart, false))) {
+      event.preventDefault(); void submit("queue"); return;
+    }
     if (event.key === "Enter") {
       const sendKey = chatPreferences().sendKey;
-      if (mod) { event.preventDefault(); void submit(working ? (running ? "queue" : "auto") : "auto"); return; }
+      if (mod) { event.preventDefault(); void submit("auto"); return; }
       if (event.shiftKey || sendKey === "mod-enter") {
         if (sendKey === "mod-enter" && !event.shiftKey) {
           const edit = continueList(draft.text, element.selectionStart);

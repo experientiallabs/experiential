@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { X } from "lucide-react";
-import type { Conversation, DesktopState, DropEdge, FilePreview, SkillRef, Turn } from "../shared.js";
+import { ArrowUp, X } from "lucide-react";
+import type { Conversation, DesktopState, DropEdge, FilePreview, FollowUp, SkillRef, Turn } from "../shared.js";
 import { mergeTurns } from "./events.js";
 import { DesktopLayout } from "./components/DesktopLayout.js";
 import { ChatComposer } from "./components/ChatComposer.js";
@@ -18,6 +18,9 @@ import { WelcomeScreen } from "./components/WelcomeScreen.js";
 import { WorkspacePanel } from "./components/WorkspacePanel.js";
 import { useBackdropClose } from "./components/dialog-backdrop.js";
 import { SettingsHost } from "./components/SettingsDialog.js";
+import { QueueList } from "./crew/composer/pieces.js";
+import { t } from "./crew/locales/use-locale.js";
+import { enterIntent } from "./steering.js";
 
 const STARTERS = ["Explain how this project is organized", "Find and fix a failing test", "Review recent changes for bugs", "Help me build something new"];
 const CHAT_STARTERS = ["Write a script that renames files in a folder", "Analyze a CSV and chart what stands out", "Turn my notes into a slide deck", "Explain a piece of code I paste"];
@@ -53,6 +56,9 @@ export function App() {
   const [model, setModel] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const [followUps, setFollowUps] = useState<FollowUp[]>([]);
+  /** Messages sent into the running turn that the turn has not shown yet. */
+  const [steering, setSteering] = useState<{ conversationId: string; text: string }[]>([]);
   const sending = useRef(false);
   const runCount = useRef(0);
   const [signingIn, setSigningIn] = useState(false);
@@ -78,6 +84,11 @@ export function App() {
   // The classic app runs one conversation at a time; the host can run several for Crew.
   const activeRun = state.active[0] ?? null;
   const running = !!selectedId && state.active.some((run) => run.conversationId === selectedId);
+  // Running, or waiting for the app's run slot: a message sent now waits for the turn.
+  const working = running || (!!selectedId && state.queued.some((start) => start.conversationId === selectedId));
+  const queued = followUps.filter((item) => item.conversationId === selectedId);
+  const steeringHere = steering.filter((entry) => entry.conversationId === selectedId
+    && !turns.some((turn) => turn.events.some((event) => event.type === "user_message" && event.text === entry.text)));
   const review = connectors.review;
   const chatReview = connectors.reviewFor(selectedId);
   const firstWorkspaceTurn = selected?.temporary ? selected.forkedFrom?.runCount ?? 0 : 0;
@@ -111,12 +122,15 @@ export function App() {
         runCount.current = event.active.length;
         setView((current) => ({ ...current, state: { ...current.state, active: event.active, queued: event.queued, limit: event.limit } }));
         if (ended) {
+          setSteering((current) => current.filter((entry) => event.active.some((run) => run.conversationId === entry.conversationId)));
           setCompletedRuns((count) => count + 1);
           void refresh().catch((failure: Error) => setError(failure.message));
         }
       }
+      if (event.type === "follow-ups") setFollowUps(event.items);
       if (event.type === "error") setError(event.message);
     });
+    void window.desktop.followUps.list().then(setFollowUps).catch(() => {});
     void refresh().catch((failure: Error) => setError(failure.message));
     return () => { refreshRequest.current += 1; unsubscribe(); };
   }, [refresh]);
@@ -162,6 +176,48 @@ export function App() {
     setView((current) => ({ ...current, selection: { project: project ?? null } }));
     setError(null);
   }
+  /**
+   * Enter in the box: sends into the running turn while one runs (the shared steering keys), queues
+   * while the turn is still starting, and sends a new turn otherwise.
+   */
+  function submit() {
+    switch (enterIntent(working, running)) {
+      case "steer": return void steer();
+      case "queue": return void queue();
+      case "send": return void send();
+    }
+  }
+  async function steer() {
+    const text = prompt.trim();
+    if (!text || !selectedId) return;
+    const id = selectedId;
+    drafts.write(target, "");
+    setError(null); follows.current = true;
+    setSteering((current) => [...current, { conversationId: id, text }]);
+    try {
+      // The turn ended before the message arrived: it starts as the next turn instead.
+      if (!await window.desktop.steer(id, text)) {
+        setSteering((current) => current.filter((entry) => entry.text !== text || entry.conversationId !== id));
+        await window.desktop.followUps.add(id, text, model);
+      }
+    } catch (failure) {
+      setSteering((current) => current.filter((entry) => entry.text !== text || entry.conversationId !== id));
+      if (!drafts.read(target).text) drafts.write(target, prompt);
+      setError((failure as Error).message);
+    }
+  }
+  async function queue() {
+    const text = prompt.trim();
+    if (!text || !selectedId || !model) return;
+    drafts.write(target, "");
+    setError(null);
+    try { await window.desktop.followUps.add(selectedId, text, model); }
+    catch (failure) {
+      if (!drafts.read(target).text) drafts.write(target, prompt);
+      setError((failure as Error).message);
+    }
+  }
+  const followUpAction = (action: Promise<void>) => void action.catch((failure: Error) => setError(failure.message));
   async function send(skill?: SkillRef) {
     if ((!prompt.trim() && !skill) || !canSend || sending.current) return;
     sending.current = true;
@@ -291,10 +347,27 @@ export function App() {
               navigation.current += 1;
               setView((current) => ({ ...current, selection: current.state.active[0]?.conversationId ?? current.selection }));
             }}>{review?.conversationId === activeRun.conversationId ? `Review a tool request in “${review.conversationTitle}”` : "A conversation is running. Open it to stop or follow its progress."}</button>}
-            <ChatComposer inputRef={composer} value={prompt} onChange={updatePrompt} onSubmit={() => void send()} running={running} onStop={() => { if (selectedId) void window.desktop.stop(selectedId).catch((failure: Error) => setError(failure.message)); }} sendDisabled={!prompt.trim() || !state.connected || !model || !!activeRun || busy || signingIn} placeholder={inProject ? "Ask exp-code to work in this folder..." : "Message exp-code..."}
-              above={chatReview && <ToolReview key={chatReview.id} review={chatReview} focusComposer={() => composer.current?.focus({ preventScroll: true })} />}
+            <ChatComposer inputRef={composer} value={prompt} onChange={updatePrompt} onSubmit={submit} running={running}
+              onQueue={working ? () => void queue() : undefined}
+              onStop={() => { if (selectedId) void window.desktop.stop(selectedId).catch((failure: Error) => setError(failure.message)); }}
+              sendDisabled={!prompt.trim() || !state.connected || !model || (!!activeRun && !working) || busy || signingIn}
+              placeholder={running ? t("chatui.composer.workingSteer", { name: "exp-code" }) : working ? t("chatui.composer.workingQueue", { name: "exp-code" }) : inProject ? "Ask exp-code to work in this folder..." : "Message exp-code..."}
+              runningAction={<button aria-label={t("chatui.composer.steerHint")} title={t("chatui.composer.sendsSteer")} type="button" disabled={!prompt.trim()}
+                className="grid h-9 w-9 shrink-0 place-items-center rounded-full bg-accent text-on-accent transition-opacity hover:opacity-85 disabled:cursor-default disabled:opacity-25" onClick={submit}>
+                <ArrowUp aria-hidden size={18} strokeWidth={2.2} /></button>}
+              above={<>
+                {selectedId && <QueueList queue={{ items: queued.map((item) => ({ ...item, attachments: [] })), paused: queued.some((item) => item.reason === "stopped") }} running={running}
+                  edit={(id) => { const item = queued.find((entry) => entry.id === id); if (!item) return;
+                    followUpAction(window.desktop.followUps.remove(id).then(() => { updatePrompt(prompt ? `${prompt}\n${item.text}` : item.text); composer.current?.focus(); })); }}
+                  remove={(id) => followUpAction(window.desktop.followUps.remove(id))}
+                  steer={(id) => followUpAction(window.desktop.followUps.steer(id))}
+                  resume={() => followUpAction(window.desktop.followUps.resume(selectedId))}
+                  retry={() => followUpAction(window.desktop.followUps.resume(selectedId))}
+                  reason={(item) => item.reason === "failed" ? t("queue.failed", { problem: item.problem?.trim() || "?" }) : null} />}
+                {chatReview && <ToolReview key={chatReview.id} review={chatReview} focusComposer={() => composer.current?.focus({ preventScroll: true })} />}
+              </>}
               tools={<ModelPicker models={state.models} promotionStatus={state.promotionStatus} value={model} onChange={setModel} disabled={!state.connected || signingIn || !!activeRun || busy} />}
-              status={chatReview ? <span className="sr-only">Approval requested for {chatReview.tool}</span> : busy ? "Starting..." : running ? "Working locally" : ""} />
+              status={chatReview ? <span className="sr-only">Approval requested for {chatReview.tool}</span> : busy ? "Starting..." : steeringHere.length ? "Steering" : running ? "Working locally" : ""} />
           </div>
       </>}
     </DesktopLayout>
