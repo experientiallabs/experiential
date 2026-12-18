@@ -2,6 +2,7 @@ import { crewAgentName, crewColors, type CrewBot, type CrewChannel } from "../..
 import { parseMentions } from "../../crew-mentions.js";
 import type { CrewFeatureContext, CrewRunPlan, CrewTool } from "../crew-features/types.js";
 import type { RoomEngine } from "./rooms.js";
+import { starterBots } from "../../renderer/crew/starters.js";
 
 const clip = (value: string, limit: number) => value.length > limit ? `${value.slice(0, limit - 1)}…` : value;
 const describe = (bot: CrewBot) => `${bot.name} (id ${bot.id}, @${crewAgentName(bot)})${bot.role.trim() ? `: ${bot.role.trim()}` : ""}, model ${bot.model}`;
@@ -88,6 +89,66 @@ export function teamTools(plan: CrewRunPlan, ctx: CrewFeatureContext, engine: Ro
     },
   ];
   const leadTools: CrewTool[] = leads() ? [
+    {
+      name: "list_team_setup", readOnly: true, approval: "never",
+      description: "For a channel's lead: the bots, the channels each is in, and their exact model ids, before you propose changes with propose_team_setup.",
+      parameters: { type: "object", properties: {} },
+      run: () => {
+        const roster = ctx.roster();
+        return [...roster.bots.map((bot) => `- ${describe(bot)}`), "", "Channels:",
+          ...roster.channels.map((room) => `- ${room.name} (id ${room.id}), lead ${roster.bots.find((bot) => bot.id === room.leadId)?.name ?? "?"}, members ${room.memberIds.map((member) => roster.bots.find((bot) => bot.id === member)?.name ?? "?").join(", ")}`)].join("\n");
+      },
+    },
+    {
+      name: "list_team_library", readOnly: true, approval: "never",
+      description: "For a channel's lead: ready-made bots you can add with create_bot or propose_team_setup.",
+      parameters: { type: "object", properties: {} },
+      run: () => starterBots.map((entry) => `- ${entry.name}, ${entry.role}: ${entry.personality}`).join("\n"),
+    },
+    {
+      name: "propose_team_setup",
+      description: "For a channel's lead: ONE plan of changes the user asked for (at most 40 operations, at most 8 new bots): create bots, or change a bot's name, role, personality or model. The user reviews the whole plan; it applies when they allow it.",
+      parameters: { type: "object", required: ["reason", "operations"], properties: {
+        reason: { type: "string", maxLength: 500 },
+        operations: { type: "array", maxItems: 40, items: { type: "object", required: ["op"], properties: {
+          op: { type: "string", enum: ["create", "update"] }, bot: { type: "string", description: "For update: the bot's id or name." },
+          name: { type: "string" }, role: { type: "string" }, personality: { type: "string" }, model: { type: "string" },
+        } } },
+      } },
+      run: async (args) => {
+        const operations = Array.isArray(args.operations) ? args.operations as Record<string, unknown>[] : [];
+        if (!operations.length || operations.length > 40) throw new Error("Give 1 to 40 operations.");
+        if (operations.filter((entry) => entry.op === "create").length > 8) throw new Error("A plan creates at most 8 bots.");
+        const done: string[] = [];
+        for (const entry of operations) {
+          const roster = ctx.roster();
+          if (entry.op === "create") {
+            const made = await ctx.saveBot(null, { name: text(entry.name, "The name", 40), role: typeof entry.role === "string" ? entry.role.slice(0, 80) : "",
+              personality: typeof entry.personality === "string" ? entry.personality.slice(0, 4000) : "", model: typeof entry.model === "string" && entry.model ? entry.model : speaker.model,
+              color: crewColors[roster.bots.length % crewColors.length]! });
+            done.push(`created ${made.name}`);
+          } else if (entry.op === "update") {
+            const target = botByName(roster.bots, entry.bot);
+            if (!target) throw new Error(`There is no bot "${String(entry.bot)}". Nothing after ${done.length} operations was applied.`);
+            await ctx.saveBot(target.id, { name: typeof entry.name === "string" && entry.name.trim() ? entry.name.trim() : target.name,
+              role: typeof entry.role === "string" ? entry.role.slice(0, 80) : target.role, personality: typeof entry.personality === "string" ? entry.personality.slice(0, 4000) : target.personality,
+              model: typeof entry.model === "string" && entry.model ? entry.model : target.model, color: target.color });
+            done.push(`updated ${target.name}`);
+          } else throw new Error("Each operation is create or update.");
+        }
+        return `Applied: ${done.join(", ")}.`;
+      },
+    },
+    {
+      name: "propose_bot_deletion",
+      description: "For a channel's lead, only when the user explicitly asked: asks the user to delete one named bot. They confirm in the app.",
+      parameters: { type: "object", required: ["bot", "reason"], properties: { bot: { type: "string" }, reason: { type: "string", maxLength: 500 } } },
+      run: async (args) => {
+        const target = botByName(ctx.roster().bots, args.bot);
+        if (!target || target.id === speaker.id) throw new Error("Name another bot to delete.");
+        return await ctx.removeBot(target.id) ? `${target.name} was deleted.` : `The user kept ${target.name}.`;
+      },
+    },
     {
       name: "create_bot",
       description: "For a channel's lead: adds a specialist bot to the user's crew now. The user reviews it first and can remove it later.",

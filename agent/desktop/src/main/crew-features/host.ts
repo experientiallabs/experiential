@@ -97,6 +97,7 @@ export class CrewFeatureHost implements CrewHooks {
       deleteConversation: async (id) => { await this.app.deleteConversation?.(id); },
       saveChannel: (id, draft) => this.app.roster.saveChannel(id, draft),
       saveBot: (id, draft) => this.app.roster.saveBot(id, draft),
+      removeBot: (id) => this.app.roster.removeBot(id),
     };
     this.contexts.set(feature.id, context);
     return context;

@@ -44,6 +44,8 @@ export interface CrewFeatureContext {
   saveChannel(id: string | null, draft: CrewChannelDraft): Promise<CrewChannel>;
   /** Creates (id null) or changes a bot, with the roster's own checks. */
   saveBot(id: string | null, draft: CrewBotDraft): Promise<CrewBot>;
+  /** Removes a bot after the user confirms in the app's dialog; false when they decline. */
+  removeBot(id: string): Promise<boolean>;
 }
 
 /** One run of a bot or channel, as lifecycle hooks see it. */

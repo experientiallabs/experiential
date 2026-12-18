@@ -503,7 +503,11 @@ export class RoomEngine {
       ({ runId } = await this.host.runTurn({ channelId: channel.id, speakerId: bot.id, prompt: turn.prompt, instructions, delegate: turn.delegate === true,
         ...(room.conversationId === channel.conversationId ? {} : { conversationId: room.conversationId }), ...(turn.skill ? { skill: turn.skill } : {}) }));
     } catch (error) {
-      if (turn.origin === "user") throw error;
+      if (turn.origin === "user") {
+        // The last speaker's run has not finished stopping: say so rather than queue a second start.
+        if (/already working/.test((error as Error).message)) throw new Error(`${room.current?.botId === bot.id ? bot.name : "The last speaker"} is still stopping. This message was not sent; send it again in a moment.`);
+        throw error;
+      }
       this.row(room, "skipped", `${bot.name} couldn't start: ${(error as Error).message.replace(/\.$/, "")}. Skipped this round.`, bot.id);
       return { status: "skipped", text: "", delegated: false };
     }
