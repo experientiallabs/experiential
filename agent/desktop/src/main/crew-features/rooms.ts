@@ -50,6 +50,7 @@ function roomsOf(ctx: CrewFeatureContext): RoomEngine {
     routing: () => routing(ctx),
     departments: () => departments(ctx),
     availability: (botId) => availability(ctx, botId),
+    turnLimit: (conversationId) => ctx.app.turnLimit?.(conversationId) ?? undefined,
     saveSettings: (channelId, settings) => ctx.setExtension({ kind: "channel", id: channelId }, settings),
     load: (conversationId) => ctx.readJson<RoomLog | null>(`room-${conversationId}.json`, null),
     save: (conversationId, log) => ctx.writeJson(`room-${conversationId}.json`, log),
@@ -102,11 +103,8 @@ export const rooms = defineCrewFeature<RoomsApi>({
     updateThread: async (ctx, channelId, conversationId, change) => {
       const channel = channelOf(ctx, channelId);
       const id = checkedId(conversationId, "a thread");
-      const next = (change ?? {}) as { title?: unknown; pinned?: unknown; archived?: unknown; closed?: unknown; timeoutMinutes?: unknown };
+      const next = (change ?? {}) as { title?: unknown; pinned?: unknown; archived?: unknown; closed?: unknown };
       if (next.title !== undefined && (typeof next.title !== "string" || next.title.length > 80)) throw new Error("A thread title has at most 80 characters.");
-      if (next.timeoutMinutes !== undefined && next.timeoutMinutes !== null && (!Number.isInteger(next.timeoutMinutes) || (next.timeoutMinutes as number) < 5 || (next.timeoutMinutes as number) > 240)) {
-        throw new Error("The turn time limit must be from 5 to 240 minutes.");
-      }
       const rooms = roomsOf(ctx);
       const before = (await rooms.threads.list(channel)).find((thread) => thread.conversationId === id);
       await rooms.threads.update(channel, id, (thread) => {
@@ -117,8 +115,6 @@ export const rooms = defineCrewFeature<RoomsApi>({
           if (next.closed) { thread.closedAt = Date.now(); thread.closedBy = "user"; } else { delete thread.closedAt; delete thread.closedBy; }
           delete thread.closing;
         }
-        if (next.timeoutMinutes === null) delete thread.timeoutMinutes;
-        else if (typeof next.timeoutMinutes === "number") thread.timeoutMinutes = next.timeoutMinutes;
       });
       if (typeof next.closed === "boolean" && !!before?.closedAt !== next.closed) {
         const room = await rooms.room(channel.id, id);

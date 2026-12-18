@@ -10,7 +10,7 @@ import { MentionMenu } from "./composer.js";
 import { closedLabel, feedItems, fitsBeside, repliesLabel, rowMark, whenLabel } from "./feed-model.js";
 import { threadName } from "./model.js";
 import { reloadChannel, reloadThreads, roomsApi, useRoomState, useThreads } from "./store.js";
-import { change, openThreadOf, threadActions } from "./thread-actions.js";
+import { change, openThreadOf, threadActions, useTurnLimit } from "./thread-actions.js";
 import { ThreadView, TitleField } from "./thread-view.js";
 
 const problem = (error: unknown) => (error as Error).message.replace(/^Error invoking remote method '[^']+': (Error: )?/, "");
@@ -20,6 +20,7 @@ function FeedRow({ view, channel, thread, open, opened, defaultMinutes }: {
 }) {
   const [menu, setMenu] = useState<{ x: number; y: number } | null>(null);
   const [renaming, setRenaming] = useState(false);
+  const turnLimit = useTurnLimit();
   const bot = (id: string | undefined) => view.roster.bots.find((entry) => entry.id === id);
   const starter = thread.startedBy === "user" ? "You" : bot(thread.startedBy)?.name ?? "A bot";
   const mark = rowMark(thread);
@@ -49,7 +50,7 @@ function FeedRow({ view, channel, thread, open, opened, defaultMinutes }: {
     <button type="button" className="crew-feed-more icon-button" aria-label={`${threadName(thread)} actions`} aria-haspopup="menu"
       onClick={(event) => { const box = event.currentTarget.getBoundingClientRect(); setMenu({ x: box.right - 200, y: box.bottom }); }}><MoreHorizontal size={14} /></button>
     {menu && <ChatMenu label={`${threadName(thread)} actions`} at={menu} close={() => setMenu(null)}
-      actions={threadActions(view, channel, thread, { rename: () => setRenaming(true), opened, defaultMinutes })} />}
+      actions={threadActions(view, channel, thread, { rename: () => setRenaming(true), opened, defaultMinutes, turnLimit })} />}
   </div>;
 }
 

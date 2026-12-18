@@ -100,6 +100,8 @@ export interface CrewAppServices extends CrewRosterServices {
   runSlots?(): RunSlots;
   /** Whether a conversation is running, starting or waiting for a slot. */
   isWorking?(conversationId: string): boolean;
+  /** A conversation's own turn limit in minutes (the roster's `setTurnLimit`), or null for the default. */
+  turnLimit?(conversationId: string): number | null;
   /** Local transcript search over one bot's conversations, for memory recall (an adapter over `searchMessages`). */
   search?(query: string, options: { botId?: string; limit?: number }): Promise<{ conversationId: string; turnIndex: number; snippet: string }[]>;
 }

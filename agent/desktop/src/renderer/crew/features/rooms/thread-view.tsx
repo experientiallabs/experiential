@@ -9,7 +9,7 @@ import type { CrewView } from "../../slots/types.js";
 import { CrewViewContext } from "../../view.js";
 import { threadName } from "./model.js";
 import { reloadChannel, roomsApi, useRoomState, useThreads } from "./store.js";
-import { change, threadActions } from "./thread-actions.js";
+import { change, threadActions, useTurnLimit } from "./thread-actions.js";
 
 const time = new Intl.DateTimeFormat(undefined, { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" });
 const problem = (error: unknown) => (error as Error).message.replace(/^Error invoking remote method '[^']+': (Error: )?/, "");
@@ -41,6 +41,7 @@ export function TitleField({ initial, save, done }: { initial: string; save: (ti
 /** One thread of a channel beside (or in place of) the feed: its heading and menu, its transcript and a reply box. */
 export function ThreadView({ view, channel, conversationId, back }: { view: CrewView; channel: CrewChannel; conversationId: string; back?: () => void }) {
   const room = useRoomState(channel.id, conversationId);
+  const turnLimit = useTurnLimit();
   const threads = useThreads(channel.id);
   const summary = Array.isArray(threads) ? threads.find((entry) => entry.conversationId === conversationId) : undefined;
   const thread = room?.thread ?? summary;
@@ -78,7 +79,7 @@ export function ThreadView({ view, channel, conversationId, back }: { view: Crew
           openFile={() => {}} composerRef={composer} empty={<p className="text-sm text-muted">No messages yet.</p>} />
       </div>
       {menu && thread && <ChatMenu label="Thread actions" at={menu} close={() => setMenu(null)}
-        actions={threadActions(view, channel, { ...thread, main: conversationId === channel.conversationId }, { rename: () => setRenaming(true), defaultMinutes: room?.settings.timeoutMinutes ?? 20 })} />}
+        actions={threadActions(view, channel, { ...thread, main: conversationId === channel.conversationId }, { rename: () => setRenaming(true), defaultMinutes: room?.settings.timeoutMinutes ?? 20, turnLimit })} />}
     </section>
   </CrewViewContext.Provider>;
 }

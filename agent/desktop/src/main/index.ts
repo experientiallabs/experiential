@@ -443,6 +443,7 @@ if (ownsLock) void app.whenReady().then(async () => {
         },
         runSlots: () => service.slots(),
         isWorking: (id) => service.isWorking(id),
+        turnLimit: (id) => crew.settings().turnLimits[id] ?? null,
       },
       handle: (channel, action) => handle(channel, action),
       send: (chat, prompt, skill) => {

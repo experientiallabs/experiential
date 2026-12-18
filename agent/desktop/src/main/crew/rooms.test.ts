@@ -12,7 +12,7 @@ const bot = (n: number, name: string, role = ""): CrewBot => ({ id: id(n), name,
 
 /** A fake app: each started turn answers with the next scripted reply (or "ok"), right after it starts. */
 function setup(responder: CrewChannel["responder"], settings: Partial<RoomSettings> = {}, route?: (message: string) => RouteVerdict,
-  script: { replies?: string[]; tools?: boolean[]; tokens?: number[]; busy?: () => boolean } = {}) {
+  script: { replies?: string[]; tools?: boolean[]; tokens?: number[]; busy?: () => boolean; turnLimit?: (conversationId: string) => number | undefined } = {}) {
   const ada = bot(1, "Ada", "Lead"), ben = bot(2, "Ben", "Writer"), cy = bot(3, "Cy", "Checker"), out = bot(4, "Kai");
   const channel: CrewChannel = { id: id(10), name: "Room", leadId: ada.id, memberIds: [ben.id, cy.id], instructions: "", folder: { kind: "private" },
     responder, pinned: false, unread: false, conversationId: id(20), createdAt: 0, ...botFields(), extensions: { rooms: { ...DEFAULT_ROOM_SETTINGS, ...settings } } };
@@ -55,6 +55,7 @@ function setup(responder: CrewChannel["responder"], settings: Partial<RoomSettin
     report: (error) => { throw error; },
     route: async (request) => route ? route(request.message) : { kind: "fallback", reason: "error" },
     availability: () => script.busy?.() ? "busy" : "free",
+    ...(script.turnLimit ? { turnLimit: script.turnLimit } : {}),
     title: async () => "Model title",
     threads: {
       load: async () => null, save: async () => {}, changed: () => {}, now: () => clock++,
@@ -72,6 +73,16 @@ function setup(responder: CrewChannel["responder"], settings: Partial<RoomSettin
 }
 
 describe("channel rounds", () => {
+  it("stops a turn at the conversation's own turn limit (the roster's one setting), not the channel's", async () => {
+    const asked: string[] = [];
+    // 0.0002 minutes is 12 ms, shorter than the fake turn (25 ms).
+    const room = setup("lead", {}, undefined, { turnLimit: (conversationId) => { asked.push(conversationId); return 0.0002; } });
+    await room.engine.post(room.channel, "hi");
+    await room.idle();
+    expect(asked).toContain(room.channel.conversationId);
+    expect((await room.engine.state(room.channel.id)).rows.map((row) => row.kind)).toContain("timeout");
+  });
+
   it("on Only who I @mention, a plain message wakes nobody and @Ben runs only Ben", async () => {
     const room = setup("mentioned");
     await room.engine.post(room.channel, "hi");
