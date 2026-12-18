@@ -1,0 +1,157 @@
+/**
+ * The save offer under a turn: a compact pill that counts the run's steps while the bot works and
+ * offers "Save" once a finished run is worth saving; it unfolds into the step list, with the
+ * summary editable in place and a full review in a dialog.
+ */
+import { useEffect, useRef, useState, type KeyboardEvent } from "react";
+import { Check, ChevronDown, X } from "lucide-react";
+import type { RunEvent, Turn } from "../../../shared.js";
+import { actionCount, classify, runSteps, toolCalls, WORTH_SAVING } from "../../../main/crew/workflows/classify.js";
+import { localSummary } from "../../../main/crew/workflows/draft.js";
+import { EDIT_TOOL, LIMITS, RUN_TOOL, type Step, type WorkflowDraft, type WorkflowInput } from "../../../main/crew/workflows/types.js";
+import type { CrewView } from "../slots/types.js";
+import { countLine, DraftDialog } from "./DraftDialog.js";
+import { api, countClose, offerResting, problemText, rememberSave, resetCloses, savedRun, useWorkflows, type SavedRun } from "./store.js";
+import { LinkButton, Marks, plural, StateIcon, type Mark } from "./ui.js";
+
+const closed = new Set<string>();
+const markOf = (step: Pick<Step, "kind"> & { app?: string }): Mark => ({ kind: step.kind, ...(step.kind === "app" && step.app ? { app: step.app } : {}) });
+
+export function CaptureCard({ event, turn, running, view }: { event: Extract<RunEvent, { type: "run_start" }>; turn: Turn; running: boolean; view: CrewView }) {
+  const { offer } = useWorkflows();
+  const key = `${view.conversationId ?? ""}:${event.runId}`;
+  const [open, setOpen] = useState(false);
+  const [hidden, setHidden] = useState(() => closed.has(key));
+  const [saved, setSaved] = useState<SavedRun | undefined>(() => savedRun(key));
+  const [summary, setSummary] = useState<string | null>(null);
+  const [editing, setEditing] = useState(false);
+  const [draft, setDraft] = useState<WorkflowDraft | null>(null);
+  const [reviewing, setReviewing] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [status, setStatus] = useState("");
+  const [problem, setProblem] = useState("");
+  const editor = useRef<HTMLInputElement>(null);
+  const before = useRef("");
+
+  const calls = toolCalls(turn.events);
+  const live = calls.flatMap((call) => { const classified = classify(call); return classified ? [{ call, classified }] : []; });
+  const steps = runSteps(calls);
+  const end = turn.events.findLast((item) => item.type === "run_end");
+  const complete = !running && end?.type === "run_end" && end.status === "complete";
+  const worth = actionCount(steps) >= WORTH_SAVING;
+  const usesWorkflow = calls.some((call) => call.name === RUN_TOOL || call.name === EDIT_TOOL);
+  const ask = event.prompt;
+  const line = summary ?? draft?.summary ?? localSummary(ask, steps.map((item) => item.classified.step.label ?? ""));
+
+  // Once finished, the card shows the run as it would be saved.
+  useEffect(() => {
+    if (!complete || !worth || !open || draft || !view.conversationId) return;
+    let live = true;
+    void api.draft(view.conversationId, turn.events).then((value) => { if (live) setDraft(value); }, () => undefined);
+    return () => { live = false; };
+  }, [complete, worth, open, draft, view.conversationId, turn.events]);
+  useEffect(() => { if (editing) editor.current?.select(); }, [editing]);
+
+  if (!offer || hidden || usesWorkflow) return null;
+  if (!saved && offerResting()) return null;
+  if (running ? !live.length : !(complete && worth)) return null;
+
+  const failed = live.some((item) => item.call.done && item.call.error);
+  const count = running ? live.length : steps.length;
+  const marks = (running ? live : steps).map((item) => markOf(item.classified.step as Step));
+
+  async function getDraft(): Promise<WorkflowDraft> {
+    if (draft) return draft;
+    const value = await api.draft(view.conversationId ?? "", turn.events);
+    setDraft(value);
+    return value;
+  }
+  async function save(choices?: { summary: string; name?: string; skip: string[]; inputs: WorkflowInput[] }) {
+    setProblem("");
+    setStatus("");
+    setBusy(true);
+    try {
+      const value = await getDraft();
+      const result = await api.save({ draft: value, summary: line, ...choices });
+      const record = { name: result.name, undo: result.undo };
+      rememberSave(key, record);
+      setSaved(record);
+      resetCloses();
+    } catch (error) {
+      const text = problemText(error) || "Couldn't save this workflow. Try again.";
+      if (choices) throw new Error(text);
+      setProblem(text);
+    } finally { setBusy(false); }
+  }
+  async function undo() {
+    if (!saved) return;
+    try {
+      await api.undo(saved.undo);
+      const record = { ...saved, undone: true };
+      rememberSave(key, record);
+      setSaved(record);
+      setStatus("Removed from saved workflows.");
+    } catch { setStatus("Couldn't undo that. Remove it from Saved workflows instead."); }
+  }
+  function close() {
+    closed.add(key);
+    countClose();
+    setHidden(true);
+  }
+  function editKeys(keyEvent: KeyboardEvent<HTMLInputElement>) {
+    if (keyEvent.nativeEvent.isComposing) return;
+    if (keyEvent.key === "Enter") { keyEvent.preventDefault(); setEditing(false); }
+    if (keyEvent.key === "Escape") { keyEvent.preventDefault(); keyEvent.stopPropagation(); setSummary(before.current); setEditing(false); }
+  }
+
+  const isSaved = saved && !saved.undone;
+  const label = running ? `Working... ${count}` : plural(count, "step");
+  const listed = running ? live.map((item) => ({ id: item.call.id, label: item.classified.step.label ?? "", state: item.call.done ? item.call.error ? "failed" as const : "done" as const : "running" as const, judged: !!item.classified.step.judgement }))
+    : (draft?.steps.map((item) => ({ id: item.step.id, label: item.step.label, state: "done" as const, judged: !!item.step.judgement }))
+      ?? steps.map((item) => ({ id: item.call.id, label: item.classified.step.label ?? "", state: "done" as const, judged: !!item.classified.step.judgement })));
+
+  return <div className="my-2 flex flex-col items-end gap-1.5" aria-label="Save as workflow">
+    {open && <section className="w-full max-w-[560px] rounded-[10px] bg-surface-subtle px-4 py-3">
+      <div className="flex items-start gap-2">
+        <div className="min-w-0 flex-1">
+          {editing ? <input ref={editor} aria-label="Summary" value={line} maxLength={LIMITS.summaryLength}
+            className="w-full rounded-[6px] border border-line-focus bg-surface px-2 py-1 text-[13px] font-semibold outline-none"
+            onChange={(change) => setSummary(change.target.value)} onKeyDown={editKeys} onBlur={() => setEditing(false)} />
+            : <button type="button" disabled={!!isSaved || running} title={isSaved ? undefined : "Edit the summary"}
+              className="block w-full truncate rounded-[6px] px-2 py-1 text-left text-[13px] font-semibold enabled:hover:bg-hover disabled:opacity-100"
+              onClick={() => { before.current = line; setEditing(true); }}>{line}</button>}
+          <p className="px-2 text-[11px] text-muted">{countLine(listed.map((item) => ({ judgement: item.judged })))}</p>
+        </div>
+        <button type="button" className="icon-button" aria-label="Close" title="Close" onClick={close}><X size={14} /></button>
+      </div>
+      <ol className="mt-2 max-h-56 overflow-auto px-2">
+        {listed.map((item) => <li key={item.id} className="flex items-center gap-2 py-1 text-[13px]">
+          <StateIcon state={item.state} />
+          <span className={`min-w-0 flex-1 truncate ${item.state === "running" ? "animate-pulse motion-reduce:animate-none" : ""} ${item.judged ? "text-ink-soft" : ""}`}>{item.label}</span>
+          {item.judged && <span className="shrink-0 font-mono text-[10px] tracking-[.08em] text-muted">AI</span>}
+        </li>)}
+      </ol>
+      {!running && <div className="mt-2 flex items-center gap-2 border-t border-line px-2 pt-2">
+        {isSaved ? <><Check size={13} className="text-accent" /><span className="text-xs">Saved as /{saved.name}</span><span className="ml-auto" /><LinkButton onClick={() => void undo()}>Undo</LinkButton></>
+          : <><LinkButton disabled={busy} onClick={() => void getDraft().then(() => setReviewing(true), (error) => setProblem(problemText(error)))}>Review steps</LinkButton>
+            <span className="ml-auto" /><button type="button" className="button px-3! py-1!" disabled={busy} onClick={() => void save()}>Save</button></>}
+      </div>}
+      {status && <p role="status" className="px-2 pt-2 text-xs text-muted">{status}</p>}
+      {problem && <p role="alert" className="px-2 pt-2 text-xs text-danger">{problem}</p>}
+    </section>}
+    <div className="flex items-center gap-1 rounded-[10px] bg-surface-subtle py-1 pl-2 pr-1">
+      <Marks marks={marks} size={18} />
+      <button type="button" aria-expanded={open} onClick={() => setOpen(!open)} title={open ? "Hide steps" : "Show steps"}
+        className={`flex items-center gap-1 rounded-[6px] px-1.5 py-1 text-xs hover:bg-hover ${failed ? "text-danger" : "text-ink-soft"}`}>
+        <span aria-live="polite" className={running ? "animate-pulse motion-reduce:animate-none" : ""}>{label}</span>
+        <span className="sr-only">{open ? "Hide steps" : "Show steps"}</span>
+        <ChevronDown size={12} className={`transition-transform ${open ? "rotate-180" : ""}`} />
+      </button>
+      {isSaved ? <span className="flex items-center gap-1 px-1.5 text-xs text-accent"><Check size={12} />Saved</span>
+        : <button type="button" disabled={running || busy} title={running ? "Save when the run finishes" : undefined}
+          className="rounded-[6px] px-2 py-1 text-xs font-semibold text-ink hover:bg-hover" onClick={() => void save()}>Save as workflow</button>}
+    </div>
+    {!open && problem && <p role="alert" className="text-xs text-danger">{problem}</p>}
+    {reviewing && draft && <DraftDialog draft={draft} summary={line} close={() => setReviewing(false)} save={save} />}
+  </div>;
+}

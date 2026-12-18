@@ -1,0 +1,24 @@
+/**
+ * Saved workflows: the save offer under a finished run, the run card of a saved workflow, the card
+ * of a bot's edit, the page with its sidebar row, the bot's profile tab and the setting. The
+ * components live in `../workflows/`.
+ */
+import { EDIT_TOOL, RUN_TOOL } from "../../../main/crew/workflows/types.js";
+import { messageRenderers, eventRenderer, toolRenderer } from "../slots/messages.js";
+import { overlays } from "../slots/overlays.js";
+import { profileTabs } from "../slots/profile-tabs.js";
+import { settingsSections } from "../slots/settings.js";
+import { sidebarSections } from "../slots/sidebar.js";
+import { CaptureCard } from "../workflows/CaptureCard.js";
+import { EditCard, RunCard } from "../workflows/RunCard.js";
+import { Overlay, ProfileTab, SettingsSection, SidebarEntry } from "../workflows/SavedPage.js";
+
+sidebarSections.register({ id: "workflows", order: 120, render: () => <SidebarEntry key="workflows" /> });
+overlays.register({ id: "workflows", render: (view) => <Overlay key="workflows" view={view} /> });
+profileTabs.register({ id: "workflows", label: "Workflows", appliesTo: ["bot"], render: ({ bot, view }) => <ProfileTab bot={bot} view={view} /> });
+settingsSections.register({ id: "workflows", label: "Saved workflows", render: () => <SettingsSection key="workflows" /> });
+messageRenderers.register(eventRenderer({ id: "workflows-capture", event: "run_start",
+  render: ({ event, turn, running, view }) => event.type === "run_start" ? <CaptureCard event={event} turn={turn} running={running} view={view} /> : null }));
+messageRenderers.register(toolRenderer({ id: "workflows-run", tool: RUN_TOOL,
+  render: ({ tool, toolId, turn, running, view }) => <RunCard tool={tool} toolId={toolId} turn={turn} running={running} view={view} /> }));
+messageRenderers.register(toolRenderer({ id: "workflows-edit", tool: EDIT_TOOL, render: ({ tool, running }) => <EditCard tool={tool} running={running} /> }));

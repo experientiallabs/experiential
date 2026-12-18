@@ -1,0 +1,135 @@
+/** The draft review: inputs, which steps to keep (with what each needs), details, the outcome, Save. */
+import { useEffect, useRef, useState, type FormEvent } from "react";
+import { ChevronRight, X } from "lucide-react";
+import { withDependents } from "../../../main/crew/workflows/draft.js";
+import { INPUT_NAME, slugify } from "../../../main/crew/workflows/format.js";
+import { LIMITS, type DraftStep, type Step, type Value, type WorkflowDraft, type WorkflowInput } from "../../../main/crew/workflows/types.js";
+import { JudgementTag, plural } from "./ui.js";
+
+const shown = (value: Value) => typeof value === "string" ? value : "$arg" in value ? `{${value.$arg}}` : `{output of ${value.$step}${value.path ? `.${value.path}` : ""}}`;
+
+/** What a step does, in full: its command, arguments, address, content or instruction. */
+export function stepDetail(step: Step): string {
+  switch (step.kind) {
+    case "shell": return `${step.cwd ? `cd ${step.cwd}\n` : ""}${step.command}`;
+    case "app": return `${step.tool}\n${Object.entries(step.args).map(([key, value]) => `${key}: ${shown(value)}`).join("\n")}`;
+    case "browser": return shown(step.url);
+    case "file": return `${shown(step.path)}\n\n${shown(step.content)}`;
+    case "ai": return step.instruction;
+    case "decide": return `${step.question}\n${step.cases.map((item) => `- ${item.name}`).join("\n")}`;
+    case "delegate": return step.tasks.map((task) => `${task.bot}: ${task.task}`).join("\n\n");
+  }
+}
+
+/** "4 steps · repeats exactly", "· the bot redoes it with judgement", or "· 3 exact, 1 by judgement". */
+export function countLine(steps: readonly Pick<Step, "judgement">[]): string {
+  const judged = steps.filter((step) => step.judgement).length;
+  const exact = steps.length - judged;
+  const how = !judged ? "repeats exactly" : !exact ? "the bot redoes it with judgement" : `${exact} exact, ${judged} by judgement`;
+  return `${plural(steps.length, "step")} · ${how}`;
+}
+
+/** Unchecking a step drops the steps that use its output; checking one brings back what it needs. */
+export function toggleKept(steps: readonly DraftStep[], skipped: ReadonlySet<string>, id: string): Set<string> {
+  if (!skipped.has(id)) return withDependents(steps, [...skipped, id]);
+  const next = new Set(skipped);
+  const restore = (target: string) => {
+    next.delete(target);
+    for (const need of steps.find((item) => item.step.id === target)?.needs ?? []) if (next.has(need)) restore(need);
+  };
+  restore(id);
+  return next;
+}
+
+function StepItem({ item, kept, toggle }: { item: DraftStep; kept: boolean; toggle: () => void }) {
+  const [open, setOpen] = useState(false);
+  const { step } = item;
+  const meta = [
+    item.who?.map((person) => person.role ? `${person.name} · ${person.role}` : person.name).join(", "),
+    item.tries > 1 ? `${item.tries} tries, kept the one that worked` : "",
+  ].filter(Boolean).join(" · ");
+  return <li className="py-1.5">
+    <div className="flex items-center gap-2">
+      <input type="checkbox" checked={kept} onChange={toggle} aria-label={`Keep "${step.label}"`} className="shrink-0" />
+      <button type="button" className="flex min-w-0 flex-1 items-center gap-2 rounded-[6px] px-1 py-0.5 text-left hover:bg-hover" aria-expanded={open} onClick={() => setOpen(!open)}>
+        <span className={`min-w-0 flex-1 truncate text-[13px] ${kept ? step.judgement ? "text-ink-soft" : "" : "text-muted line-through"}`}>{step.label}</span>
+        {step.judgement && <JudgementTag />}
+        <ChevronRight size={13} className={`shrink-0 text-muted transition-transform ${open ? "rotate-90" : ""}`} />
+      </button>
+    </div>
+    {meta && <p className="ml-6 truncate text-[11px] text-muted">{meta}</p>}
+    {open && <div className="ml-6 mt-1.5 space-y-2 text-xs">
+      <pre className="max-h-40 overflow-auto whitespace-pre-wrap break-all rounded-[6px] bg-surface-subtle p-2 font-mono text-[11px]">{stepDetail(step)}</pre>
+      {item.output && <div><p className="text-muted">Came back this time</p><p className={`mt-0.5 max-h-24 overflow-auto whitespace-pre-wrap break-words ${item.failed ? "text-danger" : ""}`}>{item.output}</p></div>}
+      {step.check?.words && <p><span className="text-muted">Done when: </span>{step.check.words}</p>}
+      {step.judgement && <p className="text-muted">Next time the bot does this with its own judgement.</p>}
+      {!!item.needs.length && <p className="text-muted">Uses the result of {item.needs.join(", ")}.</p>}
+    </div>}
+  </li>;
+}
+
+export function DraftDialog({ draft, summary, close, save }: {
+  draft: WorkflowDraft; summary: string; close: () => void;
+  save: (choices: { summary: string; name?: string; skip: string[]; inputs: WorkflowInput[] }) => Promise<void>;
+}) {
+  const dialog = useRef<HTMLDialogElement>(null);
+  const [text, setText] = useState(summary);
+  const [name, setName] = useState("");
+  const [inputs, setInputs] = useState<WorkflowInput[]>(draft.inputs);
+  const [skipped, setSkipped] = useState<Set<string>>(new Set());
+  const [busy, setBusy] = useState(false);
+  const [problem, setProblem] = useState("");
+  useEffect(() => { dialog.current?.showModal(); }, []);
+  const kept = draft.steps.filter((item) => !skipped.has(item.step.id));
+  const badInput = inputs.find((input) => !INPUT_NAME.test(input.name));
+
+  async function submit(event: FormEvent) {
+    event.preventDefault();
+    if (badInput || !kept.length) return;
+    setBusy(true);
+    setProblem("");
+    try {
+      await save({ summary: text.trim() || summary, ...(name.trim() ? { name: slugify(name) } : {}), skip: [...skipped], inputs });
+      dialog.current?.close();
+    } catch (error) {
+      setProblem((error as Error).message.replace(/^Error invoking remote method '[^']+': (Error: )?/, "") || "Couldn't save this workflow. Try again.");
+    } finally { setBusy(false); }
+  }
+
+  return <dialog ref={dialog} className="crew-dialog" aria-label="Save as workflow" onClose={close}>
+    <form onSubmit={(event) => void submit(event)}>
+      <header><h2>Save as workflow</h2><button type="button" className="icon-button ml-auto" aria-label="Close" onClick={() => dialog.current?.close()}><X size={16} /></button></header>
+      <div className="crew-fields">
+        <label className="crew-field">Summary<input value={text} maxLength={LIMITS.summaryLength} onChange={(event) => setText(event.target.value)} /></label>
+        <label className="crew-field">Name<input className="font-mono" value={name} placeholder={draft.name} maxLength={LIMITS.nameLength}
+          onChange={(event) => setName(event.target.value.toLowerCase().replace(/[^a-z0-9-]/g, "-"))} /></label>
+        {inputs.length > 0 && <div className="crew-field">Inputs
+          <div className="grid grid-cols-[minmax(0,2fr)_minmax(0,3fr)] gap-2">
+            {inputs.map((input, index) => [
+              <input key={`n${index}`} aria-label="Input name" className="font-mono" value={input.name} maxLength={LIMITS.inputName}
+                onChange={(event) => setInputs(inputs.map((item, at) => at === index ? { ...item, name: event.target.value.toLowerCase().replace(/[^a-z0-9_]/g, "_") } : item))} />,
+              <input key={`v${index}`} aria-label={`Saved value of ${input.name}`} value={input.default ?? ""} maxLength={LIMITS.inputValue}
+                onChange={(event) => setInputs(inputs.map((item, at) => at === index ? { ...item, default: event.target.value } : item))} />,
+            ])}
+          </div>
+          {badInput && <span role="alert" className="font-normal text-danger">Input names start with a letter: a-z, 0-9 and _.</span>}
+        </div>}
+        <div className="crew-field">
+          <span className="flex items-baseline justify-between">Steps<span className="font-normal text-muted">{countLine(kept.map((item) => item.step))}</span></span>
+          <ul className="max-h-[40vh] overflow-auto font-normal">
+            {draft.steps.map((item) => <StepItem key={item.step.id} item={item} kept={!skipped.has(item.step.id)} toggle={() => setSkipped(toggleKept(draft.steps, skipped, item.step.id))} />)}
+          </ul>
+        </div>
+        {draft.outcome && <details className="text-xs">
+          <summary className="cursor-pointer truncate font-semibold">Outcome<span className="font-normal text-muted"> · {draft.outcome.split("\n")[0]}</span></summary>
+          <p className="mt-2 max-h-40 overflow-auto whitespace-pre-wrap break-words text-ink-soft">{draft.outcome}</p>
+        </details>}
+        {problem && <p role="alert" className="text-xs text-danger">{problem}</p>}
+      </div>
+      <footer>
+        <button type="button" className="button" onClick={() => dialog.current?.close()}>Cancel</button>
+        <button type="submit" className="button primary" disabled={busy || !kept.length || !!badInput}>Save</button>
+      </footer>
+    </form>
+  </dialog>;
+}
