@@ -6,6 +6,7 @@ import { SkillsImporter } from "./skills-importer.js";
 import { SkillsStore, type Origin, type Place, type Stored, type Usage } from "./skills-store.js";
 import { checkDraft, checkFilePath, checkName, joinSkillFiles, normalizeName, parseSkillText, scanWarnings, skillFiles, skillText, type SkillFileText } from "./skills-text.js";
 import type { CrewFeatureContext } from "./types.js";
+import { botOfConversation, departmentsOf, readGrants, renameGrant } from "./skills-departments.js";
 
 /** One skill as the renderer shows it. */
 export interface SkillItem {
@@ -32,9 +33,17 @@ export interface SkillItem {
   availability?: { location: string; label: string; state: "on" | "off" | "unassigned" }[];
 }
 export interface FinderFolder { location: string; label: string; group: "library" | "bots" | "channels" | "locations"; count: number; readOnly: boolean; path?: string; linked?: boolean; botId?: string }
-export interface Snapshot { folders: FinderFolder[]; items: SkillItem[]; undo: string | null }
+export interface Snapshot {
+  folders: FinderFolder[]; items: SkillItem[]; undo: string | null;
+  /** Department id -> the library skills it grants (see skills-departments.ts). */
+  grants: Record<string, string[]>;
+}
 export interface BotSkills { own: SkillItem[]; library: SkillItem[]; available: { name: string; description: string }[]; builtin: SkillItem[] }
-export interface ChangeResult { notice: string; keys?: string[] }
+export interface ChangeResult {
+  notice: string; keys?: string[];
+  /** A learned skill was enabled and the setting asks first: offer to share it with this department. */
+  shareOffer?: { key: string; departmentId: string; departmentName: string };
+}
 
 const keyOf = (location: string, name: string) => `${location}/${name}`;
 export function splitKey(key: unknown): { location: string; name: string } {
@@ -87,13 +96,32 @@ export class SkillsService {
     const libraryPlace = this.store.writable("library");
     const off = new Set(this.store.state.off[place.conversationId] ?? []);
     const unassigned = new Set(this.store.state.unassigned[place.conversationId] ?? []);
+    const { hidden, granted } = await this.grantView(place.conversationId);
+    for (const name of granted) unassigned.delete(name);
     const library: SkillItem[] = [], available: BotSkills["available"] = [];
     for (const [name, stored] of await this.store.entries(libraryPlace)) {
-      if (!stored.on) continue;
+      if (!stored.on || hidden.has(name)) continue;
       if (unassigned.has(name)) available.push({ name, description: stored.draft.description });
       else library.push(this.item(libraryPlace, name, { ...stored, on: !off.has(name) }));
     }
     return { own: own.sort(byName), library: library.sort(byName), available: available.sort(byName), builtin: await this.builtins() };
+  }
+
+  /**
+   * What department grants do to one conversation's library: skills scoped to other departments
+   * (hidden) and skills its bot's department grants (on its list even if taken off).
+   */
+  async grantView(conversationId: string): Promise<{ hidden: Set<string>; granted: Set<string> }> {
+    const grants = await readGrants(this.ctx);
+    const departments = await departmentsOf(this.ctx);
+    const botId = botOfConversation(this.ctx.roster(), conversationId);
+    const known = new Set(departments.map((entry) => entry.id));
+    const mine = botId ? departments.find((entry) => entry.botIds.includes(botId))?.id : undefined;
+    const granted = new Set(mine ? grants[mine] ?? [] : []);
+    const hidden = new Set<string>();
+    for (const [id, names] of Object.entries(grants)) if (known.has(id)) for (const name of names) if (!granted.has(name)) hidden.add(name);
+    for (const name of this.store.state.deferred[conversationId] ?? []) hidden.add(name);
+    return { hidden, granted };
   }
 
   /** Every folder and skill the Finder shows. */
@@ -124,7 +152,7 @@ export class SkillsService {
       for (const skill of skills) items.push(this.item(place, skill.draft.name, { draft: skill.draft, on: false }, { source: skill.folder, warnings: skill.warnings, files: skill.files }));
       folders.push({ location: place.id, label: source.label, group: "locations", count: skills.length, readOnly: true, path: source.path, linked: source.linked });
     }
-    return { folders, items, undo: this.store.canUndo };
+    return { folders, items, undo: this.store.canUndo, grants: await readGrants(this.ctx) };
   }
 
   /** A skill's files and scan warnings, for preview, editing and review. */
@@ -196,7 +224,7 @@ export class SkillsService {
       await this.store.put(place, name, null);
       this.store.setMeta(place, next, this.store.meta(place, name));
       this.store.setMeta(place, name, undefined);
-      if (place.kind === "library") this.renameSwitches(name, next);
+      if (place.kind === "library") { this.renameSwitches(name, next); await renameGrant(this.ctx, name, next); }
       return { notice: `Renamed to ${next}.`, keys: [keyOf(place.id, next)] };
     });
   }

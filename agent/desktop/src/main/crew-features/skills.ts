@@ -6,6 +6,8 @@ import { applyProposal, editProposals, readProposals, stageProposal, undoProposa
 import { SkillsService, type BotSkills, type ChangeResult, type Snapshot } from "./skills-service.js";
 import { checkName, normalizeName, parseSkillText } from "./skills-text.js";
 import type { CrewFeatureContext, CrewRunPlan, CrewTool } from "./types.js";
+import { SHARE_LEARNED, botOfConversation, departmentsOf, excludedWithGrants, readGrants, setGrant, type ShareLearned } from "./skills-departments.js";
+import { departmentForKey, shareWithDepartment, takeShareNote } from "./skills-share.js";
 import { defineCrewFeature } from "./types.js";
 
 /**
@@ -17,7 +19,7 @@ import { defineCrewFeature } from "./types.js";
  */
 
 export type { SkillProposal, ProposalView };
-export interface SkillsSettings { proposalsAllowed: boolean; learnAutomatically: boolean; reviewSteps: number }
+export interface SkillsSettings { proposalsAllowed: boolean; learnAutomatically: boolean; reviewSteps: number; shareLearned: ShareLearned }
 
 export interface SkillsApi {
   bot(chat: CrewChat): Promise<BotSkills & { proposals: SkillProposal[]; proposalsAllowed: boolean }>;
@@ -49,6 +51,10 @@ export interface SkillsApi {
   learnNow(chat: CrewChat): Promise<ChangeResult & { proposalId?: string }>;
   settings(): Promise<SkillsSettings>;
   setSettings(settings: Partial<SkillsSettings>): Promise<SkillsSettings>;
+  /** Grants a library skill to a department's bots, or takes the grant back. */
+  setGrant(departmentId: string, name: string, granted: boolean): Promise<Record<string, string[]>>;
+  /** Moves a bot's skill to the library and grants it to the bot's department. */
+  shareWithDepartment(key: string): Promise<ChangeResult>;
 }
 
 const services = new WeakMap<CrewFeatureContext, SkillsService>();
@@ -73,7 +79,21 @@ const text = (value: unknown, label: string, max: number) => {
   return value.trim();
 };
 const staged = (proposal: SkillProposal, what: string) => `Staged: ${what}. Nothing changes until the person reviews it; until then the skill is not loaded. (proposal ${proposal.id})`;
-const settingsOf = (state: SkillsSettings): SkillsSettings => ({ proposalsAllowed: state.proposalsAllowed, learnAutomatically: state.learnAutomatically, reviewSteps: state.reviewSteps });
+const settingsOf = (state: SkillsSettings): SkillsSettings => ({ proposalsAllowed: state.proposalsAllowed, learnAutomatically: state.learnAutomatically, reviewSteps: state.reviewSteps, shareLearned: state.shareLearned ?? "off" });
+
+/** After a learned skill of a bot is enabled: share it, offer to, or nothing, by the setting. */
+async function afterEnabled(ctx: CrewFeatureContext, proposalId: unknown, notice: string): Promise<ChangeResult> {
+  const proposal = (await readProposals(ctx)).find((entry) => entry.id === proposalId);
+  const service = serviceFor(ctx);
+  const mode = (await service.store.load()).shareLearned ?? "off";
+  if (!proposal || mode === "off" || (proposal.action !== "create" && proposal.action !== "update") || !proposal.location.startsWith("bot:")) return { notice };
+  const key = `${proposal.location}/${proposal.name}`;
+  const department = await departmentForKey(ctx, key);
+  if (!department) return { notice };
+  if (mode === "ask") return { notice, shareOffer: { key, departmentId: department.id, departmentName: department.name } };
+  const shared = await shareWithDepartment(ctx, service, key);
+  return { notice: `${notice} ${shared.notice}`, keys: shared.keys };
+}
 
 async function allowed(ctx: CrewFeatureContext): Promise<SkillsService> {
   const service = serviceFor(ctx);
@@ -237,7 +257,7 @@ export const skills = defineCrewFeature<SkillsApi>({
     undo: (ctx) => changed(ctx, serviceFor(ctx).undo()),
     proposal: async (ctx, id) => { const found = (await readProposals(ctx)).find((entry) => entry.id === id); return found ? viewOf(found) : null; },
     decide: (ctx, id, enable) => changed(ctx, (async () => {
-      if (enable === true) return { notice: await applyProposal(ctx, serviceFor(ctx), id) };
+      if (enable === true) return afterEnabled(ctx, id, await applyProposal(ctx, serviceFor(ctx), id));
       const name = await editProposals(ctx, (items) => {
         const item = items.find((entry) => entry.id === id);
         if (!item || item.status !== "waiting") throw new Error("This proposal was already decided.");
@@ -263,14 +283,19 @@ export const skills = defineCrewFeature<SkillsApi>({
         if (typeof input.proposalsAllowed === "boolean") state.proposalsAllowed = input.proposalsAllowed;
         if (typeof input.learnAutomatically === "boolean") state.learnAutomatically = input.learnAutomatically;
         if (steps !== undefined) state.reviewSteps = steps;
+        if (SHARE_LEARNED.includes(input.shareLearned as ShareLearned)) state.shareLearned = input.shareLearned as ShareLearned;
       });
       return settingsOf(store.state);
     },
+    setGrant: (ctx, departmentId, name, granted) => changed(ctx, setGrant(ctx, departmentId, name, granted === true)),
+    shareWithDepartment: (ctx, key) => changed(ctx, shareWithDepartment(ctx, serviceFor(ctx), key)),
   },
   tools: (plan, ctx) => [proposeTool(plan, ctx), manageTool(plan, ctx), listTool(plan, ctx)],
   /** Points the turn at the one enabled skill its message is clearly about (by words, no model call). */
   context: async (plan, ctx) => {
     speakers.set(plan.conversationId, plan.speaker.id);
+    const note = await takeShareNote(ctx, serviceFor(ctx), plan.conversationId).catch(() => undefined);
+    if (note) return note;
     try {
       const mine = await serviceFor(ctx).botSkills({ kind: "bot", id: plan.speaker.id });
       const best = topicSkill(plan.prompt, [...mine.own, ...mine.library].filter((item) => item.on && !item.manualOnly));
@@ -279,7 +304,12 @@ export const skills = defineCrewFeature<SkillsApi>({
   },
   onReady: (ctx) => {
     const store = serviceFor(ctx).store;
-    ctx.app.skillLibrary.excludeAppSkills(async (conversationId) => { await store.load(); return store.excludedFor(conversationId); });
+    // Department grants scope library skills (skills-departments.ts); an unreadable grants file changes nothing.
+    ctx.app.skillLibrary.excludeAppSkills(async (conversationId) => {
+      const state = await store.load();
+      return excludedWithGrants({ off: state.off[conversationId] ?? [], unassigned: state.unassigned[conversationId] ?? [], deferred: state.deferred[conversationId] ?? [],
+        botId: botOfConversation(ctx.roster(), conversationId), grants: await readGrants(ctx), departments: await departmentsOf(ctx) });
+    });
   },
   onRunEnd: async (run, ctx) => {
     if (!ctx.app.history) return;

@@ -9,6 +9,7 @@ import type { CommentTarget } from "./Comments.js";
 import { GroupedList, TeamList, type ListGroup } from "./FileList.js";
 import { describeActivity, formatWhen } from "./format.js";
 import { PreviewPane } from "./PreviewPane.js";
+import { FilesScope, useFilesScope } from "./FilesScope.js";
 import { filesPage, useFilesPage, type FilesPlace } from "./state.js";
 
 const api = crewFeature<FilesApi>("files");
@@ -91,6 +92,7 @@ export function FilesPage({ view }: { view: CrewView }) {
       onClick={() => filesPage.open(key)}>
       {avatar}<span className="truncate">{label}</span>
     </button>;
+  const scope = useFilesScope(place.folder, (folder) => go({ root: "team", folder, path: null }), view.report);
   const heading = place.root === "activity" ? "Activity" : place.root === "team" ? "Team files"
     : roster.bots.find((bot) => `bot:${bot.id}` === place.root)?.name ?? roster.channels.find((channel) => `channel:${channel.id}` === place.root)?.name ?? "Files";
 
@@ -117,7 +119,8 @@ export function FilesPage({ view }: { view: CrewView }) {
         {problem ? <p role="alert" className="files-empty">{problem}</p>
           : !loaded ? <p className="files-empty">Loading...</p>
           : loaded.kind === "team" ? <TeamList files={loaded.listing.files} folders={loaded.listing.folders} folder={place.folder} selected={openRoot === "team" ? openPath : null}
-            goFolder={(folder) => go({ root: "team", folder, path: null })} open={(path) => select("team", path)} report={view.report} changed={() => void load()} />
+            goFolder={(folder) => go({ root: "team", folder, path: null })} open={(path) => select("team", path)} report={view.report} changed={() => void load()}
+            scope={<FilesScope scope={scope} />} emptyText={scope.emptyText} />
           : loaded.kind === "groups" ? <div className="files-list-body"><GroupedList groups={loaded.groups} selected={{ root: openRoot ?? "team", path: openPath }}
             open={select} empty={place.root.startsWith("bot:") ? "Files this bot makes or changes, here and in channels, show up here." : "Files made in this channel show up here."} /></div>
           : <ol className="files-activity">
