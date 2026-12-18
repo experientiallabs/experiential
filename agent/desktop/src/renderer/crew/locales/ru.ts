@@ -352,6 +352,7 @@ export const ru: Messages = {
   "crew.profile.members": "Участники",
   "crew.profile.lead": "Ведущий",
   "crew.profile.membersNote": "{responder}. {lead} раздаёт работу коллегам, которые работают одновременно на своих моделях с инструментами и коннекторами этого чата.",
+  "crew.profile.turnLimit": "Лимит хода",
   "crew.profile.folder": "Папка",
 
   "crew.editor.close": "Закрыть",

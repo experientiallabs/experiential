@@ -367,7 +367,7 @@ test("Crew media: working files, a widget, a clip with its cost and the first-cl
     await page.screenshot({ path: testInfo.outputPath("avatar-crop-light.png") });
     await crop.getByRole("button", { name: "Use picture" }).click();
     await expect(crop).toHaveCount(0);
-    await expect(page.getByRole("navigation", { name: "Crew" }).locator('.crew-avatar[data-shape="rounded"] img').first()).toBeVisible();
+    await expect(page.getByRole("navigation", { name: "Crew" }).locator('.crew-avatar[data-crop="rounded"] img').first()).toBeVisible();
 
     // A call shows in the sidebar while it is on, and the latency probe records its turn.
     await feedMicrophone(page, clip);

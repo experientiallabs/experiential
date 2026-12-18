@@ -352,6 +352,7 @@ export const uk: Messages = {
   "crew.profile.members": "Учасники",
   "crew.profile.lead": "Ведучий",
   "crew.profile.membersNote": "{responder}. {lead} роздає роботу колегам, які працюють одночасно на своїх моделях з інструментами й конекторами цього чату.",
+  "crew.profile.turnLimit": "Ліміт ходу",
   "crew.profile.folder": "Тека",
 
   "crew.editor.close": "Закрити",

@@ -336,6 +336,7 @@ export const ko: Messages = {
   "crew.profile.members": "멤버",
   "crew.profile.lead": "리더",
   "crew.profile.membersNote": "{responder}. {lead}이(가) 팀원에게 작업을 넘기면, 팀원들은 이 채팅의 도구와 커넥터로 각자의 모델에서 동시에 실행됩니다.",
+  "crew.profile.turnLimit": "턴 시간 제한",
   "crew.profile.folder": "폴더",
 
   "crew.editor.close": "닫기",

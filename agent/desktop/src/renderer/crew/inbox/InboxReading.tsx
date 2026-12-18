@@ -1,0 +1,118 @@
+import { useEffect, useRef, useState, type KeyboardEvent } from "react";
+import { ArrowUp, ChevronDown, ChevronLeft, ChevronUp, MoreHorizontal } from "lucide-react";
+import type { CrewInboxItem } from "../../../shared.js";
+import { ChatMenu } from "../ChatMenu.js";
+import { useCrewView } from "../view.js";
+import { READ_AFTER_MS, answerText } from "./model.js";
+import { InboxCaption, decide, message, openInChat } from "./parts.js";
+import { inboxActions } from "./store.js";
+
+/** Marks an opened item read once it has been on screen this long with the window focused (N-258). */
+function useReadAfter(item: CrewInboxItem, marked: () => void): void {
+  const done = useRef(false);
+  useEffect(() => {
+    done.current = false;
+    if (item.read || item.kind === "approval") return;
+    let timer: ReturnType<typeof setTimeout> | null = null;
+    const arm = () => {
+      if (timer || done.current || !document.hasFocus()) return;
+      timer = setTimeout(() => { done.current = true; inboxActions.read(item.id, true); marked(); }, READ_AFTER_MS);
+    };
+    const disarm = () => { if (timer) clearTimeout(timer); timer = null; };
+    arm();
+    window.addEventListener("focus", arm);
+    window.addEventListener("blur", disarm);
+    return () => { disarm(); window.removeEventListener("focus", arm); window.removeEventListener("blur", disarm); };
+    // Only a different item restarts the clock; `marked` is a fresh closure each render.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [item.id]);
+}
+
+/** The answer box of a question: options as radio cards (keys 1-9), a note and Send (N-256). */
+function QuestionAnswer({ item, settled }: { item: CrewInboxItem; settled: () => void }) {
+  const [choice, setChoice] = useState<string | null>(null);
+  const [note, setNote] = useState("");
+  const [sending, setSending] = useState(false);
+  const [problem, setProblem] = useState<string | null>(null);
+  const options = item.options ?? [];
+  const text = answerText(choice, note);
+  async function send() {
+    if (!text || sending) return;
+    setSending(true); setProblem(null);
+    try {
+      await window.desktop.crew.send(item.chat, text);
+      inboxActions.done(item.id);
+      settled();
+    } catch (error) { setProblem(message(error)); }
+    finally { setSending(false); }
+  }
+  function pick(event: KeyboardEvent<HTMLDivElement>) {
+    if (event.target instanceof HTMLTextAreaElement || event.metaKey || event.ctrlKey || event.altKey) return;
+    const index = Number(event.key) - 1;
+    if (Number.isInteger(index) && index >= 0 && index < options.length) { event.preventDefault(); setChoice(options[index] ?? null); }
+  }
+  return <div className="crew-inbox-answer" onKeyDown={pick}>
+    {options.length > 0 && <div role="radiogroup" aria-label="Choices" className="crew-inbox-options">
+      {options.map((option, index) => <label key={option} className="crew-inbox-option" data-checked={choice === option ? "" : undefined}>
+        <input type="radio" name={`inbox-${item.id}`} checked={choice === option} onChange={() => setChoice(option)} />
+        <span className="crew-inbox-key" aria-hidden="true">{index + 1}</span>
+        <span>{option}</span>
+      </label>)}
+    </div>}
+    <div className="crew-inbox-note">
+      <textarea aria-label={options.length ? "Add a note" : "Write your answer"} placeholder={options.length ? "Add a note" : "Write your answer"} rows={options.length ? 2 : 4}
+        value={note} onChange={(event) => setNote(event.target.value)}
+        onKeyDown={(event) => { if (event.key === "Enter" && (event.metaKey || event.ctrlKey)) { event.preventDefault(); void send(); } }} />
+      <button type="button" className="crew-inbox-send" aria-label="Send" disabled={!text || sending} onClick={() => void send()}><ArrowUp size={15} /></button>
+    </div>
+    {problem && <p role="alert" className="crew-inbox-problem">{problem}</p>}
+  </div>;
+}
+
+/** One item, read in the panel: its caption, its text, and how to answer it (N-254, N-255). */
+export function InboxReading({ item, index, total, back, go, settled }: {
+  item: CrewInboxItem; index: number; total: number; back: () => void; go: (by: -1 | 1) => void; settled: () => void;
+}) {
+  const view = useCrewView();
+  const [menu, setMenu] = useState<{ x: number; y: number } | null>(null);
+  const [marked, setMarked] = useState(false);
+  useEffect(() => setMarked(false), [item.id]);
+  useReadAfter(item, () => setMarked(true));
+  const heading = useRef<HTMLHeadingElement>(null);
+  useEffect(() => heading.current?.focus(), [item.id]);
+  const finish = () => { inboxActions.done(item.id); settled(); };
+  return <div className="crew-inbox-reading">
+    <div className="crew-inbox-readbar">
+      <button type="button" className="crew-inbox-back" onClick={back}><ChevronLeft size={15} />Inbox</button>
+      <span className="crew-inbox-position">{index + 1} of {total}</span>
+      <button type="button" className="icon-button" aria-label="Previous" disabled={index <= 0} onClick={() => go(-1)}><ChevronUp size={15} /></button>
+      <button type="button" className="icon-button" aria-label="Next" disabled={index >= total - 1} onClick={() => go(1)}><ChevronDown size={15} /></button>
+      <button type="button" className="icon-button" aria-label="More" aria-haspopup="menu" onClick={(event) => {
+        const box = event.currentTarget.getBoundingClientRect(); setMenu({ x: box.right - 180, y: box.bottom + 4 });
+      }}><MoreHorizontal size={15} /></button>
+    </div>
+    {menu && <ChatMenu label="Item actions" at={menu} close={() => setMenu(null)} actions={[
+      { id: "open", label: "Open in chat", run: () => openInChat(view, item) },
+      ...(item.kind === "approval" || item.done ? [] : [{ id: "done", label: "Done", run: finish }]),
+    ]} />}
+    <div className="crew-inbox-readbody">
+      <InboxCaption item={item} />
+      <h3 ref={heading} tabIndex={-1} className="crew-inbox-readhead">{item.headline}</h3>
+      {item.text && item.text !== item.headline && (item.kind === "approval"
+        ? <pre className="crew-inbox-args">{item.text}</pre>
+        : <p className="crew-inbox-text">{item.text}</p>)}
+      {item.kind === "asked" && !item.done && <QuestionAnswer key={item.id} item={item} settled={settled} />}
+      {item.kind === "approval" && <div className="crew-inbox-buttons">
+        <button type="button" className="button primary" onClick={() => { decide(view, item, "allow-once"); settled(); }}>Approve</button>
+        <button type="button" className="button" onClick={() => { decide(view, item, "deny"); settled(); }}>Decline</button>
+      </div>}
+      {item.kind !== "asked" && item.kind !== "approval" && <div className="crew-inbox-buttons">
+        <button type="button" className="button" onClick={() => openInChat(view, item)}>Open in chat</button>
+        {!item.done && <button type="button" className="button" onClick={finish}>Done</button>}
+      </div>}
+    </div>
+    {marked && <div className="crew-inbox-footer" role="status">
+      Marked as read · <button type="button" className="crew-inbox-link" onClick={() => { inboxActions.read(item.id, false); setMarked(false); }}>Undo</button>
+    </div>}
+  </div>;
+}

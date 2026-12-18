@@ -336,6 +336,7 @@ export const hi: Messages = {
   "crew.profile.members": "सदस्य",
   "crew.profile.lead": "लीड",
   "crew.profile.membersNote": "{responder}। {lead} साथियों को काम सौंपता है, जो इस चैट के टूल और कनेक्टर के साथ अपने मॉडल पर एक साथ चलते हैं।",
+  "crew.profile.turnLimit": "बारी की समय सीमा",
   "crew.profile.folder": "फ़ोल्डर",
 
   "crew.editor.close": "बंद करें",

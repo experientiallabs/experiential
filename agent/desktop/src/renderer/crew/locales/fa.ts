@@ -336,6 +336,7 @@ export const fa: Messages = {
   "crew.profile.members": "اعضا",
   "crew.profile.lead": "سرپرست",
   "crew.profile.membersNote": "{responder}. {lead} کار را به هم‌تیمی‌ها می‌سپارد که هم‌زمان با مدل‌های خودشان و ابزارها و اتصال‌دهنده‌های این گفتگو اجرا می‌شوند.",
+  "crew.profile.turnLimit": "محدودیت زمان نوبت",
   "crew.profile.folder": "پوشه",
 
   "crew.editor.close": "بستن",

@@ -1,13 +1,15 @@
 import { useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { X } from "lucide-react";
-import { crewColors, type CrewBot, type CrewBotDraft, type CrewChannel, type CrewChannelDraft, type CrewResponder, type DesktopModel, type PromotionStatus } from "../../shared.js";
+import { crewColors, type CrewBot, type CrewBotDraft, type CrewFolder, type CrewChannel, type CrewChannelDraft, type CrewResponder, type DesktopModel, type PromotionStatus } from "../../shared.js";
 import { ModelPicker } from "../components/ModelPicker.js";
 import { BotAvatar } from "./Avatar.js";
 import { useT } from "./locales/use-locale.js";
 import type { BotPreset, ShareApi } from "../../main/crew-features/share.js";
-import { crewFeature } from "./view.js";
+import { crewFeature, useCrewView } from "./view.js";
 
 const share = crewFeature<ShareApi>("share");
+import { botTemplates, nextFreeName, templateCategories } from "./gallery/templates.js";
+import { AvatarPicker } from "./settings-panel/AvatarPicker.js";
 
 function CrewDialog({ title, close, submit, busy, action, children }: {
   title: string; close: () => void; submit: () => Promise<void>; busy: boolean; action: string; children: ReactNode;
@@ -36,53 +38,72 @@ function CrewDialog({ title, close, submit, busy, action, children }: {
   </dialog>;
 }
 
-export function BotEditor({ bot, models, promotionStatus, defaultModel, close, saved }: {
+export function BotEditor({ bot, folder, models, promotionStatus, defaultModel, close, saved }: {
+  /** For a new bot: where its threads work (chosen from a place). */
+  folder?: CrewFolder;
   bot: CrewBot | null; models: DesktopModel[]; promotionStatus: PromotionStatus; defaultModel: string;
   close: () => void; saved: (bot: CrewBot) => void;
 }) {
   const t = useT();
   const [draft, setDraft] = useState<CrewBotDraft>(bot
     ? { name: bot.name, role: bot.role, personality: bot.personality, model: bot.model, color: bot.color, avatar: bot.avatar }
-    : { name: "", role: "", personality: "", model: defaultModel, color: crewColors[0] });
+    : { name: "", role: "", personality: "", model: defaultModel, color: crewColors[0], ...(folder ? { settings: { folder } } : {}) });
   const [busy, setBusy] = useState(false);
-  const [presets, setPresets] = useState<BotPreset[]>([]);
-  const [preset, setPreset] = useState<BotPreset | null>(null);
+  // One "Start from" list: the gallery's bots, then bots the person saved as templates (with their skills).
+  const [template, setTemplate] = useState("");
+  const [savedPresets, setSavedPresets] = useState<BotPreset[]>([]);
+  const { roster } = useCrewView();
   const set = (change: Partial<CrewBotDraft>) => setDraft((current) => ({ ...current, ...change }));
-  // A new bot can start from a bundled or saved bot template ("Starting role").
-  useEffect(() => { if (!bot) void share.presets().then(setPresets, () => setPresets([])); }, [bot]);
-  function choose(id: string) {
-    const next = presets.find((entry) => entry.id === id) ?? null;
-    setPreset(next);
-    if (next) set({ name: next.name, role: next.role, personality: next.personality, color: next.color });
+  useEffect(() => { if (!bot) void share.presets().then((list) => setSavedPresets(list.filter((entry) => entry.source === "saved")), () => setSavedPresets([])); }, [bot]);
+  const savedPreset = template.startsWith("saved:") ? savedPresets.find((entry) => `saved:${entry.id}` === template) ?? null : null;
+  // A template fills who the bot is; a name the person typed themselves is kept.
+  function startFrom(value: string) {
+    const previous = botTemplates.find((entry) => `gallery:${entry.name}` === template);
+    setTemplate(value);
+    const keepName = draft.name.trim() && draft.name !== (previous && nextFreeName(previous.name, roster.bots));
+    const preset = savedPresets.find((entry) => `saved:${entry.id}` === value);
+    if (preset) { set({ name: keepName ? draft.name : nextFreeName(preset.name, roster.bots), role: preset.role, personality: preset.personality, color: preset.color }); return; }
+    const chosen = botTemplates.find((entry) => `gallery:${entry.name}` === value);
+    if (!chosen) return;
+    set({
+      name: keepName ? draft.name : nextFreeName(chosen.name, roster.bots), role: chosen.role, personality: chosen.personality, color: chosen.color,
+      settings: { ...draft.settings, replyStyle: chosen.replyStyle },
+    });
   }
   async function removePreset() {
-    if (!preset || preset.source !== "saved") return;
-    await share.removeTemplate(preset.id);
-    setPresets((current) => current.filter((entry) => entry.id !== preset.id));
-    setPreset(null);
+    if (!savedPreset) return;
+    await share.removeTemplate(savedPreset.id);
+    setSavedPresets((current) => current.filter((entry) => entry.id !== savedPreset.id));
+    setTemplate("");
   }
   async function submit() {
     setBusy(true);
     try {
       const created = await window.desktop.crew.saveBot(bot?.id ?? null, draft);
-      if (!bot && preset?.skills.length) await share.applyPreset(created.id, preset.id);
+      if (!bot && savedPreset?.skills.length) await share.applyPreset(created.id, savedPreset.id);
       saved(created);
     } finally { setBusy(false); }
   }
   return <CrewDialog title={bot ? t("crew.editor.editNamed", { name: bot.name }) : t("crew.sidebar.newBot")} action={bot ? t("common.save") : t("crew.editor.createBot")} close={close} submit={submit} busy={busy}>
-    {!bot && presets.length > 0 && <div className="crew-field">
-      <label htmlFor="crew-starting-role">Starting role</label>
+    {!bot && <div className="crew-field">
+      <label htmlFor="crew-start-from">Start from</label>
       <div className="flex items-center gap-2">
-        <select id="crew-starting-role" className="min-w-0 flex-1" value={preset?.id ?? ""} onChange={(event) => choose(event.target.value)}>
-          <option value="">Blank</option>
-          {presets.map((entry) => <option key={entry.id} value={entry.id}>{entry.role ? `${entry.role} (${entry.name})` : entry.name}{entry.source === "saved" ? ", saved" : ""}</option>)}
+        <select id="crew-start-from" className="min-w-0 flex-1" value={template} onChange={(event) => startFrom(event.target.value)}>
+          <option value="">Blank bot</option>
+          {templateCategories.map((category) => <optgroup key={category} label={category}>
+            {botTemplates.filter((entry) => entry.category === category).map((entry) => <option key={entry.name} value={`gallery:${entry.name}`}>{entry.name} ({entry.role})</option>)}
+          </optgroup>)}
+          {savedPresets.length > 0 && <optgroup label="Saved">
+            {savedPresets.map((entry) => <option key={entry.id} value={`saved:${entry.id}`}>{entry.role ? `${entry.role} (${entry.name})` : entry.name}</option>)}
+          </optgroup>}
         </select>
-        {preset?.source === "saved" && <button type="button" className="button" onClick={() => void removePreset()}>Remove</button>}
+        {savedPreset && <button type="button" className="button" onClick={() => void removePreset()}>Remove</button>}
       </div>
-      {preset && <span className="crew-field-hint">{preset.skills.length ? `Fills in the profile and adds ${preset.skills.length === 1 ? "the skill" : "the skills"} ${preset.skills.join(", ")}.` : "Fills in the profile below; change anything before creating."}</span>}
+      {savedPreset && <span className="crew-field-hint">{savedPreset.skills.length ? `Fills in the profile and adds ${savedPreset.skills.length === 1 ? "the skill" : "the skills"} ${savedPreset.skills.join(", ")}.` : "Fills in the profile below; change anything before creating."}</span>}
     </div>}
     <div className="flex items-center gap-4">
-      <BotAvatar bot={{ name: draft.name || "?", color: draft.color, avatar: draft.avatar }} size={48} />
+      <AvatarPicker bot={{ name: draft.name, color: draft.color }} value={draft.avatar ?? { kind: "initial" }}
+        onChange={(avatar, color) => set(color ? { avatar, color } : { avatar })} />
       <label className="crew-field flex-1">{t("crew.editor.name")}<input value={draft.name} maxLength={40} required autoFocus onChange={(event) => set({ name: event.target.value })} placeholder="Nova" /></label>
     </div>
     <label className="crew-field">{t("crew.editor.role")}<input value={draft.role} maxLength={80} onChange={(event) => set({ role: event.target.value })} placeholder={t("crew.editor.rolePlaceholder")} /></label>

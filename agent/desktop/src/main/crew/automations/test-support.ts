@@ -3,6 +3,7 @@ import { vi } from "vitest";
 import type { Conversation, CrewBot, CrewRoster } from "../../../shared.js";
 import type { EngineHost } from "./engine.js";
 import type { JsonFiles } from "./store.js";
+import { botFields } from "../../../crew-bot.fixture.js";
 
 export function memoryFiles(seed: Record<string, unknown> = {}): JsonFiles & { data: Record<string, unknown> } {
   const data: Record<string, unknown> = structuredClone(seed);
@@ -14,7 +15,7 @@ export function memoryFiles(seed: Record<string, unknown> = {}): JsonFiles & { d
 }
 
 export function bot(name: string, id = `00000000-0000-4000-8000-${String(name.length).padStart(12, "0")}`): CrewBot {
-  return { id, name, role: "", personality: "", model: "experiential-large", color: "blue", avatar: { kind: "initial" }, pinned: false, hidden: false, unread: false, conversationId: `conv-${name}`, createdAt: 0, extensions: {} };
+  return { id, name, role: "", personality: "", model: "experiential-large", color: "blue", avatar: { kind: "initial" }, pinned: false, hidden: false, unread: false, conversationId: `conv-${name}`, createdAt: 0, ...botFields(), extensions: {} };
 }
 
 /** A host whose sends start a fake run each; `finish` ends one. */

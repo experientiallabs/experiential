@@ -336,6 +336,7 @@ export const de: Messages = {
   "crew.profile.members": "Mitglieder",
   "crew.profile.lead": "Leitung",
   "crew.profile.membersNote": "{responder}. {lead} verteilt Arbeit an Teammitglieder, die gleichzeitig mit ihren eigenen Modellen und den Tools und Konnektoren dieses Chats arbeiten.",
+  "crew.profile.turnLimit": "Zeitlimit pro Runde",
   "crew.profile.folder": "Ordner",
 
   "crew.editor.close": "Schließen",

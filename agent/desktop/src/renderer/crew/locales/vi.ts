@@ -336,6 +336,7 @@ export const vi: Messages = {
   "crew.profile.members": "Thành viên",
   "crew.profile.lead": "Trưởng nhóm",
   "crew.profile.membersNote": "{responder}. {lead} giao việc cho đồng đội, họ chạy cùng lúc trên mô hình riêng với công cụ và trình kết nối của cuộc trò chuyện này.",
+  "crew.profile.turnLimit": "Giới hạn mỗi lượt",
   "crew.profile.folder": "Thư mục",
 
   "crew.editor.close": "Đóng",

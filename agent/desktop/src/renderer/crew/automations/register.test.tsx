@@ -2,9 +2,10 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import type { CrewBot, DesktopState, Turn } from "../../../shared.js";
 import type { CrewView } from "../slots/types.js";
+import { botFields } from "../../../crew-bot.fixture.js";
 
 const bot: CrewBot = { id: "b", name: "Scout", role: "", personality: "", model: "m", color: "green", avatar: { kind: "initial" }, pinned: false, hidden: false,
-  unread: false, conversationId: "c", createdAt: 0, extensions: {} };
+  unread: false, conversationId: "c", createdAt: 0, ...botFields(), extensions: {} };
 const view = { roster: { bots: [bot], channels: [] }, state: {} as DesktopState, selected: { kind: "bot", id: "b" }, bot, conversationId: "c", turns: [], reviews: [],
   activity: () => ({ working: false, queued: false, awaitingApproval: false, unread: false }), select: vi.fn(), refresh: vi.fn(), report: vi.fn(), insert: vi.fn(), openSettings: vi.fn(), confirm: vi.fn(async () => true) } satisfies CrewView;
 

@@ -4,17 +4,18 @@ import { DEFAULT_ROOM_SETTINGS, MAX_GOAL_TURNS, type RoomSettings } from "../../
 import type { CrewTurnRequest } from "../crew-features/types.js";
 import { RoomEngine, type RoomLog } from "./rooms.js";
 import type { RouteVerdict } from "./routing.js";
+import { botFields } from "../../crew-bot.fixture.js";
 
 const id = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, "0")}`;
 const bot = (n: number, name: string, role = ""): CrewBot => ({ id: id(n), name, role, personality: "", model: `model-${name.toLowerCase()}`, color: "green",
-  avatar: { kind: "initial" }, pinned: false, hidden: false, unread: false, conversationId: id(100 + n), createdAt: 0, extensions: {} });
+  avatar: { kind: "initial" }, pinned: false, hidden: false, unread: false, conversationId: id(100 + n), createdAt: 0, ...botFields(), extensions: {} });
 
 /** A fake app: each started turn answers with the next scripted reply (or "ok"), right after it starts. */
 function setup(responder: CrewChannel["responder"], settings: Partial<RoomSettings> = {}, route?: (message: string) => RouteVerdict,
   script: { replies?: string[]; tools?: boolean[]; tokens?: number[]; busy?: () => boolean } = {}) {
   const ada = bot(1, "Ada", "Lead"), ben = bot(2, "Ben", "Writer"), cy = bot(3, "Cy", "Checker"), out = bot(4, "Kai");
   const channel: CrewChannel = { id: id(10), name: "Room", leadId: ada.id, memberIds: [ben.id, cy.id], instructions: "", folder: { kind: "private" },
-    responder, pinned: false, unread: false, conversationId: id(20), createdAt: 0, extensions: { rooms: { ...DEFAULT_ROOM_SETTINGS, ...settings } } };
+    responder, pinned: false, unread: false, conversationId: id(20), createdAt: 0, ...botFields(), extensions: { rooms: { ...DEFAULT_ROOM_SETTINGS, ...settings } } };
   const roster: CrewRoster = { bots: [ada, ben, cy, out], channels: [channel] };
   const requests: CrewTurnRequest[] = [];
   const turns: Record<string, Turn[]> = {};

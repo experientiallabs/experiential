@@ -352,6 +352,7 @@ export const pl: Messages = {
   "crew.profile.members": "Członkowie",
   "crew.profile.lead": "Lider",
   "crew.profile.membersNote": "{responder}. {lead} przekazuje pracę członkom zespołu, którzy pracują jednocześnie na własnych modelach z narzędziami i konektorami tego czatu.",
+  "crew.profile.turnLimit": "Limit czasu tury",
   "crew.profile.folder": "Folder",
 
   "crew.editor.close": "Zamknij",

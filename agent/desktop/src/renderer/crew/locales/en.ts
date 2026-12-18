@@ -341,6 +341,7 @@ export const en = {
   "crew.profile.members": "Members",
   "crew.profile.lead": "Lead",
   "crew.profile.membersNote": "{responder}. {lead} hands work to teammates, who run at the same time on their own models with this chat's tools and connectors.",
+  "crew.profile.turnLimit": "Turn limit",
   "crew.profile.folder": "Folder",
 
   "crew.editor.close": "Close",

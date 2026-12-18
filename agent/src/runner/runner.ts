@@ -12,6 +12,7 @@
 import { readFileSync, renameSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import type { AssistantMessage } from "@earendil-works/pi-ai";
+import { normalizeContext } from "@earendil-works/pi-ai/utils/transcript";
 import {
   type AgentSession,
   type AgentSessionEvent,
@@ -318,6 +319,9 @@ export async function runOnce(options: RunnerOptions): Promise<RunEndStatus> {
   }
 
   const agentDir = join(options.sessionDir, "agent");
+  // Backup models: each retry of a failed model request moves to the next one, and the run stays on it.
+  const fallbacks = (spec.fallbackModels ?? []).filter((model) => typeof model === "string" && model !== spec.model);
+  let servingModel = spec.model;
   const reasons = await modelReasons(spec, gateway, options.fetch, agentDir);
   const runnerModels: ListedModel[] = [{ id: spec.model, vision: spec.vision, reasoning: reasons, maxTokens: DEFAULT_MAX_TOKENS }];
   const settingsManager = SettingsManager.inMemory(
@@ -354,7 +358,12 @@ export async function runOnce(options: RunnerOptions): Promise<RunEndStatus> {
     const extra: Record<string, unknown> = {};
     if (spec.reasoningEffort !== null) extra.reasoning_effort = spec.reasoningEffort;
     if (reasons) extra.include_reasoning = true;
-    if (Object.keys(extra).length > 0) pi.on("before_provider_request", (event) => ({ ...(event.payload as Record<string, unknown>), ...extra }));
+    // After a retried failure the run asks its next backup model (see `auto_retry_start`).
+    if (Object.keys(extra).length > 0 || fallbacks.length > 0) pi.on("before_provider_request", (event) => {
+      const payload = { ...(event.payload as Record<string, unknown>), ...extra };
+      if (servingModel !== spec.model && payload.model === spec.model) payload.model = servingModel;
+      return payload;
+    });
     // The conversation's standing instructions: a system prompt section on every run, never a
     // user or assistant message, so they hold across turns and compaction.
     if (spec.instructions) pi.on("before_agent_start", (event) => addConversationSection(event.systemPromptOptions, spec.instructions));
@@ -447,6 +456,26 @@ export async function runOnce(options: RunnerOptions): Promise<RunEndStatus> {
     return finish("error");
   }
 
+  // A warm run only refreshes the prompt cache: it replays the transcript with a one-token cap and
+  // records nothing in the conversation.
+  if (spec.warm === true) {
+    try {
+      const agent = session.agent;
+      const messages = await agent.convertToLlm(agent.state.messages);
+      const context = normalizeContext({ ...(messages.some((message) => (message.role as string) === "system") ? {} : { systemPrompt: agent.state.systemPrompt }), messages, tools: agent.state.tools });
+      const stream = await agent.streamFunction(agent.state.model, context, { maxTokens: 1, sessionId: agent.sessionId });
+      const message = await stream.result();
+      const cost = message.usage.cost.totalFromProvider ? message.usage.cost.total : null;
+      status.costUsd += cost ?? 0;
+      emit({ type: "turn", model: message.responseModel ?? spec.model, inputTokens: message.usage.input + message.usage.cacheRead, cachedInputTokens: message.usage.cacheRead,
+        outputTokens: message.usage.output, costUsd: cost, durationMs: message.durationMs ?? 0, stopReason: message.stopReason });
+      if (message.stopReason === "error") { emit({ type: "error", ...modelErrorEvent(message.errorMessage) }); return finish("error"); }
+      return finish("complete");
+    } catch (error) {
+      emit({ type: "error", message: `The cache could not be refreshed: ${(error as Error).message}` });
+      return finish("error");
+    }
+  }
   // What the model was offered, for a host's tool budget readout.
   emit({
     type: "tools",
@@ -543,9 +572,12 @@ export async function runOnce(options: RunnerOptions): Promise<RunEndStatus> {
       case "turn_end":
         refreshFiles();
         break;
-      case "auto_retry_start":
+      case "auto_retry_start": {
         pendingError = undefined;
+        const next = fallbacks[fallbacks.indexOf(servingModel) + 1];
+        if (next !== undefined) servingModel = next;
         break;
+      }
       case "message_end": {
         const message = event.message;
         if (message.role === "user" && running) {

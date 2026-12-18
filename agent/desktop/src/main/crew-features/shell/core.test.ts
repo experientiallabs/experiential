@@ -7,6 +7,7 @@ import type { CrewFeatureContext, CrewRunPlan } from "../types.js";
 import { CrewShell } from "./core.js";
 import type { ShellPlatform } from "./platform.js";
 import { unusedContext } from "../context.fixture.js";
+import { botFields } from "../../../crew-bot.fixture.js";
 
 const BOT = "11111111-1111-4111-8111-111111111111";
 const CONVERSATION = "33333333-3333-4333-8333-333333333333";
@@ -15,7 +16,7 @@ afterEach(async () => { if (root) await rm(root, { recursive: true, force: true 
 
 async function setup() {
   root = await mkdtemp(join(tmpdir(), "crew-shell-"));
-  const bot: CrewBot = { id: BOT, name: "Ada", role: "", personality: "", model: "m", color: "green", avatar: { kind: "initial" }, pinned: false, hidden: false, unread: false, conversationId: CONVERSATION, createdAt: 0, extensions: {} };
+  const bot: CrewBot = { id: BOT, name: "Ada", role: "", personality: "", model: "m", color: "green", avatar: { kind: "initial" }, pinned: false, hidden: false, unread: false, conversationId: CONVERSATION, createdAt: 0, ...botFields(), extensions: {} };
   const roster: CrewRoster = { bots: [bot], channels: [] };
   const emitted: Array<{ name: string; payload: unknown }> = [];
   const sent: Array<{ chat: CrewChat; prompt: string; skill?: unknown }> = [];
@@ -123,7 +124,7 @@ it("charges a teammate's delegated work to the teammate, caps a channel, and kee
   const { shell, bot, banners, sent } = await setup();
   const roster = shell.ctx.roster();
   const orin = { ...bot, id: "55555555-5555-4555-8555-555555555555", name: "Orin", conversationId: "66666666-6666-4666-8666-666666666666", extensions: {} as Record<string, unknown> };
-  const channel = { id: "77777777-7777-4777-8777-777777777777", name: "Team", leadId: BOT, memberIds: [orin.id], instructions: "", folder: { kind: "private" as const }, responder: "lead" as const, pinned: false, unread: false, conversationId: "88888888-8888-4888-8888-888888888888", createdAt: 0, extensions: {} as Record<string, unknown> };
+  const channel = { id: "77777777-7777-4777-8777-777777777777", name: "Team", leadId: BOT, memberIds: [orin.id], instructions: "", folder: { kind: "private" as const }, responder: "lead" as const, pinned: false, unread: false, conversationId: "88888888-8888-4888-8888-888888888888", createdAt: 0, ...botFields(), extensions: {} as Record<string, unknown> };
   // The fake roster is read through ctx.roster(); give it the teammate and the channel.
   (shell.ctx as { roster: () => typeof roster }).roster = () => ({ bots: [bot, orin], channels: [channel] });
   (shell.ctx as { setExtension: (chat: CrewChat, value: unknown) => Promise<void> }).setExtension = async (chat, value) => {

@@ -207,12 +207,55 @@ another folder. Sign-in, credentials, connectors, skills, tool approvals and the
 
 - **Bots.** Each bot is a named exp-code agent with a role, a personality (standing instructions it reads
   before every message), a model from your catalog, a color, and its own conversation and temporary
-  folder. Message a bot like a contact. Its profile shows its personality, the connected
-  accounts it may use, its skills (the skills of its conversation), and the files it wrote. Right-click
-  a bot (or use its **...** button) to edit, duplicate, pin or hide it; hidden bots keep working in
-  their channels and are listed under the sidebar's hidden count.
+  folder. Message a bot like a contact. Its side panel has **Activity** (what it is doing, its waiting
+  messages), **Threads** (all its conversations), **Library** (files it wrote, its skills, and the
+  connected accounts it may use) and **About**. **Threads**: a bot can hold many conversations; start
+  one from the bot's menu, the **+** menu or Cmd/Ctrl+Shift+N (new threads work in the bot's working
+  folder), rename, archive, delete or make one the bot's main conversation.
+- **Sidebar.** Search filters bots, channels and threads. The **+** menu creates a bot, a thread, a
+  channel, a bot from the ready-made gallery, or opens archived bots. Pinned bots also show as tiles at
+  the top; drag rows to reorder (Alt+Up/Down with the keyboard). Each row shows what the bot is doing
+  (its current step, waiting for approval, queued, paused, failed), when it last changed, and an
+  unread dot. Right-click a bot (or use its **...** button) to pin, mark unread, start a thread, rename,
+  edit, duplicate, copy its conversation ID, pause or stop it, pause every bot, hide, archive or delete
+  it. Deleting can be undone for six seconds; archived bots start no work and come back from
+  **Archived bots**.
+- **Bot settings.** The gear in a bot's panel opens its settings, saved as you edit: name, role, color
+  and picture (a color and initial, or an uploaded picture you frame); standing instructions and reply
+  style; model, reasoning effort and up to three backup models (used in order when the model is
+  overloaded, down or rate limited); whether tools ask before their first use in each conversation or
+  run without asking; the working folder for new threads; how many of its threads run at once; and
+  rules every bot reads.
+- **Command palette, search and shortcuts.** Cmd/Ctrl+K finds bots, channels, conversations, commands
+  and message text; the sidebar's search lists matching messages under the list; Cmd/Ctrl+F finds text in
+  the open conversation. Search reads a local index of every conversation, kept current as runs end.
+  Cmd/Ctrl+/ (or ?) lists every keyboard shortcut.
+- **Home and inbox.** Home shows what needs you, what is working and recent conversations. The inbox
+  (Cmd/Ctrl+Shift+I) collects bots' questions, tool approvals, messages bots wrote to you and turns that
+  failed or finished; answer a question or approve a tool there, and it goes to that chat.
+- **Places.** The rail at the window's left lists the places your bots work on this computer: Private
+  (each bot's own folder) and project folders you add. Choose one to list its bots, or show every place's
+  bots together, grouped. A conversation keeps its folder; the composer's place button starts a thread
+  in another place.
+- **Thread folders.** A bot's threads can be filed in folders, snoozed (until new activity, 6 PM or
+  9 AM tomorrow), and selected in bulk in the Threads tab to archive, delete or name by their content.
+- **Follow-ups and channels.** A message sent while a chat works goes into the running turn (Enter), or
+  waits for it to end, or restarts it. In a channel, "@name stop" stops that member (it sits messages out
+  and later reads what it missed); "@name" or "resume" brings it back, and Stop {name} stops one member
+  while the channel works. Turns stop when they make no progress: a channel turn after five minutes (or
+  the conversation's own limit), any silent turn after twenty (Settings > Crew turns).
+- **Chief of Staff.** One bot can coordinate the others from its own chat: it hands work to every other
+  bot that is not paused or archived.
+- **Standing instructions, checks and cache.** A bot's standing instructions are mirrored to its SOUL.md
+  (Show file in its settings); an outside edit waits for you to use the file or keep the saved version,
+  and the last five changes can be undone. Check before done has another model or bot check each
+  finished answer: up to three checks and two fixes. Idle chats with a big context can keep the model's
+  prompt cache warm with a small hidden request every fifty minutes.
+- **Bot tools.** Bots can rename their thread, set their main thread, list threads and models, split a
+  job into parallel threads (swarm) and write to your inbox.
 - **Channels.** A channel is a group chat with a lead bot and up to seven members, shared instructions
   every member reads, and its own folder: a project folder you choose when you create it, or a private
+<<<<<<< HEAD
   one. **Who responds** (the header select or the channel's **Room** tab) decides who answers a message
   that mentions no one: the lead, who hands work to the others with the subagent tool; everyone, in
   turn; only who you @mention (a plain message wakes nobody); or **Pick automatically**, where a small
@@ -473,6 +516,29 @@ another folder. Sign-in, credentials, connectors, skills, tool approvals and the
   stdio MCP server with a bounded tool set (health, bots, channels, models, messages, send, wait,
   interrupt, search, create and edit bots and channels, set a model, export); Settings → Sharing shows
   its configuration. `--data-dir` (or `EXP_CODE_DESKTOP_DATA`) picks the app's profile.
+=======
+  one. **Who answers** decides which member replies: the lead; whoever you @mention (else the lead);
+  or automatic (whoever you @mention, else whoever answered last). The answering bot hands work to the
+  others with the subagent tool. Each one runs at the same time on its own model with its own
+  instructions, in the channel's folder, with the chat's tools and the accounts of every member.
+  The chat shows each hand-off as it runs, with the teammate's answer, and the combined reply.
+  Delegating asks for approval like any other tool the first time in a chat.
+- **Working at the same time.** Bots and channels run concurrently, one run per conversation. Each bot
+  runs up to its parallel thread limit of conversations at once (its threads and its turns in
+  channels; 1 to 16, default min(16, max(3, memory / 2 GB))), and the app runs up to six at once
+  (`EXP_CODE_DESKTOP_MAX_RUNS`, 1 to 32). A message that cannot start yet waits, with the reason shown
+  above the message box: the bot is paused, the conversation is still answering, or the bot has no free
+  slot. Waiting messages are saved (they survive **Stop** and a restart), start as soon as they can (several
+  for one conversation start together as one turn), and can be sent into the running turn (**Send now**)
+  or removed. Pausing a bot stops its work and holds its messages until you resume it. The sidebar shows which chats are working, queued, waiting for a
+  tool approval, or have a reply you have not read. The approval strip shows the open chat's request;
+  a link above the message box opens the next chat that waits.
+- **Storage.** Bots, channels and the rules for every bot are kept in `crew/roster.json` (versioned and
+  migrated on start; the file's order is the sidebar's) in the app's data folder, waiting messages in
+  `crew/queue.json`, the inbox in `crew/inbox.json`, places in `crew/places.json`, channel holds in
+  `crew/holds.json` and each bot's SOUL.md and change history in `crew/bots/<id>/`; their conversations are ordinary conversations of the app, with the bot's or
+  channel's name as the title. Rosters saved with teams open as channels.
+>>>>>>> crew-p2-roster
 - **Extending.** Crew features add IPC handlers, data folders, bot tools, lifecycle hooks and renderer
   slots from their own files. See `agent/desktop/src/renderer/crew/EXTENDING.md`.
 

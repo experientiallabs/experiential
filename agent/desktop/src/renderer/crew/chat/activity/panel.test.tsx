@@ -7,6 +7,7 @@ import { ActivityPanel } from "./ActivityPanel.js";
 import { done, end, events, run, tool } from "./fixtures.js";
 import { activityGroups, filterCounts, matches, stepKind } from "./panel-model.js";
 import { PresenceLine } from "./PresenceLine.js";
+import { botFields } from "../../../../crew-bot.fixture.js";
 
 const at = (id: string, index: number, ...bodies: Parameters<typeof events>[0]): Turn => ({ id, index, events: events(bodies, 1_000_000 + index * 100_000) });
 const first = at("r1", 0, run("Fix the build"), tool("1", "bash", { command: "npm test" }), done("1", "bash", "1 failed", true),
@@ -66,7 +67,7 @@ describe("put back", () => {
 
 describe("first-reply rescue", () => {
   const nova: CrewBot = { id: "n", name: "Nova", role: "", personality: "", model: "m1", color: "green", avatar: { kind: "initial" },
-    pinned: false, hidden: false, unread: false, conversationId: "c", createdAt: 0, extensions: {} };
+    pinned: false, hidden: false, unread: false, conversationId: "c", createdAt: 0, ...botFields(), extensions: {} };
   const chat: CrewChat = { kind: "bot", id: "n" };
   const silent = at("r", 0, run("Hello"));
   it("offers another model when the turn has no first token", () => {

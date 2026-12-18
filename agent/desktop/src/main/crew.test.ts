@@ -58,7 +58,7 @@ describe("Crew roster", () => {
     await reopened.load();
     expect(reopened.roster()).toEqual(store.roster());
     const saved = JSON.parse(await readFile(join(root, "roster.json"), "utf8"));
-    expect(saved.version).toBe(2);
+    expect(saved.version).toBe(4);
     expect(saved.bots).toHaveLength(2);
   });
 
@@ -74,7 +74,8 @@ describe("Crew roster", () => {
     await store.load();
     expect(store.roster().channels).toEqual([{ ...legacy.teams[0], instructions: "", folder: { kind: "private" }, responder: "lead", pinned: false, unread: false, extensions: {} }]);
     expect(store.roster().bots[0]).toMatchObject({ avatar: { kind: "initial" }, hidden: false, extensions: {} });
-    expect(JSON.parse(await readFile(join(root, "roster.json"), "utf8")).version).toBe(2);
+    expect(store.roster().bots[0]).toMatchObject({ paused: false, archivedAt: null, threads: [], settings: { threadLimit: null, approval: "ask" } });
+    expect(JSON.parse(await readFile(join(root, "roster.json"), "utf8")).version).toBe(4);
     await writeFile(join(root, "roster.json"), JSON.stringify({ version: 99, bots: [], channels: [] }));
     await expect(new CrewRosterStore(root, host).load()).rejects.toThrow(/newer version/);
   });
@@ -84,7 +85,7 @@ describe("Crew roster", () => {
     const nova = await store.saveBot(null, bot("Nova"));
     const orin = await store.saveBot(null, bot("Orin"));
     await expect(store.saveBot(null, bot("nova"))).rejects.toThrow(/Nova already uses this name/);
-    await expect(store.saveBot(null, { ...bot("Lin"), color: "teal" })).rejects.toThrow(/Choose one of the bot colors/);
+    await expect(store.saveBot(null, { ...bot("Lin"), color: "magenta" })).rejects.toThrow(/Choose one of the bot colors/);
     await expect(store.saveChannel(null, { name: "Solo", leadId: nova.id, memberIds: [] })).rejects.toThrow(/at least one member/);
     const channel = await store.saveChannel(null, { name: "Launch", leadId: nova.id, memberIds: [orin.id] });
     await expect(store.saveChannel(channel.id, { ...channel, folder: { kind: "project", path: "/tmp" } })).rejects.toThrow(/keeps the folder/);
@@ -97,11 +98,11 @@ describe("Crew roster", () => {
     const orin = await store.saveBot(null, bot("Orin", "experiential-small"));
     await store.setConnectors(orin.id, ["slack"]);
     await store.send({ kind: "bot", id: nova.id }, "Hi");
-    expect(host.send).toHaveBeenLastCalledWith(nova.conversationId, "Hi", "experiential-large", undefined, { instructions: botInstructions(nova) });
+    expect(host.send).toHaveBeenLastCalledWith(nova.conversationId, "Hi", "experiential-large", undefined, { instructions: botInstructions(nova), reasoningEffort: null, fallbackModels: [] });
     const channel = await store.saveChannel(null, { name: "Launch", leadId: nova.id, memberIds: [orin.id], instructions: "Ship in March." });
     await store.send({ kind: "channel", id: channel.id }, "Plan the launch");
     expect(host.send).toHaveBeenLastCalledWith(channel.conversationId, "Plan the launch", "experiential-large", undefined,
-      { instructions: channelInstructions(channel, nova, [orin]), agents: channelAgents(channel, [orin], nova) });
+      { instructions: channelInstructions(channel, nova, [orin]), agents: channelAgents(channel, [orin], nova), reasoningEffort: null, fallbackModels: [] });
     expect(channelInstructions(channel, nova, [orin])).toContain('You lead the channel "Launch"');
     expect(channelInstructions(channel, nova, [orin])).toContain("Ship in March.");
     // The channel lends the speaker's run every member's accounts.
@@ -188,11 +189,96 @@ describe("Crew roster", () => {
     const channel = await store.saveChannel(null, { name: "Launch", leadId: nova.id, memberIds: [orin.id] });
     await expect(store.removeBot(nova.id)).rejects.toThrow(/Nova leads “Launch”/);
     expect(await store.removeBot(orin.id)).toBe(true);
+    expect(store.roster().bots.map((entry) => entry.id)).toEqual([nova.id]);
+    await store.flushRemovals();
     expect(removed).toHaveBeenCalledWith("bot", expect.objectContaining({ id: orin.id }));
     expect(host.deleteConversation).toHaveBeenCalledWith(orin.conversationId);
     expect(store.roster().channels).toEqual([{ ...channel, memberIds: [] }]);
     host.confirm = async () => false;
     expect(await store.removeChannel(channel.id)).toBe(false);
     expect(store.roster().channels).toHaveLength(1);
+  });
+
+  it("brings a removed bot back with its conversations and channels until the undo window closes", async () => {
+    vi.useFakeTimers();
+    try {
+      const store = new CrewRosterStore(root, host);
+      const nova = await store.saveBot(null, bot("Nova"));
+      const orin = await store.saveBot(null, bot("Orin"));
+      const wren = await store.saveBot(null, bot("Wren"));
+      const channel = await store.saveChannel(null, { name: "Launch", leadId: nova.id, memberIds: [orin.id, wren.id] });
+      const thread = await store.newThread(orin.id);
+      await store.removeBot(orin.id);
+      expect(JSON.parse(await readFile(join(root, "removed.json"), "utf8"))).toEqual([orin.conversationId, thread.thread]);
+      expect(await store.restoreBot(orin.id)).toBe(true);
+      expect(store.roster().bots.map((entry) => entry.name)).toEqual(["Nova", "Orin", "Wren"]);
+      expect(store.roster().channels[0]?.memberIds).toEqual([orin.id, wren.id]);
+      expect(host.deleteConversation).not.toHaveBeenCalled();
+      await store.removeBot(orin.id);
+      await vi.advanceTimersByTimeAsync(6000);
+      expect(await store.restoreBot(orin.id)).toBe(false);
+      expect(host.deleteConversation).toHaveBeenCalledWith(orin.conversationId);
+      expect(host.deleteConversation).toHaveBeenCalledWith(thread.thread);
+      expect(channel.memberIds).toHaveLength(2);
+    } finally { vi.useRealTimers(); }
+  });
+
+  it("finishes a removal the app closed before finishing", async () => {
+    const store = new CrewRosterStore(root, host);
+    const orin = await store.saveBot(null, bot("Orin"));
+    await store.removeBot(orin.id);
+    const reopened = new CrewRosterStore(root, host);
+    await reopened.load();
+    expect(host.deleteConversation).toHaveBeenCalledWith(orin.conversationId);
+    expect(reopened.roster().bots).toEqual([]);
+  });
+
+  it("migrates a version 2 roster with pinned records first, as the sidebar showed them", async () => {
+    const [a, b, c, d] = Array.from({ length: 4 }, () => randomUUID()) as [string, string, string, string];
+    const v2bot = (id: string, name: string, conversationId: string, pinned: boolean) => ({ id, name, role: "", personality: "", model: "m", color: "green", avatar: { kind: "initial" },
+      pinned, hidden: false, unread: false, conversationId, createdAt: 1, extensions: {} });
+    await writeFile(join(root, "roster.json"), JSON.stringify({ version: 2, bots: [v2bot(a, "Nova", c, false), v2bot(b, "Orin", d, true)], channels: [] }));
+    const store = new CrewRosterStore(root, host);
+    await store.load();
+    expect(store.roster().bots.map((entry) => entry.name)).toEqual(["Orin", "Nova"]);
+    expect(store.settings().rules).toBe("");
+  });
+
+  it("orders, archives, pauses and patches bots, and keeps threads", async () => {
+    const store = new CrewRosterStore(root, host);
+    const nova = await store.saveBot(null, bot("Nova"));
+    const orin = await store.saveBot(null, bot("Orin"));
+    await store.move({ kind: "bot", id: orin.id, target: nova.id, edge: "before" });
+    expect(store.roster().bots.map((entry) => entry.name)).toEqual(["Orin", "Nova"]);
+    await store.archiveBot(orin.id, true);
+    await expect(store.send({ kind: "bot", id: orin.id }, "hi")).rejects.toThrow(/archived/);
+    await store.archiveBot(orin.id, false);
+    await store.pauseAll(true);
+    expect(store.roster().bots.every((entry) => entry.paused)).toBe(true);
+    await store.setFlags({ kind: "bot", id: nova.id }, { paused: false, unread: true });
+    expect(store.bot(nova.id)).toMatchObject({ paused: false, unread: true });
+    const patched = await store.patchBot(nova.id, { role: "Engineer", settings: { reasoningEffort: "high", fallbackModels: ["experiential-small"], threadLimit: 2, replyStyle: "brief", approval: "allow" } });
+    expect(patched).toMatchObject({ name: "Nova", role: "Engineer", settings: { reasoningEffort: "high", threadLimit: 2, approval: "allow" } });
+    await expect(store.patchBot(nova.id, { settings: { threadLimit: 17 } })).rejects.toThrow(/1 to 16/);
+    await store.saveSettings({ rules: "Answer in English." });
+    await store.send({ kind: "bot", id: nova.id }, "Hi");
+    expect(host.send.mock.lastCall![4]).toMatchObject({ reasoningEffort: "high", fallbackModels: ["experiential-small"] });
+    expect(host.send.mock.lastCall![4].instructions).toContain("Answer in English.");
+    expect(host.send.mock.lastCall![4].instructions).toContain("Keep replies brief");
+    expect(store.trusts(nova.conversationId)).toBe(true);
+    const thread = await store.newThread(nova.id);
+    expect(store.chatFor(thread.thread!)).toEqual(thread);
+    await store.send(thread, "Second thread");
+    expect(host.send.mock.lastCall![0]).toBe(thread.thread);
+    await store.renameThread(thread, "Taxes");
+    expect(conversations.get(thread.thread!)?.title).toBe("Taxes");
+    await store.setMainThread(thread);
+    expect(store.bot(nova.id)).toMatchObject({ conversationId: thread.thread, threads: [nova.conversationId] });
+    await expect(store.deleteThread({ kind: "bot", id: nova.id, thread: thread.thread })).rejects.toThrow(/another main thread/);
+    expect(await store.deleteThread({ kind: "bot", id: nova.id, thread: nova.conversationId })).toBe(true);
+    expect(store.bot(nova.id).threads).toEqual([]);
+    const reopened = new CrewRosterStore(root, host);
+    await reopened.load();
+    expect(reopened.roster()).toEqual(store.roster());
   });
 });

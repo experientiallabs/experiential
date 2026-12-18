@@ -84,6 +84,16 @@ export interface RunSpec {
    * user's own prompt only.
    */
   context?: string | null;
+  /**
+   * Gateway models the run switches to, in order, when its model's request fails with an error the
+   * agent retries (overloaded, rate limited or a server error). Null or absent: no backup.
+   */
+  fallbackModels?: string[] | null;
+  /**
+   * Refresh the model's prompt cache instead of answering: replay the conversation with a one-token
+   * cap and write nothing to the transcript. Absent or false: an ordinary run.
+   */
+  warm?: boolean | null;
 }
 
 /** A host's default media models and speech voice for one run. */

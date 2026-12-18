@@ -1,0 +1,209 @@
+import { Fragment, useCallback, useEffect, useMemo, useRef, useState, type DragEvent, type JSX, type ReactNode } from "react";
+import { House, Search, X } from "lucide-react";
+import type { CrewBot, CrewChannel, CrewChatKind, CrewMove } from "../../../shared.js";
+import { BotAvatar, ChannelAvatar, avatarState } from "../Avatar.js";
+import { ChatMenu, type MenuAction } from "../ChatMenu.js";
+import { useModelName } from "../../components/ModelPicker.js";
+import { sameChat, useCrewShell } from "../shell.js";
+import { sidebarSections } from "../slots/sidebar.js";
+import { useCrewView } from "../view.js";
+import { dragging, endDrag, startDrag } from "./drag.js";
+import { BotThreads } from "./BotThreads.js";
+import { FolderDialog, type FolderDialogProps } from "./FolderDialog.js";
+import { foldersOf } from "./folders.js";
+import { botMenu, channelMenu, rename, type FolderDeps } from "./menus.js";
+import { channelMembers, dropEdge, dropMove, listedBots, positionAfter, searchRoster, stepMove, threadsOf } from "./model.js";
+import { NewMenu } from "./NewMenu.js";
+import { PinnedTiles } from "./PinnedTiles.js";
+import { ChatRow, type DropMark } from "./Rows.js";
+import { Section } from "./Section.js";
+import { MessageResults } from "../search/MessageResults.js";
+import { searchable } from "../search/hits.js";
+import { InboxRow } from "../inbox/InboxRow.js";
+import { chatsInPlace, folderOf, PlaceGroups, PlacesToggle, useCrewPlace } from "../places/index.js";
+import { ChiefBadge } from "../ChiefBadge.js";
+
+const EXPANDED_KEY = "crew.sidebar.expanded";
+function loadExpanded(): Set<string> {
+  try { return new Set(JSON.parse(localStorage.getItem(EXPANDED_KEY) ?? "[]") as string[]); } catch { return new Set(); }
+}
+
+export function CrewSidebar(): JSX.Element {
+  const view = useCrewView();
+  const shell = useCrewShell();
+  const modelName = useModelName();
+  const { selected } = view;
+  // The open place's bots and channels (every place's when they show together).
+  const place = useCrewPlace();
+  const roster = useMemo(() => chatsInPlace(view.roster, place.places, place.shown), [view.roster, place.places, place.shown]);
+  const chiefId = shell.crewSettings?.chiefId ?? null;
+  const [query, setQuery] = useState("");
+  const [showHidden, setShowHidden] = useState(false);
+  const [expanded, setExpanded] = useState(loadExpanded);
+  const [menu, setMenu] = useState<{ label: string; at: { x: number; y: number }; actions: MenuAction[] } | null>(null);
+  const [drop, setDrop] = useState<{ key: string; edge: "before" | "after" } | null>(null);
+  const [draggingBot, setDraggingBot] = useState(false);
+  const [announcement, setAnnouncement] = useState("");
+  const [folderDialog, setFolderDialog] = useState<Omit<FolderDialogProps, "close"> | null>(null);
+  const menuPoint = useRef({ x: 0, y: 0 });
+  const [, tick] = useState(0);
+  const opener = useRef<Element | null>(null);
+  const searchField = useRef<HTMLInputElement>(null);
+  const folders: FolderDeps = {
+    editFolder: (bot, folder, file) => setFolderDialog({ bot, folder, file }),
+    // A chosen item closes its menu first; the second menu opens where the first was.
+    submenu: (label, actions) => setMenu({ label, at: menuPoint.current, actions }),
+  };
+  const deps = { view, shell, folders };
+
+  // Time labels age while nothing else changes.
+  useEffect(() => { const timer = setInterval(() => tick((count) => count + 1), 60_000); return () => clearInterval(timer); }, []);
+  useEffect(() => { try { localStorage.setItem(EXPANDED_KEY, JSON.stringify([...expanded])); } catch { /* the choice is kept for this session only */ } }, [expanded]);
+
+  const result = useMemo(() => searchRoster(roster, view.state.conversations, query), [roster, view.state.conversations, query]);
+  const { visible, hidden, archived } = listedBots(roster.bots);
+  const shownBots = result ? [...visible, ...hidden].filter((bot) => result.bots.has(bot.id)) : [...visible, ...(showHidden ? hidden : [])];
+  const shownChannels = result ? roster.channels.filter((channel) => result.channels.has(channel.id)) : roster.channels;
+  const botIds = shownBots.map((bot) => bot.id), channelIds = shownChannels.map((channel) => channel.id);
+
+  const closeMenu = useCallback(() => {
+    setMenu(null);
+    if (opener.current instanceof HTMLElement && opener.current.isConnected) opener.current.focus();
+  }, []);
+  const openMenu = (label: string, actions: MenuAction[]) => (at: { x: number; y: number }) => {
+    opener.current = document.activeElement;
+    menuPoint.current = at;
+    setMenu({ label, at, actions });
+  };
+
+  function finishMove(move: CrewMove, ids: string[], name: string, before?: () => Promise<unknown>) {
+    void shell.run(async () => { await before?.(); await window.desktop.crew.move(move); }).then(() => {
+      setAnnouncement(`${name} moved to position ${positionAfter(ids, move)} of ${ids.length}`);
+      // The row's node may be moved in the DOM, which drops focus; find it again.
+      requestAnimationFrame(() => document.querySelector<HTMLElement>(`[data-crew-row="${move.kind}:${move.id}"]`)?.focus());
+    });
+  }
+
+  function dragHandlers(kind: CrewChatKind, id: string, name: string, ids: string[]) {
+    const key = `${kind}:${id}`;
+    const accepts = () => { const source = dragging(); return !result && !!source && source.kind === kind && !(source.from === "row" && source.id === id); };
+    return {
+      start: (event: DragEvent) => { if (result) return event.preventDefault(); startDrag(event, { kind, id, from: "row" }); setDraggingBot(kind === "bot"); },
+      end: () => { endDrag(); setDraggingBot(false); setDrop(null); },
+      over: (event: DragEvent) => {
+        if (!accepts()) return;
+        event.preventDefault(); event.stopPropagation();
+        const box = event.currentTarget.getBoundingClientRect();
+        const edge = dropEdge(box.top, box.height, event.clientY);
+        setDrop((current) => current?.key === key && current.edge === edge ? current : { key, edge });
+      },
+      leave: (event: DragEvent) => { if (!event.currentTarget.contains(event.relatedTarget as Node | null)) setDrop((current) => current?.key === key ? null : current); },
+      land: (event: DragEvent) => {
+        const source = dragging();
+        setDrop(null);
+        if (!source || !accepts()) return;
+        event.preventDefault(); event.stopPropagation();
+        const box = event.currentTarget.getBoundingClientRect();
+        const edge = dropEdge(box.top, box.height, event.clientY);
+        const moved = roster.bots.find((bot) => bot.id === source.id)?.name ?? name;
+        if (source.from === "tile") {
+          const unpin = () => window.desktop.crew.setFlags({ kind: "bot", id: source.id }, { pinned: false });
+          if (source.id === id) void shell.run(unpin);
+          else finishMove({ kind, id: source.id, target: id, edge }, ids.includes(source.id) ? ids : [...ids, source.id], moved, unpin);
+          return;
+        }
+        const move = dropMove(kind, ids, source.id, id, edge);
+        if (move) finishMove(move, ids, moved);
+      },
+    };
+  }
+  const markOf = (kind: CrewChatKind, id: string): DropMark => drop?.key === `${kind}:${id}` ? drop.edge : undefined;
+  const renameDone = () => shell.setRenaming(null);
+  const saveName = (target: Parameters<typeof rename>[0]) => (name: string) => { renameDone(); void shell.run(() => rename(target, name)); };
+  const toggle = (id: string) => setExpanded((current) => { const next = new Set(current); if (next.has(id)) next.delete(id); else next.add(id); return next; });
+
+  function botRow(bot: CrewBot): ReactNode {
+    const chat = { kind: "bot" as const, id: bot.id };
+    const status = shell.status(chat);
+    const threads = threadsOf(bot, view.state.conversations);
+    const matched = result?.threads.get(bot.id);
+    const onThread = selected?.kind === "bot" && selected.id === bot.id && !!selected.thread && selected.thread !== bot.conversationId;
+    const nested = threads.length > 1 || foldersOf(bot).length > 0;
+    const open = nested && (expanded.has(bot.id) || onThread || !!matched);
+    const listed = matched ? threads.filter((entry) => entry.main || matched.has(entry.id)) : threads;
+    return <Fragment key={bot.id}>
+      <ChatRow rowKey={`bot:${bot.id}`} title={bot.name} fallback={bot.role || modelName(bot.model)} status={status}
+        avatar={<span className="relative flex"><BotAvatar bot={bot} size={30} state={avatarState(status)} />{bot.id === chiefId && <ChiefBadge size={12} />}</span>}
+        selected={selected?.kind === "bot" && selected.id === bot.id && !open} dimmed={bot.hidden}
+        renaming={shell.renaming === bot.id} rename={saveName({ kind: "bot", bot })} cancelRename={renameDone} startRename={() => shell.setRenaming(bot.id)}
+        open={() => view.select(chat)} menu={openMenu(`${bot.name} actions`, botMenu(bot, status, deps))}
+        step={(delta) => { const move = stepMove("bot", botIds, bot.id, delta); if (move && !result) finishMove(move, botIds, bot.name); }}
+        threads={nested ? { expanded: open, toggle: () => toggle(bot.id) } : undefined}
+        drop={markOf("bot", bot.id)} drag={dragHandlers("bot", bot.id, bot.name, botIds)} />
+      {open && <BotThreads bot={bot} entries={listed} searching={!!matched} view={view} shell={shell} folders={folders} openMenu={openMenu}
+        saveName={(target) => saveName({ kind: "thread", chat: target })} cancelRename={renameDone} />}
+    </Fragment>;
+  }
+
+  function channelRow(channel: CrewChannel): ReactNode {
+    const chat = { kind: "channel" as const, id: channel.id };
+    const status = shell.status(chat);
+    return <ChatRow key={channel.id} rowKey={`channel:${channel.id}`} title={channel.name} fallback={channelMembers(channel, roster.bots)} status={status}
+      avatar={<ChannelAvatar size={30} state={avatarState(status)} />} selected={sameChat(selected, chat)}
+      renaming={shell.renaming === channel.id} rename={saveName({ kind: "channel", channel })} cancelRename={renameDone} startRename={() => shell.setRenaming(channel.id)}
+      open={() => view.select(chat)} menu={openMenu(`${channel.name} actions`, channelMenu(channel, deps))}
+      step={(delta) => { const move = stepMove("channel", channelIds, channel.id, delta); if (move && !result) finishMove(move, channelIds, channel.name); }}
+      drop={markOf("channel", channel.id)} drag={dragHandlers("channel", channel.id, channel.name, channelIds)} />;
+  }
+
+  // A pinned face dropped anywhere on the bot list (not on a row) unpins it.
+  const listDrop = {
+    onDragOver: (event: DragEvent) => { if (dragging()?.from === "tile") event.preventDefault(); },
+    onDrop: (event: DragEvent) => {
+      const source = dragging();
+      if (source?.from !== "tile") return;
+      event.preventDefault();
+      void shell.run(() => window.desktop.crew.setFlags({ kind: "bot", id: source.id }, { pinned: false }));
+    },
+  };
+  const nothing = !!result && !shownBots.length && !shownChannels.length;
+  return <nav className="sidebar-navigation crew-sb" aria-label="Crew">
+    <div className="crew-sb-top">
+      <label className="crew-sb-search">
+        <Search size={14} aria-hidden="true" />
+        <input ref={searchField} type="search" aria-label="Search" placeholder="Search" value={query} onChange={(event) => setQuery(event.target.value)}
+          onKeyDown={(event) => { if (event.key === "Escape") { event.preventDefault(); if (query) setQuery(""); else searchField.current?.blur(); } }} />
+        {query && <button type="button" className="crew-sb-clear" aria-label="Clear search" onClick={() => { setQuery(""); searchField.current?.focus(); }}><X size={12} /></button>}
+      </label>
+      <NewMenu archived={archived.length} />
+      <PlacesToggle />
+    </div>
+    <div className="crew-sb-home">
+      <button type="button" className="crew-sb-home-row" aria-current={!selected && !shell.inboxOpen ? "page" : undefined} onClick={() => view.select(null)}>
+        <House size={15} aria-hidden="true" />Home</button>
+      <InboxRow open={shell.inboxOpen} toggle={shell.toggleInbox} />
+    </div>
+    <div className="crew-sb-list">
+      {!result && <PinnedTiles bots={visible.filter((bot) => bot.pinned)} dropping={draggingBot} />}
+      {nothing && !searchable(query) && <p className="crew-sb-empty">Nothing matches “{query.trim()}”</p>}
+      {(!result || shownBots.length > 0) && <Section title="Bots" add={shell.newBot} addLabel="New bot">
+        <div className="flex flex-col gap-0.5" {...listDrop}>
+          {roster.bots.length ? <PlaceGroups bots={shownBots} render={(bots) => bots.map(botRow)}
+            onNewBot={(id) => { const target = place.places.places.find((entry) => entry.id === id); shell.newBot(target ? folderOf(target) : undefined); }} />
+            : <p className="px-2 py-1 text-xs text-muted">{view.roster.bots.length ? "No bots here yet." : "No bots yet."}</p>}
+        </div>
+        {!result && hidden.length > 0 && <button className="crew-hidden-toggle" aria-expanded={showHidden} onClick={() => setShowHidden(!showHidden)}>
+          {showHidden ? "Hide hidden bots" : `${hidden.length} hidden ${hidden.length === 1 ? "bot" : "bots"}`}</button>}
+      </Section>}
+      {(!result || shownChannels.length > 0) && <Section title="Channels" add={shell.newChannel} addLabel="New channel">
+        {roster.channels.length ? shownChannels.map(channelRow)
+          : <p className="px-2 py-1 text-xs leading-5 text-muted">A channel is a group chat where a lead bot hands work to the others.</p>}
+      </Section>}
+      {sidebarSections.entries().map((section) => <Fragment key={section.id}>{section.render(view)}</Fragment>)}
+      <MessageResults query={query} onOpen={() => setQuery("")} />
+    </div>
+    <p className="sr-only" aria-live="polite">{announcement}</p>
+    {folderDialog && <FolderDialog {...folderDialog} close={() => setFolderDialog(null)} />}
+    {menu && <ChatMenu key={menu.label} label={menu.label} at={menu.at} actions={menu.actions} close={closeMenu} />}
+  </nav>;
+}

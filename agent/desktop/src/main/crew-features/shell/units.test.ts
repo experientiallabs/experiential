@@ -12,13 +12,14 @@ import { applyChange, checkedCap, defaultSettings, extensionOf, normalizedSettin
 import { trayMenu, type TrayModel } from "./tray.js";
 import { parseEnv, redact, SecretVault } from "./vault.js";
 import type { CrewRoster } from "../../../shared.js";
+import { botFields } from "../../../crew-bot.fixture.js";
 
 const BOT = "11111111-1111-4111-8111-111111111111";
 const CHANNEL = "22222222-2222-4222-8222-222222222222";
 const CONVERSATION = "33333333-3333-4333-8333-333333333333";
 const roster = (): CrewRoster => ({
-  bots: [{ id: BOT, name: "Ada", role: "", personality: "secret persona", model: "m", color: "green", avatar: { kind: "initial" }, pinned: false, hidden: false, unread: true, conversationId: CONVERSATION, createdAt: 0, extensions: { shell: { paused: true } } }],
-  channels: [{ id: CHANNEL, name: "Team", leadId: BOT, memberIds: [], instructions: "hush instructions", folder: { kind: "private" }, responder: "lead", pinned: false, unread: false, conversationId: "44444444-4444-4444-8444-444444444444", createdAt: 0, extensions: {} }],
+  bots: [{ id: BOT, name: "Ada", role: "", personality: "secret persona", model: "m", color: "green", avatar: { kind: "initial" }, pinned: false, hidden: false, unread: true, conversationId: CONVERSATION, createdAt: 0, ...botFields(), extensions: { shell: { paused: true } } }],
+  channels: [{ id: CHANNEL, name: "Team", leadId: BOT, memberIds: [], instructions: "hush instructions", folder: { kind: "private" }, responder: "lead", pinned: false, unread: false, conversationId: "44444444-4444-4444-8444-444444444444", createdAt: 0, ...botFields(), extensions: {} }],
 });
 
 describe("settings", () => {

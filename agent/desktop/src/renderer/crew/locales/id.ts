@@ -336,6 +336,7 @@ export const id: Messages = {
   "crew.profile.members": "Anggota",
   "crew.profile.lead": "Pemimpin",
   "crew.profile.membersNote": "{responder}. {lead} membagikan pekerjaan ke rekan tim, yang berjalan bersamaan dengan model masing-masing serta alat dan konektor chat ini.",
+  "crew.profile.turnLimit": "Batas waktu giliran",
   "crew.profile.folder": "Folder",
 
   "crew.editor.close": "Tutup",

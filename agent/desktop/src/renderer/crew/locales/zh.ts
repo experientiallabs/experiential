@@ -336,6 +336,7 @@ export const zh: Messages = {
   "crew.profile.members": "成员",
   "crew.profile.lead": "负责人",
   "crew.profile.membersNote": "{responder}。{lead} 把工作交给队友，队友使用此聊天的工具和连接器，在各自的模型上同时运行。",
+  "crew.profile.turnLimit": "轮次时间上限",
   "crew.profile.folder": "文件夹",
 
   "crew.editor.close": "关闭",

@@ -336,6 +336,7 @@ export const th: Messages = {
   "crew.profile.members": "สมาชิก",
   "crew.profile.lead": "หัวหน้า",
   "crew.profile.membersNote": "{responder} {lead} แบ่งงานให้เพื่อนร่วมทีม ซึ่งทำงานพร้อมกันด้วยโมเดลของตัวเองพร้อมเครื่องมือและตัวเชื่อมต่อของแชทนี้",
+  "crew.profile.turnLimit": "เวลาจำกัดต่อรอบ",
   "crew.profile.folder": "โฟลเดอร์",
 
   "crew.editor.close": "ปิด",

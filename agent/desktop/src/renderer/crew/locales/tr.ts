@@ -336,6 +336,7 @@ export const tr: Messages = {
   "crew.profile.members": "Üyeler",
   "crew.profile.lead": "Lider",
   "crew.profile.membersNote": "{responder}. {lead} işi ekip arkadaşlarına dağıtır; onlar bu sohbetin araçları ve bağlayıcılarıyla aynı anda kendi modellerinde çalışır.",
+  "crew.profile.turnLimit": "Tur süre sınırı",
   "crew.profile.folder": "Klasör",
 
   "crew.editor.close": "Kapat",

@@ -11,6 +11,7 @@ import { useModelName } from "../components/ModelPicker.js";
 import { onOpenProfileTab, profileTabs } from "./slots/profile-tabs.js";
 import { useCrewView } from "./view.js";
 import { useT } from "./locales/use-locale.js";
+import { TurnLimit } from "./channel/TurnSettings.js";
 
 const responderText = { lead: "crew.profile.responder.lead", everyone: "crew.profile.responder.everyone", mentioned: "crew.profile.responder.mentioned", auto: "crew.profile.responder.auto" } as const;
 
@@ -81,7 +82,8 @@ function ProfileTabs({ chat, bot, channel, label, about }: { chat: CrewChat; bot
   </div>;
 }
 
-function Skills({ conversationId, canRun, launch }: { conversationId: string; canRun: boolean; launch: (skill: SkillRef) => void }) {
+/** A chat's skills with Manage. */
+export function Skills({ conversationId, canRun, launch }: { conversationId: string; canRun: boolean; launch: (skill: SkillRef) => void }) {
   const t = useT();
   const [managing, setManaging] = useState(false);
   return <section aria-label={t("crew.profile.skills")}>
@@ -99,7 +101,8 @@ function Files({ files, openFile }: { files: { path: string }[]; openFile: (path
   </section>;
 }
 
-function Connectors({ bot, conversation, rows, changed }: { bot: CrewBot; conversation: Conversation | undefined; rows: ConnectorStatus[]; changed: (problem?: string) => void }) {
+/** The connectors a bot may use, each with a Use switch. */
+export function Connectors({ bot, conversation, rows, changed }: { bot: CrewBot; conversation: Conversation | undefined; rows: ConnectorStatus[]; changed: (problem?: string) => void }) {
   const t = useT();
   // One key per chosen account, so a bot can use one account of an app and not another.
   const chosen = new Set(conversation?.connectors?.map((choice) => `${choice.id}/${choice.connectionId}`) ?? []);
@@ -184,6 +187,7 @@ export function ChannelProfile({ channel, bots, files, canRun, launch, openFile,
       </div>)}
       <p className="mt-2 text-[11px] leading-5 text-muted">{t("crew.profile.membersNote", { responder: t(responderText[channel.responder]), lead: lead?.name ?? t("crew.app.theLead") })}</p>
     </section>
+    <section aria-label={t("crew.profile.turnLimit")}><TurnLimit conversationId={channel.conversationId} /></section>
     <section aria-label={t("crew.profile.folder")}><h3>{t("crew.profile.folder")}</h3><p className="truncate text-xs text-muted" title={channel.folder.kind === "project" ? channel.folder.path : undefined}>
       {channel.folder.kind === "project" ? channel.folder.path : t("crew.privateFolder")}</p></section>
     <Skills conversationId={channel.conversationId} canRun={canRun} launch={launch} />

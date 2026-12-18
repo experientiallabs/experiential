@@ -61,8 +61,8 @@ export function conversationActions(deps: ChatActionsDeps): CrewFeature {
     const roster = crew.roster();
     const record = chat?.kind === "bot" ? roster.bots.find((bot) => bot.id === chat.id) : chat?.kind === "channel" ? roster.channels.find((channel) => channel.id === chat.id) : undefined;
     if (!record) throw new Error("This bot or channel no longer exists.");
-    // A channel's thread is its own conversation, kept by the rooms feature.
-    if (chat.kind === "channel" && typeof chat.thread === "string" && chat.thread !== record.conversationId) {
+    // A bot's thread, or a channel's thread kept by the rooms feature, is its own conversation.
+    if (typeof chat.thread === "string" && chat.thread !== record.conversationId) {
       if (crew.chatFor(chat.thread)?.id !== record.id) throw new Error("This thread no longer exists.");
       return chat.thread;
     }

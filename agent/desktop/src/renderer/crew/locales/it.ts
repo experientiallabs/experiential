@@ -336,6 +336,7 @@ export const it: Messages = {
   "crew.profile.members": "Membri",
   "crew.profile.lead": "Responsabile",
   "crew.profile.membersNote": "{responder}. {lead} affida il lavoro ai compagni, che lavorano in contemporanea sui loro modelli con gli strumenti e i connettori di questa chat.",
+  "crew.profile.turnLimit": "Limite per turno",
   "crew.profile.folder": "Cartella",
 
   "crew.editor.close": "Chiudi",

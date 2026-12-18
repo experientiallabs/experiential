@@ -2,7 +2,7 @@ import { app, BrowserWindow, clipboard, dialog, ipcMain, Menu, nativeTheme, prot
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { login } from "../../../src/auth/login.js";
-import { PLAYWRIGHT_EXTENSION_URL, PLATFORM_CREDITS_URL, type AppearancePreference, type BuiltinConnectorId, type ConnectorId, type ConversationTarget, type CrewChat, type CustomServerSpec, type CrewFlags, type DesktopEvent, type DropEdge, type SkillDraft, type SkillRef, type SkillScope, type ToolDecision } from "../shared.js";
+import { PLAYWRIGHT_EXTENSION_URL, PLATFORM_CREDITS_URL, type AppearancePreference, type BuiltinConnectorId, type ConnectorId, type ConversationTarget, type CrewChat, type CustomServerSpec, type CrewFlags, type CrewSendOptions, type DesktopEvent, type DropEdge, type SkillDraft, type SkillRef, type SkillScope, type ToolDecision } from "../shared.js";
 import { desktopEnvironment, desktopGateway } from "./connection.js";
 import { DesktopCredentials, type CredentialEncryption } from "./credentials.js";
 import { addUrlServer, DesktopConnectors } from "./connectors.js";
@@ -14,6 +14,8 @@ import { DesktopService } from "./service.js";
 import { ConversationStore, workspaceFile, writeJson } from "./storage.js";
 import { CrewRosterStore } from "./crew.js";
 import { CrewFeatureHost } from "./crew-features/host.js";
+import { CrewRuns } from "./crew/scheduler.js";
+import { startCrewServices } from "./crew/wiring.js";
 import { crewFeatures } from "./crew-features/index.js";
 import { conversationActions } from "./crew/conversation-actions.js";
 import { HtmlPreviews } from "./crew/chat/web.js";
@@ -240,6 +242,17 @@ if (ownsLock) void app.whenReady().then(async () => {
       working: (id) => service.isWorking(id),
     });
     await crew.load();
+    const runs = new CrewRuns(join(app.getPath("userData"), "crew"), crew, {
+      isWorking: (id) => service.isWorking(id), stop: (id) => service.stop(id), steer: (id, text) => service.steer(id, text),
+      conversation: (id) => service.store.get(id), changed: (items) => emit({ type: "crew-queue", items }),
+      report: (message) => emit({ type: "error", message }),
+    });
+    await runs.load();
+    crew.scheduler = runs;
+    service.listen({ ended: (run) => runs.ended(run.conversationId) });
+    service.approvals.trusted = (id) => crew.trusts(id);
+    service.listed = (conversation) => crew.chatFor(conversation.id) !== null;
+    app.on("before-quit", () => { void crew.flushRemovals(); });
     handle("desktop:crew-roster", () => crew.roster());
     handle("desktop:crew-save-bot", (id: string | null, draft: unknown) => crew.saveBot(id, draft));
     handle("desktop:crew-duplicate-bot", (id: string) => crew.duplicateBot(id));
@@ -251,7 +264,45 @@ if (ownsLock) void app.whenReady().then(async () => {
     handle("desktop:crew-speakers", (id: string) => crew.speakers(id));
     handle("desktop:crew-set-connectors", (id: string, ids: unknown) => crew.setConnectors(id, ids));
     handle("desktop:crew-set-folder", (chat: CrewChat, folder: unknown) => crew.setFolder(chat, folder));
-    handle("desktop:crew-send", (chat: CrewChat, prompt: string, skill?: SkillRef) => crew.send(chat, prompt, skill));
+    handle("desktop:crew-send", (chat: CrewChat, prompt: string, skill?: SkillRef, options?: CrewSendOptions) => crew.send(chat, prompt, skill, options));
+    handle("desktop:crew-patch-bot", (id: string, patch: unknown) => crew.patchBot(id, patch));
+    handle("desktop:crew-restore-bot", (id: string) => crew.restoreBot(id));
+    handle("desktop:crew-archive-bot", (id: string, archived: unknown) => crew.archiveBot(id, archived));
+    handle("desktop:crew-pause-all", (paused: unknown) => crew.pauseAll(paused));
+    handle("desktop:crew-move", (move: unknown) => crew.move(move));
+    handle("desktop:crew-new-thread", (id: string, folder?: unknown) => crew.newThread(id, folder));
+    handle("desktop:crew-rename-thread", (chat: CrewChat, title: unknown) => crew.renameThread(chat, title));
+    handle("desktop:crew-set-main-thread", (chat: CrewChat) => crew.setMainThread(chat));
+    handle("desktop:crew-archive-thread", (chat: CrewChat, archived: unknown) => crew.archiveThread(chat, archived));
+    handle("desktop:crew-delete-thread", (chat: CrewChat) => crew.deleteThread(chat));
+    handle("desktop:crew-settings", () => crew.settings());
+    handle("desktop:crew-save-settings", (value: unknown) => crew.saveSettings(value));
+    handle("desktop:crew-queue", () => runs.list());
+    handle("desktop:crew-cancel-queued", (id: string) => runs.cancel(id));
+    handle("desktop:crew-steer-queued", (id: string) => runs.steer(id));
+    handle("desktop:crew-retry-queued", (id: string) => runs.retry(id));
+    handle("desktop:crew-stop-bot", async (id: string) => {
+      const bot = crew.bot(id);
+      await runs.halt(bot.id);
+      // Turns started before the scheduler knew of them, such as a channel turn a feature started.
+      await Promise.all(crew.conversationsOf(bot).map((conversation) => service.stop(conversation)));
+    });
+    // The roster's own services: search, inbox, places, holds, threads, soul, check before done, keep-warm, watchdog.
+    const rosterServices = await startCrewServices({
+      root: join(app.getPath("userData"), "crew"), crew, runs, service, emit, handle,
+      confirm: async (message, detail, action) => (await dialog.showMessageBox(window!, { type: "warning", buttons: ["Cancel", action], defaultId: 0, cancelId: 0, message, detail })).response === 1,
+      reveal: (path) => shell.showItemInFolder(path),
+      chooseFolder: async () => {
+        const result = await dialog.showOpenDialog(window!, { properties: ["openDirectory", "createDirectory"] });
+        return result.canceled ? null : result.filePaths[0] ?? null;
+      },
+      gateway: async () => {
+        const gateway = desktopGateway(process.env, await credentials.read());
+        if (!gateway) throw new Error("Sign in with Experiential to connect to the remote gateway.");
+        return gateway;
+      },
+      models: async () => (await service.state()).models,
+    });
     crewShell = attachCrewShell({ window: () => window, service, encryption, emit });
     crewAppearance = attachCrewAppearance({ window: () => window, showWindow: () => { if (!window || window.isDestroyed()) return; if (window.isMinimized()) window.restore(); window.show(); window.focus(); } });
     // Connector apps in chat open the conversation's own connector sessions, for connectors whose apps the user turned on.
@@ -358,6 +409,17 @@ if (ownsLock) void app.whenReady().then(async () => {
         reloadRoster: async () => { await crew.load(); emit({ type: "crew-roster" }); },
         gateway: () => service.gatewayConfig().catch(() => null),
         skillLibrary: service.skills,
+        ...rosterServices,
+        // Memory recall searches one bot's conversations: its threads, and the channels it belongs to.
+        search: async (query, { botId, limit = 10 }) => {
+          const { hits } = await rosterServices.searchMessages(query, { limit: 100 });
+          const roster = crew.roster();
+          const mine = (chat: CrewChat | null) => !botId || (chat?.kind === "bot" ? chat.id === botId
+            : chat?.kind === "channel" && roster.channels.some((channel) => channel.id === chat.id && (channel.leadId === botId || channel.memberIds.includes(botId))));
+          return hits.filter((hit) => mine(hit.chat)).slice(0, limit).map((hit) => ({
+            conversationId: hit.conversationId, turnIndex: Math.max(0, service.store.get(hit.conversationId).runs.indexOf(hit.runId)), snippet: hit.snippet,
+          }));
+        },
         reveal: async (path) => shell.showItemInFolder(path),
         openPath: async (path) => { const problem = await shell.openPath(path); if (problem) throw new Error(problem); },
         pickFiles: async ({ title, filters, folders, multiple }) => {

@@ -336,6 +336,7 @@ export const ja: Messages = {
   "crew.profile.members": "メンバー",
   "crew.profile.lead": "リーダー",
   "crew.profile.membersNote": "{responder}。{lead} がチームメイトに作業を渡し、各メンバーはこのチャットのツールとコネクタを使って、それぞれのモデルで同時に動きます。",
+  "crew.profile.turnLimit": "ターンの時間制限",
   "crew.profile.folder": "フォルダ",
 
   "crew.editor.close": "閉じる",

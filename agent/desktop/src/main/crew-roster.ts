@@ -1,7 +1,18 @@
-import { crewColors, crewResponders, CREW_FEATURE_ID, type CrewAvatar, type CrewBot, type CrewBotDraft, type CrewChannel, type CrewExtensions, type CrewFolder, type CrewRoster } from "../shared.js";
+import { crewApprovalModes, crewColors, crewEfforts, crewFaces, crewFinishes, crewInks, crewReplyStyles, crewResponders, crewShapes, CREW_FEATURE_ID, MAX_FALLBACK_MODELS, MAX_SOUL_BYTES, MAX_THREAD_LIMIT, type CrewAvatar, type CrewThreadFolder, type CrewThreadMeta, type CrewBot, type CrewBotDraft, type CrewBotSettings, type CrewChannel, type CrewExtensions, type CrewFolder, type CrewRoster } from "../shared.js";
 
 /** The roster file's current format. Every older format has a migration below. */
-export const ROSTER_VERSION = 2;
+export const ROSTER_VERSION = 4;
+/** The most threads one bot keeps besides its main conversation. */
+export const MAX_THREADS = 200;
+export const MAX_RULES = 4000;
+export const MAX_FOLDERS = 50;
+export const defaultBotSettings = (): CrewBotSettings => ({ reasoningEffort: null, fallbackModels: [], threadLimit: null, replyStyle: "default", approval: "ask", folder: { kind: "private" },
+  checkWork: { enabled: false, checker: "model", model: null }, keepWarm: "default" });
+/** Settings every bot shares, saved in the roster file. */
+export interface SharedSettings { rules: string; chiefId: string | null; groupTurnMinutes: number; stallMinutes: number; keepWarm: boolean; turnLimits: Record<string, number> }
+export const defaultShared = (): SharedSettings => ({ rules: "", chiefId: null, groupTurnMinutes: 5, stallMinutes: 20, keepWarm: true, turnLimits: {} });
+/** The roster file: bots and channels in sidebar order, and the settings every bot shares. */
+export interface SavedRoster extends CrewRoster { shared: SharedSettings }
 /** The most teammates a lead delegates to at once; the subagent tool runs at most eight tasks per call. */
 export const MAX_CHANNEL_MEMBERS = 7;
 export const ID = /^[a-f\d]{8}-[a-f\d]{4}-[a-f\d]{4}-[a-f\d]{4}-[a-f\d]{12}$/;
@@ -20,10 +31,31 @@ export const rosterMigrations: Record<number, (saved: Raw) => Raw> = {
     bots: (saved.bots as Raw[]).map((bot) => ({ ...bot, avatar: { kind: "initial" }, pinned: false, hidden: false, unread: false, extensions: {} })),
     channels: (saved.teams as Raw[]).map((team) => ({ ...team, instructions: "", folder: { kind: "private" }, responder: "lead", pinned: false, unread: false, extensions: {} })),
   }),
+  // Version 3: threads, pausing, archiving and settings on bots; sidebar order is the file's order
+  // with pinned records first (as version 2 showed them); rules for every bot.
+  2: (saved) => {
+    const pinnedFirst = (records: Raw[]) => [...records.filter((record) => record.pinned === true), ...records.filter((record) => record.pinned !== true)];
+    return {
+      version: 3,
+      rules: "",
+      bots: pinnedFirst(saved.bots as Raw[]).map((bot) => ({ ...bot, paused: false, archivedAt: null, threads: [], settings: defaultBotSettings() })),
+      channels: pinnedFirst(saved.channels as Raw[]),
+    };
+  },
+  // Version 4: thread folders and per-thread meta, check before done and cache warming; shared
+  // settings (chief of staff, turn limits, cache warming) beside the rules.
+  3: (saved) => ({
+    version: 4,
+    ...defaultShared(),
+    rules: saved.rules,
+    channels: saved.channels,
+    bots: (saved.bots as Raw[]).map((bot) => ({ ...bot, folders: [], threadMeta: {},
+      settings: { ...(bot.settings as Raw), checkWork: defaultBotSettings().checkWork, keepWarm: "default" } })),
+  }),
 };
 
 /** Bring a saved roster up to the current format, or throw when it is damaged or newer than this app. */
-export function migrateRoster(saved: unknown): CrewRoster {
+export function migrateRoster(saved: unknown): SavedRoster {
   if (!saved || typeof saved !== "object" || Array.isArray(saved)) throw new Error("The Crew roster file is damaged. Move it aside to start a new roster.");
   let raw = saved as Raw;
   let version = raw.version === undefined ? 1 : raw.version;
@@ -35,7 +67,36 @@ export function migrateRoster(saved: unknown): CrewRoster {
   if (!Array.isArray(raw.bots) || !Array.isArray(raw.channels) || !raw.bots.every(isBot) || !raw.channels.every(isChannel)) {
     throw new Error("The Crew roster file is damaged. Move it aside to start a new roster.");
   }
-  return { bots: raw.bots, channels: raw.channels };
+  let shared: SharedSettings;
+  try { shared = checkedShared(raw, raw.bots); } catch { throw new Error("The Crew roster file is damaged. Move it aside to start a new roster."); }
+  return { bots: raw.bots, channels: raw.channels, shared };
+}
+
+const minutes = (value: unknown, label: string, max = 1440) => {
+  if (typeof value !== "number" || !Number.isInteger(value) || value < 1 || value > max) throw new Error(`${label}: enter a whole number from 1 to ${max.toLocaleString()}.`);
+  return value;
+};
+/** The shared settings of a saved roster (or a change to them), checked. */
+export function checkedShared(value: unknown, bots: readonly { id: string }[], current: SharedSettings = defaultShared()): SharedSettings {
+  const draft = (value ?? {}) as Partial<Record<keyof SharedSettings, unknown>>;
+  const next = { ...current };
+  if (draft.rules !== undefined) next.rules = text(draft.rules, MAX_RULES, "Rules for every bot", false);
+  if (draft.chiefId !== undefined) {
+    if (draft.chiefId !== null && !bots.some((bot) => bot.id === draft.chiefId)) throw new Error("This bot no longer exists.");
+    next.chiefId = draft.chiefId as string | null;
+  }
+  if (draft.groupTurnMinutes !== undefined) next.groupTurnMinutes = minutes(draft.groupTurnMinutes, "Group turn limit");
+  if (draft.stallMinutes !== undefined) next.stallMinutes = minutes(draft.stallMinutes, "Silent turn limit");
+  if (draft.keepWarm !== undefined) {
+    if (typeof draft.keepWarm !== "boolean") throw new Error("Invalid setting.");
+    next.keepWarm = draft.keepWarm;
+  }
+  if (draft.turnLimits !== undefined) {
+    const limits = draft.turnLimits;
+    if (!limits || typeof limits !== "object" || Array.isArray(limits)) throw new Error("Invalid turn limits.");
+    next.turnLimits = Object.fromEntries(Object.entries(limits).filter(([id]) => ID.test(id)).map(([id, value]) => [id, minutes(value, "Turn limit")]));
+  }
+  return next;
 }
 
 export function text(value: unknown, limit: number, label: string, required = true): string {
@@ -53,7 +114,63 @@ export function checkedAvatar(value: unknown): CrewAvatar {
     const shape = (avatar as { shape?: unknown }).shape;
     return shape === "rounded" || shape === "square" ? { kind: "image", dataUrl: avatar.dataUrl, shape } : { kind: "image", dataUrl: avatar.dataUrl };
   }
+  const shape = avatar as Partial<Record<"shape" | "face" | "ink" | "finish", unknown>>;
+  if (avatar.kind === "shape" && crewShapes.includes(shape.shape as never) && crewFaces.includes(shape.face as never)
+    && crewInks.includes(shape.ink as never) && crewFinishes.includes(shape.finish as never)) {
+    return { kind: "shape", shape: shape.shape as never, face: shape.face as never, ink: shape.ink as never, finish: shape.finish as never };
+  }
   throw new Error("Choose a PNG, JPEG or WebP picture smaller than 300 KB.");
+}
+
+/** Standing instructions: at most `MAX_SOUL_BYTES` bytes of UTF-8. */
+export function soulText(value: unknown): string {
+  if (typeof value !== "string" || value.includes("\0") || Buffer.byteLength(value, "utf8") > MAX_SOUL_BYTES) {
+    throw new Error(`Standing instructions must be at most ${MAX_SOUL_BYTES.toLocaleString()} bytes.`);
+  }
+  return value.trim();
+}
+
+export function checkedSettings(value: unknown, current: CrewBotSettings = defaultBotSettings()): CrewBotSettings {
+  if (value === undefined) return current;
+  if (!value || typeof value !== "object" || Array.isArray(value)) throw new Error("Invalid bot settings.");
+  const draft = value as Partial<Record<keyof CrewBotSettings, unknown>>;
+  const next = { ...current };
+  if (draft.reasoningEffort !== undefined) {
+    if (draft.reasoningEffort !== null && !crewEfforts.includes(draft.reasoningEffort as never)) throw new Error("Choose Auto, Low, Medium or High effort.");
+    next.reasoningEffort = draft.reasoningEffort as CrewBotSettings["reasoningEffort"];
+  }
+  if (draft.fallbackModels !== undefined) {
+    const models = draft.fallbackModels;
+    if (!Array.isArray(models) || models.length > MAX_FALLBACK_MODELS) throw new Error(`Choose at most ${MAX_FALLBACK_MODELS} backup models.`);
+    next.fallbackModels = [...new Set(models.map((model) => text(model, 512, "Backup model")))];
+  }
+  if (draft.threadLimit !== undefined) {
+    const limit = draft.threadLimit;
+    if (limit !== null && (typeof limit !== "number" || !Number.isInteger(limit) || limit < 1 || limit > MAX_THREAD_LIMIT)) throw new Error(`Choose from 1 to ${MAX_THREAD_LIMIT} parallel threads.`);
+    next.threadLimit = limit as number | null;
+  }
+  if (draft.replyStyle !== undefined) {
+    if (!crewReplyStyles.includes(draft.replyStyle as never)) throw new Error("Choose a reply style.");
+    next.replyStyle = draft.replyStyle as CrewBotSettings["replyStyle"];
+  }
+  if (draft.approval !== undefined) {
+    if (!crewApprovalModes.includes(draft.approval as never)) throw new Error("Choose when the bot asks before using a tool.");
+    next.approval = draft.approval as CrewBotSettings["approval"];
+  }
+  if (draft.folder !== undefined) next.folder = checkedFolder(draft.folder);
+  if (draft.checkWork !== undefined) {
+    const check = draft.checkWork as Partial<CrewBotSettings["checkWork"]> | null;
+    if (!check || typeof check !== "object") throw new Error("Invalid check before done setting.");
+    const merged = { ...next.checkWork, ...check };
+    if (typeof merged.enabled !== "boolean" || (merged.checker !== "model" && !(typeof merged.checker === "string" && ID.test(merged.checker)))
+      || (merged.model !== null && (typeof merged.model !== "string" || !merged.model.trim() || merged.model.length > 512))) throw new Error("Invalid check before done setting.");
+    next.checkWork = { enabled: merged.enabled, checker: merged.checker, model: merged.model };
+  }
+  if (draft.keepWarm !== undefined) {
+    if (!["default", "on", "off"].includes(draft.keepWarm as string)) throw new Error("Choose Same as Settings, On or Off.");
+    next.keepWarm = draft.keepWarm as CrewBotSettings["keepWarm"];
+  }
+  return next;
 }
 
 export function checkedBot(value: unknown): CrewBotDraft & { avatar: CrewAvatar } {
@@ -63,7 +180,7 @@ export function checkedBot(value: unknown): CrewBotDraft & { avatar: CrewAvatar 
   return {
     name: text(draft.name, 40, "Name"),
     role: text(draft.role ?? "", 80, "Role", false),
-    personality: text(draft.personality ?? "", 4000, "Personality", false),
+    personality: soulText(draft.personality ?? ""),
     model: text(draft.model, 512, "Model"),
     color: color as CrewBot["color"],
     avatar: checkedAvatar(draft.avatar),
@@ -89,8 +206,17 @@ const flag = (value: unknown) => typeof value === "boolean";
 function isBot(value: unknown): value is CrewBot {
   const bot = value as CrewBot;
   if (!bot || !ID.test(bot.id) || !ID.test(bot.conversationId) || !Number.isFinite(bot.createdAt)) return false;
-  if (![bot.pinned, bot.hidden, bot.unread].every(flag) || !isExtensions(bot.extensions)) return false;
-  try { checkedBot(bot); return true; } catch { return false; }
+  if (![bot.pinned, bot.hidden, bot.unread, bot.paused].every(flag) || !isExtensions(bot.extensions)) return false;
+  if (bot.archivedAt !== null && !Number.isFinite(bot.archivedAt)) return false;
+  if (!Array.isArray(bot.threads) || bot.threads.length > MAX_THREADS || !bot.threads.every((id) => typeof id === "string" && ID.test(id))) return false;
+  if (!Array.isArray(bot.folders) || bot.folders.length > MAX_FOLDERS || !bot.folders.every(isFolder)) return false;
+  if (!bot.threadMeta || typeof bot.threadMeta !== "object" || Array.isArray(bot.threadMeta) || !Object.entries(bot.threadMeta).every(([id, meta]) => ID.test(id) && isMeta(meta))) return false;
+  try {
+    checkedBot(bot);
+    // The whole settings object, so a missing field is damage rather than a default.
+    const settings = checkedSettings(bot.settings, bot.settings);
+    return Object.keys(defaultBotSettings()).every((key) => key in bot.settings) && JSON.stringify(settings) === JSON.stringify(bot.settings);
+  } catch { return false; }
 }
 
 function isChannel(value: unknown): value is CrewChannel {
@@ -101,4 +227,23 @@ function isChannel(value: unknown): value is CrewChannel {
   if (!crewResponders.includes(channel.responder) || ![channel.pinned, channel.unread].every(flag) || !isExtensions(channel.extensions)) return false;
   try { checkedFolder(channel.folder); } catch { return false; }
   return Array.isArray(channel.memberIds) && channel.memberIds.length <= MAX_CHANNEL_MEMBERS && channel.memberIds.every((id) => typeof id === "string" && ID.test(id));
+}
+
+export function checkedFolderEntry(value: unknown): Omit<CrewThreadFolder, "id"> {
+  const draft = (value ?? {}) as Partial<CrewThreadFolder>;
+  const icon = typeof draft.icon === "string" ? draft.icon.trim() : "";
+  if (!icon || [...icon].length > 8 || icon.length > 32) throw new Error("Choose an icon for the folder.");
+  return { name: text(draft.name, 80, "Folder name"), icon };
+}
+function isFolder(value: unknown): value is CrewThreadFolder {
+  const folder = value as CrewThreadFolder;
+  try { return !!folder && ID.test(folder.id) && !!checkedFolderEntry(folder); } catch { return false; }
+}
+export function isMeta(value: unknown): value is CrewThreadMeta {
+  const meta = value as CrewThreadMeta;
+  if (!meta || typeof meta !== "object") return false;
+  if (meta.folder !== undefined && !(typeof meta.folder === "string" && ID.test(meta.folder))) return false;
+  const snooze = meta.snooze as Record<string, unknown> | undefined;
+  if (snooze === undefined) return true;
+  return (Number.isFinite(snooze.until) && Object.keys(snooze).length === 1) || (snooze.untilActivity === true && Number.isFinite(snooze.since));
 }

@@ -27,7 +27,8 @@ export interface CrewView {
   turns: Turn[];
   reviews: ToolApproval[];
   activity(chat: CrewChat): CrewActivity;
-  select(chat: CrewChat): void;
+  /** Opens a chat; null opens Home. */
+  select(chat: CrewChat | null): void;
   /** Rereads the roster and the app state. */
   refresh(): Promise<void>;
   /** Shows a problem in the window's error strip. */

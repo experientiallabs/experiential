@@ -94,7 +94,7 @@ it("reorders, arranges, colors, places and sends to each tagged bot's chat", asy
   expect((await call<Department[]>("reorder", [b.id, a.id])).map((entry) => entry.name)).toEqual(["B", "A"]);
   expect((await call<Department>("arrange", a.id, [orin.id, nova.id])).botIds).toEqual([orin.id, nova.id]);
   expect((await call<Department>("setColor", a.id, "violet")).color).toBe("violet");
-  await expect(call("setColor", a.id, "teal")).rejects.toThrow(/colors/);
+  await expect(call("setColor", a.id, "chartreuse")).rejects.toThrow(/colors/);
   expect((await call<Department>("setPosition", a.id, { x: 10.4, y: -3 })).position).toEqual({ x: 10, y: -3 });
   expect((await call<Department>("setDefaults", a.id, { model: "fast", instructions: " " })).defaults).toEqual({ model: "fast" });
   expect(await call("send", [nova.id, orin.id], " Status? ")).toBe(2);

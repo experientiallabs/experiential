@@ -57,6 +57,8 @@ export class ToolApprovals {
   private pending = new Map<string, Pending>();
   /** A host rule that approves some requests without asking (Crew's approval levels and command allowlist). */
   policy: ((conversationId: string, request: ToolRequest) => boolean) | null = null;
+  /** Conversations whose tools run without asking (a Crew bot set to allow every tool). */
+  trusted: (conversationId: string) => boolean = () => false;
   private chats = new Map<string, { level: ApprovalLevel; allowlist: string[] }>();
   private fullAccessConfirmed = false;
   private saving: Promise<void> = Promise.resolve();
@@ -193,7 +195,7 @@ export class ToolApprovals {
     const { connectionId, configHash, ...request } = scoped;
     const key = JSON.stringify([request.provider, connectionId, request.tool]);
     if (signal.aborted) return Promise.resolve(false);
-    if (this.grants.get(chat.id)?.has(key) || this.allowed(chat.id, request) || this.alwaysAllowed(chat.id, scoped)) return Promise.resolve(true);
+    if (this.grants.get(chat.id)?.has(key) || this.allowed(chat.id, request) || this.alwaysAllowed(chat.id, scoped) || this.trusted(chat.id)) return Promise.resolve(true);
     if (this.policy?.(chat.id, request)) return Promise.resolve(true);
     const id = randomUUID();
     const review: ToolApproval = { ...request, id, conversationId: chat.id, conversationTitle: chat.title, ...(configHash && this.grantsFile ? { alwaysAllow: this.scope } : {}) };

@@ -336,6 +336,7 @@ export const zhTw: Messages = {
   "crew.profile.members": "成員",
   "crew.profile.lead": "負責人",
   "crew.profile.membersNote": "{responder}。{lead} 會把工作交給隊友，隊友會用各自的模型，並使用此對話的工具和連接器同時執行。",
+  "crew.profile.turnLimit": "回合時間上限",
   "crew.profile.folder": "資料夾",
 
   "crew.editor.close": "關閉",

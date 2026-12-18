@@ -1,4 +1,4 @@
-import type { AccountUsage, ActiveRun, ConnectorStatus, Conversation, DesktopModel, RunSlots, SkillDraft, SkillRef, SkillSummary, ToolApproval, Turn } from "../../shared.js";
+import type { AccountUsage, ActiveRun, ConnectorStatus, Conversation, CrewChat, CrewInboxItem, CrewSearchResult, DesktopModel, RunSlots, SkillDraft, SkillRef, SkillSummary, ToolApproval, Turn } from "../../shared.js";
 import type { CrewGateway } from "./types.js";
 import type { CrewRosterStore } from "../crew.js";
 import type { RunListener } from "../service.js";
@@ -19,7 +19,7 @@ export interface CrewDialogs {
  * their skills, the connector directory, models, run history and state, and file dialogs. The
  * app passes one set to every feature (`ctx.app`); tests pass fakes.
  */
-export interface CrewAppServices {
+export interface CrewAppServices extends CrewRosterServices {
   /** The app's version, as `exp-code --version` prints it. */
   version: string;
   /** Creates and edits bots and channels, with the same checks as the editors. */
@@ -100,8 +100,24 @@ export interface CrewAppServices {
   runSlots?(): RunSlots;
   /** Whether a conversation is running, starting or waiting for a slot. */
   isWorking?(conversationId: string): boolean;
-  /** Local transcript search (the roster package's index), when the host has one. */
+  /** Local transcript search over one bot's conversations, for memory recall (an adapter over `searchMessages`). */
   search?(query: string, options: { botId?: string; limit?: number }): Promise<{ conversationId: string; turnIndex: number; snippet: string }[]>;
+}
+
+/** The roster's own services (main/crew/wiring.ts): message search, a bot's threads, run waits and the inbox. */
+export interface CrewRosterServices {
+  /** Searches message text of every conversation (or one); see `CrewApi.search`. */
+  searchMessages(query: string, options?: { limit?: number; conversationId?: string }): Promise<CrewSearchResult>;
+  /** Renames a conversation (a bot's thread or a channel). */
+  renameConversation(conversationId: string, title: string): Promise<void>;
+  /** Makes a thread its bot's main conversation. */
+  setMainThread(chat: CrewChat): Promise<void>;
+  /** A new thread with a bot, in its working folder. */
+  newThread(botId: string): Promise<CrewChat>;
+  /** Waits for the conversation's current run (or the next one to start) to end; its final answer text. */
+  waitForRun(conversationId: string, signal?: AbortSignal): Promise<{ status: string; text: string }>;
+  /** Puts an item in the user's inbox. */
+  postInbox(item: Pick<CrewInboxItem, "kind" | "chat" | "conversationId" | "botId" | "headline" | "text"> & { options?: string[] }): Promise<CrewInboxItem>;
 }
 
 /** Members a feature reads with `?.` to check whether the host has them; a host without services answers undefined for these. */

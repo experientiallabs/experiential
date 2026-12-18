@@ -54,6 +54,12 @@ export interface RunAdditions {
   model?: string;
   /** Recalled context placed before this message only (see RunSpec.context). */
   context?: string;
+  /** The gateway `reasoning_effort` for this run; null or absent leaves it to the model. */
+  reasoningEffort?: string | null;
+  /** Models the run switches to, in order, when its model is unavailable. */
+  fallbackModels?: string[];
+  /** Only refresh the model's prompt cache: a hidden run that adds nothing to the conversation. */
+  warm?: boolean;
 }
 /** Observes runs and conversations, so a host module can react without the service knowing it. */
 export interface RunListener {
@@ -96,6 +102,8 @@ interface ActiveRun {
   stopTimer?: ReturnType<typeof setTimeout>;
   status?: RunEndStatus;
   done: Promise<void>;
+  /** A cache refresh: not shown, not in the conversation's runs. */
+  warm?: boolean;
 }
 export class DesktopService {
   readonly skills: DesktopSkills;
@@ -127,7 +135,9 @@ export class DesktopService {
     // Per-chat approval levels and allowlists are kept beside the conversations.
     this.approvals = new ToolApprovals(() => this.emit({ type: "tool-review" }), { file: join(dirname(store.root), "tool-approvals.json") });
   }
-  listen(listener: RunListener): void { this.listeners.push(listener); }
+  /** Also lists conversations that have not run yet but belong to someone (Crew's new threads). */
+  listed: ((conversation: Conversation) => boolean) | null = null;
+    listen(listener: RunListener): void { this.listeners.push(listener); }
   private notify(action: (listener: RunListener) => void): void {
     for (const listener of this.listeners) {
       try { action(listener); } catch (error) { this.emit({ type: "error", message: (error as Error).message }); }
@@ -151,7 +161,7 @@ export class DesktopService {
     }
   }
   activeState(): ActiveRunRef[] {
-    return [...this.active.values()].map((run) => ({ conversationId: run.conversationId, runId: run.runId }));
+    return [...this.active.values()].filter((run) => !run.warm).map((run) => ({ conversationId: run.conversationId, runId: run.runId }));
   }
   slots(): RunSlots {
     return { active: this.activeState(), queued: this.waiting.map((waiter) => ({ ...waiter.entry })), limit: this.limit };
@@ -257,7 +267,9 @@ export class DesktopService {
     }
     // Local work may change while the gateway is responding.
     state.projects = [...this.store.projects];
-    state.conversations = this.store.savedConversations;
+    const saved = this.store.savedConversations;
+    const listed = this.listed;
+    state.conversations = listed ? [...saved, ...this.store.conversations.filter((entry) => !saved.includes(entry) && listed(entry))].sort((a, b) => b.updatedAt - a.updatedAt) : saved;
     Object.assign(state, this.slots());
     state.browserChats = this.browser?.activeChats ?? [];
     return state;
@@ -317,22 +329,26 @@ export class DesktopService {
       const runId = randomUUID();
       const directory = this.store.runDirectory(id, runId);
       await mkdir(directory, { recursive: true, mode: 0o700 });
-      const spec: RunInput = { runId, sessionId: id, model, prompt, attachments: [...additions?.attachments ?? []], vision: selected.vision === true, reasoningEffort: null, webSearch: true, gatewayBaseUrl: gateway.baseUrl, callbackUrl: null, eventsUrl: null, restored: false,
+      const spec: RunInput = { runId, sessionId: id, model, prompt, attachments: [...additions?.attachments ?? []], vision: selected.vision === true, reasoningEffort: additions?.reasoningEffort ?? null, webSearch: true, gatewayBaseUrl: gateway.baseUrl, callbackUrl: null, eventsUrl: null, restored: false,
         instructions: additions?.instructions ? `${additions.instructions}\n\n${BROWSER_INSTRUCTIONS}` : BROWSER_INSTRUCTIONS,
         ...(additions?.agents?.length ? { agents: additions.agents } : {}),
         ...(additions?.toolPolicy ? { toolPolicy: additions.toolPolicy } : {}),
         ...(additions?.media ? { media: additions.media } : {}),
         ...(additions?.context?.trim() ? { context: additions.context } : {}),
+        ...(additions?.fallbackModels?.length ? { fallbackModels: additions.fallbackModels } : {}),
+        ...(additions?.warm ? { warm: true } : {}),
       };
       const previous = { title: conversation.title, updatedAt: conversation.updatedAt };
       let child: ChildProcess;
       try {
         const skills = await this.skills.forRun(id, directory, skill);
         await writeJson(join(directory, "run.json"), spec);
-        conversation.runs.push(runId);
-        if (conversation.title === "New conversation") conversation.title = prompt.trim().replace(/\s+/g, " ").slice(0, 80);
-        conversation.updatedAt = Date.now();
-        await this.store.save();
+        if (!additions?.warm) {
+          conversation.runs.push(runId);
+          if (conversation.title === "New conversation") conversation.title = prompt.trim().replace(/\s+/g, " ").slice(0, 80);
+          conversation.updatedAt = Date.now();
+          await this.store.save();
+        }
         if (this.closed) throw new Error("The app is closing.");
         const env = runnerEnvironment(this.env, gateway.apiKey);
         if (this.browser?.enabled) env.EXP_CODE_DESKTOP_BROWSER = "1";
@@ -351,7 +367,7 @@ export class DesktopService {
         throw error;
       }
       let done!: () => void;
-      const run: ActiveRun = { toolsAbort, conversationId: id, runId, index: conversation.runs.length - 1, child, directory, tail: new EventTail(join(directory, "events.jsonl")), poll: Promise.resolve(), timer: setInterval(() => this.poll(run), 100), done: new Promise((resolve) => { done = resolve; }) };
+      const run: ActiveRun = { warm: additions?.warm === true, toolsAbort, conversationId: id, runId, index: conversation.runs.length - 1, child, directory, tail: new EventTail(join(directory, "events.jsonl")), poll: Promise.resolve(), timer: setInterval(() => this.poll(run), 100), done: new Promise((resolve) => { done = resolve; }) };
       // A bot that chose its tools by name gets exactly those; otherwise big connectors are reached through search (connector-menu.ts).
       const explicitToolSelection = Boolean(additions?.toolPolicy?.allow);
       const served = applyToolPolicy(sessions, additions?.toolPolicy);
@@ -366,7 +382,7 @@ export class DesktopService {
       launched = true;
       if (this.browser?.enabled) child.on("message", (message) => this.browserRequest(run, message));
       child.once("disconnect", () => run.toolsAbort.abort());
-      this.notify((listener) => listener.started?.({ conversationId: id, runId }));
+      if (!run.warm) this.notify((listener) => listener.started?.({ conversationId: id, runId }));
       child.once("error", () => this.emit({ type: "error", message: "exp-code could not start. Rebuild the desktop app and try again." }));
       child.once("close", () => {
         toolsAbort.abort();
@@ -414,7 +430,7 @@ export class DesktopService {
     run.poll = run.poll.then(async () => {
       const events = await run.tail.read();
       for (const event of events) if (event.type === "run_end") run.status = event.status;
-      if (events.length) {
+      if (events.length && !run.warm) {
         this.emit({ type: "events", conversationId: run.conversationId, runId: run.runId, index: run.index, events });
         this.notify((listener) => listener.events?.({ conversationId: run.conversationId, runId: run.runId }, events));
       }
@@ -450,14 +466,17 @@ export class DesktopService {
         }
         events.push({ seq: run.tail.lastSeq + events.length + 1, ts: Date.now(), type: "run_end", status: run.status, turns: 0, costUsd: 0, durationMs: 0 });
         await appendFile(join(run.directory, "events.jsonl"), `\n${events.map((event) => JSON.stringify(event)).join("\n")}\n`, { mode: 0o600 });
-        this.emit({ type: "events", conversationId: run.conversationId, runId: run.runId, index: run.index, events });
+        if (!run.warm) this.emit({ type: "events", conversationId: run.conversationId, runId: run.runId, index: run.index, events });
       }
     } finally {
       if (this.active.get(run.conversationId) === run) this.active.delete(run.conversationId);
       this.credits.clear();
       this.pump();
       this.emitSlots();
-      this.notify((listener) => listener.ended?.({ conversationId: run.conversationId, runId: run.runId, status: run.status ?? "interrupted" }));
+      // A cache refresh is not a run anyone watches: listeners hear of neither its start nor its end.
+      if (!run.warm) this.notify((listener) => listener.ended?.({ conversationId: run.conversationId, runId: run.runId, status: run.status ?? "interrupted" }));
+      // A refresh leaves no trace in the conversation's folder.
+      if (run.warm) await rm(run.directory, { recursive: true, force: true }).catch(() => {});
     }
   }
   /**

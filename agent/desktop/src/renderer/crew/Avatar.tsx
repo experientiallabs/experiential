@@ -1,6 +1,7 @@
 import { Hash } from "lucide-react";
 import type { CrewBot } from "../../shared.js";
 import type { CrewActivity } from "./slots/types.js";
+import { ShapeAvatar, type ShapeMotion } from "./avatars/ShapeAvatar.js";
 
 /** A bot's initial: the first letter of its name. */
 export function initials(name: string): string {
@@ -17,10 +18,23 @@ function Status({ state }: { state?: AvatarState }) {
   return state ? <span className="crew-avatar-status" data-state={state} /> : null;
 }
 
-export function BotAvatar({ bot, size = 32, state }: { bot: Pick<CrewBot, "name" | "color"> & Partial<Pick<CrewBot, "avatar">>; size?: number; state?: AvatarState }) {
-  const image = bot.avatar?.kind === "image" ? bot.avatar.dataUrl : null;
-  const shape = bot.avatar?.kind === "image" ? bot.avatar.shape : undefined;
-  return <span aria-hidden="true" className="crew-avatar" data-color={bot.color} data-shape={shape} style={{ width: size, height: size, fontSize: Math.round(size * 0.44) }}>
+/** How a shape's face moves for a status: approval has no motion (the status dot shows it). */
+export function shapeMotion(state: AvatarState | undefined, paused: boolean | undefined): ShapeMotion | undefined {
+  return state === "working" ? "working" : state === "queued" ? "queued" : state === "approval" ? undefined : paused ? "sleeping" : undefined;
+}
+
+export function BotAvatar({ bot, size = 32, state }: { bot: Pick<CrewBot, "name" | "color"> & Partial<Pick<CrewBot, "avatar" | "paused">>; size?: number; state?: AvatarState }) {
+  const avatar = bot.avatar;
+  if (avatar?.kind === "shape") {
+    return <span aria-hidden="true" className="crew-avatar" data-color={bot.color} data-shape={avatar.shape} style={{ width: size, height: size }}>
+      <ShapeAvatar avatar={avatar} color={bot.color} motion={shapeMotion(state, bot.paused)} />
+      <Status state={state} />
+    </span>;
+  }
+  const image = avatar?.kind === "image" ? avatar.dataUrl : null;
+  // A picture is cropped to the shape the person chose (circle, rounded or square).
+  const crop = avatar?.kind === "image" ? avatar.shape : undefined;
+  return <span aria-hidden="true" className="crew-avatar" data-color={bot.color} data-crop={crop} style={{ width: size, height: size, fontSize: Math.round(size * 0.44) }}>
     {image ? <img src={image} alt="" /> : initials(bot.name)}
     <Status state={state} />
   </span>;

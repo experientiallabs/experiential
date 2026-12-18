@@ -417,7 +417,8 @@ it("queues a start past the run limit, reports it, and starts it when a slot fre
 it("serves a Crew feature's tool to the bundled agent over the run's host pipe", async () => {
   const { service, gateway, conversation } = await setup();
   const plan = { chat: { kind: "bot" as const, id: randomUUID() }, conversationId: conversation.id, prompt: "hello", teammates: [],
-    speaker: { id: randomUUID(), name: "Nova", role: "", personality: "", model: "fake-model", color: "green" as const, avatar: { kind: "initial" as const }, pinned: false, hidden: false, unread: false, conversationId: conversation.id, createdAt: 0, extensions: {} } };
+    speaker: { id: randomUUID(), name: "Nova", role: "", personality: "", model: "fake-model", color: "green" as const, avatar: { kind: "initial" as const }, pinned: false, hidden: false, unread: false, paused: false, archivedAt: null, conversationId: conversation.id, threads: [], folders: [], threadMeta: {},
+      settings: { reasoningEffort: null, fallbackModels: [], threadLimit: null, replyStyle: "default" as const, approval: "ask" as const, folder: { kind: "private" as const }, checkWork: { enabled: false, checker: "model", model: null }, keepWarm: "default" as const }, createdAt: 0, extensions: {} } };
   const feature = { ...hello, tools: () => [{ name: "hello_wave", description: "Wave.", parameters: { type: "object", properties: {} }, approval: "never" as const, run: () => "Nova waved." }] };
   gateway.script([{ calls: [{ name: "hello_wave", arguments: {} }] }, { text: "I waved." }]);
   await service.send(conversation.id, "Say hello", "fake-model", undefined, { tools: [toolSession(feature, feature.tools(), plan)] });

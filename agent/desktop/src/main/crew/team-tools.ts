@@ -43,19 +43,7 @@ export function teamTools(plan: CrewRunPlan, ctx: CrewFeatureContext, engine: Ro
         }).join("\n");
       },
     },
-    {
-      name: "list_models", readOnly: true, approval: "never",
-      description: "Lists the model ids the user's account can use, for proposing a model.",
-      parameters: { type: "object", properties: {} },
-      run: async (_args, { signal }) => {
-        const gateway = await ctx.gateway();
-        if (!gateway) throw new Error("The user is signed out.");
-        const response = await fetch(`${gateway.baseUrl.replace(/\/+$/, "")}/models`, { headers: { authorization: `Bearer ${gateway.apiKey}` }, signal });
-        if (!response.ok) throw new Error("The model list is unavailable right now.");
-        const body = await response.json() as { data?: { id?: unknown }[] };
-        return (body.data ?? []).flatMap((model) => typeof model.id === "string" ? [`- ${model.id}`] : []).join("\n") || "No models.";
-      },
-    },
+    // list_models (ids, names, what an alias serves now) is the threads feature's, offered on every run.
     {
       name: "propose_profile",
       description: "Proposes a new role or personality for yourself or another bot. The user reviews the proposal; it applies when they allow it.",

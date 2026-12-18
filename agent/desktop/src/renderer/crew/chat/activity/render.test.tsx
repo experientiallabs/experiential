@@ -5,9 +5,10 @@ import { TurnEnding } from "../ending/TurnEnding.js";
 import { done, end, events, fail, run, say, tool } from "./fixtures.js";
 import { PresenceLine } from "./PresenceLine.js";
 import { TurnActivity } from "./TurnActivity.js";
+import { botFields } from "../../../../crew-bot.fixture.js";
 
 const bot = (name: string): CrewBot => ({ id: name, name, role: "Writer", personality: "", model: "m1", color: "green", avatar: { kind: "initial" },
-  pinned: false, hidden: false, unread: false, conversationId: "c", createdAt: 0, extensions: {} });
+  pinned: false, hidden: false, unread: false, conversationId: "c", createdAt: 0, ...botFields(), extensions: {} });
 const nova = bot("Nova");
 const turn = (...bodies: Parameters<typeof events>[0]): Turn => ({ id: "r", index: 0, events: events(bodies) });
 const noop = () => {};

@@ -336,6 +336,7 @@ export const fr: Messages = {
   "crew.profile.members": "Membres",
   "crew.profile.lead": "Responsable",
   "crew.profile.membersNote": "{responder}. {lead} confie le travail aux coéquipiers, qui travaillent en même temps sur leurs propres modèles avec les outils et connecteurs de cette discussion.",
+  "crew.profile.turnLimit": "Limite par tour",
   "crew.profile.folder": "Dossier",
 
   "crew.editor.close": "Fermer",

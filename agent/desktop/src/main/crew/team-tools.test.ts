@@ -3,15 +3,16 @@ import type { CrewBot, CrewChannel, CrewRoster } from "../../shared.js";
 import type { CrewFeatureContext, CrewRunPlan } from "../crew-features/types.js";
 import type { RoomEngine } from "./rooms.js";
 import { teamTools } from "./team-tools.js";
+import { botFields } from "../../crew-bot.fixture.js";
 
 const id = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, "0")}`;
 const bot = (n: number, name: string): CrewBot => ({ id: id(n), name, role: "Role", personality: "", model: "m", color: "green", avatar: { kind: "initial" },
-  pinned: false, hidden: false, unread: false, conversationId: id(100 + n), createdAt: 0, extensions: {} });
+  pinned: false, hidden: false, unread: false, conversationId: id(100 + n), createdAt: 0, ...botFields(), extensions: {} });
 
 function setup() {
   const ada = bot(1, "Ada"), ben = bot(2, "Ben"), cy = bot(3, "Cy");
   const channel: CrewChannel = { id: id(10), name: "Room", leadId: ada.id, memberIds: [ben.id, cy.id], instructions: "", folder: { kind: "private" }, responder: "lead",
-    pinned: false, unread: false, conversationId: id(20), createdAt: 0, extensions: {} };
+    pinned: false, unread: false, conversationId: id(20), createdAt: 0, ...botFields(), extensions: {} };
   const roster: CrewRoster = { bots: [ada, ben, cy], channels: [channel] };
   const engine = { wake: vi.fn(async () => {}), pending: vi.fn(() => [{ botId: cy.id, fromId: ada.id, task: "check" }]),
     runs: vi.fn(async () => ({ r: { origin: "post", botId: ben.id, fromId: ada.id, brief: "draft", ended: "complete" } })) } as unknown as RoomEngine;

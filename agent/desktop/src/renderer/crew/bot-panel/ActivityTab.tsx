@@ -1,0 +1,48 @@
+import type { CrewBot } from "../../../shared.js";
+import { sameChat, shortTime, useCrewShell } from "../shell.js";
+import { useCrewView } from "../view.js";
+import { botThreads, oneLine, recentThreads } from "./model.js";
+import { QueueItemActions, useQueueReason } from "./QueueStrip.js";
+
+/** What the bot is doing now, what waits for it, and what it finished last. */
+export function ActivityTab({ bot }: { bot: CrewBot }) {
+  const shell = useCrewShell();
+  const view = useCrewView();
+  const reason = useQueueReason();
+  const { open } = botThreads(bot, view.state.conversations);
+  const now = open.map((row) => ({ row, status: shell.status(row.chat) })).filter(({ status }) => status.working || status.awaitingApproval);
+  const waiting = shell.queue.filter((item) => item.botId === bot.id);
+  const recent = recentThreads(open, (row) => now.some((entry) => entry.row.conversationId === row.conversationId));
+  const titleOf = (conversationId: string) => open.find((row) => row.conversationId === conversationId)?.title;
+  return <div className="crew-bp-stack">
+    {!now.length && !waiting.length && <p className="crew-bp-empty">Nothing running or waiting.</p>}
+    {now.length > 0 && <section aria-label="Working now">
+      <h3>Now</h3>
+      <ul className="crew-bp-list">{now.map(({ row, status }) => <li key={row.conversationId}>
+        <button type="button" className="crew-bp-row" aria-current={sameChat(view.selected, row.chat) ? "page" : undefined} onClick={() => view.select(row.chat)}>
+          <span className="crew-bp-row-title">{row.title}</span>
+          <span className="crew-bp-row-meta" data-tone={status.awaitingApproval ? "approval" : undefined}>
+            {status.awaitingApproval ? "Waiting for your approval" : status.step ?? "Working"}</span>
+        </button>
+      </li>)}</ul>
+    </section>}
+    {waiting.length > 0 && <section aria-label="Waiting to start">
+      <h3>Waiting</h3>
+      <ul className="crew-bp-list">{waiting.map((item) => <li key={item.id} className="crew-bp-waiting">
+        <span className="crew-bp-row-title" title={item.prompt}>{oneLine(item.prompt)}</span>
+        <span className="crew-bp-row-meta" data-tone={item.reason === "failed" ? "danger" : undefined}>
+          {reason(item)}{titleOf(item.conversationId) && open.length > 1 ? ` · ${titleOf(item.conversationId)}` : ""}</span>
+        <QueueItemActions item={item} />
+      </li>)}</ul>
+    </section>}
+    {recent.length > 0 && <section aria-label="Recent">
+      <h3>Recent</h3>
+      <ul className="crew-bp-list">{recent.map((row) => <li key={row.conversationId}>
+        <button type="button" className="crew-bp-row" aria-current={sameChat(view.selected, row.chat) ? "page" : undefined} onClick={() => view.select(row.chat)}>
+          <span className="crew-bp-row-title">{row.title}</span>
+          <span className="crew-bp-row-meta">{shortTime(row.updatedAt)}</span>
+        </button>
+      </li>)}</ul>
+    </section>}
+  </div>;
+}

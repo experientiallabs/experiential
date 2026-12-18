@@ -1,0 +1,42 @@
+/* Crew: shape avatars and the avatar picker. Lengths inside the SVG are view-box units (64 = the tile). */
+.crew-avatar[data-shape] { background: none; border-radius: 0; }
+.crew-shape { display: block; width: 100%; height: 100%; overflow: visible; }
+.crew-shape-fill { fill: var(--avatar); }
+/* The soft finish's lighter top-left tone. Dark mode mixes toward white: mixing a pale arm with the dark surface would read as a shadow. */
+.crew-shape-tint { fill: color-mix(in srgb, var(--avatar) 70%, light-dark(var(--color-surface), #ffffff)); }
+.crew-shape-outline { fill: none; stroke: var(--avatar); stroke-linejoin: round; }
+.crew-shape-surface { fill: var(--color-surface); }
+.crew-shape-ink { fill: var(--avatar-face); }
+.crew-shape-line { fill: none; stroke: var(--avatar-face); stroke-linecap: round; stroke-linejoin: round; }
+.crew-shape-eyes { transition: transform .3s ease; }
+.crew-shape-eye { transform-box: fill-box; transform-origin: center; }
+.crew-shape[data-motion="working"] .crew-shape-eyes { animation: crew-shape-glance 8s ease-in-out infinite; }
+.crew-shape[data-motion="working"] .crew-shape-eye { animation: crew-shape-blink 4s ease-in-out infinite; }
+.crew-shape[data-motion="queued"] .crew-shape-eyes { transform: translate(.5px, -2.5px); }
+@keyframes crew-shape-blink { 0%, 92%, 100% { transform: scaleY(1); } 96% { transform: scaleY(.12); } }
+@keyframes crew-shape-glance { 0%, 18%, 100% { transform: translateX(0); } 25%, 43% { transform: translateX(-1.6px); } 50%, 68% { transform: translateX(0); } 75%, 93% { transform: translateX(1.6px); } }
+@media (prefers-reduced-motion: reduce) {
+  .crew-shape-eyes { transition: none; }
+  .crew-shape[data-motion] :is(.crew-shape-eyes, .crew-shape-eye) { animation: none; }
+}
+
+/* The picker: a popover pinned to its trigger and kept inside the window (positioned in AvatarPicker). */
+.crew-look { position: fixed; z-index: 40; display: flex; flex-direction: column; gap: 12px; width: 256px; max-height: calc(100vh - 16px); overflow-y: auto; border: 1px solid var(--color-line-strong); border-radius: 10px; background: var(--color-surface); padding: 12px; box-shadow: 0 12px 38px rgb(0 0 0 / .12), 0 2px 6px rgb(0 0 0 / .04); }
+.crew-look[data-centered] { box-shadow: 0 24px 64px rgb(0 0 0 / .24); }
+.crew-look-scrim { position: fixed; inset: 0; z-index: 39; background: rgb(0 0 0 / .24); }
+.crew-look-group { display: flex; flex-direction: column; gap: 6px; min-width: 0; border: 0; margin: 0; padding: 0; }
+.crew-look-label { font-size: 11px; font-weight: 500; color: var(--color-muted); }
+.crew-look .crew-avatar-swatches { display: grid; grid-template-columns: repeat(6, 22px); justify-content: space-between; gap: 8px 0; padding: 2px; }
+.crew-look-tiles { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 4px; }
+.crew-look-tiles[data-faces] { grid-template-columns: repeat(6, minmax(0, 1fr)); }
+.crew-look-tile { position: relative; display: grid; place-items: center; aspect-ratio: 1; border-radius: 6px; cursor: pointer; }
+.crew-look-tile:hover { background: var(--color-hover); }
+.crew-look-tile input { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; opacity: 0; cursor: inherit; }
+.crew-look-tile:has(input:checked) { outline: 2px solid var(--color-ink); outline-offset: -2px; }
+.crew-look-tile:has(input:focus-visible) { outline: 2px solid var(--color-accent); outline-offset: -2px; }
+.crew-look-tile .crew-avatar { pointer-events: none; }
+.crew-look .appearance-options { width: 100%; }
+.crew-look-footer { display: flex; flex-direction: column; gap: 6px; padding-top: 10px; border-top: 1px solid var(--color-line); }
+.crew-look-confirm { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; font-size: 12px; }
+.crew-look-confirm p { flex: 1 0 100%; }
+.crew-look-confirm .button { padding: 5px 10px; }

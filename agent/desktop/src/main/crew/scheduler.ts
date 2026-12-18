@@ -1,0 +1,264 @@
+import { randomUUID } from "node:crypto";
+import { readFile } from "node:fs/promises";
+import { join } from "node:path";
+import type { Conversation, CrewQueueItem, CrewQueueReason, CrewSendOptions, SkillRef } from "../../shared.js";
+import type { CrewRosterStore, CrewRunPlan, CrewScheduler, CrewStartExtras } from "../crew.js";
+import { ID } from "../crew-roster.js";
+import { writeJson } from "../storage.js";
+
+/** The most waiting messages Crew keeps; more would only hide that something is stuck. */
+export const MAX_QUEUE = 500;
+/** Waiting messages of one conversation that start together as one turn. */
+export const MAX_COALESCED = 30;
+/** Send ids remembered to spot a retried send. */
+export const MAX_SEND_IDS = 1000;
+
+/** The parts of the app the scheduler drives. Injected so it can be tested without Electron. */
+export interface CrewRunHost {
+  /** The conversation is running, starting, or waiting for one of the app's run slots. */
+  isWorking(conversationId: string): boolean;
+  stop(conversationId: string): Promise<void>;
+  /** Hands text to a running turn; false when nothing runs there. */
+  steer(conversationId: string, text: string): Promise<boolean>;
+  conversation(conversationId: string): Conversation;
+  /** The waiting messages changed. */
+  changed(items: CrewQueueItem[]): void;
+  /** A message could not start; shown in the window. */
+  report(problem: string): void;
+}
+
+const message = (error: unknown) => (error as Error).message;
+
+function isItem(value: unknown): value is CrewQueueItem {
+  const item = value as CrewQueueItem;
+  return !!item && typeof item === "object" && typeof item.id === "string" && ID.test(item.id) && ID.test(item.conversationId) && ID.test(item.botId)
+    && (item.chat?.kind === "bot" || item.chat?.kind === "channel") && ID.test(item.chat.id) && typeof item.prompt === "string"
+    && ["paused", "busy", "limit", "failed"].includes(item.reason) && Number.isFinite(item.since);
+}
+
+/**
+ * Crew's run scheduler. Bots work in parallel: each bot runs up to its thread limit of
+ * conversations at once (its threads and its turns in channels), and turns of one conversation
+ * never overlap. A message that cannot start yet waits here with the reason, saved so it survives
+ * Stop and a restart, and starts as soon as the reason clears. Several waiting messages of one
+ * conversation start together as one turn. The app's own run limit still applies after this.
+ */
+export class CrewRuns implements CrewScheduler {
+  private items: CrewQueueItem[] = [];
+  /** Conversations this scheduler started, with the bot answering in each, until their run ends. */
+  private readonly running = new Map<string, string>();
+  private draining: Promise<void> | null = null;
+  private again = false;
+  private writing: Promise<unknown> = Promise.resolve();
+  /** Recent send ids, with the message each started, oldest first. */
+  private readonly sends = new Map<string, { prompt: string; conversationId: string }>();
+  constructor(private readonly root: string, private readonly roster: CrewRosterStore, private readonly host: CrewRunHost) {}
+
+  async load(): Promise<void> {
+    try {
+      const saved = JSON.parse(await readFile(join(this.root, "queue.json"), "utf8")) as unknown;
+      if (Array.isArray(saved)) this.items = saved.filter(isItem).slice(0, MAX_QUEUE);
+    } catch { /* No saved queue, or a damaged one: nothing waits. */ }
+  }
+
+  list(): CrewQueueItem[] { return structuredClone(this.items); }
+
+  private save(): Promise<void> {
+    const items = this.list();
+    this.host.changed(items);
+    const write = this.writing.then(() => writeJson(join(this.root, "queue.json"), items));
+    this.writing = write.catch(() => {});
+    return write;
+  }
+
+  /** How many conversations a bot answers in right now, through this scheduler. */
+  private answering(botId: string): number {
+    let count = 0;
+    for (const bot of this.running.values()) if (bot === botId) count += 1;
+    return count;
+  }
+  private busy(conversationId: string): boolean {
+    return this.running.has(conversationId) || this.host.isWorking(conversationId);
+  }
+  /** Why a planned message cannot start now, or null. `ahead` are the messages before it. */
+  private hold(plan: CrewRunPlan, ahead: readonly CrewQueueItem[]): CrewQueueReason | null {
+    // An archived bot holds its messages like a paused one; restoring it lets them start.
+    if (plan.speaker.paused || plan.speaker.archivedAt !== null) return "paused";
+    if (this.busy(plan.conversationId) || ahead.some((item) => item.conversationId === plan.conversationId)) return "busy";
+    if (this.answering(plan.speaker.id) >= this.roster.threadLimit(plan.speaker)) return "limit";
+    return null;
+  }
+
+  /**
+   * Starts a message now, or keeps it waiting with its reason. A message sent while its
+   * conversation works waits for the turn to end (`queue`, the default), goes into the running turn
+   * (`steer`), or stops that turn and starts first (`restart`, which also ends work the turn handed
+   * to teammates). The same `sendId` sent again starts the message once.
+   */
+  async submit(plan: CrewRunPlan, skill: SkillRef | undefined, options: CrewSendOptions = {}, extras: CrewStartExtras = {}): Promise<Conversation> {
+    const { mode = "queue", sendId } = options;
+    if (!["queue", "steer", "restart"].includes(mode)) throw new Error("Choose how to send this message.");
+    if (sendId !== undefined) {
+      if (typeof sendId !== "string" || !/^[\w-]{8,80}$/.test(sendId)) throw new Error("Invalid send id.");
+      const known = this.sends.get(sendId);
+      if (known) {
+        if (known.prompt !== plan.prompt || known.conversationId !== plan.conversationId) throw new Error("This send id already belongs to another message.");
+        return this.host.conversation(known.conversationId);
+      }
+      this.sends.set(sendId, { prompt: plan.prompt, conversationId: plan.conversationId });
+      if (this.sends.size > MAX_SEND_IDS) this.sends.delete(this.sends.keys().next().value!);
+    }
+    // Wait for a drain in progress, so a message sent now never jumps ahead of one that just woke.
+    await this.draining;
+    // Files and another model start a turn of their own; a plain message may go into the running one.
+    if (mode === "steer" && !skill && !extras.attachments?.length && !extras.model && this.busy(plan.conversationId) && await this.host.steer(plan.conversationId, plan.prompt)) {
+      return this.host.conversation(plan.conversationId);
+    }
+    if (mode === "restart" && this.busy(plan.conversationId)) {
+      const item: CrewQueueItem = { id: randomUUID(), chat: plan.chat, conversationId: plan.conversationId, botId: plan.speaker.id, prompt: plan.prompt,
+        ...(skill ? { skill } : {}), ...extras, reason: "busy", since: Date.now() };
+      const first = this.items.findIndex((entry) => entry.conversationId === plan.conversationId);
+      this.items.splice(first < 0 ? this.items.length : first, 0, item);
+      await this.save();
+      await this.host.stop(plan.conversationId);
+      return this.host.conversation(plan.conversationId);
+    }
+    const reason = this.hold(plan, this.items.filter((item) => item.reason !== "failed"));
+    if (reason === null) return this.launch(plan, skill, extras);
+    if (this.items.length >= MAX_QUEUE) throw new Error("Too many messages are waiting. Remove some before sending more.");
+    this.items.push({ id: randomUUID(), chat: plan.chat, conversationId: plan.conversationId, botId: plan.speaker.id, prompt: plan.prompt,
+      ...(skill ? { skill } : {}), ...extras, reason, since: Date.now() });
+    await this.save();
+    return this.host.conversation(plan.conversationId);
+  }
+
+  private async launch(plan: CrewRunPlan, skill: SkillRef | undefined, extras: CrewStartExtras = {}): Promise<Conversation> {
+    this.running.set(plan.conversationId, plan.speaker.id);
+    try {
+      return await this.roster.start(plan, skill, { ...(extras.attachments?.length ? { attachments: extras.attachments } : {}), ...(extras.model ? { model: extras.model } : {}) });
+    } catch (error) {
+      this.running.delete(plan.conversationId);
+      throw error;
+    }
+  }
+
+  /** A run ended: its conversation and its bot's slot are free. */
+  ended(conversationId: string): void {
+    this.running.delete(conversationId);
+    this.wake();
+  }
+
+  wake(): void {
+    if (this.draining) { this.again = true; return; }
+    this.draining = (async () => {
+      do {
+        this.again = false;
+        await this.drain().catch((error) => this.host.report(message(error)));
+      } while (this.again);
+    })().finally(() => { this.draining = null; });
+  }
+
+  /** Starts every waiting message that can start, oldest first, and updates the others' reasons. */
+  private async drain(): Promise<void> {
+    let changed = false;
+    const waiting: CrewQueueItem[] = [];
+    const starts: { plan: CrewRunPlan; skill?: SkillRef; extras: CrewStartExtras }[] = [];
+    for (const item of [...this.items]) {
+      if (!this.items.includes(item)) continue;
+      if (item.reason === "failed") continue;
+      let plan: CrewRunPlan;
+      try {
+        plan = this.roster.plan(item.chat, item.prompt);
+        // A message sent in a fork stays in that fork.
+        if (item.fork) plan = { ...plan, conversationId: item.conversationId };
+      } catch (error) {
+        Object.assign(item, { reason: "failed", problem: message(error) });
+        changed = true;
+        continue;
+      }
+      const reason = this.hold(plan, waiting);
+      if (reason !== null) {
+        if (item.reason !== reason || item.botId !== plan.speaker.id) { item.reason = reason; item.botId = plan.speaker.id; changed = true; }
+        waiting.push(item);
+        continue;
+      }
+      // The next messages of the same conversation start with it as one turn.
+      const group = [item];
+      for (const next of this.items.slice(this.items.indexOf(item) + 1)) {
+        if (group.length >= MAX_COALESCED || next.reason === "failed" || next.conversationId !== item.conversationId) break;
+        // A message with its own files, model or fork starts as its own turn.
+        if (next.skill || item.skill || next.attachments?.length || item.attachments?.length || next.model || item.model || next.fork || item.fork) break;
+        group.push(next);
+      }
+      this.items = this.items.filter((entry) => !group.includes(entry));
+      changed = true;
+      plan = { ...plan, prompt: group.map((entry) => entry.prompt).join("\n\n") };
+      // Counted now, so the messages after it see this bot's slot taken.
+      this.running.set(plan.conversationId, plan.speaker.id);
+      starts.push({ plan, ...(item.skill ? { skill: item.skill } : {}), extras: { ...(item.attachments ? { attachments: item.attachments } : {}), ...(item.model ? { model: item.model } : {}) } });
+    }
+    if (changed) await this.save();
+    await Promise.all(starts.map(async ({ plan, skill, extras }) => {
+      try { await this.launch(plan, skill, extras); } catch (error) {
+        const problem = message(error).replace(/^Error invoking remote method '[^']+': (Error: )?/, "");
+        if (problem === "Stopped before it started.") return;
+        this.items.unshift({ id: randomUUID(), chat: plan.chat, conversationId: plan.conversationId, botId: plan.speaker.id, prompt: plan.prompt,
+          ...(skill ? { skill } : {}), ...extras, reason: "failed", problem, since: Date.now() });
+        await this.save();
+        this.host.report(`A waiting message to ${plan.speaker.name} could not start: ${problem}`);
+      }
+    }));
+  }
+
+  /** Stops every turn this bot is running. Its waiting messages stay. */
+  async halt(botId: string): Promise<void> {
+    await Promise.all([...this.running].filter(([, bot]) => bot === botId).map(([conversation]) => this.host.stop(conversation).catch(() => {})));
+    // A bot that holds nothing anymore may have messages to relabel (paused, for example).
+    this.wake();
+  }
+
+  async forget(match: { botId?: string; conversationId?: string }): Promise<void> {
+    const before = this.items.length;
+    this.items = this.items.filter((item) => !(match.botId !== undefined && item.botId === match.botId) && !(match.conversationId !== undefined && item.conversationId === match.conversationId)
+      && !(match.botId !== undefined && item.chat.kind === "bot" && item.chat.id === match.botId));
+    if (this.items.length !== before) await this.save();
+  }
+
+  private item(id: string): CrewQueueItem {
+    const item = typeof id === "string" ? this.items.find((entry) => entry.id === id) : undefined;
+    if (!item) throw new Error("This message is no longer waiting.");
+    return item;
+  }
+  async cancel(id: string): Promise<void> {
+    const item = this.item(id);
+    this.items = this.items.filter((entry) => entry !== item);
+    await this.save();
+    this.wake();
+  }
+  /**
+   * Sends a waiting message now: into its conversation's running turn when one runs (the agent
+   * reads it at its next step), else as a new turn if nothing else holds it.
+   */
+  async steer(id: string): Promise<void> {
+    const item = this.item(id);
+    if (this.busy(item.conversationId) && !item.skill && await this.host.steer(item.conversationId, item.prompt)) {
+      this.items = this.items.filter((entry) => entry !== item);
+      await this.save();
+      return;
+    }
+    // Nothing to steer into: put it first in line for its conversation.
+    this.items = [item, ...this.items.filter((entry) => entry !== item)];
+    if (item.reason === "failed") Object.assign(item, { reason: "busy", problem: undefined });
+    await this.save();
+    this.wake();
+    await this.draining;
+  }
+  async retry(id: string): Promise<void> {
+    const item = this.item(id);
+    delete item.problem;
+    item.reason = "busy";
+    await this.save();
+    this.wake();
+    await this.draining;
+  }
+}

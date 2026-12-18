@@ -336,6 +336,7 @@ export const ptBr: Messages = {
   "crew.profile.members": "Membros",
   "crew.profile.lead": "Líder",
   "crew.profile.membersNote": "{responder}. {lead} passa o trabalho para os colegas, que trabalham ao mesmo tempo nos próprios modelos com as ferramentas e conectores desta conversa.",
+  "crew.profile.turnLimit": "Limite por turno",
   "crew.profile.folder": "Pasta",
 
   "crew.editor.close": "Fechar",

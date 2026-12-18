@@ -30,6 +30,10 @@ Preload, `shared.ts`, `CrewApp.tsx` and the runner never change per feature.
 | `dispatch(message, ctx)` | Takes a message sent to a channel instead of the roster's single run (the `rooms` feature runs rounds). Resolve true once taken. |
 | `onReady`, `onRunStart`, `onRunEnd`, `onRunEvents`, `onRemoved`, `onConversationDeleted` | Lifecycle hooks; `onRunEvents` gets each Crew run's new events in order. Errors are shown, never fatal. |
 
+`ctx.app` (`CrewAppServices`): `search(query, { limit, conversationId })` over every conversation's
+message text, `renameConversation`, `setMainThread`, `newThread`, `waitForRun` (the next end of a
+conversation's run and its final answer), `models()` and `postInbox` (an item in the user's inbox).
+
 `ctx` (`CrewFeatureContext`): `readJson(file, fallback)`, `writeJson(file, value)` (files named
 like `items.json`, written atomically and owner-only), `roster()`, `chatFor(conversationId)`,
 `setExtension(chat, value)` (saves `extensions[<id>]` on a bot or channel), `emit(name, payload)`
@@ -52,8 +56,11 @@ connector prefix), `description`, `parameters` (JSON Schema), `readOnly`, `appro
 Crew's own data) and `run(args, { plan, signal })` returning text. `plan` (`CrewRunPlan`) names
 the chat, the conversation, the answering bot (`speaker`), the channel and the teammates.
 
-Runs are concurrent: up to `EXP_CODE_DESKTOP_MAX_RUNS` (default 6) conversations work at once, one
-run per conversation; later starts wait in a queue. Hooks for different chats can interleave.
+Runs are concurrent: one run per conversation, each bot up to its parallel thread limit, and up to
+`EXP_CODE_DESKTOP_MAX_RUNS` (default 6) for the app. `ctx.send` goes through Crew's run scheduler
+(`main/crew/runs.ts`): when the bot is paused, its conversation is answering or the bot has no free
+slot, the message waits in the saved queue and the returned conversation has no new run yet. Hooks
+for different chats can interleave.
 
 To tell the person something (a trigger fired, a meeting note is ready), call `notifyCrew({ kind, title,
 body, chat })` from `main/crew-features/shell/index.ts`: it applies the app's and the bot's notification
@@ -96,7 +103,7 @@ name, listener)` and `extensionOf<T>(record, id)`.
 
 ## Data model
 
-`roster.json` is versioned (`version: 2`). To change its format, add a migration to
+`roster.json` is versioned (`version: 3`). To change its format, add a migration to
 `rosterMigrations` in `main/crew-roster.ts` and bump `ROSTER_VERSION`; never edit a released one.
 Feature data does not need a roster migration: it lives in `extensions[<feature id>]` on each bot
 and channel (at most about 200 KB per record) and changes shape through `migrateExtension`.
@@ -106,7 +113,10 @@ A bot's or channel's working folder changes through `window.desktop.crew.setFold
 (`{ kind: "project", path }` or `{ kind: "private" }`); it is refused while the chat works.
 
 Bots: `name`, `role`, `personality`, `model`, `color`, `avatar` (`initial` or an `image` data
-URL), `pinned`, `hidden`, `unread`, `conversationId`, `extensions`. Voice settings, for example,
+URL), `pinned`, `hidden`, `unread`, `paused`, `archivedAt`, `conversationId` (the main conversation),
+`threads` (its other conversations), `settings` (reasoning effort, backup models, thread limit,
+reply style, tool approval mode, working folder), `extensions`. A `CrewChat` for a bot may name a
+`thread`. Records are in sidebar order. Voice settings, for example,
 belong in a voice feature's `extensions.voice`. Channels: `name`, `leadId`, `memberIds` (up to
 seven), `instructions` (shared by every member), `folder` (a project folder or a private one,
 fixed at creation), `responder` (`lead`, `mentioned` or `auto`), `pinned`, `unread`,

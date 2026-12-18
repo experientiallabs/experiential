@@ -2,18 +2,19 @@ import { expect, it } from "vitest";
 import type { CrewBot, CrewChannel, CrewRoster } from "../../../shared.js";
 import type { AutomationRun, AutomationsSnapshot } from "../../../main/crew/automations/types.js";
 import { callText, dueSoon, durationText, filterAutomations, goalProgress, groupByChat, parseArgs, parseResult, sentence, sidebarPreview, statusLine, statusOf, triggerAction, weekHealth, type Entry } from "./logic.js";
+import { botFields } from "../../../crew-bot.fixture.js";
 
 const bot = (id: string, name: string): CrewBot => ({ id, name, role: "", personality: "", model: "m", color: "green", avatar: { kind: "initial" }, pinned: false, hidden: false,
-  unread: false, conversationId: `c-${id}`, createdAt: 0, extensions: {} });
+  unread: false, conversationId: `c-${id}`, createdAt: 0, ...botFields(), extensions: {} });
 const channel: CrewChannel = { id: "ch", name: "Sales", leadId: "a", memberIds: ["b"], instructions: "", folder: { kind: "private" }, responder: "lead", pinned: false, unread: false,
-  conversationId: "c-ch", createdAt: 0, extensions: {} } as unknown as CrewChannel;
+  conversationId: "c-ch", createdAt: 0, ...botFields(), extensions: {} } as unknown as CrewChannel;
 const roster: CrewRoster = { bots: [bot("a", "Scout"), bot("b", "Ledger"), bot("c", "Hazel")], channels: [channel] };
 const zone = "America/New_York";
 const now = Date.UTC(2026, 11, 17, 14, 0); // 9:00 AM in New York
 
 function entry(id: string, chatId: string, change: Partial<Entry> = {}): Entry {
   return { id, kind: "schedule", name: `Job ${id}`, instructions: "Summarize my inbox", chat: { kind: "bot", id: chatId }, schedule: { kind: "daily", time: "09:00" },
-    timeZone: zone, enabled: true, overlap: "skip", continuity: false, runOnStartup: false, timeoutMinutes: 30, durationMinutes: 30, createdAt: 0, updatedAt: 0, createdBy: "user",
+    timeZone: zone, enabled: true, overlap: "skip", continuity: false, runOnStartup: false, timeoutMinutes: 30, durationMinutes: 30, createdAt: 0, ...botFields(), updatedAt: 0, createdBy: "user",
     failures: 0, checkedAt: 0, nextAt: now + 24 * 3_600_000, pending: 0, ...change };
 }
 const run = (change: Partial<AutomationRun>): AutomationRun => ({ id: "r", automationId: "1", name: "Job 1", chat: { kind: "bot", id: "a" }, cause: "schedule", dueAt: now, status: "done", ...change });
