@@ -6,6 +6,7 @@ import { p6MediaPacks } from "./areas/p6-media.js";
 import { chatSlotsPacks } from "./areas/chat-slots-packs.js";
 import { dedupePacks } from "./areas/dedupe.js";
 import { knowledgePanesPacks } from "./areas/knowledge-panes.js";
+import { knowledgePacks } from "./areas/knowledge-packs.js";
 
 export const de: Messages = {
   ...autoChatPacks["de"],
@@ -14,6 +15,7 @@ export const de: Messages = {
   ...chatSlotsPacks["de"],
   ...dedupePacks["de"],
   ...knowledgePanesPacks["de"],
+  ...knowledgePacks["de"],
   "common.back": "Zurück",
   "common.cancel": "Abbrechen",
   "common.continue": "Weiter",

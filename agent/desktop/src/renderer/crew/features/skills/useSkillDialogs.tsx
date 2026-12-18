@@ -48,17 +48,19 @@ export function useSkillDialogs(notice: (text: string) => void) {
     async proposal(id: string) {
       try {
         const found = await skillsApi.proposal(id);
-        if (!found) return notice("This proposal is gone.");
-        if (found.status !== "waiting") return notice(found.status === "enabled" ? `${found.name} was already applied.` : found.status === "undone" ? `The change to ${found.name} was undone.` : `${found.name} was discarded.`);
-        const by = found.by === "bot" ? `Proposed by ${found.botName}` : `Drafted from a conversation with ${found.botName}`;
+        if (!found) return notice(t("knowledge.skills.proposal.gone"));
+        if (found.status !== "waiting") return notice(t(found.status === "enabled" ? "knowledge.skills.proposal.alreadyApplied" : found.status === "undone" ? "knowledge.skills.proposal.wasUndone" : "knowledge.skills.proposal.wasDiscarded", { name: found.name }));
+        const source = found.by === "bot"
+          ? t(found.reason ? "knowledge.skills.proposal.byBotReason" : "knowledge.skills.proposal.byBot", { bot: found.botName, reason: found.reason ?? "" })
+          : t(found.reason ? "knowledge.skills.proposal.draftedReason" : "knowledge.skills.proposal.drafted", { bot: found.botName, reason: found.reason ?? "" });
         const words = proposalWords(found);
-        setDialog(<ReviewDialog key={id} name={found.name} title={words.title} action={words.action} source={`${by}${found.reason ? `: ${found.reason}` : ""}`} warnings={found.warnings} text={found.text}
+        setDialog(<ReviewDialog key={id} name={found.name} title={words.title} action={words.action} source={source} warnings={found.warnings} text={found.text}
           enable={async () => enabled(await skillsApi.decide(id, true))} discard={async () => notice((await skillsApi.decide(id, false)).notice)} close={close} />);
       } catch (error) { report(error); }
     },
     paste(location: string) {
-      setDialog(<PromptDialog title="Import from SKILL.md" label="SKILL.md text" multiline action="Import"
-        placeholder={"---\nname: weekly-report\ndescription: Write the weekly report.\n---\n\nSteps..."}
+      setDialog(<PromptDialog title={t("knowledge.skills.paste.title")} label={t("knowledge.skills.paste.label")} multiline action={t("knowledge.skills.paste.action")}
+        busyAction={t("knowledge.skills.paste.busy")} placeholder={t("knowledge.skills.paste.placeholder")}
         run={async (value) => imported(await skillsApi.importText(location, value))} close={close} />);
     },
     imported,

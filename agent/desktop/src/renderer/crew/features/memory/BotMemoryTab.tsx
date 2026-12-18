@@ -9,10 +9,10 @@ import { MemoryEditor } from "./MemoryEditor.js";
 import { MemoryJournal } from "./MemoryJournal.js";
 import { InstructionHistory, UpkeepSection } from "./MemoryUpkeep.js";
 import { WaitingProposals } from "./Proposals.js";
+import { useT } from "../../locales/use-locale.js";
 
 type Open = { path: string; title: string; readOnly?: boolean; placeholder: string };
 const NOTES_SHOWN = 8;
-const number = new Intl.NumberFormat();
 
 /** One bar of the load gauge: neutral until 80%, then stronger, and red once anything stops loading. */
 function Bar({ label, value, max, over }: { label: string; value: number; max: number; over: boolean }) {
@@ -27,12 +27,13 @@ function Bar({ label, value, max, over }: { label: string; value: number; max: n
 }
 
 export function MemoryGauge({ capacity }: { capacity: MemoryCapacity }) {
+  const t = useT();
   const over = capacity.cutLines > 0;
   return <div className="memory-gauge">
-    <Bar label="Lines" value={capacity.lines} max={capacity.maxLines} over={over && capacity.lines > capacity.maxLines} />
-    <Bar label="Size" value={capacity.chars} max={capacity.maxChars} over={over && capacity.chars > capacity.maxChars} />
-    <p className="memory-meta">{number.format(capacity.lines)} / {capacity.maxLines} lines · {number.format(capacity.chars)} / {number.format(capacity.maxChars)} characters</p>
-    {over && <p role="alert" className="memory-problem">{capacity.cutLines} {capacity.cutLines === 1 ? "line doesn't" : "lines don't"} load. Trim MEMORY.md or move notes into a topic.</p>}
+    <Bar label={t("knowledge.memory.lines")} value={capacity.lines} max={capacity.maxLines} over={over && capacity.lines > capacity.maxLines} />
+    <Bar label={t("knowledge.memory.size")} value={capacity.chars} max={capacity.maxChars} over={over && capacity.chars > capacity.maxChars} />
+    <p className="memory-meta">{t("knowledge.memory.gauge", { lines: capacity.lines, maxLines: capacity.maxLines, chars: capacity.chars, maxChars: capacity.maxChars })}</p>
+    {over && <p role="alert" className="memory-problem">{t("knowledge.memory.cut", { count: capacity.cutLines })}</p>}
   </div>;
 }
 
@@ -49,6 +50,7 @@ function Row({ title, meta, open, remove, removeLabel }: { title: string; meta?:
 
 /** A bot's memory: the switch, what it remembers, how much loads, topics, notes, logs and changes. */
 export function BotMemoryTab({ bot }: { bot: CrewBot }) {
+  const t = useT();
   const view = useCrewView();
   const owner: MemoryOwner = { kind: "bot", id: bot.id };
   const [data, setData] = useState<MemoryOverview | null>(null);
@@ -76,95 +78,95 @@ export function BotMemoryTab({ bot }: { bot: CrewBot }) {
     void act(async () => {
       const path = await memoryApi.newTopic(bot.id, topic);
       setTopic("");
-      setOpen({ path, title: `Topic ${path.slice(7, -3)}`, placeholder: "Write the note here." });
+      setOpen({ path, title: t("knowledge.memory.topicTitle", { name: path.slice(7, -3) }), placeholder: t("knowledge.memory.writeNote") });
     });
   }
 
   if (open) return <MemoryEditor owner={owner} path={open.path} title={open.title} readOnly={open.readOnly} placeholder={open.placeholder} back={() => { setOpen(null); load(); }} />;
-  if (!data) return problem ? <p role="alert" className="memory-problem">{problem}</p> : <p className="memory-empty">Loading memory...</p>;
+  if (!data) return problem ? <p role="alert" className="memory-problem">{problem}</p> : <p className="memory-empty">{t("knowledge.memory.loading")}</p>;
   const notes = allNotes ? data.entries : data.entries.slice(0, NOTES_SHOWN);
   const threadLabels = Object.fromEntries(data.threads.map((thread) => [thread.path, thread.label]));
   const own = data.threads.find((thread) => thread.own);
   return <div className="memory-tab">
-    <section aria-label="Memory setting" className="memory-setting">
+    <section aria-label={t("knowledge.memory.setting")} className="memory-setting">
       <label className="flex cursor-pointer items-center justify-between gap-3">
-        <span className="text-[13px] font-medium">Let {bot.name} use memory</span>
+        <span className="text-[13px] font-medium">{t("knowledge.memory.letUse", { bot: bot.name })}</span>
         <input type="checkbox" role="switch" className="browser-access-switch" checked={data.enabled} disabled={busy}
-          title={busy ? "Stop this bot's turn before changing this setting." : undefined}
+          title={busy ? t("knowledge.memory.stopFirst") : undefined}
           onChange={(event) => { const on = event.target.checked; setData({ ...data, enabled: on }); void act(() => memoryApi.setEnabled(bot.id, on)); }} />
       </label>
-      <p className="memory-meta">{data.enabled ? "Notes load into every conversation. Plain files on this computer." : `Memory is off for ${bot.name}. Nothing loads; the files stay.`}</p>
+      <p className="memory-meta">{data.enabled ? t("knowledge.memory.onDetail") : t("knowledge.memory.offDetail", { bot: bot.name })}</p>
     </section>
     {problem && <p role="alert" className="memory-problem">{problem}</p>}
 
-    <section aria-label="Remembers">
-      <h3>Remembers</h3>
+    <section aria-label={t("knowledge.memory.remembers")}>
+      <h3>{t("knowledge.memory.remembers")}</h3>
       <form onSubmit={add} className="memory-add">
-        <input className="memory-input" value={note} onChange={(event) => setNote(event.target.value)} placeholder="Something to remember" aria-label="New note" maxLength={1000} />
-        <button type="submit" className="button memory-small" disabled={!note.trim()}>Add</button>
+        <input className="memory-input" value={note} onChange={(event) => setNote(event.target.value)} placeholder={t("knowledge.memory.somethingToRemember")} aria-label={t("knowledge.memory.newNote")} maxLength={1000} />
+        <button type="submit" className="button memory-small" disabled={!note.trim()}>{t("knowledge.add")}</button>
       </form>
-      {data.entries.length ? <ul className="memory-notes" aria-label="Notes">
+      {data.entries.length ? <ul className="memory-notes" aria-label={t("knowledge.memory.notes")}>
         {notes.map((entry) => <li key={entry.line} className="memory-note">
           <div className="min-w-0 flex-1">
             <p className="memory-note-text">{entry.text.replace(/ \(noticed\)$/, "")}</p>
-            <p className="memory-meta">{dayLabel(entry.date)}{entry.until ? ` · until ${dayLabel(entry.until)}` : ""}{entry.text.endsWith(" (noticed)") ? " · noticed in a chat" : ""}{entry.by === "you" ? ` · ${t("memory.addedByYou")}` : ""}</p>
+            <p className="memory-meta">{[dayLabel(entry.date), entry.until ? t("knowledge.memory.until", { date: dayLabel(entry.until) }) : "", entry.text.endsWith(" (noticed)") ? t("knowledge.memory.noticedInChat") : "", entry.by === "you" ? t("memory.addedByYou") : ""].filter(Boolean).join(" · ")}</p>
           </div>
-          <button type="button" className="memory-icon" aria-label={`Forget: ${entry.text}`} title="Forget" onClick={() => void act(() => memoryApi.forget(owner, "MEMORY.md", entry.line))}><X size={13} /></button>
+          <button type="button" className="memory-icon" aria-label={t("knowledge.memory.forgetEntry", { text: entry.text })} title={t("knowledge.memory.forget")} onClick={() => void act(() => memoryApi.forget(owner, "MEMORY.md", entry.line))}><X size={13} /></button>
         </li>)}
-      </ul> : <p className="memory-empty">Nothing remembered yet. {bot.name} saves lasting facts here, or add your own.</p>}
-      {data.entries.length > NOTES_SHOWN && <button type="button" className="memory-link" onClick={() => setAllNotes(!allNotes)}>{allNotes ? "Show fewer" : `Show all ${data.entries.length}`}</button>}
+      </ul> : <p className="memory-empty">{t("knowledge.memory.botEmpty", { bot: bot.name })}</p>}
+      {data.entries.length > NOTES_SHOWN && <button type="button" className="memory-link" onClick={() => setAllNotes(!allNotes)}>{allNotes ? t("knowledge.showFewer") : t("knowledge.showAll", { count: data.entries.length })}</button>}
       <div className="memory-actions">
-        <button type="button" className="memory-link" onClick={() => setOpen({ path: "MEMORY.md", title: "MEMORY.md", placeholder: "Nothing remembered yet. Write one fact per line." })}>Edit as text</button>
-        {data.other > 0 && <span className="memory-meta">{data.other} more {data.other === 1 ? "line" : "lines"} in the text</span>}
+        <button type="button" className="memory-link" onClick={() => setOpen({ path: "MEMORY.md", title: "MEMORY.md", placeholder: t("knowledge.memory.memoryEmptyText") })}>{t("knowledge.memory.editAsText")}</button>
+        {data.other > 0 && <span className="memory-meta">{t("knowledge.memory.moreLines", { count: data.other })}</span>}
       </div>
     </section>
 
-    <WaitingProposals filter={{ target: "about", botId: bot.id }} title="Waiting for you" />
+    <WaitingProposals filter={{ target: "about", botId: bot.id }} title={t("knowledge.memory.waiting")} />
 
-    <section aria-label="Loads each turn">
-      <h3>Loads each turn</h3>
+    <section aria-label={t("knowledge.memory.loadsEachTurn")}>
+      <h3>{t("knowledge.memory.loadsEachTurn")}</h3>
       <MemoryGauge capacity={data.capacity} />
-      {data.heavy && <p className="memory-meta">This bot loads a lot every turn. A tidy-up files detail into topics.</p>}
+      {data.heavy && <p className="memory-meta">{t("knowledge.memory.heavy")}</p>}
     </section>
 
     <UpkeepSection bot={bot} data={data} act={act} />
 
-    <section aria-label="Topics">
-      <h3>Topics</h3>
+    <section aria-label={t("knowledge.memory.topics")}>
+      <h3>{t("knowledge.memory.topics")}</h3>
       <div className="memory-rows">
-        {data.topics.map((file) => <Row key={file.path} title={file.name} open={() => setOpen({ path: file.path, title: `Topic ${file.name}`, placeholder: "Write the note here." })}
-          remove={() => void act(() => memoryApi.deleteFile(owner, file.path))} removeLabel={`Delete topic ${file.name}`} />)}
+        {data.topics.map((file) => <Row key={file.path} title={file.name} open={() => setOpen({ path: file.path, title: t("knowledge.memory.topicTitle", { name: file.name }), placeholder: t("knowledge.memory.writeNote") })}
+          remove={() => void act(() => memoryApi.deleteFile(owner, file.path))} removeLabel={t("knowledge.memory.deleteTopic", { name: file.name })} />)}
       </div>
       <form onSubmit={newTopic} className="memory-add">
-        <input className="memory-input" value={topic} onChange={(event) => setTopic(event.target.value)} placeholder="New topic, e.g. clients" aria-label="New topic name" maxLength={60} />
-        <button type="submit" className="button memory-small" disabled={!topic.trim()}>Add</button>
+        <input className="memory-input" value={topic} onChange={(event) => setTopic(event.target.value)} placeholder={t("knowledge.memory.newTopic")} aria-label={t("knowledge.memory.newTopicName")} maxLength={60} />
+        <button type="submit" className="button memory-small" disabled={!topic.trim()}>{t("knowledge.add")}</button>
       </form>
     </section>
 
-    <section aria-label="Conversation notes">
-      <h3>Conversation notes</h3>
+    <section aria-label={t("knowledge.memory.conversationNotes")}>
+      <h3>{t("knowledge.memory.conversationNotes")}</h3>
       <div className="memory-rows">
-        {!own && <Row title="This conversation" meta="Empty" open={() => setOpen({ path: `threads/${bot.conversationId}.md`, title: "Notes for this conversation", placeholder: "Nothing here yet. Write anything it should know in this chat only." })} />}
+        {!own && <Row title={t("knowledge.memory.thisConversation")} meta={t("knowledge.memory.empty")} open={() => setOpen({ path: `threads/${bot.conversationId}.md`, title: t("knowledge.memory.notesHere"), placeholder: t("knowledge.memory.threadPlaceholder") })} />}
         {data.threads.map((thread) => <Row key={thread.path} title={thread.label}
-          open={() => setOpen({ path: thread.path, title: thread.own ? "Notes for this conversation" : `Notes for ${thread.label}`, placeholder: "Nothing here yet. Write anything it should know in this chat only." })} />)}
+          open={() => setOpen({ path: thread.path, title: thread.own ? t("knowledge.memory.notesHere") : t("knowledge.memory.notesFor", { name: thread.label }), placeholder: t("knowledge.memory.threadPlaceholder") })} />)}
       </div>
     </section>
 
-    <section aria-label="Daily logs">
-      <h3>Daily logs</h3>
+    <section aria-label={t("knowledge.memory.dailyLogs")}>
+      <h3>{t("knowledge.memory.dailyLogs")}</h3>
       {data.logs.length ? <div className="memory-rows">
-        {data.logs.slice(0, 7).map((file) => <Row key={file.path} title={dayLabel(file.name)} open={() => setOpen({ path: file.path, title: `Log, ${dayLabel(file.name)}`, readOnly: true, placeholder: "" })}
-          remove={() => void act(() => memoryApi.deleteFile(owner, file.path))} removeLabel={`Delete the log of ${dayLabel(file.name)}`} />)}
-      </div> : <p className="memory-empty">What {bot.name} did each day. Never loaded into chats.</p>}
+        {data.logs.slice(0, 7).map((file) => <Row key={file.path} title={dayLabel(file.name)} open={() => setOpen({ path: file.path, title: t("knowledge.memory.logTitle", { date: dayLabel(file.name) }), readOnly: true, placeholder: "" })}
+          remove={() => void act(() => memoryApi.deleteFile(owner, file.path))} removeLabel={t("knowledge.memory.deleteLog", { date: dayLabel(file.name) })} />)}
+      </div> : <p className="memory-empty">{t("knowledge.memory.logsEmpty", { bot: bot.name })}</p>}
     </section>
 
-    <section aria-label="Changes">
-      <h3>Changes</h3>
+    <section aria-label={t("knowledge.memory.changes")}>
+      <h3>{t("knowledge.memory.changes")}</h3>
       <MemoryJournal owner={owner} threads={threadLabels} />
     </section>
 
     <InstructionHistory bot={bot} history={data.history} act={act} />
 
-    <button type="button" className="memory-link memory-folder" onClick={() => void act(() => memoryApi.reveal(owner))}><FolderOpen size={13} />Show in folder</button>
+    <button type="button" className="memory-link memory-folder" onClick={() => void act(() => memoryApi.reveal(owner))}><FolderOpen size={13} />{t("knowledge.memory.reveal")}</button>
   </div>;
 }

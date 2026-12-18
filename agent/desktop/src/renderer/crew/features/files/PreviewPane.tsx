@@ -7,6 +7,7 @@ import { crewFeature } from "../../view.js";
 import { Comments, type CommentTarget } from "./Comments.js";
 import { actorName, baseName, changedLine, formatSize, formatWhen } from "./format.js";
 import { ChangesViewer, Viewer, ViewerBoundary } from "./viewers.js";
+import { useT } from "../../locales/use-locale.js";
 
 const api = crewFeature<FilesApi>("files");
 type BoardCardSummary = { id: string; title: string; status: string };
@@ -24,6 +25,7 @@ export function PreviewPane({ root, path, entry, target, chatKey, close, report 
   root: FilesRootKey; path: string; entry: FilesEntry | undefined; target: CommentTarget | null;
   chatKey: (chat: CrewChat) => string; close: () => void; report: (problem: string) => void;
 }) {
+  const t = useT();
   const [preview, setPreview] = useState<FilesPreview | null>(null);
   const [problem, setProblem] = useState<string | null>(null);
   const [wrap, setWrap] = useState(false);
@@ -59,22 +61,22 @@ export function PreviewPane({ root, path, entry, target, chatKey, close, report 
   const textual = !showChanges && preview && (preview.kind === "code" || preview.kind === "text" || preview.kind === "html" || (preview.kind === "markdown" && !formatted));
   const at = (event: MouseEvent<HTMLButtonElement>) => { const box = event.currentTarget.getBoundingClientRect(); return { x: box.right - 200, y: box.bottom + 4 }; };
   const more: MenuAction[] = [
-    { id: "copy", label: "Copy path", run: () => act(async () => { await window.desktop.copyText(await api.fullPath(root, path)); setNotice("Path copied"); }) },
-    { id: "save", label: "Save a copy", run: () => act(async () => { const saved = await api.download(root, path); if (saved) setNotice(`Saved to ${saved}`); }) },
-    ...(root === "team" ? [{ id: "attach", label: "Attach to a board card...", separated: true, run: () => act(async () => {
+    { id: "copy", label: t("knowledge.files.copyPath"), run: () => act(async () => { await window.desktop.copyText(await api.fullPath(root, path)); setNotice(t("knowledge.files.pathCopied")); }) },
+    { id: "save", label: t("knowledge.files.saveCopy"), run: () => act(async () => { const saved = await api.download(root, path); if (saved) setNotice(t("knowledge.files.savedTo", { path: saved })); }) },
+    ...(root === "team" ? [{ id: "attach", label: t("knowledge.files.attach"), separated: true, run: () => act(async () => {
       const board = await window.desktop.crew.invoke("board", "list") as { cards: BoardCardSummary[] };
       const cards = board.cards.filter((card) => card.status !== "done");
-      if (!cards.length) { setNotice("No open board cards to attach to."); return; }
+      if (!cards.length) { setNotice(t("knowledge.files.noCards")); return; }
       setMenu({ at: menuAt.current, cards });
     }) }] : []),
   ];
   const attach = (card: BoardCardSummary) => act(async () => {
-    const version = entry ? ` (version of ${new Date(entry.modified).toLocaleString()})` : "";
-    await window.desktop.crew.invoke("board", "comment", card.id, `Team file: ${path}${version}`);
-    setNotice(`Attached to ${card.title}`);
+    const text = entry ? t("knowledge.files.boardCommentVersion", { path, date: new Date(entry.modified).toLocaleString() }) : t("knowledge.files.boardComment", { path });
+    await window.desktop.crew.invoke("board", "comment", card.id, text);
+    setNotice(t("knowledge.files.attached", { title: card.title }));
   });
 
-  return <section className="files-preview" aria-label={`Preview of ${baseName(path)}`}
+  return <section className="files-preview" aria-label={t("knowledge.files.previewOf", { name: baseName(path) })}
     onKeyDown={(event) => {
       if (event.key.toLowerCase() === "c" && event.shiftKey && (event.metaKey || event.ctrlKey)) { event.preventDefault(); comment(selectedLine(body.current)); }
     }}>
@@ -83,34 +85,34 @@ export function PreviewPane({ root, path, entry, target, chatKey, close, report 
         <h3 title={path}>{baseName(path)}</h3>
         <p className="files-meta truncate">{[path.includes("/") ? path.slice(0, path.lastIndexOf("/")) : null, entry ? changedLine(entry) : null, preview ? formatSize(preview.size) : null].filter(Boolean).join(" · ")}</p>
       </div>
-      <button type="button" className="icon-button" aria-label="Comment" title={`Comment (${shortcut})`} onClick={() => comment(null)}><MessageSquarePlus size={16} /></button>
-      <button type="button" className="icon-button" aria-label="Show in folder" title="Show in folder" onClick={() => act(() => api.reveal(root, path))}><FolderOpen size={16} /></button>
-      <button type="button" className="icon-button" aria-label="Open" title="Open in its app" onClick={() => act(() => api.open(root, path))}><ExternalLink size={16} /></button>
-      <button type="button" className="icon-button" aria-label="More file actions" aria-haspopup="menu" title="More" onClick={(event) => { menuAt.current = at(event); setMenu({ at: menuAt.current }); }}><MoreHorizontal size={16} /></button>
-      <button type="button" className="icon-button" aria-label="Close preview" title="Close preview" onClick={close}><X size={16} /></button>
+      <button type="button" className="icon-button" aria-label={t("knowledge.files.comment")} title={t("knowledge.files.commentShortcut", { shortcut })} onClick={() => comment(null)}><MessageSquarePlus size={16} /></button>
+      <button type="button" className="icon-button" aria-label={t("knowledge.files.reveal")} title={t("knowledge.files.reveal")} onClick={() => act(() => api.reveal(root, path))}><FolderOpen size={16} /></button>
+      <button type="button" className="icon-button" aria-label={t("knowledge.files.open")} title={t("knowledge.files.openInApp")} onClick={() => act(() => api.open(root, path))}><ExternalLink size={16} /></button>
+      <button type="button" className="icon-button" aria-label={t("knowledge.files.moreActions")} aria-haspopup="menu" title={t("knowledge.files.more")} onClick={(event) => { menuAt.current = at(event); setMenu({ at: menuAt.current }); }}><MoreHorizontal size={16} /></button>
+      <button type="button" className="icon-button" aria-label={t("knowledge.files.closePreview")} title={t("knowledge.files.closePreview")} onClick={close}><X size={16} /></button>
     </header>
-    {menu && <ChatMenu label={menu.cards ? "Board cards" : "File actions"} at={menu.at} close={closeMenu}
+    {menu && <ChatMenu label={t(menu.cards ? "knowledge.files.boardCards" : "knowledge.files.fileActions")} at={menu.at} close={closeMenu}
       actions={menu.cards ? menu.cards.map((card) => ({ id: card.id, label: card.title, run: () => attach(card) })) : more} />}
     {notice && <p role="status" className="files-status">{notice}</p>}
     {(hasChanges || preview?.kind === "markdown" || textual) && <div className="files-view-toggles">
-      {hasChanges && <button type="button" aria-pressed={showChanges} onClick={() => setShowChanges(!showChanges)}>{showChanges ? "View file" : "View changes"}</button>}
-      {!showChanges && preview?.kind === "markdown" && <button type="button" aria-pressed={formatted} onClick={() => setFormatted(!formatted)}>{formatted ? "View source" : "View formatted"}</button>}
-      {textual && preview.kind !== "text" && <button type="button" aria-pressed={wrap} onClick={() => setWrap(!wrap)}>{wrap ? "No wrap" : "Wrap lines"}</button>}
-      {textual && <span className="files-meta">Click a line number to comment on it</span>}
+      {hasChanges && <button type="button" aria-pressed={showChanges} onClick={() => setShowChanges(!showChanges)}>{t(showChanges ? "knowledge.files.viewFile" : "knowledge.files.viewChanges")}</button>}
+      {!showChanges && preview?.kind === "markdown" && <button type="button" aria-pressed={formatted} onClick={() => setFormatted(!formatted)}>{t(formatted ? "knowledge.files.viewSource" : "knowledge.files.viewFormatted")}</button>}
+      {textual && preview.kind !== "text" && <button type="button" aria-pressed={wrap} onClick={() => setWrap(!wrap)}>{t(wrap ? "knowledge.files.noWrap" : "knowledge.files.wrap")}</button>}
+      {textual && <span className="files-meta">{t("knowledge.files.clickLine")}</span>}
     </div>}
     <div ref={body} className="files-preview-body">
-      {showChanges ? (changes === undefined ? <p className="files-note">Loading changes...</p>
-        : changes === null ? <p className="files-note">The earlier copy of this file is no longer kept.</p>
-        : <section aria-label={`What changed in ${baseName(path)}`}>
-          <h4 className="files-changes-title">{`What ${actorName(changes.by)} changed · ${formatWhen(changes.at)}`}</h4>
+      {showChanges ? (changes === undefined ? <p className="files-note">{t("knowledge.files.loadingChanges")}</p>
+        : changes === null ? <p className="files-note">{t("knowledge.files.noEarlier")}</p>
+        : <section aria-label={t("knowledge.files.whatChangedIn", { name: baseName(path) })}>
+          <h4 className="files-changes-title">{t("knowledge.files.whatChanged", { who: actorName(changes.by), when: formatWhen(changes.at) })}</h4>
           <ChangesViewer before={changes.before} after={changes.after} />
         </section>)
         : problem ? <p role="alert" className="files-note">{problem}</p>
-        : !preview ? <p className="files-note">Loading preview...</p>
+        : !preview ? <p className="files-note">{t("knowledge.files.loadingPreview")}</p>
         : <ViewerBoundary resetKey={`${root}/${path}`}><Viewer preview={preview} wrap={wrap} formatted={formatted} commentLine={(line) => comment(line)} selectSheet={setSheet} /></ViewerBoundary>}
       {!showChanges && preview?.kind === "none" && <div className="files-actions files-actions-start">
-        <button type="button" className="button" onClick={() => act(() => api.open(root, path))}>Open</button>
-        <button type="button" className="button" onClick={() => act(() => api.reveal(root, path))}>Show in folder</button>
+        <button type="button" className="button" onClick={() => act(() => api.open(root, path))}>{t("knowledge.files.open")}</button>
+        <button type="button" className="button" onClick={() => act(() => api.reveal(root, path))}>{t("knowledge.files.reveal")}</button>
       </div>}
     </div>
     <Comments root={root} path={path} composing={composer !== null} line={composer?.line ?? null} closeComposer={() => setComposer(null)}

@@ -6,6 +6,7 @@ import { p6MediaPacks } from "./areas/p6-media.js";
 import { chatSlotsPacks } from "./areas/chat-slots-packs.js";
 import { dedupePacks } from "./areas/dedupe.js";
 import { knowledgePanesPacks } from "./areas/knowledge-panes.js";
+import { knowledgePacks } from "./areas/knowledge-packs.js";
 
 export const zhTw: Messages = {
   ...autoChatPacks["zh-tw"],
@@ -14,6 +15,7 @@ export const zhTw: Messages = {
   ...chatSlotsPacks["zh-tw"],
   ...dedupePacks["zh-tw"],
   ...knowledgePanesPacks["zh-tw"],
+  ...knowledgePacks["zh-tw"],
   "common.back": "返回",
   "common.cancel": "取消",
   "common.continue": "繼續",

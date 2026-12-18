@@ -3,7 +3,8 @@ import { ChevronRight, Folder, FolderPlus, MoreHorizontal, Upload } from "lucide
 import type { FilesApi, FilesEntry, FilesRootKey } from "../../../../main/crew-features/files-types.js";
 import { ChatMenu, type MenuAction } from "../../ChatMenu.js";
 import { crewFeature } from "../../view.js";
-import { baseName, formatSize, NOT_SHARED_HINT, rowMeta } from "./format.js";
+import { baseName, formatSize, notSharedHint, rowMeta } from "./format.js";
+import { t as translate, useT } from "../../locales/use-locale.js";
 
 const api = crewFeature<FilesApi>("files");
 const UPLOAD_LIMIT = 100 * 1024 * 1024;
@@ -15,10 +16,10 @@ function Row({ file, label, selected, open, menu }: { file: FilesEntry; label: s
   return <div className="files-row-wrap" onContextMenu={menu}>
     <button type="button" className="files-row" aria-current={selected ? "true" : undefined} title={file.path} onClick={open}>
       <span className="files-row-name">{label}</span>
-      <span className="files-row-meta" title={file.shared === false ? NOT_SHARED_HINT : undefined}>{rowMeta(file)}</span>
+      <span className="files-row-meta" title={file.shared === false ? notSharedHint() : undefined}>{rowMeta(file)}</span>
       <span className="files-row-size">{formatSize(file.size)}</span>
     </button>
-    {menu && <button type="button" className="icon-button files-row-more" aria-label={`${label} actions`} aria-haspopup="menu" onClick={menu}><MoreHorizontal size={14} /></button>}
+    {menu && <button type="button" className="icon-button files-row-more" aria-label={translate("knowledge.actions", { name: label })} aria-haspopup="menu" onClick={menu}><MoreHorizontal size={14} /></button>}
   </div>;
 }
 
@@ -42,16 +43,17 @@ function NameField({ initial, label, save, cancel }: { initial: string; label: s
 
 /** A bot's or channel's files, in groups, newest first: 20 per group, then "Show all". */
 export function GroupedList({ groups, selected, open, empty }: { groups: ListGroup[]; selected: { root: FilesRootKey; path: string | null }; open: (root: FilesRootKey, path: string) => void; empty: string }) {
+  const t = useT();
   const [expanded, setExpanded] = useState<Set<string>>(new Set());
   if (!groups.some((group) => group.files.length)) return <p className="files-empty">{empty}</p>;
   return <>{groups.filter((group) => group.files.length).map((group) => {
     const all = expanded.has(group.root);
-    return <section key={group.root} className="files-group" aria-label={group.label ?? "Files"}>
+    return <section key={group.root} className="files-group" aria-label={group.label ?? t("knowledge.files.files")}>
       {group.label && <h4>{group.label}</h4>}
       {(all ? group.files : group.files.slice(0, GROUP_SIZE)).map((file) => <Row key={file.path} file={file} label={file.path}
         selected={selected.root === group.root && selected.path === file.path} open={() => open(group.root, file.path)} />)}
       {!all && group.files.length > GROUP_SIZE && <button type="button" className="files-more" onClick={() => setExpanded(new Set(expanded).add(group.root))}>
-        Show all {group.files.length}</button>}
+        {t("knowledge.showAll", { count: group.files.length })}</button>}
     </section>;
   })}</>;
 }
@@ -65,6 +67,7 @@ export function TeamList({ files, folders, folder, selected, goFolder, open, rep
   emptyText?: string;
   goFolder: (folder: string) => void; open: (path: string) => void; report: (problem: string) => void; changed: () => void;
 }) {
+  const t = useT();
   const [menu, setMenu] = useState<{ path: string; folder: boolean; at: { x: number; y: number } } | null>(null);
   const [renaming, setRenaming] = useState<string | null>(null);
   const [making, setMaking] = useState(false);
@@ -79,8 +82,8 @@ export function TeamList({ files, folders, folder, selected, goFolder, open, rep
 
   async function upload(items: File[]) {
     for (const file of items) {
-      if (file.size > UPLOAD_LIMIT) { report(`${file.name} is too large: files up to 100 MB can be uploaded.`); continue; }
-      setStatus(`Uploading ${file.name}...`);
+      if (file.size > UPLOAD_LIMIT) { report(t("knowledge.files.tooLarge", { name: file.name })); continue; }
+      setStatus(t("knowledge.files.uploading", { name: file.name }));
       try { await api.uploadBytes(folder, file.name, new Uint8Array(await file.arrayBuffer())); }
       catch (error) { report(`${file.name}: ${(error as Error).message}`); }
     }
@@ -93,10 +96,10 @@ export function TeamList({ files, folders, folder, selected, goFolder, open, rep
     setMenu({ path, folder: isFolder, at: event.type === "contextmenu" && event.clientX ? { x: event.clientX, y: event.clientY } : { x: box.right - 8, y: box.bottom } });
   };
   const actions = (path: string, isFolder: boolean): MenuAction[] => [
-    ...(isFolder ? [] : [{ id: "download", label: "Save a copy", run: () => run(async () => { const saved = await api.download("team", path); if (saved) setStatus(`Saved to ${saved}`); }) },
-      { id: "reveal", label: "Show in folder", run: () => run(() => api.reveal("team", path)) }]),
-    { id: "rename", label: "Rename", run: () => setRenaming(path) },
-    { id: "delete", label: "Delete", danger: true, separated: true, run: () => run(() => api.remove(path)) },
+    ...(isFolder ? [] : [{ id: "download", label: t("knowledge.files.saveCopy"), run: () => run(async () => { const saved = await api.download("team", path); if (saved) setStatus(t("knowledge.files.savedTo", { path: saved })); }) },
+      { id: "reveal", label: t("knowledge.files.reveal"), run: () => run(() => api.reveal("team", path)) }]),
+    { id: "rename", label: t("knowledge.rename"), run: () => setRenaming(path) },
+    { id: "delete", label: t("knowledge.delete"), danger: true, separated: true, run: () => run(() => api.remove(path)) },
   ];
   const isFiles = (event: DragEvent) => event.dataTransfer.types.includes("Files");
 
@@ -106,31 +109,31 @@ export function TeamList({ files, folders, folder, selected, goFolder, open, rep
     onDrop={(event) => { if (!isFiles(event)) return; event.preventDefault(); setDropping(false); void upload([...event.dataTransfer.files]); }}>
     <div className="files-toolbar">
       {scope}
-      <nav aria-label="Folder path" className="files-crumbs">
-        <button type="button" onClick={() => goFolder("")} aria-current={folder ? undefined : "page"}>Team files</button>
+      <nav aria-label={t("knowledge.files.folderPath")} className="files-crumbs">
+        <button type="button" onClick={() => goFolder("")} aria-current={folder ? undefined : "page"}>{t("knowledge.files.team")}</button>
         {crumbs.map((part, index) => <span key={index} className="contents"><ChevronRight size={12} aria-hidden="true" />
           <button type="button" onClick={() => goFolder(crumbs.slice(0, index + 1).join("/"))} aria-current={index === crumbs.length - 1 ? "page" : undefined}>{part}</button></span>)}
       </nav>
-      <button type="button" className="button" aria-label="New folder" title="New folder" onClick={() => setMaking(true)}><FolderPlus size={14} /><span className="files-button-label">New folder</span></button>
-      <button type="button" className="button" aria-label="Upload" title="Upload files (or drop them here)" onClick={() => run(() => api.upload(folder))}><Upload size={14} /><span className="files-button-label">Upload</span></button>
+      <button type="button" className="button" aria-label={t("knowledge.files.newFolder")} title={t("knowledge.files.newFolder")} onClick={() => setMaking(true)}><FolderPlus size={14} /><span className="files-button-label">{t("knowledge.files.newFolder")}</span></button>
+      <button type="button" className="button" aria-label={t("knowledge.files.upload")} title={t("knowledge.files.uploadHint")} onClick={() => run(() => api.upload(folder))}><Upload size={14} /><span className="files-button-label">{t("knowledge.files.upload")}</span></button>
     </div>
-    {(status || dropping) && <p className="files-status" role="status">{status ?? "Drop to upload here"}</p>}
+    {(status || dropping) && <p className="files-status" role="status">{status ?? t("knowledge.files.dropToUpload")}</p>}
     <div className="files-list-body">
-      {making && <NameField initial="" label="New folder name" cancel={() => setMaking(false)} save={async (name) => { await api.makeFolder(folder, name); setMaking(false); changed(); }} />}
+      {making && <NameField initial="" label={t("knowledge.files.newFolderName")} cancel={() => setMaking(false)} save={async (name) => { await api.makeFolder(folder, name); setMaking(false); changed(); }} />}
       {subfolders.map((path) => renaming === path
-        ? <NameField key={path} initial={baseName(path)} label="New name" cancel={() => setRenaming(null)} save={async (name) => { await api.rename(path, name); setRenaming(null); changed(); }} />
+        ? <NameField key={path} initial={baseName(path)} label={t("knowledge.files.newName")} cancel={() => setRenaming(null)} save={async (name) => { await api.rename(path, name); setRenaming(null); changed(); }} />
         : <div key={path} className="files-row-wrap" onContextMenu={menuFor(path, true)}>
           <button type="button" className="files-row" onClick={() => goFolder(path)}>
             <span className="files-row-name"><Folder size={14} aria-hidden="true" className="text-muted" />{baseName(path)}</span>
-            <span className="files-row-meta">Folder</span><span className="files-row-size" />
+            <span className="files-row-meta">{t("knowledge.files.folder")}</span><span className="files-row-size" />
           </button>
-          <button type="button" className="icon-button files-row-more" aria-label={`${baseName(path)} actions`} aria-haspopup="menu" onClick={menuFor(path, true)}><MoreHorizontal size={14} /></button>
+          <button type="button" className="icon-button files-row-more" aria-label={t("knowledge.actions", { name: baseName(path) })} aria-haspopup="menu" onClick={menuFor(path, true)}><MoreHorizontal size={14} /></button>
         </div>)}
       {here.map((file) => renaming === file.path
-        ? <NameField key={file.path} initial={baseName(file.path)} label="New name" cancel={() => setRenaming(null)} save={async (name) => { await api.rename(file.path, name); setRenaming(null); changed(); }} />
+        ? <NameField key={file.path} initial={baseName(file.path)} label={t("knowledge.files.newName")} cancel={() => setRenaming(null)} save={async (name) => { await api.rename(file.path, name); setRenaming(null); changed(); }} />
         : <Row key={file.path} file={file} label={baseName(file.path)} selected={selected === file.path} open={() => open(file.path)} menu={menuFor(file.path, false)} />)}
-      {!here.length && !subfolders.length && !making && <p className="files-empty">{emptyText ?? (folder ? "This folder is empty. Drop files here to upload them." : "Nothing here yet. Upload files or drop them here; every bot can read them.")}</p>}
+      {!here.length && !subfolders.length && !making && <p className="files-empty">{emptyText ?? t(folder ? "knowledge.files.folderEmpty" : "knowledge.files.teamEmpty")}</p>}
     </div>
-    {menu && <ChatMenu label={`${baseName(menu.path)} actions`} at={menu.at} actions={actions(menu.path, menu.folder)} close={closeMenu} />}
+    {menu && <ChatMenu label={t("knowledge.actions", { name: baseName(menu.path) })} at={menu.at} actions={actions(menu.path, menu.folder)} close={closeMenu} />}
   </div>;
 }
