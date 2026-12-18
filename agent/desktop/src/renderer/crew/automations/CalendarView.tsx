@@ -1,0 +1,160 @@
+/** The Calendar view: a day or week grid of what runs when, a mini month, and bots to drag onto a time. */
+import { useEffect, useMemo, useRef, useState, type DragEvent } from "react";
+import { ChevronLeft, ChevronRight } from "lucide-react";
+import type { CrewChat } from "../../../shared.js";
+import type { AutomationsSnapshot } from "../../../main/crew/automations/types.js";
+import { describeSchedule, wallClock, zonedEpoch } from "../../../main/crew/automations/schedule.js";
+import { BotAvatar, ChannelAvatar } from "../Avatar.js";
+import type { CrewView } from "../slots/types.js";
+import { HOUR_PX, addDays, layoutDay, monthGrid, project, rangeDays, rangeTitle, retime, startOfDay, timeAt, zoneLabel, type CalendarItem } from "./calendar.js";
+import { chatChoices, chatName, chatKey, problemText, sameChat, type Entry } from "./logic.js";
+import { act, api, closePage, setPage } from "./store.js";
+import { LinkButton, Segmented } from "./ui.js";
+
+const CHAT_TYPE = "application/x-crew-chat";
+const ITEM_TYPE = "application/x-crew-automation";
+const hourLabel = (hour: number) => hour === 0 ? "12 AM" : hour < 12 ? `${hour} AM` : hour === 12 ? "12 PM" : `${hour - 12} PM`;
+
+function MiniMonth({ anchor, timeZone, now, pick }: { anchor: number; timeZone: string; now: number; pick: (day: number) => void }) {
+  const wall = wallClock(anchor, timeZone);
+  const [month, setMonth] = useState({ year: wall.year, month: wall.month });
+  useEffect(() => setMonth({ year: wall.year, month: wall.month }), [wall.year, wall.month]);
+  const today = wallClock(now, timeZone);
+  const shift = (by: number) => setMonth((current) => { const date = new Date(Date.UTC(current.year, current.month - 1 + by, 1)); return { year: date.getUTCFullYear(), month: date.getUTCMonth() + 1 }; });
+  const title = new Intl.DateTimeFormat("en-US", { month: "long", year: "numeric", timeZone: "UTC" }).format(Date.UTC(month.year, month.month - 1, 1));
+  return <div className="text-xs">
+    <div className="mb-2 flex items-center"><span className="flex-1 font-semibold">{title}</span>
+      <button type="button" className="icon-button" aria-label="Previous month" onClick={() => shift(-1)}><ChevronLeft size={14} /></button>
+      <button type="button" className="icon-button" aria-label="Next month" onClick={() => shift(1)}><ChevronRight size={14} /></button></div>
+    <div className="grid grid-cols-7 text-center">
+      {["M", "T", "W", "T", "F", "S", "S"].map((day, index) => <span key={index} className="py-1 text-[10px] text-muted">{day}</span>)}
+      {monthGrid(month.year, month.month).map((cell) => {
+        const selected = cell.year === wall.year && cell.month === wall.month && cell.day === wall.day;
+        const isToday = cell.year === today.year && cell.month === today.month && cell.day === today.day;
+        return <button key={`${cell.month}-${cell.day}`} type="button" onClick={() => pick(zonedEpoch(cell.year, cell.month, cell.day, 12, 0, timeZone))}
+          aria-current={selected ? "date" : undefined}
+          className={`mx-auto grid size-7 place-items-center rounded-full ${selected ? "bg-accent text-on-accent" : isToday ? "font-semibold text-accent" : cell.inMonth ? "hover:bg-hover" : "text-muted-2 hover:bg-hover"}`}>{cell.day}</button>;
+      })}
+    </div>
+  </div>;
+}
+
+function Block({ item, entry, style, timeZone, open }: { item: CalendarItem; entry: Entry | undefined; style: React.CSSProperties; timeZone: string; open: () => void }) {
+  const time = new Intl.DateTimeFormat("en-US", { timeZone, hour: "numeric", minute: "2-digit" }).format(item.at);
+  const tone = item.kind === "wait" ? "bg-surface-subtle text-ink-soft" : item.needs ? "bg-danger/12 text-danger"
+    : item.kind === "run" ? (item.status === "failed" || item.status === "limit" || item.status === "refused" ? "bg-danger/8 text-danger opacity-80" : "bg-surface-subtle text-muted")
+    : item.paused ? "bg-surface-subtle text-muted" : "bg-accent-soft text-ink";
+  const sub = item.kind === "wait" ? "Check back" : item.kind === "run" ? (item.status === "done" ? "Done" : item.status ?? "") : item.needs ? "Needs you" : item.paused ? "Paused" : time;
+  return <button type="button" style={style} draggable={!!item.movable && !!entry} title={`${item.title} · ${time}`}
+    onDragStart={(event) => { event.dataTransfer.setData(ITEM_TYPE, JSON.stringify({ id: item.automationId, at: item.at })); event.dataTransfer.effectAllowed = "move"; }}
+    onClick={(event) => { event.stopPropagation(); open(); }}
+    className={`absolute overflow-hidden rounded-md px-1.5 py-[3px] text-left text-[11px] leading-4 hover:brightness-95 ${tone}`}>
+    <span className="block truncate"><span className="font-medium">{item.title}</span><span className="opacity-75"> · {sub}</span></span>
+  </button>;
+}
+
+export function CalendarView({ view, snapshot, entries, filter }: { view: CrewView; snapshot: AutomationsSnapshot; entries: Entry[]; filter: CrewChat | null }) {
+  const { timeZone, now } = snapshot;
+  const [mode, setMode] = useState<"day" | "week">("week");
+  const [anchor, setAnchor] = useState(now);
+  const [confirm, setConfirm] = useState<{ entry: Entry; at: number } | null>(null);
+  const [problem, setProblem] = useState("");
+  const scroller = useRef<HTMLDivElement>(null);
+  const days = useMemo(() => rangeDays(anchor, mode, timeZone), [anchor, mode, timeZone]);
+  const chats = useMemo(() => new Set(entries.map((entry) => chatKey(entry.chat))), [entries]);
+  const { items, bands } = useMemo(() => project(snapshot, entries, days, now, (chat) => !filter || sameChat(chat, filter) || chats.has(chatKey(chat))), [snapshot, entries, days, now, filter, chats]);
+  const byId = new Map(entries.map((entry) => [entry.id, entry]));
+  const today = startOfDay(now, timeZone);
+  useEffect(() => { scroller.current?.scrollTo({ top: Math.max(0, (wallClock(now, timeZone).hour - 2) * HOUR_PX) }); }, []);
+  const defaultChat = filter ?? view.selected ?? chatChoices(view.roster)[0]?.chat;
+
+  function openItem(item: CalendarItem) {
+    if (item.automationId && byId.has(item.automationId)) setPage({ panel: item.automationId });
+    else { view.select(item.chat); closePage(); }
+  }
+  function create(at: number, chat: CrewChat | undefined) {
+    setPage({ editing: { kind: "editor", id: null, preset: { chat, at, kind: "schedule" } } });
+  }
+  async function move(entry: Entry, at: number) {
+    setProblem(""); setConfirm(null);
+    const schedule = entry.schedule && retime(entry.schedule, at, entry.timeZone);
+    if (!schedule) return;
+    try { await act(() => api.save(entry.id, { schedule })); } catch (error) { setProblem(problemText(error)); }
+  }
+  function drop(event: DragEvent<HTMLDivElement>, day: number) {
+    event.preventDefault();
+    const at = timeAt(day, event.clientY - event.currentTarget.getBoundingClientRect().top, timeZone);
+    const chat = event.dataTransfer.getData(CHAT_TYPE);
+    if (chat) { create(at, JSON.parse(chat) as CrewChat); return; }
+    const moved = event.dataTransfer.getData(ITEM_TYPE);
+    const entry = moved ? byId.get((JSON.parse(moved) as { id: string }).id) : undefined;
+    if (!entry?.schedule) return;
+    if (entry.schedule.kind === "once") void move(entry, at);
+    else setConfirm({ entry, at });
+  }
+  const step = (by: number) => setAnchor(addDays(startOfDay(anchor, timeZone), by * (mode === "week" ? 7 : 1), timeZone) + 12 * 3_600_000);
+  const timeOf = (at: number) => new Intl.DateTimeFormat("en-US", { timeZone, hour: "numeric", minute: "2-digit" }).format(at);
+  const bots = view.roster.bots.filter((bot) => !bot.hidden);
+
+  return <div className="flex min-h-0 min-w-0 flex-1 flex-col">
+    <div className="flex flex-wrap items-center gap-2 border-b border-line px-5 py-2">
+      <button type="button" className="icon-button" aria-label={mode === "week" ? "Previous week" : "Previous day"} onClick={() => step(-1)}><ChevronLeft size={16} /></button>
+      <button type="button" className="icon-button" aria-label={mode === "week" ? "Next week" : "Next day"} onClick={() => step(1)}><ChevronRight size={16} /></button>
+      <h2 className="text-sm font-semibold" aria-live="polite">{rangeTitle(days, timeZone)}</h2>
+      <button type="button" className="button px-2! py-1!" onClick={() => setAnchor(now)}>Today</button>
+      {confirm && <p className="flex items-center gap-1 text-xs">Move every run of "{confirm.entry.name}" to {timeOf(confirm.at)}?
+        <LinkButton tone="accent" onClick={() => void move(confirm.entry, confirm.at)}>Move</LinkButton><LinkButton onClick={() => setConfirm(null)}>Cancel</LinkButton></p>}
+      {problem && <p role="alert" className="text-xs text-danger">{problem}</p>}
+      <span className="ml-auto" />
+      <Segmented label="Range" value={mode} options={[{ value: "day", label: "Day" }, { value: "week", label: "Week" }]} onChange={setMode} />
+    </div>
+    <div className="flex min-h-0 flex-1">
+      <aside className="flex w-56 shrink-0 flex-col gap-5 overflow-y-auto border-r border-line p-4 max-[1000px]:hidden" aria-label="Calendar tools">
+        <MiniMonth anchor={anchor} timeZone={timeZone} now={now} pick={setAnchor} />
+        <section aria-label="Drag a bot onto a time" className="flex flex-col gap-0.5">
+          <h3 className="mb-1 text-xs font-semibold text-muted">Drag onto a time</h3>
+          {[...bots.map((bot) => ({ chat: { kind: "bot" as const, id: bot.id }, avatar: <BotAvatar bot={bot} size={22} />, name: bot.name })),
+            ...view.roster.channels.map((channel) => ({ chat: { kind: "channel" as const, id: channel.id }, avatar: <ChannelAvatar size={22} />, name: channel.name }))]
+            .map(({ chat, avatar, name }) => <div key={chatKey(chat)} draggable role="button" tabIndex={0} aria-label={`Schedule ${name}`}
+              onDragStart={(event) => { event.dataTransfer.setData(CHAT_TYPE, JSON.stringify(chat)); event.dataTransfer.effectAllowed = "copy"; }}
+              onKeyDown={(event) => { if (event.key === "Enter") create(Math.ceil(now / 3_600_000) * 3_600_000, chat); }}
+              className="flex cursor-grab items-center gap-2 rounded-md px-1.5 py-1.5 text-xs hover:bg-hover">{avatar}<span className="truncate">{name}</span></div>)}
+        </section>
+      </aside>
+      <div className="flex min-w-0 flex-1 flex-col">
+        <div className="flex shrink-0 border-b border-line">
+          <span className="w-14 shrink-0 self-end pb-1 pr-2 text-right text-[10px] text-muted">{zoneLabel(timeZone, now)}</span>
+          {days.map((day) => {
+            const isToday = day === today;
+            return <div key={day} className="flex min-w-0 flex-1 flex-col items-center border-l border-line py-1.5">
+              <span className={`text-[10px] font-medium uppercase tracking-wide ${isToday ? "text-accent" : "text-muted"}`}>{new Intl.DateTimeFormat("en-US", { timeZone, weekday: "short" }).format(day)}</span>
+              <span className={`grid size-7 place-items-center rounded-full text-sm ${isToday ? "bg-accent text-on-accent" : ""}`}>{wallClock(day, timeZone).day}</span>
+            </div>;
+          })}
+        </div>
+        {bands.length > 0 && <div className="flex shrink-0 border-b border-line">
+          <span className="w-14 shrink-0" />
+          {days.map((day) => <div key={day} className="flex min-w-0 flex-1 flex-col gap-0.5 border-l border-line p-0.5">
+            {bands.filter((band) => band.day === day).map((band) => <button key={band.key} type="button" title={band.title} onClick={() => setPage({ panel: band.automationId })}
+              className={`truncate rounded-md px-1.5 py-0.5 text-left text-[11px] ${band.paused ? "bg-surface-subtle text-muted" : "bg-accent-soft"}`}>{band.title}</button>)}
+          </div>)}
+        </div>}
+        <div ref={scroller} className="relative min-h-0 flex-1 overflow-y-auto">
+          <div className="flex" style={{ height: 24 * HOUR_PX }}>
+            <div className="relative w-14 shrink-0">{Array.from({ length: 23 }, (_, index) => <span key={index} style={{ top: (index + 1) * HOUR_PX - 7 }} className="absolute right-2 text-[10px] text-muted">{hourLabel(index + 1)}</span>)}</div>
+            {days.map((day) => <div key={day} role="presentation" className="relative min-w-0 flex-1 border-l border-line"
+              onDragOver={(event) => { event.preventDefault(); }} onDrop={(event) => drop(event, day)}
+              onClick={(event) => create(timeAt(day, event.clientY - event.currentTarget.getBoundingClientRect().top, timeZone), defaultChat)}>
+              {Array.from({ length: 24 }, (_, hour) => <div key={hour} style={{ top: hour * HOUR_PX }} className="pointer-events-none absolute inset-x-0 border-t border-line" />)}
+              {layoutDay(items.filter((item) => item.at >= day && item.at < addDays(day, 1, timeZone)), day).map(({ item, top, height, lane, lanes }) =>
+                <Block key={item.key} item={item} entry={item.automationId ? byId.get(item.automationId) : undefined} timeZone={timeZone} open={() => openItem(item)}
+                  style={{ top, height: height - 2, left: `calc(${(lane / lanes) * 100}% + 2px)`, width: `calc(${100 / lanes}% - 4px)` }} />)}
+              {day === today && <div aria-hidden="true" className="pointer-events-none absolute inset-x-0 z-[1] h-px bg-danger" style={{ top: ((now - day) / 3_600_000) * HOUR_PX }} />}
+            </div>)}
+          </div>
+        </div>
+      </div>
+    </div>
+    <p className="sr-only">{entries.filter((entry) => entry.schedule).map((entry) => `${entry.name}: ${describeSchedule(entry.schedule!, entry.timeZone)}, ${chatName(view.roster, entry.chat)}`).join(". ")}</p>
+  </div>;
+}

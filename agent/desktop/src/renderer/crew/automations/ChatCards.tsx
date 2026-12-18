@@ -1,0 +1,108 @@
+/** Transcript cards: the trigger card, the deleted card, check-back and wait lines, and the routine run strip. */
+import { useState } from "react";
+import { Zap } from "lucide-react";
+import type { RunEvent, Turn } from "../../../shared.js";
+import type { ToolView } from "../../events.js";
+import { formatInstant } from "../../../main/crew/automations/schedule.js";
+import type { CrewView } from "../slots/types.js";
+import { causeWord, parseResult, problemText, sentence, statusOf, triggerAction, type CardAction } from "./logic.js";
+import { act, api, openPage, useAutomations, useRunCards } from "./store.js";
+import { LinkButton, useCopied } from "./ui.js";
+
+/** Card actions apply once: a card remembers what it already undid, across re-renders and chat switches. */
+const settled = new Map<string, string>();
+function useSettled(key: string): [string | undefined, (value: string) => void] {
+  const [value, setValue] = useState(settled.get(key));
+  return [value, (next) => { settled.set(key, next); setValue(next); }];
+}
+
+const heading: Record<CardAction, string> = { created: "Set up", updated: "Updated", paused: "Paused", resumed: "Resumed", ran: "Ran now" };
+const strip = "my-2 flex flex-wrap items-center gap-x-2 gap-y-1 rounded-[10px] bg-surface-subtle px-4 py-2.5 text-xs";
+
+export function TriggerCard({ tool, toolId, turn, view }: { tool: ToolView; toolId: string; turn: Turn; view: CrewView }) {
+  const { snapshot } = useAutomations();
+  const [done, setDone] = useSettled(`${turn.id}:${toolId}`);
+  const [problem, setProblem] = useState("");
+  const [copied, copy] = useCopied();
+  if (!tool.done) return <section className={strip} aria-label="Automation"><Zap size={13} className="text-muted" />Setting up...</section>;
+  if (tool.error) return <section className={strip} aria-label="Automation"><Zap size={13} className="text-muted" /><span className="text-danger">{tool.output.split("\n")[0]}</span></section>;
+  const result = parseResult(tool.output);
+  const action = triggerAction(tool.output, tool.args);
+  const entry = snapshot?.automations.find((item) => item.id === result.automationId);
+  const run = (work: () => Promise<unknown>, after: string) => { setProblem(""); void work().then(() => setDone(after), (error) => setProblem(problemText(error))); };
+  const title = entry && snapshot ? sentence(entry, view.roster, snapshot.timeZone) : typeof tool.args.name === "string" ? tool.args.name : "an automation";
+  const status = entry && snapshot ? (statusOf(entry) === "needs" ? `Needs you: ${entry.needs!.detail}` : !entry.enabled ? "Paused"
+    : entry.nextAt ? `Next: ${formatInstant(entry.nextAt, snapshot.timeZone, snapshot.now)}`
+    : entry.lastRun ? `Last ran ${formatInstant(entry.lastRun.startedAt ?? entry.lastRun.dueAt, snapshot.timeZone, snapshot.now)}` : "Hasn't run yet") : null;
+  const address = entry?.webhook && snapshot?.webhookBase ? `${snapshot.webhookBase}/hooks/${entry.webhook.token}` : null;
+  const canUndo = action === "created" ? !!entry : !!result.undoToken;
+  return <section className={strip} aria-label={`${heading[action]}: ${title}`}>
+    <Zap size={13} className="shrink-0 text-accent" aria-hidden="true" />
+    <strong className="min-w-0 flex-1 basis-[60%] font-medium">{heading[action]}: {title}</strong>
+    <span className="flex w-full items-center gap-1 pl-5">
+      <span className="mr-auto text-muted">{done ?? (!snapshot ? "" : entry ? status : "Deleted")}</span>
+      {entry && !done && <>
+        <LinkButton onClick={() => run(() => act(() => api.setEnabled(entry.id, !entry.enabled)), entry.enabled ? "Paused" : "Resumed")}>{entry.enabled ? "Pause" : "Resume"}</LinkButton>
+        <LinkButton onClick={() => openPage({ panel: entry.id, editing: { kind: "editor", id: entry.id } })}>Edit</LinkButton>
+        {address && <LinkButton onClick={() => void copy("address", address).catch(() => setProblem("Could not copy."))}>{copied ? "Copied" : "Copy address"}</LinkButton>}
+      </>}
+      {canUndo && !done && <LinkButton tone="accent" onClick={() => run(() => action === "created" ? act(() => api.remove(entry!.id)) : act(() => api.undo(result.undoToken!)), "Undone")}>Undo</LinkButton>}
+    </span>
+    {problem && <p role="alert" className="w-full pl-5 text-danger">{problem}</p>}
+  </section>;
+}
+
+export function DeletedCard({ tool, toolId, turn }: { tool: ToolView; toolId: string; turn: Turn }) {
+  const { snapshot } = useAutomations();
+  const [done, setDone] = useSettled(`${turn.id}:${toolId}`);
+  const [problem, setProblem] = useState("");
+  if (!tool.done || tool.error) return null;
+  const result = parseResult(tool.output);
+  const name = snapshot?.runs.find((run) => run.automationId === result.automationId)?.name ?? (typeof tool.args.name === "string" ? tool.args.name : "an automation");
+  const back = !!snapshot?.automations.some((entry) => entry.id === result.automationId);
+  return <section className={strip} aria-label={`Deleted ${name}`}>
+    <Zap size={13} className="shrink-0 text-muted" aria-hidden="true" />
+    <span className="mr-auto">{back || done ? `Restored ${name}` : `Deleted ${name}`}</span>
+    {result.undoToken && !back && !done && <LinkButton tone="accent" onClick={() => void act(() => api.undo(result.undoToken!)).then(() => setDone("restored"), (error) => setProblem(problemText(error)))}>Undo</LinkButton>}
+    {problem && <p role="alert" className="w-full text-danger">{problem}</p>}
+  </section>;
+}
+
+/** C-218: one quiet line for a check-back or a wait, with Cancel while it is pending. */
+export function WaitLine({ tool, toolId, turn, kind }: { tool: ToolView; toolId: string; turn: Turn; kind: "check-back" | "wait" }) {
+  const { snapshot } = useAutomations();
+  const [done, setDone] = useSettled(`${turn.id}:${toolId}`);
+  const [problem, setProblem] = useState("");
+  if (!tool.done || tool.error) return null;
+  const { waitId } = parseResult(tool.output);
+  const wait = snapshot?.waits.find((entry) => entry.id === waitId);
+  const zone = snapshot?.timeZone ?? Intl.DateTimeFormat().resolvedOptions().timeZone;
+  const now = snapshot?.now ?? Date.now();
+  let text: string;
+  if (wait) {
+    const at = wait.condition.kind === "time" ? wait.condition.at : wait.endsAt;
+    text = kind === "check-back" ? `Will check back ${formatInstant(at, zone, now)}` : `Waiting until ${wait.label} · ends ${formatInstant(wait.endsAt, zone, now)}`;
+  } else text = done === "cancelled" ? "Cancelled" : !snapshot ? "" : kind === "check-back" ? "Checked back" : "Done waiting";
+  return <p className="my-1 flex items-center gap-2 text-xs text-muted" aria-label={kind === "check-back" ? "Check back" : "Wait"}>
+    <span>{text}</span>
+    {wait && !done && <LinkButton onClick={() => void act(() => api.cancelWait(wait.id)).then(() => setDone("cancelled"), (error) => setProblem(problemText(error)))}>Cancel</LinkButton>}
+    {problem && <span role="alert" className="text-danger">{problem}</span>}
+  </p>;
+}
+
+/** C-220: above a run an automation started, which automation and why. */
+export function RunStrip({ turn }: { event: RunEvent; turn: Turn }) {
+  const { snapshot } = useAutomations();
+  const visible = useRunCards();
+  const run = snapshot?.runs.find((entry) => entry.runId === turn.id);
+  if (!run || !snapshot || !visible) return null;
+  const exists = snapshot.automations.some((entry) => entry.id === run.automationId);
+  const by = run.cause === "manual" ? "you" : causeWord[run.cause];
+  return <section className="mb-2 flex flex-wrap items-center gap-x-1.5 text-xs text-muted" aria-label="Automation run">
+    <Zap size={12} aria-hidden="true" /><span className="font-medium text-ink-soft">{run.name}</span>
+    <span>· ran by {by} · {formatInstant(run.startedAt ?? run.dueAt, snapshot.timeZone, snapshot.now)}</span>
+    {run.cause === "late" && <span>· late, was due {formatInstant(run.dueAt, snapshot.timeZone, snapshot.now)}</span>}
+    {run.status !== "running" && run.status !== "done" && <span className={run.status === "failed" ? "text-danger" : ""}>· {run.detail ?? run.status}</span>}
+    {exists && <LinkButton tone="accent" onClick={() => openPage({ panel: run.automationId })}>Open</LinkButton>}
+  </section>;
+}

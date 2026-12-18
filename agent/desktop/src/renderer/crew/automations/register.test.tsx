@@ -1,0 +1,35 @@
+import { renderToStaticMarkup } from "react-dom/server";
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import type { CrewBot, DesktopState, Turn } from "../../../shared.js";
+import type { CrewView } from "../slots/types.js";
+
+const bot: CrewBot = { id: "b", name: "Scout", role: "", personality: "", model: "m", color: "green", avatar: { kind: "initial" }, pinned: false, hidden: false,
+  unread: false, conversationId: "c", createdAt: 0, extensions: {} };
+const view = { roster: { bots: [bot], channels: [] }, state: {} as DesktopState, selected: { kind: "bot", id: "b" }, bot, conversationId: "c", turns: [], reviews: [],
+  activity: () => ({ working: false, queued: false, awaitingApproval: false, unread: false }), select: vi.fn(), refresh: vi.fn(), report: vi.fn(), insert: vi.fn() } satisfies CrewView;
+
+beforeEach(() => { vi.stubGlobal("window", { desktop: { crew: { invoke: vi.fn(async () => new Promise(() => {})) }, onEvent: () => () => {} } }); });
+afterEach(() => { vi.unstubAllGlobals(); });
+
+it("registers every entry point once and draws the cards it owns", async () => {
+  await import("../features/automations.js");
+  const { sidebarSections } = await import("../slots/sidebar.js");
+  const { overlays } = await import("../slots/overlays.js");
+  const { chatMenuItems } = await import("../slots/chat-menu.js");
+  const { profileTabs } = await import("../slots/profile-tabs.js");
+  const { messageRenderers } = await import("../slots/messages.js");
+  const { headerActions } = await import("../slots/header.js");
+  for (const slot of [sidebarSections, overlays, chatMenuItems, profileTabs, headerActions]) expect(slot.entries().some((entry) => entry.id === "automations")).toBe(true);
+  expect(chatMenuItems.entries().find((entry) => entry.id === "automations")?.appliesTo).toEqual(["bot", "channel"]);
+  const tools = messageRenderers.entries().flatMap((entry) => "tool" in entry ? [entry.tool] : []);
+  expect(tools).toEqual(expect.arrayContaining(["trigger", "delete_trigger", "check_back", "wait_until"]));
+  expect(tools).not.toContain("trigger_info");
+  expect(tools).not.toContain("list_waits");
+
+  const sidebar = renderToStaticMarkup(<>{sidebarSections.entries().find((entry) => entry.id === "automations")!.render(view)}</>);
+  expect(sidebar).toContain('aria-label="Automations"');
+  const trigger = messageRenderers.entries().find((entry) => "tool" in entry && entry.tool === "trigger")!;
+  const turn: Turn = { id: "run", index: 0, events: [] };
+  const running = "tool" in trigger ? renderToStaticMarkup(<>{trigger.render({ tool: { name: "trigger", args: {}, output: "", done: false, error: false }, toolId: "t", turn, running: true, view })}</>) : "";
+  expect(running).toContain("Setting up...");
+});
