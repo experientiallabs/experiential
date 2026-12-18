@@ -313,10 +313,10 @@ def _assert_core_requirements(metadata: str) -> None:
 
 
 def test_core_dependency_markers_preserve_sdk_python_312() -> None:
-    """Gate Capture's TLS dependencies without silently narrowing SDK compatibility."""
+    """Gate Capture's TLS dependencies and the tested Python compatibility range."""
     path = Path(__file__).resolve().parents[2] / "pyproject.toml"
     project = tomllib.loads(path.read_text(encoding="utf-8"))["project"]
-    assert project["requires-python"] == ">=3.12"
+    assert project["requires-python"] == ">=3.12,<3.15"
     metadata = "\n".join(f"Requires-Dist: {requirement}" for requirement in project["dependencies"])
     _assert_core_requirements(metadata)
     _assert_core_requirements(metadata + "\n\nRequires-Dist: anthropic>=1.2")
