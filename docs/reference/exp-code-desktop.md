@@ -247,6 +247,28 @@ another folder. Sign-in, credentials, connectors, skills, tool approvals and the
   edit files without asking, or use every local tool without asking; tools of connected accounts always
   ask. Its command allowlist lets exact shell commands run without asking. A lead's level covers the
   teammates it hands work to, since their work runs inside its run.
+- **Password managers.** A secret can come from 1Password (`op://vault/item/field`) or Bitwarden (an
+  item and field) through their own command-line tools, `op` and `bw`, found only in fixed folders and
+  used only when they answer `--version`. The value is read when a bot's command needs it and is never
+  saved; Bitwarden is unlocked from Settings for 30 minutes at a time and the session stays in memory.
+- **Updates.** **Settings → Updates** checks the app's GitHub releases (`exp-code-desktop-v*` tags of
+  experientiallabs/experiential) and nothing else, downloads the installer for this computer, checks it
+  against the release's `.sha256` file (a mismatch deletes it), then installs: an AppImage is replaced
+  and restarted, a `.deb` opens in the system installer, a `.dmg` opens for you to drag the app. It can
+  check automatically and install an AppImage when the computer is idle and no bot works. What's new
+  shows the release notes once after an update.
+- **Activity.** **Settings → Insights** shows credits per day, by bot and by model over 30 days; a run in
+  Spending opens its trace, a timeline of model responses, tools and each teammate's work. A credit or
+  plan limit shows as a card in the chat; the header shows the chat's credits and the message box a ring
+  for the day's plan usage. A notice appears when the disk holding Crew's data is nearly full.
+- **Inbox, tour and shortcuts.** The bell in the header (or Cmd/Ctrl+Shift+Y) opens recent notifications;
+  a chat opened with replies you have not seen shows a **New** line above the first. A short tour shows
+  Crew's parts once (Settings → Help replays it; Cmd/Ctrl+/ lists the shortcuts). The Crew menu has New
+  bot (Cmd/Ctrl+N), New channel, Go to chat 1 to 9, previous and next chat, and Find in conversation
+  (Cmd/Ctrl+F); a global shortcut (Control+Option+C, or Ctrl+Alt+C on Linux) brings Crew forward.
+- **Appearance.** **Settings → Appearance** has color themes, an imported theme file (color tokens only,
+  checked strictly), the bot's color for your messages, showing tool steps, chat width, interface font,
+  text size and spell checking. The window reopens where it was; right-click offers spelling fixes.
 - **Settings search and Advanced mode.** The search box above the sections finds sections and the rows in
   them and scrolls to the row. Turning **Advanced mode** off (per computer) hides technical sections such as
   Diagnostics; search still finds them, marked Advanced.

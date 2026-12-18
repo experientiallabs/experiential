@@ -1,4 +1,4 @@
-import { useId, useState } from "react";
+import { useEffect, useId, useState } from "react";
 import type { AppearancePrefs, AppearanceStatus } from "../../../../main/crew-features/appearance/index.js";
 import type { ChatWidth, TextSize, ThemeId } from "../../../../main/crew-features/appearance/prefs.js";
 import { SettingsGroup, SettingsRow } from "../../../components/SettingsSections.js";
@@ -11,9 +11,12 @@ import { acceleratorOf, formatAccelerator } from "./keys.js";
 /** A row of mutually exclusive choices, the same control as General's System/Light/Dark. */
 function Segment<T extends string>({ label, value, options, onChange }: { label: string; value: T; options: ReadonlyArray<{ value: T; label: string }>; onChange: (value: T) => void }) {
   const name = useId();
+  // The choice shows at once; the saved value replaces it when the host answers.
+  const [shown, setShown] = useState(value);
+  useEffect(() => setShown(value), [value]);
   return <div className="appearance-options crew-appearance-segment" role="radiogroup" aria-label={label}>
     {options.map((option) => <label key={option.value} className="appearance-choice">
-      <input type="radio" name={name} value={option.value} checked={value === option.value} onChange={() => onChange(option.value)} />
+      <input type="radio" name={name} value={option.value} checked={shown === option.value} onChange={() => { setShown(option.value); onChange(option.value); }} />
       <span>{option.label}</span>
     </label>)}
   </div>;

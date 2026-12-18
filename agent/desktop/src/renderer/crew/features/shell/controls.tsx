@@ -1,4 +1,4 @@
-import { useId, useState, type ReactNode } from "react";
+import { useEffect, useId, useState, type ReactNode } from "react";
 import { SettingsRow } from "../../../components/SettingsSections.js";
 import type { CapPeriod, SpendCap } from "../../../../main/crew-features/shell/settings.js";
 import { useT } from "../../locales/use-locale.js";
@@ -8,8 +8,11 @@ export function SwitchRow({ title, description, checked, disabled, onChange }: {
   title: string; description?: ReactNode; checked: boolean; disabled?: boolean; onChange: (value: boolean) => void;
 }) {
   const id = useId();
+  // The switch moves at once; the saved value replaces it when the host answers.
+  const [shown, setShown] = useState(checked);
+  useEffect(() => setShown(checked), [checked]);
   return <SettingsRow title={<label htmlFor={id}>{title}</label>} description={description}>
-    <input id={id} type="checkbox" role="switch" className="browser-access-switch" checked={checked} disabled={disabled} onChange={(event) => onChange(event.target.checked)} />
+    <input id={id} type="checkbox" role="switch" className="browser-access-switch" checked={shown} disabled={disabled} onChange={(event) => { setShown(event.target.checked); onChange(event.target.checked); }} />
   </SettingsRow>;
 }
 
