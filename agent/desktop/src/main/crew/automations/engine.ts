@@ -34,6 +34,12 @@ export interface EngineHost {
    * or null. A run due then is recorded as skipped instead of waiting silently behind the hold.
    */
   hold?(chat: CrewChat): RunHold | null;
+  /**
+   * A-1124: a send the run scheduler kept waiting because of a spend cap or a pause (its queue
+   * reason `cap` or `paused`). Withdraws that waiting message and says why, or null when the
+   * message is not held for one of those (busy or at its thread limit: it starts later).
+   */
+  withdrawHeld?(conversationId: string, prompt: string): Promise<RunHold | null>;
 }
 
 /** How a run the engine watched ended, for whoever queued it. */
@@ -355,6 +361,18 @@ export class AutomationEngine {
       const runId = conversation.runs.at(-1);
       // A send the run scheduler queued returns the conversation as it was: the run is claimed when it starts (runStarted).
       if (runId && runId !== before && !run.runId) this.adopt(conversationId, runId);
+      else if (automation && !onEnd && this.launching.get(conversationId) === watched) {
+        // Queued behind a cap or a pause the fire-time check did not see (a channel member over its cap): skipped, never run late.
+        const held = await this.host.withdrawHeld?.(conversationId, prompt);
+        if (held && this.launching.get(conversationId) === watched) {
+          this.launching.delete(conversationId);
+          run.status = "skipped"; run.endedAt = this.host.now(); run.hold = held;
+          run.detail = sentenceOf(holdText(held, run.chat.kind, automation.timeZone, this.host.now()));
+          delete run.startedAt;
+          this.drain(conversationId);
+          return;
+        }
+      }
       const minutes = Math.min(automation?.timeoutMinutes ?? 60, budget?.maxMinutes ?? Infinity, UNATTENDED_LIMITS.maxMinutes);
       watched.timer = setTimeout(() => this.limit(watched, outOfTime(minutes)), minutes * 60_000);
       watched.timer.unref?.();
