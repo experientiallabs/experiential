@@ -23,6 +23,10 @@ Preload, `shared.ts`, `CrewApp.tsx` and the runner never change per feature.
 | `migrateExtension(value, kind)` | Rewrites the feature's data on each bot and channel at startup. |
 | `onReady`, `onRunStart`, `onRunEnd`, `onRemoved`, `onConversationDeleted` | Lifecycle hooks. Errors are shown, never fatal. |
 
+`ctx.app` (`CrewAppServices`): `search(query, { limit, conversationId })` over every conversation's
+message text, `renameConversation`, `setMainThread`, `newThread`, `waitForRun` (the next end of a
+conversation's run and its final answer), `models()` and `postInbox` (an item in the user's inbox).
+
 `ctx` (`CrewFeatureContext`): `readJson(file, fallback)`, `writeJson(file, value)` (files named
 like `items.json`, written atomically and owner-only), `roster()`, `chatFor(conversationId)`,
 `setExtension(chat, value)` (saves `extensions[<id>]` on a bot or channel), `emit(name, payload)`
