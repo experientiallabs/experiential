@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, type DragEvent } from "react";
 import { ChevronDown, ChevronRight, X } from "lucide-react";
 import type { Department } from "../../../../crew-departments.js";
+import { Select } from "../../../ui/index.js";
 import { useT } from "../../locales/use-locale.js";
 import { useDepartments } from "../departments/store.js";
 import type { FinderFolder, Snapshot } from "./api.js";
@@ -66,12 +67,12 @@ export function FinderDepartments({ snapshot, folders, location, go, grantSkills
           onClick={() => toggle(department.id)} onDragOver={(event) => dragOver(event, department)}
           onDragLeave={() => { stopSpring(); setOver(null); }} onDrop={(event) => drop(event, department)}>
           {expanded ? <ChevronDown size={12} aria-hidden="true" /> : <ChevronRight size={12} aria-hidden="true" />}
-          <span className="truncate">{department.name}</span><span className="skill-finder-place-count">{counts[department.id] ?? 0}</span>
+          <span className="truncate">{department.name}</span>{(counts[department.id] ?? 0) > 0 && <span className="skill-finder-place-count">{counts[department.id]}</span>}
         </button>
         {expanded && (bots.length ? bots.map((folder) => <button key={folder.location} type="button" className="skill-finder-place skill-finder-member" draggable
           aria-current={location === folder.location ? "page" : undefined} onClick={() => go(folder.location)}
           onDragStart={(event) => { event.dataTransfer.setData(BOT_DRAG, folder.botId!); event.dataTransfer.effectAllowed = "move"; }}>
-          <span className="truncate">{folder.label}</span><span className="skill-finder-place-count">{folder.count}</span>
+          <span className="truncate">{folder.label}</span>{folder.count > 0 && <span className="skill-finder-place-count">{folder.count}</span>}
         </button>) : <p className="skill-finder-member-empty">{t("depts.finder.noBots")}</p>)}
       </div>;
     })}
@@ -92,9 +93,7 @@ export function DepartmentsPicker({ name, grants, setGrant }: { name: string; gr
       {chosen.map((department) => <span key={department.id} className="skill-finder-chip">{department.name}
         <button type="button" aria-label={t("depts.picker.remove", { department: department.name })} onClick={() => setGrant(department.id, false)}><X size={11} /></button></span>)}
     </div>}
-    {rest.length > 0 && <select className="skills-select mt-2" aria-label={t("depts.picker.add")} value="" onChange={(event) => { if (event.target.value) setGrant(event.target.value, true); }}>
-      <option value="">{t("depts.picker.add")}</option>
-      {rest.map((department) => <option key={department.id} value={department.id}>{department.name}</option>)}
-    </select>}
+    {rest.length > 0 && <Select className="mt-2" label={t("depts.picker.add")} value={null} placeholder={t("depts.picker.add")} onChange={(id) => setGrant(id, true)}
+      options={rest.map((department) => ({ value: department.id, label: department.name }))} />}
   </section>;
 }

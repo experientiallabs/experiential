@@ -10,6 +10,8 @@ import { MemoryJournal } from "./MemoryJournal.js";
 import { InstructionHistory, UpkeepSection } from "./MemoryUpkeep.js";
 import { WaitingProposals } from "./Proposals.js";
 import { useT } from "../../locales/use-locale.js";
+import { Button, Switch } from "../../../ui/index.js";
+import { NoteText } from "./NoteText.js";
 
 type Open = { path: string; title: string; readOnly?: boolean; placeholder: string };
 const NOTES_SHOWN = 8;
@@ -91,7 +93,7 @@ export function BotMemoryTab({ bot }: { bot: CrewBot }) {
     <section aria-label={t("knowledge.memory.setting")} className="memory-setting">
       <label className="flex cursor-pointer items-center justify-between gap-3">
         <span className="text-[13px] font-medium">{t("knowledge.memory.letUse", { bot: bot.name })}</span>
-        <input type="checkbox" role="switch" className="browser-access-switch" checked={data.enabled} disabled={busy}
+        <Switch checked={data.enabled} disabled={busy}
           title={busy ? t("knowledge.memory.stopFirst") : undefined}
           onChange={(event) => { const on = event.target.checked; setData({ ...data, enabled: on }); void act(() => memoryApi.setEnabled(bot.id, on)); }} />
       </label>
@@ -103,12 +105,12 @@ export function BotMemoryTab({ bot }: { bot: CrewBot }) {
       <h3>{t("knowledge.memory.remembers")}</h3>
       <form onSubmit={add} className="memory-add">
         <input className="memory-input" value={note} onChange={(event) => setNote(event.target.value)} placeholder={t("knowledge.memory.somethingToRemember")} aria-label={t("knowledge.memory.newNote")} maxLength={1000} />
-        <button type="submit" className="button memory-small" disabled={!note.trim()}>{t("knowledge.add")}</button>
+        <Button type="submit" size="sm" disabled={!note.trim()}>{t("knowledge.add")}</Button>
       </form>
       {data.entries.length ? <ul className="memory-notes" aria-label={t("knowledge.memory.notes")}>
         {notes.map((entry) => <li key={entry.line} className="memory-note">
           <div className="min-w-0 flex-1">
-            <p className="memory-note-text">{entry.text.replace(/ \(noticed\)$/, "")}</p>
+            <NoteText text={entry.text.replace(/ \(noticed\)$/, "")} />
             <p className="memory-meta">{[dayLabel(entry.date), entry.until ? t("knowledge.memory.until", { date: dayLabel(entry.until) }) : "", entry.text.endsWith(" (noticed)") ? t("knowledge.memory.noticedInChat") : "", entry.by === "you" ? t("memory.addedByYou") : ""].filter(Boolean).join(" · ")}</p>
           </div>
           <button type="button" className="memory-icon" aria-label={t("knowledge.memory.forgetEntry", { text: entry.text })} title={t("knowledge.memory.forget")} onClick={() => void act(() => memoryApi.forget(owner, "MEMORY.md", entry.line))}><X size={13} /></button>
@@ -139,7 +141,7 @@ export function BotMemoryTab({ bot }: { bot: CrewBot }) {
       </div>
       <form onSubmit={newTopic} className="memory-add">
         <input className="memory-input" value={topic} onChange={(event) => setTopic(event.target.value)} placeholder={t("knowledge.memory.newTopic")} aria-label={t("knowledge.memory.newTopicName")} maxLength={60} />
-        <button type="submit" className="button memory-small" disabled={!topic.trim()}>{t("knowledge.add")}</button>
+        <Button type="submit" size="sm" disabled={!topic.trim()}>{t("knowledge.add")}</Button>
       </form>
     </section>
 

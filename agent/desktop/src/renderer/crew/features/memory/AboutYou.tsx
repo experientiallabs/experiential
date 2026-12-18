@@ -5,6 +5,7 @@ import { dayLabel, memoryApi, problemOf, useMemoryChanged, type MemoryOwner } fr
 import { MemoryEditor } from "./MemoryEditor.js";
 import { WaitingProposals } from "./Proposals.js";
 import { useT } from "../../locales/use-locale.js";
+import { NoteText } from "./NoteText.js";
 
 const PERSON: MemoryOwner = { kind: "person" };
 
@@ -23,7 +24,7 @@ export function AboutYou() {
       {data?.learned.length ? <ul className="memory-notes">
         {data.learned.map((entry) => <li key={entry.line} className="memory-note">
           <div className="min-w-0 flex-1">
-            <p className="memory-note-text">{entry.text}</p>
+            <NoteText text={entry.text} />
             <p className="memory-meta">{dayLabel(entry.date)} · {t("knowledge.memory.from", { name: entry.by ?? "" })}</p>
           </div>
           <button type="button" className="memory-icon" aria-label={t("knowledge.memory.removeEntry", { text: entry.text })} title={t("common.remove")}

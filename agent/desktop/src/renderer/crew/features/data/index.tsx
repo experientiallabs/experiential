@@ -12,6 +12,8 @@ import { crewFeature } from "../../view.js";
 import { DataChart } from "./DataChart.js";
 import { DataTable } from "./DataTable.js";
 import { t, useT } from "../../locales/use-locale.js";
+import { Button, EmptyState } from "../../../ui/index.js";
+import { ChevronLeft } from "lucide-react";
 
 const api = crewFeature<DataApi>("data");
 const message = (error: unknown) => (error instanceof Error ? error.message : String(error)).replace(/^Error invoking remote method '[^']+': (Error: )?/, "");
@@ -59,12 +61,12 @@ export function DataTab({ chat }: { chat: CrewChat }) {
   const current = tables.find((table) => table.name === open);
   return <div className="data-tab" aria-label={t("sharing.data.tab")}>
     {problem && <p role="alert" className="data-problem">{problem}</p>}
-    {!tables.length && <p className="data-meta">{t("sharing.data.none")}</p>}
+    {!tables.length && <EmptyState>{t("sharing.data.none")}</EmptyState>}
     {current ? <div className="data-tab-open">
       <div className="data-tab-bar">
-        <button type="button" className="button" onClick={() => setOpen(null)}>{t("sharing.data.all")}</button>
+        <Button size="sm" variant="ghost" className="data-back" icon={<ChevronLeft size={14} />} onClick={() => setOpen(null)}>{t("sharing.data.all")}</Button>
         <span className="ml-auto" />
-        <button type="button" className="button" onClick={() => void api.remove(chat, current.name).then((removed) => { if (removed) { setOpen(null); load(); } }, (error) => setProblem(message(error)))}>{t("sharing.delete")}</button>
+        <Button size="sm" variant="ghost" className="data-delete" onClick={() => void api.remove(chat, current.name).then((removed) => { if (removed) { setOpen(null); load(); } }, (error) => setProblem(message(error)))}>{t("sharing.delete")}</Button>
       </div>
       <p className="data-tab-name"><strong>{current.name}</strong><span className="data-meta">{[kindText(current.kind), current.rows === null ? null : t("sharing.data.rows", { count: current.rows })].filter(Boolean).join(" · ")}</span></p>
       {preview ? <DataTable columns={preview.columns} rows={preview.rows} label={t("sharing.data.preview", { name: current.name })} /> : <p className="data-meta">{t("sharing.data.loading")}</p>}

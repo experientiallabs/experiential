@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { readResult } from "./MemoryCard.js";
-import { fileLabel, journalText } from "./MemoryJournal.js";
+import { fileLabel, groupJournal, journalText } from "./MemoryJournal.js";
 
 describe("memory renderer text", () => {
   it("reads a memory_update result into the card's label, fact and change", () => {
@@ -17,5 +17,12 @@ describe("memory renderer text", () => {
     expect(journalText(row)).toBe("Nova added 2 lines to MEMORY.md");
     expect(journalText({ ...row, added: 1, removed: 1 })).toBe("Nova rewrote 1 line in MEMORY.md");
     expect(journalText({ ...row, change: "deleted", path: "topics/x.md" })).toBe("Nova deleted topic x");
+  });
+
+  it("folds consecutive same-kind changes into one journal line", () => {
+    const row = { id: "1", at: "", who: "You", source: "panel" as const, path: "MEMORY.md", added: 1, removed: 0, undoable: true, change: "edited" as const, addedLines: ["a"], removedLines: [] };
+    const groups = groupJournal([row, { ...row, id: "2", addedLines: ["b"] }, { ...row, id: "3", addedLines: ["c"] }, { ...row, id: "4", added: 0, removed: 1, addedLines: [], removedLines: ["x"] }]);
+    expect(groups.map((group) => group.ids)).toEqual([["1", "2", "3"], ["4"]]);
+    expect(journalText(groups[0]!.row)).toBe("You added 3 lines to MEMORY.md");
   });
 });
