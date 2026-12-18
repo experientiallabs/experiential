@@ -3,6 +3,7 @@ import { board } from "./board.js";
 import { memory } from "./memory.js";
 import { meetings } from "./meetings.js";
 import { files } from "./files.js";
+import { data } from "./data.js";
 import type { CrewFeature } from "./types.js";
 
 /**
@@ -16,4 +17,5 @@ export const crewFeatures: readonly CrewFeature[] = [
   memory,
   meetings,
   files,
+  data,
 ];
