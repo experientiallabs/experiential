@@ -137,13 +137,13 @@ function OnboardingDialog({ view, suggestedName, loginSupported, done }: { view:
         </>}
         {problem && <p role="alert" className="connector-problem">{problem}</p>}
       </div>
-      <footer>
+      {/* The import step has its own Skip and "Bring them in"; Continue follows once something came in. */}
+      {(step !== "import" || imported) && <footer>
         {index > 0 && !created && <button type="button" className="button" onClick={() => setStep(steps[index - 1]!)}>{t("common.back")}</button>}
-        {/* The import step has its own Skip and "Bring them in"; Continue follows once something came in. */}
-        {(step !== "import" || imported) && <button type="submit" className="button primary" disabled={busy || (step === "bot" && !defaultModel)}>
+        <button type="submit" className="button primary" disabled={busy || (step === "bot" && !defaultModel)}>
           {step === "permissions" ? t("onboarding.finish") : step === "bot" ? (mode === "crew" ? t("onboarding.createCrew") : t("onboarding.createBot")) : t("common.continue")}
-        </button>}
-      </footer>
+        </button>
+      </footer>}
     </form>
   </dialog>;
 }
