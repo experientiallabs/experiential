@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState, type KeyboardEvent, type MouseEvent, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { Check, ChevronRight } from "lucide-react";
-import { rectOf, useFloatingPosition, type Align, type Anchor, type Side } from "./position.js";
+import { floatingHost, rectOf, useFloatingPosition, type Align, type Anchor, type Side } from "./position.js";
 
 /** One row of a menu. Items run, headings label a section, separators split groups, `submenu` flies out to the right. */
 export interface MenuItem {
@@ -42,6 +42,7 @@ export function Menu({ entries, anchor, label, close, side = "below", align = "s
   parentClose?(): void;
 }) {
   const list = useRef<HTMLDivElement>(null);
+  const [host] = useState(floatingHost);
   const opener = useRef<Element | null>(typeof document === "undefined" ? null : document.activeElement);
   const typed = useRef({ text: "", at: 0 });
   const [sub, setSub] = useState<{ id: string; anchor: Anchor } | null>(null);
@@ -122,7 +123,7 @@ export function Menu({ entries, anchor, label, close, side = "below", align = "s
     })}
     {sub && subEntries && <Menu entries={subEntries} anchor={sub.anchor} label={label} side="right"
       close={() => { setSub(null); list.current?.querySelector<HTMLElement>(`[data-id="${CSS.escape(sub.id)}"]`)?.focus(); }} parentClose={closeAll} />}
-  </div>, document.body);
+  </div>, host);
 }
 
 /** Open/close state for a menu anchored to its trigger or to a pointer position. */

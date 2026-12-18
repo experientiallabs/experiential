@@ -66,7 +66,7 @@ function Block({ item, entry, style, height, timeZone, open, resize }: {
     window.addEventListener("pointermove", move); window.addEventListener("pointerup", up);
   }
   const shown = live === null ? style : { ...style, height: Math.max(MIN_BLOCK_PX, (live / 60) * HOUR_PX) - 2 };
-  return <div style={shown} className={`group absolute overflow-hidden rounded-md ${tone}`} onClick={(event) => event.stopPropagation()}>
+  return <div style={shown} className={`group absolute overflow-hidden rounded-[6px] ${tone}`} onClick={(event) => event.stopPropagation()}>
     <button type="button" draggable={!!item.movable && !!entry} title={`${item.title} · ${time}`}
       onDragStart={(event) => { event.dataTransfer.setData(ITEM_TYPE, JSON.stringify({ id: item.automationId, at: item.at })); event.dataTransfer.effectAllowed = "move"; }}
       onClick={open} className="block size-full min-w-0 px-1.5 py-[3px] text-start align-top text-[12px] leading-4 hover:brightness-95">
@@ -149,7 +149,7 @@ export function CalendarView({ view, snapshot, entries, filter }: { view: CrewVi
             .map(({ chat, avatar, name }) => <div key={chatKey(chat)} draggable role="button" tabIndex={0} aria-label={t("automations.calendar.scheduleName", { name })}
               onDragStart={(event) => { event.dataTransfer.setData(CHAT_TYPE, JSON.stringify(chat)); event.dataTransfer.effectAllowed = "copy"; }}
               onKeyDown={(event) => { if (event.key === "Enter") create(Math.ceil(now / 3_600_000) * 3_600_000, chat); }}
-              className="flex cursor-grab items-center gap-2 rounded-md px-1.5 py-1.5 text-xs hover:bg-hover">{avatar}<span className="truncate">{name}</span></div>)}
+              className="flex cursor-grab items-center gap-2 rounded-[6px] px-1.5 py-1.5 text-xs hover:bg-hover">{avatar}<span className="truncate">{name}</span></div>)}
         </section>
       </aside>
       <div className="flex min-w-0 flex-1 flex-col">
@@ -177,7 +177,7 @@ export function CalendarView({ view, snapshot, entries, filter }: { view: CrewVi
         </div>}
         <div ref={scroller} className="relative min-h-0 flex-1 overflow-y-auto">
           <div className="flex" style={{ height: 24 * HOUR_PX }}>
-            <div className="relative w-14 shrink-0">{Array.from({ length: 23 }, (_, index) => <span key={index} style={{ top: (index + 1) * HOUR_PX - 7 }} className="absolute right-2 text-[10px] text-muted">{hourLabel(index + 1)}</span>)}</div>
+            <div className="relative w-14 shrink-0">{Array.from({ length: 23 }, (_, index) => <span key={index} style={{ top: (index + 1) * HOUR_PX - 7 }} className="absolute end-2 text-[10px] text-muted">{hourLabel(index + 1)}</span>)}</div>
             {days.map((day) => <div key={day} role="presentation" className="relative min-w-0 flex-1 border-l border-line"
               onDragOver={(event) => { event.preventDefault(); }} onDrop={(event) => drop(event, day)}
               onClick={(event) => create(timeAt(day, event.clientY - event.currentTarget.getBoundingClientRect().top, timeZone), defaultChat)}>

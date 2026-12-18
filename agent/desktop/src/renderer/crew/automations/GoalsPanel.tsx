@@ -44,7 +44,7 @@ function GoalCard({ goal, view, close }: { goal: GoalRun; view: CrewView; close:
     </span>
     <span className="text-muted">{t("autoChat.goalUsed", { turns: goal.turns, maxTurns: goal.budget.maxTurns, credits: credits(goal.credits), maxCredits: goal.budget.maxCredits })}</span>
     {outcome && <span className={`line-clamp-2 ${goal.status === "done" || goal.status === "working" ? "text-ink-soft" : "text-danger"}`}>{outcome}</span>}
-    <span className="-ml-1 flex flex-wrap gap-x-1">
+    <span className="-ms-1 flex flex-wrap gap-x-1">
       {first && <LinkButton tone="accent" onClick={() => { requestChat({ type: "reveal", key: messageKey(first, "user") }); close(); }}>{t("autoChat.jumpToMessage")}</LinkButton>}
       {goal.status === "working" && <LinkButton onClick={() => void act(() => api.stopGoal(goal.id)).catch(fail)}>{t("autoChat.stop")}</LinkButton>}
       <LinkButton onClick={() => void act(() => api.dismissGoal(goal.id, !goal.dismissed)).catch(fail)}>{goal.dismissed ? t("autoChat.restore") : t("autoChat.dismiss")}</LinkButton>

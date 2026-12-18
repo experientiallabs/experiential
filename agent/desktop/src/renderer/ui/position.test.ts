@@ -1,5 +1,6 @@
+// @vitest-environment happy-dom
 import { describe, expect, it } from "vitest";
-import { place } from "./position.js";
+import { floatingHost, place } from "./position.js";
 
 const viewport = { width: 800, height: 600 };
 const size = { width: 200, height: 150 };
@@ -29,5 +30,23 @@ describe("place", () => {
   it("flies out to the right for submenus and flips left at the edge", () => {
     expect(place({ left: 100, top: 100, right: 300, bottom: 132 }, size, viewport, { side: "right" })).toMatchObject({ side: "right", left: 304, top: 100 });
     expect(place({ left: 500, top: 100, right: 700, bottom: 132 }, size, viewport, { side: "right" })).toMatchObject({ side: "left", left: 296 });
+  });
+});
+
+describe("floatingHost", () => {
+  it("mounts in the topmost open modal dialog, else the body", () => {
+    expect(floatingHost()).toBe(document.body);
+    const sheet = document.createElement("dialog");
+    sheet.setAttribute("open", "");
+    const inner = document.createElement("dialog");
+    inner.setAttribute("open", "");
+    document.body.append(sheet, inner);
+    // A non-modal open dialog does not take the menu.
+    sheet.matches = (selector: string) => selector === ":modal";
+    inner.matches = () => false;
+    expect(floatingHost()).toBe(sheet);
+    inner.matches = (selector: string) => selector === ":modal";
+    expect(floatingHost()).toBe(inner);
+    sheet.remove(); inner.remove();
   });
 });

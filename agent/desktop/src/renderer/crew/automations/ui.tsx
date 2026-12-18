@@ -55,7 +55,7 @@ export function Dialog({ title, close, submit, action, busy, wide, footer, dirty
   }
   return <UiDialog title={title} onClose={close} onSubmit={(event) => void onSubmit(event)} dirty={dirty} className={wide ? "w-[min(600px,calc(100vw-48px))]!" : undefined}
     footer={<>
-      {problem && <p role="alert" className="mr-auto min-w-0 text-xs text-danger">{problem}</p>}
+      {problem && <p role="alert" className="me-auto min-w-0 text-xs text-danger">{problem}</p>}
       {footer}
       <Button onClick={close}>{t("common.cancel")}</Button>
       <Button type="submit" variant="primary" disabled={busy}>{action}</Button>

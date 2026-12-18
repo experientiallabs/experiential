@@ -41,7 +41,7 @@ export function ProfileTab({ chat, view }: { chat: CrewChat; view: CrewView }) {
       <h3>{t("automations.title")}</h3>
       {mine.length ? mine.map((entry) => <div key={entry.id} className="flex items-start gap-2 py-1.5">
         <StatusDot status={statusOf(entry)} />
-        <button type="button" className="min-w-0 flex-1 text-left" onClick={() => openPage({ panel: entry.id, filter: chat })}>
+        <button type="button" className="min-w-0 flex-1 text-start" onClick={() => openPage({ panel: entry.id, filter: chat })}>
           <span className="block truncate text-[13px] font-medium">{entry.name}</span>
           <span className="block truncate text-[11px] text-muted">{entry.needs ? t("automations.status.needs") : !entry.enabled ? t("automations.status.paused")
             : entry.nextAt ? t("automations.surfaces.next", { time: formatInstant(entry.nextAt, snapshot.timeZone, snapshot.now) }) : triggerPhrase(entry, snapshot.timeZone)}</span>

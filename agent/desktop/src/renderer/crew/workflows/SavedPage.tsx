@@ -172,7 +172,7 @@ export function ProfileTab({ bot, view }: { bot: CrewBot | undefined; view: Crew
     <h3>{t("automations.workflows.savedWorkflows")}</h3>
     {ordered.map((item) => <div key={item.name} className="py-1">
       <div className="flex items-center gap-2">
-        <button type="button" className="flex min-w-0 flex-1 items-center gap-2 rounded-[6px] py-1 text-left hover:bg-hover" aria-expanded={open === item.name} onClick={() => toggle(item.name)}>
+        <button type="button" className="flex min-w-0 flex-1 items-center gap-2 rounded-[6px] py-1 text-start hover:bg-hover" aria-expanded={open === item.name} onClick={() => toggle(item.name)}>
           <ChevronRight size={13} className={`shrink-0 text-muted transition-transform rtl:-scale-x-100 ${open === item.name ? "rotate-90" : ""}`} />
           <span className="min-w-0 flex-1"><span className="block truncate text-[13px] font-medium">{item.summary}</span><span className="block truncate text-xs text-muted">{stepsText(item.steps)}</span></span>
         </button>

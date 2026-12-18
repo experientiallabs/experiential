@@ -112,6 +112,7 @@ test("Crew: save a finished run as a workflow, run it with /name, stop at a fail
     await shot(page, "run-stopped-light");
     await stopped.getByRole("button", { name: "Go on" }).click();
     await expect(input).toHaveValue(new RegExp(`resume run ${token}`));
+    // S14: the sent bubble names the step, never the run token.
 
     gateway.script([
       { calls: [{ name: "run_workflow", arguments: { resume: token, response: JSON.stringify({ steps: [{ id: "s2", ok: true, seconds: 2 }] }) } }] },
@@ -119,6 +120,8 @@ test("Crew: save a finished run as a workflow, run it with /name, stop at a fail
     ]);
     await input.press("Enter");
     await expect(page.getByText("All done now.")).toBeVisible({ timeout: 30_000 });
+    await expect(page.locator(".crew-bubble", { hasText: "Continue from Write notes.md" })).toBeVisible();
+    await expect(page.getByText(token)).toHaveCount(0);
     await expect(card.last()).toContainText("Finished");
     await page.emulateMedia({ colorScheme: "dark" });
     await shot(page, "run-finished-dark");
@@ -127,7 +130,7 @@ test("Crew: save a finished run as a workflow, run it with /name, stop at a fail
     // The page lists it; Delete offers Undo.
     await sidebar.getByRole("button", { name: "Saved workflows" }).click();
     const saved = page.getByRole("region", { name: "Saved workflows" });
-    await expect(saved.getByText("/write-the-weekly-notes")).toBeVisible();
+    await expect(saved.getByText("Write the weekly notes")).toBeVisible();
     await shot(page, "page-light");
     await page.emulateMedia({ colorScheme: "dark" });
     await shot(page, "page-dark");
@@ -140,7 +143,7 @@ test("Crew: save a finished run as a workflow, run it with /name, stop at a fail
     await expect(saved.getByText("Workflows your bots make show up here.")).toBeVisible();
     await shot(page, "page-empty-light");
     await page.getByRole("status").getByRole("button", { name: "Undo" }).click();
-    await expect(saved.getByText("/write-the-weekly-notes")).toBeVisible();
+    await expect(saved.getByText("Write the weekly notes")).toBeVisible();
     await page.keyboard.press("Escape");
     await expect(saved).toHaveCount(0);
     expect(errors).toEqual([]);

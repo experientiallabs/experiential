@@ -187,7 +187,8 @@ test("Crew automations: the page pauses, runs, edits, deletes with undo, keeps i
     await expect(automations.getByRole("complementary", { name: "Daily brief" })).toBeVisible();
 
     await automations.getByRole("button", { name: /^Standup, / }).click();
-    await automations.getByRole("complementary", { name: "Standup" }).getByRole("button", { name: "Delete" }).click();
+    await automations.getByRole("complementary", { name: "Standup" }).getByRole("button", { name: "More" }).click();
+    await page.getByRole("menuitem", { name: "Delete" }).click();
     await expect(automations.getByRole("switch", { name: "Standup", exact: true })).toHaveCount(0);
     await page.getByRole("button", { name: "Undo" }).click();
     await expect(automations.getByRole("switch", { name: "Standup", exact: true })).toBeChecked();
@@ -200,8 +201,8 @@ test("Crew automations: the page pauses, runs, edits, deletes with undo, keeps i
 
     await page.getByRole("navigation", { name: "Crew" }).getByRole("button", { name: /^Automations/ }).click();
     const reopened = page.getByRole("region", { name: "Automations" });
-    await reopened.getByRole("button", { name: "Calendar" }).click();
-    await reopened.getByRole("button", { name: "Week", exact: true }).click();
+    await reopened.getByRole("radio", { name: "Calendar" }).click();
+    await reopened.getByRole("radio", { name: "Week", exact: true }).click();
     // The next weekday occurrences of Standup are drawn in the week grid.
     const nextStandup = state.automations.find((entry) => entry.name === "Standup")!.nextAt!;
     const weekStart = (() => { const day = new Date(state.now); const back = (day.getUTCDay() + 6) % 7; return Date.UTC(day.getUTCFullYear(), day.getUTCMonth(), day.getUTCDate() - back); })();
@@ -284,15 +285,16 @@ test("Crew automations: start a goal from the message box, see it in the header,
     await page.getByRole("menuitemcheckbox", { name: /Work until done/ }).click();
     const input = page.getByRole("textbox", { name: "Message" });
     await input.fill("Tidy the notes folder"); await input.press("Enter");
-    const header = page.getByLabel("Goal").first();
-    await expect(header).toContainText("Tidy the notes folder", { timeout: 30_000 });
+    // The header carries one quiet item ("Goal · turn 1 of 20"); the goal itself is its tooltip.
+    await expect(page.getByLabel("Goal", { exact: true }).first()).toHaveAttribute("title", "Tidy the notes folder", { timeout: 30_000 });
     await expect.poll(async () => (await snapshot(page)).goals[0]?.status).toBe("working");
     await page.getByRole("button", { name: "Stop" }).first().click();
     await expect.poll(async () => (await snapshot(page)).goals[0]?.status, { timeout: 30_000 }).toBe("stopped");
 
     await page.getByRole("navigation", { name: "Crew" }).getByRole("button", { name: /^Automations/ }).click();
-    await page.getByRole("region", { name: "Automations" }).getByRole("button", { name: "Health" }).click();
-    await expect(page.getByRole("dialog", { name: "Health" })).toContainText("0 automations on");
+    await page.getByRole("region", { name: "Automations" }).locator("header").getByRole("button", { name: "More" }).click();
+    await page.getByRole("menuitem", { name: "Health" }).click();
+    await expect(page.getByRole("dialog", { name: "Health" })).toContainText("0 on, 0 paused");
     expect(errors).toEqual([]);
   } finally {
     await app?.close(); await gateway.close(); await rm(root, { recursive: true, force: true });
