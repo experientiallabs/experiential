@@ -22,7 +22,8 @@ export type Place =
   | { kind: "found"; id: PlaceId; label: string; sourceKey: string };
 export type Origin = "own" | "learned" | "imported" | "library" | "builtin" | "found";
 
-export interface Meta { origin?: "learned" | "imported"; reviewed: boolean; source?: string; at: number }
+export interface Meta { origin?: "learned" | "imported"; reviewed: boolean; source?: string; at: number; plugin?: string }
+export interface Usage { count: number; lastAt: number; lastBotId?: string }
 export interface SkillsState {
   version: 1;
   /** Library skills switched off for one conversation, and ones taken off its list. */
@@ -32,8 +33,17 @@ export interface SkillsState {
   meta: Record<string, Record<string, Meta>>;
   links: string[];
   proposalsAllowed: boolean;
+  /** Automatic learning: off by default; a review after this many tool steps. */
+  learnAutomatically: boolean;
+  reviewSteps: number;
+  /** Per conversation: tool steps since the last review, and when it ran. */
+  learn: Record<string, { steps: number; lastAt: number }>;
+  learnDaily: { day: string; count: number };
+  /** Uses per skill name: launches and reads of its file. */
+  usage: Record<string, Usage>;
 }
-export const EMPTY_STATE: SkillsState = { version: 1, off: {}, unassigned: {}, meta: {}, links: [], proposalsAllowed: true };
+export const EMPTY_STATE: SkillsState = { version: 1, off: {}, unassigned: {}, meta: {}, links: [], proposalsAllowed: true,
+  learnAutomatically: false, reviewSteps: 10, learn: {}, learnDaily: { day: "", count: 0 }, usage: {} };
 
 export interface Stored { draft: SkillDraft; on: boolean }
 type Writable = Extract<Place, { kind: "library" | "chat" }>;
@@ -70,7 +80,8 @@ export class SkillsStore {
       try {
         const result = await action();
         await this.saveState();
-        if (this.change.touched.length || JSON.stringify(this.change.state) !== JSON.stringify(this.state)) {
+        const switches = (state: SkillsState) => JSON.stringify([state.off, state.unassigned, state.meta, state.links]);
+        if (this.change.touched.length || switches(this.change.state) !== switches(this.state)) {
           this.history.push(this.change);
           if (this.history.length > UNDO_DEPTH) this.history.shift();
         }
@@ -87,7 +98,8 @@ export class SkillsStore {
       const last = this.history.pop();
       if (!last) return null;
       for (const entry of [...last.touched].reverse()) await this.writeSlot(entry.place, entry.name, entry.before);
-      this.state = last.state;
+      // Settings and counters keep their current values; only the skills' own switches go back.
+      this.state = { ...this.state, off: last.state.off, unassigned: last.state.unassigned, meta: last.state.meta, links: last.state.links };
       await this.saveState();
       return last.label;
     });
@@ -189,11 +201,18 @@ export class SkillsStore {
     this.state[map] = { ...this.state[map], [conversationId]: [...names].sort() };
   }
 
+  /** Saves state outside the undo history (settings, counters), in the same queue as changes. */
+  update(action: (state: SkillsState) => void): Promise<void> {
+    const next = this.queue.then(async () => { await this.load(); action(this.state); await this.saveState(); });
+    this.queue = next.catch(() => {});
+    return next;
+  }
+
   /** Forgets a removed bot's or channel's off skills and switches. */
   async forget(conversationId: string): Promise<void> {
     await this.load();
     await rm(join(this.ctx.dataDir, "off", conversationId), { recursive: true, force: true });
-    for (const map of ["off", "unassigned", "meta"] as const) { const copy = { ...this.state[map] }; delete copy[conversationId]; this.state[map] = copy as never; }
+    for (const map of ["off", "unassigned", "meta", "learn"] as const) { const copy = { ...this.state[map] }; delete copy[conversationId]; this.state[map] = copy as never; }
     await this.saveState();
   }
 }

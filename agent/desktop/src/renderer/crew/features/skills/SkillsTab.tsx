@@ -2,7 +2,8 @@ import { useState, type MouseEvent } from "react";
 import { ChevronRight, MoreHorizontal, Plus, X } from "lucide-react";
 import type { CrewChat } from "../../../../shared.js";
 import { ChatMenu, type MenuAction } from "../../ChatMenu.js";
-import { openFinder, originOf, problemText, skillsApi, useSkillsData, type SkillItem } from "./api.js";
+import { openFinder, originOf, problemText, skillsApi, usageLine, useSkillsData, type SkillItem } from "./api.js";
+import { useCrewFeatureEvent } from "../../view.js";
 import { useSkillDialogs } from "./useSkillDialogs.js";
 
 export function SkillSwitch({ on, label, disabled, toggle }: { on: boolean; label: string; disabled?: boolean; toggle: (on: boolean) => void }) {
@@ -19,6 +20,7 @@ export function SkillsTab({ chat, name }: { chat: CrewChat; name: string }) {
   const [adding, setAdding] = useState(false);
   const [showBuiltin, setShowBuiltin] = useState(false);
   const dialogs = useSkillDialogs(setNotice);
+  useCrewFeatureEvent("skills", "learned", () => setNotice(null));
   const act = (work: Promise<{ notice: string } | null>) => void work.then((result) => { if (result) setNotice(result.notice); }, (error) => setNotice(problemText(error)));
 
   function toggle(item: SkillItem, on: boolean) {
@@ -44,8 +46,13 @@ export function SkillsTab({ chat, name }: { chat: CrewChat; name: string }) {
   }
   const addActions: MenuAction[] = [
     { id: "new", label: "New skill...", run: () => dialogs.create(location, name) },
-    { id: "folder", label: "Import folder...", run: () => act(skillsApi.importFolder(location)) },
+    { id: "folder", label: "Import folder...", run: () => void dialogs.run(skillsApi.importFolder(location)) },
+    { id: "files", label: "Import files or archives...", run: () => void dialogs.run(skillsApi.importPicked(location)) },
     { id: "paste", label: "Paste SKILL.md...", run: () => dialogs.paste(location) },
+    { id: "learn", label: "Save this conversation as a skill", separated: true, run: () => {
+      setNotice("Reading the conversation...");
+      act(skillsApi.learnNow(chat));
+    } },
   ];
 
   const row = (item: SkillItem) => {
@@ -54,6 +61,7 @@ export function SkillsTab({ chat, name }: { chat: CrewChat; name: string }) {
       <button type="button" className="skills-row-main" onClick={() => void dialogs.view(item, !item.on && !item.reviewed)} aria-label={`View ${item.name}`}>
         <span className="skills-row-title"><strong>{item.name}</strong><span title={origin.hint}>{item.reviewed ? origin.label : "Needs review"}</span></span>
         <span className="skills-row-description">{item.description}</span>
+        {(item.plugin || item.origin !== "builtin") && <span className="skills-row-meta">{[item.plugin && `Plugin ${item.plugin}`, usageLine(item.usage)].filter(Boolean).join(" · ")}</span>}
       </button>
       <button type="button" className="icon-button skills-row-more" aria-label={`${item.name} actions`} aria-haspopup="menu" onClick={(event) => openMenu(event, item)}><MoreHorizontal size={14} /></button>
       <SkillSwitch on={item.on} label={`${item.on ? "Disable" : "Enable"} ${item.name}`} toggle={(on) => toggle(item, on)} />

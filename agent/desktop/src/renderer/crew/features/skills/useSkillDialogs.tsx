@@ -1,6 +1,7 @@
 import { useState, type ReactNode } from "react";
-import { problemText, skillsApi, type SkillItem } from "./api.js";
-import { ConfirmDialog, NewSkillDialog, PromptDialog, ReviewDialog } from "./SkillDialogs.js";
+import { problemText, proposalWords, skillsApi, type SkillItem } from "./api.js";
+import { ConfirmDialog, NewSkillDialog, PluginDialog, PromptDialog, ReviewDialog } from "./SkillDialogs.js";
+import type { ImportOutcome } from "../../../../main/crew-features/skills-importer.js";
 
 /**
  * The dialogs a skills view opens, as one hook: view or review a skill, review a bot's proposal,
@@ -10,6 +11,12 @@ export function useSkillDialogs(notice: (text: string) => void) {
   const [dialog, setDialog] = useState<ReactNode>(null);
   const close = () => setDialog(null);
   const report = (error: unknown) => notice(problemText(error));
+  function imported(outcome: ImportOutcome) {
+    if (outcome.staged) {
+      const staged = outcome.staged;
+      setTimeout(() => setDialog(<PluginDialog key={staged.id} review={staged} close={close} add={async (names) => notice((await skillsApi.commitPlugin(staged.id, names)).notice)} />));
+    } else if (outcome.notice) notice(outcome.notice);
+  }
 
   return {
     dialog,
@@ -25,15 +32,22 @@ export function useSkillDialogs(notice: (text: string) => void) {
       try {
         const found = await skillsApi.proposal(id);
         if (!found) return notice("This proposal is gone.");
-        if (found.status !== "waiting") return notice(found.status === "enabled" ? `${found.name} is already enabled.` : `${found.name} was discarded.`);
-        setDialog(<ReviewDialog key={id} name={found.name} source={`Proposed by ${found.botName}${found.replaces ? ", replacing its current skill" : ""}`} warnings={found.warnings} text={found.text}
+        if (found.status !== "waiting") return notice(found.status === "enabled" ? `${found.name} was already applied.` : found.status === "undone" ? `The change to ${found.name} was undone.` : `${found.name} was discarded.`);
+        const by = found.by === "bot" ? `Proposed by ${found.botName}` : `Drafted from a conversation with ${found.botName}`;
+        const words = proposalWords(found);
+        setDialog(<ReviewDialog key={id} name={found.name} title={words.title} action={words.action} source={`${by}${found.reason ? `: ${found.reason}` : ""}`} warnings={found.warnings} text={found.text}
           enable={async () => notice((await skillsApi.decide(id, true)).notice)} discard={async () => notice((await skillsApi.decide(id, false)).notice)} close={close} />);
       } catch (error) { report(error); }
     },
     paste(location: string) {
       setDialog(<PromptDialog title="Import from SKILL.md" label="SKILL.md text" multiline action="Import"
         placeholder={"---\nname: weekly-report\ndescription: Write the weekly report.\n---\n\nSteps..."}
-        run={async (value) => notice((await skillsApi.importText(location, value)).notice)} close={close} />);
+        run={async (value) => imported(await skillsApi.importText(location, value))} close={close} />);
+    },
+    imported,
+    /** Runs an import; a plugin opens its review dialog, anything else reports what landed. */
+    async run(work: Promise<ImportOutcome | null>) {
+      try { const outcome = await work; if (outcome) imported(outcome); } catch (error) { report(error); }
     },
     create(location: string, where: string, created?: (keys: string[]) => void) {
       setDialog(<NewSkillDialog where={where} close={close} create={async (draft) => {

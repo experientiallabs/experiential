@@ -1,7 +1,9 @@
+import { createHash } from "node:crypto";
 import type { CrewChat, SkillDraft } from "../../shared.js";
 import { foundSources, scanSource, type FoundSkill, type FoundSource } from "./skills-found.js";
-import { describeLeftOut, readFolder, splitIntoSkills, type ImportResult, type IncomingFile } from "./skills-import.js";
-import { SkillsStore, type Origin, type Place, type Stored } from "./skills-store.js";
+import { readFolder } from "./skills-import.js";
+import { SkillsImporter } from "./skills-importer.js";
+import { SkillsStore, type Origin, type Place, type Stored, type Usage } from "./skills-store.js";
 import { checkDraft, checkFilePath, checkName, joinSkillFiles, normalizeName, parseSkillText, scanWarnings, skillFiles, skillText, type SkillFileText } from "./skills-text.js";
 import type { CrewFeatureContext } from "./types.js";
 
@@ -21,6 +23,11 @@ export interface SkillItem {
   files: string[];
   source?: string;
   manualOnly?: boolean;
+  /** sha256 of the SKILL.md text the person saw; a rename or edit sends it back so a stale view cannot overwrite a newer skill. */
+  sha: string;
+  /** "name version" of the plugin it came with. */
+  plugin?: string;
+  usage?: Usage;
   /** For a library skill: each bot's and channel's state. */
   availability?: { location: string; label: string; state: "on" | "off" | "unassigned" }[];
 }
@@ -40,7 +47,8 @@ const plural = (count: number, one: string, many = `${one}s`) => `${count} ${cou
 export class SkillsService {
   readonly store: SkillsStore;
   private found: { at: number; sources: FoundSource[]; skills: FoundSkill[] } | null = null;
-  constructor(private readonly ctx: CrewFeatureContext, private readonly home?: string) { this.store = new SkillsStore(ctx); }
+  readonly importer: SkillsImporter;
+  constructor(readonly ctx: CrewFeatureContext, private readonly home?: string) { this.store = new SkillsStore(ctx); this.importer = new SkillsImporter(this); }
 
   private item(place: Place, name: string, stored: Stored, extra: Partial<SkillItem> = {}): SkillItem {
     const writable = place.kind === "library" || place.kind === "chat";
@@ -49,6 +57,7 @@ export class SkillsService {
     const origin: Origin = place.kind === "builtin" ? "builtin" : place.kind === "found" ? "found" : place.kind === "library" ? (meta?.origin ?? "library") : (meta?.origin ?? "own");
     return { key: keyOf(place.id, name), location: place.id, name, description: stored.draft.description, origin, on: stored.on,
       reviewed: !writable || (meta?.reviewed ?? true), readOnly: !writable, warnings: scanWarnings(text), files: skillFiles(stored.draft).map((file) => file.path),
+      sha: shaOf(text), ...(meta?.plugin ? { plugin: meta.plugin } : {}), ...(this.store.state.usage[name] && place.kind !== "found" ? { usage: this.store.state.usage[name] } : {}),
       ...(meta?.source ? { source: meta.source } : {}), ...(stored.draft.manualOnly ? { manualOnly: true } : {}), ...extra };
   }
 
@@ -149,11 +158,12 @@ export class SkillsService {
   }
 
   /** Saves one file: SKILL.md itself (same name) or a reference file it carries; null text deletes a reference file. */
-  saveFile(key: unknown, path: unknown, text: unknown): Promise<ChangeResult> {
+  saveFile(key: unknown, path: unknown, text: unknown, sha?: unknown): Promise<ChangeResult> {
     return this.store.mutate("Edit", async () => {
       const { location, name } = splitKey(key);
       const place = this.store.writable(location);
       const stored = await this.store.get(place, name);
+      checkSha(stored, sha);
       const files = skillFiles(stored.draft);
       if (typeof path !== "string") throw new Error("Choose a file.");
       let main = parseSkillText(files[0]!.text);
@@ -173,7 +183,7 @@ export class SkillsService {
     });
   }
 
-  rename(key: unknown, newName: unknown): Promise<ChangeResult> {
+  rename(key: unknown, newName: unknown, sha?: unknown): Promise<ChangeResult> {
     return this.store.mutate("Rename", async () => {
       const { location, name } = splitKey(key);
       const place = this.store.writable(location);
@@ -181,6 +191,7 @@ export class SkillsService {
       if (next === name) return { notice: "" };
       if ((await this.store.entries(place)).has(next)) throw new Error(`${place.label} already has a skill named ${next}.`);
       const stored = await this.store.get(place, name);
+      checkSha(stored, sha);
       await this.store.put(place, next, { draft: { ...stored.draft, name: next }, on: stored.on });
       await this.store.put(place, name, null);
       this.store.setMeta(place, next, this.store.meta(place, name));
@@ -306,44 +317,6 @@ export class SkillsService {
     return this.transfer([key], "library", "move");
   }
 
-  /** Pasted SKILL.md text: lands off, waiting for review. Links are not fetched. */
-  importText(location: unknown, text: unknown): Promise<ChangeResult> {
-    if (typeof text !== "string" || !text.trim()) return Promise.reject(new Error("Paste the text of a SKILL.md."));
-    const trimmed = text.trim();
-    if (/^(?:https?:\/\/|npx\s|[\w.-]+\/[\w.-]+$)/i.test(trimmed)) {
-      return Promise.reject(new Error("Links are not fetched: everything stays on this computer. Paste the SKILL.md text, or import its folder."));
-    }
-    return this.importFiles(location, [{ path: "SKILL.md", text: trimmed }], "Pasted");
-  }
-
-  async importFolder(location: unknown): Promise<ChangeResult | null> {
-    this.store.writable(location);
-    const [folder] = await this.ctx.app.pickFiles({ title: "Import a skill folder", folders: true });
-    if (!folder) return null;
-    const { files, leftOut } = await readFolder(folder);
-    return this.importFiles(location, files, folder, leftOut);
-  }
-
-  /** Files from the computer (a folder, dropped files): every skill in them lands off, waiting for review. */
-  importFiles(location: unknown, input: unknown, source = "Dropped files", earlier: ImportResult["leftOut"] = []): Promise<ChangeResult> {
-    const files = checkIncoming(input);
-    return this.store.mutate("Import", async () => {
-      const place = this.store.writable(location);
-      const result = splitIntoSkills(files, source);
-      const added: string[] = [];
-      for (const skill of result.skills) {
-        const name = await this.store.freeName(place, skill.draft.name);
-        await this.store.put(place, name, { draft: { ...skill.draft, name }, on: false });
-        this.store.setMeta(place, name, { origin: "imported", reviewed: false, source, at: Date.now() });
-        added.push(name);
-      }
-      if (!added.length) throw new Error(result.problems[0] ?? "No SKILL.md found. A skill is a folder with a SKILL.md, or a Markdown file with name and description frontmatter.");
-      const left = describeLeftOut([...earlier, ...result.leftOut]);
-      const head = added.length === 1 ? `Imported ${added[0]}, off until you review it.` : `Imported ${plural(added.length, "skill")}, off until you review them.`;
-      return { notice: [head, left, result.problems.length ? `Not imported: ${result.problems.slice(0, 3).join("; ")}.` : ""].filter(Boolean).join(" "), keys: added.map((name) => keyOf(place.id, name)) };
-    });
-  }
-
   async link(path?: unknown): Promise<ChangeResult | null> {
     const folder = typeof path === "string" && path.trim() ? path.trim() : (await this.ctx.app.pickFiles({ title: "Link a skills folder", folders: true }))[0];
     if (!folder) return null;
@@ -378,17 +351,12 @@ export class SkillsService {
   }
 }
 
-const byName = (a: { name: string }, b: { name: string }) => a.name.localeCompare(b.name);
-
-function checkIncoming(input: unknown): IncomingFile[] {
-  if (!Array.isArray(input) || !input.length || input.length > 400) throw new Error("Add between 1 and 400 files.");
-  let total = 0;
-  return input.map((file) => {
-    const { path, text, executable } = (file ?? {}) as Record<string, unknown>;
-    if (typeof path !== "string" || !path || path.length > 512) throw new Error("A dropped file has no usable name.");
-    if (text !== null && typeof text !== "string") throw new Error("Dropped files arrive as text.");
-    total += typeof text === "string" ? text.length : 0;
-    if (total > 16 * 1024 * 1024) throw new Error("Drop at most 16 MB at a time.");
-    return { path, text, executable: executable === true };
-  });
+export const shaOf = (text: string) => createHash("sha256").update(text).digest("hex");
+/** A rename or edit from a view of the skill that is no longer current is refused, never applied over the newer text. */
+function checkSha(stored: Stored, sha: unknown): void {
+  if (sha === undefined) return;
+  if (typeof sha !== "string" || !/^[0-9a-f]{64}$/.test(sha)) throw new Error("This change carries no valid version of the skill.");
+  if (shaOf(skillText(stored.draft)) !== sha) throw new Error("This skill changed since it was read. Look at it again, then try once more.");
 }
+
+const byName = (a: { name: string }, b: { name: string }) => a.name.localeCompare(b.name);

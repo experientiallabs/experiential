@@ -5,6 +5,7 @@ import { crewFeature, useCrewFeatureEvent } from "../../view.js";
 
 export type { SkillItem };
 export type { SkillProposal } from "../../../../main/crew-features/skills.js";
+import type { SkillProposal } from "../../../../main/crew-features/skills.js";
 export type { FinderFolder, Snapshot } from "../../../../main/crew-features/skills-service.js";
 
 export const skillsApi = crewFeature<SkillsApi>("skills");
@@ -48,3 +49,22 @@ export const originOf = (item: Pick<SkillItem, "origin">) => ORIGIN[item.origin]
 
 /** The person-facing title of a skill name: "weekly-report" reads "Weekly report". */
 export const titleOf = (name: string) => name.replace(/-/g, " ").replace(/^./, (letter) => letter.toUpperCase());
+
+/** How a proposal reads in its card and review dialog. */
+export function proposalWords(proposal: Pick<SkillProposal, "action" | "name" | "newName" | "replaces">): { kind: string; title: string; action: string } {
+  switch (proposal.action) {
+    case "update": return { kind: "Skill change", title: `Review the change to ${proposal.name}`, action: "Apply change" };
+    case "rename": return { kind: "Rename", title: `Rename ${proposal.name} to ${proposal.newName}?`, action: "Rename" };
+    case "delete": return { kind: "Delete", title: `Delete ${proposal.name}?`, action: "Delete skill" };
+    case "disable": return { kind: "Turn off", title: `Turn off ${proposal.name}?`, action: "Turn off" };
+    case "enable": return { kind: "Turn on", title: `Turn on ${proposal.name}?`, action: "Turn on" };
+    default: return { kind: proposal.replaces ? "Skill change" : "New skill", title: `Review ${proposal.name} before enabling`, action: "Enable reviewed skill" };
+  }
+}
+
+/** "Used 3 times, last Dec 17" for a skill's use count. */
+export function usageLine(usage: { count: number; lastAt: number } | undefined): string {
+  if (!usage?.count) return "Not used yet";
+  const last = new Date(usage.lastAt).toLocaleDateString(undefined, { month: "short", day: "numeric" });
+  return usage.count === 1 ? `Used once, last ${last}` : `Used ${usage.count} times, last ${last}`;
+}

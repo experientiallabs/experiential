@@ -4,13 +4,25 @@
  * text is sent with `text: null` so the host can name it as left out.
  */
 
-export interface DroppedFile { path: string; text: string | null }
+export interface DroppedFile { path: string; text: string | null; base64?: string }
 export const SKILL_DRAG = "application/x-crew-skills";
 
 const MAX_FILES = 400;
 const MAX_DEPTH = 8;
 const MAX_BYTES = 2 * 1024 * 1024;
 const SKIP = new Set(["node_modules", "__pycache__", ".git"]);
+
+const ARCHIVE = /\.(?:zip|skill)$/i;
+/** An archive goes to the host as base64 (read there in memory, never extracted); anything else as UTF-8 text or null. */
+async function contentOf(file: File, path: string): Promise<DroppedFile> {
+  if (ARCHIVE.test(path) && file.size <= 16 * 1024 * 1024) {
+    const bytes = new Uint8Array(await file.arrayBuffer());
+    let binary = "";
+    for (let index = 0; index < bytes.length; index += 0x8000) binary += String.fromCharCode(...bytes.subarray(index, index + 0x8000));
+    return { path, text: null, base64: btoa(binary) };
+  }
+  return { path, text: await textOf(file) };
+}
 
 async function textOf(file: File): Promise<string | null> {
   if (file.size > MAX_BYTES) return null;
@@ -35,12 +47,12 @@ export async function readDrop(transfer: DataTransfer): Promise<DroppedFile[]> {
   async function walk(entry: FileSystemEntry, prefix: string, depth: number): Promise<void> {
     if (out.length >= MAX_FILES || entry.name.startsWith(".") || SKIP.has(entry.name)) return;
     const path = prefix ? `${prefix}/${entry.name}` : entry.name;
-    if (entry.isFile) out.push({ path, text: await textOf(await fileOf(entry as FileSystemFileEntry)) });
+    if (entry.isFile) out.push(await contentOf(await fileOf(entry as FileSystemFileEntry), path));
     else if (entry.isDirectory && depth < MAX_DEPTH) for (const child of await children(entry as FileSystemDirectoryEntry)) await walk(child, path, depth + 1);
   }
   const entries = [...transfer.items].map((item) => item.webkitGetAsEntry?.()).filter((entry): entry is FileSystemEntry => !!entry);
   if (entries.length) for (const entry of entries) await walk(entry, "", 0);
-  else for (const file of [...transfer.files]) out.push({ path: file.name, text: await textOf(file) });
+  else for (const file of [...transfer.files]) out.push(await contentOf(file, file.name));
   return out;
 }
 
