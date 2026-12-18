@@ -4,6 +4,7 @@ import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { startFakeGateway, type FakeGateway } from "../../src/testing/fake-gateway.js";
 import { encryptTestCredentials, holdTestCredentials, installTestEncryption } from "./credentials.js";
+import { openProfileTab } from "./crew-profile-tabs.js";
 
 // The bots' model sees pictures, so screenshots reach it.
 const MODELS = ["experiential-large", "experiential-small"].map((id) => ({ id, object: "model", created: 0, owned_by: "exp", supports_image_input: true }));
@@ -29,7 +30,7 @@ async function launch(root: string, gateway: FakeGateway, screen: "stub" | "stub
 
 /** Opens Nova's Screen tab and lets Nova use this Mac. */
 async function letNovaUseTheMac(page: Page): Promise<void> {
-  await page.getByRole("tab", { name: "Screen" }).click();
+  await openProfileTab(page, "Screen");
   await page.getByRole("radio", { name: /^This Mac/ }).check();
   await page.getByRole("button", { name: "Turn on" }).click();
   await expect(page.getByRole("button", { name: "Turn on" })).toHaveCount(0);
@@ -266,7 +267,7 @@ test("Local apps: a server the bot's shell started is listed in its Screen tab a
     const launched = await launch(root, gateway);
     app = launched.app;
     const page = launched.page;
-    await page.getByRole("tab", { name: "Screen" }).click();
+    await openProfileTab(page, "Screen");
     gateway.script([
       { calls: [{ name: "bash", arguments: { command: `nohup node -e "require('http').createServer((q, r) => r.end('hi')).listen(${port})" > /dev/null 2>&1 &\nsleep 1` } }] },
       { text: "The server is running." },

@@ -5,6 +5,7 @@ import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { startFakeGateway, type FakeGateway } from "../../src/testing/fake-gateway.js";
 import { encryptTestCredentials, holdTestCredentials, installTestEncryption } from "./credentials.js";
+import { openProfileTab } from "./crew-profile-tabs.js";
 
 const MODELS = ["experiential-large", "experiential-small"].map((id) => ({ id, object: "model", created: 0, owned_by: "exp", supports_image_input: true }));
 /** The fake desktop's one colour. */
@@ -108,7 +109,7 @@ test("Private desktop: setup checklist, create, a viewer window with the desktop
     app = launched.app;
     const page = launched.page;
     const errors: string[] = []; page.on("pageerror", (error) => errors.push(error.message));
-    await page.getByRole("tab", { name: "Screen" }).click();
+    await openProfileTab(page, "Screen");
     await page.getByRole("radio", { name: /Private sandbox/ }).check();
 
     // The setup checklist: the runtime is found; the image, the desktop and its start are next.

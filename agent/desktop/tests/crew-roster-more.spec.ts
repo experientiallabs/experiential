@@ -4,6 +4,7 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { startFakeGateway } from "../../src/testing/fake-gateway.js";
 import { launchCrew, MODELS, rosterPath, starterCrew } from "./crew-helpers.js";
+import { openProfileTab } from "./crew-profile-tabs.js";
 
 const sidebarOf = (page: Page) => page.getByRole("navigation", { name: "Crew" });
 const row = (page: Page, name: string) => sidebarOf(page).getByRole("button", { name, exact: true });
@@ -168,7 +169,7 @@ test("Crew: thread folders and snooze, bulk delete, a local place and a shape av
 
     // Bulk delete from the Threads tab: one confirmation for both threads.
     await row(page, "Nova").click();
-    await page.getByRole("tab", { name: "Threads" }).click();
+    await openProfileTab(page, "Threads");
     await page.getByRole("button", { name: "Select threads" }).click();
     await page.getByRole("checkbox", { name: "Thread 3" }).check();
     await page.getByRole("checkbox", { name: "Thread 1" }).check();

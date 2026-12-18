@@ -4,7 +4,7 @@ import { MAX_NAMED, namedPaths } from "./paths.js";
 describe("namedPaths", () => {
   it("finds paths in text, inline code and link targets, once each and in order", () => {
     const text = "I saved ![chart](out/chart.png) and wrote `notes.md`.\nThe frames are in `out/frames/` and the report at ./out/report.pdf. See [the clip](out/clip.mp4) and out/chart.png again.";
-    expect(namedPaths(text)).toEqual(["out/chart.png", "out/clip.mp4", "notes.md", "out/frames/", "out/report.pdf"]);
+    expect(namedPaths(text)).toEqual(["out/chart.png", "notes.md", "out/frames/", "out/report.pdf", "out/clip.mp4"]);
   });
 
   it("leaves out web addresses, versions and fenced code", () => {

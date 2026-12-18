@@ -7,6 +7,7 @@ import { join, resolve } from "node:path";
 import { startFakeGateway, type FakeGateway } from "../../src/testing/fake-gateway.js";
 import { binaryCookies, writeFirefoxProfile } from "../src/main/crew/browser/cookie.fixture.js";
 import { encryptTestCredentials, holdTestCredentials, installTestEncryption } from "./credentials.js";
+import { openProfileTab } from "./crew-profile-tabs.js";
 
 const MODELS = ["experiential-large", "experiential-small"].map((id) => ({ id, object: "model", created: 0, owned_by: "exp", supports_image_input: true }));
 
@@ -79,7 +80,7 @@ test("Bot browser: live page, address bar, take control, steps in the transcript
     app = launched.app;
     const page = launched.page;
     const errors: string[] = []; page.on("pageerror", (error) => errors.push(error.message));
-    await page.getByRole("tab", { name: "Browser" }).click();
+    await openProfileTab(page, "Browser");
     await expect(page.getByText("The browser is off for Nova")).toBeVisible();
     await page.getByRole("switch", { name: "Give Nova a built-in browser" }).check();
     // The test page runs on this computer: let bot browsers open local sites.
@@ -183,7 +184,7 @@ test("Bot browser: floating window, extensions, the image menu, native pages wit
     app = launched.app;
     const page = launched.page;
     const errors: string[] = []; page.on("pageerror", (error) => errors.push(error.message));
-    await page.getByRole("tab", { name: "Browser" }).click();
+    await openProfileTab(page, "Browser");
     await page.getByRole("switch", { name: "Give Nova a built-in browser" }).check();
     await page.evaluate(() => window.desktop.crew.invoke("bot-browser", "setSettings", { allowLocal: true }));
     const browser = page.getByRole("region", { name: "Browser", exact: true });
