@@ -57,3 +57,16 @@ describe("turn decorations", () => {
     expect(passed("I pass on this")).toBe(false);
   });
 });
+
+describe("bot-to-bot channels and threads", () => {
+  it("words a dm channel's placeholder and names threads", async () => {
+    const { threadName, tokensLabel, isDm } = await import("./model.js");
+    const dm = { ...channel, extensions: { rooms: { dm: true } } };
+    expect(isDm(dm)).toBe(true);
+    expect(placeholder(dm, a)).toBe("Reply here to continue the bot-to-bot conversation");
+    expect(threadName({ title: "", main: true })).toBe("Main");
+    expect(threadName({ title: "", firstLine: "x".repeat(60) })).toHaveLength(48);
+    expect(threadName({ title: " Launch " })).toBe("Launch");
+    expect(tokensLabel(124_400)).toBe("124k");
+  });
+});

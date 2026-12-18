@@ -4,7 +4,7 @@ import type { CrewBot, CrewChannel } from "../../../../shared.js";
 import { BotAvatar } from "../../Avatar.js";
 import type { ComposerAddonProps } from "../../slots/types.js";
 import { crewFeature } from "../../view.js";
-import { aliases, channelMembers, isGoalDraft, toggleGoal } from "./model.js";
+import { aliases, channelMembers, isDm, isGoalDraft, toggleGoal } from "./model.js";
 
 interface Department { id: string; name: string; botIds: string[] }
 type Option = MentionTarget & { kind: "bot" | "everyone" | "department"; bot?: CrewBot; detail: string };
@@ -97,7 +97,8 @@ export function MentionMenu({ chat, view, input, value, setValue }: ComposerAddo
 /** "Finish together": a draft that starts with /goal runs as a goal the members finish together. */
 export function GoalToggle({ chat, view, value, setValue, input }: ComposerAddonProps) {
   const channel = chat.kind === "channel" ? view.roster.channels.find((entry) => entry.id === chat.id) : undefined;
-  if (!channel) return null;
+  // A bot-to-bot conversation has no goal runs.
+  if (!channel || isDm(channel)) return null;
   const on = isGoalDraft(value);
   const toggle = () => { setValue(toggleGoal(value)); requestAnimationFrame(() => input.current?.focus()); };
   if (!on) return <div className="crew-goal-toggle"><button type="button" className="crew-room-link" aria-pressed="false" onClick={toggle}>Finish together</button></div>;

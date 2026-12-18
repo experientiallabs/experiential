@@ -24,6 +24,7 @@ export function faces(members: readonly CrewBot[], room: RoomState | null): Face
 
 /** The message box's placeholder for a channel, by who answers. */
 export function placeholder(channel: CrewChannel, lead: CrewBot | undefined): string {
+  if ((channel.extensions.rooms as { dm?: boolean } | undefined)?.dm) return "Reply here to continue the bot-to-bot conversation";
   switch (channel.responder) {
     case "everyone": return "Message everyone · @ to choose";
     case "mentioned": return "@ to bring a bot in";

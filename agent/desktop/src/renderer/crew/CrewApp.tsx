@@ -52,6 +52,7 @@ const recordOf = (roster: CrewRoster, chat: CrewChat | null): CrewBot | CrewChan
 
 /** What an empty channel says about who answers, by its responder rule. */
 function channelHint(channel: CrewChannel | undefined, lead: CrewBot | undefined): string {
+  if ((channel?.extensions.rooms as { dm?: boolean } | undefined)?.dm) return "Reply here to continue the bot-to-bot conversation.";
   switch (channel?.responder) {
     case "everyone": return "Everyone responds unless you @mention specific bots.";
     case "mentioned": return "Mention a bot with @ to bring them in.";
