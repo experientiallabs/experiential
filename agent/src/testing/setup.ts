@@ -5,9 +5,13 @@
  * keeps EXP_API_KEY for the live smoke only, under a name no other code reads.
  */
 
+import { setCrewKeyStore } from "../cli/crew-keychain.js";
 import { installPiPatches } from "../cli/pi-patches.js";
+import { memoryKeyStore } from "./crew-keychain.js";
 
 installPiPatches();
+// Saved Crew keys go to memory, never the developer's macOS login keychain.
+setCrewKeyStore(memoryKeyStore());
 
 if (process.env.EXP_CODE_LIVE === "1" && process.env.EXP_API_KEY) process.env.EXP_CODE_LIVE_API_KEY = process.env.EXP_API_KEY;
 

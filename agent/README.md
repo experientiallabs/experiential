@@ -472,7 +472,9 @@ Local `exp` gateways do not expose the platform API.
 `exp-code crew` talks to a running Crew desktop app (`exp-code crew open`, or `exp-code crew serve` for
 one without a window) over a socket only you can open, so scripts and CI can use your bots. Each program
 needs its own key: `exp-code crew login` asks the app, which shows you an Allow/Deny question naming the
-program, and saves the key in `~/.exp-code/crew-logins.json` (owner-only). Scripts can use a key from
+program, and saves the key: on macOS in your login keychain behind the system prompt (click Allow, not
+Always Allow), elsewhere in `~/.exp-code/crew-logins.json` (owner-only, which a bot's shell running as
+you can still read; see the Crew section of `docs/reference/exp-code-desktop.md`). Scripts can use a key from
 `exp-code crew token create NAME --out FILE` with `--token-file FILE` or `EXP_CODE_CREW_TOKEN`.
 
 ```bash

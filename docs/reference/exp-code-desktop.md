@@ -255,7 +255,6 @@ another folder. Sign-in, credentials, connectors, skills, tool approvals and the
   job into parallel threads (swarm) and write to your inbox.
 - **Channels.** A channel is a group chat with a lead bot and up to seven members, shared instructions
   every member reads, and its own folder: a project folder you choose when you create it, or a private
-<<<<<<< HEAD
   one. **Who responds** (the header select or the channel's **Room** tab) decides who answers a message
   that mentions no one: the lead, who hands work to the others with the subagent tool; everyone, in
   turn; only who you @mention (a plain message wakes nobody); or **Pick automatically**, where a small
@@ -516,29 +515,25 @@ another folder. Sign-in, credentials, connectors, skills, tool approvals and the
   stdio MCP server with a bounded tool set (health, bots, channels, models, messages, send, wait,
   interrupt, search, create and edit bots and channels, set a model, export); Settings → Sharing shows
   its configuration. `--data-dir` (or `EXP_CODE_DESKTOP_DATA`) picks the app's profile.
-=======
-  one. **Who answers** decides which member replies: the lead; whoever you @mention (else the lead);
-  or automatic (whoever you @mention, else whoever answered last). The answering bot hands work to the
-  others with the subagent tool. Each one runs at the same time on its own model with its own
-  instructions, in the channel's folder, with the chat's tools and the accounts of every member.
-  The chat shows each hand-off as it runs, with the teammate's answer, and the combined reply.
-  Delegating asks for approval like any other tool the first time in a chat.
-- **Working at the same time.** Bots and channels run concurrently, one run per conversation. Each bot
-  runs up to its parallel thread limit of conversations at once (its threads and its turns in
-  channels; 1 to 16, default min(16, max(3, memory / 2 GB))), and the app runs up to six at once
-  (`EXP_CODE_DESKTOP_MAX_RUNS`, 1 to 32). A message that cannot start yet waits, with the reason shown
-  above the message box: the bot is paused, the conversation is still answering, or the bot has no free
-  slot. Waiting messages are saved (they survive **Stop** and a restart), start as soon as they can (several
-  for one conversation start together as one turn), and can be sent into the running turn (**Send now**)
-  or removed. Pausing a bot stops its work and holds its messages until you resume it. The sidebar shows which chats are working, queued, waiting for a
-  tool approval, or have a reply you have not read. The approval strip shows the open chat's request;
-  a link above the message box opens the next chat that waits.
-- **Storage.** Bots, channels and the rules for every bot are kept in `crew/roster.json` (versioned and
-  migrated on start; the file's order is the sidebar's) in the app's data folder, waiting messages in
-  `crew/queue.json`, the inbox in `crew/inbox.json`, places in `crew/places.json`, channel holds in
-  `crew/holds.json` and each bot's SOUL.md and change history in `crew/bots/<id>/`; their conversations are ordinary conversations of the app, with the bot's or
-  channel's name as the title. Rosters saved with teams open as channels.
->>>>>>> crew-p2-roster
+- **Where the CLI keeps its key.** A bot's shell runs as you, so it can read any file the CLI can,
+  including an owner-only one. On macOS `exp-code crew login` therefore saves the key in your login
+  keychain (service `exp-code-crew`, account `<profile>:<key id>`) with no trusted application, and
+  `~/.exp-code/crew-logins.json` keeps only the key's id, name and scope. Every command that uses the
+  saved key shows the macOS keychain prompt; it names `security`, the tool the CLI reads with, not the
+  program behind it. Click Allow, never Always Allow: Always Allow lets any later reader, a bot's
+  shell included, take the key without asking. A prompt you did not expect means something else is
+  reading the key: click Deny. A key an older version left in the file moves into the keychain the
+  next time it is used (the CLI says so once), and `exp-code crew logout` removes the keychain item.
+  On a Mac with no one at the screen to answer the prompt (ssh, CI), use `--token-file` or
+  `EXP_CODE_CREW_TOKEN`, or set `EXP_CODE_CREW_KEYCHAIN=off` to keep the key in the owner-only file.
+  On Linux and other systems the saved key stays in that owner-only file: file permissions keep other
+  users out, but not a bot's shell, which runs as you, and nothing in the CLI changes that. There,
+  prefer a short-lived key from `exp-code crew token create NAME --out FILE --expires 1d` used with
+  `--token-file FILE`, with the file outside the folders bots work in (this keeps it out of their way,
+  it does not stop a bot that searches your home folder), and delete the file or run `exp-code crew
+  logout` when you are done. The app side keeps no key in the clear: paired keys are stored as SHA-256 hashes, Bot API keys
+  as SHA-256 hashes, and secrets typed on a chat's secure card are encrypted with the operating
+  system's credential encryption.
 - **Extending.** Crew features add IPC handlers, data folders, bot tools, lifecycle hooks and renderer
   slots from their own files. See `agent/desktop/src/renderer/crew/EXTENDING.md`.
 
