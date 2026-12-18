@@ -36,7 +36,7 @@ function BotCard({ bot, department, chief, view, ringed, flashing, dragging, onP
     onPointerDown={onPointerDown} onClick={open}
     onKeyDown={(event) => { if (event.key === "Enter" && event.target === event.currentTarget) { event.preventDefault(); open(); } if (event.altKey && (event.key === "ArrowUp" || event.key === "ArrowDown")) { event.preventDefault(); event.stopPropagation(); arrange(event.key === "ArrowUp" ? -1 : 1); } }}>
     <div className="flex items-center gap-3">
-      <button type="button" className="rounded-full" aria-label={`Show ${bot.name}'s hand-offs`} onPointerDown={(event) => event.stopPropagation()}
+      <button type="button" className="rounded-full" aria-label={`Show ${bot.name}'s hand-offs`}
         onClick={(event) => { event.stopPropagation(); choose(); }}><BotAvatar bot={bot} size={36} state={avatarState(activity)} /></button>
       <div className="min-w-0 flex-1">
         <strong className="block truncate text-[13px] font-semibold">{bot.name}</strong>

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState, type KeyboardEvent, type MouseEvent } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent, type MouseEvent } from "react";
 import { ChevronRight, Map as MapIcon, MoreHorizontal, Plus } from "lucide-react";
 import { crewColors, type CrewColor } from "../../../../shared.js";
 import type { Department } from "../../../../crew-departments.js";
@@ -31,6 +31,12 @@ export function DepartmentMenu({ view, department, index, list, at, close }: {
     window.addEventListener("mousedown", away);
     return () => window.removeEventListener("mousedown", away);
   }, [close]);
+  const [top, setTop] = useState(at.y);
+  // Keep the whole menu on screen: it opens upward when there is no room below.
+  useLayoutEffect(() => {
+    const height = menu.current?.offsetHeight ?? 0;
+    setTop(Math.max(4, Math.min(at.y, window.innerHeight - height - 8)));
+  }, [at.y]);
   const run = (action: () => unknown) => () => { close(); void Promise.resolve().then(action); };
   const color = (value: CrewColor | null) => run(() => act(async () => { await api.setColor(department.id, value); await reload(); }, view.report));
   const markRead = () => act(async () => {
@@ -49,7 +55,7 @@ export function DepartmentMenu({ view, department, index, list, at, close }: {
   const item = (label: string, action: () => unknown, extra?: { danger?: boolean; disabled?: boolean }) =>
     <button type="button" role="menuitem" disabled={extra?.disabled} data-danger={extra?.danger ? "" : undefined} onClick={run(action)}>{label}</button>;
   return <div ref={menu} role="menu" aria-label={`Actions for ${department.name}`} className="crew-menu" onKeyDown={keys}
-    style={{ left: Math.max(4, Math.min(at.x, window.innerWidth - 216)), top: Math.max(4, Math.min(at.y, window.innerHeight - 380)) }}>
+    style={{ left: Math.max(4, Math.min(at.x, window.innerWidth - 216)), top, maxHeight: "calc(100vh - 8px)", overflowY: "auto" }}>
     {item(department.botIds.length ? "Add or remove bots" : "Add bots", () => openDialog({ kind: "members", id: department.id }))}
     {item("Shared instructions", () => openDialog({ kind: "instructions", id: department.id }))}
     {item("Department memory", () => openDialog({ kind: "memory", id: department.id }))}
@@ -109,7 +115,7 @@ export function DepartmentsSection({ view }: { view: CrewView }) {
         const working = members.filter((bot) => view.activity({ kind: "bot", id: bot.id }).working).length;
         const waiting = members.filter((bot) => view.activity({ kind: "bot", id: bot.id }).awaitingApproval).length;
         const unread = members.some((bot) => bot.unread);
-        return <div key={department.id} className="crew-row-wrap group relative" onContextMenu={open(department.id)}>
+        return <div key={department.id} className="crew-row-wrap crew-dept-wrap group relative" onContextMenu={open(department.id)}>
           <button className="crew-dept-head" aria-expanded={!shut} aria-label={`${department.name}${department.paused ? ", paused" : ""}, ${members.length} ${members.length === 1 ? "bot" : "bots"}${waiting ? `, ${waiting} waiting for you` : ""}. Alt+Up or Down reorders it.`}
             onClick={() => toggle(department.id)}
             onKeyDown={(event) => {

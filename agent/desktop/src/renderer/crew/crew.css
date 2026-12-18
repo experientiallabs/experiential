@@ -321,3 +321,4 @@ button.crew-room-face:focus-visible { outline: 2px solid var(--color-accent); ou
 .crew-memory-link { padding: 2px 6px; border-radius: 6px; font-size: 11px; color: var(--color-muted); }
 .crew-memory-link:hover { background: var(--color-hover); color: var(--color-ink); }
 .crew-memory-link[data-danger] { color: var(--color-danger); }
+.crew-dept-wrap > .crew-row-more { top: 16px; }
