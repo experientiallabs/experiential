@@ -157,9 +157,9 @@ export function nextFreeName(name: string, bots: readonly Pick<CrewBot, "name">[
   }
 }
 
-/** Templates in `category` (or all) whose name, role, category or description contain every word of `query`. */
-export function filterTemplates(query: string, category: TemplateCategory | "All", templates: readonly BotTemplate[] = botTemplates): BotTemplate[] {
+/** Templates in `category` (or all) whose name, role, category (or its shown label) or description contain every word of `query`. */
+export function filterTemplates(query: string, category: TemplateCategory | "All", templates: readonly BotTemplate[] = botTemplates, label: (category: TemplateCategory) => string = (entry) => entry): BotTemplate[] {
   const terms = query.trim().toLowerCase().split(/\s+/).filter(Boolean);
   return templates.filter((template) => (category === "All" || template.category === category)
-    && terms.every((term) => `${template.name} ${template.role} ${template.category} ${template.description}`.toLowerCase().includes(term)));
+    && terms.every((term) => `${template.name} ${template.role} ${template.category} ${label(template.category)} ${template.description}`.toLowerCase().includes(term)));
 }

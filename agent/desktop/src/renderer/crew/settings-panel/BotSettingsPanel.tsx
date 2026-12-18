@@ -10,10 +10,12 @@ import { InstructionsSection, replyStyleLabel } from "./Instructions.js";
 import { OverviewSection } from "./Overview.js";
 import { ModelSection } from "./ModelSection.js";
 import { EveryBotSection, FolderSection, LimitsSection, ManageSection, PermissionsSection, useCrewSettings } from "./OtherSections.js";
+import { useT } from "../locales/use-locale.js";
 import { isSettingsSection, matchSettings, settingsSections, type SettingsSectionId } from "./sections.js";
 
 /** The short value shown beside a closed section, like the row of a list. */
 function useSummaries(bot: CrewBot, defaultLimit: number | null, rules: string | undefined): Partial<Record<SettingsSectionId, string>> {
+  const t = useT();
   const name = useModelName();
   const folder = bot.settings.folder;
   return {
@@ -21,22 +23,24 @@ function useSummaries(bot: CrewBot, defaultLimit: number | null, rules: string |
     identity: bot.role,
     instructions: replyStyleLabel(bot.settings.replyStyle),
     model: name(bot.model),
-    check: bot.settings.checkWork.enabled ? "On" : "Off",
+    check: bot.settings.checkWork.enabled ? t("shellui.common.on") : t("shellui.common.off"),
     permissions: APPROVAL_LEVEL_LABELS[bot.settings.approval.level],
-    folder: folder.kind === "private" ? "Private" : folder.path.split("/").filter(Boolean).pop() ?? folder.path,
-    limits: bot.settings.threadLimit ? String(bot.settings.threadLimit) : `Default${defaultLimit ? ` (${defaultLimit})` : ""}`,
-    "every-bot": rules === undefined ? "" : rules.trim() ? "Set" : "None",
-    manage: bot.paused ? "Paused" : bot.hidden ? "Hidden" : "",
+    folder: folder.kind === "private" ? t("shellui.settings.summary.private") : folder.path.split("/").filter(Boolean).pop() ?? folder.path,
+    limits: bot.settings.threadLimit ? String(bot.settings.threadLimit) : defaultLimit ? t("shellui.settings.summary.defaultLimit", { count: defaultLimit }) : t("shellui.settings.summary.default"),
+    "every-bot": rules === undefined ? "" : rules.trim() ? t("shellui.settings.summary.set") : t("shellui.settings.summary.none"),
+    manage: bot.paused ? t("shellui.app.paused") : bot.hidden ? t("shellui.settings.summary.hidden") : "",
   };
 }
 
 function SectionStatus({ section }: { section: SettingsSectionId }) {
+  const t = useT();
   const status = useSaver().status[section];
-  const text = status?.state === "saving" ? "Saving..." : status?.state === "saved" ? "Saved" : "";
+  const text = status?.state === "saving" ? t("shellui.settings.saving") : status?.state === "saved" ? t("shellui.settings.saved") : "";
   return <span className="crew-settings-status" role="status">{text}</span>;
 }
 
 function Panel({ bot, section, close }: { bot: CrewBot; section?: string; close(): void }) {
+  const t = useT();
   const [settings, setSettings] = useCrewSettings();
   const defaultLimit = settings?.defaultThreadLimit ?? null;
   const summaries = useSummaries(bot, defaultLimit, settings?.rules);
@@ -117,19 +121,19 @@ function Panel({ bot, section, close }: { bot: CrewBot; section?: string; close(
   const activeIndex = Math.min(active, matches.length - 1);
   return <aside ref={root} className="crew-settings" aria-labelledby={titleId} onKeyDown={panelKey}>
     <header className="crew-settings-header">
-      <button type="button" className="crew-settings-back" onClick={close}><ArrowLeft size={15} aria-hidden="true" />Back</button>
-      <h2 id={titleId} title={`${bot.name} settings`}>{bot.name} settings</h2>
+      <button type="button" className="crew-settings-back" onClick={close}><ArrowLeft size={15} aria-hidden="true" />{t("common.back")}</button>
+      <h2 id={titleId} title={t("shellui.settings.title", { name: bot.name })}>{t("shellui.settings.title", { name: bot.name })}</h2>
     </header>
     <div className="crew-settings-search">
       <Search size={14} aria-hidden="true" />
-      <input ref={search} type="search" role="combobox" aria-label="Search settings" placeholder="Search settings" value={query}
+      <input ref={search} type="search" role="combobox" aria-label={t("shellui.settings.search")} placeholder={t("shellui.settings.search")} value={query}
         aria-expanded={searching} aria-controls={listId} aria-autocomplete="list"
         aria-activedescendant={searching && activeIndex >= 0 ? `${listId}-${matches[activeIndex]!.id}` : undefined}
         onChange={(event) => { setQuery(event.target.value); setActive(0); }} onKeyDown={searchKey} />
-      {searching && <button type="button" className="icon-button" aria-label="Clear" onClick={() => { setQuery(""); search.current?.focus(); }}><X size={13} /></button>}
+      {searching && <button type="button" className="icon-button" aria-label={t("shellui.common.clear")} onClick={() => { setQuery(""); search.current?.focus(); }}><X size={13} /></button>}
     </div>
-    <div id={listId} className="crew-settings-body" role={searching ? "listbox" : undefined} aria-label={searching ? "Matching settings" : undefined}>
-      {searching && !matches.length && <p className="crew-settings-empty" role="status">No settings match</p>}
+    <div id={listId} className="crew-settings-body" role={searching ? "listbox" : undefined} aria-label={searching ? t("shellui.settings.matching") : undefined}>
+      {searching && !matches.length && <p className="crew-settings-empty" role="status">{t("shellui.settings.noMatch")}</p>}
       {shown.map((entry, index) => {
         const expanded = !searching && open === entry.id;
         const panelId = `${listId}-${entry.id}-panel`;

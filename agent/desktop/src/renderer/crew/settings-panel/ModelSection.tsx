@@ -4,11 +4,12 @@ import { MAX_FALLBACK_MODELS, type CrewBotSettings, type CrewEffort, type Deskto
 import { ModelPicker, useModelName } from "../../components/ModelPicker.js";
 import { useCrewView } from "../view.js";
 import { Row, SectionError, Segmented, useSaver } from "./controls.js";
+import { t, useT } from "../locales/use-locale.js";
 
-const efforts = [
-  { value: "auto", label: "Auto" }, { value: "low", label: "Low" }, { value: "medium", label: "Medium" }, { value: "high", label: "High" },
-] as const;
-type EffortChoice = typeof efforts[number]["value"];
+const effortValues = ["auto", "low", "medium", "high"] as const;
+type EffortChoice = typeof effortValues[number];
+/** The effort choices, labelled in the window's language. */
+const efforts = () => effortValues.map((value) => ({ value, label: t(`shellui.effort.${value}`) }));
 
 /** A ModelPicker that opens as soon as it appears and reports when it closes: the "Add backup model" step. */
 export function AddModel({ models, promotionStatus, add, done }: { models: DesktopModel[]; promotionStatus: PromotionStatus; add(id: string): void; done(): void }) {
@@ -34,6 +35,7 @@ export function AddModel({ models, promotionStatus, add, done }: { models: Deskt
 }
 
 function Backups() {
+  const t = useT();
   const { bot, patch } = useSaver();
   const { state } = useCrewView();
   const name = useModelName();
@@ -49,19 +51,19 @@ function Backups() {
     save(next);
   };
   const finish = () => { setAdding(false); requestAnimationFrame(() => addButton.current?.focus()); };
-  return <Row label="Backup models" hint={`Used in order when ${name(bot.model)} is unavailable.`} stack>
-    {list.length > 0 && <ol className="crew-settings-backups" aria-label="Backup models">
+  return <Row label={t("shellui.settings.row.backupModels")} hint={t("shellui.model.backupHint", { model: name(bot.model) })} stack>
+    {list.length > 0 && <ol className="crew-settings-backups" aria-label={t("shellui.settings.row.backupModels")}>
       {list.map((id, index) => <li key={id}>
         <span className="crew-settings-backup-index" aria-hidden="true">{index + 1}</span>
         <span className="min-w-0 flex-1 truncate" title={id}>{name(id)}</span>
-        <button type="button" className="icon-button" aria-label={`Move ${name(id)} up`} disabled={index === 0} onClick={() => move(index, -1)}><ArrowUp size={14} /></button>
-        <button type="button" className="icon-button" aria-label={`Move ${name(id)} down`} disabled={index === list.length - 1} onClick={() => move(index, 1)}><ArrowDown size={14} /></button>
-        <button type="button" className="icon-button" aria-label={`Remove ${name(id)}`} onClick={() => save(list.filter((entry) => entry !== id))}><X size={14} /></button>
+        <button type="button" className="icon-button" aria-label={t("shellui.model.moveUp", { name: name(id) })} disabled={index === 0} onClick={() => move(index, -1)}><ArrowUp size={14} /></button>
+        <button type="button" className="icon-button" aria-label={t("shellui.model.moveDown", { name: name(id) })} disabled={index === list.length - 1} onClick={() => move(index, 1)}><ArrowDown size={14} /></button>
+        <button type="button" className="icon-button" aria-label={t("crew.profile.removeNamed", { name: name(id) })} onClick={() => save(list.filter((entry) => entry !== id))}><X size={14} /></button>
       </li>)}
     </ol>}
     {list.length < MAX_FALLBACK_MODELS && (adding
       ? <AddModel models={candidates} promotionStatus={state.promotionStatus} add={(id) => { save([...list, id]); finish(); }} done={finish} />
-      : <button ref={addButton} type="button" className="button crew-settings-small" disabled={!candidates.length} onClick={() => setAdding(true)}>Add backup model</button>)}
+      : <button ref={addButton} type="button" className="button crew-settings-small" disabled={!candidates.length} onClick={() => setAdding(true)}>{t("shellui.model.addBackup")}</button>)}
   </Row>;
 }
 
@@ -69,31 +71,32 @@ type KeepWarm = CrewBotSettings["keepWarm"];
 
 /** Keep prompt cache warm: the app default (`appDefault`, null while it loads), on or off. */
 function KeepWarmRow({ appDefault }: { appDefault: boolean | null }) {
+  const t = useT();
   const { bot, patch } = useSaver();
   const id = useId();
-  const fallback = appDefault === null ? "" : ` (${appDefault ? "On" : "Off"})`;
-  return <Row label="Keep prompt cache warm" htmlFor={`${id}-warm`}
-    hint="Idle threads with a big context get one small cached request every 50 minutes, so the next message reads from the cache.">
+  return <Row label={t("shellui.settings.row.keepPromptCacheWarm")} htmlFor={`${id}-warm`}
+    hint={t("shellui.model.keepWarmHint")}>
     <select id={`${id}-warm`} value={bot.settings.keepWarm}
       onChange={(event) => void patch("model", { settings: { keepWarm: event.target.value as KeepWarm } })}>
-      <option value="default">Same as Settings{fallback}</option>
-      <option value="on">On</option>
-      <option value="off">Off</option>
+      <option value="default">{appDefault === null ? t("shellui.model.sameAsSettings") : t("shellui.model.sameAsSettingsValue", { value: appDefault ? t("shellui.common.on") : t("shellui.common.off") })}</option>
+      <option value="on">{t("shellui.common.on")}</option>
+      <option value="off">{t("shellui.common.off")}</option>
     </select>
   </Row>;
 }
 
 export function ModelSection({ keepWarmDefault }: { keepWarmDefault: boolean | null }) {
+  const t = useT();
   const { bot, patch } = useSaver();
   const { state } = useCrewView();
   const effort: EffortChoice = bot.settings.reasoningEffort ?? "auto";
   return <>
-    <Row label="Model">
+    <Row label={t("shellui.settings.row.model")}>
       <ModelPicker models={state.models} promotionStatus={state.promotionStatus} value={bot.model} disabled={!state.models.length}
         onChange={(model) => void patch("model", { model, settings: { fallbackModels: bot.settings.fallbackModels.filter((id) => id !== model) } })} />
     </Row>
-    <Row label="Reasoning effort">
-      <Segmented label="Reasoning effort" options={efforts} value={effort}
+    <Row label={t("shellui.settings.row.reasoningEffort")}>
+      <Segmented label={t("shellui.settings.row.reasoningEffort")} options={efforts()} value={effort}
         onChange={(choice) => void patch("model", { settings: { reasoningEffort: choice === "auto" ? null : choice as CrewEffort } })} />
     </Row>
     <Backups />

@@ -4,7 +4,7 @@ import type { CrewChatStatus, CrewShell } from "../shell.js";
 import { chatMenuItems } from "../slots/chat-menu.js";
 import { t } from "../locales/use-locale.js";
 import type { CrewView } from "../slots/types.js";
-import { foldersOf, isSnoozed, metaOf, snoozeFor, snoozeLabels, type SnoozeChoice } from "./folders.js";
+import { foldersOf, isSnoozed, metaOf, snoozeChoices, snoozeFor, snoozeLabel } from "./folders.js";
 import type { ThreadEntry } from "./model.js";
 
 /** Folder actions the sidebar owns: its folder dialog and a second menu at the same place. */
@@ -27,8 +27,8 @@ function featureItems(kind: CrewChatKind, record: CrewBot | CrewChannel, view: C
 
 function readItem(chat: CrewChat, unread: boolean, { shell }: Deps): MenuAction {
   return unread
-    ? { id: "read", label: "Mark as read", run: () => void shell.run(() => crew().markRead(chat)) }
-    : { id: "unread", label: "Mark as unread", run: () => void shell.run(() => crew().setFlags(chat, { unread: true })) };
+    ? { id: "read", label: t("shellui.menu.markRead"), run: () => void shell.run(() => crew().markRead(chat)) }
+    : { id: "unread", label: t("shellui.menu.markUnread"), run: () => void shell.run(() => crew().setFlags(chat, { unread: true })) };
 }
 
 export function botMenu(bot: CrewBot, status: CrewChatStatus, deps: Deps): MenuAction[] {
@@ -37,28 +37,28 @@ export function botMenu(bot: CrewBot, status: CrewChatStatus, deps: Deps): MenuA
   const active = view.roster.bots.filter((entry) => entry.archivedAt === null);
   const allPaused = active.length > 0 && active.every((entry) => entry.paused);
   return [
-    { id: "pin", label: bot.pinned ? "Unpin" : "Pin", run: () => void shell.run(() => crew().setFlags(chat, { pinned: !bot.pinned })) },
+    { id: "pin", label: bot.pinned ? t("crew.sidebar.unpin") : t("crew.sidebar.pin"), run: () => void shell.run(() => crew().setFlags(chat, { pinned: !bot.pinned })) },
     readItem(chat, bot.unread, deps),
-    { id: "chief", label: shell.crewSettings?.chiefId === bot.id ? "Remove Chief of Staff" : "Make Chief of Staff",
+    { id: "chief", label: shell.crewSettings?.chiefId === bot.id ? t("shellui.menu.removeChief") : t("shellui.menu.makeChief"),
       run: () => void shell.run(async () => { await crew().setChief(shell.crewSettings?.chiefId === bot.id ? null : bot.id); await shell.refreshSettings(); }) },
-    { id: "new-thread", label: "New thread", separated: true, run: () => void shell.newThread(bot.id) },
-    { id: "threads", label: "View threads", run: () => { view.select(chat); shell.openPanel("threads"); } },
-    ...(deps.folders ? [{ id: "new-folder", label: "New folder", run: () => deps.folders!.editFolder(bot, null) }] : []),
-    { id: "rename", label: "Rename", separated: true, run: () => shell.setRenaming(bot.id) },
-    { id: "profile", label: "Edit profile", run: () => shell.openSettings(bot.id) },
-    { id: "duplicate", label: "Duplicate", run: () => void shell.run(async () => { const copy = await crew().duplicateBot(bot.id); view.select({ kind: "bot", id: copy.id }); }) },
-    { id: "copy-id", label: "Copy conversation ID", run: () => void shell.run(() => window.desktop.copyText(bot.conversationId)) },
+    { id: "new-thread", label: t("shellui.threads.new"), separated: true, run: () => void shell.newThread(bot.id) },
+    { id: "threads", label: t("shellui.menu.viewThreads"), run: () => { view.select(chat); shell.openPanel("threads"); } },
+    ...(deps.folders ? [{ id: "new-folder", label: t("shellui.folders.new"), run: () => deps.folders!.editFolder(bot, null) }] : []),
+    { id: "rename", label: t("shellui.threads.rename"), separated: true, run: () => shell.setRenaming(bot.id) },
+    { id: "profile", label: t("shellui.menu.editProfile"), run: () => shell.openSettings(bot.id) },
+    { id: "duplicate", label: t("crew.sidebar.duplicate"), run: () => void shell.run(async () => { const copy = await crew().duplicateBot(bot.id); view.select({ kind: "bot", id: copy.id }); }) },
+    { id: "copy-id", label: t("shellui.menu.copyId"), run: () => void shell.run(() => window.desktop.copyText(bot.conversationId)) },
     // The one pause state (the shell's tray, settings and chat controls change the same flags).
     { id: "pause", label: bot.paused ? t("pause.menuResume") : t("pause.menuPause"), separated: true, run: () => void shell.run(() => crew().setFlags(chat, { paused: !bot.paused })) },
     { id: "pause-all", label: allPaused ? t("tray.resumeAll") : t("pause.menuPauseAll"), run: () => void shell.run(() => crew().pauseAll(!allPaused)) },
-    ...(status.working ? [{ id: "stop", label: "Stop work", run: () => void shell.run(() => crew().stopBot(bot.id)) }] : []),
-    { id: "hide", label: bot.hidden ? "Show in sidebar" : "Hide from sidebar", run: () => void shell.run(() => crew().setFlags(chat, { hidden: !bot.hidden })) },
-    { id: "archive", label: "Archive", run: () => void shell.run(async () => {
+    ...(status.working ? [{ id: "stop", label: t("shellui.menu.stopWork"), run: () => void shell.run(() => crew().stopBot(bot.id)) }] : []),
+    { id: "hide", label: bot.hidden ? t("crew.sidebar.show") : t("crew.sidebar.hide"), run: () => void shell.run(() => crew().setFlags(chat, { hidden: !bot.hidden })) },
+    { id: "archive", label: t("shellui.settings.row.archive"), run: () => void shell.run(async () => {
       await crew().archiveBot(bot.id, true);
-      shell.toast(`Archived ${bot.name}`, () => shell.run(() => crew().archiveBot(bot.id, false)));
+      shell.toast(t("shellui.menu.archivedBot", { name: bot.name }), () => shell.run(() => crew().archiveBot(bot.id, false)));
     }) },
     ...featureItems("bot", bot, view),
-    { id: "remove", label: "Delete bot", danger: true, separated: true, run: () => shell.removeBot(bot) },
+    { id: "remove", label: t("shellui.menu.deleteBot"), danger: true, separated: true, run: () => shell.removeBot(bot) },
   ];
 }
 
@@ -66,12 +66,12 @@ export function channelMenu(channel: CrewChannel, deps: Deps): MenuAction[] {
   const { view, shell } = deps;
   const chat: CrewChat = { kind: "channel", id: channel.id };
   return [
-    { id: "pin", label: channel.pinned ? "Unpin" : "Pin", run: () => void shell.run(() => crew().setFlags(chat, { pinned: !channel.pinned })) },
+    { id: "pin", label: channel.pinned ? t("crew.sidebar.unpin") : t("crew.sidebar.pin"), run: () => void shell.run(() => crew().setFlags(chat, { pinned: !channel.pinned })) },
     readItem(chat, channel.unread, deps),
-    { id: "rename", label: "Rename", separated: true, run: () => shell.setRenaming(channel.id) },
-    { id: "edit", label: "Edit", run: () => shell.edit(chat) },
+    { id: "rename", label: t("shellui.threads.rename"), separated: true, run: () => shell.setRenaming(channel.id) },
+    { id: "edit", label: t("common.edit"), run: () => shell.edit(chat) },
     ...featureItems("channel", channel, view),
-    { id: "remove", label: "Remove", danger: true, separated: true, run: () => shell.removeChannel(channel) },
+    { id: "remove", label: t("common.remove"), danger: true, separated: true, run: () => shell.removeChannel(channel) },
   ];
 }
 
@@ -84,20 +84,20 @@ export function threadMenu(bot: CrewBot, entry: ThreadEntry, { view, shell, fold
   const meta = metaOf(bot, entry.id);
   const snoozed = isSnoozed(meta.snooze, entry.updatedAt, Date.now());
   const filing: MenuAction[] = entry.main || !folders ? [] : [
-    { id: "folder", label: "Move to folder", separated: true, run: () => folders.submenu("Move to folder", moveToFolderItems(bot, chat, meta.folder, { shell, folders })) },
+    { id: "folder", label: t("shellui.menu.moveToFolder"), separated: true, run: () => folders.submenu(t("shellui.menu.moveToFolder"), moveToFolderItems(bot, chat, meta.folder, { shell, folders })) },
     snoozed
-      ? { id: "unsnooze", label: "Stop snoozing", run: () => void shell.run(() => crew().setThreadMeta(chat, { snooze: null })) }
-      : { id: "snooze", label: "Snooze", run: () => folders.submenu("Snooze", snoozeItems(chat, shell, leave)) },
+      ? { id: "unsnooze", label: t("shellui.threads.unsnooze"), run: () => void shell.run(() => crew().setThreadMeta(chat, { snooze: null })) }
+      : { id: "snooze", label: t("shellui.menu.snooze"), run: () => folders.submenu(t("shellui.menu.snooze"), snoozeItems(chat, shell, leave)) },
   ];
   return [
     ...(entry.main ? [] : [
-      { id: "rename", label: "Rename", run: () => shell.setRenaming(entry.id) },
-      { id: "main", label: "Set as main thread", run: () => void shell.run(() => crew().setMainThread(chat)) },
-      { id: "archive", label: "Archive", run: () => void shell.run(async () => { await crew().archiveThread(chat, true); leave(); }) },
+      { id: "rename", label: t("shellui.threads.rename"), run: () => shell.setRenaming(entry.id) },
+      { id: "main", label: t("shellui.threads.setMain"), run: () => void shell.run(() => crew().setMainThread(chat)) },
+      { id: "archive", label: t("shellui.settings.row.archive"), run: () => void shell.run(async () => { await crew().archiveThread(chat, true); leave(); }) },
     ]),
     ...filing,
-    { id: "copy-id", label: "Copy conversation ID", separated: !entry.main, run: () => void shell.run(() => window.desktop.copyText(entry.id)) },
-    ...(entry.main ? [] : [{ id: "delete", label: "Delete", danger: true, separated: true, run: () => void shell.run(async () => { if (await crew().deleteThread(chat)) leave(); }) }]),
+    { id: "copy-id", label: t("shellui.menu.copyId"), separated: !entry.main, run: () => void shell.run(() => window.desktop.copyText(entry.id)) },
+    ...(entry.main ? [] : [{ id: "delete", label: t("shellui.settings.row.delete"), danger: true, separated: true, run: () => void shell.run(async () => { if (await crew().deleteThread(chat)) leave(); }) }]),
   ];
 }
 
@@ -105,14 +105,14 @@ export function threadMenu(bot: CrewBot, entry: ThreadEntry, { view, shell, fold
 export function moveToFolderItems(bot: CrewBot, chat: CrewChat, current: string | undefined, { shell, folders }: { shell: CrewShell; folders: FolderDeps }): MenuAction[] {
   const file = (folder: string | null) => () => void shell.run(() => crew().setThreadMeta(chat, { folder }));
   return [
-    { id: "none", label: current ? "No folder" : "No folder (current)", run: file(null) },
-    ...foldersOf(bot).map((folder) => ({ id: `f-${folder.id}`, label: `${folder.icon} ${folder.name}${folder.id === current ? " (current)" : ""}`, run: file(folder.id) })),
-    { id: "new", label: "New folder", separated: true, run: () => folders.editFolder(bot, null, chat) },
+    { id: "none", label: current ? t("shellui.menu.noFolder") : t("shellui.menu.current", { name: t("shellui.menu.noFolder") }), run: file(null) },
+    ...foldersOf(bot).map((folder) => ({ id: `f-${folder.id}`, label: folder.id === current ? t("shellui.menu.current", { name: `${folder.icon} ${folder.name}` }) : `${folder.icon} ${folder.name}`, run: file(folder.id) })),
+    { id: "new", label: t("shellui.folders.new"), separated: true, run: () => folders.editFolder(bot, null, chat) },
   ];
 }
 
 export function snoozeItems(chat: CrewChat, shell: CrewShell, leave: () => void): MenuAction[] {
-  return (Object.keys(snoozeLabels) as SnoozeChoice[]).map((choice) => ({ id: choice, label: snoozeLabels[choice], run: () => void shell.run(async () => {
+  return snoozeChoices.map((choice) => ({ id: choice, label: snoozeLabel(choice), run: () => void shell.run(async () => {
     await crew().setThreadMeta(chat, { snooze: snoozeFor(choice, Date.now()) });
     leave();
   }) }));

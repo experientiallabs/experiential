@@ -6,12 +6,14 @@ import { useCrewView } from "../view.js";
 import { useCrewPlace } from "./context.js";
 import { folderOf, isMissing, placeIdOf, placeOfWorkspace, problemText } from "./model.js";
 import { PlaceMark } from "./PlaceMark.js";
+import { useT } from "../locales/use-locale.js";
 
 /**
  * The composer's place chip: where this conversation works. A conversation keeps its folder, so
  * choosing another place starts a new thread with the bot there. A channel's chip only tells.
  */
 export function PlaceChip({ chat }: { chat: CrewChat }) {
+  const t = useT();
   const view = useCrewView();
   const shell = useCrewShell();
   const { places, refresh } = useCrewPlace();
@@ -54,25 +56,25 @@ export function PlaceChip({ chat }: { chat: CrewChat }) {
     else if (event.key === "Tab") setOpen(false);
   }
 
-  const title = channel ? `This channel works in ${current.name}` : working ? "Wait for the current turn to finish" : `Works in ${current.name}`;
+  const title = channel ? t("shellui.places.channelWorksIn", { name: current.name }) : working ? t("shellui.places.waitTurn") : t("shellui.overview.worksIn", { path: current.name });
   return <div className="crew-place-chip-wrap">
-    <button ref={button} type="button" className="crew-place-chip" aria-label="Where this conversation works" title={title}
+    <button ref={button} type="button" className="crew-place-chip" aria-label={t("shellui.places.where")} title={title}
       aria-haspopup={channel ? undefined : "menu"} aria-expanded={channel ? undefined : open} aria-disabled={!!channel || working || undefined}
       onClick={() => { if (!channel && !working && bot) setOpen(!open); }}>
       <PlaceMark place={{ ...current, missing: isMissing(current) }} size={20} />
     </button>
-    {open && bot && <div ref={menu} role="menu" aria-label="Where this conversation works" className="crew-place-chip-menu" onKeyDown={keys}>
-      <p className="crew-place-chip-head">Where this conversation works</p>
+    {open && bot && <div ref={menu} role="menu" aria-label={t("shellui.places.where")} className="crew-place-chip-menu" onKeyDown={keys}>
+      <p className="crew-place-chip-head">{t("shellui.places.where")}</p>
       {places.places.map((place) => <button key={place.id} type="button" role="menuitemradio" aria-checked={place.id === current.id}
         disabled={isMissing(place)} className="crew-place-item crew-place-row" onClick={() => void choose(place)}>
         <PlaceMark place={{ ...place, missing: isMissing(place) }} size={20} />
         <span className="min-w-0 flex-1 truncate">{place.name}</span>
-        {isMissing(place) ? <span className="crew-place-note">Folder not found</span> : place.id === current.id && <Check size={14} aria-hidden="true" />}
+        {isMissing(place) ? <span className="crew-place-note">{t("shellui.places.missing")}</span> : place.id === current.id && <Check size={14} aria-hidden="true" />}
       </button>)}
       <hr />
       <div className="crew-place-chip-foot">
-        <span className="truncate">New threads: {newThreads?.name ?? "Private"}</span>
-        <button type="button" role="menuitem" className="crew-place-link" onClick={() => { setOpen(false); shell.openSettings(bot.id, "folder"); }}>Change</button>
+        <span className="truncate">{t("shellui.places.newThreads", { name: newThreads?.name ?? t("shellui.places.private") })}</span>
+        <button type="button" role="menuitem" className="crew-place-link" onClick={() => { setOpen(false); shell.openSettings(bot.id, "folder"); }}>{t("shellui.places.change")}</button>
       </div>
     </div>}
   </div>;

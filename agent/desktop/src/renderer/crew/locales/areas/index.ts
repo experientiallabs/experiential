@@ -21,4 +21,5 @@ import { teamsEn } from "./teams.js";
 import { rosterCrossEn } from "./roster-cross.js";
 import { chatuiEn } from "./chatui.js";
 import { computerCrossEn } from "./computer-cross.js";
-export const areasEn = { ...updatesEn, ...insightsEn, ...secretsEn, ...inboxEn, ...appearanceEn, ...moreEn, ...roomsHeadEn, ...autoChatEn, ...chatSlotsEn, ...queueEn, ...dedupeEn, ...p6MediaEn, ...knowledgePanesEn, ...knowledgeEn, ...browserEn, ...voiceEn, ...automationsEn, ...sharingEn, ...teamsEn, ...rosterCrossEn, ...chatuiEn, ...computerCrossEn } as const;
+import { shelluiEn } from "./shellui.js";
+export const areasEn = { ...updatesEn, ...insightsEn, ...secretsEn, ...inboxEn, ...appearanceEn, ...moreEn, ...roomsHeadEn, ...autoChatEn, ...chatSlotsEn, ...queueEn, ...dedupeEn, ...p6MediaEn, ...knowledgePanesEn, ...knowledgeEn, ...browserEn, ...voiceEn, ...automationsEn, ...sharingEn, ...teamsEn, ...rosterCrossEn, ...chatuiEn, ...computerCrossEn, ...shelluiEn } as const;

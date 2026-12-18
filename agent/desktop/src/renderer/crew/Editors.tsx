@@ -9,6 +9,7 @@ import { crewFeature, useCrewView } from "./view.js";
 
 const share = crewFeature<ShareApi>("share");
 import { botTemplates, nextFreeName, templateCategories } from "./gallery/templates.js";
+import { categoryLabel, localTemplate } from "./gallery/template-text.js";
 import { AvatarPicker } from "./settings-panel/AvatarPicker.js";
 
 function CrewDialog({ title, close, submit, busy, action, children }: {
@@ -63,8 +64,9 @@ export function BotEditor({ bot, folder, models, promotionStatus, defaultModel, 
     const keepName = draft.name.trim() && draft.name !== (previous && nextFreeName(previous.name, roster.bots));
     const preset = savedPresets.find((entry) => `saved:${entry.id}` === value);
     if (preset) { set({ name: keepName ? draft.name : nextFreeName(preset.name, roster.bots), role: preset.role, personality: preset.personality, color: preset.color }); return; }
-    const chosen = botTemplates.find((entry) => `gallery:${entry.name}` === value);
-    if (!chosen) return;
+    const found = botTemplates.find((entry) => `gallery:${entry.name}` === value);
+    if (!found) return;
+    const chosen = localTemplate(found);
     set({
       name: keepName ? draft.name : nextFreeName(chosen.name, roster.bots), role: chosen.role, personality: chosen.personality, color: chosen.color,
       settings: { ...draft.settings, replyStyle: chosen.replyStyle },
@@ -86,20 +88,20 @@ export function BotEditor({ bot, folder, models, promotionStatus, defaultModel, 
   }
   return <CrewDialog title={bot ? t("crew.editor.editNamed", { name: bot.name }) : t("crew.sidebar.newBot")} action={bot ? t("common.save") : t("crew.editor.createBot")} close={close} submit={submit} busy={busy}>
     {!bot && <div className="crew-field">
-      <label htmlFor="crew-start-from">Start from</label>
+      <label htmlFor="crew-start-from">{t("shellui.editor.startFrom")}</label>
       <div className="flex items-center gap-2">
         <select id="crew-start-from" className="min-w-0 flex-1" value={template} onChange={(event) => startFrom(event.target.value)}>
-          <option value="">Blank bot</option>
-          {templateCategories.map((category) => <optgroup key={category} label={category}>
-            {botTemplates.filter((entry) => entry.category === category).map((entry) => <option key={entry.name} value={`gallery:${entry.name}`}>{entry.name} ({entry.role})</option>)}
+          <option value="">{t("shellui.editor.blankBot")}</option>
+          {templateCategories.map((category) => <optgroup key={category} label={categoryLabel(category)}>
+            {botTemplates.filter((entry) => entry.category === category).map((entry) => <option key={entry.name} value={`gallery:${entry.name}`}>{entry.name} ({localTemplate(entry).role})</option>)}
           </optgroup>)}
-          {savedPresets.length > 0 && <optgroup label="Saved">
+          {savedPresets.length > 0 && <optgroup label={t("shellui.editor.saved")}>
             {savedPresets.map((entry) => <option key={entry.id} value={`saved:${entry.id}`}>{entry.role ? `${entry.role} (${entry.name})` : entry.name}</option>)}
           </optgroup>}
         </select>
-        {savedPreset && <button type="button" className="button" onClick={() => void removePreset()}>Remove</button>}
+        {savedPreset && <button type="button" className="button" onClick={() => void removePreset()}>{t("common.remove")}</button>}
       </div>
-      {savedPreset && <span className="crew-field-hint">{savedPreset.skills.length ? `Fills in the profile and adds ${savedPreset.skills.length === 1 ? "the skill" : "the skills"} ${savedPreset.skills.join(", ")}.` : "Fills in the profile below; change anything before creating."}</span>}
+      {savedPreset && <span className="crew-field-hint">{savedPreset.skills.length ? t("shellui.editor.fillsWithSkills", { count: savedPreset.skills.length, skills: savedPreset.skills.join(", ") }) : t("shellui.editor.fills")}</span>}
     </div>}
     <div className="flex items-center gap-4">
       <AvatarPicker bot={{ name: draft.name, color: draft.color }} value={draft.avatar ?? { kind: "initial" }}

@@ -22,6 +22,7 @@ import { searchable } from "../search/hits.js";
 import { InboxRow } from "../inbox/InboxRow.js";
 import { chatsInPlace, folderOf, PlaceGroups, PlacesToggle, useCrewPlace } from "../places/index.js";
 import { ChiefBadge } from "../ChiefBadge.js";
+import { useT } from "../locales/use-locale.js";
 
 const EXPANDED_KEY = "crew.sidebar.expanded";
 function loadExpanded(): Set<string> {
@@ -29,6 +30,7 @@ function loadExpanded(): Set<string> {
 }
 
 export function CrewSidebar(): JSX.Element {
+  const t = useT();
   const view = useCrewView();
   const shell = useCrewShell();
   const modelName = useModelName();
@@ -78,7 +80,7 @@ export function CrewSidebar(): JSX.Element {
 
   function finishMove(move: CrewMove, ids: string[], name: string, before?: () => Promise<unknown>) {
     void shell.run(async () => { await before?.(); await window.desktop.crew.move(move); }).then(() => {
-      setAnnouncement(`${name} moved to position ${positionAfter(ids, move)} of ${ids.length}`);
+      setAnnouncement(t("shellui.sidebar.moved", { name, position: positionAfter(ids, move), total: ids.length }));
       // The row's node may be moved in the DOM, which drops focus; find it again.
       requestAnimationFrame(() => document.querySelector<HTMLElement>(`[data-crew-row="${move.kind}:${move.id}"]`)?.focus());
     });
@@ -136,7 +138,7 @@ export function CrewSidebar(): JSX.Element {
         avatar={<span className="relative flex"><BotAvatar bot={bot} size={30} state={avatarState(status)} />{bot.id === chiefId && <ChiefBadge size={12} />}</span>}
         selected={selected?.kind === "bot" && selected.id === bot.id && !open} dimmed={bot.hidden}
         renaming={shell.renaming === bot.id} rename={saveName({ kind: "bot", bot })} cancelRename={renameDone} startRename={() => shell.setRenaming(bot.id)}
-        open={() => view.select(chat)} menu={openMenu(`${bot.name} actions`, botMenu(bot, status, deps))}
+        open={() => view.select(chat)} menu={openMenu(t("crew.sidebar.actions", { name: bot.name }), botMenu(bot, status, deps))}
         step={(delta) => { const move = stepMove("bot", botIds, bot.id, delta); if (move && !result) finishMove(move, botIds, bot.name); }}
         threads={nested ? { expanded: open, toggle: () => toggle(bot.id) } : undefined}
         drop={markOf("bot", bot.id)} drag={dragHandlers("bot", bot.id, bot.name, botIds)} />
@@ -151,7 +153,7 @@ export function CrewSidebar(): JSX.Element {
     return <ChatRow key={channel.id} rowKey={`channel:${channel.id}`} title={channel.name} fallback={channelMembers(channel, roster.bots)} status={status}
       avatar={<ChannelAvatar size={30} state={avatarState(status)} />} selected={sameChat(selected, chat)}
       renaming={shell.renaming === channel.id} rename={saveName({ kind: "channel", channel })} cancelRename={renameDone} startRename={() => shell.setRenaming(channel.id)}
-      open={() => view.select(chat)} menu={openMenu(`${channel.name} actions`, channelMenu(channel, deps))}
+      open={() => view.select(chat)} menu={openMenu(t("crew.sidebar.actions", { name: channel.name }), channelMenu(channel, deps))}
       step={(delta) => { const move = stepMove("channel", channelIds, channel.id, delta); if (move && !result) finishMove(move, channelIds, channel.name); }}
       drop={markOf("channel", channel.id)} drag={dragHandlers("channel", channel.id, channel.name, channelIds)} />;
   }
@@ -171,33 +173,33 @@ export function CrewSidebar(): JSX.Element {
     <div className="crew-sb-top">
       <label className="crew-sb-search">
         <Search size={14} aria-hidden="true" />
-        <input ref={searchField} type="search" aria-label="Search" placeholder="Search" value={query} onChange={(event) => setQuery(event.target.value)}
+        <input ref={searchField} type="search" aria-label={t("shellui.common.search")} placeholder={t("shellui.common.search")} value={query} onChange={(event) => setQuery(event.target.value)}
           onKeyDown={(event) => { if (event.key === "Escape") { event.preventDefault(); if (query) setQuery(""); else searchField.current?.blur(); } }} />
-        {query && <button type="button" className="crew-sb-clear" aria-label="Clear search" onClick={() => { setQuery(""); searchField.current?.focus(); }}><X size={12} /></button>}
+        {query && <button type="button" className="crew-sb-clear" aria-label={t("shellui.sidebar.clearSearch")} onClick={() => { setQuery(""); searchField.current?.focus(); }}><X size={12} /></button>}
       </label>
       <NewMenu archived={archived.length} />
       <PlacesToggle />
     </div>
     <div className="crew-sb-home">
       <button type="button" className="crew-sb-home-row" aria-current={!selected && !shell.inboxOpen ? "page" : undefined} onClick={() => view.select(null)}>
-        <House size={15} aria-hidden="true" />Home</button>
+        <House size={15} aria-hidden="true" />{t("shellui.home.label")}</button>
       <InboxRow open={shell.inboxOpen} toggle={shell.toggleInbox} />
     </div>
     <div className="crew-sb-list">
       {!result && <PinnedTiles bots={visible.filter((bot) => bot.pinned)} dropping={draggingBot} />}
-      {nothing && !searchable(query) && <p className="crew-sb-empty">Nothing matches “{query.trim()}”</p>}
-      {(!result || shownBots.length > 0) && <Section title="Bots" add={shell.newBot} addLabel="New bot">
+      {nothing && !searchable(query) && <p className="crew-sb-empty">{t("shellui.sidebar.noMatch", { query: query.trim() })}</p>}
+      {(!result || shownBots.length > 0) && <Section title={t("crew.sidebar.bots")} add={shell.newBot} addLabel={t("crew.sidebar.newBot")}>
         <div className="flex flex-col gap-0.5" {...listDrop}>
           {roster.bots.length ? <PlaceGroups bots={shownBots} render={(bots) => bots.map(botRow)}
             onNewBot={(id) => { const target = place.places.places.find((entry) => entry.id === id); shell.newBot(target ? folderOf(target) : undefined); }} />
-            : <p className="px-2 py-1 text-xs text-muted">{view.roster.bots.length ? "No bots here yet." : "No bots yet."}</p>}
+            : <p className="px-2 py-1 text-xs text-muted">{view.roster.bots.length ? t("shellui.places.noBots") : t("crew.sidebar.noBots")}</p>}
         </div>
         {!result && hidden.length > 0 && <button className="crew-hidden-toggle" aria-expanded={showHidden} onClick={() => setShowHidden(!showHidden)}>
-          {showHidden ? "Hide hidden bots" : `${hidden.length} hidden ${hidden.length === 1 ? "bot" : "bots"}`}</button>}
+          {showHidden ? t("crew.sidebar.hideHidden") : t("crew.sidebar.hiddenBots", { count: hidden.length })}</button>}
       </Section>}
-      {(!result || shownChannels.length > 0) && <Section title="Channels" add={shell.newChannel} addLabel="New channel">
+      {(!result || shownChannels.length > 0) && <Section title={t("crew.sidebar.channels")} add={shell.newChannel} addLabel={t("crew.sidebar.newChannel")}>
         {roster.channels.length ? shownChannels.map(channelRow)
-          : <p className="px-2 py-1 text-xs leading-5 text-muted">A channel is a group chat where a lead bot hands work to the others.</p>}
+          : <p className="px-2 py-1 text-xs leading-5 text-muted">{t("crew.sidebar.noChannels")}</p>}
       </Section>}
       {sidebarSections.entries().map((section) => <Fragment key={section.id}>{section.render(view)}</Fragment>)}
       <MessageResults query={query} onOpen={() => setQuery("")} />

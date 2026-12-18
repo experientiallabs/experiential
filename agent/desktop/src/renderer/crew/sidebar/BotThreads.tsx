@@ -10,7 +10,7 @@ import type { ThreadEntry } from "./model.js";
 import { menuAt, ThreadRow } from "./Rows.js";
 import { draggingFolder, draggingThread, endFolderDrag, endThreadDrag, folderMoveBy, startFolderDrag, startThreadDrag, threadDropAccepts } from "./thread-drag.js";
 import { dropEdge } from "./model.js";
-import { useT } from "../locales/use-locale.js";
+import { t, useT } from "../locales/use-locale.js";
 
 export interface BotThreadsProps {
   bot: CrewBot;
@@ -27,20 +27,20 @@ export interface BotThreadsProps {
 }
 
 const marksSuffix = (marks: { waiting: boolean; working: boolean; unread: boolean }) =>
-  `${marks.waiting ? ", waiting" : ""}${marks.working ? ", working" : ""}${marks.unread ? ", new reply" : ""}`;
+  `${marks.waiting ? t("shellui.row.labelWaiting") : ""}${marks.working ? t("crew.sidebar.labelWorking") : ""}${marks.unread ? t("crew.sidebar.labelNewReply") : ""}`;
 
 // One collapsed set for every bot, read once and shared by every list.
 let collapsedStore: Set<string> | null = null;
 
 /** A bot's threads under its row: loose threads first, then its folders; snoozed threads left out until they wake. */
 export function BotThreads({ bot, entries, searching, view, shell, folders, openMenu, saveName, cancelRename }: BotThreadsProps) {
+  const t = useT();
   const [collapsed, setCollapsed] = useState(() => (collapsedStore ??= loadCollapsed()));
   const [, wake] = useState(0);
   const [over, setOver] = useState<string | null>(null);
   const [dragged, setDragged] = useState<{ folder: string | null } | null>(null);
   const [folderDrop, setFolderDrop] = useState<{ id: string; edge: "before" | "after" } | null>(null);
   const [announcement, setAnnouncement] = useState("");
-  const t = useT();
     const selected = view.selected;
   const now = Date.now();
   const isOpen = (entry: ThreadEntry) => sameChat(selected, threadChat(bot, entry));
@@ -128,7 +128,7 @@ export function BotThreads({ bot, entries, searching, view, shell, folders, open
     return <ThreadRow key={entry.id} title={entry.title} main={entry.main} status={shell.status(target)}
       selected={isOpen(entry) || (entry.main && sameChat(selected, { kind: "bot", id: bot.id, thread: bot.conversationId }))}
       renaming={shell.renaming === entry.id} rename={saveName({ kind: "bot", id: bot.id, thread: entry.id })} cancelRename={cancelRename}
-      open={() => view.select(target)} menu={openMenu(`${entry.main ? "Main thread" : entry.title} actions`, threadMenu(bot, entry, { view, shell, folders }))}
+      open={() => view.select(target)} menu={openMenu(t("crew.sidebar.actions", { name: entry.main ? t("shellui.row.mainThread") : entry.title }), threadMenu(bot, entry, { view, shell, folders }))}
       drag={entry.main ? undefined : {
         start: (event) => { startThreadDrag(event, { botId: bot.id, conversationId: entry.id, folder }); setDragged({ folder }); },
         end: () => { endThreadDrag(); setDragged(null); setOver(null); },
@@ -139,10 +139,10 @@ export function BotThreads({ bot, entries, searching, view, shell, folders, open
     const unread = threads.map((entry) => threadChat(bot, entry)).filter((chat) => shell.status(chat).unread);
     const move = (by: -1 | 1) => () => saveOrder(folder.id, by);
     return [
-      { id: "settings", label: "Folder settings", run: () => folders.editFolder(bot, folder) },
-      { id: "read", label: "Mark folder as read", run: () => void shell.run(async () => { for (const chat of unread) await window.desktop.crew.markRead(chat); }) },
-      ...(index > 0 ? [{ id: "up", label: "Move up", separated: true, run: move(-1) }] : []),
-      ...(index < groups.length - 1 ? [{ id: "down", label: "Move down", separated: index === 0, run: move(1) }] : []),
+      { id: "settings", label: t("shellui.folders.settings"), run: () => folders.editFolder(bot, folder) },
+      { id: "read", label: t("shellui.folders.markRead"), run: () => void shell.run(async () => { for (const chat of unread) await window.desktop.crew.markRead(chat); }) },
+      ...(index > 0 ? [{ id: "up", label: t("shellui.folders.moveUp"), separated: true, run: move(-1) }] : []),
+      ...(index < groups.length - 1 ? [{ id: "down", label: t("shellui.folders.moveDown"), separated: index === 0, run: move(1) }] : []),
     ];
   }
 
@@ -166,35 +166,35 @@ export function BotThreads({ bot, entries, searching, view, shell, folders, open
     };
   }
 
-  return <div className="crew-sb-threads" role="group" aria-label={`Threads of ${bot.name}`}>
+  return <div className="crew-sb-threads" role="group" aria-label={t("shellui.folders.threadsOf", { name: bot.name })}>
     <p className="sr-only" aria-live="polite">{announcement}</p>
     {loose.map(row)}
-    {dragged?.folder && <div className="crew-sb-unfile" data-over={over === "" ? "" : undefined} {...dropTarget(null)}>Remove from folder</div>}
+    {dragged?.folder && <div className="crew-sb-unfile" data-over={over === "" ? "" : undefined} {...dropTarget(null)}>{t("shellui.folders.removeFrom")}</div>}
     {groups.map(({ folder, threads }, index) => {
       const open = searching ? threads.length > 0 : !collapsed.has(key(folder));
       if (searching && !threads.length) return null;
       const marks = folderMarks(threads.map((entry) => shell.status(threadChat(bot, entry))));
-      const menu = (event: MouseEvent | KeyboardEvent) => { event.preventDefault(); openMenu(`${folder.name} actions`, folderMenu(folder, threads, index))(menuAt(event, event.currentTarget as HTMLElement)); };
+      const menu = (event: MouseEvent | KeyboardEvent) => { event.preventDefault(); openMenu(t("crew.sidebar.actions", { name: folder.name }), folderMenu(folder, threads, index))(menuAt(event, event.currentTarget as HTMLElement)); };
       return <div key={folder.id} className="crew-sb-folder-group">
         <div className="crew-row-wrap crew-sb-folder relative" data-over={over === folder.id ? "" : undefined} data-drop={folderDrop?.id === folder.id ? folderDrop.edge : undefined}
           {...folderDropProps(folder)} onContextMenu={menu}>
-          <button type="button" className="crew-sb-folder-button" aria-expanded={open} aria-label={`${folder.name}, ${threads.length} ${threads.length === 1 ? "thread" : "threads"}${open ? "" : marksSuffix(marks)}`}
+          <button type="button" className="crew-sb-folder-button" aria-expanded={open} aria-label={`${t("shellui.folders.label", { name: folder.name, count: threads.length })}${open ? "" : marksSuffix(marks)}`}
             onClick={() => setFolderOpen(folder, !open)} onKeyDown={(event) => { if (event.key === "ContextMenu" || (event.shiftKey && event.key === "F10")) menu(event); }}>
             <span className="crew-sb-folder-icon" aria-hidden="true">{folder.icon}</span>
             <span className="crew-sb-thread-title">{folder.name}</span>
-            {!open && marks.waiting && <span className="crew-sb-time" data-tone="approval">Waiting</span>}
+            {!open && marks.waiting && <span className="crew-sb-time" data-tone="approval">{t("shellui.inbox.status.waiting")}</span>}
             {!open && marks.working && <span className="crew-sb-working" aria-hidden="true" />}
             {!open && marks.unread && <span className="crew-unread" aria-hidden="true" />}
             <span className="crew-sb-time">{threads.length}</span>
             <ChevronRight className="crew-sb-folder-chevron" size={12} aria-hidden="true" />
           </button>
           <span className="crew-sb-folder-actions">
-            <button type="button" className="icon-button" aria-label={`New thread in ${folder.name}`} onClick={() => newThreadIn(folder)}><Plus size={13} /></button>
-            <button type="button" className="icon-button" aria-label={`${folder.name} actions`} aria-haspopup="menu" onClick={menu}><MoreHorizontal size={13} /></button>
+            <button type="button" className="icon-button" aria-label={t("shellui.folders.newThreadIn", { name: folder.name })} onClick={() => newThreadIn(folder)}><Plus size={13} /></button>
+            <button type="button" className="icon-button" aria-label={t("crew.sidebar.actions", { name: folder.name })} aria-haspopup="menu" onClick={menu}><MoreHorizontal size={13} /></button>
           </span>
         </div>
         {open && <div className="crew-sb-folder-threads">
-          {threads.length ? threads.map(row) : <p className="crew-sb-folder-empty">No threads yet</p>}
+          {threads.length ? threads.map(row) : <p className="crew-sb-folder-empty">{t("shellui.folders.empty")}</p>}
         </div>}
       </div>;
     })}

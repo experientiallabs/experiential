@@ -1,3 +1,5 @@
+import { t } from "../locales/use-locale.js";
+
 /** The sections of a bot's settings, in order, and the search over them. */
 export const settingsSectionIds = ["overview", "identity", "instructions", "model", "check", "permissions", "folder", "limits", "every-bot", "manage"] as const;
 export type SettingsSectionId = typeof settingsSectionIds[number];
@@ -12,16 +14,16 @@ export interface SettingsSection {
 }
 
 export const settingsSections: readonly SettingsSection[] = [
-  { id: "overview", label: "Overview", rows: ["Setup ideas", "Set up with the bot", "Does", "Can reach", "Won't", "Prompt preview", "Recent changes"], keywords: ["summary", "setup", "history", "tokens", "bytes"] },
-  { id: "identity", label: "Identity", rows: ["Avatar", "Name", "Role", "Color"], keywords: ["picture", "photo", "image", "title", "job", "look"] },
-  { id: "instructions", label: "Instructions", rows: ["Standing instructions", "Reply style", "Recent instruction changes"], keywords: ["soul", "soul.md", "personality", "prompt", "system", "undo", "brief", "detailed", "length"] },
-  { id: "model", label: "Model", rows: ["Model", "Reasoning effort", "Backup models", "Keep prompt cache warm"], keywords: ["thinking", "effort", "fallback", "llm", "cache", "warm"] },
-  { id: "check", label: "Check before done", rows: ["Check before done", "Checked by"], keywords: ["verify", "review", "checker", "quality"] },
-  { id: "permissions", label: "Permissions", rows: ["Tool approval", "Chief of Staff"], keywords: ["ask", "allow", "approve", "access", "tools", "safety", "coordinator", "lead", "crown"] },
-  { id: "folder", label: "Working folder", rows: ["Folder for new threads"], keywords: ["project", "private", "directory", "workspace", "files"] },
-  { id: "limits", label: "Limits", rows: ["Parallel threads"], keywords: ["concurrency", "queue", "slots", "at once"] },
-  { id: "every-bot", label: "Rules for every bot", rows: ["Rules for every bot"], keywords: ["global", "shared", "all bots"] },
-  { id: "manage", label: "Manage", rows: ["Pause", "Hide from sidebar", "Duplicate", "Archive", "Delete"], keywords: ["resume", "show", "copy", "remove", "stop"] },
+  { id: "overview", get label() { return t("shellui.settings.section.overview"); }, get rows() { return [t("shellui.settings.row.setupIdeas"), t("shellui.settings.row.setUpWithTheBot"), t("shellui.settings.row.does"), t("shellui.settings.row.canReach"), t("shellui.settings.row.wont"), t("shellui.settings.row.promptPreview"), t("shellui.settings.row.recentChanges")]; }, keywords: ["summary", "setup", "history", "tokens", "bytes"] },
+  { id: "identity", get label() { return t("shellui.settings.section.identity"); }, get rows() { return [t("shellui.settings.row.avatar"), t("shellui.settings.row.name"), t("shellui.settings.row.role"), t("shellui.settings.row.color")]; }, keywords: ["picture", "photo", "image", "title", "job", "look"] },
+  { id: "instructions", get label() { return t("shellui.settings.section.instructions"); }, get rows() { return [t("shellui.settings.row.standingInstructions"), t("shellui.settings.row.replyStyle"), t("shellui.settings.row.recentInstructionChanges")]; }, keywords: ["soul", "soul.md", "personality", "prompt", "system", "undo", "brief", "detailed", "length"] },
+  { id: "model", get label() { return t("shellui.settings.section.model"); }, get rows() { return [t("shellui.settings.row.model"), t("shellui.settings.row.reasoningEffort"), t("shellui.settings.row.backupModels"), t("shellui.settings.row.keepPromptCacheWarm")]; }, keywords: ["thinking", "effort", "fallback", "llm", "cache", "warm"] },
+  { id: "check", get label() { return t("shellui.settings.section.check"); }, get rows() { return [t("shellui.settings.row.checkBeforeDone"), t("shellui.settings.row.checkedBy")]; }, keywords: ["verify", "review", "checker", "quality"] },
+  { id: "permissions", get label() { return t("shellui.settings.section.permissions"); }, get rows() { return [t("shellui.settings.row.toolApproval"), t("shellui.settings.row.chiefOfStaff")]; }, keywords: ["ask", "allow", "approve", "access", "tools", "safety", "coordinator", "lead", "crown"] },
+  { id: "folder", get label() { return t("shellui.settings.section.folder"); }, get rows() { return [t("shellui.settings.row.folderForNewThreads")]; }, keywords: ["project", "private", "directory", "workspace", "files"] },
+  { id: "limits", get label() { return t("shellui.settings.section.limits"); }, get rows() { return [t("shellui.settings.row.parallelThreads")]; }, keywords: ["concurrency", "queue", "slots", "at once"] },
+  { id: "every-bot", get label() { return t("shellui.settings.section.everyBot"); }, get rows() { return [t("shellui.settings.row.rulesForEveryBot")]; }, keywords: ["global", "shared", "all bots"] },
+  { id: "manage", get label() { return t("shellui.settings.section.manage"); }, get rows() { return [t("shellui.settings.row.pause"), t("shellui.settings.row.hideFromSidebar"), t("shellui.settings.row.duplicate"), t("shellui.settings.row.archive"), t("shellui.settings.row.delete")]; }, keywords: ["resume", "show", "copy", "remove", "stop"] },
 ];
 
 export interface SectionMatch { id: SettingsSectionId; label: string; rows: string[] }

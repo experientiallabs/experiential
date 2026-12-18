@@ -5,8 +5,7 @@ import { useCrewView } from "../view.js";
 import { useSaver } from "./controls.js";
 import { byteLength, firstLines, formatCount, reachLines, relativeTime, setupSteps, tokenEstimate, wontLines } from "./overview-lines.js";
 import type { SettingsSectionId } from "./sections.js";
-
-const SETUP_MESSAGE = "Help me set you up. Ask me a few short questions about what I need from you, then suggest your role, standing instructions and working folder.";
+import { useT } from "../locales/use-locale.js";
 
 /** Reads a host value for a bot, again whenever `key` changes; `undefined` while loading, `null` on failure. */
 function useHost<T>(read: () => Promise<T>, key: unknown): T | null | undefined {
@@ -27,38 +26,41 @@ function List({ title, empty, lines }: { title: string; empty: string; lines: Re
 }
 
 function PromptPreview({ sections }: { sections: CrewPromptSection[] | null | undefined }) {
-  if (sections === undefined) return <p className="crew-settings-muted">Loading the prompt preview...</p>;
-  if (sections === null) return <p className="crew-settings-error">Couldn't load the prompt preview.</p>;
+  const t = useT();
+  if (sections === undefined) return <p className="crew-settings-muted">{t("shellui.overview.previewLoading")}</p>;
+  if (sections === null) return <p className="crew-settings-error">{t("shellui.overview.previewFailed")}</p>;
   const bytes = sections.reduce((total, section) => total + byteLength(section.text), 0);
   return <details className="crew-overview-preview">
-    <summary>Prompt preview · {formatCount(bytes)} bytes ≈ {formatCount(tokenEstimate(bytes))} tokens</summary>
+    <summary>{t("shellui.overview.previewSummary", { bytes: formatCount(bytes), tokens: formatCount(tokenEstimate(bytes)) })}</summary>
     {sections.map((section, index) => <details key={`${index}-${section.label}`} className="crew-overview-prompt">
-      <summary><span>{section.label}</span><span className="crew-settings-muted">{formatCount(byteLength(section.text))} bytes</span></summary>
+      <summary><span>{section.label}</span><span className="crew-settings-muted">{t("shellui.overview.bytes", { bytes: formatCount(byteLength(section.text)) })}</span></summary>
       <pre tabIndex={0}>{section.text}</pre>
     </details>)}
   </details>;
 }
 
 function RecentChanges({ changes }: { changes: CrewBotChange[] | null | undefined }) {
+  const t = useT();
   const [all, setAll] = useState(false);
   const list = changes ?? [];
   const shown = all ? list : list.slice(0, 3);
   return <div className="crew-overview-list">
     <div className="crew-overview-heading">
-      <h3>Recent changes</h3>
-      {list.length > 3 && <button type="button" className="crew-settings-link" aria-expanded={all} onClick={() => setAll(!all)}>{all ? "Show fewer" : "View all"}</button>}
+      <h3>{t("shellui.settings.row.recentChanges")}</h3>
+      {list.length > 3 && <button type="button" className="crew-settings-link" aria-expanded={all} onClick={() => setAll(!all)}>{all ? t("shellui.overview.showFewer") : t("shellui.overview.viewAll")}</button>}
     </div>
-    {changes === null ? <p className="crew-settings-error">Couldn't load the changes.</p>
+    {changes === null ? <p className="crew-settings-error">{t("shellui.overview.changesFailed")}</p>
       : shown.length ? <ul>{shown.map((change) => <li key={change.id} className="crew-overview-change">
         <span className="min-w-0 truncate" title={change.summary}>{change.summary}</span>
         <span className="crew-settings-muted"> · {relativeTime(change.at)}</span>
       </li>)}</ul>
-        : <p className="crew-settings-muted">{changes === undefined ? "Loading..." : "Nothing changed recently."}</p>}
+        : <p className="crew-settings-muted">{changes === undefined ? t("shellui.common.loading") : t("shellui.overview.noChanges")}</p>}
   </div>;
 }
 
 /** A read-only summary of the bot: who it is, what to set up next, and what it does and reaches. */
 export function OverviewSection({ open, close }: { open(section: SettingsSectionId): void; close(): void }) {
+  const t = useT();
   const { bot } = useSaver();
   const { state } = useCrewView();
   const shell = useCrewShell();
@@ -76,12 +78,12 @@ export function OverviewSection({ open, close }: { open(section: SettingsSection
   const excerpt = firstLines(bot.personality);
   const does = [
     ...(skills ?? []).filter((skill) => skill.scope !== "builtin").map((skill) => skill.name),
-    ...(bot.settings.checkWork.enabled ? ["Checks its answers before they count"] : []),
+    ...(bot.settings.checkWork.enabled ? [t("shellui.overview.checks")] : []),
   ];
 
   function setUp() {
     close();
-    void shell.run(() => crew.send({ kind: "bot", id: bot.id }, SETUP_MESSAGE));
+    void shell.run(() => crew.send({ kind: "bot", id: bot.id }, t("shellui.overview.setupMessage")));
   }
 
   return <div className="crew-overview">
@@ -90,11 +92,11 @@ export function OverviewSection({ open, close }: { open(section: SettingsSection
       {bot.role.trim() && <span className="crew-settings-muted">{bot.role}</span>}
       {excerpt.text
         ? <p className="crew-overview-excerpt">{excerpt.text}</p>
-        : <p className="crew-settings-muted">No standing instructions yet.</p>}
-      <button type="button" className="crew-settings-link" onClick={() => open("instructions")}>{excerpt.text ? "Read all" : "Write them"}</button>
+        : <p className="crew-settings-muted">{t("crew.profile.noPersonality")}</p>}
+      <button type="button" className="crew-settings-link" onClick={() => open("instructions")}>{excerpt.text ? t("shellui.overview.readAll") : t("shellui.overview.writeThem")}</button>
     </div>
-    {(steps.length > 0 || idle) && <div role="region" aria-label="Setup ideas" className="crew-overview-setup">
-      <h3>Setup ideas</h3>
+    {(steps.length > 0 || idle) && <div role="region" aria-label={t("shellui.settings.row.setupIdeas")} className="crew-overview-setup">
+      <h3>{t("shellui.settings.row.setupIdeas")}</h3>
       {steps.length > 0 && <ul>
         {steps.map((step) => <li key={step.label}>
           <button type="button" className="crew-settings-link"
@@ -102,13 +104,13 @@ export function OverviewSection({ open, close }: { open(section: SettingsSection
         </li>)}
       </ul>}
       {idle && <div className="crew-overview-setup-action">
-        <button type="button" className="button crew-settings-small" onClick={setUp}>Set up with the bot</button>
-        <span className="crew-settings-muted">It asks a few questions and helps you set up.</span>
+        <button type="button" className="button crew-settings-small" onClick={setUp}>{t("shellui.settings.row.setUpWithTheBot")}</button>
+        <span className="crew-settings-muted">{t("shellui.overview.setupHint")}</span>
       </div>}
     </div>}
-    <List title="Does" empty="Nothing scheduled or learned yet." lines={does} />
-    <List title="Can reach" empty="Nothing yet." lines={reachLines(bot, apps, browser)} />
-    <List title="Won't" empty="Nothing listed." lines={wontLines(bot, apps.length)} />
+    <List title={t("shellui.settings.row.does")} empty={t("shellui.overview.doesEmpty")} lines={does} />
+    <List title={t("shellui.settings.row.canReach")} empty={t("shellui.overview.reachEmpty")} lines={reachLines(bot, apps, browser)} />
+    <List title={t("shellui.settings.row.wont")} empty={t("shellui.overview.wontEmpty")} lines={wontLines(bot, apps.length)} />
     <PromptPreview sections={preview} />
     <RecentChanges changes={history} />
   </div>;

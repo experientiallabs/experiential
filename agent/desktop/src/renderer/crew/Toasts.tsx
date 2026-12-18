@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { X } from "lucide-react";
 import { CREW_UNDO_MS } from "../../shared.js";
+import { useT } from "./locales/use-locale.js";
 
 export interface Toast { id: number; text: string; undo?: () => void | Promise<unknown> }
 
@@ -25,12 +26,13 @@ export function useToasts(): { toasts: Toast[]; push(text: string, undo?: Toast[
 }
 
 export function Toasts({ toasts, dismiss }: { toasts: Toast[]; dismiss(id: number): void }) {
+  const t = useT();
   if (!toasts.length) return null;
   return <div className="crew-toasts" aria-live="polite">
     {toasts.map((toast) => <div key={toast.id} role="status" className="crew-toast">
       <span className="min-w-0 flex-1 truncate">{toast.text}</span>
-      {toast.undo && <button type="button" className="crew-toast-undo" onClick={() => { dismiss(toast.id); void toast.undo!(); }}>Undo</button>}
-      <button type="button" className="icon-button" aria-label="Dismiss" onClick={() => dismiss(toast.id)}><X size={14} /></button>
+      {toast.undo && <button type="button" className="crew-toast-undo" onClick={() => { dismiss(toast.id); void toast.undo!(); }}>{t("shellui.toast.undo")}</button>}
+      <button type="button" className="icon-button" aria-label={t("shellui.toast.dismiss")} onClick={() => dismiss(toast.id)}><X size={14} /></button>
     </div>)}
   </div>;
 }

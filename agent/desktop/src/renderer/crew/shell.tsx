@@ -1,6 +1,7 @@
 import { createContext, useContext } from "react";
 import type { CrewBot, CrewChat, CrewChannel, CrewFolder, CrewQueueItem, CrewSearchHit, CrewSettings } from "../../shared.js";
 import type { CrewActivity } from "./slots/types.js";
+import { t } from "./locales/use-locale.js";
 
 /** Pages of the right-hand panel for a bot. */
 export type CrewPanelTab = "activity" | "threads" | "library" | "about";
@@ -84,9 +85,9 @@ export function sameChat(a: CrewChat | null | undefined, b: CrewChat | null | un
 export function shortTime(at: number | null, now = Date.now()): string {
   if (!at) return "";
   const minutes = Math.floor((now - at) / 60_000);
-  if (minutes < 1) return "now";
-  if (minutes < 60) return `${minutes}m`;
-  if (minutes < 24 * 60) return `${Math.floor(minutes / 60)}h`;
+  if (minutes < 1) return t("shellui.time.now");
+  if (minutes < 60) return t("shellui.time.minutes", { count: minutes });
+  if (minutes < 24 * 60) return t("shellui.time.hours", { count: Math.floor(minutes / 60) });
   const date = new Date(at);
   if (minutes < 7 * 24 * 60) return date.toLocaleDateString(undefined, { weekday: "short" });
   return date.toLocaleDateString(undefined, { month: "short", day: "numeric" });

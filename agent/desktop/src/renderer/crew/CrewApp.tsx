@@ -244,7 +244,7 @@ export function CrewApp() {
     openSettings: (botId, section) => { setSelected((current) => current?.kind === "bot" && current.id === botId ? current : { kind: "bot", id: botId }); setSettingsPage({ botId, ...(section ? { section } : {}) }); showPanel(); },
     openPanel: (tab) => { setSettingsPage(null); setPanelTab(tab); showPanel(); },
     newBot: (folder) => { setNewBotFolder(folder); setEditing({ kind: "bot", bot: null }); },
-    newChannel: () => roster.bots.filter((entry) => entry.archivedAt === null).length < 2 ? setError("Create at least two bots to start a channel.") : setEditing({ kind: "channel", channel: null }),
+    newChannel: () => roster.bots.filter((entry) => entry.archivedAt === null).length < 2 ? setError(t("crew.app.needTwoBots")) : setEditing({ kind: "channel", channel: null }),
     newThread: (botId) => run(async () => { const chat = await window.desktop.crew.newThread(botId); setSelected(chat); composer.current?.focus(); }),
     edit: (chat) => chat.kind === "bot" ? shell.openSettings(chat.id) : setEditing({ kind: "channel", channel: roster.channels.find((entry) => entry.id === chat.id) ?? null }),
     removeBot: (target) => void run(async () => {
@@ -290,9 +290,9 @@ export function CrewApp() {
         <ChatHeading bot={bot} channel={channel} lead={lead} turns={turns}
           editProfile={() => bot ? setEditing({ kind: "bot", bot }) : channel && setEditing({ kind: "channel", channel })} />
         {bot && selected?.thread && selected.thread !== bot.conversationId && <><span aria-hidden="true" className="text-line-strong">/</span>
-          <span className="truncate text-[13px]">{state.conversations.find((entry) => entry.id === selected.thread)?.title ?? "Thread"}</span></>}
+          <span className="truncate text-[13px]">{state.conversations.find((entry) => entry.id === selected.thread)?.title ?? t("shellui.app.thread")}</span></>}
         {bot && bot.id === chiefId && <ChiefLabel />}
-        {bot?.paused && <span className="shrink-0 text-xs text-muted">Paused</span>}
+        {bot?.paused && <span className="shrink-0 text-xs text-muted">{t("shellui.app.paused")}</span>}
         <span className="ml-auto flex shrink-0 items-center gap-1">{headerActions.entries().map((action) => <Fragment key={action.id}>{action.render(view)}</Fragment>)}</span>
       </span>
     </>}
@@ -314,8 +314,8 @@ export function CrewApp() {
   const mainView = mainViews.entries().find((entry) => entry.applies(view));
   const waitingHere = queue.filter((item) => item.conversationId === conversationId).length;
   const statusLine = review ? <span className="sr-only">{t("crew.app.approvalFor", { tool: review.tool })}</span>
-    : bot?.paused ? `${bot.name} is paused. Messages wait until you resume it.`
-    : waitingHere && !running ? `${waitingHere} waiting`
+    : bot?.paused ? t("shellui.app.pausedLine", { name: bot.name })
+    : waitingHere && !running ? t("shellui.app.waiting", { count: waitingHere })
     : queued || (startingHere && !running && state.active.length >= state.limit) ? t("crew.app.queued", { count: state.active.length })
     : startingHere ? t("crew.app.starting") : running ? t("crew.app.isWorking", { name: speakerOf(state.active.find((run) => run.conversationId === conversationId)?.runId ?? "")?.name ?? t("crew.app.theBot") }) : "";
   return <ModelNames.Provider value={modelNamer(state.models)}>

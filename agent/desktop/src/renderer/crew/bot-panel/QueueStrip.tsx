@@ -21,23 +21,25 @@ export function useDefaultThreadLimit(): number | null {
 
 /** The reason line for a waiting message, with its bot's name and limit. */
 export function useQueueReason(): (item: CrewQueueItem) => string {
+  const t = useT();
   const view = useCrewView();
   const fallback = useDefaultThreadLimit();
   return (item) => {
     const bot = view.roster.bots.find((entry) => entry.id === item.botId);
-    return queueReasonText(item, bot?.name ?? "The bot", threadLimitOf(bot, fallback), bot?.archivedAt != null);
+    return queueReasonText(item, bot?.name ?? t("crew.app.theBot"), threadLimitOf(bot, fallback), bot?.archivedAt != null);
   };
 }
 
 /** Send now / Retry / Remove for one waiting message. */
 export function QueueItemActions({ item }: { item: CrewQueueItem }) {
+  const t = useT();
   const shell = useCrewShell();
   const { sendNow, retry } = queueActions(item);
   const text = oneLine(item.prompt, 60);
   return <span className="crew-queue-actions">
-    {sendNow && <button type="button" aria-label={`Send now: ${text}`} onClick={() => void shell.run(() => window.desktop.crew.steerQueued(item.id))}>Send now</button>}
-    {retry && <button type="button" aria-label={`Retry: ${text}`} onClick={() => void shell.run(() => window.desktop.crew.retryQueued(item.id))}>Retry</button>}
-    <button type="button" aria-label={`Remove waiting message: ${text}`} onClick={() => void shell.run(() => window.desktop.crew.cancelQueued(item.id))}>Remove</button>
+    {sendNow && <button type="button" aria-label={t("shellui.queue.sendNowLabel", { text })} onClick={() => void shell.run(() => window.desktop.crew.steerQueued(item.id))}>{t("shellui.queue.sendNow")}</button>}
+    {retry && <button type="button" aria-label={t("shellui.queue.retryLabel", { text })} onClick={() => void shell.run(() => window.desktop.crew.retryQueued(item.id))}>{t("queue.retry")}</button>}
+    <button type="button" aria-label={t("shellui.queue.removeLabel", { text })} onClick={() => void shell.run(() => window.desktop.crew.cancelQueued(item.id))}>{t("common.remove")}</button>
   </span>;
 }
 

@@ -3,9 +3,11 @@ import { Plus } from "lucide-react";
 import { ChatMenu, type MenuAction } from "../ChatMenu.js";
 import { useCrewShell } from "../shell.js";
 import { useCrewView } from "../view.js";
+import { useT } from "../locales/use-locale.js";
 
 /** The "+" button: new bot, thread, channel, ready-made bots and archived bots. */
 export function NewMenu({ archived }: { archived: number }) {
+  const t = useT();
   const view = useCrewView();
   const shell = useCrewShell();
   const button = useRef<HTMLButtonElement>(null);
@@ -13,19 +15,19 @@ export function NewMenu({ archived }: { archived: number }) {
   const close = useCallback(() => { setAt(null); button.current?.focus(); }, []);
   const bot = view.selected?.kind === "bot" ? view.bot : undefined;
   const actions: MenuAction[] = [
-    ...(bot ? [{ id: "thread", label: `New thread with ${bot.name}`, run: () => void shell.newThread(bot.id) }] : []),
-    { id: "bot", label: "New bot", separated: !!bot, run: shell.newBot },
-    { id: "channel", label: "New channel", run: shell.newChannel },
-    { id: "gallery", label: "Ready-made bots", run: shell.openGallery },
-    ...(archived > 0 ? [{ id: "archived", label: `Archived bots (${archived})`, separated: true, run: shell.openArchived }] : []),
+    ...(bot ? [{ id: "thread", label: t("shellui.new.threadWith", { name: bot.name }), run: () => void shell.newThread(bot.id) }] : []),
+    { id: "bot", label: t("crew.sidebar.newBot"), separated: !!bot, run: shell.newBot },
+    { id: "channel", label: t("crew.sidebar.newChannel"), run: shell.newChannel },
+    { id: "gallery", label: t("shellui.gallery.title"), run: shell.openGallery },
+    ...(archived > 0 ? [{ id: "archived", label: t("shellui.new.archivedCount", { count: archived }), separated: true, run: shell.openArchived }] : []),
   ];
   return <>
-    <button ref={button} className="icon-button crew-sb-new" aria-label="New" title="New" aria-haspopup="menu" aria-expanded={!!at}
+    <button ref={button} className="icon-button crew-sb-new" aria-label={t("shellui.new.label")} title={t("shellui.new.label")} aria-haspopup="menu" aria-expanded={!!at}
       // The menu closes on any mousedown outside it; this one toggles instead.
       onMouseDown={(event) => { if (at) event.stopPropagation(); }}
       onClick={() => { if (at) return close(); const box = button.current!.getBoundingClientRect(); setAt({ x: box.left, y: box.bottom + 4 }); }}>
       <Plus size={16} />
     </button>
-    {at && <ChatMenu label="New" at={at} actions={actions} close={close} />}
+    {at && <ChatMenu label={t("shellui.new.label")} at={at} actions={actions} close={close} />}
   </>;
 }

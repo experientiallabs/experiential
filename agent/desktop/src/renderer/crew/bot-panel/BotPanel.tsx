@@ -13,6 +13,7 @@ import { useCrewView } from "../view.js";
 import { ActivityTab } from "./ActivityTab.js";
 import { LibraryTab } from "./LibraryTab.js";
 import { ThreadsTab } from "./ThreadsTab.js";
+import { t, useT } from "../locales/use-locale.js";
 
 export interface BotPanelProps {
   bot: CrewBot; conversation: Conversation | undefined; connectors: ConnectorStatus[]; files: { path: string }[];
@@ -25,33 +26,34 @@ export interface BotPanelProps {
   tab: CrewPanelTab; setTab(tab: CrewPanelTab): void;
 }
 
-const builtIn: { id: CrewPanelTab; label: string }[] = [
-  { id: "activity", label: "Activity" }, { id: "threads", label: "Threads" }, { id: "library", label: "Library" }, { id: "about", label: "About" },
-];
+/** The panel's own tabs, labelled in the window's language. */
+const builtIn = (): { id: CrewPanelTab; label: string }[] => (["activity", "threads", "library", "about"] as const).map((id) => ({ id, label: t(`shellui.panel.tab.${id}`) }));
 
 const sameLabel = (a: string, b: string) => a.trim().toLowerCase() === b.trim().toLowerCase();
 
 function About({ bot, conversation, connectors }: Pick<BotPanelProps, "bot" | "conversation" | "connectors">) {
+  const t = useT();
   const shell = useCrewShell();
   const modelName = useModelName();
   const chosen = new Set(conversation?.connectors?.map((choice) => choice.id) ?? []);
   const names = connectors.filter((row) => chosen.has(row.id)).map((row) => row.name);
   return <div className="crew-bp-stack">
-    <section aria-label="Personality">
-      <div className="crew-bp-heading"><h3>Personality</h3>
-        <button type="button" className="crew-bp-link" aria-label="Edit instructions" onClick={() => shell.openSettings(bot.id, "instructions")}>Edit</button></div>
-      <p className="crew-profile-personality">{bot.personality || "No standing instructions yet."}</p>
+    <section aria-label={t("crew.profile.personality")}>
+      <div className="crew-bp-heading"><h3>{t("crew.profile.personality")}</h3>
+        <button type="button" className="crew-bp-link" aria-label={t("shellui.panel.editInstructions")} onClick={() => shell.openSettings(bot.id, "instructions")}>{t("common.edit")}</button></div>
+      <p className="crew-profile-personality">{bot.personality || t("crew.profile.noPersonality")}</p>
     </section>
     <dl className="crew-bp-facts">
-      <dt>Role</dt><dd>{bot.role || "None"}</dd>
-      <dt>Model</dt><dd title={bot.model}>{modelName(bot.model)}</dd>
-      <dt>Connectors</dt><dd>{names.length ? names.join(", ") : "None"}</dd>
+      <dt>{t("shellui.settings.row.role")}</dt><dd>{bot.role || t("shellui.settings.summary.none")}</dd>
+      <dt>{t("shellui.settings.row.model")}</dt><dd title={bot.model}>{modelName(bot.model)}</dd>
+      <dt>{t("crew.profile.connectors")}</dt><dd>{names.length ? names.join(", ") : t("shellui.settings.summary.none")}</dd>
     </dl>
   </div>;
 }
 
 /** The right-hand panel for an open bot: who it is, then Activity, Threads, Library, About and feature tabs. */
 export function BotPanel(props: BotPanelProps) {
+  const t = useT();
   const { bot, tab, setTab } = props;
   const shell = useCrewShell();
   const view = useCrewView();
@@ -59,11 +61,12 @@ export function BotPanel(props: BotPanelProps) {
   const [extra, setExtra] = useState<string | null>(null);
   const [menu, setMenu] = useState<{ x: number; y: number } | null>(null);
   const all = profileTabs.entries().filter((entry) => entry.appliesTo.includes("bot"));
+  const own = builtIn();
   // A feature tab named like a panel tab ("Library") folds into it: one tab per name.
-  const foldsInto = (entry: ProfileTab) => entry.inLibrary ? "library" : builtIn.find((own) => sameLabel(own.label, entry.label))?.id;
+  const foldsInto = (entry: ProfileTab) => entry.inLibrary ? "library" : own.find((tab) => sameLabel(tab.label, entry.label))?.id;
   const features = all.filter((entry) => !foldsInto(entry));
   const folded = (id: CrewPanelTab) => all.filter((entry) => foldsInto(entry) === id);
-  const tabs = uniqueTabs([...builtIn, ...features.map((entry) => ({ id: entry.id, label: entry.label }))]);
+  const tabs = uniqueTabs([...own, ...features.map((entry) => ({ id: entry.id, label: entry.label }))]);
   const feature = features.find((entry) => entry.id === extra);
   const current = feature ? feature.id : tab;
   // A tab the shell opens wins over a feature tab chosen before.
@@ -80,17 +83,17 @@ export function BotPanel(props: BotPanelProps) {
 
   const crew = window.desktop.crew, chat = { kind: "bot" as const, id: bot.id };
   const actions: MenuAction[] = [
-    { id: "thread", label: "New thread", run: () => void shell.newThread(bot.id) },
-    { id: "pause", label: bot.paused ? "Resume" : "Pause", run: () => void shell.run(() => crew.setFlags(chat, { paused: !bot.paused })) },
-    { id: "duplicate", label: "Duplicate", run: () => void shell.run(async () => { const copy = await crew.duplicateBot(bot.id); view.select({ kind: "bot", id: copy.id }); }) },
-    { id: "archive", label: "Archive", run: () => void shell.run(() => crew.archiveBot(bot.id, true)) },
-    { id: "delete", label: "Delete", danger: true, separated: true, run: () => shell.removeBot(bot) },
+    { id: "thread", label: t("shellui.threads.new"), run: () => void shell.newThread(bot.id) },
+    { id: "pause", label: bot.paused ? t("shellui.manage.resume") : t("shellui.settings.row.pause"), run: () => void shell.run(() => crew.setFlags(chat, { paused: !bot.paused })) },
+    { id: "duplicate", label: t("crew.sidebar.duplicate"), run: () => void shell.run(async () => { const copy = await crew.duplicateBot(bot.id); view.select({ kind: "bot", id: copy.id }); }) },
+    { id: "archive", label: t("shellui.settings.row.archive"), run: () => void shell.run(() => crew.archiveBot(bot.id, true)) },
+    { id: "delete", label: t("shellui.settings.row.delete"), danger: true, separated: true, run: () => shell.removeBot(bot) },
   ];
 
   function choose(id: string) {
     const entry = all.find((candidate) => candidate.id === id);
     const target = entry ? foldsInto(entry) ?? id : id;
-    if (builtIn.some((entry) => entry.id === target)) { setExtra(null); setTab(target as CrewPanelTab); }
+    if (own.some((entry) => entry.id === target)) { setExtra(null); setTab(target as CrewPanelTab); }
     else if (features.some((entry) => entry.id === target)) setExtra(target);
   }
   function escape(event: KeyboardEvent<HTMLElement>) {
@@ -100,15 +103,15 @@ export function BotPanel(props: BotPanelProps) {
     shell.focusComposer();
   }
 
-  return <aside className="workspace-pane crew-bp" aria-label={`${bot.name} panel`} onKeyDown={escape}>
+  return <aside className="workspace-pane crew-bp" aria-label={t("shellui.panel.label", { name: bot.name })} onKeyDown={escape}>
     <div className="crew-bp-corner">
-      <button type="button" className="icon-button" aria-label="Settings" title="Settings" onClick={() => shell.openSettings(bot.id)}><Settings size={15} /></button>
-      <button type="button" className="icon-button" aria-label="More" title="More" aria-haspopup="menu" aria-expanded={!!menu}
+      <button type="button" className="icon-button" aria-label={t("shellui.panel.settings")} title={t("shellui.panel.settings")} onClick={() => shell.openSettings(bot.id)}><Settings size={15} /></button>
+      <button type="button" className="icon-button" aria-label={t("shellui.profile.more")} title={t("shellui.profile.more")} aria-haspopup="menu" aria-expanded={!!menu}
         onClick={(event) => { const box = event.currentTarget.getBoundingClientRect(); setMenu({ x: box.left - 150, y: box.bottom + 4 }); }}><MoreHorizontal size={15} /></button>
     </div>
-    {menu && <ChatMenu label={`${bot.name} actions`} at={menu} actions={actions} close={() => setMenu(null)} />}
+    {menu && <ChatMenu label={t("crew.sidebar.actions", { name: bot.name })} at={menu} actions={actions} close={() => setMenu(null)} />}
     <header className="crew-bp-hero">
-      <button type="button" className="crew-bp-avatar" aria-label={`Edit ${bot.name}'s avatar`} title="Edit avatar" onClick={() => shell.openSettings(bot.id, "identity")}>
+      <button type="button" className="crew-bp-avatar" aria-label={t("shellui.panel.editAvatarNamed", { name: bot.name })} title={t("shellui.panel.editAvatar")} onClick={() => shell.openSettings(bot.id, "identity")}>
         <span className="relative flex"><BotAvatar bot={bot} size={64} state={avatarState(view.activity(chat))} />{shell.crewSettings?.chiefId === bot.id && <ChiefBadge size={20} />}</span>
       </button>
       <h2>{bot.name}</h2>
@@ -117,10 +120,10 @@ export function BotPanel(props: BotPanelProps) {
       <p className="crew-bp-model" title={bot.model}>{modelName(bot.model)}</p>
     </header>
     {bot.paused && <div className="crew-bp-paused" role="status">
-      <span>Paused. Messages wait until you resume.</span>
-      <button type="button" className="crew-bp-link" onClick={() => void shell.run(() => crew.setFlags(chat, { paused: false }))}>Resume</button>
+      <span>{t("shellui.panel.pausedNote")}</span>
+      <button type="button" className="crew-bp-link" onClick={() => void shell.run(() => crew.setFlags(chat, { paused: false }))}>{t("shellui.manage.resume")}</button>
     </div>}
-    <TabRow tabs={tabs} selected={current} choose={choose} label={`${bot.name} sections`} idPrefix="crew-bp-tab-" panelId="crew-bp-tabpanel" className="crew-tabs crew-bp-tabs" />
+    <TabRow tabs={tabs} selected={current} choose={choose} label={t("shellui.panel.sections", { name: bot.name })} idPrefix="crew-bp-tab-" panelId="crew-bp-tabpanel" className="crew-tabs crew-bp-tabs" />
     <div id="crew-bp-tabpanel" role="tabpanel" aria-labelledby={`crew-bp-tab-${current}`} className="crew-bp-body">
       {feature ? <Fragment key={feature.id}>{feature.render({ chat, bot, view })}</Fragment>
         : tab === "library" ? <LibraryTab {...props} filesSection={folded("library").map((entry) => <Fragment key={entry.id}>{entry.render({ chat, bot, view })}</Fragment>)} />

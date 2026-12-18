@@ -1,13 +1,15 @@
 import { useEffect, useRef, useState, type KeyboardEvent, type PointerEvent as ReactPointerEvent } from "react";
 import { X } from "lucide-react";
 import type { CrewAvatarShape } from "../../../shared.js";
+import { t, useT } from "../locales/use-locale.js";
 
 const VIEW = 240;
 const OUT = 512;
 /** A picture kept on the bot itself (a data URL) is 256 px and under the host's limit (about 300 KB). */
 const INLINE = 256;
 const MAX_DATA_URL = 400_000;
-export const SHAPES: { value: CrewAvatarShape; label: string }[] = [{ value: "circle", label: "Circle" }, { value: "rounded", label: "Rounded" }, { value: "square", label: "Square" }];
+/** The crop shapes, each labelled in the window's language when read. */
+export const SHAPES: { value: CrewAvatarShape; label: string }[] = (["circle", "rounded", "square"] as const).map((value) => ({ value, get label() { return t(`shellui.crop.shape.${value}`); } }));
 
 /** The square as a WebP (JPEG where WebP is unavailable) data URL under the host's size limit. */
 function inlinePicture(source: HTMLCanvasElement): string {
@@ -21,7 +23,7 @@ function inlinePicture(source: HTMLCanvasElement): string {
     if (!url.startsWith("data:image/webp")) url = canvas.toDataURL("image/jpeg", quality);
     if (url.length <= MAX_DATA_URL) return url;
   }
-  throw new Error("The picture is too large. Choose a smaller one.");
+  throw new Error(t("shellui.crop.tooLarge"));
 }
 
 /**
@@ -33,6 +35,7 @@ function inlinePicture(source: HTMLCanvasElement): string {
 export function AvatarCrop({ file, shape: initialShape, close, save }: {
   file: File; shape: CrewAvatarShape; close: () => void; save: (png: Uint8Array, shape: CrewAvatarShape, dataUrl: string) => Promise<void> | void;
 }) {
+  const t = useT();
   const dialog = useRef<HTMLDialogElement>(null);
   const [url] = useState(() => URL.createObjectURL(file));
   const [image, setImage] = useState<HTMLImageElement | null>(null);
@@ -46,10 +49,10 @@ export function AvatarCrop({ file, shape: initialShape, close, save }: {
   useEffect(() => {
     const picture = new Image();
     picture.onload = () => {
-      if (picture.naturalWidth < 64 || picture.naturalHeight < 64) setProblem("Pick a picture at least 64 pixels wide.");
+      if (picture.naturalWidth < 64 || picture.naturalHeight < 64) setProblem(t("shellui.crop.tooSmall"));
       else setImage(picture);
     };
-    picture.onerror = () => setProblem("This picture could not be read. Pick a PNG, JPEG, GIF or WebP picture.");
+    picture.onerror = () => setProblem(t("shellui.crop.unreadable"));
     picture.src = url;
   }, [url]);
   // The picture covers the square at zoom 1; the offset is kept inside its edges.
@@ -83,29 +86,29 @@ export function AvatarCrop({ file, shape: initialShape, close, save }: {
       const scale = OUT / VIEW;
       canvas.getContext("2d")!.drawImage(image, position.x * scale, position.y * scale, width * scale, height * scale);
       const blob = await new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, "image/png"));
-      if (!blob) throw new Error("The picture could not be cropped.");
+      if (!blob) throw new Error(t("shellui.crop.failed"));
       await save(new Uint8Array(await blob.arrayBuffer()), shape, inlinePicture(canvas));
     } catch (error) { setProblem((error as Error).message); setSaving(false); }
   }
-  return <dialog ref={dialog} className="crew-dialog" aria-label="Crop the picture" onClose={close}>
+  return <dialog ref={dialog} className="crew-dialog" aria-label={t("shellui.crop.title")} onClose={close}>
     <form method="dialog" onSubmit={(event) => { event.preventDefault(); void done(); }}>
-      <header><h2>Crop the picture</h2><button type="button" className="icon-button ml-auto" aria-label="Close" onClick={close}><X size={16} /></button></header>
+      <header><h2>{t("shellui.crop.title")}</h2><button type="button" className="icon-button ml-auto" aria-label={t("crew.editor.close")} onClick={close}><X size={16} /></button></header>
       <div className="crew-fields items-center">
-        <div className="crew-crop" data-shape={shape} style={{ width: VIEW, height: VIEW }} role="img" tabIndex={0} aria-label="Picture framing"
+        <div className="crew-crop" data-shape={shape} style={{ width: VIEW, height: VIEW }} role="img" tabIndex={0} aria-label={t("shellui.crop.framing")}
           aria-describedby="crew-crop-hint" onKeyDown={key}
           onWheel={(event) => zoomTo(zoom * (event.deltaY < 0 ? 1.08 : 1 / 1.08))} onPointerDown={pointerDown} onPointerMove={pointerMove} onPointerUp={() => { drag.current = null; }}>
-          {image && <img src={url} alt="The picture to crop" draggable={false} style={{ width, height, transform: `translate(${position.x}px, ${position.y}px)` }} />}
+          {image && <img src={url} alt={t("shellui.crop.alt")} draggable={false} style={{ width, height, transform: `translate(${position.x}px, ${position.y}px)` }} />}
         </div>
-        <p id="crew-crop-hint" className="text-[11px] text-muted">Drag to move. Arrow keys move, + and - zoom.</p>
-        <label className="crew-field w-full">Zoom<input type="range" min={1} max={4} step={0.01} value={zoom} aria-label="Zoom" onChange={(event) => zoomTo(Number(event.target.value))} /></label>
-        <div className="appearance-options w-full" role="radiogroup" aria-label="Shape">
+        <p id="crew-crop-hint" className="text-[11px] text-muted">{t("shellui.crop.hint")}</p>
+        <label className="crew-field w-full">{t("shellui.crop.zoom")}<input type="range" min={1} max={4} step={0.01} value={zoom} aria-label={t("shellui.crop.zoom")} onChange={(event) => zoomTo(Number(event.target.value))} /></label>
+        <div className="appearance-options w-full" role="radiogroup" aria-label={t("shellui.look.shape")}>
           {SHAPES.map((option) => <label key={option.value} className="appearance-choice">
             <input type="radio" name="avatar-shape" checked={shape === option.value} onChange={() => setShape(option.value)} /><span>{option.label}</span>
           </label>)}
         </div>
         {problem && <p role="alert" className="text-xs text-danger">{problem}</p>}
       </div>
-      <footer><button type="button" className="button" onClick={close}>Cancel</button><button type="submit" className="button primary" disabled={!image || saving}>{saving ? "Saving..." : "Use picture"}</button></footer>
+      <footer><button type="button" className="button" onClick={close}>{t("common.cancel")}</button><button type="submit" className="button primary" disabled={!image || saving}>{saving ? t("shellui.settings.saving") : t("shellui.crop.use")}</button></footer>
     </form>
   </dialog>;
 }

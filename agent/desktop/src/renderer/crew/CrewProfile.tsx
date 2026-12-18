@@ -78,11 +78,11 @@ export function Connectors({ bot, conversation, rows, changed }: { bot: CrewBot;
           <ConnectorMark id={row.id} name={row.name} />
           <span className="flex-1">{row.name}{one && <span className="block text-[11px] text-muted">{one.label}</span>}</span>
           {one ? <label className="flex items-center gap-1.5 text-xs"><input type="checkbox" checked={chosen.has(`${row.id}/${one.connectionId}`)} onChange={(event) => void toggle([`${row.id}/${one.connectionId}`], event.target.checked)} aria-label={t("crew.profile.letUse", { bot: bot.name, connector: row.name })} />{t("crew.profile.use")}</label>
-            : !accounts.length && <span className="text-[11px] text-muted">{row.enabled === false ? "Off in Settings" : row.accounts?.length ? "Signed out" : <button type="button" className="underline" onClick={() => openSettings("connectors")}>{t("crew.profile.connectInSettings")}</button>}</span>}
+            : !accounts.length && <span className="text-[11px] text-muted">{row.enabled === false ? t("shellui.profile.offInSettings") : row.accounts?.length ? t("shellui.profile.signedOut") : <button type="button" className="underline" onClick={() => openSettings("connectors")}>{t("crew.profile.connectInSettings")}</button>}</span>}
         </div>
         {accounts.length > 1 && accounts.map((account) => <label key={account.connectionId} className="crew-connector-account">
           <span className="min-w-0 flex-1 truncate">{account.label}</span>
-          <input type="checkbox" checked={chosen.has(`${row.id}/${account.connectionId}`)} onChange={(event) => void toggle([`${row.id}/${account.connectionId}`], event.target.checked)} aria-label={`Let ${bot.name} use ${row.name} (${account.label})`} />
+          <input type="checkbox" checked={chosen.has(`${row.id}/${account.connectionId}`)} onChange={(event) => void toggle([`${row.id}/${account.connectionId}`], event.target.checked)} aria-label={t("shellui.profile.letUseAccount", { bot: bot.name, connector: row.name, account: account.label })} />
         </label>)}
       </Fragment>;
     })}

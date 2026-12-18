@@ -5,6 +5,7 @@ import { useCrewShell } from "../shell.js";
 import { useCrewView } from "../view.js";
 import { ChiefRow } from "./CheckAndChief.js";
 import { hostMessage, Row, SectionError, useDraft, useSaver } from "./controls.js";
+import { useT } from "../locales/use-locale.js";
 
 export function PermissionsSection({ chiefId, chiefChanged }: { chiefId: string | null | undefined; chiefChanged(): Promise<void> }) {
   const { bot } = useSaver();
@@ -17,6 +18,7 @@ export function PermissionsSection({ chiefId, chiefChanged }: { chiefId: string 
 }
 
 export function FolderSection() {
+  const t = useT();
   const { bot, patch } = useSaver();
   const id = useId();
   const folder = bot.settings.folder;
@@ -26,19 +28,19 @@ export function FolderSection() {
   }
   return <>
     <fieldset className="crew-settings-choices">
-      <legend>Folder for new threads</legend>
+      <legend>{t("shellui.settings.row.folderForNewThreads")}</legend>
       <label>
         <input type="radio" name={`${id}-folder`} checked={folder.kind === "private"} onChange={() => void patch("folder", { settings: { folder: { kind: "private" } } })} />
-        <span>Private folder</span>
+        <span>{t("shellui.folder.private")}</span>
       </label>
       <label>
         <input type="radio" name={`${id}-folder`} checked={folder.kind === "project"} onChange={() => void chooseProject()} />
-        <span className="min-w-0">Project folder
+        <span className="min-w-0">{t("shellui.folder.project")}
           {folder.kind === "project" && <span className="crew-settings-path" title={folder.path}>{folder.path}</span>}
         </span>
       </label>
     </fieldset>
-    {folder.kind === "project" && <button type="button" className="button crew-settings-small" onClick={() => void chooseProject()}>Choose another folder</button>}
+    {folder.kind === "project" && <button type="button" className="button crew-settings-small" onClick={() => void chooseProject()}>{t("shellui.folder.chooseAnother")}</button>}
     <SectionError section="folder" />
   </>;
 }
@@ -58,13 +60,14 @@ export function useCrewSettings(): [CrewSettings | null, (settings: CrewSettings
 }
 
 export function LimitsSection({ defaultLimit }: { defaultLimit: number | null }) {
+  const t = useT();
   const { bot, patch } = useSaver();
   const id = useId();
   return <>
-    <Row label="Parallel threads" htmlFor={`${id}-limit`} hint={`How many of ${bot.name}'s threads run at once. Extra messages wait for a free slot.`}>
+    <Row label={t("shellui.settings.row.parallelThreads")} htmlFor={`${id}-limit`} hint={t("shellui.limits.hint", { name: bot.name })}>
       <select id={`${id}-limit`} value={bot.settings.threadLimit ?? ""}
         onChange={(event) => void patch("limits", { settings: { threadLimit: event.target.value ? Number(event.target.value) : null } })}>
-        <option value="">Default{defaultLimit ? ` (${defaultLimit})` : ""}</option>
+        <option value="">{defaultLimit ? t("shellui.settings.summary.defaultLimit", { count: defaultLimit }) : t("shellui.settings.summary.default")}</option>
         {Array.from({ length: MAX_THREAD_LIMIT }, (_, index) => index + 1).map((count) => <option key={count} value={count}>{count}</option>)}
       </select>
     </Row>
@@ -73,12 +76,13 @@ export function LimitsSection({ defaultLimit }: { defaultLimit: number | null })
 }
 
 export function EveryBotSection({ settings, saved }: { settings: CrewSettings | null; saved(settings: CrewSettings): void }) {
+  const t = useT();
   const { save } = useSaver();
   const id = useId();
   const rules = useDraft(settings?.rules ?? "", (text) => void save("every-bot", async () => saved(await window.desktop.crew.saveSettings({ rules: text }))));
   return <>
-    <Row label="Rules for every bot" hint="Shared by all bots, read beside each one's own instructions." htmlFor={`${id}-rules`} stack>
-      <textarea id={`${id}-rules`} value={rules.draft} rows={5} disabled={!settings} placeholder="Answer in English. Never send email without asking."
+    <Row label={t("shellui.settings.row.rulesForEveryBot")} hint={t("shellui.rules.hint")} htmlFor={`${id}-rules`} stack>
+      <textarea id={`${id}-rules`} value={rules.draft} rows={5} disabled={!settings} placeholder={t("shellui.rules.placeholder")}
         onChange={(event) => rules.change(event.target.value)} onBlur={rules.flush} />
     </Row>
     <SectionError section="every-bot" />
@@ -86,26 +90,27 @@ export function EveryBotSection({ settings, saved }: { settings: CrewSettings | 
 }
 
 export function ManageSection({ close }: { close(): void }) {
+  const t = useT();
   const { bot } = useSaver();
   const shell = useCrewShell();
   const view = useCrewView();
   const crew = window.desktop.crew;
   const chat = { kind: "bot" as const, id: bot.id };
   const actions = [
-    { label: bot.paused ? "Resume" : "Pause", run: () => void shell.run(() => crew.setFlags(chat, { paused: !bot.paused })) },
-    { label: bot.hidden ? "Show in sidebar" : "Hide from sidebar", run: () => void shell.run(() => crew.setFlags(chat, { hidden: !bot.hidden })) },
-    { label: "Duplicate", run: () => void shell.run(async () => view.select({ kind: "bot", id: (await crew.duplicateBot(bot.id)).id })) },
+    { label: bot.paused ? t("shellui.manage.resume") : t("shellui.settings.row.pause"), run: () => void shell.run(() => crew.setFlags(chat, { paused: !bot.paused })) },
+    { label: bot.hidden ? t("crew.sidebar.show") : t("crew.sidebar.hide"), run: () => void shell.run(() => crew.setFlags(chat, { hidden: !bot.hidden })) },
+    { label: t("crew.sidebar.duplicate"), run: () => void shell.run(async () => view.select({ kind: "bot", id: (await crew.duplicateBot(bot.id)).id })) },
     {
-      label: "Archive", run: () => void shell.run(async () => {
+      label: t("shellui.settings.row.archive"), run: () => void shell.run(async () => {
         await crew.archiveBot(bot.id, true);
         close();
-        shell.toast(`${bot.name} archived`, () => crew.archiveBot(bot.id, false));
+        shell.toast(t("shellui.manage.archived", { name: bot.name }), () => crew.archiveBot(bot.id, false));
       }),
     },
   ];
   return <div className="crew-settings-actions">
-    {bot.paused && <p className="crew-settings-note">{bot.name} is paused. New messages wait until you resume.</p>}
+    {bot.paused && <p className="crew-settings-note">{t("shellui.manage.pausedNote", { name: bot.name })}</p>}
     {actions.map((action) => <button key={action.label} type="button" className="crew-settings-action" onClick={action.run}>{action.label}</button>)}
-    <button type="button" className="crew-settings-action" data-danger="" onClick={() => { close(); shell.removeBot(bot); }}>Delete</button>
+    <button type="button" className="crew-settings-action" data-danger="" onClick={() => { close(); shell.removeBot(bot); }}>{t("shellui.settings.row.delete")}</button>
   </div>;
 }

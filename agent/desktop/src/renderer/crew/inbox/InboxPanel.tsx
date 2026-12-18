@@ -7,6 +7,7 @@ import { countLabel, groupItems, headlineCopy, matchesSearch, nextAfter, waiting
 import { InboxItemRow, chatTitle, senderName } from "./parts.js";
 import { inboxActions, useInbox } from "./store.js";
 import { inboxSections } from "../slots/inbox.js";
+import { useT } from "../locales/use-locale.js";
 
 /**
  * The Inbox in the window's right panel, the window's one inbox: what needs the user across every
@@ -14,6 +15,7 @@ import { inboxSections } from "../slots/inbox.js";
  * feed of replies, problems and spend), then the conversations in progress.
  */
 export function InboxPanel({ close }: { close: () => void }) {
+  const t = useT();
   const view = useCrewView();
   const items = useInbox();
   const [query, setQuery] = useState("");
@@ -52,11 +54,11 @@ export function InboxPanel({ close }: { close: () => void }) {
     else close();
   }
 
-  return <aside className="crew-inbox" aria-label="Inbox" onKeyDown={keys}>
+  return <aside className="crew-inbox" aria-label={t("shellui.inbox.title")} onKeyDown={keys}>
     <header className="crew-inbox-header">
-      <h2>Inbox{waiting > 0 && <span className="crew-inbox-count" aria-label={`${waiting} waiting`}>{countLabel(waiting)}</span>}</h2>
-      {anyUnread && <button type="button" className="crew-inbox-link" onClick={() => { inboxActions.readAll(); for (const section of sections) section.markAllRead?.(); }}>Mark all as read</button>}
-      <button type="button" className="icon-button" aria-label="Close" onClick={close}><X size={15} /></button>
+      <h2>{t("shellui.inbox.title")}{waiting > 0 && <span className="crew-inbox-count" aria-label={t("shellui.app.waiting", { count: waiting })}>{countLabel(waiting)}</span>}</h2>
+      {anyUnread && <button type="button" className="crew-inbox-link" onClick={() => { inboxActions.readAll(); for (const section of sections) section.markAllRead?.(); }}>{t("shellui.inbox.markAllRead")}</button>}
+      <button type="button" className="icon-button" aria-label={t("crew.editor.close")} onClick={close}><X size={15} /></button>
     </header>
     {current && index >= 0
       ? <InboxReading item={current} index={index} total={ids.length} back={back} settled={settled}
@@ -68,16 +70,16 @@ export function InboxPanel({ close }: { close: () => void }) {
         </div>
         <label className="crew-inbox-search">
           <Search size={14} aria-hidden="true" />
-          <input ref={search} type="search" aria-label="Search inbox" placeholder="Search inbox" value={query} onChange={(event) => setQuery(event.target.value)} />
+          <input ref={search} type="search" aria-label={t("shellui.inbox.search")} placeholder={t("shellui.inbox.search")} value={query} onChange={(event) => setQuery(event.target.value)} />
         </label>
         {query && !shown.length
-          ? <p className="crew-inbox-empty">Nothing in the inbox matches.</p>
+          ? <p className="crew-inbox-empty">{t("shellui.inbox.noMatch")}</p>
           : <>
-            <section className="crew-inbox-section" aria-label="For you">
-              <h3 className="crew-inbox-label">For you{groups.forYou.length > 0 && <span>{groups.forYou.length}</span>}</h3>
+            <section className="crew-inbox-section" aria-label={t("shellui.inbox.forYou")}>
+              <h3 className="crew-inbox-label">{t("shellui.inbox.forYou")}{groups.forYou.length > 0 && <span>{groups.forYou.length}</span>}</h3>
               {groups.forYou.length
                 ? <ul className="crew-inbox-list">{groups.forYou.map((item) => <InboxItemRow key={item.id} item={item} open={() => setOpened(item.id)} reply={() => setOpened(item.id)} />)}</ul>
-                : <p className="crew-inbox-empty">You're all caught up.</p>}
+                : <p className="crew-inbox-empty">{t("shellui.inbox.caughtUp")}</p>}
             </section>
           </>}
         {sections.map((section) => <Fragment key={section.id}>{section.render({ view, query, close })}</Fragment>)}

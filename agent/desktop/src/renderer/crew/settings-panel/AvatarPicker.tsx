@@ -6,10 +6,12 @@ import type { CrewView } from "../slots/types.js";
 import { CrewViewContext } from "../view.js";
 import { AvatarCrop } from "../avatars/AvatarCrop.js";
 import { AvatarGenerate } from "./AvatarGenerate.js";
+import { t, useT } from "../locales/use-locale.js";
 
 const ACCEPT = "image/png,image/jpeg,image/webp";
 
-const label = (word: string) => word.charAt(0).toUpperCase() + word.slice(1);
+/** A look option's name in the window's language: `group` is color, shape, face, ink or finish. */
+const label = (group: string, word: string) => t(`shellui.look.${group}.${word}`);
 
 /** Where the popover sits: under its trigger and inside the window, or centered when the panel is too narrow for it. */
 interface Placement { top: number; left: number; centered: boolean }
@@ -32,13 +34,13 @@ function placeLook(trigger: HTMLElement, popover: HTMLElement): Placement {
   return { centered: false, left, top };
 }
 
-function Segmented<T extends string>({ name, legend, options, value, pick }: { name: string; legend: string; options: readonly T[]; value: T | null; pick(option: T): void }) {
+function Segmented<T extends string>({ name, group, legend, options, value, pick }: { name: string; group: string; legend: string; options: readonly T[]; value: T | null; pick(option: T): void }) {
   return <div className="crew-look-group">
     <span className="crew-look-label" aria-hidden="true">{legend}</span>
     <div role="radiogroup" aria-label={legend} className="appearance-options">
       {options.map((option) => <label key={option} className="appearance-choice">
         <input type="radio" name={name} value={option} checked={value === option} onChange={() => pick(option)} />
-        <span>{label(option)}</span>
+        <span>{label(group, option)}</span>
       </label>)}
     </div>
   </div>;
@@ -46,6 +48,7 @@ function Segmented<T extends string>({ name, legend, options, value, pick }: { n
 
 /** "Use this look for the other bots": an inline confirmation, then one patch per bot keeping each bot's color. */
 function ShareLook({ look, others, view }: { look: ShapeAvatarValue; others: CrewBot[]; view: CrewView }) {
+  const t = useT();
   const [confirming, setConfirming] = useState(false);
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState("");
@@ -56,18 +59,18 @@ function ShareLook({ look, others, view }: { look: ShapeAvatarValue; others: Cre
     const failed = results.filter((result) => result.status === "rejected").length;
     await view.refresh().catch(() => undefined);
     setBusy(false);
-    if (failed) setProblem(`Could not change ${failed === 1 ? "1 bot" : `${failed} bots`}.`);
+    if (failed) setProblem(t("shellui.look.shareFailed", { count: failed }));
     else setConfirming(false);
   }
   if (!confirming) {
     return <button type="button" className="crew-avatar-option" onClick={() => setConfirming(true)}>
-      Use this look for the other {count === 1 ? "bot" : "bots"} ({count})
+      {t("shellui.look.shareOffer", { count })}
     </button>;
   }
-  return <div className="crew-look-confirm" role="group" aria-label="Confirm look for other bots">
-    <p>Give {count === 1 ? "1 bot" : `${count} bots`} this look?</p>
-    <button type="button" className="button" disabled={busy} onClick={() => { setConfirming(false); setProblem(""); }}>Cancel</button>
-    <button type="button" className="button crew-settings-primary" disabled={busy} autoFocus onClick={() => void apply()}>{busy ? "Applying..." : "Apply"}</button>
+  return <div className="crew-look-confirm" role="group" aria-label={t("shellui.look.shareConfirmLabel")}>
+    <p>{t("shellui.look.shareConfirm", { count })}</p>
+    <button type="button" className="button" disabled={busy} onClick={() => { setConfirming(false); setProblem(""); }}>{t("common.cancel")}</button>
+    <button type="button" className="button crew-settings-primary" disabled={busy} autoFocus onClick={() => void apply()}>{busy ? t("shellui.look.applying") : t("shellui.look.apply")}</button>
     {problem && <p role="alert" className="crew-settings-error">{problem}</p>}
   </div>;
 }
@@ -81,6 +84,7 @@ function ShareLook({ look, others, view }: { look: ShapeAvatarValue; others: Cre
 export function AvatarPicker({ bot, value, onChange, size = 48 }: {
   bot: Pick<CrewBot, "name" | "color"> & Partial<Pick<CrewBot, "id">>; value: CrewAvatar; onChange(avatar: CrewAvatar, color?: CrewColor): void; size?: number;
 }) {
+  const t = useT();
   const [open, setOpen] = useState(false);
   const [cropping, setCropping] = useState<File | null>(null);
   const [problem, setProblem] = useState("");
@@ -121,7 +125,7 @@ export function AvatarPicker({ bot, value, onChange, size = 48 }: {
   function picked(chosen: File | undefined) {
     if (!chosen) return;
     setProblem("");
-    if (!ACCEPT.split(",").includes(chosen.type)) { setProblem("Choose a PNG, JPEG or WebP picture."); return; }
+    if (!ACCEPT.split(",").includes(chosen.type)) { setProblem(t("shellui.look.badPicture")); return; }
     // The cropper takes the popover's place.
     setOpen(false);
     setCropping(chosen);
@@ -129,7 +133,7 @@ export function AvatarPicker({ bot, value, onChange, size = 48 }: {
   return <div ref={root} className="crew-avatar-picker" onKeyDown={(event) => {
     if (event.key === "Escape" && open && !event.defaultPrevented) { event.preventDefault(); event.stopPropagation(); dismiss(); }
   }}>
-    <button ref={trigger} type="button" className="crew-avatar-trigger" aria-label="Change avatar" aria-haspopup="dialog" aria-expanded={open}
+    <button ref={trigger} type="button" className="crew-avatar-trigger" aria-label={t("shellui.look.change")} aria-haspopup="dialog" aria-expanded={open}
       onClick={() => (open ? dismiss() : setOpen(true))}>
       <BotAvatar bot={{ name: bot.name || "?", color: bot.color, avatar: value }} size={size} />
     </button>
@@ -137,46 +141,46 @@ export function AvatarPicker({ bot, value, onChange, size = 48 }: {
     {open && <div ref={popover} role="dialog" aria-labelledby={title} aria-modal={place?.centered || undefined} className="crew-look"
       data-centered={place?.centered ? "" : undefined}
       style={place ? { top: place.top, left: place.left } : { top: 0, left: 0, visibility: "hidden" }}>
-      <h3 id={title} className="sr-only">Avatar</h3>
+      <h3 id={title} className="sr-only">{t("shellui.settings.row.avatar")}</h3>
       <>
           <div className="crew-look-group">
-            <span className="crew-look-label" aria-hidden="true">Color</span>
-            <div role="radiogroup" aria-label="Color" className="crew-avatar-swatches">
-              {crewColors.map((color) => <label key={color} title={label(color)}>
-                <input type="radio" name={`${title}-color`} value={color} aria-label={color} checked={bot.color === color} onChange={() => choose(value, color)} />
+            <span className="crew-look-label" aria-hidden="true">{t("shellui.settings.row.color")}</span>
+            <div role="radiogroup" aria-label={t("shellui.settings.row.color")} className="crew-avatar-swatches">
+              {crewColors.map((color) => <label key={color} title={label("color", color)}>
+                <input type="radio" name={`${title}-color`} value={color} aria-label={label("color", color)} checked={bot.color === color} onChange={() => choose(value, color)} />
                 <span className="crew-avatar" data-color={color} aria-hidden="true" />
               </label>)}
             </div>
           </div>
           <div className="crew-look-group">
-            <span className="crew-look-label" aria-hidden="true">Shape</span>
-            <div role="radiogroup" aria-label="Shape" className="crew-look-tiles">
-              {crewShapes.map((option) => <label key={option} className="crew-look-tile" title={label(option)}>
-                <input type="radio" name={`${title}-shape`} value={option} aria-label={label(option)} checked={shaped && look.shape === option} onChange={() => shape({ shape: option })} />
+            <span className="crew-look-label" aria-hidden="true">{t("shellui.look.shape")}</span>
+            <div role="radiogroup" aria-label={t("shellui.look.shape")} className="crew-look-tiles">
+              {crewShapes.map((option) => <label key={option} className="crew-look-tile" title={label("shape", option)}>
+                <input type="radio" name={`${title}-shape`} value={option} aria-label={label("shape", option)} checked={shaped && look.shape === option} onChange={() => shape({ shape: option })} />
                 {preview({ ...look, shape: option }, 30)}
               </label>)}
             </div>
           </div>
           <div className="crew-look-group">
-            <span className="crew-look-label" aria-hidden="true">Face</span>
-            <div role="radiogroup" aria-label="Face" className="crew-look-tiles" data-faces="">
-              {crewFaces.map((option) => <label key={option} className="crew-look-tile" title={label(option)}>
-                <input type="radio" name={`${title}-face`} value={option} aria-label={label(option)} checked={shaped && look.face === option} onChange={() => shape({ face: option })} />
+            <span className="crew-look-label" aria-hidden="true">{t("shellui.look.face")}</span>
+            <div role="radiogroup" aria-label={t("shellui.look.face")} className="crew-look-tiles" data-faces="">
+              {crewFaces.map((option) => <label key={option} className="crew-look-tile" title={label("face", option)}>
+                <input type="radio" name={`${title}-face`} value={option} aria-label={label("face", option)} checked={shaped && look.face === option} onChange={() => shape({ face: option })} />
                 {preview({ ...look, face: option }, 26)}
               </label>)}
             </div>
           </div>
-          <Segmented name={`${title}-ink`} legend="Ink" options={crewInks} value={shaped ? look.ink : null} pick={(ink) => shape({ ink })} />
-          <Segmented name={`${title}-finish`} legend="Finish" options={crewFinishes} value={shaped ? look.finish : null} pick={(finish) => shape({ finish })} />
+          <Segmented name={`${title}-ink`} group="ink" legend={t("shellui.look.ink")} options={crewInks} value={shaped ? look.ink : null} pick={(ink) => shape({ ink })} />
+          <Segmented name={`${title}-finish`} group="finish" legend={t("shellui.look.finish")} options={crewFinishes} value={shaped ? look.finish : null} pick={(finish) => shape({ finish })} />
           {bot.id && <AvatarGenerate botId={bot.id} name={bot.name} use={(dataUrl) => { choose({ kind: "image", dataUrl }); dismiss(); }} />}
           <div className="crew-look-footer">
             <div className="crew-avatar-options">
               <button type="button" className="crew-avatar-option" aria-pressed={value.kind === "initial"} onClick={() => choose({ kind: "initial" })}>
-                {preview({ kind: "initial" }, 24)}Initial
+                {preview({ kind: "initial" }, 24)}{t("shellui.look.initial")}
               </button>
-              <button type="button" className="crew-avatar-option" onClick={() => file.current?.click()}>Upload picture</button>
-              {value.kind === "image" && <button type="button" className="crew-avatar-option" data-danger="" onClick={() => choose({ kind: "initial" })}>Remove picture</button>}
-              {shaped && <button type="button" className="crew-avatar-option" onClick={() => choose({ kind: "initial" })}>Reset</button>}
+              <button type="button" className="crew-avatar-option" onClick={() => file.current?.click()}>{t("shellui.look.upload")}</button>
+              {value.kind === "image" && <button type="button" className="crew-avatar-option" data-danger="" onClick={() => choose({ kind: "initial" })}>{t("shellui.look.removePicture")}</button>}
+              {shaped && <button type="button" className="crew-avatar-option" onClick={() => choose({ kind: "initial" })}>{t("shellui.look.reset")}</button>}
               {shaped && view && others.length > 0 && <ShareLook look={look} others={others} view={view} />}
             </div>
             {problem && <p role="alert" className="crew-settings-error">{problem}</p>}
