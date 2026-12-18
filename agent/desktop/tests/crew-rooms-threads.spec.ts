@@ -115,11 +115,11 @@ test("Crew channel threads: the feed starts threads, a thread can be renamed, cl
     const review = page.getByRole("region", { name: "Tool approval" });
     await expect(review).toBeVisible({ timeout: 30_000 });
     const card = page.getByRole("region", { name: "Handed to Orin" });
-    await expect(card).toContainText("waiting on you");
+    await expect(card).toContainText("Waiting on you");
     await expect(card).toContainText("Done when: three links");
     await page.screenshot({ path: testInfo.outputPath("threads-handoff-waiting.png") });
     await review.getByRole("button", { name: "Allow for this chat" }).click();
-    await expect(card).toContainText("done", { timeout: 30_000 });
+    await expect(card).toContainText("Done", { timeout: 30_000 });
     await expect(card).toContainText("Orin's sources: a, b and c.");
     await idle(page);
 

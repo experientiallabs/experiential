@@ -1,8 +1,11 @@
-import { useCallback, useEffect, useState, type FormEvent } from "react";
+import { useCallback, useEffect, useState, type FormEvent, type ReactNode } from "react";
 import { KeyRound, Plug } from "lucide-react";
 import type { AssignmentsApi, CredentialRequest } from "../../../../main/crew-features/assignments.js";
 import type { ToolView } from "../../../events.js";
 import { messageRenderers, toolRenderer } from "../../slots/messages.js";
+import { promptRenderers } from "../../slots/prompts.js";
+import { Button } from "../../../ui/index.js";
+import { answeredPrompt } from "./HandOffCard.js";
 import type { CrewView } from "../../slots/types.js";
 import { crewFeature, useCrewFeatureEvent } from "../../view.js";
 import { useT } from "../../locales/use-locale.js";
@@ -50,13 +53,13 @@ function CredentialCard({ tool, running, view }: { tool: ToolView; running: bool
       <p className="text-xs text-muted">{request.botName}: {request.reason}</p>
       <form className="assignment-reply" onSubmit={(event) => void submit(event)}>
         <input type="password" autoComplete="off" spellCheck={false} aria-label={label} placeholder={request.placeholder || t("voice.assign.pasteSecret")} value={secret} disabled={saving} onChange={(event) => setSecret(event.target.value)} />
-        <button type="button" className="button" disabled={saving} onClick={() => void api.declineCredential(request.requestId).catch((error) => view.report(messageOf(error)))}>{t("voice.assign.decline")}</button>
-        <button type="submit" className="button" disabled={saving || !secret.trim()}>{t("voice.assign.saveSecurely")}</button>
+        <Button size="sm" disabled={saving} onClick={() => void api.declineCredential(request.requestId).catch((error) => view.report(messageOf(error)))}>{t("voice.assign.decline")}</Button>
+        <Button size="sm" variant="primary" type="submit" disabled={saving || !secret.trim()}>{t("voice.assign.saveSecurely")}</Button>
       </form>
-      <p className="text-[11px] text-muted">{t("voice.assign.encrypted")}</p>
+      <p className="text-xs text-muted">{t("voice.assign.encrypted")}</p>
     </>}
     {tool.done && !tool.error && <p className="text-xs text-muted">{t("voice.assign.savedAs", { id: credentialId })}</p>}
-    {tool.done && tool.error && <p className="text-xs text-danger">{tool.output}</p>}
+    {tool.done && tool.error && tool.output && <details className="crew-handoff-details"><summary>{t("ui.details")}</summary><p>{tool.output}</p></details>}
   </section>;
 }
 
@@ -75,10 +78,19 @@ function ServerCard({ tool }: { tool: ToolView }) {
       <span className={`ml-auto shrink-0 text-xs ${tool.error ? "text-danger" : "text-muted"}`}>{tool.done ? tool.error ? t("voice.assign.notAdded") : t("voice.assign.addedOff") : t("voice.assign.waiting")}</span>
     </div>
     {tool.done && !tool.error && <p className="text-xs text-muted">{t("voice.assign.turnOn")}</p>}
-    {tool.done && tool.error && <p className="text-xs text-danger">{tool.output}</p>}
+    {tool.done && tool.error && tool.output && <details className="crew-handoff-details"><summary>{t("ui.details")}</summary><p>{tool.output}</p></details>}
   </section>;
 }
 
+/** A person's answer to a teammate's question: one quiet line, never the routing text the lead reads. */
+function AnsweredPrompt({ prompt, bubble }: { prompt: string; bubble: ReactNode }) {
+  const t = useT();
+  const answered = answeredPrompt(prompt);
+  if (!answered) return <>{bubble}</>;
+  return <p className="assignment-answered">{t("teams.handoff.youAnswered", { name: answered.name, answer: answered.answer })}</p>;
+}
+
+promptRenderers.register({ id: "assignments-answer", order: 5, render: ({ prompt, bubble }) => <AnsweredPrompt prompt={prompt} bubble={bubble} /> });
 // Hand-offs (the subagent tool) are drawn by the one hand-off card in rooms/handoffs.tsx, which reads these records.
 messageRenderers.register(toolRenderer({ id: "assignments-credential", tool: "request_credential", render: ({ tool, running, view }) => <CredentialCard tool={tool} running={running} view={view} /> }));
 messageRenderers.register(toolRenderer({ id: "assignments-mcp", tool: "mcp_server", render: ({ tool }) => <ServerCard tool={tool} /> }));

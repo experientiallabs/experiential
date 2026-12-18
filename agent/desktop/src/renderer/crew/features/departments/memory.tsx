@@ -1,5 +1,5 @@
-import { useEffect, useRef, useState, type FormEvent } from "react";
-import { X } from "lucide-react";
+import { useEffect, useState, type FormEvent } from "react";
+import { Button, Dialog, Select } from "../../../ui/index.js";
 import { DEPARTMENTS_FEATURE, loadedMemory, MEMORY_KINDS, MEMORY_LIMITS, type Department, type MemoryEntry, type MemoryKind } from "../../../../crew-departments.js";
 import type { CrewView } from "../../slots/types.js";
 import { useCrewFeatureEvent } from "../../view.js";
@@ -28,14 +28,14 @@ function EntryForm({ initial, action, save, cancel }: { initial?: MemoryEntry; a
   }
   return <form className="crew-memory-form" onSubmit={(event) => void submit(event)} aria-label={initial ? t("crew.editor.editNamed", { name: initial.name }) : t("teams.memory.add")}>
     <div className="flex gap-2">
-      <label className="crew-field w-[132px] shrink-0">{t("teams.memory.kind")}<select value={kind} onChange={(event) => setKind(event.target.value as MemoryKind)}>
-        {MEMORY_KINDS.map((value) => <option key={value} value={value}>{t(KIND_LABELS[value].label)}</option>)}</select></label>
+      <div className="crew-field w-[140px] shrink-0">{t("teams.memory.kind")}<Select<MemoryKind> label={t("teams.memory.kind")} value={kind} onChange={setKind}
+        options={MEMORY_KINDS.map((value) => ({ value, label: t(KIND_LABELS[value].label) }))} /></div>
       <label className="crew-field min-w-0 flex-1">{t("crew.editor.name")}<input value={name} maxLength={MEMORY_LIMITS.name} required onChange={(event) => setName(event.target.value)} placeholder={t("teams.memory.namePlaceholder")} /></label>
     </div>
     <label className="crew-field">{t("teams.memory.detail")}<textarea rows={2} maxLength={MEMORY_LIMITS.detail} required value={detail} onChange={(event) => setDetail(event.target.value)} placeholder={t("teams.memory.detailPlaceholder")} /></label>
     <div className="flex justify-end gap-2">
-      {cancel && <button type="button" className="button" onClick={cancel}>{t("common.cancel")}</button>}
-      <button type="submit" className="button" disabled={busy || !name.trim() || !detail.trim()}>{busy ? t("teams.dialog.saving") : action}</button>
+      {cancel && <Button size="sm" onClick={cancel}>{t("common.cancel")}</Button>}
+      <Button size="sm" type="submit" disabled={busy || !name.trim() || !detail.trim()}>{busy ? t("teams.dialog.saving") : action}</Button>
     </div>
   </form>;
 }
@@ -43,13 +43,12 @@ function EntryForm({ initial, action, save, cancel }: { initial?: MemoryEntry; a
 /** What a department remembers: proposals waiting for review, entries by kind, and a form to add one. */
 export function MemoryDialog({ view, department }: { view: CrewView; department: Department }) {
   const t = useT();
-  const dialog = useRef<HTMLDialogElement>(null);
   const [entries, setEntries] = useState<MemoryEntry[] | null>(null);
   const [problem, setProblem] = useState("");
   const [editing, setEditing] = useState<string | null>(null);
   const [history, setHistory] = useState<string | null>(null);
   const load = () => void api.memory(department.id).then(setEntries, (error) => setProblem(message(error)));
-  useEffect(() => { dialog.current?.showModal(); load(); }, []);
+  useEffect(load, []);
   useCrewFeatureEvent(DEPARTMENTS_FEATURE, "memory", (payload) => { if ((payload as { departmentId?: string })?.departmentId === department.id) load(); });
   const run = async (action: () => Promise<MemoryEntry[]>) => {
     setProblem("");
@@ -59,11 +58,8 @@ export function MemoryDialog({ view, department }: { view: CrewView; department:
   const pending = entries?.filter((entry) => entry.status === "pending") ?? [];
   const accepted = entries?.filter((entry) => entry.status === "accepted") ?? [];
   const budget = loadedMemory(accepted);
-  return <dialog ref={dialog} className="crew-dialog crew-memory" aria-label={t("teams.memory.title", { name: department.name })} onClose={() => openDialog(null)}>
-    <header className="crew-memory-head"><h2>{t("teams.memory.title", { name: department.name })}</h2>
-      <button type="button" className="icon-button ml-auto" aria-label={t("crew.editor.close")} onClick={() => dialog.current?.close()}><X size={16} /></button></header>
-    <div className="crew-fields">
-      <p className="text-xs leading-5 text-muted">{t("teams.memory.intro", { name: department.name })}</p>
+  return <Dialog title={t("teams.memory.title", { name: department.name })} className="crew-memory" closeLabel={t("crew.editor.close")} onClose={() => openDialog(null)}>
+    <div className="flex flex-col gap-4">
       {problem && <p role="alert" className="text-xs text-danger">{problem}</p>}
       {pending.length > 0 && <section aria-label={t("teams.map.waitingForYou")}>
         <h3 className="crew-memory-title">{t("teams.map.waitingForYou")}</h3>
@@ -71,11 +67,11 @@ export function MemoryDialog({ view, department }: { view: CrewView; department:
           <div className="min-w-0 flex-1">
             <p className="text-[13px]"><span className="text-muted">{t(KIND_LABELS[entry.kind].label)} · </span><strong>{entry.forgets ? t("teams.memory.forgetNamed", { name: entry.name }) : entry.name}</strong>{entry.aliases.length > 0 && <span className="text-muted"> {t("teams.memory.also", { names: entry.aliases.join(", ") })}</span>}</p>
             <p className="text-xs leading-5 text-ink-soft">{entry.detail}</p>
-            <p className="text-[11px] text-muted">{entry.quote ? t("teams.memory.fromQuote", { name: name(entry.from), quote: entry.quote }) : t("teams.memory.from", { name: name(entry.from) })}</p>
+            <p className="text-xs text-muted">{entry.quote ? t("teams.memory.fromQuote", { name: name(entry.from), quote: entry.quote }) : t("teams.memory.from", { name: name(entry.from) })}</p>
           </div>
           <span className="flex shrink-0 gap-1 self-start">
-            <button type="button" className="button" onClick={() => void run(() => api.acceptMemory(department.id, entry.id))}>{entry.forgets ? t("teams.memory.forget") : t("teams.memory.remember")}</button>
-            <button type="button" className="button" onClick={() => void run(() => api.skipMemory(department.id, entry.id))}>{t("teams.memory.skip")}</button>
+            <Button size="sm" onClick={() => void run(() => api.acceptMemory(department.id, entry.id))}>{entry.forgets ? t("teams.memory.forget") : t("teams.memory.remember")}</Button>
+            <Button size="sm" variant="ghost" onClick={() => void run(() => api.skipMemory(department.id, entry.id))}>{t("teams.memory.skip")}</Button>
           </span>
         </div>)}
       </section>}
@@ -92,8 +88,8 @@ export function MemoryDialog({ view, department }: { view: CrewView; department:
               <div className="min-w-0 flex-1">
                 <p className="text-[13px]"><strong>{entry.name}</strong>{entry.pinned && <span className="text-muted"> · {t("teams.memory.pinned")}</span>}</p>
                 <p className="text-xs leading-5 text-ink-soft">{entry.detail}</p>
-                <p className="text-[11px] text-muted">{name(entry.from)} · {day.format(entry.updatedAt)} · {budget.lines.some((line) => line.includes(`] ${entry.name}`)) ? t("teams.memory.loaded") : t("teams.memory.searchable")}</p>
-                {history === entry.id && <ul className="mt-1">{entry.versions.map((version, index) => ({ version, index })).reverse().map(({ version, index }) => <li key={index} className="flex items-center gap-2 py-1 text-[11px] text-muted">
+                <p className="text-xs text-muted">{name(entry.from)} · {day.format(entry.updatedAt)} · {budget.lines.some((line) => line.includes(`] ${entry.name}`)) ? t("teams.memory.loaded") : t("teams.memory.searchable")}</p>
+                {history === entry.id && <ul className="mt-1">{entry.versions.map((version, index) => ({ version, index })).reverse().map(({ version, index }) => <li key={index} className="flex items-center gap-2 py-1 text-xs text-muted">
                   <span className="min-w-0 flex-1 truncate">{day.format(version.at)}: {version.detail}</span>
                   <button type="button" className="crew-memory-link" onClick={() => void run(() => api.restoreMemory(department.id, entry.id, index))}>{t("teams.memory.restore")}</button>
                 </li>)}</ul>}
@@ -108,9 +104,10 @@ export function MemoryDialog({ view, department }: { view: CrewView; department:
             </div>)}
         </section>;
       })}
-      {budget.total > 0 && <p className="text-[11px] text-muted">{t("teams.memory.budget", { loaded: budget.loaded, count: budget.total })}</p>}
+      {/* Only when some entries no longer fit in a turn. */}
+      {budget.loaded < budget.total && <p className="text-xs text-muted">{t("teams.memory.budget", { loaded: budget.loaded, count: budget.total })}</p>}
       <section aria-label={t("teams.memory.add")}><h3 className="crew-memory-title">{t("teams.memory.add")}</h3>
         <EntryForm action={t("teams.map.add")} save={(draft) => run(() => api.addMemory(department.id, draft))} /></section>
     </div>
-  </dialog>;
+  </Dialog>;
 }

@@ -4,7 +4,7 @@ import type { CrewChannel } from "../../../../shared.js";
 import type { ThreadSummary } from "../../../../crew-rooms.js";
 import { ChatComposer } from "../../../components/ChatComposer.js";
 import { BotAvatar } from "../../Avatar.js";
-import { ChatMenu } from "../../ChatMenu.js";
+import { Button, EmptyState, IconButton, Menu, StatusDot, useMenu } from "../../../ui/index.js";
 import type { CrewView } from "../../slots/types.js";
 import { MentionMenu } from "./composer.js";
 import { closedLabel, feedItems, fitsBeside, repliesLabel, rowMark, whenLabel } from "./feed-model.js";
@@ -20,39 +20,41 @@ function FeedRow({ view, channel, thread, open, opened, defaultMinutes }: {
   view: CrewView; channel: CrewChannel; thread: ThreadSummary; open: boolean; opened: (id: string) => void; defaultMinutes: number;
 }) {
   const t = useT();
-  const [menu, setMenu] = useState<{ x: number; y: number } | null>(null);
+  const menu = useMenu();
   const [renaming, setRenaming] = useState(false);
   const turnLimit = useTurnLimit();
   const bot = (id: string | undefined) => view.roster.bots.find((entry) => entry.id === id);
   const starter = thread.startedBy === "user" ? t("teams.memory.you") : bot(thread.startedBy)?.name ?? t("shell.someone");
   const mark = rowMark(thread);
   const working = bot(thread.working);
+  const titled = !!thread.title && thread.title !== thread.firstLine;
+  const first = thread.main && !thread.firstLine ? t("teams.feed.firstThread") : thread.firstLine || t("teams.feed.attachment");
+  // One meta line: who started it and when, its replies, and what it is waiting on.
+  const meta = [`${starter} · ${whenLabel(thread.createdAt)}`, ...thread.replies > 0 ? [repliesLabel(thread.replies)] : [],
+    ...thread.closedAt ? [t("teams.problems.closed")] : [], ...thread.archivedAt ? [t("teams.feed.archived")] : []].join(" · ");
   return <div role="listitem" className="crew-feed-row" data-open={open ? "" : undefined} data-mark={mark ?? undefined}>
     {renaming ? <TitleField initial={thread.title} done={() => setRenaming(false)} save={(title) => void change(view, channel, () => roomsApi.updateThread(channel.id, thread.conversationId, { title }))} />
       : <button type="button" className="crew-feed-open" aria-current={open ? "true" : undefined} onClick={() => opened(thread.conversationId)}
         aria-label={mark === "waiting" ? t("teams.feed.rowWaiting", { name: threadName(thread) }) : mark === "unread" ? t("teams.feed.rowUnread", { name: threadName(thread) }) : threadName(thread)}>
-        {thread.title && thread.title !== thread.firstLine && <span className="crew-feed-title">{thread.title}</span>}
-        <span className="crew-feed-first">{thread.main && !thread.firstLine ? t("teams.feed.firstThread") : thread.firstLine || t("teams.feed.attachment")}</span>
-        <span className="crew-feed-meta">
-          {thread.pinned && <Pin size={11} aria-label={t("teams.feed.pinned")} />}
-          <span>{starter} · {whenLabel(thread.createdAt)}</span>
-          {thread.closedAt && <span className="crew-feed-label">{t("teams.problems.closed")}</span>}
-          {thread.archivedAt && <span className="crew-feed-label">{t("teams.feed.archived")}</span>}
-          {mark && <span className="crew-feed-mark" data-mark={mark}>{mark === "waiting" ? t("teams.map.waitingForYou") : t("teams.feed.unread")}</span>}
+        <span className="crew-feed-title">
+          {mark && <span className="crew-feed-dot" data-mark={mark} aria-hidden="true" />}
+          <span className="min-w-0 flex-1 truncate">{titled ? thread.title : first}</span>
+          {thread.pinned && <Pin size={12} className="shrink-0 text-muted" aria-label={t("teams.feed.pinned")} />}
         </span>
+        {titled && <span className="crew-feed-first">{first}</span>}
         {thread.last.map((reply, index) => <span key={index} className="crew-feed-reply">
-          {bot(reply.botId) ? <BotAvatar bot={bot(reply.botId)!} size={16} /> : null}<span className="truncate">{reply.text}</span>
+          {bot(reply.botId) ? <BotAvatar bot={bot(reply.botId)!} size={20} /> : null}<span className="truncate">{reply.text}</span>
         </span>)}
         <span className="crew-feed-meta">
-          <span>{repliesLabel(thread.replies)}</span>
-          {thread.replies > 0 && <span>{t("teams.feed.lastReply", { when: whenLabel(thread.lastAt) })}</span>}
-          {working && <span className="crew-feed-working">{t("crew.app.isWorking", { name: working.name })}</span>}
+          <span className="min-w-0 truncate">{meta}</span>
+          {mark === "waiting" && <StatusDot status="waiting">{t("teams.map.waitingForYou")}</StatusDot>}
+          {working && <StatusDot status="working">{t("crew.app.isWorking", { name: working.name })}</StatusDot>}
         </span>
       </button>}
-    <button type="button" className="crew-feed-more icon-button" aria-label={t("teams.board.cardActions", { title: threadName(thread) })} aria-haspopup="menu"
-      onClick={(event) => { const box = event.currentTarget.getBoundingClientRect(); setMenu({ x: box.right - 200, y: box.bottom }); }}><MoreHorizontal size={14} /></button>
-    {menu && <ChatMenu label={t("teams.board.cardActions", { title: threadName(thread) })} at={menu} close={() => setMenu(null)}
-      actions={threadActions(view, channel, thread, { rename: () => setRenaming(true), opened, defaultMinutes, turnLimit })} />}
+    <IconButton className="crew-feed-more" label={t("teams.board.cardActions", { title: threadName(thread) })} icon={<MoreHorizontal size={15} />} aria-haspopup="menu"
+      aria-expanded={menu.anchor !== null} onClick={(event) => menu.toggle(event.currentTarget)} />
+    {menu.anchor && <Menu label={t("teams.board.cardActions", { title: threadName(thread) })} anchor={menu.anchor} align="end" close={menu.close}
+      entries={threadActions(view, channel, thread, { rename: () => setRenaming(true), opened, defaultMinutes, turnLimit })} />}
   </div>;
 }
 
@@ -118,9 +120,9 @@ export function RoomFeed({ view }: { view: CrewView }) {
   }
   const feed = <div className="crew-feed" style={beside && open ? { flexBasis: "max(420px, 45%)" } : undefined}>
     <div ref={list} className="crew-feed-list" role="list" aria-label={t("teams.feed.threadsIn", { name: channel.name })}>
-      {threads === "failed" ? <div className="crew-feed-empty"><p>{t("teams.feed.loadFailed")}</p><button className="button" onClick={() => reloadThreads(channel.id)}>{t("queue.retry")}</button></div>
+      {threads === "failed" ? <EmptyState layout="page" action={<Button size="sm" onClick={() => reloadThreads(channel.id)}>{t("queue.retry")}</Button>}>{t("teams.feed.loadFailed")}</EmptyState>
         : threads === null ? <p className="crew-feed-empty text-muted">{t("teams.feed.loading")}</p>
-        : !items.length ? <div className="crew-feed-empty"><h2>{t("teams.feed.empty")}</h2><p>{t("teams.feed.emptyHint")}</p></div>
+        : !items.length ? <EmptyState layout="page">{t("teams.feed.empty")}</EmptyState>
         : items.map((item) => item.kind === "thread"
           ? <FeedRow key={item.thread.conversationId} view={view} channel={channel} thread={item.thread} open={open === item.thread.conversationId} opened={setOpen} defaultMinutes={room?.settings.timeoutMinutes ?? 20} />
           : <button key={`fold-${item.threads[0]!.conversationId}`} type="button" className="crew-feed-fold" onClick={() => setFolds(true)}>{closedLabel(item.threads.length)}</button>)}

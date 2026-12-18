@@ -13,7 +13,7 @@ describe("room feed", () => {
     expect(feedItems(list, true, true).map((item) => item.kind === "thread" ? item.thread.conversationId : "fold")).toEqual(["a", "b", "c", "d", "e"]);
   });
   it("words replies, folds, marks and the side-by-side fit", () => {
-    expect([repliesLabel(0), repliesLabel(1), repliesLabel(3)]).toEqual(["No replies yet", "1 reply", "3 replies"]);
+    expect([repliesLabel(1), repliesLabel(3)]).toEqual(["1 reply", "3 replies"]);
     expect([closedLabel(1), closedLabel(2)]).toEqual(["1 closed thread", "2 closed threads"]);
     expect(rowMark({ waiting: true, unread: true })).toBe("waiting");
     expect(rowMark({ waiting: false, unread: true })).toBe("unread");

@@ -1,10 +1,7 @@
 /* Crew: channel holds. */
 .crew-holds { display: flex; flex-direction: column; gap: 8px; margin-bottom: 12px; font-size: 12px; color: var(--color-muted); }
-.crew-holds-line { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 12px; }
-.crew-holds-link { color: var(--color-accent); font-weight: 600; }
+.crew-holds-line { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; }
 .crew-holds-stops { display: flex; flex-wrap: wrap; gap: 8px; }
-.crew-holds-stop { padding: 4px 8px; border-radius: 6px; background: var(--color-surface-subtle); color: var(--color-ink-soft); }
-.crew-holds-stop:hover { background: var(--color-hover); color: var(--color-ink); }
 .crew-turn-reveal { animation: crew-reveal 1.6s ease-out; border-radius: 10px; }
 @keyframes crew-reveal { 0%, 40% { background: var(--color-accent-soft); } 100% { background: transparent; } }
 @media (prefers-reduced-motion: reduce) { .crew-turn-reveal { animation: none; background: var(--color-accent-soft); } }

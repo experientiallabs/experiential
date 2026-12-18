@@ -76,7 +76,8 @@ test("Crew departments: create, move bots, shared instructions, the team map and
     await page.getByRole("menuitem", { name: "Shared instructions" }).click();
     dialog = page.getByRole("dialog", { name: "Research shared instructions" });
     await dialog.getByRole("textbox", { name: "Instructions" }).fill("Cite every source.");
-    await expect(dialog).toContainText("18 / 24,000 bytes");
+    // The size limit shows only near it.
+    await expect(dialog).not.toContainText("bytes");
     await dialog.getByRole("button", { name: "Save shared instructions" }).click();
     await expect(dialog).toHaveCount(0);
     await sidebar.getByRole("button", { name: "Orin actions" }).click();
@@ -247,7 +248,8 @@ test("Crew departments: pause, coordination and hand-offs, group chats, settings
     // Settings for all bots: one model, with a preview of what changes.
     await menu("Settings for all bots…");
     dialog = page.getByRole("dialog", { name: "Settings for all bots in Research" });
-    await dialog.getByRole("combobox", { name: "Model for every bot" }).selectOption("experiential-small");
+    await dialog.getByRole("button", { name: /^Model for every bot/ }).click();
+    await page.getByRole("menu", { name: "Model for every bot" }).getByRole("menuitemcheckbox", { name: /experiential-small/i }).click();
     await expect(dialog.getByRole("list", { name: "What each bot gets" })).toContainText("Will change");
     await page.screenshot({ path: testInfo.outputPath("departments-bulk-light.png") });
     await page.emulateMedia({ colorScheme: "dark" });

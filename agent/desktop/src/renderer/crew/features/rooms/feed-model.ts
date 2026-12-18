@@ -18,7 +18,7 @@ export function feedItems(threads: readonly ThreadSummary[], showArchived: boole
   return items;
 }
 
-export const repliesLabel = (count: number) => count === 0 ? t("teams.feed.noReplies") : t("teams.feed.replies", { count });
+export const repliesLabel = (count: number) => t("teams.feed.replies", { count });
 export const closedLabel = (count: number) => t("teams.feed.closedThreads", { count });
 
 /** "just now", "5 minutes ago", "yesterday". */

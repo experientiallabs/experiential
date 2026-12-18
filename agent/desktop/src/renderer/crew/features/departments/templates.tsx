@@ -1,10 +1,12 @@
+import { useState } from "react";
 import type { DepartmentTemplate } from "../../../../crew-departments.js";
+import { RadioGroup } from "../../../ui/index.js";
 import { departmentTemplate } from "../../../../crew-departments.js";
 import type { Department } from "../../../../crew-departments.js";
 import type { CrewView } from "../../slots/types.js";
 import { defineSlot } from "../../slots/registry.js";
 import { t as translate, useT } from "../../locales/use-locale.js";
-import { Dialog } from "./dialogs.js";
+import { FormDialog } from "./dialogs.js";
 
 /** What an exporter saves: the department's template, the department itself and the window (its roster). */
 export interface TemplateSource { department: Department; view: CrewView }
@@ -37,13 +39,11 @@ export function SaveTemplate({ view, department }: { view: CrewView; department:
   const t = useT();
   const template = departmentTemplate(department, view.roster.bots);
   const exporters = templateExporters.entries();
-  let choice = exporters[0]?.id;
-  return <Dialog title={t("teams.template.title", { name: department.name })} action={t("teams.template.save")} disabled={!exporters.length}
+  const [choice, setChoice] = useState(exporters[0]?.id ?? "");
+  return <FormDialog title={t("teams.template.title", { name: department.name })} action={t("teams.template.save")} disabled={!exporters.length}
     submit={async () => { await exporters.find((entry) => entry.id === choice)?.export(template, { department, view }); }}>
-    <p className="text-xs font-normal leading-5 text-muted">{t("teams.template.intro", { count: template.bots.length })}</p>
-    {exporters.length > 1 && <div className="crew-members" role="radiogroup" aria-label={t("teams.template.saveAs")}>
-      {exporters.map((entry, index) => <label key={entry.id}><input type="radio" name="exporter" defaultChecked={index === 0} onChange={() => { choice = entry.id; }} />
-        <span className="flex-1">{entry.label}</span></label>)}
-    </div>}
-  </Dialog>;
+    <p className="text-[13px] text-muted">{t("teams.template.intro", { count: template.bots.length })}</p>
+    {exporters.length > 1 && <RadioGroup label={t("teams.template.saveAs")} value={choice} onChange={setChoice}
+      options={exporters.map((entry) => ({ value: entry.id, label: entry.label }))} />}
+  </FormDialog>;
 }

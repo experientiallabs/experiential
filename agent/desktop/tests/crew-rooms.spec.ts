@@ -44,6 +44,16 @@ async function roomState(page: Page) {
     return await window.desktop.crew.invoke("rooms", "state", channel.id) as { working: boolean; queue: { text: string; count: number }[]; rows: { kind: string; text: string }[]; goals: { status: string; turn: number }[] };
   });
 }
+/** Chooses who answers in the header's responder menu ("mentioned", "auto", "everyone" or "lead:<bot id>"). */
+async function pickResponder(page: Page, value: string) {
+  const words: Record<string, string> = { mentioned: "Only who I @mention", auto: "Pick automatically", everyone: "Everyone" };
+  const label = value.startsWith("lead:")
+    ? `Lead: ${await page.evaluate(async (id) => (await window.desktop.crew.roster()).bots.find((bot) => bot.id === id)!.name, value.slice(5))}`
+    : words[value]!;
+  await page.getByRole("button", { name: /^Who responds: / }).click();
+  await page.getByRole("menu", { name: "Who responds" }).getByRole("menuitemcheckbox", { name: label, exact: true }).click();
+  await expect(page.getByRole("button", { name: `Who responds: ${label}`, exact: true })).toBeVisible();
+}
 async function idle(page: Page) {
   await expect.poll(async () => (await roomState(page)).working, { timeout: 30_000 }).toBe(false);
   await expect(page.getByLabel("Stop", { exact: true })).toHaveCount(0, { timeout: 30_000 });
@@ -69,7 +79,7 @@ test("Crew channels: who answers, mention chains, turns per member, queue and Fi
     app = launched.app;
     const page = launched.page;
     const errors: string[] = []; page.on("pageerror", (error) => errors.push(error.message));
-    const responder = page.getByRole("combobox", { name: "Who responds" });
+    const responder = { selectOption: (value: string) => pickResponder(page, value) };
 
     // 1. Only when mentioned: a plain message wakes nobody; "@Orin" runs only Orin, on its own model and prompt.
     await responder.selectOption("mentioned");
@@ -98,7 +108,7 @@ test("Crew channels: who answers, mention chains, turns per member, queue and Fi
     expect(lead!.model).toBe("experiential-large");
     const [, wren] = await send(page, gateway, "please polish the summary", [{ text: '{"choice":"wren","probability":0.9}' }, { text: "Polished." }]);
     expect(wren!.model).toBe("experiential-medium");
-    await expect(page.getByText("Picked automatically · 90%")).toBeVisible();
+    await expect(page.getByText("Picked automatically (90%)")).toBeVisible();
 
     // 3. A reply that mentions a teammate wakes it (hop 1); a ping-pong stops after six hops.
     await responder.selectOption("mentioned");
@@ -173,7 +183,7 @@ test("Crew channels: a short result is asked for once, a large context is flagge
     app = launched.app;
     const page = launched.page;
     const errors: string[] = []; page.on("pageerror", (error) => errors.push(error.message));
-    await page.getByRole("combobox", { name: "Who responds" }).selectOption("mentioned");
+    await pickResponder(page, "mentioned");
 
     // Orin works (a tool call) but ends with no reply: one re-ask with a short prompt.
     const reask = await send(page, gateway, "@Orin check the plan", [

@@ -1,5 +1,6 @@
 import { useMemo, useRef, useState } from "react";
-import { ArrowUp } from "lucide-react";
+import { ArrowUp, Users } from "lucide-react";
+import { IconButton } from "../../../ui/index.js";
 import { crewAgentName, type CrewBot } from "../../../../shared.js";
 import type { Department } from "../../../../crew-departments.js";
 import { mentionMatches, mentionQuery, parseMentions, type MentionTarget } from "../../../../crew-mentions.js";
@@ -61,7 +62,7 @@ export function MapComposer({ bots, departments, tagged, sent, report }: {
     {options.length > 0 && <div className="crew-map-mentions" role="listbox" aria-label={t("teams.map.mention")}>
       {options.map((option, index) => <button key={option.id} type="button" role="option" aria-selected={index === active}
         onMouseDown={(event) => event.preventDefault()} onClick={() => pick(option)} onMouseEnter={() => setActive(index)}>
-        {option.bot ? <BotAvatar bot={option.bot} size={22} /> : <span className="crew-dept-dot" data-color={option.department?.color ?? undefined} aria-hidden="true" />}
+        {option.bot ? <BotAvatar bot={option.bot} size={24} /> : <span className="crew-mention-group" aria-hidden="true">{option.department ? <Users size={14} /> : "@"}</span>}
         <span className="min-w-0 flex-1 truncate"><strong>{option.bot ? option.name : option.department ? option.name : "@everyone"}</strong>
           <span>{option.bot ? option.bot.role : option.department ? t("crew.profile.botCount", { count: option.department.botIds.length }) : t("teams.map.everyBot")}</span></span>
       </button>)}
@@ -78,7 +79,7 @@ export function MapComposer({ bots, departments, tagged, sent, report }: {
           }
           if (event.key === "Enter" && !event.shiftKey && !event.nativeEvent.isComposing) { event.preventDefault(); void send(); }
         }} />
-      <button type="submit" aria-label={t("teams.map.send")} className="crew-map-send" disabled={!text.trim() || !recipients.length || busy}><ArrowUp size={16} strokeWidth={2.2} /></button>
+      <IconButton type="submit" size={32} label={t("teams.map.send")} className="crew-map-send" icon={<ArrowUp size={16} strokeWidth={2.2} />} disabled={!text.trim() || !recipients.length || busy} />
     </div>
     <p className="crew-map-summary" role="status" hidden={options.length > 0}>{!text.trim() ? "" : !recipients.length ? t("teams.map.tagHint")
       : recipients.length === 1 ? t("teams.map.goesToOne", { name: names[0] ?? "" }) : t("teams.map.goesToMany", { count: recipients.length })}</p>

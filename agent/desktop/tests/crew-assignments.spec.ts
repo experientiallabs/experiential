@@ -71,7 +71,7 @@ test("Crew assignments: hand-offs are recorded, a teammate's question reaches th
     await expect(review.getByRole("heading", { name: "Subagent", exact: true })).toBeVisible({ timeout: 30_000 });
     await review.getByRole("button", { name: "Allow for this chat" }).click();
     const card = page.getByRole("region", { name: "Handed to Orin" });
-    await expect(card).toContainText("waiting for you", { timeout: 30_000 });
+    await expect(card).toContainText("Waiting for you", { timeout: 30_000 });
     await expect(card.getByRole("group", { name: "Orin asks" })).toContainText("Which region should I cover first?");
     await expect(card).toContainText("I found two growing regions.");
     let records = await assignments(page, team);
@@ -88,6 +88,9 @@ test("Crew assignments: hand-offs are recorded, a teammate's question reaches th
       { text: "Orin covered Europe: it grows 12% a year." },
     ]);
     await card.getByRole("button", { name: "Europe", exact: true }).click();
+    // The person sees their answer, never the routing text the lead reads.
+    await expect(page.getByText("You answered Orin: Europe")).toBeVisible({ timeout: 30_000 });
+    await expect(page.getByText("(assignment ", { exact: false })).toHaveCount(0);
     await expect(page.getByText("Orin covered Europe", { exact: false })).toBeVisible({ timeout: 30_000 });
     records = await assignments(page, team);
     expect(records.map((record) => [record.status, record.parentId === records[0]!.id])).toEqual([["done", false], ["done", true]]);
@@ -104,12 +107,12 @@ test("Crew assignments: hand-offs are recorded, a teammate's question reaches th
     await input.fill("Draft the plan");
     await input.press("Enter");
     const drafting = page.getByRole("region", { name: "Handed to Orin" }).last();
-    await expect(drafting).toContainText("working", { timeout: 30_000 });
+    await expect(drafting).toContainText("Working", { timeout: 30_000 });
     await expect.poll(async () => (await assignments(page, team)).at(-1)?.status).toBe("working");
     await shots(app, page, "handoff-working");
     await page.getByLabel("Stop", { exact: true }).click();
     await expect.poll(async () => (await assignments(page, team)).at(-1)?.status, { timeout: 30_000 }).toBe("cancelled");
-    await expect(drafting).toContainText("stopped");
+    await expect(drafting).toContainText("Stopped");
     await expect(page.getByRole("button", { name: "Stop", exact: true })).toHaveCount(0, { timeout: 30_000 });
 
     // A secret goes on a secure card: the bot gets a handle, never the text.

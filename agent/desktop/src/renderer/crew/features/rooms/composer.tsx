@@ -1,10 +1,10 @@
 import { useEffect, useMemo, useState } from "react";
-import { mentionMatches, mentionQuery, parseMentions, type MentionTarget } from "../../../../crew-mentions.js";
+import { mentionMatches, mentionQuery, type MentionTarget } from "../../../../crew-mentions.js";
 import type { CrewBot, CrewChannel } from "../../../../shared.js";
 import { BotAvatar } from "../../Avatar.js";
 import type { ComposerAddonProps } from "../../slots/types.js";
 import { crewFeature } from "../../view.js";
-import { aliases, channelMembers, isDm, isGoalDraft, toggleGoal } from "./model.js";
+import { aliases, channelMembers } from "./model.js";
 import { t as translate, useT } from "../../locales/use-locale.js";
 
 interface Department { id: string; name: string; botIds: string[] }
@@ -94,23 +94,4 @@ export function MentionMenu({ chat, view, input, value, setValue }: ComposerAddo
       <span className="min-w-0 flex-1"><strong>{option.kind === "everyone" ? "@everyone" : option.name}</strong>{option.detail && <span>{option.detail}</span>}</span>
     </button>)}
   </div></div>;
-}
-
-/** "Finish together": a draft that starts with /goal runs as a goal the members finish together. */
-export function GoalToggle({ chat, view, value, setValue, input }: ComposerAddonProps) {
-  const t = useT();
-  const channel = chat.kind === "channel" ? view.roster.channels.find((entry) => entry.id === chat.id) : undefined;
-  // A bot-to-bot conversation has no goal runs.
-  if (!channel || isDm(channel)) return null;
-  const on = isGoalDraft(value);
-  const toggle = () => { setValue(toggleGoal(value)); requestAnimationFrame(() => input.current?.focus()); };
-  if (!on) return <div className="crew-goal-toggle"><button type="button" className="crew-room-link" aria-pressed="false" onClick={toggle}>{t("teams.rooms.finishTogether")}</button></div>;
-  const members = channelMembers(channel, view.roster.bots);
-  const named = parseMentions(value, members.map((bot) => ({ id: bot.id, name: bot.name, aliases: aliases(bot) }))).botIds[0];
-  const coordinator = members.find((bot) => bot.id === named) ?? members.find((bot) => bot.id === channel.leadId);
-  const empty = !value.replace(/^\/goal\s*/i, "").trim();
-  return <div className="crew-goal-toggle" data-on="">
-    <span><strong>{t("teams.rooms.finishTogether")}</strong> · {empty ? t("teams.rooms.goalDescribe", { name: channel.name }) : t("teams.rooms.coordinates", { name: coordinator?.name ?? t("crew.app.theLead") })}</span>
-    <button type="button" className="crew-room-link" aria-pressed="true" onClick={toggle}>{t("teams.rooms.turnOff")}</button>
-  </div>;
 }
