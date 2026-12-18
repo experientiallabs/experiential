@@ -23,6 +23,8 @@ export interface CrewFeatureContext {
   emit(name: string, payload?: unknown): void;
   /** Sends a message to a bot or channel as if the user typed it (a trigger, for example). */
   send(chat: CrewChat, prompt: string): Promise<Conversation>;
+  /** Stops a conversation's run (or withdraws its queued start); it ends as stopped. */
+  stop(conversationId: string): Promise<void>;
 }
 
 /** One run of a bot or channel, as lifecycle hooks see it. */
@@ -45,9 +47,12 @@ export interface CrewTool {
    * `never`: no approval, for tools that only read or change Crew's own data.
    */
   approval?: "first-use" | "never";
-  /** The tool's text result. A thrown error becomes the tool's error. */
-  run(args: Record<string, unknown>, call: { plan: CrewRunPlan; signal: AbortSignal }): Promise<string> | string;
+  /** The tool's text result, or text with pictures for the model to see. A thrown error becomes the tool's error. */
+  run(args: Record<string, unknown>, call: { plan: CrewRunPlan; signal: AbortSignal }): Promise<string | CrewToolResult> | string | CrewToolResult;
 }
+
+/** A tool result with pictures (a screenshot, for example), which the model sees after the text. At most four. */
+export interface CrewToolResult { text: string; images?: { data: string; mimeType: "image/png" | "image/jpeg" }[] }
 
 /** Handlers typed by a feature's API interface; arguments arrive from the renderer unchecked, so they are `unknown`. */
 export type CrewHandlers<Api> = {

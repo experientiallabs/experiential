@@ -182,6 +182,7 @@ if (ownsLock) void app.whenReady().then(async () => {
         if (loginController) throw new Error("Finish or cancel sign-in before sending a message.");
         return crew.send(chat, prompt);
       },
+      stop: (conversationId) => service.stop(conversationId),
     }).start();
   }
   const appearancePath = join(app.getPath("userData"), "appearance.json");

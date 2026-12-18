@@ -25,6 +25,7 @@ export interface CrewFeatureApp {
   /** Registers one trusted IPC handler. */
   handle(channel: string, action: (...args: unknown[]) => unknown): void;
   send(chat: CrewChat, prompt: string): Promise<Conversation>;
+  stop(conversationId: string): Promise<void>;
 }
 
 /** Checks a registry before anything runs: unique ids, handler names and tool names. */
@@ -77,6 +78,7 @@ export class CrewFeatureHost implements CrewHooks {
       setExtension: (chat, value) => this.app.roster.setExtension(chat, feature.id, value),
       emit: (name, payload) => this.app.emit({ type: "crew-feature", feature: feature.id, name, payload }),
       send: (chat, prompt) => this.app.send(chat, prompt),
+      stop: (conversationId) => this.app.stop(conversationId),
     };
     this.contexts.set(feature.id, context);
     return context;
@@ -161,8 +163,10 @@ export function toolSession(feature: CrewFeature, tools: readonly CrewTool[], pl
         if (!approved) throw new Error("The user declined this tool request.");
       }
       const result = await tool.run(args, { plan, signal });
-      if (typeof result !== "string") throw new Error(`${feature.title}: the tool "${name}" returned no text.`);
-      return result.length > 40_000 ? `${result.slice(0, 40_000)}\n[Output truncated]` : result;
+      const text = typeof result === "string" ? result : result && typeof result === "object" && typeof result.text === "string" ? result.text : null;
+      if (text === null) throw new Error(`${feature.title}: the tool "${name}" returned no text.`);
+      const clipped = text.length > 40_000 ? `${text.slice(0, 40_000)}\n[Output truncated]` : text;
+      return typeof result === "string" ? clipped : { text: clipped, ...(result.images?.length ? { images: result.images } : {}) };
     },
   };
 }

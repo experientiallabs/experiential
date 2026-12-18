@@ -1,6 +1,6 @@
 import { McpClient, McpHttpError, StreamableHttpTransport, toLlmContent } from "@earendil-works/pi-mcp";
 import type { ChildProcess } from "node:child_process";
-import type { HostRequest, HostTool } from "../../../src/runner/host-tools.js";
+import type { HostRequest, HostTool, HostToolResult } from "../../../src/runner/host-tools.js";
 import { githubWriteActions } from "../connector-writes.js";
 import { SlackIdentityError, slackPrivateSearchScopes } from "./connector-auth.js";
 import type { BuiltinConnectorId } from "../shared.js";
@@ -20,7 +20,8 @@ const providers = {
 const githubWriteAccessHelp = "Check your write access to this repository and have the installation owner approve Contents, Issues, and Pull requests read and write permissions.";
 export interface ConnectorSession {
   tools: HostTool[];
-  call(name: string, args: Record<string, unknown>, signal: AbortSignal, confirm: ConfirmTool): Promise<string>;
+  /** Text, or text with pictures (a Crew feature's screenshot). */
+  call(name: string, args: Record<string, unknown>, signal: AbortSignal, confirm: ConfirmTool): Promise<string | HostToolResult>;
   close(): Promise<void>;
 }
 export async function openConnectorSession(id: BuiltinConnectorId, grant: { label: string; connectionId: string; scopes?: string[] }, token: () => Promise<string>, signal: AbortSignal, fetcher: typeof fetch = fetch, authorization: AbortSignal = signal): Promise<ConnectorSession> {
