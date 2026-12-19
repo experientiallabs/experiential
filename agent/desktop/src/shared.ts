@@ -2,6 +2,7 @@ import type { RunEvent, RunEventType } from "../../src/runner/protocol.js";
 import type { TokenPrices } from "../../src/gateway/token-prices.js";
 import type { CrewApi, CrewInboxItem, CrewPlaces, CrewQueueItem } from "./crew-types.js";
 import type { ConnectorTransport, CustomServerSpec } from "./connector-spec.js";
+import type { CapabilityChange, ToolChanges } from "./connector-capabilities.js";
 
 export * from "./crew-types.js";
 
@@ -71,6 +72,10 @@ export interface ConnectorStatus {
   toolCount?: number;
   /** Open MCP App views of its tools in the chat. */
   showAppsInChat?: boolean;
+  /** How its tools changed at the last connection: saved permissions for changed tools no longer apply. */
+  toolChanges?: ToolChanges;
+  /** An edit changed what the server runs, reaches or receives: it stays off until the person turns it on again. */
+  capabilityChange?: CapabilityChange[];
   /** The person marked this server read-only: its calls are not asked as outbound. A server's own claim never counts. */
   readOnlyByUser?: boolean;
   /** "On this computer" preset it was added from. */

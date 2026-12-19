@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { mkdir, writeFile } from "node:fs/promises";
 import { untrustedData } from "../../../src/runner/untrusted.js";
 import { join } from "node:path";
@@ -53,6 +54,16 @@ export function redact(text: string, secrets: readonly string[] = []): string {
     .replace(/([?&](?:token|key|api_key|apikey|access_token|secret|sig|signature)=)[^&\s"']+/gi, "$1[hidden]");
 }
 
+/** A short digest of what a tool says it does and takes: a grant holds only while it is unchanged. */
+export function toolDigest(tool: { description?: string; schema?: unknown }): string {
+  return createHash("sha256").update(JSON.stringify([tool.description ?? "", tool.schema ?? {}])).digest("hex").slice(0, 16);
+}
+
+/** A session's tools as display name to digest (the server's own names, without the app's namespace). */
+export function toolDigests(tools: readonly HostTool[]): Record<string, string> {
+  return Object.fromEntries(tools.map((tool) => [tool.name.replace(/^mcp__.+?__/, ""), toolDigest(tool)]));
+}
+
 /** A tool's model-facing description: "[Server] title: description", bounded. */
 function describe(server: McpServerRef, tool: Tool): string {
   const summary = [tool.title, tool.description].filter(Boolean).join(": ") || tool.name;
@@ -60,16 +71,17 @@ function describe(server: McpServerRef, tool: Tool): string {
 }
 
 /** The host tools of a listed server. A second account's tools carry its own namespace, so names never collide. */
-export function hostToolsOf(server: McpServerRef, listed: readonly Tool[]): { tools: HostTool[]; wire: Map<string, { wireName: string; readOnly: boolean; schema: Record<string, unknown> }> } {
-  const wire = new Map<string, { wireName: string; readOnly: boolean; schema: Record<string, unknown> }>();
+export function hostToolsOf(server: McpServerRef, listed: readonly Tool[]): { tools: HostTool[]; wire: Map<string, { wireName: string; readOnly: boolean; schema: Record<string, unknown>; digest: string }> } {
+  const wire = new Map<string, { wireName: string; readOnly: boolean; schema: Record<string, unknown>; digest: string }>();
   const tools: HostTool[] = [];
   for (const tool of listed) {
     if (typeof tool.name !== "string" || !tool.name) continue;
     const name = createMcpToolName(server.namespace, tool.name, taken => wire.has(taken));
     const schema = normalizeMcpInputSchema((tool.inputSchema ?? {}) as Record<string, unknown>);
     const readOnly = tool.annotations?.readOnlyHint === true;
-    wire.set(name, { wireName: tool.name, readOnly, schema });
-    tools.push({ name, description: describe(server, tool), schema, readOnly, ...(server.timeoutMs ? { timeoutMs: server.timeoutMs } : {}) });
+    const host: HostTool = { name, description: describe(server, tool), schema, readOnly, ...(server.timeoutMs ? { timeoutMs: server.timeoutMs } : {}) };
+    wire.set(name, { wireName: tool.name, readOnly, schema, digest: toolDigest(host) });
+    tools.push(host);
   }
   return { tools, wire };
 }
@@ -149,7 +161,9 @@ export function mcpSession(client: McpClient, server: McpServerRef, listed: read
     const approval = AbortSignal.any([active, options.authorization]);
     approval.throwIfAborted();
     if (Buffer.byteLength(JSON.stringify(args), "utf8") > REQUEST_LIMIT) throw new Error("This connector request is too long. Split it into smaller requests.");
-    const approved = await confirm({ provider: server.id, providerName: server.name, account: server.label, tool: tool.wireName, arguments: args, connectionId: server.connectionId, configHash: server.configHash,
+    const approved = await confirm({ provider: server.id, providerName: server.name, account: server.label, tool: tool.wireName, arguments: args, connectionId: server.connectionId,
+      // A grant covers this tool as it is now: a changed description or schema asks again.
+      configHash: `${server.configHash}:${tool.digest}`,
       // A network server's own read-only claim is shown, never trusted: only the person's mark skips the outbound review.
       ...(server.remote && !server.trustedReadOnly ? { sensitive: "outbound" as const } : {}), ...(tool.readOnly ? { serverSaysReadOnly: true as const } : {}) }, approval);
     approval.throwIfAborted();

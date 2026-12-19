@@ -9,6 +9,8 @@ import { openConnectorSession, type ConnectorSession } from "./connector-tools.j
 import type { CredentialEncryption } from "./credentials.js";
 import { KeysRefusedError, needsSignIn, openRemoteSession, RemoteOAuthStore, revokeRemote, signInRemote, type OAuthClient, type RemoteServer } from "./remote-connectors.js";
 import { openStdioSession, probeStdio } from "./stdio-connectors.js";
+import { toolDigests } from "./connector-session.js";
+import { capabilityDelta, serverCapabilities, toolChanges } from "../connector-capabilities.js";
 
 interface Options {
   directory: string;
@@ -147,8 +149,10 @@ export class DesktopConnectors {
       ...(accounts.length && !first ? { problem: "Signed out. Reconnect to keep using it." } : {}),
       ...pendingView,
       ...(cache?.toolCount !== undefined ? { toolCount: cache.toolCount } : {}),
+      ...(cache?.toolChanges ? { toolChanges: cache.toolChanges } : {}),
       ...(record?.showAppsInChat ? { showAppsInChat: true } : {}),
       ...(record?.readOnlyByUser ? { readOnlyByUser: true } : {}),
+      ...(record?.capabilityChange?.length ? { capabilityChange: record.capabilityChange } : {}),
     };
     if (custom && record) {
       status.enabled = record.enabled !== false;
@@ -170,7 +174,10 @@ export class DesktopConnectors {
   }
   private async noteTools(account: string, id: ConnectorId, update: CacheEntry) {
     const cache = await this.files.readCache(account);
-    cache[id] = { ...cache[id], ...update, checkedAt: Date.now() };
+    const previous = cache[id]?.toolDigests;
+    // A changed tool list is kept until the next change, so Settings can say what changed; grants include each tool's digest and lapse on their own.
+    const changes = update.toolDigests && previous ? toolChanges(previous, update.toolDigests, Date.now()) : null;
+    cache[id] = { ...cache[id], ...update, ...(changes ? { toolChanges: changes } : {}), checkedAt: Date.now() };
     if (update.health === undefined) delete cache[id]!.health;
     await this.files.writeCache(account, cache);
   }
@@ -240,18 +247,23 @@ export class DesktopConnectors {
     if (oauthClient && options.clientSecret === null) delete oauthClient.clientSecret;
     else if (oauthClient && typeof options.clientSecret === "string" && options.clientSecret) oauthClient.clientSecret = options.clientSecret;
     const moved = spec.url !== record.url || oauthClient?.clientId !== record.oauthClient?.clientId;
+    // A change to what the server runs, reaches or receives is reviewed before it runs again: nothing starts until the person turns it on.
+    const delta = capabilityDelta(record.reviewed ?? serverCapabilities(specOf(record)), serverCapabilities(spec));
     const next: RemoteRecord = {
       kind: "remote", name: spec.name, label: serverWhere(spec), connectionId: record.connectionId, transport: spec.transport,
       ...(spec.transport === "stdio" ? { command: spec.command, args: spec.args ?? [], ...(spec.env ? { env: spec.env } : {}) } : { url: spec.url, ...(spec.headers ? { headers: spec.headers } : {}) }),
       ...(spec.timeoutMs !== undefined ? { timeoutMs: spec.timeoutMs } : {}), ...(spec.resultLimit !== undefined ? { resultLimit: spec.resultLimit } : {}),
       ...(oauthClient ? { oauthClient } : {}), ...(record.oauth && !moved ? { oauth: record.oauth } : {}),
       ...(record.showAppsInChat ? { showAppsInChat: true } : {}), ...(record.preset ? { preset: record.preset } : {}),
+      ...(record.readOnlyByUser && !delta.length ? { readOnlyByUser: true } : {}),
+      ...(delta.length ? { capabilityChange: delta } : {}), ...(record.reviewed ? { reviewed: record.reviewed } : {}),
       enabled: false, offByUser: false,
     };
     await this.files.write(account, checkedId, "", next);
     // Accounts signed in at the old address can't follow it.
     if (moved) for (const file of await this.files.list(account)) if (file.id === checkedId && file.slot) await this.files.remove(account, checkedId, file.slot);
     this.invalidate(checkedId);
+    if (delta.length) { this.options.changed(); return this.statusOf(checkedId); }
     return this.test(checkedId);
   }
 
@@ -277,6 +289,9 @@ export class DesktopConnectors {
     const next: RemoteRecord = { ...latest };
     delete next.offReason; delete next.keysRefused; delete next.signedOut;
     if (result.ok) {
+      // A person ran this test (Test, or turning the server on) after seeing the change.
+      delete next.capabilityChange;
+      next.reviewed = serverCapabilities(specOf(latest));
       next.enabled = !latest.offByUser;
       if (result.oauth) next.oauth = result.oauth;
       await this.noteTools(account, checkedId, { toolCount: result.toolCount });
@@ -408,7 +423,7 @@ export class DesktopConnectors {
       if (await this.options.account() !== account) throw new Error("Your exp-code account changed. Connect again.");
       await this.files.write(account, id, slot, connection, signal);
       this.invalidate(id);
-      await this.noteTools(account, id, { toolCount: session.tools.length });
+      await this.noteTools(account, id, { toolCount: session.tools.length, toolDigests: toolDigests(session.tools) });
     } finally { await session.close().catch(() => {}); }
   }
   private remoteServer(id: ConnectorId, record: RemoteRecord): RemoteServer {
@@ -424,7 +439,7 @@ export class DesktopConnectors {
       if (await this.options.account() !== account) throw new Error("Your exp-code account changed. Connect again.");
       await this.files.write(account, id, slot, { ...record, ...(oauth ? { oauth } : {}) }, signal);
       this.invalidate(id);
-      await this.noteTools(account, id, { toolCount: session.tools.length });
+      await this.noteTools(account, id, { toolCount: session.tools.length, toolDigests: toolDigests(session.tools) });
     } finally { await session.close().catch(() => {}); }
   }
   /** Signs in another account of a connector, kept beside the first under its own label. */
@@ -587,7 +602,7 @@ export class DesktopConnectors {
         const { slot, saved } = file;
         const session = saved.remote ? await this.openRemote(account, id, slot, saved.remote, active, lifetime, n => { name = n; })
           : await this.openBuiltin(account, id, slot, saved, active, lifetime, authorized);
-        if (session) await this.noteTools(account, id, { toolCount: session.tools.length }).catch(() => {});
+        if (session) await this.noteTools(account, id, { toolCount: session.tools.length, toolDigests: toolDigests(session.tools) }).catch(() => {});
         return session;
       } catch (error) {
         if (!active.aborted) unavailable?.(name);

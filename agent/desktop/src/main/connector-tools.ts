@@ -5,7 +5,7 @@ import { githubWriteActions } from "../connector-writes.js";
 import { SlackIdentityError, slackPrivateSearchScopes } from "./connector-auth.js";
 import type { BuiltinConnectorId } from "../shared.js";
 import type { ConfirmTool } from "./tool-approvals.js";
-import { boundedText } from "./connector-session.js";
+import { boundedText, toolDigest } from "./connector-session.js";
 import { callMeta, toolMenu } from "./connector-menu.js";
 import { localSensitivity, readsSecretFile } from "./workspace-paths.js";
 import { untrustedData } from "../../../src/runner/untrusted.js";
@@ -58,7 +58,7 @@ export async function openConnectorSession(id: BuiltinConnectorId, grant: { labe
       return fetcher(url, { ...init, redirect: "error", signal: AbortSignal.any(signals) });
     },
     openGetStream: false, maxMessageBytes: 2_000_000 });
-  const remote = new Map<string, { wireName: string; readOnly: boolean }>();
+  const remote = new Map<string, { wireName: string; readOnly: boolean; digest: string }>();
   try {
     await client.connect(transport);
     const listed = await client.listTools({ signal });
@@ -70,7 +70,7 @@ export async function openConnectorSession(id: BuiltinConnectorId, grant: { labe
       // An added account's tools carry its slot, so two accounts of one app never share a name.
       const name = (id === "github" ? "github_" + tool.name : tool.name) + (grant.slot ? "__" + grant.slot : "");
       const description = (grant.slot ? `[${grant.label}] ` : "") + (tool.description ?? tool.name);
-      remote.set(name, { wireName: tool.name, readOnly });
+      remote.set(name, { wireName: tool.name, readOnly, digest: toolDigest({ description, schema: tool.inputSchema }) });
       tools.push({ name, description, schema: tool.inputSchema, readOnly, ...(callTimeoutMs ? { timeoutMs: callTimeoutMs } : {}) });
     }
     if (!tools.some(t => t.readOnly) || !tools.some(t => !t.readOnly)) throw new Error("The provider did not grant both read and write tools. Check the app permissions and reconnect.");
@@ -83,7 +83,7 @@ export async function openConnectorSession(id: BuiltinConnectorId, grant: { labe
       const fileWrite = id === "github" && (tool.wireName === "push_files" || tool.wireName === "create_or_update_file");
       const requestLimit = fileWrite ? 512 * 1024 : 12_000;
       if (Buffer.byteLength(JSON.stringify(args), "utf8") > requestLimit) throw new Error("This connector request is too long. Split it into smaller requests.");
-      const approved = await confirm({ provider: id, providerName: id === "github" ? "GitHub" : "Slack", account: grant.label, tool: tool.wireName, arguments: args, connectionId: grant.connectionId, ...(grant.configHash ? { configHash: grant.configHash } : {}), ...(tool.readOnly ? {} : { sensitive: "outbound" as const }) }, approval);
+      const approved = await confirm({ provider: id, providerName: id === "github" ? "GitHub" : "Slack", account: grant.label, tool: tool.wireName, arguments: args, connectionId: grant.connectionId, ...(grant.configHash ? { configHash: `${grant.configHash}:${tool.digest}` } : {}), ...(tool.readOnly ? {} : { sensitive: "outbound" as const }) }, approval);
       approval.throwIfAborted();
       if (!approved) throw new Error("The user declined this tool request.");
       const result = await client.callTool(tool.wireName, args, { signal: active, timeoutMs: callTimeoutMs ?? BUILTIN_CALL_TIMEOUT_MS }).catch(error => {

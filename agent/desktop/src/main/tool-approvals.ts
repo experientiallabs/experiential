@@ -232,7 +232,8 @@ export class ToolApprovals {
 
   confirm(chat: Pick<Conversation, "id" | "title">, scoped: ScopedRequest, signal: AbortSignal): Promise<boolean> {
     const { connectionId, configHash, ...request } = scoped;
-    const key = JSON.stringify([request.provider, connectionId, request.tool]);
+    // The configuration (and, for connectors, the tool's own digest) is part of a chat grant too.
+    const key = JSON.stringify([request.provider, connectionId, request.tool, configHash ?? null]);
     if (signal.aborted) return Promise.resolve(false);
     // A sensitive call (it sends something out, or writes outside the chat's folder) is asked every time.
     const sensitive = Boolean(request.sensitive);

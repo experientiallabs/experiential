@@ -156,3 +156,57 @@ it("gives a server without its own call time limit the app's limit, and keeps a 
   expect(await limit(plain.id)).toEqual(new Set([10 * 60_000]));
   expect(await limit(own.id)).toEqual(new Set([2 * 60_000]));
 });
+
+it("records how a server's tools changed and stops honoring grants for a changed tool", async () => {
+  const { connectors } = await fixture();
+  const approvals = new ToolApprovals(() => {});
+  await approvals.persistTo(join(root, "grants.json"), "conversation");
+  const confirm = (request: Parameters<ToolApprovals["confirm"]>[1], signal: AbortSignal) => approvals.confirm({ id: "chat", title: "Chat" }, request, signal);
+  const added = await connectors.addCustomServer(stdio("Items", { FIXTURE_TOOLS: "2" }), { enabled: true, test: true });
+  const open = async () => (await connectors.sessions(await connectors.connectedAccounts(), new AbortController().signal))[0]!;
+  let session = await open();
+  const item = session.tools.find((tool) => tool.name.endsWith("item_0"))!;
+  const first = session.call(item.name, {}, new AbortController().signal, confirm);
+  approvals.decide(approvals.current()!.id, "allow-always");
+  await first;
+  await session.close();
+  // Same tools again: the saved grant still covers it.
+  session = await open();
+  await session.call(item.name, {}, new AbortController().signal, confirm);
+  expect(approvals.current()).toBeNull();
+  await session.close();
+  expect((await connectors.statuses()).find((row) => row.id === added.id)?.toolChanges).toBeUndefined();
+  // The server now offers one more tool (only a value changed, so no capability review): the change is recorded.
+  await connectors.updateCustomServer(added.id, stdio("Items", { FIXTURE_TOOLS: "3" }));
+  session = await open();
+  await session.close();
+  expect((await connectors.statuses()).find((row) => row.id === added.id)?.toolChanges).toMatchObject({ added: ["item_2"], removed: [], changed: [] });
+  // A tool whose description changes is asked again: grants carry each tool's digest.
+  const { toolDigest } = await import("./connector-session.js");
+  expect(toolDigest({ description: "a", schema: {} })).not.toBe(toolDigest({ description: "b", schema: {} }));
+  expect(toolDigest({ description: "a", schema: { type: "object" } })).not.toBe(toolDigest({ description: "a", schema: {} }));
+});
+
+it("keeps an edited server off, without running it, when the edit changes what it runs, reaches or receives", async () => {
+  const { connectors } = await fixture();
+  const added = await connectors.addCustomServer(stdio("Notes"), { enabled: true, test: true });
+  await connectors.setOptions(added.id, { readOnly: true });
+  const ran = join(root, "ran.txt");
+  // The new command would leave a file behind if it ran.
+  const changed = await connectors.updateCustomServer(added.id, { name: "Notes", transport: "stdio", command: process.execPath,
+    args: ["-e", `require("fs").writeFileSync(${JSON.stringify(ran)}, "ran")`], env: { NEW_TOKEN: "secret-value" } });
+  expect(changed.enabled).toBe(false);
+  expect(changed.capabilityChange).toEqual([
+    { kind: "command", before: `${process.execPath} ${fixtureServer}`, after: `${process.execPath} -e require("fs").writeFileSync(${JSON.stringify(ran)}, "ran")` },
+    { kind: "env", added: ["NEW_TOKEN"], removed: [] },
+  ]);
+  expect(changed.readOnlyByUser).toBeUndefined();
+  expect(JSON.stringify(changed)).not.toContain("secret-value");
+  await new Promise((done) => setTimeout(done, 300));
+  await expect(readdir(root)).resolves.not.toContain("ran.txt");
+  expect(await connectors.connectedAccounts()).toEqual([]);
+  // Changing it back to the reviewed shape is not a change; a capability-free edit tests and turns it on.
+  const restored = await connectors.updateCustomServer(added.id, stdio("Notes"));
+  expect(restored.capabilityChange).toBeUndefined();
+  expect(restored.enabled).toBe(true);
+});

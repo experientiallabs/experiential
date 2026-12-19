@@ -1,4 +1,5 @@
 import { createHash } from "node:crypto";
+import type { CapabilityChange, ServerCapabilities, ToolChanges } from "../connector-capabilities.js";
 import { readdir, readFile, rm } from "node:fs/promises";
 import { join } from "node:path";
 import type { McpOAuthState } from "@earendil-works/pi-mcp/oauth";
@@ -46,6 +47,10 @@ export interface RemoteRecord {
   showAppsInChat?: boolean;
   /** The person marked a network server read-only; cleared when its address or command changes. */
   readOnlyByUser?: boolean;
+  /** What an edit changed in what it runs, reaches or receives; it stays off until the person turns it on. */
+  capabilityChange?: CapabilityChange[];
+  /** What it ran, reached and received when it last passed a test the person started: edits are compared with this. */
+  reviewed?: ServerCapabilities;
   preset?: string;
 }
 export type SavedConnector = { clientId: string; connection?: Connection; remote?: never } | { remote: RemoteRecord; clientId?: never; connection?: never };
@@ -142,4 +147,9 @@ export class ConnectorFiles {
     await writeJson(join(this.directory, account, "connector-cache.json"), cache).catch(() => {});
   }
 }
-export interface CacheEntry { toolCount?: number; checkedAt?: number; health?: string; tools?: string[] }
+export interface CacheEntry {
+  toolCount?: number; checkedAt?: number; health?: string; tools?: string[];
+  /** The tools at the last connection, name to digest, and how they changed from the one before. */
+  toolDigests?: Record<string, string>;
+  toolChanges?: ToolChanges;
+}
