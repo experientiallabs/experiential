@@ -28,7 +28,7 @@ overlays.register({ id: "shell-bridge", order: 0, render: (view) => <ShellBridge
 overlays.register({ id: "shell-links", order: 0, render: (view) => <ShellLinks view={view} /> });
 overlays.register({ id: "shell-onboarding", order: 1, render: (view) => <Onboarding view={view} /> });
 
-settingsSections.register(labeled<SettingsSectionEntry>("section.notifications", { id: "notifications", rows: () => (["notifications.enabled","notifications.sound","notifications.sendTest","notifications.done","notifications.needsYou","notifications.failed","notifications.spend","notifications.perChat","notifications.recent"] as const).map((key) => t(key)), order: 10, render: (view) => <NotificationSettings view={view} /> }));
+settingsSections.register(labeled<SettingsSectionEntry>("section.notifications", { id: "notifications", rows: () => (["notifications.enabled","notifications.sound","notifications.test","notifications.done","notifications.needsYou","notifications.failed","notifications.spend","notifications.perChat","notifications.recent"] as const).map((key) => t(key)), order: 10, render: (view) => <NotificationSettings view={view} /> }));
 settingsSections.register(labeled<SettingsSectionEntry>("section.spending", { id: "spending", rows: () => (["spend.appCap","spend.byBot","spend.runs","spend.export"] as const).map((key) => t(key)), order: 11, render: (view) => <SpendingSettings view={view} /> }));
 settingsSections.register(labeled<SettingsSectionEntry>("section.secrets", { id: "secrets", rows: () => (["secrets.title","secrets.import","secrets.add","logins.title","logins.add"] as const).map((key) => t(key)), order: 12, render: (view) => <SecretsSettings view={view} /> }));
 // S-073: a bot's request_login card, saving into the login vault.
