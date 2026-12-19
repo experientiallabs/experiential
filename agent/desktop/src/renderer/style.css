@@ -247,11 +247,12 @@ summary::-webkit-details-marker { display: none; }
 .skill-category-toggle { display: flex; width: 100%; min-height: 24px; align-items: center; gap: 5px; border-radius: var(--radius-control); text-align: start; color: var(--color-ink-soft); font-size: var(--text-meta); line-height: 16px; font-weight: 550; }
 .skill-category-toggle:hover { color: var(--color-ink); }
 .skill-category-toggle[aria-expanded="true"] svg { transform: rotate(90deg); }
-.skill-tiles:not([hidden]) { display: flex; flex-wrap: wrap; align-content: flex-start; gap: 6px; margin-top: 4px; }
-.skill-tile-wrap { display: inline-flex; min-width: 0; max-width: 100%; anchor-scope: --skill-tile; }
-.skill-tile { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; padding: 5px 10px; border: 1px solid var(--color-line-strong); border-radius: var(--radius-control); background: var(--color-surface); color: var(--color-ink); font-size: var(--text-meta); line-height: 18px; font-weight: 500; }
+.skill-tiles:not([hidden]) { display: flex; flex-direction: column; margin-top: 2px; margin-inline: -8px; }
+.skill-tile-wrap { display: flex; min-width: 0; anchor-scope: --skill-tile; }
+/* A plain row per skill: no pill, no border; the row tints on hover. */
+.skill-tile { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; padding: 6px 8px; border-radius: var(--radius-control); color: var(--color-ink); font-size: var(--text-body); line-height: var(--text-body--line-height); text-align: start; }
 .skill-tile[data-described] { anchor-name: --skill-tile; }
-.skill-tile:hover:not([aria-disabled="true"]), .skill-tile:focus-visible { background: var(--color-accent-soft); color: var(--color-accent); }
+.skill-tile:hover:not([aria-disabled="true"]), .skill-tile:focus-visible { background: var(--color-hover); }
 .skill-tile[aria-disabled="true"] { color: var(--color-muted); cursor: default; }
 .skill-tooltip { --tip-width: min(240px, calc(var(--workspace-width) - 32px)); position: fixed; z-index: 8; position-anchor: --skill-tile; position-try-fallbacks: flip-block; position-visibility: anchors-visible; top: anchor(bottom); left: clamp(8px, anchor(left), calc(100vw - var(--tip-width) - 12px)); width: var(--tip-width); padding-block: 4px; }
 .skill-tooltip > span { display: block; max-height: min(40vh, 240px); overflow: auto; overflow-wrap: anywhere; border: 1px solid var(--color-line-strong); border-radius: var(--radius-control); padding: 8px 10px; background: var(--color-surface); color: var(--color-ink-soft); font-size: var(--text-meta); line-height: 1.5; box-shadow: var(--shadow-popover); }

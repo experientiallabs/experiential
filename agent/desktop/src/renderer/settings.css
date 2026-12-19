@@ -73,9 +73,10 @@
 .connector-categories button[aria-pressed=true] { background: var(--color-hover); color: var(--color-ink); font-weight: 600; }
 .connector-list > li { padding: 16px 0; }
 .connector-list > li + li { border-top: 1px solid var(--color-line); }
-.connector-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 248px), 1fr)); gap: 12px; }
-.connector-grid > li { display: flex; flex-direction: column; padding: 16px; border: 1px solid var(--color-line); border-radius: var(--radius-surface); }
-.connector-grid > li:hover { border-color: var(--color-line-strong); }
+/* Directory entries are rows without a frame (no bordered button inside a bordered card); the row tints on hover. */
+.connector-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 248px), 1fr)); gap: 4px 12px; margin-inline: -12px; }
+.connector-grid > li { display: flex; flex-direction: column; padding: 12px; border-radius: var(--radius-surface); }
+.connector-grid > li:hover { background: var(--color-hover); }
 .connector-card-main { display: flex; align-items: flex-start; gap: 12px; }
 .connector-grid .connector-card-main { flex: 1; }
 .connector-copy { flex: 1; min-width: 0; }
@@ -84,7 +85,7 @@
 .connector-account { display: flex; align-items: center; gap: 4px; margin-top: 4px; color: var(--color-ink-soft); font-size: var(--text-meta); overflow-wrap: anywhere; }
 .connector-badge { margin-inline-start: 8px; color: var(--color-muted); font-size: var(--text-meta); font-weight: 400; }
 .connector-actions { flex: none; }
-.connector-mark { display: grid; flex: none; place-items: center; width: 36px; height: 36px; overflow: hidden; border: 1px solid var(--color-line); border-radius: var(--radius-control); background: #ffffff; }
+.connector-mark { display: grid; flex: none; place-items: center; width: 36px; height: 36px; overflow: hidden; border: 0; border-radius: var(--radius-control); background: #ffffff; }
 .connector-mark img { width: 24px; height: 24px; object-fit: contain; }
 .connector-mark.monogram { background: var(--color-surface-subtle); color: var(--color-ink-soft); font-size: var(--text-body); font-weight: 600; }
 .tool-review-mark .connector-mark { width: 24px; height: 24px; }
