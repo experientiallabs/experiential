@@ -49,8 +49,6 @@
 .screen-point-ask input:focus { border-color: var(--color-line-focus); outline: none; }
 
 .screen-steps-foot { display: flex; align-items: center; gap: 8px; min-height: 30px; padding-block: 2px 0; padding-inline: 24px 0; font-size: var(--text-meta); }
-.screen-steps-save { padding-inline-start: 16px; opacity: 0; transition: opacity 120ms ease-out; }
-.screen-steps:hover .screen-steps-save, .screen-steps:focus-within .screen-steps-save { opacity: 1; }
 .screen-steps-foot input { flex: 1; min-width: 0; border: 1px solid var(--color-line-strong); border-radius: var(--radius-control); background: var(--color-surface); padding: 6px 10px; font: inherit; color: var(--color-ink); }
 .screen-steps-foot input:focus { border-color: var(--color-line-focus); outline: none; }
 .screen-routines { display: flex; flex-direction: column; }

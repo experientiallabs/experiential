@@ -26,6 +26,8 @@ export const automationsBaseEn = {
   "automations.trigger.webhookTypes": "When its web address gets {types}",
   "automations.trigger.webhook": "When its web address is called",
   "automations.trigger.app": "When an app has something new",
+  "automations.trigger.onceTomorrow": "Once tomorrow at {time}",
+  "automations.trigger.onceToday": "Once today at {time}",
 
   "automations.status.needs": "Needs you",
   "automations.status.paused": "Paused",

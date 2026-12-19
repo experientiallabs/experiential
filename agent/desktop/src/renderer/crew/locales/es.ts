@@ -548,6 +548,7 @@ export const es: Messages = {
   "insights.limit.clear": "Ya estás por debajo del límite. Vuelve a enviar tu mensaje.",
   "insights.limit.still": "Sigues en el límite.",
   "insights.limit.openCredits": "Abrir créditos",
+  "insights.limit.openUsage": "Abrir Uso",
   "insights.limit.openFailed": "No se pudo abrir la página de créditos.",
   "insights.ring.label": "Uso diario del plan: {percent}",
   "insights.ring.detail": "{used} de {limit} {unit} usados hoy",

@@ -13,7 +13,8 @@ import { resumeText } from "./command.js";
 import { api, problemText, useRun, useWorkflows } from "./store.js";
 import { t, useT } from "../locales/use-locale.js";
 import { listText } from "../automations/logic.js";
-import { JudgementTag, LinkButton, StateIcon, stepsText, type RowState } from "./ui.js";
+import { JudgementTag, StateIcon, stepsText, type RowState } from "./ui.js";
+import { CardLink } from "../chat/cards/CardLink.js";
 
 /** The run token a `run_workflow` call belongs to: its resume argument, else its result's header. */
 export function runToken(tool: Pick<ToolView, "args" | "output">): string | null {
@@ -158,12 +159,12 @@ export function RunCard({ tool, toolId, turn, running, view }: { tool: ToolView;
     <p className="text-xs text-muted">{status}</p>
     <Steps workflow={workflow} run={run} running={running} live={live} />
     <div className="mt-2 flex flex-wrap items-center gap-1">
-      {stopped && failedStep && !running && <LinkButton onClick={() => view.insert(resumeText(failedStep.label, run.token))}>{t("automations.workflows.goOn")}</LinkButton>}
-      {run.unsavedCase && !running && !notice && pathSteps.length > 0 && <LinkButton onClick={() => act(() => api.addPath(run.name, run.unsavedCase!.decide, run.unsavedCase!.case, pathSteps), t("automations.workflows.pathAdded", { name: run.unsavedCase!.case }))}>{t("automations.workflows.addPath")}</LinkButton>}
-      {run.recovered?.fix && !running && !notice && <LinkButton onClick={() => act(() => api.keepFix(run.token), t("automations.workflows.updatedFix"))}>{t("automations.workflows.updateFix")}</LinkButton>}
+      {stopped && failedStep && !running && <CardLink onClick={() => view.insert(resumeText(failedStep.label, run.token))}>{t("automations.workflows.goOn")}</CardLink>}
+      {run.unsavedCase && !running && !notice && pathSteps.length > 0 && <CardLink onClick={() => act(() => api.addPath(run.name, run.unsavedCase!.decide, run.unsavedCase!.case, pathSteps), t("automations.workflows.pathAdded", { name: run.unsavedCase!.case }))}>{t("automations.workflows.addPath")}</CardLink>}
+      {run.recovered?.fix && !running && !notice && <CardLink onClick={() => act(() => api.keepFix(run.token), t("automations.workflows.updatedFix"))}>{t("automations.workflows.updateFix")}</CardLink>}
     </div>
     {notice && <p role="status" className="mt-1 flex items-center gap-2 text-xs">{notice.text}
-      {notice.undo && <LinkButton onClick={() => void api.undo(notice.undo!).then(() => setNotice({ text: t("automations.workflows.changeUndone") }), (error) => setProblem(problemText(error)))}>{t("automations.undo")}</LinkButton>}</p>}
+      {notice.undo && <CardLink onClick={() => void api.undo(notice.undo!).then(() => setNotice({ text: t("automations.workflows.changeUndone") }), (error) => setProblem(problemText(error)))}>{t("automations.undo")}</CardLink>}</p>}
     {problem && <p role="alert" className="mt-1 text-xs text-danger">{problem}</p>}
     <History name={run.name} token={run.token} />
   </section>;
@@ -180,7 +181,7 @@ export function EditCard({ tool, running }: { tool: ToolView; running: boolean }
   if (tool.args.action === "undo") return <p className="my-2 text-xs text-muted">{t("automations.workflows.undidChange", { name })}</p>;
   return <p className="my-2 flex items-center gap-2 text-xs">
     <span>{t(state === "undone" ? "automations.workflows.changeToUndone" : "automations.workflows.updatedName", { name })}</span>
-    {undo && state === "idle" && <LinkButton onClick={() => void api.undo(undo).then(() => setState("undone"), (error) => setState(problemText(error)))}>{t("automations.undo")}</LinkButton>}
+    {undo && state === "idle" && <CardLink onClick={() => void api.undo(undo).then(() => setState("undone"), (error) => setState(problemText(error)))}>{t("automations.undo")}</CardLink>}
     {state !== "idle" && state !== "undone" && <span role="alert" className="text-danger">{state}</span>}
   </p>;
 }

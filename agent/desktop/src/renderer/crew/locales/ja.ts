@@ -547,6 +547,7 @@ export const ja: Messages = {
   "insights.limit.clear": "上限を下回りました。メッセージをもう一度送信してください。",
   "insights.limit.still": "まだ上限に達しています。",
   "insights.limit.openCredits": "クレジットを開く",
+  "insights.limit.openUsage": "使用量を開く",
   "insights.limit.openFailed": "クレジットのページを開けませんでした。",
   "insights.ring.label": "プランの 1 日の利用量: {percent}",
   "insights.ring.detail": "今日 {limit} {unit} のうち {used} を使用",

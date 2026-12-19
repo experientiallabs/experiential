@@ -547,6 +547,7 @@ export const fa: Messages = {
   "insights.limit.clear": "اکنون زیر سقف هستید. پیامتان را دوباره بفرستید.",
   "insights.limit.still": "هنوز در سقف هستید.",
   "insights.limit.openCredits": "باز کردن اعتبار",
+  "insights.limit.openUsage": "باز کردن مصرف",
   "insights.limit.openFailed": "صفحه اعتبار باز نشد.",
   "insights.ring.label": "مصرف روزانه طرح: {percent}",
   "insights.ring.detail": "امروز {used} از {limit} {unit} مصرف شد",

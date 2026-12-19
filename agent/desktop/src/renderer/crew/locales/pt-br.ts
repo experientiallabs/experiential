@@ -547,6 +547,7 @@ export const ptBr: Messages = {
   "insights.limit.clear": "Você está abaixo do limite agora. Envie sua mensagem de novo.",
   "insights.limit.still": "Ainda no limite.",
   "insights.limit.openCredits": "Abrir créditos",
+  "insights.limit.openUsage": "Abrir Uso",
   "insights.limit.openFailed": "Não foi possível abrir a página de créditos.",
   "insights.ring.label": "Uso diário do plano: {percent}",
   "insights.ring.detail": "{used} de {limit} {unit} usados hoje",

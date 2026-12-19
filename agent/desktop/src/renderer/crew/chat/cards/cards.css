@@ -6,7 +6,8 @@
 .crew-card-result { display: flex; align-items: center; gap: 4px; font-size: var(--text-meta); color: var(--color-muted); }
 .crew-card-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
 .crew-card-link { display: inline-flex; align-items: center; gap: 4px; border-radius: var(--radius-control); padding: 4px; font-size: var(--text-meta); color: var(--color-muted); }
-.crew-card-link:hover, .crew-card-link:focus-visible { color: var(--color-ink); background: var(--color-hover-strong); }
+.crew-card-link:hover:not(:disabled), .crew-card-link:focus-visible { color: var(--color-ink); background: var(--color-hover-strong); }
+.crew-card-link:disabled { color: var(--color-muted-2); cursor: default; }
 .crew-card-link svg { transition: transform 200ms cubic-bezier(.22,1,.36,1); }
 .crew-card-command, .crew-card-args { margin: 0; padding: 8px 12px; border-radius: var(--radius-control); background: var(--color-surface-subtle); font-family: var(--font-mono); font-size: var(--text-meta); white-space: pre-wrap; overflow-wrap: anywhere; max-height: 240px; overflow: auto; }
 .crew-card-swarm ol { display: flex; flex-direction: column; gap: 4px; margin-top: 4px; padding: 0; list-style: none; }

@@ -547,6 +547,7 @@ export const zh: Messages = {
   "insights.limit.clear": "你已低于上限。请重新发送消息。",
   "insights.limit.still": "仍处于上限。",
   "insights.limit.openCredits": "打开积分",
+  "insights.limit.openUsage": "打开用量",
   "insights.limit.openFailed": "无法打开积分页面。",
   "insights.ring.label": "套餐每日用量：{percent}",
   "insights.ring.detail": "今天已使用 {used}/{limit} {unit}",

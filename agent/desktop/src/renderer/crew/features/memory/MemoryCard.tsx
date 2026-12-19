@@ -6,6 +6,7 @@ import type { ToolView } from "../../../events.js";
 import { memoryApi, problemOf, type MemoryOwner } from "./api.js";
 import { useT } from "../../locales/use-locale.js";
 import { Card } from "../../../ui/index.js";
+import { CardLink } from "../../chat/cards/CardLink.js";
 
 /** A stored entry line as its fact alone: no date, until, author or pin. */
 const factOf = (line: string): string => line.replace(/^- \d{4}-\d{2}-\d{2} · /, "").replace(/( · (until \d{4}-\d{2}-\d{2}|by [^·]{1,60}|pinned))+$/, "");
@@ -45,7 +46,7 @@ export function MemoryCard({ tool, running }: { tool: ToolView; running: boolean
   return <div className="memory-card" aria-label={t("knowledge.memory.card")}>
     <span className="memory-card-label">{state === "undone" ? t("knowledge.memory.undone", { label: result!.label.toLowerCase() }) : result!.label}</span>
     {result!.text && <span className="memory-card-text" title={result!.text}>{result!.text}</span>}
-    {change && state !== "gone" && state !== "undone" && <button type="button" className="memory-link shrink-0" disabled={state === "undoing"} onClick={() => void undo()}>{t(state === "undoing" ? "knowledge.undoing" : "knowledge.undo")}</button>}
+    {change && state !== "gone" && state !== "undone" && <CardLink disabled={state === "undoing"} onClick={() => void undo()}>{t(state === "undoing" ? "knowledge.undoing" : "knowledge.undo")}</CardLink>}
     {problem && <span role="alert" className="memory-problem">{problem}</span>}
   </div>;
 }

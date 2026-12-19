@@ -84,6 +84,14 @@ export function triggerPhrase(automation: Automation, viewerZone: string): strin
  */
 export function localTriggerPhrase(automation: Automation, viewerZone: string, now: number): string {
   const schedule = automation.kind === "schedule" ? automation.schedule : undefined;
+  // A one-off today or tomorrow says so: "Once today at 5:42 PM".
+  if (schedule?.kind === "once") {
+    const day = (value: number) => { const wall = wallClock(value, viewerZone); return Date.UTC(wall.year, wall.month - 1, wall.day); };
+    const offset = Math.round((day(schedule.at) - day(now)) / DAY);
+    const time = new Intl.DateTimeFormat(currentLocale(), { timeZone: viewerZone, hour: "numeric", minute: "2-digit" }).format(schedule.at);
+    if (offset === 0) return t("automations.trigger.onceToday", { time });
+    if (offset === 1) return t("automations.trigger.onceTomorrow", { time });
+  }
   if (!schedule || automation.timeZone === viewerZone || schedule.kind === "interval" || schedule.kind === "cron") return triggerPhrase(automation, viewerZone);
   if (schedule.kind === "once") return describeSchedule(schedule, viewerZone);
   const next = nextOccurrence(schedule, automation.timeZone, now);

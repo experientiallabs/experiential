@@ -11,7 +11,7 @@ import { runPromptView } from "./chat-model.js";
 import { useGoalExpanded } from "./Goals.js";
 import { goalOfTurn } from "./logic.js";
 import { api, useAutomations } from "./store.js";
-import { LinkButton } from "./ui.js";
+import { CardLink } from "../chat/cards/CardLink.js";
 
 /** Text inside the bubble: no inner box, a hairline above it. */
 const quietBlock = "whitespace-pre-wrap break-words border-t border-line pt-2 text-start text-xs leading-5 text-ink-soft";
@@ -28,7 +28,7 @@ function PayloadDisclosure({ runId }: { runId: string }) {
     if (payload === undefined) void api.payload(runId).then(setPayload, () => setPayload(null));
   };
   return <>
-    <LinkButton onClick={toggle}><span aria-expanded={open}>{open ? t("autoChat.hidePayload") : t("autoChat.viewPayload")}</span></LinkButton>
+    <CardLink onClick={toggle}><span aria-expanded={open}>{open ? t("autoChat.hidePayload") : t("autoChat.viewPayload")}</span></CardLink>
     {open && <pre aria-label={t("autoChat.eventPayload")} className={`${quietBlock} order-last w-full max-h-[320px] overflow-auto font-mono text-meta`}>
       {payload === undefined ? t("autoChat.loading") : payload ?? t("autoChat.noPayload")}</pre>}
   </>;
@@ -61,7 +61,7 @@ export function RunPrompt({ turn, prompt, bubble }: { turn: Turn; prompt: string
     </span>
     <p className="line-clamp-4 whitespace-pre-wrap break-words text-sm leading-5 text-ink">{shown.body}</p>
     <span className="flex flex-wrap items-center gap-x-2 gap-y-1.5 -ms-1">
-      <LinkButton onClick={() => setFull(!full)}><span aria-expanded={full}>{full ? t("autoChat.hideRequest") : t("autoChat.showRequest")}</span></LinkButton>
+      <CardLink onClick={() => setFull(!full)}><span aria-expanded={full}>{full ? t("autoChat.hideRequest") : t("autoChat.showRequest")}</span></CardLink>
       {shown.payload && <PayloadDisclosure runId={snapshotRunId(snapshot!, turn.id)} />}
       {full && <p className={`${quietBlock} order-last w-full`}>{prompt}</p>}
     </span>
@@ -85,7 +85,7 @@ export function AutomationNote({ turn }: { turn: Turn }) {
   return <div role="note" aria-label={t("autoChat.automationNote")} className="flex flex-col items-center gap-1.5 text-xs text-muted">
     <span className="flex max-w-full items-center gap-1.5">
       <History size={12} className="shrink-0" aria-hidden="true" /><span className="truncate">{text}</span>
-      {prompt && <LinkButton onClick={() => setOpen(!open)}><span aria-expanded={open}>{open ? t("autoChat.hideInstructions") : t("autoChat.showInstructions")}</span></LinkButton>}
+      {prompt && <CardLink onClick={() => setOpen(!open)}><span aria-expanded={open}>{open ? t("autoChat.hideInstructions") : t("autoChat.showInstructions")}</span></CardLink>}
     </span>
     {open && <p className={`${quietCard} max-w-[560px]`}>{prompt}</p>}
   </div>;

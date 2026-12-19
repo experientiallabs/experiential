@@ -113,8 +113,8 @@ test("Crew secrets: password manager states, a 1Password secret, and a bot comma
     await input.fill("Check the token"); await input.press("Enter");
     const review = page.getByRole("region", { name: "Tool approval" });
     await expect(review).toBeVisible({ timeout: 30_000 });
-    // A command holding a secret can send it anywhere: it is asked each time, with no chat-wide allow.
-    await expect(review.getByText("asked each time")).toBeVisible();
+    // A command holding a secret can send it anywhere: it is asked each time (Allow once only, no note), with no chat-wide allow.
+    await expect(review.getByText("asked each time")).toHaveCount(0);
     await expect(review.getByRole("button", { name: "Allow for this chat" })).toHaveCount(0);
     await review.getByRole("button", { name: "Allow once" }).click();
     await expect(page.getByText("The command ran.")).toBeVisible({ timeout: 30_000 });

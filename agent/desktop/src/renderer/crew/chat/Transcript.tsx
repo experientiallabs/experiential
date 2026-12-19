@@ -2,7 +2,8 @@ import { Fragment, useEffect, useImperativeHandle, useLayoutEffect, useRef, useS
 import { ArrowDown, Copy, X, Download, FileCode, GitFork, Hash, Pin, PinOff, RefreshCw, SquarePen } from "lucide-react";
 import { messageKey, siblings } from "../../../crew-chat-branches.js";
 import type { ConversationMeta } from "../../../crew-chat-types.js";
-import type { CrewBot, CrewChat, Turn } from "../../../shared.js";
+import { crewAgentName, type CrewBot, type CrewChat, type Turn } from "../../../shared.js";
+import { mentionPattern } from "../composer/mentions.js";
 import { BotMessage } from "./BotMessage.js";
 import { MessageBoundary } from "./MessageBoundary.js";
 import { narration } from "./activity/steps.js";
@@ -199,6 +200,9 @@ export function Transcript(props: TranscriptProps) {
   let nextRow = 0;
   const rowsUntil = (at: number) => { const rows: ReactNode[] = []; while (nextRow < featureRows.length && featureRows[nextRow]!.at <= at) { const row = featureRows[nextRow++]!; rows.push(<Fragment key={`row-${row.key}`}>{row.node}</Fragment>); } return rows; };
   const marks = turnDecorations.entries();
+  // A channel's bots, mentioned in your messages as the message box shows them.
+  const channel = crew.channel;
+  const mentions = mentionPattern(channel ? crew.roster.bots.filter((bot) => bot.id === channel.leadId || channel.memberIds.includes(bot.id)).flatMap((bot) => [bot.name, crewAgentName(bot)]) : []);
   // Features' entries in a message's menu, before the menu's last group (Copy message ID).
   const featureEntries = (message: MessageMenuProps): MenuEntry[] => {
     const entries = messageMenuEntries(message);
@@ -277,7 +281,7 @@ export function Transcript(props: TranscriptProps) {
               pinned={pinnedKey === userKey} reactions={meta.reactions[userKey] ?? []} versions={versionsOf(runId, "user")}
               editing={editing === runId} setEditing={(value) => setEditing(value ? runId : null)}
               edit={(text) => act(() => chatApi.edit(chat, runId, text))} copy={() => copy(prompt.text)} menu={userMenu}
-              react={react(userKey, runId)} openFile={props.openFile} openQuote={(quote) => {
+              react={react(userKey, runId)} openFile={props.openFile} mentions={mentions} openQuote={(quote) => {
                 const line = quote.split("\n")[0]!.slice(0, 80);
                 const source = [...shown].reverse().find((entry) => entry.id !== runId && (replyText(entry.events).includes(line) || promptOf(entry).text.includes(line)));
                 if (source) reveal(messageKey(source.id, replyText(source.events).includes(line) ? "bot" : "user"));

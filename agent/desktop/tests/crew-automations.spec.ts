@@ -56,7 +56,10 @@ test("Crew automations: a reminder asked for in chat fires on time and posts its
     const request = gateway.completions().at(-2)!;
     expect(JSON.stringify(request.tools)).toContain("\"trigger\"");
     expect(JSON.stringify(request.messages)).toContain("You can act later on your own");
-    await expect(page.getByText(/Set up: Once on .*, Nova: Stretch/)).toBeVisible();
+    // The card is titled by the automation's name; the line under it reads as the Automations list does.
+    const card = page.getByLabel("Set up: Stretch");
+    await expect(card.getByText("Stretch", { exact: true })).toBeVisible();
+    await expect(card.getByText(/^Once (today|tomorrow) at .* · Nova$/)).toBeVisible();
     expect((await snapshot(page)).automations).toEqual([expect.objectContaining({ name: "Stretch", createdBy: "bot", enabled: true })]);
 
     gateway.script([{ text: "Time to stretch!" }]);

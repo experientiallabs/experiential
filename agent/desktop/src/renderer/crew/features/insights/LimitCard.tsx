@@ -3,6 +3,7 @@ import type { RunEvent } from "../../../../shared.js";
 import { useT } from "../../locales/use-locale.js";
 import type { CrewView } from "../../slots/types.js";
 import { Button } from "../../../ui/index.js";
+import { openSettings } from "../../../components/SettingsDialog.js";
 import { formatMoment, formatPercent } from "./format.js";
 import { classifyLimit, type LimitError } from "./limit.js";
 import { allowanceFor, refreshUsage, useAccountUsage } from "./usage.js";
@@ -52,7 +53,9 @@ function LimitCardBody({ limit, view }: { limit: LimitError; view: CrewView }) {
     </div>
     <div className="insights-limit-actions">
       <Button size="sm" disabled={checking} onClick={() => void retry()}>{t(checking ? "insights.limit.checking" : "insights.limit.retry")}</Button>
-      <Button size="sm" variant="primary" onClick={() => { setProblem(false); void window.desktop.openCredits().catch(() => setProblem(true)); }}>{t("insights.limit.openCredits")}</Button>
+      {/* A spending cap is lifted in Usage; credits are the way on only for a balance that ran out (or a plan's allowance). */}
+      {kind === "cap" ? <Button size="sm" variant="primary" onClick={() => openSettings("crew-spending")}>{t("insights.limit.openUsage")}</Button>
+        : <Button size="sm" variant="primary" onClick={() => { setProblem(false); void window.desktop.openCredits().catch(() => setProblem(true)); }}>{t("insights.limit.openCredits")}</Button>}
     </div>
   </section>;
 }

@@ -548,6 +548,7 @@ export const vi: Messages = {
   "insights.limit.clear": "Bạn đã dưới giới hạn. Hãy gửi lại tin nhắn.",
   "insights.limit.still": "Vẫn đang ở giới hạn.",
   "insights.limit.openCredits": "Mở trang credit",
+  "insights.limit.openUsage": "Mở Mức dùng",
   "insights.limit.openFailed": "Không mở được trang credit.",
   "insights.ring.label": "Mức dùng gói hôm nay: {percent}",
   "insights.ring.detail": "Đã dùng {used} trên {limit} {unit} hôm nay",

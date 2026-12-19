@@ -548,6 +548,7 @@ export const de: Messages = {
   "insights.limit.clear": "Du bist wieder unter dem Limit. Sende deine Nachricht erneut.",
   "insights.limit.still": "Immer noch am Limit.",
   "insights.limit.openCredits": "Credits öffnen",
+  "insights.limit.openUsage": "Nutzung öffnen",
   "insights.limit.openFailed": "Die Credits-Seite konnte nicht geöffnet werden.",
   "insights.ring.label": "Tagesnutzung des Plans: {percent}",
   "insights.ring.detail": "{used} von {limit} {unit} heute genutzt",

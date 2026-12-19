@@ -1,33 +1,58 @@
-import { useState } from "react";
+import { useState, useSyncExternalStore } from "react";
 import { Check, LoaderCircle, X } from "lucide-react";
 import type { Turn } from "../../../shared.js";
 import { turnView, type ToolView } from "../../events.js";
 import { t, useT } from "../locales/use-locale.js";
 import { computerApi, frameIdsIn, screenOverlay, useFrameUrl } from "./state.js";
-import { Card } from "../../ui/index.js";
+import { Button, Card } from "../../ui/index.js";
+import { CardLink } from "../chat/cards/CardLink.js";
 
 const REPLAYABLE = new Set(["computer_click", "computer_move", "computer_drag", "computer_scroll", "computer_type", "computer_key", "computer_open_app", "computer_open_url", "computer_wait"]);
 
+/**
+ * "Save these steps" is an entry of the reply's menu (no button waiting under every run). Choosing it
+ * opens the name field in that turn's steps card; a save leaves the "Saved these steps" line.
+ */
+const stepsSave = { naming: new Set<string>(), saved: new Map<string, string>(), version: 0, listeners: new Set<() => void>() };
+function changed() { stepsSave.version += 1; for (const listener of stepsSave.listeners) listener(); }
+const subscribe = (listener: () => void) => { stepsSave.listeners.add(listener); return () => { stepsSave.listeners.delete(listener); }; };
+function useStepsSave(turnId: string): { naming: boolean; saved: string | undefined } {
+  useSyncExternalStore(subscribe, () => stepsSave.version);
+  return { naming: stepsSave.naming.has(turnId), saved: stepsSave.saved.get(turnId) };
+}
+/** Opens the name field of a turn's steps card (the reply menu's "Save these steps"). */
+export function startSavingSteps(turnId: string) { stepsSave.naming.add(turnId); changed(); }
+/** The computer actions of a turn that can run again without the model; empty when none can. */
+export function replayableSteps(turn: Turn): ToolView[] {
+  const steps = turnView(turn.events).tools.map(([, tool]) => tool).filter((tool) => (COMPUTER_TOOLS as readonly string[]).includes(tool.name));
+  return steps.some((tool) => REPLAYABLE.has(tool.name) && tool.done && !tool.error) ? steps : [];
+}
+/** Whether the reply menu offers "Save these steps": a finished turn with replayable steps, not saved yet. */
+export function canSaveSteps(turn: Turn, running: boolean): boolean {
+  return !running && !stepsSave.saved.has(turn.id) && replayableSteps(turn).length > 0;
+}
+
 /** Saves the turn's computer actions as a named routine, keyed on the request, to run again without the model. */
-function SaveSteps({ botId, tools, request }: { botId: string; tools: ToolView[]; request: string }) {
+function SaveSteps({ botId, turnId, tools, request }: { botId: string; turnId: string; tools: ToolView[]; request: string }) {
   const t = useT();
-  const [naming, setNaming] = useState(false);
+  const { naming, saved } = useStepsSave(turnId);
   const [name, setName] = useState("");
-  const [state, setState] = useState<{ saved?: string; problem?: string }>({});
-  if (state.saved) return <SavedChip id={state.saved} kind="saved" />;
-  // A quiet action that shows on hover or focus of the card, not a green link under every run.
-  if (!naming) return <div className="screen-steps-foot screen-steps-save"><button type="button" className="button ghost sm" onClick={() => setNaming(true)}>{t("browser.screen.frames.save")}</button></div>;
+  const [problem, setProblem] = useState("");
+  if (saved) return <SavedChip id={saved} kind="saved" />;
+  if (!naming) return null;
+  const close = () => { stepsSave.naming.delete(turnId); changed(); };
   async function save() {
     try {
       const entry = await computerApi.saveSteps(botId, name, tools.map((tool) => ({ tool: tool.name, args: tool.args, failed: tool.error || !tool.done })), request);
-      setState({ saved: entry.id });
-    } catch (error) { setState({ problem: (error as Error).message }); }
+      stepsSave.naming.delete(turnId); stepsSave.saved.set(turnId, entry.id); changed();
+    } catch (error) { setProblem((error as Error).message); }
   }
   return <form className="screen-steps-foot" onSubmit={(event) => { event.preventDefault(); void save(); }}>
     <input aria-label={t("browser.screen.frames.nameLabel")} placeholder={t("browser.screen.frames.namePlaceholder")} value={name} autoFocus onChange={(event) => setName(event.target.value)}
-      onKeyDown={(event) => { if (event.key === "Escape") { event.stopPropagation(); setNaming(false); } }} />
-    <button type="submit" className="button primary sm" disabled={!name.trim()}>{t("common.save")}</button>
-    {state.problem && <span role="alert" className="text-danger">{state.problem}</span>}
+      onKeyDown={(event) => { if (event.key === "Escape") { event.stopPropagation(); close(); } }} />
+    <Button type="button" size="sm" variant="ghost" onClick={close}>{t("common.cancel")}</Button>
+    <Button type="submit" size="sm" variant="primary" disabled={!name.trim()}>{t("common.save")}</Button>
+    {problem && <span role="alert" className="text-danger">{problem}</span>}
   </form>;
 }
 
@@ -46,7 +71,7 @@ export function SavedChip({ id, kind }: { id: string | null; kind: "saved" | "re
   return <p className="screen-steps-foot screen-steps-chip" role="status">
     <span className="min-w-0 flex-1 truncate">{t(kind === "saved" ? "screen.steps.saved" : "screen.steps.repeated")}</span>
     {state === "forgotten" ? <span className="text-muted">{t("screen.steps.forgotten")}</span>
-      : id && <button type="button" className="screen-link" disabled={state === "forgetting"} onClick={() => void forget()}>{t("screen.steps.forget")}</button>}
+      : id && <CardLink disabled={state === "forgetting"} onClick={() => void forget()}>{t("screen.steps.forget")}</CardLink>}
     {state === "failed" && <span role="alert" className="basis-full text-danger">{t("screen.steps.forgetFailed")}</span>}
   </p>;
 }
@@ -111,6 +136,6 @@ export function FrameStrip({ toolId, turn, running, conversationId, botId }: { t
   const ids = steps.flatMap(([, tool]) => frameIdsIn(tool.output));
   return <Card padding="compact" className="screen-steps" aria-label={t("browser.screen.frames.steps")}>
     <ol>{steps.map(([id, tool]) => <Step key={id} conversationId={conversationId} tool={tool} running={running} ids={ids} />)}</ol>
-    {!running && botId && steps.some(([, tool]) => REPLAYABLE.has(tool.name) && tool.done && !tool.error) && <SaveSteps key={turn.id} botId={botId} tools={steps.map(([, tool]) => tool)} request={promptOf(turn)} />}
+    {!running && botId && <SaveSteps key={turn.id} botId={botId} turnId={turn.id} tools={replayableSteps(turn)} request={promptOf(turn)} />}
   </Card>;
 }

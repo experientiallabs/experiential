@@ -548,6 +548,7 @@ export const th: Messages = {
   "insights.limit.clear": "ตอนนี้คุณต่ำกว่าขีดจำกัดแล้ว ส่งข้อความอีกครั้งได้เลย",
   "insights.limit.still": "ยังอยู่ที่ขีดจำกัด",
   "insights.limit.openCredits": "เปิดหน้าเครดิต",
+  "insights.limit.openUsage": "เปิดการใช้งาน",
   "insights.limit.openFailed": "เปิดหน้าเครดิตไม่ได้",
   "insights.ring.label": "การใช้แพ็กเกจวันนี้: {percent}",
   "insights.ring.detail": "วันนี้ใช้ไป {used} จาก {limit} {unit}",

@@ -168,7 +168,10 @@ test("Computer across the app: a hand-off with a note, Watch while the bot works
     await review.getByRole("button", { name: "Allow for this chat" }).click({ timeout: 30_000 });
     await expect(page.getByText("Archived.")).toBeVisible({ timeout: 30_000 });
     const steps = page.getByRole("region", { name: "Computer steps" }).last();
-    await steps.getByRole("button", { name: "Save these steps" }).click();
+    // "Save these steps" is in the reply's menu; the name field opens in the steps card.
+    const reply = steps.locator("xpath=ancestor::*[@data-message][1]");
+    await reply.hover(); await reply.getByRole("button", { name: "More actions" }).click();
+    await page.getByRole("menuitem", { name: "Save these steps" }).click();
     await steps.getByRole("textbox", { name: "Name for these steps" }).fill("Archive");
     await steps.getByRole("button", { name: "Save", exact: true }).click();
     const chip = steps.getByRole("status");

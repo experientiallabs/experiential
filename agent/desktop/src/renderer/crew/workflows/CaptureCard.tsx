@@ -14,7 +14,8 @@ import type { CrewView } from "../slots/types.js";
 import { countLine, DraftDialog } from "./DraftDialog.js";
 import { api, countClose, problemText, rememberSave, resetCloses, savedRun, useWorkflows, type SavedRun } from "./store.js";
 import { useT } from "../locales/use-locale.js";
-import { JudgementTag, LinkButton, StateIcon } from "./ui.js";
+import { JudgementTag, StateIcon } from "./ui.js";
+import { CardLink } from "../chat/cards/CardLink.js";
 import { Button, IconButton } from "../../ui/index.js";
 
 const closed = new Set<string>();
@@ -156,8 +157,8 @@ export function CaptureCard({ event, turn, running, view }: { event: Extract<Run
         </li>)}
       </ol>
       {!running && <div className="mt-1.5 flex items-center gap-2 border-t border-line px-1.5 pt-2">
-        {isSaved ? <><Check size={13} className="text-accent" /><span className="text-xs">{t("automations.workflows.savedAs", { name: saved.name })}</span><span className="ms-auto" /><LinkButton onClick={() => void undo()}>{t("automations.undo")}</LinkButton></>
-          : <><LinkButton disabled={busy} onClick={() => void getDraft().then(() => setReviewing(true), (error) => setProblem(problemText(error)))}>{t("automations.workflows.reviewSteps")}</LinkButton>
+        {isSaved ? <><Check size={13} className="text-accent" /><span className="text-xs">{t("automations.workflows.savedAs", { name: saved.name })}</span><span className="ms-auto" /><CardLink onClick={() => void undo()}>{t("automations.undo")}</CardLink></>
+          : <><CardLink disabled={busy} onClick={() => void getDraft().then(() => setReviewing(true), (error) => setProblem(problemText(error)))}>{t("automations.workflows.reviewSteps")}</CardLink>
             <span className="ms-auto" /><Button size="sm" variant="primary" disabled={busy} onClick={() => void save()}>{t("common.save")}</Button></>}
       </div>}
       {status && <p role="status" className="px-1.5 pt-2 text-xs text-muted">{status}</p>}
