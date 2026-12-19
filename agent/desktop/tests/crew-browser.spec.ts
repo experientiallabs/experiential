@@ -94,7 +94,7 @@ test("Bot browser: live page, address bar, take control, steps in the transcript
     await address.fill(site);
     await address.press("Enter");
     await expect(live).toHaveAttribute("alt", "Live page: Test page", { timeout: 20_000 });
-    await expect(browser.getByRole("tab", { name: "Test page" })).toHaveAttribute("aria-selected", "true");
+    await expect(browser.getByRole("button", { name: "Browser tabs: Test page" })).toBeVisible();
     await page.screenshot({ path: testInfo.outputPath("browser-live-light.png") });
 
     // Signed-in sites: the page's cookie shows; Sign out removes it.
@@ -114,7 +114,8 @@ test("Bot browser: live page, address bar, take control, steps in the transcript
     await send(page, "Press Save");
     const review = page.getByRole("region", { name: "Tool approval" });
     await review.getByRole("button", { name: "Allow for this chat" }).click({ timeout: 30_000 });
-    const card = browser.getByRole("dialog", { name: "The page says" });
+    // The page's question docks above the message box with the other asks.
+    const card = page.getByRole("dialog", { name: "The page says" });
     await expect(card).toContainText("Saved!", { timeout: 20_000 });
     await page.screenshot({ path: testInfo.outputPath("browser-dialog-card-light.png") });
     await card.getByRole("button", { name: "OK" }).click();
@@ -124,13 +125,13 @@ test("Bot browser: live page, address bar, take control, steps in the transcript
 
     // Take control: the bot's next click waits until Hand back, and then does nothing.
     await browser.getByRole("button", { name: "Take control" }).click();
-    await expect(browser.getByRole("status").filter({ hasText: "You're using the browser" })).toBeVisible();
+    await expect(browser.getByRole("status").filter({ hasText: "You have control" })).toBeVisible();
     gateway.script([{ calls: [{ name: "browser_click", arguments: { selector: "button", target: "Save button" } }] }, { text: "Done after you handed back." }]);
     const before = gateway.completions().length;
     await send(page, "Press Save again");
     await page.waitForTimeout(2500);
     expect(gateway.completions().length).toBe(before + 1);
-    await expect(browser.getByRole("dialog", { name: "The page says" })).toHaveCount(0);
+    await expect(page.getByRole("dialog", { name: "The page says" })).toHaveCount(0);
     await page.screenshot({ path: testInfo.outputPath("browser-take-control-light.png") });
     await browser.getByRole("button", { name: "Hand back" }).click();
     await expect(page.getByText("Done after you handed back.")).toBeVisible({ timeout: 30_000 });
@@ -217,8 +218,14 @@ test("Bot browser: floating window, extensions, the image menu, native pages wit
     await go("/image", "Image page");
 
     // Extensions: none yet; one the profile holds is listed and its popup opens in a new tab.
-    await browser.getByRole("button", { name: "Extensions" }).click();
-    await expect(page.getByRole("menu", { name: "Extensions" })).toContainText("No extensions in this profile");
+    const openExtensions = async () => {
+      await browser.getByRole("button", { name: "More browser actions" }).click();
+      await page.getByRole("menuitem", { name: "Extensions" }).click();
+      // The submenu is the second menu on screen (ui/Menu labels a submenu with its parent's label).
+      return page.getByRole("menu").nth(1);
+    };
+    await expect(await openExtensions()).toContainText("No extensions in this profile");
+    await page.keyboard.press("Escape");
     await page.keyboard.press("Escape");
     const data = findFolder(join(root, "app"), (name) => name === "bot-browser")!;
     const profile = findFolder(join(data, "profiles"), (name) => name.startsWith("bot-"), 0)!;
@@ -226,13 +233,14 @@ test("Bot browser: floating window, extensions, the image menu, native pages wit
     const extension = join(profile, "Default", "Extensions", "a".repeat(32), "1.0_0");
     await mkdir(extension, { recursive: true });
     await writeFile(join(extension, "manifest.json"), JSON.stringify({ name: "Notes", version: "1.0", manifest_version: 3, action: { default_popup: "popup.html" } }));
-    await browser.getByRole("button", { name: "Extensions" }).click();
-    const extensions = page.getByRole("menu", { name: "Extensions" });
-    await expect(extensions.getByRole("group", { name: "Notes" })).toBeVisible();
+    const extensions = await openExtensions();
+    await expect(extensions).toContainText("Notes");
     await page.screenshot({ path: testInfo.outputPath("browser-extensions-light.png") });
     await extensions.getByRole("menuitem", { name: "Open its popup page" }).click();
-    await expect(browser.getByRole("tab")).toHaveCount(2, { timeout: 10_000 });
-    await browser.getByRole("tab", { name: "Image page" }).click();
+    const tabs = browser.getByRole("button", { name: /^Browser tabs:/ });
+    await tabs.click();
+    await expect(page.getByRole("menu", { name: "Browser tabs" }).getByRole("menuitemcheckbox")).toHaveCount(2, { timeout: 10_000 });
+    await page.getByRole("menuitemcheckbox", { name: "Image page" }).click();
     await expect(live).toHaveAttribute("alt", "Live page: Image page", { timeout: 10_000 });
 
     // The image menu: right click on the page's picture, Save image puts it in the bot's folder.
@@ -243,7 +251,7 @@ test("Bot browser: floating window, extensions, the image menu, native pages wit
     await expect(imageMenu.getByRole("menuitem", { name: "Open image in a new tab" })).toBeVisible();
     await page.screenshot({ path: testInfo.outputPath("browser-image-menu-light.png") });
     await imageMenu.getByRole("menuitem", { name: "Save image" }).click();
-    await expect(browser.getByText("Downloaded pic.png")).toBeVisible({ timeout: 10_000 });
+    await expect(page.getByText("Downloaded pic.png")).toBeVisible({ timeout: 10_000 });
     const files = join(data, "files");
     const saved = readdirSync(files).map((name) => join(files, name, "pic.png")).find((path) => existsSync(path))!;
     expect((await readFile(saved)).equals(PNG)).toBe(true);
@@ -251,22 +259,22 @@ test("Bot browser: floating window, extensions, the image menu, native pages wit
     // Picture in picture: a floating window of its own shows the live page, with Take control and Close.
     const opened = app.waitForEvent("window");
     await browser.getByRole("button", { name: "More browser actions" }).click();
-    await page.getByRole("menuitem", { name: "Pop out (picture in picture)" }).click();
+    await page.getByRole("menuitem", { name: "Pop out" }).click();
     const pip = await opened;
     await expect(pip.locator("#page")).toHaveAttribute("src", /^data:image\/jpeg;base64,/, { timeout: 15_000 });
     await expect(pip.locator("#title")).toHaveText("Nova's browser");
     await pip.screenshot({ path: testInfo.outputPath("browser-pip.png") });
     await pip.getByRole("button", { name: "Take control" }).click();
-    await expect(browser.getByRole("status").filter({ hasText: "You're using the browser" })).toBeVisible();
+    await expect(browser.getByRole("status").filter({ hasText: "You have control" })).toBeVisible();
     await expect(pip.getByRole("button", { name: "Hand back" })).toBeVisible();
     await pip.getByRole("button", { name: "Hand back" }).click();
-    await expect(browser.getByRole("status").filter({ hasText: "You're using the browser" })).toHaveCount(0);
+    await expect(browser.getByRole("status").filter({ hasText: "You have control" })).toHaveCount(0);
     expect(await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().find((window) => window.webContents.getURL().startsWith("data:"))?.isAlwaysOnTop())).toBe(true);
     const closed = pip.waitForEvent("close");
     await pip.getByRole("button", { name: "Close the floating view" }).click();
     await closed;
     await browser.getByRole("button", { name: "More browser actions" }).click();
-    await expect(page.getByRole("menuitem", { name: "Pop out (picture in picture)" })).toBeVisible();
+    await expect(page.getByRole("menuitem", { name: "Pop out" })).toBeVisible();
     await page.keyboard.press("Escape");
 
     // Native pages: the page itself over the panel; a site that refuses framing shows the notice and the live picture.
@@ -287,9 +295,9 @@ test("Bot browser: floating window, extensions, the image menu, native pages wit
     await browser.getByRole("button", { name: "More browser actions" }).click();
     await page.getByRole("menuitem", { name: "Import a sign-in..." }).click();
     const dialog = page.getByRole("dialog", { name: "Import a sign-in" });
-    const from = dialog.getByRole("combobox");
-    await expect(from.locator("option", { hasText: "Firefox · default-release" })).toHaveCount(1);
-    await from.selectOption({ label: "Firefox · default-release" });
+    const from = dialog.getByRole("button", { name: /^From:/ });
+    await from.click();
+    await page.getByRole("menuitemcheckbox", { name: "Firefox · default-release" }).click();
     await dialog.getByRole("textbox").fill("github.com");
     await dialog.getByRole("button", { name: "Import" }).click();
     await expect(dialog.getByText("Imported 1 cookie for github.com.")).toBeVisible({ timeout: 15_000 });
@@ -298,7 +306,8 @@ test("Bot browser: floating window, extensions, the image menu, native pages wit
       await dialog.getByRole("button", { name: "Done" }).click();
       await browser.getByRole("button", { name: "More browser actions" }).click();
       await page.getByRole("menuitem", { name: "Import a sign-in..." }).click();
-      await dialog.getByRole("combobox").selectOption({ label: "Safari · Default" });
+      await dialog.getByRole("button", { name: /^From:/ }).click();
+      await page.getByRole("menuitemcheckbox", { name: "Safari · Default" }).click();
       await dialog.getByRole("textbox").fill("example.org");
       await dialog.getByRole("button", { name: "Import" }).click();
       await expect(dialog.getByText("Imported 1 cookie for example.org.")).toBeVisible({ timeout: 15_000 });
