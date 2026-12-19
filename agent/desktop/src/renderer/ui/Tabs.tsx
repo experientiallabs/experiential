@@ -2,6 +2,7 @@ import { useId, useLayoutEffect, useRef, useState, type KeyboardEvent, type Reac
 import { ChevronDown } from "lucide-react";
 import { Menu, useMenu } from "./Menu.js";
 import { useUiText } from "./text.js";
+import { arrowStep } from "./position.js";
 
 export interface Tab { id: string; label: string; count?: number; icon?: ReactNode }
 
@@ -79,8 +80,8 @@ export function Tabs({ tabs, selected, onSelect, label, idBase: givenBase }: {
       onSelect(tab.id);
       requestAnimationFrame(() => document.getElementById(tabId(idBase, tab.id))?.focus());
     };
-    if (event.key === "ArrowRight") go(at + 1);
-    else if (event.key === "ArrowLeft") go(at - 1);
+    const step = arrowStep(event, { vertical: false });
+    if (step) go(at + step);
     else if (event.key === "Home") go(0);
     else if (event.key === "End") go(order.length - 1);
   }

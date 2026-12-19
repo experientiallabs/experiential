@@ -1,4 +1,5 @@
 import { useId, type KeyboardEvent, type ReactNode } from "react";
+import { arrowStep } from "./position.js";
 
 export interface SegmentOption<T extends string> { value: T; label: string; icon?: ReactNode; disabled?: boolean }
 
@@ -14,7 +15,7 @@ export function Segmented<T extends string>({ value, options, onChange, label, s
   function keyDown(event: KeyboardEvent<HTMLDivElement>) {
     const enabled = options.filter((option) => !option.disabled);
     const at = enabled.findIndex((option) => option.value === value);
-    const step = event.key === "ArrowRight" || event.key === "ArrowDown" ? 1 : event.key === "ArrowLeft" || event.key === "ArrowUp" ? -1 : 0;
+    const step = arrowStep(event);
     if (!step || !enabled.length) return;
     event.preventDefault();
     const next = enabled[(at + step + enabled.length) % enabled.length]!;

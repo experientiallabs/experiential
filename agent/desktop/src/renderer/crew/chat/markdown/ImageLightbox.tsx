@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { ChevronLeft, ChevronRight, Copy, ExternalLink, X } from "lucide-react";
+import { arrowStep } from "../../../ui/index.js";
 import { useT } from "../../locales/use-locale.js";
 import { webApi } from "./api.js";
 
@@ -38,8 +39,8 @@ export function ImageLightbox({ images, start, close }: { images: LightboxImage[
   const step = (delta: number) => setIndex((current) => (current + delta + images.length) % images.length);
   return <dialog ref={dialog} className="crew-viewer md-lightbox" aria-label={t("chatImages.viewer", { name: image.alt || t("chatImages.picture") })} onClose={close}
     onKeyDown={(event) => {
-      if (event.key === "ArrowRight" && images.length > 1) { event.preventDefault(); step(1); }
-      if (event.key === "ArrowLeft" && images.length > 1) { event.preventDefault(); step(-1); }
+      const delta = arrowStep(event, { vertical: false });
+      if (delta && images.length > 1) { event.preventDefault(); step(delta); }
     }}>
     <header className="crew-viewer-bar">
       <span className="min-w-0 truncate text-[13px] font-medium" title={image.source}>{image.alt || image.source}</span>

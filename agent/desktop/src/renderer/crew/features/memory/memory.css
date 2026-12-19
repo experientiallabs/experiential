@@ -62,7 +62,7 @@
 .memory-editor { display: flex; flex-direction: column; gap: 8px; }
 .memory-editor-head { display: flex; align-items: center; gap: 8px; min-width: 0; }
 .memory-editor-title { margin: 0 !important;  overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 13px !important; font-weight: 600 !important; color: var(--color-ink) !important; }
-.memory-back { display: inline-flex; align-items: center; gap: 2px; flex: none; padding: 2px 6px 2px 2px; font-size: 12px; color: var(--color-muted); border-radius: 6px; }
+.memory-back { display: inline-flex; align-items: center; gap: 2px; flex: none; padding-block: 2px; padding-inline: 2px 6px; font-size: 12px; color: var(--color-muted); border-radius: 6px; }
 .memory-back:hover { background: var(--color-hover); color: var(--color-ink); }
 .memory-textarea { width: 100%; min-height: max(240px, 40vh); resize: vertical; padding: 8px 10px; font-family: var(--font-mono); font-size: 12px; line-height: 18px;
   color: var(--color-ink); background: var(--color-surface); border: 1px solid var(--color-line-strong); border-radius: 6px; outline: none; }

@@ -24,7 +24,6 @@
 .crew-updates-past-row span { margin-inline-start: auto; color: var(--color-muted); font-size: 12px; }
 .crew-updates-chevron { flex: none; color: var(--color-muted); transition: transform .12s ease; }
 .crew-updates-past-row[aria-expanded="true"] .crew-updates-chevron { transform: rotate(90deg); }
-:root[dir="rtl"] .crew-updates-past-row[aria-expanded="false"] .crew-updates-chevron { transform: scaleX(-1); }
 .crew-updates-past-notes { padding-block: 0 12px; padding-inline: 22px 0; }
 
 /* The sidebar line: one 28px row, an accent dot for the news, the action as a quiet link. */

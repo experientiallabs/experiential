@@ -44,7 +44,7 @@ export function WorkView({ view }: { view: CrewView }) {
   const name = bot?.name ?? channel!.name;
   return <section ref={page} className="crew-workspace" aria-label={t("shellui.work.pageLabel", { page: entry.label, name })} style={area}>
     <header className="crew-workspace-head">
-      <Button size="sm" icon={<ArrowLeft size={14} className="rtl:-scale-x-100" />} onClick={closeWorkView}>{t("teams.board.backToChat")}</Button>
+      <Button size="sm" icon={<ArrowLeft size={14}  />} onClick={closeWorkView}>{t("teams.board.backToChat")}</Button>
       <h1>{entry.label}</h1>
       <span className="crew-work-for">{bot ? <BotAvatar bot={bot} size={20} /> : <ChannelAvatar size={20} />}<span className="truncate">{name}</span></span>
     </header>

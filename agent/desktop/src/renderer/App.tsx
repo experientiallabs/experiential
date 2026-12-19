@@ -336,7 +336,7 @@ export function App() {
       <span role="status" className="text-muted">Browser shared with this chat</span>
       <button className="button" onClick={() => void window.desktop.takeBrowserControl(selectedId).catch((failure: Error) => setError(failure.message))}>Take control</button>
     </div>}
-    {error && <div role="alert" className="mx-6 mt-4 flex items-start gap-3 rounded-[10px] border border-danger/20 p-3 text-sm text-danger"><span>{error}</span><button className="ml-auto" aria-label="Dismiss error" onClick={() => setError(null)}><X size={16} /></button></div>}
+    {error && <div role="alert" className="mx-6 mt-4 flex items-start gap-3 rounded-[10px] border border-danger/20 p-3 text-sm text-danger"><span>{error}</span><button className="ms-auto" aria-label="Dismiss error" onClick={() => setError(null)}><X size={16} /></button></div>}
     {state.connected && state.problem && <p role="alert" className="mx-6 mt-4 text-sm text-muted">{state.problem}</p>}
   </>;
   const workspacePanel = <WorkspacePanel id={selectedId} files={files} changed={changedFiles} live={running}

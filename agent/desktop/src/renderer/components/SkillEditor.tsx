@@ -48,7 +48,7 @@ export function SkillEditor({ id, existing, close, changed }: {
   return <dialog ref={dialog} className="skill-dialog" aria-labelledby="skill-editor-heading" onClose={close} onCancel={(event) => { if (busy) event.preventDefault(); }}>
     <form onSubmit={(event) => { event.preventDefault(); if (!busy && !loading && !builtin) void save(); }}>
       <header className="skill-dialog-header"><BookOpen size={18} /><h2 id="skill-editor-heading">{heading}</h2>
-        <button type="button" className="icon-button ml-auto" aria-label="Close skill editor" disabled={busy} onClick={() => dialog.current?.close()}><X size={17} /></button>
+        <button type="button" className="icon-button ms-auto" aria-label="Close skill editor" disabled={busy} onClick={() => dialog.current?.close()}><X size={17} /></button>
       </header>
       <div className="skill-form">
         {error && <p role="alert" className="text-sm text-danger">{error}</p>}
@@ -69,7 +69,7 @@ export function SkillEditor({ id, existing, close, changed }: {
         </>}
       </div>
       <footer className="skill-dialog-footer">
-        {existing && !builtin && !remove && <button className="icon-button mr-auto" type="button" aria-label="Delete skill" disabled={busy || loading} onClick={() => { setError(""); setRemove(true); }}><Trash2 size={16} /></button>}
+        {existing && !builtin && !remove && <button className="icon-button me-auto" type="button" aria-label="Delete skill" disabled={busy || loading} onClick={() => { setError(""); setRemove(true); }}><Trash2 size={16} /></button>}
         <button className="button" type="button" disabled={busy} onClick={() => remove ? setRemove(false) : dialog.current?.close()}>{builtin ? "Done" : "Cancel"}</button>
         {!builtin && <button type="submit" className={remove ? "button skill-delete" : "button primary"} disabled={busy || loading}>{remove ? "Delete skill" : "Save skill"}</button>}
       </footer>

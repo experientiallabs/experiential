@@ -34,8 +34,7 @@ button.crew-media-frame:disabled { cursor: default; }
 .crew-transcript > summary::-webkit-details-marker { display: none; }
 .crew-transcript > summary:hover { color: var(--color-ink); }
 .crew-transcript > summary svg { transition: rotate 120ms ease-out; }
-.crew-transcript[open] > summary svg { rotate: 90deg; }
-[dir="rtl"] .crew-transcript > summary svg { scale: -1 1; }
+.crew-transcript[open] > summary svg { rotate: var(--disclosure-turn); }
 .crew-transcript > p { padding: 4px 4px 2px; font-size: 13px; line-height: 20px; white-space: pre-wrap; }
 .crew-voice-note { display: flex; flex-direction: column; gap: 4px; }
 
@@ -66,7 +65,7 @@ button.crew-media-frame:disabled { cursor: default; }
 .crew-attachment-clip { display: grid; place-items: center; width: 100%; height: 100%; color: var(--color-ink); }
 
 /* Calls: "On call" in the header, the strip at the top of the message box, the row under a reply. */
-.crew-call-bar { display: flex; align-items: center; gap: 8px; min-height: 36px; padding: 4px 4px 4px 12px; border-radius: 9px 9px 0 0; background: var(--color-surface-subtle); font-size: 12px; }
+.crew-call-bar { display: flex; align-items: center; gap: 8px; min-height: 36px; padding-block: 4px; padding-inline: 12px 4px; border-radius: 9px 9px 0 0; background: var(--color-surface-subtle); font-size: 12px; }
 .crew-call-name { flex: none; font-size: 13px; font-weight: 600; color: var(--color-ink); }
 .crew-call-phase, .crew-call-time { flex: none; color: var(--color-muted); }
 .crew-call-time { font-variant-numeric: tabular-nums; }
@@ -117,7 +116,7 @@ button.crew-media-frame:disabled { cursor: default; }
 .crew-working-row { display: flex; flex-wrap: wrap; gap: 6px; }
 .crew-working-file { display: grid; place-items: center; width: 64px; height: 64px; overflow: hidden; border-radius: 6px; background: var(--color-surface-subtle); }
 .crew-working-file > img, .crew-working-file > video { width: 100%; height: 100%; object-fit: cover; }
-.crew-working-name { padding: 4px; font-size: 11px; color: var(--color-muted); overflow-wrap: anywhere; }
+.crew-working-name { padding: 4px; font-size: var(--text-meta); color: var(--color-muted); overflow-wrap: anywhere; }
 
 /* A widget: the frame is the card, in the theme of the window. */
 .crew-widget { margin: 8px 0; max-width: 100%; }

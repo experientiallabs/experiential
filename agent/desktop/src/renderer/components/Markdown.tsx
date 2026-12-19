@@ -59,11 +59,11 @@ const COMPONENTS: Components = {
     return <p className="my-2 first:mt-0 last:mb-0">{children}</p>;
   },
   ul({ children }) {
-    return <ul className="my-2 list-disc pl-5 first:mt-0 last:mb-0 marker:text-muted-2">{children}</ul>;
+    return <ul className="my-2 list-disc ps-5 first:mt-0 last:mb-0 marker:text-muted-2">{children}</ul>;
   },
   ol({ children }) {
     return (
-      <ol className="my-2 list-decimal pl-5 first:mt-0 last:mb-0 marker:text-muted-2">{children}</ol>
+      <ol className="my-2 list-decimal ps-5 first:mt-0 last:mb-0 marker:text-muted-2">{children}</ol>
     );
   },
   li({ children }) {
@@ -83,7 +83,7 @@ const COMPONENTS: Components = {
   },
   blockquote({ children }) {
     return (
-      <blockquote className="my-2 border-l-2 border-line-strong pl-3 text-ink-soft first:mt-0 last:mb-0">
+      <blockquote className="my-2 border-s-2 border-line-strong ps-3 text-ink-soft first:mt-0 last:mb-0">
         {children}
       </blockquote>
     );
@@ -101,7 +101,7 @@ const COMPONENTS: Components = {
   },
   th({ children }) {
     return (
-      <th className="border border-line bg-surface-subtle px-2 py-1 text-left font-semibold">
+      <th className="border border-line bg-surface-subtle px-2 py-1 text-start font-semibold">
         {children}
       </th>
     );

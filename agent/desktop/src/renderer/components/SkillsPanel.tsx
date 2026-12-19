@@ -94,7 +94,7 @@ export function SkillManager({ id, items, copies, changed, close }: {
   if (edit) return <SkillEditor id={id} existing={edit === "new" ? undefined : edit} close={() => setEdit(null)} changed={changed} />;
   return (
     <dialog ref={dialog} className="skill-dialog skill-manager" aria-labelledby="skill-manager-heading" onClose={close} {...backdrop}>
-      <header className="skill-dialog-header"><h2 id="skill-manager-heading">Manage skills</h2><button data-skill="new" className="button ml-auto" onClick={() => openEditor("new")}>Add skill</button></header>
+      <header className="skill-dialog-header"><h2 id="skill-manager-heading">Manage skills</h2><button data-skill="new" className="button ms-auto" onClick={() => openEditor("new")}>Add skill</button></header>
       <div className="skill-manage-groups">{groups(items).map(({ key, title, skills }) => <section key={key} aria-label={title}>
         <h3>{title}</h3>
         <ul className="skill-manage-list">{skills.map((skill) => {

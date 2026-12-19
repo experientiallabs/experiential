@@ -30,10 +30,10 @@ function MiniMonth({ anchor, timeZone, now, pick }: { anchor: number; timeZone: 
   const title = new Intl.DateTimeFormat(`${currentLocale()}-u-ca-gregory`, { month: "long", year: "numeric", timeZone: "UTC" }).format(Date.UTC(month.year, month.month - 1, 1));
   return <div className="text-xs">
     <div className="mb-2 flex items-center"><span className="flex-1 font-semibold">{title}</span>
-      <IconButton size={24} label={t("automations.calendar.previousMonth")} icon={<ChevronLeft size={14} className="rtl:-scale-x-100" />} onClick={() => shift(-1)} />
-      <IconButton size={24} label={t("automations.calendar.nextMonth")} icon={<ChevronRight size={14} className="rtl:-scale-x-100" />} onClick={() => shift(1)} /></div>
+      <IconButton size={24} label={t("automations.calendar.previousMonth")} icon={<ChevronLeft size={14}  />} onClick={() => shift(-1)} />
+      <IconButton size={24} label={t("automations.calendar.nextMonth")} icon={<ChevronRight size={14}  />} onClick={() => shift(1)} /></div>
     <div className="grid grid-cols-7 text-center">
-      {weekLetters().map((day, index) => <span key={index} className="py-1 text-[10px] text-muted">{day}</span>)}
+      {weekLetters().map((day, index) => <span key={index} className="py-1 text-meta text-muted">{day}</span>)}
       {monthGrid(month.year, month.month).map((cell) => {
         const selected = cell.year === wall.year && cell.month === wall.month && cell.day === wall.day;
         const isToday = cell.year === today.year && cell.month === today.month && cell.day === today.day;
@@ -129,8 +129,8 @@ export function CalendarView({ view, snapshot, entries, filter }: { view: CrewVi
 
   return <div className="flex min-h-0 min-w-0 flex-1 flex-col">
     <div className="flex flex-wrap items-center gap-2 border-b border-line px-5 py-2">
-      <IconButton label={t(mode === "week" ? "automations.calendar.previousWeek" : "automations.calendar.previousDay")} icon={<ChevronLeft size={16} className="rtl:-scale-x-100" />} onClick={() => step(-1)} />
-      <IconButton label={t(mode === "week" ? "automations.calendar.nextWeek" : "automations.calendar.nextDay")} icon={<ChevronRight size={16} className="rtl:-scale-x-100" />} onClick={() => step(1)} />
+      <IconButton label={t(mode === "week" ? "automations.calendar.previousWeek" : "automations.calendar.previousDay")} icon={<ChevronLeft size={16}  />} onClick={() => step(-1)} />
+      <IconButton label={t(mode === "week" ? "automations.calendar.nextWeek" : "automations.calendar.nextDay")} icon={<ChevronRight size={16}  />} onClick={() => step(1)} />
       <h2 className="min-w-0 truncate text-sm font-semibold" aria-live="polite">{rangeTitle(days, timeZone, currentLocale())}</h2>
       <Button size="sm" onClick={() => setAnchor(now)}>{t("automations.calendar.today")}</Button>
       {confirm && <p className="flex items-center gap-1 text-xs">{t("automations.calendar.moveConfirm", { name: confirm.entry.name, time: timeOf(confirm.at) })}
@@ -154,11 +154,11 @@ export function CalendarView({ view, snapshot, entries, filter }: { view: CrewVi
       </aside>
       <div className="flex min-w-0 flex-1 flex-col">
         <div className="flex shrink-0 overflow-hidden border-b border-line [scrollbar-gutter:stable]">
-          <span className="w-14 shrink-0 self-end pb-1 pe-2 text-end text-[10px] text-muted">{zoneLabel(timeZone, now, currentLocale())}</span>
+          <span className="w-14 shrink-0 self-end pb-1 pe-2 text-end text-meta text-muted">{zoneLabel(timeZone, now, currentLocale())}</span>
           {days.map((day) => {
             const isToday = day === today;
             return <div key={day} className="flex min-w-0 flex-1 flex-col items-center border-s border-line py-1.5">
-              <span className={`text-[10px] font-medium uppercase tracking-wide ${isToday ? "text-accent" : "text-muted"}`}>{new Intl.DateTimeFormat(currentLocale(), { timeZone, weekday: "short" }).format(day)}</span>
+              <span className={`text-meta font-medium uppercase tracking-wide ${isToday ? "text-accent" : "text-muted"}`}>{new Intl.DateTimeFormat(currentLocale(), { timeZone, weekday: "short" }).format(day)}</span>
               <span className={`grid size-6 place-items-center rounded-[6px] text-[13px] tabular-nums ${isToday ? "bg-accent-soft font-semibold text-accent" : ""}`}>{wallClock(day, timeZone).day}</span>
             </div>;
           })}
@@ -177,8 +177,8 @@ export function CalendarView({ view, snapshot, entries, filter }: { view: CrewVi
         </div>}
         <div ref={scroller} className="relative min-h-0 flex-1 overflow-y-auto">
           <div className="flex" style={{ height: 24 * HOUR_PX }}>
-            <div className="relative w-14 shrink-0">{Array.from({ length: 23 }, (_, index) => <span key={index} style={{ top: (index + 1) * HOUR_PX - 7 }} className="absolute end-2 text-[10px] text-muted">{hourLabel(index + 1)}</span>)}</div>
-            {days.map((day) => <div key={day} role="presentation" className="relative min-w-0 flex-1 border-l border-line"
+            <div className="relative w-14 shrink-0">{Array.from({ length: 23 }, (_, index) => <span key={index} style={{ top: (index + 1) * HOUR_PX - 7 }} className="absolute end-2 text-meta text-muted">{hourLabel(index + 1)}</span>)}</div>
+            {days.map((day) => <div key={day} role="presentation" className="relative min-w-0 flex-1 border-s border-line"
               onDragOver={(event) => { event.preventDefault(); }} onDrop={(event) => drop(event, day)}
               onClick={(event) => create(timeAt(day, event.clientY - event.currentTarget.getBoundingClientRect().top, timeZone), defaultChat)}>
               {Array.from({ length: 24 }, (_, hour) => <div key={hour} style={{ top: hour * HOUR_PX }} className="pointer-events-none absolute inset-x-0 border-t border-line" />)}

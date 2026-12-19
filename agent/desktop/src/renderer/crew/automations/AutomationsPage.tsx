@@ -76,8 +76,8 @@ export function AutomationsPage({ view }: { view: CrewView }) {
   return <div ref={root} tabIndex={-1} role="region" aria-label={t("automations.title")} className="fixed inset-0 z-40 flex flex-col bg-surface text-ink outline-none">
     {/* One header row: back, title, search and the bot filter, then the view, the page menu and New. */}
     <header className="flex shrink-0 items-center gap-2 border-b border-line px-5 py-3">
-      <IconButton className="-ms-1.5" label={t("common.back")} title={t("automations.page.backEsc")} icon={<ArrowLeft size={18} className="rtl:-scale-x-100" />} onClick={closePage} />
-      <h1 className="shrink-0 truncate text-[17px] font-semibold tracking-[-0.02em] me-2">{t("automations.title")}</h1>
+      <IconButton className="-ms-1.5" label={t("common.back")} title={t("automations.page.backEsc")} icon={<ArrowLeft size={18}  />} onClick={closePage} />
+      <h1 className="shrink-0 truncate text-heading font-semibold tracking-[-0.02em] me-2">{t("automations.title")}</h1>
       <label className="flex h-8 w-[min(220px,24vw)] min-w-[96px] items-center gap-2 rounded-[6px] border border-line-strong bg-surface px-2 text-muted focus-within:border-line-focus">
         <Search size={14} className="shrink-0" /><input value={state.query} onChange={(event) => setPage({ query: event.target.value })} placeholder={t("automations.page.search")} aria-label={t("automations.page.searchAria")} className="min-w-0 flex-1 bg-transparent text-[13px] text-ink outline-none" />
         {state.query && <button type="button" aria-label={t("automations.page.clearSearch")} onClick={() => setPage({ query: "" })}><X size={13} /></button>}

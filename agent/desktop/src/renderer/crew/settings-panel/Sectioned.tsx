@@ -97,7 +97,7 @@ export function SectionedSettings({ title, sections, section, close }: { title: 
   const activeIndex = Math.min(active, matches.length - 1);
   return <aside ref={root} className="crew-settings" aria-labelledby={titleId} onKeyDown={panelKey}>
     <header className="crew-settings-header">
-      <button type="button" className="crew-settings-back" onClick={close}><ArrowLeft size={15} aria-hidden="true" className="rtl:-scale-x-100" />{t("common.back")}</button>
+      <button type="button" className="crew-settings-back" onClick={close}><ArrowLeft size={15} aria-hidden="true"  />{t("common.back")}</button>
       <h2 id={titleId} title={title}>{title}</h2>
     </header>
     <div className="crew-settings-search">

@@ -24,7 +24,7 @@ function SidebarToggle({ side, open, toggle }: {
   const { id, name, Close, Open } = panels[side];
   const Icon = open ? Close : Open;
   const label = `${open ? "Hide" : "Show"} ${name.toLowerCase()}`;
-  return <button type="button" className={side === "right" ? "icon-button ml-auto shrink-0" : "icon-button shrink-0"} id={`${id}-toggle`}
+  return <button type="button" className={side === "right" ? "icon-button ms-auto shrink-0" : "icon-button shrink-0"} id={`${id}-toggle`}
     title={label} aria-label={label} aria-expanded={open} aria-controls={id} onClick={toggle}>
     <Icon aria-hidden="true" size={18} />
   </button>;

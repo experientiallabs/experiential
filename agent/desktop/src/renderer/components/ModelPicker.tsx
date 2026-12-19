@@ -138,7 +138,7 @@ export function ModelPicker({ models, promotionStatus, value, onChange, disabled
               aria-describedby={`${id}-details`} tabIndex={-1} className={`model-option ${index === position ? "active" : ""}`}
               onMouseDown={(event) => event.preventDefault()} onClick={() => choose(model.id)}>
               <span className="model-name">{modelLabel(model)}{note && <span className="model-alias" title={model.id}>{note}</span>}{model.promotion && <small>{model.promotion}</small>}
-                {model.id === value && <Check aria-hidden size={14} className="ml-auto shrink-0 text-accent" />}</span>
+                {model.id === value && <Check aria-hidden size={14} className="ms-auto shrink-0 text-accent" />}</span>
               <ModelDetails model={model} id={`${id}-details`} />
             </button>;
           })}

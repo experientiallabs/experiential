@@ -14,7 +14,7 @@ export { MediaViewer, type MediaItem } from "./MediaViewer.js";
 export { ContextMenu, Menu, MOD, useMenu, type MenuEntry, type MenuItem } from "./Menu.js";
 export { ModelName } from "./ModelName.js";
 export { Popover } from "./Popover.js";
-export { place, rectOf, useFloatingPosition, type Anchor, type Placement, type Rect } from "./position.js";
+export { arrowStep, inlineSign, place, rectOf, useFloatingPosition, type Anchor, type Placement, type Rect } from "./position.js";
 export { RadioGroup, type RadioOption } from "./Radio.js";
 export { Segmented, type SegmentOption } from "./Segmented.js";
 export { Select, type SelectOption } from "./Select.js";

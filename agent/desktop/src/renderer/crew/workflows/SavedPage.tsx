@@ -121,8 +121,8 @@ export function SavedPage({ view }: { view: CrewView }) {
   }, []);
   return <div role="region" aria-label={t("automations.workflows.savedWorkflows")} className="fixed inset-0 z-40 flex flex-col bg-surface text-ink">
     <header className="flex shrink-0 items-center gap-2 border-b border-line px-5 py-3">
-      <IconButton ref={back} className="-ms-1.5" label={t("common.back")} title={t("automations.page.backEsc")} icon={<ArrowLeft size={18} className="rtl:-scale-x-100" />} onClick={closePage} />
-      <h1 className="min-w-0 truncate text-[17px] font-semibold tracking-[-0.02em]">{t("automations.workflows.savedWorkflows")}</h1>
+      <IconButton ref={back} className="-ms-1.5" label={t("common.back")} title={t("automations.page.backEsc")} icon={<ArrowLeft size={18}  />} onClick={closePage} />
+      <h1 className="min-w-0 truncate text-heading font-semibold tracking-[-0.02em]">{t("automations.workflows.savedWorkflows")}</h1>
     </header>
     <div className="min-h-0 flex-1 overflow-auto px-5 py-4">
       <div className="mx-auto max-w-[45rem]">
@@ -162,7 +162,7 @@ export function ProfileTab({ bot, view }: { bot: CrewBot | undefined; view: Crew
     {ordered.map((item) => <div key={item.name} className="py-1">
       <div className="flex items-center gap-2">
         <button type="button" className="flex min-w-0 flex-1 items-center gap-2 rounded-[6px] py-1 text-start hover:bg-hover" aria-expanded={open === item.name} onClick={() => toggle(item.name)}>
-          <ChevronRight size={13} className={`shrink-0 text-muted transition-transform rtl:-scale-x-100 ${open === item.name ? "rotate-90" : ""}`} />
+          <ChevronRight size={13} className={`shrink-0 text-muted transition-transform ${open === item.name ? "rotate-(--disclosure-turn)" : ""}`} />
           <span className="min-w-0 flex-1"><span className="block truncate text-[13px] font-medium">{item.summary}</span><span className="block truncate text-xs text-muted">{stepsText(item.steps)}</span></span>
         </button>
         <IconButton label={t("automations.workflows.runName", { name: item.name })} title={t("automations.workflows.run")} icon={<Play size={13} />}

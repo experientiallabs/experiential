@@ -37,7 +37,7 @@
 .crew-row-wrap:is(:hover, :focus-within) > .crew-sb-chevron, .crew-sb-chevron[aria-expanded="true"] { opacity: 1; }
 .crew-sb-chevron:hover { background: var(--color-hover); color: var(--color-ink); }
 .crew-sb-chevron svg { transition: rotate 150ms ease; }
-.crew-sb-chevron[aria-expanded="true"] svg { rotate: 90deg; }
+.crew-sb-chevron[aria-expanded="true"] svg { rotate: var(--disclosure-turn); }
 .crew-sb-rename { width: 100%; min-width: 0; margin: -2px 0; padding: 1px 4px; border: 1px solid var(--color-line-focus); border-radius: 6px; background: var(--color-surface); font: inherit; font-size: 14px; font-weight: 500; color: var(--color-ink); outline: none; }
 
 /* Drop line: a straight 2px bar between rows. */
@@ -67,7 +67,7 @@
 .crew-sb-folder-button:focus-visible { outline: 2px solid var(--color-accent); outline-offset: -2px; }
 .crew-sb-folder-icon { flex: none; color: var(--color-muted); }
 .crew-sb-folder-chevron { flex: none; color: var(--color-muted); transition: rotate 150ms ease; }
-.crew-sb-folder-button[aria-expanded="true"] .crew-sb-folder-chevron { rotate: 90deg; }
+.crew-sb-folder-button[aria-expanded="true"] .crew-sb-folder-chevron { rotate: var(--disclosure-turn); }
 .crew-sb-folder-actions { position: absolute; top: 50%; inset-inline-end: 4px; display: flex; gap: 2px; translate: 0 -50%; opacity: 0; }
 .crew-sb-folder-actions .icon-button { padding: 4px; }
 .crew-sb-folder:is(:hover, :focus-within) .crew-sb-folder-actions { opacity: 1; }

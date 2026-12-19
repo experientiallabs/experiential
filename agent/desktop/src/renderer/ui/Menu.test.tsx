@@ -77,6 +77,22 @@ describe("Menu", () => {
     expect(close).toHaveBeenCalled();
   });
 
+  it("in a right-to-left window, ArrowLeft opens a submenu and ArrowRight closes it", () => {
+    document.documentElement.dir = "rtl";
+    try {
+      mount(<Menu label="Thread" close={() => {}} anchor={{ x: 0, y: 0 }} entries={[
+        { id: "snooze", label: "Snooze", submenu: [{ id: "hour", label: "One hour", run: () => {} }] },
+      ]} />);
+      press("ArrowRight");
+      expect(document.querySelectorAll(".ui-menu")).toHaveLength(1);
+      press("ArrowLeft");
+      expect(document.querySelectorAll(".ui-menu")).toHaveLength(2);
+      expect(document.activeElement?.textContent).toBe("One hour");
+      press("ArrowRight");
+      expect(document.querySelectorAll(".ui-menu")).toHaveLength(1);
+    } finally { document.documentElement.dir = ""; }
+  });
+
   it("names a row by its label only; the shortcut is shown, not read into the name", () => {
     mount(<Menu entries={[{ id: "a", label: "Pause bot", shortcut: "⌘⇧P", run: () => {} }]} anchor={{ x: 0, y: 0 }} label="M" close={() => {}} />);
     expect(document.querySelector(".ui-menu-shortcut")?.getAttribute("aria-hidden")).toBe("true");

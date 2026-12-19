@@ -11,7 +11,7 @@
 .crew-chip { display: inline-flex; min-width: 0; max-width: 220px; align-items: center; gap: 4px; height: 28px; padding: 0 8px; border-radius: 6px; font-size: 12px; color: var(--color-muted); white-space: nowrap; }
 .crew-chip:hover, .crew-chip[aria-expanded="true"] { background: var(--color-hover); color: var(--color-ink); }
 .crew-chip[data-tone="warn"] { color: var(--color-warning); }
-.crew-mode-chip { display: inline-flex; flex: none; align-items: center; gap: 4px; height: 28px; padding: 0 4px 0 8px; border-radius: 6px; background: var(--color-accent-soft); font-size: 12px; color: var(--color-ink); white-space: nowrap; }
+.crew-mode-chip { display: inline-flex; flex: none; align-items: center; gap: 4px; height: 28px; padding-block: 0; padding-inline: 8px 4px; border-radius: 6px; background: var(--color-accent-soft); font-size: 12px; color: var(--color-ink); white-space: nowrap; }
 .crew-mode-chip button { display: grid; place-items: center; width: 20px; height: 20px; border-radius: 6px; color: var(--color-muted); }
 .crew-mode-chip button:hover { background: var(--color-hover); color: var(--color-ink); }
 .crew-feature-chip { max-width: 220px; min-width: 0; background: var(--color-hover); }
@@ -26,15 +26,15 @@
 .crew-send-group .ui-icon-button.crew-send-more { width: 22px; border-start-start-radius: 0; border-end-start-radius: 0; margin-inline-start: 1px; }
 .crew-drop { position: absolute; inset: 0; z-index: 2; display: grid; place-items: center; border-radius: 10px; background: color-mix(in srgb, var(--color-surface) 88%, transparent); font-size: 13px; font-weight: 500; color: var(--color-accent); pointer-events: none; }
 .crew-tray { display: flex; flex-wrap: wrap; gap: 8px; padding: 8px 12px 0; }
-.crew-tray-chip { display: flex; max-width: 240px; align-items: center; gap: 8px; height: 36px; padding: 0 4px 0 8px; border-radius: 6px; background: var(--color-surface-subtle); color: var(--color-ink); }
+.crew-tray-chip { display: flex; max-width: 240px; align-items: center; gap: 8px; height: 36px; padding-block: 0; padding-inline: 8px 4px; border-radius: 6px; background: var(--color-surface-subtle); color: var(--color-ink); }
 .crew-tray-chip img { width: 24px; height: 24px; flex: none; border-radius: 6px; object-fit: cover; }
 .crew-tray-icon { display: grid; place-items: center; width: 16px; flex: none; color: var(--color-muted); }
 .crew-tray-chip button { display: grid; place-items: center; width: 24px; height: 24px; flex: none; border-radius: 6px; color: var(--color-muted); }
 .crew-tray-chip button:hover { background: var(--color-hover); color: var(--color-ink); }
-.crew-reply-strip { display: flex; align-items: center; gap: 8px; margin: 8px 12px 0; padding: 6px 4px 6px 8px; border-radius: 6px; background: var(--color-surface-subtle); }
+.crew-reply-strip { display: flex; align-items: center; gap: 8px; margin: 8px 12px 0; padding-block: 6px; padding-inline: 8px 4px; border-radius: 6px; background: var(--color-surface-subtle); }
 .crew-queue { border-radius: 10px; background: var(--color-surface-subtle); padding-bottom: 4px; }
 .crew-queue ol { margin: 4px 0 0; padding: 0 4px; }
-.crew-queue li { display: flex; align-items: center; gap: 8px; min-height: 32px; padding: 0 4px 0 8px; border-radius: 6px; font-size: 13px; color: var(--color-ink); }
+.crew-queue li { display: flex; align-items: center; gap: 8px; min-height: 32px; padding-block: 0; padding-inline: 8px 4px; border-radius: 6px; font-size: 13px; color: var(--color-ink); }
 .crew-queue li:hover { background: var(--color-hover); }
 .crew-queue li button { display: grid; place-items: center; width: 24px; height: 24px; flex: none; border-radius: 6px; color: var(--color-muted); opacity: 0; }
 .crew-queue li:hover button, .crew-queue li:focus-within button { opacity: 1; }
@@ -49,7 +49,7 @@
 .crew-suggest-heading { padding: 6px 8px 2px; font-size: 12px; font-weight: 500; color: var(--color-muted); }
 .crew-suggest-icon { display: grid; place-items: center; width: 16px; flex: none; color: var(--color-muted); }
 .crew-suggest-tag { margin-inline-start: 8px; font-size: 12px; color: var(--color-muted); }
-.crew-failed { display: flex; align-items: center; gap: 8px; padding: 4px 4px 4px 12px; border-radius: 10px; background: color-mix(in srgb, var(--color-danger) 8%, transparent); font-size: 12px; color: var(--color-ink); }
+.crew-failed { display: flex; align-items: center; gap: 8px; padding-block: 4px; padding-inline: 12px 4px; border-radius: 10px; background: color-mix(in srgb, var(--color-danger) 8%, transparent); font-size: 12px; color: var(--color-ink); }
 @media (prefers-reduced-motion: reduce) { .crew-suggest { animation: none; } }
 /* Mentions highlighted under the field: a mirror with the same box and wrapping, its text invisible. */
 .crew-mirror { position: absolute; inset: 0; overflow: hidden; padding: 10px 12px 2px; font-size: 15px; line-height: 22px; white-space: pre-wrap; overflow-wrap: break-word;

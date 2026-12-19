@@ -5,7 +5,7 @@ import type { ActiveSkill } from "./Finder.js";
 import { Warnings } from "./SkillDialogs.js";
 import { SkillSwitch } from "./SkillsTab.js";
 import { switchLabel } from "./FinderCanvas.js";
-import { Select } from "../../../ui/index.js";
+import { inlineSign, Select } from "../../../ui/index.js";
 import { useT } from "../../locales/use-locale.js";
 import type { useSkillDialogs } from "./useSkillDialogs.js";
 import { DepartmentsPicker } from "./FinderDepartments.js";
@@ -40,11 +40,12 @@ export function FinderInspector({ item, snapshot, file, setFile, close, say, dia
     if (await run(skillsApi.saveFile(item.key, path, editing, item.sha))) setEditing(null);
   }
   function resize(event: PointerEvent<HTMLDivElement>) {
-    const start = event.clientX, from = width;
-    const move = (next: globalThis.PointerEvent) => setWidth(clampWidth(from + start - next.clientX));
+    // The handle sits on the inspector's inline-start edge: dragging toward the start grows it (left in LTR, right in RTL).
+    const start = event.clientX, from = width, sign = inlineSign(event.currentTarget);
+    const move = (next: globalThis.PointerEvent) => setWidth(clampWidth(from + (start - next.clientX) * sign));
     const up = (next: globalThis.PointerEvent) => {
       window.removeEventListener("pointermove", move); window.removeEventListener("pointerup", up);
-      try { localStorage.setItem(WIDTH_KEY, String(clampWidth(from + start - next.clientX))); } catch { /* a preference only */ }
+      try { localStorage.setItem(WIDTH_KEY, String(clampWidth(from + (start - next.clientX) * sign))); } catch { /* a preference only */ }
     };
     window.addEventListener("pointermove", move); window.addEventListener("pointerup", up);
   }

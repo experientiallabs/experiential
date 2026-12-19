@@ -2,7 +2,7 @@ import { useEffect, useState } from "react";
 import { ChevronLeft, ChevronRight, Copy, Download, ExternalLink, FolderOpen, Maximize2 } from "lucide-react";
 import type { AttachmentsApi } from "../../../../main/crew-features/attachments.js";
 import type { FilesApi, FilesPreview, FilesRootKey } from "../../../../main/crew-features/files-types.js";
-import { IconButton } from "../../../ui/index.js";
+import { arrowStep, IconButton } from "../../../ui/index.js";
 import { t, useT } from "../../locales/use-locale.js";
 import { closeSidePane, openSidePane, sidePanes } from "../../slots/side-panes.js";
 import type { SidePaneProps } from "../../slots/types.js";
@@ -83,7 +83,7 @@ function MediaBody({ props }: { props: SidePaneProps }) {
     requestAnimationFrame(() => document.querySelector<HTMLElement>(`[data-pane="media"] .knowledge-media-step[data-side="${delta > 0 ? "right" : "left"}"]`)?.focus());
   };
   return <div className="knowledge-media" onWheel={(event) => { if (item.kind === "image") zoomTo(zoom * (event.deltaY < 0 ? 1.1 : 1 / 1.1)); }}
-    onKeyDown={(event) => { if (list.length > 1 && (event.key === "ArrowLeft" || event.key === "ArrowRight") && !(event.target as HTMLElement).closest("video, audio")) { event.preventDefault(); step(event.key === "ArrowRight" ? 1 : -1); } }}>
+    onKeyDown={(event) => { if (list.length > 1 && (event.key === "ArrowLeft" || event.key === "ArrowRight") && !(event.target as HTMLElement).closest("video, audio")) { event.preventDefault(); step(arrowStep(event, { vertical: false })); } }}>
     {list.length > 1 && <IconButton className="knowledge-media-step" data-side="left" label={t("attach.previous")} icon={<ChevronLeft size={18} />} onClick={() => step(-1)} />}
     {list.length > 1 && <IconButton className="knowledge-media-step" data-side="right" label={t("attach.next")} icon={<ChevronRight size={18} />} onClick={() => step(1)} />}
     {item.kind === "video" ? <video src={url} controls aria-label={name} />

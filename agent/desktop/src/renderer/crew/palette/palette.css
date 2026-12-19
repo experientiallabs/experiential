@@ -4,7 +4,7 @@
 
 .crew-palette { margin: 14dvh auto auto; width: min(560px, calc(100% - 32px)); max-height: min(480px, 75dvh); overflow: hidden; }
 .crew-palette[open] { display: flex; flex-direction: column; }
-.crew-palette-search { display: flex; align-items: center; gap: 8px; padding: 8px 12px 8px 16px; border-bottom: 1px solid var(--color-line); color: var(--color-muted); }
+.crew-palette-search { display: flex; align-items: center; gap: 8px; padding-block: 8px; padding-inline: 16px 12px; border-bottom: 1px solid var(--color-line); color: var(--color-muted); }
 .crew-palette-search input { flex: 1; min-width: 0; border: 0; outline: 0; background: transparent; padding: 8px 0; font: inherit; font-size: 14px; color: var(--color-ink); }
 .crew-palette-search input::placeholder { color: var(--color-muted); }
 .crew-palette-esc { display: inline-flex; flex: none; border-radius: 6px; }

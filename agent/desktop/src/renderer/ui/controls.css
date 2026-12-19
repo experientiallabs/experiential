@@ -12,7 +12,7 @@
 button.ui-chip:hover:not(:disabled), button.ui-chip[aria-expanded="true"], .ui-chip[data-selected] { background: var(--color-hover); color: var(--color-ink); }
 button.ui-chip:focus-visible { outline-offset: 1px; }
 
-.ui-select { display: inline-flex; align-items: center; gap: 8px; min-width: 120px; max-width: 100%; height: 32px; padding: 0 8px 0 10px; border: 1px solid var(--color-line-strong); border-radius: var(--radius-control); background: var(--color-surface); color: var(--color-ink); font-size: var(--text-body); text-align: start; }
+.ui-select { display: inline-flex; align-items: center; gap: 8px; min-width: 120px; max-width: 100%; height: 32px; padding-block: 0; padding-inline: 10px 8px; border: 1px solid var(--color-line-strong); border-radius: var(--radius-control); background: var(--color-surface); color: var(--color-ink); font-size: var(--text-body); text-align: start; }
 .ui-select:hover:not(:disabled), .ui-select[aria-expanded="true"] { background: var(--color-hover); }
 .ui-select:focus-visible { outline-offset: 1px; }
 .ui-select:disabled { color: var(--color-muted-2); background: var(--color-surface-subtle); }
@@ -69,7 +69,7 @@ button.ui-chip:focus-visible { outline-offset: 1px; }
 .ui-avatar[data-color="pink"] { --avatar: var(--avatar-pink); }
 .ui-avatar[data-color="lime"] { --avatar: var(--avatar-lime); }
 .ui-avatar[data-color="indigo"] { --avatar: var(--avatar-indigo); }
-.ui-avatar-status { position: absolute; right: -1px; bottom: -1px; width: 10px; height: 10px; border: 2px solid var(--color-background); border-radius: 50%; background: var(--color-accent); }
+.ui-avatar-status { position: absolute; inset-inline-end: -1px; bottom: -1px; width: 10px; height: 10px; border: 2px solid var(--color-background); border-radius: 50%; background: var(--color-accent); }
 .ui-avatar[data-size="20"] .ui-avatar-status, .ui-avatar[data-size="24"] .ui-avatar-status { width: 8px; height: 8px; border-width: 1.5px; }
 .ui-avatar-status[data-status="waiting"] { background: var(--color-warning); }
 .ui-avatar-status[data-status="queued"] { background: var(--color-muted); }

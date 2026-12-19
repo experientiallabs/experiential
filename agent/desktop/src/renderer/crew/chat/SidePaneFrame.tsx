@@ -2,6 +2,7 @@ import { useEffect, useRef, useState, type KeyboardEvent, type PointerEvent } fr
 import { X } from "lucide-react";
 import type { SidePane, SidePaneProps } from "../slots/types.js";
 import { useT } from "../locales/use-locale.js";
+import { inlineSign } from "../../ui/index.js";
 import { applyToastPlacement, clearToastPlacement, toastPlacement } from "./toast-placement.js";
 
 const MIN = 280;
@@ -17,7 +18,7 @@ function storedWidth(id: string): number {
 export function SidePaneFrame({ pane, props }: { pane: SidePane; props: SidePaneProps }) {
   const t = useT();
   const [width, setWidth] = useState(() => storedWidth(pane.id));
-  const drag = useRef<{ x: number; width: number } | null>(null);
+  const drag = useRef<{ x: number; width: number; sign: 1 | -1 } | null>(null);
   const frame = useRef<HTMLElement>(null);
   const title = pane.title(props);
   // The window's toasts stay off the pane: on the chat column beside it (left of it, or right in a
@@ -52,11 +53,12 @@ export function SidePaneFrame({ pane, props }: { pane: SidePane; props: SidePane
     <div className="crew-file-pane-handle" role="separator" aria-orientation="vertical" aria-label={t("slots.sidePane.resize")} tabIndex={0}
       aria-valuemin={MIN} aria-valuemax={MAX} aria-valuenow={width}
       onKeyDown={(event: KeyboardEvent) => {
-        if (event.key === "ArrowLeft") { event.preventDefault(); resize(width + 24); }
-        if (event.key === "ArrowRight") { event.preventDefault(); resize(width - 24); }
+        // The pane sits on the inline-end side: the arrow pointing away from it (toward the chat) grows it.
+        const grow = inlineSign(event.currentTarget) === 1 ? "ArrowLeft" : "ArrowRight";
+        if (event.key === "ArrowLeft" || event.key === "ArrowRight") { event.preventDefault(); resize(width + (event.key === grow ? 24 : -24)); }
       }}
-      onPointerDown={(event: PointerEvent<HTMLDivElement>) => { event.currentTarget.setPointerCapture(event.pointerId); drag.current = { x: event.clientX, width }; }}
-      onPointerMove={(event) => { if (drag.current) resize(drag.current.width + drag.current.x - event.clientX); }}
+      onPointerDown={(event: PointerEvent<HTMLDivElement>) => { event.currentTarget.setPointerCapture(event.pointerId); drag.current = { x: event.clientX, width, sign: inlineSign(event.currentTarget) }; }}
+      onPointerMove={(event) => { if (drag.current) resize(drag.current.width + (drag.current.x - event.clientX) * drag.current.sign); }}
       onPointerUp={() => { drag.current = null; }} />
     <header className="crew-file-pane-head">
       <span className="min-w-0 flex-1 truncate text-[13px] font-medium" title={title}>{title}</span>

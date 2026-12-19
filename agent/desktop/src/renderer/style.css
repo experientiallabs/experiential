@@ -100,8 +100,19 @@ button:focus-visible, summary:focus-visible, select:focus-visible { outline: var
 summary { list-style: none; }
 summary::-webkit-details-marker { display: none; }
 .app-layout { display: flex; height: 100%; overflow: hidden; background: var(--color-surface); }
-/* Right to left: the panel toggles keep pointing at the panel they move (the layout mirrors, the artwork does not). */
-:root[dir="rtl"] :is(#conversation-sidebar-toggle, #workspace-panel-toggle) svg { transform: scaleX(-1); }
+/*
+ * Right to left. The layout mirrors through logical properties; these three carry the rest.
+ * --inline-sign: 1 or -1, for a horizontal offset that follows the line (an animation's slide).
+ * --disclosure-turn: an open disclosure's chevron turn (an inline-end chevron rotates to point down).
+ * Directional icons point along the line, so they mirror: one rule, never a per-component flip. The media
+ * viewer keeps its physical previous/next layout, so its arrows keep their artwork.
+ */
+:root { --inline-sign: 1; --disclosure-turn: 90deg; }
+:root[dir="rtl"] { --inline-sign: -1; --disclosure-turn: -90deg; }
+:root[dir="rtl"] :is(.lucide-chevron-left, .lucide-chevron-right, .lucide-chevrons-left, .lucide-chevrons-right, .lucide-arrow-left, .lucide-arrow-right,
+  .lucide-corner-down-right, .lucide-reply, .lucide-undo, .lucide-undo-2, .lucide-redo, .lucide-redo-2):not(.ui-media *) { scale: -1 1; }
+/* The panel toggles keep pointing at the panel they move (the layout mirrors, the artwork does not). */
+:root[dir="rtl"] :is(#conversation-sidebar-toggle, #workspace-panel-toggle) svg { scale: -1 1; }
 .sidebar { display: flex; flex-direction: column; flex-shrink: 0; min-width: 0; overflow: hidden; border-inline-end: 1px solid var(--color-line); background: var(--color-background); padding: 20px 14px; }
 .sidebar-divider { position: relative; z-index: 1; width: 10px; margin-inline: -5px; flex: none; align-self: stretch; cursor: col-resize; touch-action: none; user-select: none; -webkit-app-region: no-drag; outline: none; }
 .sidebar-divider::after { content: ""; position: absolute; inset-block: 0; inset-inline-start: 4px; width: 2px; pointer-events: none; }
@@ -309,7 +320,7 @@ summary::-webkit-details-marker { display: none; }
 .account-usage-meter progress { display: block; width: calc(100% - 43px); height: 3px; margin-block: 0 2px; margin-inline: 33px 10px; appearance: none; overflow: hidden; border: 0; border-radius: 3px; }
 .account-usage-meter progress::-webkit-progress-bar { background: var(--color-line-strong); }
 .account-usage-meter progress::-webkit-progress-value { background: var(--color-accent); border-radius: inherit; }
-.account-usage-more { display: flex; align-items: center; gap: 3px; margin-block: 7px 0; margin-inline: 33px 10px; font-size: 11px; }
+.account-usage-more { display: flex; align-items: center; gap: 3px; margin-block: 7px 0; margin-inline: 33px 10px; font-size: var(--text-meta); }
 @media (max-width: 1000px) { .account-usage-row { gap: 2px; } }
 .account-trigger, .account-signed-out { display: flex; align-items: center; gap: 9px; }
 .account-trigger { width: 100%; padding: 7px 5px; border-radius: 6px; color: var(--color-muted); text-align: start; }
@@ -317,7 +328,7 @@ summary::-webkit-details-marker { display: none; }
 .account-trigger svg { flex: none; }
 .account-copy, .settings-thread { flex: 1; min-width: 0; }
 .account-copy strong, .settings-thread strong { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--color-ink); font-size: 12px; font-weight: 550; }
-.account-copy small, .settings-thread small { display: flex; align-items: center; gap: 5px; margin-top: 3px; font-size: 10px; color: var(--color-muted); }
+.account-copy small, .settings-thread small { display: flex; align-items: center; gap: 5px; margin-top: 3px; font-size: var(--text-meta); color: var(--color-muted); }
 .account-copy i { width: 5px; height: 5px; border-radius: 50%; background: var(--color-line-strong); }
 .account-copy i.connected { background: var(--color-accent); }
 .account-menu { position: absolute; z-index: 5; bottom: calc(100% + 4px); inset-inline: 0; padding: 4px; border: 1px solid var(--color-line-strong); background: var(--color-surface); border-radius: 6px; box-shadow: var(--shadow-popover); }
@@ -384,7 +395,7 @@ summary::-webkit-details-marker { display: none; }
 .usage-card-row span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--color-muted); }
 .usage-card-row strong { flex: none; font-weight: 600; font-variant-numeric: tabular-nums; }
 .usage-card-allowance { display: grid; gap: 5px; }
-.usage-card-allowance small { color: var(--color-muted); font-size: 11px; }
+.usage-card-allowance small { color: var(--color-muted); font-size: var(--text-meta); }
 .usage-card-bar { height: 4px; overflow: hidden; border-radius: 3px; background: var(--color-line-strong); }
 .usage-card-bar i { display: block; height: 100%; border-radius: inherit; background: var(--color-accent); }
 .usage-card-more { display: inline-flex; align-items: center; justify-content: center; gap: 4px; padding: 6px; border-radius: 6px; background: var(--color-surface-subtle); color: var(--color-ink); font-size: 12px; font-weight: 550; }

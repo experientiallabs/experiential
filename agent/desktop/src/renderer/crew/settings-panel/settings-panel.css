@@ -4,7 +4,7 @@
 .crew-settings-header h2 { min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; font-size: 14px; font-weight: 600; letter-spacing: -.02em; }
 .crew-settings-back { display: inline-flex; flex: none; align-items: center; gap: 4px; border-radius: 6px; padding-block: 4px; padding-inline: 4px 8px; font-size: 12px; color: var(--color-muted); }
 .crew-settings-back:hover { background: var(--color-hover); color: var(--color-ink); }
-.crew-settings-search { display: flex; align-items: center; gap: 6px; margin: 0 12px 8px; border: 1px solid var(--color-line); border-radius: 6px; padding: 0 4px 0 8px; background: var(--color-surface); color: var(--color-muted); }
+.crew-settings-search { display: flex; align-items: center; gap: 6px; margin: 0 12px 8px; border: 1px solid var(--color-line); border-radius: 6px; padding-block: 0; padding-inline: 8px 4px; background: var(--color-surface); color: var(--color-muted); }
 /* The ring is the field's own (6px, around the icon too), never a square box on the bare input. */
 .crew-settings-search:focus-within { outline: var(--focus-ring-width) solid var(--color-accent); outline-offset: 1px; }
 .crew-settings-search input { flex: 1; min-width: 0; height: 30px; background: transparent; font-size: 13px; color: var(--color-ink); outline: none; }
@@ -141,7 +141,7 @@
 .crew-overview-prompt pre { max-height: 220px; overflow: auto; margin: 4px 0 8px; border-radius: 6px; background: var(--color-surface-subtle); padding: 8px 10px; font: 11px/1.5 var(--font-mono); white-space: pre-wrap; overflow-wrap: anywhere; }
 
 /* Chief of Staff crown: a muted gold mark on the avatar's corner, or inline beside a name. */
-.crew-chief-badge { --crew-chief: var(--color-ink-soft); position: absolute; right: -2px; bottom: -2px; display: grid; place-items: center; border-radius: 999px; background: var(--color-background); color: var(--crew-chief); box-shadow: 0 0 0 1.5px var(--color-background); }
+.crew-chief-badge { --crew-chief: var(--color-ink-soft); position: absolute; inset-inline-end: -2px; bottom: -2px; display: grid; place-items: center; border-radius: 999px; background: var(--color-background); color: var(--crew-chief); box-shadow: 0 0 0 1.5px var(--color-background); }
 .crew-chief-badge[data-inline] { position: static; box-shadow: none; background: transparent; }
 .crew-chief-label { font-size: 12px; color: var(--color-muted); }
 /* A feature's page drawn as a section (Voice, Tools, Memory, ...): its own headings read like the panel's. */

@@ -8,7 +8,7 @@
 .ui-approval-note { padding-inline-start: 24px; color: var(--color-muted); font-size: var(--text-meta); line-height: 16px; }
 .ui-approval-target { padding-inline-start: 24px; overflow: hidden; color: var(--color-ink); font-size: var(--text-body); line-height: 20px; text-overflow: ellipsis; white-space: nowrap; }
 .ui-approval-target[data-code] { font: var(--text-meta)/20px var(--font-mono); }
-.ui-approval-details { margin: 4px 0 0 24px; max-height: min(26vh, 200px); overflow: auto; overscroll-behavior: contain; color: var(--color-muted); font-size: var(--text-meta); line-height: 16px; }
+.ui-approval-details { margin-block: 4px 0; margin-inline: 24px 0; max-height: min(26vh, 200px); overflow: auto; overscroll-behavior: contain; color: var(--color-muted); font-size: var(--text-meta); line-height: 16px; }
 .ui-approval-details pre { margin-top: 4px; white-space: pre-wrap; font: var(--text-meta)/1.5 var(--font-mono); color: var(--color-ink); user-select: text; }
 .ui-approval-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-top: 6px; padding-inline-start: 18px; }
 .ui-approval-spacer { flex: 1; }

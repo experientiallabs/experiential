@@ -30,4 +30,12 @@ describe("place", () => {
     expect(place({ left: 100, top: 100, right: 300, bottom: 132 }, size, viewport, { side: "right" })).toMatchObject({ side: "right", left: 304, top: 100 });
     expect(place({ left: 500, top: 100, right: 700, bottom: 132 }, size, viewport, { side: "right" })).toMatchObject({ side: "left", left: 296 });
   });
+  it("mirrors in a right-to-left window: start aligns right edges and submenus fly out to the left", () => {
+    const button = { left: 300, top: 100, right: 380, bottom: 128 };
+    expect(place(button, size, viewport, { rtl: true }).left).toBe(380 - 200);
+    expect(place(button, size, viewport, { rtl: true, align: "end" }).left).toBe(300);
+    const row = { left: 500, top: 100, right: 700, bottom: 132 };
+    expect(place(row, size, viewport, { side: "right", rtl: true })).toMatchObject({ side: "left", left: 296, top: 100 });
+    expect(place({ left: 100, top: 100, right: 300, bottom: 132 }, size, viewport, { side: "right", rtl: true })).toMatchObject({ side: "right", left: 304 });
+  });
 });

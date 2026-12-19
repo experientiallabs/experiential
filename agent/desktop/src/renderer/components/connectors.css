@@ -9,7 +9,7 @@
 .server-state.on { color: var(--color-accent) !important; }
 .server-changes { margin-top: 4px; font-size: 12px; line-height: 1.5; color: var(--color-ink-soft); overflow-wrap: anywhere; }
 .server-changes-head { margin: 4px 0 0; color: var(--color-ink); }
-.server-changes ul { margin: 0; padding-left: 16px; list-style: disc; }
+.server-changes ul { margin: 0; padding-inline-start: 16px; list-style: disc; }
 .server-actions { display: flex; flex: none; align-items: center; gap: 8px; }
 .server-empty { padding: 12px 0; }
 .server-empty strong { color: var(--color-ink); font-weight: 500; }
@@ -33,7 +33,6 @@
 .server-advanced summary:hover { color: var(--color-ink); }
 .server-advanced-chevron { transition: transform .15s; }
 .server-advanced[open] .server-advanced-chevron { transform: rotate(90deg); }
-[dir="rtl"] .server-advanced:not([open]) .server-advanced-chevron { transform: scaleX(-1); }
 .server-advanced[open] { display: grid; gap: 12px; }
 .server-advanced-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; margin-top: 12px; }
 .server-confirm { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 12px; padding: 8px 12px; border-radius: 6px; background: var(--color-surface-subtle); font-size: 12px; }

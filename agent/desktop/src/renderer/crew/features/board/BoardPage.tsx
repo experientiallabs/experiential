@@ -4,7 +4,7 @@ import type { CrewRoster } from "../../../../shared.js";
 import { BOARD_STATUSES, canMove, column, type BoardCard, type BoardStatus } from "../../../../main/crew-features/board-model.js";
 import { BotAvatar } from "../../Avatar.js";
 import type { CrewView } from "../../slots/types.js";
-import { Button, EmptyState, IconButton, Menu, rectOf, Select, type Anchor, type MenuEntry } from "../../../ui/index.js";
+import { arrowStep, Button, EmptyState, IconButton, Menu, rectOf, Select, type Anchor, type MenuEntry } from "../../../ui/index.js";
 import { CardDialog, NewCardDialog } from "./CardDialog.js";
 import { CatchUpDialog } from "./CatchUpDialog.js";
 import { PageFrame } from "./PageFrame.js";
@@ -108,7 +108,7 @@ export function BoardPage({ view }: { view: CrewView }) {
     else if (key === "ContextMenu" || (event.shiftKey && key === "F10")) openMenu(event, card);
     else if (event.altKey && (key === "ArrowLeft" || key === "ArrowRight")) {
       event.preventDefault();
-      const status = sideways(key === "ArrowLeft" ? -1 : 1);
+      const status = sideways(arrowStep(event) as 1 | -1);
       if (status) void move(card, status, undefined, true);
     } else if (event.altKey && key === "ArrowUp" && row > 0) { event.preventDefault(); void move(card, card.status, row - 1, true); }
     else if (event.altKey && key === "ArrowDown" && row < list.length - 1) { event.preventDefault(); void move(card, card.status, row + 1, true); }
@@ -116,7 +116,7 @@ export function BoardPage({ view }: { view: CrewView }) {
     else if (key === "ArrowUp") { event.preventDefault(); focusAt(columnIndex, Math.max(0, row - 1)); }
     else if (key === "ArrowRight" || key === "ArrowLeft") {
       event.preventDefault();
-      const step = key === "ArrowRight" ? 1 : -1;
+      const step = arrowStep(event);
       for (let col = columnIndex + step; col >= 0 && col < columns.length; col += step) if (columns[col]!.cards.length) { focusAt(col, row); break; }
     }
   }

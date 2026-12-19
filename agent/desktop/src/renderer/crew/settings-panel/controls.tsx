@@ -1,6 +1,7 @@
 import { createContext, useCallback, useContext, useEffect, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
 import type { CrewBot, CrewBotPatch } from "../../../shared.js";
 import { useCrewView } from "../view.js";
+import { arrowStep } from "../../ui/index.js";
 import type { SettingsSectionId } from "./sections.js";
 
 export type SaveStatus = { state: "saving" } | { state: "saved" } | { state: "error"; message: string };
@@ -98,7 +99,7 @@ export function Segmented<T extends string>({ label, options, value, onChange }:
   const group = useRef<HTMLDivElement>(null);
   function key(event: KeyboardEvent<HTMLDivElement>) {
     const index = options.findIndex((option) => option.value === value);
-    const step = event.key === "ArrowRight" || event.key === "ArrowDown" ? 1 : event.key === "ArrowLeft" || event.key === "ArrowUp" ? -1 : 0;
+    const step = arrowStep(event);
     if (!step) return;
     event.preventDefault();
     const next = (index + step + options.length) % options.length;

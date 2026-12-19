@@ -1,6 +1,6 @@
 import { useRef, useState, type KeyboardEvent } from "react";
 import type { CrewBot, CrewChat, CrewThreadFolder } from "../../../shared.js";
-import { Button, Dialog } from "../../ui/index.js";
+import { arrowStep, Button, Dialog } from "../../ui/index.js";
 import { useCrewShell } from "../shell.js";
 import { useT } from "../locales/use-locale.js";
 import { DEFAULT_FOLDER_ICON, FOLDER_ICONS, FOLDER_NAME_MAX, folderIconName } from "./folders.js";
@@ -41,7 +41,7 @@ export function FolderDialog({ bot, folder, file, close }: FolderDialogProps) {
   function iconKeys(event: KeyboardEvent<HTMLDivElement>) {
     const buttons = [...icons.current?.querySelectorAll<HTMLButtonElement>("button") ?? []];
     const index = buttons.indexOf(document.activeElement as HTMLButtonElement);
-    const step = event.key === "ArrowRight" || event.key === "ArrowDown" ? 1 : event.key === "ArrowLeft" || event.key === "ArrowUp" ? -1 : 0;
+    const step = arrowStep(event);
     if (!step || index < 0) return;
     event.preventDefault();
     const next = buttons[(index + step + buttons.length) % buttons.length]!;

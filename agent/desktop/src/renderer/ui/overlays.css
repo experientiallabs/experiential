@@ -32,7 +32,7 @@
 .ui-dialog[data-width="wide"] { width: min(880px, calc(100vw - 48px)); }
 .ui-dialog::backdrop { background: var(--color-scrim); }
 .ui-dialog-form { display: flex; flex: 1; min-height: 0; flex-direction: column; }
-.ui-dialog-header { display: flex; flex: none; align-items: center; gap: 12px; padding: 16px 16px 12px 20px; border-bottom: 1px solid transparent; }
+.ui-dialog-header { display: flex; flex: none; align-items: center; gap: 12px; padding-block: 16px 12px; padding-inline: 20px 16px; border-bottom: 1px solid transparent; }
 .ui-dialog-header h2 { flex: 1; min-width: 0; font-size: var(--text-title); line-height: var(--text-title--line-height); font-weight: 600; letter-spacing: -.02em; }
 .ui-dialog-body { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; padding: 4px 20px 20px; font-size: var(--text-body); line-height: var(--text-body--line-height); outline: none; }
 .ui-dialog-footer { display: flex; flex: none; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 8px; padding: 12px 20px 16px; border-top: 1px solid transparent; }
@@ -44,7 +44,7 @@
 .ui-toasts { position: fixed; z-index: 60; inset: auto; inset-inline-start: var(--ui-toast-start, 16px); bottom: var(--ui-toast-bottom, 104px); margin: 0; border: 0; padding: 0; background: transparent; color: inherit; overflow: visible; display: flex; flex-direction: column; gap: 8px; width: min(340px, calc(100vw - 32px)); pointer-events: none; }
 /* While a side pane is open (crew/chat/SidePaneFrame publishes the chat column's center and room), the stack sits at the top of the chat column (or the widest free stretch, crew/chat/toast-placement.ts): clear of the pane and of the composer and its menus. */
 :root[style*="--crew-toast-center"] .ui-toasts { inset-inline: auto; left: var(--crew-toast-center); top: var(--crew-toast-top, 68px); bottom: var(--crew-toast-bottom, auto); translate: -50% 0; width: min(340px, var(--crew-toast-room)); }
-.ui-toast { display: flex; align-items: center; gap: 8px; min-height: 40px; padding: 4px 4px 4px 12px; border: 1px solid var(--color-line); border-radius: var(--radius-surface);
+.ui-toast { display: flex; align-items: center; gap: 8px; min-height: 40px; padding-block: 4px; padding-inline: 12px 4px; border: 1px solid var(--color-line); border-radius: var(--radius-surface);
   background: var(--color-surface); color: var(--color-ink); font-size: var(--text-body); line-height: var(--text-body--line-height); box-shadow: var(--shadow-popover); pointer-events: auto; animation: ui-toast-in 160ms ease-out; }
 .ui-toast-text { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .ui-toast-action { flex: none; height: 24px; padding: 0 6px; border-radius: var(--radius-control); color: var(--color-accent); font-weight: 500; }
@@ -82,4 +82,4 @@
 .ui-tab-count { color: var(--color-muted); font-size: var(--text-meta); font-weight: 400; font-variant-numeric: tabular-nums; }
 .ui-tab-more { gap: 2px; }
 .ui-tab-more[aria-expanded="true"] { color: var(--color-ink); }
-.ui-tabs-measure { position: absolute; top: 0; left: 0; display: flex; gap: 4px; visibility: hidden; pointer-events: none; }
+.ui-tabs-measure { position: absolute; top: 0; inset-inline-start: 0; display: flex; gap: 4px; visibility: hidden; pointer-events: none; }

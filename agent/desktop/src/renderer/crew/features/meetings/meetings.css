@@ -7,7 +7,7 @@
 .meetings-page-head { display: flex; align-items: center; gap: 12px; min-height: 56px; padding: 8px 24px; border-bottom: 1px solid var(--color-line); }
 .meetings-page-title { font-size: 20px; font-weight: 600; letter-spacing: -.02em; white-space: nowrap; }
 .meetings-hint { margin: 8px 24px 0; font-size: 12px; color: var(--color-muted); }
-.meetings-problem { display: flex; align-items: center; gap: 8px; margin: 8px 16px 0; padding: 6px 6px 6px 12px; border-radius: 6px; background: color-mix(in srgb, var(--color-danger) 9%, transparent); font-size: 13px; color: var(--color-danger); }
+.meetings-problem { display: flex; align-items: center; gap: 8px; margin: 8px 16px 0; padding-block: 6px; padding-inline: 12px 6px; border-radius: 6px; background: color-mix(in srgb, var(--color-danger) 9%, transparent); font-size: 13px; color: var(--color-danger); }
 .meetings-problem span { flex: 1; min-width: 0; }
 
 .meetings-body { display: flex; flex: 1; min-height: 0; }
@@ -22,8 +22,8 @@
 .meetings-detail { display: flex; flex: 1; min-width: 0; flex-direction: column; min-height: 0; }
 .meetings-detail-head { display: flex; align-items: flex-start; gap: 8px; padding: 20px 24px 12px; }
 .meetings-detail .meetings-detail-back { display: none; }
-.meetings-detail-title { overflow-wrap: anywhere; font-size: 17px; font-weight: 600; letter-spacing: -.015em; }
-.meetings-title-input { width: 100%; border: 1px solid var(--color-line-strong); border-radius: 6px; background: var(--color-surface); padding: 4px 8px; font: inherit; font-size: 17px; font-weight: 600; color: var(--color-ink); }
+.meetings-detail-title { overflow-wrap: anywhere; font-size: var(--text-heading); font-weight: 600; letter-spacing: -.015em; }
+.meetings-title-input { width: 100%; border: 1px solid var(--color-line-strong); border-radius: 6px; background: var(--color-surface); padding: 4px 8px; font: inherit; font-size: var(--text-heading); font-weight: 600; color: var(--color-ink); }
 .meetings-title-input:focus-visible { outline: var(--focus-ring-width) solid var(--color-accent); outline-offset: 1px; }
 .meetings-meta { margin-top: 2px; font-size: 12px; color: var(--color-muted); overflow-wrap: anywhere; }
 .meetings-facts { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -58,7 +58,7 @@
   .meetings-page[data-detail] .meetings-list { display: none; }
   .meetings-page:not([data-detail]) .meetings-detail { display: none; }
   .meetings-list { flex: 1; border-inline-end: 0; }
-  .meetings-detail .meetings-detail-back { display: grid; margin: -2px 0 0 -8px; }
+  .meetings-detail .meetings-detail-back { display: grid; margin-block: -2px 0; margin-inline: -8px 0; }
   .meetings-page-head, .meetings-detail-head { padding-inline: 16px; }
   .meetings-detail-body { padding-inline: 16px; }
 }
@@ -95,7 +95,7 @@
 .meetings-card-part li strong { margin-inline-end: 6px; font-weight: 600; }
 .meetings-card-excerpt { margin-top: 12px; padding-top: 8px; border-top: 1px solid var(--color-line); font-size: 12px; color: var(--color-muted); display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
 
-.meetings-card[data-compact] { padding: 8px 12px 8px 16px; }
+.meetings-card[data-compact] { padding-block: 8px; padding-inline: 16px 12px; }
 
 /* The channel plan tab. */
 .meetings-plan { display: flex; flex-direction: column; gap: 12px; font-size: 13px; }

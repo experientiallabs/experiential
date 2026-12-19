@@ -22,7 +22,7 @@ details.crew-act-card > summary:focus-visible { outline: 2px solid var(--color-a
 
 .crew-worked > summary { padding: 0; }
 .crew-step-chevron { flex: none; color: var(--color-muted); transition: rotate 160ms cubic-bezier(.22,1,.36,1); }
-details[open] > summary > .crew-step-chevron { rotate: 90deg; }
+details[open] > summary > .crew-step-chevron { rotate: var(--disclosure-turn); }
 .crew-steps { display: flex; flex-direction: column; margin-top: 4px; }
 .crew-worked > .crew-steps { margin-top: 8px; border-top: 1px solid var(--color-line); padding-top: 4px; }
 .crew-step + .crew-step { border-top: 1px solid var(--color-line); }
@@ -32,7 +32,7 @@ details[open] > summary > .crew-step-chevron { rotate: 90deg; }
 .crew-step > summary:focus-visible { outline: 2px solid var(--color-accent); outline-offset: 1px; }
 .crew-step-label { flex: none; max-width: 60%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .crew-step-target { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-family: var(--font-mono); font-size: 12px; color: var(--color-muted); }
-.crew-step-body { display: flex; flex-direction: column; gap: 8px; padding: 4px 0 12px 20px; }
+.crew-step-body { display: flex; flex-direction: column; gap: 8px; padding-block: 4px 12px; padding-inline: 20px 0; }
 .crew-step-detail > span { display: block; margin-bottom: 4px; font-size: 12px; font-weight: 500; color: var(--color-muted); }
 .crew-step-detail code { font-family: var(--font-mono); font-size: 12px; }
 .crew-step-detail pre, .crew-now-output pre { max-height: 224px; overflow: auto; margin: 0; border-radius: 6px; background: var(--color-surface); padding: 8px 12px; white-space: pre-wrap; word-break: break-all; font-family: var(--font-mono); font-size: 12px; line-height: 1.5; color: var(--color-ink-soft); }

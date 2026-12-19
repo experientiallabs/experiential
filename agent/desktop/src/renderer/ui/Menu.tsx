@@ -1,9 +1,9 @@
 import { useEffect, useRef, useState, type KeyboardEvent, type MouseEvent, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { Check, ChevronRight } from "lucide-react";
-import { floatingHost, rectOf, useFloatingPosition, type Align, type Anchor, type Side } from "./position.js";
+import { floatingHost, inlineSign, rectOf, useFloatingPosition, type Align, type Anchor, type Side } from "./position.js";
 
-/** One row of a menu. Items run, headings label a section, separators split groups, `submenu` flies out to the right. */
+/** One row of a menu. Items run, headings label a section, separators split groups, `submenu` flies out toward the inline end (right, or left in a right-to-left window). */
 export interface MenuItem {
   kind?: "item"; id: string; label: string; hint?: string; icon?: ReactNode; shortcut?: string;
   danger?: boolean; disabled?: boolean; checked?: boolean; run?(): void; submenu?: MenuEntry[];
@@ -33,7 +33,8 @@ export function typeAheadIndex(labels: readonly string[], text: string, current:
 
 /**
  * A floating menu in a portal (never clipped by a scroll container). Arrow keys, Home/End and type-ahead
- * move; Enter or Space picks; ArrowRight opens a submenu and ArrowLeft closes it; Escape and Tab close
+ * move; Enter or Space picks; the inline-end arrow (ArrowRight, ArrowLeft in RTL) opens a submenu and the other
+ * closes it; Escape and Tab close
  * and hand focus back to the opener. Clicking outside closes.
  */
 export function Menu({ entries, anchor, label, close, side = "below", align = "start", parentClose }: {
@@ -85,13 +86,15 @@ export function Menu({ entries, anchor, label, close, side = "below", align = "s
     const index = all.indexOf(document.activeElement as HTMLButtonElement);
     const move = (next: number) => { all[(next + all.length) % all.length]?.focus(); event.preventDefault(); };
     const current = entries.find((entry) => isItem(entry) && entry.id === all[index]?.dataset.id);
-    switch (event.key) {
+    const forward = inlineSign(event.currentTarget) === 1 ? "ArrowRight" : "ArrowLeft";
+    const key = event.key === "ArrowRight" || event.key === "ArrowLeft" ? (event.key === forward ? "inline-end" : "inline-start") : event.key;
+    switch (key) {
       case "ArrowDown": move(index + 1); break;
       case "ArrowUp": move(index - 1); break;
       case "Home": move(0); break;
       case "End": move(all.length - 1); break;
-      case "ArrowRight": if (current && isItem(current) && current.submenu && all[index]) { event.preventDefault(); openSub(current, all[index]); } break;
-      case "ArrowLeft": if (parentClose) { event.preventDefault(); event.stopPropagation(); close(); } break;
+      case "inline-end": if (current && isItem(current) && current.submenu && all[index]) { event.preventDefault(); openSub(current, all[index]); } break;
+      case "inline-start": if (parentClose) { event.preventDefault(); event.stopPropagation(); close(); } break;
       case "Escape": case "Tab": event.preventDefault(); event.stopPropagation(); close(); break;
       default:
         if (event.key.length !== 1 || !/\S/.test(event.key) || event.metaKey || event.ctrlKey) return;
