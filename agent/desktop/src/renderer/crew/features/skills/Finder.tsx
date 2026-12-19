@@ -11,6 +11,7 @@ import { useSkillDialogs } from "./useSkillDialogs.js";
 import { useDepartments } from "../departments/store.js";
 import { PageShell } from "../../workspace/PageShell.js";
 import { useT } from "../../locales/use-locale.js";
+import { titleOf } from "./SkillName.js";
 
 const remembered = (key: string, fallback: string) => { try { return localStorage.getItem(`exp-code.skill-finder.${key}`) ?? fallback; } catch { return fallback; } };
 const remember = (key: string, value: string) => { try { localStorage.setItem(`exp-code.skill-finder.${key}`, value); } catch { /* a preference only */ } };
@@ -125,7 +126,7 @@ function FinderPage({ start }: { start: string }) {
     const keys = selected.has(row.key) ? [...selected] : [row.key];
     const own = row.section === "own" && !row.readOnly;
     const targets = (snapshot?.folders ?? []).filter((entry) => !entry.readOnly && entry.location !== row.location);
-    setMenu({ anchor: at, label: t("knowledge.actions", { name: row.name }), actions: [
+    setMenu({ anchor: at, label: t("knowledge.actions", { name: titleOf(row) }), actions: [
       { id: "open", label: t("knowledge.skills.menu.open"), run: () => openSkill(row.key) },
       { id: "copy", label: t("knowledge.skills.menu.copy"), run: () => copy("copy", keys) },
       ...(own ? [{ id: "cut", label: t("knowledge.skills.menu.cut"), run: () => copy("move", keys) }, { id: "duplicate", label: t("knowledge.skills.menu.duplicate"), run: () => duplicate(row.key) },

@@ -4,6 +4,7 @@ import { EmptyState } from "../../../ui/index.js";
 import type { Snapshot } from "./api.js";
 import { nextSelection, scopeLabel, type Row, type SortKey } from "./finder-model.js";
 import { SkillSwitch } from "./SkillsTab.js";
+import { SkillName, titleOf } from "./SkillName.js";
 import { t as translate, useT } from "../../locales/use-locale.js";
 
 interface CanvasProps {
@@ -40,7 +41,7 @@ export function FinderCanvas(props: CanvasProps) {
       onChange={(event) => { event.target.value = event.target.value.toLowerCase().replace(/\s/g, "-"); }}
       onKeyDown={(event) => { event.stopPropagation(); if (event.key === "Enter") props.rename(row.key, event.currentTarget.value); if (event.key === "Escape") props.cancelRename(); }}
       onBlur={(event) => props.rename(row.key, event.currentTarget.value)} />
-    : <strong>{row.name}</strong>;
+    : <SkillName item={row} />;
   const common = (row: Row) => ({
     "aria-selected": selected.has(row.key), "data-cut": props.cut.includes(row.key) ? "" : undefined, "data-off": row.on || row.readOnly ? undefined : "",
     onClick: (event: MouseEvent) => click(event, row), onDoubleClick: () => props.open(row.key), onContextMenu: (event: MouseEvent) => contextMenu(event, row),
@@ -56,7 +57,7 @@ export function FinderCanvas(props: CanvasProps) {
       {sections && (index === 0 || rows[index - 1]!.section !== row.section) && <p className="skill-finder-section">{t(row.section === "own" ? "knowledge.skills.canvas.onlyHere" : "knowledge.skills.canvas.fromLibrary")}</p>}
       <div role="row" className="skill-finder-row" {...common(row)}>
         <span role="gridcell" className="skill-finder-name">
-          <button type="button" className="skill-finder-chevron" aria-label={t(expanded.has(row.key) ? "knowledge.skills.canvas.hideFiles" : "knowledge.skills.canvas.showFiles", { name: row.name })} aria-expanded={expanded.has(row.key)}
+          <button type="button" className="skill-finder-chevron" aria-label={t(expanded.has(row.key) ? "knowledge.skills.canvas.hideFiles" : "knowledge.skills.canvas.showFiles", { name: titleOf(row) })} aria-expanded={expanded.has(row.key)}
             onClick={(event) => { event.stopPropagation(); const next = new Set(expanded); if (next.has(row.key)) next.delete(row.key); else next.add(row.key); setExpanded(next); }}>
             <ChevronRight size={12} /></button>
           <span className="min-w-0"><span className="flex items-center gap-1.5">{name(row)}{row.warnings.length > 0 && <TriangleAlert size={12} className="skill-finder-warn" aria-label={t("knowledge.skills.canvas.warnings")} />}
@@ -64,7 +65,7 @@ export function FinderCanvas(props: CanvasProps) {
             <span className="skill-finder-description">{row.description}</span></span>
         </span>
         <span role="gridcell" className="truncate text-muted" title={row.source ?? scopeLabel(row, snapshot)}>{scopeLabel(row, snapshot)}</span>
-        <span role="gridcell">{!row.readOnly && <SkillSwitch on={row.on} label={switchLabel(row.on, row.name, !!row.forLocation)} toggle={(on) => props.toggle(row, on)} />}</span>
+        <span role="gridcell">{!row.readOnly && <SkillSwitch on={row.on} label={switchLabel(row.on, titleOf(row), !!row.forLocation)} toggle={(on) => props.toggle(row, on)} />}</span>
       </div>
       {expanded.has(row.key) && row.files.map((path) => <div key={path} className="skill-finder-file" onClick={(event) => { click(event, row); props.openFile(row, path); }}>
         {isCode(path) ? <FileCode2 size={12} aria-hidden="true" /> : <FileText size={12} aria-hidden="true" />}{path}</div>)}

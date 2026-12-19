@@ -9,6 +9,7 @@ import { inlineSign, Select } from "../../../ui/index.js";
 import { useT } from "../../locales/use-locale.js";
 import type { useSkillDialogs } from "./useSkillDialogs.js";
 import { DepartmentsPicker } from "./FinderDepartments.js";
+import { SkillName, titleOf } from "./SkillName.js";
 
 const WIDTH_KEY = "exp-code.skill-finder.inspector-width";
 const clampWidth = (value: number) => Math.min(640, Math.max(280, Math.round(value)));
@@ -51,11 +52,11 @@ export function FinderInspector({ item, snapshot, file, setFile, close, say, dia
   }
   const targets = snapshot.folders.filter((entry) => !entry.readOnly && entry.location !== item.location);
 
-  return <aside className="skill-finder-inspector" style={{ width }} aria-label={t("knowledge.skills.inspector.details", { name: item.name })}>
+  return <aside className="skill-finder-inspector" style={{ width }} aria-label={t("knowledge.skills.inspector.details", { name: titleOf(item) })}>
     <div className="skill-finder-resize" role="separator" aria-orientation="vertical" aria-label={t("knowledge.skills.inspector.resize")} onPointerDown={resize} />
     <header className="skill-finder-inspector-head">
-      <div className="min-w-0 flex-1"><h2 className="truncate">{item.name}</h2><p className="truncate text-xs text-muted" title={item.source}>{[folder?.label, origin.label].filter((part, index, all) => part && all.indexOf(part) === index).join(" · ")}</p></div>
-      {!item.readOnly && <SkillSwitch on={item.on} label={switchLabel(item.on, item.name, !!item.forLocation)} toggle={(on) => {
+      <div className="min-w-0 flex-1"><h2 className="truncate"><SkillName item={item} /></h2><p className="truncate text-xs text-muted" title={item.source}>{[folder?.label, origin.label].filter((part, index, all) => part && all.indexOf(part) === index).join(" · ")}</p></div>
+      {!item.readOnly && <SkillSwitch on={item.on} label={switchLabel(item.on, titleOf(item), !!item.forLocation)} toggle={(on) => {
         if (on && !item.reviewed && !item.forLocation) return void dialogs.view(item, true);
         void run(skillsApi.setOn(item.key, on, item.forLocation ? { forLocation: item.forLocation } : {}));
       }} />}

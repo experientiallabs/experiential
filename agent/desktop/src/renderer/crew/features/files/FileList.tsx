@@ -1,7 +1,7 @@
 import { useCallback, useRef, useState, type DragEvent, type MouseEvent, type ReactNode } from "react";
 import { ChevronRight, File, Folder, FolderPlus, MoreHorizontal, Upload } from "lucide-react";
 import type { FilesApi, FilesEntry, FilesRootKey } from "../../../../main/crew-features/files-types.js";
-import { Button, EmptyState, IconButton, Menu, rectOf, type Anchor, type MenuEntry } from "../../../ui/index.js";
+import { EmptyState, IconButton, Menu, rectOf, type Anchor, type MenuEntry } from "../../../ui/index.js";
 import { crewFeature } from "../../view.js";
 import { baseName, formatSize, notSharedHint, rowMeta } from "./format.js";
 import { t as translate, useT } from "../../locales/use-locale.js";
@@ -114,8 +114,9 @@ export function TeamList({ files, folders, folder, selected, goFolder, open, rep
         {crumbs.map((part, index) => <span key={index} className="contents"><ChevronRight size={12} aria-hidden="true" />
           <button type="button" onClick={() => goFolder(crumbs.slice(0, index + 1).join("/"))} aria-current={index === crumbs.length - 1 ? "page" : undefined}>{part}</button></span>)}
       </nav>
-      <Button size="sm" aria-label={t("knowledge.files.newFolder")} title={t("knowledge.files.newFolder")} icon={<FolderPlus size={14} />} onClick={() => setMaking(true)}><span className="files-button-label">{t("knowledge.files.newFolder")}</span></Button>
-      <Button size="sm" aria-label={t("knowledge.files.upload")} title={t("knowledge.files.uploadHint")} icon={<Upload size={14} />} onClick={() => run(() => api.upload(folder))}><span className="files-button-label">{t("knowledge.files.upload")}</span></Button>
+      {/* Icon-only at every width, so opening a preview never swaps labels for icons (S12). */}
+      <IconButton size={28} label={t("knowledge.files.newFolder")} title={t("knowledge.files.newFolder")} icon={<FolderPlus size={16} />} onClick={() => setMaking(true)} />
+      <IconButton size={28} label={t("knowledge.files.upload")} title={t("knowledge.files.uploadHint")} icon={<Upload size={16} />} onClick={() => run(() => api.upload(folder))} />
     </div>
     {(status || dropping) && <p className="files-status" role="status">{status ?? t("knowledge.files.dropToUpload")}</p>}
     <div className="files-list-body">

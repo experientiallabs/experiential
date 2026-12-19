@@ -74,19 +74,19 @@ test("Crew skills: a proposed skill stays out of every run until it is reviewed,
     await page.screenshot({ path: testInfo.outputPath("skills-review-dialog.png") });
     await review.getByRole("button", { name: "Enable reviewed skill" }).click();
     await expect(card).toContainText("Applied");
-    await expect(page.getByRole("switch", { name: "Disable weekly-report" })).toBeChecked();
+    await expect(page.getByRole("switch", { name: "Disable Weekly report" })).toBeChecked();
 
     gateway.script([{ text: "I have weekly-report now." }]);
     const after = await send("And now?", "I have weekly-report now.");
     expect(systemOf(after)).toContain("weekly-report");
 
     // Switching it off in the tab takes it out of the next run again.
-    await page.getByRole("switch", { name: "Disable weekly-report" }).click();
-    await expect(page.getByRole("switch", { name: "Enable weekly-report" })).not.toBeChecked();
+    await page.getByRole("switch", { name: "Disable Weekly report" }).click();
+    await expect(page.getByRole("switch", { name: "Enable Weekly report" })).not.toBeChecked();
     gateway.script([{ text: "Back to none." }]);
     expect(systemOf(await send("Once more", "Back to none."))).not.toContain("weekly-report");
-    await page.getByRole("switch", { name: "Enable weekly-report" }).click();
-    await expect(page.getByRole("switch", { name: "Disable weekly-report" })).toBeChecked();
+    await page.getByRole("switch", { name: "Enable Weekly report" }).click();
+    await expect(page.getByRole("switch", { name: "Disable Weekly report" })).toBeChecked();
 
     // The Finder opens at Nova and copies the skill to Orin.
     await page.getByRole("button", { name: "Manage skills", exact: true }).click();
@@ -157,7 +157,7 @@ test("Crew skills: an automatic learning pass drafts a disabled proposal, and a 
     await expect(dialog).toContainText("Run the checks.");
     await page.screenshot({ path: testInfo.outputPath("skills-learned-review.png") });
     await dialog.getByRole("button", { name: "Enable reviewed skill" }).click();
-    await expect(page.getByRole("switch", { name: "Disable release-check" })).toBeChecked();
+    await expect(page.getByRole("switch", { name: "Disable Release check" })).toBeChecked();
     gateway.script([{ text: "Now with the skill." }]);
     await send("Again", "Now with the skill.");
     expect(systemOf(gateway.completions().at(-1)!)).toContain("release-check");

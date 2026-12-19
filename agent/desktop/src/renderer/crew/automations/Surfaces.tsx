@@ -8,7 +8,7 @@ import { Button } from "../../ui/index.js";
 import { useCrewFeatureEvent } from "../view.js";
 import { AutomationsPage } from "./AutomationsPage.js";
 import { GoalList } from "./Goals.js";
-import { problemText, sameChat, statusOf, triggerPhrase } from "./logic.js";
+import { problemText, sameChat, statusOf, localTriggerPhrase } from "./logic.js";
 import { act, api, closePage, openPage, useAutomations, usePage, useToastBridge } from "./store.js";
 import { LinkButton, StatusDot, Switch, ToolRow } from "./ui.js";
 
@@ -29,7 +29,7 @@ export function ProfileTab({ chat, view }: { chat: CrewChat; view: CrewView }) {
         <button type="button" className="min-w-0 flex-1 text-start" onClick={() => openPage({ panel: entry.id, filter: chat })}>
           <span className="block truncate text-[13px] font-medium">{entry.name}</span>
           <span className="block truncate text-meta text-muted">{entry.needs ? t("automations.status.needs") : !entry.enabled ? t("automations.status.paused")
-            : entry.nextAt ? t("automations.surfaces.next", { time: formatInstant(entry.nextAt, snapshot.timeZone, snapshot.now) }) : triggerPhrase(entry, snapshot.timeZone)}</span>
+            : entry.nextAt ? t("automations.surfaces.next", { time: formatInstant(entry.nextAt, snapshot.timeZone, snapshot.now) }) : localTriggerPhrase(entry, snapshot.timeZone, snapshot.now)}</span>
         </button>
         <Switch checked={entry.enabled} label={entry.name} disabled={!!snapshot.problem} onChange={(on) => void act(() => api.setEnabled(entry.id, on)).catch(report)} />
       </div>) : <p className="text-xs text-muted">{t("automations.surfaces.none")}</p>}

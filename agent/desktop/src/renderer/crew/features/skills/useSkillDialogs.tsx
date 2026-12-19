@@ -5,6 +5,7 @@ import { ConfirmDialog } from "../../../ui/index.js";
 import type { ImportOutcome } from "../../../../main/crew-features/skills-importer.js";
 import type { ChangeResult } from "../../../../main/crew-features/skills-service.js";
 import { t } from "../../locales/use-locale.js";
+import { titleOf } from "./SkillName.js";
 
 /**
  * The dialogs a skills view opens, as one hook: view or review a skill, review a bot's proposal,
@@ -38,11 +39,11 @@ export function useSkillDialogs(notice: (text: string) => void) {
   return {
     dialog,
     /** Shows a skill; an unreviewed one asks to be reviewed and enabled, `forLocation` switches a library skill for one bot. */
-    async view(item: Pick<SkillItem, "key" | "name" | "reviewed" | "on" | "readOnly" | "source">, review = false, forLocation?: string) {
+    async view(item: Pick<SkillItem, "key" | "name" | "origin" | "reviewed" | "on" | "readOnly" | "source">, review = false, forLocation?: string) {
       try {
         const { text, warnings } = await skillsApi.read(item.key);
         const enable = review ? async () => { notice((await skillsApi.setOn(item.key, true, { reviewed: true, ...(forLocation ? { forLocation } : {}) })).notice); } : undefined;
-        setDialog(<ReviewDialog key={item.key} name={item.name} source={item.source} warnings={warnings} text={text} enable={enable} close={close} />);
+        setDialog(<ReviewDialog key={item.key} name={titleOf(item)} source={item.source} warnings={warnings} text={text} enable={enable} close={close} />);
       } catch (error) { report(error); }
     },
     async proposal(id: string) {

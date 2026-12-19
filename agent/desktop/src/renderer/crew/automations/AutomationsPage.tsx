@@ -61,8 +61,8 @@ export function AutomationsPage({ view }: { view: CrewView }) {
   }
   const setting = (change: Parameters<typeof api.setSettings>[0]) => void act(() => api.setSettings(change)).catch(report);
 
-  // List and Runs sit in one centered 720px column; the notes line up with it.
-  const column = state.view === "calendar" ? "w-full" : "mx-auto w-full max-w-[calc(720px+3rem)]";
+  // List and Runs sit in one 720px column at the page's content gutter, so the detail panel opening at the end never moves it (N17).
+  const column = state.view === "calendar" ? "w-full" : "w-full max-w-[calc(720px+3rem)]";
   const pageMenu: MenuEntry[] = [
     { id: "health", label: t("automations.page.health"), run: () => setHealth(true) },
     ...(snapshot ? [{ id: "storage", label: t("automations.extras.storage"), run: () => setStorage(true) }] : []),
@@ -99,7 +99,7 @@ export function AutomationsPage({ view }: { view: CrewView }) {
     <div className="relative flex min-h-0 flex-1">
       {!snapshot ? <p className="m-auto text-xs text-muted">{t(loading ? "automations.page.loading" : "automations.page.unavailable")}</p>
         : state.view === "calendar" ? <CalendarView view={view} snapshot={snapshot} entries={entries} filter={state.filter} />
-        : <div className="min-h-0 min-w-0 flex-1 overflow-y-auto px-6 pb-8 pt-4 [scrollbar-gutter:stable]"><div className="mx-auto max-w-[720px]">
+        : <div className="min-h-0 min-w-0 flex-1 overflow-y-auto px-6 pb-8 pt-4 [scrollbar-gutter:stable]"><div className="max-w-[720px]">
           {state.view === "list"
             ? <AutomationList entries={entries} snapshot={snapshot} view={view} grouped={state.grouped} panel={state.panel} readOnly={readOnly} filtered={!!state.query || !!state.filter} hint={setHint} />
             : <RunsView snapshot={snapshot} view={view} runsOf={state.runsOf} query={state.query} status={runStatus} />}

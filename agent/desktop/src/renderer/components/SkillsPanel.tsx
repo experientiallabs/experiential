@@ -16,13 +16,18 @@ const builtins: Record<string, { title: string; description: string }> = {
 const scopeLabels = { chat: "This chat", app: "All chats", builtin: "Built-in" };
 type Item = SkillSummary & { title: string };
 
+/** A skill's display name: a built-in's own title, else its command name in sentence case ("release-notes" is "Release notes"). */
+export function skillTitle(name: string, builtin: boolean): string {
+  return (builtin ? builtins[name]?.title : undefined) ?? name.replace(/-/g, " ").replace(/^./, (letter) => letter.toUpperCase());
+}
+
 export function catalog(skills: SkillSummary[]) {
   const namesByTitle = new Map<string, Set<string>>();
   const copies = new Set<string>();
   const first = new Map<string, Item>();
   const all = skills.map((skill) => {
     const display = skill.scope === "builtin" ? builtins[skill.name] : undefined;
-    const title = display?.title ?? skill.name.replace(/-/g, " ").replace(/^./, (letter) => letter.toUpperCase());
+    const title = skillTitle(skill.name, skill.scope === "builtin");
     const names = namesByTitle.get(title) ?? new Set<string>();
     names.add(skill.name);
     namesByTitle.set(title, names);
