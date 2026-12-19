@@ -67,7 +67,7 @@ export function BrowserTab({ bot, view }: { bot: CrewBot; view: CrewView }) {
       <Switch checked={target.extensions}
         onChange={(event) => void browserApi.setBot(bot.id, { extensions: event.target.checked }).then(reload, (error: Error) => view.report(error.message))} />
     </label>}
-    {!builtIn ? <YourChrome bot={bot} view={view} /> : <BrowserGate bot={bot} target={target} overview={overview} report={view.report}>
+    {!builtIn ? <YourChrome bot={bot} view={view} /> : <BrowserGate bot={bot} target={target} overview={overview} report={view.report} switched>
       {elsewhere ? <EmptyState>{t("browser.tab.elsewhere")}</EmptyState>
         : <LiveView bot={bot} target={target} state={state} mode="panel" native={overview.settings.nativePages} report={view.report} />}
     </BrowserGate>}

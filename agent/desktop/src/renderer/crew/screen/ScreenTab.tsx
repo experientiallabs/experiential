@@ -54,12 +54,12 @@ export function ScreenTab({ bot, report }: { bot: CrewBot; report: (problem: str
   }
   if (!current) return <p className="text-xs text-muted">{problem || t("browser.loading")}</p>;
   const macReady = current.permissions.supported && current.permissions.screen === "granted" && current.permissions.accessibility;
-  // One short state line under the choice, from what this computer reports; warnings carry a dot and a way to fix them.
+  // One short state line under the choice, from what this computer reports; warnings carry a dot. "Off in Settings" is a notice row with one Turn on button.
   const onMac = place === "mac" || place === "auto";
   const turnOn = () => void computerApi.setSettings({ enabled: true }).then(setCurrent, (error: Error) => report(error.message));
   const status = !onMac ? null
     : !current.permissions.supported ? <StatusDot status="waiting">{place === "mac" ? t("browser.screen.tab.notAvailable") : t("browser.screen.tab.sandboxOnly")}</StatusDot>
-    : !current.settings.enabled ? <><StatusDot status="waiting">{t("browser.screen.tab.offInSettings")}</StatusDot><button type="button" className="screen-link" onClick={turnOn}>{t("browser.screen.tab.turnOn")}</button></>
+    : !current.settings.enabled ? <><span className="screen-works-notice">{t("browser.screen.tab.offInSettings")}</span><Button size="sm" onClick={turnOn}>{t("browser.screen.tab.turnOn")}</Button></>
     : !macReady ? <StatusDot status="waiting">{t("browser.screen.tab.needsPermission")}</StatusDot>
     : place === "mac" ? <StatusDot status="on">{t("browser.screen.tab.ready")}</StatusDot> : null;
   const shellOn = extensionOf<ComputerExtension>(bot, COMPUTER)?.shell !== false;
