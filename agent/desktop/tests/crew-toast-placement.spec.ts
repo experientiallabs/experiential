@@ -101,3 +101,51 @@ test("Crew toasts: beside a side pane in either direction, with the sidebars sho
     }
   });
 });
+
+test("Crew toasts: at the 780px minimum, with the conversations hidden and the workspace open beside a 280px pane, toasts stay off both", async () => {
+  await withCrew(async (page, gateway, app) => {
+    await app.evaluate(({ BrowserWindow }) => { const [window] = BrowserWindow.getAllWindows(); window!.setMinimumSize(780, 600); window!.setSize(780, 800); });
+    const folder = join(tmpdir(), `toast-narrow-${process.pid}-${Date.now()}`);
+    await mkdir(folder, { recursive: true });
+    const sarif = JSON.parse(await readFile(resolve("../examples/cyber-pr/sarif-input.json"), "utf8"));
+    const quiet = join(folder, "quiet.json");
+    await writeFile(quiet, JSON.stringify({ ...sarif, changes: [{ path: "atlas/key.txt", start: 1, end: 2 }] }));
+    gateway.script([{ text: "Here is a reply." }]);
+    await say(page, "Say something.");
+    await expect(page.getByText("Here is a reply.")).toBeVisible({ timeout: 30_000 });
+    await idle(page);
+    // The pane at its narrowest.
+    await page.evaluate(() => localStorage.setItem("crew-side-pane-width:report-review", "1"));
+    for (const [words, dir] of [[en, "ltr"], [fa as unknown as typeof en, "rtl"]] as const) {
+      if (dir === "rtl") {
+        await page.evaluate(() => window.desktop.crew.invoke("shell", "change", { language: "fa" }));
+        await expect.poll(() => page.evaluate(() => document.documentElement.dir)).toBe("rtl");
+      }
+      await openReview(page, app, quiet, words);
+      if (await page.getByRole("button", { name: "Hide conversations" }).count()) await page.getByRole("button", { name: "Hide conversations" }).click();
+      if (await page.getByRole("button", { name: "Show workspace" }).count()) await page.getByRole("button", { name: "Show workspace" }).click();
+      await unrelatedToast(page, words);
+      const viewport = await page.evaluate(() => window.innerWidth);
+      const pane = (await page.locator("aside[data-pane='report-review']").boundingBox())!;
+      const workspace = (await page.locator("#workspace-panel").boundingBox())!;
+      const column = (await page.locator(".crew-chat-column").boundingBox())!;
+      // The geometry this case is about: a minimum window, a 280px pane and workspace, a chat column too narrow for a full toast.
+      expect(viewport).toBeLessThanOrEqual(780);
+      expect(Math.round(pane.width)).toBe(280);
+      expect(Math.round(workspace.width)).toBeGreaterThanOrEqual(280);
+      expect(column.width).toBeLessThan(232);
+      for (const toast of await page.locator(".ui-toast").all()) {
+        const box = (await toast.boundingBox())!;
+        expect(box.width, dir).toBeGreaterThanOrEqual(120);
+        expect(box.x, dir).toBeGreaterThanOrEqual(0);
+        expect(box.x + box.width, dir).toBeLessThanOrEqual(viewport);
+        expect(overlaps(box, pane), `${dir} pane`).toBe(false);
+        expect(overlaps(box, workspace), `${dir} workspace`).toBe(false);
+      }
+      await expect(page.locator(".report-review").getByRole("heading", { level: 2 })).toBeInViewport({ ratio: 1 });
+      if (shotDir) { await mkdir(shotDir, { recursive: true }); await page.screenshot({ path: `${shotDir}/toast-780-${dir}.png` }); }
+      await page.locator("aside[data-pane='report-review'] header").getByRole("button").last().click();
+      await page.getByRole("button", { name: "Show conversations" }).click();
+    }
+  });
+});
