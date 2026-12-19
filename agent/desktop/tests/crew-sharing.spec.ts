@@ -332,7 +332,7 @@ test("Crew sharing: a bot asks for an app in chat, exports itself as a card, and
     await newFromMenu(page, "New bot");
     const editor = page.getByRole("dialog", { name: "New bot" });
     await editor.getByRole("button", { name: /^Start from/ }).click();
-    await page.getByRole("menuitemcheckbox", { name: /^Quinn \(Analyst\)/ }).click();
+    await page.getByRole("menuitemcheckbox", { name: /^Quinn\b/ }).click();
     await expect(editor.getByRole("textbox", { name: "Name" })).toHaveValue("Quinn");
     await shots(page, testInfo, "share-starting-role");
     await editor.getByRole("button", { name: "Create bot" }).click();
