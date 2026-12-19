@@ -19,6 +19,7 @@ import { WorkspacePanel } from "./components/WorkspacePanel.js";
 import { useBackdropClose } from "./components/dialog-backdrop.js";
 import { SettingsHost } from "./components/SettingsDialog.js";
 import { QueueList } from "./crew/composer/pieces.js";
+import { IconButton } from "./ui/index.js";
 import { t } from "./crew/locales/use-locale.js";
 import { enterIntent } from "./steering.js";
 import { useHomeFacts } from "./home-facts.js";
@@ -345,14 +346,14 @@ export function App() {
     <DesktopLayout navigation={sidebarContent} heading={heading} notices={notices} workspace={workspacePanel}>
       {!showChat ? <WelcomeScreen checking={checking} signingIn={signingIn} problem={state.problem} signIn={() => void signIn()} cancel={() => void window.desktop.cancelLogin()} retry={() => { setChecking(true); void refresh(true).catch((failure: Error) => setError(failure.message)); }} /> : <>
           <div ref={scrolling} className="min-h-0 flex-1 overflow-y-auto px-7" onScroll={() => { const node = scrolling.current; if (node) follows.current = node.scrollHeight - node.scrollTop - node.clientHeight < 100; }}>
-            <div className={turns.length ? "mx-auto max-w-[760px] space-y-10 py-8" : "mx-auto flex min-h-full max-w-[760px] flex-col justify-center py-8"}>
-              {!turns.length ? <div className="mx-auto w-full max-w-[610px] pb-8" data-testid="home" aria-busy={homeFacts === undefined}>
-                <BrandMark className="mb-6 h-11 w-11" />
+            <div className={turns.length ? "mx-auto max-w-[760px] space-y-10 py-8" : "mx-auto flex min-h-full max-w-[760px] flex-col justify-end py-8"}>
+              {!turns.length ? <div className="w-full pb-6" data-testid="home" aria-busy={homeFacts === undefined}>
+                <BrandMark className="mb-4 h-8 w-8" />
                 {/* Held invisible for the moment the facts take, so the words do not change under the reader. */}
                 <div className={homeFacts === undefined ? "invisible" : "home-reveal"}>
-                  <h1 className="text-[30px] font-medium leading-[1.15] tracking-[-0.035em]">{home.headline}</h1>
-                  {home.subline && <p className="mb-8 mt-3 truncate text-[15px] leading-7 text-muted" title={home.subline}>{home.subline}</p>}
-                  {state.connected && <ChatStarters starters={home.starters} onPick={pickStarter} />}
+                  <h1 className="text-title font-semibold tracking-[-0.02em]">{home.headline}</h1>
+                  {home.subline && <p className="mt-1 truncate text-body text-muted" title={home.subline}>{home.subline}</p>}
+                  {state.connected && <div className="mt-6"><ChatStarters starters={home.starters} onPick={pickStarter} /></div>}
                 </div>
               </div> : turns.map((turn) => <TurnView key={turn.id} turn={turn} running={activeRun?.runId === turn.id} awaitingApproval={!!chatReview && activeRun?.runId === turn.id} answer={updatePrompt}
                 modelName={modelNamer(state.models)} />)}
@@ -370,9 +371,8 @@ export function App() {
               onStop={() => { if (selectedId) void window.desktop.stop(selectedId).catch((failure: Error) => setError(failure.message)); }}
               sendDisabled={!prompt.trim() || !state.connected || !model || (!!activeRun && !working) || busy || signingIn}
               placeholder={running ? t("chatui.composer.workingSteer", { name: "exp-code" }) : working ? t("chatui.composer.workingQueue", { name: "exp-code" }) : inProject ? "Ask exp-code to work in this folder..." : "Message exp-code..."}
-              runningAction={<button aria-label={t("chatui.composer.steerHint")} title={t("chatui.composer.sendsSteer")} type="button" disabled={!prompt.trim()}
-                className="grid h-9 w-9 shrink-0 place-items-center rounded-full bg-accent text-on-accent transition-opacity hover:opacity-85 disabled:cursor-default disabled:opacity-25" onClick={submit}>
-                <ArrowUp aria-hidden size={18} strokeWidth={2.2} /></button>}
+              runningAction={<IconButton size={32} className="composer-send" label={t("chatui.composer.steerHint")} title={t("chatui.composer.sendsSteer")} disabled={!prompt.trim()} onClick={submit}
+                icon={<ArrowUp aria-hidden size={16} strokeWidth={2.2} />} />}
               above={<>
                 {selectedId && queued.length > 0 && <div className="mb-2"><QueueList queue={{ items: queued.map((item) => ({ ...item, attachments: [] })), paused: queued.some((item) => item.reason === "stopped") }} running={running}
                   edit={(id) => { const item = queued.find((entry) => entry.id === id); if (!item) return;
