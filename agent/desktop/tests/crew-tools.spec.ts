@@ -164,10 +164,10 @@ test("Crew tools: per-bot groups, an excluded app tool and the tool-call limit s
     expect(gateway.completions().length - before).toBeLessThanOrEqual(11);
     await expect(page.getByText("never", { exact: true })).toHaveCount(0);
 
-    // Settings: Show tool calls.
+    // Settings: one Show tool steps switch, on the Chat page.
     await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0]!.webContents.send("desktop:event", { type: "open-settings" }));
-    await page.getByRole("dialog", { name: "Settings" }).getByRole("tab", { name: "Computer and browser" }).click();
-    await expect(page.getByRole("switch", { name: "Show tool calls" })).not.toBeChecked();
+    await page.getByRole("dialog", { name: "Settings" }).getByRole("tab", { name: "Chat", exact: true }).click();
+    await expect(page.getByRole("switch", { name: "Show tool steps" })).toBeChecked();
     await shots(app, page, "tool-calls-setting");
     expect(errors).toEqual([]);
   } finally {

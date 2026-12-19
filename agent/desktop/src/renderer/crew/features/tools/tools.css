@@ -29,5 +29,3 @@ input.tools-number { width: 72px; flex: none; text-align: end; font-variant-nume
 .tools-app-tools label span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 @media (prefers-reduced-motion: reduce) { .tools-disclosure > summary svg { transition: none; } }
 
-/* Settings: Show tool calls. Off hides each bot's list of steps unless one failed; errors always show. */
-:root[data-crew-tool-calls="hidden"] .crew-message-body > details.crew-activity:not(:has(.text-danger)) { display: none; }

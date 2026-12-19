@@ -17,7 +17,7 @@ import { DiagnosticsSettings } from "./settings-diagnostics.js";
 import { NotificationSettings } from "./settings-notifications.js";
 import { SecretsSettings } from "./settings-secrets.js";
 import { SpendingSettings } from "./settings-spending.js";
-import { LanguageSettings, SystemSettings } from "./settings-system.js";
+import { LanguageSettings, PauseSettings, SystemSettings } from "./settings-system.js";
 
 /** An entry whose label is read when drawn, so it follows the window's language. */
 function labeled<E extends { label: string }>(key: string, entry: Omit<E, "label">): E {
@@ -28,13 +28,14 @@ overlays.register({ id: "shell-bridge", order: 0, render: (view) => <ShellBridge
 overlays.register({ id: "shell-links", order: 0, render: (view) => <ShellLinks view={view} /> });
 overlays.register({ id: "shell-onboarding", order: 1, render: (view) => <Onboarding view={view} /> });
 
-settingsSections.register(labeled<SettingsSectionEntry>("section.notifications", { id: "notifications", rows: () => (["notifications.enabled","notifications.sound","notifications.test","notifications.done","notifications.needsYou","notifications.failed","notifications.spend","notifications.perChat","notifications.recent"] as const).map((key) => t(key)), order: 10, render: (view) => <NotificationSettings view={view} /> }));
+settingsSections.register(labeled<SettingsSectionEntry>("section.notifications", { id: "notifications", rows: () => (["notifications.enabled","notifications.sound","notifications.test","notifications.done","notifications.needsYou","notifications.failed","notifications.spend","notifications.perChat"] as const).map((key) => t(key)), order: 10, render: (view) => <NotificationSettings view={view} /> }));
 settingsSections.register(labeled<SettingsSectionEntry>("section.spending", { id: "spending", rows: () => (["spend.appCap","spend.byBot","spend.runs","spend.export"] as const).map((key) => t(key)), order: 11, render: (view) => <SpendingSettings view={view} /> }));
 settingsSections.register(labeled<SettingsSectionEntry>("section.secrets", { id: "secrets", rows: () => (["secrets.title","secrets.import","secrets.add","logins.title","logins.add"] as const).map((key) => t(key)), order: 12, render: (view) => <SecretsSettings view={view} /> }));
 // S-073: a bot's request_login card, saving into the login vault.
 messageRenderers.register(toolRenderer({ id: "shell-request-login", tool: "request_login",
   render: ({ tool, running, view }) => <LoginRequestCard tool={tool} running={running} conversationId={view.conversationId} botName={view.bot?.name ?? view.channel?.name ?? ""} /> }));
-settingsSections.register(labeled<SettingsSectionEntry>("section.system", { id: "system", rows: () => (["system.openAtLogin","system.tray","system.closeToTray","system.keepAwake","system.onBattery","system.pauseAll","system.name"] as const).map((key) => t(key)), order: 13, render: () => <SystemSettings /> }));
+settingsSections.register(labeled<SettingsSectionEntry>("section.system", { id: "system", rows: () => (["system.openAtLogin","system.tray","system.closeToTray","system.keepAwake","system.onBattery","system.name"] as const).map((key) => t(key)), order: 13, render: () => <SystemSettings /> }));
+settingsSections.register(labeled<SettingsSectionEntry>("system.bots", { id: "pause", rows: () => [t("system.pauseAll")], order: 15, render: () => <PauseSettings /> }));
 settingsSections.register(labeled<SettingsSectionEntry>("section.language", { id: "language", rows: () => (["language.title"] as const).map((key) => t(key)), order: 14, render: () => <LanguageSettings /> }));
 settingsSections.register(labeled<SettingsSectionEntry>("section.diagnostics", { id: "diagnostics", advanced: true, rows: () => (["diagnostics.report","diagnostics.data","diagnostics.log","diagnostics.version"] as const).map((key) => t(key)), order: 90, render: () => <DiagnosticsSettings /> }));
 

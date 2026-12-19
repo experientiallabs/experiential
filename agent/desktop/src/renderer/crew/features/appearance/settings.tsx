@@ -98,7 +98,6 @@ export function AppearanceSettings() {
         ]} />
       </SettingsRow>
       <SwitchSetting title={t("appearance.chat.botColor")} description={t("appearance.chat.botColorHint")} checked={prefs.botColorBubbles} onChange={(botColorBubbles) => change({ botColorBubbles })} />
-      <SwitchSetting title={t("appearance.chat.showSteps")} description={t("appearance.chat.showStepsHint")} checked={prefs.showSteps} onChange={(showSteps) => change({ showSteps })} />
     </SettingsSection>
     <SettingsSection title={t("appearance.frame.group")}>
       <SettingsRow title={t("appearance.frame.title")} description={t(mac ? "appearance.frame.hintMac" : "appearance.frame.hint")}>

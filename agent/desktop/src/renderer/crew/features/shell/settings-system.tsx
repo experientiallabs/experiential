@@ -6,7 +6,7 @@ import { useT } from "../../locales/use-locale.js";
 import { problemOf, shell, useShellStatus } from "./api.js";
 import { Select, SwitchRow } from "./controls.js";
 
-/** Startup, the menu bar item, keep-awake, pausing every bot and the person's name. */
+/** The person's name, startup, the menu bar item and keep-awake. */
 export function SystemSettings() {
   const t = useT();
   const { status } = useShellStatus();
@@ -37,7 +37,18 @@ export function SystemSettings() {
       <SwitchRow title={t("system.keepAwake")} description={status.keepingAwake ? t("system.keepingAwake") : t("system.keepAwakeHint")} checked={power.keepAwake} onChange={(keepAwake) => change({ power: { ...power, keepAwake } })} />
       <SwitchRow title={t("system.onBattery")} checked={power.onBattery} disabled={!power.keepAwake} onChange={(onBattery) => change({ power: { ...power, onBattery } })} />
     </SettingsGroup>
-    <SettingsGroup title={t("system.bots")}>
+  </>;
+}
+
+/** Pause every bot: one switch on the Chat page, beside the other rules for how bots work. */
+export function PauseSettings() {
+  const t = useT();
+  const { status } = useShellStatus();
+  const [problem, setProblem] = useState("");
+  if (!status) return null;
+  return <>
+    {problem && <p role="alert" className="connector-problem">{problem}</p>}
+    <SettingsGroup>
       <SwitchRow title={t("system.pauseAll")} description={t("system.pauseAllHint")} checked={status.settings.pausedAll} onChange={(paused) => void shell.setPausedAll(paused).catch((error) => setProblem(problemOf(error)))} />
     </SettingsGroup>
   </>;
