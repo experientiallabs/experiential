@@ -54,6 +54,8 @@ export function useDepartments(): Snapshot { return useSyncExternalStore(subscri
 export const current = () => snapshot;
 export const openDialog = (dialog: DepartmentDialog | null) => set({ dialog });
 export const setMap = (map: boolean) => set({ map });
+/** Opens the team map over the window (the palette and a bot-group menu call this). */
+export const openTeamMap = () => setMap(true);
 export const setProblem = (problem: string | null) => set({ problem });
 
 /** Runs a host action and reports its failure in the window's error strip. */

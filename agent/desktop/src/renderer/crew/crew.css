@@ -228,10 +228,6 @@
 .crew-map-box:focus-within { border-color: var(--color-line-focus); }
 .crew-map-box textarea { flex: 1; min-height: 24px; max-height: 120px; padding: 4px 0; resize: none; background: transparent; font: inherit; font-size: 13px; line-height: 1.5; color: var(--color-ink); outline: none; field-sizing: content; }
 .crew-map-box textarea::placeholder { color: var(--color-muted); }
-/* The send button: the shared 32px square IconButton with the accent fill. */
-.crew-map-send.ui-icon-button { background: var(--color-accent); color: var(--color-on-accent); }
-.crew-map-send.ui-icon-button:hover:not(:disabled) { background: var(--color-accent); color: var(--color-on-accent); filter: brightness(.94); }
-.crew-map-send.ui-icon-button:disabled { opacity: .4; cursor: default; }
 .crew-map-summary { position: absolute; left: 16px; bottom: calc(100% + 6px); pointer-events: none; font-size: 12px; color: var(--color-muted); }
 .crew-map-mentions { position: absolute; bottom: calc(100% + 8px); inset-inline-start: 0; width: 280px; max-height: 320px; overflow: auto; scrollbar-width: thin; scrollbar-color: var(--color-line-focus) transparent; padding: 4px; border: 1px solid var(--color-line); border-radius: 10px; background: var(--color-surface); box-shadow: var(--shadow-popover); }
 .crew-map-mentions button { display: flex; align-items: center; gap: 8px; width: 100%; padding: 6px 8px; border-radius: 6px; text-align: start; }

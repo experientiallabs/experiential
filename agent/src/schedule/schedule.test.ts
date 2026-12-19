@@ -1,0 +1,55 @@
+/**
+ * The shared schedule arithmetic as crons use it: five-field cron expressions in a time zone,
+ * across daylight saving changes. (The desktop's automations keep their own tests of the other
+ * schedule kinds, desktop/src/main/crew/automations/schedule.test.ts.)
+ */
+
+import { describe, expect, it } from "vitest";
+import { nextOccurrence, occurrences, wallClock } from "./schedule.js";
+
+const NY = "America/New_York";
+const BERLIN = "Europe/Berlin";
+const at = (iso: string) => Date.parse(iso);
+const cron = (expression: string) => ({ kind: "cron" as const, expression });
+const local = (epoch: number, zone: string) => {
+  const wall = wallClock(epoch, zone);
+  return `${wall.year}-${String(wall.month).padStart(2, "0")}-${String(wall.day).padStart(2, "0")} ${String(wall.hour).padStart(2, "0")}:${String(wall.minute).padStart(2, "0")}`;
+};
+
+describe("cron occurrences across clock changes", () => {
+  it("runs a time the spring-forward change skips once, moved forward by the gap", () => {
+    // New York skips 02:00-02:59 on 2026-03-08.
+    const runs = occurrences(cron("30 2 * * *"), NY, at("2026-03-07T00:00:00Z"), at("2026-03-10T00:00:00Z"));
+    expect(runs.map((run) => local(run, NY))).toEqual(["2026-03-07 02:30", "2026-03-08 03:30", "2026-03-09 02:30"]);
+  });
+
+  it("runs a time the fall-back change repeats once, at its first instance", () => {
+    // New York repeats 01:00-01:59 on 2026-11-01 (first in EDT, UTC-4).
+    const runs = occurrences(cron("30 1 * * *"), NY, at("2026-10-31T12:00:00Z"), at("2026-11-02T12:00:00Z"));
+    expect(runs).toEqual([at("2026-11-01T05:30:00Z"), at("2026-11-02T06:30:00Z")]);
+  });
+
+  it("never runs twice at one instant when two skipped times land on it", () => {
+    const runs = occurrences(cron("*/30 * * * *"), NY, at("2026-03-08T05:00:00Z"), at("2026-03-08T09:00:00Z"));
+    expect(new Set(runs).size).toBe(runs.length);
+    expect(runs.map((run) => local(run, NY))).toEqual(["2026-03-08 00:30", "2026-03-08 01:00", "2026-03-08 01:30", "2026-03-08 03:00", "2026-03-08 03:30", "2026-03-08 04:00", "2026-03-08 04:30", "2026-03-08 05:00"]);
+  });
+
+  it("keeps a weekday 9:00 at 9:00 local through a change, in each zone", () => {
+    const ny = occurrences(cron("0 9 * * 1-5"), NY, at("2026-03-06T00:00:00Z"), at("2026-03-11T00:00:00Z"));
+    expect(ny.map((run) => local(run, NY))).toEqual(["2026-03-06 09:00", "2026-03-09 09:00", "2026-03-10 09:00"]);
+    // Berlin changes on 2026-03-29.
+    const berlin = occurrences(cron("0 9 * * *"), BERLIN, at("2026-03-28T00:00:00Z"), at("2026-03-31T00:00:00Z"));
+    expect(berlin).toEqual([at("2026-03-28T08:00:00Z"), at("2026-03-29T07:00:00Z"), at("2026-03-30T07:00:00Z")]);
+  });
+
+  it("follows standard cron when both day fields are set: either matches", () => {
+    // The 13th, or any Friday.
+    const runs = occurrences(cron("0 12 13 * 5"), "UTC", at("2026-02-01T00:00:00Z"), at("2026-02-28T23:59:00Z"));
+    expect(runs.map((run) => new Date(run).getUTCDate())).toEqual([6, 13, 20, 27]);
+  });
+
+  it("finds the next run of a rare schedule", () => {
+    expect(nextOccurrence(cron("0 0 29 2 *"), "UTC", at("2026-03-01T00:00:00Z"))).toBe(at("2028-02-29T00:00:00Z"));
+  });
+});

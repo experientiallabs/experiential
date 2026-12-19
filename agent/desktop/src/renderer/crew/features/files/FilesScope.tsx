@@ -4,6 +4,7 @@ import type { FilesApi } from "../../../../main/crew-features/files-types.js";
 import { useT } from "../../locales/use-locale.js";
 import { useDepartments } from "../departments/store.js";
 import { crewFeature } from "../../view.js";
+import { Select } from "../../../ui/index.js";
 
 const api = crewFeature<FilesApi>("files");
 
@@ -42,9 +43,7 @@ export function useFilesScope(folder: string, goFolder: (folder: string) => void
 export function FilesScope({ scope }: { scope: FilesScopeState }) {
   const t = useT();
   if (!scope.options.length) return null;
-  return <select className="files-scope" aria-label={t("depts.files.scope")} value={scope.departmentId ?? ""} disabled={scope.busy}
-    onChange={(event) => scope.choose(event.target.value || null)}>
-    <option value="">{t("depts.files.scopeAll")}</option>
-    {scope.options.map((option) => <option key={option.id} value={option.id}>{option.name}</option>)}
-  </select>;
+  return <Select className="files-scope" label={t("depts.files.scope")} value={scope.departmentId ?? ""} disabled={scope.busy}
+    onChange={(value) => scope.choose(value || null)}
+    options={[{ value: "", label: t("depts.files.scopeAll") }, ...scope.options.map((option) => ({ value: option.id, label: option.name }))]} />;
 }

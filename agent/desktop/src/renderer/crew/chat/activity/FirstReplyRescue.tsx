@@ -6,6 +6,7 @@ import { crewFeature } from "../../view.js";
 import { promptOf } from "../message-model.js";
 import { rescueLine } from "./rescue.js";
 import { useT } from "../../locales/use-locale.js";
+import { Button } from "../../../ui/index.js";
 
 const chatApi = crewFeature<ChatApi>("chat");
 
@@ -32,8 +33,8 @@ export function FirstReplyRescue({ turn, chat, botName, models, keepWaiting, rep
   return <div className="crew-rescue" role="status">
     <p className="crew-rescue-line">{rescueLine(botName, prompt.model ? modelName(prompt.model) : t("chatui.rescue.theModel"))}</p>
     <div className="crew-end-actions">
-      <button type="button" className="crew-end-button" aria-expanded={picking} disabled={switching} onClick={() => setPicking(!picking)}>{t("chatui.rescue.switch")}</button>
-      <button type="button" className="crew-end-button" disabled={switching} onClick={keepWaiting}>{t("chatui.rescue.keepWaiting")}</button>
+      <Button size="sm" aria-expanded={picking} disabled={switching} onClick={() => setPicking(!picking)}>{t("chatui.rescue.switch")}</Button>
+      <Button size="sm" disabled={switching} onClick={keepWaiting}>{t("chatui.rescue.keepWaiting")}</Button>
     </div>
     {picking && (others.length === 0
       ? <p className="crew-end-note">{t("chatui.rescue.noModels")}</p>

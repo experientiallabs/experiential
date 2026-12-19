@@ -6,6 +6,7 @@
  */
 
 import type { Edit, FilePatch } from "./pi-patches.js";
+import { TAB_INTERACTIVE_EDITS } from "./pi-tab-patches.js";
 
 /** The process-wide key exp-code's own key bindings are listed under for `/hotkeys` (hotkeys.ts). */
 export const HOTKEYS_KEY = 'Symbol.for("exp-code.hotkeys")';
@@ -141,7 +142,9 @@ export const INTERACTIVE_UX_EDITS: Edit[] = [
   {
     find: "| \\`!!\\` | Run bash command (excluded from context) |\n`;",
     replace: `| \\\`!!\\\` | Run bash command (excluded from context) |\n\${[...(process[${HOTKEYS_KEY}]?.values() ?? [])].map((row) => \`| \\\`\${row.key}\\\` | \${row.action} |\\n\`).join("")}\`;`
-  }
+  },
+  // Tabs: the main loop no longer waits for a run in a tab that went to the background.
+  ...TAB_INTERACTIVE_EDITS
 ];
 
 /** Edits to pi-coding-agent's core/agent-session.js. */

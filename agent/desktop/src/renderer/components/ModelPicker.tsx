@@ -2,6 +2,9 @@ import { createContext, useContext, useEffect, useId, useRef, useState, type Key
 import { Check, ChevronDown, Layers, Search, Tag } from "lucide-react";
 import { NANO_PER_USD, type TokenPrices } from "../../../../src/gateway/token-prices.js";
 import type { DesktopModel, PromotionStatus } from "../../shared.js";
+import { modelLabel, pickerGroups } from "./model-groups.js";
+
+export { modelLabel };
 
 const tokens = new Intl.NumberFormat("en", { notation: "compact", maximumFractionDigits: 1 });
 const cents = new Intl.NumberFormat("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2, useGrouping: false });
@@ -40,12 +43,6 @@ function ModelDetails({ model, id }: { model: DesktopModel; id: string }) {
 }
 
 const DEFAULT_ROLES: Record<string, string> = { "experiential-small": "Small default", "experiential-medium": "Medium default", "experiential-large": "Large default" };
-
-/** The name a person recognizes: an alias shows the model it serves now, never only its internal name. */
-export function modelLabel(model: DesktopModel): string {
-  if (model.resolvesTo) return model.resolvesTo.name ?? model.resolvesTo.id;
-  return model.name ?? model.id;
-}
 
 /** A short note that the row is an alias, e.g. "Large default" for experiential-large. */
 function aliasNote(model: DesktopModel): string | undefined {
@@ -88,16 +85,8 @@ export function ModelPicker({ models, promotionStatus, value, onChange, disabled
   }, [visible]);
 
   const rows = visible ? models : [];
-  const words = query.trim().toLowerCase().split(/\s+/).filter(Boolean);
-  const matches = rows.filter((model) => {
-    if (promotionalOnly && !model.promotion) return false;
-    const text = `${model.id} ${modelLabel(model)} ${model.resolvesTo?.id ?? ""} ${model.promotion ? "promotional " + model.promotion : ""}`.toLowerCase();
-    return words.every((word) => text.includes(word));
-  });
-  const promoted = matches.filter((model) => model.promotion);
-  const other = matches.filter((model) => !model.promotion);
-  const groups = [{ label: "Promotional", rows: promoted, start: 0 }, { label: "Models", rows: other, start: promoted.length }];
-  const ordered = [...promoted, ...other];
+  const { groups, ordered } = pickerGroups(rows, value, query, promotionalOnly);
+  const matches = ordered;
   const selected = models.find((model) => model.id === value);
   const index = ordered.length ? Math.max(0, ordered.findIndex((row) => row.id === highlightedId)) : -1;
   function close() { setOpen(false); trigger.current?.focus(); }
@@ -122,7 +111,8 @@ export function ModelPicker({ models, promotionStatus, value, onChange, disabled
       aria-haspopup="dialog" aria-expanded={visible} disabled={disabled || !models.length} onClick={() => {
         if (visible) { close(); return; }
         setQuery(""); setPromotionalOnly(false);
-        setHighlightedId((models.find((entry) => entry.promotion) ?? models[0])?.id ?? null);
+        // The highlight starts on the model in use, the first row.
+        setHighlightedId((models.find((entry) => entry.id === value) ?? models.find((entry) => entry.promotion) ?? models[0])?.id ?? null);
         setOpen(true);
       }}>
       <Layers size={14} /><span title={selected?.resolvesTo ? `${modelLabel(selected)} (${selected.id})` : value}>{selected ? modelLabel(selected) : value || "No models available"}</span><ChevronDown size={12} />

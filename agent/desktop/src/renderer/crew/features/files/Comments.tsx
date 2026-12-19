@@ -5,6 +5,7 @@ import { crewFeature, useCrewFeatureEvent } from "../../view.js";
 import { formatWhen } from "./format.js";
 import { filesPage } from "./state.js";
 import { useT } from "../../locales/use-locale.js";
+import { Button } from "../../../ui/index.js";
 
 const api = crewFeature<FilesApi>("files");
 
@@ -49,7 +50,7 @@ export function Comments({ root, path, composing, line, closeComposer, target, c
   const resolved = comments.filter((comment) => comment.state === "resolved");
   if (!composing && !comments.length) return null;
   return <section className="files-comments" aria-label={t("knowledge.files.comments")}>
-    <h4>{open.length ? t("knowledge.files.commentsCount", { count: open.length }) : t("knowledge.files.comments")}</h4>
+    <h4>{t("knowledge.files.comments")}</h4>
     {composing && <form className="files-comment-form" onSubmit={(event) => { event.preventDefault(); void add(); }}>
       <span className="files-meta">{line ? t("knowledge.files.line", { line: String(line) }) : t("knowledge.files.wholeFile")}</span>
       <textarea ref={field} aria-label={t("knowledge.files.comment")} placeholder={t("knowledge.files.commentPlaceholder")} rows={3} value={text} maxLength={4000}
@@ -59,8 +60,8 @@ export function Comments({ root, path, composing, line, closeComposer, target, c
           else if (event.key === "Enter" && (event.metaKey || event.ctrlKey)) { event.preventDefault(); void add(); }
         }} />
       {problem && <p role="alert" className="files-problem">{problem}</p>}
-      <div className="files-actions"><button type="button" className="button" onClick={closeComposer}>{t("common.cancel")}</button>
-        <button type="submit" className="button primary" disabled={!text.trim()}>{t("knowledge.files.addComment")}</button></div>
+      <div className="files-actions"><Button size="sm" onClick={closeComposer}>{t("common.cancel")}</Button>
+        <Button type="submit" size="sm" variant="primary" disabled={!text.trim()}>{t("knowledge.files.addComment")}</Button></div>
     </form>}
     {[...open, ...resolved].map((comment) => <article key={comment.id} className="files-comment" data-state={comment.state}>
       <div className="files-meta">{[comment.line ? t("knowledge.files.line", { line: String(comment.line) }) : t("knowledge.files.wholeFile"), formatWhen(comment.createdAt), t(STATE_TEXT[comment.state])].join(" · ")}</div>

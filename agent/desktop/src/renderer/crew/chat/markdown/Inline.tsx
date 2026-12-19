@@ -7,6 +7,7 @@ import { webApi } from "./api.js";
 import { ImageLightbox, type LightboxImage } from "./ImageLightbox.js";
 import { githubRefOf, resolveSettingsSection, settingsLinkSection, summarizeLink } from "./text.js";
 import { t, useT } from "../../locales/use-locale.js";
+import { Popover, rectOf } from "../../../ui/index.js";
 
 /** How long a pointer rests on a link before its card opens. */
 export const HOVER_DELAY_MS = 300;
@@ -46,6 +47,7 @@ export function WebLink({ href, children }: { href: string; children: ReactNode 
   const [open, setOpen] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [ref, setRef] = useState<GithubRefInfo | null>(null);
+  const link = useRef<HTMLAnchorElement>(null);
   const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   const id = useId();
   useEffect(() => () => clearTimeout(timer.current), []);
@@ -66,6 +68,7 @@ export function WebLink({ href, children }: { href: string; children: ReactNode 
   const hide = () => { clearTimeout(timer.current); setOpen(false); };
   return <span className="md-link-wrap" onMouseEnter={() => show(HOVER_DELAY_MS)} onMouseLeave={hide}>
     <a
+      ref={link}
       href={href}
       className="md-link"
       data-github-kind={ref?.kind}
@@ -75,11 +78,14 @@ export function WebLink({ href, children }: { href: string; children: ReactNode 
       onKeyDown={(event) => { if (event.key === "Escape") hide(); }}
       onClick={(event) => { event.preventDefault(); setError(null); void webApi.openLink(href).catch((reason) => setError(errorText(reason, t("chatui.link.openFailed")))); }}
     >{children}</a>
-    {open && <span id={id} role="tooltip" className="md-hovercard">
-      <span className="md-hovercard-title">{summary.title}</span>
-      <span className="md-hovercard-place">{summary.place}</span>
-      {summary.detail && <span className={ref ? "md-hovercard-text" : "md-hovercard-detail"}>{summary.detail}</span>}
-    </span>}
+    {/* In a portal at fixed coordinates, flipped above the link when it does not fit: the transcript never clips it. */}
+    {open && link.current && <Popover anchor={rectOf(link.current)} dismissible={false} close={hide} className="md-hovercard">
+      <span id={id} role="tooltip" className="md-hovercard-body">
+        <span className="md-hovercard-title">{summary.title}</span>
+        <span className="md-hovercard-place">{summary.place}</span>
+        {summary.detail && <span className={ref ? "md-hovercard-text" : "md-hovercard-detail"}>{summary.detail}</span>}
+      </span>
+    </Popover>}
     {error && <span role="status" className="md-inline-error"> {error}</span>}
   </span>;
 }

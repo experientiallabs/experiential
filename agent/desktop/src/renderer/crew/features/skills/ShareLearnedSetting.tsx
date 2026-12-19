@@ -1,4 +1,5 @@
 import type { ShareLearned } from "../../../../main/crew-features/skills-departments.js";
+import { Segmented, SettingsRow } from "../../../ui/index.js";
 import { useT } from "../../locales/use-locale.js";
 
 const MODES: { id: ShareLearned; key: "depts.share.off" | "depts.share.ask" | "depts.share.auto" }[] = [
@@ -11,11 +12,7 @@ const MODES: { id: ShareLearned; key: "depts.share.off" | "depts.share.ask" | "d
  */
 export function ShareLearnedSetting({ value, disabled, save }: { value: ShareLearned; disabled: boolean; save: (value: ShareLearned) => void }) {
   const t = useT();
-  return <div className="skills-setting">
-    <span><strong>{t("depts.share.title")}</strong><span>{t("depts.share.detail")}</span></span>
-    <span className="skill-finder-segment" role="radiogroup" aria-label={t("depts.share.title")}>
-      {MODES.map((mode) => <button key={mode.id} type="button" role="radio" aria-checked={value === mode.id} aria-pressed={value === mode.id} disabled={disabled}
-        onClick={() => save(mode.id)}>{t(mode.key)}</button>)}
-    </span>
-  </div>;
+  return <SettingsRow title={t("depts.share.title")} description={t("depts.share.detail")}>
+    <Segmented label={t("depts.share.title")} value={value} onChange={save} options={MODES.map((mode) => ({ value: mode.id, label: t(mode.key), disabled }))} />
+  </SettingsRow>;
 }

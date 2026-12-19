@@ -79,7 +79,7 @@ export function MapComposer({ bots, departments, tagged, sent, report }: {
           }
           if (event.key === "Enter" && !event.shiftKey && !event.nativeEvent.isComposing) { event.preventDefault(); void send(); }
         }} />
-      <IconButton type="submit" size={32} label={t("teams.map.send")} className="crew-map-send" icon={<ArrowUp size={16} strokeWidth={2.2} />} disabled={!text.trim() || !recipients.length || busy} />
+      <IconButton type="submit" size={32} label={t("teams.map.send")} className="composer-send" icon={<ArrowUp size={16} strokeWidth={2.2} />} disabled={!text.trim() || !recipients.length || busy} />
     </div>
     <p className="crew-map-summary" role="status" hidden={options.length > 0}>{!text.trim() ? "" : !recipients.length ? t("teams.map.tagHint")
       : recipients.length === 1 ? t("teams.map.goesToOne", { name: names[0] ?? "" }) : t("teams.map.goesToMany", { count: recipients.length })}</p>

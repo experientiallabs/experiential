@@ -1,7 +1,7 @@
 import { expect, test } from "@playwright/test";
 import { box, idle, say, userTexts, withCrew } from "./crew-chat-helpers.js";
 
-test("Crew chat: Enter steers a working bot, ⌘Enter queues, and Stop keeps the queue", async () => {
+test("Crew chat: Enter steers a working bot, ⌘Enter and Tab queue, and Stop keeps the queue", async () => {
   await withCrew(async (page, gateway) => {
     gateway.script([{ text: "Working on the outline.", delayMs: 3000 }, { text: "Added the risks section too." }]);
     await say(page, "Draft the launch outline");
@@ -29,7 +29,8 @@ test("Crew chat: Enter steers a working bot, ⌘Enter queues, and Stop keeps the
     await say(page, "Do something slow");
     await expect(page.getByRole("button", { name: "Stop", exact: true }).first()).toBeVisible({ timeout: 15_000 });
     await box(page).fill("After the slow one");
-    await box(page).press(process.platform === "darwin" ? "Meta+Enter" : "Control+Enter");
+    // Tab queues too (the shared steering keys, as in the classic app).
+    await box(page).press("Tab");
     await expect(page.getByRole("region", { name: "Queued messages" })).toContainText("After the slow one");
     await page.getByRole("button", { name: "Stop", exact: true }).first().click();
     await idle(page);

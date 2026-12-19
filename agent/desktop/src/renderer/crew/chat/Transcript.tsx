@@ -5,7 +5,6 @@ import type { ConversationMeta } from "../../../crew-chat-types.js";
 import type { CrewBot, CrewChat, Turn } from "../../../shared.js";
 import { BotMessage } from "./BotMessage.js";
 import { MessageBoundary } from "./MessageBoundary.js";
-import type { MenuEntry } from "./Menu.js";
 import { narration } from "./activity/steps.js";
 import { dayLabel, promptOf, replySegments, replyText, sameDay, turnTime, type ReplySegment } from "./message-model.js";
 import { UserMessage } from "./UserMessage.js";
@@ -19,6 +18,7 @@ import { messageMenuEntries } from "../slots/message-menu.js";
 import type { MessageMenuProps } from "../slots/types.js";
 import { useCrewView } from "../view.js";
 import { useT } from "../locales/use-locale.js";
+import { Button, IconButton, type MenuEntry } from "../../ui/index.js";
 
 /** How many runs draw at first; earlier ones load when the reader scrolls to the top. */
 const WINDOW = 60;
@@ -168,7 +168,7 @@ export function Transcript(props: TranscriptProps) {
       await chatApi.pin(conversationId, null);
       requestChat({ type: "toast", text: t("chatui.heading.unpinned"), undo: () => act(() => chatApi.pin(conversationId, previous)) });
     }) }
-    : { id: "pin", label: t("chatui.transcript.pin"), hint: t("chatui.transcript.pinHint"), icon: <Pin size={15} />, run: () => act(() => chatApi.pin(conversationId, { runId, side })) };
+    : { id: "pin", label: t("chatui.transcript.pin"), icon: <Pin size={15} />, run: () => act(() => chatApi.pin(conversationId, { runId, side })) };
   const react = (key: string, runId: string) => (reaction: string) => {
     if (reaction === "yes" && props.approveByReaction?.(runId)) return;
     act(() => chatApi.react(conversationId, key, reaction));
@@ -209,11 +209,11 @@ export function Transcript(props: TranscriptProps) {
     }}>
     {unreadPrompt && !contextClosed && <div className="crew-unread-card" role="note" aria-label={t("chatui.transcript.unreadLabel")}>
       <span className="min-w-0 flex-1"><span className="block text-[12px] text-muted">{t("chatui.transcript.unreadTitle")}</span><span className="block truncate text-[13px]">{unreadPrompt}</span></span>
-      <button type="button" className="crew-quiet" onClick={() => reveal(messageKey(firstUnread!.id, "user"))}>{t("chatui.message.goToSource")}</button>
-      <button type="button" className="crew-icon" aria-label={t("chatui.transcript.close")} onClick={() => setContextClosed(true)}><X size={14} /></button>
+      <Button variant="ghost" size="sm" onClick={() => reveal(messageKey(firstUnread!.id, "user"))}>{t("chatui.message.goToSource")}</Button>
+      <IconButton size={24} label={t("chatui.transcript.close")} icon={<X size={14} />} onClick={() => setContextClosed(true)} />
     </div>}
     <div className="crew-transcript-column">
-      {hiddenCount > 0 && <div ref={top} className="crew-earlier"><button type="button" className="crew-quiet" onClick={() => setLimit((current) => current + WINDOW)}>{t("chatui.transcript.earlier")}</button></div>}
+      {hiddenCount > 0 && <div ref={top} className="crew-earlier"><Button variant="ghost" size="sm" onClick={() => setLimit((current) => current + WINDOW)}>{t("chatui.transcript.earlier")}</Button></div>}
       {emptyNode}
       {shown.map((turn, position) => {
         const runId = turn.id;
@@ -276,7 +276,6 @@ export function Transcript(props: TranscriptProps) {
                 else report(t("chatui.transcript.sourceGone"));
               }} />)}
             {!hideReply && <BotMessage runId={runId} speaker={props.speakerOf(runId)} ts={turn.events.find((event) => event.type === "text" || event.type === "tool_start")?.ts ?? time}
-              model={prompt.model}
               running={running} segments={segments} raw={raw.has(runId)}
               activity={props.renderActivity(turn, running)} cards={props.renderCards(turn, running)}
               footer={messageFooters.entries().map((entry) => <Fragment key={`footer-${entry.id}`}>{entry.render({ turn, text: reply, running, speaker: props.speakerOf(runId), view: crew })}</Fragment>)}

@@ -1,8 +1,8 @@
-import { useCallback, useEffect, useRef, useState, type MouseEvent } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, type MouseEvent, type RefObject } from "react";
 import { ExternalLink, FolderOpen, MessageSquarePlus, MoreHorizontal, X } from "lucide-react";
 import type { CrewChat } from "../../../../shared.js";
 import type { FilesApi, FilesChanges, FilesEntry, FilesPreview, FilesRootKey } from "../../../../main/crew-features/files-types.js";
-import { ChatMenu, type MenuAction } from "../../ChatMenu.js";
+import { Button, IconButton, Menu, rectOf, type MenuEntry, type Rect } from "../../../ui/index.js";
 import { crewFeature } from "../../view.js";
 import { Comments, type CommentTarget } from "./Comments.js";
 import { actorName, baseName, changedLine, formatSize, formatWhen } from "./format.js";
@@ -20,6 +20,19 @@ function selectedLine(container: HTMLElement | null): number | null {
   return row ? Number(row.getAttribute("data-line")) : null;
 }
 
+/** Whether an element is narrower than `width`, kept current as it resizes. */
+function useNarrow(element: RefObject<HTMLElement | null>, width: number): boolean {
+  const [narrow, setNarrow] = useState(false);
+  useLayoutEffect(() => {
+    const node = element.current;
+    if (!node || typeof ResizeObserver === "undefined") return;
+    const observer = new ResizeObserver(() => setNarrow(node.getBoundingClientRect().width < width));
+    observer.observe(node);
+    return () => observer.disconnect();
+  }, [width]);
+  return narrow;
+}
+
 /** A file beside the list: its viewer, its latest changes, actions and comments. */
 export function PreviewPane({ root, path, entry, target, chatKey, close, report }: {
   root: FilesRootKey; path: string; entry: FilesEntry | undefined; target: CommentTarget | null;
@@ -35,9 +48,12 @@ export function PreviewPane({ root, path, entry, target, chatKey, close, report 
   const [changes, setChanges] = useState<FilesChanges | null | undefined>(undefined);
   const [composer, setComposer] = useState<{ line: number | null } | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
-  const [menu, setMenu] = useState<{ at: { x: number; y: number }; cards?: BoardCardSummary[] } | null>(null);
+  const [menu, setMenu] = useState<{ at: Rect; cards?: BoardCardSummary[] } | null>(null);
   const body = useRef<HTMLDivElement>(null);
-  const menuAt = useRef({ x: 0, y: 0 });
+  const head = useRef<HTMLElement>(null);
+  const menuAt = useRef<Rect>({ left: 0, top: 0, right: 0, bottom: 0 });
+  // A narrow pane folds Show in folder and Open into the More menu, so the name and size keep their room.
+  const narrow = useNarrow(head, 380);
   const shortcut = /Mac/.test(navigator.platform) ? "⌘⇧C" : "Ctrl+Shift+C";
   const stamp = entry ? `${entry.modified}:${entry.size}` : "";
   const hasChanges = entry?.last?.changes === true;
@@ -59,11 +75,16 @@ export function PreviewPane({ root, path, entry, target, chatKey, close, report 
   const act = (action: () => Promise<unknown>) => void action().catch((error: Error) => report(error.message));
   const comment = (line: number | null) => { setShowChanges(false); setComposer({ line }); };
   const textual = !showChanges && preview && (preview.kind === "code" || preview.kind === "text" || preview.kind === "html" || (preview.kind === "markdown" && !formatted));
-  const at = (event: MouseEvent<HTMLButtonElement>) => { const box = event.currentTarget.getBoundingClientRect(); return { x: box.right - 200, y: box.bottom + 4 }; };
-  const more: MenuAction[] = [
+  const at = (event: MouseEvent<HTMLButtonElement>) => rectOf(event.currentTarget);
+  const more: MenuEntry[] = [
+    ...(narrow ? [
+      { id: "reveal", label: t("knowledge.files.reveal"), run: () => act(() => api.reveal(root, path)) },
+      { id: "open", label: t("knowledge.files.openInApp"), run: () => act(() => api.open(root, path)) },
+      { kind: "separator" as const, id: "open-separator" },
+    ] : []),
     { id: "copy", label: t("knowledge.files.copyPath"), run: () => act(async () => { await window.desktop.copyText(await api.fullPath(root, path)); setNotice(t("knowledge.files.pathCopied")); }) },
     { id: "save", label: t("knowledge.files.saveCopy"), run: () => act(async () => { const saved = await api.download(root, path); if (saved) setNotice(t("knowledge.files.savedTo", { path: saved })); }) },
-    ...(root === "team" ? [{ id: "attach", label: t("knowledge.files.attach"), separated: true, run: () => act(async () => {
+    ...(root === "team" ? [{ kind: "separator" as const, id: "attach-separator" }, { id: "attach", label: t("knowledge.files.attach"), run: () => act(async () => {
       const board = await window.desktop.crew.invoke("board", "list") as { cards: BoardCardSummary[] };
       const cards = board.cards.filter((card) => card.status !== "done");
       if (!cards.length) { setNotice(t("knowledge.files.noCards")); return; }
@@ -80,19 +101,19 @@ export function PreviewPane({ root, path, entry, target, chatKey, close, report 
     onKeyDown={(event) => {
       if (event.key.toLowerCase() === "c" && event.shiftKey && (event.metaKey || event.ctrlKey)) { event.preventDefault(); comment(selectedLine(body.current)); }
     }}>
-    <header className="files-preview-head">
+    <header ref={head} className="files-preview-head">
       <div className="min-w-0 flex-1">
         <h3 title={path}>{baseName(path)}</h3>
         <p className="files-meta truncate">{[path.includes("/") ? path.slice(0, path.lastIndexOf("/")) : null, entry ? changedLine(entry) : null, preview ? formatSize(preview.size) : null].filter(Boolean).join(" · ")}</p>
       </div>
-      <button type="button" className="icon-button" aria-label={t("knowledge.files.comment")} title={t("knowledge.files.commentShortcut", { shortcut })} onClick={() => comment(null)}><MessageSquarePlus size={16} /></button>
-      <button type="button" className="icon-button" aria-label={t("knowledge.files.reveal")} title={t("knowledge.files.reveal")} onClick={() => act(() => api.reveal(root, path))}><FolderOpen size={16} /></button>
-      <button type="button" className="icon-button" aria-label={t("knowledge.files.open")} title={t("knowledge.files.openInApp")} onClick={() => act(() => api.open(root, path))}><ExternalLink size={16} /></button>
-      <button type="button" className="icon-button" aria-label={t("knowledge.files.moreActions")} aria-haspopup="menu" title={t("knowledge.files.more")} onClick={(event) => { menuAt.current = at(event); setMenu({ at: menuAt.current }); }}><MoreHorizontal size={16} /></button>
-      <button type="button" className="icon-button" aria-label={t("knowledge.files.closePreview")} title={t("knowledge.files.closePreview")} onClick={close}><X size={16} /></button>
+      <IconButton label={t("knowledge.files.comment")} title={t("knowledge.files.commentShortcut", { shortcut })} icon={<MessageSquarePlus size={16} />} onClick={() => comment(null)} />
+      {!narrow && <IconButton label={t("knowledge.files.reveal")} title={t("knowledge.files.reveal")} icon={<FolderOpen size={16} />} onClick={() => act(() => api.reveal(root, path))} />}
+      {!narrow && <IconButton label={t("knowledge.files.open")} title={t("knowledge.files.openInApp")} icon={<ExternalLink size={16} />} onClick={() => act(() => api.open(root, path))} />}
+      <IconButton label={t("knowledge.files.moreActions")} aria-haspopup="menu" title={t("knowledge.files.more")} icon={<MoreHorizontal size={16} />} onClick={(event) => { menuAt.current = at(event); setMenu({ at: menuAt.current }); }} />
+      <IconButton label={t("knowledge.files.closePreview")} title={t("knowledge.files.closePreview")} icon={<X size={16} />} onClick={close} />
     </header>
-    {menu && <ChatMenu label={t(menu.cards ? "knowledge.files.boardCards" : "knowledge.files.fileActions")} at={menu.at} close={closeMenu}
-      actions={menu.cards ? menu.cards.map((card) => ({ id: card.id, label: card.title, run: () => attach(card) })) : more} />}
+    {menu && <Menu label={t(menu.cards ? "knowledge.files.boardCards" : "knowledge.files.fileActions")} anchor={menu.at} align="end" close={closeMenu}
+      entries={menu.cards ? menu.cards.map((card) => ({ id: card.id, label: card.title, run: () => attach(card) })) : more} />}
     {notice && <p role="status" className="files-status">{notice}</p>}
     {(hasChanges || preview?.kind === "markdown" || textual) && <div className="files-view-toggles">
       {hasChanges && <button type="button" aria-pressed={showChanges} onClick={() => setShowChanges(!showChanges)}>{t(showChanges ? "knowledge.files.viewFile" : "knowledge.files.viewChanges")}</button>}
@@ -111,8 +132,8 @@ export function PreviewPane({ root, path, entry, target, chatKey, close, report 
         : !preview ? <p className="files-note">{t("knowledge.files.loadingPreview")}</p>
         : <ViewerBoundary resetKey={`${root}/${path}`}><Viewer preview={preview} wrap={wrap} formatted={formatted} commentLine={(line) => comment(line)} selectSheet={setSheet} /></ViewerBoundary>}
       {!showChanges && preview?.kind === "none" && <div className="files-actions files-actions-start">
-        <button type="button" className="button" onClick={() => act(() => api.open(root, path))}>{t("knowledge.files.open")}</button>
-        <button type="button" className="button" onClick={() => act(() => api.reveal(root, path))}>{t("knowledge.files.reveal")}</button>
+        <Button size="sm" onClick={() => act(() => api.open(root, path))}>{t("knowledge.files.open")}</Button>
+        <Button size="sm" onClick={() => act(() => api.reveal(root, path))}>{t("knowledge.files.reveal")}</Button>
       </div>}
     </div>
     <Comments root={root} path={path} composing={composer !== null} line={composer?.line ?? null} closeComposer={() => setComposer(null)}

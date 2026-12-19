@@ -162,8 +162,8 @@ test("Crew files: a bot's files across conversations, previews, team uploads a b
     }, project);
     const folderRow = page.getByRole("region", { name: "Working folder" });
     await expect(folderRow).toContainText("Its own private folder");
+    // With no recent folders, Change opens the folder picker directly (no one-item menu).
     await folderRow.getByRole("button", { name: "Change..." }).click();
-    await page.getByRole("menuitem", { name: "Choose a folder..." }).click();
     await expect(folderRow).toContainText("site");
     gateway.script([{ calls: [{ name: "write", arguments: { path: "index.html", content: "<h1>Site</h1>\n" } }] }, { text: "The page is ready." }]);
     await input.fill("Make the home page");

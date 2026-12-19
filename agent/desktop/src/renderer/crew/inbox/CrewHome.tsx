@@ -8,11 +8,14 @@ import { reasonWord, waitingItems } from "./model.js";
 import { useConversationRows } from "./InboxThreads.js";
 import { inboxActions, useInbox } from "./store.js";
 import { t, useT } from "../locales/use-locale.js";
+import { useHomeFacts } from "../../home-facts.js";
 
 const HOME_LINE_KEY = "crew.homeLine.inbox.v1";
-function greeting(now = new Date()): string {
+/** The time-of-day greeting in the window's language, with the person's first name when it is known. */
+function greeting(name: string | null, now = new Date()): string {
   const hour = now.getHours();
-  return t(hour < 5 ? "shellui.home.evening" : hour < 12 ? "shellui.home.morning" : hour < 18 ? "shellui.home.afternoon" : "shellui.home.evening");
+  const words = t(hour < 5 ? "shellui.home.evening" : hour < 12 ? "shellui.home.morning" : hour < 18 ? "shellui.home.afternoon" : "shellui.home.evening");
+  return name ? `${words}, ${name}` : words;
 }
 
 /** A one-time strip introducing the inbox; the dismissal is remembered on this computer (N-274). */
@@ -62,11 +65,13 @@ export function CrewHome({ openInbox }: { openInbox: () => void }) {
   const rows = useConversationRows();
   const working = rows.filter((row) => row.status === "working");
   const recent = rows.filter((row) => row.status !== "working").slice(0, 6);
+  const facts = useHomeFacts({}, view.state.account?.label);
   const line = waiting.length === 0 ? t("shellui.home.nothing") : waiting.length === 1 ? t("shellui.home.oneThing") : t("shellui.home.needsYouCount", { count: waiting.length });
   return <section className="crew-home" aria-label={t("shellui.home.label")}>
     <div className="crew-home-inner">
       <HomeLine />
-      <h1 className="crew-home-greeting">{greeting()}</h1>
+      {/* Held invisible for the moment the name takes to read, so the greeting does not change under the reader. */}
+      <h1 className={facts === undefined ? "crew-home-greeting invisible" : "crew-home-greeting"}>{greeting(facts?.firstName ?? null)}</h1>
       <p className="crew-home-sub">{line}</p>
 
       {waiting.length > 0 && <div className="crew-home-block">
