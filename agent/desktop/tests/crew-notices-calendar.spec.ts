@@ -54,7 +54,7 @@ test("Crew board waits with automatic starts while the account has no credits; t
     // The meeting calendar setting: off until a calendar is chosen; a bot without one says so.
     await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0]!.webContents.send("desktop:event", { type: "open-settings" }));
     const settings = page.getByRole("dialog", { name: "Settings", exact: true });
-    await settings.getByRole("tab", { name: "Meeting calendar" }).click();
+    await settings.getByRole("tab", { name: "Memory and skills" }).click();
     const offer = settings.getByRole("switch", { name: "Offer notes when a meeting starts" });
     await expect(offer).toBeDisabled();
     await settings.getByRole("button", { name: /^Calendar of:/ }).click();

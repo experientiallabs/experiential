@@ -178,7 +178,7 @@ test("Crew shell: choosing another language changes Crew's text and stays after 
     const page = await app.firstWindow();
     await expect(page.getByRole("heading", { name: "Build your crew" })).toBeVisible();
     await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0]!.webContents.send("desktop:event", { type: "open-settings" }));
-    await page.getByRole("tab", { name: "Language", exact: true }).click();
+    await page.getByRole("tab", { name: "General", exact: true }).click();
     await page.getByRole("button", { name: /^Language:/ }).click();
     await page.getByRole("menuitemcheckbox", { name: "Deutsch" }).click();
     await expect(page.getByRole("tab", { name: "Mitteilungen", exact: true })).toBeVisible();

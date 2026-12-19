@@ -362,12 +362,12 @@ test("Crew media: working files, a widget, a clip with its cost and the first-cl
 
     // The settings' tests make real short calls through the gateway.
     await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0]!.webContents.send("desktop:event", { type: "open-settings" }));
-    await page.getByRole("tablist", { name: "Settings sections" }).getByRole("tab", { name: "Voice" }).click();
+    await page.getByRole("tablist", { name: "Settings sections" }).getByRole("tab", { name: "Voice and media" }).click();
     const speechBefore = bodies(gateway, "/v1/audio/speech").length;
     await page.getByRole("button", { name: "Test" }).click();
     await expect(page.getByText(/^Works: aura-2 said "Testing one two three\." and nova-3 heard "Testing one two three"\.$/)).toBeVisible();
     expect(bodies(gateway, "/v1/audio/speech").length).toBe(speechBefore + 1);
-    await page.getByRole("tablist", { name: "Settings sections" }).getByRole("tab", { name: "Images and video" }).click();
+    await page.getByRole("tablist", { name: "Settings sections" }).getByRole("tab", { name: "Voice and media" }).click();
     await page.getByRole("button", { name: "Test" }).first().click();
     await expect(page.getByText(/^Works: gpt-image-2 made a test picture/)).toBeVisible();
     await page.getByRole("button", { name: "Test" }).last().click();

@@ -135,10 +135,7 @@ export function ConnectorServers({ rows, signedIn }: { rows: ConnectorStatus[]; 
   const servers = rows.filter(row => row.custom);
   return <section className="connector-group" aria-labelledby="connectors-servers">
     <div className="connector-browse-heading">
-      <div>
-        <h4 id="connectors-servers">Your MCP servers</h4>
-        <p className="settings-lede">Add a server once, as a command on this computer or an address, and every bot you allow can use its tools.</p>
-      </div>
+      <h4 id="connectors-servers">Your MCP servers</h4>
       <div className="server-heading-actions">
         <button type="button" className="icon-button" aria-label="Refresh servers" disabled={refreshing}
           onClick={() => { setRefreshing(true); void window.desktop.connectors().finally(() => setRefreshing(false)); }}><RefreshCw size={14} /></button>

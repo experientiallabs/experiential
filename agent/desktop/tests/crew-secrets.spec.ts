@@ -57,7 +57,7 @@ test("Crew secrets: password manager states, a 1Password secret, and a bot comma
     await expect(page.getByRole("navigation", { name: "Crew" }).getByRole("button", { name: "Ada", exact: true })).toBeVisible();
 
     // The window listens for the event once it has drawn; send it again until the sheet is open.
-    const secretsTab = page.getByRole("tab", { name: "Secrets", exact: true });
+    const secretsTab = page.getByRole("tab", { name: "Privacy and data", exact: true });
     await expect(async () => {
       await app!.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0]!.webContents.send("desktop:event", { type: "open-settings" }));
       await expect(secretsTab).toBeVisible({ timeout: 1_000 });

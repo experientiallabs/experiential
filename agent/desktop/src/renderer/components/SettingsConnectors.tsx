@@ -84,7 +84,7 @@ export function ConnectorSettings({ rows, signedIn, problem }: { rows: Connector
   const active = directory.filter(row => row.label || row.accounts?.length || row.pending || row.problem);
   const available = directory.filter(row => !active.includes(row) && matches(row) && (category === "all" || categoryOf(row) === category));
   return <section className="connector-panel" aria-label="Available connectors">
-    <p className="settings-lede">{signedIn ? text.connectorsLede : text.connectorsSignIn}</p>
+    {!signedIn && <p className="settings-lede">{text.connectorsSignIn}</p>}
     {problem && <p role="alert" className="connector-problem">{problem}</p>}
     {active.length > 0 && <section className="connector-group" aria-labelledby="connectors-connected">
       <h4 id="connectors-connected">{text.connectorsConnected}</h4>

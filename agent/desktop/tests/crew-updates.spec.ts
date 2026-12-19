@@ -53,7 +53,7 @@ async function launch(root: string, gateway: FakeGateway, feed: string, connect 
 }
 async function openUpdates(app: ElectronApplication, page: Page) {
   await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0]!.webContents.send("desktop:event", { type: "open-settings" }));
-  await page.getByRole("tab", { name: "Updates", exact: true }).click();
+  await page.getByRole("tab", { name: "Notifications", exact: true }).click();
   return page.getByRole("tabpanel");
 }
 

@@ -52,7 +52,7 @@ test("Crew appearance: themes, chat width and text size, a refused theme, menu s
 
     await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0]!.webContents.send("desktop:event", { type: "open-settings" }));
     const dialog = page.getByRole("dialog", { name: "Settings", exact: true });
-    await dialog.getByRole("tab", { name: "Appearance", exact: true }).click();
+    await dialog.getByRole("tab", { name: "General", exact: true }).click();
 
     // A theme changes the window's colors.
     const before = await style(page, "body", "background-color");

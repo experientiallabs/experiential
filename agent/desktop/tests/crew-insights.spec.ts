@@ -79,7 +79,7 @@ test("Crew insights: a run's trace with a teammate lane, the Insights page, the 
     // Spending: the run opens as a trace with the lead's lane and Orin's.
     await openSettings(app);
     const settings = page.getByRole("dialog", { name: "Settings", exact: true });
-    await settings.getByRole("tab", { name: "Spending", exact: true }).click();
+    await settings.getByRole("tab", { name: "Usage", exact: true }).click();
     await settings.getByRole("button", { name: /^Open the trace of Ada's run/ }).first().click();
     const trace = page.getByRole("dialog", { name: "Run of Ada" });
     await expect(trace).toBeVisible();
@@ -95,7 +95,7 @@ test("Crew insights: a run's trace with a teammate lane, the Insights page, the 
     await expect(trace).toHaveCount(0);
 
     // Insights: the last 30 days' credits from the ledger.
-    await settings.getByRole("tab", { name: "Insights", exact: true }).click();
+    await settings.getByRole("tab", { name: "Usage", exact: true }).click();
     const totals = settings.getByRole("group", { name: "Last 30 days" });
     await expect(totals).toContainText("Credits, last 30 days");
     await expect(totals).toContainText("5");

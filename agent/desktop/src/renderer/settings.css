@@ -127,3 +127,9 @@
 .settings-advanced:hover { color: var(--color-ink); }
 .settings-found { background: var(--color-accent-soft); transition: background-color 1.2s ease-out; }
 @media (prefers-reduced-motion: reduce) { .settings-found { transition: none; } }
+/* A page that stacks several sections: a heading per section, separated by space and a hairline. */
+.settings-nav-heading { margin: 12px 8px 2px; color: var(--color-muted); font-size: 12px; font-weight: 500; }
+.settings-nav [role=tablist] > .settings-nav-heading:first-child { margin-top: 0; }
+.settings-part { display: flex; flex-direction: column; gap: 32px; }
+.settings-part + .settings-part:not([data-continues]) { padding-top: 32px; border-top: 1px solid var(--color-line); }
+.settings-part-title { margin-bottom: -16px; font-size: 15px; font-weight: 600; letter-spacing: -.01em; }

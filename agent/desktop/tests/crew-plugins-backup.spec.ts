@@ -118,7 +118,7 @@ test("Crew plugins, AI app import, backup with a password, and restore after a w
     await page.getByRole("dialog", { name: "Plugins" }).getByRole("button", { name: "Close" }).click();
 
     // Other AI apps: found by app, brought in; skills copied, servers switched off.
-    let settings = await openSettings(app, page, "Plugins and imports");
+    let settings = await openSettings(app, page, "Connectors");
     await expect(settings.getByText("Writing kit")).toBeVisible();
     await settings.getByRole("button", { name: "Look…" }).click();
     await expect(settings.getByRole("region", { name: "Claude Code" }).getByText("essay")).toBeVisible();
@@ -129,13 +129,13 @@ test("Crew plugins, AI app import, backup with a password, and restore after a w
     expect(await readFile(join(root, "app", "skills", "essay.md"), "utf8")).toContain("Write it.");
 
     // Storage.
-    await settings.getByRole("tab", { name: "Storage" }).click();
+    await settings.getByRole("tab", { name: "Privacy and data" }).click();
     await expect(settings.getByText("used by Crew")).toBeVisible();
     await expect(settings.getByRole("region", { name: "What uses the space" }).getByText(names[0]!)).toBeVisible();
     await shots(app, page, "storage");
 
     // Backup with a password.
-    await settings.getByRole("tab", { name: "Backup" }).click();
+    await settings.getByRole("tab", { name: "Privacy and data" }).click();
     await settings.getByRole("button", { name: "Export…" }).click();
     const file = join(root, "crew.crewbackup");
     await stubDialogs(app, { save: file });
@@ -152,7 +152,7 @@ test("Crew plugins, AI app import, backup with a password, and restore after a w
     await rm(join(root, "app", "skills"), { recursive: true, force: true });
     launched = await launchCrew(root, gateway, (next) => expect(next.getByRole("heading", { name: "Build your crew" })).toBeVisible());
     app = launched.app; page = launched.page;
-    settings = await openSettings(app, page, "Backup");
+    settings = await openSettings(app, page, "Privacy and data");
     await stubDialogs(app, { open: file });
     await settings.getByRole("button", { name: "Choose file…" }).click();
     await settings.getByLabel("Password", { exact: true }).fill("wrong-password");
@@ -171,7 +171,7 @@ test("Crew plugins, AI app import, backup with a password, and restore after a w
     app = launched.app; page = launched.page;
     expect((await page.evaluate(async () => (await window.desktop.crew.roster()).bots.map((bot) => bot.name))).sort()).toEqual(names);
     expect(await readFile(join(root, "app", "skills", "essay.md"), "utf8")).toContain("Write it.");
-    settings = await openSettings(app, page, "Backup");
+    settings = await openSettings(app, page, "Privacy and data");
     await expect(settings.getByText("Backup restored")).toBeVisible();
     await shots(app, page, "backup-restored");
     expect(errors).toEqual([]);

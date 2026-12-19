@@ -100,7 +100,7 @@ test("Crew departments in skills and files: grant a skill by drag, move a bot wi
     // Share learned skills with the department: Off, Ask, Automatic in Settings.
     await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0]!.webContents.send("desktop:event", { type: "open-settings" }));
     const settings = page.getByRole("dialog", { name: "Settings", exact: true });
-    await settings.getByRole("tab", { name: "Skill learning" }).click();
+    await settings.getByRole("tab", { name: "Memory and skills" }).click();
     const share = settings.getByRole("radiogroup", { name: "Share learned skills with the department" });
     await share.getByRole("radio", { name: "Automatic" }).click();
     await expect(share.getByRole("radio", { name: "Automatic" })).toHaveAttribute("aria-checked", "true");

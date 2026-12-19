@@ -174,7 +174,7 @@ test("Crew appearance: a compact window frame is saved, asks to restart, and the
     await expect(page.getByRole("heading", { name: "Build your crew" })).toBeVisible();
     await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0]!.webContents.send("desktop:event", { type: "open-settings" }));
     const dialog = page.getByRole("dialog", { name: "Settings" });
-    await dialog.getByRole("tab", { name: "Appearance", exact: true }).click();
+    await dialog.getByRole("tab", { name: "General", exact: true }).click();
     const frame = dialog.getByRole("radiogroup", { name: "Window frame" });
     await expect(frame.getByRole("radio", { name: "Standard" })).toBeChecked();
     await frame.getByRole("radio", { name: "Compact" }).check();
@@ -209,7 +209,7 @@ test("Crew appearance: a compact window frame is saved, asks to restart, and the
     if (mac) await expect(page.locator("html")).toHaveAttribute("data-crew-top-bar", "");
     await shots(app, page, "frame-compact");
     await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0]!.webContents.send("desktop:event", { type: "open-settings" }));
-    await page.getByRole("dialog", { name: "Settings" }).getByRole("tab", { name: "Appearance", exact: true }).click();
+    await page.getByRole("dialog", { name: "Settings" }).getByRole("tab", { name: "General", exact: true }).click();
     await expect(page.getByRole("button", { name: "Restart now" })).toHaveCount(0);
   } finally {
     await app?.close(); await gateway.close(); await rm(root, { recursive: true, force: true });

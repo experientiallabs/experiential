@@ -166,7 +166,7 @@ test("Crew tools: per-bot groups, an excluded app tool and the tool-call limit s
 
     // Settings: Show tool calls.
     await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0]!.webContents.send("desktop:event", { type: "open-settings" }));
-    await page.getByRole("dialog", { name: "Settings" }).getByRole("tab", { name: "Tool calls" }).click();
+    await page.getByRole("dialog", { name: "Settings" }).getByRole("tab", { name: "Computer and browser" }).click();
     await expect(page.getByRole("switch", { name: "Show tool calls" })).not.toBeChecked();
     await shots(app, page, "tool-calls-setting");
     expect(errors).toEqual([]);
