@@ -25,7 +25,7 @@ export function Select<T extends string>({ label, value, options, onChange, disa
 }
 
 /** Edits a spend cap: credits and a window, or none. Saves on Set; Remove clears it. */
-export function CapEditor({ label, cap, save }: { label: string; cap: SpendCap | null; save: (cap: SpendCap | null) => Promise<void> }) {
+export function CapEditor({ label, cap, save, autoFocus }: { label: string; cap: SpendCap | null; save: (cap: SpendCap | null) => Promise<void>; autoFocus?: boolean }) {
   const t = useT();
   const [credits, setCredits] = useState(cap ? String(cap.credits) : "");
   const [period, setPeriod] = useState<CapPeriod>(cap?.period ?? "month");
@@ -41,7 +41,7 @@ export function CapEditor({ label, cap, save }: { label: string; cap: SpendCap |
   }
   return <form className="crew-cap" aria-label={label} onSubmit={(event) => { event.preventDefault(); if (Number.isFinite(value) && value > 0) void run({ credits: value, period }); else setProblem(t("cap.invalid")); }}>
     <span className="crew-cap-controls">
-      <input aria-label={t("cap.credits")} inputMode="decimal" placeholder={t("cap.none")} value={credits} onChange={(event) => setCredits(event.target.value)} />
+      <input aria-label={t("cap.credits")} autoFocus={autoFocus} inputMode="decimal" placeholder={t("cap.none")} value={credits} onChange={(event) => setCredits(event.target.value)} />
       <Select label={t("cap.period")} value={period} onChange={setPeriod} options={[
         { value: "day", label: t("cap.perDay") }, { value: "month", label: t("cap.perMonth") }, { value: "total", label: t("cap.allTime") },
       ]} />
@@ -58,7 +58,7 @@ export function CapSummary({ label, cap, save }: { label: string; cap: SpendCap 
   const [editing, setEditing] = useState(false);
   const period = { day: t("cap.perDay"), month: t("cap.perMonth"), total: t("cap.allTime") };
   if (editing) return <span className="crew-cap-editing">
-    <CapEditor label={label} cap={cap} save={async (next) => { await save(next); setEditing(false); }} />
+    <CapEditor autoFocus label={label} cap={cap} save={async (next) => { await save(next); setEditing(false); }} />
     <Button variant="ghost" onClick={() => setEditing(false)}>{t("common.cancel")}</Button>
   </span>;
   return <span className="crew-cap-summary">
