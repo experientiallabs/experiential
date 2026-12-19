@@ -1,3 +1,4 @@
+import { IconButton } from "../../../ui/index.js";
 import { Plus } from "lucide-react";
 import type { CrewBot, CrewChat } from "../../../../shared.js";
 import { formatInstant } from "../../../../main/crew/automations/schedule.js";
@@ -27,14 +28,14 @@ export function AutomationsCard({ bot, view }: { bot: CrewBot; view: CrewView })
   // Unnamed on purpose: the Automations page and profile tab already own a region of that name.
   return <section className="crew-bp-automations">
     <div className="crew-bp-heading"><h3>{t("rosterCross.automations")}</h3>
-      <button type="button" className="crew-bp-link" aria-label={t("rosterCross.newAutomation")} title={t("rosterCross.newAutomation")} disabled={readOnly || !snapshot}
-        onClick={() => editor(null)}><Plus size={14} /></button></div>
+      <IconButton size={24} label={t("rosterCross.newAutomation")} title={t("rosterCross.newAutomation")} disabled={readOnly || !snapshot}
+        icon={<Plus size={14} />} onClick={() => editor(null)} /></div>
     {error && !snapshot ? <p role="alert" className="crew-bp-empty" data-tone="danger">{t("rosterCross.loadError", { problem: error })}{" "}
       <button type="button" className="crew-bp-link" onClick={() => void reload()}>{t("rosterCross.tryAgain")}</button></p>
       : snapshot?.problem ? <p role="alert" className="crew-bp-empty" data-tone="danger">{snapshot.problem}</p>
       : !snapshot ? null
-      : !mine.length ? <p className="crew-bp-empty">{t("rosterCross.noAutomations")}{" "}
-        <button type="button" className="crew-bp-link" onClick={() => editor(null)}>{t("rosterCross.newAutomation")}</button></p>
+      // One way to add: the heading's +; the empty line only says so.
+      : !mine.length ? <p className="crew-bp-empty">{t("rosterCross.noAutomations")}</p>
       : <ul className="crew-bp-list">{shown.map((entry) => {
         const finished = entry.schedule?.kind === "once" && !entry.enabled && !!entry.lastRun;
         return <li key={entry.id} className="crew-bp-card-row">

@@ -2,12 +2,11 @@ import { ChevronDown, Eye, Monitor, Square } from "lucide-react";
 import type { CrewView } from "../slots/types.js";
 import { useState } from "react";
 import type { ComputerControlState } from "../../../main/crew/computer/api.js";
-import { Button, Menu, StatusDot, useMenu, type MenuEntry } from "../../ui/index.js";
+import { Menu, StatusDot, useMenu, type MenuEntry } from "../../ui/index.js";
 import { useT } from "../locales/use-locale.js";
 import { openProfileTab } from "../slots/profile-tabs.js";
 import { useCrewFeatureEvent } from "../view.js";
 import { desktopApi } from "./SandboxPanel.js";
-import { placeOf } from "./ScreenTab.js";
 import { COMPUTER, computerApi, screenOverlay, useComputer } from "./state.js";
 
 /**
@@ -36,11 +35,8 @@ export function ScreenHeader({ view }: { view: CrewView }) {
     : null;
   const bot = view.bot;
   if (!status) {
-    if (!bot || view.channel || placeOf(bot) === "off" || control.taken) return null;
-    const working = view.activity({ kind: "bot", id: bot.id }).working;
-    return <Button variant="ghost" size="sm" className="screen-header-toggle" icon={<Monitor size={13} />} title={t("screen.botScreen.title", { name: bot.name })} onClick={() => openProfileTab("screen")}>
-      {t("screen.botScreen")}{working && <StatusDot status="working"><span className="sr-only">{t("screen.botScreen.live")}</span></StatusDot>}
-    </Button>;
+    // Idle, the bot's screen is its panel tab (Screen); the header shows only live computer use.
+    return null;
   }
   // One quiet control: the status words, and a menu with Watch, the Screen tab and Stop.
   const entries: MenuEntry[] = [

@@ -89,10 +89,10 @@ export function RoomHeader({ view }: { view: CrewView }) {
     <Faces members={members} channel={channel} view={view} />
     {dm ? <span className="truncate text-xs text-muted">{t("teams.rooms.talking", { names: new Intl.ListFormat(currentLocale(), { type: "conjunction" }).format(members.map((bot) => bot.name)) })}</span> : <>
       {!feed && <ThreadPicker view={view} channel={channel} />}
-      <button type="button" className="ui-chip crew-room-picker" aria-pressed={feed} data-selected={feed ? "" : undefined} onClick={() => { setFeed(channel.id, !feed); void view.refresh().catch(() => {}); }}
-        title={feed ? t("teams.rooms.backToConversation") : t("teams.rooms.showThreads")}>
-        <span className="ui-chip-icon" aria-hidden="true">{feed ? <MessageSquare size={14} /> : <ListTree size={14} />}</span>{feed ? t("teams.rooms.conversation") : t("teams.rooms.threads")}
-      </button>
+      {/* One toggle: the threads overview or the conversation; the same 32px icon button as the header's others. */}
+      <IconButton size={32} className="crew-room-picker" pressed={feed} label={feed ? t("teams.rooms.conversation") : t("teams.rooms.threads")}
+        title={feed ? t("teams.rooms.backToConversation") : t("teams.rooms.showThreads")} icon={feed ? <MessageSquare size={16} /> : <ListTree size={16} />}
+        onClick={() => { setFeed(channel.id, !feed); void view.refresh().catch(() => {}); }} />
     </>}
   </span>;
 }

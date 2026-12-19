@@ -81,9 +81,9 @@ test("Computer across the app: starters, Bot's screen, routines, the Team map an
     await page.keyboard.press("Escape");
     await expect(automations).toHaveCount(0);
 
-    // The header's Bot's screen opens the Screen tab.
-    await openProfileTab(page, "Activity");
-    await page.getByRole("button", { name: "Bot's screen" }).click();
+    // Idle, the bot's screen lives in the panel (its Screen tab), not as a header button.
+    await expect(page.getByRole("button", { name: "Bot's screen" })).toHaveCount(0);
+    await openProfileTab(page, "Screen");
     await expect(page.getByRole("tab", { name: "Screen", selected: true })).toBeVisible();
 
     // Files written in this chat show in Nova's Library under "Changed in this chat".
