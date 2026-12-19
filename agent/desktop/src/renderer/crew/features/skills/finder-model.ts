@@ -1,5 +1,6 @@
 import type { FinderFolder, SkillItem, Snapshot } from "./api.js";
 import { t } from "../../locales/use-locale.js";
+import { titleOf } from "./SkillName.js";
 
 /**
  * What the Skill Finder shows at a location, kept apart from the components so it can be tested.
@@ -38,7 +39,7 @@ export function scopeLabel(item: SkillItem, snapshot: Snapshot): string {
   return on.length === 1 ? on[0]!.label : t("knowledge.skills.scope.bots", { count: on.length });
 }
 
-const matches = (item: SkillItem, words: string[]) => words.every((word) => `${item.name} ${item.description} ${item.source ?? ""}`.toLowerCase().includes(word));
+const matches = (item: SkillItem, words: string[]) => words.every((word) => `${titleOf(item)} ${item.name} ${item.description} ${item.source ?? ""}`.toLowerCase().includes(word));
 
 export function rowsAt(snapshot: Snapshot | null, location: string, query: string, sort: { key: SortKey; descending: boolean }): Row[] {
   if (!snapshot || isSkillLocation(location)) return [];
@@ -58,14 +59,14 @@ export function rowsAt(snapshot: Snapshot | null, location: string, query: strin
   }
   rows = rows.filter((item) => matches(item, words));
   const direction = sort.descending ? -1 : 1;
-  const value = (row: Row) => sort.key === "name" ? row.name : scopeLabel(row, snapshot);
+  const value = (row: Row) => sort.key === "name" ? titleOf(row) : scopeLabel(row, snapshot);
   return rows.sort((a, b) => (a.section === b.section ? 0 : a.section === "own" ? -1 : 1) || value(a).localeCompare(value(b)) * direction);
 }
 
 export function titleAt(snapshot: Snapshot | null, location: string): string {
   if (location === "all") return t("ui.skillsAll");
   if (location === "root") return t("knowledge.skills.finder.allFolders");
-  if (isSkillLocation(location)) return skillKeyOf(location).split("/").at(-1)!;
+  if (isSkillLocation(location)) { const name = skillKeyOf(location).split("/").at(-1)!; const item = snapshot?.items.find((entry) => entry.key === skillKeyOf(location)); return item ? titleOf(item) : name; }
   return folderOf(snapshot, location)?.label ?? t("knowledge.skills.finder.fallbackTitle");
 }
 
