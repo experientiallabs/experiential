@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { startFakeGateway } from "../../src/testing/fake-gateway.js";
 import { launchCrew, MODELS, rosterPath, starterCrew } from "./crew-helpers.js";
-import { openProfileTab } from "./crew-profile-tabs.js";
+import { openBotSettings, openProfileTab } from "./crew-profile-tabs.js";
 
 const sidebarOf = (page: Page) => page.getByRole("navigation", { name: "Crew" });
 const row = (page: Page, name: string) => sidebarOf(page).getByRole("button", { name, exact: true });
@@ -128,11 +128,11 @@ test("Crew: holds in a channel, Chief of Staff, check before done and SOUL.md", 
     await page.getByRole("button", { name: "Settings", exact: true }).click();
     const settings = page.getByLabel("Nova settings");
     const soulPath = join(dirname(await rosterPath(root)), "bots", nova, "SOUL.md");
-    await settings.getByRole("button", { name: /^Instructions/ }).first().click();
+    await openBotSettings(page, "Instructions");
     await expect.poll(() => readFile(soulPath, "utf8").catch(() => "")).toContain("You write, run and fix code.");
     await writeFile(soulPath, "You only write Rust, and you say so.\n");
-    await settings.getByRole("button", { name: /^Model/ }).first().click();
-    await settings.getByRole("button", { name: /^Instructions/ }).first().click();
+    await openBotSettings(page, "Model");
+    await openBotSettings(page, "Instructions");
     const conflict = page.getByRole("region", { name: "SOUL.md edited outside the app" });
     await expect(conflict).toBeVisible({ timeout: 10_000 });
     await page.screenshot({ path: testInfo.outputPath("soul-conflict-light.png") });
@@ -198,7 +198,7 @@ test("Crew: thread folders and snooze, bulk delete, a local place and a shape av
     await row(page, "Nova").click();
     await page.getByRole("button", { name: "Settings", exact: true }).click();
     const settings = page.getByLabel("Nova settings");
-    await settings.getByRole("button", { name: /^Identity/ }).first().click();
+    await openBotSettings(page, "Identity");
     await settings.getByRole("button", { name: "Change avatar" }).click();
     const picker = page.getByRole("dialog", { name: "Avatar" });
     await picker.getByRole("radiogroup", { name: "Shape" }).getByRole("radio", { name: "Hex" }).click();

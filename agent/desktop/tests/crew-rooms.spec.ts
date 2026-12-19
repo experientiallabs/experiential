@@ -67,6 +67,12 @@ async function pickResponder(page: Page, value: string) {
     await expect(radio).toBeChecked();
   }
 }
+/** Sets the Room's turns per member through its select (the shared menu). */
+async function turnsPerMember(page: Page, value: string) {
+  await page.locator("aside.crew-settings").getByRole("button", { name: /^Turns per member: / }).click();
+  await page.getByRole("menu", { name: "Turns per member" }).getByRole("menuitemcheckbox", { name: value, exact: true }).click();
+  await expect(page.locator("aside.crew-settings").getByRole("button", { name: `Turns per member: ${value}`, exact: true })).toBeVisible();
+}
 async function idle(page: Page) {
   await expect.poll(async () => (await roomState(page)).working, { timeout: 30_000 }).toBe(false);
   await expect(page.getByLabel("Stop", { exact: true })).toHaveCount(0, { timeout: 30_000 });
@@ -138,12 +144,12 @@ test("Crew channels: who answers, mention chains, turns per member, queue and Fi
 
     // 4. Two turns per member: everyone answers twice in order, and the last turn says to wrap up.
     await openChannelSettings(page, "Room");
-    await page.getByRole("radiogroup", { name: "Turns per member" }).getByRole("radio", { name: "2" }).click();
+    await turnsPerMember(page, "2");
     const twice = await send(page, gateway, "plan the launch", Array.from({ length: 6 }, (_, index) => ({ text: `pass ${index}` })));
     expect(twice.map((body) => body.model)).toEqual(["experiential-large", "experiential-small", "experiential-medium", "experiential-large", "experiential-small", "experiential-medium"]);
     expect(systemOf(twice[0]!)).not.toContain("final turn");
     expect(systemOf(twice[3]!)).toContain("This is your final turn in this exchange (turn 2 of 2)");
-    await page.getByRole("radiogroup", { name: "Turns per member" }).getByRole("radio", { name: "1" }).click();
+    await turnsPerMember(page, "1");
     await page.screenshot({ path: testInfo.outputPath("rooms-room-tab.png") });
 
     // 6. A message sent while the channel works is queued, joined with the next one, and run as one turn.

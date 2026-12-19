@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useId, useRef, useState } from "react";
 import { Button, Dialog, Select } from "../../ui/index.js";
 import { crewReplyStyles, MAX_SOUL_BYTES, type CrewBotChange, type CrewReplyStyle, type CrewSoul } from "../../../shared.js";
+import { readAdvanced } from "../../components/SettingsDialog.js";
 import { isMac } from "../shell.js";
 import { useCrewView } from "../view.js";
 import { hostMessage, Row, SectionError, useDraft, useSaver } from "./controls.js";
@@ -9,11 +10,12 @@ import { t, useT } from "../locales/use-locale.js";
 
 export const replyStyleLabel = (style: CrewReplyStyle) => t(`shellui.reply.${style}`);
 
-/** "{bytes} / 24,000 bytes", and ", not saved" past the limit. */
+/** "{bytes} / 24,000 bytes", and ", not saved" past the limit; nothing until the text is 80% of the way there. */
 function ByteCounter({ id, text }: { id?: string; text: string }) {
   const t = useT();
   const bytes = byteLength(text);
   const over = bytes > MAX_SOUL_BYTES;
+  if (bytes < MAX_SOUL_BYTES * 0.8) return <span id={id} hidden />;
   return <span id={id} className="crew-soul-counter" data-over={over ? "" : undefined}>
     {t(over ? "shellui.soul.bytesOver" : "shellui.soul.bytes", { used: formatCount(bytes), limit: formatCount(MAX_SOUL_BYTES) })}
   </span>;
@@ -86,6 +88,7 @@ export function InstructionsSection() {
   const { soul, setSoul, load } = useSoul(bot.id, bot.personality);
   const changes = useInstructionChanges(bot.id, bot.personality);
   const over = overSoulLimit(personality.draft);
+  const [advanced] = useState(readAdvanced);
 
   function resolve(use: "file" | "saved") {
     if (!soul) return;
@@ -117,12 +120,13 @@ export function InstructionsSection() {
     </div>}
     <Row label={t("shellui.settings.row.standingInstructions")} htmlFor={`${id}-soul`} stack>
       <textarea id={`${id}-soul`} className="crew-soul-text" value={personality.draft} placeholder={t("shellui.soul.placeholder")} aria-invalid={over || undefined}
-        aria-describedby={`${id}-help ${id}-count`} onChange={(event) => personality.change(event.target.value)} onBlur={personality.flush} />
+        aria-describedby={advanced ? `${id}-help ${id}-count` : `${id}-count`} onChange={(event) => personality.change(event.target.value)} onBlur={personality.flush} />
+      {/* The SOUL.md file behind the text is technical detail: Advanced mode shows it. */}
       <div className="crew-soul-meta">
-        <p id={`${id}-help`}>{t("shellui.soul.help")} <button type="button" className="crew-settings-link" onClick={reveal}>{t("shellui.soul.showFile")}</button></p>
+        {advanced && <p id={`${id}-help`}>{t("shellui.soul.help")} <button type="button" className="crew-settings-link" onClick={reveal}>{t("shellui.soul.showFile")}</button></p>}
         <ByteCounter id={`${id}-count`} text={personality.draft} />
       </div>
-      <button ref={opener} type="button" className="button crew-settings-small" onClick={() => { personality.flush(); setLarge(true); }}>{t("shellui.soul.openLarge")}</button>
+      <Button size="sm" ref={opener} onClick={() => { personality.flush(); setLarge(true); }}>{t("shellui.soul.openLarge")}</Button>
     </Row>
     {changes.length > 0 && <div className="crew-settings-row" data-stack="">
       <div className="crew-settings-row-label"><span>{t("shellui.settings.row.recentInstructionChanges")}</span></div>

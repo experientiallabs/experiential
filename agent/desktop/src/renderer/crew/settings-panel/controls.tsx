@@ -1,7 +1,6 @@
-import { createContext, useCallback, useContext, useEffect, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
+import { createContext, useCallback, useContext, useEffect, useRef, useState, type ReactNode } from "react";
 import type { CrewBot, CrewBotPatch } from "../../../shared.js";
 import { useCrewView } from "../view.js";
-import { arrowStep } from "../../ui/index.js";
 import type { SettingsSectionId } from "./sections.js";
 
 export type SaveStatus = { state: "saving" } | { state: "saved" } | { state: "error"; message: string };
@@ -89,26 +88,6 @@ export function Row({ label, hint, htmlFor, stack, children }: { label: string; 
       {hint && <p>{hint}</p>}
     </div>
     <div className="crew-settings-row-control">{children}</div>
-  </div>;
-}
-
-/** Segmented choice with radio semantics: arrow keys move and choose, one tab stop. */
-export function Segmented<T extends string>({ label, options, value, onChange }: {
-  label: string; options: readonly { value: T; label: string }[]; value: T; onChange(value: T): void;
-}) {
-  const group = useRef<HTMLDivElement>(null);
-  function key(event: KeyboardEvent<HTMLDivElement>) {
-    const index = options.findIndex((option) => option.value === value);
-    const step = arrowStep(event);
-    if (!step) return;
-    event.preventDefault();
-    const next = (index + step + options.length) % options.length;
-    onChange(options[next]!.value);
-    group.current?.querySelectorAll<HTMLButtonElement>("button")[next]?.focus();
-  }
-  return <div ref={group} role="radiogroup" aria-label={label} className="crew-settings-segmented" onKeyDown={key}>
-    {options.map((option) => <button key={option.value} type="button" role="radio" aria-checked={option.value === value}
-      tabIndex={option.value === value ? 0 : -1} onClick={() => onChange(option.value)}>{option.label}</button>)}
   </div>;
 }
 

@@ -10,6 +10,7 @@ import { crewFeature, useCrewFeatureEvent } from "../../view.js";
 import { AppsAccess } from "./AppsAccess.js";
 import { ToolSelection } from "./ToolSelection.js";
 import { useT } from "../../locales/use-locale.js";
+import { readAdvanced } from "../../../components/SettingsDialog.js";
 import { Button, Switch } from "../../../ui/index.js";
 
 const api = crewFeature<ToolsApi>(TOOLS_FEATURE_ID);
@@ -59,6 +60,7 @@ function Limit({ settings, disabled, save }: { settings: ToolSettings; disabled:
 /** The Tools tab of a bot's profile. Every change saves at once and applies from the bot's next message. */
 export function ToolsTab({ bot, view }: { bot: CrewBot; view: CrewView }) {
   const t = useT();
+  const [advanced] = useState(readAdvanced);
   const [overview, setOverview] = useState<ToolsOverview | null>(null);
   const [browserAccess, setBrowserAccess] = useState<boolean | null>(null);
   const [saving, setSaving] = useState(false);
@@ -97,11 +99,11 @@ export function ToolsTab({ bot, view }: { bot: CrewBot; view: CrewView }) {
     const next = TOOL_GROUPS.map((group) => group.id).filter((entry) => entry === id ? !on : off.has(entry));
     void save({ ...settings, off: next.length ? next : undefined });
   };
-  const hint = (group: ToolGroup) => {
-    if (group.id === "browser" && browserAccess === false) return t("shellui.tools.browserFirst");
+  const hint = (group: ToolGroup) => group.id === "browser" && browserAccess === false ? t("shellui.tools.browserFirst") : t(`shellui.tools.hint.${group.id}`);
+  // A group's share of each message's tokens is technical detail: Advanced mode puts it in the row's tooltip.
+  const tokensTip = (group: ToolGroup) => {
     const tokens = tokensOf(groupChars(group, overview.sizes));
-    const groupHint = t(`shellui.tools.hint.${group.id}`);
-    return tokens > 0 ? t("shellui.tools.hintTokens", { hint: groupHint, tokens: number.format(tokens) }) : groupHint;
+    return advanced && tokens > 0 ? t("shellui.tools.hintTokens", { hint: t(`shellui.tools.hint.${group.id}`), tokens: number.format(tokens) }) : undefined;
   };
 
   return <div className="tools-tab">
@@ -110,7 +112,7 @@ export function ToolsTab({ bot, view }: { bot: CrewBot; view: CrewView }) {
       <h3>{t("shellui.tools.title")}</h3>
       <p className="tools-lede">{t("shellui.tools.lede", { name: bot.name })}</p>
       <div className="tools-list mt-1">
-        {TOOL_GROUPS.map((group) => <label className="tools-row" key={group.id}>
+        {TOOL_GROUPS.map((group) => <label className="tools-row" key={group.id} title={tokensTip(group)}>
           <span className="tools-row-copy"><strong>{t(`shellui.tools.group.${group.id}`)}</strong><span>{hint(group)}</span></span>
           <Switch label={t(`shellui.tools.group.${group.id}`)} checked={!off.has(group.id)} disabled={saving}
             onChange={(event) => setGroup(group.id, event.target.checked)} />

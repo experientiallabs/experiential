@@ -1,5 +1,5 @@
 import { useEffect, useId, useRef, useState } from "react";
-import { Select } from "../../ui/index.js";
+import { Button, RadioGroup, Select } from "../../ui/index.js";
 import { MAX_THREAD_LIMIT, type CrewSettings } from "../../../shared.js";
 import { BotApprovalSettings } from "../chat/cards/index.js";
 import { useCrewShell } from "../shell.js";
@@ -21,27 +21,21 @@ export function PermissionsSection({ chiefId, chiefChanged }: { chiefId: string 
 export function FolderSection() {
   const t = useT();
   const { bot, patch } = useSaver();
-  const id = useId();
   const folder = bot.settings.folder;
   async function chooseProject() {
     const opened = await window.desktop.chooseWorkspace();
     if (opened) await patch("folder", { settings: { folder: { kind: "project", path: opened.workspace } } });
   }
   return <>
-    <fieldset className="crew-settings-choices">
-      <legend>{t("shellui.settings.row.folderForNewThreads")}</legend>
-      <label>
-        <input type="radio" name={`${id}-folder`} checked={folder.kind === "private"} onChange={() => void patch("folder", { settings: { folder: { kind: "private" } } })} />
-        <span>{t("shellui.folder.private")}</span>
-      </label>
-      <label>
-        <input type="radio" name={`${id}-folder`} checked={folder.kind === "project"} onChange={() => void chooseProject()} />
-        <span className="min-w-0">{t("shellui.folder.project")}
-          {folder.kind === "project" && <span className="crew-settings-path" title={folder.path}>{folder.path}</span>}
-        </span>
-      </label>
-    </fieldset>
-    {folder.kind === "project" && <button type="button" className="button crew-settings-small" onClick={() => void chooseProject()}>{t("shellui.folder.chooseAnother")}</button>}
+    <Row stack label={t("shellui.settings.row.folderForNewThreads")}>
+      <RadioGroup<"private" | "project"> label={t("shellui.settings.row.folderForNewThreads")} value={folder.kind} onChange={(kind) => {
+        if (kind === "private") void patch("folder", { settings: { folder: { kind: "private" } } }); else void chooseProject();
+      }} options={[
+        { value: "private", label: t("shellui.folder.private") },
+        { value: "project", label: t("shellui.folder.project"), description: folder.kind === "project" ? <span className="crew-settings-path" title={folder.path}>{folder.path}</span> : undefined },
+      ]} />
+      {folder.kind === "project" && <Button size="sm" onClick={() => void chooseProject()}>{t("shellui.folder.chooseAnother")}</Button>}
+    </Row>
     <SectionError section="folder" />
   </>;
 }

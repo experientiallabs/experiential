@@ -78,6 +78,8 @@ test("Crew memory: a bot saves a fact, the next request loads it, Forget removes
     await expect(notes).toContainText("Prefers tea over coffee");
     await page.screenshot({ path: testInfo.outputPath("crew-memory-tab-light.png") });
     await notes.getByRole("button", { name: "Forget: Prefers tea over coffee" }).click();
+    // Changes, upkeep and the rest sit under the tab's Advanced disclosure.
+    await page.locator(".memory-advanced > summary").click();
     await expect(notes).not.toContainText("Prefers tea over coffee");
     expect(await readFile(memoryFile, "utf8")).not.toContain("Prefers tea over coffee");
     await expect(page.getByRole("region", { name: "Changes" })).toContainText("You removed 1 line from MEMORY.md");
@@ -140,6 +142,7 @@ test("Crew memory: upkeep proposes a fact into About you, recall comes before th
     gateway.script([{ text: JSON.stringify({ facts: [{ text: "Is vegetarian", quote: "I'm vegetarian", core: true, about_person: true }] }) }]);
     await sidebar.getByRole("button", { name: "Nova", exact: true }).click({ button: "right" });
     await page.getByRole("menuitem", { name: "Memory" }).click();
+    await page.locator(".memory-advanced > summary").click();
     await page.getByRole("button", { name: "Tidy up now" }).click();
     const waiting = page.getByRole("region", { name: "Waiting for you" });
     await expect(waiting).toContainText("Is vegetarian", { timeout: 30_000 });

@@ -125,6 +125,9 @@ export function BotMemoryTab({ bot }: { bot: CrewBot }) {
 
     <WaitingProposals filter={{ target: "about", botId: bot.id }} title={t("knowledge.memory.waiting")} />
 
+    {/* What it loads, upkeep, topics, notes, logs and history: one disclosure, closed until asked for. */}
+    <details className="tools-disclosure memory-advanced">
+      <summary><ChevronRight size={14} aria-hidden="true" className="rtl:-scale-x-100" />{t("settings.advancedTag")}</summary>
     <section aria-label={t("knowledge.memory.loadsEachTurn")}>
       <h3>{t("knowledge.memory.loadsEachTurn")}</h3>
       <MemoryGauge capacity={data.capacity} />
@@ -170,5 +173,6 @@ export function BotMemoryTab({ bot }: { bot: CrewBot }) {
     <InstructionHistory bot={bot} history={data.history} act={act} />
 
     <button type="button" className="memory-link memory-folder" onClick={() => void act(() => memoryApi.reveal(owner))}><FolderOpen size={13} />{t("knowledge.memory.reveal")}</button>
+    </details>
   </div>;
 }
