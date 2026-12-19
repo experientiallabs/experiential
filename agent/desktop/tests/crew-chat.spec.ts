@@ -22,9 +22,14 @@ test("Crew chat: Enter steers a working bot, ⌘Enter and Tab queue, and Stop ke
     // The queue shows once, in the message box; the transcript does not repeat it.
     await expect(page.getByText(/^Next: your request/)).toHaveCount(0);
     await expect(page.getByRole("region", { name: "Queued messages" })).toContainText("Then a tweet");
+    await box(page).fill("And a thread");
+    await box(page).press(process.platform === "darwin" ? "Meta+Enter" : "Control+Enter");
+    await expect(page.getByRole("region", { name: "Queued messages" })).toContainText("And a thread");
     await expect(page.getByText("Queued answer.")).toBeVisible({ timeout: 30_000 });
     await idle(page);
+    // The two queued messages start as one turn, but each stays its own message (never one merged bubble).
     expect(await page.getByTestId("turn").count()).toBe(3);
+    await expect(page.getByTestId("turn").last().locator(".crew-msg-user .crew-bubble")).toHaveText(["Then a tweet", "And a thread"]);
 
     gateway.script([{ text: "Slow work.", delayMs: 8000 }]);
     await say(page, "Do something slow");

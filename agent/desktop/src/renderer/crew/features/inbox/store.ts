@@ -19,8 +19,6 @@ export function observable<T>(initial: T) {
 
 /** A replay of the tour the person asked for (a counter, so each request starts it again). */
 export const tourRequests = observable(0);
-/** The open conversation's first unseen run, shown with a "New" divider until the person leaves. */
-export const unseenRun = observable<{ conversationId: string; runId: string } | null>(null);
 
 
 /** Closes the settings sheet, which would cover what the person asked for. */
