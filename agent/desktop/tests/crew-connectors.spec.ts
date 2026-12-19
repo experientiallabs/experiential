@@ -145,7 +145,8 @@ test("Crew connectors: add a command server and a keyed URL server, fix keys, sw
     const review = page.getByRole("region", { name: "Tool approval" });
     await expect(review).toBeVisible({ timeout: 30_000 });
     await shots(app, page, testInfo, "connectors-always-allow", review);
-    await review.getByRole("button", { name: "Always allow for this bot" }).click();
+    await review.getByRole("button", { name: "More ways to allow" }).click();
+    await page.getByRole("menuitem", { name: "Always allow for this bot" }).click();
     await expect(page.getByText("Echoed once.")).toBeVisible({ timeout: 30_000 });
     const listed = ((gateway.completions().at(-1)!.tools ?? []) as { function?: { name?: string } }[]).map((tool) => tool.function?.name ?? "");
     expect(listed).toContain(echo);

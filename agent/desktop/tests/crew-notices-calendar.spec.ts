@@ -43,7 +43,8 @@ test("Crew board waits with automatic starts while the account has no credits; t
     await board.getByRole("button", { name: "New card", exact: true }).click();
     const create = page.getByRole("dialog", { name: "New card" });
     await create.getByLabel("Title").fill("Summarize the market notes");
-    await create.getByLabel("Owner").selectOption({ label: "Orin" });
+    await create.getByRole("button", { name: /^Owner/ }).click();
+    await page.getByRole("menuitemcheckbox", { name: "Orin" }).click();
     await create.getByRole("button", { name: "Add card" }).click();
     await expect(board.getByRole("status").filter({ hasText: "Automatic starts wait until you add credits." })).toBeVisible({ timeout: 30_000 });
     await expect(board.getByRole("region", { name: "To do" }).getByRole("button", { name: "Summarize the market notes", exact: true })).toBeVisible();

@@ -99,7 +99,7 @@ test("Crew insights: a run's trace with a teammate lane, the Insights page, the 
     const totals = settings.getByRole("group", { name: "Last 30 days" });
     await expect(totals).toContainText("Credits, last 30 days");
     await expect(totals).toContainText("5");
-    await expect(settings.getByRole("region", { name: "By bot" })).toContainText("Ada");
+    await expect(settings.getByRole("region", { name: "Insights" }).getByRole("region", { name: "By bot" })).toContainText("Ada");
     await expect(settings.getByRole("region", { name: "Most expensive runs" })).toContainText("Ada");
     await page.screenshot({ path: testInfo.outputPath("insights-page-light.png") });
     await page.keyboard.press("Escape");

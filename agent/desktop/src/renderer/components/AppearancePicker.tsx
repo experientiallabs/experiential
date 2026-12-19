@@ -37,7 +37,8 @@ export function AppearancePicker() {
 
   const loading = preference === null && !problem;
   return <SettingsRow title={text.appearance} description={<>{text.appearanceHint}{problem && <span role="alert" className="settings-appearance-problem">{problem}</span>}</>}>
-    <Segmented<AppearancePreference> label={text.appearance} value={preference ?? "system"} onChange={(next) => void choose(next)} options={[
+    {/* No choice is marked until the saved one is read, so a click on any of them is never a no-op. */}
+    <Segmented<AppearancePreference | ""> label={text.appearance} value={preference ?? ""} onChange={(next) => { if (next) void choose(next); }} options={[
       { value: "system", label: text.appearanceSystem, icon: <Monitor size={13} />, disabled: loading },
       { value: "light", label: text.appearanceLight, icon: <Sun size={13} />, disabled: loading },
       { value: "dark", label: text.appearanceDark, icon: <Moon size={13} />, disabled: loading },

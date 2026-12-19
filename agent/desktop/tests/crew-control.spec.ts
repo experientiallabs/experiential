@@ -103,7 +103,7 @@ test("Crew control: a program pairs in the window, keys are scoped and revocable
     // Settings, Sharing: the keys, a new key shown once, and Resume.
     await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0]!.webContents.send("desktop:event", { type: "open-settings" }));
     await page.getByRole("dialog", { name: "Settings" }).getByRole("tab", { name: "Sharing" }).click();
-    const keys = page.getByLabel("Keys");
+    const keys = page.getByRole("region", { name: "Command line access" });
     await expect(keys.getByText("my terminal")).toBeVisible();
     // Logging in again ended the read key it replaced.
     await expect(keys.getByText("nightly script")).toHaveCount(0);
