@@ -3,7 +3,7 @@ import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { idle, say, withCrew } from "./crew-chat-helpers.js";
-import { openProfileTab } from "./crew-profile-tabs.js";
+import { openBotSettings, openProfileTab, openWorkView } from "./crew-profile-tabs.js";
 
 const shotDir = process.env.CREW_SHOTS;
 async function shot(page: Page, name: string) {
@@ -93,34 +93,41 @@ test("Crew attachments: a reply's files show under it; pictures step beside the 
   }
 });
 
-test("Crew profile tabs: no repeated names, the rest behind More, and features open their tab", async () => {
+test("Crew bot panel: what it is doing in the panel, configuration in its settings, work views on the Workspace", async () => {
   await withCrew(async (page) => {
     const panel = page.getByRole("complementary", { name: "Nova panel" });
     await expect(panel).toBeVisible();
-    const more = panel.locator(".ui-tab-more:not([tabindex='-1'])");
-    await expect(more).toBeVisible();
-    const shown = await panel.getByRole("tab").allTextContents();
-    await more.click();
-    const hidden = await page.getByRole("menu", { name: /^More:/ }).getByRole("menuitem").allTextContents();
-    await page.keyboard.press("Escape");
-    const names = [...shown, ...hidden].map((name) => name.trim().toLowerCase());
-    expect(new Set(names).size).toBe(names.length);
-    expect(names.filter((name) => name === "library")).toHaveLength(1);
-    await shot(page, "profile-more-light");
-    await page.emulateMedia({ colorScheme: "dark" });
-    await more.click();
-    await shot(page, "profile-more-dark");
-    await page.keyboard.press("Escape");
-    await page.emulateMedia({ colorScheme: "light" });
+    // The panel is about what the bot is doing: Activity, Threads and Files, nothing behind More.
+    await expect(panel.getByRole("tab")).toHaveText(["Activity", "Threads", "Files"]);
+    await expect(panel.locator(".ui-tab-more:not([tabindex='-1'])")).toHaveCount(0);
+    await shot(page, "profile-tabs-light");
 
-    // Library holds the Files feature's library (working folder, team files) with skills and connectors.
-    await openProfileTab(page, "Library");
+    // Files holds the Files feature's library (working folder, team files).
+    await openProfileTab(page, "Files");
     await expect(panel.getByText("Can edit team files")).toBeVisible();
-    await expect(panel.getByRole("region", { name: "Skills" })).toBeVisible();
-    // A tab behind More opens through the menu and shows in the row while open.
-    const last = hidden.at(-1)!.trim();
-    await openProfileTab(page, last);
-    await expect(panel.getByRole("tab", { name: last, exact: true })).toHaveAttribute("aria-selected", "true");
+
+    // Configuration lives in the bot's settings, one list of sections; skills among them.
+    await openBotSettings(page, "Skills");
+    const settings = page.locator("aside.crew-settings");
+    for (const name of ["Overview", "Voice", "Tools", "Memory", "Connectors", "API", "Sharing", "Usage"]) {
+      await expect(settings.getByRole("region", { name, exact: true })).toBeVisible();
+    }
+    await expect(settings.getByRole("region", { name: "Skills", exact: true }).getByRole("button", { name: "Manage skills" })).toBeVisible();
+
+    // Work views open from the panel's menu on the Workspace, filtered to the bot.
+    await openWorkView(page, "Board");
+    await expect(page.getByRole("region", { name: "Board", exact: true })).toBeVisible();
+    await page.keyboard.press("Escape");
+    // And from Cmd+K.
+    await page.keyboard.press("ControlOrMeta+K");
+    const commands = page.getByRole("dialog", { name: "Command palette" });
+    await commands.getByRole("combobox").fill("Open Data for Nova");
+    await commands.getByRole("option", { name: "Open Data for Nova", exact: true }).click();
+    const data = page.getByRole("region", { name: "Data for Nova" });
+    await expect(data).toBeVisible();
+    await data.getByRole("button", { name: "Back to chat" }).click();
+    await expect(data).toHaveCount(0);
+
     // The palette's Skills command opens the Skill Finder.
     await page.keyboard.press("ControlOrMeta+K");
     const palette = page.getByRole("dialog", { name: "Command palette" });

@@ -8,7 +8,7 @@ import { McpClient, StdioTransport } from "@earendil-works/pi-mcp";
 import { startFakeGateway, type FakeGateway } from "../../src/testing/fake-gateway.js";
 import { encryptTestCredentials, holdTestCredentials, installTestEncryption } from "./credentials.js";
 import { newFromMenu, openWorkspaceEntry } from "./crew-helpers.js";
-import { openProfileTab } from "./crew-profile-tabs.js";
+import { openBotSettings } from "./crew-profile-tabs.js";
 
 const MODELS = ["experiential-large", "experiential-small"].map((id) => ({ id, object: "model", created: 0, owned_by: "exp" }));
 const CLI = resolve("../dist/cli.js");
@@ -148,9 +148,9 @@ test("Crew sharing: export a team, delete it, import it back with skills off; te
     expect(roster.channels[0]).toMatchObject({ name: "Launch team", responder: "auto", instructions: "Ship small pieces.", leadId: nova.id });
     expect(await page.evaluate((id) => window.desktop.skills(id), nova.conversationId).then((list) => list.filter((skill) => skill.scope === "chat"))).toEqual([]);
 
-    // The skill waits in Nova's Sharing tab until turned on.
+    // The skill waits in Nova's Sharing settings until turned on.
     await sidebar.getByRole("button", { name: "Nova", exact: true }).click();
-    await openProfileTab(page, "Sharing");
+    await openBotSettings(page, "Sharing");
     const waiting = page.getByRole("region", { name: "Skills to turn on" });
     await waiting.getByText("release-notes").click();
     await shots(page, testInfo, "share-profile-tab");

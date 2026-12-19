@@ -113,8 +113,9 @@ function CrewWindow() {
   const [completedRuns, setCompletedRuns] = useState(0);
   // A feature opened a profile tab: the layout shows the right-hand panel.
   const [reveal, setReveal] = useState(0);
-  const route = useRef<(id: string) => void>(() => {});
-  useEffect(() => onOpenProfileTab((id) => route.current(id)), []);
+  // A page asked for with `openProfileTab`; routed after the render, so a chat selected in the same step is the open one.
+  const [asked, setAsked] = useState<{ id: string } | null>(null);
+  useEffect(() => onOpenProfileTab((id) => setAsked({ id })), []);
   const connectors = useConnectors();
   const composer = useRef<ComposerHandle>(null);
   const runCount = useRef(0);
@@ -289,8 +290,10 @@ function CrewWindow() {
     refreshSettings: async () => setCrewSettings(await window.desktop.crew.settings()),
   };
   // `openProfileTab(id)`: a page of the open chat, wherever it lives (panel tab, settings section, work view).
-  route.current = (id) => {
-    const chat = selected;
+  useEffect(() => {
+    if (!asked) return;
+    setAsked(null);
+    const chat = selected, id = asked.id;
     if (!chat) return;
     switch (profileRoute(id, chat.kind)) {
       case "panel": shell.openPanel(id); setReveal((count) => count + 1); return;
@@ -302,7 +305,7 @@ function CrewWindow() {
       }
       case null: return;
     }
-  };
+  }, [asked, selected]);
   const chiefId = crewSettings?.chiefId ?? null;
   const accountProps = { account: state.account, connected: state.connected, signingIn, switchDisabled: checking || state.active.length > 0 || sending.size > 0,
     onLogin: () => void signIn(), onCancel: () => void window.desktop.cancelLogin(),

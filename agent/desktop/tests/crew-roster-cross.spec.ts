@@ -122,6 +122,8 @@ test("Crew room thread menu sets the conversation's turn limit, and Settings set
       return (await window.desktop.crew.invoke("rooms", "threads", channel.id) as { conversationId: string; main: boolean }[]).find((entry) => !entry.main)!.conversationId;
     });
 
+    // The pointer leaves the header, so the usage chip's hover card does not cover the thread.
+    await page.mouse.move(400, 600);
     await panel.getByRole("button", { name: "Thread actions" }).click();
     await page.getByRole("menuitem", { name: "Time per turn" }).click();
     await page.getByRole("menuitemcheckbox", { name: "1 hour" }).click();

@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { startFakeGateway, type FakeGateway, type FakeTurn } from "../../src/testing/fake-gateway.js";
 import { encryptTestCredentials, holdTestCredentials, installTestEncryption } from "./credentials.js";
-import { openProfileTab } from "./crew-profile-tabs.js";
+import { openChannelSettings } from "./crew-profile-tabs.js";
 
 const MODELS = ["experiential-large", "experiential-small", "experiential-medium"].map((id) => ({ id, object: "model", created: 0, owned_by: "exp" }));
 type Message = { role: string; content: unknown };
@@ -44,15 +44,28 @@ async function roomState(page: Page) {
     return await window.desktop.crew.invoke("rooms", "state", channel.id) as { working: boolean; queue: { text: string; count: number }[]; rows: { kind: string; text: string }[]; goals: { status: string; turn: number }[] };
   });
 }
-/** Chooses who answers in the header's responder menu ("mentioned", "auto", "everyone" or "lead:<bot id>"). */
+/** Chooses who answers in the channel's Room settings ("mentioned", "auto", "everyone" or "lead:<bot id>"). */
 async function pickResponder(page: Page, value: string) {
   const words: Record<string, string> = { mentioned: "Only who I @mention", auto: "Pick automatically", everyone: "Everyone" };
-  const label = value.startsWith("lead:")
-    ? `Lead: ${await page.evaluate(async (id) => (await window.desktop.crew.roster()).bots.find((bot) => bot.id === id)!.name, value.slice(5))}`
-    : words[value]!;
-  await page.getByRole("button", { name: /^Who responds: / }).click();
-  await page.getByRole("menu", { name: "Who responds" }).getByRole("menuitemcheckbox", { name: label, exact: true }).click();
-  await expect(page.getByRole("button", { name: `Who responds: ${label}`, exact: true })).toBeVisible();
+  await openChannelSettings(page, "Room");
+  const room = page.locator("aside.crew-settings").getByRole("region", { name: "Room", exact: true });
+  const radios = room.getByRole("radiogroup", { name: "Who responds" });
+  if (value.startsWith("lead:")) {
+    const name = await page.evaluate(async (id) => (await window.desktop.crew.roster()).bots.find((bot) => bot.id === id)!.name, value.slice(5));
+    const lead = room.getByRole("button", { name: /^Lead: / });
+    if (await lead.getAttribute("aria-label") !== `Lead: ${name}`) {
+      await lead.click();
+      await page.getByRole("menu", { name: "Lead" }).getByRole("menuitemcheckbox", { name, exact: true }).click();
+    }
+    await expect(room.getByRole("button", { name: `Lead: ${name}`, exact: true })).toBeVisible();
+    const radio = radios.getByRole("radio", { name: new RegExp(`^Lead: ${name}`) });
+    await radio.click();
+    await expect(radio).toBeChecked();
+  } else {
+    const radio = radios.getByRole("radio", { name: new RegExp(`^${words[value]!}`) });
+    await radio.click();
+    await expect(radio).toBeChecked();
+  }
 }
 async function idle(page: Page) {
   await expect.poll(async () => (await roomState(page)).working, { timeout: 30_000 }).toBe(false);
@@ -124,7 +137,7 @@ test("Crew channels: who answers, mention chains, turns per member, queue and Fi
     expect(everyone.map((body) => body.model)).toEqual(["experiential-large", "experiential-small", "experiential-medium"]);
 
     // 4. Two turns per member: everyone answers twice in order, and the last turn says to wrap up.
-    await openProfileTab(page, "Room");
+    await openChannelSettings(page, "Room");
     await page.getByRole("radiogroup", { name: "Turns per member" }).getByRole("radio", { name: "2" }).click();
     const twice = await send(page, gateway, "plan the launch", Array.from({ length: 6 }, (_, index) => ({ text: `pass ${index}` })));
     expect(twice.map((body) => body.model)).toEqual(["experiential-large", "experiential-small", "experiential-medium", "experiential-large", "experiential-small", "experiential-medium"]);

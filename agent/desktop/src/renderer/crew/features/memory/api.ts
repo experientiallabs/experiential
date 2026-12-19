@@ -35,7 +35,7 @@ export function when(iso: string, now = Date.now()): string {
 /** A YYYY-MM-DD day as "Dec 17". */
 export const dayLabel = (value: string): string => day.format(new Date(`${value}T12:00:00`));
 
-/** Opens a chat's memory tab in the profile panel, showing the panel first when it is hidden. */
+/** Opens a chat's Memory section of its settings in the right-hand panel, showing the panel first when it is hidden. */
 export function openMemoryTab(tab: "memory" | "team-memory"): void {
   openProfileTab(tab);
 }

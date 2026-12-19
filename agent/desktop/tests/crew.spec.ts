@@ -5,7 +5,7 @@ import { join, resolve } from "node:path";
 import { startFakeGateway, type FakeGateway } from "../../src/testing/fake-gateway.js";
 import { encryptTestCredentials, holdTestCredentials, installTestEncryption } from "./credentials.js";
 import { newFromMenu } from "./crew-helpers.js";
-import { openProfileTab } from "./crew-profile-tabs.js";
+import { openBotSettings, openProfileTab } from "./crew-profile-tabs.js";
 
 const MODELS = ["experiential-large", "experiential-small"].map((id) => ({ id, object: "model", created: 0, owned_by: "exp" }));
 type Message = { role: string; content: unknown };
@@ -56,8 +56,8 @@ test("Crew: a starter crew, a direct message with one bot, and a channel that de
     // A direct message: Nova answers in its own voice, on its own model, and asks before writing a file.
     await sidebar.getByRole("button", { name: "Nova", exact: true }).click();
     await expect(page.getByRole("heading", { name: "Say hi to Nova" })).toBeVisible();
-    await openProfileTab(page, "About");
-    await expect(page.getByRole("region", { name: "Personality" })).toContainText("You write, run and fix code.");
+    await openBotSettings(page, "Overview");
+    await expect(page.getByRole("region", { name: "Overview", exact: true })).toContainText("You write, run and fix code.");
     gateway.script([
       { calls: [{ name: "write", arguments: { path: "hello.md", content: "# Hello from Nova\n" } }] },
       { text: "Hi! I'm **Nova**. I wrote hello.md for you." },
@@ -74,7 +74,7 @@ test("Crew: a starter crew, a direct message with one bot, and a channel that de
     expect(direct.model).toBe("experiential-large");
     expect(systemOf(direct)).toContain("You are Nova, Engineer.");
     expect(systemOf(direct)).toContain("You write, run and fix code.");
-    await openProfileTab(page, "Library");
+    await openProfileTab(page, "Files");
     // The file also shows under "Changed in this chat"; the folder list is the last of the two.
     await expect(page.getByRole("tabpanel").locator(".files-lib-row").filter({ hasText: "hello.md" }).last()).toBeVisible();
     await page.screenshot({ path: testInfo.outputPath("crew-direct-light.png") });

@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { startFakeGateway, type FakeGateway } from "../../src/testing/fake-gateway.js";
 import { encryptTestCredentials, holdTestCredentials, installTestEncryption } from "./credentials.js";
-import { openProfileTab } from "./crew-profile-tabs.js";
+import { openWorkView } from "./crew-profile-tabs.js";
 
 const MODELS = ["experiential-large", "experiential-small"].map((id) => ({ id, object: "model", created: 0, owned_by: "exp" }));
 
@@ -62,8 +62,8 @@ test("Crew data: load a CSV, query it, chart it, export it; extract typed fields
     const sqlResult = JSON.stringify(gateway.completions()[2]!.messages);
     expect(sqlResult).toContain("Saved as result_1: 2 rows.");
 
-    // The Data tab lists the tables and previews one.
-    await openProfileTab(page, "Data");
+    // The Data work view lists the tables and previews one.
+    await openWorkView(page, "Data");
     const tab = page.getByLabel("Data", { exact: true });
     await tab.getByRole("button", { name: /^sales/ }).click();
     await expect(page.getByRole("table", { name: "sales preview" })).toContainText("North");

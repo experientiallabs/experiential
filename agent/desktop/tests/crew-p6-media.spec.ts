@@ -7,7 +7,7 @@ import { join, resolve } from "node:path";
 import { startFakeGateway, type FakeGateway } from "../../src/testing/fake-gateway.js";
 import { encryptTestCredentials, holdTestCredentials, installTestEncryption } from "./credentials.js";
 import { openWorkspaceEntry } from "./crew-helpers.js";
-import { openProfileTab } from "./crew-profile-tabs.js";
+import { openBotSettings } from "./crew-profile-tabs.js";
 
 const MODELS = ["experiential-large", "experiential-small"].map((id) => ({ id, object: "model", created: 0, owned_by: "exp", supports_image_input: true }));
 const STDIO_SERVER = resolve("tests/fixtures/stdio-mcp-server.mjs");
@@ -179,7 +179,7 @@ test("Crew logins: Settings > Secrets > Logins, the request_login card, and brow
 
     // Nova gets a browser and asks for a login on a card; the chat never holds the values.
     await page.getByRole("navigation", { name: "Crew" }).getByRole("button", { name: "Nova", exact: true }).click();
-    await openProfileTab(page, "Browser");
+    await openBotSettings(page, "Browser");
     await page.getByRole("switch", { name: "Give Nova a built-in browser" }).check();
     await page.evaluate(() => window.desktop.crew.invoke("bot-browser", "setSettings", { allowLocal: true }));
     gateway.script([{ calls: [{ name: "request_login", arguments: { site: `${site}/login`, why: "To read your invoices.", username: "ana@example.com" } }] }, { text: "Thanks, the login is saved." }]);

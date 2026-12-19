@@ -1,10 +1,50 @@
 import type { Page } from "@playwright/test";
 
-/** Opens a profile tab of the open chat, through the More menu when it does not fit the panel. */
+/** Leaves an open bot's or channel's settings for its panel, if they are showing. */
+async function closeSettings(page: Page): Promise<void> {
+  const settings = page.locator("aside.crew-settings");
+  if (await settings.count()) await settings.locator(".crew-settings-back").click();
+}
+
+/**
+ * Opens a tab of the open chat's right-hand panel (Activity, Threads, Files; Screen or Browser while
+ * live), through the More menu when it does not fit. Leaves the chat's settings first. A live view
+ * that is not live yet (Screen before the bot has a computer) opens as its settings section.
+ */
 export async function openProfileTab(page: Page, name: string): Promise<void> {
-  const tab = page.getByRole("tab", { name, exact: true });
+  await closeSettings(page);
+  const tab = page.locator(".crew-bp-tabs").getByRole("tab", { name, exact: true });
   if (await tab.count()) { await tab.click(); return; }
   // ui/Tabs: the visible More button (the measuring copy has tabindex -1) opens "More: <strip label>".
-  await page.locator(".ui-tabs > .ui-tab-more:not([tabindex='-1'])").first().click();
-  await page.getByRole("menu", { name: /^More:/ }).getByRole("menuitem", { name, exact: true }).click();
+  const more = page.locator(".crew-bp-tabs .ui-tabs > .ui-tab-more:not([tabindex='-1'])");
+  if (await more.count()) {
+    await more.first().click();
+    const item = page.getByRole("menu", { name: /^More:/ }).getByRole("menuitem", { name, exact: true });
+    if (await item.count()) { await item.click(); return; }
+    await page.keyboard.press("Escape");
+  }
+  await openSettingsSection(page, name);
+}
+
+/** Opens the open chat's settings (the panel's gear) and, when named, one section of them (Voice, Memory, Room, Turn limit, ...). */
+async function openSettingsSection(page: Page, section?: string): Promise<void> {
+  if (!await page.locator("aside.crew-settings").count()) {
+    await page.locator(".crew-bp-corner").getByRole("button", { name: "Settings", exact: true }).click();
+  }
+  if (!section) return;
+  const region = page.locator("aside.crew-settings").getByRole("region", { name: section, exact: true });
+  const header = region.locator("[data-section-header]");
+  if (await header.getAttribute("aria-expanded") !== "true") await header.click();
+}
+
+/** The open bot's settings, at a section ("Overview", "Voice", "Tools", "Skills", "Memory", "Connectors", "API", "Sharing", "Usage", ...). */
+export const openBotSettings = openSettingsSection;
+/** The open channel's settings, at a section ("Instructions", "Room", "Turn limit", "Folder", "Skills", "Memory", "Usage", ...). */
+export const openChannelSettings = openSettingsSection;
+
+/** Opens a work view of the open bot or channel (Board, Automations, Workflows, Data, Pages, Files) from the panel's "..." menu. */
+export async function openWorkView(page: Page, name: string): Promise<void> {
+  await closeSettings(page);
+  await page.locator(".crew-bp-corner").getByRole("button", { name: "More", exact: true }).click();
+  await page.getByRole("menuitem", { name, exact: true }).click();
 }
