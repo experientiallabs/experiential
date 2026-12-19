@@ -1,10 +1,10 @@
 import { useEffect, useRef, useState } from "react";
 import { ChevronRight, Copy, Download, FolderOpen, LoaderCircle, Maximize2, MoreHorizontal, Pause, Pencil, Play } from "lucide-react";
-import { clock, type VoiceNote } from "../../../../crew-media.js";
+import { clock, type VoiceNote, WIDGET_MAX_HEIGHT, widgetHeight } from "../../../../crew-media.js";
 import type { RunEvent, Turn } from "../../../../shared.js";
 import type { ToolView } from "../../../events.js";
 import { useModelName } from "../../../components/ModelPicker.js";
-import { Button, creditsLabel, IconButton, Menu, ModelName, useMenu, useToast, useUiText, type MenuEntry } from "../../../ui/index.js";
+import { Button, Card, creditsLabel, IconButton, Menu, ModelName, useMenu, useToast, useUiText, type MenuEntry } from "../../../ui/index.js";
 import type { CrewView } from "../../slots/types.js";
 import { blobUrl, problemText, useMediaSettings, voiceApi } from "./api.js";
 import { t, useT } from "../../locales/use-locale.js";
@@ -75,7 +75,7 @@ function Facts({ parts }: { parts: (React.ReactNode | null | false | undefined)[
 function Missing({ ratio, line, action }: { ratio: string; line: string; action?: { label: string; run(): void } }) {
   return <div className="crew-media-frame crew-media-missing" style={{ aspectRatio: ratio }}>
     <span className="crew-media-note">{line}</span>
-    {action && <Button size="sm" onClick={action.run}>{action.label}</Button>}
+    {action && <Button size="sm" variant="ghost" onClick={action.run}>{action.label}</Button>}
   </div>;
 }
 
@@ -87,7 +87,7 @@ function ImageMedia({ view, item, label }: { view: CrewView; item: MediaItem; la
   const ratio = `${width || 1} / ${height || 1}`;
   const named = label ?? t("voice.media.generatedImage", { name: fileName(item.path) });
   useEffect(() => { if (problem) console.warn(`[voice] ${item.path}: ${problem}`); }, [problem, item.path]);
-  return <figure className="crew-media" aria-label={named}>
+  return <Card as="figure" padding="compact" className="crew-media" aria-label={named}>
     {problem ? <Missing ratio={ratio} line={t("voice.media.imageFailed")} action={{ label: t("voice.common.retry"), run: () => setRetry(retry + 1) }} />
       : <button type="button" className="crew-media-frame" style={{ aspectRatio: ratio }} disabled={!url}
         aria-label={t("voice.common.openName", { name: fileName(item.path) })} onClick={() => view.conversationId && openViewer(view.conversationId, chatMedia(view.turns), item.path)}>
@@ -95,7 +95,7 @@ function ImageMedia({ view, item, label }: { view: CrewView; item: MediaItem; la
       </button>}
     <figcaption><Facts parts={[item.model ? <ModelName id={item.model} /> : fileName(item.path), item.frames ? t("voice.media.gifFrames", { count: item.frames }) : item.size && sizeLabel(item.size)]} />
       <Actions view={view} item={item} edit={!item.frames} /></figcaption>
-  </figure>;
+  </Card>;
 }
 
 function VideoMedia({ view, item }: { view: CrewView; item: MediaItem }) {
@@ -107,11 +107,11 @@ function VideoMedia({ view, item }: { view: CrewView; item: MediaItem }) {
   const settings = useMediaSettings();
   const cost = item.costUsd === undefined ? null : creditsLabel(creditsOfUsd(item.costUsd), undefined, words);
   const costTitle = [item.costEstimated ? t("voice.media.estimated") : "", t("voice.ui.clipLimit", { amount: creditsLabel(settings.videoDailyCredits, undefined, words) })].filter(Boolean).join(". ");
-  return <figure className="crew-media" aria-label={t("voice.media.generatedClip", { name: fileName(item.path) })}>
+  return <Card as="figure" padding="compact" className="crew-media" aria-label={t("voice.media.generatedClip", { name: fileName(item.path) })}>
     {requested && problem ? <Missing ratio="16 / 9" line={t("knowledge.media.unplayable")} />
       : <div className="crew-media-frame" style={{ aspectRatio: "16 / 9" }}>
         {!requested ? <span className="crew-media-request">
-            <Button size="sm" icon={<Play size={14} aria-hidden="true" />} onClick={() => setRequested(true)}>{t("knowledge.media.loadVideo")}</Button>
+            <Button size="sm" variant="ghost" icon={<Play size={14} aria-hidden="true" />} onClick={() => setRequested(true)}>{t("knowledge.media.loadVideo")}</Button>
             {view.conversationId && <button type="button" className="crew-card-link" onClick={() => openMediaBeside(view.conversationId!, item)}>{t("knowledge.media.playBeside")}</button>}
           </span>
           : url ? <video src={url} controls autoPlay preload="metadata" aria-label={t("voice.viewer.clip", { name: fileName(item.path) })} />
@@ -120,16 +120,16 @@ function VideoMedia({ view, item }: { view: CrewView; item: MediaItem }) {
     <figcaption><Facts parts={[item.model ? <ModelName id={item.model} /> : fileName(item.path), item.seconds !== undefined && t("voice.common.seconds", { seconds: item.seconds }),
       item.size && sizeLabel(item.size), cost && <span className="ui-credits" title={costTitle}>{item.costEstimated ? t("voice.ui.about", { amount: cost }) : cost}</span>]} />
       <Actions view={view} item={item} /></figcaption>
-  </figure>;
+  </Card>;
 }
 
 function AudioMedia({ view, item }: { view: CrewView; item: MediaItem }) {
   const { url } = useMediaUrl(view.conversationId, item.path);
   const t = useT();
-  return <figure className="crew-media" aria-label={t("voice.media.speechName", { name: fileName(item.path) })}>
+  return <Card as="figure" padding="compact" className="crew-media" aria-label={t("voice.media.speechName", { name: fileName(item.path) })}>
     <AudioPlayer src={url} label={t("voice.media.speech")} seconds={item.seconds} />
     <figcaption><Facts parts={[item.model ? <ModelName id={item.model} /> : fileName(item.path), item.voice]} /><Actions view={view} item={item} /></figcaption>
-  </figure>;
+  </Card>;
 }
 
 /** A disclosure: "Transcript" with a chevron that turns when it opens. */
@@ -160,9 +160,9 @@ function NotMade({ tool, line, view }: { tool: ToolView; line: string; view: Cre
   const visual = tool.name === "generate_image" || tool.name === "edit_image" || tool.name === "generate_video";
   if (!visual) return <p className="crew-media-line text-muted" role="alert">{line}</p>;
   const size = typeof tool.args.size === "string" && /^\d+x\d+$/.test(tool.args.size) ? tool.args.size.replace("x", " / ") : tool.name === "generate_video" ? "16 / 9" : "1 / 1";
-  return <figure className="crew-media crew-media-failed" role="alert" aria-label={line}>
+  return <Card as="figure" padding="compact" className="crew-media crew-media-failed" role="alert" aria-label={line}>
     <Missing ratio={size} line={line} action={{ label: t("voice.common.retry"), run: () => view.insert(t("voice.ui.tryAgain")) }} />
-  </figure>;
+  </Card>;
 }
 
 /** The quote line a price check leaves: credits and the model's name, in the window's language. */
@@ -191,18 +191,18 @@ export function MediaToolCard({ tool, toolId, turn, running, view }: { tool: Too
     const started = turn.events.find((event) => event.type === "tool_start" && event.id === toolId)?.ts ?? Date.now();
     const progress = progressOf(turn, toolId);
     if (!running) return <p className="crew-media-line text-muted" role="status">{toolText(STALLED, tool.name)}</p>;
-    return <section className="crew-media crew-media-making" aria-label={toolText(MAKING, tool.name)}>
+    return <Card className="crew-media crew-media-making" aria-label={toolText(MAKING, tool.name)}>
       <div className="flex items-center gap-2 text-[13px]"><LoaderCircle size={14} className="animate-spin text-muted" /><span>{toolText(MAKING, tool.name)}</span>
         {tool.name === "generate_video" && <span className="ms-auto flex gap-3 text-xs tabular-nums text-muted">{progress && <span>{Math.round(progress.percent)}%</span>}<Elapsed since={started} /></span>}</div>
       {prompt && <p className="crew-media-prompt">{prompt}</p>}
-    </section>;
+    </Card>;
   }
   if (tool.error || items.length === 0) return <NotMade tool={tool} line={toolText(NOT_MADE, tool.name)} view={view} />;
   return <div className="crew-media-group">{items.map((item) =>
     item.kind === "image" ? <ImageMedia key={item.path} view={view} item={item} />
       : item.kind === "video" ? <VideoMedia key={item.path} view={view} item={item} />
         : item.kind === "audio" ? <AudioMedia key={item.path} view={view} item={item} />
-          : <div key={item.path} className="crew-media"><Transcript text={item.text ?? ""} label={t("voice.media.transcriptName", { name: fileName(item.path) })} /></div>)}</div>;
+          : <Card as="div" padding="compact" key={item.path} className="crew-media"><Transcript text={item.text ?? ""} label={t("voice.media.transcriptName", { name: fileName(item.path) })} /></Card>)}</div>;
 }
 
 /**
@@ -238,10 +238,10 @@ export function VoiceNoteCard({ tool, running }: { tool: ToolView; running: bool
   if (!tool.done) return running ? <p className="crew-media-line text-muted" role="status"><LoaderCircle size={13} className="me-2 inline animate-spin" />{t("voice.media.recordingNote")}</p> : null;
   if (tool.error || !id) return <FailedLine tool={tool} line={t("voice.media.noteNotSent")} />;
   const text = typeof tool.args.text === "string" ? tool.args.text : state?.note.text ?? "";
-  return <section className="crew-media crew-voice-note" aria-label={t("voice.media.note")}>
+  return <Card padding="compact" className="crew-media crew-voice-note" aria-label={t("voice.media.note")}>
     {problem ? <p className="crew-media-note">{t("voice.media.cannotPlay")}</p> : <AudioPlayer src={state?.url ?? null} label={t("voice.media.voiceNote")} />}
     <Transcript text={text} />
-  </section>;
+  </Card>;
 }
 
 const KINDS: Record<string, MediaItem["kind"]> = { png: "image", jpg: "image", jpeg: "image", gif: "image", webp: "image", mp4: "video", webm: "video",
@@ -282,17 +282,29 @@ function WorkingThumb({ item, open, conversationId }: { item: MediaItem; open: (
   </button>;
 }
 
-/** A bot's interactive widget, in a sandbox with no access to the app or the network. The frame is the card. */
+/**
+ * A bot's interactive widget, in a sandbox with no access to the app or the network. One card: the
+ * title, then the frame, as tall as the page's content. The page posts its height (see themedWidget);
+ * only a message from this card's own frame with that one field counts, clamped (`widgetHeight`).
+ */
 export function WidgetCard({ tool, running }: { tool: ToolView; running: boolean }) {
   const id = /Widget ([0-9a-f-]{36}) shown/.exec(tool.output)?.[1];
   const [meta, setMeta] = useState<{ title: string; height: number } | null>(null);
+  const [fitted, setFitted] = useState<number | null>(null);
+  const frame = useRef<HTMLIFrameElement>(null);
   useEffect(() => { if (id) void voiceApi.widget(id).then(({ title, height }) => setMeta({ title, height }), () => setMeta(null)); }, [id]);
+  useEffect(() => {
+    const listen = (event: MessageEvent) => { const height = widgetHeight(event, frame.current?.contentWindow); if (height !== null) setFitted(height); };
+    window.addEventListener("message", listen);
+    return () => window.removeEventListener("message", listen);
+  }, []);
   if (!tool.done) return running ? <p className="crew-media-line text-muted" role="status"><LoaderCircle size={13} className="me-2 inline animate-spin" />{t("voice.media.buildingWidget")}</p> : null;
   if (tool.error || !id) return <FailedLine tool={tool} line={t("voice.media.widgetNotShown")} />;
   const title = meta?.title ?? (typeof tool.args.title === "string" ? tool.args.title : t("voice.media.widget"));
   // One card: its title in the card's head, the widget under it (never a caption floating outside).
-  return <figure className="crew-widget" aria-label={t("voice.media.widgetNamed", { title })}>
+  return <Card as="figure" padding="flush" className="crew-widget" aria-label={t("voice.media.widgetNamed", { title })}>
     <figcaption>{title}</figcaption>
-    <iframe title={title} src={`exp-code://frame/voice/${id}`} sandbox="allow-scripts" referrerPolicy="no-referrer" style={{ height: meta?.height ?? 320 }} />
-  </figure>;
+    <iframe ref={frame} title={title} src={`exp-code://frame/voice/${id}`} sandbox="allow-scripts" referrerPolicy="no-referrer"
+      style={{ height: fitted ?? Math.min(meta?.height ?? 320, WIDGET_MAX_HEIGHT) }} />
+  </Card>;
 }

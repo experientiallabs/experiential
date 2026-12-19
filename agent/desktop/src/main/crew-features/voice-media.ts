@@ -5,7 +5,7 @@ import { fetchGatewayModels } from "../../../../src/gateway/models.js";
 import { sniffMime } from "../../../../src/media/files.js";
 import {
   CLIP_FRAMES, localDay, MAX_ATTACHED_IMAGE_BYTES, MAX_ATTACHED_IMAGES, MAX_ATTACHED_VIDEO_BYTES,
-  type ClipSpend, type VoiceApi,
+  type ClipSpend, type VoiceApi, WIDGET_HEIGHT_FIELD,
 } from "../../crew-media.js";
 import type { RunEvent } from "../../shared.js";
 import type { CrewFeatureContext, CrewHandlers, CrewRunPlan, CrewTool } from "./types.js";
@@ -72,8 +72,17 @@ export async function pictureModel(host: VoiceHost, plan: CrewRunPlan, ctx: Crew
 /**
  * The window's theme for a widget page: light or dark with the app (system colors), a transparent page
  * on the card's own surface, the app's type. Inserted first in <head> so the widget's own styles win.
+ * Its script posts the page's content height to the window (one numeric field, nothing else) whenever
+ * it changes, so the card fits the widget; the window checks the sender and clamps (`widgetHeight`).
+ * The height is measured from the content, not the body: a page without a doctype renders in quirks
+ * mode, where the body is as tall as the frame and would only ever report the frame's height back.
  */
-const WIDGET_THEME = '<meta name="color-scheme" content="light dark"><style>:root{color-scheme:light dark}html,body{margin:0;background:transparent;color:CanvasText;font:14px/1.5 system-ui,-apple-system,sans-serif}body{padding:12px}</style>';
+const WIDGET_SIZE = `<script>(()=>{const measure=()=>{const b=document.body;const range=document.createRange();range.selectNodeContents(b);`
+  + `let h=range.getBoundingClientRect().bottom;for(const c of b.children){h=Math.max(h,c.getBoundingClientRect().bottom+(parseFloat(getComputedStyle(c).marginBottom)||0))}`
+  + `return h+scrollY+(parseFloat(getComputedStyle(b).paddingBottom)||0)};let last=-1;const post=()=>{if(!document.body)return;const h=Math.ceil(measure());`
+  + `if(h!==last){last=h;parent.postMessage({${WIDGET_HEIGHT_FIELD}:h},"*")}};addEventListener("DOMContentLoaded",()=>{post();new ResizeObserver(post).observe(document.body);`
+  + `new MutationObserver(post).observe(document.body,{subtree:true,childList:true,characterData:true,attributes:true})});addEventListener("load",post)})()</script>`;
+const WIDGET_THEME = '<meta name="color-scheme" content="light dark"><style>:root{color-scheme:light dark}html,body{margin:0;background:transparent;color:CanvasText;font:14px/1.5 system-ui,-apple-system,sans-serif}body{padding:12px 16px}</style>' + WIDGET_SIZE;
 export function themedWidget(html: string): string {
   const head = /<head[^>]*>/i.exec(html);
   if (head) return html.slice(0, head.index + head[0].length) + WIDGET_THEME + html.slice(head.index + head[0].length);
