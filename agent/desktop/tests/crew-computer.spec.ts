@@ -109,7 +109,10 @@ test("Computer use: a screenshot shows in the Screen tab and the transcript; eac
 
     // Save the turn's steps, then run them again from the Screen tab without the model.
     const before = gateway.completions().length;
-    await steps.getByRole("button", { name: "Save these steps" }).click();
+    // "Save these steps" is in the reply's menu; the name field opens in the steps card.
+    const reply = steps.locator("xpath=ancestor::*[@data-message][1]");
+    await reply.hover(); await reply.getByRole("button", { name: "More actions" }).click();
+    await page.getByRole("menuitem", { name: "Save these steps" }).click();
     await steps.getByRole("textbox", { name: "Name for these steps" }).fill("Send and archive");
     await steps.getByRole("button", { name: "Save", exact: true }).click();
     await expect(steps).toContainText("Saved these steps · next time no AI");

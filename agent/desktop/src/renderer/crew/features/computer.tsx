@@ -1,7 +1,8 @@
-import { Crosshair } from "lucide-react";
+import { Crosshair, ListChecks } from "lucide-react";
 import { IconButton } from "../../ui/index.js";
 import { ComputerSettings } from "../screen/ComputerSettings.js";
-import { COMPUTER_TOOLS, FrameStrip } from "../screen/FrameStrip.js";
+import { canSaveSteps, COMPUTER_TOOLS, FrameStrip, startSavingSteps } from "../screen/FrameStrip.js";
+import { messageMenuItems } from "../slots/message-menu.js";
 import { ScreenOverlayHost } from "../screen/Overlays.js";
 import { ScreenDock } from "../screen/HandOff.js";
 import { ScreenHeader } from "../screen/ScreenHeader.js";
@@ -36,6 +37,9 @@ for (const tool of COMPUTER_TOOLS) {
   messageRenderers.register(toolRenderer({ id: `computer-${tool.replaceAll("_", "-")}`, tool,
     render: ({ toolId, turn, running, view }) => <FrameStrip toolId={toolId} turn={turn} running={running} conversationId={view.conversationId} botId={view.channel ? undefined : view.bot?.id} /> }));
 }
+// Saving a turn's computer steps is one entry in the reply's menu, never a button reserved under the card.
+messageMenuItems.register({ id: "computer-save-steps", order: 41, appliesTo: ["bot"], icon: <ListChecks size={15} />, label: () => translate("browser.screen.frames.save"),
+  hidden: ({ turn, running, chat }) => chat.kind !== "bot" || !canSaveSteps(turn, running), run: ({ turn }) => startSavingSteps(turn.id) });
 headerActions.register({ id: "computer", order: 40, render: (view) => <ScreenHeader view={view} /> });
 /** Tells the host which chat is open, so a capture from another app goes to it; shows its problems. */
 function FocusReport({ view }: { view: CrewView }) {
