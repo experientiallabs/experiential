@@ -13,17 +13,12 @@ const ACCEPT = "image/png,image/jpeg,image/webp";
 /** A look option's name in the window's language: `group` is color, shape, face, ink or finish. */
 const label = (group: string, word: string) => t(`shellui.look.${group}.${word}`);
 
-/** Where the popover sits: under its trigger and inside the window, or centered when the panel is too narrow for it. */
-interface Placement { top: number; left: number; centered: boolean }
-const NARROW_PANEL = 320;
+/** Where the popover sits: next to its trigger, inside the window. */
+interface Placement { top: number; left: number }
 const MARGIN = 8;
 
 function placeLook(trigger: HTMLElement, popover: HTMLElement): Placement {
   const width = popover.offsetWidth, height = popover.offsetHeight;
-  const panel = trigger.closest(".crew-settings");
-  if (panel && panel.getBoundingClientRect().width < NARROW_PANEL) {
-    return { centered: true, left: Math.max(MARGIN, (innerWidth - width) / 2), top: Math.max(MARGIN, (innerHeight - height) / 2) };
-  }
   const rect = trigger.getBoundingClientRect();
   const left = Math.min(Math.max(MARGIN, rect.left), Math.max(MARGIN, innerWidth - width - MARGIN));
   let top = rect.bottom + 6;
@@ -31,7 +26,7 @@ function placeLook(trigger: HTMLElement, popover: HTMLElement): Placement {
     const above = rect.top - 6 - height;
     top = above >= MARGIN ? above : Math.max(MARGIN, innerHeight - height - MARGIN);
   }
-  return { centered: false, left, top };
+  return { left, top };
 }
 
 function Segmented<T extends string>({ name, group, legend, options, value, pick }: { name: string; group: string; legend: string; options: readonly T[]; value: T | null; pick(option: T): void }) {
@@ -81,7 +76,7 @@ function ShareLook({ look, others, view }: { look: ShapeAvatarValue; others: Cre
  * the shape chosen there. `onChange` gets the new avatar, and the color when the
  * color changed. With the bot's `id` (and the Crew view), it can also give the other bots its look.
  */
-export function AvatarPicker({ bot, value, onChange, size = 48 }: {
+export function AvatarPicker({ bot, value, onChange, size = 36 }: {
   bot: Pick<CrewBot, "name" | "color"> & Partial<Pick<CrewBot, "id">>; value: CrewAvatar; onChange(avatar: CrewAvatar, color?: CrewColor): void; size?: number;
 }) {
   const t = useT();
@@ -98,7 +93,7 @@ export function AvatarPicker({ bot, value, onChange, size = 48 }: {
   const shaped = value.kind === "shape";
   const look: ShapeAvatarValue = shaped ? value : defaultShapeAvatar;
   const others = bot.id && view ? view.roster.bots.filter((other) => other.id !== bot.id && other.archivedAt == null) : [];
-  const preview = (avatar: CrewAvatar, previewSize: number) => <BotAvatar bot={{ name: bot.name || "?", color: bot.color, avatar }} size={previewSize} />;
+  const preview = (avatar: CrewAvatar, previewSize: number) => <BotAvatar bot={{ name: bot.name, color: bot.color, avatar }} size={previewSize} />;
   useEffect(() => {
     if (!open) return;
     popover.current?.querySelector<HTMLElement>("input:checked, button")?.focus();
@@ -135,11 +130,9 @@ export function AvatarPicker({ bot, value, onChange, size = 48 }: {
   }}>
     <button ref={trigger} type="button" className="crew-avatar-trigger" aria-label={t("shellui.look.change")} aria-haspopup="dialog" aria-expanded={open}
       onClick={() => (open ? dismiss() : setOpen(true))}>
-      <BotAvatar bot={{ name: bot.name || "?", color: bot.color, avatar: value }} size={size} />
+      <BotAvatar bot={{ name: bot.name, color: bot.color, avatar: value }} size={size} />
     </button>
-    {open && place?.centered && <div className="crew-look-scrim" aria-hidden="true" onClick={() => dismiss()} />}
-    {open && <div ref={popover} role="dialog" aria-labelledby={title} aria-modal={place?.centered || undefined} className="crew-look"
-      data-centered={place?.centered ? "" : undefined}
+    {open && <div ref={popover} role="dialog" aria-labelledby={title} className="crew-look"
       style={place ? { top: place.top, left: place.left } : { top: 0, left: 0, visibility: "hidden" }}>
       <h3 id={title} className="sr-only">{t("shellui.settings.row.avatar")}</h3>
       <>
@@ -148,7 +141,7 @@ export function AvatarPicker({ bot, value, onChange, size = 48 }: {
             <div role="radiogroup" aria-label={t("shellui.settings.row.color")} className="crew-avatar-swatches">
               {crewColors.map((color) => <label key={color} title={label("color", color)}>
                 <input type="radio" name={`${title}-color`} value={color} aria-label={label("color", color)} checked={bot.color === color} onChange={() => choose(value, color)} />
-                <span className="crew-avatar" data-color={color} aria-hidden="true" />
+                <span className="crew-avatar-swatch crew-avatar" data-color={color} aria-hidden="true" />
               </label>)}
             </div>
           </div>
@@ -157,7 +150,7 @@ export function AvatarPicker({ bot, value, onChange, size = 48 }: {
             <div role="radiogroup" aria-label={t("shellui.look.shape")} className="crew-look-tiles">
               {crewShapes.map((option) => <label key={option} className="crew-look-tile" title={label("shape", option)}>
                 <input type="radio" name={`${title}-shape`} value={option} aria-label={label("shape", option)} checked={shaped && look.shape === option} onChange={() => shape({ shape: option })} />
-                {preview({ ...look, shape: option }, 30)}
+                {preview({ ...look, shape: option }, 32)}
               </label>)}
             </div>
           </div>
@@ -166,7 +159,7 @@ export function AvatarPicker({ bot, value, onChange, size = 48 }: {
             <div role="radiogroup" aria-label={t("shellui.look.face")} className="crew-look-tiles" data-faces="">
               {crewFaces.map((option) => <label key={option} className="crew-look-tile" title={label("face", option)}>
                 <input type="radio" name={`${title}-face`} value={option} aria-label={label("face", option)} checked={shaped && look.face === option} onChange={() => shape({ face: option })} />
-                {preview({ ...look, face: option }, 26)}
+                {preview({ ...look, face: option }, 24)}
               </label>)}
             </div>
           </div>

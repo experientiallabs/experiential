@@ -1,7 +1,7 @@
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { FollowUps, type FollowUpHost } from "./follow-ups.js";
 
 let root: string;
@@ -33,8 +33,7 @@ describe("FollowUps", () => {
     expect(fake.started).toEqual([]);
     fake.working.delete("c1");
     queue.ended("c1", "complete");
-    await settle();
-    expect(fake.started).toEqual([{ id: "c1", text: "Then a tweet\n\nAnd a title", model: "m" }]);
+    await vi.waitFor(() => expect(fake.started).toEqual([{ id: "c1", text: "Then a tweet\n\nAnd a title", model: "m" }]));
     expect(queue.list()).toEqual([]);
   });
 
@@ -45,8 +44,7 @@ describe("FollowUps", () => {
     await queue.add("c1", "two", "other");
     fake.working.delete("c1");
     queue.ended("c1", "complete");
-    await settle();
-    expect(fake.started).toEqual([{ id: "c1", text: "one", model: "m" }]);
+    await vi.waitFor(() => expect(fake.started).toEqual([{ id: "c1", text: "one", model: "m" }]));
     expect(queue.list().map((item) => item.text)).toEqual(["two"]);
   });
 
@@ -80,8 +78,7 @@ describe("FollowUps", () => {
     fake.failWith("The gateway is unavailable.");
     fake.working.delete("c1");
     queue.ended("c1", "complete");
-    await settle();
-    expect(queue.list()).toMatchObject([{ text: "late", reason: "failed", problem: "The gateway is unavailable." }]);
+    await vi.waitFor(() => expect(queue.list()).toMatchObject([{ text: "late", reason: "failed", problem: "The gateway is unavailable." }]));
     expect(fake.problems).toEqual(["A queued message could not start: The gateway is unavailable."]);
     const reloaded = new FollowUps(file, host().value);
     await reloaded.load();

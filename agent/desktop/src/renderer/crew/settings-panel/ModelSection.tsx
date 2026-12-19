@@ -4,6 +4,7 @@ import { MAX_FALLBACK_MODELS, type CrewBotSettings, type CrewEffort, type Deskto
 import { ModelPicker, useModelName } from "../../components/ModelPicker.js";
 import { useCrewView } from "../view.js";
 import { Row, SectionError, Segmented, useSaver } from "./controls.js";
+import { Select } from "../../ui/index.js";
 import { t, useT } from "../locales/use-locale.js";
 
 const effortValues = ["auto", "low", "medium", "high"] as const;
@@ -74,14 +75,13 @@ function KeepWarmRow({ appDefault }: { appDefault: boolean | null }) {
   const t = useT();
   const { bot, patch } = useSaver();
   const id = useId();
-  return <Row label={t("shellui.settings.row.keepPromptCacheWarm")} htmlFor={`${id}-warm`}
-    hint={t("shellui.model.keepWarmHint")}>
-    <select id={`${id}-warm`} value={bot.settings.keepWarm}
-      onChange={(event) => void patch("model", { settings: { keepWarm: event.target.value as KeepWarm } })}>
-      <option value="default">{appDefault === null ? t("shellui.model.sameAsSettings") : t("shellui.model.sameAsSettingsValue", { value: appDefault ? t("shellui.common.on") : t("shellui.common.off") })}</option>
-      <option value="on">{t("shellui.common.on")}</option>
-      <option value="off">{t("shellui.common.off")}</option>
-    </select>
+  return <Row label={t("shellui.settings.row.keepPromptCacheWarm")} htmlFor={`${id}-warm`}>
+    <Select<KeepWarm> id={`${id}-warm`} label={t("shellui.settings.row.keepPromptCacheWarm")} value={bot.settings.keepWarm}
+      onChange={(keepWarm) => void patch("model", { settings: { keepWarm } })} options={[
+        { value: "default", label: appDefault === null ? t("shellui.model.sameAsSettings") : t("shellui.model.sameAsSettingsValue", { value: appDefault ? t("shellui.common.on") : t("shellui.common.off") }) },
+        { value: "on", label: t("shellui.common.on") },
+        { value: "off", label: t("shellui.common.off") },
+      ]} />
   </Row>;
 }
 

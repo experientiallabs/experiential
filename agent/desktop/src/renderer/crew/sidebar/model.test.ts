@@ -12,13 +12,15 @@ const bot = (id: string, name: string, extra: Partial<CrewBot> = {}): CrewBot =>
 const conversation = (id: string, title: string, archived = false): Conversation => ({ id, title, workspace: "/w", updatedAt: 0, runs: [], ...(archived ? { archived } : {}) });
 
 describe("rowLine", () => {
-  it("puts approval before work, work before waiting, and waiting before paused and failed", () => {
+  it("puts approval first, then pause over work (Pausing while a turn finishes), then work, waiting and failed", () => {
     const all = { ...idle, awaitingApproval: true, working: true, step: "Running a command", queued: true, waiting: 2, paused: true, failed: true };
     expect(rowLine(all, "Researcher")).toBe("Waiting for approval");
-    expect(rowLine({ ...all, awaitingApproval: false }, "Researcher")).toBe("Running a command");
-    expect(rowLine({ ...all, awaitingApproval: false, step: null }, "Researcher")).toBe("Working");
-    expect(rowLine({ ...all, awaitingApproval: false, working: false }, "Researcher")).toBe("Queued");
-    expect(rowLine({ ...idle, waiting: 3, paused: true }, "Researcher")).toBe("3 waiting");
+    expect(rowLine({ ...all, awaitingApproval: false }, "Researcher")).toBe("Pausing");
+    expect(rowLine({ ...all, awaitingApproval: false, paused: false }, "Researcher")).toBe("Running a command");
+    expect(rowLine({ ...all, awaitingApproval: false, paused: false, step: null }, "Researcher")).toBe("Working");
+    expect(rowLine({ ...all, awaitingApproval: false, paused: false, working: false }, "Researcher")).toBe("Queued");
+    expect(rowLine({ ...idle, waiting: 3, paused: true }, "Researcher")).toBe("Paused");
+    expect(rowLine({ ...idle, waiting: 3 }, "Researcher")).toBe("3 waiting");
     expect(rowLine({ ...idle, paused: true, failed: true }, "Researcher")).toBe("Paused");
     expect(rowLine({ ...idle, failed: true }, "Researcher")).toBe("Failed");
     expect(rowLine(idle, "Researcher")).toBe("Researcher");
@@ -27,6 +29,7 @@ describe("rowLine", () => {
     expect(rowLabelSuffix({ ...idle, awaitingApproval: true, working: true })).toBe(", waiting for your approval");
     expect(rowLabelSuffix({ ...idle, working: true, unread: true })).toBe(", working");
     expect(rowLabelSuffix({ ...idle, unread: true })).toBe(", new reply");
+    expect(rowLabelSuffix({ ...idle, working: true, paused: true })).toBe(", paused");
     expect(rowLabelSuffix(idle)).toBe("");
   });
 });

@@ -5,10 +5,11 @@ import { t } from "../locales/use-locale.js";
 /** The second line of a row: what needs the person first, then what the bot is doing, then who it is. */
 export function rowLine(status: CrewChatStatus, fallback: string): string {
   if (status.awaitingApproval) return t("crew.sidebar.lineApproval");
+  // Pause wins over work: a turn that is still finishing reads "Pausing", never "Working" beside "Paused".
+  if (status.paused) return status.working ? t("shellui.row.pausing") : t("shellui.app.paused");
   if (status.working) return status.step || t("shellui.status.working");
   if (status.queued) return t("crew.sidebar.lineQueued");
   if (status.waiting > 0) return t("shellui.app.waiting", { count: status.waiting });
-  if (status.paused) return t("shellui.app.paused");
   if (status.failed) return t("shellui.row.failed");
   return fallback;
 }
@@ -16,9 +17,9 @@ export function rowLine(status: CrewChatStatus, fallback: string): string {
 /** The words a row's accessible name adds to the record's name ("Nova, working"). */
 export function rowLabelSuffix(status: CrewChatStatus): string {
   if (status.awaitingApproval) return t("crew.sidebar.labelApproval");
+  if (status.paused) return t("shellui.row.labelPaused");
   if (status.working) return t("crew.sidebar.labelWorking");
   if (status.queued || status.waiting > 0) return t("crew.sidebar.labelQueued");
-  if (status.paused) return t("shellui.row.labelPaused");
   return status.unread ? t("crew.sidebar.labelNewReply") : "";
 }
 

@@ -29,11 +29,11 @@ export function CrewEmpty({ models, defaultModel, hasBots, created, failed, newB
   return <section className="min-h-0 flex-1 overflow-y-auto px-8 py-12">
     <div className="mx-auto max-w-[640px] pt-[6vh]">
       <BrandMark className="mb-6 h-11 w-11" />
-      <h1 className="text-[30px] font-medium tracking-[-0.035em]">{hasBots ? t("crew.empty.pickBot") : t("crew.empty.buildCrew")}</h1>
-      <p className="mb-8 mt-3 text-[15px] leading-7 text-muted">{t("crew.empty.intro")}</p>
+      <h1 className="text-[20px] font-semibold tracking-[-0.02em]">{hasBots ? t("crew.empty.pickBot") : t("crew.empty.buildCrew")}</h1>
+      <p className="mb-8 mt-2 text-[13px] leading-5 text-muted">{t("crew.empty.intro")}</p>
       {!hasBots && <>
         <div className="crew-starters mb-6">{starterBots.map((bot) => <div className="crew-starter" key={bot.name}>
-          <div className="flex items-center gap-2.5"><BotAvatar bot={bot} size={30} /><span><strong className="block">{bot.name}</strong><span className="crew-starter-role">{bot.role}</span></span></div>
+          <div className="flex items-center gap-2.5"><BotAvatar bot={bot} size={32} /><span><strong className="block">{bot.name}</strong><span className="crew-starter-role">{bot.role}</span></span></div>
           <span>{bot.personality}</span>
         </div>)}</div>
         <div className="flex flex-wrap gap-2">
@@ -42,7 +42,6 @@ export function CrewEmpty({ models, defaultModel, hasBots, created, failed, newB
           <button className="button" onClick={() => openShare({ kind: "gallery" })}><LayoutGrid size={15} />{t("shellui.empty.templates")}</button>
           <button className="button" onClick={() => openShare({ kind: "import" })}><Download size={15} />{t("shellui.empty.import")}</button>
         </div>
-        <p className="mt-4 text-xs leading-5 text-muted">{t("crew.empty.footnote")}</p>
       </>}
     </div>
   </section>;

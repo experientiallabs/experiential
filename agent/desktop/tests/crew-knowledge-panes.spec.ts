@@ -97,11 +97,11 @@ test("Crew profile tabs: no repeated names, the rest behind More, and features o
   await withCrew(async (page) => {
     const panel = page.getByRole("complementary", { name: "Nova panel" });
     await expect(panel).toBeVisible();
-    const more = panel.getByRole("button", { name: /^More sections/ });
+    const more = panel.locator(".ui-tab-more:not([tabindex='-1'])");
     await expect(more).toBeVisible();
     const shown = await panel.getByRole("tab").allTextContents();
     await more.click();
-    const hidden = await page.getByRole("menu", { name: "More sections" }).getByRole("menuitem").allTextContents();
+    const hidden = await page.getByRole("menu", { name: /^More:/ }).getByRole("menuitem").allTextContents();
     await page.keyboard.press("Escape");
     const names = [...shown, ...hidden].map((name) => name.trim().toLowerCase());
     expect(new Set(names).size).toBe(names.length);

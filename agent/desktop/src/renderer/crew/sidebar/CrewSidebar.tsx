@@ -6,6 +6,7 @@ import { ChatMenu, type MenuAction } from "../ChatMenu.js";
 import { useModelName } from "../../components/ModelPicker.js";
 import { sameChat, useCrewShell } from "../shell.js";
 import { sidebarSections } from "../slots/sidebar.js";
+import { mainViews } from "../slots/main-views.js";
 import { useCrewView } from "../view.js";
 import { dragging, endDrag, startDrag } from "./drag.js";
 import { BotThreads } from "./BotThreads.js";
@@ -23,6 +24,7 @@ import { InboxRow } from "../inbox/InboxRow.js";
 import { chatsInPlace, folderOf, PlaceGroups, PlacesToggle, useCrewPlace } from "../places/index.js";
 import { ChiefBadge } from "../ChiefBadge.js";
 import { useT } from "../locales/use-locale.js";
+import { Button, EmptyState } from "../../ui/index.js";
 
 const EXPANDED_KEY = "crew.sidebar.expanded";
 function loadExpanded(): Set<string> {
@@ -34,7 +36,9 @@ export function CrewSidebar(): JSX.Element {
   const view = useCrewView();
   const shell = useCrewShell();
   const modelName = useModelName();
-  const { selected } = view;
+  // A page (Board, Meeting notes, ...) open over the chat is the one current row; the chat's row steps back.
+  const paged = mainViews.entries().some((entry) => entry.applies(view));
+  const selected = paged ? null : view.selected;
   // The open place's bots and channels (every place's when they show together).
   const place = useCrewPlace();
   const roster = useMemo(() => chatsInPlace(view.roster, place.places, place.shown), [view.roster, place.places, place.shown]);
@@ -47,15 +51,10 @@ export function CrewSidebar(): JSX.Element {
   const [draggingBot, setDraggingBot] = useState(false);
   const [announcement, setAnnouncement] = useState("");
   const [folderDialog, setFolderDialog] = useState<Omit<FolderDialogProps, "close"> | null>(null);
-  const menuPoint = useRef({ x: 0, y: 0 });
   const [, tick] = useState(0);
   const opener = useRef<Element | null>(null);
   const searchField = useRef<HTMLInputElement>(null);
-  const folders: FolderDeps = {
-    editFolder: (bot, folder, file) => setFolderDialog({ bot, folder, file }),
-    // A chosen item closes its menu first; the second menu opens where the first was.
-    submenu: (label, actions) => setMenu({ label, at: menuPoint.current, actions }),
-  };
+  const folders: FolderDeps = { editFolder: (bot, folder, file) => setFolderDialog({ bot, folder, file }) };
   const deps = { view, shell, folders };
 
   // Time labels age while nothing else changes.
@@ -74,7 +73,6 @@ export function CrewSidebar(): JSX.Element {
   }, []);
   const openMenu = (label: string, actions: MenuAction[]) => (at: { x: number; y: number }) => {
     opener.current = document.activeElement;
-    menuPoint.current = at;
     setMenu({ label, at, actions });
   };
 
@@ -135,7 +133,7 @@ export function CrewSidebar(): JSX.Element {
     const listed = matched ? threads.filter((entry) => entry.main || matched.has(entry.id)) : threads;
     return <Fragment key={bot.id}>
       <ChatRow rowKey={`bot:${bot.id}`} title={bot.name} fallback={bot.role || modelName(bot.model)} status={status}
-        avatar={<span className="relative flex"><BotAvatar bot={bot} size={30} state={avatarState(status)} />{bot.id === chiefId && <ChiefBadge size={12} />}</span>}
+        avatar={<span className="relative flex"><BotAvatar bot={bot} size={36} state={status.paused ? undefined : avatarState(status)} />{bot.id === chiefId && <ChiefBadge size={12} />}</span>}
         selected={selected?.kind === "bot" && selected.id === bot.id && !open} dimmed={bot.hidden}
         renaming={shell.renaming === bot.id} rename={saveName({ kind: "bot", bot })} cancelRename={renameDone} startRename={() => shell.setRenaming(bot.id)}
         open={() => view.select(chat)} menu={openMenu(t("crew.sidebar.actions", { name: bot.name }), botMenu(bot, status, deps))}
@@ -151,7 +149,7 @@ export function CrewSidebar(): JSX.Element {
     const chat = { kind: "channel" as const, id: channel.id };
     const status = shell.status(chat);
     return <ChatRow key={channel.id} rowKey={`channel:${channel.id}`} title={channel.name} fallback={channelMembers(channel, roster.bots)} status={status}
-      avatar={<ChannelAvatar size={30} state={avatarState(status)} />} selected={sameChat(selected, chat)}
+      avatar={<ChannelAvatar size={36} state={avatarState(status)} />} selected={sameChat(selected, chat)}
       renaming={shell.renaming === channel.id} rename={saveName({ kind: "channel", channel })} cancelRename={renameDone} startRename={() => shell.setRenaming(channel.id)}
       open={() => view.select(chat)} menu={openMenu(t("crew.sidebar.actions", { name: channel.name }), channelMenu(channel, deps))}
       step={(delta) => { const move = stepMove("channel", channelIds, channel.id, delta); if (move && !result) finishMove(move, channelIds, channel.name); }}
@@ -181,7 +179,7 @@ export function CrewSidebar(): JSX.Element {
       <PlacesToggle />
     </div>
     <div className="crew-sb-home">
-      <button type="button" className="crew-sb-home-row" aria-current={!selected && !shell.inboxOpen ? "page" : undefined} onClick={() => view.select(null)}>
+      <button type="button" className="crew-sb-home-row" aria-current={!view.selected && !paged && !shell.inboxOpen ? "page" : undefined} onClick={() => view.select(null)}>
         <House size={15} aria-hidden="true" />{t("shellui.home.label")}</button>
       <InboxRow open={shell.inboxOpen} toggle={shell.toggleInbox} />
     </div>
@@ -192,14 +190,14 @@ export function CrewSidebar(): JSX.Element {
         <div className="flex flex-col gap-0.5" {...listDrop}>
           {roster.bots.length ? <PlaceGroups bots={shownBots} render={(bots) => bots.map(botRow)}
             onNewBot={(id) => { const target = place.places.places.find((entry) => entry.id === id); shell.newBot(target ? folderOf(target) : undefined); }} />
-            : <p className="px-2 py-1 text-xs text-muted">{view.roster.bots.length ? t("shellui.places.noBots") : t("crew.sidebar.noBots")}</p>}
+            : <p className="crew-sb-empty">{view.roster.bots.length ? t("shellui.places.noBots") : t("crew.sidebar.noBots")}</p>}
         </div>
         {!result && hidden.length > 0 && <button className="crew-hidden-toggle" aria-expanded={showHidden} onClick={() => setShowHidden(!showHidden)}>
           {showHidden ? t("crew.sidebar.hideHidden") : t("crew.sidebar.hiddenBots", { count: hidden.length })}</button>}
       </Section>}
       {(!result || shownChannels.length > 0) && <Section title={t("crew.sidebar.channels")} add={shell.newChannel} addLabel={t("crew.sidebar.newChannel")}>
         {roster.channels.length ? shownChannels.map(channelRow)
-          : <p className="px-2 py-1 text-xs leading-5 text-muted">{t("crew.sidebar.noChannels")}</p>}
+          : <EmptyState action={<Button size="sm" onClick={() => shell.newChannel()}>{t("crew.sidebar.newChannel")}</Button>}>{t("crew.sidebar.noChannels")}</EmptyState>}
       </Section>}
       {sidebarSections.entries().map((section) => <Fragment key={section.id}>{section.render(view)}</Fragment>)}
       <MessageResults query={query} onOpen={() => setQuery("")} />
