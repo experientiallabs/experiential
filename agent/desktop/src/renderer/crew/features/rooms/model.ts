@@ -41,6 +41,13 @@ export const responderOptions: { value: CrewResponder; label: (lead: string) => 
   { value: "auto", label: () => t("crew.editor.responder.auto"), get hint() { return t("teams.rooms.responder.autoHint"); } },
 ];
 
+/** Who answers a channel, as its Room row's value in the settings list: "Lead: Nova", or the mode's short name. */
+export function responderSummary(channel: CrewChannel, bots: readonly CrewBot[]): string | undefined {
+  const option = responderOptions.find((entry) => entry.value === channel.responder);
+  const lead = bots.find((bot) => bot.id === channel.leadId)?.name ?? t("teams.room.theLead");
+  return option?.label(lead);
+}
+
 /** A run no person typed: another bot, a round or a goal woke this member. */
 export const relayed = (meta: RoomRunMeta | undefined) => !!meta && meta.origin !== "user";
 

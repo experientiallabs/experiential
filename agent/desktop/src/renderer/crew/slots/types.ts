@@ -78,6 +78,8 @@ export interface ProfileTab {
   openWork?(props: ProfileTabProps): void;
   /** More words the settings search matches. */
   keywords?(): string[];
+  /** The short value beside the page in the settings list (a channel's Room: "Lead: Nova"). Not a hook. */
+  summary?(props: ProfileTabProps): string | undefined;
   render(props: ProfileTabProps): ReactNode;
 }
 /** A control beside the model name under the message box, such as a microphone. */
