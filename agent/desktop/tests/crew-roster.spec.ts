@@ -15,8 +15,8 @@ async function message(page: Page, text: string) {
 async function menu(page: Page, bot: string, item: string) {
   await row(page, bot).click({ button: "right" });
   const list = page.getByRole("menu", { name: `${bot.replace(/, .*$/, "")} actions` });
-  // Rename, Duplicate and Copy conversation ID sit in the bot menu's More submenu.
-  if (["Rename", "Duplicate", "Copy conversation ID"].includes(item)) await list.first().getByRole("menuitem", { name: "More", exact: true }).click();
+  // The bot menu keeps eight items in three groups; the rest sit in its More submenu.
+  if (["Rename…", "Duplicate", "Copy conversation ID", "Make Chief of Staff", "Hide from sidebar", "Archive", "Stop work"].includes(item)) await list.first().getByRole("menuitem", { name: "More", exact: true }).click();
   await list.getByRole("menuitem", { name: item, exact: true }).click();
 }
 
@@ -112,7 +112,7 @@ test("Crew: the bot menu, undo after delete, reorder and pins survive a restart"
     await menu(page, "Wren", "Copy conversation ID");
     const conversationId = await page.evaluate(async () => (await window.desktop.crew.roster()).bots.find((bot) => bot.name === "Wren")!.conversationId);
     expect(await app.evaluate(({ clipboard }) => clipboard.readText())).toBe(conversationId);
-    await menu(page, "Wren", "Rename");
+    await menu(page, "Wren", "Rename…");
     const rename = sidebarOf(page).getByRole("textbox", { name: "Rename Wren" });
     await rename.fill("Wren Ash");
     await rename.press("Enter");
@@ -125,12 +125,18 @@ test("Crew: the bot menu, undo after delete, reorder and pins survive a restart"
     await expect(sidebarOf(page).getByRole("group", { name: "Threads of Wren Ash" })).toBeVisible();
     await menu(page, "Wren Ash", "View threads");
     await expect(page.getByRole("tab", { name: "Threads", selected: true })).toBeVisible();
-    await menu(page, "Wren Ash", "Edit profile");
+    await menu(page, "Wren Ash", "Settings…");
     await expect(page.getByRole("region", { name: "Wren Ash settings" }).or(page.getByLabel("Wren Ash settings"))).toBeVisible();
     await page.getByRole("button", { name: "Back" }).click();
-    await menu(page, "Wren Ash", "Pause every bot");
+    // The whole crew's pause is the palette's (and the tray's), never one bot's menu.
+    await expect(page.getByRole("menuitem", { name: "Pause every bot" })).toHaveCount(0);
+    await page.keyboard.press("ControlOrMeta+K");
+    await page.keyboard.type("Pause every bot");
+    await page.keyboard.press("Enter");
     await expect(row(page, "Nova, paused")).toBeVisible();
-    await menu(page, "Wren Ash, paused", "Resume every bot");
+    await page.keyboard.press("ControlOrMeta+K");
+    await page.keyboard.type("Resume every bot");
+    await page.keyboard.press("Enter");
     await expect(row(page, "Nova")).toBeVisible();
     await menu(page, "Wren Ash", "Archive");
     await expect(row(page, "Wren Ash")).toHaveCount(0);
@@ -143,7 +149,7 @@ test("Crew: the bot menu, undo after delete, reorder and pins survive a restart"
     await expect(row(page, "Wren Ash")).toBeVisible();
 
     // Delete shows an undo notice for six seconds; Undo brings the bot back with its conversations.
-    await menu(page, "Wren Ash", "Delete bot");
+    await menu(page, "Wren Ash", "Delete…");
     const notice = page.getByRole("status").filter({ hasText: "Deleted Wren Ash" });
     await expect(notice).toBeVisible();
     await page.screenshot({ path: testInfo.outputPath("undo-delete-light.png") });
@@ -153,7 +159,7 @@ test("Crew: the bot menu, undo after delete, reorder and pins survive a restart"
     expect(await page.evaluate(async () => (await window.desktop.crew.roster()).bots.find((bot) => bot.name === "Wren Ash")!.threads)).toHaveLength(1);
     // Without Undo the notice closes after six seconds and the bot is gone for good.
     await sidebarOf(page).getByRole("button", { name: "1 hidden bot" }).click();
-    await menu(page, "Wren Ash 2", "Delete bot");
+    await menu(page, "Wren Ash 2", "Delete…");
     await page.waitForTimeout(6500);
     expect(await page.evaluate(async () => (await window.desktop.crew.roster()).bots.map((bot) => bot.name))).not.toContain("Wren Ash 2");
 

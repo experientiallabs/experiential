@@ -100,6 +100,7 @@ test("Crew: holds in a channel, Chief of Staff, check before done and SOUL.md", 
 
     // The Chief of Staff can hand work to every other bot from its own chat.
     await row(page, "Wren").click({ button: "right" });
+    await page.getByRole("menuitem", { name: "More", exact: true }).click();
     await page.getByRole("menuitem", { name: "Make Chief of Staff" }).click();
     gateway.script([{ text: "I'll coordinate." }]);
     await row(page, "Wren").click();

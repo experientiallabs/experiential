@@ -1,13 +1,21 @@
 import { useCallback, useRef, useState } from "react";
 import { Plus } from "lucide-react";
 import { ChatMenu, type MenuAction } from "../ChatMenu.js";
-import { useCrewShell } from "../shell.js";
+import { isMac, useCrewShell } from "../shell.js";
 import { useCrewView } from "../view.js";
 import { useT } from "../locales/use-locale.js";
 import { newItems } from "../slots/workspace.js";
-import { addPlace } from "../places/index.js";
+import { shortcutKeys } from "../palette/shortcuts.js";
 
-/** The one "+" button: a thread, a bot, a channel, what features add (department, automation, import), ready-made bots and archived bots. */
+/** Feature items ordered this high are ways to bring things in (Import…): they sit with Templates, after the creates. */
+const BRING_IN_ORDER = 80;
+const keysOf = (id: Parameters<typeof shortcutKeys>[0]) => (shortcutKeys(id, isMac)[0] ?? []).join(isMac ? "" : "+") || undefined;
+
+/**
+ * The one "+" button: New bot, New channel, a thread with the open bot and what features create
+ * (department, automation); then Templates and Import; then archived bots. Places have the rail's
+ * own "+".
+ */
 export function NewMenu({ archived }: { archived: number }) {
   const t = useT();
   const view = useCrewView();
@@ -18,13 +26,15 @@ export function NewMenu({ archived }: { archived: number }) {
   const closing = useRef(false);
   const close = useCallback(() => { setAt(null); button.current?.focus(); }, []);
   const bot = view.selected?.kind === "bot" ? view.bot : undefined;
+  const features = newItems.entries().map((item) => ({ order: item.order ?? 50, action: { id: item.id, label: item.label(), run: () => item.run(view) } }));
+  const bringIn = features.filter((item) => item.order >= BRING_IN_ORDER).map((item) => item.action);
   const actions: MenuAction[] = [
-    ...(bot ? [{ id: "thread", label: t("shellui.new.threadWith", { name: bot.name }), run: () => void shell.newThread(bot.id) }] : []),
-    { id: "bot", label: t("crew.sidebar.newBot"), separated: !!bot, run: shell.newBot },
+    { id: "bot", label: t("crew.sidebar.newBot"), shortcut: keysOf("new-bot"), run: shell.newBot },
     { id: "channel", label: t("crew.sidebar.newChannel"), run: shell.newChannel },
-    ...newItems.entries().map((item) => ({ id: item.id, label: item.label(), run: () => item.run(view) })),
-    { id: "place", label: t("ui.newPlace"), run: addPlace },
-    { id: "gallery", label: t("shellui.gallery.title"), separated: true, run: shell.openGallery },
+    ...(bot ? [{ id: "thread", label: t("shellui.new.threadWith", { name: bot.name }), shortcut: keysOf("new-thread"), run: () => void shell.newThread(bot.id) }] : []),
+    ...features.filter((item) => item.order < BRING_IN_ORDER).map((item) => item.action),
+    { id: "gallery", label: t("shellui.new.templates"), separated: true, run: shell.openGallery },
+    ...bringIn,
     ...(archived > 0 ? [{ id: "archived", label: t("shellui.new.archivedCount", { count: archived }), separated: true, run: shell.openArchived }] : []),
   ];
   return <>

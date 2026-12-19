@@ -160,6 +160,7 @@ test("Crew sharing: export a team, delete it, import it back with skills off; te
 
     // Save Nova as a template, then make a new bot from it: a fresh copy with a new id.
     await sidebar.getByRole("button", { name: "Nova actions" }).click();
+    await page.getByRole("menuitem", { name: "More", exact: true }).click();
     await page.getByRole("menuitem", { name: "Save as template" }).click();
     const gallery = page.getByRole("dialog", { name: "Templates" });
     await expect(gallery.getByRole("region", { name: "Your templates" })).toContainText("Nova");
@@ -185,6 +186,7 @@ test("Crew sharing: export a team, delete it, import it back with skills off; te
     const transcript = join(root, "nova.md");
     await stubDialogs(app, { save: transcript });
     await sidebar.getByRole("button", { name: "Nova actions", exact: true }).click();
+    await page.getByRole("menuitem", { name: "More", exact: true }).click();
     await page.getByRole("menuitem", { name: "Export conversation…" }).click();
     await expect.poll(() => readFile(transcript, "utf8").catch(() => "")).toContain("# Nova");
     expect(errors).toEqual([]);

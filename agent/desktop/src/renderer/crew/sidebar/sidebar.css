@@ -11,6 +11,8 @@
 .crew-sb-new { flex: none; }
 /* The scrollbar overlays the list's right edge: keep the sections' + buttons out from under it. */
 .crew-sb-list { display: flex; flex: 1; min-height: 0; flex-direction: column; overflow-y: auto; padding-inline-end: 12px; scrollbar-gutter: stable; }
+/* Section headings (Bots, Channels) stay at the top while their rows scroll under them, on an opaque fill. */
+.crew-sb-list .sidebar-group-heading { position: sticky; top: 0; z-index: 1; background: var(--color-background); }
 .crew-sb-empty { padding: 4px 8px; font-size: 12px; color: var(--color-muted); }
 
 /* Pinned faces. */
@@ -23,9 +25,14 @@
 .crew-sb-tile[aria-current="page"] { background: var(--color-selected); }
 .crew-sb-tiles-hint { grid-column: 1 / -1; display: flex; align-items: center; height: 44px; padding: 0 8px; font-size: 12px; color: var(--color-muted); }
 
-/* Rows: the right column holds time and unread; the actions button covers it on hover. */
+/* Rows: one 36px line (24px avatar, name, muted role or status); time and mark only for an unread reply; the actions button covers them on hover. */
 .crew-sb-row { display: flex; align-items: center; }
-.crew-sb-row > .crew-row { flex: 1; }
+.crew-sb-row > .crew-row { flex: 1; gap: 8px; height: 36px; padding-block: 0; padding-inline: 6px 8px; }
+.crew-sb-row .crew-row-copy { flex-direction: row; align-items: baseline; gap: 6px; }
+.crew-sb-row .crew-row-copy strong { flex: 0 0 auto; max-width: 70%; font-size: var(--text-body); line-height: 20px; }
+.crew-sb-row .crew-row-copy span { flex: 1 1 0; min-width: 0; }
+/* The actions button takes the row's end on hover: the line truncates before it instead of running under it. */
+.crew-sb-row:is(:hover, :focus-within) > .crew-row { padding-inline-end: 32px; }
 .crew-sb-row[data-threads] .crew-row-more { inset-inline-end: 30px; }
 .crew-row-copy > span[data-tone="approval"] { color: var(--color-warning); }
 .crew-row-copy > span[data-tone="failed"] { color: var(--color-danger); }

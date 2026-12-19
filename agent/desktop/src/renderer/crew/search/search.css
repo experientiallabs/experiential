@@ -2,7 +2,8 @@
 .crew-search-mark { background: var(--color-accent-soft); color: var(--color-ink); font-weight: 600; }
 
 .crew-search-results { display: flex; flex-direction: column; gap: 4px; padding: 12px 0 8px; border-top: 1px solid var(--color-line); margin-top: 8px; }
-.crew-search-heading { padding: 0 8px 4px; font-size: 12px; font-weight: 600; color: var(--color-muted); }
+/* The sidebar's one section heading inset (Bots, Channels): no extra indent. */
+.crew-search-heading { padding: 0 0 4px; font-size: 12px; font-weight: 600; color: var(--color-muted); }
 .crew-search-count { font-weight: 500; }
 .crew-search-note { padding: 4px 8px; font-size: 12px; color: var(--color-muted); }
 .crew-search-retry { color: var(--color-ink); font-weight: 500; text-decoration: underline; text-underline-offset: 2px; }

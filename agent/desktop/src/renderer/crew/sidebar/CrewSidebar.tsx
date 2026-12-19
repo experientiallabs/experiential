@@ -140,7 +140,7 @@ export function CrewSidebar(): JSX.Element {
     const listed = matched ? threads.filter((entry) => entry.main || matched.has(entry.id)) : threads;
     return <Fragment key={bot.id}>
       <ChatRow rowKey={`bot:${bot.id}`} title={bot.name} fallback={[note, bot.role || modelName(bot.model)].filter(Boolean).join(" · ")} status={status}
-        avatar={<span className="relative flex"><BotAvatar bot={bot} size={36} state={status.paused ? undefined : avatarState(status)} />{bot.id === chiefId && <ChiefBadge size={12} />}</span>}
+        avatar={<span className="relative flex"><BotAvatar bot={bot} size={24} state={status.paused ? undefined : avatarState(status)} />{bot.id === chiefId && <ChiefBadge size={12} />}</span>}
         selected={selected?.kind === "bot" && selected.id === bot.id && !open} dimmed={bot.hidden}
         renaming={shell.renaming === bot.id} rename={saveName({ kind: "bot", bot })} cancelRename={renameDone} startRename={() => shell.setRenaming(bot.id)}
         open={() => go(chat)} menu={openMenu(t("crew.sidebar.actions", { name: bot.name }), botMenu(bot, status, deps))}
@@ -156,7 +156,7 @@ export function CrewSidebar(): JSX.Element {
     const chat = { kind: "channel" as const, id: channel.id };
     const status = shell.status(chat);
     return <ChatRow key={channel.id} rowKey={`channel:${channel.id}`} title={channel.name} fallback={channelMembers(channel, roster.bots)} status={status}
-      avatar={<ChannelAvatar size={36} state={avatarState(status)} />} selected={sameChat(selected, chat)}
+      avatar={<ChannelAvatar size={24} state={avatarState(status)} />} selected={sameChat(selected, chat)}
       renaming={shell.renaming === channel.id} rename={saveName({ kind: "channel", channel })} cancelRename={renameDone} startRename={() => shell.setRenaming(channel.id)}
       open={() => go(chat)} menu={openMenu(t("crew.sidebar.actions", { name: channel.name }), channelMenu(channel, deps))}
       step={(delta) => { const move = stepMove("channel", channelIds, channel.id, delta); if (move && !result) finishMove(move, channelIds, channel.name); }}
