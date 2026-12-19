@@ -156,7 +156,8 @@ export function App() {
     }).catch((failure: Error) => { if (currentThread) setError(failure.message); });
     return () => { currentThread = false; };
   }, [selectedId]);
-  useEffect(() => { if (follows.current) bottom.current?.scrollIntoView({ block: "end" }); }, [turns, chatReview?.id]);
+  // The turn's ending (its Retry) mounts once the run stops, after its last events: follow that too.
+  useEffect(() => { if (follows.current) bottom.current?.scrollIntoView({ block: "end" }); }, [turns, chatReview?.id, running]);
   useEffect(() => { if (previewPath) previewDialog.current?.showModal(); }, [previewPath]);
 
   function pickStarter(starter: Starter) {

@@ -4,7 +4,7 @@ import { turnView } from "../events.js";
 import { Markdown } from "./Markdown.js";
 import { BrandMark } from "./BrandMark.js";
 import { requestTarget } from "./Connectors.js";
-import { Credits } from "../ui/index.js";
+import { Button, Card, CardActions, Credits } from "../ui/index.js";
 import { replySegments } from "../crew/chat/message-model.js";
 import { TurnEnding } from "../crew/chat/ending/TurnEnding.js";
 import { t } from "../crew/locales/use-locale.js";
@@ -30,16 +30,16 @@ export function TurnView({ turn, running, awaitingApproval = false, answer, mode
       <div className="flex items-center gap-2 text-xs text-muted"><BrandMark className="h-4 w-4" /><span title={view.model}>{view.model ? modelName(view.model) : view.model}</span>{running && <LoaderCircle size={13} className="animate-spin" />}
         {/* What the reply cost, beside the model's name on hover only; the account row's card keeps the running total. */}
         {!running && view.cost > 0 && <span className="opacity-0 transition-opacity group-hover:opacity-100 group-focus-within:opacity-100"><Credits usd={view.cost} /></span>}</div>
-      {view.todos.length > 0 && <div className="rounded-surface border border-line p-3 text-sm">{view.todos.map((todo, index) => <div className="flex items-center gap-2 py-1" key={index}>{todo.status === "completed" ? <Check size={14} /> : <span className="h-3.5 w-3.5 rounded-full border border-line-strong" />}<span className={todo.status === "completed" ? "text-muted" : ""}>{todo.content}</span></div>)}</div>}
+      {view.todos.length > 0 && <Card padding="compact">{view.todos.map((todo, index) => <div className="flex items-center gap-2 py-1" key={index}>{todo.status === "completed" ? <Check size={14} /> : <span className="h-3.5 w-3.5 rounded-full border border-line-strong" />}<span className={todo.status === "completed" ? "text-muted" : ""}>{todo.content}</span></div>)}</Card>}
       {view.thinking && <details className="text-sm text-muted"><summary>Reasoning</summary><div className="mt-2 whitespace-pre-wrap leading-6">{view.thinking}</div></details>}
-      {view.tools.length > 0 && <details open={running} className="activity rounded-surface border border-line">
+      {view.tools.length > 0 && <Card padding="flush"><details open={running}>
         <summary className="flex cursor-pointer items-center gap-2 px-4 py-3 text-sm text-muted"><Terminal size={15} />{awaitingApproval ? "Waiting for your approval" : running ? "Working" : "Work completed"}<span className="ms-auto text-xs">{view.tools.length} {view.tools.length === 1 ? "step" : "steps"}</span><ChevronDown size={14} /></summary>
-        <div className="border-t border-line px-4 py-1">{view.tools.map(([id, tool]) => <details key={id} className="border-b border-line py-3 last:border-0">
+        <div className="px-4 pb-2">{view.tools.map(([id, tool]) => <details key={id} className="py-2">
           <summary className="flex cursor-pointer items-center gap-2 text-sm">{tool.error ? <X size={14} className="text-danger" /> : tool.done ? <Check size={14} /> : <LoaderCircle size={14} className={running && !awaitingApproval ? "animate-spin" : ""} />}<span className="shrink-0" title={tool.name}>{toolPhrase(t, tool.name, {}, tool.done || tool.error ? "past" : "now")}</span>{(() => { const target = requestTarget(tool.args); return target && <span className="tool-step-target" title={target}>{target}</span>; })()}</summary>
-          <pre className="mt-2 max-h-48 overflow-auto whitespace-pre-wrap break-all rounded-control bg-surface-subtle p-3 text-xs">{JSON.stringify(tool.args, null, 2)}</pre>
+          <pre className="mt-2 max-h-48 overflow-auto whitespace-pre-wrap break-all rounded-control bg-surface p-3 text-xs">{JSON.stringify(tool.args, null, 2)}</pre>
           {tool.output && <pre className="mt-2 max-h-64 overflow-auto whitespace-pre-wrap break-all text-xs text-muted">{tool.output}</pre>}
         </details>)}</div>
-      </details>}
+      </details></Card>}
       {segments.map((segment, index) => segment.kind === "steer"
         ? <div key={`steer-${index}`} className="flex flex-col items-end" data-testid="steered-message">
           <div className="max-w-[90%] whitespace-pre-wrap rounded-surface bg-surface-subtle px-4 py-2.5 text-chat">{segment.text}</div>
@@ -47,7 +47,7 @@ export function TurnView({ turn, running, awaitingApproval = false, answer, mode
         </div>
         : <Markdown key={`text-${index}`} content={segment.text} />)}
       {!view.text && running && !view.tools.length && <p className="text-sm text-muted">Thinking about your request...</p>}
-      {view.question && <div className="rounded-surface border border-line p-4"><p>{view.question.question}</p><div className="mt-3 flex flex-wrap gap-2">{view.question.options.map((option) => <button className="button" disabled={running} key={option} onClick={() => answer(option)}>{option}</button>)}</div></div>}
+      {view.question && <Card><p>{view.question.question}</p><CardActions>{view.question.options.map((option) => <Button variant="ghost" size="sm" disabled={running} key={option} onClick={() => answer(option)}>{option}</Button>)}</CardActions></Card>}
       {!running && <TurnEnding turn={turn} latest={latest} laterMessages={false} speakerName="exp-code" models={models} retry={retry} switchModel={switchModel} openCredits={openCredits} />}
     </div>
   </article>;
