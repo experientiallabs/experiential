@@ -84,20 +84,6 @@
 .insights-limit-copy .insights-limit-check { color: var(--color-ink-soft); }
 .insights-limit-actions { display: flex; gap: 8px; }
 
-/* Header chip and its popover */
-.insights-chip-wrap { position: relative; }
-.insights-chip { display: inline-flex; align-items: center; gap: 4px; height: 28px; white-space: nowrap; padding: 0 8px; border-radius: 6px; color: var(--color-ink-soft); font-size: 12px; font-variant-numeric: tabular-nums; }
-.insights-chip:hover, .insights-chip[aria-expanded="true"] { background: var(--color-hover); color: var(--color-ink); }
-.insights-chip:focus-visible { outline: 2px solid var(--color-accent); outline-offset: 1px; }
-.insights-popover { position: absolute; top: calc(100% + 6px); inset-inline-end: 0; z-index: 40; width: 260px; padding: 12px; border: 1px solid var(--color-line); border-radius: 10px;
-  background: var(--color-surface); box-shadow: var(--shadow-popover); font-size: 12px; animation: insights-pop .14s cubic-bezier(.22, 1, .36, 1); }
-.insights-popover h6 { margin: 8px 0 4px; padding-top: 8px; border-top: 1px solid var(--color-line); color: var(--color-muted); font-size: 12px; font-weight: 500; }
-.insights-popover-row { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; padding: 2px 0; }
-.insights-popover-row > span { min-width: 0; overflow: hidden; color: var(--color-ink-soft); text-overflow: ellipsis; white-space: nowrap; }
-.insights-popover-row strong { flex: none; font-weight: 500; font-variant-numeric: tabular-nums; }
-.insights-popover-row small { margin-inline-start: 8px; color: var(--color-muted); font-weight: 400; }
-.insights-popover-unit { margin-top: 8px; color: var(--color-muted); font-size: 12px; }
-@keyframes insights-pop { from { opacity: 0; transform: translateY(-4px); } }
 
 /* Plan ring beside the model name */
 .insights-ring { display: inline-grid; place-items: center; width: 20px; height: 20px; border-radius: 6px; flex: none; }

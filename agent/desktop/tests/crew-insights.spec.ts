@@ -115,10 +115,12 @@ test("Crew insights: a run's trace with a teammate lane, the Insights page, the 
     await card.getByRole("button", { name: "Try again" }).click();
     await expect(card).toContainText("You are under the limit now.");
     await page.screenshot({ path: testInfo.outputPath("insights-limit-light.png") });
-    // A credit refusal shows its own card.
+    // A credit refusal while the account still has credits names the cap, never "Out of credits" beside a balance.
     gateway.script([{ status: 402, error: "Insufficient credits." }]);
     await input.fill("And another"); await input.press("Enter");
-    await expect(page.getByRole("status", { name: "Out of credits" })).toBeVisible({ timeout: 30_000 });
+    const cap = page.getByRole("status", { name: "A spending limit was reached" });
+    await expect(cap).toBeVisible({ timeout: 30_000 });
+    await expect(cap).not.toContainText("Balance");
     expect(ids.ada).toBeTruthy();
     expect(errors).toEqual([]);
   } finally {

@@ -45,6 +45,8 @@
 .crew-msg-head { display: flex; align-items: baseline; gap: 8px; margin-bottom: 4px; font-size: 13px; }
 .crew-msg-head strong { font-weight: 600; }
 .crew-msg-head span { font-size: 12px; color: var(--color-muted); }
+.crew-msg-cost { opacity: 0; transition: opacity 120ms ease-out; }
+.crew-msg:hover .crew-msg-cost, .crew-msg:focus-within .crew-msg-cost { opacity: 1; }
 .crew-raw { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; font-family: var(--font-mono); font-size: 13px; line-height: 20px; color: var(--color-ink-soft); }
 .crew-reactions { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 4px; }
 .crew-reactions button { display: inline-flex; align-items: center; gap: 4px; height: 24px; padding: 0 8px; border-radius: 6px; background: var(--color-surface-subtle); font-size: 12px; color: var(--color-ink-soft); }
