@@ -183,7 +183,7 @@ export function BoardPage({ view }: { view: CrewView }) {
     <button key={status} type="button" className="board-folded" aria-label={t("teams.board.showColumn", { status: statusLabel(status), count: list.length })}
       data-blocked={dragging && !canMove(dragging.status, status) ? "" : undefined} data-drop={drop?.status === status ? "" : undefined}
       onClick={() => toggleFold(status, true)} {...dropHandlersFor(status, [])}>
-      <span>{statusLabel(status)}</span><span className="board-count">{list.length}</span><ChevronRight size={14} aria-hidden="true" className="rtl:-scale-x-100" />
+      <span>{statusLabel(status)}</span><span className="board-count">{list.length}</span><ChevronRight size={14} aria-hidden="true" />
     </button>);
   const actions = <>
     {foldedButtons}
@@ -201,7 +201,7 @@ export function BoardPage({ view }: { view: CrewView }) {
           data-drop={drop?.status === status ? "" : undefined} {...dropHandlersFor(status, list)}>
           <h2><span>{statusLabel(status)}</span><span className="board-count">{list.length}</span>
             <span className="ms-auto flex items-center">
-              {FOLDABLE.includes(status) && !stacked && <IconButton size={24} label={t("teams.board.fold", { status: statusLabel(status) })} icon={<ChevronRight size={14} className="rtl:-scale-x-100" />} onClick={() => toggleFold(status, false)} />}
+              {FOLDABLE.includes(status) && !stacked && <IconButton size={24} label={t("teams.board.fold", { status: statusLabel(status) })} icon={<ChevronRight size={14} />} onClick={() => toggleFold(status, false)} />}
               <IconButton size={24} label={t("teams.board.newCardIn", { status: statusLabel(status) })} icon={<Plus size={14} />} onClick={() => setAdding(status)} />
             </span>
           </h2>

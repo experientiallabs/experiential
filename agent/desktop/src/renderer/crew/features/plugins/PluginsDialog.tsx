@@ -65,7 +65,7 @@ function PluginsPage({ view, covered }: { view: CrewView; covered: boolean }) {
             <strong>{plugin.name}{plugin.version && <span className="plugins-version"> {plugin.version}</span>}</strong>
             <span>{targetName(view, plugin.target)} · {plugin.enabled ? t("sharing.plugins.onOf", { on, count: plugin.skills.length }) : t("sharing.plugins.off")}</span>
           </span>
-          <ChevronRight size={15} className="text-muted rtl:-scale-x-100" aria-hidden="true" />
+          <ChevronRight size={15} className="text-muted" aria-hidden="true" />
         </button>;
       })}
     </div>}

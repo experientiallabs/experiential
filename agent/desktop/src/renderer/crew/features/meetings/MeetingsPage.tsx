@@ -169,7 +169,7 @@ export function MeetingsPage({ view }: { view: CrewView }) {
       onDragOver={(event) => { if ([...event.dataTransfer.types].includes("Files")) { event.preventDefault(); setDragging(true); } }}
       onDragLeave={(event) => { if (!event.currentTarget.contains(event.relatedTarget as Node | null)) setDragging(false); }}
       onDrop={(event) => void drop(event)}>
-      {empty ? <EmptyState layout="page">{t(snapshot ? "voice.meetings.emptyHint" : "voice.common.loading")}</EmptyState>
+      {empty ? <EmptyState layout="page" icon={snapshot ? <Mic size={20} /> : undefined}>{t(snapshot ? "voice.meetings.emptyHint" : "voice.common.loading")}</EmptyState>
         : <div className="meetings-body">
           <NotesList snapshot={snapshot} selected={selected?.id ?? null} choose={(id) => meetingsPage.select(id)} />
           {selected ? <NoteDetail key={selected.id} entry={selected} snapshot={snapshot} view={view} back={() => meetingsPage.select(null)} problem={setProblem} />

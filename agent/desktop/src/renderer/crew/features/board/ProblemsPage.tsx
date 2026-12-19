@@ -1,5 +1,5 @@
 import { useCallback, useState, type MouseEvent } from "react";
-import { MoreHorizontal } from "lucide-react";
+import { CircleAlert, MoreHorizontal } from "lucide-react";
 import { PROBLEM_LIMITS, isOpen, problemLine, whoName, type Problem } from "../../../../main/crew-features/board-problems.js";
 import { BotAvatar, ChannelAvatar } from "../../Avatar.js";
 import { Button, EmptyState, IconButton, Menu, rectOf, Select, type Anchor, type MenuEntry } from "../../../ui/index.js";
@@ -75,7 +75,7 @@ export function ProblemsPage({ view }: { view: CrewView }) {
   </span>;
   return <PageShell title={t("teams.problems.title")} actions={actions} layered={!!menu} close={closeBoard} chat={view.selected}>
     {open.length ? <ol aria-label={t("teams.problems.open")}>{open.map(row)}</ol>
-      : <EmptyState layout="page">{t("teams.problems.empty")}</EmptyState>}
+      : <EmptyState layout="page" icon={<CircleAlert size={20} />}>{t("teams.problems.empty")}</EmptyState>}
     {closed.length > 0 && <section className="board-problems-closed" aria-label={t("teams.problems.closedLabel")}><h2>{t("teams.problems.closed")}</h2><ol>{closed.map(row)}</ol></section>}
     {menu && <Menu label={t("teams.problems.actions")} anchor={menu.at} align="end" entries={menuEntries(menu.problem)} close={closeMenu} />}
   </PageShell>;

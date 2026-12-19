@@ -76,9 +76,12 @@ export function FilesPage({ view }: { view: CrewView }) {
   const heading = place.root === "activity" ? t("knowledge.files.activity") : place.root === "team" ? t("knowledge.files.team")
     : roster.bots.find((bot) => `bot:${bot.id}` === place.root)?.name ?? roster.channels.find((channel) => `channel:${channel.id}` === place.root)?.name ?? t("knowledge.files.files");
 
-  // Folders only: the team's, what changed, and the folder of the chat open in the sidebar (or the one this page was opened on).
-  // The sidebar already lists every bot and channel; the page does not repeat the roster.
-  const chatFolders = [...new Set([view.selected ? `${view.selected.kind}:${view.selected.id}` : null, place.root.startsWith("bot:") || place.root.startsWith("channel:") ? place.root : null])]
+  // Folders only: the team's, what changed, and the folders of the chat open in the sidebar (a channel's with its
+  // members') or the one this page was opened on. The sidebar already lists every bot and channel; no roster here.
+  const open = view.selected;
+  const channel = open?.kind === "channel" ? roster.channels.find((entry) => entry.id === open.id) : undefined;
+  const members = channel ? [channel.leadId, ...channel.memberIds] : [];
+  const chatFolders = [...new Set([open ? `${open.kind}:${open.id}` : null, ...members.map((id) => `bot:${id}`), place.root.startsWith("bot:") || place.root.startsWith("channel:") ? place.root : null])]
     .filter((key): key is `bot:${string}` | `channel:${string}` => !!key);
   return <PageShell title={t("knowledge.files.files")} label={t("knowledge.files.page")} width="full" scroll={false} bodyClassName="files-frame" close={() => filesPage.close()}>
     <div className="files-page-body" data-preview={openPath ? "" : undefined}>
