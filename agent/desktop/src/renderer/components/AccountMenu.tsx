@@ -31,6 +31,13 @@ export function AccountMenu({ account, connected, signingIn, switchDisabled, onL
   const showPeek = () => { window.clearTimeout(leaving.current); setPeeking(true); };
   const hidePeek = () => { window.clearTimeout(leaving.current); leaving.current = window.setTimeout(() => setPeeking(false), 120); };
   useEffect(() => () => window.clearTimeout(leaving.current), []);
+  // A press anywhere else (a click, the start of a drag) puts the card away: it opened from focus and would cover the sidebar.
+  useEffect(() => {
+    if (!peeking) return;
+    const away = (event: PointerEvent) => { if (event.target instanceof Node && !root.current?.contains(event.target)) setPeeking(false); };
+    document.addEventListener("pointerdown", away, true);
+    return () => document.removeEventListener("pointerdown", away, true);
+  }, [peeking]);
   const peekOpen = !!peek && peeking && !open;
   const root = useRef<HTMLDivElement>(null);
   const trigger = useRef<HTMLButtonElement>(null);
@@ -74,7 +81,8 @@ export function AccountMenu({ account, connected, signingIn, switchDisabled, onL
     items[next]?.focus();
   }
   return <div className="account-footer" ref={root} data-peek={peek ? "" : undefined}
-    onPointerEnter={(event) => { if (peek && event.pointerType !== "touch") showPeek(); }} onPointerLeave={hidePeek}>
+    // Never while a button is held: a dragged conversation crosses the row on its way to the drop targets above it.
+    onPointerEnter={(event) => { if (peek && event.pointerType !== "touch" && event.buttons === 0) showPeek(); }} onPointerLeave={hidePeek}>
     {peek?.(peekOpen)}
     {open && <div className="account-menu" id="account-menu" role="menu" aria-label={text.account} onKeyDown={moveInMenu}
       onBlur={(event) => { if (event.relatedTarget && !root.current?.contains(event.relatedTarget)) setOpen(false); }}>

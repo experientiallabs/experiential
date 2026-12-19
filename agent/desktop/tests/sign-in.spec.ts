@@ -55,7 +55,7 @@ test("remote sign-in, cancellation, account switching, branding, and saved login
     let page = await launch();
     await expect(page).toHaveTitle("exp-code");
     await expect(page.getByRole("heading", { name: "Sign in to exp-code" })).toBeVisible();
-    await expect(page.getByRole("region", { name: "Account usage" })).toHaveCount(0);
+    await expect(page.locator("#account-usage-card")).toHaveCount(0);
     await page.evaluate(() => document.fonts.ready);
     expect(await page.evaluate(() => [...document.fonts].some((font) => font.family === "Geist" && font.status === "loaded"))).toBe(true);
     await expect(page.getByRole("img", { name: "Experiential", exact: true })).toHaveCount(2);
@@ -83,24 +83,21 @@ test("remote sign-in, cancellation, account switching, branding, and saved login
     expect((await approve(second, "xpl_desktop_signed_in", "wrong-state")).status).toBe(400);
     expect((await approve(second, "xpl_desktop_signed_in")).status).toBe(200);
     await expect(page.getByText("Remote gateway connected", { exact: true })).toBeVisible();
-    const usage = page.getByRole("region", { name: "Account usage" });
-    await expect(usage.getByRole("link").getByText("1,240")).toBeVisible();
+    // One account row, as in Crew: credits and the daily plan live in its hover card, never in rows of their own.
+    await expect(page.getByRole("region", { name: "Account usage" })).toHaveCount(0);
+    const accountRow = page.getByRole("button", { name: "jordan@example.test", exact: true });
+    await accountRow.hover();
+    const usage = page.locator("#account-usage-card");
+    await expect(usage).toContainText("1,240");
     await expect.poll(() => page.evaluate(async () => (await window.desktop.state()).models[0]?.promotion)).toBe("20% off");
     expect(gateway.requests.filter((request) => request.path === "/api/v1/credits")).toHaveLength(1);
-    await expect(usage.getByRole("progressbar", { name: "Daily plan usage" })).toHaveAttribute("aria-valuetext", "42% used. 84,000 of 200,000 tokens used today");
-    await expect(usage).not.toContainText(/tokens|84K|200K/i);
-    const creditLink = usage.getByRole("link");
+    await expect(usage).toContainText("42%");
+    await expect(usage).toContainText("84,000 of 200,000 tokens used today");
     const creditsUrl = "https://platform.experientiallabs.ai/credits";
-    await expect(creditLink).toHaveCount(1);
-    await expect(creditLink).toHaveAttribute("href", creditsUrl);
-    await creditLink.getByText("Credits", { exact: true }).click();
-    await creditLink.getByRole("progressbar", { name: "Daily plan usage" }).click();
-    await creditLink.focus();
-    await page.keyboard.press("Enter");
-    await expect.poll(() => application!.evaluate(() => (globalThis as unknown as { externalUrls: string[] }).externalUrls))
-      .toEqual([creditsUrl, creditsUrl, creditsUrl]);
-    await page.keyboard.press("Tab");
-    await expect(page.getByRole("button", { name: "jordan@example.test", exact: true })).toBeFocused();
+    await usage.getByRole("button", { name: "More info" }).click();
+    await expect.poll(() => application!.evaluate(() => (globalThis as unknown as { externalUrls: string[] }).externalUrls)).toEqual([creditsUrl]);
+    await page.mouse.move(700, 300);
+    await expect(usage).toHaveCount(0);
     await expect(page).toHaveURL("exp-code://app/index.html");
     await expect(page.getByRole("textbox", { name: "Message", exact: true })).toBeVisible();
     expect(await page.evaluate(async () => JSON.stringify(await window.desktop.state()))).not.toContain("xpl_");
@@ -111,6 +108,7 @@ test("remote sign-in, cancellation, account switching, branding, and saved login
     await page.getByRole("button", { name: "jordan@example.test", exact: true }).click();
     await page.getByRole("menuitem", { name: "Switch account", exact: true }).click();
     await approval(3);
+    await page.getByRole("button", { name: "Cancel sign-in", exact: true }).hover();
     await expect(usage).toHaveCount(0);
     await expect(page.getByRole("button", { name: "Send", exact: true })).toBeDisabled();
     await page.getByRole("textbox", { name: "Message", exact: true }).press("Enter");
@@ -129,10 +127,10 @@ test("remote sign-in, cancellation, account switching, branding, and saved login
     expect((await approve(await approval(4), "xpl_desktop_second_account", undefined, "sam@example.test")).status).toBe(200);
     await expect(page.getByRole("button", { name: "sam@example.test" })).toBeVisible();
     await expect(page.getByRole("button", { name: "jordan@example.test" })).toHaveCount(0);
-    // The summary link, not the credits hover card beside it, which shows a second "0".
-    await expect(usage.getByRole("link").getByText("0", { exact: true })).toBeVisible();
-    await expect(usage.getByRole("link").getByText("View", { exact: true })).toBeVisible();
-    await expect(usage.getByRole("progressbar")).toHaveCount(0);
+    await page.getByRole("button", { name: "sam@example.test" }).hover();
+    await expect(usage.getByText("0", { exact: true })).toBeVisible();
+    await expect(usage).not.toContainText("Daily plan usage");
+    await page.mouse.move(700, 300);
     const encrypted = await readFile(join(root, "app/login.enc"));
     expect(encrypted.toString()).not.toContain("xpl_");
     const saved = decryptTestCredentials(encrypted);
@@ -150,8 +148,7 @@ test("remote sign-in, cancellation, account switching, branding, and saved login
     const review = page.getByRole("region", { name: "Tool approval" });
     await expect(review).toBeVisible();
     expect(gateway.requests.some((request) => request.path === evals)).toBe(false);
-    await review.getByRole("button", { name: "Approval options" }).click();
-    await review.getByRole("menuitem", { name: "Allow once" }).click();
+    await review.getByRole("button", { name: "Allow once" }).click();
     await expect(page.getByText("This key cannot read evaluations.", { exact: true })).toBeVisible({ timeout: 30_000 });
     expect(gateway.requests.find((request) => request.path === evals)).toMatchObject({ method: "GET", headers: { authorization: `Bearer ${saved.hostedKey}` } });
     expect(JSON.stringify(gateway.completions().at(-1)?.messages)).toContain("Provisioning key required");
@@ -163,10 +160,11 @@ test("remote sign-in, cancellation, account switching, branding, and saved login
     } } });
     page = await launch();
     await expect(page.getByRole("button", { name: "sam@example.test" })).toBeVisible();
-    const reopenedUsage = page.getByRole("region", { name: "Account usage" });
-    await expect(reopenedUsage.getByText("No shared daily limit")).toBeVisible();
-    await expect(reopenedUsage.getByText("View model limit")).toBeVisible();
-    await expect(reopenedUsage.getByRole("progressbar")).toHaveCount(0);
+    // The relaunched window's pointer may already rest on the row: leave it, then hover.
+    await page.mouse.move(700, 300);
+    await page.getByRole("button", { name: "sam@example.test" }).hover();
+    await expect(page.locator("#account-usage-card")).toContainText("Sample");
+    await expect(page.locator("#account-usage-card")).not.toContainText("Daily plan usage");
     await expect(page.getByText("Remote gateway connected", { exact: true })).toBeVisible();
     expect(await application!.evaluate(() => (globalThis as unknown as { approvalUrls: string[] }).approvalUrls)).toHaveLength(0);
   } finally { await application?.close(); await gateway.close(); await rm(root, { recursive: true, force: true }); }
