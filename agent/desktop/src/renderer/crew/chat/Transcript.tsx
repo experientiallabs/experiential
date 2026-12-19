@@ -56,6 +56,8 @@ export interface TranscriptProps {
   renderActivity(turn: Turn, running: boolean): ReactNode;
   renderCards(turn: Turn, running: boolean): ReactNode;
   renderEnding(turn: Turn, latest: boolean, laterMessages: boolean): ReactNode;
+  /** Actions on the turn itself (Put files back, Redo this step), drawn in the reply's one action row; null for none. */
+  renderTurnActions?(turn: Turn): ReactNode;
   markdown(text: string, streaming: boolean): ReactNode;
   empty: ReactNode;
   after?: ReactNode;
@@ -279,7 +281,7 @@ export function Transcript(props: TranscriptProps) {
               running={running} segments={segments} raw={raw.has(runId)}
               activity={props.renderActivity(turn, running)} cards={props.renderCards(turn, running)}
               footer={messageFooters.entries().map((entry) => <Fragment key={`footer-${entry.id}`}>{entry.render({ turn, text: reply, running, speaker: props.speakerOf(runId), view: crew })}</Fragment>)}
-              ending={props.renderEnding(turn, latest, position < shown.length - 1)} markdown={props.markdown}
+              ending={props.renderEnding(turn, latest, position < shown.length - 1)} turnActions={running ? null : props.renderTurnActions?.(turn)} markdown={props.markdown}
               cost={running ? 0 : turn.events.reduce((sum, event) => sum + (event.type === "turn" ? event.costUsd ?? 0 : 0), 0)}
               pinned={pinnedKey === botKey} reactions={meta.reactions[botKey] ?? []} forks={meta.forks[botKey] ?? []}
               versions={versionsOf(runId, "bot")} copy={() => copy(reply)} reply={() => props.reply(reply)} react={react(botKey, runId)}

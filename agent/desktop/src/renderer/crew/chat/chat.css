@@ -35,13 +35,15 @@
 .crew-bubble-note { margin-top: 4px; font-size: var(--text-meta); color: var(--color-muted); }
 .crew-bubble-editor { width: min(100%, 560px); border: 1px solid var(--color-line-focus); border-radius: var(--radius-surface); background: var(--color-surface); padding: 8px 12px 8px; }
 .crew-bubble-editor textarea { display: block; width: 100%; min-height: 66px; resize: none; background: transparent; font-size: var(--text-chat); line-height: var(--text-chat--line-height); color: var(--color-ink); outline: none; }
-.crew-msg-meta { display: flex; align-items: center; gap: 8px; min-height: 28px; font-size: var(--text-meta); color: var(--color-muted); font-variant-numeric: tabular-nums; }
+.crew-msg-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; min-height: 28px; font-size: var(--text-meta); color: var(--color-muted); font-variant-numeric: tabular-nums; }
 .crew-msg-meta button { color: inherit; }
 .crew-branch-nav { display: inline-flex; align-items: center; gap: 2px; font-size: var(--text-meta); color: var(--color-muted); font-variant-numeric: tabular-nums; }
 .crew-branch-nav button { display: grid; place-items: center; width: 24px; height: 24px; border-radius: var(--radius-control); }
 .crew-branch-nav button:hover:not(:disabled) { background: var(--color-hover); color: var(--color-ink); }
 .crew-msg-bot { display: flex; gap: 12px; align-items: flex-start; }
 .crew-msg-bot-body { min-width: 0; flex: 1; }
+/* The message column: where a bot message's body starts (its 32px avatar plus the 12px gap); a card that belongs to the conversation (a waiting approval) lines up with it. */
+.crew-msg-column { margin-inline-start: 44px; }
 .crew-msg-head { display: flex; align-items: baseline; gap: 8px; margin-bottom: 4px; font-size: var(--text-body); }
 .crew-msg-head strong { font-weight: 600; }
 .crew-msg-head span { font-size: var(--text-meta); color: var(--color-muted); }
