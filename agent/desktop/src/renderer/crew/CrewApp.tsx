@@ -290,7 +290,7 @@ function CrewWindow() {
     <span className="shrink-0 text-[13px] text-muted">Crew</span>
     {(bot || channel) && <><span aria-hidden="true" className="text-line-strong">/</span>
       <span className="flex min-w-0 flex-1 items-center gap-2">
-        <ChatHeading bot={bot} channel={channel} lead={lead} turns={turns}
+        <ChatHeading bot={bot} channel={channel} turns={turns}
           editProfile={() => bot ? setEditing({ kind: "bot", bot }) : channel && setEditing({ kind: "channel", channel })} />
         {bot && selected?.thread && selected.thread !== bot.conversationId && <><span aria-hidden="true" className="text-line-strong">/</span>
           <span className="truncate text-[13px]">{state.conversations.find((entry) => entry.id === selected.thread)?.title ?? t("shellui.app.thread")}</span></>}

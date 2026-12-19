@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import type { CrewThreadFolder, CrewThreadMeta } from "../../../shared.js";
 import { folderIconName, folderMarks, groupThreads, isSnoozed, nextWake, snoozeFor } from "./folders.js";
 
-const folders: CrewThreadFolder[] = [{ id: "f1", name: "Work", icon: "briefcase" }, { id: "f2", name: "Home", icon: "home" }];
+const folders: CrewThreadFolder[] = [{ id: "f1", name: "Work", icon: "case" }, { id: "f2", name: "Home", icon: "home" }];
 const bot = (threadMeta: Record<string, CrewThreadMeta>) => ({ folders, threadMeta });
 const entry = (id: string, main = false) => ({ id, main });
 const idle = { working: false, waiting: 0, queued: false, awaitingApproval: false, unread: false };

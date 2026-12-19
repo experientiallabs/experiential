@@ -3,7 +3,7 @@ import { Braces, ChevronDown, ListTree, Copy, Download, Eraser, Pencil, Pin, Pin
 import { messageKey } from "../../../crew-chat-branches.js";
 import type { CrewBot, CrewChannel, Turn } from "../../../shared.js";
 import { BotAvatar, ChannelAvatar, avatarState } from "../Avatar.js";
-import { creditsFromUsd, creditsLabel, Menu, ModelName, MOD, useMenu, useUiText, type MenuEntry } from "../../ui/index.js";
+import { creditsFromUsd, creditsLabel, Menu, MOD, useMenu, useUiText, type MenuEntry } from "../../ui/index.js";
 import { useCrewView } from "../view.js";
 import { delegations } from "../crew-events.js";
 import { Inspector } from "./Inspector.js";
@@ -17,8 +17,8 @@ import { useT } from "../locales/use-locale.js";
  * The chat's part of the window header: the bot or channel (click for its menu, double-click a bot
  * to rename it), the pinned message, teammates at work, Stop, and the model it answers on.
  */
-export function ChatHeading({ bot, channel, lead, turns, editProfile }: {
-  bot?: CrewBot; channel?: CrewChannel; lead?: CrewBot; turns: Turn[]; editProfile(): void;
+export function ChatHeading({ bot, channel, turns, editProfile }: {
+  bot?: CrewBot; channel?: CrewChannel; turns: Turn[]; editProfile(): void;
 }) {
   const t = useT();
   const words = useUiText();
@@ -81,7 +81,6 @@ export function ChatHeading({ bot, channel, lead, turns, editProfile }: {
     {/* The header's right group: last in the bar whatever the window puts between (thread name, chief). */}
     <span className="order-last ml-auto flex shrink-0 items-center gap-1">
       {pinned && <button type="button" className="crew-head-button" aria-label={t("chatui.heading.pinned")} aria-expanded={!!pin.anchor} onClick={(event) => pin.toggle(event.currentTarget)}><Pin size={14} /></button>}
-      {lead && <span className="crew-head-status hidden min-[1100px]:inline">{channel ? `${lead.name} · ` : ""}<ModelName id={lead.model} /></span>}
       {/* Stop lives once, in the message box (and Cmd/Ctrl+.). */}
     </span>
     {inspecting && <Inspector turns={turns} close={() => setInspecting(false)} />}

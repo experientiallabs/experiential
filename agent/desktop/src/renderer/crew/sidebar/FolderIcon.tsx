@@ -2,7 +2,7 @@ import { BookOpen, Briefcase, FlaskConical, Folder, House, Inbox, Lightbulb, Pal
 import { folderIconName, type FolderIconName } from "./folders.js";
 
 const GLYPHS: Record<FolderIconName, LucideIcon> = {
-  folder: Folder, briefcase: Briefcase, home: House, inbox: Inbox, lightbulb: Lightbulb, rocket: Rocket,
+  folder: Folder, case: Briefcase, home: House, inbox: Inbox, bulb: Lightbulb, rocket: Rocket,
   palette: Palette, flask: FlaskConical, book: BookOpen, sprout: Sprout, star: Star, wrench: Wrench,
 };
 
