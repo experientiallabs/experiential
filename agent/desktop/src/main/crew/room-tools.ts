@@ -141,7 +141,7 @@ function talkTool(plan: CrewRunPlan, ctx: CrewFeatureContext, engine: RoomEngine
       if (!text || text.length > 4000) throw new Error("Write a message of 1 to 4,000 characters.");
       let channel = directChannel(roster, speaker.id, other.id);
       if (!channel) {
-        channel = await ctx.saveChannel(null, { name: `${speaker.name} and ${other.name}`, leadId: speaker.id, memberIds: [other.id], responder: "mentioned", instructions: "" });
+        channel = await ctx.saveChannel(null, { name: `${speaker.name}, ${other.name}`, leadId: speaker.id, memberIds: [other.id], responder: "mentioned", instructions: "" });
         const settings: RoomSettings = { ...DEFAULT_ROOM_SETTINGS, dm: true };
         await ctx.setExtension({ kind: "channel", id: channel.id }, settings);
       }

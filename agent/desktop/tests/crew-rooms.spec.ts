@@ -228,12 +228,12 @@ test("Crew channels: a short result is asked for once, a large context is flagge
     await expect(review).toBeVisible({ timeout: 30_000 });
     await review.getByRole("button", { name: "Allow for this chat" }).click();
     await expect(page.getByText("Asked Orin.")).toBeVisible({ timeout: 30_000 });
-    await expect(sidebar.getByRole("button", { name: /^Nova and Orin(,.*)?$/ })).toBeVisible({ timeout: 30_000 });
+    await expect(sidebar.getByRole("button", { name: /^Nova, Orin(, .*)?$/ })).toBeVisible({ timeout: 30_000 });
     await expect.poll(() => gateway.completions().length, { timeout: 30_000 }).toBe(4 + 3);
     const orin = gateway.completions().at(-1)!;
     expect(orin.model).toBe("experiential-small");
     expect(lastUser(orin)).toContain("Can you check the launch date?");
-    await sidebar.getByRole("button", { name: /^Nova and Orin(,.*)?$/ }).click();
+    await sidebar.getByRole("button", { name: /^Nova, Orin(, .*)?$/ }).click();
     await expect(page.getByText("The launch is on Friday.")).toBeVisible({ timeout: 30_000 });
     expect(errors).toEqual([]);
   } finally {

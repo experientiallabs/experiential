@@ -62,7 +62,8 @@ export function menuAt(event: MouseEvent | KeyboardEvent, anchor: HTMLElement): 
 
 /**
  * A bot or channel row, one 36px line: avatar, name, the role or status muted after it, and for an
- * unread reply its time and mark. It never moves for activity.
+ * unread reply its dot (the time is the thread rows' and the Inbox's). The muted line only shows while it
+ * has room beside the whole name; a long name truncates alone. It never moves for activity.
  */
 export function ChatRow(props: RowProps) {
   const t = useT();
@@ -85,10 +86,7 @@ export function ChatRow(props: RowProps) {
         {renaming ? <RenameField value={title} label={t("shellui.threads.renameNamed", { name: title })} save={props.rename} cancel={props.cancelRename} /> : <strong>{title}</strong>}
         <span data-tone={status.awaitingApproval ? "approval" : status.failed && line === t("shellui.row.failed") ? "failed" : undefined}>{line}</span>
       </span>
-      {status.unread && !selected && <span className="crew-sb-meta" aria-hidden="true">
-        <span className="crew-sb-time">{shortTime(status.updatedAt)}</span>
-        <span className="crew-unread" />
-      </span>}
+      {status.unread && !selected && <span className="crew-sb-meta" aria-hidden="true"><span className="crew-unread" /></span>}
     </button>
     <button className="crew-row-more icon-button" aria-label={t("crew.sidebar.actions", { name: title })} aria-haspopup="menu" onClick={openMenu}><MoreHorizontal size={14} /></button>
     {threads && <button className="crew-sb-chevron" aria-label={t(threads.expanded ? "shellui.row.hideThreads" : "shellui.row.showThreads", { name: title })} aria-expanded={threads.expanded}
