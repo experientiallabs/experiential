@@ -14,7 +14,7 @@ import { MeetingNotesCard, MeetingReadCard } from "./MeetingCards.js";
 import { MeetingsPage } from "./MeetingsPage.js";
 import { PlanTab } from "./PlanTab.js";
 import { recorder } from "./recorder.js";
-import { clock, meetingsPage, useMeetingsPage } from "./state.js";
+import { clock, meetingsPage, useMeetings, useMeetingsPage } from "./state.js";
 
 /** Shown in the window header while recording, whatever chat is open. */
 function RecordingIndicator() {
@@ -33,7 +33,8 @@ function MeetingsOverlay({ view }: { view: CrewView }) {
   return <MeetingsPage view={view} />;
 }
 
-workspaceEntries.register({ id: "meetings", order: 40, label: () => t("voice.meetings.title"), icon: <NotebookPen size={16} />, open: () => meetingsPage.open(),
+workspaceEntries.register({ id: "meetings", order: 40, label: () => t("voice.meetings.title"), description: () => t("ui.wsMeetings"),
+  useDetail: () => { const count = useMeetings().snapshot?.notes.length ?? 0; return count ? t("ui.wsNotes", { count }) : null; }, icon: <NotebookPen size={16} />, open: () => meetingsPage.open(),
   useOpen: () => useMeetingsPage().open });
 overlays.register({ id: "meetings", render: (view) => <MeetingsOverlay key="meetings" view={view} /> });
 headerActions.register({ id: "meetings-recording", order: 10, render: () => <RecordingIndicator key="meetings-recording" /> });

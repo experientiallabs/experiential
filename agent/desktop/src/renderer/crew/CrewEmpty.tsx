@@ -1,11 +1,15 @@
 import { useState } from "react";
-import { Download, LayoutGrid, Plus, Users } from "lucide-react";
+import { ChevronDown, Download, LayoutGrid, Plus, Users } from "lucide-react";
 import type { CrewChat, DesktopModel } from "../../shared.js";
 import { BrandMark } from "../components/BrandMark.js";
 import { BotAvatar } from "./Avatar.js";
 import { starterBots, starterChannel } from "./starters.js";
 import { useT } from "./locales/use-locale.js";
 import { openShare } from "./features/share/store.js";
+import { Button, Menu, useMenu } from "../ui/index.js";
+
+/** One short line per starter bot; the full personality is in its settings after creation. */
+const starterLine: Record<string, string> = { nova: "ui.starterNova", orin: "ui.starterOrin", wren: "ui.starterWren" };
 
 /** The first screen of an empty roster: start from a ready-made crew or make a bot from scratch. */
 export function CrewEmpty({ models, defaultModel, hasBots, created, failed, newBot }: {
@@ -14,6 +18,7 @@ export function CrewEmpty({ models, defaultModel, hasBots, created, failed, newB
 }) {
   const t = useT();
   const [working, setWorking] = useState(false);
+  const other = useMenu();
   async function starterCrew() {
     if (!defaultModel) { failed(t("crew.empty.signInForModels")); return; }
     setWorking(true);
@@ -34,14 +39,17 @@ export function CrewEmpty({ models, defaultModel, hasBots, created, failed, newB
       {!hasBots && <>
         <div className="crew-starters mb-6">{starterBots.map((bot) => <div className="crew-starter" key={bot.name}>
           <div className="flex items-center gap-2.5"><BotAvatar bot={bot} size={32} /><span><strong className="block">{bot.name}</strong><span className="crew-starter-role">{bot.role}</span></span></div>
-          <span>{bot.personality}</span>
+          {starterLine[bot.name.toLowerCase()] && <span>{t(starterLine[bot.name.toLowerCase()]!)}</span>}
         </div>)}</div>
         <div className="flex flex-wrap gap-2">
-          <button className="button primary" disabled={working || !models.length} onClick={() => void starterCrew()}><Users size={15} />{working ? t("crew.empty.creating") : t("crew.empty.createCrew")}</button>
-          <button className="button" onClick={newBot}><Plus size={15} />{t("crew.sidebar.newBot")}</button>
-          <button className="button" onClick={() => openShare({ kind: "gallery" })}><LayoutGrid size={15} />{t("shellui.empty.templates")}</button>
-          <button className="button" onClick={() => openShare({ kind: "import" })}><Download size={15} />{t("shellui.empty.import")}</button>
+          <Button variant="primary" icon={<Users size={15} />} disabled={working || !models.length} onClick={() => void starterCrew()}>{working ? t("crew.empty.creating") : t("crew.empty.createCrew")}</Button>
+          <Button aria-haspopup="menu" aria-expanded={!!other.anchor} onClick={(event) => other.toggle(event.currentTarget)}>{t("ui.otherWays")}<ChevronDown size={14} aria-hidden="true" /></Button>
         </div>
+        {other.anchor && <Menu label={t("ui.otherWays")} anchor={other.anchor} close={other.close} entries={[
+          { id: "new-bot", label: t("crew.sidebar.newBot"), icon: <Plus size={15} />, run: newBot },
+          { id: "templates", label: t("shellui.empty.templates"), icon: <LayoutGrid size={15} />, run: () => openShare({ kind: "gallery" }) },
+          { id: "import", label: t("shellui.empty.import"), icon: <Download size={15} />, run: () => openShare({ kind: "import" }) },
+        ]} />}
       </>}
     </div>
   </section>;

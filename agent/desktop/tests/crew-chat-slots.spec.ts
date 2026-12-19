@@ -128,11 +128,13 @@ test("Crew chat slots: a reply's pictures open in a lightbox that steps through 
   });
 });
 
-test("Crew chat slots: a room's empty line, /schedule in the slash menu and its refusal of attachments", async ({}, testInfo) => {
+test("Crew chat slots: a room's one-line empty state, /schedule in the slash menu and its refusal of attachments", async ({}, testInfo) => {
   await withCrew(async (page, _gateway, app) => {
     const sidebar = page.getByRole("navigation", { name: "Crew" });
     await sidebar.getByRole("button", { name: "Launch team", exact: true }).click();
-    await expect(page.getByText("A bot can split big work into threads and report back here.")).toBeVisible();
+    // One line says who answers; no second paragraph under it.
+    await expect(page.getByText("Nova responds and hands parts of the work to the others.", { exact: true })).toBeVisible();
+    await expect(page.getByText("A bot can split big work into threads and report back here.")).toHaveCount(0);
 
     // Nova's own chat has no /schedule; the room lists it after the built-in commands.
     await box(page).fill("/sch");

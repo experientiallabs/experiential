@@ -16,9 +16,11 @@ export function InboxRow({ open, toggle }: { open: boolean; toggle: () => void }
   // Each section's unread hook runs on every render, in registration order.
   const unread = inboxSections.entries().map((section) => section.useUnread?.() ?? 0).reduce((sum, count) => sum + count, 0);
   const label = waiting > 0 ? t("shellui.inbox.rowWaiting", { count: waiting }) : unread > 0 ? t("shellui.inbox.rowUnread", { count: unread }) : t("shellui.inbox.title");
-  return <button type="button" className="crew-row crew-inbox-row" aria-label={label} aria-pressed={open} data-unread={unread > 0 ? "" : undefined} onClick={toggle}>
+  // Bold only with a count beside it: what waits on you first, else what is unread.
+  const count = waiting || unread;
+  return <button type="button" className="crew-row crew-inbox-row" aria-label={label} aria-pressed={open} data-unread={count > 0 ? "" : undefined} onClick={toggle}>
     <Inbox size={16} aria-hidden="true" />
     <span className="crew-inbox-row-name">{t("shellui.inbox.title")}</span>
-    <span aria-hidden="true"><Badge count={waiting} /></span>
+    <span aria-hidden="true"><Badge count={count} tone={waiting ? "attention" : "quiet"} /></span>
   </button>;
 }

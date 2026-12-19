@@ -27,8 +27,8 @@ const api = crewFeature<ShareApi>("share");
 const isChannel = (record: CrewBot | CrewChannel): record is CrewChannel => "leadId" in record;
 const targetOf = (record: CrewBot | CrewChannel) => isChannel(record) ? { kind: "channel" as const, id: record.id } : { kind: "bot" as const, id: record.id };
 
-workspaceEntries.register({ id: "templates", order: 60, label: () => t("sharing.templates"), icon: <LayoutGrid size={16} />, open: () => openShare({ kind: "gallery" }) });
-workspaceEntries.register({ id: "apps", order: 70, label: () => t("sharing.apps.title"), icon: <Plug size={16} />, open: () => openShare({ kind: "apps" }) });
+workspaceEntries.register({ id: "templates", order: 60, label: () => t("sharing.templates"), description: () => t("ui.wsTemplates"), icon: <LayoutGrid size={16} />, open: () => openShare({ kind: "gallery" }) });
+workspaceEntries.register({ id: "apps", order: 70, label: () => t("sharing.apps.title"), description: () => t("ui.wsApps"), icon: <Plug size={16} />, open: () => openShare({ kind: "apps" }) });
 newItems.register({ id: "import", order: 90, label: () => t("shellui.empty.import"), run: () => openShare({ kind: "import" }) });
 
 chatMenuItems.register({ id: "share-export", order: 50, get label() { return t("sharing.exportAction"); }, appliesTo: ["bot", "channel"], run: (record) => openShare({ kind: "export", target: targetOf(record) }) });

@@ -19,7 +19,8 @@ import { EditCard, RunCard } from "../workflows/RunCard.js";
 import { Overlay, ProfileTab, SettingsSection } from "../workflows/SavedPage.js";
 import { openSavedWorkflows, usePage, useWorkflows } from "../workflows/store.js";
 
-workspaceEntries.register({ id: "workflows", order: 26, label: () => t("automations.workflows.savedWorkflows"), icon: <Workflow size={16} />, open: () => openSavedWorkflows(),
+workspaceEntries.register({ id: "workflows", order: 26, label: () => t("automations.workflows.savedWorkflows"), description: () => t("ui.wsWorkflows"),
+  useDetail: () => { const count = useWorkflows().list?.length ?? 0; return count ? t("automations.workflows.count", { count }) : null; }, icon: <Workflow size={16} />, open: () => openSavedWorkflows(),
   useHidden: () => !useWorkflows().offer, useOpen: () => usePage().open });
 overlays.register({ id: "workflows", render: (view) => <Overlay key="workflows" view={view} /> });
 profileTabs.register({ id: "workflows", get label() { return t("voice.features.workflows"); }, appliesTo: ["bot"], render: ({ bot, view }) => <ProfileTab bot={bot} view={view} /> });

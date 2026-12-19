@@ -23,13 +23,14 @@ function useChatArea(): CSSProperties | null {
 
 function Entry({ entry, view }: { entry: WorkspaceEntry; view: CrewView }) {
   const count = entry.useCount?.(view) ?? 0;
+  const detail = entry.useDetail?.(view) ?? null;
   const hidden = entry.useHidden?.(view) ?? false;
   if (hidden) return null;
   return <li>
     <button type="button" className="crew-workspace-entry" aria-label={entry.label()} aria-description={count ? String(count) : undefined}
       onClick={() => { closeWorkspace(); entry.open(view); }}>
       <span className="crew-workspace-icon" aria-hidden="true">{entry.icon}</span>
-      <span className="min-w-0 flex-1 truncate">{entry.label()}</span>
+      <span className="crew-workspace-copy"><strong>{entry.label()}</strong><span>{detail ?? entry.description()}</span></span>
       <span aria-hidden="true"><Badge count={count} tone="attention" /></span>
     </button>
   </li>;

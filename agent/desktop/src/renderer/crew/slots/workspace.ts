@@ -11,7 +11,11 @@ export interface WorkspaceEntry {
   order?: number;
   /** The entry's name; a function so it follows the language. */
   label(): string;
+  /** One short line under the name: what the page holds. */
+  description(): string;
   icon: ReactNode;
+  /** A live line instead of the description when there is something to say ("3 open cards"). A hook. */
+  useDetail?(view: CrewView): string | null;
   /** A small count that needs the person (cards waiting, automations that need you). A hook. */
   useCount?(view: CrewView): number;
   /** Leaves the entry out (a feature that is off). A hook. */

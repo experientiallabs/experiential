@@ -82,7 +82,7 @@ export function AccountUsagePanel({ completedRuns, onOpen }: { completedRuns: nu
   const balance = usage?.balanceCredits;
   const daily = usage?.daily ?? [];
   const shared = daily.find((allowance) => !allowance.model);
-  const dailyStatus = pending ? "Loading…" : usage?.daily ? "No shared daily limit" : "Open";
+  const dailyStatus = pending ? "Loading…" : usage?.daily ? "No shared daily limit" : "View";
   return <section className="account-usage" aria-label="Account usage" aria-busy={pending}
     onPointerEnter={(event) => { if (event.pointerType !== "touch" && !pending) show(); }} onPointerLeave={hide}
     onFocus={() => { if (!pending) show(); }} onBlur={hide} onKeyDown={(event) => { if (event.key === "Escape") setPeek(false); }}>

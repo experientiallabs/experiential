@@ -39,7 +39,7 @@ function FilesOverlay({ view }: { view: CrewView }) {
   return open ? <FilesPage view={view} /> : null;
 }
 
-workspaceEntries.register({ id: "files", order: 30, label: () => translate("knowledge.files.files"), icon: <Folder size={16} />, open: () => filesPage.open("team"),
+workspaceEntries.register({ id: "files", order: 30, label: () => translate("knowledge.files.files"), description: () => translate("ui.wsFiles"), icon: <Folder size={16} />, open: () => filesPage.open("team"),
   useOpen: () => useFilesPage().open });
 paletteCommands.register({ id: "files-recent", order: 31, label: () => translate("knowledge.files.recent"), run: () => filesPage.open("activity") });
 overlays.register({ id: "files", render: (view) => <FilesOverlay key="files" view={view} /> });

@@ -13,7 +13,7 @@ import { Button, SettingsRow, SettingsSection } from "../../../ui/index.js";
 
 export { AiAppsImport };
 
-workspaceEntries.register({ id: "plugins", order: 80, label: () => t("sharing.plugins.title"), icon: <Puzzle size={16} />, open: () => openPlugins({ kind: "list" }) });
+workspaceEntries.register({ id: "plugins", order: 80, label: () => t("sharing.plugins.title"), description: () => t("ui.wsPlugins"), icon: <Puzzle size={16} />, open: () => openPlugins({ kind: "list" }) });
 
 /** Settings → Plugins and imports: added plugins, adding one, and bringing things in from other AI apps. */
 function PluginsSettings({ view }: { view: CrewView }) {

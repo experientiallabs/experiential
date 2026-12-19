@@ -42,7 +42,7 @@ function SkillsSettings() {
   </div>;
 }
 
-workspaceEntries.register({ id: "skills", order: 50, label: () => translate("knowledge.skills.finder.title"), icon: <BookOpen size={16} />, open: () => openFinder() });
+workspaceEntries.register({ id: "skills", order: 50, label: () => translate("knowledge.skills.finder.title"), description: () => translate("ui.wsSkills"), icon: <BookOpen size={16} />, open: () => openFinder() });
 // Slot labels are read at render, so a getter follows the window's language.
 profileTabs.register({ id: "skills", get label() { return translate("crew.profile.skills"); }, appliesTo: ["bot", "channel"], render: ({ chat, bot, channel }) =>
   <SkillsTab key={`${chat.kind}:${chat.id}`} chat={chat} name={bot?.name ?? channel?.name ?? translate("knowledge.skills.tab.thisBot")} /> });

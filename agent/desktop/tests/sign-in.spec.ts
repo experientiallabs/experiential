@@ -131,7 +131,7 @@ test("remote sign-in, cancellation, account switching, branding, and saved login
     await expect(page.getByRole("button", { name: "jordan@example.test" })).toHaveCount(0);
     // The summary link, not the credits hover card beside it, which shows a second "0".
     await expect(usage.getByRole("link").getByText("0", { exact: true })).toBeVisible();
-    await expect(usage.getByRole("link").getByText("Open", { exact: true })).toBeVisible();
+    await expect(usage.getByRole("link").getByText("View", { exact: true })).toBeVisible();
     await expect(usage.getByRole("progressbar")).toHaveCount(0);
     const encrypted = await readFile(join(root, "app/login.enc"));
     expect(encrypted.toString()).not.toContain("xpl_");

@@ -101,9 +101,10 @@ function BoardSettingsSection({ view }: { view: CrewView }) {
   </SettingsSection>;
 }
 
-workspaceEntries.register({ id: "board", order: 10, label: () => translate("teams.board.title"), icon: <SquareKanban size={16} />, open: () => openBoard(),
+workspaceEntries.register({ id: "board", order: 10, label: () => translate("teams.board.title"), description: () => translate("ui.wsBoard"),
+  useDetail: () => { const open = (useBoardCards() ?? []).filter((card) => card.status !== "done").length; return open ? translate("teams.work.openCards", { count: open }) : null; }, icon: <SquareKanban size={16} />, open: () => openBoard(),
   useCount: () => (useBoardCards() ?? []).filter((card) => card.status === "waiting").length, useOpen: () => useBoardPage().open === "board" });
-workspaceEntries.register({ id: "problems", order: 20, label: () => translate("teams.problems.title"), icon: <CircleAlert size={16} />, open: () => openProblems(),
+workspaceEntries.register({ id: "problems", order: 20, label: () => translate("teams.problems.title"), description: () => translate("ui.wsProblems"), icon: <CircleAlert size={16} />, open: () => openProblems(),
   useCount: () => (useProblems() ?? []).filter(isOpen).length, useOpen: () => useBoardPage().open === "problems" });
 overlays.register({ id: "board", order: 20, render: (view) => <WorkOverlay key="board" view={view} /> });
 headerActions.register({ id: "board-status", order: 30, render: (view) => <WorkStatus key="board-status" view={view} /> });

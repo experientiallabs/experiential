@@ -22,7 +22,8 @@ import { profileTabs } from "../slots/profile-tabs.js";
 import { newItems, workspaceEntries } from "../slots/workspace.js";
 import { turnDecorations } from "../slots/turns.js";
 
-workspaceEntries.register({ id: "automations", order: 25, label: () => t("automations.title"), icon: <Zap size={16} />, open: () => openAutomations(),
+workspaceEntries.register({ id: "automations", order: 25, label: () => t("automations.title"), description: () => t("ui.wsAutomations"),
+  useDetail: () => { const on = useAutomations().snapshot?.automations.filter((entry) => entry.enabled).length ?? 0; return on ? t("ui.wsActive", { count: on }) : null; }, icon: <Zap size={16} />, open: () => openAutomations(),
   useCount: () => useAutomations().snapshot?.automations.filter((entry) => entry.needs).length ?? 0, useOpen: () => usePage().open });
 newItems.register({ id: "automation", order: 40, label: () => t("automations.newAutomation"), run: () => openPage({ filter: null, panel: null, editing: { kind: "new" }, view: "list" }) });
 overlays.register({ id: "automations", render: (view) => <Overlay key="automations" view={view} /> });
