@@ -68,7 +68,7 @@ export function ThreadView({ view, channel, conversationId, back }: { view: Crew
         <div className="flex min-w-0 items-center gap-2">
           {renaming ? <TitleField initial={thread?.title ?? ""} done={() => setRenaming(false)} save={(next) => void change(view, channel, () => roomsApi.updateThread(channel.id, conversationId, { title: next }))} />
             : <button type="button" className="crew-thread-title" title={t("teams.dept.menu.rename")} onClick={() => setRenaming(true)}>{title}</button>}
-          {thread && <IconButton className="ml-auto" label={t("teams.rooms.threadActions")} icon={<MoreHorizontal size={15} />} aria-haspopup="menu"
+          {thread && <IconButton className="ms-auto" label={t("teams.rooms.threadActions")} icon={<MoreHorizontal size={15} />} aria-haspopup="menu"
             aria-expanded={menu.anchor !== null} onClick={(event) => menu.toggle(event.currentTarget)} />}
         </div>
         {thread?.closedAt && <p className="crew-room-line">{closer === null ? t("teams.thread.closedByYou", { when: time.format(thread.closedAt) }) : t("teams.thread.closedBy", { name: closer, when: time.format(thread.closedAt) })}

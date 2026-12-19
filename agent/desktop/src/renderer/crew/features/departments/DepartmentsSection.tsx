@@ -1,6 +1,6 @@
 import { useCallback, useState, type MouseEvent } from "react";
 import { ChevronRight, Map as MapIcon, MoreHorizontal, Plus } from "lucide-react";
-import { crewColors, type CrewColor } from "../../../../shared.js";
+import type { CrewColor } from "../../../../shared.js";
 import type { Department } from "../../../../crew-departments.js";
 import { BotAvatar, avatarState } from "../../Avatar.js";
 import { IconButton, Menu, rectOf, type Anchor, type MenuEntry } from "../../../ui/index.js";
@@ -21,6 +21,9 @@ export function reorder(list: Department[], index: number, delta: number, report
   [ids[index], ids[target]] = [ids[target]!, ids[index]!];
   return act(async () => { await api.reorder(ids); await reload(); }, report);
 }
+
+/** The colors a department can take: the six its map dot draws (the bot palette has more). */
+const DEPARTMENT_COLORS = ["green", "blue", "violet", "amber", "rose", "slate"] as const satisfies readonly CrewColor[];
 
 /** A department's actions, with its color as a submenu (the map tile's dot). */
 export function DepartmentMenu({ view, department, index, list, at, close }: {
@@ -45,7 +48,7 @@ export function DepartmentMenu({ view, department, index, list, at, close }: {
     { id: "template", label: t("teams.dept.menu.template"), disabled: empty, run: () => openDialog({ kind: "template", id: department.id }) },
     { id: "color", label: t("crew.editor.color"), submenu: [
       { id: "color-none", label: t("teams.dept.noColor"), checked: department.color === null, run: color(null) },
-      ...crewColors.map((value): MenuEntry => ({ id: `color-${value}`, label: t(`color.${value}`), checked: department.color === value, run: color(value) })),
+      ...DEPARTMENT_COLORS.map((value): MenuEntry => ({ id: `color-${value}`, label: t(`color.${value}`), checked: department.color === value, run: color(value) })),
     ] },
     { kind: "separator", id: "sep-order" },
     { id: "up", label: t("teams.dept.menu.moveUp"), disabled: index === 0, run: () => void reorder(list, index, -1, view.report) },
@@ -77,7 +80,7 @@ export function DepartmentsSection({ view }: { view: CrewView }) {
   const closeMenu = useCallback(() => setMenu(null), []);
   const menuOf = menu ? list.find((entry) => entry.id === menu.id) : undefined;
   return <section className="crew-section" aria-label={t("teams.dept.title")}>
-    <div className="sidebar-group-heading"><h2 className="pl-2">{t("teams.dept.title")}</h2>
+    <div className="sidebar-group-heading"><h2 className="ps-2">{t("teams.dept.title")}</h2>
       <span className="flex">
         <IconButton label={t("teams.dept.openMap")} title={t("teams.dept.map")} icon={<MapIcon size={15} />} onClick={() => setMap(true)} />
         <IconButton label={t("teams.dept.create")} icon={<Plus size={15} />} onClick={() => openDialog({ kind: "create" })} />

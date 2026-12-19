@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState, type FormEvent, type ReactNode } from "react";
-import { KeyRound, Plug } from "lucide-react";
+import { ChevronRight, KeyRound, Plug } from "lucide-react";
 import type { AssignmentsApi, CredentialRequest } from "../../../../main/crew-features/assignments.js";
 import type { ToolView } from "../../../events.js";
 import { messageRenderers, toolRenderer } from "../../slots/messages.js";
@@ -47,7 +47,7 @@ function CredentialCard({ tool, running, view }: { tool: ToolView; running: bool
   };
   return <section className="assignment-card" aria-label={t("voice.assign.credential", { label })}>
     <div className="assignment-card-head"><KeyRound size={14} aria-hidden="true" /><strong>{label}</strong>
-      <span className="ml-auto text-xs text-muted">{tool.done ? tool.error ? t("voice.assign.notSaved") : t("voice.assign.saved") : request ? t("voice.assign.needed") : running ? t("voice.assign.opening") : t("voice.assign.closed")}</span>
+      <span className="ms-auto text-xs text-muted">{tool.done ? tool.error ? t("voice.assign.notSaved") : t("voice.assign.saved") : request ? t("voice.assign.needed") : running ? t("voice.assign.opening") : t("voice.assign.closed")}</span>
     </div>
     {request && <>
       <p className="text-xs text-muted">{request.botName}: {request.reason}</p>
@@ -59,7 +59,7 @@ function CredentialCard({ tool, running, view }: { tool: ToolView; running: bool
       <p className="text-xs text-muted">{t("voice.assign.encrypted")}</p>
     </>}
     {tool.done && !tool.error && <p className="text-xs text-muted">{t("voice.assign.savedAs", { id: credentialId })}</p>}
-    {tool.done && tool.error && tool.output && <details className="crew-handoff-details"><summary>{t("ui.details")}</summary><p>{tool.output}</p></details>}
+    {tool.done && tool.error && tool.output && <details className="crew-handoff-details"><summary><ChevronRight size={12} aria-hidden="true" />{t("ui.details")}</summary><p>{tool.output}</p></details>}
   </section>;
 }
 
@@ -69,16 +69,16 @@ function CredentialCard({ tool, running, view }: { tool: ToolView; running: bool
 function ServerCard({ tool }: { tool: ToolView }) {
   const t = useT();
   if (tool.args.action !== "add") {
-    return <section className="assignment-card" aria-label={t("voice.assign.servers")}><div className="assignment-card-head"><Plug size={14} aria-hidden="true" /><strong>{t("voice.assign.servers")}</strong><span className="ml-auto text-xs text-muted">{tool.done ? t("voice.assign.listed") : t("voice.assign.reading")}</span></div></section>;
+    return <section className="assignment-card" aria-label={t("voice.assign.servers")}><div className="assignment-card-head"><Plug size={14} aria-hidden="true" /><strong>{t("voice.assign.servers")}</strong><span className="ms-auto text-xs text-muted">{tool.done ? t("voice.assign.listed") : t("voice.assign.reading")}</span></div></section>;
   }
   const name = String(tool.args.name ?? "");
   const where = String(tool.args.url ?? tool.args.command ?? "");
   return <section className="assignment-card" aria-label={t("voice.assign.server", { name })}>
     <div className="assignment-card-head"><Plug size={14} aria-hidden="true" /><strong>{name}</strong><span className="truncate font-mono text-xs text-muted">{where}</span>
-      <span className={`ml-auto shrink-0 text-xs ${tool.error ? "text-danger" : "text-muted"}`}>{tool.done ? tool.error ? t("voice.assign.notAdded") : t("voice.assign.addedOff") : t("voice.assign.waiting")}</span>
+      <span className={`ms-auto shrink-0 text-xs ${tool.error ? "text-danger" : "text-muted"}`}>{tool.done ? tool.error ? t("voice.assign.notAdded") : t("voice.assign.addedOff") : t("voice.assign.waiting")}</span>
     </div>
     {tool.done && !tool.error && <p className="text-xs text-muted">{t("voice.assign.turnOn")}</p>}
-    {tool.done && tool.error && tool.output && <details className="crew-handoff-details"><summary>{t("ui.details")}</summary><p>{tool.output}</p></details>}
+    {tool.done && tool.error && tool.output && <details className="crew-handoff-details"><summary><ChevronRight size={12} aria-hidden="true" />{t("ui.details")}</summary><p>{tool.output}</p></details>}
   </section>;
 }
 

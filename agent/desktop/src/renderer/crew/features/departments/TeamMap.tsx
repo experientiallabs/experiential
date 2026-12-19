@@ -207,7 +207,7 @@ export function TeamMap({ view, list, announce, live }: { view: CrewView; list: 
         <h1 className="flex items-baseline gap-2 text-[17px] font-semibold tracking-[-0.02em]">{t("teams.dept.map")}<span className="text-xs font-normal text-muted">{t("crew.profile.botCount", { count })}</span></h1>
         <p className="truncate text-xs text-muted">{t("teams.map.subtitle")}</p>
       </div>
-      <div className="ml-auto flex items-center gap-2">
+      <div className="ms-auto flex items-center gap-2">
         {/* Below 960px the two less used actions fold into the More menu instead of disappearing. */}
         <span className="crew-map-wide flex items-center gap-2">
           <Button onClick={() => void openGroupChat("everyone", view)} title={t("teams.map.everyoneHint")}>{t("teams.map.openEveryone")}</Button>

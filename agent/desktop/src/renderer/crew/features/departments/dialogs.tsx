@@ -51,7 +51,7 @@ function BotChecklist({ bots, chosen, toggle, label, note }: { bots: CrewBot[]; 
   if (!bots.length) return <p className="text-xs text-muted">{t("teams.dialog.noBots")}</p>;
   return <div className="crew-members" role="group" aria-label={label}>
     {bots.map((bot) => <Checkbox key={bot.id} checked={chosen.has(bot.id)} onChange={(event) => toggle(bot.id, event.target.checked)} aria-label={bot.name}
-      label={<span className="crew-member-line"><BotAvatar bot={bot} size={24} /><span className="min-w-0 flex-1 truncate">{bot.name}{bot.role && <span className="ml-2 text-muted">{bot.role}</span>}</span>
+      label={<span className="crew-member-line"><BotAvatar bot={bot} size={24} /><span className="min-w-0 flex-1 truncate">{bot.name}{bot.role && <span className="ms-2 text-muted">{bot.role}</span>}</span>
         {note?.(bot) && <span className="shrink-0 text-xs text-muted">{note(bot)}</span>}</span>} />)}
   </div>;
 }
@@ -103,7 +103,7 @@ function Instructions({ view, department }: { view: CrewView; department: Depart
     <p className="flex text-xs text-muted">
       {department.instructionsSavedAt && <span>{t("teams.dialog.lastSaved", { when: time.format(department.instructionsSavedAt) })}</span>}
       {/* The size limit shows only near it. */}
-      {bytes > MAX_DEPARTMENT_INSTRUCTIONS * 0.8 && <span className={`ml-auto tabular-nums ${over ? "text-danger" : ""}`}>{t("teams.dialog.bytes", { used: bytes, max: MAX_DEPARTMENT_INSTRUCTIONS })}</span>}
+      {bytes > MAX_DEPARTMENT_INSTRUCTIONS * 0.8 && <span className={`ms-auto tabular-nums ${over ? "text-danger" : ""}`}>{t("teams.dialog.bytes", { used: bytes, max: MAX_DEPARTMENT_INSTRUCTIONS })}</span>}
     </p>
   </FormDialog>;
 }

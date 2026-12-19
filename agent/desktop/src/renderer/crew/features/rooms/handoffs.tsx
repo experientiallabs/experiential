@@ -1,4 +1,4 @@
-import { ChevronDown } from "lucide-react";
+import { ChevronDown, ChevronRight } from "lucide-react";
 import { useState } from "react";
 import { crewAgentName, type CrewBot } from "../../../../shared.js";
 import { Markdown } from "../../../components/Markdown.js";
@@ -18,7 +18,7 @@ const dotOf = (state: HandoffState): Status => state === "working" ? "working" :
 /** A failure's reason, logged and kept behind Details: the card says it in words, never as a raw error. */
 function Problem({ text }: { text: string }) {
   const t = useT();
-  return <details className="crew-handoff-details"><summary>{t("ui.details")}</summary><p>{text}</p></details>;
+  return <details className="crew-handoff-details"><summary><ChevronRight size={12} aria-hidden="true" />{t("ui.details")}</summary><p>{text.replace(/^\d{3} \([^)]*\):\s*/, "")}</p></details>;
 }
 
 /**
@@ -46,7 +46,7 @@ function HandoffCard({ item, record, view, running, conversationId, lead }: { it
       {teammate ? <BotAvatar bot={teammate} size={24} /> : null}
       <strong>{name}</strong>
       {teammate?.role && <span className="min-w-0 truncate text-xs text-muted">{teammate.role}</span>}
-      <StatusDot status={dotOf(state)} className="ml-auto">{status}</StatusDot>
+      <StatusDot status={dotOf(state)} className="ms-auto">{status}</StatusDot>
     </div>
     <p className="crew-handoff-task" data-open={open ? "" : undefined} title={item.task}>{item.task.replace(/^\s*done when:.*$/im, "").trim()}</p>
     {criteria && <p className="crew-handoff-meta">{t("teams.handoff.doneWhen", { criteria })}</p>}
@@ -55,7 +55,7 @@ function HandoffCard({ item, record, view, running, conversationId, lead }: { it
     {record?.question && record.record && <Question item={record} view={view} busy={busy} />}
     {state === "failed" && problem && <Problem text={problem} />}
     {state === "stopped" && <p className="crew-handoff-meta">{t("teams.handoff.stoppedHere", { name })}</p>}
-    {(item.answer.length > 400 || item.task.length > 200) && <Button size="sm" variant="ghost" className="-ml-2 self-start" aria-expanded={open} onClick={() => setOpen(!open)}>
+    {(item.answer.length > 400 || item.task.length > 200) && <Button size="sm" variant="ghost" className="-ms-2 self-start" aria-expanded={open} onClick={() => setOpen(!open)}>
       {open ? (lead ? t("teams.handoff.backTo", { name: lead.name }) : t("teams.handoff.backToLead")) : t("teams.handoff.openExchange", { name })}<ChevronDown size={14} aria-hidden="true" className={open ? "rotate-180" : ""} />
     </Button>}
   </section>;
@@ -81,7 +81,7 @@ export function HandoffResult({ args, output, done, error, view }: { args: Recor
     <div className="crew-handoff-head">
       {target && <BotAvatar bot={target} size={24} />}
       <strong>{refused ? t("teams.handoff.couldNotReach", { name }) : t("crew.thread.handedTo", { name })}</strong>
-      <StatusDot status={refused ? "error" : done ? "on" : "working"} className="ml-auto">{refused ? t("teams.handoff.refused") : done ? t("teams.handoff.sent") : t("teams.handoff.sending")}</StatusDot>
+      <StatusDot status={refused ? "error" : done ? "on" : "working"} className="ms-auto">{refused ? t("teams.handoff.refused") : done ? t("teams.handoff.sent") : t("teams.handoff.sending")}</StatusDot>
     </div>
     {!refused && output && <p className="crew-handoff-task">{output}</p>}
     {refused && reason && <Problem text={reason} />}

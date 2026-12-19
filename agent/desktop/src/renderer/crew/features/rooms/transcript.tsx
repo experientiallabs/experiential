@@ -75,7 +75,7 @@ export function GoalCard({ view, goal }: { view: CrewView; goal: GoalRun }) {
     <div className="flex items-baseline gap-2">
       <strong>{t("teams.rooms.finishTogether")}</strong>
       <span className="crew-goal-status">{goalStatusText[goal.status]}</span>
-      <span className="ml-auto text-xs text-muted tabular-nums">{t("teams.transcript.turnOf", { turn: goal.turn, total: goal.max || MAX_GOAL_TURNS })}</span>
+      <span className="ms-auto text-xs text-muted tabular-nums">{t("teams.transcript.turnOf", { turn: goal.turn, total: goal.max || MAX_GOAL_TURNS })}</span>
     </div>
     <p className="crew-goal-text">{goal.goal}</p>
     <p className="text-xs text-muted">{[...coordinator ? [t("teams.rooms.coordinates", { name: coordinator.name })] : [], t("teams.transcript.started", { when: time.format(goal.startedAt) }), ...goal.endedAt ? [t("teams.transcript.ended", { when: time.format(goal.endedAt) })] : []].join(" · ")}</p>
