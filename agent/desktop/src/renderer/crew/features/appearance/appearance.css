@@ -85,5 +85,4 @@ main .crew-chat-column > .crew-dock { max-width: calc(var(--crew-chat-width) + 5
 :root[data-crew-frame="compact"][data-crew-top-bar] .app-layout > main { margin-top: 0; }
 
 /* Settings. */
-.crew-appearance-keycaps { display: inline-flex; align-items: center; }
 .crew-appearance-recording { min-width: 120px; outline: 2px solid var(--color-accent); outline-offset: 1px; }

@@ -40,9 +40,15 @@ const builtInRows: Record<SettingsSection, string[]> = {
   about: ["Version", "Open-source notices"],
 };
 const ADVANCED_KEY = "exp-code.settings.advanced";
-/** Whether Advanced mode is on: the settings sheet's switch, which also shows technical detail elsewhere. */
+/** Whether Advanced mode is on: the settings sheet's switch, which also shows technical detail elsewhere. Off until turned on. */
 export function readAdvanced(): boolean {
-  try { return localStorage.getItem(ADVANCED_KEY) !== "off"; } catch { return true; }
+  try { return localStorage.getItem(ADVANCED_KEY) === "on"; } catch { return false; }
+}
+/** The row (or group) of a drawn page whose title reads `text`, for a search hit. */
+function findRow(node: ParentNode, text: string): HTMLElement | null {
+  const wanted = text.toLocaleLowerCase();
+  const target = [...node.querySelectorAll<HTMLElement>(`${INDEXED}, strong`)].find((element) => (element.matches("[role=switch][aria-label]") ? element.getAttribute("aria-label") : element.textContent)?.replace(/\s+/g, " ").trim().toLocaleLowerCase() === wanted);
+  return target?.closest<HTMLElement>(".settings-row, .settings-group, section, li") ?? target ?? null;
 }
 /** What the search reads of a drawn section: row titles, group headings, field labels and option names. */
 const INDEXED = ".settings-row-title, .settings-part-title, h3, h4, h5, legend, label, .ui-segmented button, [role=radio], [role=switch][aria-label]";
@@ -169,11 +175,13 @@ export function SettingsDialog(props: SettingsProps) {
     return () => clearTimeout(timer);
   }, [indexing]);
   const pages = settingsPages(all, props.pages);
-  const page = pageOf(pages, section) ?? pages[0]!;
+  const hits = useMemo(() => searchSettings(query, all), [query, all.map((entry) => `${entry.id}:${entry.label}:${entry.rows.join("|")}`).join(",")]);
+  // While a search has hits, the page of the first one is shown beside them, its row marked (N12).
+  const preview = query.trim() ? hits[0] : undefined;
+  const page = pageOf(pages, preview?.id ?? section) ?? pages[0]!;
   // Advanced mode off hides the technical pages, except the one open now.
   const shown = pages.filter((entry) => advanced || !entry.advanced || entry.id === page.id);
   const ids: SettingsSectionId[] = shown.map((entry) => entry.id);
-  const hits = useMemo(() => searchSettings(query, all), [query, all.map((entry) => `${entry.id}:${entry.label}:${entry.rows.join("|")}`).join(",")]);
   function choose(hit: Hit) {
     setQuery("");
     setAnchor(hit.row ?? null);
@@ -188,9 +196,7 @@ export function SettingsDialog(props: SettingsProps) {
     if (!anchor) return;
     let tries = 0;
     const find = () => {
-      const node = content.current;
-      const target = node && [...node.querySelectorAll<HTMLElement>(`${INDEXED}, strong`)].find((element) => (element.matches("[role=switch][aria-label]") ? element.getAttribute("aria-label") : element.textContent)?.replace(/\s+/g, " ").trim().toLocaleLowerCase() === anchor.toLocaleLowerCase());
-      const row = target?.closest<HTMLElement>(".settings-row, .settings-group, section, li") ?? target;
+      const row = content.current && findRow(content.current, anchor);
       if (!row) return false;
       row.scrollIntoView({ block: "center" });
       row.classList.add("settings-found");
@@ -201,6 +207,29 @@ export function SettingsDialog(props: SettingsProps) {
     const timer = setInterval(() => { if (find() || ++tries > 20) { clearInterval(timer); setAnchor(null); } }, 75);
     return () => clearInterval(timer);
   }, [anchor, section]);
+  // The previewed hit's row stays marked while it is the first hit; a section hit shows its part from the top.
+  const previewKey = preview ? `${preview.id}\u0000${preview.row ?? ""}` : "";
+  useEffect(() => {
+    if (!preview) return;
+    let marked: HTMLElement | null = null;
+    let tries = 0;
+    const find = () => {
+      const node = content.current;
+      if (!node) return false;
+      if (!preview.row) {
+        const part = preview.id !== page.id ? node.querySelector<HTMLElement>(`#settings-part-${CSS.escape(preview.id)}`) : null;
+        if (part) part.scrollIntoView({ block: "start" }); else node.scrollTo({ top: 0 });
+        return true;
+      }
+      marked = findRow(node, preview.row);
+      if (!marked) return false;
+      marked.scrollIntoView({ block: "center" });
+      marked.classList.add("settings-found");
+      return true;
+    };
+    const timer = setInterval(() => { if (find() || ++tries > 20) clearInterval(timer); }, 75);
+    return () => { clearInterval(timer); marked?.classList.remove("settings-found"); };
+  }, [previewKey]);
   const dialog = useRef<HTMLDialogElement>(null);
   const content = useRef<HTMLDivElement>(null);
   const backdrop = useBackdropClose(() => dialog.current?.close());
@@ -235,6 +264,12 @@ export function SettingsDialog(props: SettingsProps) {
     event.currentTarget.querySelector<HTMLButtonElement>("#settings-tab-" + CSS.escape(id))?.focus();
   }
 
+  /** Every hit reads "Row / Page": the second line names the page, or its group when the hit is the page itself. */
+  function hitPlace(hit: Hit): string {
+    const where = pageOf(pages, hit.id);
+    const own = hit.row ?? labelOf(hit.id);
+    return where && where.label !== own ? where.label : where?.group ?? words.title;
+  }
   const label = page.label;
   // Advanced mode is a normal row of General, under its own hint.
   const advancedRow = <SettingsRow title={words.advanced} description={words.advancedHint} controlId="settings-advanced">
@@ -257,10 +292,9 @@ export function SettingsDialog(props: SettingsProps) {
       </div>
       {query.trim() ? <ul className="settings-hits" aria-label={words.search}>
         {hits.length === 0 ? <li className="settings-empty">{words.noMatch(query.trim())}</li>
-          : hits.map((hit) => <li key={`${hit.id}:${hit.row ?? ""}`}><button type="button" onClick={() => choose(hit)}>
+          : hits.map((hit, index) => <li key={`${hit.id}:${hit.row ?? ""}`}><button type="button" aria-current={index === 0 || undefined} onClick={() => choose(hit)}>
             <span>{hit.row ?? labelOf(hit.id)}</span>
-            <small>{[hit.row ? pageOf(pages, hit.id)?.label ?? labelOf(hit.id) : pageOf(pages, hit.id)?.label !== labelOf(hit.id) ? pageOf(pages, hit.id)?.label : "",
-              hit.advanced && !advanced ? words.advancedTag : ""].filter(Boolean).join(" · ")}</small>
+            <small>{[hitPlace(hit), hit.advanced && !advanced ? words.advancedTag : ""].filter(Boolean).join(" · ")}</small>
           </button></li>)}
       </ul> : <div role="tablist" aria-orientation="vertical" aria-label={text.sectionList} onKeyDown={navigate}>
         {shown.map((entry, index) => {
@@ -319,7 +353,7 @@ function GeneralSection({ own, advanced }: { own: boolean; advanced?: ReactNode 
     {own && <SettingsGroup title="Commands"><ShellConfinementSetting text={SHELL_CONFINEMENT_EN} /></SettingsGroup>}
     {own && <SettingsGroup title={text.keyboard}>
       <SettingsRow title={text.openSettings}>
-        <span className="settings-keys">{shortcutKeys(navigator.platform.startsWith("Mac") ? "⌘," : "Ctrl+,").map((key, index) => <Kbd key={index}>{key}</Kbd>)}</span>
+        <span className="settings-keys"><Kbd keys={shortcutKeys(navigator.platform.startsWith("Mac") ? "⌘," : "Ctrl+,")} /></span>
       </SettingsRow>
     </SettingsGroup>}
   </>;
