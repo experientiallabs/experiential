@@ -54,12 +54,12 @@ test("shows the account's promotions and token prices first and sends the select
     await expect(list.getByRole("group").nth(1)).toHaveAccessibleName("Promotional");
     await expect(promo.getByRole("option")).toHaveCount(1);
     const discounted = promo.getByRole("option", { name: "sample-plan" });
-    await expect(discounted.locator(".model-rates")).toHaveText("$0.25/1.50/0.03");
-    await expect(discounted).toHaveAccessibleDescription(/1M context.*input \$0\.25, output \$1\.5, cache read \$0\.025/);
+    await expect(discounted.locator(".model-rates")).toHaveText("25 / 150 credits per 1M tokens");
+    await expect(discounted).toHaveAccessibleDescription(/1M context.*25 \/ 150 credits per 1M tokens/);
     await expect(list.locator("s, del")).toHaveCount(0);
     const regular = list.getByRole("group", { name: "Models", exact: true }).getByRole("option");
     await expect(regular).toHaveAccessibleName("sample-coder");
-    await expect(regular.locator(".model-rates")).toHaveText("$0.50/3.00/0.05");
+    await expect(regular.locator(".model-rates")).toHaveText("50 / 300 credits per 1M tokens");
     const filter = page.getByRole("button", { name: "Promotional", exact: true });
     await expect(page.getByRole("dialog").getByRole("button")).toHaveCount(1);
     await filter.click();

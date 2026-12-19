@@ -15,6 +15,7 @@ import { chatPreferences } from "../chat/preferences.js";
 import type { ComposerChipItem, SlashCommandItem } from "../slots/types.js";
 import { t, useT } from "../locales/use-locale.js";
 import { queuesFollowUp } from "../../steering.js";
+import { ModelPicker } from "../../components/ModelPicker.js";
 import { composerMenuItems } from "../slots/composer.js";
 
 export interface ComposerHandle { focus(): void; insert(text: string): void; setText(text: string): void; reply(quote: string): void }
@@ -89,7 +90,7 @@ export function CrewComposer(props: CrewComposerProps) {
     ? new RegExp(`(@(?:${[...props.mentionable.map((bot) => bot.handle), "all"].map((handle) => handle.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")).join("|")}))(?![\\w-])`)
     : null;
   const lastQueued = useRef<{ id: string; at: number } | null>(null);
-  const plus = useMenu(), follow = useMenu(), models = useMenu(), gauge = useMenu();
+  const plus = useMenu(), follow = useMenu(), gauge = useMenu();
   // The accessories' rows of the "+" menu (attach pictures, dictation, where the bot works, ...).
   const accessoryRows = useRef(new Map<string, { order: number; entries: readonly MenuEntry[]; shape: string }>());
   const [, setAccessoryVersion] = useState(0);
@@ -299,14 +300,6 @@ export function CrewComposer(props: CrewComposerProps) {
     { id: "queue", label: t("chatui.composer.queue"), hint: t("chatui.composer.queueHint"), shortcut: `${MOD}↵`, run: () => void submit("queue") },
     { id: "restart", label: t("chatui.composer.restart"), hint: t("chatui.composer.restartHint"), run: () => void submit("restart") },
   ];
-  const modelEntries: MenuEntry[] = [
-    { id: "default", label: t("chatui.composer.botModel", { name: props.name }), hint: props.modelName(props.botModel), checked: !chosenModel, run: () => pickModel(null) },
-    { kind: "separator", id: "sep" },
-    ...props.models.map((entry): MenuEntry => {
-      const name = props.modelName(entry.id);
-      return { id: entry.id, label: name, ...(name !== entry.id ? { hint: entry.id } : {}), checked: chosenModel === entry.id, run: () => pickModel(entry.id) };
-    }),
-  ];
   function pickModel(id: string | null) {
     setModel(id);
     try { if (id) localStorage.setItem(`crew-model:${draftKey}`, id); else localStorage.removeItem(`crew-model:${draftKey}`); } catch { /* Kept for this session. */ }
@@ -389,8 +382,9 @@ export function CrewComposer(props: CrewComposerProps) {
         <IconButton label={t("chatui.composer.add")} title={t("chatui.composer.addHint")} icon={<Plus size={16} />} aria-expanded={!!plus.anchor} onClick={(event) => toggleAbove(plus, event.currentTarget)} />
         {draft.goal && <span className="crew-mode-chip"><Target size={13} aria-hidden="true" />{t("chatui.composer.goal")}
           <button type="button" aria-label={t("chatui.composer.goalOff")} onClick={() => setDraft((current) => ({ ...current, goal: false }))}><X size={12} /></button></span>}
-        <button type="button" className="crew-chip" title={chosenModel ? t("chatui.composer.ownModel") : t("chatui.composer.usesModel", { name: props.name })} aria-label={t("chatui.composer.model")} aria-expanded={!!models.anchor}
-          onClick={(event) => toggleAbove(models, event.currentTarget)}><span className="truncate">{props.modelName(chosenModel ?? props.botModel)}</span><ChevronDown size={12} aria-hidden="true" /></button>
+        <span title={chosenModel ? t("chatui.composer.ownModel") : t("chatui.composer.usesModel", { name: props.name })}>
+          <ModelPicker models={props.models} promotionStatus="ready" value={chosenModel ?? ""} onChange={(id) => pickModel(id || null)} disabled={!props.models.length}
+            inherit={{ label: t("chatui.composer.botModel", { name: props.name }), model: props.botModel }} side="above" variant="chip" triggerClassName="crew-chip model-trigger" label={t("chatui.composer.model")} /></span>
         {chips.map((chip) => <span key={chip.key} className="crew-mode-chip crew-feature-chip" title={chip.title ?? chip.label}>{chip.icon}<span className="truncate">{chip.label}</span>
           <button type="button" aria-label={t("slots.chip.remove", { label: chip.label })} onClick={chip.remove}><X size={12} /></button></span>)}
         <ComposerMenuContext.Provider value={accessoryMenu}>{props.accessories}</ComposerMenuContext.Provider>
@@ -410,7 +404,6 @@ export function CrewComposer(props: CrewComposerProps) {
     </div>
     {plus.anchor && <Menu label={t("chatui.composer.add")} anchor={plus.anchor} close={plus.close} side="above" entries={plusEntries} />}
     {follow.anchor && <Menu label={t("chatui.composer.sendOptions")} anchor={follow.anchor} close={follow.close} align="end" side="above" entries={followEntries} />}
-    {models.anchor && <Menu label={t("chatui.composer.model")} anchor={models.anchor} close={models.close} side="above" entries={modelEntries} />}
     {gauge.anchor && <Menu label={t("chatui.composer.contextMenu")} anchor={gauge.anchor} close={gauge.close} side="above" align="end" entries={contextEntries} />}
   </div>;
 }
