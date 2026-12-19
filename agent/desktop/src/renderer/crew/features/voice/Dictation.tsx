@@ -13,6 +13,8 @@ import { microphoneProblem, Recorder } from "./recorder.js";
 import { t, useT } from "../../locales/use-locale.js";
 
 type DictationState = "idle" | "starting" | "recording" | "transcribing";
+/** The key of dictation's one toast: a later problem replaces it, a new recording takes it back. */
+const TOAST = "voice-dictation";
 
 /**
  * Dictation into the message box: record until stopped (the button, Cmd+D or Esc), then the words
@@ -36,13 +38,26 @@ class Dictation {
   // A failed transcription names its remedy: the speech recognition model is chosen in Voice settings.
   bind(view: CrewView) {
     this.insert = view.insert;
-    this.report = (problem, remedy) => requestChat({ type: "toast", text: problem, key: "voice-dictation",
+    this.report = (problem, remedy) => requestChat({ type: "toast", text: problem, key: TOAST,
       ...(remedy ? { action: { label: t("voice.dictation.openSettings"), run: () => openSettings("crew-voice") } } : {}) });
+  }
+
+  /**
+   * One state source: a failure returns the control to idle and raises its toast in the same step,
+   * and a new recording takes back an earlier failure's toast, so the box never shows a running
+   * timer beside "Dictation stopped".
+   */
+  private fail(problem: string, remedy?: "voice-settings") {
+    this.recorder = null;
+    this.level = 0;
+    this.set("idle");
+    this.report?.(problem, remedy);
   }
 
   async start(): Promise<void> {
     if (this.state !== "idle" || callActive()) return;
     const session = ++this.session;
+    requestChat({ type: "dismiss-toast", key: TOAST });
     this.set("starting");
     const recorder = new Recorder({ level: (level) => { this.level = level; for (const listener of this.listeners) listener(); } });
     try {
@@ -53,7 +68,9 @@ class Dictation {
       this.set("recording");
     } catch (error) {
       recorder.stop();
-      if (session === this.session) { this.set("idle"); this.report?.(await microphoneProblem(error)); }
+      if (session !== this.session) return;
+      const problem = await microphoneProblem(error);
+      if (session === this.session) this.fail(problem);
     }
   }
 
@@ -69,16 +86,18 @@ class Dictation {
     if (!keep || !audio) { this.set("idle"); return; }
     this.set("transcribing");
     mark("dictation-stopped");
+    let text: string;
     try {
-      const { text } = await voiceApi.transcribe(audio, "audio/wav");
-      mark("dictation-text", text);
-      if (session === this.session && text) this.insert?.(text);
+      ({ text } = await voiceApi.transcribe(audio, "audio/wav"));
     } catch (error) {
       // The toast carries the Open Voice settings button, so the server's own pointer to Settings is dropped.
-      if (session === this.session) this.report?.(t("voice.dictation.stopped", { problem: problemText(error).replace(/\s*Check Settings > Voice\.$/, "") }), "voice-settings");
-    } finally {
-      if (session === this.session) this.set("idle");
+      if (session === this.session) this.fail(t("voice.dictation.stopped", { problem: problemText(error).replace(/\s*Check Settings > Voice\.$/, "") }), "voice-settings");
+      return;
     }
+    mark("dictation-text", text);
+    if (session !== this.session) return;
+    this.set("idle");
+    if (text) this.insert?.(text);
   }
 
   toggle() { void (this.state === "idle" ? this.start() : this.stop()); }
@@ -86,19 +105,26 @@ class Dictation {
 
 export const dictation = new Dictation();
 
+/**
+ * Cmd+D and Esc, listened for once however many message boxes show the control (a chat and a
+ * thread beside it): two listeners would start and stop the same recording in one key press.
+ */
+let keyUsers = 0;
+const dictationKeys = (event: KeyboardEvent) => {
+  if ((event.metaKey || event.ctrlKey) && !event.shiftKey && !event.altKey && event.key.toLowerCase() === "d") { event.preventDefault(); dictation.toggle(); }
+  else if (event.key === "Escape" && dictation.state === "recording") { event.preventDefault(); void dictation.stop(); }
+};
+function listenForKeys(): () => void {
+  if (keyUsers++ === 0) window.addEventListener("keydown", dictationKeys);
+  return () => { if (--keyUsers === 0) window.removeEventListener("keydown", dictationKeys); };
+}
+
 /** Dictation: "Start dictation" in the "+" menu (and ⌘D); while it records or transcribes, the stop control shows in the box. */
 export function DictationButton({ view }: { view: CrewView }) {
   useSyncExternalStore(dictation.subscribe, dictation.snapshot);
   const t = useT();
   dictation.bind(view);
-  useEffect(() => {
-    const keys = (event: KeyboardEvent) => {
-      if ((event.metaKey || event.ctrlKey) && !event.shiftKey && !event.altKey && event.key.toLowerCase() === "d") { event.preventDefault(); dictation.toggle(); }
-      else if (event.key === "Escape" && dictation.state === "recording") { event.preventDefault(); void dictation.stop(); }
-    };
-    window.addEventListener("keydown", keys);
-    return () => window.removeEventListener("keydown", keys);
-  }, []);
+  useEffect(listenForKeys, []);
   // Leaving the chat drops an unfinished recording.
   useEffect(() => () => { void dictation.stop(false); }, [view.conversationId]);
   const state = dictation.state;
