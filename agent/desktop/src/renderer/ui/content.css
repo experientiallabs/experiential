@@ -10,7 +10,7 @@
 :where(details.ui-card) { display: block; }
 .ui-card-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; margin-inline-start: -10px; }
 .ui-card .button.ghost:hover:not(:disabled) { background: var(--color-hover-strong); }
-.ui-approval { display: grid; gap: 4px; padding: 12px 12px 10px; border-radius: var(--radius-surface); background: var(--color-surface-subtle); overflow-wrap: anywhere; }
+.ui-approval { container-type: inline-size; display: grid; gap: 4px; padding: 12px 12px 10px; border-radius: var(--radius-surface); background: var(--color-surface-subtle); overflow-wrap: anywhere; }
 .ui-approval-head { display: flex; align-items: center; gap: 8px; min-width: 0; }
 .ui-approval-mark { display: grid; flex: none; place-items: center; width: 16px; height: 16px; }
 .ui-approval-head h2 { flex: 1; min-width: 0; overflow: hidden; font-size: var(--text-body); font-weight: 600; line-height: 20px; text-overflow: ellipsis; white-space: nowrap; }
@@ -23,6 +23,14 @@
 .ui-approval-details pre { margin-top: 4px; white-space: pre-wrap; font: var(--text-meta)/1.5 var(--font-mono); color: var(--color-ink); user-select: text; }
 .ui-approval-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-top: 6px; padding-inline-start: 18px; }
 .ui-approval-spacer { flex: 1; }
+/* A narrow card (the Inbox reading pane) stacks its choices at one width instead of wrapping them unevenly. */
+@container (max-width: 400px) {
+  .ui-approval-actions { flex-direction: column; align-items: stretch; padding-inline-start: 24px; }
+  .ui-approval-spacer { display: none; }
+  .ui-approval-toggle { align-self: flex-start; margin-inline-start: -8px; }
+  .ui-approval-actions > .button:not(.ui-approval-toggle), .ui-split { width: 100%; }
+  .ui-split > .button:first-child { flex: 1; }
+}
 .ui-approval-toggle { color: var(--color-muted); }
 .ui-approval-toggle svg[data-open] { rotate: 180deg; }
 .ui-approval-problem { padding-inline-start: 24px; color: var(--color-danger); font-size: var(--text-meta); }
