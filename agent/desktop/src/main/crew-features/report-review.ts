@@ -1,7 +1,7 @@
 import { basename } from "node:path";
 import { reviewReportFile } from "../../../../src/cyber/offline.js";
 import { label } from "../../../../src/cyber/pr.js";
-import { scrubSecrets } from "../../secret-scrub.js";
+import { scrubSecrets } from "../../../../src/runner/secret-scrub.js";
 import type { ReportReviewApi, ReportReviewResult } from "./report-review-types.js";
 import { defineCrewFeature, type CrewFeatureContext } from "./types.js";
 

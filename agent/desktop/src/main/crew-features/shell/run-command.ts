@@ -1,5 +1,5 @@
 import { spawn } from "node:child_process";
-import { scrubSecrets } from "../../../secret-scrub.js";
+import { scrubSecrets } from "../../../../../src/runner/secret-scrub.js";
 import { redact } from "./vault.js";
 
 /** The variables a command keeps from the app's own environment; everything else is left out. */

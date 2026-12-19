@@ -1,4 +1,5 @@
 import { spawn, type ChildProcess } from "node:child_process";
+import { scrubSecrets } from "../../../src/runner/secret-scrub.js";
 import { randomUUID } from "node:crypto";
 import { appendFile, mkdir, readFile, rm, stat } from "node:fs/promises";
 import { dirname, join } from "node:path";
@@ -477,7 +478,8 @@ export class DesktopService {
           if (spec) events.push({ seq: 1, ts: Date.now(), type: "run_start", runId: run.runId, model: spec.model, prompt: spec.prompt, attachments: spec.attachments, restored: false });
         }
         events.push({ seq: run.tail.lastSeq + events.length + 1, ts: Date.now(), type: "run_end", status: run.status, turns: 0, costUsd: 0, durationMs: 0 });
-        await appendFile(join(run.directory, "events.jsonl"), `\n${events.map((event) => JSON.stringify(event)).join("\n")}\n`, { mode: 0o600 });
+        // The same scrub the runner's own log applies: no credential-shaped text on disk.
+        await appendFile(join(run.directory, "events.jsonl"), `\n${events.map((event) => scrubSecrets(JSON.stringify(event)).text).join("\n")}\n`, { mode: 0o600 });
         if (!run.warm) this.emit({ type: "events", conversationId: run.conversationId, runId: run.runId, index: run.index, events });
       }
     } finally {
