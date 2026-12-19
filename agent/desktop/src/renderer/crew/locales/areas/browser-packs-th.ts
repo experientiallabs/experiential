@@ -421,6 +421,7 @@ export const browserPack_th: BrowserPack = {
   "browser.screen.pin.macOnly": "Mac เครื่องนี้ เฉพาะแชทนี้",
   "browser.screen.pin.sandboxOnly": "แซนด์บ็อกซ์ส่วนตัว เฉพาะแชทนี้",
   "browser.screen.pin.offOnly": "ไม่ใช้คอมพิวเตอร์ เฉพาะแชทนี้",
+  "browser.screen.pin.clear": "กลับไปใช้การตั้งค่าของบอท",
   "browser.screen.desktop.notCreated": "ยังไม่ได้สร้าง",
   "browser.screen.desktop.building": "กำลังเตรียมอิมเมจ",
   "browser.screen.desktop.creating": "กำลังสร้าง",

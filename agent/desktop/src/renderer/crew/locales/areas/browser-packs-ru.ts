@@ -421,6 +421,7 @@ export const browserPack_ru: BrowserPack = {
   "browser.screen.pin.macOnly": "Этот Mac, только этот чат",
   "browser.screen.pin.sandboxOnly": "Личная песочница, только этот чат",
   "browser.screen.pin.offOnly": "Без компьютера, только этот чат",
+  "browser.screen.pin.clear": "Снова следовать настройке бота",
   "browser.screen.desktop.notCreated": "Не создан",
   "browser.screen.desktop.building": "Подготовка образа",
   "browser.screen.desktop.creating": "Создание",

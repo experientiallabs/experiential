@@ -421,6 +421,7 @@ export const browserPack_de: BrowserPack = {
   "browser.screen.pin.macOnly": "Dieser Mac, nur dieser Chat",
   "browser.screen.pin.sandboxOnly": "Private Sandbox, nur dieser Chat",
   "browser.screen.pin.offOnly": "Kein Computer, nur dieser Chat",
+  "browser.screen.pin.clear": "Wieder der Einstellung des Bots folgen",
   "browser.screen.desktop.notCreated": "Nicht erstellt",
   "browser.screen.desktop.building": "Image wird vorbereitet",
   "browser.screen.desktop.creating": "Wird erstellt",

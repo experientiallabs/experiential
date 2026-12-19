@@ -421,6 +421,7 @@ export const browserPack_vi: BrowserPack = {
   "browser.screen.pin.macOnly": "Máy Mac này, chỉ cuộc trò chuyện này",
   "browser.screen.pin.sandboxOnly": "Sandbox riêng, chỉ cuộc trò chuyện này",
   "browser.screen.pin.offOnly": "Không dùng máy tính, chỉ cuộc trò chuyện này",
+  "browser.screen.pin.clear": "Theo lại thiết lập của bot",
   "browser.screen.desktop.notCreated": "Chưa tạo",
   "browser.screen.desktop.building": "Đang chuẩn bị image",
   "browser.screen.desktop.creating": "Đang tạo",

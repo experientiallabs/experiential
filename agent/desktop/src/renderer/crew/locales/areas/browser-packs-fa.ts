@@ -421,6 +421,7 @@ export const browserPack_fa: BrowserPack = {
   "browser.screen.pin.macOnly": "این Mac، فقط این گفتگو",
   "browser.screen.pin.sandboxOnly": "سندباکس خصوصی، فقط این گفتگو",
   "browser.screen.pin.offOnly": "بدون رایانه، فقط این گفتگو",
+  "browser.screen.pin.clear": "دوباره از تنظیم بات پیروی شود",
   "browser.screen.desktop.notCreated": "ساخته نشده",
   "browser.screen.desktop.building": "در حال آماده‌سازی ایمیج",
   "browser.screen.desktop.creating": "در حال ساخت",

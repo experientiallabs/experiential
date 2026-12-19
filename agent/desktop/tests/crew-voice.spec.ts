@@ -6,6 +6,7 @@ import { deflateSync } from "node:zlib";
 import { startFakeGateway, type FakeGateway, type FakeTurn, type PostAnswer, type RecordedRequest } from "../../src/testing/fake-gateway.js";
 type FakeTurnList = FakeTurn[];
 import { encryptTestCredentials, holdTestCredentials, installTestEncryption } from "./credentials.js";
+import { composerAction } from "./crew-chat-helpers.js";
 import { openProfileTab } from "./crew-profile-tabs.js";
 
 const CHAT = ["experiential-large", "experiential-small"];
@@ -216,7 +217,7 @@ test("Crew voice: dictation fills the message box, and a take-turns call sends t
     await feedMicrophone(page, clip);
 
     // Dictation: record, stop, and the transcript lands in the draft.
-    await page.getByRole("button", { name: "Start dictation" }).click();
+    await composerAction(page, "Start dictation");
     await expect(page.getByRole("button", { name: "Stop dictation" })).toBeVisible();
     await page.screenshot({ path: testInfo.outputPath("dictation-light.png") });
     await page.waitForTimeout(1_500);

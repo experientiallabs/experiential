@@ -3,6 +3,7 @@ import { ImagePlus, LoaderCircle, Play, X } from "lucide-react";
 import { CLIP_FRAMES, MAX_ATTACHED_IMAGE_BYTES, MAX_ATTACHED_VIDEO_BYTES } from "../../../../crew-media.js";
 import type { CrewView } from "../../slots/types.js";
 import { useCrewFeatureEvent } from "../../view.js";
+import { useComposerMenu } from "../../composer/accessory-menu.js";
 import { problemText, voiceApi } from "./api.js";
 import { mediaUrl, openViewer } from "./media-store.js";
 import { t, useT } from "../../locales/use-locale.js";
@@ -73,10 +74,11 @@ async function attach(view: CrewView, files: File[]) {
   }
 }
 
-/** The picture button beside the model name, and paste or drop of pictures into the message box. */
+/** "Attach pictures or clips" in the message box's "+" menu, and paste or drop of pictures into the message box. */
 export function AttachButton({ view }: { view: CrewView }) {
   const input = useRef<HTMLInputElement>(null);
   const t = useT();
+  const inMenu = useComposerMenu("voice-attach", [{ id: "voice-attach", label: t("voice.attach.button"), icon: <ImagePlus size={15} />, disabled: !view.conversationId, run: () => input.current?.click() }], 40);
   const onPaste = useCallback((event: ClipboardEvent) => {
     const target = event.target as HTMLElement | null;
     if (target?.getAttribute("aria-label") !== "Message") return;
@@ -101,7 +103,7 @@ export function AttachButton({ view }: { view: CrewView }) {
     return () => { document.removeEventListener("paste", onPaste); document.removeEventListener("drop", onDrop); document.removeEventListener("dragover", over); };
   }, [onPaste, onDrop]);
   return <>
-    <button type="button" className="icon-button" aria-label={t("voice.attach.button")} title={t("voice.attach.button")} disabled={!view.conversationId} onClick={() => input.current?.click()}><ImagePlus size={15} /></button>
+    {!inMenu && <button type="button" className="icon-button" aria-label={t("voice.attach.button")} title={t("voice.attach.button")} disabled={!view.conversationId} onClick={() => input.current?.click()}><ImagePlus size={15} /></button>}
     <input ref={input} type="file" hidden multiple accept="image/png,image/jpeg,image/gif,image/webp,video/mp4,video/webm" aria-label={t("voice.attach.choose")}
       onChange={(event) => { const files = [...event.target.files ?? []]; event.target.value = ""; void attach(view, files); }} />
   </>;

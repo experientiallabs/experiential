@@ -421,6 +421,7 @@ export const browserPack_ja: BrowserPack = {
   "browser.screen.pin.macOnly": "この Mac (このチャットのみ)",
   "browser.screen.pin.sandboxOnly": "プライベートサンドボックス (このチャットのみ)",
   "browser.screen.pin.offOnly": "コンピュータなし (このチャットのみ)",
+  "browser.screen.pin.clear": "ボットの設定に戻す",
   "browser.screen.desktop.notCreated": "未作成",
   "browser.screen.desktop.building": "イメージを準備中",
   "browser.screen.desktop.creating": "作成中",

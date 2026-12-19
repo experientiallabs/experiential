@@ -421,6 +421,7 @@ export const browserPack_zh_tw: BrowserPack = {
   "browser.screen.pin.macOnly": "這台 Mac，僅限此對話",
   "browser.screen.pin.sandboxOnly": "私人沙箱，僅限此對話",
   "browser.screen.pin.offOnly": "不使用電腦，僅限此對話",
+  "browser.screen.pin.clear": "重新跟隨機器人的設定",
   "browser.screen.desktop.notCreated": "尚未建立",
   "browser.screen.desktop.building": "正在準備映像檔",
   "browser.screen.desktop.creating": "建立中",

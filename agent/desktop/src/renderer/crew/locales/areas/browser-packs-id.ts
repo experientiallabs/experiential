@@ -421,6 +421,7 @@ export const browserPack_id: BrowserPack = {
   "browser.screen.pin.macOnly": "Mac ini, hanya chat ini",
   "browser.screen.pin.sandboxOnly": "Sandbox pribadi, hanya chat ini",
   "browser.screen.pin.offOnly": "Tanpa komputer, hanya chat ini",
+  "browser.screen.pin.clear": "Ikuti lagi pengaturan bot",
   "browser.screen.desktop.notCreated": "Belum dibuat",
   "browser.screen.desktop.building": "Menyiapkan image",
   "browser.screen.desktop.creating": "Membuat",

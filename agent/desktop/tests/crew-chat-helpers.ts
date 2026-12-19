@@ -1,4 +1,4 @@
-import { _electron as electron, expect, type ElectronApplication, type Page } from "@playwright/test";
+import { _electron as electron, expect, type ElectronApplication, type Locator, type Page } from "@playwright/test";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
@@ -53,3 +53,14 @@ export async function say(page: Page, text: string) {
   await box(page).press("Enter");
 }
 
+
+/**
+ * Picks `item` from the message box's "+" menu, where every composer accessory lives (attach,
+ * dictation, approvals, where the chat works, ...); with `choice`, opens its submenu and picks that.
+ */
+export async function composerAction(page: Page, item: string | RegExp, choice?: string | RegExp): Promise<void> {
+  await page.getByRole("button", { name: "Add", exact: true }).first().click();
+  const row = (scope: Locator, name: string | RegExp) => scope.getByRole("menuitem", { name }).or(scope.getByRole("menuitemcheckbox", { name }));
+  await row(page.getByRole("menu", { name: "Add", exact: true }).first(), item).first().click();
+  if (choice !== undefined) await row(page.getByRole("menu").last(), choice).first().click();
+}

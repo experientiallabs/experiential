@@ -3,6 +3,8 @@ import type { Turn } from "../../../../shared.js";
 import { ROOMS_FEATURE, type RoomsApi } from "../../../../crew-rooms.js";
 import { crewFeature } from "../../view.js";
 import { useModelName } from "../../../components/ModelPicker.js";
+import { Gauge } from "lucide-react";
+import { useComposerMenu } from "../../composer/accessory-menu.js";
 import { useT } from "../../locales/use-locale.js";
 import type { CrewView } from "../../slots/types.js";
 import { formatCredits } from "../shell/api.js";
@@ -96,12 +98,14 @@ export function UsageRing({ view }: { view: CrewView }) {
   const t = useT();
   const usage = useAccountUsage();
   const allowance = allowanceFor(usage?.daily, chatModels(view));
-  if (!allowance) return null;
-  const percent = Math.max(0, allowance.percent);
+  const percent = Math.max(0, allowance?.percent ?? 0);
   const state = usageState(percent);
-  const radius = 6, circumference = 2 * Math.PI * radius;
   const label = t("insights.ring.label", { percent: formatPercent(percent) });
-  const detail = t("insights.ring.detail", { used: formatTokens(allowance.used), limit: formatTokens(allowance.limit), unit: t(allowance.unit === "credits" ? "insights.ring.credits" : "insights.ring.tokens") });
+  const detail = allowance ? t("insights.ring.detail", { used: formatTokens(allowance.used), limit: formatTokens(allowance.limit), unit: t(allowance.unit === "credits" ? "insights.ring.credits" : "insights.ring.tokens") }) : "";
+  // A calm day's usage is a "+" menu line; near or at the limit, the ring shows in the box.
+  const inMenu = useComposerMenu("insights-ring", allowance ? [{ id: "insights-ring", label, hint: detail, icon: <Gauge size={15} /> }] : null, 190);
+  if (!allowance || (inMenu && state === "ok")) return null;
+  const radius = 6, circumference = 2 * Math.PI * radius;
   return <span className="insights-ring" data-state={state} role="meter" aria-label={label} aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(Math.min(100, percent))}
     aria-valuetext={`${formatPercent(percent)}. ${detail}`} title={`${label}. ${detail}`} tabIndex={0}>
     <svg width={16} height={16} viewBox="0 0 16 16" aria-hidden>

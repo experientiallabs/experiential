@@ -421,6 +421,7 @@ export const browserPack_tr: BrowserPack = {
   "browser.screen.pin.macOnly": "Bu Mac, yalnızca bu sohbet",
   "browser.screen.pin.sandboxOnly": "Özel korumalı alan, yalnızca bu sohbet",
   "browser.screen.pin.offOnly": "Bilgisayar yok, yalnızca bu sohbet",
+  "browser.screen.pin.clear": "Yeniden botun ayarını izle",
   "browser.screen.desktop.notCreated": "Oluşturulmadı",
   "browser.screen.desktop.building": "İmaj hazırlanıyor",
   "browser.screen.desktop.creating": "Oluşturuluyor",
