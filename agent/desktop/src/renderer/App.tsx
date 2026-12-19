@@ -20,7 +20,7 @@ import { useBackdropClose } from "./components/dialog-backdrop.js";
 import { SettingsHost } from "./components/SettingsDialog.js";
 import { QueueList } from "./crew/composer/pieces.js";
 import { ApprovalCard, approvalTitle } from "./crew/chat/cards/ApprovalCard.js";
-import { accountWords } from "./crew/settings-words.js";
+import { accountWords, settingsWords } from "./crew/settings-words.js";
 import { useCrewUiWords } from "./crew/ui-words.js";
 import { IconButton, UiText } from "./ui/index.js";
 import { currentLocale, t } from "./crew/locales/use-locale.js";
@@ -84,7 +84,7 @@ export function App() {
   const previewDialog = useRef<HTMLDialogElement>(null);
   const previewBackdrop = useBackdropClose(() => previewDialog.current?.close());
   const selected = state.conversations.find((item) => item.id === selectedId);
-  const title = selected?.title ?? (draft ? "New conversation" : null);
+  const title = selected?.title ?? (draft ? t("classic.app.newConversation") : null);
   const inProject = selected ? !selected.temporary : !!draft?.project;
   const turns = selectedId ? cache[selectedId] ?? [] : [];
   // The classic app runs one conversation at a time; the host can run several for Crew.
@@ -108,7 +108,7 @@ export function App() {
   const folder = selected ? (selected.temporary ? null : selected.workspace) : draft?.project ?? null;
   const homeFacts = useHomeFacts(showChat && !turns.length ? { conversationId: selectedId, project: draft?.project ?? null } : null, `${state.account?.label ?? ""}:${completedRuns}`);
   const home = homeCopy(homeFacts ?? { firstName: null, recent: [], project: folder
-    ? { name: folder.split(/[\\/]/).filter(Boolean).pop() ?? folder, branch: null, changes: null, tests: null, code: false, readme: true } : null }, new Date(), { temporary: !!selected?.temporary });
+    ? { name: folder.split(/[\\/]/).filter(Boolean).pop() ?? folder, branch: null, changes: null, tests: null, code: false, readme: true } : null }, new Date(), t, { temporary: !!selected?.temporary });
 
   const refresh = useCallback(async (refreshConnection = false) => {
     const request = ++refreshRequest.current;
@@ -334,7 +334,7 @@ export function App() {
   const accountProps = { account: state.account, connected: state.connected, signingIn, switchDisabled: checking || !!activeRun || busy,
     onLogin: () => void signIn(), onCancel: () => void window.desktop.cancelLogin(),
     onRefresh: () => void refresh(true).catch((failure: Error) => setError(failure.message)),
-    onOpenCredits: () => void window.desktop.openCredits().catch(() => setError("Could not open the Credits page in your browser.")), text: accountWords() };
+    onOpenCredits: () => void window.desktop.openCredits().catch(() => setError(t("classic.app.creditsFailed"))), text: accountWords() };
   const sidebarContent = <>
     <div className="flex items-center gap-2 px-2 py-3"><BrandMark /><span className="text-[13px] font-semibold">exp-code</span></div>
     <ProjectList projects={state.projects} conversations={state.conversations} connectors={connectors.rows} selectedId={selectedId} draft={draft} runningId={activeRun?.conversationId}
@@ -349,10 +349,10 @@ export function App() {
   </>;
   const notices = <>
     {selectedId && state.browserChats.includes(selectedId) && <div className="mx-6 mt-3 flex items-center gap-3 text-sm">
-      <span role="status" className="text-muted">Browser shared with this chat</span>
-      <button className="button" onClick={() => void window.desktop.takeBrowserControl(selectedId).catch((failure: Error) => setError(failure.message))}>Take control</button>
+      <span role="status" className="text-muted">{t("classic.app.browserShared")}</span>
+      <button className="button" onClick={() => void window.desktop.takeBrowserControl(selectedId).catch((failure: Error) => setError(failure.message))}>{t("classic.app.takeControl")}</button>
     </div>}
-    {error && <div role="alert" className="mx-6 mt-4 flex items-start gap-3 rounded-surface border border-danger/20 p-3 text-sm text-danger"><span>{error}</span><button className="ms-auto" aria-label="Dismiss error" onClick={() => setError(null)}><X size={16} /></button></div>}
+    {error && <div role="alert" className="mx-6 mt-4 flex items-start gap-3 rounded-surface border border-danger/20 p-3 text-sm text-danger"><span>{error}</span><button className="ms-auto" aria-label={t("classic.app.dismissError")} onClick={() => setError(null)}><X size={16} /></button></div>}
     {state.connected && state.problem && <p role="alert" className="mx-6 mt-4 text-sm text-muted">{state.problem}</p>}
   </>;
   const workspacePanel = <WorkspacePanel id={selectedId} files={files} changed={changedFiles} live={running}
@@ -381,16 +381,16 @@ export function App() {
             </div>
           </div>
           <div className="mx-auto w-full max-w-[816px] shrink-0 px-7 pb-5 pt-3">
-            {!state.connected && <p className="mb-3 text-xs text-muted">{signingIn ? "Finish signing in in your browser." : state.problem ?? "Sign in to connect to your models."}</p>}
+            {!state.connected && <p className="mb-3 text-xs text-muted">{signingIn ? t("classic.app.finishSignIn") : state.problem ?? t("classic.app.signInToConnect")}</p>}
             {activeRun && !running && <button className="mb-3 text-xs text-accent" onClick={() => {
               navigation.current += 1;
               setView((current) => ({ ...current, selection: current.state.active[0]?.conversationId ?? current.selection }));
-            }}>{review?.conversationId === activeRun.conversationId ? `Review a tool request in “${review.conversationTitle}”` : "A conversation is running. Open it to stop or follow its progress."}</button>}
+            }}>{review?.conversationId === activeRun.conversationId ? t("classic.app.reviewRequest", { title: review.conversationTitle }) : t("classic.app.otherRunning")}</button>}
             <ChatComposer inputRef={composer} value={prompt} onChange={updatePrompt} onSubmit={submit} running={running}
               onQueue={working ? () => void queue() : undefined}
               onStop={() => { if (selectedId) void window.desktop.stop(selectedId).catch((failure: Error) => setError(failure.message)); }}
               sendDisabled={!prompt.trim() || !state.connected || !model || (!!activeRun && !working) || busy || signingIn}
-              placeholder={running ? t("chatui.composer.workingSteer", { name: "exp-code" }) : working ? t("chatui.composer.workingQueue", { name: "exp-code" }) : inProject ? "Ask exp-code to work in this folder..." : "Message exp-code..."}
+              placeholder={running ? t("chatui.composer.workingSteer", { name: "exp-code" }) : working ? t("chatui.composer.workingQueue", { name: "exp-code" }) : inProject ? t("classic.app.placeholderProject") : t("classic.app.placeholderChat")}
               runningAction={<IconButton size={32} className="composer-send" label={t("chatui.composer.steerHint")} title={t("chatui.composer.sendsSteer")} disabled={!prompt.trim()} onClick={submit}
                 icon={<ArrowUp aria-hidden size={16} strokeWidth={2.2} />} />}
               inside={selectedId && queued.length > 0 && <QueueList queue={{ items: queued.map((item) => ({ ...item, attachments: [] })), paused: queued.some((item) => item.reason === "stopped") }} running={running}
@@ -402,14 +402,14 @@ export function App() {
                 retry={() => followUpAction(window.desktop.followUps.resume(selectedId))}
                 reason={(item) => item.reason === "failed" ? t("queue.failed", { problem: item.problem?.trim() || "?" }) : null} />}
               tools={<ModelPicker variant="chip" side="above" models={state.models} promotionStatus={state.promotionStatus} value={model} onChange={setModel} disabled={!state.connected || signingIn || !!activeRun || busy} />}
-              status={chatReview ? <span className="sr-only">{t("chatui.approval.label")}: {approvalTitle(chatReview)}</span> : busy ? "Starting..." : steeringHere.length ? "Steering" : running ? "Working locally" : ""} />
+              status={chatReview ? <span className="sr-only">{t("chatui.approval.label")}: {approvalTitle(chatReview)}</span> : busy ? t("classic.app.starting") : steeringHere.length ? t("classic.app.steering") : running ? t("classic.app.workingLocally") : ""} />
           </div>
       </>}
     </DesktopLayout>
-    <SettingsHost {...accountProps} connectors={connectors.rows} connectorProblem={connectors.problem} conversations={state.conversations} onAction={changeConversation} />
-    {previewPath && <dialog ref={previewDialog} aria-label={`Preview ${previewPath}`} className="preview-modal" {...previewBackdrop} onClose={() => { setPreviewPath(null); previewRequest.current += 1; }}>
-      <header className="flex items-center gap-3 border-b border-line p-4"><span className="min-w-0 flex-1 truncate text-sm font-medium">{previewPath}</span><button className="button" onClick={() => { if (selectedId) void window.desktop.reveal(selectedId, previewPath).catch((failure: Error) => setPreviewError(failure.message)); }}>Show in folder</button><button aria-label="Close preview" className="icon-button" onClick={() => { setPreviewPath(null); previewRequest.current += 1; }}><X size={18} /></button></header>
-      <div className="min-h-0 flex-1 overflow-auto p-5">{previewError ? <p role="alert" className="text-sm text-muted">{previewError}</p> : preview?.image ? <img className="mx-auto max-h-full max-w-full" src={preview.image} alt={preview.path} /> : preview?.text !== undefined ? <pre className="whitespace-pre-wrap break-words text-xs leading-6">{preview.text}</pre> : <p className="text-sm text-muted">Loading preview...</p>}</div>
+    <SettingsHost {...accountProps} connectors={connectors.rows} connectorProblem={connectors.problem} conversations={state.conversations} onAction={changeConversation} words={settingsWords()} />
+    {previewPath && <dialog ref={previewDialog} aria-label={t("classic.app.preview", { path: previewPath })} className="preview-modal" {...previewBackdrop} onClose={() => { setPreviewPath(null); previewRequest.current += 1; }}>
+      <header className="flex items-center gap-3 border-b border-line p-4"><span className="min-w-0 flex-1 truncate text-sm font-medium">{previewPath}</span><button className="button" onClick={() => { if (selectedId) void window.desktop.reveal(selectedId, previewPath).catch((failure: Error) => setPreviewError(failure.message)); }}>{t("classic.app.showInFolder")}</button><button aria-label={t("classic.app.closePreview")} className="icon-button" onClick={() => { setPreviewPath(null); previewRequest.current += 1; }}><X size={18} /></button></header>
+      <div className="min-h-0 flex-1 overflow-auto p-5">{previewError ? <p role="alert" className="text-sm text-muted">{previewError}</p> : preview?.image ? <img className="mx-auto max-h-full max-w-full" src={preview.image} alt={preview.path} /> : preview?.text !== undefined ? <pre className="whitespace-pre-wrap break-words text-xs leading-6">{preview.text}</pre> : <p className="text-sm text-muted">{t("classic.app.loadingPreview")}</p>}</div>
     </dialog>}
   </ModelNames.Provider></UiText.Provider>;
 }

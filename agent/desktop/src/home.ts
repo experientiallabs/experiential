@@ -68,51 +68,45 @@ export function firstNameFromAbout(text: string | null | undefined): string | nu
   return match ? title(match[1]!) : null;
 }
 
-/** The greeting word for the viewer's local hour, with and without a name. */
-export function greeting(hour: number, name: string | null): string {
-  const [named, plain] = hour >= 5 && hour < 12 ? ["Morning", "Good morning"] : hour >= 12 && hour < 18 ? ["Afternoon", "Good afternoon"]
-    : hour >= 18 && hour < 23 ? ["Evening", "Good evening"] : ["Working late", "Working late"];
-  return name ? `${named}, ${name}` : plain;
+/** Translates one of the classic copy keys (`classic.home.*`); the renderer passes its locale's `t`. */
+export type HomeWords = (key: string, vars?: Record<string, string | number>) => string;
+
+/** The greeting for the viewer's local hour, with and without a name. */
+export function greeting(hour: number, name: string | null, t: HomeWords): string {
+  const part = hour >= 5 && hour < 12 ? "morning" : hour >= 12 && hour < 18 ? "afternoon" : hour >= 18 && hour < 23 ? "evening" : "late";
+  return name ? t(`classic.home.hello.${part}Named`, { name }) : t(`classic.home.hello.${part}`);
 }
 
 const DEFAULT_BRANCHES = new Set(["main", "master", "trunk", "develop", "dev"]);
-const quoteTitle = (value: string) => `\u201c${value.length > 48 ? `${value.slice(0, 47).trimEnd()}\u2026` : value}\u201d`;
-const plural = (count: number, word: string) => `${count} ${word}${count === 1 ? "" : "s"}`;
+const shortTitle = (value: string) => value.length > 48 ? `${value.slice(0, 47).trimEnd()}\u2026` : value;
+const pickUp = (thread: RecentConversation, t: HomeWords): Starter => ({ label: t("classic.home.pickUp", { title: shortTitle(thread.title) }), conversationId: thread.id });
+const starter = (t: HomeWords, key: string, vars: Record<string, string | number> = {}): Starter =>
+  ({ label: t(`classic.home.${key}.label`, vars), prompt: t(`classic.home.${key}.prompt`, vars) });
 
-const PROJECT_FALLBACKS = (name: string): Starter[] => [
-  { label: `Explain how ${name} is organized`, prompt: `Explain how ${name} is organized: the main parts, how they connect, and where to start reading.` },
-  { label: "Find and fix a bug", prompt: "Look through this project for a likely bug, explain it, and fix it." },
-  { label: "Review recent changes for bugs", prompt: "Review the most recent commits in this project for bugs and risky changes." },
-  { label: "Help me build something new", prompt: "Help me build something new in this project. Ask me what I have in mind." },
-];
-const CHAT_FALLBACKS: Starter[] = [
-  { label: "Write a script that renames files in a folder", prompt: "Write a script that renames files in a folder." },
-  { label: "Analyze a CSV and chart what stands out", prompt: "Analyze a CSV and chart what stands out." },
-  { label: "Turn my notes into a slide deck", prompt: "Turn my notes into a slide deck." },
-  { label: "Explain a piece of code I paste", prompt: "Explain a piece of code I paste." },
-];
+const projectFallbacks = (name: string, t: HomeWords): Starter[] => ["explain", "bug", "review", "build"].map((key) => starter(t, key, { name }));
+const chatFallbacks = (t: HomeWords): Starter[] => ["rename", "csv", "slides", "code"].map((key) => starter(t, key));
 
 /**
  * The starters a project's facts suggest, most specific first: its uncommitted changes (or the
  * feature branch it is on), its tests, the latest conversation there, a missing README. Empty when
  * the facts say nothing particular.
  */
-export function factStarters(facts: HomeFacts): Starter[] {
+export function factStarters(facts: HomeFacts, t: HomeWords): Starter[] {
   const project = facts.project;
   if (!project) return [];
   const starters: Starter[] = [];
-  const onBranch = project.branch ? ` on ${project.branch}` : "";
   if (project.changes) {
-    starters.push({ label: `Review your ${plural(project.changes, "uncommitted change")}${onBranch}`,
-      prompt: `Review my ${plural(project.changes, "uncommitted change")}${onBranch} for bugs, leftovers and anything unfinished, then tell me what to fix before committing.` });
+    const vars = { count: project.changes, ...(project.branch ? { branch: project.branch } : {}) };
+    const on = project.branch ? "OnBranch" : "";
+    starters.push({ label: t(`classic.home.changesReview.label${on}`, vars), prompt: t(`classic.home.changesReview.prompt${on}`, vars) });
   } else if (project.branch && !DEFAULT_BRANCHES.has(project.branch)) {
-    starters.push({ label: `Summarize what ${project.branch} changes`, prompt: `Summarize what the ${project.branch} branch changes compared to the main branch, and flag anything risky.` });
+    starters.push(starter(t, "branch", { branch: project.branch }));
   }
-  if (project.tests) starters.push({ label: "Run the test suite and fix what fails", prompt: `Run the test suite (\`${project.tests}\`) and fix what fails.` });
-  else if (project.code) starters.push({ label: `Set up tests for ${project.name}`, prompt: `${project.name} has no test command yet. Set up a test suite that fits it and add tests for the most important code.` });
+  if (project.tests) starters.push(starter(t, "tests", { command: project.tests }));
+  else if (project.code) starters.push(starter(t, "setupTests", { name: project.name }));
   const recent = facts.recent[0];
-  if (recent) starters.push({ label: `Pick up ${quoteTitle(recent.title)}`, conversationId: recent.id });
-  if (!project.readme) starters.push({ label: `Write a README for ${project.name}`, prompt: `Write a README for ${project.name}: what it does, how to set it up and run it, and how it is organized.` });
+  if (recent) starters.push(pickUp(recent, t));
+  if (!project.readme) starters.push(starter(t, "readme", { name: project.name }));
   return starters;
 }
 
@@ -121,25 +115,24 @@ export function factStarters(facts: HomeFacts): Starter[] {
  * first (uncommitted changes, the test command, a recent conversation, a missing README) and fill
  * with general ones only where facts are missing.
  */
-export function homeCopy(facts: HomeFacts, now: Date, options: { temporary?: boolean } = {}): HomeCopy {
-  const name = facts.firstName;
+export function homeCopy(facts: HomeFacts, now: Date, t: HomeWords, options: { temporary?: boolean } = {}): HomeCopy {
   const project = facts.project;
-  const hello = greeting(now.getHours(), name);
+  const hello = greeting(now.getHours(), facts.firstName, t);
   if (!project) {
-    const starters: Starter[] = facts.recent.slice(0, 2).map((thread) => ({ label: `Pick up ${quoteTitle(thread.title)}`, conversationId: thread.id }));
-    for (const starter of CHAT_FALLBACKS) if (starters.length < 4) starters.push(starter);
+    const starters: Starter[] = facts.recent.slice(0, 2).map((thread) => pickUp(thread, t));
+    for (const fallback of chatFallbacks(t)) if (starters.length < 4) starters.push(fallback);
     return {
-      headline: `${hello}. What are we working on?`,
-      subline: options.temporary ? "This chat keeps its files in a temporary folder. Save the ones you want to keep." : "Starts in a temporary folder. Add a project to work with its files.",
+      headline: t("classic.home.chatHeadline", { hello }),
+      subline: options.temporary ? t("classic.home.chatTemporary") : t("classic.home.chatNew"),
       starters,
     };
   }
-  const starters = factStarters(facts);
-  for (const starter of PROJECT_FALLBACKS(project.name)) if (starters.length < 4) starters.push(starter);
-  const detail = [project.branch, project.changes ? `${plural(project.changes, "uncommitted change")}` : project.changes === 0 && project.branch ? "clean" : null].filter(Boolean);
+  const starters = factStarters(facts, t);
+  for (const fallback of projectFallbacks(project.name, t)) if (starters.length < 4) starters.push(fallback);
+  const detail = [project.branch, project.changes ? t("classic.home.changes", { count: project.changes }) : project.changes === 0 && project.branch ? t("classic.home.clean") : null].filter(Boolean);
   return {
-    headline: `${hello}. What's next for ${project.name}?`,
-    subline: detail.length ? detail.join(" \u00b7 ") : "exp-code works directly in this folder.",
+    headline: t("classic.home.projectHeadline", { hello, name: project.name }),
+    subline: detail.length ? detail.join(" \u00b7 ") : t("classic.home.projectSubline"),
     starters: starters.slice(0, 4),
   };
 }

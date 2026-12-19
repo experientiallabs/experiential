@@ -1,5 +1,9 @@
 import { describe, expect, it } from "vitest";
-import { firstNameFromAbout, firstNameFromEmail, homeCopy, type HomeFacts, type ProjectFacts } from "./home.js";
+import { firstNameFromAbout, firstNameFromEmail, homeCopy as copyIn, type HomeFacts, type ProjectFacts } from "./home.js";
+import { translate, type LocaleCode } from "./renderer/crew/locales/index.js";
+
+const words = (locale: LocaleCode) => (key: string, vars?: Record<string, string | number>) => translate(locale, key, vars);
+const homeCopy = (value: HomeFacts, now: Date, options?: { temporary?: boolean }) => copyIn(value, now, words("en"), options);
 
 const at = (hour: number) => new Date(2026, 11, 18, hour, 15);
 const project = (facts: Partial<ProjectFacts> = {}): ProjectFacts => ({ name: "acme-api", branch: "feat/login", changes: 4, tests: "npm test", code: true, readme: true, ...facts });
@@ -37,6 +41,10 @@ describe("homeCopy", () => {
     expect(labels(copy)).toEqual(["Review your 4 uncommitted changes on feat/login", "Run the test suite and fix what fails", "Pick up \u201cRefactor the billing client\u201d", "Write a README for acme-api"]);
     expect(copy.starters[1]).toMatchObject({ prompt: "Run the test suite (`npm test`) and fix what fails." });
     expect(copy.starters[2]).toEqual({ label: "Pick up \u201cRefactor the billing client\u201d", conversationId: "c1" });
+  });
+  it("speaks the window's language", () => {
+    expect(copyIn(facts({ firstName: "Ada", project: project() }), at(9), words("de")).headline).not.toMatch(/What's next/);
+    expect(copyIn(facts({ project: project() }), at(9), words("de")).headline).toContain("acme-api");
   });
   it("changes with the time of day and works without a name", () => {
     expect(homeCopy(facts({ project: project() }), at(14)).headline).toBe("Good afternoon. What's next for acme-api?");

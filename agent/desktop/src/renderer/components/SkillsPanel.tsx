@@ -4,22 +4,20 @@ import { skillCategories, type SkillRef, type SkillSummary } from "../../shared.
 import { SkillEditor } from "./SkillEditor.js";
 import { useBackdropClose } from "./dialog-backdrop.js";
 import { skillWords } from "../../skill-title.js";
+import { t, useT } from "../crew/locales/use-locale.js";
 
-const builtins: Record<string, { title: string; description: string }> = {
-  charts: { title: "Charts", description: "Turn data into a chart you can save as an image." },
-  "ci-runners-migration": { title: "CI runner migration", description: "Estimate GitHub Actions costs and plan a move to self-hosted AWS runners." },
-  "data-analysis": { title: "Data analysis", description: "Explore a dataset, answer questions, and summarize the findings." },
-  docx: { title: "Word documents", description: "Create or edit a formatted Word document." },
-  pdf: { title: "PDF", description: "Create PDF documents or extract text from an existing PDF." },
-  pptx: { title: "Presentations", description: "Turn an outline or report into PowerPoint slides." },
-  xlsx: { title: "Spreadsheets", description: "Build or edit Excel workbooks with formulas and formatting." },
-};
-const scopeLabels = { chat: "This chat", app: "All chats", builtin: "Built-in" };
+/** The built-in skills with a title and description of their own, in the window's language (`classic.skills.builtin.<name>.*`). */
+const builtins = new Set(["charts", "ci-runners-migration", "data-analysis", "docx", "pdf", "pptx", "xlsx"]);
+const builtinWords = (name: string) => builtins.has(name)
+  ? { title: t(`classic.skills.builtin.${name}.title`), description: t(`classic.skills.builtin.${name}.description`) } : undefined;
+const scopeLabel = (scope: SkillSummary["scope"]) => t(`classic.skills.scope.${scope}`);
+/** The skill categories, plus skills without one, in the window's language. */
+const categoryTitles = () => Object.keys({ ...skillCategories, uncategorized: "" }).map((key) => [key, t(`classic.skills.category.${key}`)] as const);
 type Item = SkillSummary & { title: string };
 
 /** A skill's display name: a built-in's own title, else its command name in sentence case ("release-notes" is "Release notes"). */
 export function skillTitle(name: string, builtin: boolean): string {
-  return (builtin ? builtins[name]?.title : undefined) ?? skillWords(name);
+  return (builtin ? builtinWords(name)?.title : undefined) ?? skillWords(name);
 }
 
 export function catalog(skills: SkillSummary[]) {
@@ -27,7 +25,7 @@ export function catalog(skills: SkillSummary[]) {
   const copies = new Set<string>();
   const first = new Map<string, Item>();
   const all = skills.map((skill) => {
-    const display = skill.scope === "builtin" ? builtins[skill.name] : undefined;
+    const display = skill.scope === "builtin" ? builtinWords(skill.name) : undefined;
     const title = skillTitle(skill.name, skill.scope === "builtin");
     const names = namesByTitle.get(title) ?? new Set<string>();
     names.add(skill.name);
@@ -42,7 +40,7 @@ export function catalog(skills: SkillSummary[]) {
   for (const item of all) if (namesByTitle.get(item.title)!.size > 1) item.title = item.name;
   const byTitle = (a: Item, b: Item) => a.title.localeCompare(b.title);
   const tiles = [...first.values()].sort(byTitle);
-  const categories = Object.entries({ ...skillCategories, uncategorized: "Uncategorized" }).map(([key, title]) => ({
+  const categories = categoryTitles().map(([key, title]) => ({
     key, title, skills: tiles.filter((item) => (item.category ?? "uncategorized") === key),
   })).filter((category) => category.skills.length > 0);
   return { categories, all: all.sort(byTitle), copies };
@@ -50,7 +48,7 @@ export function catalog(skills: SkillSummary[]) {
 
 /** Every copy of every skill, under the same categories the Skills tab uses. */
 function groups(items: Item[]) {
-  return Object.entries({ ...skillCategories, uncategorized: "Uncategorized" }).map(([key, title]) => ({
+  return categoryTitles().map(([key, title]) => ({
     key, title, skills: items.filter((item) => (item.category ?? "uncategorized") === key),
   })).filter((group) => group.skills.length > 0);
 }
@@ -83,6 +81,7 @@ function SkillCategory({ category, title, children }: { category: string; title:
 export function SkillManager({ id, items, copies, changed, close }: {
   id: string | null; items: Item[]; copies: Set<string>; changed: () => void; close: () => void;
 }) {
+  const t = useT();
   const dialog = useRef<HTMLDialogElement>(null);
   const [edit, setEdit] = useState<Item | "new" | null>(null);
   const lastControl = useRef("new");
@@ -100,7 +99,7 @@ export function SkillManager({ id, items, copies, changed, close }: {
   if (edit) return <SkillEditor id={id} existing={edit === "new" ? undefined : edit} close={() => setEdit(null)} changed={changed} />;
   return (
     <dialog ref={dialog} className="skill-dialog skill-manager" aria-labelledby="skill-manager-heading" onClose={close} {...backdrop}>
-      <header className="skill-dialog-header"><h2 id="skill-manager-heading">Manage skills</h2><button data-skill="new" className="button ms-auto" onClick={() => openEditor("new")}>Add skill</button></header>
+      <header className="skill-dialog-header"><h2 id="skill-manager-heading">{t("classic.skills.manage")}</h2><button data-skill="new" className="button ms-auto" onClick={() => openEditor("new")}>{t("classic.skills.add")}</button></header>
       <div className="skill-manage-groups">{groups(items).map(({ key, title, skills }) => <section key={key} aria-label={title}>
         <h3>{title}</h3>
         <ul className="skill-manage-list">{skills.map((skill) => {
@@ -111,12 +110,12 @@ export function SkillManager({ id, items, copies, changed, close }: {
             <button data-skill={`${skill.scope}/${skill.name}`} onClick={() => openEditor(skill)}
               aria-labelledby={copy ? `${ref}-title ${ref}-scope` : `${ref}-title`} aria-describedby={skill.description ? `${ref}-description` : undefined}>
               <span className="skill-manage-copy"><span id={`${ref}-title`}>{skill.title}</span>{skill.description && <span id={`${ref}-description`} className="skill-manage-description">{skill.description}</span>}</span>
-              {(skill.scope !== "builtin" || copy) && <small id={`${ref}-scope`}>{scopeLabels[skill.scope]}</small>}
+              {(skill.scope !== "builtin" || copy) && <small id={`${ref}-scope`}>{scopeLabel(skill.scope)}</small>}
             </button>
           </li>;
         })}</ul>
       </section>)}</div>
-      <footer className="skill-dialog-footer"><button className="button" onClick={() => dialog.current?.close()}>Done</button></footer>
+      <footer className="skill-dialog-footer"><button className="button" onClick={() => dialog.current?.close()}>{t("classic.skills.done")}</button></footer>
     </dialog>
   );
 }
@@ -124,6 +123,7 @@ export function SkillManager({ id, items, copies, changed, close }: {
 export function SkillsPanel({ id, canRun, launch, managing, closeManager }: {
   id: string | null; canRun: boolean; launch: (skill: SkillRef) => void; managing: boolean; closeManager: () => void;
 }) {
+  const t = useT();
   const [skills, setSkills] = useState<SkillSummary[]>([]);
   const [error, setError] = useState("");
   const [revision, setRevision] = useState(0);
@@ -144,15 +144,15 @@ export function SkillsPanel({ id, canRun, launch, managing, closeManager }: {
   }, [tip]);
 
   return <>
-    {error && <div role="alert" className="mb-2 text-xs text-danger">{error} <button className="ui-link" onClick={() => setRevision((value) => value + 1)}>Retry</button></div>}
-    <div className="skill-categories" role="group" aria-label="Run a skill">
+    {error && <div role="alert" className="mb-2 text-xs text-danger">{error} <button className="ui-link" onClick={() => setRevision((value) => value + 1)}>{t("classic.skills.retry")}</button></div>}
+    <div className="skill-categories" role="group" aria-label={t("classic.skills.runGroup")}>
       {categories.map(({ key, title, skills }) => <SkillCategory key={key} category={key} title={title}>
         {skills.map((skill) => {
           const tipId = `${prefix}-${skill.name}`;
           const open = tip === skill.name && !managing;
           const dismiss = () => setTip((current) => current === skill.name ? null : current);
           return <span className="skill-tile-wrap" key={skill.name} onPointerLeave={dismiss}>
-            <button className="skill-tile" data-described={open || undefined} aria-label={`Run ${skill.title}`} aria-describedby={tipId} aria-disabled={!canRun}
+            <button className="skill-tile" data-described={open || undefined} aria-label={t("classic.skills.run", { title: skill.title })} aria-describedby={tipId} aria-disabled={!canRun}
               onPointerEnter={(event) => { if (event.pointerType !== "touch") setTip(skill.name); }}
               onFocus={() => setTip(skill.name)} onBlur={dismiss}
               onClick={() => { dismiss(); if (canRun) launch({ scope: skill.scope, name: skill.name }); }}>

@@ -2,15 +2,8 @@ import { useEffect, useState } from "react";
 import { SettingsRow } from "./SettingsSections.js";
 import { Switch } from "../ui/index.js";
 
-/** The words the setting shows; the classic window passes English, Crew its translation. */
+/** The words the setting shows, in the window's language (keys `security.confine.*`; both variants pass them). */
 export interface ShellConfinementText { title: string; description: string; unavailable: string; failed: string }
-
-export const SHELL_CONFINEMENT_EN: ShellConfinementText = {
-  title: "Keep commands in the chat's folder",
-  description: "Writes outside the chat's folder and temporary folders fail.",
-  unavailable: "Not available on this computer: it needs macOS. Commands are refused while it is on.",
-  failed: "Could not change the setting. Try again.",
-};
 
 /** "Keep commands in the chat's folder": one switch, saved at once. */
 export function ShellConfinementSetting({ text }: { text: ShellConfinementText }) {

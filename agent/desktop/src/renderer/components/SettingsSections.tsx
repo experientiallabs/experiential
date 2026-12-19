@@ -5,6 +5,7 @@ import { BrandMark } from "./BrandMark.js";
 import { folderName } from "./ProjectList.js";
 import { catalog, SkillManager } from "./SkillsPanel.js";
 import { fill, useSheetText } from "./settings-text.js";
+import { useT } from "../crew/locales/use-locale.js";
 import { formatCredits } from "../ui/index.js";
 
 // The settings layout primitives live in the shared ui layer; the classic sheet uses the same ones.
@@ -85,14 +86,15 @@ export function SkillsSection() {
 }
 
 export function ArchiveSection({ conversations, onAction }: { conversations: Conversation[]; onAction: (thread: Conversation, action: "restore" | "delete") => Promise<void> }) {
+  const t = useT();
   const archived = conversations.filter(thread => thread.archived);
   return <>
-    <p className="settings-lede">Archived conversations are hidden from the sidebar. Restore one to continue it, or delete it permanently.</p>
-    {archived.length === 0 ? <p className="settings-empty" role="status">No archived conversations.</p> :
-      <SettingsGroup><ul className="settings-archive-list" aria-label="Archived conversations">{archived.map(thread => <li key={thread.id}>
-        <div className="settings-thread"><strong title={thread.title}>{thread.title}</strong><small title={thread.workspace}>{thread.temporary ? "Temporary folder" : folderName(thread.workspace)}</small></div>
-        <button type="button" className="button" aria-label={`Restore ${thread.title}`} onClick={() => void onAction(thread, "restore")}>Restore</button>
-        <button type="button" className="icon-button settings-delete" aria-label={`Delete ${thread.title}`} title="Delete conversation" onClick={() => void onAction(thread, "delete")}><Trash2 size={14} /></button>
+    <p className="settings-lede">{t("classic.archive.lede")}</p>
+    {archived.length === 0 ? <p className="settings-empty" role="status">{t("classic.archive.empty")}</p> :
+      <SettingsGroup><ul className="settings-archive-list" aria-label={t("classic.archive.list")}>{archived.map(thread => <li key={thread.id}>
+        <div className="settings-thread"><strong title={thread.title}>{thread.title}</strong><small title={thread.workspace}>{thread.temporary ? t("classic.archive.temporary") : folderName(thread.workspace)}</small></div>
+        <button type="button" className="button" aria-label={t("classic.archive.restoreNamed", { title: thread.title })} onClick={() => void onAction(thread, "restore")}>{t("classic.archive.restore")}</button>
+        <button type="button" className="icon-button settings-delete" aria-label={t("classic.archive.deleteNamed", { title: thread.title })} title={t("classic.archive.deleteConversation")} onClick={() => void onAction(thread, "delete")}><Trash2 size={14} /></button>
       </li>)}</ul></SettingsGroup>}
   </>;
 }
