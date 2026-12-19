@@ -1,16 +1,20 @@
 /* Crew: inbox panel, sidebar row and home. Tokens only; 6px controls, 10px surfaces. */
 .crew-inbox-row { gap: 10px; padding: 6px 8px; color: var(--color-ink-soft); }
-.crew-inbox-row[aria-pressed="true"] { background: var(--color-selected); color: var(--color-ink); }
-.crew-inbox-row[aria-pressed="true"] .crew-inbox-row-name { font-weight: 500; }
+/* Inbox opens a panel beside the open chat: shown open by ink and weight, never by the selected fill, so exactly one row (the page or chat) is current. */
+.crew-inbox-row[aria-pressed="true"] { color: var(--color-ink); }
+.crew-inbox-row[aria-pressed="true"] .crew-inbox-row-name { font-weight: 600; }
+.crew-inbox-row[aria-pressed="true"] svg { color: var(--color-ink); }
 .crew-inbox-row-name { flex: 1; font-size: 13px; }
-.crew-inbox-row[data-unread] .crew-inbox-row-name { font-weight: 600; color: var(--color-ink); }
+/* Unread is the count beside it, never weight: a bold Inbox would read as a second current row. */
 
 .crew-inbox { display: flex; flex-direction: column; min-height: 0; height: 100%; width: 100%; min-width: 0; background: var(--color-background); }
 .crew-inbox-header { display: flex; align-items: center; gap: 4px; padding-block: 12px 8px; padding-inline: 16px 12px; }
-.crew-inbox-header h2 { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--text-heading); line-height: 24px; font-weight: 600; letter-spacing: -.02em; }
+.crew-inbox-header h2 { display: flex; align-items: baseline; gap: 8px; flex: 1; min-width: 0; overflow: hidden; white-space: nowrap; font-size: var(--text-heading); line-height: 24px; font-weight: 600; letter-spacing: -.02em; }
+.crew-inbox-count { font-size: var(--text-body); font-weight: 400; letter-spacing: 0; color: var(--color-muted); font-variant-numeric: tabular-nums; }
 .crew-inbox-link { color: var(--color-muted); font-size: 12px; text-decoration: underline; text-underline-offset: 2px; text-decoration-color: var(--color-line-strong); }
 .crew-inbox-link:hover { color: var(--color-ink); }
-.crew-inbox-scroll { flex: 1; min-height: 0; overflow-y: auto; padding-block: 0 24px; padding-inline: 16px 12px; }
+/* Never a horizontal scrollbar: every row truncates inside the panel's width. */
+.crew-inbox-scroll { flex: 1; min-height: 0; overflow-x: hidden; overflow-y: auto; padding-block: 0 24px; padding-inline: 16px 12px; }
 .crew-inbox-search { display: flex; align-items: center; gap: 8px; height: 32px; padding: 0 8px; border: 1px solid var(--color-line); border-radius: 6px; background: var(--color-surface); color: var(--color-muted); }
 .crew-inbox-search:focus-within { outline: var(--focus-ring-width) solid var(--color-accent); outline-offset: 1px; }
 .crew-inbox-search input { flex: 1; min-width: 0; border: 0; background: transparent; font-size: 13px; color: var(--color-ink); outline: none; }
@@ -28,18 +32,16 @@
 .crew-inbox-open { display: flex; align-items: flex-start; gap: 10px; width: 100%; min-width: 0; padding: 8px; border-radius: 6px; text-align: start; }
 .crew-inbox-copy { display: flex; flex: 1; min-width: 0; flex-direction: column; gap: 2px; }
 .crew-inbox-meta { display: flex; align-items: baseline; gap: 6px; min-width: 0; font-size: 12px; color: var(--color-muted); }
-.crew-inbox-meta > strong { font-weight: 400; color: var(--color-ink-soft); white-space: nowrap; }
+.crew-inbox-meta > strong { min-width: 0; overflow: hidden; text-overflow: ellipsis; font-weight: 400; color: var(--color-ink-soft); white-space: nowrap; }
 .crew-inbox-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 500; color: var(--color-ink); }
 .crew-inbox-dot { flex: none; align-self: center; width: 6px; height: 6px; border-radius: 50%; background: var(--color-accent); }
 .crew-inbox-time { margin-inline-start: auto; flex: none; font-size: 12px; color: var(--color-muted); font-variant-numeric: tabular-nums; }
-.crew-inbox-headline { overflow: hidden; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; font-size: 13px; line-height: 18px; color: var(--color-ink-soft); }
+.crew-inbox-headline { overflow: hidden; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow-wrap: anywhere; font-size: 13px; line-height: 18px; color: var(--color-ink-soft); }
 .crew-inbox-item[data-unread] .crew-inbox-headline { color: var(--color-ink); font-weight: 600; }
 .crew-inbox-where { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12px; color: var(--color-muted); }
-/* The quick actions sit in the meta row where the time is: the time hides, the headline is never covered. */
-.crew-inbox-actions { position: absolute; top: 6px; inset-inline-end: 8px; display: none; gap: 2px; }
+/* The quick actions take the time's place at the end of the meta row, on the row's own hover fill, as the sidebar's row actions do; the headline is never covered and nothing grows the row. */
+.crew-inbox-actions { position: absolute; top: 4px; inset-inline-end: 8px; display: none; gap: 2px; padding-inline-start: 8px; background: var(--color-hover); }
 .crew-inbox-item:hover .crew-inbox-actions, .crew-inbox-item:focus-within .crew-inbox-actions { display: flex; }
-.crew-inbox-item:is(:hover, :focus-within):has(.crew-inbox-actions) .crew-inbox-meta > .crew-inbox-time { visibility: hidden; }
-.crew-inbox-item:is(:hover, :focus-within):has(.crew-inbox-actions) .crew-inbox-meta { padding-inline-end: 132px; }
 .crew-inbox-quick { height: 24px; padding: 0 8px; border-radius: 6px; font-size: 12px; color: var(--color-ink-soft); background: var(--color-hover); }
 .crew-inbox-quick:hover { background: var(--color-selected); color: var(--color-ink); }
 .crew-inbox-quick[data-primary] { background: var(--color-accent); color: var(--color-on-accent); }
@@ -75,7 +77,6 @@
 .crew-inbox-buttons { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; }
 .crew-inbox-footer { padding: 8px 16px; border-top: 1px solid var(--color-line); font-size: 12px; color: var(--color-muted); }
 
-.crew-inbox-filters { display: flex; gap: 4px; margin-top: 16px; }
 .crew-inbox-convo { display: flex; align-items: center; border-radius: 6px; }
 .crew-inbox-convo:hover, .crew-inbox-convo:focus-within { background: var(--color-hover); }
 .crew-inbox-convo-open { display: flex; align-items: center; gap: 8px; flex: 1; min-width: 0; padding: 6px 8px; border-radius: 6px; text-align: start; font-size: 13px; }
@@ -84,11 +85,10 @@
 .crew-inbox-convo-status { flex: none; font-size: 12px; color: var(--color-muted); }
 .crew-inbox-convo-status[data-status="working"] { color: var(--color-accent); }
 .crew-inbox-convo-status[data-status="unread"] { color: var(--color-ink); font-weight: 600; }
-.crew-inbox-convo-unpin { display: none; margin-inline-end: 4px; padding: 4px; }
-.crew-inbox-convo:hover .crew-inbox-convo-unpin, .crew-inbox-convo:focus-within .crew-inbox-convo-unpin { display: grid; }
 
 .crew-home { flex: 1; min-height: 0; overflow-y: auto; padding: 48px 32px; }
-.crew-home-inner { max-width: 640px; margin: 0 auto; }
+/* One centered column: a side panel opening only narrows the margins around it. */
+.crew-home-inner { max-width: 720px; margin-inline: auto; }
 .crew-home-greeting { font-size: 20px; line-height: 26px; font-weight: 600; letter-spacing: -0.02em; }
 .crew-home-sub { margin-top: 4px; font-size: 13px; color: var(--color-muted); }
 .crew-home-block { margin-top: 32px; }

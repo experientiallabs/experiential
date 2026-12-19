@@ -5,7 +5,7 @@ import { ChatMenu } from "../ChatMenu.js";
 import { useCrewView } from "../view.js";
 import { InboxReading } from "./InboxReading.js";
 import { InboxThreads } from "./InboxThreads.js";
-import { groupItems, headlineCopy, matchesSearch, nextAfter, waitingItems } from "./model.js";
+import { countLabel, groupItems, matchesSearch, nextAfter, waitingItems } from "./model.js";
 import { InboxItemRow, chatTitle, senderName } from "./parts.js";
 import { inboxActions, useInbox } from "./store.js";
 import { inboxSections } from "../slots/inbox.js";
@@ -32,7 +32,8 @@ export function InboxPanel({ close }: { close: () => void }) {
   const sections = inboxSections.entries();
   // Each section's unread hook runs on every render, in registration order.
   const sectionUnread = sections.map((section) => section.useUnread?.() ?? 0);
-  const copy = headlineCopy(waiting, sectionUnread.reduce((sum, count) => sum + count, 0));
+  // The title stays "Inbox"; what waits on the person (else what is unread) is its muted count.
+  const count = waiting || sectionUnread.reduce((sum, value) => sum + value, 0);
   const anyUnread = groups.forYou.some((item) => !item.read && !item.reviewId) || sectionUnread.some((count) => count > 0);
   const current = opened ? items.find((item) => item.id === opened) : undefined;
   const order = current?.done ? groups.done : groups.forYou;
@@ -58,9 +59,9 @@ export function InboxPanel({ close }: { close: () => void }) {
   }
 
   return <aside className="crew-inbox" aria-label={t("shellui.inbox.title")} onKeyDown={keys}>
-    {/* One header: the state of the inbox as its title, a menu, Close. No count beside it. */}
+    {/* One header: the stable title with its count, a menu, Close. State is said by the sections, never by the title. */}
     <header className="crew-inbox-header">
-      <h2>{copy.title}</h2>
+      <h2>{t("shellui.inbox.title")}{count > 0 && <span className="crew-inbox-count">{countLabel(count)}</span>}</h2>
       {anyUnread && <IconButton label={t("shellui.profile.more")} icon={<MoreHorizontal size={15} />} aria-haspopup="menu" aria-expanded={!!menu}
         onClick={(event) => { const box = event.currentTarget.getBoundingClientRect(); setMenu(menu ? null : { left: box.left, top: box.top, right: box.right, bottom: box.bottom }); }} />}
       <IconButton label={t("crew.editor.close")} icon={<X size={15} />} onClick={close} />

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { CrewBot, CrewInboxItem, CrewRoster } from "../../../shared.js";
-import { answerText, approvalItems, chatOfConversation, conversationRows, countLabel, filterRows, groupItems, headlineCopy, matchesSearch, nextAfter, reasonWord, waitingItems } from "./model.js";
+import { answerText, approvalItems, chatOfConversation, conversationRows, countLabel, groupItems, matchesSearch, nextAfter, reasonWord, waitingItems } from "./model.js";
 
 const item = (patch: Partial<CrewInboxItem>): CrewInboxItem => ({
   id: "i", kind: "asked", chat: { kind: "bot", id: "b1" }, conversationId: "c1", botId: "b1", headline: "Which plan?", text: "Which plan?", at: 1, read: false, done: false, ...patch,
@@ -15,13 +15,6 @@ const roster: CrewRoster = {
 };
 
 describe("inbox model", () => {
-  it("words a headline by what waits", () => {
-    expect(headlineCopy(1, 0).title).toBe("1 thing needs you");
-    expect(headlineCopy(3, 1).title).toBe("3 things need you");
-    expect(headlineCopy(0, 2)).toEqual({ title: "2 unread", hint: "Nothing needs an answer." });
-    expect(headlineCopy(0, 0)).toEqual({ title: "All clear", hint: "Nothing is waiting for you right now." });
-  });
-
   it("counts only open items that need the user", () => {
     const items = [item({ id: "a" }), item({ id: "b", kind: "finished" }), item({ id: "c", done: true }), item({ id: "d", kind: "failed" })];
     expect(waitingItems(items).map((entry) => entry.id)).toEqual(["a", "d"]);
@@ -68,11 +61,9 @@ describe("inbox model", () => {
     expect(items[0]).toMatchObject({ id: "approval:r1", kind: "approval", reviewId: "r1", botId: "b1", headline: "Using run bash", at: 42 });
   });
 
-  it("lists open conversations and filters them", () => {
+  it("lists open conversations, newest first", () => {
     const rows = conversationRows(roster, [{ id: "t1", title: "Research", workspace: "", updatedAt: 10, runs: [] }], (chat) => chat.thread ? "working" : "read");
     expect(rows.map((row) => row.title)).toEqual(["Research", "#ops", "Ada"]);
-    expect(filterRows(rows, "all", "working").map((row) => row.conversationId)).toEqual(["t1"]);
-    expect(filterRows(rows, "channel:ch", "any")).toHaveLength(1);
-    expect(filterRows(rows, "bot:b1", "waiting")).toEqual([]);
+    expect(rows.find((row) => row.conversationId === "t1")?.status).toBe("working");
   });
 });

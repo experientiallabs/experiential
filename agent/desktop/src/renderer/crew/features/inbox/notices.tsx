@@ -7,6 +7,7 @@ import { useT } from "../../locales/use-locale.js";
 import type { CrewView } from "../../slots/types.js";
 import { useCrewFeatureEvent } from "../../view.js";
 import { formatTime, problemOf, shell, SHELL, useShellStatus } from "../shell/api.js";
+import { plainSnippet } from "../../search/hits.js";
 
 const sameDay = (at: number, now: Date) => new Date(at).toDateString() === now.toDateString();
 const matches = (entry: FeedEntry, query: string) => query.toLowerCase().split(/\s+/).filter(Boolean)
@@ -30,15 +31,16 @@ export function Notices({ view, query, close }: { view: CrewView; query: string;
   useCrewFeatureEvent(SHELL, "changed", load);
   const act = (action: () => Promise<unknown>) => void action().catch((error) => setProblem(problemOf(error)));
   const now = new Date();
-  const shown = feed?.filter((entry) => matches(entry, query)) ?? [];
-  if (feed && !feed.length && !problem) return null;
+  // Questions, approvals and failures are For you's (with their answers in place); listing them here too would say each twice.
+  const shown = feed?.filter((entry) => entry.kind !== "needs-you" && entry.kind !== "failed" && matches(entry, query)) ?? [];
+  if (feed && !shown.length && !problem) return null;
   if (query && !shown.length) return null;
   const row = (entry: FeedEntry) => <li key={entry.id} className="crew-inbox-item" data-unread={entry.read ? undefined : ""}>
     <button type="button" className="crew-inbox-open" onClick={() => { act(() => shell.openNotice(entry.id)); close(); }}>
       <NoticeAvatar chat={entry.chat} view={view} />
       <span className="crew-inbox-copy">
         <span className="crew-inbox-meta"><strong>{entry.title}</strong><time className="crew-inbox-time" dateTime={new Date(entry.at).toISOString()}>{formatTime(entry.at)}</time></span>
-        {entry.body && <span className="crew-inbox-headline">{entry.body}</span>}
+        {entry.body && <span className="crew-inbox-headline">{plainSnippet(entry.body)}</span>}
       </span>
     </button>
   </li>;

@@ -4,8 +4,6 @@ import type { Conversation, CrewChat, CrewInboxItem, CrewInboxKind, CrewRoster, 
 
 /** How long an opened item stays on screen, with the window focused, before it counts as read. */
 export const READ_AFTER_MS = 2000;
-/** The most finished conversations listed below the inbox. */
-export const FINISHED_LIMIT = 10;
 
 /** Kinds that wait on the user; `finished` is activity. */
 export function needsYou(kind: CrewInboxKind): boolean { return kind !== "finished"; }
@@ -25,13 +23,6 @@ export const waitingItems = (items: readonly CrewInboxItem[]) => items.filter((i
 export const unreadItems = (items: readonly CrewInboxItem[]) => items.filter((item) => !item.done && !item.read);
 /** A count for a quiet badge: "9+" past nine. */
 export const countLabel = (count: number) => count > 9 ? "9+" : String(count);
-
-/** The panel's headline and its one-line hint. */
-export function headlineCopy(waiting: number, unread: number): { title: string; hint: string } {
-  if (waiting > 0) return { title: t("shellui.inbox.headline.waiting", { count: waiting }), hint: t("shellui.inbox.headline.waitingHint") };
-  if (unread > 0) return { title: t("shellui.inbox.headline.unread", { count: unread }), hint: t("shellui.inbox.headline.unreadHint") };
-  return { title: t("shellui.inbox.headline.clear"), hint: t("shellui.inbox.headline.clearHint") };
-}
 
 /** The bot or channel a conversation belongs to. */
 export function chatOfConversation(roster: CrewRoster, conversationId: string): CrewChat | null {
@@ -127,10 +118,4 @@ export function conversationRows(roster: CrewRoster, conversations: readonly Con
     rows.push({ chat, conversationId: channel.conversationId, owner: `channel:${channel.id}`, ownerName: `#${channel.name}`, title: `#${channel.name}`, status: statusOf(chat), pinned: channel.pinned, updatedAt: conversation?.updatedAt ?? channel.createdAt });
   }
   return rows.sort((a, b) => b.updatedAt - a.updatedAt);
-}
-
-export type StatusFilter = "any" | "working" | "waiting" | "read";
-/** Applies the two filters of the conversation list. `owner` is "all" or a row's owner key. */
-export function filterRows(rows: readonly ConversationRow[], owner: string, status: StatusFilter): ConversationRow[] {
-  return rows.filter((row) => (owner === "all" || row.owner === owner) && (status === "any" || row.status === status));
 }
