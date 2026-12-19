@@ -11,13 +11,18 @@ import { t, useT } from "../../locales/use-locale.js";
 const api = crewFeature<ShareApi>("share");
 
 /** A code block with its copy button inside, top-end. */
-export function CopyBlock({ label, copyLabel, text }: { label: string; copyLabel: string; text: string }) {
+export function CopyBlock({ label, copyLabel, text, collapsed = false }: { label: string; copyLabel: string; text: string; collapsed?: boolean }) {
   const t = useT();
   const [copied, setCopied] = useState(false);
+  const copy = () => void window.desktop.copyText(text).then(() => { setCopied(true); setTimeout(() => setCopied(false), 1500); });
+  // Setup text for scripts (a JSON block, a command with a data path) is copied, not read: one button, the text behind Details.
+  if (collapsed) return <div className="share-copy">
+    <Button size="sm" icon={<Copy size={14} />} onClick={copy}>{copied ? t("sharing.copied") : copyLabel}</Button>
+    <details className="share-copy-details"><summary>{t("ui.details")}</summary><pre dir="ltr" aria-label={label}>{text}</pre></details>
+  </div>;
   return <div className="share-code">
     <pre dir="ltr" aria-label={label}>{text}</pre>
-    <IconButton size={24} label={copyLabel} title={copied ? t("sharing.copied") : t("sharing.copy")} icon={<Copy size={14} />}
-      onClick={() => void window.desktop.copyText(text).then(() => { setCopied(true); setTimeout(() => setCopied(false), 1500); })} />
+    <IconButton size={24} label={copyLabel} title={copied ? t("sharing.copied") : t("sharing.copy")} icon={<Copy size={14} />} onClick={copy} />
   </div>;
 }
 
@@ -48,7 +53,7 @@ function ControlSection({ view, info }: { view: CrewView; info: ControlInfo | nu
   const login = info ? `exp-code crew login --data-dir ${JSON.stringify(info.dataDir)}` : "exp-code crew login";
   return <>
     <SettingsSection title={t("sharing.settings.cli")} description={t("sharing.settings.cliLine")}>
-      <SettingsRow title={t("sharing.settings.signIn")} stack><CopyBlock label={t("sharing.settings.signIn")} copyLabel={t("sharing.settings.copySignIn")} text={login} /></SettingsRow>
+      <SettingsRow title={t("sharing.settings.signIn")} stack><CopyBlock collapsed label={t("sharing.settings.signIn")} copyLabel={t("sharing.settings.copySignIn")} text={login} /></SettingsRow>
       {access?.keys.map((entry) => <KeyRow key={entry.id} entry={entry} onRevoke={() => act(api.revokeKey(entry.id))} />)}
       <SettingsRow title={t("sharing.settings.newKey")} stack>
         <form className="share-key-form" onSubmit={(event) => { event.preventDefault(); if (name.trim()) create(); else nameField.current?.focus(); }}>
@@ -99,7 +104,7 @@ export function SharingSettings({ view }: { view: CrewView }) {
     </SettingsSection>
     <SettingsSection title={t("sharing.settings.scripts")} description={info?.running ? t("sharing.settings.scriptsLine") : t("sharing.settings.scriptsOff")}>
       {info && <SettingsRow title={t("sharing.settings.mcp")} stack>
-        <CopyBlock label={t("sharing.settings.mcpLabel")} copyLabel={t("sharing.settings.copyMcp")} text={info.mcpConfig} />
+        <CopyBlock collapsed label={t("sharing.settings.mcpLabel")} copyLabel={t("sharing.settings.copyMcp")} text={info.mcpConfig} />
       </SettingsRow>}
     </SettingsSection>
     {info?.running && <ControlSection view={view} info={info} />}

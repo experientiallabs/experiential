@@ -115,14 +115,14 @@ export function CaptureCard({ event, turn, running, view }: { event: Extract<Run
 
   // One card: closed it is the compact row; open it is the title row, the steps and the footer (no second Save).
   return <div className="my-2 flex flex-col items-end gap-1.5" aria-label={t("automations.workflows.saveAs")}>
-    {open ? <section className="w-full max-w-[560px] rounded-[10px] bg-surface-subtle px-3 py-2.5">
+    {open ? <section className="w-full max-w-[560px] rounded-surface bg-surface-subtle px-3 py-2.5">
       <div className="flex items-center gap-1">
         <div className="min-w-0 flex-1">
           {editing ? <input ref={editor} aria-label={t("automations.workflows.summary")} value={line} maxLength={LIMITS.summaryLength}
-            className="h-7 w-full rounded-[6px] bg-transparent px-1.5 text-[13px] font-semibold outline-2 outline-accent"
+            className="h-7 w-full rounded-control bg-transparent px-1.5 text-[13px] font-semibold outline-2 outline-accent"
             onChange={(change) => setSummary(change.target.value)} onKeyDown={editKeys} onBlur={() => setEditing(false)} />
             : <button type="button" disabled={!!isSaved || running} title={isSaved ? undefined : t("automations.workflows.editSummary")}
-              className="block h-7 w-full truncate rounded-[6px] px-1.5 text-start text-[13px] font-semibold enabled:hover:bg-hover disabled:opacity-100"
+              className="block h-7 w-full truncate rounded-control px-1.5 text-start text-[13px] font-semibold enabled:hover:bg-hover disabled:opacity-100"
               onClick={() => { before.current = line; setEditing(true); }}>{line}</button>}
         </div>
         <IconButton size={24} label={t("automations.workflows.hideSteps")} aria-expanded icon={<ChevronDown size={14} className="rotate-180" />} onClick={() => setOpen(false)} />
@@ -144,17 +144,17 @@ export function CaptureCard({ event, turn, running, view }: { event: Extract<Run
       {status && <p role="status" className="px-1.5 pt-2 text-xs text-muted">{status}</p>}
       {problem && <p role="alert" className="px-1.5 pt-2 text-xs text-danger">{problem}</p>}
     </section>
-    : <div className="flex items-center gap-1 rounded-[10px] bg-surface-subtle py-1 ps-2 pe-1">
+    : <div className="flex items-center gap-1 rounded-surface bg-surface-subtle py-1 ps-2 pe-1">
       <Marks marks={marks} size={18} />
       <button type="button" aria-expanded={false} onClick={() => setOpen(true)} title={t("automations.workflows.showSteps")}
-        className={`flex items-center gap-1 rounded-[6px] px-1.5 py-1 text-xs hover:bg-hover ${failed ? "text-danger" : "text-ink-soft"}`}>
+        className={`flex items-center gap-1 rounded-control px-1.5 py-1 text-xs hover:bg-hover ${failed ? "text-danger" : "text-ink-soft"}`}>
         <span aria-live="polite" className={running ? "animate-pulse motion-reduce:animate-none" : ""}>{label}</span>
         <span className="sr-only">{t("automations.workflows.showSteps")}</span>
         <ChevronDown size={12} />
       </button>
       {isSaved ? <span className="flex items-center gap-1 px-1.5 text-xs text-accent"><Check size={12} />{t("automations.workflows.saved")}</span>
         : <button type="button" disabled={running || busy} title={running ? t("automations.workflows.saveWhenDone") : undefined}
-          className="rounded-[6px] px-2 py-1 text-xs font-semibold text-ink hover:bg-hover disabled:text-muted-2" onClick={() => void save()}>{t("automations.workflows.saveAs")}</button>}
+          className="rounded-control px-2 py-1 text-xs font-semibold text-ink hover:bg-hover disabled:text-muted-2" onClick={() => void save()}>{t("automations.workflows.saveAs")}</button>}
     </div>}
     {!open && problem && <p role="alert" className="text-xs text-danger">{problem}</p>}
     {reviewing && draft && <DraftDialog draft={draft} summary={line} close={() => setReviewing(false)} save={save} />}

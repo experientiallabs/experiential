@@ -1,53 +1,32 @@
-import { createContext, useContext, useEffect, useId, useRef, useState, type KeyboardEvent } from "react";
-import { Check, ChevronDown, Layers, Search, Tag } from "lucide-react";
+import { createContext, useContext, useEffect, useId, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
+import { Check, ChevronDown, Search, Tag } from "lucide-react";
 import { NANO_PER_USD, type TokenPrices } from "../../../../src/gateway/token-prices.js";
 import type { DesktopModel, PromotionStatus } from "../../shared.js";
-import { modelLabel, pickerGroups } from "./model-groups.js";
+import { Popover } from "../ui/Popover.js";
+import { creditsFromUsd, formatCredits } from "../ui/Credits.js";
+import { rectOf } from "../ui/position.js";
+import { useUiText, type ModelPickerWords } from "../ui/text.js";
+import { modelLabel, pickerGroups, type PickerRow } from "./model-groups.js";
 
 export { modelLabel };
 
 const tokens = new Intl.NumberFormat("en", { notation: "compact", maximumFractionDigits: 1 });
-const cents = new Intl.NumberFormat("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2, useGrouping: false });
-const exact = new Intl.NumberFormat("en-US", { maximumFractionDigits: 9 });
-const rateFields = [["input", "input"], ["output", "output"], ["cacheRead", "cache read"]] as const;
 
-function compactRates(prices: TokenPrices): string {
-  const first = rateFields.findIndex(([key]) => prices[key] !== undefined);
-  return rateFields.map(([key], index) => {
-    const rate = prices[key];
-    return rate === undefined ? "–" : (index === first ? "$" : "") + cents.format(rate / NANO_PER_USD);
-  }).join("/");
+/** "200 / 800 credits per 1M tokens": input and output, in credits, the one price format. */
+function ratesText(prices: TokenPrices | undefined, upTo: boolean, words: ModelPickerWords): string | undefined {
+  if (prices?.input === undefined || prices.output === undefined) return undefined;
+  const credits = (nano: number) => formatCredits(creditsFromUsd(nano / NANO_PER_USD));
+  return words.rates(credits(prices.input), credits(prices.output), upTo);
 }
 
-function describeRates(prices: TokenPrices): string {
-  return rateFields.map(([key, label]) => {
-    const rate = prices[key];
-    return label + " " + (rate === undefined ? "unavailable" : "$" + exact.format(rate / NANO_PER_USD));
-  }).join(", ");
-}
-
-function ModelDetails({ model, id }: { model: DesktopModel; id: string }) {
-  const prices = model.prices;
-  const context = model.contextWindow && model.contextWindow > 0 ? tokens.format(model.contextWindow) + " context" : undefined;
-  const hasRates = prices && rateFields.some(([key]) => prices[key] !== undefined);
-  const detail = hasRates ? describeRates(prices) + ". USD per million tokens." +
-    (model.priceIsUpperBound ? " Maximum rates. Your plan may cost less." : "") : undefined;
+function ModelDetails({ model, id, words }: { model: DesktopModel; id: string; words: ModelPickerWords }) {
+  const context = model.contextWindow && model.contextWindow > 0 ? words.context(tokens.format(model.contextWindow)) : undefined;
+  const rates = ratesText(model.prices, !!model.priceIsUpperBound, words);
   return <span id={id} className="model-details">
     {context && <span>{context}</span>}
-    {hasRates && <>
-      {context && <span aria-hidden="true">·</span>}
-      <span className="model-rates" aria-hidden="true" title={detail}>{model.priceIsUpperBound && "≤"}{compactRates(prices)}</span>
-      <span className="sr-only">{detail}</span>
-    </>}
+    {context && rates && <span aria-hidden="true">·</span>}
+    {rates && <span className="model-rates" title={words.ratesTitle}>{rates}</span>}
   </span>;
-}
-
-const DEFAULT_ROLES: Record<string, string> = { "experiential-small": "Small default", "experiential-medium": "Medium default", "experiential-large": "Large default" };
-
-/** A short note that the row is an alias, e.g. "Large default" for experiential-large. */
-function aliasNote(model: DesktopModel): string | undefined {
-  if (!model.resolvesTo && !DEFAULT_ROLES[model.id]) return undefined;
-  return DEFAULT_ROLES[model.id] ?? model.id;
 }
 
 /** Resolves a model id to its display label wherever the picker's catalog is not at hand. */
@@ -57,96 +36,120 @@ export function modelNamer(models: readonly DesktopModel[]): (id: string) => str
   return (id) => { const known = models.find((entry) => entry.id === id); return known ? modelLabel(known) : id; };
 }
 
-const emptyPromotions: Record<PromotionStatus, string> = {
-  loading: "Loading promotions…", partial: "Some promotion details are unavailable.", ready: "No matching promotional models"
-};
+/** The muted note on a row: the default role an alias gives it ("Large default"), never the alias id. */
+function roleNote(row: PickerRow, words: ModelPickerWords): string | undefined {
+  return row.roles.length ? row.roles.map((role) => words.role[role]).join(", ") : undefined;
+}
 
-export function ModelPicker({ models, promotionStatus, value, onChange, disabled }: {
+/**
+ * The one model picker, in classic and Crew alike: one row per real model (aliases fold into the model
+ * they serve as a muted role note), its context and its price in credits per million tokens. `inherit`
+ * adds a first row that clears the choice (Crew's "Nova's model"); it is chosen while `value` is "".
+ * `variant="chip"` is the quiet composer trigger, `"field"` the bordered form control.
+ */
+export function ModelPicker({ models, promotionStatus, value, onChange, disabled, inherit, variant = "field", side = "below", triggerClassName, label }: {
   models: DesktopModel[]; promotionStatus: PromotionStatus; value: string; onChange: (id: string) => void; disabled: boolean;
+  inherit?: { label: string; model: string }; variant?: "field" | "chip"; side?: "above" | "below"; triggerClassName?: string; label?: string;
 }) {
-  const [open, setOpen] = useState(false);
+  const words = useUiText().models;
+  const [anchor, setAnchor] = useState<ReturnType<typeof rectOf> | null>(null);
   const [query, setQuery] = useState("");
   const [promotionalOnly, setPromotionalOnly] = useState(false);
   const [highlightedId, setHighlightedId] = useState<string | null>(null);
-  const container = useRef<HTMLDivElement>(null);
   const trigger = useRef<HTMLButtonElement>(null);
   const search = useRef<HTMLInputElement>(null);
   const list = useRef<HTMLDivElement>(null);
   const resultsId = useId();
-  const visible = open && !disabled && models.length > 0;
+  const closedByPress = useRef(false);
+  const visible = !!anchor && !disabled && models.length > 0;
+  useEffect(() => { if (anchor && !visible) setAnchor(null); }, [anchor, visible]);
+  // The popover is hidden until it is placed, and a hidden field cannot take focus: retry for a few frames.
   useEffect(() => {
-    if (!visible) { setOpen(false); return; }
-    search.current?.focus();
-    function outside(event: PointerEvent) {
-      if (!container.current?.contains(event.target as Node)) setOpen(false);
-    }
-    document.addEventListener("pointerdown", outside);
-    return () => document.removeEventListener("pointerdown", outside);
+    if (!visible) return;
+    let frame = 0, tries = 0;
+    const focus = () => { search.current?.focus(); if (document.activeElement !== search.current && ++tries < 10) frame = requestAnimationFrame(focus); };
+    focus();
+    return () => cancelAnimationFrame(frame);
   }, [visible]);
 
-  const rows = visible ? models : [];
-  const { groups, ordered } = pickerGroups(rows, value, query, promotionalOnly);
-  const matches = ordered;
+  const { groups, ordered } = pickerGroups(visible ? models : [], value, query, promotionalOnly);
+  const inheritShown = !!inherit && !promotionalOnly && !query.trim();
+  const keys = [...inheritShown ? [""] : [], ...ordered.map((row) => row.id)];
+  const offset = inheritShown ? 1 : 0;
+  const index = keys.length ? Math.max(0, keys.indexOf(highlightedId ?? "\u0000")) : -1;
   const selected = models.find((model) => model.id === value);
-  const index = ordered.length ? Math.max(0, ordered.findIndex((row) => row.id === highlightedId)) : -1;
-  function close() { setOpen(false); trigger.current?.focus(); }
+  const shown = value === "" && inherit ? modelName(inherit.model) : selected ? modelLabel(selected) : value;
+  function modelName(id: string): string { const known = models.find((model) => model.id === id); return known ? modelLabel(known) : id; }
+  function close() { setAnchor(null); trigger.current?.focus(); }
+  function dismiss() {
+    setAnchor(null);
+    // The popover closes on a press outside it; when that press is on the trigger, its click must not reopen it.
+    const press = typeof window !== "undefined" ? window.event : undefined;
+    closedByPress.current = press?.type === "pointerdown" && !!trigger.current?.contains(press.target as Node);
+  }
   function choose(id: string) { onChange(id); close(); }
   function keyDown(event: KeyboardEvent<HTMLInputElement>) {
     if (event.nativeEvent.isComposing) return;
     if (event.key === "Enter") {
       event.preventDefault();
-      const picked = ordered[index];
-      if (picked) choose(picked.id);
-    } else if (matches.length && (event.key === "ArrowDown" || event.key === "ArrowUp")) {
+      const picked = keys[index];
+      if (picked !== undefined) choose(picked);
+    } else if (keys.length && (event.key === "ArrowDown" || event.key === "ArrowUp")) {
       event.preventDefault();
-      const next = (index + (event.key === "ArrowDown" ? 1 : -1) + matches.length) % matches.length;
-      setHighlightedId(ordered[next]!.id);
+      const next = (index + (event.key === "ArrowDown" ? 1 : -1) + keys.length) % keys.length;
+      setHighlightedId(keys[next]!);
       document.getElementById(`${resultsId}-${next}`)?.scrollIntoView({ block: "nearest" });
+    } else if (event.key === "Escape") {
+      event.preventDefault(); close();
     }
   }
-  return <div ref={container} className="model-picker" onBlur={(event) => {
-    if (!event.currentTarget.contains(event.relatedTarget)) setOpen(false);
-  }} onKeyDown={(event) => { if (event.key === "Escape" && visible) { event.preventDefault(); close(); } }}>
-    <button ref={trigger} className="model-trigger" type="button" aria-label={`Choose model, ${selected ? modelLabel(selected) : value || "no models available"}`}
+  function reset() { setHighlightedId(null); list.current?.scrollTo(0, 0); }
+  const option = (key: string, position: number, name: string, note: string | undefined, body: ReactNode, extra?: ReactNode) =>
+    <button key={key || "inherit"} id={`${resultsId}-${position}`} type="button" role="option" aria-label={note ? `${name}, ${note}` : name}
+      aria-selected={key === value} aria-describedby={body ? `${resultsId}-${position}-details` : undefined} tabIndex={-1}
+      className={`model-option ${index === position ? "active" : ""}`} onMouseDown={(event) => event.preventDefault()} onClick={() => choose(key)}>
+      <span className="model-name"><span className="truncate">{name}</span>{note && <span className="model-alias">{note}</span>}{extra}
+        {key === value && <Check aria-hidden size={14} className="model-check" />}</span>
+      {body}
+    </button>;
+  return <div className="model-picker">
+    <button ref={trigger} className={triggerClassName ?? (variant === "chip" ? "ui-chip ui-select-chip model-trigger" : "ui-select model-trigger")} type="button"
+      aria-label={label ? `${label}, ${shown || words.none}` : words.choose(shown || words.none)}
       aria-haspopup="dialog" aria-expanded={visible} disabled={disabled || !models.length} onClick={() => {
-        if (visible) { close(); return; }
+        if (closedByPress.current || visible) { closedByPress.current = false; close(); return; }
         setQuery(""); setPromotionalOnly(false);
         // The highlight starts on the model in use, the first row.
-        setHighlightedId((models.find((entry) => entry.id === value) ?? models.find((entry) => entry.promotion) ?? models[0])?.id ?? null);
-        setOpen(true);
+        setHighlightedId(value === "" && inherit ? "" : null);
+        setAnchor(rectOf(trigger.current!));
       }}>
-      <Layers size={14} /><span title={selected?.resolvesTo ? `${modelLabel(selected)} (${selected.id})` : value}>{selected ? modelLabel(selected) : value || "No models available"}</span><ChevronDown size={12} />
+      <span className="ui-select-value">{shown || words.none}</span><ChevronDown size={14} aria-hidden="true" className="ui-select-chevron" />
     </button>
-    {visible && <div role="dialog" aria-label="Choose a model" className="model-popover">
+    {visible && <Popover anchor={anchor} close={dismiss} side={side} label={words.dialog} width={340} className="model-popover">
       <div className="model-toolbar">
-        <div className="model-search"><Search size={15} /><input ref={search} role="combobox" aria-label="Search models"
+        <div className="model-search"><Search size={14} aria-hidden="true" /><input ref={search} role="combobox" aria-label={words.search}
           aria-autocomplete="list" aria-expanded="true" aria-controls={resultsId} aria-activedescendant={index >= 0 ? `${resultsId}-${index}` : undefined}
-          placeholder="Search models…" value={query} onChange={(event) => { setQuery(event.target.value); setHighlightedId(null); list.current?.scrollTo(0, 0); }} onKeyDown={keyDown} /></div>
-        <button className="model-promo-filter" type="button" aria-pressed={promotionalOnly} aria-controls={resultsId}
-          onClick={() => { setPromotionalOnly(!promotionalOnly); setHighlightedId(null); list.current?.scrollTo(0, 0); search.current?.focus(); }}>
-          <Tag size={12} aria-hidden="true" />Promotional
+          placeholder={words.search} value={query} onChange={(event) => { setQuery(event.target.value); reset(); }} onKeyDown={keyDown} /></div>
+        <button className={`ui-chip model-promo-filter`} type="button" aria-pressed={promotionalOnly} data-selected={promotionalOnly || undefined} aria-controls={resultsId}
+          onClick={() => { setPromotionalOnly(!promotionalOnly); reset(); search.current?.focus(); }}>
+          <span className="ui-chip-icon" aria-hidden="true"><Tag size={12} /></span>{words.promotional}
         </button>
       </div>
-      <div ref={list} id={resultsId} role="listbox" aria-label="Available models" className="model-results">
-        {groups.map((group) => group.rows.length > 0 && <div role="group" aria-label={group.label} key={group.label}>
-          {!promotionalOnly && <div className="model-section" aria-hidden="true">{group.label}</div>}
-          {group.rows.map((model, offset) => {
-            const position = group.start + offset;
-            const id = `${resultsId}-${position}`;
-            const note = aliasNote(model);
-            return <button key={model.id} id={id} type="button" role="option" aria-label={note ? `${modelLabel(model)}, ${model.id}` : model.id} aria-selected={model.id === value}
-              aria-describedby={`${id}-details`} tabIndex={-1} className={`model-option ${index === position ? "active" : ""}`}
-              onMouseDown={(event) => event.preventDefault()} onClick={() => choose(model.id)}>
-              <span className="model-name">{modelLabel(model)}{note && <span className="model-alias" title={model.id}>{note}</span>}{model.promotion && <small>{model.promotion}</small>}
-                {model.id === value && <Check aria-hidden size={14} className="ms-auto shrink-0 text-accent" />}</span>
-              <ModelDetails model={model} id={`${id}-details`} />
-            </button>;
+      <div ref={list} id={resultsId} role="listbox" aria-label={words.list} className="model-results">
+        {inheritShown && inherit && <div role="group" aria-label={words.current}>
+          {option("", 0, inherit.label, modelName(inherit.model), null)}
+          <hr className="model-divider" aria-hidden="true" />
+        </div>}
+        {groups.map((group) => group.rows.length > 0 && <div role="group" aria-label={words[group.label]} key={group.label}>
+          {!promotionalOnly && !(inheritShown && group.label === "current") && <div className="model-section" aria-hidden="true">{words[group.label]}</div>}
+          {group.rows.map((row, at) => {
+            const position = offset + group.start + at;
+            return option(row.id, position, modelLabel(row), roleNote(row, words), <ModelDetails model={row} id={`${resultsId}-${position}-details`} words={words} />,
+              row.promotion && <span className="model-promo">{row.promotion}</span>);
           })}
         </div>)}
       </div>
-      {matches.length > 0 && promotionalOnly && promotionStatus === "partial" &&
-        <p role="status" className="model-empty">{emptyPromotions.partial}</p>}
-      {!matches.length && <p role="status" className="model-empty">{promotionalOnly ? emptyPromotions[promotionStatus] : "No matching models"}</p>}
-    </div>}
+      {ordered.length > 0 && promotionalOnly && promotionStatus === "partial" && <p role="status" className="model-empty">{words.partialPromotions}</p>}
+      {!ordered.length && !inheritShown && <p role="status" className="model-empty">{promotionalOnly ? { loading: words.loadingPromotions, partial: words.partialPromotions, ready: words.noPromotions }[promotionStatus] : words.noMatches}</p>}
+    </Popover>}
   </div>;
 }

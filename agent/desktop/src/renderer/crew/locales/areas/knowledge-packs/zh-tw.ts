@@ -248,7 +248,7 @@ export const knowledgeZhTw: KnowledgePack = {
   "knowledge.memory.addedByBots": "由你的機器人新增",
   "knowledge.memory.from": "來自 {name}",
   "knowledge.memory.removeEntry": "移除：{text}",
-  "knowledge.memory.aboutEmpty": "還沒有內容。當你告訴機器人一個長期偏好時，它會出現在這裡。",
+  "knowledge.memory.aboutEmpty": "目前沒有內容。",
   "knowledge.memory.lines": "行數",
   "knowledge.memory.size": "大小",
   "knowledge.memory.gauge": "{lines} / {maxLines} 行 · {chars} / {maxChars} 個字元",

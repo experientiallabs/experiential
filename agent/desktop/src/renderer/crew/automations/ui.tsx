@@ -21,9 +21,9 @@ export function StatusDot({ status }: { status: Status }) {
 }
 
 /** One text field style for every automation form: 32px, 6px corners, tokens only. */
-export const fieldClass = "h-8 w-full min-w-0 rounded-[6px] border border-line-strong bg-surface px-2.5 text-[13px] text-ink outline-none placeholder:text-muted focus-visible:border-line-focus disabled:bg-surface-subtle disabled:text-muted-2";
+export const fieldClass = "h-8 w-full min-w-0 rounded-control border border-line-strong bg-surface px-2.5 text-[13px] text-ink outline-none placeholder:text-muted focus-visible:border-line-focus disabled:bg-surface-subtle disabled:text-muted-2";
 /** The multi-line field: body text, or Geist Mono 12/18 for a program or arguments. */
-export const areaClass = (mono = false) => `w-full min-w-0 resize-y rounded-[6px] border border-line-strong bg-surface px-2.5 py-1.5 text-ink outline-none placeholder:text-muted focus-visible:border-line-focus ${mono ? "font-mono text-[12px] leading-[18px]" : "text-[13px] leading-5"}`;
+export const areaClass = (mono = false) => `w-full min-w-0 resize-y rounded-control border border-line-strong bg-surface px-2.5 py-1.5 text-ink outline-none placeholder:text-muted focus-visible:border-line-focus ${mono ? "font-mono text-[12px] leading-[18px]" : "text-[13px] leading-5"}`;
 
 /** A labeled form field: 12/500 label above the control, an optional muted line under it. */
 export function Field({ label, children, hint, className }: { label: ReactNode; children: ReactNode; hint?: ReactNode; className?: string }) {
@@ -67,7 +67,7 @@ export function Dialog({ title, close, submit, action, busy, wide, footer, dirty
 /** A text button in a row of actions: "Pause · Edit · Undo". Accent only for the one that undoes. */
 export function LinkButton({ children, onClick, tone, disabled, label }: { children: ReactNode; onClick: () => void; tone?: "accent" | "danger"; disabled?: boolean; label?: string }) {
   return <button type="button" aria-label={label} disabled={disabled} onClick={(event) => { event.stopPropagation(); onClick(); }}
-    className={`rounded-[6px] px-1 text-xs hover:underline focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-accent disabled:opacity-50 disabled:hover:no-underline ${tone === "accent" ? "text-accent" : tone === "danger" ? "text-danger" : "text-muted hover:text-ink"}`}>{children}</button>;
+    className={`rounded-control px-1 text-xs hover:underline focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-accent disabled:opacity-50 disabled:hover:no-underline ${tone === "accent" ? "text-accent" : tone === "danger" ? "text-danger" : "text-muted hover:text-ink"}`}>{children}</button>;
 }
 
 /** A "…" button that opens the shared Menu. */
@@ -83,7 +83,7 @@ export function MoreMenu({ label, entries, size = 28, align = "end" }: { label: 
 /** One 32px row of the sidebar's Tools group: 16px icon, 13/500 label, an optional muted note at the end. */
 export function ToolRow({ icon, label, meta, current, onClick }: { icon: ReactNode; label: string; meta?: ReactNode; current: boolean; onClick: () => void }) {
   return <button type="button" aria-current={current ? "page" : undefined} aria-label={label} onClick={onClick}
-    className="flex h-8 w-full min-w-0 items-center gap-2 rounded-[6px] px-2 text-start text-[13px] font-medium text-ink-soft hover:bg-hover aria-[current=page]:bg-selected aria-[current=page]:text-ink">
+    className="flex h-8 w-full min-w-0 items-center gap-2 rounded-control px-2 text-start text-[13px] font-medium text-ink-soft hover:bg-hover aria-[current=page]:bg-selected aria-[current=page]:text-ink">
     <span className="shrink-0 text-muted" aria-hidden="true">{icon}</span>
     <span className="min-w-0 flex-1 truncate">{label}</span>
     {meta && <span className="min-w-0 max-w-[55%] shrink truncate text-xs font-normal text-muted">{meta}</span>}

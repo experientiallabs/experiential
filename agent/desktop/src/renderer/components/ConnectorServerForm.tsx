@@ -128,7 +128,7 @@ export function ConnectorServerForm({ editing, preset, signedIn, close }: { edit
       <h4 id={id + "-title"}>{title}</h4>
       <button type="button" className="icon-button" aria-label="Close the server form" onClick={close}><X size={15} /></button>
     </div>
-    <p>Commands run on this computer with the variables you give them; URL servers get the headers you give them. Only add software and addresses you trust.</p>
+    <p>Only add servers you trust: they run on this computer.</p>
     {!editing && !preset && <label className="server-field">Paste the server's link or the setup command you were given
       <textarea rows={3} value={paste} onChange={event => pasted(event.target.value)} spellCheck={false} autoFocus placeholder="https://mcp.example.com/mcp, npx -y some-mcp, or an mcpServers block" />
     </label>}
@@ -163,7 +163,7 @@ export function ConnectorServerForm({ editing, preset, signedIn, close }: { edit
             <label className="server-field">Redirect URI<input value={draft.redirectUrl} onChange={event => update({ redirectUrl: event.target.value })} autoComplete="off" spellCheck={false} placeholder="http://127.0.0.1:33418/callback" /></label>
           </>}
         </div>
-        <p className="server-hint">A tool that runs past the time limit is stopped, and the bot is told it may not have finished. Longer results are saved to a file the bot can read.</p>
+        <p className="server-hint">Slower tools stop; long results go to a file.</p>
       </details>
     </div>}
     {problem && <p role="alert" className="connector-problem">{problem}</p>}

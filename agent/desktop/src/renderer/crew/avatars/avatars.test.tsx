@@ -29,19 +29,20 @@ describe("avatar colors", () => {
     const css = readFileSync(fileURLToPath(new URL("../crew.css", import.meta.url)), "utf8");
     for (const color of crewColors) {
       const { light, dark } = avatarColors[color];
-      expect(tokens).toContain(`--avatar-${color}: light-dark(${light}, ${dark});`);
+      expect(dark).toBe(light);
+      expect(tokens).toContain(`--avatar-${color}: ${light};`);
       expect(css).toContain(color === "green" ? "--avatar: var(--avatar-green);" : `[data-color="${color}"] { --avatar: var(--avatar-${color}); }`);
     }
   });
 
-  it("auto ink is light on every light-theme arm and dark on every dark-theme arm, with readable contrast", () => {
+  it("auto ink is light on every arm (one saturated palette in both themes), with readable contrast", () => {
     for (const color of crewColors) {
       const { light, dark } = avatarColors[color];
       expect(inkOn(light), color).toBe("light");
-      expect(inkOn(dark), color).toBe("dark");
+      expect(inkOn(dark), color).toBe("light");
       expect(contrast(light, LIGHT_INK), color).toBeGreaterThanOrEqual(4.4);
-      expect(contrast(dark, DARK_INK), color).toBeGreaterThanOrEqual(10);
-      expect(faceInk(color, "auto", "flat")).toBe(`light-dark(${LIGHT_INK}, ${DARK_INK})`);
+      expect(contrast(dark, LIGHT_INK), color).toBeGreaterThanOrEqual(4.5);
+      expect(faceInk(color, "auto", "flat")).toBe(`light-dark(${LIGHT_INK}, ${LIGHT_INK})`);
     }
   });
 

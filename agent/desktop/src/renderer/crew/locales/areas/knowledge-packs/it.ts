@@ -248,7 +248,7 @@ export const knowledgeIt: KnowledgePack = {
   "knowledge.memory.addedByBots": "Aggiunto dai tuoi bot",
   "knowledge.memory.from": "da {name}",
   "knowledge.memory.removeEntry": "Rimuovi: {text}",
-  "knowledge.memory.aboutEmpty": "Ancora niente. Quando dici a un bot una preferenza stabile, finisce qui.",
+  "knowledge.memory.aboutEmpty": "Ancora niente.",
   "knowledge.memory.lines": "Righe",
   "knowledge.memory.size": "Dimensione",
   "knowledge.memory.gauge": "{lines} / {maxLines} righe · {chars} / {maxChars} caratteri",

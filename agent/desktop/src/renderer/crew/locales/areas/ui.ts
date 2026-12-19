@@ -1,7 +1,9 @@
 import type { LocaleCode } from "../index.js";
+import { uiModelsEn, uiModelsPacks } from "./ui-models.js";
 
 /** Words the shared ui layer shows by itself (dialogs, toasts, menus, approvals, the media viewer, credits). */
 export const uiEn = {
+  ...uiModelsEn,
   "ui.close": "Close",
   "ui.dismiss": "Dismiss",
   "ui.undo": "Undo",
@@ -54,6 +56,7 @@ export type UiPack = Record<UiKey, string> & Partial<Record<`ui.credits.${"few" 
 /** The ui words in each translated language. */
 export const uiPacks: Record<Exclude<LocaleCode, "en">, UiPack> = {
   "de": {
+    ...uiModelsPacks["de"],
     "ui.close": "Schließen",
     "ui.dismiss": "Ausblenden",
     "ui.undo": "Rückgängig",
@@ -100,6 +103,7 @@ export const uiPacks: Record<Exclude<LocaleCode, "en">, UiPack> = {
     "ui.invalidTime": "Gib eine Uhrzeit wie 09:30 ein",
   },
   "es": {
+    ...uiModelsPacks["es"],
     "ui.close": "Cerrar",
     "ui.dismiss": "Descartar",
     "ui.undo": "Deshacer",
@@ -146,6 +150,7 @@ export const uiPacks: Record<Exclude<LocaleCode, "en">, UiPack> = {
     "ui.invalidTime": "Escribe una hora como 09:30",
   },
   "fa": {
+    ...uiModelsPacks["fa"],
     "ui.close": "بستن",
     "ui.dismiss": "نادیده گرفتن",
     "ui.undo": "واگرد",
@@ -192,6 +197,7 @@ export const uiPacks: Record<Exclude<LocaleCode, "en">, UiPack> = {
     "ui.invalidTime": "ساعتی مانند 09:30 وارد کنید",
   },
   "fr": {
+    ...uiModelsPacks["fr"],
     "ui.close": "Fermer",
     "ui.dismiss": "Ignorer",
     "ui.undo": "Annuler",
@@ -238,6 +244,7 @@ export const uiPacks: Record<Exclude<LocaleCode, "en">, UiPack> = {
     "ui.invalidTime": "Saisissez une heure comme 09:30",
   },
   "hi": {
+    ...uiModelsPacks["hi"],
     "ui.close": "बंद करें",
     "ui.dismiss": "हटाएँ",
     "ui.undo": "पहले जैसा करें",
@@ -284,6 +291,7 @@ export const uiPacks: Record<Exclude<LocaleCode, "en">, UiPack> = {
     "ui.invalidTime": "09:30 जैसा समय लिखें",
   },
   "id": {
+    ...uiModelsPacks["id"],
     "ui.close": "Tutup",
     "ui.dismiss": "Abaikan",
     "ui.undo": "Urungkan",
@@ -330,6 +338,7 @@ export const uiPacks: Record<Exclude<LocaleCode, "en">, UiPack> = {
     "ui.invalidTime": "Masukkan waktu seperti 09:30",
   },
   "it": {
+    ...uiModelsPacks["it"],
     "ui.close": "Chiudi",
     "ui.dismiss": "Ignora",
     "ui.undo": "Annulla",
@@ -376,6 +385,7 @@ export const uiPacks: Record<Exclude<LocaleCode, "en">, UiPack> = {
     "ui.invalidTime": "Inserisci un orario come 09:30",
   },
   "ja": {
+    ...uiModelsPacks["ja"],
     "ui.close": "閉じる",
     "ui.dismiss": "非表示",
     "ui.undo": "元に戻す",
@@ -422,6 +432,7 @@ export const uiPacks: Record<Exclude<LocaleCode, "en">, UiPack> = {
     "ui.invalidTime": "09:30 のように時刻を入力してください",
   },
   "ko": {
+    ...uiModelsPacks["ko"],
     "ui.close": "닫기",
     "ui.dismiss": "무시",
     "ui.undo": "실행 취소",
@@ -468,6 +479,7 @@ export const uiPacks: Record<Exclude<LocaleCode, "en">, UiPack> = {
     "ui.invalidTime": "09:30처럼 시간을 입력하세요",
   },
   "pl": {
+    ...uiModelsPacks["pl"],
     "ui.close": "Zamknij",
     "ui.dismiss": "Odrzuć",
     "ui.undo": "Cofnij",
@@ -516,6 +528,7 @@ export const uiPacks: Record<Exclude<LocaleCode, "en">, UiPack> = {
     "ui.invalidTime": "Wpisz godzinę, np. 09:30",
   },
   "pt-br": {
+    ...uiModelsPacks["pt-br"],
     "ui.close": "Fechar",
     "ui.dismiss": "Dispensar",
     "ui.undo": "Desfazer",
@@ -562,6 +575,7 @@ export const uiPacks: Record<Exclude<LocaleCode, "en">, UiPack> = {
     "ui.invalidTime": "Digite um horário como 09:30",
   },
   "ru": {
+    ...uiModelsPacks["ru"],
     "ui.close": "Закрыть",
     "ui.dismiss": "Скрыть",
     "ui.undo": "Отменить",
@@ -610,6 +624,7 @@ export const uiPacks: Record<Exclude<LocaleCode, "en">, UiPack> = {
     "ui.invalidTime": "Введите время, например 09:30",
   },
   "th": {
+    ...uiModelsPacks["th"],
     "ui.close": "ปิด",
     "ui.dismiss": "ปิดการแจ้งเตือน",
     "ui.undo": "เลิกทำ",
@@ -656,6 +671,7 @@ export const uiPacks: Record<Exclude<LocaleCode, "en">, UiPack> = {
     "ui.invalidTime": "ป้อนเวลา เช่น 09:30",
   },
   "tr": {
+    ...uiModelsPacks["tr"],
     "ui.close": "Kapat",
     "ui.dismiss": "Yok say",
     "ui.undo": "Geri al",
@@ -702,6 +718,7 @@ export const uiPacks: Record<Exclude<LocaleCode, "en">, UiPack> = {
     "ui.invalidTime": "09:30 gibi bir saat girin",
   },
   "uk": {
+    ...uiModelsPacks["uk"],
     "ui.close": "Закрити",
     "ui.dismiss": "Сховати",
     "ui.undo": "Скасувати",
@@ -750,6 +767,7 @@ export const uiPacks: Record<Exclude<LocaleCode, "en">, UiPack> = {
     "ui.invalidTime": "Введіть час, наприклад 09:30",
   },
   "vi": {
+    ...uiModelsPacks["vi"],
     "ui.close": "Đóng",
     "ui.dismiss": "Bỏ qua",
     "ui.undo": "Hoàn tác",
@@ -796,6 +814,7 @@ export const uiPacks: Record<Exclude<LocaleCode, "en">, UiPack> = {
     "ui.invalidTime": "Nhập giờ như 09:30",
   },
   "zh": {
+    ...uiModelsPacks["zh"],
     "ui.close": "关闭",
     "ui.dismiss": "忽略",
     "ui.undo": "撤销",
@@ -842,6 +861,7 @@ export const uiPacks: Record<Exclude<LocaleCode, "en">, UiPack> = {
     "ui.invalidTime": "请输入时间，例如 09:30",
   },
   "zh-tw": {
+    ...uiModelsPacks["zh-tw"],
     "ui.close": "關閉",
     "ui.dismiss": "忽略",
     "ui.undo": "復原",

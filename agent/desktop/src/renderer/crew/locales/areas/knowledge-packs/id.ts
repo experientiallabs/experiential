@@ -248,7 +248,7 @@ export const knowledgeId: KnowledgePack = {
   "knowledge.memory.addedByBots": "Ditambahkan oleh bot-mu",
   "knowledge.memory.from": "dari {name}",
   "knowledge.memory.removeEntry": "Hapus: {text}",
-  "knowledge.memory.aboutEmpty": "Belum ada apa-apa. Saat kamu memberi tahu bot preferensi tetap, itu masuk ke sini.",
+  "knowledge.memory.aboutEmpty": "Belum ada apa-apa.",
   "knowledge.memory.lines": "Baris",
   "knowledge.memory.size": "Ukuran",
   "knowledge.memory.gauge": "{lines} / {maxLines} baris · {chars} / {maxChars} karakter",

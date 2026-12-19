@@ -1,12 +1,12 @@
 /* Plugins and imports from other AI apps. One surface level; rows are separated by hairlines. */
-.plugins-row { display: flex; align-items: center; gap: 12px; width: calc(100% + 16px); padding: 10px 8px; margin-inline: -8px; border-radius: 6px; text-align: start; }
+.plugins-row { display: flex; align-items: center; gap: 12px; width: calc(100% + 16px); padding: 10px 8px; margin-inline: -8px; border-radius: var(--radius-control); text-align: start; }
 .plugins-row:hover { background: var(--color-hover); }
 .plugins-version { font-weight: 400; color: var(--color-muted); }
-.plugins-target { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-inline-end: auto; min-width: 0; font-size: 12px; color: var(--color-muted); }
+.plugins-target { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-inline-end: auto; min-width: 0; font-size: var(--text-meta); color: var(--color-muted); }
 .plugins-select { max-width: 180px; }
-.plugins-where { overflow-wrap: anywhere; font-family: var(--font-mono, ui-monospace, monospace); font-size: 12px !important; }
+.plugins-where { overflow-wrap: anywhere; font-family: var(--font-mono, ui-monospace, monospace); font-size: var(--text-meta) !important; }
 .plugins-master { display: flex; align-items: center; gap: 12px; cursor: pointer; }
-.plugins-problems { display: flex; flex-direction: column; gap: 4px; padding-inline-start: 16px; list-style: disc; font-size: 12px; line-height: 1.5; color: var(--color-ink-soft); }
+.plugins-problems { display: flex; flex-direction: column; gap: 4px; padding-inline-start: 16px; list-style: disc; font-size: var(--text-meta); line-height: 1.5; color: var(--color-ink-soft); }
 .plugins-found { display: flex; flex-direction: column; gap: 16px; padding: 4px 0 8px; }
-.plugins-app { font-size: 12px; font-weight: 500; color: var(--color-muted); }
-.plugins-state { flex: none; padding-top: 2px; font-size: 12px; color: var(--color-muted); }
+.plugins-app { font-size: var(--text-meta); font-weight: 500; color: var(--color-muted); }
+.plugins-state { flex: none; padding-top: 2px; font-size: var(--text-meta); color: var(--color-muted); }

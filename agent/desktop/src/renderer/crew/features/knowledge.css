@@ -9,8 +9,8 @@
 /* Panes beside the chat that the knowledge features open (slots/side-panes.ts). */
 .knowledge-pane-body { padding: 16px; }
 .knowledge-media { position: relative; display: grid; flex: 1; min-height: 0; place-items: center; overflow: hidden; padding: 16px; background: var(--color-surface-subtle); }
-.knowledge-media img { max-width: 100%; max-height: 100%; border-radius: 6px; transition: transform 120ms ease; cursor: zoom-in; }
-.knowledge-media video { max-width: 100%; max-height: 100%; border-radius: 6px; }
+.knowledge-media img { max-width: 100%; max-height: 100%; border-radius: var(--radius-control); transition: transform 120ms ease; cursor: zoom-in; }
+.knowledge-media video { max-width: 100%; max-height: 100%; border-radius: var(--radius-control); }
 .knowledge-media audio { width: 100%; }
 .knowledge-media-step { position: absolute; top: 50%; transform: translateY(-50%); background: var(--color-surface); }
 .knowledge-media-step[data-side="left"] { inset-inline-start: 8px; }
@@ -19,20 +19,20 @@
 /* Files a reply names, under it (features/attachments). */
 .crew-attach { display: flex; flex-direction: column; gap: 4px; max-width: 560px; margin-top: 8px; }
 .crew-attach-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(96px, 1fr)); gap: 4px; }
-.crew-attach-thumb { display: grid; place-items: center; aspect-ratio: 1; overflow: hidden; border-radius: 6px; background: var(--color-surface-subtle); }
+.crew-attach-thumb { display: grid; place-items: center; aspect-ratio: 1; overflow: hidden; border-radius: var(--radius-control); background: var(--color-surface-subtle); }
 .crew-attach-thumb img { width: 100%; height: 100%; object-fit: cover; }
 .crew-attach-thumb:hover img { opacity: 0.9; }
 .crew-attach-thumb:focus-visible, .crew-attach-row:focus-visible, .crew-attach-entry:focus-visible { outline: 2px solid var(--color-accent); outline-offset: 1px; }
 .crew-attach-kind { font-size: var(--text-meta); color: var(--color-muted); }
-.crew-attach-row { display: flex; align-items: center; gap: 8px; min-width: 0; padding: 4px 8px; border-radius: 6px; font-size: 13px; text-align: start; color: var(--color-ink); }
+.crew-attach-row { display: flex; align-items: center; gap: 8px; min-width: 0; padding: 4px 8px; border-radius: var(--radius-control); font-size: var(--text-body); text-align: start; color: var(--color-ink); }
 .crew-attach-row:hover { background: var(--color-hover); }
 .crew-attach-row .crew-card-meta { margin-inline-start: auto; flex: none; }
-.crew-attach-clip { display: grid; place-items: center; aspect-ratio: 16 / 9; max-width: 440px; overflow: hidden; border-radius: 6px; background: var(--color-surface-subtle); }
+.crew-attach-clip { display: grid; place-items: center; aspect-ratio: 16 / 9; max-width: 440px; overflow: hidden; border-radius: var(--radius-control); background: var(--color-surface-subtle); }
 .crew-attach-clip video { width: 100%; height: 100%; object-fit: contain; }
 .crew-attach-request { display: flex; flex-direction: column; align-items: center; gap: 4px; }
-.crew-attach-folder { display: flex; flex-direction: column; gap: 2px; padding: 4px 8px; font-size: 13px; }
+.crew-attach-folder { display: flex; flex-direction: column; gap: 2px; padding: 4px 8px; font-size: var(--text-body); }
 .crew-attach-folder ul { display: flex; flex-direction: column; margin: 0; padding-block: 0; padding-inline: 12px 0; list-style: none; }
-.crew-attach-entry { padding: 2px 4px; border-radius: 6px; font-size: 12px; color: var(--color-ink); }
+.crew-attach-entry { padding: 2px 4px; border-radius: var(--radius-control); font-size: var(--text-meta); color: var(--color-ink); }
 .crew-attach-entry:hover { background: var(--color-hover); }
 
 /* The knowledge forms (new work, schedule) inside the shared Dialog. */

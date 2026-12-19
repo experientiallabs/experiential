@@ -32,15 +32,16 @@ export function CrewEmpty({ models, defaultModel, hasBots, created, failed, newB
     finally { setWorking(false); }
   }
   return <section className="min-h-0 flex-1 overflow-y-auto px-8 py-12">
-    <div className="mx-auto max-w-[640px] pt-[6vh]">
-      <BrandMark className="mb-6 h-11 w-11" />
-      <h1 className="text-[20px] font-semibold tracking-[-0.02em]">{hasBots ? t("crew.empty.pickBot") : t("crew.empty.buildCrew")}</h1>
-      <p className="mb-8 mt-2 text-[13px] leading-5 text-muted">{t("crew.empty.intro")}</p>
+    <div className="mx-auto max-w-[560px] pt-[6vh]">
+      <BrandMark className="mb-4 h-8 w-8" />
+      <h1 className="text-title font-semibold tracking-[-0.02em]">{hasBots ? t("crew.empty.pickBot") : t("crew.empty.buildCrew")}</h1>
+      <p className="mb-6 mt-1 text-body text-muted">{t("crew.empty.intro")}</p>
       {!hasBots && <>
-        <div className="crew-starters mb-6">{starterBots.map((bot) => <div className="crew-starter" key={bot.name}>
-          <div className="flex items-center gap-2.5"><BotAvatar bot={bot} size={32} /><span><strong className="block">{bot.name}</strong><span className="crew-starter-role">{bot.role}</span></span></div>
-          {starterLine[bot.name.toLowerCase()] && <span>{t(starterLine[bot.name.toLowerCase()]!)}</span>}
-        </div>)}</div>
+        <ul className="crew-starters mb-6">{starterBots.map((bot) => <li className="crew-starter" key={bot.name}>
+          <BotAvatar bot={bot} size={32} />
+          <span className="min-w-0"><strong>{bot.name}</strong><span className="crew-starter-role">{bot.role}</span>
+            {starterLine[bot.name.toLowerCase()] && <span className="crew-starter-line">{t(starterLine[bot.name.toLowerCase()]!)}</span>}</span>
+        </li>)}</ul>
         <div className="flex flex-wrap gap-2">
           <Button variant="primary" icon={<Users size={15} />} disabled={working || !models.length} onClick={() => void starterCrew()}>{working ? t("crew.empty.creating") : t("crew.empty.createCrew")}</Button>
           <Button aria-haspopup="menu" aria-expanded={!!other.anchor} onClick={(event) => other.toggle(event.currentTarget)}>{t("ui.otherWays")}<ChevronDown size={14} aria-hidden="true" /></Button>

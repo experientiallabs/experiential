@@ -490,7 +490,6 @@ export const browserPack_hi: BrowserPack = {
   "browser.screen.folders.readWrite": "पढ़ना और लिखना",
   "browser.screen.folders.stop": "{path} साझा करना बंद करें",
   "browser.screen.folders.apply": "लागू करने के लिए बदलें",
-  "browser.screen.saved.empty": "किसी बारी के कंप्यूटर स्टेप उसके कार्ड से सहेजें, ताकि उन्हें यहाँ फिर से चला सकें।",
   "browser.screen.saved.name": "नाम",
   "browser.screen.saved.count.one": "{count} स्टेप",
   "browser.screen.saved.count.other": "{count} स्टेप",

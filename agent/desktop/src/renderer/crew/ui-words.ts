@@ -14,5 +14,14 @@ export function useCrewUiWords(): UiWords {
     chooseDate: t("ui.chooseDate"), chooseTime: t("ui.chooseTime"), time: t("ui.time"), invalidTime: t("ui.invalidTime"),
     position: (index, count) => t("ui.position", { index, count }),
     credits: (amount, value) => t("ui.credits", { amount, count: value }),
+    models: {
+      choose: (name) => t("ui.model.choose", { name }), none: t("ui.model.none"), dialog: t("ui.model.dialog"), search: t("ui.model.search"), list: t("ui.model.list"),
+      promotional: t("ui.model.promotional"), current: t("ui.model.current"), all: t("ui.model.all"),
+      noMatches: t("ui.model.noMatches"), noPromotions: t("ui.model.noPromotions"), loadingPromotions: t("ui.model.loadingPromotions"), partialPromotions: t("ui.model.partialPromotions"),
+      context: (amount) => t("ui.model.context", { amount }),
+      rates: (input, output, upTo) => t(upTo ? "ui.model.ratesUpTo" : "ui.model.rates", { input, output }),
+      ratesTitle: t("ui.model.ratesTitle"),
+      role: { small: t("ui.model.small"), medium: t("ui.model.medium"), large: t("ui.model.large") },
+    },
   }), [t, locale]);
 }

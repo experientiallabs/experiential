@@ -80,7 +80,7 @@ export function GoalStrip({ turn, view }: { turn: Turn; view: CrewView }) {
   return <section aria-label={t("automations.goals.goal")} className="mb-3 border-b border-line pb-2 text-xs">
     <div className="flex flex-wrap items-center gap-x-1.5 text-muted">
       <button type="button" aria-expanded={open} onClick={() => toggleExpanded(goal.id)}
-        className="-ms-1 flex items-center gap-1.5 rounded-[6px] px-1 py-0.5 hover:bg-hover focus-visible:outline-2 focus-visible:outline-accent">
+        className="-ms-1 flex items-center gap-1.5 rounded-control px-1 py-0.5 hover:bg-hover focus-visible:outline-2 focus-visible:outline-accent">
         <span className="font-medium text-ink-soft">{from ? t("automations.goals.from", { name: from }) : t("automations.goals.goal")}</span>
         <span>· {t("automations.goals.turnsCount", { count: goal.turns })} · {creditsText(goal.credits)}</span>
         <ChevronDown size={12} aria-hidden="true" className={`transition-transform ${open ? "rotate-180" : ""}`} />
@@ -98,7 +98,7 @@ export function GoalStrip({ turn, view }: { turn: Turn; view: CrewView }) {
 export function GoalList({ goals, view, now, timeZone, compact }: { goals: GoalRun[]; view: CrewView; now: number; timeZone: string; compact?: boolean }) {
   const t = useT();
   const sorted = [...goals].sort((a, b) => b.startedAt - a.startedAt);
-  return <div className="flex flex-col">{sorted.map((goal) => <div key={goal.id} className="flex items-start gap-2 rounded-[6px] px-1.5 py-1.5 text-xs hover:bg-hover">
+  return <div className="flex flex-col">{sorted.map((goal) => <div key={goal.id} className="flex items-start gap-2 rounded-control px-1.5 py-1.5 text-xs hover:bg-hover">
     <button type="button" className="min-w-0 flex-1 text-start" onClick={() => { view.select(goal.chat); closePage(); }}>
       <span className="block truncate font-medium" title={goal.goal}>{goal.goal}</span>
       <span className="block text-meta text-muted">{compact ? "" : `${chatName(view.roster, goal.chat)} · `}{goalStatusWord(goal.status)} · {goalProgress(goal, now)} · {formatInstant(goal.startedAt, timeZone, now)}</span>

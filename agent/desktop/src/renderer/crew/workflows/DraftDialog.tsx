@@ -61,7 +61,7 @@ function StepItem({ item, kept, toggle, limit, setLimit }: { item: DraftStep; ke
   return <li className="py-1.5">
     <div className="flex items-center gap-2">
       <Checkbox className="shrink-0" checked={kept} onChange={toggle} label={<span className="sr-only">{t("automations.workflows.keep", { label: step.label })}</span>} />
-      <button type="button" className="flex min-w-0 flex-1 items-center gap-2 rounded-[6px] px-1 py-0.5 text-start hover:bg-hover" aria-expanded={open} onClick={() => setOpen(!open)}>
+      <button type="button" className="flex min-w-0 flex-1 items-center gap-2 rounded-control px-1 py-0.5 text-start hover:bg-hover" aria-expanded={open} onClick={() => setOpen(!open)}>
         <span className={`min-w-0 flex-1 truncate text-[13px] ${kept ? step.judgement ? "text-ink-soft" : "" : "text-muted line-through"}`}>{step.label}</span>
         {step.judgement && <JudgementTag />}
         <ChevronRight size={13} className={`shrink-0 text-muted transition-transform ${open ? "rotate-(--disclosure-turn)" : ""}`} />
@@ -122,7 +122,7 @@ export function DraftDialog({ draft, summary, close, save }: {
     </>}>
     <div className="flex flex-col gap-4">
       <Field label={t("automations.workflows.summary")}><input className={fieldClass} value={text} maxLength={LIMITS.summaryLength} onChange={(event) => setText(event.target.value)} /></Field>
-      <button type="button" className="-mt-2 flex w-fit items-center gap-1 rounded-[6px] text-xs text-muted hover:text-ink" aria-expanded={advanced} onClick={() => setAdvanced(!advanced)}>
+      <button type="button" className="-mt-2 flex w-fit items-center gap-1 rounded-control text-xs text-muted hover:text-ink" aria-expanded={advanced} onClick={() => setAdvanced(!advanced)}>
         <ChevronRight size={12} className={`transition-transform ${advanced ? "rotate-(--disclosure-turn)" : ""}`} />{t("automations.workflows.advanced")}</button>
       {advanced && <Field label={t("automations.editor.name")}><input className={`${fieldClass} font-mono text-[12px]`} value={name} placeholder={derivedName(text, draft.name)} maxLength={LIMITS.nameLength}
         onChange={(event) => setName(event.target.value.toLowerCase().replace(/[^a-z0-9-]/g, "-"))} /></Field>}

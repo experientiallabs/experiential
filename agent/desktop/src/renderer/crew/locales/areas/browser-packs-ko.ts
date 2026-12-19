@@ -490,7 +490,6 @@ export const browserPack_ko: BrowserPack = {
   "browser.screen.folders.readWrite": "읽기 및 쓰기",
   "browser.screen.folders.stop": "{path} 공유 중지",
   "browser.screen.folders.apply": "교체해서 적용",
-  "browser.screen.saved.empty": "한 차례의 카드에서 컴퓨터 단계를 저장하면 여기서 다시 실행할 수 있습니다.",
   "browser.screen.saved.name": "이름",
   "browser.screen.saved.count.one": "{count}단계",
   "browser.screen.saved.count.other": "{count}단계",

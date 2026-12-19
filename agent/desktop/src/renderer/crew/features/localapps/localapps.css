@@ -1,16 +1,16 @@
 /* Local apps: saved apps, the app view, the live preview beside the chat and pages in the transcript. */
-.localapp-mark { border-radius: 10px; }
+.localapp-mark { border-radius: var(--radius-surface); }
 .localapp-mark[data-plain] { --avatar: var(--color-surface-subtle); --avatar-ink: var(--color-muted); }
 .localapp-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 4px 12px; }
 .localapp-card { display: flex; align-items: center; gap: 10px; min-width: 0; padding: 6px 0; }
-.localapp-thumb { display: grid; flex: none; place-items: center; border-radius: 10px; }
-.localapp-rename { width: 100%; border: 1px solid var(--color-line-strong); border-radius: 6px; background: var(--color-surface); padding: 2px 6px; font-size: 13px; color: var(--color-ink); }
-.localapp-note { padding: 8px 16px; font-size: 12px; color: var(--color-muted); border-bottom: 1px solid var(--color-line); }
+.localapp-thumb { display: grid; flex: none; place-items: center; border-radius: var(--radius-surface); }
+.localapp-rename { width: 100%; border: 1px solid var(--color-line-strong); border-radius: var(--radius-control); background: var(--color-surface); padding: 2px 6px; font-size: var(--text-body); color: var(--color-ink); }
+.localapp-note { padding: 8px 16px; font-size: var(--text-meta); color: var(--color-muted); border-bottom: 1px solid var(--color-line); }
 .localapp-page { display: flex; align-items: center; gap: 8px; min-width: 0; }
 
 /* The app view: the whole window, one surface. */
 .localapp-view { width: calc(100% - 48px); max-width: none; height: calc(100% - 48px); max-height: none; margin: auto; padding: 0; display: flex; flex-direction: column; overflow: hidden;
-  border: 1px solid var(--color-line); border-radius: 10px; background: var(--color-surface); color: var(--color-ink); }
+  border: 1px solid var(--color-line); border-radius: var(--radius-surface); background: var(--color-surface); color: var(--color-ink); }
 .localapp-view:not([open]) { display: none; }
 .localapp-view::backdrop { background: var(--color-scrim); }
 .localapp-view > header { display: flex; align-items: center; gap: 8px; padding: 8px 12px; border-bottom: 1px solid var(--color-line); min-width: 0; }
@@ -32,6 +32,6 @@
 .localapp-preview-edge:hover, .localapp-preview-edge:focus-visible { background: var(--color-line-focus); outline: none; }
 
 /* A page in the transcript. */
-.localapp-inline { overflow: hidden; border: 1px solid var(--color-line); border-radius: 10px; background: var(--color-surface); }
-.localapp-inline > header { display: flex; align-items: center; gap: 8px; padding-block: 6px; padding-inline: 12px 8px; font-size: 12px; border-bottom: 1px solid var(--color-line); }
+.localapp-inline { overflow: hidden; border: 1px solid var(--color-line); border-radius: var(--radius-surface); background: var(--color-surface); }
+.localapp-inline > header { display: flex; align-items: center; gap: 8px; padding-block: 6px; padding-inline: 12px 8px; font-size: var(--text-meta); border-bottom: 1px solid var(--color-line); }
 .localapp-inline iframe { display: block; width: 100%; border: 0; background: var(--color-surface); color-scheme: light dark; }

@@ -248,7 +248,7 @@ export const knowledgePtBr: KnowledgePack = {
   "knowledge.memory.addedByBots": "Adicionado pelos seus bots",
   "knowledge.memory.from": "de {name}",
   "knowledge.memory.removeEntry": "Remover: {text}",
-  "knowledge.memory.aboutEmpty": "Nada ainda. Quando você diz a um bot uma preferência permanente, ela vem para cá.",
+  "knowledge.memory.aboutEmpty": "Nada ainda.",
   "knowledge.memory.lines": "Linhas",
   "knowledge.memory.size": "Tamanho",
   "knowledge.memory.gauge": "{lines} / {maxLines} linhas · {chars} / {maxChars} caracteres",

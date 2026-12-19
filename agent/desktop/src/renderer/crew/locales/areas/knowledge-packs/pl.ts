@@ -266,7 +266,7 @@ export const knowledgePl: KnowledgePack = {
   "knowledge.memory.addedByBots": "Dodane przez Twoje boty",
   "knowledge.memory.from": "od: {name}",
   "knowledge.memory.removeEntry": "Usuń: {text}",
-  "knowledge.memory.aboutEmpty": "Na razie nic. Gdy powiesz botowi o stałej preferencji, trafi tutaj.",
+  "knowledge.memory.aboutEmpty": "Na razie nic.",
   "knowledge.memory.lines": "Wiersze",
   "knowledge.memory.size": "Rozmiar",
   "knowledge.memory.gauge": "Wiersze: {lines} / {maxLines} · znaki: {chars} / {maxChars}",

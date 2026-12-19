@@ -248,7 +248,7 @@ export const knowledgeDe: KnowledgePack = {
   "knowledge.memory.addedByBots": "Von deinen Bots hinzugefügt",
   "knowledge.memory.from": "von {name}",
   "knowledge.memory.removeEntry": "Entfernen: {text}",
-  "knowledge.memory.aboutEmpty": "Noch nichts. Wenn du einem Bot eine dauerhafte Vorliebe nennst, landet sie hier.",
+  "knowledge.memory.aboutEmpty": "Noch nichts.",
   "knowledge.memory.lines": "Zeilen",
   "knowledge.memory.size": "Größe",
   "knowledge.memory.gauge": "{lines} / {maxLines} Zeilen · {chars} / {maxChars} Zeichen",

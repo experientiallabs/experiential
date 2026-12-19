@@ -55,7 +55,6 @@ function PluginList({ view, close }: { view: CrewView; close: () => void }) {
     <TargetPicker view={view} target={target} change={setTarget} />
     <Button variant="primary" onClick={() => void choosePlugin(target, setProblem)}>{t("sharing.plugins.addAction")}</Button>
   </>}>
-    <p className="share-lede">{t("sharing.plugins.lede")}</p>
     {list && list.length === 0 && <EmptyState>{t("sharing.plugins.none")}</EmptyState>}
     {list && list.length > 0 && <div className="share-list" aria-label={t("sharing.plugins.added")}>
       {list.map((plugin) => {

@@ -29,7 +29,7 @@ const fixKey = { "sign-in": "automations.fix.signIn", credits: "automations.fix.
 function AutomationRow({ entry, snapshot, view, selected, readOnly, hint }: { entry: Entry; snapshot: AutomationsSnapshot; view: CrewView; selected: boolean; readOnly: boolean; hint: (text: string) => void }) {
   const t = useT();
   const status = statusOf(entry);
-  return <div role="listitem" className={`group flex min-h-[52px] items-center gap-3 rounded-[6px] px-3 py-2 ${selected ? "bg-selected" : "hover:bg-hover"}`}>
+  return <div role="listitem" className={`group flex min-h-[52px] items-center gap-3 rounded-control px-3 py-2 ${selected ? "bg-selected" : "hover:bg-hover"}`}>
     <button type="button" className="min-w-0 flex-1 text-start" aria-label={status === "on" ? t("automations.list.rowOn", { name: entry.name }) : t("automations.list.rowStatus", { name: entry.name, status: statusLine(entry, snapshot.timeZone, snapshot.now) })} onClick={() => setPage({ panel: entry.id })}>
       <span className="flex items-start gap-2"><StatusDot status={status} />
         <span className="min-w-0"><span className="block text-[13px] font-medium leading-[18px]">{sentence(entry, view.roster, snapshot.timeZone)}</span>

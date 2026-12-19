@@ -1,22 +1,23 @@
 import type { CrewColor, CrewFinish, CrewInk } from "../../../crew-types.js";
 
 /**
- * Each bot color's light-theme and dark-theme arm. Mirrors the `.crew-avatar[data-color]` lines of
+ * Each bot color's light-theme and dark-theme arm: the same saturated fill in both themes (white
+ * initials), so a dark window never shows pastel discs. Mirrors the `.crew-avatar[data-color]` lines of
  * crew.css (ink.test.ts fails when the two drift); the face ink is chosen from these.
  */
 export const avatarColors: Record<CrewColor, { light: string; dark: string }> = {
-  green: { light: "#168a49", dark: "#b6f7c8" },
-  blue: { light: "#2563c9", dark: "#a9c8ff" },
-  violet: { light: "#6d4bc4", dark: "#cbb8ff" },
-  amber: { light: "#a35d00", dark: "#ffd28a" },
-  rose: { light: "#be3455", dark: "#ffb3c4" },
-  slate: { light: "#4b5563", dark: "#cfd5dd" },
-  teal: { light: "#0f7c78", dark: "#9fe8e1" },
-  coral: { light: "#b8452a", dark: "#ffbfa8" },
-  cyan: { light: "#0a7491", dark: "#a3e4f5" },
-  pink: { light: "#b02f87", dark: "#ffb8e6" },
-  lime: { light: "#4f7a00", dark: "#d2f28a" },
-  indigo: { light: "#4a50c8", dark: "#bfc3ff" },
+  green: { light: "#148245", dark: "#148245" },
+  blue: { light: "#2563c9", dark: "#2563c9" },
+  violet: { light: "#6d4bc4", dark: "#6d4bc4" },
+  amber: { light: "#a35d00", dark: "#a35d00" },
+  rose: { light: "#be3455", dark: "#be3455" },
+  slate: { light: "#4b5563", dark: "#4b5563" },
+  teal: { light: "#0f7c78", dark: "#0f7c78" },
+  coral: { light: "#b8452a", dark: "#b8452a" },
+  cyan: { light: "#0a7491", dark: "#0a7491" },
+  pink: { light: "#b02f87", dark: "#b02f87" },
+  lime: { light: "#4f7a00", dark: "#4f7a00" },
+  indigo: { light: "#4a50c8", dark: "#4a50c8" },
 };
 
 export const LIGHT_INK = "#ffffff";

@@ -490,7 +490,6 @@ export const browserPack_id: BrowserPack = {
   "browser.screen.folders.readWrite": "Baca dan tulis",
   "browser.screen.folders.stop": "Berhenti membagikan {path}",
   "browser.screen.folders.apply": "Ganti untuk menerapkan",
-  "browser.screen.saved.empty": "Simpan langkah komputer satu giliran dari kartunya untuk menjalankannya lagi di sini.",
   "browser.screen.saved.name": "Nama",
   "browser.screen.saved.count.one": "{count} langkah",
   "browser.screen.saved.count.other": "{count} langkah",

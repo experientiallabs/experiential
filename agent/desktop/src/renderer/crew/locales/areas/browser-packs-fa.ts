@@ -490,7 +490,6 @@ export const browserPack_fa: BrowserPack = {
   "browser.screen.folders.readWrite": "خواندن و نوشتن",
   "browser.screen.folders.stop": "توقف اشتراک‌گذاری {path}",
   "browser.screen.folders.apply": "برای اعمال جایگزین کنید",
-  "browser.screen.saved.empty": "مراحل رایانه یک نوبت را از کارت آن ذخیره کنید تا اینجا دوباره اجرا شوند.",
   "browser.screen.saved.name": "نام",
   "browser.screen.saved.count.one": "{count} مرحله",
   "browser.screen.saved.count.other": "{count} مرحله",

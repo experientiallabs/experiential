@@ -21,13 +21,13 @@
 }
 
 /* The picker: a popover pinned to its trigger and kept inside the window (positioned in AvatarPicker). */
-.crew-look { position: fixed; z-index: 40; display: flex; flex-direction: column; gap: 12px; width: 256px; max-height: calc(100vh - 16px); overflow-y: auto; border: 1px solid var(--color-line); border-radius: 10px; background: var(--color-surface); padding: 12px; box-shadow: var(--shadow-popover); }
+.crew-look { position: fixed; z-index: 40; display: flex; flex-direction: column; gap: 12px; width: 256px; max-height: calc(100vh - 16px); overflow-y: auto; border: 1px solid var(--color-line); border-radius: var(--radius-surface); background: var(--color-surface); padding: 12px; box-shadow: var(--shadow-popover); }
 .crew-look-group { display: flex; flex-direction: column; gap: 6px; min-width: 0; border: 0; margin: 0; padding: 0; }
-.crew-look-label { font-size: 12px; font-weight: 500; color: var(--color-muted); }
+.crew-look-label { font-size: var(--text-meta); font-weight: 500; color: var(--color-muted); }
 .crew-look .crew-avatar-swatches { display: grid; grid-template-columns: repeat(6, 24px); justify-content: space-between; gap: 8px 0; padding: 2px; }
 .crew-look-tiles { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 4px; }
 .crew-look-tiles[data-faces] { grid-template-columns: repeat(6, minmax(0, 1fr)); }
-.crew-look-tile { position: relative; display: grid; place-items: center; aspect-ratio: 1; border-radius: 6px; cursor: pointer; }
+.crew-look-tile { position: relative; display: grid; place-items: center; aspect-ratio: 1; border-radius: var(--radius-control); cursor: pointer; }
 .crew-look-tile:hover { background: var(--color-hover); }
 .crew-look-tile input { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; opacity: 0; cursor: inherit; }
 .crew-look-tile:has(input:checked) { outline: 2px solid var(--color-ink); outline-offset: -2px; }
@@ -35,7 +35,7 @@
 .crew-look-tile .crew-avatar { pointer-events: none; }
 .crew-look .appearance-options { width: 100%; }
 .crew-look-footer { display: flex; flex-direction: column; gap: 6px; padding-top: 8px; border-top: 1px solid var(--color-line); }
-.crew-look-confirm { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; font-size: 12px; }
+.crew-look-confirm { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; font-size: var(--text-meta); }
 .crew-look-confirm p { flex: 1 0 100%; }
 
 /* The picture cropper (AvatarCrop): the square takes the shape the picture is drawn in. */
@@ -43,5 +43,5 @@
 .crew-crop:active { cursor: grabbing; }
 .crew-crop:focus-visible { outline: 2px solid var(--color-accent); outline-offset: 2px; }
 .crew-crop > img { position: absolute; top: 0; left: 0; max-width: none; user-select: none; pointer-events: none; }
-.crew-look .crew-avatar-direction { width: 100%; height: 56px; min-height: 0; resize: none; font: inherit; font-size: 12px; line-height: 18px; }
+.crew-look .crew-avatar-direction { width: 100%; height: 56px; min-height: 0; resize: none; font: inherit; font-size: var(--text-meta); line-height: 18px; }
 .crew-avatar-direction-foot { display: flex; align-items: center; justify-content: space-between; gap: 8px; }

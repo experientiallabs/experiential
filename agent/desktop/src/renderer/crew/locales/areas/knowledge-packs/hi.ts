@@ -248,7 +248,7 @@ export const knowledgeHi: KnowledgePack = {
   "knowledge.memory.addedByBots": "आपके बॉट द्वारा जोड़ा गया",
   "knowledge.memory.from": "{name} से",
   "knowledge.memory.removeEntry": "हटाएँ: {text}",
-  "knowledge.memory.aboutEmpty": "अभी कुछ नहीं। जब आप किसी बॉट को कोई स्थायी पसंद बताते हैं, तो वह यहाँ आती है।",
+  "knowledge.memory.aboutEmpty": "अभी कुछ नहीं।",
   "knowledge.memory.lines": "लाइनें",
   "knowledge.memory.size": "आकार",
   "knowledge.memory.gauge": "{lines} / {maxLines} लाइनें · {chars} / {maxChars} अक्षर",

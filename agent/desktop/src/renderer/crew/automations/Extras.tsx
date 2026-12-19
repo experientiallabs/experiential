@@ -45,7 +45,7 @@ export function Attachments({ entry, disabled }: { entry: Pick<Entry, "id" | "at
   return <section aria-label={t("automations.script.attachments")} className="flex flex-col gap-1 text-xs">
     <div className="flex items-baseline gap-2"><h3 className="text-xs font-semibold text-muted">{t("automations.script.attachments")}</h3>
       <LinkButton disabled={disabled || files.length >= 10} onClick={() => run(() => api.addAttachments(entry.id))}>{t("automations.script.addFiles")}</LinkButton></div>
-    {files.length ? files.map((file) => <div key={file.name} className="flex items-center gap-2 rounded-[6px] px-1.5 py-1 hover:bg-hover">
+    {files.length ? files.map((file) => <div key={file.name} className="flex items-center gap-2 rounded-control px-1.5 py-1 hover:bg-hover">
       <Paperclip size={12} className="shrink-0 text-muted" aria-hidden="true" /><span className="min-w-0 flex-1 truncate" title={file.name}>{file.name}</span>
       <span className="text-muted">{bytesText(file.bytes)}</span>
       <IconButton size={24} disabled={disabled} label={t("automations.script.removeFile", { name: file.name })} icon={<X size={12} />} onClick={() => run(() => api.removeAttachment(entry.id, file.name))} />
@@ -69,7 +69,7 @@ export function ScriptSection({ entry, readOnly }: { entry: Entry; readOnly: boo
   return <section aria-label={t("automations.script.program")} className="flex flex-col gap-2 text-xs">
     <div className="flex items-baseline gap-2"><h3 className="font-semibold text-muted">{t("automations.script.program")}</h3>
       <span className="text-muted">{script.tools.length ? t("automations.script.uses", { tools: listText(script.tools) }) : t("automations.script.noTools")}</span></div>
-    <pre className="max-h-48 overflow-auto whitespace-pre-wrap break-all rounded-[6px] bg-surface-subtle p-2 font-mono text-meta">{script.source}</pre>
+    <pre className="max-h-48 overflow-auto whitespace-pre-wrap break-all rounded-control bg-surface-subtle p-2 font-mono text-meta">{script.source}</pre>
     {Object.keys(script.args).length > 0 && <p className="font-mono text-meta text-muted">{argsText(script.args).replace(/\n/g, " · ")}</p>}
     {needsApproval && <p className="text-warning">{t("automations.script.botWrote")}</p>}
     <div className="flex gap-2">

@@ -75,7 +75,7 @@ export function ExportDialog({ target: initial, close }: { target: ExportTarget;
     </section>}
     <p className="text-xs leading-5 text-muted">{t("sharing.export.never")}{removed ? ` ${t("sharing.export.willRemove", { count: removed })}` : ""}</p>
     {showText !== null && <pre className="share-preview" aria-label={t("sharing.crewFile")}>{showText}</pre>}
-    {done && <p role="status" className="text-xs text-ink-soft">{done.text}{done.templates && <> <button type="button" className="underline" onClick={() => openShare({ kind: "gallery" })}>{t("sharing.export.openTemplates")}</button></>}</p>}
+    {done && <p role="status" className="text-xs text-ink-soft">{done.text}{done.templates && <> <button type="button" className="ui-link" onClick={() => openShare({ kind: "gallery" })}>{t("sharing.export.openTemplates")}</button></>}</p>}
     <Problem text={problem} />
   </ShareDialog>;
 }

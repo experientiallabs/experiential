@@ -74,13 +74,13 @@ export function ChatComposer({
   const content = (
     <>
       {above}
-      <div className={clsx("border border-line-strong bg-surface focus-within:border-line-focus", compact ? "rounded-[16px]" : "rounded-[16px]")}>
+      <div className="rounded-surface border border-line-strong bg-surface focus-within:border-line-focus">
         {attachments}
         <textarea
           aria-label={ariaLabel}
           className={clsx(
-            "block w-full resize-none overflow-y-auto bg-transparent text-ink outline-0 placeholder:text-muted-2",
-            compact ? "min-h-[56px] px-4 pb-1 pt-3 text-[13.5px] leading-[1.5]" : "min-h-[76px] px-5 pb-1 pt-3.5 text-[15px] leading-[1.55]"
+            "composer-field block w-full resize-none overflow-y-auto bg-transparent text-ink placeholder:text-muted-2",
+            compact ? "min-h-[56px] px-3 pb-1 pt-3 text-body" : "min-h-[76px] px-4 pb-1 pt-3 text-chat"
           )}
           onChange={(event) => onChange(event.target.value)}
           onFocus={onFocus}
@@ -110,7 +110,7 @@ export function ChatComposer({
         />
         <div className={clsx("flex items-center gap-1", compact ? "px-2 pb-2 pt-0.5" : "px-2.5 pb-2.5 pt-1")}>
           {tools}
-          <div className="min-w-0 flex-1 break-words px-1.5 text-[12px] leading-4 text-muted" data-testid={statusTestId} role="status">
+          <div className="min-w-0 flex-1 break-words px-1.5 text-meta text-muted" data-testid={statusTestId} role="status">
             {status}
           </div>
           {running ? (

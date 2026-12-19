@@ -93,7 +93,7 @@ export function ReviewDialog({ token, from, view, close }: { token: string; from
       label={t("sharing.review.enableSkills", { count: skills })} description={t("sharing.review.enableLine")} />}
     {plan && <p className="text-xs leading-5 text-muted">
       {t("sharing.review.noAccess")}
-      {missing.length > 0 && <> {connectBefore}<button type="button" className="underline" onClick={() => openConnectorSettings()}>{t("sharing.review.settings")}</button>{connectAfter}</>}
+      {missing.length > 0 && <> {connectBefore}<button type="button" className="ui-link" onClick={() => openConnectorSettings()}>{t("sharing.review.settings")}</button>{connectAfter}</>}
       {plan.removedSecrets > 0 && ` ${t("sharing.review.removed", { count: plan.removedSecrets })}`}
     </p>}
     {!plan && !problem && <p className="text-xs text-muted">{t("sharing.reading")}</p>}

@@ -70,8 +70,9 @@ test("creates, imports, edits, launches and removes skills in their selected sco
     const positions = await tiles.getByRole("button", { name: /^Run / }).evaluateAll((buttons) => buttons.map((button) => {
       const { x, y } = button.getBoundingClientRect(); return { x, y };
     }));
-    expect(new Set(positions.map((box) => box.x)).size).toBeGreaterThan(1);
-    expect(new Set(positions.map((box) => box.y)).size).toBeGreaterThan(1);
+    // One plain row per skill: a single column, every row on its own line.
+    expect(new Set(positions.map((box) => box.x)).size).toBe(1);
+    expect(new Set(positions.map((box) => box.y)).size).toBe(positions.length);
     const manage = page.getByRole("button", { name: "Manage skills" });
     const manager = page.getByRole("dialog", { name: "Manage skills" });
     const editor = page.getByRole("dialog", { name: /^(Add skill|Edit skill)$/ });

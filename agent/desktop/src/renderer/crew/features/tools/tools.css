@@ -1,31 +1,31 @@
 /* Tools: a bot's tool groups, apps, limits and selection. One surface level; rows separated by hairlines. */
 .tools-tab { display: flex; flex-direction: column; gap: 20px; }
-.tools-lede { font-size: 12px; line-height: 1.5; color: var(--color-muted); }
+.tools-lede { font-size: var(--text-meta); line-height: 1.5; color: var(--color-muted); }
 .tools-list { display: flex; flex-direction: column; }
 .tools-list > * + * { border-top: 1px solid var(--color-line); }
 .tools-row { display: flex; align-items: center; gap: 12px; min-height: 44px; padding: 7px 0; min-width: 0; }
 .tools-row-copy { display: flex; min-width: 0; flex: 1; flex-direction: column; gap: 1px; }
-.tools-row-copy strong { font-size: 13px; font-weight: 500; }
-.tools-row-copy span { font-size: 12px; line-height: 1.5; color: var(--color-muted); }
-.tools-field { width: 100%; padding: 0 10px; height: 32px; border: 1px solid var(--color-line-strong); border-radius: 6px; background: var(--color-surface); color: var(--color-ink); font-size: 13px; }
+.tools-row-copy strong { font-size: var(--text-body); font-weight: 500; }
+.tools-row-copy span { font-size: var(--text-meta); line-height: 1.5; color: var(--color-muted); }
+.tools-field { width: 100%; padding: 0 10px; height: 32px; border: 1px solid var(--color-line-strong); border-radius: var(--radius-control); background: var(--color-surface); color: var(--color-ink); font-size: var(--text-body); }
 .tools-field:disabled { background: var(--color-surface-subtle); color: var(--color-muted); }
-textarea.tools-field { height: auto; min-height: 84px; padding: 8px 10px; resize: vertical; font: 12px/1.6 var(--font-mono); }
+textarea.tools-field { height: auto; min-height: 84px; padding: 8px 10px; resize: vertical; font: var(--text-meta)/1.6 var(--font-mono); }
 input.tools-number { width: 72px; flex: none; text-align: end; font-variant-numeric: tabular-nums; }
-.tools-note { border-radius: 6px; background: var(--color-surface-subtle); padding: 8px 10px; font-size: 12px; line-height: 1.5; color: var(--color-ink-soft); }
+.tools-note { border-radius: var(--radius-control); background: var(--color-surface-subtle); padding: 8px 10px; font-size: var(--text-meta); line-height: 1.5; color: var(--color-ink-soft); }
 .tools-note[data-tone="danger"] { color: var(--color-danger); }
-.tools-status { font-size: 12px; color: var(--color-muted); }
-.tools-summary { display: grid; grid-template-columns: max-content 1fr; gap: 4px 12px; font-size: 12px; line-height: 1.5; }
+.tools-status { font-size: var(--text-meta); color: var(--color-muted); }
+.tools-summary { display: grid; grid-template-columns: max-content 1fr; gap: 4px 12px; font-size: var(--text-meta); line-height: 1.5; }
 .tools-summary > div { display: contents; }
 .tools-summary dt { color: var(--color-muted); }
 .tools-summary dd { min-width: 0; color: var(--color-ink-soft); }
-.tools-disclosure > summary { display: flex; align-items: center; gap: 6px; min-height: 32px; cursor: pointer; font-size: 12px; font-weight: 500; color: var(--color-ink-soft); list-style: none; }
+.tools-disclosure > summary { display: flex; align-items: center; gap: 6px; min-height: 32px; cursor: pointer; font-size: var(--text-meta); font-weight: 500; color: var(--color-ink-soft); list-style: none; }
 .tools-disclosure > summary::-webkit-details-marker { display: none; }
 .tools-disclosure > summary svg { flex: none; color: var(--color-muted); transition: transform .12s; }
 .tools-disclosure[open] > summary svg { transform: rotate(90deg); }
-.tools-examples { display: flex; flex-direction: column; gap: 4px; font-size: 12px; line-height: 1.5; color: var(--color-muted); }
-.tools-examples code { font: 12px/1.5 var(--font-mono); color: var(--color-ink-soft); }
+.tools-examples { display: flex; flex-direction: column; gap: 4px; font-size: var(--text-meta); line-height: 1.5; color: var(--color-muted); }
+.tools-examples code { font: var(--text-meta)/1.5 var(--font-mono); color: var(--color-ink-soft); }
 .tools-app-tools { display: flex; flex-direction: column; padding: 0 0 8px; }
-.tools-app-tools label { display: flex; align-items: center; gap: 12px; min-width: 0; min-height: 32px; font-size: 13px; cursor: pointer; }
+.tools-app-tools label { display: flex; align-items: center; gap: 12px; min-width: 0; min-height: 32px; font-size: var(--text-body); cursor: pointer; }
 .tools-app-tools label span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 @media (prefers-reduced-motion: reduce) { .tools-disclosure > summary svg { transition: none; } }
 

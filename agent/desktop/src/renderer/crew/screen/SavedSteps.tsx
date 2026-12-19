@@ -16,7 +16,7 @@ export function SavedStepsList({ botId, names, manage = false, report }: { botId
   const load = () => void computerApi.steps(botId).then(setList, () => setList([]));
   useEffect(load, [botId]);
   useCrewFeatureEvent(COMPUTER, "steps", load);
-  if (!list?.length) return manage ? <p className="py-3 text-xs text-muted">{t("browser.screen.saved.empty")}</p> : null;
+  if (!list?.length) return null;
   async function run(entry: SavedSteps) {
     setRunning(entry.id); setResult("");
     try { setResult(await computerApi.replaySteps(entry.botId, entry.id)); } catch (error) { report((error as Error).message); } finally { setRunning(null); }

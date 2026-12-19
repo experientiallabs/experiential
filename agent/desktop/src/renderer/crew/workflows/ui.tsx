@@ -11,12 +11,12 @@ export interface Mark { kind: StepKind; app?: string }
 /** One square mark (6px corners): an app's logo, or the step kind's icon. */
 function OneMark({ mark, size }: { mark: Mark; size: number }) {
   if (mark.kind === "app" && mark.app) {
-    return <span className="grid shrink-0 place-items-center overflow-hidden rounded-[6px] bg-surface" style={{ width: size, height: size }}>
+    return <span className="grid shrink-0 place-items-center overflow-hidden rounded-control bg-surface" style={{ width: size, height: size }}>
       <ConnectorMark id={mark.app.toLowerCase()} name={mark.app} className="size-full!" />
     </span>;
   }
   const Icon = mark.kind === "app" ? Sparkles : KIND_ICONS[mark.kind];
-  return <span className="grid shrink-0 place-items-center rounded-[6px] text-muted" style={{ width: size, height: size }}><Icon size={Math.round(size * 0.55)} /></span>;
+  return <span className="grid shrink-0 place-items-center rounded-control text-muted" style={{ width: size, height: size }}><Icon size={Math.round(size * 0.55)} /></span>;
 }
 
 /** Up to four marks side by side: each app or step kind once, newest last. */
@@ -50,7 +50,7 @@ export function StateIcon({ state }: { state: RowState }) {
 /** A text-only action, for inline Undo, Show steps and the like. */
 export function LinkButton({ children, onClick, disabled, tone, label }: { children: ReactNode; onClick: () => void; disabled?: boolean; tone?: "danger"; label?: string }) {
   return <button type="button" aria-label={label} disabled={disabled} onClick={onClick}
-    className={`shrink-0 rounded-[6px] px-1.5 py-0.5 text-xs font-medium hover:bg-hover focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-accent disabled:opacity-50 ${tone === "danger" ? "text-danger" : "text-ink"}`}>{children}</button>;
+    className={`shrink-0 rounded-control px-1.5 py-0.5 text-xs font-medium hover:bg-hover focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-accent disabled:opacity-50 ${tone === "danger" ? "text-danger" : "text-ink"}`}>{children}</button>;
 }
 
 /** "Judgement": the bot redoes this step with its own judgement. */
