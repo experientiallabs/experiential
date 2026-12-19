@@ -147,6 +147,11 @@
 /* A feature's page drawn as a section (Voice, Tools, Memory, ...): its own headings read like the panel's. */
 .crew-settings-section-body h3 { margin-bottom: 4px; font-size: 12px; font-weight: 600; color: var(--color-muted); }
 .crew-settings-section-body > section { min-width: 0; }
-/* A feature's settings rows in the panel's narrow column: the control may take more of the row, and the voice chooser and its sample button fit beside the label. */
-.crew-settings-section-body .settings-row-control { max-width: 70%; }
-.crew-settings-section-body .crew-voice-trigger { width: 136px; }
+/* A feature's settings rows in the panel's narrow column: the control sits beside its label while both fit, and
+   drops under the label when they do not (a select never runs past the panel's edge); nothing is clipped. */
+.crew-settings-section-body .settings-row { flex-wrap: wrap; row-gap: 8px; }
+.crew-settings-section-body .settings-row-copy { flex: 1 1 96px; }
+.crew-settings-section-body .settings-row-control { flex: none; min-width: 0; max-width: 100%; }
+.crew-settings-section-body .settings-row-control .ui-select { min-width: 96px; max-width: 100%; }
+.crew-settings-section-body .crew-choice.ui-select { width: auto; }
+.crew-settings-section-body .crew-voice-trigger { width: 160px; }
