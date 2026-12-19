@@ -25,7 +25,9 @@ let service: { steer: ReturnType<typeof vi.fn>; stop: ReturnType<typeof vi.fn>; 
 let crew: { send: ReturnType<typeof vi.fn> } & Record<string, unknown>;
 /** The run scheduler's queue, as the fake roster send fills it. */
 let waiting: CrewQueueItem[];
-let runs: { list: () => CrewQueueItem[]; cancel: ReturnType<typeof vi.fn>; steer: ReturnType<typeof vi.fn>; resume: ReturnType<typeof vi.fn>; adopt: ReturnType<typeof vi.fn> };
+let runs: { list: () => CrewQueueItem[]; cancel: ReturnType<typeof vi.fn>; steer: ReturnType<typeof vi.fn>; resume: ReturnType<typeof vi.fn>; adopt: ReturnType<typeof vi.fn>; takeParts: (id: string) => string[] | undefined };
+/** The queued messages the next run joins, as the scheduler hands them over once. */
+let joined: string[] | undefined;
 let ctx: CrewFeatureContext;
 let call: (name: string, ...args: unknown[]) => Promise<unknown>;
 
@@ -124,7 +126,9 @@ beforeEach(async () => {
     steer: vi.fn(async (id: string) => { waiting = waiting.filter((item) => item.id !== id); }),
     resume: vi.fn(),
     adopt: vi.fn(async (items: CrewQueueItem[]) => { waiting.push(...items); return items.length; }),
+    takeParts: () => { const parts = joined; joined = undefined; return parts; },
   };
+  joined = undefined;
   const feature = conversationActions({
     service, crew, runs, root: join(root, "chat"), savePath: async () => null, openPaths: async () => [],
     openExternal: async () => {}, openSettings: () => {}, workingDirectory: async () => join(root, "ws"), saveCopyPath: async () => null,
@@ -218,6 +222,14 @@ describe("branches", () => {
     expect(record.meta.links).toEqual({ [one]: { parent: null }, [two]: { parent: one } });
     expect(record.meta.active).toBe(two);
     expect(record.session).toEqual({ [one]: { base: null, leaf: "a1" }, [two]: { base: "a1", leaf: "a2" } });
+  });
+
+  it("records the queued messages a run joined, so each shows as its own message", async () => {
+    joined = ["Also bump the version", "And tag the release"];
+    const run = await exchange("Also bump the version\n\nAnd tag the release");
+    expect((await meta()).links[run]).toEqual({ parent: null, parts: ["Also bump the version", "And tag the release"] });
+    const next = await exchange("one more");
+    expect((await meta()).links[next]).toEqual({ parent: run });
   });
 
   it("edits a message as a new branch from the recorded base, only when idle", async () => {

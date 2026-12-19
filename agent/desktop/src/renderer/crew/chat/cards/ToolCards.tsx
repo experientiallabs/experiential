@@ -5,6 +5,7 @@ import { connectorDirectory } from "../../../../connector-directory.js";
 import type { ToolView } from "../../../events.js";
 import { cardsApi, minutesLeft, pendingFor, usePendingCards } from "./pending.js";
 import { t, useT } from "../../locales/use-locale.js";
+import { Button, Card } from "../../../ui/index.js";
 
 /** Props every tool card gets from its renderer. `insert` puts text in the message box (Ask again). */
 export interface ToolCardProps { tool: ToolView; running: boolean; conversationId: string | null; botName: string; insert?(text: string): void }
@@ -64,7 +65,7 @@ export function SecretCard({ tool, running, conversationId, botName, insert }: T
   const label = str(tool.args.label) || t("chatui.secret.aKey");
   const where = https(tool.args.where_to_get);
   const settled = settledLine(tool, pending, running, t("chatui.secret.saved", { name: str(tool.args.name) }));
-  return <section className="crew-card" aria-label={t("chatui.secret.label")}>
+  return <Card aria-label={t("chatui.secret.label")}>
     <div className="crew-card-head"><KeyRound size={14} aria-hidden /><h2>{t("chatui.secret.needs", { name: botName, label })}</h2></div>
     {str(tool.args.why) && <p className="crew-card-body">{str(tool.args.why)}</p>}
     {settled ? <Settled line={settled} pending={pending} insert={insert} again={t("chatui.secret.again", { label: label.toLowerCase() })} /> : <>
@@ -72,18 +73,18 @@ export function SecretCard({ tool, running, conversationId, botName, insert }: T
         <label htmlFor={fieldId} className="sr-only">{label}</label>
         <input id={fieldId} type="password" autoComplete="off" spellCheck={false} value={value} disabled={busy}
           placeholder={t("chatui.secret.paste", { label: label.toLowerCase() })} onChange={(event) => setValue(event.target.value)} />
-        <button type="submit" className="button primary" disabled={busy || !value.trim()}>{t("chatui.secret.save")}</button>
+        <Button type="submit" size="sm" variant="primary" disabled={busy || !value.trim()}>{t("chatui.secret.save")}</Button>
       </form>
       <p className="crew-card-meta">{t("chatui.secret.note", { name: botName })}</p>
       <div className="crew-card-actions">
         {where && <button type="button" className="crew-card-link" onClick={() => void run(() => cardsApi.openCardLink(where))}>{t("chatui.secret.where")} <ExternalLink size={12} aria-hidden /></button>}
         <span className="flex-1" />
         {pending && <span className="crew-card-meta">{minutesLeft(pending.expiresAt)}</span>}
-        <button type="button" className="button" disabled={busy || !pending} onClick={() => pending && void run(() => cardsApi.declineCard(pending.id))}>{t("chatui.cards.notNow")}</button>
+        <Button size="sm" variant="ghost" disabled={busy || !pending} onClick={() => pending && void run(() => cardsApi.declineCard(pending.id))}>{t("chatui.cards.notNow")}</Button>
       </div>
     </>}
     {problem && <p role="alert" className="text-xs text-danger">{problem}</p>}
-  </section>;
+  </Card>;
 }
 
 /** The body of a sign-in request: Open, an optional note, Done and Cancel. Shared by the transcript card and the pinned slot. */
@@ -97,12 +98,12 @@ function SignInActions({ card, compact = false }: { card: PendingCard; compact?:
     {noting && !compact && <textarea className="crew-card-note" aria-label={t("chatui.signIn.noteLabel")} placeholder={t("chatui.signIn.notePlaceholder")} maxLength={2000}
       value={note} onChange={(event) => setNote(event.target.value)} />}
     <div className="crew-card-actions">
-      {url && <button type="button" className="button" disabled={busy} onClick={() => void run(() => cardsApi.openCardLink(url))}>{t("chatui.files.open")} <ExternalLink size={12} aria-hidden /></button>}
+      {url && <Button size="sm" variant="ghost" disabled={busy} onClick={() => void run(() => cardsApi.openCardLink(url))}>{t("chatui.files.open")} <ExternalLink size={12} aria-hidden /></Button>}
       {!compact && !noting && <button type="button" className="crew-card-link" onClick={() => setNoting(true)}>{t("chatui.signIn.addNote")}</button>}
       <span className="flex-1" />
       <span className="crew-card-meta">{minutesLeft(card.expiresAt)}</span>
-      <button type="button" className="button" disabled={busy} onClick={() => void run(() => cardsApi.declineCard(card.id))}>{t("common.cancel")}</button>
-      <button type="button" className="button primary" disabled={busy} onClick={() => void run(() => cardsApi.signedIn(card.id, note.trim() || undefined))}>{t("chatui.signIn.done")}</button>
+      <Button size="sm" variant="ghost" disabled={busy} onClick={() => void run(() => cardsApi.declineCard(card.id))}>{t("common.cancel")}</Button>
+      <Button size="sm" variant="primary" disabled={busy} onClick={() => void run(() => cardsApi.signedIn(card.id, note.trim() || undefined))}>{t("chatui.signIn.done")}</Button>
     </div>
     {problem && <p role="alert" className="text-xs text-danger">{problem}</p>}
   </>;
@@ -114,14 +115,14 @@ export function SignInCard({ tool, running, conversationId, botName, insert }: T
   const pending = pendingFor(usePendingCards(conversationId), tool.name, tool.args);
   const site = str(tool.args.site) || t("chatui.signIn.aSite");
   const settled = settledLine(tool, pending, running, t("chatui.signIn.signedIn", { site }));
-  return <section className="crew-card" aria-label={t("chatui.signIn.label")}>
+  return <Card aria-label={t("chatui.signIn.label")}>
     <div className="crew-card-head"><LogIn size={14} aria-hidden /><h2>{t("chatui.signIn.needed")}</h2></div>
     <p className="crew-card-body">{t("chatui.signIn.needs", { name: botName, site })}{str(tool.args.why) ? ` ${str(tool.args.why)}` : ""}</p>
     {settled ? <Settled line={settled} pending={pending} insert={insert} again={t("chatui.signIn.again", { site })} /> : pending && <>
       <p className="crew-card-meta">{t("chatui.signIn.how")}</p>
       <SignInActions card={pending} />
     </>}
-  </section>;
+  </Card>;
 }
 
 /** Waiting sign-in requests of a conversation, pinned above the transcript. Renders nothing when none wait. */
@@ -130,10 +131,10 @@ export function PendingCards({ conversationId, botName }: { conversationId: stri
   const cards = usePendingCards(conversationId).filter((card) => card.tool === "request_sign_in" && !card.endedAt);
   if (!cards.length) return null;
   return <div className="crew-card-pinned" role="region" aria-label={t("chatui.signIn.waiting")}>
-    {cards.map((card) => <section key={card.id} className="crew-card" aria-label={t("chatui.signIn.to", { site: str(card.args.site) })}>
+    {cards.map((card) => <Card key={card.id} aria-label={t("chatui.signIn.to", { site: str(card.args.site) })}>
       <div className="crew-card-head"><LogIn size={14} aria-hidden /><h2>{t("chatui.signIn.needsShort", { name: botName, site: str(card.args.site) || t("chatui.signIn.aSite") })}</h2></div>
       <SignInActions card={card} compact />
-    </section>)}
+    </Card>)}
   </div>;
 }
 
@@ -150,27 +151,27 @@ export function ConnectorCard({ tool, botName, dismissed, dismiss }: ToolCardPro
   const { busy, problem, run } = useAction();
   if (dismissed || tool.error) return null;
   const app = connectorLabel(str(tool.args.connector));
-  return <section className="crew-card" aria-label={t("chatui.connector.label", { app })}>
+  return <Card aria-label={t("chatui.connector.label", { app })}>
     <div className="crew-card-head"><Plug size={14} aria-hidden /><h2>{t("chatui.connector.title", { app, name: botName })}</h2></div>
     {str(tool.args.why) && <p className="crew-card-body">{str(tool.args.why)}</p>}
     <div className="crew-card-actions">
       <span className="flex-1" />
-      <button type="button" className="button" onClick={dismiss}>{t("chatui.cards.notNow")}</button>
-      <button type="button" className="button primary" disabled={busy} onClick={() => void run(() => cardsApi.openConnectors())}>{t("chatui.connector.connect")}</button>
+      <Button size="sm" variant="ghost" onClick={dismiss}>{t("chatui.cards.notNow")}</Button>
+      <Button size="sm" variant="primary" disabled={busy} onClick={() => void run(() => cardsApi.openConnectors())}>{t("chatui.connector.connect")}</Button>
     </div>
     {problem && <p role="alert" className="text-xs text-danger">{problem}</p>}
-  </section>;
+  </Card>;
 }
 
 /** A short notice from the bot, dismissable. */
 export function NoticeCard({ title, body, dismissed, dismiss }: { title: string; body: string; dismissed: boolean; dismiss(): void }) {
   const t = useT();
   if (dismissed) return null;
-  return <section className="crew-card" aria-label={t("chatui.notice.label")}>
+  return <Card aria-label={t("chatui.notice.label")}>
     <div className="crew-card-head"><h2>{title}</h2>
       <button type="button" className="icon-button ms-auto" aria-label={t("chatui.question.dismiss")} title={t("chatui.question.dismiss")} onClick={dismiss}><X size={14} /></button></div>
     <p className="crew-card-body">{body}</p>
-  </section>;
+  </Card>;
 }
 
 /** A bot changed its own setup (a skill, its profile, its model): what changed, with Undo when the change can be undone. */
@@ -183,13 +184,13 @@ export function AppliedChangeCard({ botName, summary, details, undo, undone: was
   const { busy, problem, run } = useAction();
   const [undone, setUndone] = useState(wasUndone);
   useEffect(() => { if (wasUndone) setUndone(true); }, [wasUndone]);
-  return <section className="crew-card" aria-label={t("chatui.change.label")}>
+  return <Card aria-label={t("chatui.change.label")}>
     <p className="crew-card-body">{botName} {summary}</p>
     {details && <details className="crew-card-details"><summary>{t("chatui.handoff.details")}</summary><pre className="crew-card-args">{details}</pre></details>}
     {undone ? <p className="crew-card-result">{t("chatui.change.undone")}</p> : undo && <div className="crew-card-actions"><span className="flex-1" />
-      <button type="button" className="button" disabled={busy} onClick={() => void run(async () => { await undo(); setUndone(true); })}>{t("chatui.putback.undo")}</button></div>}
+      <Button size="sm" variant="ghost" disabled={busy} onClick={() => void run(async () => { await undo(); setUndone(true); })}>{t("chatui.putback.undo")}</Button></div>}
     {problem && <p role="alert" className="text-xs text-danger">{problem}</p>}
-  </section>;
+  </Card>;
 }
 
 /** Locale keys of the profile fields a change names. */

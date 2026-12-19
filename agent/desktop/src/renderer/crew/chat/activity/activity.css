@@ -1,6 +1,6 @@
 /* A bot turn's work: plan, steps, hand-offs, progress messages and the presence line. */
 .crew-turn-activity { display: flex; flex-direction: column; gap: 8px; margin: 4px 0 8px; }
-.crew-act-card { border-radius: var(--radius-surface); background: var(--color-surface-subtle); padding: 8px 12px; font-size: var(--text-body); }
+.crew-turn-activity > .ui-card { margin: 0; }
 .crew-act-head { display: flex; align-items: center; gap: 8px; min-width: 0; font-size: var(--text-meta); color: var(--color-muted); }
 .crew-act-head strong { font-weight: 500; color: var(--color-ink); }
 details.crew-act-card > summary { cursor: pointer; list-style: none; border-radius: var(--radius-control); }
@@ -62,7 +62,7 @@ details[open] > summary > .crew-step-chevron { rotate: var(--disclosure-turn); }
 .crew-presence-phrase { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; animation: crew-presence-in 240ms cubic-bezier(.22,1,.36,1); }
 .crew-presence-chevron { flex: none; color: var(--color-muted); transition: rotate 160ms cubic-bezier(.22,1,.36,1); }
 .crew-presence-toggle[aria-expanded="true"] .crew-presence-chevron { rotate: 180deg; }
-.crew-now { margin-inline-start: 44px; }
+.crew-now { margin-block: 0; margin-inline-start: 44px; }
 .crew-now-empty { margin-top: 4px; font-size: var(--text-body); color: var(--color-muted); }
 .crew-now-output { margin-top: 8px; }
 @keyframes crew-presence-in { from { opacity: 0; translate: 0 2px; } }

@@ -8,6 +8,7 @@ import { problemText, voiceApi } from "./api.js";
 import { callActive } from "./call-store.js";
 import { mark } from "./probe.js";
 import { requestChat } from "../../chat/commands-bus.js";
+import { openSettings } from "../../../components/SettingsDialog.js";
 import { microphoneProblem, Recorder } from "./recorder.js";
 import { t, useT } from "../../locales/use-locale.js";
 
@@ -26,13 +27,18 @@ class Dictation {
   private session = 0;
   private listeners = new Set<() => void>();
   private insert: ((text: string) => void) | null = null;
-  private report: ((problem: string) => void) | null = null;
+  private report: ((problem: string, remedy?: "voice-settings") => void) | null = null;
   subscribe = (listener: () => void) => { this.listeners.add(listener); return () => this.listeners.delete(listener); };
   snapshot = () => `${this.state}:${Math.round(this.level * 10)}`;
   private set(state: DictationState) { this.state = state; for (const listener of this.listeners) listener(); }
 
   // A dictation problem is one calm toast, never the window's error strip that pushes the chat down.
-  bind(view: CrewView) { this.insert = view.insert; this.report = (problem) => requestChat({ type: "toast", text: problem, key: "voice-dictation" }); }
+  // A failed transcription names its remedy: the speech recognition model is chosen in Voice settings.
+  bind(view: CrewView) {
+    this.insert = view.insert;
+    this.report = (problem, remedy) => requestChat({ type: "toast", text: problem, key: "voice-dictation",
+      ...(remedy ? { action: { label: t("voice.dictation.openSettings"), run: () => openSettings("crew-voice") } } : {}) });
+  }
 
   async start(): Promise<void> {
     if (this.state !== "idle" || callActive()) return;
@@ -68,7 +74,8 @@ class Dictation {
       mark("dictation-text", text);
       if (session === this.session && text) this.insert?.(text);
     } catch (error) {
-      if (session === this.session) this.report?.(t("voice.dictation.stopped", { problem: problemText(error) }));
+      // The toast carries the Open Voice settings button, so the server's own pointer to Settings is dropped.
+      if (session === this.session) this.report?.(t("voice.dictation.stopped", { problem: problemText(error).replace(/\s*Check Settings > Voice\.$/, "") }), "voice-settings");
     } finally {
       if (session === this.session) this.set("idle");
     }

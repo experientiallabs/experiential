@@ -1,6 +1,4 @@
 /* Cards bots raise in the transcript and the file panel beside the chat. Imported by crew.css. */
-.crew-card { display: flex; flex-direction: column; gap: 8px; margin: 8px 0; padding: 12px 16px; border: 1px solid var(--color-line-strong); border-radius: var(--radius-surface); background: var(--color-surface); font-size: var(--text-body); }
-.crew-card-settled { background: var(--color-surface-subtle); border-color: var(--color-line); }
 .crew-card-head { display: flex; align-items: center; gap: 8px; color: var(--color-ink); }
 .crew-card-head h2 { font-size: var(--text-body); font-weight: 600; min-width: 0; }
 .crew-card-body { color: var(--color-ink-soft); white-space: pre-wrap; overflow-wrap: anywhere; }
@@ -8,7 +6,7 @@
 .crew-card-result { display: flex; align-items: center; gap: 4px; font-size: var(--text-meta); color: var(--color-muted); }
 .crew-card-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
 .crew-card-link { display: inline-flex; align-items: center; gap: 4px; border-radius: var(--radius-control); padding: 4px; font-size: var(--text-meta); color: var(--color-muted); }
-.crew-card-link:hover, .crew-card-link:focus-visible { color: var(--color-ink); background: var(--color-hover); }
+.crew-card-link:hover, .crew-card-link:focus-visible { color: var(--color-ink); background: var(--color-hover-strong); }
 .crew-card-link svg { transition: transform 200ms cubic-bezier(.22,1,.36,1); }
 .crew-card-command, .crew-card-args { margin: 0; padding: 8px 12px; border-radius: var(--radius-control); background: var(--color-surface-subtle); font-family: var(--font-mono); font-size: var(--text-meta); white-space: pre-wrap; overflow-wrap: anywhere; max-height: 240px; overflow: auto; }
 .crew-card-swarm ol { display: flex; flex-direction: column; gap: 4px; margin-top: 4px; padding: 0; list-style: none; }
@@ -19,7 +17,7 @@
 .crew-card-fold { display: -webkit-box; -webkit-line-clamp: 4; -webkit-box-orient: vertical; overflow: hidden; }
 .crew-card-options { display: flex; flex-direction: column; gap: 4px; }
 .crew-card-option { display: flex; align-items: center; gap: 8px; width: 100%; min-height: 32px; padding: 4px 8px; border-radius: var(--radius-control); text-align: start; font-size: var(--text-ui); color: var(--color-ink); }
-.crew-card-option:hover:not(:disabled), .crew-card-option:focus-visible { background: var(--color-hover); }
+.crew-card-option:hover:not(:disabled), .crew-card-option:focus-visible { background: var(--color-hover-strong); }
 .crew-card-option:disabled { opacity: .5; }
 /* A choice's number: muted text in one fixed column, so every row (and "Something else") lines up. */
 .crew-card-key { flex: none; width: 16px; font-size: var(--text-meta); color: var(--color-muted); font-variant-numeric: tabular-nums; text-align: center; }
@@ -32,7 +30,7 @@
 .crew-card-details summary { cursor: pointer; font-size: var(--text-meta); color: var(--color-muted); }
 .crew-card-resolved { display: flex; align-items: center; gap: 8px; margin: 4px 0; font-size: var(--text-meta); color: var(--color-muted); }
 .crew-card-pinned { display: flex; flex-direction: column; gap: 4px; padding: 8px 16px 0; }
-.crew-card-pinned .crew-card { margin: 0; }
+.crew-card-pinned .ui-card { margin: 0; }
 
 .crew-turn-files ul { display: flex; flex-direction: column; }
 .crew-turn-file { position: relative; display: flex; align-items: center; gap: 8px; min-height: 32px; border-bottom: 1px solid var(--color-line); }
@@ -40,7 +38,7 @@
 .crew-turn-file-name { min-width: 0; flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; text-align: start; font-size: var(--text-body); color: var(--color-ink); border-radius: var(--radius-control); }
 .crew-turn-file-name:hover { text-decoration: underline; }
 /* "New · 47 B" sits at the row's end; Open and Show cover it on hover instead of holding empty space beside it. */
-.crew-turn-file-actions { position: absolute; inset-inline-end: 0; inset-block: 0; display: flex; align-items: center; gap: 4px; padding-inline-start: 8px; background: var(--color-surface); opacity: 0; pointer-events: none; transition: opacity 160ms cubic-bezier(.22,1,.36,1); }
+.crew-turn-file-actions { position: absolute; inset-inline-end: 0; inset-block: 0; display: flex; align-items: center; gap: 4px; padding-inline-start: 8px; background: var(--color-surface-subtle); opacity: 0; pointer-events: none; transition: opacity 160ms cubic-bezier(.22,1,.36,1); }
 .crew-turn-file:hover .crew-turn-file-actions, .crew-turn-file:focus-within .crew-turn-file-actions { pointer-events: auto; }
 .crew-turn-file:hover .crew-turn-file-actions, .crew-turn-file:focus-within .crew-turn-file-actions { opacity: 1; }
 
@@ -67,12 +65,12 @@
 
 .crew-approval-chip[data-level="full"] { color: var(--color-danger); }
 .crew-approval-panel { display: flex; flex-direction: column; gap: 8px; font-size: var(--text-body); }
-.crew-approval-popover { padding: 12px; }
 .crew-approval-option { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; padding: 8px; border-radius: var(--radius-control); text-align: start; }
 .crew-approval-option:hover:not(:disabled), .crew-approval-option:focus-visible { background: var(--color-hover); }
 .crew-approval-option[aria-checked="true"] { background: var(--color-selected); }
 .crew-approval-option[aria-checked="true"] > span:first-child { font-weight: 500; }
 .crew-approval-allow { display: flex; flex-direction: column; gap: 4px; padding-top: 8px; border-top: 1px solid var(--color-line); }
+.crew-approval-allow:not([data-labelled]) { padding-top: 0; border-top: 0; }
 .crew-approval-allow ul { display: flex; flex-direction: column; margin: 0; padding: 0; list-style: none; }
 .crew-approval-allow li { display: flex; align-items: center; gap: 8px; min-height: 28px; }
 .crew-approval-allow code { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-family: var(--font-mono); font-size: var(--text-meta); color: var(--color-ink); }

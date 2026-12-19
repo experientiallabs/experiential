@@ -12,7 +12,7 @@ import { crewFeature } from "../../view.js";
 import { DataChart } from "./DataChart.js";
 import { DataTable } from "./DataTable.js";
 import { t, useT } from "../../locales/use-locale.js";
-import { Button, EmptyState } from "../../../ui/index.js";
+import { Button, Card, EmptyState } from "../../../ui/index.js";
 import { ChevronLeft } from "lucide-react";
 
 const api = crewFeature<DataApi>("data");
@@ -29,13 +29,13 @@ export function DataShowCard({ tool, view }: { tool: ToolView; view: CrewView })
     void api.view(view.conversationId, id).then((next) => { if (live) setShown(next); }, () => {});
     return () => { live = false; };
   }, [tool.done, tool.error, id, view.conversationId]);
-  if (tool.error) return <section className="data-card" aria-label={t("sharing.data.tab")}><p className="data-meta">{t("sharing.data.failed", { problem: tool.output })}</p></section>;
-  if (!tool.done) return <section className="data-card" aria-label={t("sharing.data.tab")}><p className="data-meta">{t("sharing.data.running")}</p></section>;
+  if (tool.error) return <Card className="data-card" aria-label={t("sharing.data.tab")}><p className="data-meta">{t("sharing.data.failed", { problem: tool.output })}</p></Card>;
+  if (!tool.done) return <Card className="data-card" aria-label={t("sharing.data.tab")}><p className="data-meta">{t("sharing.data.running")}</p></Card>;
   if (!shown) return null;
-  return <section className="data-card" aria-label={shown.title}>
+  return <Card className="data-card" aria-label={shown.title}>
     <header><strong>{shown.title}</strong><span className="data-meta">{shown.kind === "chart" ? t("sharing.data.points", { count: shown.rows.length }) : t(shown.truncated ? "sharing.data.rowsMore" : "sharing.data.rows", { count: shown.rows.length })}</span></header>
     {shown.kind === "chart" && shown.chart ? <DataChart chart={shown.chart} rows={shown.rows} title={shown.title} /> : <DataTable columns={shown.columns} rows={shown.rows} label={shown.title} />}
-  </section>;
+  </Card>;
 }
 
 /** A table's kind in words: table, view or result. */

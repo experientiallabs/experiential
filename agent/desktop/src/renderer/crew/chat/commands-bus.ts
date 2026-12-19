@@ -8,7 +8,7 @@ import { useEffect, useRef, useSyncExternalStore } from "react";
  */
 export type ChatRequest = ({ type: "find" | "close-find" | "start-fresh" | "compact" | "focus" }
   | { type: "reveal"; key: string }
-  | { type: "toast"; text: string; undo?: () => void; key?: string }
+  | { type: "toast"; text: string; undo?: () => void; key?: string; /** The remedy, as the toast's one button (Open Voice settings). */ action?: { label: string; run(): void } }
   | { type: "dismiss-toast"; key: string }) & { conversationId?: string };
 type Listener = (request: ChatRequest) => void;
 const listeners = new Set<Listener>();

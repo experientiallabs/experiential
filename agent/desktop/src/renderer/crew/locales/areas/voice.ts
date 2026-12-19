@@ -108,6 +108,7 @@ export const voiceEn = {
 
   // Dictation and the microphone.
   "voice.dictation.stopped": "Dictation stopped: {problem}",
+  "voice.dictation.openSettings": "Open Voice settings",
   "voice.dictation.stop": "Stop dictation",
   "voice.dictation.transcribing": "Transcribing",
   "voice.dictation.start": "Start dictation",

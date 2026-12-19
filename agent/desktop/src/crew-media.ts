@@ -319,3 +319,25 @@ export interface VoiceApi {
   calls(conversationId: string): Promise<CallRecord[]>;
   recordCall(record: CallRecord): Promise<void>;
 }
+
+/** The one field a widget page posts to the window: its content height in CSS pixels, so the card fits it. */
+export const WIDGET_HEIGHT_FIELD = "expCodeWidgetHeight";
+/** A widget card is never shorter than one line nor taller than this; a taller page scrolls inside its frame. */
+export const WIDGET_MIN_HEIGHT = 40;
+export const WIDGET_MAX_HEIGHT = 480;
+
+/**
+ * The height a widget's frame asked for, or null to ignore the message. Accepts only a message from the
+ * card's own frame (`source` is exactly that frame's window) whose data is a plain object with the one
+ * numeric field and nothing else; the height is rounded up and clamped. Everything else is dropped.
+ */
+export function widgetHeight(message: { source: unknown; data: unknown }, frame: unknown): number | null {
+  if (frame == null || message.source !== frame) return null;
+  const data = message.data;
+  if (typeof data !== "object" || data === null || Array.isArray(data) || Object.getPrototypeOf(data) !== Object.prototype) return null;
+  const keys = Object.keys(data);
+  if (keys.length !== 1 || keys[0] !== WIDGET_HEIGHT_FIELD) return null;
+  const value = (data as Record<string, unknown>)[WIDGET_HEIGHT_FIELD];
+  if (typeof value !== "number" || !Number.isFinite(value)) return null;
+  return Math.min(WIDGET_MAX_HEIGHT, Math.max(WIDGET_MIN_HEIGHT, Math.ceil(value)));
+}

@@ -8,6 +8,7 @@ import { useCrewFeatureEvent } from "../../view.js";
 import { useSkillDialogs } from "./useSkillDialogs.js";
 import { switchLabel } from "./FinderCanvas.js";
 import { useT } from "../../locales/use-locale.js";
+import { SkillName, titleOf } from "./SkillName.js";
 
 export function SkillSwitch({ on, label, disabled, toggle }: { on: boolean; label: string; disabled?: boolean; toggle: (on: boolean) => void }) {
   return <Switch checked={on} disabled={disabled} label={label} onClick={(event) => event.stopPropagation()} onChange={(event) => toggle(event.target.checked)} />;
@@ -53,13 +54,13 @@ export function SkillsTab({ chat, name }: { chat: CrewChat; name: string }) {
     const tag = !item.reviewed ? t("knowledge.skills.needsReview") : item.origin !== section && item.origin !== "imported" ? origin.label : null;
     const meta = [item.plugin && t("knowledge.skills.tab.plugin", { name: item.plugin }), item.usage?.count ? usageLine(item.usage) : null].filter(Boolean).join(" · ");
     return <div key={item.key} className="skills-row" data-off={item.on ? undefined : ""} onContextMenu={(event) => openMenu(event, item)}>
-      <button type="button" className="skills-row-main" onClick={() => void dialogs.view(item, !item.on && !item.reviewed)} aria-label={t("knowledge.skills.tab.viewSkill", { name: item.name })}>
-        <span className="skills-row-title"><strong>{item.name}</strong>{tag && <span title={origin.hint}>{tag}</span>}</span>
+      <button type="button" className="skills-row-main" onClick={() => void dialogs.view(item, !item.on && !item.reviewed)} aria-label={t("knowledge.skills.tab.viewSkill", { name: titleOf(item) })}>
+        <span className="skills-row-title"><SkillName item={item} withId={false} />{tag && <span title={origin.hint}>{tag}</span>}</span>
         <span className="skills-row-description">{item.description}</span>
         {meta && <span className="skills-row-meta">{meta}</span>}
       </button>
-      <button type="button" className="icon-button skills-row-more" aria-label={t("knowledge.actions", { name: item.name })} aria-haspopup="menu" onClick={(event) => openMenu(event, item)}><MoreHorizontal size={14} /></button>
-      <SkillSwitch on={item.on} label={switchLabel(item.on, item.name, false)} toggle={(on) => toggle(item, on)} />
+      <button type="button" className="icon-button skills-row-more" aria-label={t("knowledge.actions", { name: titleOf(item) })} aria-haspopup="menu" onClick={(event) => openMenu(event, item)}><MoreHorizontal size={14} /></button>
+      <SkillSwitch on={item.on} label={switchLabel(item.on, titleOf(item), false)} toggle={(on) => toggle(item, on)} />
     </div>;
   };
 
@@ -82,12 +83,12 @@ export function SkillsTab({ chat, name }: { chat: CrewChat; name: string }) {
       <h3>{t("knowledge.skills.canvas.fromLibrary")}</h3>
       {data.library.length ? data.library.map((item) => row(item, "library")) : <p className="skills-empty">{t("knowledge.skills.tab.libraryEmpty")}</p>}
       {data.available.length > 0 && <button type="button" className="skills-link mt-1" aria-haspopup="menu" onClick={(event) => setMenu({ anchor: event.currentTarget.getBoundingClientRect(), label: t("knowledge.skills.tab.addFromLibraryLabel"),
-        actions: data.available.map((entry) => ({ id: entry.name, label: entry.name, run: () => act(skillsApi.assign(location, entry.name, true)) })) })}>{t("knowledge.skills.tab.addFromLibrary", { count: data.available.length })}</button>}
+        actions: data.available.map((entry) => ({ id: entry.name, label: titleOf({ name: entry.name, origin: "library" }), run: () => act(skillsApi.assign(location, entry.name, true)) })) })}>{t("knowledge.skills.tab.addFromLibrary", { count: data.available.length })}</button>}
     </section>
     <section aria-label={t("knowledge.skills.tab.builtinLabel")}>
       <h3><button type="button" className="skills-disclosure" aria-expanded={showBuiltin} onClick={() => setShowBuiltin(!showBuiltin)}><ChevronRight size={12} aria-hidden="true" />{t("knowledge.skills.tab.builtin", { count: data.builtin.length })}</button></h3>
       {showBuiltin && data.builtin.map((item) => <button key={item.key} type="button" className="skills-row skills-row-main" onClick={() => void dialogs.view(item)}>
-        <span className="skills-row-title"><strong>{item.name}</strong></span><span className="skills-row-description">{item.description}</span>
+        <span className="skills-row-title"><SkillName item={item} withId={false} /></span><span className="skills-row-description">{item.description}</span>
       </button>)}
     </section>
     {menu && <Menu label={menu.label} anchor={menu.anchor} entries={menuEntries(menu.actions)} close={() => setMenu(null)} />}

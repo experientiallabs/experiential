@@ -72,7 +72,7 @@
 .meetings-side-more:hover { color: var(--color-ink); }
 
 /* Chat cards. */
-.meetings-card { margin: 8px 0; padding: 12px 16px; border-radius: var(--radius-surface); background: var(--color-surface-subtle); font-size: var(--text-body); line-height: 1.55; }
+.meetings-card { gap: 0; line-height: 1.55; }
 .meetings-card :is(p, li, strong, span, h4) { font-size: inherit; }
 .meetings-card .meetings-meta, .meetings-card-part h4, .meetings-card-excerpt { font-size: var(--text-meta); }
 .meetings-card > header { display: flex; align-items: flex-start; gap: 12px; }
@@ -87,7 +87,6 @@
 .meetings-card-part li strong { margin-inline-end: 6px; font-weight: 600; }
 .meetings-card-excerpt { margin-top: 12px; padding-top: 8px; border-top: 1px solid var(--color-line); font-size: var(--text-meta); color: var(--color-muted); display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
 
-.meetings-card[data-compact] { padding-block: 8px; padding-inline: 16px 12px; }
 
 /* The channel plan tab. */
 .meetings-plan { display: flex; flex-direction: column; gap: 12px; font-size: var(--text-body); }

@@ -3,7 +3,7 @@ import type { ConnectCardData } from "../../../../main/crew-features/connect.js"
 import { ConnectorMark, useConnectors } from "../../../components/Connectors.js";
 import { openSettings } from "../../../components/SettingsDialog.js";
 import { messageRenderers, toolRenderer } from "../../slots/messages.js";
-import { Button } from "../../../ui/index.js";
+import { Button, Card } from "../../../ui/index.js";
 import type { CrewView } from "../../slots/types.js";
 import { t, useT } from "../../locales/use-locale.js";
 
@@ -41,7 +41,7 @@ function ConnectCard({ data, view }: { data: ConnectCardData; view: CrewView }) 
   const step = continued ? t("sharing.connect.continued") : granted ? t("sharing.connect.ready") : connected ? t("sharing.connect.needsAccessShort", { bot: data.botName }) : pending ? t("sharing.connect.browser") : t("sharing.connect.notConnected");
   // The related apps sit inside the sentence wherever the language puts them.
   const [alsoBefore, alsoAfter = ""] = t("sharing.connect.also").split("{names}");
-  return <section className="crew-handoff share-card-chat" aria-label={t("sharing.connect.named", { name: data.connector.name })}>
+  return <Card className="crew-handoff share-card-chat" aria-label={t("sharing.connect.named", { name: data.connector.name })}>
     <div className="flex items-center gap-3">
       <ConnectorMark id={data.connector.id} name={data.connector.name} />
       <span className="min-w-0 flex-1">
@@ -52,16 +52,16 @@ function ConnectCard({ data, view }: { data: ConnectCardData; view: CrewView }) 
     {data.reason && <p className="text-[13px] leading-6 text-ink-soft">{data.reason}</p>}
     {!continued && <div className="flex flex-wrap gap-2">
       {!connected && (row ? <Button size="sm" variant="primary" disabled={busy || pending} onClick={() => void act(() => window.desktop.connect(data.connector.id))}>{pending ? t("sharing.connect.waiting") : t("sharing.connect.named", { name: data.connector.name })}</Button>
-        : <Button size="sm" onClick={() => openSettings("connectors")}>{t("sharing.connect.open")}</Button>)}
+        : <Button size="sm" variant="ghost" onClick={() => openSettings("connectors")}>{t("sharing.connect.open")}</Button>)}
       {connected && !granted && <Button size="sm" variant="primary" disabled={busy || !bot} onClick={() => void grant()}>{t("sharing.connect.grant", { name: data.botName })}</Button>}
       {granted && <Button size="sm" variant="primary" disabled={busy} onClick={() => void resume()}>{t("common.continue")}</Button>}
     </div>}
     {data.related.length > 0 && !granted && <p className="text-xs text-muted">{alsoBefore}{data.related.map((entry, index) => <span key={entry.id}>{index ? ", " : ""}<button className="ui-link" title={entry.description} onClick={() => openSettings("connectors")}>{entry.name}</button></span>)}{alsoAfter}</p>}
     {problem && <p role="alert" className="text-xs text-danger">{problem}</p>}
-  </section>;
+  </Card>;
 }
 
 messageRenderers.register(toolRenderer({ id: "connect-card", tool: "request_connector", render: ({ tool, view }) => {
   const data = tool.done && !tool.error ? parse(tool.output) : null;
-  return data ? <ConnectCard data={data} view={view} /> : <section className="crew-handoff"><p className="text-xs text-muted">{tool.done ? tool.output.split("\n")[0] : t("sharing.connect.looking")}</p></section>;
+  return data ? <ConnectCard data={data} view={view} /> : <Card className="crew-handoff"><p className="text-xs text-muted">{tool.done ? tool.output.split("\n")[0] : t("sharing.connect.looking")}</p></Card>;
 } }));

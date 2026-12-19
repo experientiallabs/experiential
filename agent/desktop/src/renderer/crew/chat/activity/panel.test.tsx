@@ -61,7 +61,7 @@ describe("put back", () => {
     expect(resultLine({ restored: ["a"], deleted: [], skipped: [{ path: "big.bin", reason: "x" }] }, true)).toBe("Files brought back. Left as they are: big.bin.");
   });
   it("renders nothing before the host answers", () => {
-    expect(renderToStaticMarkup(<PutBack chat={{ kind: "bot", id: "b" }} conversationId="c" turn={first} working={false} />)).toBe("");
+    expect(renderToStaticMarkup(<PutBack chat={{ kind: "bot", id: "b" }} conversationId="c" turn={first} working={false} pinned />)).toBe("");
   });
 });
 

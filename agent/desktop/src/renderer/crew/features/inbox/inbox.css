@@ -1,4 +1,4 @@
-/* Crew's inbox feature: notifications in the Inbox panel, unread pulses and dividers, the guided tour and Help. */
+/* Crew's inbox feature: notifications in the Inbox panel, unread pulses, the guided tour and Help. */
 
 /* A notice from the app itself (no bot or channel) and the day headings of the notifications. */
 .inbox-app-avatar { display: grid; place-items: center; flex: none; width: 32px; height: 32px; border-radius: 50%; background: var(--color-surface-subtle); color: var(--color-muted); }
@@ -7,11 +7,6 @@
 /* A sidebar row's unread dot pulses twice when a reply lands, then stays. */
 .crew-unread:not([data-inbox-settled]) { animation: inbox-unread-pulse 600ms ease-in-out 2; }
 @keyframes inbox-unread-pulse { 50% { transform: scale(1.75); opacity: .55; } }
-
-/* "New" above the first unseen reply: drawn inside the reply, placed above it across the thread. */
-.crew-message:has(.inbox-divider) { position: relative; margin-top: 44px; }
-.inbox-divider { position: absolute; inset-inline: 0; top: -32px; display: flex; align-items: center; gap: 12px; font-size: var(--text-meta); font-weight: 600; color: var(--color-accent); }
-.inbox-divider::before, .inbox-divider::after { content: ""; flex: 1; height: 1px; background: color-mix(in srgb, var(--color-accent) 45%, transparent); }
 
 /* The guided tour: one scrim with a hole over the element, and a callout beside it. */
 .inbox-tour { position: fixed; inset: 0; width: 100vw; height: 100vh; max-width: none; max-height: none; margin: 0; padding: 0; border: 0; background: transparent; overflow: hidden; outline: none; }

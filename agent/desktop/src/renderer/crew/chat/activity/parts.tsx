@@ -10,6 +10,7 @@ import type { HandoffUsage } from "./handoffs.js";
 import { PLAN_STATE_WORDS, PLAN_STEP_WORDS, type PlanStepState, type PlanView } from "./plan.js";
 import { formatElapsed, outputTail, STATUS_WORDS, type Step, type StepStatus } from "./steps.js";
 import { useT } from "../../locales/use-locale.js";
+import { Card } from "../../../ui/index.js";
 
 const PLAN_PREVIEW = 5;
 const STEP_PREVIEW = 6;
@@ -29,7 +30,7 @@ export function PlanCard({ plan, name }: { plan: PlanView; name: string }) {
   const t = useT();
   const [all, setAll] = useState(false);
   const shown = all ? plan.steps : plan.steps.slice(0, PLAN_PREVIEW);
-  return <section className="crew-act-card" aria-label={t("chatui.plan.title", { name })}>
+  return <Card padding="compact" className="crew-act-card" aria-label={t("chatui.plan.title", { name })}>
     <header className="crew-act-head">
       <strong>{t("chatui.plan.title", { name })}</strong>
       <span>{t("chatui.plan.progress", { done: plan.done, count: plan.total })}</span>
@@ -42,7 +43,7 @@ export function PlanCard({ plan, name }: { plan: PlanView; name: string }) {
       {step.state !== "not_finished" && <span className="crew-act-meta">{t(PLAN_STEP_WORDS[step.state])}</span>}
     </li>)}</ol>
     {!all && plan.steps.length > PLAN_PREVIEW && <button type="button" className="crew-act-more" onClick={() => setAll(true)}>{t("chatui.plan.showAll", { count: plan.total })}</button>}
-  </section>;
+  </Card>;
 }
 
 function Detail({ label, children }: { label: string; children: ReactNode }) {
@@ -97,7 +98,7 @@ export function Handoff({ item, teammate, running, usage, question, lead }: {
   const name = teammate?.name ?? item.agent;
   const status = item.status === "working" && !running ? "stopped" : item.status;
   const word = t(status === "stopped" ? "chatui.plan.stopped" : HANDOFF_WORDS[item.status]);
-  return <section className="crew-act-card crew-handoff-card" data-status={status} aria-label={t("crew.thread.handedTo", { name })}>
+  return <Card padding="compact" className="crew-act-card crew-handoff-card" data-status={status} aria-label={t("crew.thread.handedTo", { name })}>
     <header className="crew-act-head">
       {teammate && <BotAvatar bot={teammate} size={20} state={status === "working" ? "working" : undefined} />}
       <strong>{name}</strong>
@@ -115,7 +116,7 @@ export function Handoff({ item, teammate, running, usage, question, lead }: {
     {item.answer && <div className="crew-handoff-report"><span className="crew-act-label">{t("chatui.handoff.report")}</span><Markdown content={item.answer} /></div>}
     {question && <TeammateQuestion question={question} teammate={name} handle={item.agent} lead={lead} running={running} />}
     {item.problem && <p role="alert" className="crew-handoff-problem">{item.problem}</p>}
-  </section>;
+  </Card>;
 }
 
 export function Narration({ progress }: { progress: string[] }) {

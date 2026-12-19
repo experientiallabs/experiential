@@ -41,12 +41,10 @@ button.skills-row { width: 100%; padding: 4px 8px; }
 .skills-disclosure[aria-expanded="true"] svg { transform: rotate(90deg); }
 
 /* Transcript card for skill_propose */
-.skills-card { margin: 8px 0; padding: 12px 16px; border-radius: var(--radius-surface); background: var(--color-surface-subtle); }
 .skills-card-head { display: flex; align-items: baseline; gap: 8px; min-width: 0; font-size: var(--text-body); }
 .skills-card-head strong { font-weight: 600; }
 .skills-card-kind { font-size: var(--text-meta); color: var(--color-muted); }
-.skills-card-description { margin-top: 4px; font-size: var(--text-meta); line-height: 18px; color: var(--color-muted); }
-.skills-card-actions { margin-top: 8px; }
+.skills-card-description { font-size: var(--text-meta); line-height: 18px; color: var(--color-muted); }
 
 /* Settings */
 
@@ -117,3 +115,6 @@ section[aria-label="Available to"] .skill-finder-tree-row { font-family: var(--f
 .skill-finder-chip { display: inline-flex; align-items: center; gap: 4px; height: 24px; padding-block: 0; padding-inline: 8px 4px; border-radius: var(--radius-control); background: var(--color-hover); font-size: var(--text-meta); color: var(--color-ink); }
 .skill-finder-chip button { display: grid; place-items: center; width: 20px; height: 20px; border-radius: var(--radius-control); color: var(--color-muted); }
 .skill-finder-chip button:hover { background: var(--color-line); color: var(--color-ink); }
+/* A skill's command id beside its display name, in Advanced mode only (N7); it gives way before the name does. */
+.skill-id { flex: 0 1000 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; margin-inline-start: 6px; font-family: var(--font-mono); font-size: var(--text-meta); font-weight: 400; color: var(--color-muted-2); white-space: nowrap; }
+.skill-finder-name .skill-id { margin-inline-start: 0; }

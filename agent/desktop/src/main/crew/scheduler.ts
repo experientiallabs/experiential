@@ -69,6 +69,8 @@ export class CrewRuns implements CrewScheduler {
   private writing: Promise<unknown> = Promise.resolve();
   /** Recent send ids, with the message each started, oldest first. */
   private readonly sends = new Map<string, { prompt: string; conversationId: string }>();
+  /** The separate messages a starting turn joined, by conversation, until the chat records them on the run (`takeParts`). */
+  private readonly parts = new Map<string, string[]>();
   constructor(private readonly root: string, private readonly roster: CrewRosterStore, private readonly host: CrewRunHost) {}
 
   async load(): Promise<void> {
@@ -211,8 +213,20 @@ export class CrewRuns implements CrewScheduler {
       return conversation;
     } catch (error) {
       this.running.delete(plan.conversationId);
+      this.parts.delete(plan.conversationId);
       throw error;
     }
+  }
+
+  /**
+   * The messages the run starting now in this conversation joined (two or more queued sends start as
+   * one turn), once: the chat records them on the run so each shows as its own message. Undefined for
+   * a run that started from one message.
+   */
+  takeParts(conversationId: string): string[] | undefined {
+    const parts = this.parts.get(conversationId);
+    this.parts.delete(conversationId);
+    return parts;
   }
 
   /**
@@ -279,6 +293,8 @@ export class CrewRuns implements CrewScheduler {
       this.items = this.items.filter((entry) => !group.includes(entry));
       changed = true;
       plan = { ...plan, prompt: group.map((entry) => entry.prompt).join("\n\n") };
+      // One turn for the model, but each message stays its own bubble in the chat.
+      if (group.length > 1) this.parts.set(plan.conversationId, group.map((entry) => entry.prompt)); else this.parts.delete(plan.conversationId);
       // Counted now, so the messages after it see this bot's slot taken.
       this.running.set(plan.conversationId, plan.speaker.id);
       starts.push({ plan, ...(item.skill ? { skill: item.skill } : {}), extras: { ...(item.attachments ? { attachments: item.attachments } : {}),

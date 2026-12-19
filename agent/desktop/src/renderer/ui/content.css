@@ -1,4 +1,15 @@
-/* Content components: approval card, model name, credits, empty state, settings extras. */
+/* Content components: transcript card, approval card, model name, credits, empty state, settings extras. */
+
+/* The one transcript card (Card): grey fill, surface radius, no border. Its base rules sit in :where()
+   so a feature's own class can still lay the card out (a row instead of a column, its gap) without
+   restating the fill. Ghost actions inside it hover a step darker than the card, since the page's
+   hover tint is lighter than the card's fill. */
+:where(.ui-card) { display: flex; flex-direction: column; gap: 8px; min-width: 0; margin: 8px 0; padding: 12px 16px; border: 0; border-radius: var(--radius-surface); background: var(--color-surface-subtle); color: var(--color-ink); font-size: var(--text-body); line-height: 20px; overflow-wrap: anywhere; }
+:where(.ui-card[data-padding="compact"]) { gap: 4px; padding: 8px 12px; }
+:where(.ui-card[data-padding="flush"]) { gap: 0; padding: 0; overflow: hidden; }
+:where(details.ui-card) { display: block; }
+.ui-card-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; margin-inline-start: -10px; }
+.ui-card .button.ghost:hover:not(:disabled) { background: var(--color-hover-strong); }
 .ui-approval { display: grid; gap: 4px; padding: 12px 12px 10px; border-radius: var(--radius-surface); background: var(--color-surface-subtle); overflow-wrap: anywhere; }
 .ui-approval-head { display: flex; align-items: center; gap: 8px; min-width: 0; }
 .ui-approval-mark { display: grid; flex: none; place-items: center; width: 16px; height: 16px; }

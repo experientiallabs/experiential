@@ -4,8 +4,7 @@
 .data-problem { font-size: var(--text-meta); color: var(--color-danger); }
 
 /* The chat card. */
-.data-card { margin: 8px 0; padding: 12px 16px; border-radius: var(--radius-surface); background: var(--color-surface-subtle); font-size: var(--text-body); }
-.data-card > header { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 8px; margin-bottom: 8px; }
+.data-card > header { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 8px; }
 .data-card > header strong { font-weight: 600; }
 .data-chart { margin: 0; }
 .data-chart { min-width: 0; }

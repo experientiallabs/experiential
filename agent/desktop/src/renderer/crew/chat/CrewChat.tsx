@@ -16,6 +16,7 @@ import { PresenceLine } from "./activity/PresenceLine.js";
 import { ActivityPanel } from "./activity/ActivityPanel.js";
 import { closeActivityPanel, useActivityPanelOpen } from "./activity/panel-model.js";
 import { PutBack } from "./ending/PutBack.js";
+import { turnWroteFiles } from "./ending/put-back.js";
 import { TurnEnding, announcement } from "./ending/TurnEnding.js";
 import { RichMarkdown } from "./markdown/RichMarkdown.js";
 import { ApprovalCard, ApprovalLevelChip, PendingCards, QuestionCard, openFilePane } from "./cards/index.js";
@@ -149,6 +150,8 @@ export function CrewChat(props: CrewChatProps) {
   const goalOwner = composerGoals.entries().find((entry) => entry.applies({ chat, view }));
   const startGoal = goalOwner ? (text: string) => goalOwner.start(text, { chat, view }) : undefined;
   const latestReply = [...path].reverse().find((id) => turns.find((turn) => turn.id === id)?.events.some((event) => event.type === "text"));
+  // Only the latest turn that changed files keeps "Put files back" in view; earlier ones show it on hover.
+  const latestFilesTurn = [...path].reverse().find((id) => { const turn = turns.find((entry) => entry.id === id); return !!turn && turnWroteFiles(turn); });
   const command: CommandContext = {
     busy: working,
     hasReply: !!latestReply,
@@ -234,9 +237,10 @@ export function CrewChat(props: CrewChatProps) {
           return <>{!replaced && <TurnEnding turn={turn} latest={latest && !working} laterMessages={later} speakerName={props.speakerOf(turn.id)?.name ?? name}
             models={view.state.models} openCredits={() => act(() => window.desktop.openCredits())}
             retry={() => act(async () => { try { await chatApi.regenerate(chat, turn.id); } catch { await send(prompt.text, {}); } })}
-            switchModel={(model) => act(() => send(prompt.text, { model }))} />}
-            <PutBack chat={chat} conversationId={conversationId} turn={turn} working={working} report={report} /></>;
+            switchModel={(model) => act(() => send(prompt.text, { model }))} />}</>;
         }}
+        renderTurnActions={(turn) => turnWroteFiles(turn)
+          ? <PutBack chat={chat} conversationId={conversationId} turn={turn} working={working} pinned={turn.id === latestFilesTurn} report={report} /> : null}
         markdown={(text, streaming) => <RichMarkdown content={text} streaming={streaming} conversationId={conversationId} botNames={view.roster.bots.map((bot) => bot.name)}
           onInsert={(value) => props.composerRef.current?.insert(value)} onOpenFile={(file) => openFilePane(conversationId, file)} />}
         empty={props.empty}
@@ -244,7 +248,7 @@ export function CrewChat(props: CrewChatProps) {
           speaker={props.speakerOf(activeRunId)} running stepsShown chat={chat} models={view.state.models} report={report} /></div>
           : queuedCount > 0 && <p className="mt-6 text-[12px] text-muted">{queue.paused ? t("chatui.chat.queuedWait") : ""}</p>}
           {/* A waiting approval sits in the conversation, under the turn that asked; the message box stays open (typing steers). */}
-          {review && <div className="mt-4"><ApprovalCard key={review.id} review={review} botName={props.speakerOf(activeRunId ?? "")?.name ?? name}
+          {review && <div className="crew-msg-column mt-4"><ApprovalCard key={review.id} review={review} botName={props.speakerOf(activeRunId ?? "")?.name ?? name}
             position={{ index: reviews.indexOf(review) + 1, count: reviews.length }} focusComposer={() => props.composerRef.current?.focus()}
             decide={(decision) => window.desktop.decideTool(review.id, decision)} /></div>}</>} />
       <SelectionQuote root={column} quote={(text) => props.composerRef.current?.reply(text)} />

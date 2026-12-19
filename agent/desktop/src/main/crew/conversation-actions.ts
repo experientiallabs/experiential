@@ -26,7 +26,7 @@ export interface ChatActionsDeps extends WebDeps, CardDeps, ActivityDeps {
   service: Pick<DesktopService, "stop" | "isWorking" | "listen" | "gatewayConnection" | "store" | "changeConversation">;
   crew: Pick<CrewRosterStore, "roster" | "send" | "chatFor">;
   /** The run scheduler: its one queue holds the chat's waiting messages. */
-  runs: Pick<CrewRuns, "list" | "cancel" | "steer" | "resume" | "adopt">;
+  runs: Pick<CrewRuns, "list" | "cancel" | "steer" | "resume" | "adopt" | "takeParts">;
   /** The staged attachments, shared with the scheduler, which delivers a waiting message's files when it starts. */
   staging?: AttachmentStaging;
   /** `<app data>/crew/chat`. */
@@ -419,11 +419,12 @@ export function conversationActions(deps: ChatActionsDeps): CrewFeature {
         started: ({ conversationId: id, runId }) => {
           const link = pending.get(id);
           pending.delete(id);
+          const parts = runs.takeParts(id);
           void metas.change(id, async (saved) => {
             const runs = service.store.get(id).runs.filter((run) => run !== runId);
             const parent = link ? link.parent : (runs.length ? activePath(runs, saved.meta).at(-1) ?? null : null);
             const next = saved.meta.next;
-            saved.meta.links[runId] = { parent, ...(next?.fresh || next?.summary ? { fresh: true } : {}), ...(link?.kind ? { kind: link.kind } : {}) };
+            saved.meta.links[runId] = { parent, ...(next?.fresh || next?.summary ? { fresh: true } : {}), ...(link?.kind ? { kind: link.kind } : {}), ...(parts ? { parts } : {}) };
             saved.session[runId] = { base: link?.base !== undefined ? link.base : next ? next.base ?? null : parent ? saved.session[parent]?.leaf ?? null : null };
             if (next?.summary) saved.meta.summaries[runId] = next.summary;
             saved.meta.next = null;

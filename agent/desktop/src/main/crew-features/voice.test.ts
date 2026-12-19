@@ -197,7 +197,9 @@ it("sends a message with pictures to a model that sees them, and keeps stills of
 
 it("puts the window's theme first in a widget page, so the widget's own styles still win", async () => {
   const { themedWidget } = await import("./voice-media.js");
-  expect(themedWidget("<!DOCTYPE html><html><head><title>x</title></head></html>")).toMatch(/^<!DOCTYPE html><html><head><meta name="color-scheme" content="light dark"><style>[^<]*<\/style><title>/);
+  expect(themedWidget("<!DOCTYPE html><html><head><title>x</title></head></html>")).toMatch(/^<!DOCTYPE html><html><head><meta name="color-scheme" content="light dark"><style>[^<]*<\/style><script>[^]*?<\/script><title>/);
+  // The page reports its content height with the one field the window accepts, to its parent only.
+  expect(themedWidget("<p>Hi</p>")).toContain('parent.postMessage({expCodeWidgetHeight:');
   expect(themedWidget("<!doctype html><p>Hi</p>")).toMatch(/^<!doctype html><meta name="color-scheme"/);
   expect(themedWidget("<p>Hi</p>")).toMatch(/^<meta name="color-scheme"[^]*<p>Hi<\/p>$/);
 });

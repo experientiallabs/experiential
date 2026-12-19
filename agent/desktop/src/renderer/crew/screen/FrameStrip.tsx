@@ -4,6 +4,7 @@ import type { Turn } from "../../../shared.js";
 import { turnView, type ToolView } from "../../events.js";
 import { t, useT } from "../locales/use-locale.js";
 import { computerApi, frameIdsIn, screenOverlay, useFrameUrl } from "./state.js";
+import { Card } from "../../ui/index.js";
 
 const REPLAYABLE = new Set(["computer_click", "computer_move", "computer_drag", "computer_scroll", "computer_type", "computer_key", "computer_open_app", "computer_open_url", "computer_wait"]);
 
@@ -25,7 +26,7 @@ function SaveSteps({ botId, tools, request }: { botId: string; tools: ToolView[]
   return <form className="screen-steps-foot" onSubmit={(event) => { event.preventDefault(); void save(); }}>
     <input aria-label={t("browser.screen.frames.nameLabel")} placeholder={t("browser.screen.frames.namePlaceholder")} value={name} autoFocus onChange={(event) => setName(event.target.value)}
       onKeyDown={(event) => { if (event.key === "Escape") { event.stopPropagation(); setNaming(false); } }} />
-    <button type="submit" className="button sm" disabled={!name.trim()}>{t("common.save")}</button>
+    <button type="submit" className="button primary sm" disabled={!name.trim()}>{t("common.save")}</button>
     {state.problem && <span role="alert" className="text-danger">{state.problem}</span>}
   </form>;
 }
@@ -108,8 +109,8 @@ export function FrameStrip({ toolId, turn, running, conversationId, botId }: { t
   const steps = turnView(turn.events).tools.filter(([, tool]) => (COMPUTER_TOOLS as readonly string[]).includes(tool.name));
   if (!conversationId || steps[0]?.[0] !== toolId) return null;
   const ids = steps.flatMap(([, tool]) => frameIdsIn(tool.output));
-  return <section className="screen-steps" aria-label={t("browser.screen.frames.steps")}>
+  return <Card padding="compact" className="screen-steps" aria-label={t("browser.screen.frames.steps")}>
     <ol>{steps.map(([id, tool]) => <Step key={id} conversationId={conversationId} tool={tool} running={running} ids={ids} />)}</ol>
     {!running && botId && steps.some(([, tool]) => REPLAYABLE.has(tool.name) && tool.done && !tool.error) && <SaveSteps key={turn.id} botId={botId} tools={steps.map(([, tool]) => tool)} request={promptOf(turn)} />}
-  </section>;
+  </Card>;
 }

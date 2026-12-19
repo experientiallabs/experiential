@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   audioKind, audioModels, checkedBotVoice, checkedSettings, DEFAULT_MEDIA_SETTINGS, effectiveVoice, hangUpPhrase, redactSecrets, speakable, spokenDecision,
-  utterances, VOICE_OPTIONS,
+  utterances, VOICE_OPTIONS, WIDGET_HEIGHT_FIELD, WIDGET_MAX_HEIGHT, WIDGET_MIN_HEIGHT, widgetHeight,
 } from "./crew-media.js";
 
 describe("Crew voice vocabulary", () => {
@@ -66,5 +66,28 @@ describe("Crew voice vocabulary", () => {
     expect(hangUpPhrase("Hang up.")).toBe(true);
     expect(hangUpPhrase("end the call")).toBe(true);
     expect(hangUpPhrase("don't hang up yet")).toBe(false);
+  });
+});
+
+describe("widgetHeight", () => {
+  const frame = { name: "frame" };
+  const from = (data: unknown, source: unknown = frame) => widgetHeight({ source, data }, frame);
+  it("takes the one numeric field from the card's own frame, rounded up and clamped", () => {
+    expect(from({ [WIDGET_HEIGHT_FIELD]: 63.2 })).toBe(64);
+    expect(from({ [WIDGET_HEIGHT_FIELD]: 3 })).toBe(WIDGET_MIN_HEIGHT);
+    expect(from({ [WIDGET_HEIGHT_FIELD]: 5000 })).toBe(WIDGET_MAX_HEIGHT);
+  });
+  it("ignores another window, a missing frame, and any other shape", () => {
+    expect(from({ [WIDGET_HEIGHT_FIELD]: 100 }, { name: "other" })).toBeNull();
+    expect(widgetHeight({ source: null, data: { [WIDGET_HEIGHT_FIELD]: 100 } }, null)).toBeNull();
+    expect(from({ [WIDGET_HEIGHT_FIELD]: 100, extra: 1 })).toBeNull();
+    expect(from({ height: 100 })).toBeNull();
+    expect(from({ [WIDGET_HEIGHT_FIELD]: "100" })).toBeNull();
+    expect(from({ [WIDGET_HEIGHT_FIELD]: Number.NaN })).toBeNull();
+    expect(from({ [WIDGET_HEIGHT_FIELD]: Number.POSITIVE_INFINITY })).toBeNull();
+    expect(from([100])).toBeNull();
+    expect(from("100")).toBeNull();
+    expect(from(null)).toBeNull();
+    expect(from(Object.assign(Object.create({ evil: true }), { [WIDGET_HEIGHT_FIELD]: 100 }))).toBeNull();
   });
 });

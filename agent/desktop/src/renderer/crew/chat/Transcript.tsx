@@ -56,6 +56,8 @@ export interface TranscriptProps {
   renderActivity(turn: Turn, running: boolean): ReactNode;
   renderCards(turn: Turn, running: boolean): ReactNode;
   renderEnding(turn: Turn, latest: boolean, laterMessages: boolean): ReactNode;
+  /** Actions on the turn itself (Put files back, Redo this step), drawn in the reply's one action row; null for none. */
+  renderTurnActions?(turn: Turn): ReactNode;
   markdown(text: string, streaming: boolean): ReactNode;
   empty: ReactNode;
   after?: ReactNode;
@@ -179,6 +181,18 @@ export function Transcript(props: TranscriptProps) {
   useEffect(() => setContextClosed(false), [conversationId, props.seenBefore]);
   const firstUnread = props.seenBefore ? shown[shown.findIndex((turn) => turn.id === props.seenBefore) + 1] : undefined;
   const unreadPrompt = firstUnread && promptOf(firstUnread).text.trim() ? promptOf(firstUnread).text : null;
+  const sourceKey = unreadPrompt && firstUnread ? messageKey(firstUnread.id, "user") : null;
+  // Whether the message the new replies answer shows on screen; until measured, it counts as shown (no flash of the card).
+  const [sourceInView, setSourceInView] = useState(true);
+  useEffect(() => {
+    const root = scroller.current;
+    if (!root || !sourceKey) return;
+    const element = root.querySelector(`[data-message="${CSS.escape(sourceKey)}"]`);
+    if (!element) { setSourceInView(false); return; }
+    const observer = new IntersectionObserver(([entry]) => setSourceInView(!!entry?.isIntersecting), { root });
+    observer.observe(element);
+    return () => observer.disconnect();
+  }, [sourceKey, shown.length]);
   let previousTime: number | null = null;
   // Features' rows that belong to no turn (a skipped member, a queued room message), placed by time among the shown turns.
   const featureRows = timelineSources.entries().flatMap((source) => source.rows(crew)).slice().sort((a, b) => a.at - b.at);
@@ -207,11 +221,6 @@ export function Transcript(props: TranscriptProps) {
       follow.current = end;
       if (end !== atEnd) setAtEnd(end);
     }}>
-    {unreadPrompt && !contextClosed && <div className="crew-unread-card" role="note" aria-label={t("chatui.transcript.unreadLabel")}>
-      <span className="min-w-0 flex-1"><span className="block text-[12px] text-muted">{t("chatui.transcript.unreadTitle")}</span><span className="block truncate text-[13px]">{unreadPrompt}</span></span>
-      <Button variant="ghost" size="sm" onClick={() => reveal(messageKey(firstUnread!.id, "user"))}>{t("chatui.message.goToSource")}</Button>
-      <IconButton size={24} label={t("chatui.transcript.close")} icon={<X size={14} />} onClick={() => setContextClosed(true)} />
-    </div>}
     <div className="crew-transcript-column">
       {hiddenCount > 0 && <div ref={top} className="crew-earlier"><Button variant="ghost" size="sm" onClick={() => setLimit((current) => current + WINDOW)}>{t("chatui.transcript.earlier")}</Button></div>}
       {emptyNode}
@@ -258,14 +267,13 @@ export function Transcript(props: TranscriptProps) {
           {separator && <div className="crew-day" role="separator">{dayLabel(time!)}</div>}
           {fresh && <div className="crew-fresh-divider" role="separator" title={t("chatui.transcript.freshHint")}>
             {meta.summaries[runId] ? t("chatui.transcript.summarized") : t("chatui.transcript.fresh")}</div>}
-          {unread && <div className="crew-new-divider" role="separator">{t("chatui.transcript.new")}</div>}
           <MessageBoundary text={`${prompt.text}\n\n${reply}`}><article className="crew-row-gap crew-turn space-y-4" data-testid="turn" data-latest={latest || undefined} aria-label={t("chatui.transcript.messageN", { n: position + 1 })}>
             {turn.loadError && <p role="alert" className="text-sm text-muted">{turn.loadError}</p>}
             {marks.map((mark) => mark.above ? <Fragment key={`above-${mark.id}`}>{mark.above(markProps)}</Fragment> : null)}
             {/* Features may draw a prompt they own (an automation's request) instead of the usual message. */}
             {!hidePrompt && (prompt.text || prompt.attachments.length > 0) && promptRenderers.entries().reduce<ReactNode>((bubble, entry) =>
               <Fragment key={entry.id}>{entry.render({ turn, prompt: prompt.text, bubble, view: crew })}</Fragment>,
-              <UserMessage runId={runId} text={prompt.text} attachments={prompt.attachments} ts={prompt.ts}
+              <UserMessage runId={runId} text={prompt.text} parts={link?.parts && link.parts.join("\n\n") === prompt.text ? link.parts : undefined} attachments={prompt.attachments} ts={prompt.ts}
               pinned={pinnedKey === userKey} reactions={meta.reactions[userKey] ?? []} versions={versionsOf(runId, "user")}
               editing={editing === runId} setEditing={(value) => setEditing(value ? runId : null)}
               edit={(text) => act(() => chatApi.edit(chat, runId, text))} copy={() => copy(prompt.text)} menu={userMenu}
@@ -275,11 +283,13 @@ export function Transcript(props: TranscriptProps) {
                 if (source) reveal(messageKey(source.id, replyText(source.events).includes(line) ? "bot" : "user"));
                 else report(t("chatui.transcript.sourceGone"));
               }} />)}
+            {/* "New" sits at the first reply that came while the person was away (their own message above it is not news). */}
+            {unread && !hideReply && <div className="crew-new-divider" role="separator" aria-label={t("inbox.newReplies")}><span>{t("chatui.transcript.new")}</span></div>}
             {!hideReply && <BotMessage runId={runId} speaker={props.speakerOf(runId)} ts={turn.events.find((event) => event.type === "text" || event.type === "tool_start")?.ts ?? time}
               running={running} segments={segments} raw={raw.has(runId)}
               activity={props.renderActivity(turn, running)} cards={props.renderCards(turn, running)}
               footer={messageFooters.entries().map((entry) => <Fragment key={`footer-${entry.id}`}>{entry.render({ turn, text: reply, running, speaker: props.speakerOf(runId), view: crew })}</Fragment>)}
-              ending={props.renderEnding(turn, latest, position < shown.length - 1)} markdown={props.markdown}
+              ending={props.renderEnding(turn, latest, position < shown.length - 1)} turnActions={running ? null : props.renderTurnActions?.(turn)} markdown={props.markdown}
               cost={running ? 0 : turn.events.reduce((sum, event) => sum + (event.type === "turn" ? event.costUsd ?? 0 : 0), 0)}
               pinned={pinnedKey === botKey} reactions={meta.reactions[botKey] ?? []} forks={meta.forks[botKey] ?? []}
               versions={versionsOf(runId, "bot")} copy={() => copy(reply)} reply={() => props.reply(reply)} react={react(botKey, runId)}
@@ -292,6 +302,12 @@ export function Transcript(props: TranscriptProps) {
       {props.after}
     </div>
     </div>
+    {/* Over the top of the log, only while the message the new replies answer is out of view: in view, it is already there to read. */}
+    {unreadPrompt && !contextClosed && !sourceInView && <div className="crew-unread-card" role="note" aria-label={t("chatui.transcript.unreadLabel")}>
+      <span className="min-w-0 flex-1"><span className="block text-[12px] text-muted">{t("chatui.transcript.unreadTitle")}</span><span className="block truncate text-[13px]">{unreadPrompt}</span></span>
+      <Button variant="ghost" size="sm" onClick={() => reveal(messageKey(firstUnread!.id, "user"))}>{t("chatui.message.goToSource")}</Button>
+      <IconButton size={24} label={t("chatui.transcript.close")} icon={<X size={14} />} onClick={() => setContextClosed(true)} />
+    </div>}
     {/* Its own row under the conversation, just above the message box: it never covers a line of text. */}
     {!atEnd && onScreen.length > 0 && <div className="crew-jump-row"><button type="button" className="crew-jump" onClick={scrollToEnd}><ArrowDown size={14} aria-hidden="true" />{t("chatui.transcript.jump")}</button></div>}
   </div>;

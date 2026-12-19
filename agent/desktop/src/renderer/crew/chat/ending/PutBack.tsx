@@ -14,11 +14,13 @@ const chatApi = crewFeature<ChatApi>("chat");
 type Phase = { kind: "idle" } | { kind: "confirm"; redo: boolean } | { kind: "working"; words: string } | { kind: "done"; line: string };
 
 /**
- * Under a finished turn that changed files: "Put files back" (as they were before the turn, with
- * Undo) and "Redo this step" (put back, then answer the message again). Nothing while the chat works.
+ * A finished turn that changed files: "Put files back" (as they were before the turn, with Undo) and
+ * "Redo this step" (put back, then answer the message again), as the first items of the reply's one
+ * action row. They show with the rest of the row on hover or focus; "Put files back" stays visible on
+ * the latest turn that changed files (`pinned`). Nothing while the chat works.
  */
-export function PutBack({ chat, conversationId, turn, working, report }: {
-  chat: CrewChat; conversationId: string; turn: Turn; working: boolean; report?(problem: string): void;
+export function PutBack({ chat, conversationId, turn, working, pinned, report }: {
+  chat: CrewChat; conversationId: string; turn: Turn; working: boolean; pinned: boolean; report?(problem: string): void;
 }) {
   const t = useT();
   const BUSY = t("chatui.putback.busy");
@@ -76,10 +78,10 @@ export function PutBack({ chat, conversationId, turn, working, report }: {
         <span className="crew-end-note" role="status">{phase.kind === "done" ? phase.line : t("chatui.putback.done")}</span>
         <Button variant="ghost" size="sm" className="crew-turn-action" icon={<Redo2 size={14} />} disabled={working} title={working ? BUSY : undefined} onClick={() => void undo()}>{t("chatui.putback.undo")}</Button>
       </div>
-      // Quiet per-turn actions: always shown on the latest turn, on hover or focus for earlier ones (see ending.css).
+      // Quiet per-turn actions in the message's action row: on hover or focus, Put files back pinned on the latest turn that changed files (see ending.css).
       : <div className="crew-end-actions crew-turn-actions">
         {phase.kind === "done" && <span className="crew-end-note" role="status">{phase.line}</span>}
-        <Button variant="ghost" size="sm" className="crew-turn-action" icon={<Undo2 size={14} />} disabled={working} title={working ? BUSY : t("chatui.putback.changed", { count })}
+        <Button variant="ghost" size="sm" className="crew-turn-action" data-pinned={pinned || undefined} icon={<Undo2 size={14} />} disabled={working} title={working ? BUSY : t("chatui.putback.changed", { count })}
           onClick={() => setPhase({ kind: "confirm", redo: false })}>{t("chatui.putback.putFilesBack")}</Button>
         <Button variant="ghost" size="sm" className="crew-turn-action" icon={<RotateCcw size={14} />} disabled={working} title={working ? BUSY : undefined}
           onClick={() => setPhase({ kind: "confirm", redo: true })}>{t("chatui.putback.redoStep")}</Button>

@@ -5,6 +5,7 @@ import { ProposalRow } from "./Proposals.js";
 import type { ToolView } from "../../../events.js";
 import { memoryApi, problemOf, type MemoryOwner } from "./api.js";
 import { useT } from "../../locales/use-locale.js";
+import { Card } from "../../../ui/index.js";
 
 /** A stored entry line as its fact alone: no date, until, author or pin. */
 const factOf = (line: string): string => line.replace(/^- \d{4}-\d{2}-\d{2} · /, "").replace(/( · (until \d{4}-\d{2}-\d{2}|by [^·]{1,60}|pinned))+$/, "");
@@ -64,8 +65,8 @@ export function ProposalCard({ tool, running }: { tool: ToolView; running: boole
     <span className="memory-card-label">{t(proposal.status === "accepted" ? "knowledge.memory.savedToTeam" : "knowledge.memory.dismissed")}</span>
     <span className="memory-card-text" title={proposal.text}>{proposal.text}</span>
   </div>;
-  return <section className="memory-proposal-card" aria-label={t("knowledge.memory.proposalCard")}>
+  return <Card className="memory-proposal-card" aria-label={t("knowledge.memory.proposalCard")}>
     <p className="memory-card-label">{t("knowledge.memory.teamWaiting")}</p>
     <ProposalRow proposal={proposal} done={load} compact />
-  </section>;
+  </Card>;
 }
