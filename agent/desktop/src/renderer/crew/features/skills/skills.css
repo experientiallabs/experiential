@@ -118,5 +118,5 @@ section[aria-label="Available to"] .skill-finder-tree-row { font-family: var(--f
 .skill-finder-chip button { display: grid; place-items: center; width: 20px; height: 20px; border-radius: var(--radius-control); color: var(--color-muted); }
 .skill-finder-chip button:hover { background: var(--color-line); color: var(--color-ink); }
 /* A skill's command id beside its display name, in Advanced mode only (N7); it gives way before the name does. */
-.skill-id, .skills-row-title .skill-id { flex: 0 1000 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; margin-inline-start: 6px; font-family: var(--font-mono); font-size: var(--text-meta); font-weight: 400; color: var(--color-muted-2); white-space: nowrap; }
+.skill-id { flex: 0 1000 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; margin-inline-start: 6px; font-family: var(--font-mono); font-size: var(--text-meta); font-weight: 400; color: var(--color-muted-2); white-space: nowrap; }
 .skill-finder-name .skill-id { margin-inline-start: 0; }
