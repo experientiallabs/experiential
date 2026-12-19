@@ -74,7 +74,8 @@ class Dictation {
       mark("dictation-text", text);
       if (session === this.session && text) this.insert?.(text);
     } catch (error) {
-      if (session === this.session) this.report?.(t("voice.dictation.stopped", { problem: problemText(error) }), "voice-settings");
+      // The toast carries the Open Voice settings button, so the server's own pointer to Settings is dropped.
+      if (session === this.session) this.report?.(t("voice.dictation.stopped", { problem: problemText(error).replace(/\s*Check Settings > Voice\.$/, "") }), "voice-settings");
     } finally {
       if (session === this.session) this.set("idle");
     }
