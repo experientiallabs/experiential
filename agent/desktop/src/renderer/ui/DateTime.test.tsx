@@ -60,12 +60,17 @@ describe("DateTimeField", () => {
     expect(change).toHaveBeenLastCalledWith("2027-01-24");
     expect(document.querySelector(".ui-popover")).toBeNull();
     expect(document.activeElement).toBe(trigger);
+    click(trigger); click(trigger);
+    expect(document.querySelector(".ui-popover")).toBeNull();
   });
   it("keeps days before min unchoosable and clears an optional value", () => {
     const change = vi.fn();
     mount(<Harness mode="date" initial="2026-12-19" min="2026-12-10" change={change} />);
     click(document.querySelector(".ui-datetime"));
     expect(document.querySelector<HTMLButtonElement>('[data-date="2026-12-09"]')!.disabled).toBe(true);
+    (document.querySelector('[data-date="2026-12-19"]') as HTMLElement).focus();
+    press("ArrowUp"); press("ArrowUp"); press("PageUp");
+    expect(document.activeElement?.getAttribute("data-date")).toBe("2026-12-10");
     click([...document.querySelectorAll<HTMLButtonElement>(".ui-datetime-action")].find((button) => button.textContent === "Clear"));
     expect(change).toHaveBeenLastCalledWith("");
     expect(document.querySelector(".ui-datetime .ui-select-value")?.textContent).toBe("Choose a date");

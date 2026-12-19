@@ -41,14 +41,17 @@ export function DateTimeField({ mode, value, onChange, label, id, disabled, clea
   const words = useUiText();
   const trigger = useRef<HTMLButtonElement>(null);
   const [anchor, setAnchor] = useState<Rect | null>(null);
-  const wasOpen = useRef(false);
+  const closedByPress = useRef(false);
   const { day, time } = splitValue(mode, value);
   const text = formatValue(mode, value);
   const shown = text || (mode === "time" ? words.chooseTime : words.chooseDate);
   const close = () => {
     setAnchor(null);
+    // The popover closes on a press outside it; when that press is on this field, its click must not reopen it.
+    const press = typeof window !== "undefined" ? window.event : undefined;
+    closedByPress.current = press?.type === "pointerdown" && !!trigger.current?.contains(press.target as Node);
     // Back to the field when the popover took focus with it (Escape, a choice); an outside click keeps its own target.
-    requestAnimationFrame(() => { const active = document.activeElement; if (!active || active === document.body || !active.isConnected) trigger.current?.focus(); });
+    requestAnimationFrame(() => { const active = document.activeElement; if (!active || active === document.body || active.tagName === "DIALOG" || !active.isConnected) trigger.current?.focus(); });
   };
   const finish = () => { setAnchor(null); trigger.current?.focus(); };
   const set = (next: { day?: string; time?: string }, done: boolean) => {
@@ -62,8 +65,10 @@ export function DateTimeField({ mode, value, onChange, label, id, disabled, clea
   return <>
     <button ref={trigger} id={id} type="button" disabled={disabled} className={["ui-select ui-datetime", className].filter(Boolean).join(" ")}
       aria-haspopup="dialog" aria-expanded={anchor !== null} aria-label={`${label}: ${shown}`}
-      onPointerDown={() => { wasOpen.current = anchor !== null; }}
-      onClick={(event) => { if (wasOpen.current) { wasOpen.current = false; return; } setAnchor(rectOf(event.currentTarget)); }}
+      onClick={(event) => {
+        if (closedByPress.current || anchor) { closedByPress.current = false; setAnchor(null); return; }
+        setAnchor(rectOf(event.currentTarget));
+      }}
       onKeyDown={(event) => { if (event.key === "ArrowDown") { event.preventDefault(); setAnchor(rectOf(event.currentTarget)); } }}>
       <span className="ui-chip-icon" aria-hidden="true">{mode === "time" ? <Clock size={14} /> : <CalendarDays size={14} />}</span>
       <span className="ui-select-value" data-placeholder={text ? undefined : ""}>{shown}</span>
@@ -89,14 +94,18 @@ function Calendar({ day, min, choose }: { day: string; min?: string; choose(day:
   const firstDay = useMemo(() => firstDayOfWeek(language), [language]);
   const [cursor, setCursor] = useState(() => day || (min && min > today() ? min : today()));
   const grid = useRef<HTMLDivElement>(null);
-  const moved = useRef(true);
-  useLayoutEffect(() => { if (moved.current) grid.current?.querySelector<HTMLElement>(`[data-date="${cursor}"]`)?.focus(); moved.current = false; }, [cursor]);
+  const moved = useRef(false);
+  const focusCursor = () => grid.current?.querySelector<HTMLElement>(`[data-date="${cursor}"]`)?.focus();
+  // On open the popover is still hidden while it measures itself, so the first focus waits a frame.
+  useEffect(() => { const frame = requestAnimationFrame(focusCursor); return () => cancelAnimationFrame(frame); }, []);
+  useLayoutEffect(() => { if (moved.current) focusCursor(); moved.current = false; }, [cursor]);
   const days = monthGrid(cursor, firstDay);
   const heading = new Intl.DateTimeFormat(language, { month: "long", year: "numeric" }).format(localDate(cursor));
   const weekdays = days.slice(0, 7).map((entry) => ({ short: new Intl.DateTimeFormat(language, { weekday: "narrow" }).format(localDate(entry)), long: new Intl.DateTimeFormat(language, { weekday: "long" }).format(localDate(entry)) }));
   const full = new Intl.DateTimeFormat(language, { dateStyle: "full" });
   const now = today();
-  const go = (next: string, focus = true) => { moved.current = focus; setCursor(next); };
+  // Days before `min` cannot be chosen or focused, so the keyboard stops at `min`.
+  const go = (next: string, focus = true) => { moved.current = focus; setCursor(min && next < min ? min : next); };
   function keys(event: KeyboardEvent<HTMLDivElement>) {
     const back = rtl(event.currentTarget) ? 1 : -1;
     const next = event.key === "ArrowLeft" ? addDays(cursor, back) : event.key === "ArrowRight" ? addDays(cursor, -back)
@@ -132,24 +141,28 @@ function Calendar({ day, min, choose }: { day: string; min?: string; choose(day:
 function TimeColumn({ time, step, focus, choose }: { time: string; step: number; focus: boolean; choose(time: string): void }) {
   const words = useUiText();
   const language = lang();
-  const [typed, setTyped] = useState(time);
+  const format = new Intl.DateTimeFormat(language, { hour: "numeric", minute: "2-digit" });
+  // The typed time reads like the list ("1:00 PM" or "13:00") whenever that spelling reads back; else plain hh:mm.
+  const spell = (value: string) => { const local = value ? format.format(localDate("2000-01-01", value)) : ""; return parseTime(local) === value ? local : value; };
+  const [typed, setTyped] = useState(() => spell(time));
   const [invalid, setInvalid] = useState(false);
   const input = useRef<HTMLInputElement>(null);
   const list = useRef<HTMLDivElement>(null);
   const steps = useMemo(() => timeSteps(step), [step]);
-  const format = new Intl.DateTimeFormat(language, { hour: "numeric", minute: "2-digit" });
   // The chosen time (or the step before it) is in view, and in the tab order.
   const near = steps.reduce((best, entry) => entry <= (time || "09:00") ? entry : best, steps[0]!);
   useEffect(() => {
     const row = list.current?.querySelector<HTMLElement>(`[data-time="${near}"]`);
     if (row && list.current) list.current.scrollTop = row.offsetTop - list.current.offsetTop - 34;
-    if (focus) input.current?.focus();
+    if (!focus) return;
+    const frame = requestAnimationFrame(() => input.current?.focus());
+    return () => cancelAnimationFrame(frame);
   }, []);
   const commit = (done: boolean) => {
     if (!typed.trim()) { setInvalid(false); return; }
     const parsed = parseTime(typed);
     setInvalid(!parsed);
-    if (parsed) { setTyped(parsed); if (done || parsed !== time) choose(parsed); }
+    if (parsed) { setTyped(spell(parsed)); if (done || parsed !== time) choose(parsed); }
   };
   function keys(event: KeyboardEvent<HTMLDivElement>) {
     if (event.key !== "ArrowDown" && event.key !== "ArrowUp" && event.key !== "Home" && event.key !== "End") return;
