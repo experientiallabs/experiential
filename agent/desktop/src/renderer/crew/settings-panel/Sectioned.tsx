@@ -33,8 +33,8 @@ export function mergeSections(sections: readonly SettingsSpec[]): SettingsSpec[]
 export function SectionedSettings({ title, sections, section, close }: { title: string; sections: readonly SettingsSpec[]; section?: string; close(): void }) {
   const t = useT();
   const has = (id: string | undefined): id is string => !!id && sections.some((entry) => entry.id === id);
-  // Without a section asked for, the first one is open.
-  const [open, setOpen] = useState<string>(() => has(section) ? section : sections[0]?.id ?? "");
+  // Without a section asked for, every section is closed: the list reads as the settings' table of contents.
+  const [open, setOpen] = useState<string>(() => has(section) ? section : "");
   const [query, setQuery] = useState("");
   const [active, setActive] = useState(0);
   const root = useRef<HTMLElement>(null);

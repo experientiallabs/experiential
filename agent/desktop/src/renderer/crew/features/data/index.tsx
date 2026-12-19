@@ -81,4 +81,4 @@ export function DataTab({ chat }: { chat: CrewChat }) {
 }
 
 messageRenderers.register(toolRenderer({ id: "data-show", tool: "data_show", render: ({ tool, view }) => <DataShowCard tool={tool} view={view} /> }));
-profileTabs.register({ id: "data", get label() { return t("sharing.data.tab"); }, appliesTo: ["bot", "channel"], place: "work", render: ({ chat }) => <DataTab key={`${chat.kind}-${chat.id}`} chat={chat} /> });
+profileTabs.register({ id: "data", order: 30, get label() { return t("sharing.data.tab"); }, appliesTo: ["bot", "channel"], place: "work", render: ({ chat }) => <DataTab key={`${chat.kind}-${chat.id}`} chat={chat} /> });

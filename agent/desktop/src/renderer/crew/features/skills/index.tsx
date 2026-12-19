@@ -44,7 +44,7 @@ function SkillsSettings() {
 
 workspaceEntries.register({ id: "skills", order: 50, label: () => translate("knowledge.skills.finder.title"), icon: <BookOpen size={16} />, open: () => openFinder() });
 // Slot labels are read at render, so a getter follows the window's language.
-profileTabs.register({ id: "skills", get label() { return translate("crew.profile.skills"); }, appliesTo: ["bot", "channel"], place: "settings", render: ({ chat, bot, channel }) =>
+profileTabs.register({ id: "skills", order: 18, get label() { return translate("crew.profile.skills"); }, appliesTo: ["bot", "channel"], place: "settings", render: ({ chat, bot, channel }) =>
   <SkillsTab key={`${chat.kind}:${chat.id}`} chat={chat} name={bot?.name ?? channel?.name ?? translate("knowledge.skills.tab.thisBot")} /> });
 messageRenderers.register(toolRenderer({ id: "skills-propose", tool: "skill_propose", render: ({ tool }) => <ProposalCard tool={tool} /> }));
 messageRenderers.register(toolRenderer({ id: "skills-manage", tool: "skill_manage", render: ({ tool }) => <ProposalCard tool={tool} /> }));

@@ -147,3 +147,5 @@
 /* A feature's page drawn as a section (Voice, Tools, Memory, ...): its own headings read like the panel's. */
 .crew-settings-section-body h3 { margin-bottom: 4px; font-size: 12px; font-weight: 600; color: var(--color-muted); }
 .crew-settings-section-body > section { min-width: 0; }
+/* The voice chooser and its sample button share the row with the label in the panel's narrow column. */
+.crew-settings-section-body .crew-voice-trigger { width: 148px; }

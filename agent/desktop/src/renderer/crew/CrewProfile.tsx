@@ -7,7 +7,7 @@ import { ToolGrantList, useToolGrants } from "../components/ConnectorAccounts.js
 import { SkillsPanel } from "../components/SkillsPanel.js";
 import { BotAvatar, ChannelAvatar, avatarState } from "./Avatar.js";
 import { uniqueTabs } from "./TabRow.js";
-import { IconButton, Menu, Switch, tabPanelId, Tabs, useMenu, type MenuEntry } from "../ui/index.js";
+import { Button, IconButton, Menu, Switch, tabPanelId, Tabs, useMenu, type MenuEntry } from "../ui/index.js";
 import { tabId } from "../ui/Tabs.js";
 import { profilePages } from "./slots/profile-tabs.js";
 import type { ProfileTabProps } from "./slots/types.js";
@@ -16,14 +16,14 @@ import { useCrewView } from "./view.js";
 import { openWorkFor } from "./workspace/WorkView.js";
 import { t, useT } from "./locales/use-locale.js";
 
-/** A chat's skills with Manage. */
+/** A chat's skills with Manage. Drawn in the Skills section of a bot's or channel's settings, which names it. */
 export function Skills({ conversationId, canRun, launch }: { conversationId: string; canRun: boolean; launch: (skill: SkillRef) => void }) {
   const t = useT();
   const [managing, setManaging] = useState(false);
-  return <section aria-label={t("crew.profile.skills")}>
-    <div className="flex items-center"><h3>{t("crew.profile.skills")}</h3><button className="skill-manage ms-auto" aria-haspopup="dialog" aria-label={t("crew.profile.manageSkills")} onClick={() => setManaging(true)}>{t("crew.profile.manage")}</button></div>
+  return <div className="flex flex-col gap-2">
     <SkillsPanel key={conversationId} id={conversationId} canRun={canRun} launch={launch} managing={managing} closeManager={() => setManaging(false)} />
-  </section>;
+    <Button size="sm" variant="ghost" className="self-start" aria-haspopup="dialog" aria-label={t("crew.profile.manageSkills")} onClick={() => setManaging(true)}>{t("crew.profile.manage")}</Button>
+  </div>;
 }
 
 /** The connected apps a bot may use, each with a Use switch; apps not connected stay in Settings. */
@@ -41,8 +41,8 @@ export function Connectors({ bot, conversation, rows, changed }: { bot: CrewBot;
     try { await window.desktop.crew.setConnectors(bot.id, on ? [...next, ...keys] : next); changed(); }
     catch (error) { changed((error as Error).message); }
   }
-  return <section aria-label={t("crew.profile.connectors")}>
-    <h3>{t("crew.profile.connectors")}</h3>
+  // Drawn as the Connectors section of the bot's settings, which names it.
+  return <div className="flex flex-col">
     {connected.length ? connected.map(({ row, accounts }) => {
       const one = accounts.length === 1 ? accounts[0]! : null;
       return <Fragment key={row.id}>
@@ -58,7 +58,7 @@ export function Connectors({ bot, conversation, rows, changed }: { bot: CrewBot;
       </Fragment>;
     }) : <p className="crew-bp-empty">{t("shellui.library.noApps")} <button type="button" className="crew-bp-inline-link" onClick={() => openSettings("connectors")}>{t("shellui.library.connectApps")}</button></p>}
     <ToolGrantList grants={grants} />
-  </section>;
+  </div>;
 }
 
 /** The channel panel's "..." menu: its work views on the Workspace, then editing and removing it. */

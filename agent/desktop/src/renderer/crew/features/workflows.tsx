@@ -22,7 +22,7 @@ import { openSavedWorkflows, usePage, useWorkflows } from "../workflows/store.js
 workspaceEntries.register({ id: "workflows", order: 26, label: () => t("automations.workflows.savedWorkflows"), icon: <Workflow size={16} />, open: () => openSavedWorkflows(),
   useHidden: () => !useWorkflows().offer, useOpen: () => usePage().open });
 overlays.register({ id: "workflows", render: (view) => <Overlay key="workflows" view={view} /> });
-profileTabs.register({ id: "workflows", get label() { return t("voice.features.workflows"); }, appliesTo: ["bot"], place: "work", render: ({ bot, view }) => <ProfileTab bot={bot} view={view} /> });
+profileTabs.register({ id: "workflows", order: 22, get label() { return t("voice.features.workflows"); }, appliesTo: ["bot"], place: "work", render: ({ bot, view }) => <ProfileTab bot={bot} view={view} /> });
 settingsSections.register({ id: "workflows", get label() { return t("voice.features.savedWorkflows"); }, render: () => <SettingsSection key="workflows" /> });
 messageRenderers.register(eventRenderer({ id: "workflows-capture", event: "run_start",
   render: ({ event, turn, running, view }) => event.type === "run_start" ? <CaptureCard event={event} turn={turn} running={running} view={view} /> : null }));

@@ -108,7 +108,7 @@ workspaceEntries.register({ id: "problems", order: 20, label: () => translate("t
 overlays.register({ id: "board", order: 20, render: (view) => <WorkOverlay key="board" view={view} /> });
 headerActions.register({ id: "board-status", order: 30, render: (view) => <WorkStatus key="board-status" view={view} /> });
 settingsSections.register({ id: "board", get label() { return translate("teams.board.title"); }, render: (view) => <BoardSettingsSection view={view} /> });
-profileTabs.register({ id: "board", get label() { return translate("teams.board.title"); }, appliesTo: ["bot", "channel"], place: "work",
+profileTabs.register({ id: "board", order: 10, get label() { return translate("teams.board.title"); }, appliesTo: ["bot", "channel"], place: "work",
   openWork: ({ bot, channel }) => openBoard(bot ? { ownerId: bot.id } : { channelId: channel?.id }), render: ({ bot, channel }) => bot
   ? <ProfileBoard filter={(card) => card.ownerId === bot.id} open={() => openBoard({ ownerId: bot.id })} />
   : <ProfileBoard filter={(card) => card.channelId === channel?.id} open={() => openBoard({ channelId: channel?.id })} /> });
