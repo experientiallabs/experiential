@@ -3,6 +3,7 @@ import { ChevronRight } from "lucide-react";
 import { skillCategories, type SkillRef, type SkillSummary } from "../../shared.js";
 import { SkillEditor } from "./SkillEditor.js";
 import { useBackdropClose } from "./dialog-backdrop.js";
+import { skillWords } from "../../skill-title.js";
 
 const builtins: Record<string, { title: string; description: string }> = {
   charts: { title: "Charts", description: "Turn data into a chart you can save as an image." },
@@ -18,7 +19,7 @@ type Item = SkillSummary & { title: string };
 
 /** A skill's display name: a built-in's own title, else its command name in sentence case ("release-notes" is "Release notes"). */
 export function skillTitle(name: string, builtin: boolean): string {
-  return (builtin ? builtins[name]?.title : undefined) ?? name.replace(/-/g, " ").replace(/^./, (letter) => letter.toUpperCase());
+  return (builtin ? builtins[name]?.title : undefined) ?? skillWords(name);
 }
 
 export function catalog(skills: SkillSummary[]) {

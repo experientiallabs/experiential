@@ -3,6 +3,7 @@ import { TriangleAlert } from "lucide-react";
 import { Checkbox, Dialog } from "../../../ui/index.js";
 import { problemText } from "./api.js";
 import { useT } from "../../locales/use-locale.js";
+import { skillWords } from "../../../../skill-title.js";
 
 /**
  * The skills feature's dialogs on the shared Dialog: closing (Escape, the X, the scrim) is held while
@@ -36,7 +37,7 @@ export function ReviewDialog({ name, source, warnings, text, enable, discard, cl
     setBusy(true); setProblem("");
     try { await action(); close(); } catch (error) { setProblem(problemText(error)); setBusy(false); }
   }
-  return <SkillsDialog title={title ?? (enable ? t("knowledge.skills.words.reviewNew", { name }) : name)} close={close} busy={busy} wide initialFocus={cancel} footer={enable ? <>
+  return <SkillsDialog title={title ?? (enable ? t("knowledge.skills.words.reviewNew", { name: skillWords(name) }) : skillWords(name))} close={close} busy={busy} wide initialFocus={cancel} footer={enable ? <>
     {discard && <button type="button" className="button me-auto" data-danger="" disabled={busy} onClick={() => void act(discard)}>{t("knowledge.skills.dialog.discard")}</button>}
     <button ref={cancel} type="button" className="button" disabled={busy} onClick={close}>{t("common.cancel")}</button>
     <button type="button" className="button primary" disabled={busy} onClick={() => void act(enable)}>{action ?? t("knowledge.skills.words.enableReviewed")}</button>

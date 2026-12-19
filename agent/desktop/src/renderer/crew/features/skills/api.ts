@@ -7,6 +7,7 @@ import { t } from "../../locales/use-locale.js";
 export type { SkillItem };
 export type { SkillProposal } from "../../../../main/crew-features/skills.js";
 import type { SkillProposal } from "../../../../main/crew-features/skills.js";
+import { skillWords } from "../../../../skill-title.js";
 export type { FinderFolder, Snapshot } from "../../../../main/crew-features/skills-service.js";
 
 export const skillsApi = crewFeature<SkillsApi>("skills");
@@ -53,7 +54,8 @@ export const titleOf = (name: string) => name.replace(/-/g, " ").replace(/^./, (
 
 /** How a proposal reads in its card and review dialog. */
 export function proposalWords(proposal: Pick<SkillProposal, "action" | "name" | "newName" | "replaces">): { kind: string; title: string; action: string } {
-  const name = proposal.name, newName = proposal.newName ?? "";
+  // One name per skill (N7): proposals read the skill's words, never its command id.
+  const name = skillWords(proposal.name), newName = proposal.newName ? skillWords(proposal.newName) : "";
   switch (proposal.action) {
     case "update": return { kind: t("knowledge.skills.words.change"), title: t("knowledge.skills.words.reviewChange", { name }), action: t("knowledge.skills.words.applyChange") };
     case "rename": return { kind: t("knowledge.skills.words.rename"), title: t("knowledge.skills.words.renameTitle", { name, newName }), action: t("knowledge.skills.words.rename") };

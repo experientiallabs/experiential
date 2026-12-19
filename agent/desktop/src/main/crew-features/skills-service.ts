@@ -7,6 +7,7 @@ import { SkillsStore, type Origin, type Place, type Stored, type Usage } from ".
 import { checkDraft, checkFilePath, checkName, joinSkillFiles, normalizeName, parseSkillText, scanWarnings, skillFiles, skillText, type SkillFileText } from "./skills-text.js";
 import type { CrewFeatureContext } from "./types.js";
 import { botOfConversation, departmentsOf, readGrants, renameGrant } from "./skills-departments.js";
+import { skillWords } from "../../skill-title.js";
 
 /** One skill as the renderer shows it. */
 export interface SkillItem {
@@ -287,7 +288,7 @@ export class SkillsService {
       }
       const verb = mode === "move" ? "Moved" : "Copied";
       const note = keep.length ? ` These keep their own copy: ${[...new Set(keep)].join(", ")}.` : "";
-      return { notice: `${verb} ${moved.length === 1 ? moved[0] : plural(moved.length, "skill")} to ${target.label}.${note}`, keys: moved.map((name) => keyOf(target.id, name)) };
+      return { notice: `${verb} ${moved.length === 1 ? skillWords(moved[0]!) : plural(moved.length, "skill")} to ${target.label}.${note}`, keys: moved.map((name) => keyOf(target.id, name)) };
     });
   }
 

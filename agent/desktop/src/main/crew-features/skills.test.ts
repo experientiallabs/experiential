@@ -95,7 +95,7 @@ it("turns a bot's own skill off by moving it out of the run, and a library skill
 it("copies and moves skills between bots and the library, with undo", async () => {
   const [nova, orin] = roster.bots;
   await api.create(`bot:${nova!.id}`, draft);
-  expect((await api.transfer([`bot:${nova!.id}/review`], `bot:${orin!.id}`, "copy")).notice).toBe("Copied review to Orin.");
+  expect((await api.transfer([`bot:${nova!.id}/review`], `bot:${orin!.id}`, "copy")).notice).toBe("Copied Review to Orin.");
   expect(await runSkills(orin!.conversationId)).toEqual(["review"]);
   await api.useOnAllBots(`bot:${nova!.id}/review`);
   expect((await api.snapshot()).items.filter((item) => item.name === "review").map((item) => item.location).sort()).toEqual([`bot:${orin!.id}`, "library"].sort());

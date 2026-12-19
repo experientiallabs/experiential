@@ -55,7 +55,7 @@ test("Crew skills: a proposed skill stays out of every run until it is reviewed,
       { text: "I proposed a weekly-report skill for you to review." },
     ]);
     await send("Remember how we write the weekly report", "I proposed a weekly-report skill");
-    const card = page.getByRole("region", { name: "Skill proposal weekly-report" });
+    const card = page.getByRole("region", { name: "Skill proposal Weekly report" });
     await expect(card).toContainText("Waiting for your review");
     await page.screenshot({ path: testInfo.outputPath("skills-proposal-card.png") });
 
@@ -68,7 +68,7 @@ test("Crew skills: a proposed skill stays out of every run until it is reviewed,
     await openBotSettings(page, "Skills");
     await expect(page.getByText("1 proposal is waiting for review.")).toBeVisible();
     await card.getByRole("button", { name: "Review" }).click();
-    const review = page.getByRole("dialog", { name: "Review weekly-report before enabling" });
+    const review = page.getByRole("dialog", { name: "Review Weekly report before enabling" });
     await expect(review).toContainText("Write three bullets.");
     await expect(review.getByRole("button", { name: "Cancel" })).toBeFocused();
     await page.screenshot({ path: testInfo.outputPath("skills-review-dialog.png") });
@@ -92,14 +92,14 @@ test("Crew skills: a proposed skill stays out of every run until it is reviewed,
     await page.getByRole("button", { name: "Manage skills", exact: true }).click();
     const finder = page.getByRole("region", { name: "Skill Finder" });
     await expect(finder.getByRole("button", { name: "Show: Nova" })).toBeVisible();
-    const row = finder.getByRole("row").filter({ hasText: "weekly-report" });
+    const row = finder.getByRole("row").filter({ hasText: "Weekly report" });
     await row.click({ button: "right" });
     await page.getByRole("menuitem", { name: "Copy to Orin" }).click();
-    await expect(page.getByRole("status").filter({ hasText: "Copied weekly-report to Orin." })).toBeVisible();
+    await expect(page.getByRole("status").filter({ hasText: "Copied Weekly report to Orin." })).toBeVisible();
     await finder.getByRole("button", { name: "Show: Nova" }).click();
     await page.getByRole("menuitemradio", { name: "Orin" }).or(page.getByRole("menuitemcheckbox", { name: "Orin" })).or(page.getByRole("menuitem", { name: "Orin" })).first().click();
     await expect(finder.getByRole("button", { name: "Show: Orin" })).toBeVisible();
-    await expect(finder.getByRole("row").filter({ hasText: "weekly-report" })).toBeVisible();
+    await expect(finder.getByRole("row").filter({ hasText: "Weekly report" })).toBeVisible();
     await page.screenshot({ path: testInfo.outputPath("skills-finder.png") });
     // Escape clears the selection first, then leaves the page.
     await page.keyboard.press("Escape");
@@ -153,7 +153,7 @@ test("Crew skills: an automatic learning pass drafts a disabled proposal, and a 
     await send("Anything else?", "Plain reply.");
     expect(systemOf(gateway.completions().at(-1)!)).not.toContain("release-check");
     await page.getByRole("button", { name: "Review release-check" }).click();
-    const dialog = page.getByRole("dialog", { name: "Review release-check before enabling" });
+    const dialog = page.getByRole("dialog", { name: "Review Release check before enabling" });
     await expect(dialog).toContainText("Run the checks.");
     await page.screenshot({ path: testInfo.outputPath("skills-learned-review.png") });
     await dialog.getByRole("button", { name: "Enable reviewed skill" }).click();

@@ -4,6 +4,7 @@ import { problemText, proposalWords, skillsApi, useSkillsData } from "./api.js";
 import { useSkillDialogs } from "./useSkillDialogs.js";
 import { useT } from "../../locales/use-locale.js";
 import { Card, CardActions } from "../../../ui/index.js";
+import { skillWords } from "../../../../skill-title.js";
 
 const STATUS = {
   waiting: "knowledge.skills.proposal.status.waiting", enabled: "knowledge.skills.proposal.status.enabled",
@@ -17,13 +18,15 @@ export function ProposalCard({ tool }: { tool: ToolView }) {
   const { data } = useSkillsData(() => id ? skillsApi.proposal(id) : Promise.resolve(null), [id]);
   const [notice, setNotice] = useState<string | null>(null);
   const dialogs = useSkillDialogs(setNotice);
-  const name = data?.name ?? (typeof tool.args.name === "string" ? tool.args.name : typeof tool.args.skill_name === "string" ? tool.args.skill_name : t("knowledge.skills.proposal.fallbackName"));
+  const skillId = data?.name ?? (typeof tool.args.name === "string" ? tool.args.name : typeof tool.args.skill_name === "string" ? tool.args.skill_name : null);
+  // One name per skill (N7): the proposal reads the skill's words, never its command id.
+  const name = skillId ? skillWords(skillId) : t("knowledge.skills.proposal.fallbackName");
   const description = data?.description ?? (typeof tool.args.description === "string" ? tool.args.description : "");
   const words = data ? proposalWords(data) : { kind: t(tool.name === "skill_manage" ? "knowledge.skills.words.change" : "knowledge.skills.words.new") };
   return <Card className="skills-card" aria-label={t("knowledge.skills.proposal.label", { name })}>
     <div className="skills-card-head">
       <span className="skills-card-kind">{words.kind}</span>
-      <strong>{data?.action === "rename" ? t("knowledge.skills.proposal.renameTo", { name, newName: data.newName ?? "" }) : name}</strong>
+      <strong>{data?.action === "rename" ? t("knowledge.skills.proposal.renameTo", { name, newName: data.newName ? skillWords(data.newName) : "" }) : name}</strong>
       <span className="ms-auto text-xs text-muted">{!tool.done ? t("knowledge.skills.proposal.proposing") : tool.error ? t("knowledge.skills.proposal.notSaved") : data ? t(STATUS[data.status]) : ""}</span>
     </div>
     {description && data?.action !== "delete" && <p className="skills-card-description">{description}</p>}
