@@ -248,7 +248,7 @@ export const knowledgeTh: KnowledgePack = {
   "knowledge.memory.addedByBots": "เพิ่มโดยบอทของคุณ",
   "knowledge.memory.from": "จาก {name}",
   "knowledge.memory.removeEntry": "ลบ: {text}",
-  "knowledge.memory.aboutEmpty": "ยังไม่มีอะไร เมื่อคุณบอกความชอบประจำกับบอท ข้อมูลจะมาอยู่ที่นี่",
+  "knowledge.memory.aboutEmpty": "ยังไม่มีอะไร",
   "knowledge.memory.lines": "บรรทัด",
   "knowledge.memory.size": "ขนาด",
   "knowledge.memory.gauge": "{lines} / {maxLines} บรรทัด · {chars} / {maxChars} อักขระ",

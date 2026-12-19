@@ -64,7 +64,6 @@ const computerCrossBaseEn = {
   "screen.steps.repeating": "Repeating saved steps...",
   "screen.steps.repeatFailed": "The saved steps stopped.",
   "screen.steps.setting": "Repeat computer tasks without AI",
-  "screen.steps.settingHint": "When you ask a bot for a computer task it has done before, it repeats the saved steps instead of asking the AI. Off stops saving and repeating.",
   "screen.steps.settingMacOnly": "When you ask a bot for a computer task it has done before, it repeats the saved steps instead of asking the AI. Works on macOS only for now.",
   "screen.map.label": "{name}'s screen",
   "screen.map.empty": "No picture yet",

@@ -490,7 +490,6 @@ export const browserPack_ja: BrowserPack = {
   "browser.screen.folders.readWrite": "読み書き",
   "browser.screen.folders.stop": "{path} の共有を停止",
   "browser.screen.folders.apply": "置き換えて適用",
-  "browser.screen.saved.empty": "ターンのカードからコンピュータのステップを保存すると、ここで再実行できます。",
   "browser.screen.saved.name": "名前",
   "browser.screen.saved.count.one": "{count} ステップ",
   "browser.screen.saved.count.other": "{count} ステップ",

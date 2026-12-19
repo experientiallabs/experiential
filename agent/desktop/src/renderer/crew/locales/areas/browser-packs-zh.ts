@@ -490,7 +490,6 @@ export const browserPack_zh: BrowserPack = {
   "browser.screen.folders.readWrite": "读写",
   "browser.screen.folders.stop": "停止共享 {path}",
   "browser.screen.folders.apply": "替换后生效",
-  "browser.screen.saved.empty": "在回合的卡片中保存其电脑步骤，即可在这里再次运行。",
   "browser.screen.saved.name": "名称",
   "browser.screen.saved.count.one": "{count} 个步骤",
   "browser.screen.saved.count.other": "{count} 个步骤",

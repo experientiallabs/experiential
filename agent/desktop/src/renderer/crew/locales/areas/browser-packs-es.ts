@@ -490,7 +490,6 @@ export const browserPack_es: BrowserPack = {
   "browser.screen.folders.readWrite": "Lectura y escritura",
   "browser.screen.folders.stop": "Dejar de compartir {path}",
   "browser.screen.folders.apply": "Sustituir para aplicar",
-  "browser.screen.saved.empty": "Guarda los pasos en el ordenador de un turno desde su tarjeta para volver a ejecutarlos aquí.",
   "browser.screen.saved.name": "Nombre",
   "browser.screen.saved.count.one": "{count} paso",
   "browser.screen.saved.count.other": "{count} pasos",

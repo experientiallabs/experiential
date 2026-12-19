@@ -490,7 +490,6 @@ export const browserPack_vi: BrowserPack = {
   "browser.screen.folders.readWrite": "Đọc và ghi",
   "browser.screen.folders.stop": "Ngừng chia sẻ {path}",
   "browser.screen.folders.apply": "Thay thế để áp dụng",
-  "browser.screen.saved.empty": "Lưu các bước máy tính của một lượt từ thẻ của lượt đó để chạy lại tại đây.",
   "browser.screen.saved.name": "Tên",
   "browser.screen.saved.count.one": "{count} bước",
   "browser.screen.saved.count.other": "{count} bước",

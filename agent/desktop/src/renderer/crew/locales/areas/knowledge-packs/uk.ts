@@ -266,7 +266,7 @@ export const knowledgeUk: KnowledgePack = {
   "knowledge.memory.addedByBots": "Додано вашими ботами",
   "knowledge.memory.from": "від {name}",
   "knowledge.memory.removeEntry": "Видалити: {text}",
-  "knowledge.memory.aboutEmpty": "Поки порожньо. Коли ви повідомите боту постійну вподобу, вона з'явиться тут.",
+  "knowledge.memory.aboutEmpty": "Поки нічого.",
   "knowledge.memory.lines": "Рядки",
   "knowledge.memory.size": "Розмір",
   "knowledge.memory.gauge": "{lines} / {maxLines} рядків · {chars} / {maxChars} символів",

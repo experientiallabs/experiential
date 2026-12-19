@@ -248,7 +248,7 @@ export const knowledgeVi: KnowledgePack = {
   "knowledge.memory.addedByBots": "Do các bot của bạn thêm",
   "knowledge.memory.from": "từ {name}",
   "knowledge.memory.removeEntry": "Xóa: {text}",
-  "knowledge.memory.aboutEmpty": "Chưa có gì. Khi bạn cho bot biết một sở thích lâu dài, nó sẽ xuất hiện ở đây.",
+  "knowledge.memory.aboutEmpty": "Chưa có gì.",
   "knowledge.memory.lines": "Dòng",
   "knowledge.memory.size": "Kích thước",
   "knowledge.memory.gauge": "{lines} / {maxLines} dòng · {chars} / {maxChars} ký tự",

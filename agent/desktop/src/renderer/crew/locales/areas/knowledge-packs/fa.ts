@@ -248,7 +248,7 @@ export const knowledgeFa: KnowledgePack = {
   "knowledge.memory.addedByBots": "افزوده‌شده توسط بات‌هایتان",
   "knowledge.memory.from": "از {name}",
   "knowledge.memory.removeEntry": "حذف: {text}",
-  "knowledge.memory.aboutEmpty": "هنوز چیزی نیست. وقتی ترجیحی همیشگی را به یک بات بگویید، اینجا ثبت می‌شود.",
+  "knowledge.memory.aboutEmpty": "هنوز چیزی نیست.",
   "knowledge.memory.lines": "خط‌ها",
   "knowledge.memory.size": "اندازه",
   "knowledge.memory.gauge": "{lines} / {maxLines} خط · {chars} / {maxChars} نویسه",

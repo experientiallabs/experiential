@@ -490,7 +490,6 @@ export const browserPack_uk: BrowserPack = {
   "browser.screen.folders.readWrite": "Читання й запис",
   "browser.screen.folders.stop": "Припинити доступ до {path}",
   "browser.screen.folders.apply": "Замініть, щоб застосувати",
-  "browser.screen.saved.empty": "Збережіть кроки на комп'ютері з картки ходу, щоб запускати їх тут знову.",
   "browser.screen.saved.name": "Назва",
   "browser.screen.saved.count.one": "{count} крок",
   "browser.screen.saved.count.other": "Кроків: {count}",

@@ -248,7 +248,7 @@ export const knowledgeKo: KnowledgePack = {
   "knowledge.memory.addedByBots": "봇이 추가함",
   "knowledge.memory.from": "{name}에서",
   "knowledge.memory.removeEntry": "삭제: {text}",
-  "knowledge.memory.aboutEmpty": "아직 없습니다. 봇에게 계속 지킬 선호를 말하면 여기에 기록됩니다.",
+  "knowledge.memory.aboutEmpty": "아직 없습니다.",
   "knowledge.memory.lines": "줄",
   "knowledge.memory.size": "크기",
   "knowledge.memory.gauge": "{lines} / {maxLines}줄 · {chars} / {maxChars}자",

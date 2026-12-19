@@ -490,7 +490,6 @@ export const browserPack_th: BrowserPack = {
   "browser.screen.folders.readWrite": "อ่านและเขียน",
   "browser.screen.folders.stop": "หยุดแชร์ {path}",
   "browser.screen.folders.apply": "แทนที่เพื่อใช้การเปลี่ยนแปลง",
-  "browser.screen.saved.empty": "บันทึกขั้นตอนบนคอมพิวเตอร์ของรอบจากการ์ด เพื่อเรียกใช้อีกครั้งที่นี่",
   "browser.screen.saved.name": "ชื่อ",
   "browser.screen.saved.count.one": "{count} ขั้นตอน",
   "browser.screen.saved.count.other": "{count} ขั้นตอน",

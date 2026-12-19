@@ -248,7 +248,7 @@ export const knowledgeTr: KnowledgePack = {
   "knowledge.memory.addedByBots": "Botlarınızın ekledikleri",
   "knowledge.memory.from": "kaynak: {name}",
   "knowledge.memory.removeEntry": "Kaldır: {text}",
-  "knowledge.memory.aboutEmpty": "Henüz bir şey yok. Bir bota kalıcı bir tercihinizi söylediğinizde buraya eklenir.",
+  "knowledge.memory.aboutEmpty": "Henüz bir şey yok.",
   "knowledge.memory.lines": "Satırlar",
   "knowledge.memory.size": "Boyut",
   "knowledge.memory.gauge": "{lines} / {maxLines} satır · {chars} / {maxChars} karakter",

@@ -248,7 +248,7 @@ export const knowledgeJa: KnowledgePack = {
   "knowledge.memory.addedByBots": "ボットが追加",
   "knowledge.memory.from": "{name} から",
   "knowledge.memory.removeEntry": "削除: {text}",
-  "knowledge.memory.aboutEmpty": "まだ何もありません。ボットに継続的な好みを伝えると、ここに入ります。",
+  "knowledge.memory.aboutEmpty": "まだありません。",
   "knowledge.memory.lines": "行数",
   "knowledge.memory.size": "サイズ",
   "knowledge.memory.gauge": "{lines} / {maxLines} 行 · {chars} / {maxChars} 文字",

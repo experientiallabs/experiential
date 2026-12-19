@@ -490,7 +490,6 @@ export const browserPack_ru: BrowserPack = {
   "browser.screen.folders.readWrite": "Чтение и запись",
   "browser.screen.folders.stop": "Закрыть доступ к {path}",
   "browser.screen.folders.apply": "Замените, чтобы применить",
-  "browser.screen.saved.empty": "Сохраните шаги хода на компьютере из его карточки, чтобы запускать их здесь снова.",
   "browser.screen.saved.name": "Название",
   "browser.screen.saved.count.one": "Шагов: {count}",
   "browser.screen.saved.count.other": "Шагов: {count}",

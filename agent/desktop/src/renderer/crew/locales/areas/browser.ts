@@ -533,7 +533,6 @@ export const browserEn = {
   "browser.screen.folders.stop": "Stop sharing {path}",
   "browser.screen.folders.apply": "Replace to apply",
 
-  "browser.screen.saved.empty": "Save a turn's computer steps from its card to run them again here.",
   "browser.screen.saved.name": "Name",
   "browser.screen.saved.count.one": "{count} step",
   "browser.screen.saved.count.other": "{count} steps",

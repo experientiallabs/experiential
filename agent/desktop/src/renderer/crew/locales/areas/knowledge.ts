@@ -257,7 +257,7 @@ export const knowledgeEn = {
   "knowledge.memory.addedByBots": "Added by your bots",
   "knowledge.memory.from": "from {name}",
   "knowledge.memory.removeEntry": "Remove: {text}",
-  "knowledge.memory.aboutEmpty": "Nothing yet. When you tell a bot a standing preference, it lands here.",
+  "knowledge.memory.aboutEmpty": "Nothing yet.",
   "knowledge.memory.lines": "Lines",
   "knowledge.memory.size": "Size",
   "knowledge.memory.gauge": "{lines} / {maxLines} lines · {chars} / {maxChars} characters",

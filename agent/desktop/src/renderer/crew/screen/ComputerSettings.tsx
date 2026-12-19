@@ -70,7 +70,7 @@ export function ComputerSettings() {
       <Computers />
     </SettingsGroup>
     <SettingsGroup title={t("browser.screen.settings.savedSteps")}>
-      <SettingsRow title={t("screen.steps.setting")} description={t(current.platform === "darwin" ? "screen.steps.settingHint" : "screen.steps.settingMacOnly")}>
+      <SettingsRow title={t("screen.steps.setting")} description={current.platform === "darwin" ? undefined : t("screen.steps.settingMacOnly")}>
         <Switch label={t("screen.steps.setting")} checked={current.settings.savedSteps} onChange={(event) => void change("savedSteps", event.target.checked)} />
       </SettingsRow>
       <SavedStepsList manage names={new Map(view.roster.bots.map((bot) => [bot.id, bot.name]))} report={(problem) => setError(problem)} />

@@ -263,7 +263,6 @@ export const sharingBaseEn = {
   "sharing.plugins.removedBot": "A removed bot",
   "sharing.plugins.skillsGoTo": "Skills go to",
   "sharing.plugins.addAction": "Add plugin…",
-  "sharing.plugins.lede": "A plugin folder brings skills, commands a person runs, and MCP servers. Nothing in it runs.",
   "sharing.plugins.none": "No plugins yet.",
   "sharing.plugins.added": "Added plugins",
   "sharing.plugins.onOf.one": "{on} of {count} skill on",

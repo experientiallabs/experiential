@@ -490,7 +490,6 @@ export const browserPack_tr: BrowserPack = {
   "browser.screen.folders.readWrite": "Okuma ve yazma",
   "browser.screen.folders.stop": "{path} paylaşımını durdur",
   "browser.screen.folders.apply": "Uygulamak için değiştir",
-  "browser.screen.saved.empty": "Bir turun bilgisayar adımlarını kartından kaydet, burada yeniden çalıştır.",
   "browser.screen.saved.name": "Ad",
   "browser.screen.saved.count.one": "{count} adım",
   "browser.screen.saved.count.other": "{count} adım",
