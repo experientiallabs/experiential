@@ -36,6 +36,13 @@ describe("Menu", () => {
     expect(menu.style.maxWidth).toContain("608px");
   });
 
+  it("caps its height when asked (a long Select list scrolls near its field)", () => {
+    const entries: MenuEntry[] = Array.from({ length: 40 }, (_, index) => ({ id: `t${index}`, label: `Template ${index}`, run: () => {} }));
+    mount(<Menu entries={entries} anchor={{ left: 10, top: 10, right: 300, bottom: 42 }} label="Start from" close={() => {}} maxHeight={320} />);
+    const menu = document.querySelector<HTMLElement>(".ui-menu")!;
+    expect(menu.style.maxHeight).toBe("320px");
+  });
+
   it("renders inside the open modal dialog it was opened from, so it is not inert behind it", () => {
     const dialog = document.createElement("dialog");
     dialog.setAttribute("open", "");

@@ -37,8 +37,10 @@ export function typeAheadIndex(labels: readonly string[], text: string, current:
  * closes it; Escape and Tab close
  * and hand focus back to the opener. Clicking outside closes.
  */
-export function Menu({ entries, anchor, label, close, side = "below", align = "start", parentClose, width }: {
+export function Menu({ entries, anchor, label, close, side = "below", align = "start", parentClose, width, maxHeight }: {
   entries: readonly MenuEntry[]; anchor: Anchor; label: string; close(): void; side?: Side; align?: Align;
+  /** The tallest it may be (a long Select list); it flips to the roomier side and scrolls past this. */
+  maxHeight?: number;
   /** At least this wide (a Select's menu matches its field), never wider than the window allows. */
   width?: number;
   /** Set on a submenu: picking a row closes the whole chain. */
@@ -49,7 +51,7 @@ export function Menu({ entries, anchor, label, close, side = "below", align = "s
   const host = useRef(typeof document === "undefined" ? null : floatingHost(opener.current));
   const typed = useRef({ text: "", at: 0 });
   const [sub, setSub] = useState<{ id: string; anchor: Anchor } | null>(null);
-  const placement = useFloatingPosition(list, anchor, { side, align });
+  const placement = useFloatingPosition(list, anchor, { side, align, ...(maxHeight ? { maxHeight } : {}) });
   const closeAll = parentClose ?? close;
   const rows = () => [...list.current?.querySelectorAll<HTMLButtonElement>(":scope > [role^=menuitem]:not([disabled])") ?? []];
 
