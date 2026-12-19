@@ -73,11 +73,7 @@
 .connector-categories button[aria-pressed=true] { background: var(--color-hover); color: var(--color-ink); font-weight: 600; }
 .connector-list > li { padding: 16px 0; }
 .connector-list > li + li { border-top: 1px solid var(--color-line); }
-.connector-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 248px), 1fr)); gap: 12px; }
-.connector-grid > li { display: flex; flex-direction: column; padding: 16px; border: 1px solid var(--color-line); border-radius: 10px; }
-.connector-grid > li:hover { border-color: var(--color-line-strong); }
 .connector-card-main { display: flex; align-items: flex-start; gap: 12px; }
-.connector-grid .connector-card-main { flex: 1; }
 .connector-copy { flex: 1; min-width: 0; }
 .connector-copy strong { display: block; font-size: 13px; font-weight: 600; line-height: 1.4; }
 .connector-copy p { margin-top: 4px; color: var(--color-muted); font-size: 12px; line-height: 1.5; }
@@ -131,3 +127,5 @@
 .settings-part { display: flex; flex-direction: column; gap: 32px; }
 .settings-part + .settings-part:not([data-continues]) { padding-top: 32px; border-top: 1px solid var(--color-line); }
 .settings-part-title { margin-bottom: -16px; font-size: var(--text-heading); font-weight: 600; letter-spacing: -.01em; }
+/* A continuing part that opens with an untitled group reads as more rows of the group before it: no gap, one hairline. */
+.settings-part[data-continues] > .settings-group:first-child:not(:has(> h4)) { margin-top: -32px; border-top: 1px solid var(--color-line); }

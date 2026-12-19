@@ -92,7 +92,7 @@ export function ConnectorSettings({ rows, signedIn, problem }: { rows: Connector
       <h4 id="connectors-connected">{text.connectorsConnected}</h4>
       <ul className="connector-list" aria-label="Connected connectors">{active.map(row => <ConnectorCard key={row.id} row={row} signedIn={signedIn} connected />)}</ul>
     </section>}
-    <ConnectorServers rows={rows} signedIn={signedIn} />
+    {/* Search first: the directory is a plain list under its search; your own servers come after it. */}
     <section className="connector-group" aria-labelledby="connectors-browse">
       <div className="connector-browse-heading">
         <h4 id="connectors-browse">{text.browseConnectors}</h4>
@@ -104,8 +104,9 @@ export function ConnectorSettings({ rows, signedIn, problem }: { rows: Connector
             onClick={() => setCategory(key as ConnectorCategory | "all")}>{key === "all" ? text.allCategories : connectorCategories[key as ConnectorCategory]}</button>)}
         </div>
       </div>
-      {available.length ? <ul className="connector-grid" aria-label="Connectors">{available.map(row => <ConnectorCard key={row.id} row={row} signedIn={signedIn} />)}</ul>
+      {available.length ? <ul className="connector-list" aria-label="Connectors">{available.map(row => <ConnectorCard key={row.id} row={row} signedIn={signedIn} />)}</ul>
         : <p className="settings-empty" role="status">{needle ? fill(text.noConnectorMatch, { query: query.trim() }) : text.allConnected}</p>}
     </section>
+    <ConnectorServers rows={rows} signedIn={signedIn} />
   </section>;
 }
