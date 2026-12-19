@@ -32,7 +32,7 @@ test("shows the account's promotions and token prices first and sends the select
     await app.evaluate(({ dialog }, path) => { dialog.showOpenDialog = async () => ({ canceled: false, filePaths: [path] }); }, root);
     const page = await app.firstWindow();
     await page.getByRole("button", { name: "Refresh connection" }).click();
-    await expect(page.getByText("Remote gateway connected")).toBeVisible();
+    await expect(page.getByTitle("Remote gateway connected", { exact: true })).toBeVisible();
     await expect.poll(() => gateway.requests.some((request) => request.path === "/api/models")).toBe(true);
     await page.getByRole("button", { name: "Add project" }).click();
     const trigger = page.getByRole("button", { name: /^Choose model/ });

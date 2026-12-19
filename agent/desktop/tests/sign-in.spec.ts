@@ -82,7 +82,7 @@ test("remote sign-in, cancellation, account switching, branding, and saved login
     expect(second.searchParams.get("state")).not.toBe(first.searchParams.get("state"));
     expect((await approve(second, "xpl_desktop_signed_in", "wrong-state")).status).toBe(400);
     expect((await approve(second, "xpl_desktop_signed_in")).status).toBe(200);
-    await expect(page.getByText("Remote gateway connected", { exact: true })).toBeVisible();
+    await expect(page.getByTitle("Remote gateway connected", { exact: true })).toBeVisible();
     const usage = page.getByRole("region", { name: "Account usage" });
     await expect(usage.getByRole("link").getByText("1,240")).toBeVisible();
     await expect.poll(() => page.evaluate(async () => (await window.desktop.state()).models[0]?.promotion)).toBe("20% off");
@@ -167,7 +167,7 @@ test("remote sign-in, cancellation, account switching, branding, and saved login
     await expect(reopenedUsage.getByText("No shared daily limit")).toBeVisible();
     await expect(reopenedUsage.getByText("View model limit")).toBeVisible();
     await expect(reopenedUsage.getByRole("progressbar")).toHaveCount(0);
-    await expect(page.getByText("Remote gateway connected", { exact: true })).toBeVisible();
+    await expect(page.getByTitle("Remote gateway connected", { exact: true })).toBeVisible();
     expect(await application!.evaluate(() => (globalThis as unknown as { approvalUrls: string[] }).approvalUrls)).toHaveLength(0);
   } finally { await application?.close(); await gateway.close(); await rm(root, { recursive: true, force: true }); }
 });
