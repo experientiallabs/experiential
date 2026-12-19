@@ -36,11 +36,12 @@ class UnionFind:
             The lexically stable root of the component that owns ``value``.
         """
         self.add(value)
-        parent = self._parent[value]
-        if parent != value:
-            parent = self.find(parent)
-            self._parent[value] = parent
-        return parent
+        root = value
+        while self._parent[root] != root:
+            root = self._parent[root]
+        while self._parent[value] != root:
+            self._parent[value], value = root, self._parent[value]
+        return root
 
     def union(self, left: str, right: str) -> None:
         """Join two components using the lexically smallest root.
