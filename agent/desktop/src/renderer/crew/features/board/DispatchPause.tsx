@@ -9,5 +9,5 @@ export function DispatchPauseNote({ compact = false }: { compact?: boolean }) {
   if (compact) return <span data-tone="waiting">{t("notices.dispatch.short")}</span>;
   const until = pause.until ? new Date(pause.until).toLocaleString(undefined, { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" }) : null;
   const text = pause.reason === "credits" ? t("notices.dispatch.credits") : until ? t("notices.dispatch.appCap", { when: until }) : t("notices.dispatch.appCapNoDate");
-  return <p className="board-pause" role="status">{text}</p>;
+  return <p className="crew-page-notice" role="status">{text}</p>;
 }

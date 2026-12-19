@@ -1,10 +1,10 @@
-/** The Automations page: a full-window view over the app with List, Calendar and Runs. */
-import { useEffect, useRef, useState } from "react";
-import { ArrowLeft, Plus, Search, X } from "lucide-react";
+/** The Automations page in the Workspace frame, with List, Calendar and Runs. */
+import { useEffect, useState } from "react";
+import { Plus, Search, X } from "lucide-react";
 import { useT } from "../locales/use-locale.js";
 import type { CrewView } from "../slots/types.js";
 import { AutomationEditor } from "./AutomationEditor.js";
-import { AutomationList, RunsView } from "./AutomationList.js";
+import { AutomationList, RunStatusFilter, RunsView, type StatusFilter } from "./AutomationList.js";
 import { AutomationPanel } from "./AutomationPanel.js";
 import { CalendarView } from "./CalendarView.js";
 import { NewAutomation } from "./NewAutomation.js";
@@ -12,7 +12,8 @@ import { HealthDialog, LowCredits, StorageDialog } from "./PageExtras.js";
 import { filterAutomations, problemText } from "./logic.js";
 import { act, api, closePage, setPage, showToast, useAutomations, usePage, type PageView } from "./store.js";
 import { ChatSelect, LinkButton, MoreMenu, Segmented } from "./ui.js";
-import { Button, IconButton, type MenuEntry } from "../../ui/index.js";
+import { Button, type MenuEntry } from "../../ui/index.js";
+import { PageShell } from "../workspace/PageShell.js";
 
 const VIEWS: readonly PageView[] = ["list", "calendar", "runs"];
 
@@ -23,17 +24,17 @@ export function AutomationsPage({ view }: { view: CrewView }) {
   const [hint, setHint] = useState("");
   const [health, setHealth] = useState(false);
   const [storage, setStorage] = useState(false);
-  const root = useRef<HTMLDivElement>(null);
+  const [runStatus, setRunStatus] = useState<StatusFilter>("all");
+  // Escape closes the open automation's panel first; the frame closes the page after that.
   useEffect(() => {
+    if (!state.panel) return;
     const onKey = (event: KeyboardEvent) => {
-      if (event.key !== "Escape" || event.defaultPrevented || document.querySelector("dialog[open]")) return;
-      event.preventDefault();
-      if (state.panel) setPage({ panel: null }); else closePage();
+      if (event.key !== "Escape" || event.defaultPrevented || document.querySelector("dialog[open], [data-ui-menu]")) return;
+      event.preventDefault(); setPage({ panel: null });
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
   }, [state.panel]);
-  useEffect(() => { root.current?.focus(); }, []);
 
   const readOnly = !!snapshot?.problem;
   const entries = snapshot ? filterAutomations(snapshot.automations, { query: state.query, chat: state.filter }, view.roster) : [];
@@ -60,8 +61,8 @@ export function AutomationsPage({ view }: { view: CrewView }) {
   }
   const setting = (change: Parameters<typeof api.setSettings>[0]) => void act(() => api.setSettings(change)).catch(report);
 
-  // List and Runs sit in one centered 45rem column; the notes line up with it.
-  const column = state.view === "calendar" ? "w-full" : "mx-auto w-full max-w-[calc(45rem+2.5rem)]";
+  // List and Runs sit in one centered 720px column; the notes line up with it.
+  const column = state.view === "calendar" ? "w-full" : "mx-auto w-full max-w-[calc(720px+3rem)]";
   const pageMenu: MenuEntry[] = [
     { id: "health", label: t("automations.page.health"), run: () => setHealth(true) },
     ...(snapshot ? [{ id: "storage", label: t("automations.extras.storage"), run: () => setStorage(true) }] : []),
@@ -73,23 +74,22 @@ export function AutomationsPage({ view }: { view: CrewView }) {
       { id: "pause-all", label: t(anyOn ? "automations.page.pauseAll" : "automations.page.resumeAll"), disabled: readOnly, run: () => void (anyOn ? pauseAll() : resumeAll()).catch(report) }] : []),
   ];
 
-  return <div ref={root} tabIndex={-1} role="region" aria-label={t("automations.title")} className="fixed inset-0 z-40 flex flex-col bg-surface text-ink outline-none">
-    {/* One header row: back, title, search and the bot filter, then the view, the page menu and New. */}
-    <header className="flex shrink-0 items-center gap-2 border-b border-line px-5 py-3">
-      <IconButton className="-ms-1.5" label={t("common.back")} title={t("automations.page.backEsc")} icon={<ArrowLeft size={18}  />} onClick={closePage} />
-      <h1 className="shrink-0 truncate text-heading font-semibold tracking-[-0.02em] me-2">{t("automations.title")}</h1>
-      <label className="flex h-8 w-[min(220px,24vw)] min-w-[96px] items-center gap-2 rounded-control border border-line-strong bg-surface px-2 text-muted focus-within:border-line-focus">
-        <Search size={14} className="shrink-0" /><input value={state.query} onChange={(event) => setPage({ query: event.target.value })} placeholder={t("automations.page.search")} aria-label={t("automations.page.searchAria")} className="min-w-0 flex-1 bg-transparent text-[13px] text-ink outline-none" />
-        {state.query && <button type="button" aria-label={t("automations.page.clearSearch")} onClick={() => setPage({ query: "" })}><X size={13} /></button>}
-      </label>
-      <span className="min-w-0 shrink"><ChatSelect variant="chip" roster={view.roster} label={t("automations.page.botOrChannel")} value={state.filter} all={t("automations.page.allChats")} onChange={(chat) => setPage({ filter: chat })} /></span>
-      <span className="ms-auto" />
-      <Segmented label={t("automations.page.view")} value={state.view} options={VIEWS.map((value) => ({ value, label: t(`automations.page.${value}`) }))} onChange={(value) => setPage({ view: value, runsOf: value === "runs" ? state.runsOf : null })} />
-      <MoreMenu label={t("automations.more")} entries={pageMenu} />
-      <Button size="sm" variant="primary" icon={<Plus size={15} />} disabled={readOnly} onClick={() => setPage({ editing: { kind: "new", chat: state.filter ?? undefined } })}>{t("automations.page.new")}</Button>
-    </header>
-    {snapshot && <div className={`shrink-0 px-5 text-xs empty:hidden ${column}`}><LowCredits entries={snapshot.automations} now={snapshot.now} readOnly={readOnly} /></div>}
-    {(snapshot?.problem || error || snapshot?.missed || hint) && <div className={`flex shrink-0 flex-col gap-1 px-5 pb-2 text-xs ${column}`}>
+  const tools = <>
+    <label className="crew-page-search"><Search size={14} className="shrink-0" aria-hidden="true" />
+      <input type="search" value={state.query} onChange={(event) => setPage({ query: event.target.value })} placeholder={t("automations.page.search")} aria-label={t("automations.page.searchAria")} />
+      {state.query && <button type="button" aria-label={t("automations.page.clearSearch")} onClick={() => setPage({ query: "" })}><X size={13} /></button>}
+    </label>
+    <ChatSelect variant="chip" roster={view.roster} label={t("automations.page.botOrChannel")} value={state.filter} all={t("automations.page.allChats")} onChange={(chat) => setPage({ filter: chat })} />
+    {state.view === "runs" && <RunStatusFilter status={runStatus} setStatus={setRunStatus} />}
+  </>;
+  const actions = <>
+    <Segmented label={t("automations.page.view")} value={state.view} options={VIEWS.map((value) => ({ value, label: t(`automations.page.${value}`) }))} onChange={(value) => setPage({ view: value, runsOf: value === "runs" ? state.runsOf : null })} />
+    <MoreMenu label={t("automations.more")} entries={pageMenu} />
+    <Button size="sm" variant="primary" icon={<Plus size={14} />} disabled={readOnly} onClick={() => setPage({ editing: { kind: "new", chat: state.filter ?? undefined } })}>{t("automations.page.new")}</Button>
+  </>;
+  return <PageShell title={t("automations.title")} tools={tools} actions={actions} width="full" scroll={false} close={closePage} chat={view.selected} layered={!!state.panel}>
+    {snapshot && <div className={`shrink-0 px-6 text-xs empty:hidden ${column}`}><LowCredits entries={snapshot.automations} now={snapshot.now} readOnly={readOnly} /></div>}
+    {(snapshot?.problem || error || snapshot?.missed || hint) && <div className={`flex shrink-0 flex-col gap-1 px-6 pt-3 text-xs ${column}`}>
       {snapshot?.problem && <p role="alert" className="text-danger">{t("automations.page.changesOff", { problem: snapshot.problem })}</p>}
       {error && <p role="alert" className="text-danger">{error}</p>}
       {!!snapshot?.missed && <p className="flex items-center gap-2 text-muted">{t("automations.page.missed", { count: snapshot.missed })}
@@ -99,10 +99,10 @@ export function AutomationsPage({ view }: { view: CrewView }) {
     <div className="relative flex min-h-0 flex-1">
       {!snapshot ? <p className="m-auto text-xs text-muted">{t(loading ? "automations.page.loading" : "automations.page.unavailable")}</p>
         : state.view === "calendar" ? <CalendarView view={view} snapshot={snapshot} entries={entries} filter={state.filter} />
-        : <div className="min-h-0 min-w-0 flex-1 overflow-y-auto px-5 py-3"><div className="mx-auto max-w-[45rem]">
+        : <div className="min-h-0 min-w-0 flex-1 overflow-y-auto px-6 pb-8 pt-4 [scrollbar-gutter:stable]"><div className="mx-auto max-w-[720px]">
           {state.view === "list"
             ? <AutomationList entries={entries} snapshot={snapshot} view={view} grouped={state.grouped} panel={state.panel} readOnly={readOnly} filtered={!!state.query || !!state.filter} hint={setHint} />
-            : <RunsView snapshot={snapshot} view={view} runsOf={state.runsOf} query={state.query} />}
+            : <RunsView snapshot={snapshot} view={view} runsOf={state.runsOf} query={state.query} status={runStatus} />}
         </div></div>}
       {snapshot && panelEntry && <AutomationPanel key={panelEntry.id} entry={panelEntry} snapshot={snapshot} view={view} readOnly={readOnly} />}
     </div>
@@ -111,5 +111,5 @@ export function AutomationsPage({ view }: { view: CrewView }) {
     {editing?.kind === "new" && <NewAutomation view={view} preset={editing.chat} text={editing.text} />}
     {editing?.kind === "editor" && snapshot && (editing.id === null || editEntry) && <AutomationEditor key={editing.id ?? "new"} automation={editEntry} preset={editing.preset}
       roster={view.roster} viewerZone={snapshot.timeZone} now={snapshot.now} close={() => setPage({ editing: null })} />}
-  </div>;
+  </PageShell>;
 }

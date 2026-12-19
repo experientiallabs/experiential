@@ -3,7 +3,7 @@ import { t } from "../../locales/use-locale.js";
 
 /**
  * What the Skill Finder shows at a location, kept apart from the components so it can be tested.
- * Locations: "root" (every folder), a folder ("library", "builtin", "bot:<id>", "channel:<id>",
+ * Locations: "all" (every skill), "root" (every folder), a folder ("library", "builtin", "bot:<id>", "channel:<id>",
  * "found:<key>") or one skill opened to its files ("skill:<folder>/<name>").
  */
 
@@ -44,7 +44,8 @@ export function rowsAt(snapshot: Snapshot | null, location: string, query: strin
   if (!snapshot || isSkillLocation(location)) return [];
   const words = query.toLowerCase().split(/\s+/).filter(Boolean);
   let rows: Row[];
-  if (location === "root") rows = words.length ? snapshot.items.map((item) => ({ ...item, section: "own" as const })) : [];
+  if (location === "all") rows = snapshot.items.map((item) => ({ ...item, section: "own" as const }));
+  else if (location === "root") rows = words.length ? snapshot.items.map((item) => ({ ...item, section: "own" as const })) : [];
   else {
     rows = snapshot.items.filter((item) => item.location === location).map((item) => ({ ...item, section: "own" as const }));
     if (location.startsWith("bot:") || location.startsWith("channel:")) {
@@ -61,23 +62,11 @@ export function rowsAt(snapshot: Snapshot | null, location: string, query: strin
   return rows.sort((a, b) => (a.section === b.section ? 0 : a.section === "own" ? -1 : 1) || value(a).localeCompare(value(b)) * direction);
 }
 
-/** The parent of a location: a skill's folder, a folder's root. */
-export function parentOf(location: string): string | null {
-  if (isSkillLocation(location)) return skillKeyOf(location).replace(/\/[^/]+$/, "");
-  return location === "root" ? null : "root";
-}
-
 export function titleAt(snapshot: Snapshot | null, location: string): string {
+  if (location === "all") return t("ui.skillsAll");
   if (location === "root") return t("knowledge.skills.finder.allFolders");
   if (isSkillLocation(location)) return skillKeyOf(location).split("/").at(-1)!;
   return folderOf(snapshot, location)?.label ?? t("knowledge.skills.finder.fallbackTitle");
-}
-
-/** The path shown in the status bar, each step a place to go or drop onto. */
-export function crumbs(snapshot: Snapshot | null, location: string): { location: string; label: string }[] {
-  const path: { location: string; label: string }[] = [];
-  for (let at: string | null = location; at; at = parentOf(at)) path.unshift({ location: at, label: titleAt(snapshot, at) });
-  return path;
 }
 
 /** The selection after a click: plain replaces, Cmd/Ctrl adds or removes, Shift extends from the anchor. */

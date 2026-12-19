@@ -7,7 +7,7 @@ import { workspaceEntries } from "../../slots/workspace.js";
 import type { CrewView } from "../../slots/types.js";
 import { AiAppsImport } from "./AiAppsImport.js";
 import { choosePlugin, PluginsOverlay, targetName, usePlugins } from "./PluginsDialog.js";
-import { openPlugins, usePluginsScreen } from "./store.js";
+import { openPlugins } from "./store.js";
 import { t, useT } from "../../locales/use-locale.js";
 import { Button, SettingsRow, SettingsSection } from "../../../ui/index.js";
 
@@ -38,8 +38,4 @@ function PluginsSettings({ view }: { view: CrewView }) {
 
 settingsSections.register({ id: "plugins", order: 55, get label() { return t("sharing.plugins.section"); }, render: (view) => <PluginsSettings view={view} /> });
 
-function Overlay({ view }: { view: CrewView }) {
-  const screen = usePluginsScreen();
-  return screen ? <PluginsOverlay view={view} screen={screen} /> : null;
-}
-overlays.register({ id: "plugins", render: (view) => <Overlay view={view} /> });
+overlays.register({ id: "plugins", render: (view) => <PluginsOverlay key="plugins" view={view} /> });

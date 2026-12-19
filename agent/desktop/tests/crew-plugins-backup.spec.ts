@@ -89,8 +89,8 @@ test("Crew plugins, AI app import, backup with a password, and restore after a w
 
     // Plugins: review shows what is added and what stays out; one skill on, the command off.
     await openWorkspaceEntry(page, "Plugins");
-    const plugins = page.getByRole("dialog", { name: "Plugins" });
-    await expect(plugins.getByText("No plugins yet.")).toBeVisible();
+    const plugins = page.getByRole("region", { name: "Plugins", exact: true });
+    await expect(plugins.getByText("A plugin folder brings skills")).toBeVisible();
     await stubDialogs(app, { open: plugin });
     await plugins.getByRole("button", { name: "Add plugin…" }).click();
     const review = page.getByRole("dialog", { name: "Add the plugin Writing kit?" });
@@ -114,9 +114,10 @@ test("Crew plugins, AI app import, backup with a password, and restore after a w
     await inspector.getByRole("switch", { name: "Use this plugin" }).click();
     await expect(inspector.getByRole("switch", { name: "Use this plugin" })).toBeChecked();
     await inspector.getByRole("button", { name: "Back" }).click();
-    await expect(page.getByRole("dialog", { name: "Plugins" }).getByRole("button", { name: /Writing kit/ })).toBeVisible();
+    await expect(plugins.getByRole("button", { name: /Writing kit/ })).toBeVisible();
     await shots(app, page, "plugins-list");
-    await page.getByRole("dialog", { name: "Plugins" }).getByRole("button", { name: "Close" }).click();
+    await plugins.getByRole("button", { name: "Back to Workspace" }).click();
+    await page.keyboard.press("Escape");
 
     // Other AI apps: found by app, brought in; skills copied, servers switched off.
     let settings = await openSettings(app, page, "Plugins and imports");

@@ -13,12 +13,17 @@ import { AddressRow, TabStrip } from "./Toolbar.js";
 
 export type LiveMode = "panel" | "max";
 
-/** What the browser area shows before there is a page: off, not installed, starting, asleep or disconnected. */
-export function BrowserGate({ bot, target, overview, children, report }: { bot: CrewBot; target: PanelTarget; overview: BrowserOverview; children: ReactNode; report: (problem: string) => void }) {
+/**
+ * What the browser area shows before there is a page: off, not installed, starting, asleep or
+ * disconnected. `switched`: the caller shows the bot's own on/off switch, so a bot that is off shows
+ * nothing more here (one way to turn it on, not two).
+ */
+export function BrowserGate({ bot, target, overview, children, report, switched = false }: { bot: CrewBot; target: PanelTarget; overview: BrowserOverview; children: ReactNode; report: (problem: string) => void; switched?: boolean }) {
   const t = useT();
   const [busy, setBusy] = useState(false);
   const engine = overview.engine;
   if (!overview.settings.enabled) return <EmptyState>{t("browser.gate.off")}</EmptyState>;
+  if (!target.enabled && switched) return null;
   if (!target.enabled) return <EmptyState action={<Button size="sm" variant="primary" onClick={() => void browserApi.setBot(bot.id, { enabled: true }).catch((error: Error) => report(error.message))}>{t("browser.screen.tab.turnOn")}</Button>}>
     {t("browser.gate.botOff", { name: bot.name })}</EmptyState>;
   if (engine.state === "missing" || engine.state === "installing" || engine.state === "incomplete") {

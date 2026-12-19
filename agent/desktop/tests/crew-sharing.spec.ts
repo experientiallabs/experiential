@@ -162,7 +162,7 @@ test("Crew sharing: export a team, delete it, import it back with skills off; te
     await sidebar.getByRole("button", { name: "Nova actions" }).click();
     await page.getByRole("menuitem", { name: "More", exact: true }).click();
     await page.getByRole("menuitem", { name: "Save as template" }).click();
-    const gallery = page.getByRole("dialog", { name: "Templates" });
+    const gallery = page.getByRole("region", { name: "Templates", exact: true });
     await expect(gallery.getByRole("region", { name: "Your templates" })).toContainText("Nova");
     await shots(page, testInfo, "share-gallery");
     await gallery.getByRole("region", { name: "Your templates" }).getByRole("button", { name: /^Nova:/ }).click();
@@ -177,7 +177,7 @@ test("Crew sharing: export a team, delete it, import it back with skills off; te
 
     // A bundled team template.
     await openWorkspaceEntry(page, "Templates");
-    await page.getByRole("dialog", { name: "Templates" }).getByRole("button", { name: /^Research desk:/ }).click();
+    await page.getByRole("region", { name: "Templates", exact: true }).getByRole("button", { name: /^Research desk:/ }).click();
     await page.getByRole("dialog", { name: "Review Research desk" }).getByRole("button", { name: "Add to crew" }).click();
     await page.getByRole("dialog", { name: "Added to your crew" }).getByRole("button", { name: "Open Research desk" }).click();
     await expect(page.getByRole("heading", { name: "Research desk is ready" })).toBeVisible();
@@ -288,7 +288,7 @@ test("Crew sharing: turning an app off for one bot removes its tools from that b
     await page.evaluate((url) => window.desktop.addConnector("Tracker", url), tools.url);
     const sidebar = page.getByRole("navigation", { name: "Crew" });
     await openWorkspaceEntry(page, "Apps");
-    const apps = page.getByRole("dialog", { name: "Apps" });
+    const apps = page.getByRole("region", { name: "Apps", exact: true });
     await expect(apps.getByRole("region", { name: "Connected apps" })).toContainText("Tracker");
     await apps.getByRole("button", { name: "Which bots can use Tracker" }).click();
     const choice = apps.getByRole("group", { name: "Bots that can use Tracker" });

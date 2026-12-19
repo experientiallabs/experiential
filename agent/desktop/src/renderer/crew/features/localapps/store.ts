@@ -49,7 +49,6 @@ export function useSavedApps(): { list: LocalAppCard[]; loaded: boolean; problem
 /** A removal that can still be undone: the app is hidden at once and removed when the toast ends. */
 export interface PendingRemoval { id: string; name: string }
 const removal = externalStore<PendingRemoval | null>(null);
-export const usePendingRemoval = removal.use;
 let timer: ReturnType<typeof setTimeout> | undefined;
 async function commitRemoval(): Promise<void> {
   const pending = removal.get();

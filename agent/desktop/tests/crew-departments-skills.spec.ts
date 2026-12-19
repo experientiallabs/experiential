@@ -28,7 +28,7 @@ async function launchCrew(root: string, gateway: FakeGateway): Promise<{ app: El
   return { app, page };
 }
 
-test("Crew departments in skills and files: grant a skill by drag, move a bot with Undo, share learned skills and a Files scope", async ({}, testInfo) => {
+test("Crew departments in skills and files: grant a skill to a department, share learned skills and a Files scope", async ({}, testInfo) => {
   const root = await mkdtemp(join(tmpdir(), "exp-desktop-crew-dept-skills-"));
   const gateway = await startFakeGateway([], MODELS);
   let app: ElectronApplication | undefined;
@@ -48,41 +48,31 @@ test("Crew departments in skills and files: grant a skill by drag, move a bot wi
       await window.desktop.crew.invoke("skills", "create", "library", { name: "field-notes", description: "Write field notes.", instructions: "Write three dated lines." });
     });
 
-    // The Finder lists departments; dropping the library skill on Research grants it.
+    // The Finder's Show filter lists departments; a library skill is granted to Research from its details.
     await openWorkspaceEntry(page, "Skill Finder");
-    const finder = page.getByRole("dialog", { name: "Skill Finder" });
-    const places = finder.getByRole("navigation", { name: "Skill folders" });
-    const research = places.getByRole("button", { name: "Research, skills: 0" });
-    await expect(research).toBeVisible();
-    await places.getByRole("button", { name: /^Library/ }).first().click();
-    await finder.getByRole("row").filter({ hasText: "field-notes" }).dragTo(research);
-    await expect(places.getByRole("button", { name: "Research, skills: 1" })).toBeVisible();
-    await expect(finder.getByRole("status")).toContainText("Research now has field-notes.");
-    await expect(finder.getByRole("row").filter({ hasText: "field-notes" })).toContainText("Orin");
+    const finder = page.getByRole("region", { name: "Skill Finder" });
+    const show = async (name: string) => {
+      await finder.getByRole("button", { name: /^Show: / }).click();
+      await page.getByRole("menuitemradio", { name }).or(page.getByRole("menuitemcheckbox", { name })).or(page.getByRole("menuitem", { name })).first().click();
+    };
+    await show("Research");
+    await expect(finder.getByRole("row").filter({ hasText: "field-notes" })).toHaveCount(0);
+    await show("Library");
     await finder.getByRole("row").filter({ hasText: "field-notes" }).click();
     const picker = finder.getByRole("region", { name: "Departments" }).last();
+    await picker.getByRole("button", { name: /^Add a department/ }).click();
+    await page.getByRole("menuitemradio", { name: "Research" }).or(page.getByRole("menuitemcheckbox", { name: "Research" })).or(page.getByRole("menuitem", { name: "Research" })).first().click();
     await expect(picker.getByText("Research", { exact: true })).toBeVisible();
+    await expect(finder.getByRole("row").filter({ hasText: "field-notes" })).toContainText("Orin");
+    await show("Research");
+    await expect(finder.getByRole("row").filter({ hasText: "field-notes" })).toBeVisible();
     await page.screenshot({ path: testInfo.outputPath("finder-departments-light.png") });
-
-    // Open a department to see its bots; drag a bot onto another department, then Undo.
-    await places.getByRole("button", { name: "Research, skills: 1" }).click();
-    await expect(places.getByRole("button", { name: /^Orin/ }).first()).toBeVisible();
-    await places.getByRole("button", { name: /^Wren/ }).first().dragTo(places.getByRole("button", { name: "Design, skills: 0" }));
-    await expect(finder.getByRole("status")).toContainText("Moved Wren to Design.");
-    expect(await page.evaluate(async () => {
-      const list = await window.desktop.crew.invoke("departments", "list") as { name: string; botIds: string[] }[];
-      return list.find((entry) => entry.name === "Design")!.botIds.length;
-    })).toBe(1);
-    await finder.getByRole("button", { name: "Undo" }).click();
-    await expect.poll(() => page.evaluate(async () => {
-      const list = await window.desktop.crew.invoke("departments", "list") as { name: string; botIds: string[] }[];
-      return list.find((entry) => entry.name === "Design")!.botIds.length;
-    })).toBe(0);
     await page.emulateMedia({ colorScheme: "dark" });
     await page.screenshot({ path: testInfo.outputPath("finder-departments-dark.png") });
     await page.emulateMedia({ colorScheme: "light" });
-    await finder.getByRole("button", { name: "Back to chat" }).click();
+    await finder.getByRole("button", { name: "Back to Workspace" }).click();
     await expect(finder).toHaveCount(0);
+    await page.keyboard.press("Escape");
 
     // Only Research's bot gets the granted skill.
     const input = page.getByRole("textbox", { name: "Message" });

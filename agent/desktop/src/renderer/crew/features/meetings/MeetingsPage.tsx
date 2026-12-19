@@ -1,5 +1,4 @@
 import { useEffect, useRef, useState, useSyncExternalStore, type DragEvent, type FormEvent, type MouseEvent } from "react";
-import { createPortal } from "react-dom";
 import { ArrowLeft, Mic, MoreHorizontal, Square, Upload } from "lucide-react";
 import type { MeetingsSnapshot } from "../../../../main/crew-features/meetings.js";
 import type { MeetingEntry } from "../../../../main/crew-features/meetings-store.js";
@@ -8,6 +7,7 @@ import { Button, EmptyState, IconButton, Menu, rectOf, type Anchor, type MenuEnt
 import type { CrewView } from "../../slots/types.js";
 import { recorder, END_TEXT } from "./recorder.js";
 import { useT } from "../../locales/use-locale.js";
+import { PageShell } from "../../workspace/PageShell.js";
 import { AUDIO_EXTENSIONS, AUDIO_MAX_BYTES, clock, meetingsApi, meetingsPage, message, shortDate, useMeetings, useMeetingsPage } from "./state.js";
 
 /** One transcript line: `[1:05] Speaker 2: text`. A speaker counts only if the note lists it. */
@@ -122,29 +122,16 @@ function NoteDetail({ entry, snapshot, view, back, problem }: { entry: MeetingEn
   </article>;
 }
 
-/** The Meeting notes page: over the chat area, with its own header and "Back to chat". */
+/** The Meeting notes page in the Workspace frame: the notes on the left, the open note on the right. */
 export function MeetingsPage({ view }: { view: CrewView }) {
   const page = useMeetingsPage();
   const { snapshot, problem: loadProblem } = useMeetings();
   const [problem, setProblem] = useState<string | null>(null);
   const [dragging, setDragging] = useState(false);
   const live = useSyncExternalStore(recorder.subscribe, recorder.get);
-  const backButton = useRef<HTMLButtonElement>(null);
   const t = useT();
-  const host = typeof document === "undefined" ? null : document.querySelector(".app-layout > main");
-  useEffect(() => {
-    if (!page.open) return;
-    backButton.current?.focus();
-    const escape = (event: KeyboardEvent) => {
-      if (event.key !== "Escape" || event.defaultPrevented || document.querySelector("[data-ui-menu], dialog[open]")) return;
-      event.preventDefault();
-      meetingsPage.close();
-    };
-    window.addEventListener("keydown", escape);
-    return () => window.removeEventListener("keydown", escape);
-  }, [page.open]);
   useEffect(() => { if (live.problem) setProblem(null); }, [live.problem]);
-  if (!page.open || !host) return null;
+  if (!page.open) return null;
   const notes = snapshot?.notes ?? [];
   const selected = notes.find((note) => note.id === page.noteId) ?? null;
   const importAudio = () => void meetingsApi.importFiles().then((ids) => { setProblem(null); if (ids.length) meetingsPage.select(ids.at(-1)!); }, (error) => setProblem(message(error)));
@@ -165,32 +152,30 @@ export function MeetingsPage({ view }: { view: CrewView }) {
     } catch (error) { setProblem(message(error)); }
   }
   const shownProblem = problem ?? live.problem ?? loadProblem;
-  return createPortal(<section className="meetings-page" aria-label={t("voice.meetings.title")} data-detail={selected ? "" : undefined}
-    onDragOver={(event) => { if ([...event.dataTransfer.types].includes("Files")) { event.preventDefault(); setDragging(true); } }}
-    onDragLeave={(event) => { if (!event.currentTarget.contains(event.relatedTarget as Node | null)) setDragging(false); }}
-    onDrop={(event) => void drop(event)}>
-    <header className="meetings-page-head">
-      <Button ref={backButton} size="sm" icon={<ArrowLeft size={14} />} onClick={() => meetingsPage.close()}>{t("voice.meetings.back")}</Button>
-      <h1 className="meetings-page-title">{t("voice.meetings.title")}</h1>
-      <span className="ms-auto flex items-center gap-2">
-        <Button size="sm" icon={<Upload size={14} />} onClick={importAudio}>{t("voice.meetings.import")}</Button>
-        <RecordControl />
-      </span>
-    </header>
-    {live.phase === "recording" && <p className="meetings-hint">{t("voice.meetings.recordingHint")}</p>}
+  const actions = <>
+    <Button size="sm" icon={<Upload size={14} />} onClick={importAudio}>{t("voice.meetings.import")}</Button>
+    <RecordControl />
+  </>;
+  const notice = <>
+    {live.phase === "recording" && <p className="crew-page-notice">{t("voice.meetings.recordingHint")}</p>}
     {shownProblem && <div role="alert" className="meetings-problem"><span>{shownProblem}</span>
       {live.canRetry && !problem && <Button size="sm" onClick={() => void recorder.retry()}>{t("voice.meetings.tryAgain")}</Button>}
       <Button size="sm" variant="ghost" onClick={() => { setProblem(null); recorder.dismiss(); }}>{t("voice.meetings.dismiss")}</Button></div>}
-    {!shownProblem && live.ended && <p className="meetings-hint" role="status">{t(END_TEXT[live.ended.reason])}</p>}
-    <div className="meetings-body">
-      {!snapshot ? <div className="meetings-empty"><EmptyState layout="page">{t("voice.common.loading")}</EmptyState></div>
-        : !notes.length && !snapshot.pending.length ? <div className="meetings-empty"><EmptyState layout="page">{t("voice.meetings.emptyHint")}</EmptyState></div>
-        : <>
+    {!shownProblem && live.ended && <p className="crew-page-notice" role="status">{t(END_TEXT[live.ended.reason])}</p>}
+  </>;
+  const empty = !snapshot || (!notes.length && !snapshot.pending.length);
+  return <PageShell title={t("voice.meetings.title")} actions={actions} notice={notice} width="full" scroll={false} close={() => meetingsPage.close()} chat={view.selected}>
+    <div className="meetings-frame" data-detail={selected ? "" : undefined}
+      onDragOver={(event) => { if ([...event.dataTransfer.types].includes("Files")) { event.preventDefault(); setDragging(true); } }}
+      onDragLeave={(event) => { if (!event.currentTarget.contains(event.relatedTarget as Node | null)) setDragging(false); }}
+      onDrop={(event) => void drop(event)}>
+      {empty ? <EmptyState layout="page" icon={snapshot ? <Mic size={20} /> : undefined}>{t(snapshot ? "voice.meetings.emptyHint" : "voice.common.loading")}</EmptyState>
+        : <div className="meetings-body">
           <NotesList snapshot={snapshot} selected={selected?.id ?? null} choose={(id) => meetingsPage.select(id)} />
           {selected ? <NoteDetail key={selected.id} entry={selected} snapshot={snapshot} view={view} back={() => meetingsPage.select(null)} problem={setProblem} />
             : <div className="meetings-detail meetings-empty"><EmptyState layout="page">{t("voice.meetings.choose")}</EmptyState></div>}
-        </>}
+        </div>}
+      {dragging && <div className="meetings-drop" aria-hidden="true">{t("voice.meetings.drop")}</div>}
     </div>
-    {dragging && <div className="meetings-drop" aria-hidden="true">{t("voice.meetings.drop")}</div>}
-  </section>, host);
+  </PageShell>;
 }

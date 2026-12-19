@@ -1,18 +1,17 @@
-import { useState, type DragEvent, type MouseEvent } from "react";
-import { ArrowDown, ArrowUp, ChevronRight, FileCode2, FileText, Folder, TriangleAlert } from "lucide-react";
+import { useState, type MouseEvent } from "react";
+import { ArrowDown, ArrowUp, ChevronRight, FileCode2, FileText, TriangleAlert } from "lucide-react";
 import { EmptyState } from "../../../ui/index.js";
 import type { Snapshot } from "./api.js";
-import { SKILL_DRAG, hasSkills } from "./finder-drop.js";
-import { isSkillLocation, nextSelection, scopeLabel, skillKeyOf, type Row, type SortKey } from "./finder-model.js";
+import { nextSelection, scopeLabel, type Row, type SortKey } from "./finder-model.js";
 import { SkillSwitch } from "./SkillsTab.js";
 import { t as translate, useT } from "../../locales/use-locale.js";
 
 interface CanvasProps {
-  snapshot: Snapshot | null; location: string; rows: Row[]; view: "list" | "icons"; query: string;
-  selected: ReadonlySet<string>; anchor: string | null; cut: readonly string[]; sort: { key: SortKey; descending: boolean }; writable: boolean;
-  renaming: string | null; setSort: (sort: { key: SortKey; descending: boolean }) => void; go: (location: string) => void;
+  snapshot: Snapshot | null; location: string; rows: Row[]; query: string;
+  selected: ReadonlySet<string>; anchor: string | null; cut: readonly string[]; sort: { key: SortKey; descending: boolean };
+  renaming: string | null; setSort: (sort: { key: SortKey; descending: boolean }) => void; open: (key: string) => void;
   select: (keys: Set<string>, key: string | null) => void; rename: (key: string, name: string) => void; cancelRename: () => void;
-  toggle: (row: Row, on: boolean) => void; openFile: (row: Row, path: string) => void; menu: (at: { x: number; y: number }, row: Row) => void; dropOn: (event: DragEvent, to: string) => void;
+  toggle: (row: Row, on: boolean) => void; openFile: (row: Row, path: string) => void; menu: (at: { x: number; y: number }, row: Row) => void;
 }
 /** "Enable weekly-report" or "Disable weekly-report here" for a skill's switch. */
 export function switchLabel(on: boolean, name: string, here: boolean): string {
@@ -20,53 +19,20 @@ export function switchLabel(on: boolean, name: string, here: boolean): string {
 }
 const isCode = (path: string) => /\.(?:json|ya?ml|toml|xml|html?|css|csv|tsv|ini|cfg)$/i.test(path);
 
-/** The middle of the Finder: folders at the root, a folder's skills (list or icons), or one skill's files. */
+/** The Finder's list: the shown skills with where each is available and its switch; a row opens to its files. */
 export function FinderCanvas(props: CanvasProps) {
-  const { snapshot, location, rows, view, query, selected, sort, writable, go } = props;
+  const { snapshot, location, rows, query, selected, sort } = props;
   const t = useT();
   const [expanded, setExpanded] = useState<ReadonlySet<string>>(new Set());
   if (!snapshot) return <p className="skill-finder-empty">{t("knowledge.loading")}</p>;
 
-  if (isSkillLocation(location)) {
-    const item = snapshot.items.find((entry) => entry.key === skillKeyOf(location));
-    if (!item) return <p className="skill-finder-empty">{t("knowledge.skills.canvas.gone")}</p>;
-    return <div role="grid" aria-label={t("knowledge.skills.canvas.files", { name: item.name })} className="skill-finder-list">
-      <div role="row" className="skill-finder-head"><span role="columnheader">{t("knowledge.skills.canvas.name")}</span><span role="columnheader">{t("knowledge.skills.canvas.kind")}</span><span /></div>
-      {item.files.map((path) => <div role="row" key={path} className="skill-finder-row"><span role="gridcell" className="skill-finder-name">{path}</span><span role="gridcell">{path === "SKILL.md" ? t("knowledge.skills.canvas.kindSkill") : t("knowledge.skills.canvas.kindFile")}</span><span /></div>)}
-    </div>;
-  }
-
-  if (location === "root" && !query) {
-    const folders = snapshot.folders;
-    return view === "icons"
-      ? <div className="skill-finder-tiles" role="list" aria-label={t("knowledge.skills.canvas.folders")}>{folders.map((folder) => <button type="button" role="listitem" key={folder.location} className="skill-finder-tile"
-        onDoubleClick={() => go(folder.location)} onKeyDown={(event) => { if (event.key === "Enter") go(folder.location); }}
-        onDragOver={(event) => { if (!folder.readOnly && hasSkills(event.dataTransfer)) event.preventDefault(); }} onDrop={(event) => props.dropOn(event, folder.location)}>
-        <Folder size={40} strokeWidth={1.25} aria-hidden="true" /><span>{folder.label}</span><small>{t("knowledge.skills.finder.items", { count: folder.count })}</small></button>)}</div>
-      : <div role="grid" aria-label={t("knowledge.skills.canvas.folders")} className="skill-finder-list">
-        <div role="row" className="skill-finder-head"><span role="columnheader">{t("knowledge.skills.canvas.name")}</span><span role="columnheader">{t("knowledge.skills.canvas.itemsColumn")}</span><span /></div>
-        {folders.map((folder) => <button type="button" role="row" key={folder.location} className="skill-finder-row" onDoubleClick={() => go(folder.location)}
-          onKeyDown={(event) => { if (event.key === "Enter") go(folder.location); }}
-          onDragOver={(event) => { if (!folder.readOnly && hasSkills(event.dataTransfer)) event.preventDefault(); }} onDrop={(event) => props.dropOn(event, folder.location)}>
-          <span role="gridcell" className="skill-finder-name"><Folder size={14} aria-hidden="true" className="text-muted" />{folder.label}</span>
-          <span role="gridcell">{folder.count}</span><span /></button>)}
-      </div>;
-  }
-
-  if (!rows.length) return <div className="skill-finder-empty" data-empty="">
-    <EmptyState layout="page" icon={<Folder size={32} strokeWidth={1.25} />}>{query ? t("knowledge.skills.canvas.noMatch") : t("knowledge.skills.canvas.empty")}</EmptyState>
-  </div>;
+  if (!rows.length) return <div data-empty=""><EmptyState layout="page">{query ? t("knowledge.skills.canvas.noMatch") : t("knowledge.skills.canvas.empty")}</EmptyState></div>;
 
   const keys = rows.map((row) => row.key);
   const click = (event: MouseEvent, row: Row) => {
     event.stopPropagation();
     const mode = event.shiftKey ? "range" : event.metaKey || event.ctrlKey ? "toggle" : "replace";
     props.select(nextSelection(keys, selected, props.anchor, row.key, mode), row.key);
-  };
-  const dragStart = (event: DragEvent, row: Row) => {
-    const dragged = selected.has(row.key) ? [...selected] : [row.key];
-    event.dataTransfer.setData(SKILL_DRAG, JSON.stringify(dragged));
-    event.dataTransfer.effectAllowed = "copyMove";
   };
   const contextMenu = (event: MouseEvent, row: Row) => { event.preventDefault(); event.stopPropagation(); props.menu({ x: event.clientX, y: event.clientY }, row); };
   const name = (row: Row) => props.renaming === row.key
@@ -77,16 +43,8 @@ export function FinderCanvas(props: CanvasProps) {
     : <strong>{row.name}</strong>;
   const common = (row: Row) => ({
     "aria-selected": selected.has(row.key), "data-cut": props.cut.includes(row.key) ? "" : undefined, "data-off": row.on || row.readOnly ? undefined : "",
-    draggable: props.renaming !== row.key, onDragStart: (event: DragEvent) => dragStart(event, row),
-    onClick: (event: MouseEvent) => click(event, row), onDoubleClick: () => go(`skill:${row.key}`), onContextMenu: (event: MouseEvent) => contextMenu(event, row),
+    onClick: (event: MouseEvent) => click(event, row), onDoubleClick: () => props.open(row.key), onContextMenu: (event: MouseEvent) => contextMenu(event, row),
   });
-
-  if (view === "icons") return <div className="skill-finder-tiles" role="listbox" aria-multiselectable="true" aria-label={t("knowledge.skills.canvas.skills")}>
-    {rows.map((row) => <div key={row.key} role="option" className="skill-finder-tile" {...common(row)}>
-      {row.files.length > 1 ? <FileCode2 size={40} strokeWidth={1.25} aria-hidden="true" /> : <FileText size={40} strokeWidth={1.25} aria-hidden="true" />}
-      <span className="skill-finder-tile-name">{name(row)}{row.warnings.length > 0 && <TriangleAlert size={12} className="skill-finder-warn" aria-label={t("knowledge.skills.canvas.warnings")} />}</span>
-    </div>)}
-  </div>;
 
   const sortButton = (key: SortKey, label: string) => <button type="button" role="columnheader" aria-sort={sort.key === key ? (sort.descending ? "descending" : "ascending") : "none"}
     onClick={() => props.setSort({ key, descending: sort.key === key ? !sort.descending : false })}>

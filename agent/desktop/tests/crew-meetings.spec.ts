@@ -50,7 +50,7 @@ test("Crew meeting notes: import audio, transcribe through the gateway, have a b
     await app.evaluate(({ dialog }, path) => { dialog.showOpenDialog = (async () => ({ canceled: false, filePaths: [path] })) as typeof dialog.showOpenDialog; }, audio);
 
     await openWorkspaceEntry(page, "Meeting notes");
-    const notesPage = page.getByRole("region", { name: "Meeting notes" }).filter({ has: page.getByRole("button", { name: "Back to chat" }) });
+    const notesPage = page.getByRole("region", { name: "Meeting notes" }).filter({ has: page.getByRole("heading", { name: "Meeting notes", level: 1 }) });
     await expect(notesPage.getByText("Record a meeting, import a recording, or drop an audio file here.")).toBeVisible();
     await notesPage.getByRole("button", { name: "Import audio" }).click();
     await expect(notesPage.getByRole("heading", { name: "Beta planning" })).toBeVisible({ timeout: 30_000 });
@@ -88,7 +88,7 @@ test("Crew meeting notes: import audio, transcribe through the gateway, have a b
     const prompt = JSON.stringify(gateway.completions()[0]!.messages);
     expect(prompt).toContain(`note id ${noteId}`);
 
-    // Back to chat: Nova's reply shows the Meeting notes card.
+    // Escape leaves to the chat: Nova's reply shows the Meeting notes card.
     await page.keyboard.press("Escape");
     await expect(notesPage).toHaveCount(0);
     await sidebar.getByRole("button", { name: /^Nova(, new reply)?$/ }).click();

@@ -1,11 +1,11 @@
 import { useEffect, useRef, useState, type KeyboardEvent } from "react";
 import { MoreHorizontal } from "lucide-react";
-import { Button, EmptyState, IconButton, Menu, useMenu, useToast, type MenuEntry } from "../../../ui/index.js";
+import { EmptyState, IconButton, Menu, useMenu, useToast, type MenuEntry } from "../../../ui/index.js";
 import type { LocalAppCard } from "../../../../main/crew-features/localapps.js";
 import { initials, type AvatarSize } from "../../Avatar.js";
 import type { CrewView } from "../../slots/types.js";
 import { t } from "../../locales/use-locale.js";
-import { api, messageOf, openLocalApps, reloadApps, removeApp, undoRemoval, usePendingRemoval, useSavedApps } from "./store.js";
+import { api, messageOf, openLocalApps, reloadApps, removeApp, undoRemoval, useSavedApps } from "./store.js";
 
 /** An app's mark: its first letter on a plate in its bot's color; plain once the bot is gone. */
 export function AppMark({ app, size = 32 }: { app: Pick<LocalAppCard, "name" | "chatColor" | "chatExists" | "chat">; size?: AvatarSize }) {
@@ -33,13 +33,12 @@ function RenameField({ app, done }: { app: LocalAppCard; done: (problem?: string
   return <input ref={field} className="localapp-rename" aria-label={t("voice.apps.renameApp", { name: app.name })} value={name} maxLength={80} onChange={(event) => setName(event.target.value)} onKeyDown={key} onBlur={() => void save()} />;
 }
 
-function AppCardView({ app, view, inline, report }: { app: LocalAppCard; view: CrewView; inline: boolean; report: (problem: string) => void }) {
+function AppCardView({ app, view, report }: { app: LocalAppCard; view: CrewView; report: (problem: string) => void }) {
   const menu = useMenu();
   const toast = useToast();
   const [renaming, setRenaming] = useState(false);
   const goToChat = () => { openLocalApps(null); view.select(app.chat); };
-  // Inside a modal dialog the window's toasts cannot be reached, so the list shows its own Undo line.
-  const remove = () => { removeApp({ id: app.id, name: app.name }); if (!inline) toast.push(t("voice.apps.removedName", { name: app.name }), { undo: undoRemoval }); };
+  const remove = () => { removeApp({ id: app.id, name: app.name }); toast.push(t("voice.apps.removedName", { name: app.name }), { undo: undoRemoval }); };
   const entries: MenuEntry[] = [
     { id: "open", label: t("voice.apps.openWindow"), run: () => void api.open(app.id).catch((error) => report(messageOf(error))) },
     ...(app.chatExists ? [{ id: "chat", label: t("voice.common.goToChat"), run: goToChat }] : []),
@@ -61,27 +60,22 @@ function AppCardView({ app, view, inline, report }: { app: LocalAppCard; view: C
   </div>;
 }
 
-/** Saved apps as a list of tiles, for the Apps dialog and a chat's Pages tab. */
-export function SavedAppsGrid({ view, apps, empty, inline = false }: { view: CrewView; apps: LocalAppCard[]; empty?: boolean; inline?: boolean }) {
+/** Saved apps as a list of tiles, for the Apps page and a chat's Pages tab. */
+export function SavedAppsGrid({ view, apps, empty }: { view: CrewView; apps: LocalAppCard[]; empty?: boolean }) {
   const [problem, setProblem] = useState("");
   if (!apps.length) return empty ? <EmptyState>{t("voice.apps.empty")}</EmptyState> : null;
   return <>
-    <div className="localapp-grid">{apps.map((app) => <AppCardView key={app.id} app={app} view={view} inline={inline} report={setProblem} />)}</div>
+    <div className="localapp-grid">{apps.map((app) => <AppCardView key={app.id} app={app} view={view} report={setProblem} />)}</div>
     {problem && <p role="alert" className="text-xs text-danger">{problem}</p>}
   </>;
 }
 
-/** The Apps dialog's "Saved apps" section. */
+/** The Apps page's "Saved apps" section. */
 export function SavedAppsSection({ view }: { view: CrewView }) {
   const { list, loaded, problem } = useSavedApps();
-  const removal = usePendingRemoval();
   return <section aria-label={t("voice.apps.saved")} className="flex flex-col gap-1">
     <h3>{t("voice.apps.saved")}</h3>
-    {!loaded ? <p className="text-xs text-muted">{t("voice.apps.loadingApps")}</p> : <SavedAppsGrid view={view} apps={list} empty inline />}
-    {removal && <p role="status" className="flex items-center gap-2 text-xs text-muted">
-      <span className="min-w-0 truncate">{t("voice.apps.removedName", { name: removal.name })}</span>
-      <Button size="sm" variant="ghost" onClick={undoRemoval}>{t("voice.apps.undo")}</Button>
-    </p>}
+    {!loaded ? <p className="text-xs text-muted">{t("voice.apps.loadingApps")}</p> : <SavedAppsGrid view={view} apps={list} empty />}
     {problem && <p role="alert" className="text-xs text-danger">{problem}</p>}
   </section>;
 }

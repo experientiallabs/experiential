@@ -1,5 +1,5 @@
-import { useCallback, useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode } from "react";
-import { ArrowLeft, FolderOpen } from "lucide-react";
+import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
+import { FolderOpen } from "lucide-react";
 import type { CrewChat } from "../../../../shared.js";
 import type { FilesActivity, FilesApi, FilesEntry, FilesLibraryGroup, FilesListing, FilesRootKey } from "../../../../main/crew-features/files-types.js";
 import { BotAvatar, ChannelAvatar } from "../../Avatar.js";
@@ -12,26 +12,11 @@ import { PreviewPane } from "./PreviewPane.js";
 import { FilesScope, useFilesScope } from "./FilesScope.js";
 import { filesPage, useFilesPage, type FilesPlace } from "./state.js";
 import { useT } from "../../locales/use-locale.js";
-import { Button, EmptyState, IconButton } from "../../../ui/index.js";
+import { EmptyState, IconButton } from "../../../ui/index.js";
+import { PageShell } from "../../workspace/PageShell.js";
 
 const api = crewFeature<FilesApi>("files");
 export const chatKey = (chat: CrewChat) => `${chat.kind}:${chat.id}`;
-
-/** The chat area's box, so the page covers it and leaves the sidebar in place. */
-function useChatArea(): CSSProperties {
-  const [box, setBox] = useState<CSSProperties>({ inset: 0 });
-  useLayoutEffect(() => {
-    const main = document.querySelector("main");
-    if (!main) return;
-    const measure = () => { const rect = main.getBoundingClientRect(); setBox({ top: rect.top, left: rect.left, width: rect.width, height: rect.height }); };
-    measure();
-    const observer = new ResizeObserver(measure);
-    observer.observe(main);
-    window.addEventListener("resize", measure);
-    return () => { observer.disconnect(); window.removeEventListener("resize", measure); };
-  }, []);
-  return box;
-}
 
 type Loaded = { kind: "team"; listing: FilesListing } | { kind: "groups"; groups: ListGroup[] } | { kind: "activity"; entries: FilesActivity[] };
 
@@ -39,10 +24,8 @@ type Loaded = { kind: "team"; listing: FilesListing } | { kind: "groups"; groups
 export function FilesPage({ view }: { view: CrewView }) {
   const t = useT();
   const { place } = useFilesPage();
-  const style = useChatArea();
   const [loaded, setLoaded] = useState<Loaded | null>(null);
   const [problem, setProblem] = useState<string | null>(null);
-  const back = useRef<HTMLButtonElement>(null);
   const request = useRef(0);
   const { roster } = view;
 
@@ -64,12 +47,6 @@ export function FilesPage({ view }: { view: CrewView }) {
   }, [place.root]);
   useEffect(() => { setLoaded(null); void load(); }, [load]);
   useCrewFeatureEvent("files", "changed", () => void load());
-  useEffect(() => { back.current?.focus(); }, []);
-  useEffect(() => {
-    const escape = (event: KeyboardEvent) => { if (event.key === "Escape" && !event.defaultPrevented && !document.querySelector("dialog[open]")) filesPage.close(); };
-    window.addEventListener("keydown", escape);
-    return () => window.removeEventListener("keydown", escape);
-  }, []);
 
   const go = (next: FilesPlace) => filesPage.go(next);
   const select = (root: FilesRootKey, path: string) => go({ root, folder: place.folder, path });
@@ -99,19 +76,23 @@ export function FilesPage({ view }: { view: CrewView }) {
   const heading = place.root === "activity" ? t("knowledge.files.activity") : place.root === "team" ? t("knowledge.files.team")
     : roster.bots.find((bot) => `bot:${bot.id}` === place.root)?.name ?? roster.channels.find((channel) => `channel:${channel.id}` === place.root)?.name ?? t("knowledge.files.files");
 
-  return <div className="files-page" role="region" aria-label={t("knowledge.files.page")} style={style}>
-    <header className="files-page-head">
-      <Button ref={back} size="sm" icon={<ArrowLeft size={14} />} onClick={() => filesPage.close()}>{t("knowledge.backToChat")}</Button>
-      <h2>{t("knowledge.files.files")}</h2>
-    </header>
+  // Folders only: the team's, what changed, and the folders of the chat open in the sidebar (a channel's with its
+  // members') or the one this page was opened on. The sidebar already lists every bot and channel; no roster here.
+  const open = view.selected;
+  const channel = open?.kind === "channel" ? roster.channels.find((entry) => entry.id === open.id) : undefined;
+  const members = channel ? [channel.leadId, ...channel.memberIds] : [];
+  const chatFolders = [...new Set([open ? `${open.kind}:${open.id}` : null, ...members.map((id) => `bot:${id}`), place.root.startsWith("bot:") || place.root.startsWith("channel:") ? place.root : null])]
+    .filter((key): key is `bot:${string}` | `channel:${string}` => !!key);
+  return <PageShell title={t("knowledge.files.files")} label={t("knowledge.files.page")} width="full" scroll={false} bodyClassName="files-frame" close={() => filesPage.close()}>
     <div className="files-page-body" data-preview={openPath ? "" : undefined}>
       <nav className="files-nav" aria-label={t("knowledge.files.folders")}>
         {navItem("team", t("knowledge.files.team"))}
         {navItem("activity", t("knowledge.files.activity"))}
-        {roster.bots.length > 0 && <h3>{t("knowledge.files.bots")}</h3>}
-        {roster.bots.map((bot) => navItem(`bot:${bot.id}`, bot.name, <BotAvatar bot={bot} size={20} />))}
-        {roster.channels.length > 0 && <h3>{t("knowledge.files.channels")}</h3>}
-        {roster.channels.map((channel) => navItem(`channel:${channel.id}`, channel.name, <ChannelAvatar size={20} />))}
+        {chatFolders.map((key) => {
+          const bot = key.startsWith("bot:") ? roster.bots.find((entry) => `bot:${entry.id}` === key) : undefined;
+          const channel = key.startsWith("channel:") ? roster.channels.find((entry) => `channel:${entry.id}` === key) : undefined;
+          return bot ? navItem(key, bot.name, <BotAvatar bot={bot} size={20} />) : channel ? navItem(key, channel.name, <ChannelAvatar size={20} />) : null;
+        })}
       </nav>
       <section className="files-list" aria-label={heading}>
         {place.root !== "team" && <div className="files-toolbar">
@@ -138,5 +119,5 @@ export function FilesPage({ view }: { view: CrewView }) {
       {openRoot && openPath && <PreviewPane key={`${openRoot}/${openPath}`} root={openRoot} path={openPath} entry={entry} target={targetFor(openRoot)} chatKey={chatKey}
         close={() => go({ ...place, path: null } as FilesPlace)} report={view.report} />}
     </div>
-  </div>;
+  </PageShell>;
 }

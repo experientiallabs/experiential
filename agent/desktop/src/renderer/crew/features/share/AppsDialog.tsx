@@ -1,18 +1,21 @@
 import { Fragment, useState } from "react";
-import { ChevronDown } from "lucide-react";
+import { ChevronDown, Plug } from "lucide-react";
 import { Button, Checkbox, EmptyState, IconButton } from "../../../ui/index.js";
 import { ConnectorMark, useConnectors } from "../../../components/Connectors.js";
 import type { CrewBot } from "../../../../shared.js";
 import { BotAvatar } from "../../Avatar.js";
 import type { CrewView } from "../../slots/types.js";
-import { messageOf, Problem, ShareDialog } from "./ShareDialog.js";
+import { messageOf, Problem } from "./ShareDialog.js";
+import { PageShell } from "../../workspace/PageShell.js";
 import { openConnectorSettings } from "./store.js";
 import { SavedAppsSection } from "../localapps/SavedApps.js";
+import { useSavedApps } from "../localapps/store.js";
 import { useT } from "../../locales/use-locale.js";
 
 /**
- * Saved apps, and each connected app with the bots that may use it, changed in one place. Connecting a
- * new app is Settings > Connectors' job; this dialog only links there.
+ * Apps, a Workspace page: saved apps, and each connected app with the bots that may use it, changed in
+ * one place. Connecting a new app is Settings > Connectors' job; the page only links there. With
+ * neither it is one empty line.
  */
 export function AppsDialog({ view, focus, close }: { view: CrewView; focus?: string; close: () => void }) {
   const t = useT();
@@ -35,8 +38,15 @@ export function AppsDialog({ view, focus, close }: { view: CrewView; focus?: str
     try { const saved = await window.desktop.crew.setConnectors(bot.id, next); setMade((current) => ({ ...current, [bot.id]: saved.connectors?.map(keyOf) ?? [] })); await view.refresh(); }
     catch (error) { setMade((current) => ({ ...current, [bot.id]: before })); setProblem(messageOf(error)); }
   }
-  return <ShareDialog title={t("sharing.apps.title")} close={close} footer={<Button onClick={() => openConnectorSettings()}>{t("sharing.apps.connectApp")}</Button>}>
-    <SavedAppsSection view={view} />
+  const saved = useSavedApps();
+  const connect = <Button size="sm" variant={saved.loaded && !saved.list.length && !connected.length ? "primary" : "secondary"} onClick={() => openConnectorSettings()}>{t("sharing.apps.connectApp")}</Button>;
+  if (saved.loaded && !saved.list.length && !connected.length) return <PageShell title={t("sharing.apps.title")} close={close}>
+    <EmptyState layout="page" icon={<Plug size={20} />} action={connect}>{t("ui.appsEmpty")}</EmptyState>
+    <Problem text={problem || loadProblem} />
+  </PageShell>;
+  return <PageShell title={t("sharing.apps.title")} actions={connect} close={close}>
+    <div className="share-body">
+    {(!saved.loaded || saved.list.length > 0) && <SavedAppsSection view={view} />}
     <section aria-label={t("sharing.apps.connectedLabel")} className="flex flex-col gap-1">
       <h3>{t("sharing.apps.connected")}</h3>
       {!connected.length && <EmptyState>{t("sharing.apps.none")}</EmptyState>}
@@ -68,5 +78,6 @@ export function AppsDialog({ view, focus, close }: { view: CrewView; focus?: str
       </div>
     </section>
     <Problem text={problem || loadProblem} />
-  </ShareDialog>;
+    </div>
+  </PageShell>;
 }

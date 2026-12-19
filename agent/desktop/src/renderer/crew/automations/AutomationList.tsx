@@ -1,4 +1,4 @@
-/** The List view: one sentence per automation with its status, a Fix action when it needs the user, and a switch. */
+/** The List view: one row per automation (name, when and where), a Fix action when it needs the user, and a switch. */
 import { useState } from "react";
 import { Zap } from "lucide-react";
 import type { AutomationsSnapshot, RunStatus } from "../../../main/crew/automations/types.js";
@@ -6,9 +6,9 @@ import type { CrewView } from "../slots/types.js";
 import { t, useT } from "../locales/use-locale.js";
 import { RunLine } from "./AutomationPanel.js";
 import { GoalList } from "./Goals.js";
-import { groupByChat, problemText, runStatusWord, sentence, statusLine, statusOf, statusWord, type Entry } from "./logic.js";
+import { chatName, groupByChat, localTriggerPhrase, problemText, runStatusWord, statusLine, statusOf, statusWord, type Entry } from "./logic.js";
 import { act, api, closePage, forgetPausedByAll, setPage } from "./store.js";
-import { LinkButton, StatusDot, Switch } from "./ui.js";
+import { LinkButton, Switch } from "./ui.js";
 import { Button, EmptyState, Select } from "../../ui/index.js";
 
 /** What the Fix button does for each reason; a reason the page cannot fix itself gets a hint line. */
@@ -26,14 +26,20 @@ function fix(entry: Entry, snapshot: AutomationsSnapshot, view: CrewView, hint: 
 }
 const fixKey = { "sign-in": "automations.fix.signIn", credits: "automations.fix.credits", reconnect: "automations.fix.reconnect", approval: "automations.fix.approval", failing: "automations.fix.failing" } as const;
 
+/**
+ * One automation: its name, then when it runs (the viewer's own time) and where. The switch alone
+ * shows on or off; the second line names a problem or a run in progress.
+ */
 function AutomationRow({ entry, snapshot, view, selected, readOnly, hint }: { entry: Entry; snapshot: AutomationsSnapshot; view: CrewView; selected: boolean; readOnly: boolean; hint: (text: string) => void }) {
   const t = useT();
   const status = statusOf(entry);
+  const where = [localTriggerPhrase(entry, snapshot.timeZone, snapshot.now), chatName(view.roster, entry.chat)];
+  const line = status === "needs" ? statusLine(entry, snapshot.timeZone, snapshot.now)
+    : [...where, ...(status === "running" || status === "queued" ? [statusWord(status)] : [])].join(" · ");
   return <div role="listitem" className={`group flex min-h-[52px] items-center gap-3 rounded-control px-3 py-2 ${selected ? "bg-selected" : "hover:bg-hover"}`}>
     <button type="button" className="min-w-0 flex-1 text-start" aria-label={status === "on" ? t("automations.list.rowOn", { name: entry.name }) : t("automations.list.rowStatus", { name: entry.name, status: statusLine(entry, snapshot.timeZone, snapshot.now) })} onClick={() => setPage({ panel: entry.id })}>
-      <span className="flex items-start gap-2"><StatusDot status={status} />
-        <span className="min-w-0"><span className="block text-[13px] font-medium leading-[18px]">{sentence(entry, view.roster, snapshot.timeZone)}</span>
-          <span className={`block text-xs ${status === "needs" ? "text-warning" : "text-muted"}`}>{statusLine(entry, snapshot.timeZone, snapshot.now)}</span></span></span>
+      <span className={`block truncate text-[13px] leading-[18px] ${selected ? "font-semibold" : "font-medium"}`}>{entry.name}</span>
+      <span className={`block truncate text-xs ${status === "needs" ? "text-warning" : "text-muted"}`}>{line}</span>
     </button>
     {entry.needs && <Button size="sm" className="shrink-0" onClick={() => fix(entry, snapshot, view, hint)}>{t(fixKey[entry.needs.reason])}</Button>}
     <Switch checked={entry.enabled} label={entry.name} disabled={readOnly}
@@ -45,8 +51,8 @@ export function AutomationList({ entries, snapshot, view, grouped, panel, readOn
   entries: Entry[]; snapshot: AutomationsSnapshot; view: CrewView; grouped: boolean; panel: string | null; readOnly: boolean; filtered: boolean; hint: (text: string) => void;
 }) {
   const t = useT();
-  if (!snapshot.automations.length) return <div className="pt-[14vh]"><EmptyState layout="page" icon={<Zap size={20} />}
-    action={<Button size="sm" variant="primary" onClick={() => setPage({ editing: { kind: "new" } })}>{t("automations.newAutomation")}</Button>}>{t("automations.list.emptyTitle")}</EmptyState></div>;
+  if (!snapshot.automations.length) return <EmptyState layout="page" icon={<Zap size={20} />}
+    action={<Button size="sm" variant="primary" onClick={() => setPage({ editing: { kind: "new" } })}>{t("automations.newAutomation")}</Button>}>{t("automations.list.emptyTitle")}</EmptyState>;
   if (!entries.length) return <EmptyState>{t(filtered ? "automations.list.noMatch" : "automations.list.nothingYet")}</EmptyState>;
   const row = (entry: Entry) => <AutomationRow key={entry.id} entry={entry} snapshot={snapshot} view={view} selected={panel === entry.id} readOnly={readOnly} hint={hint} />;
   const active = entries.filter((entry) => entry.enabled || entry.needs);
@@ -64,14 +70,18 @@ export function AutomationList({ entries, snapshot, view, grouped, panel, readOn
   </div>;
 }
 
-type StatusFilter = RunStatus | "all" | "problems";
+export type StatusFilter = RunStatus | "all" | "problems";
 const STATUS_FILTERS: readonly StatusFilter[] = ["all", "problems", "queued", "running", "done", "failed", "stopped", "limit", "missed", "skipped", "refused"];
 const filterLabel = (value: StatusFilter) => value === "all" ? t("automations.list.allStatuses") : value === "problems" ? t("automations.list.problems") : runStatusWord(value);
 
 /** Every run, newest first, with a status filter; optionally one automation's. */
-export function RunsView({ snapshot, view, runsOf, query }: { snapshot: AutomationsSnapshot; view: CrewView; runsOf: string | null; query: string }) {
+/** The Runs view's status filter, shown in the page header beside the other filters. */
+export function RunStatusFilter({ status, setStatus }: { status: StatusFilter; setStatus: (status: StatusFilter) => void }) {
+  return <Select<StatusFilter> variant="chip" label={t("automations.list.status")} value={status} onChange={setStatus} options={STATUS_FILTERS.map((value) => ({ value, label: filterLabel(value) }))} />;
+}
+
+export function RunsView({ snapshot, view, runsOf, query, status }: { snapshot: AutomationsSnapshot; view: CrewView; runsOf: string | null; query: string; status: StatusFilter }) {
   const t = useT();
-  const [status, setStatus] = useState<StatusFilter>("all");
   const [shown, setShown] = useState(50);
   const text = query.trim().toLowerCase();
   // Goal turns are listed under Goals above; one goal can take a hundred turns.
@@ -86,10 +96,7 @@ export function RunsView({ snapshot, view, runsOf, query }: { snapshot: Automati
       <h3 className="mb-1 px-1.5 text-xs font-semibold text-muted">{t("autoChat.goals")}</h3>
       <GoalList goals={goals} view={view} now={snapshot.now} timeZone={snapshot.timeZone} />
     </section>}
-    <div className="flex flex-wrap items-center gap-2 text-xs">
-      <Select<StatusFilter> label={t("automations.list.status")} value={status} onChange={setStatus} options={STATUS_FILTERS.map((value) => ({ value, label: filterLabel(value) }))} />
-      {only && <span className="text-muted">{t("automations.list.runsOf", { name: only })} <LinkButton tone="accent" onClick={() => setPage({ runsOf: null })}>{t("automations.list.showAll")}</LinkButton></span>}
-    </div>
+    {only && <p className="flex flex-wrap items-center gap-2 px-1.5 text-xs text-muted">{t("automations.list.runsOf", { name: only })} <LinkButton tone="accent" onClick={() => setPage({ runsOf: null })}>{t("automations.list.showAll")}</LinkButton></p>}
     {runs.length ? <div className="flex flex-col">{runs.slice(0, shown).map((run) => <div key={run.id} className="flex items-baseline gap-2">
       {!runsOf && <span className="w-40 shrink-0 truncate text-xs font-medium" title={run.name}>{run.name}</span>}
       <div className="min-w-0 flex-1"><RunLine run={run} view={view} timeZone={snapshot.timeZone} now={snapshot.now} /></div>

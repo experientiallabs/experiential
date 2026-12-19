@@ -77,6 +77,7 @@
 .screen-works-row .ui-select { flex: 1; min-width: 0; max-width: 260px; }
 .screen-works-label { flex: none; font-size: var(--text-body); font-weight: 500; }
 .screen-works-status { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; min-height: 20px; }
+.screen-works-notice { flex: 1; min-width: 0; font-size: var(--text-meta); color: var(--color-ink-soft); }
 .screen-keys { display: inline-flex; gap: 2px; margin: 0 2px; vertical-align: middle; }
 .screen-computer-thumb { flex: none; width: 48px; height: 30px; border-radius: var(--radius-control); object-fit: cover; }
 .screen-kv { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; padding: 4px 0; font-size: var(--text-meta); }

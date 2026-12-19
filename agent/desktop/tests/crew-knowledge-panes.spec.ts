@@ -135,6 +135,6 @@ test("Crew bot panel: what it is doing in the panel, configuration in its settin
     await palette.getByRole("combobox").fill("skill finder");
     await expect(palette.getByRole("option", { name: "Skills" })).toBeVisible();
     await palette.getByRole("combobox").press("Enter");
-    await expect(page.getByRole("dialog", { name: "Skill Finder" })).toBeVisible();
+    await expect(page.getByRole("region", { name: "Skill Finder" })).toBeVisible();
   });
 });

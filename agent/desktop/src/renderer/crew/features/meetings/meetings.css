@@ -1,12 +1,7 @@
 /* Crew meetings: styles for renderer/crew/features/meetings/. Tokens from style.css only; 6px controls, 10px surfaces. */
 
-/* The page covers the chat area (and the profile panel) below the window header. */
-.app-layout > main:has(> .meetings-page) { position: relative; }
-.meetings-page { position: absolute; inset: 56px 0 0; z-index: 20; display: flex; flex-direction: column; min-height: 0; background: var(--color-background); container-type: inline-size; animation: meetings-in 160ms ease-out; }
-@keyframes meetings-in { from { opacity: 0; } to { opacity: 1; } }
-.meetings-page-head { display: flex; align-items: center; gap: 12px; min-height: 56px; padding: 8px 24px; border-bottom: 1px solid var(--color-line); }
-.meetings-page-title { font-size: var(--text-title); font-weight: 600; letter-spacing: -.02em; white-space: nowrap; }
-.meetings-hint { margin: 8px 24px 0; font-size: var(--text-meta); color: var(--color-muted); }
+/* The page body (inside the Workspace frame): the notes and the open note, a drop target for audio files. */
+.meetings-frame { position: relative; display: flex; flex: 1; flex-direction: column; min-height: 0; container-type: inline-size; }
 .meetings-problem { display: flex; align-items: center; gap: 8px; margin: 8px 16px 0; padding-block: 6px; padding-inline: 12px 6px; border-radius: var(--radius-control); background: color-mix(in srgb, var(--color-danger) 9%, transparent); font-size: var(--text-body); color: var(--color-danger); }
 .meetings-problem span { flex: 1; min-width: 0; }
 
@@ -55,15 +50,12 @@
 
 /* Narrow: the list or the note, not both. */
 @container (max-width: 620px) {
-  .meetings-page[data-detail] .meetings-list { display: none; }
-  .meetings-page:not([data-detail]) .meetings-detail { display: none; }
+  .meetings-frame[data-detail] .meetings-list { display: none; }
+  .meetings-frame:not([data-detail]) .meetings-detail { display: none; }
   .meetings-list { flex: 1; border-inline-end: 0; }
   .meetings-detail .meetings-detail-back { display: grid; margin-block: -2px 0; margin-inline: -8px 0; }
-  .meetings-page-head, .meetings-detail-head { padding-inline: 16px; }
+  .meetings-detail-head { padding-inline: 16px; }
   .meetings-detail-body { padding-inline: 16px; }
-}
-@container (max-width: 520px) {
-  .meetings-page-title { display: none; }
 }
 
 /* Sidebar. */

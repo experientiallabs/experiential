@@ -5,7 +5,7 @@
 import type { CrewBot, CrewChannel, CrewChat, CrewRoster } from "../../../shared.js";
 import type { Automation, AutomationRun, AutomationsSnapshot, GoalRun, GoalStatus, NeedsReason, RunCause, RunStatus, WebhookCall } from "../../../main/crew/automations/types.js";
 import { RESULT_KEYS } from "../../../main/crew/automations/types.js";
-import { describeSchedule, formatInstant } from "../../../main/crew/automations/schedule.js";
+import { describeSchedule, formatInstant, nextOccurrence, wallClock } from "../../../main/crew/automations/schedule.js";
 import { appEventSentence } from "../../../main/crew/automations/app-sentences.js";
 import { currentLocale, t } from "../locales/use-locale.js";
 
@@ -75,6 +75,29 @@ export function triggerPhrase(automation: Automation, viewerZone: string): strin
     }
     case "webhook": return automation.webhook?.eventTypes.length ? t("automations.trigger.webhookTypes", { types: listText(automation.webhook.eventTypes, "disjunction") }) : t("automations.trigger.webhook");
     case "app": return automation.app ? appEventSentence(automation.app) : t("automations.trigger.app");
+  }
+}
+/**
+ * When it starts, in the viewer's own time zone only ("Every day at 4 AM" for a 9 AM UTC schedule
+ * seen from UTC-5): a clock schedule is moved by the offset of its next run, a day that crosses
+ * midnight moves with it. Cron keeps its own zone note.
+ */
+export function localTriggerPhrase(automation: Automation, viewerZone: string, now: number): string {
+  const schedule = automation.kind === "schedule" ? automation.schedule : undefined;
+  if (!schedule || automation.timeZone === viewerZone || schedule.kind === "interval" || schedule.kind === "cron") return triggerPhrase(automation, viewerZone);
+  if (schedule.kind === "once") return describeSchedule(schedule, viewerZone);
+  const next = nextOccurrence(schedule, automation.timeZone, now);
+  if (next === null) return triggerPhrase(automation, viewerZone);
+  const there = wallClock(next, automation.timeZone), here = wallClock(next, viewerZone);
+  const shift = Math.round((Date.UTC(here.year, here.month - 1, here.day) - Date.UTC(there.year, there.month - 1, there.day)) / 86_400_000);
+  const time = `${String(here.hour).padStart(2, "0")}:${String(here.minute).padStart(2, "0")}`;
+  const day = (value: number) => (value + shift + 7) % 7;
+  switch (schedule.kind) {
+    case "daily": return describeSchedule({ ...schedule, time }, viewerZone);
+    case "weekdays": return describeSchedule(shift ? { kind: "weekly", time, days: [1, 2, 3, 4, 5].map(day) } : { ...schedule, time }, viewerZone);
+    case "weekly": return describeSchedule({ ...schedule, time, days: schedule.days.map(day) }, viewerZone);
+    case "monthly": return shift ? triggerPhrase(automation, viewerZone) : describeSchedule({ ...schedule, time }, viewerZone);
+    case "yearly": return shift ? triggerPhrase(automation, viewerZone) : describeSchedule({ ...schedule, time }, viewerZone);
   }
 }
 /** "Every day at 9 AM, Scout: Morning inbox summary". */
