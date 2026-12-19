@@ -87,9 +87,6 @@
 .connector-mark { display: grid; flex: none; place-items: center; width: 36px; height: 36px; overflow: hidden; border: 0; border-radius: var(--radius-control); background: #ffffff; }
 .connector-mark img { width: 24px; height: 24px; object-fit: contain; }
 .connector-mark.monogram { background: var(--color-surface-subtle); color: var(--color-ink-soft); font-size: var(--text-body); font-weight: 600; }
-.tool-review-mark .connector-mark { width: 24px; height: 24px; }
-.tool-review-mark .connector-mark img { width: 16px; height: 16px; }
-.tool-review-mark .connector-mark.monogram { font-size: var(--text-meta); }
 .connector-options { margin-top: 4px; color: var(--color-muted); font-size: var(--text-meta); }
 .connector-options summary { cursor: pointer; }
 .connector-options button { color: var(--color-accent); text-decoration: none; text-underline-offset: 2px; }

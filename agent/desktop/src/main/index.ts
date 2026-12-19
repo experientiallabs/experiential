@@ -577,7 +577,7 @@ if (ownsLock) void app.whenReady().then(async () => {
   });
   handle("desktop:send", async (target: ConversationTarget, prompt: string, model: string, skill?: SkillRef) => {
     if (loginController) throw new Error("Finish or cancel sign-in before sending a message.");
-    const conversation = await service.send(target, prompt, model, skill);
+    const conversation = await service.send(target, prompt, model, skill, { rerunnable: true });
     // A new message lets a queue the person stopped go on, after this turn.
     if (followUps) await followUps.resume(conversation.id);
     return conversation;
@@ -585,6 +585,15 @@ if (ownsLock) void app.whenReady().then(async () => {
   handle("desktop:steer", (id: unknown, text: unknown) => {
     if (typeof id !== "string" || typeof text !== "string") throw new Error("Choose the conversation to send into.");
     return service.steer(id, text);
+  });
+  handle("desktop:retry", async (id: unknown, model: unknown) => {
+    if (typeof id !== "string") throw new Error("Choose the conversation to try again.");
+    if (model !== undefined && typeof model !== "string") throw new Error("Choose a model.");
+    if (loginController) throw new Error("Finish or cancel sign-in before sending a message.");
+    const conversation = await service.retry(id, model);
+    // Like a new message, a retry lets a queue the person stopped go on, after this turn.
+    if (followUps) await followUps.resume(conversation.id);
+    return conversation;
   });
   handle("desktop:stop", (id: unknown) => {
     if (typeof id !== "string") throw new Error("Choose the conversation to stop.");

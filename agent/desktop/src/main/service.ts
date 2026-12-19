@@ -8,7 +8,7 @@ import type { SavedCredentials } from "../../../src/auth/credentials.js";
 import { PlatformClient, platformOrigin, redactKeys } from "../../../src/platform/client.js";
 import { platformToolsEnabled } from "../../../src/platform/settings.js";
 import { fetchGatewayModels } from "../../../src/gateway/models.js";
-import type { RunAgent, RunEndStatus, RunEvent, RunMediaDefaults, ToolPolicy } from "../../../src/runner/protocol.js";
+import { parseRunEvent, type RunAgent, type RunEndStatus, type RunEvent, type RunMediaDefaults, type ToolPolicy } from "../../../src/runner/protocol.js";
 import type { RunInput } from "../../../src/runner/runner.js";
 import type { ActiveRun as ActiveRunRef, Conversation, ConversationTarget, DesktopEvent, DesktopModel, DesktopState, QueuedStart, RunSlots, SkillRef, ToolRequest } from "../shared.js";
 import { DesktopSkills } from "./skills.js";
@@ -24,6 +24,20 @@ import type { HostBrowserAccess } from "./host-browser-access.js";
 import { runEnding, waitForPreviousRunner } from "./recovery.js";
 import { checkedText, ConversationStore, writeJson } from "./storage.js";
 import { applyToolPolicy, capHostTools } from "./tool-policy.js";
+import { continueFrom, sessionLeaf } from "./crew/chat/session-file.js";
+
+/** A classic run's rerun record, in its run folder: the transcript point before its message, its skill, and the run it retried. */
+export const RERUN_FILE = "rerun.json";
+interface RerunRecord { base?: string | null; skill?: SkillRef | null; retryOf?: string | null }
+/** A saved rerun record, checked: anything malformed reads as no record (Retry then reruns without a rewind). */
+function rerunRecord(value: unknown): RerunRecord | null {
+  if (!value || typeof value !== "object") return null;
+  const { base, skill } = value as Record<string, unknown>;
+  if (base !== undefined && base !== null && typeof base !== "string") return null;
+  const validSkill = skill === null || skill === undefined || (typeof skill === "object" && typeof (skill as SkillRef).name === "string");
+  if (!validSkill) return null;
+  return { ...base !== undefined ? { base } : {}, skill: (skill as SkillRef | null | undefined) ?? null };
+}
 
 /** Give tools an ordinary local environment without inheriting unrelated application secrets. */
 export function runnerEnvironment(env: NodeJS.ProcessEnv, key: string): NodeJS.ProcessEnv {
@@ -65,6 +79,10 @@ export interface RunAdditions {
   warm?: boolean;
   /** Holds every tool call of the run (the runner's own and the host's) until it resolves. */
   gate?: ToolGate;
+  /** Saves what Retry needs (RERUN_FILE): the classic app's turns, which Retry can run again. */
+  rerunnable?: boolean;
+  /** The failed run this run answers again; the window shows no second copy of its message. */
+  retryOf?: string;
 }
 /** Observes runs and conversations, so a host module can react without the service knowing it. */
 export interface RunListener {
@@ -107,6 +125,8 @@ interface ActiveRun {
   stopTimer?: ReturnType<typeof setTimeout>;
   status?: RunEndStatus;
   done: Promise<void>;
+  /** The failed run this one answers again (Retry). */
+  retryOf?: string;
   /** A cache refresh: not shown, not in the conversation's runs. */
   warm?: boolean;
 }
@@ -357,6 +377,11 @@ export class DesktopService {
       try {
         const skills = await this.skills.forRun(id, directory, skill);
         await writeJson(join(directory, "run.json"), spec);
+        if (additions?.rerunnable) {
+          // A transcript too large to read only costs Retry its rewind: it reruns on top instead.
+          const base = await sessionLeaf(this.store.directory(id)).catch(() => undefined);
+          await writeJson(join(directory, RERUN_FILE), { ...base !== undefined ? { base } : {}, skill: skill ?? null, retryOf: additions.retryOf ?? null } satisfies RerunRecord);
+        }
         if (!additions?.warm) {
           conversation.runs.push(runId);
           if (conversation.title === "New conversation") conversation.title = prompt.trim().replace(/\s+/g, " ").slice(0, 80);
@@ -388,7 +413,7 @@ export class DesktopService {
         throw error;
       }
       let done!: () => void;
-      const run: ActiveRun = { warm: additions?.warm === true, toolsAbort, conversationId: id, runId, index: conversation.runs.length - 1, child, directory, tail: new EventTail(join(directory, "events.jsonl")), poll: Promise.resolve(), timer: setInterval(() => this.poll(run), 100), done: new Promise((resolve) => { done = resolve; }) };
+      const run: ActiveRun = { warm: additions?.warm === true, ...additions?.retryOf ? { retryOf: additions.retryOf } : {}, toolsAbort, conversationId: id, runId, index: conversation.runs.length - 1, child, directory, tail: new EventTail(join(directory, "events.jsonl")), poll: Promise.resolve(), timer: setInterval(() => this.poll(run), 100), done: new Promise((resolve) => { done = resolve; }) };
       // A bot that chose its tools by name gets exactly those; otherwise big connectors are reached through search (connector-menu.ts).
       const explicitToolSelection = Boolean(additions?.toolPolicy?.allow);
       const served = applyToolPolicy(sessions, additions?.toolPolicy);
@@ -424,6 +449,40 @@ export class DesktopService {
       this.emitSlots();
     }
   }
+  /**
+   * Retry: runs the conversation's latest turn again when it did not finish, with the same message
+   * (no second copy of it) on the transcript as it stood before that turn. Idempotent: a second call
+   * while one is starting returns the same start, and a call while the conversation works or after
+   * its latest turn finished changes nothing.
+   */
+  retry(id: string, model?: string): Promise<Conversation> {
+    const pending = this.retrying.get(id);
+    if (pending) return pending;
+    const start = this.rerun(id, model).finally(() => this.retrying.delete(id));
+    this.retrying.set(id, start);
+    return start;
+  }
+  private readonly retrying = new Map<string, Promise<Conversation>>();
+  private async rerun(id: string, model?: string): Promise<Conversation> {
+    const conversation = this.store.get(id);
+    if (this.isWorking(id)) return conversation;
+    const failed = conversation.runs.at(-1);
+    if (!failed) throw new Error("This conversation has nothing to try again.");
+    const directory = this.store.runDirectory(id, failed);
+    // The latest turn's message and how it ended.
+    const events = (await readFile(join(directory, "events.jsonl"), "utf8").catch(() => "")).split("\n").map((line) => parseRunEvent(line));
+    const start = events.find((event) => event?.type === "run_start");
+    const end = events.findLast((event) => event?.type === "run_end");
+    if (start?.type !== "run_start" || !start.prompt.trim()) throw new Error("This message can't be sent again.");
+    if (end?.type !== "run_end" || end.status === "complete") return conversation;
+    const record = await readFile(join(directory, RERUN_FILE), "utf8").then((text) => rerunRecord(JSON.parse(text)), () => null);
+    if (this.isWorking(id)) return conversation;
+    // Back to the transcript before the failed turn, so the model never reads the message twice.
+    if (record && record.base !== undefined) await continueFrom(this.store.directory(id), record.base);
+    const skill = record?.skill ?? undefined;
+    const prompt = skill ? start.prompt.replace(/^\/skill:\S+\s?/, "") : start.prompt;
+    return this.send(id, prompt, model ?? start.model, skill, { rerunnable: true, retryOf: failed });
+  }
   /** Lets listeners see a local tool request first (a file snapshot); bounded in time, never blocking. */
   private async beforeTool(conversationId: string, runId: string, request: ToolRequest): Promise<void> {
     await Promise.all(this.listeners.map(async (listener) => {
@@ -452,7 +511,7 @@ export class DesktopService {
       const events = await run.tail.read();
       for (const event of events) if (event.type === "run_end") run.status = event.status;
       if (events.length && !run.warm) {
-        this.emit({ type: "events", conversationId: run.conversationId, runId: run.runId, index: run.index, events });
+        this.emit({ type: "events", conversationId: run.conversationId, runId: run.runId, index: run.index, events, ...run.retryOf ? { retryOf: run.retryOf } : {} });
         this.notify((listener) => listener.events?.({ conversationId: run.conversationId, runId: run.runId }, events));
       }
     }).catch((error: Error) => {
@@ -488,7 +547,7 @@ export class DesktopService {
         events.push({ seq: run.tail.lastSeq + events.length + 1, ts: Date.now(), type: "run_end", status: run.status, turns: 0, costUsd: 0, durationMs: 0 });
         // The same scrub the runner's own log applies: no credential-shaped text on disk.
         await appendFile(join(run.directory, "events.jsonl"), `\n${events.map((event) => scrubSecrets(JSON.stringify(event)).text).join("\n")}\n`, { mode: 0o600 });
-        if (!run.warm) this.emit({ type: "events", conversationId: run.conversationId, runId: run.runId, index: run.index, events });
+        if (!run.warm) this.emit({ type: "events", conversationId: run.conversationId, runId: run.runId, index: run.index, events, ...run.retryOf ? { retryOf: run.retryOf } : {} });
       }
     } finally {
       if (this.active.get(run.conversationId) === run) this.active.delete(run.conversationId);
