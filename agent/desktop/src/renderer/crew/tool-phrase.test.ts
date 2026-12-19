@@ -7,7 +7,8 @@ describe("tool phrases", () => {
     expect(toolPhrase(t, "ask_user", {}, "past")).toBe("Asked you a question");
     expect(toolPhrase(t, "todo_write", {}, "now")).toBe("Updating the plan");
     expect(toolPhrase(t, "computer_screenshot", {}, "ask")).toBe("look at your screen");
-    expect(toolPhrase(t, "computer_click", { x: 1 }, "past")).toBe("Used your computer");
+    expect(toolPhrase(t, "computer_click", { x: 1 }, "past")).toBe("Clicked on your screen");
+    expect(toolPhrase(t, "computer_open_app", {}, "past")).toBe("Used your computer");
     expect(toolPhrase(t, "board_add_card", {}, "past")).toBe("Updated the board");
     expect(toolPhrase(t, "talk_to_bot", {}, "now")).toBe("Talking with the team");
     expect(toolPhrase(t, "request_credential", {}, "past")).toBe("Asked you for help");

@@ -49,6 +49,7 @@ function bareName(tool: string): string {
 const FAMILY_BY_TOOL: Readonly<Record<string, string>> = {
   sandbox_exec: "bash", sandbox_exec_status: "bash", host_browser: "browser", todo_write: "plan", subagent: "subagent", swarm: "subagent", ask_user: "ask",
   computer_screenshot: "screen", computer_view_frame: "screen", computer_displays: "screen", request_computer: "computer",
+  computer_click: "click", computer_move: "click", computer_drag: "click", computer_scroll: "click", computer_type: "type", computer_key: "type",
   board_list: "lookup", memory_recall: "recall", data_show: "show", show_widget: "show", show_notice: "show", crew_show_page: "show",
   attach_file: "files", talk_to_bot: "team", coordinate_bots: "team", post_to_room: "team", post_to_thread: "team", message_person: "team", hand_off: "team",
   send_voice_note: "team", hello_wave: "team", manage_room: "team", room_plan: "team", start_thread: "team", close_thread: "team", retry_thread: "team",
