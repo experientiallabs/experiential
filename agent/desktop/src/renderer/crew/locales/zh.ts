@@ -363,7 +363,6 @@ export const zh: Messages = {
 
   "crew.profile.skills": "技能",
   "crew.profile.manageSkills": "管理技能",
-  "crew.profile.manage": "管理",
   "crew.profile.files": "文件",
   "crew.profile.connectors": "连接器",
   "crew.profile.letUse": "允许 {bot} 使用 {connector}",

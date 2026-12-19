@@ -1,7 +1,7 @@
 import { useState, type MouseEvent } from "react";
-import { ChevronRight, MoreHorizontal, Plus, X } from "lucide-react";
+import { ChevronRight, MoreHorizontal, Settings2, X } from "lucide-react";
 import type { CrewChat } from "../../../../shared.js";
-import { Menu, Switch, type Anchor } from "../../../ui/index.js";
+import { Button, Menu, Switch, type Anchor } from "../../../ui/index.js";
 import { menuEntries, type SkillMenuAction } from "./menu-entries.js";
 import { openFinder, originOf, problemText, skillsApi, usageLine, useSkillsData, type SkillItem } from "./api.js";
 import { useCrewFeatureEvent } from "../../view.js";
@@ -47,17 +47,6 @@ export function SkillsTab({ chat, name }: { chat: CrewChat; name: string }) {
           async () => setNotice((await skillsApi.remove([item.key])).notice)) },
     ] });
   }
-  const addActions: SkillMenuAction[] = [
-    { id: "new", label: t("knowledge.skills.menu.new"), run: () => dialogs.create(location, name) },
-    { id: "folder", label: t("knowledge.skills.menu.importFolder"), run: () => void dialogs.run(skillsApi.importFolder(location)) },
-    { id: "files", label: t("knowledge.skills.menu.importFiles"), run: () => void dialogs.run(skillsApi.importPicked(location)) },
-    { id: "paste", label: t("knowledge.skills.menu.pasteText"), run: () => dialogs.paste(location) },
-    { id: "learn", label: t("knowledge.skills.tab.learn"), separated: true, run: () => {
-      setNotice(t("knowledge.skills.tab.reading"));
-      act(skillsApi.learnNow(chat));
-    } },
-  ];
-
   /** One skill. Its origin shows only where it differs from the section (a learned skill among its own), its usage only once used. */
   const row = (item: SkillItem, section: SkillItem["origin"]) => {
     const origin = originOf(item);
@@ -78,10 +67,8 @@ export function SkillsTab({ chat, name }: { chat: CrewChat; name: string }) {
   if (!data) return <p className="text-xs text-muted">{t("knowledge.loading")}</p>;
   const waiting = data.proposals.length;
   return <div className="skills-tab">
-    <div className="skills-tab-bar">
-      <button type="button" className="button sm" aria-haspopup="menu" onClick={(event) => setMenu({ anchor: event.currentTarget.getBoundingClientRect(), label: t("knowledge.skills.tab.addSkill"), actions: addActions })}><Plus size={13} />{t("knowledge.add")}</button>
-      <button type="button" className="skills-link ms-auto" onClick={() => openFinder(location)}>{t("knowledge.skills.tab.manageAll")}</button>
-    </div>
+    {/* The section's one action: the Skill Finder at this bot, where its Add menu creates, imports and pastes skills. */}
+    <Button size="sm" variant="ghost" icon={<Settings2 size={14} />} className="self-start" aria-haspopup="dialog" onClick={() => openFinder(location)}>{t("crew.profile.manageSkills")}</Button>
     {waiting > 0 && <div className="skills-proposals" role="status">
       <span>{t("knowledge.skills.tab.waiting", { count: waiting })}</span>
       {data.proposals.map((proposal) => <button key={proposal.id} type="button" className="skills-link" onClick={() => void dialogs.proposal(proposal.id)}>{t("knowledge.skills.tab.reviewName", { name: proposal.name })}</button>)}

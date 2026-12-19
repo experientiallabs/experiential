@@ -363,7 +363,6 @@ export const th: Messages = {
 
   "crew.profile.skills": "ทักษะ",
   "crew.profile.manageSkills": "จัดการทักษะ",
-  "crew.profile.manage": "จัดการ",
   "crew.profile.files": "ไฟล์",
   "crew.profile.connectors": "ตัวเชื่อมต่อ",
   "crew.profile.letUse": "ให้ {bot} ใช้ {connector}",

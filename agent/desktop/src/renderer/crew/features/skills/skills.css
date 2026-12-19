@@ -21,7 +21,6 @@
 /* The Skills tab of a bot's profile */
 .skills-tab { display: flex; flex-direction: column; gap: 16px; }
 .skills-tab section h3 { margin-bottom: 4px; }
-.skills-tab-bar { display: flex; align-items: center; gap: 8px; }
 .skills-proposals { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; padding: 8px 12px; border-radius: 10px; background: var(--color-surface-subtle); font-size: 12px; }
 .skills-proposals > span { flex-basis: 100%; }
 .skills-notice { display: flex; align-items: center; gap: 4px; font-size: 12px; line-height: 18px; color: var(--color-muted); }

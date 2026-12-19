@@ -363,7 +363,6 @@ export const ja: Messages = {
 
   "crew.profile.skills": "スキル",
   "crew.profile.manageSkills": "スキルを管理",
-  "crew.profile.manage": "管理",
   "crew.profile.files": "ファイル",
   "crew.profile.connectors": "コネクタ",
   "crew.profile.letUse": "{bot} に {connector} の使用を許可",

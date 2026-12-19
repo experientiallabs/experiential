@@ -1,4 +1,4 @@
-import { Fragment, useEffect, useState } from "react";
+import { Fragment, useEffect } from "react";
 import { MoreHorizontal, Settings } from "lucide-react";
 import type { ConnectorStatus, Conversation, CrewBot, CrewChannel, SkillRef } from "../../shared.js";
 import { openSettings } from "../components/SettingsDialog.js";
@@ -7,7 +7,7 @@ import { ToolGrantList, useToolGrants } from "../components/ConnectorAccounts.js
 import { SkillsPanel } from "../components/SkillsPanel.js";
 import { BotAvatar, ChannelAvatar, avatarState } from "./Avatar.js";
 import { uniqueTabs } from "./TabRow.js";
-import { Button, IconButton, Menu, Switch, tabPanelId, Tabs, useMenu, type MenuEntry } from "../ui/index.js";
+import { IconButton, Menu, Switch, tabPanelId, Tabs, useMenu, type MenuEntry } from "../ui/index.js";
 import { tabId } from "../ui/Tabs.js";
 import { profilePages } from "./slots/profile-tabs.js";
 import type { ProfileTabProps } from "./slots/types.js";
@@ -16,14 +16,12 @@ import { useCrewView } from "./view.js";
 import { openWorkFor } from "./workspace/WorkView.js";
 import { t, useT } from "./locales/use-locale.js";
 
-/** A chat's skills with Manage. Drawn in the Skills section of a bot's or channel's settings, which names it. */
+/**
+ * A chat's skills to run. Drawn in the Skills section of a bot's or channel's settings, which names it; the
+ * section's one "Manage skills" action (the skills feature's page under it) opens the Skill Finder there.
+ */
 export function Skills({ conversationId, canRun, launch }: { conversationId: string; canRun: boolean; launch: (skill: SkillRef) => void }) {
-  const t = useT();
-  const [managing, setManaging] = useState(false);
-  return <div className="flex flex-col gap-2">
-    <SkillsPanel key={conversationId} id={conversationId} canRun={canRun} launch={launch} managing={managing} closeManager={() => setManaging(false)} />
-    <Button size="sm" variant="ghost" className="self-start" aria-haspopup="dialog" aria-label={t("crew.profile.manageSkills")} onClick={() => setManaging(true)}>{t("crew.profile.manage")}</Button>
-  </div>;
+  return <SkillsPanel key={conversationId} id={conversationId} canRun={canRun} launch={launch} managing={false} closeManager={() => {}} />;
 }
 
 /** The connected apps a bot may use, each with a Use switch; apps not connected stay in Settings. */

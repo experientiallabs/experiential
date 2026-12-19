@@ -363,7 +363,6 @@ export const vi: Messages = {
 
   "crew.profile.skills": "Kỹ năng",
   "crew.profile.manageSkills": "Quản lý kỹ năng",
-  "crew.profile.manage": "Quản lý",
   "crew.profile.files": "Tệp",
   "crew.profile.connectors": "Trình kết nối",
   "crew.profile.letUse": "Cho {bot} dùng {connector}",

@@ -363,7 +363,6 @@ export const fr: Messages = {
 
   "crew.profile.skills": "Compétences",
   "crew.profile.manageSkills": "Gérer les compétences",
-  "crew.profile.manage": "Gérer",
   "crew.profile.files": "Fichiers",
   "crew.profile.connectors": "Connecteurs",
   "crew.profile.letUse": "Autoriser {bot} à utiliser {connector}",
