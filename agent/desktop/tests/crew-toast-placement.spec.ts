@@ -87,18 +87,18 @@ test("Crew toasts: beside a side pane in either direction, with the sidebars sho
       await expectClearOfPane(page, words, `${dir} with both sidebars`);
       if (shotDir) { await mkdir(shotDir, { recursive: true }); await page.screenshot({ path: `${shotDir}/toast-beside-pane-${dir}.png` }); }
       // The workspace (right sidebar) hidden, shown again, then resized from the keyboard: the pane moves without resizing.
-      await page.getByRole("button", { name: "Hide workspace" }).click();
+      await page.getByRole("button", { name: words["classic.layout.hide.right"] }).click();
       await expectClearOfPane(page, words, `${dir} without the workspace`);
-      await page.getByRole("button", { name: "Show workspace" }).click();
-      const divider = page.getByRole("separator", { name: "Workspace" });
+      await page.getByRole("button", { name: words["classic.layout.show.right"] }).click();
+      const divider = page.getByRole("separator", { name: words["classic.layout.workspace"] });
       await divider.focus();
       for (let i = 0; i < 6; i++) await divider.press("ArrowLeft");
       await expectClearOfPane(page, words, `${dir} with a resized workspace`);
       // The conversations sidebar hidden: in a right-to-left window the pane can then touch the window's edge.
-      await page.getByRole("button", { name: "Hide conversations" }).click();
+      await page.getByRole("button", { name: words["classic.layout.hide.left"] }).click();
       await expectClearOfPane(page, words, `${dir} without the conversations sidebar`);
       if (shotDir && dir === "rtl") await page.screenshot({ path: `${shotDir}/toast-beside-pane-rtl-no-sidebar.png` });
-      await page.getByRole("button", { name: "Show conversations" }).click();
+      await page.getByRole("button", { name: words["classic.layout.show.left"] }).click();
       await expectClearOfPane(page, words, `${dir} with the conversations sidebar back`);
       // Closing the pane puts the stack back in its own place.
       await page.locator("aside[data-pane='report-review'] header").getByRole("button").last().click();
@@ -128,8 +128,8 @@ test("Crew toasts: at the 780px minimum, with the conversations hidden and the w
         await expect.poll(() => page.evaluate(() => document.documentElement.dir)).toBe("rtl");
       }
       await openReview(page, app, quiet, words);
-      if (await page.getByRole("button", { name: "Hide conversations" }).count()) await page.getByRole("button", { name: "Hide conversations" }).click();
-      if (await page.getByRole("button", { name: "Show workspace" }).count()) await page.getByRole("button", { name: "Show workspace" }).click();
+      if (await page.getByRole("button", { name: words["classic.layout.hide.left"] }).count()) await page.getByRole("button", { name: words["classic.layout.hide.left"] }).click();
+      if (await page.getByRole("button", { name: words["classic.layout.show.right"] }).count()) await page.getByRole("button", { name: words["classic.layout.show.right"] }).click();
       await unrelatedToast(page, words);
       const viewport = await page.evaluate(() => window.innerWidth);
       const pane = (await page.locator("aside[data-pane='report-review']").boundingBox())!;
@@ -151,7 +151,7 @@ test("Crew toasts: at the 780px minimum, with the conversations hidden and the w
       await expect(page.locator(".report-review").getByRole("heading", { level: 2 })).toBeInViewport({ ratio: 1 });
       if (shotDir) { await mkdir(shotDir, { recursive: true }); await page.screenshot({ path: `${shotDir}/toast-780-${dir}.png` }); }
       await page.locator("aside[data-pane='report-review'] header").getByRole("button").last().click();
-      await page.getByRole("button", { name: "Show conversations" }).click();
+      await page.getByRole("button", { name: words["classic.layout.show.left"] }).click();
     }
   });
 });

@@ -17,7 +17,7 @@ export function ChatStarters({ bot, view }: { bot: CrewBot; view: CrewView }) {
   const t = useT();
   const facts = useHomeFacts(view.conversationId ? { conversationId: view.conversationId } : null);
   const where = facts?.project ? [facts.project.name, facts.project.branch].filter(Boolean).join(" \u00b7 ") : undefined;
-  const fromFacts = (facts ? factStarters(facts) : []).flatMap((starter): Starter[] => "prompt" in starter ? [{ id: "", title: starter.label, line: where, text: starter.prompt }] : [])
+  const fromFacts = (facts ? factStarters(facts, t) : []).flatMap((starter): Starter[] => "prompt" in starter ? [{ id: "", title: starter.label, line: where, text: starter.prompt }] : [])
     .slice(0, 2).map((starter, index) => ({ ...starter, id: `project-${index}` }));
   const general: Starter[] = [
     { id: "research", title: t("starters.research.title"), line: t("starters.research.line"), text: t("starters.research.text") },

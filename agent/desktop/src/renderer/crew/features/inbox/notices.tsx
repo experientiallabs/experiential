@@ -40,7 +40,7 @@ export function Notices({ view, query, close }: { view: CrewView; query: string;
     <button type="button" className="crew-inbox-open" onClick={() => { act(() => shell.openNotice(entry.id)); close(); }}>
       <NoticeAvatar chat={entry.chat} view={view} />
       <span className="crew-inbox-copy">
-        <span className="crew-inbox-meta"><strong>{entry.title}</strong><time className="crew-inbox-time" dateTime={new Date(entry.at).toISOString()}>{formatTime(entry.at)}</time></span>
+        <span className="crew-inbox-meta">{!entry.read && <i className="crew-inbox-dot" aria-hidden="true" />}<span className="crew-inbox-name">{entry.title}</span><time className="crew-inbox-time" dateTime={new Date(entry.at).toISOString()}>{formatTime(entry.at)}</time></span>
         {entry.body && <span className="crew-inbox-headline">{plainSnippet(entry.body)}</span>}
       </span>
     </button>

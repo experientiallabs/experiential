@@ -3,7 +3,8 @@ import { Search, X } from "lucide-react";
 import type { ConnectorStatus, Conversation, DesktopState } from "../../shared.js";
 import { AppearancePicker } from "./AppearancePicker.js";
 import { BrowserAccessSetting } from "./BrowserAccessSetting.js";
-import { SHELL_CONFINEMENT_EN, ShellConfinementSetting } from "./ShellConfinementSetting.js";
+import { ShellConfinementSetting } from "./ShellConfinementSetting.js";
+import { t } from "../crew/locales/use-locale.js";
 import { useBackdropClose } from "./dialog-backdrop.js";
 import { ConnectorSettings } from "./SettingsConnectors.js";
 import { AboutSection, AccountSection, ArchiveSection, SettingsGroup, SettingsRow, SkillsSection } from "./SettingsSections.js";
@@ -26,10 +27,6 @@ export interface SettingsWords {
   /** The words inside the built-in sections; any left out stay English. */
   text?: Partial<SheetText>;
 }
-const englishWords: SettingsWords = {
-  title: "Settings", search: "Search settings", noMatch: (query) => `Nothing matches "${query}"`, clear: "Clear search",
-  advanced: "Advanced mode", advancedHint: "Show every technical control on this computer.", advancedTag: "Advanced", sections: {},
-};
 /** The rows search finds in the app's own sections. */
 const builtInRows: Record<SettingsSection, string[]> = {
   general: ["Appearance", "Light", "Dark"],
@@ -111,7 +108,7 @@ export interface SettingsProps {
   onRefresh: () => void;
   onAction: (thread: Conversation, action: "restore" | "delete") => Promise<void>;
   onOpenCredits: () => void;
-  words?: SettingsWords;
+  words: SettingsWords;
   /** Built-in sections this window has no use for (Crew keeps no archived conversations). */
   hiddenSections?: readonly SettingsSection[];
   /** Groups related sections into pages under nav headings; without it every section is a nav entry. */
@@ -148,7 +145,7 @@ export function SettingsHost(props: Omit<SettingsProps, "section" | "onSection" 
 /** The settings sheet: a section list on the left and the chosen section on the right. Esc, the close button, or a click outside closes it. */
 export function SettingsDialog(props: SettingsProps) {
   const { section, onSection, onClosed, conversations } = props;
-  const words = props.words ?? englishWords;
+  const words = props.words;
   const [advanced, setAdvanced] = useState(readAdvanced);
   const [query, setQuery] = useState("");
   const [anchor, setAnchor] = useState<string | null>(null);
@@ -350,7 +347,7 @@ function GeneralSection({ own, advanced }: { own: boolean; advanced?: ReactNode 
   return <>
     <SettingsGroup><AppearancePicker />{advanced}</SettingsGroup>
     {own && <SettingsGroup title={text.chrome}><BrowserAccessSetting /></SettingsGroup>}
-    {own && <SettingsGroup title="Commands"><ShellConfinementSetting text={SHELL_CONFINEMENT_EN} /></SettingsGroup>}
+    {own && <SettingsGroup title={t("security.confine.group")}><ShellConfinementSetting text={{ title: t("security.confine.title"), description: t("security.confine.description"), unavailable: t("security.confine.unavailable"), failed: t("security.confine.failed") }} /></SettingsGroup>}
     {own && <SettingsGroup title={text.keyboard}>
       <SettingsRow title={text.openSettings}>
         <span className="settings-keys"><Kbd keys={shortcutKeys(navigator.platform.startsWith("Mac") ? "⌘," : "Ctrl+,")} /></span>

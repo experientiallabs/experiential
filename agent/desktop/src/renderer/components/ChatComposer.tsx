@@ -16,7 +16,7 @@ export function ChatComposer({
   stopDisabled = false,
   sendDisabled = false,
   placeholder,
-  ariaLabel = "Message",
+  ariaLabel,
   inputRef,
   formRef,
   rows = 3,
@@ -83,7 +83,7 @@ export function ChatComposer({
         {inside}
         {attachments}
         <textarea
-          aria-label={ariaLabel}
+          aria-label={ariaLabel ?? t("chatui.composer.field")}
           className={clsx(
             "composer-field block w-full resize-none overflow-y-auto bg-transparent text-ink placeholder:text-muted-2",
             compact ? "min-h-[56px] px-3 pb-1 pt-3 text-body" : "min-h-[76px] px-4 pb-1 pt-3 text-chat"

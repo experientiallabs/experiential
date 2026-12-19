@@ -2,6 +2,7 @@ import { Children, isValidElement, memo, useState, type ReactElement, type React
 import ReactMarkdown, { type Components } from "react-markdown";
 import remarkGfm from "remark-gfm";
 import { CodeBlock } from "./CodeBlock.js";
+import { t, useT } from "../crew/locales/use-locale.js";
 
 /** Render model output without raw HTML, remote images, or renderer navigation. */
 function nodeText(node: ReactNode): string {
@@ -39,6 +40,7 @@ const COMPONENTS: Components = {
     );
   },
   a: function WebLink({ children, href }) {
+    const t = useT();
     const [message, setMessage] = useState<string | null>(null);
     if (!href || !/^https?:\/\//i.test(href)) return <span>{children}</span>;
     return (
@@ -46,8 +48,8 @@ const COMPONENTS: Components = {
       <button
         type="button"
         className="ui-link"
-        title={`Copy link: ${href}`}
-        onClick={() => { void window.desktop.copyText(href).then(() => setMessage("Link copied. Paste it into your browser."), () => setMessage("Could not copy this link.")); }}
+        title={t("classic.markdown.copyLink", { url: href })}
+        onClick={() => { void window.desktop.copyText(href).then(() => setMessage(t("classic.markdown.linkCopied")), () => setMessage(t("classic.markdown.linkCopyFailed"))); }}
       >
         {children}
       </button>
@@ -117,7 +119,7 @@ const INERT_IMAGE_COMPONENTS: Components = {
   img({ alt, src }) {
     return (
       <span className="rounded-control border border-line bg-surface-subtle px-1 py-0.5 font-mono text-[0.92em] text-muted">
-        [image{alt ? `: ${alt}` : ""}{typeof src === "string" ? ` (${src})` : ""}]
+        [{t("classic.markdown.image")}{alt ? `: ${alt}` : ""}{typeof src === "string" ? ` (${src})` : ""}]
       </span>
     );
   }
