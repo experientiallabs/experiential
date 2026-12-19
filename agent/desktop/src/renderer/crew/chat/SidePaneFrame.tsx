@@ -1,4 +1,4 @@
-import { useRef, useState, type KeyboardEvent, type PointerEvent } from "react";
+import { useEffect, useRef, useState, type KeyboardEvent, type PointerEvent } from "react";
 import { X } from "lucide-react";
 import type { SidePane, SidePaneProps } from "../slots/types.js";
 import { useT } from "../locales/use-locale.js";
@@ -16,13 +16,26 @@ export function SidePaneFrame({ pane, props }: { pane: SidePane; props: SidePane
   const t = useT();
   const [width, setWidth] = useState(() => storedWidth(pane.id));
   const drag = useRef<{ x: number; width: number } | null>(null);
+  const frame = useRef<HTMLElement>(null);
   const title = pane.title(props);
+  // The window's toasts center on the space left of the pane, so a notice never covers its heading.
+  useEffect(() => {
+    const element = frame.current;
+    if (!element) return;
+    const root = document.documentElement;
+    const place = () => root.style.setProperty("--crew-toast-right", `${Math.max(0, window.innerWidth - element.getBoundingClientRect().left)}px`);
+    place();
+    const observer = new ResizeObserver(place);
+    observer.observe(element);
+    window.addEventListener("resize", place);
+    return () => { observer.disconnect(); window.removeEventListener("resize", place); root.style.removeProperty("--crew-toast-right"); };
+  }, []);
   function resize(next: number) {
     const value = clamp(next);
     setWidth(value);
     try { localStorage.setItem(widthKey(pane.id), String(value)); } catch { /* remembered only when storage works */ }
   }
-  return <aside className="crew-file-pane crew-side-pane" style={{ width }} aria-label={title} data-pane={pane.id}
+  return <aside ref={frame} className="crew-file-pane crew-side-pane" style={{ width }} aria-label={title} data-pane={pane.id}
     onKeyDown={(event) => { if (event.key === "Escape" && !event.defaultPrevented) { event.stopPropagation(); props.close(); } }}>
     <div className="crew-file-pane-handle" role="separator" aria-orientation="vertical" aria-label={t("slots.sidePane.resize")} tabIndex={0}
       aria-valuemin={MIN} aria-valuemax={MAX} aria-valuenow={width}

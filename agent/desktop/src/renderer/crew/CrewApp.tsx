@@ -86,7 +86,10 @@ export function CrewApp() {
   const [newBotFolder, setNewBotFolder] = useState<CrewFolder | undefined>(undefined);
   const toasts = useToasts();
   // Chat toasts (requestChat "toast") go to the window's one toast stack, once however many chats are open.
-  useChatRequests((request) => { if (request.type === "toast") toasts.push(request.text, request.undo); });
+  useChatRequests((request) => {
+    if (request.type === "toast") toasts.push(request.text, request.undo, request.key);
+    if (request.type === "dismiss-toast") toasts.dismissKey(request.key);
+  });
   const [error, setError] = useState<string | null>(null);
   const [asking, setAsking] = useState<{ request: ConfirmRequest; answer: (confirmed: boolean) => void } | null>(null);
   /** Chats whose message is being handed to the host (it waits there while queued for a run slot). */

@@ -3,10 +3,10 @@ import { X } from "lucide-react";
 import { CREW_UNDO_MS } from "../../shared.js";
 import { useT } from "./locales/use-locale.js";
 
-export interface Toast { id: number; text: string; undo?: () => void | Promise<unknown> }
+export interface Toast { id: number; text: string; undo?: () => void | Promise<unknown>; key?: string }
 
 /** Short notices at the bottom of the window; each closes itself after the undo window. */
-export function useToasts(): { toasts: Toast[]; push(text: string, undo?: Toast["undo"]): void; dismiss(id: number): void } {
+export function useToasts(): { toasts: Toast[]; push(text: string, undo?: Toast["undo"], key?: string): void; dismiss(id: number): void; dismissKey(key: string): void } {
   const [toasts, setToasts] = useState<Toast[]>([]);
   const next = useRef(1);
   const timers = useRef(new Map<number, ReturnType<typeof setTimeout>>());
@@ -15,14 +15,18 @@ export function useToasts(): { toasts: Toast[]; push(text: string, undo?: Toast[
     timers.current.delete(id);
     setToasts((current) => current.filter((toast) => toast.id !== id));
   }, []);
-  const push = useCallback((text: string, undo?: Toast["undo"]) => {
+  /** Removes the toast of a key (a feature's own notice), leaving every other toast; its timer finds nothing later. */
+  const dismissKey = useCallback((key: string) => {
+    setToasts((current) => current.filter((toast) => toast.key !== key));
+  }, []);
+  const push = useCallback((text: string, undo?: Toast["undo"], key?: string) => {
     const id = next.current++;
     // At most three at once; the oldest goes first.
-    setToasts((current) => [...current.slice(-2), { id, text, ...(undo ? { undo } : {}) }]);
+    setToasts((current) => [...current.filter((toast) => !key || toast.key !== key).slice(-2), { id, text, ...(undo ? { undo } : {}), ...(key ? { key } : {}) }]);
     timers.current.set(id, setTimeout(() => dismiss(id), CREW_UNDO_MS));
   }, [dismiss]);
   useEffect(() => () => { for (const timer of timers.current.values()) clearTimeout(timer); }, []);
-  return { toasts, push, dismiss };
+  return { toasts, push, dismiss, dismissKey };
 }
 
 export function Toasts({ toasts, dismiss }: { toasts: Toast[]; dismiss(id: number): void }) {
