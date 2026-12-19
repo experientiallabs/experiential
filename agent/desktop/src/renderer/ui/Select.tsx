@@ -11,6 +11,8 @@ export interface SelectOption<T extends string> { value: T; label: string; hint?
  */
 /** A field's menu is as wide as the field, and never narrower than this. */
 const MIN_MENU_WIDTH = 220;
+/** A field's long list scrolls past this height, so it stays near its field (inside a dialog) instead of running to the window's edge. */
+export const MAX_MENU_HEIGHT = 320;
 
 export function Select<T extends string>({ value, options, onChange, label, variant = "field", disabled, placeholder, className, id }: {
   value: T | null; options: readonly SelectOption<T>[]; onChange(value: T): void; label: string;
@@ -31,7 +33,7 @@ export function Select<T extends string>({ value, options, onChange, label, vari
       <span className="ui-select-value" data-placeholder={current ? undefined : ""}>{current?.label ?? placeholder ?? ""}</span>
       <ChevronDown size={14} aria-hidden="true" className="ui-select-chevron" />
     </button>
-    {menu.anchor && <Menu label={label} anchor={menu.anchor} close={menu.close} entries={entries}
+    {menu.anchor && <Menu label={label} anchor={menu.anchor} close={menu.close} entries={entries} maxHeight={variant === "field" ? MAX_MENU_HEIGHT : undefined}
       width={"right" in menu.anchor && variant === "field" ? Math.max(MIN_MENU_WIDTH, menu.anchor.right - menu.anchor.left) : undefined} />}
   </>;
 }

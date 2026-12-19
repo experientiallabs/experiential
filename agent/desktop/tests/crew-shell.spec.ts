@@ -257,10 +257,9 @@ test("Crew shell: settings search and Advanced mode, a bot's approval level and 
     await expect(page.getByRole("combobox", { name: "Approvals for Ada" })).toHaveCount(0);
     // Full access from the chip under the message box, confirmed once: the bot writes a file without the approval strip.
     await page.getByRole("button", { name: /^Before Ada acts:/ }).click();
-    await page.getByRole("radio", { name: /Full access/ }).click();
+    await page.getByRole("menuitemcheckbox", { name: /Full access/ }).click();
     await page.getByRole("button", { name: "Turn on Full access" }).click();
     await expect(page.getByRole("button", { name: "Before Ada acts: Full access" })).toBeVisible();
-    await page.keyboard.press("Escape");
     gateway.script([{ calls: [{ name: "write", arguments: { path: "note.md", content: "hi\n" } }] }, { text: "Wrote it." }]);
     const input = page.getByRole("textbox", { name: "Message" });
     await input.fill("Write a note"); await input.press("Enter");
@@ -283,9 +282,11 @@ test("Crew shell: settings search and Advanced mode, a bot's approval level and 
     await input.fill("Run the command"); await input.press("Enter");
     await expect(page.getByText("Ran it.")).toBeVisible({ timeout: 30_000 });
     await expect(page.getByRole("region", { name: "Tool approval" })).toHaveCount(0);
-    // The chip shows the allowlist the settings panel saved.
+    // The chip's menu holds choices only; its last item opens the allowlist the settings panel saved.
     await page.getByRole("button", { name: /^Before Ada acts:/ }).click();
-    await expect(page.getByRole("dialog", { name: "Before Ada acts" }).getByRole("listitem")).toContainText("echo allowed && echo twice");
+    await expect(page.getByRole("menu", { name: "Before Ada acts" }).getByRole("textbox")).toHaveCount(0);
+    await page.getByRole("menuitem", { name: "Edit allowed commands…" }).click();
+    await expect(page.getByRole("dialog", { name: "Commands that run without asking" }).getByRole("listitem")).toContainText("echo allowed && echo twice");
     await page.keyboard.press("Escape");
 
     // A channel uses its answering bot's level: the lead, Ada, until a member answers.

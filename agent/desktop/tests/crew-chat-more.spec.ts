@@ -10,8 +10,7 @@ const workingFolder = (page: import("@playwright/test").Page) => page.evaluate(a
 test("Crew chat: auto-accept edits writes without asking, and Put files back restores the file", async () => {
   await withCrew(async (page, gateway) => {
     await page.getByRole("button", { name: /^Before Nova acts:/ }).click();
-    await page.getByRole("radio", { name: /Auto-accept edits/ }).click();
-    await page.keyboard.press("Escape");
+    await page.getByRole("menuitemcheckbox", { name: /Auto-accept edits/ }).click();
     gateway.script([
       { calls: [{ name: "write", arguments: { path: "notes.md", content: "first\n" } }] },
       { text: "Wrote notes.md." },

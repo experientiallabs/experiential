@@ -11,8 +11,9 @@
 .crew-transcript-column { margin: 0 auto; max-width: 760px; padding: 32px 0 24px; }
 .crew-row-gap + .crew-row-gap { margin-top: 32px; }
 .crew-day { display: flex; justify-content: center; margin: 24px 0 16px; font-size: var(--text-meta); color: var(--color-muted); font-variant-numeric: tabular-nums; }
-.crew-new-divider { display: flex; align-items: center; gap: 8px; margin: 16px 0; font-size: var(--text-meta); font-weight: 500; color: var(--color-accent); }
-.crew-new-divider::after { content: ""; flex: 1; height: 1px; background: color-mix(in srgb, var(--color-accent) 45%, transparent); }
+/* The one "New" divider: centered, in the accent, at the first unread reply. */
+.crew-new-divider { display: flex; align-items: center; gap: 12px; font-size: var(--text-meta); font-weight: 600; color: var(--color-accent); }
+.crew-new-divider::before, .crew-new-divider::after { content: ""; flex: 1; height: 1px; background: color-mix(in srgb, var(--color-accent) 45%, transparent); }
 .crew-fresh-divider { display: flex; align-items: center; gap: 8px; margin: 24px 0; font-size: var(--text-meta); color: var(--color-muted); }
 .crew-fresh-divider::before, .crew-fresh-divider::after { content: ""; flex: 1; height: 1px; background: var(--color-line); }
 .crew-jump-row { display: flex; flex: none; justify-content: center; padding-top: 4px; }
@@ -30,6 +31,9 @@
 .crew-bubble { width: fit-content; max-width: min(80%, 560px); white-space: pre-wrap; overflow-wrap: anywhere; border-radius: var(--radius-surface);
   background: var(--color-surface-subtle); padding: 8px 14px; font-size: var(--text-chat); line-height: var(--text-chat--line-height); color: var(--color-ink); }
 .crew-bubble[data-clipped] { max-height: 176px; overflow: hidden; }
+/* Queued messages that started as one turn: one bubble each, stacked like separate sends. */
+.crew-bubbles { display: contents; }
+.crew-bubble + .crew-bubble { margin-top: 4px; }
 /* While find searches, a folded message shows in full so its matches can be seen. */
 .crew-chat-column[data-finding] .crew-bubble[data-clipped] { max-height: none; }
 .crew-bubble-note { margin-top: 4px; font-size: var(--text-meta); color: var(--color-muted); }
@@ -126,6 +130,6 @@ button.crew-quote:hover { color: var(--color-ink); }
 .crew-inspector-meta { display: flex; gap: 8px; margin-bottom: 4px; font-size: var(--text-meta); color: var(--color-muted); font-variant-numeric: tabular-nums; }
 .crew-inspector-event pre { margin: 0; padding: 8px 12px; overflow-x: auto; border-radius: var(--radius-control); background: var(--color-surface-subtle); white-space: pre; font: var(--text-meta)/18px var(--font-mono); color: var(--color-ink-soft); }
 .crew-inspector-count { margin-inline-end: auto; font-size: var(--text-meta); color: var(--color-muted); }
-.crew-unread-card { position: sticky; top: 12px; z-index: 4; display: flex; align-items: center; gap: 8px; margin: 12px auto 0; max-width: 760px; padding-block: 8px; padding-inline: 14px 8px;
+.crew-unread-card { position: absolute; top: 12px; inset-inline: 28px; z-index: 4; display: flex; align-items: center; gap: 8px; margin: 0 auto; max-width: var(--crew-chat-width, 760px); padding-block: 8px; padding-inline: 14px 8px;
   border: 1px solid var(--color-line); border-radius: var(--radius-surface); background: var(--color-surface); box-shadow: var(--shadow-popover); animation: crew-msg-in 180ms cubic-bezier(.22, 1, .36, 1); }
 @media (prefers-reduced-motion: reduce) { .crew-unread-card { animation: none; } }

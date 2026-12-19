@@ -229,7 +229,9 @@ button.crew-room-face { cursor: pointer; }
 button.crew-room-face:focus-visible { outline: 2px solid var(--color-accent); outline-offset: 2px; }
 .crew-feed-frame { display: flex; min-height: 0; flex: 1; }
 .crew-feed { position: relative; display: flex; min-width: 0; min-height: 0; flex: 1 1 auto; flex-direction: column; }
-.crew-feed-list { display: flex; min-height: 0; flex: 1; flex-direction: column; gap: 2px; overflow-y: auto; padding: 24px 28px 12px; }
+/* The feed and its message box use the chat's centered column (rows' 12px inset aligns their text with it), so switching Threads and Conversation changes content, not geometry. */
+.crew-feed-list { display: flex; min-height: 0; flex: 1; flex-direction: column; gap: 2px; overflow-y: auto; padding-block: 32px 12px;
+  padding-inline: max(16px, calc((100% - var(--crew-chat-width, 760px)) / 2 - 12px)); }
 .crew-feed-row { position: relative; border-radius: var(--radius-control); }
 .crew-feed-row:hover, .crew-feed-row[data-open] { background: var(--color-hover); }
 .crew-feed-row[data-open] { background: var(--color-selected); }
@@ -250,7 +252,9 @@ button.crew-room-face:focus-visible { outline: 2px solid var(--color-accent); ou
 .crew-feed-jump { position: absolute; left: 50%; translate: -50% 0; z-index: 5; display: inline-flex; align-items: center; gap: 4px; height: 24px; padding: 0 10px; border-radius: var(--radius-control); background: var(--color-ink); color: var(--color-on-ink); font-size: var(--text-meta); }
 .crew-feed-jump[data-at="top"] { top: 12px; }
 .crew-feed-jump[data-at="bottom"] { bottom: 112px; }
-.crew-feed-composer, .crew-thread-reply { flex: none; padding: 8px 28px 20px; }
+.crew-feed-composer, .crew-thread-reply { flex: none; padding: 12px 28px 20px; }
+.crew-feed-composer, .crew-feed-frame > .crew-thread-panel:only-child .crew-thread-reply { padding-inline: max(28px, calc((100% - var(--crew-chat-width, 760px)) / 2)); }
+.crew-feed-frame > .crew-thread-panel:only-child :is(.crew-thread-head, .crew-thread-body) { padding-inline: max(28px, calc((100% - var(--crew-chat-width, 760px)) / 2)); }
 .crew-thread-panel { display: flex; min-width: 360px; min-height: 0; flex: 1 1 0; flex-direction: column; border-inline-start: 1px solid var(--color-line); }
 .crew-feed-frame > .crew-thread-panel:only-child { border-inline-start: 0; }
 .crew-thread-head { display: flex; flex-direction: column; gap: 6px; padding: 16px 28px 12px; border-bottom: 1px solid var(--color-line); }

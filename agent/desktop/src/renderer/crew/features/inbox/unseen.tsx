@@ -1,32 +1,12 @@
 import { useEffect } from "react";
-import type { Turn } from "../../../../shared.js";
-import { useT } from "../../locales/use-locale.js";
 import type { CrewView } from "../../slots/types.js";
-import { inbox, unseenRun } from "./store.js";
+import { inbox } from "./store.js";
 
-/**
- * Tells the host which conversation is open, and keeps the first reply the person has not seen
- * (a run that ended while the chat was closed) until they leave the chat.
- */
+/** Tells the host which conversation is open, so its replies count as read. The chat draws the "New" divider itself. */
 export function UnseenBridge({ view }: { view: CrewView }) {
   const conversationId = view.conversationId;
-  useEffect(() => {
-    let current = true;
-    unseenRun.set(null);
-    void inbox.view(conversationId).then((runId) => {
-      if (current && conversationId && runId) unseenRun.set({ conversationId, runId });
-    }, () => {});
-    return () => { current = false; };
-  }, [conversationId]);
+  useEffect(() => { void inbox.view(conversationId).catch(() => {}); }, [conversationId]);
   return null;
-}
-
-/** "New", above the first unseen reply. Drawn by the run_start event renderer, placed by CSS above the reply. */
-export function NewDivider({ turn, view }: { turn: Turn; view: CrewView }) {
-  const t = useT();
-  const mark = unseenRun.use();
-  if (!mark || mark.conversationId !== view.conversationId || mark.runId !== turn.id) return null;
-  return <div className="inbox-divider" role="separator" aria-label={t("inbox.newReplies")}><span>{t("inbox.new")}</span></div>;
 }
 
 /** How long after the first rows appear their unread dots count as already there, not as new replies. */

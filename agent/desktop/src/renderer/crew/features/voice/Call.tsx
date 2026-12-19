@@ -81,6 +81,8 @@ export function CallBar({ view }: { view: CrewView }) {
   const t = useT();
   useEffect(() => { call.update(view); }, [view]);
   useTicker(!!state);
+  // One microphone at a time: a call drops a dictation still recording (dictation cannot start during a call).
+  useEffect(() => { if (state) void dictation.stop(false); }, [!!state]);
   useEffect(() => {
     if (!state) return;
     const owns = (event: KeyboardEvent) => {
@@ -105,8 +107,8 @@ export function CallBar({ view }: { view: CrewView }) {
   return <section className="crew-call-bar" aria-label={t("voice.call.with", { name: state.name })} data-phase={state.phase} title={t("voice.call.keysHint", { keys: holdKeys() })}>
     <Meter phase={state.phase} level={state.level} />
     <strong className="crew-call-name">{state.speakerName && state.phase === "speaking" ? state.speakerName : state.name}</strong>
-    <span className="crew-call-phase" aria-live="polite">{phase}</span>
-    <span className="crew-call-time">{clock((Date.now() - state.startedAt) / 1000)}</span>
+    {/* "Listening · 0:03": what the call is doing and for how long, one muted run beside the name. */}
+    <span className="crew-call-phase"><span aria-live="polite">{phase}</span> · <span className="crew-call-time">{clock((Date.now() - state.startedAt) / 1000)}</span></span>
     <span className="crew-call-words" aria-live="polite">{words}</span>
     {state.problem && state.micFailed && <Button size="sm" onClick={() => void call.retryMicrophone()}>{t("voice.call.retryMic")}</Button>}
     {state.phase === "speaking" && <IconButton label={t("voice.call.stopReading")} title={t("voice.call.stopReadingTitle")} icon={<Square size={12} className="fill-current" />} onClick={() => call.interrupt()} />}

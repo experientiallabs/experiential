@@ -67,16 +67,18 @@ export function place(anchor: Anchor, size: { width: number; height: number }, v
  * measured; render the element off screen (`visibility: hidden`) until then so it never flashes.
  */
 export function useFloatingPosition(floating: RefObject<HTMLElement | null>, anchor: Anchor | null,
-  options: { side?: Side; align?: Align; gap?: number } = {}): Placement | null {
+  options: { side?: Side; align?: Align; gap?: number; /** The tallest it may be; taller content scrolls. */ maxHeight?: number } = {}): Placement | null {
   const [placement, setPlacement] = useState<Placement | null>(null);
-  const { side, align, gap } = options;
+  const { side, align, gap, maxHeight: cap } = options;
   useLayoutEffect(() => {
     const element = floating.current;
     if (!element || !anchor) { setPlacement(null); return; }
-    const { width, height } = element.getBoundingClientRect();
-    setPlacement(place(anchor, { width, height }, { width: window.innerWidth, height: window.innerHeight },
-      { ...(side ? { side } : {}), ...(align ? { align } : {}), ...(gap !== undefined ? { gap } : {}), rtl: inlineSign(element) === -1 }));
-  }, [floating, anchor, side, align, gap]);
+    const { width, height: natural } = element.getBoundingClientRect();
+    const height = cap ? Math.min(natural, cap) : natural;
+    const placed = place(anchor, { width, height }, { width: window.innerWidth, height: window.innerHeight },
+      { ...(side ? { side } : {}), ...(align ? { align } : {}), ...(gap !== undefined ? { gap } : {}), rtl: inlineSign(element) === -1 });
+    setPlacement(cap ? { ...placed, maxHeight: Math.min(placed.maxHeight, cap) } : placed);
+  }, [floating, anchor, side, align, gap, cap]);
   return placement;
 }
 

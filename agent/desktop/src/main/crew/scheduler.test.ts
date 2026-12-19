@@ -105,6 +105,9 @@ describe("Crew run scheduler", () => {
     finish(nova.conversationId);
     await settle();
     expect(started.map((run) => run.prompt)).toEqual(["first", "second\n\nthird"]);
+    // The chat takes the joined messages once, to draw each as its own message.
+    expect(runs.takeParts(nova.conversationId)).toEqual(["second", "third"]);
+    expect(runs.takeParts(nova.conversationId)).toBeUndefined();
   });
 
   it("holds a paused bot's messages and stops its work until it is resumed", async () => {

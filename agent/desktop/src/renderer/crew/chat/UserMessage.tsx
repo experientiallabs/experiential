@@ -42,9 +42,11 @@ function BubbleEditor({ initial, save, cancel }: { initial: string; save(text: s
 }
 
 /** The user's message of one run: bubble, attachments, versions, reactions and actions. */
-export function UserMessage({ runId, text, attachments, ts, pinned, reactions, versions, editing, setEditing, edit, copy, menu, react, openFile, steeredNote, openQuote }: {
+export function UserMessage({ runId, text, parts, attachments, ts, pinned, reactions, versions, editing, setEditing, edit, copy, menu, react, openFile, steeredNote, openQuote }: {
   runId: string;
   text: string;
+  /** Queued messages that started together as this turn: each is its own bubble, in the order sent. */
+  parts?: string[];
   attachments: string[];
   ts: number | null;
   pinned: boolean;
@@ -64,8 +66,8 @@ export function UserMessage({ runId, text, attachments, ts, pinned, reactions, v
   const t = useT();
   const [expanded, setExpanded] = useState(false);
   const [menuAt, setMenuAt] = useState<{ x: number; y: number } | null>(null);
-  const { quote, body } = quoteOf(text);
-  const long = isLong(body);
+  const bubbles = parts && parts.length > 1 ? parts : [text];
+  const long = bubbles.some((part) => isLong(quoteOf(part).body));
   return <div className="crew-msg crew-msg-user crew-msg-in" data-message={`${runId}:user`} aria-label={t("chatui.message.yours")}
     onContextMenu={(event) => {
       if (editing || window.getSelection()?.toString() || (event.target as HTMLElement).closest("a, button, textarea")) return;
@@ -78,11 +80,14 @@ export function UserMessage({ runId, text, attachments, ts, pinned, reactions, v
       </button>)}
     </div>}
     {editing ? <BubbleEditor initial={text} cancel={() => setEditing(false)} save={(next) => { setEditing(false); edit(next); }} />
-      : text && <div className="crew-bubble" data-clipped={long && !expanded ? "" : undefined}>
-        {quote && (openQuote ? <button type="button" className="crew-quote" title={t("chatui.message.goToSource")} onClick={() => openQuote(quote)}>{quote}</button>
-          : <span className="crew-quote" title={quote}>{quote}</span>)}
-        {body}
-      </div>}
+      : text && <div className="crew-bubbles">{bubbles.map((part, index) => {
+        const { quote, body } = quoteOf(part);
+        return <div key={index} className="crew-bubble" data-clipped={isLong(body) && !expanded ? "" : undefined}>
+          {quote && (openQuote ? <button type="button" className="crew-quote" title={t("chatui.message.goToSource")} onClick={() => openQuote(quote)}>{quote}</button>
+            : <span className="crew-quote" title={quote}>{quote}</span>)}
+          {body}
+        </div>;
+      })}</div>}
     {!editing && long && <button type="button" className="mt-1 text-[12px] text-muted hover:text-ink" onClick={() => setExpanded(!expanded)}>{expanded ? t("chatui.message.showLess") : t("chatui.message.showFull")}</button>}
     {steeredNote && <p className="crew-bubble-note">{steeredNote}</p>}
     <Reactions reactions={reactions} toggle={react} />
