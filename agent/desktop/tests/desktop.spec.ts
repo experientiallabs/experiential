@@ -92,7 +92,7 @@ test("local file work, isolated rendering, cancellation, errors, and restart", a
     await options.click();
     await once.click();
     await expect.poll(() => page.evaluate(async () => (await window.desktop.toolReviews())[0]?.arguments.path)).toBe("second.md");
-    await review.getByRole("button", { name: "Deny" }).click();
+    await review.getByRole("button", { name: "Decline" }).click();
     await expect(page.getByText("Created notes.md in your folder.", { exact: false })).toBeVisible({ timeout: 30_000 });
     await expect(page.getByRole("button", { name: "Stop", exact: true })).toHaveCount(0);
     expect(await readFile(join(workspace, "notes.md"), "utf8")).toContain("desktop agent");
