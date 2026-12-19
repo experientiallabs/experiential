@@ -10,7 +10,7 @@ import { dictation } from "./Dictation.js";
 import { Section } from "../../CrewSidebar.js";
 import { useCrewFeatureEvent } from "../../view.js";
 import { sameChat } from "../../shell.js";
-import { closeWorkspace, useWorkspaceOpen, useWorkspacePageOpen } from "../../workspace/index.js";
+import { closeWorkspace, useWorkspaceOpen, useWorkspacePageOpen } from "../../workspace/store.js";
 import { VoicePicker } from "./VoicePicker.js";
 import { useT } from "../../locales/use-locale.js";
 
@@ -167,7 +167,9 @@ function CallSheet({ record, close }: { record: CallRecord; close: () => void })
 export function CallPresence({ view }: { view: CrewView }) {
   const state = useCall();
   const t = useT();
-  const covered = useWorkspaceOpen() || useWorkspacePageOpen();
+  // Both hooks run on every render (never short-circuited).
+  const workspace = useWorkspaceOpen(), page = useWorkspacePageOpen();
+  const covered = workspace || page;
   const away = !!state && (covered || !sameChat(view.selected, state.chat));
   useTicker(away);
   if (!state || !away) return null;
