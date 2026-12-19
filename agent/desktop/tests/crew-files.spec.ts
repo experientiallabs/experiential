@@ -66,7 +66,7 @@ test("Crew files: a bot's files across conversations, previews, team uploads a b
     // Files lists both under the bot that wrote them, with who changed them.
     await openWorkspaceEntry(page, "Files");
     const files = page.getByRole("region", { name: "Files page" });
-    await expect(files.getByRole("button", { name: "Back to chat" })).toBeFocused();
+    await expect(files.getByRole("heading", { name: "Files" })).toBeFocused();
     await files.getByRole("navigation", { name: "Folders" }).getByRole("button", { name: lead, exact: true }).click();
     await expect(files.getByRole("region", { name: "Its folder" }).getByRole("button", { name: /^hello\.md / })).toContainText(`Made by ${lead}`);
     await expect(files.getByRole("region", { name: "In Launch team" }).getByRole("button", { name: /^plan\.md / })).toContainText(`Made by ${lead}`);

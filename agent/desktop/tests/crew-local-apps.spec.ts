@@ -145,10 +145,10 @@ test("Crew local apps: save a page a bot wrote, open it sandboxed in its own win
     await expect(page.getByText("Updated the board.")).toBeVisible({ timeout: 30_000 });
     await expect.poll(ownTitle, { timeout: 15_000 }).toBe("Budget v2");
 
-    // The Apps dialog lists it; its versions menu shows both, and keeping version 1 shows it again.
+    // The Apps page lists it; its versions menu shows both, and keeping version 1 shows it again.
     await openWorkspaceEntry(page, "Apps");
-    const dialog = page.getByRole("dialog", { name: "Apps" });
-    const saved = dialog.getByRole("region", { name: "Saved apps" });
+    const appsPage = page.getByRole("region", { name: "Apps", exact: true });
+    const saved = appsPage.getByRole("region", { name: "Saved apps" });
     await expect(saved.getByRole("button", { name: "Open Budget board" })).toBeVisible();
     await shots(app, page, "saved-apps");
     await saved.getByRole("button", { name: "Open Budget board" }).click();
@@ -171,8 +171,9 @@ test("Crew local apps: save a page a bot wrote, open it sandboxed in its own win
     await expect(saved.getByRole("button", { name: "Open Family budget" })).toBeVisible();
     await saved.getByRole("button", { name: "More for Family budget" }).click();
     await page.getByRole("menuitem", { name: "Remove" }).click();
-    await expect(saved).toContainText("No saved apps yet");
-    await saved.getByRole("button", { name: "Undo" }).click();
+    // The page's only app is gone, so it reads as one empty state; the toast's Undo brings the app back.
+    await expect(appsPage).toContainText("No apps yet");
+    await page.getByRole("button", { name: "Undo" }).click();
     await expect(saved.getByRole("button", { name: "Open Family budget" })).toBeVisible();
     expect(errors).toEqual([]);
   } finally {

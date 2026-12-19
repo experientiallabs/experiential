@@ -90,16 +90,19 @@ test("Crew skills: a proposed skill stays out of every run until it is reviewed,
 
     // The Finder opens at Nova and copies the skill to Orin.
     await page.getByRole("button", { name: "Manage skills", exact: true }).click();
-    const finder = page.getByRole("dialog", { name: "Skill Finder" });
-    await expect(finder.getByRole("heading", { name: "Nova" })).toBeVisible();
+    const finder = page.getByRole("region", { name: "Skill Finder" });
+    await expect(finder.getByRole("button", { name: "Show: Nova" })).toBeVisible();
     const row = finder.getByRole("row").filter({ hasText: "weekly-report" });
     await row.click({ button: "right" });
     await page.getByRole("menuitem", { name: "Copy to Orin" }).click();
-    await expect(finder.getByRole("status")).toContainText("Copied weekly-report to Orin.");
-    await finder.getByRole("navigation", { name: "Skill folders" }).getByRole("button", { name: /^Orin/ }).click();
-    await expect(finder.getByRole("heading", { name: "Orin" })).toBeVisible();
+    await expect(page.getByRole("status").filter({ hasText: "Copied weekly-report to Orin." })).toBeVisible();
+    await finder.getByRole("button", { name: "Show: Nova" }).click();
+    await page.getByRole("menuitemradio", { name: "Orin" }).or(page.getByRole("menuitemcheckbox", { name: "Orin" })).or(page.getByRole("menuitem", { name: "Orin" })).first().click();
+    await expect(finder.getByRole("button", { name: "Show: Orin" })).toBeVisible();
     await expect(finder.getByRole("row").filter({ hasText: "weekly-report" })).toBeVisible();
     await page.screenshot({ path: testInfo.outputPath("skills-finder.png") });
+    // Escape clears the selection first, then leaves the page.
+    await page.keyboard.press("Escape");
     await page.keyboard.press("Escape");
     await expect(finder).toHaveCount(0);
 
@@ -169,7 +172,7 @@ test("Crew skills: an automatic learning pass drafts a disabled proposal, and a 
     expect(outcome.notice).toContain("setup.sh (a script");
     await expect(page.getByRole("switch", { name: "Enable notes" })).not.toBeChecked();
     await page.getByRole("button", { name: "Manage skills", exact: true }).click();
-    const finder = page.getByRole("dialog", { name: "Skill Finder" });
+    const finder = page.getByRole("region", { name: "Skill Finder" });
     await finder.getByRole("row").filter({ hasText: "notes" }).first().click();
     await expect(finder.getByRole("complementary").getByRole("button", { name: "references/style.md", exact: true })).toBeVisible();
     await page.keyboard.press("Escape");

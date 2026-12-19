@@ -81,7 +81,9 @@ test("Bot browser: live page, address bar, take control, steps in the transcript
     const page = launched.page;
     const errors: string[] = []; page.on("pageerror", (error) => errors.push(error.message));
     await openBotSettings(page, "Browser");
-    await expect(page.getByText("The browser is off for Nova")).toBeVisible();
+    // The switch is the one way to turn it on: no second "off" line with its own Turn on button.
+    await expect(page.getByRole("switch", { name: "Give Nova a built-in browser" })).not.toBeChecked();
+    await expect(page.getByText("The browser is off for Nova")).toHaveCount(0);
     await page.getByRole("switch", { name: "Give Nova a built-in browser" }).check();
     // With its browser on, Browser is a live tab of Nova's panel.
     await openProfileTab(page, "Browser");

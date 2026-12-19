@@ -95,7 +95,7 @@ test("Crew media: the talk key falls back without the key helper, and a connecto
 
     // A command MCP server whose `picture` tool returns an image.
     await openWorkspaceEntry(page, "Apps");
-    await page.getByRole("dialog", { name: "Apps" }).getByRole("button", { name: "Connect an app…" }).click();
+    await page.getByRole("region", { name: "Apps", exact: true }).getByRole("button", { name: "Connect an app…" }).click();
     const panel = page.getByRole("tabpanel", { name: "Connectors" });
     await panel.getByRole("button", { name: "Add custom connector" }).click();
     const form = panel.getByRole("form", { name: "Add an MCP server" });
