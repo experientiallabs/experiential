@@ -91,7 +91,7 @@ function Step({ conversationId, tool, running, ids }: { conversationId: string; 
   const label = stepLabel(tool);
   return <li className="screen-step" data-error={(tool.error && tool.name !== "request_hand_off") || undefined}>
     {/* Asking you to take over is a wait, never a failure: an unanswered or skipped hand-off shows no red mark. */}
-    <StepStatus tool={tool.name === "request_hand_off" && tool.error ? { done: false, error: false } : tool} running={running && !tool.done} />
+    <StepStatus tool={tool.name === "request_hand_off" && tool.error ? { done: true, error: false } : tool} running={running && !tool.done} />
     <span className="min-w-0 flex-1 truncate" title={label}>{label}</span>
     {frameId && url && <button type="button" className="screen-step-thumb" aria-label={t("browser.step.openPicture", { label })} onClick={() => screenOverlay.open({ kind: "frames", conversationId, frameId, ids })}>
       <img src={url} alt="" />
