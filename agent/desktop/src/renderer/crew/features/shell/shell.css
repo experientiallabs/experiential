@@ -7,6 +7,13 @@
 .crew-cap input, .crew-shell-input { width: 96px; height: 32px; padding: 0 10px; border: 1px solid var(--color-line-strong); border-radius: var(--radius-control); background: var(--color-surface); color: var(--color-ink); font: inherit; font-size: var(--text-body); font-variant-numeric: tabular-nums; }
 .crew-cap .crew-shell-select { width: 128px; }
 .crew-cap-problem { color: var(--color-danger); font-size: var(--text-meta); }
+.crew-cap-summary, .crew-cap-editing { display: flex; align-items: center; justify-content: flex-end; gap: 8px; }
+.crew-cap-summary { position: relative; }
+.crew-cap-editing { align-items: flex-start; }
+/* Edit shows on the row's hover or focus, beside the value, so a list of caps reads as values (flush to the edge), not as a form. */
+.crew-cap-edit { position: absolute; inset-inline-end: calc(100% + 8px); opacity: 0; }
+.crew-shell-cap-row:is(:hover, :focus-within) .crew-cap-edit { opacity: 1; }
+@media (hover: none) { .crew-cap-edit { opacity: 1; } }
 .crew-cap-bar { display: block; width: 100%; max-width: 320px; height: 4px; margin-top: 8px; overflow: hidden; background: var(--color-surface-subtle); }
 .crew-cap-bar > i { display: block; height: 100%; background: var(--color-accent); transition: width .2s cubic-bezier(.22, 1, .36, 1); }
 .crew-cap-bar[data-state="near"] > i { background: var(--color-warning); }
@@ -16,11 +23,12 @@
 .settings-row.crew-shell-cap-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 8px 16px; }
 .settings-row.crew-shell-cap-row[data-bot] { grid-template-columns: auto minmax(0, 1fr) auto; }
 .crew-shell-cap-row[data-bot] > .crew-avatar { align-self: start; margin-top: 2px; }
+/* In a narrow pane a cap being edited drops under its copy; a cap shown as a value stays on the row. */
 @container settings (max-width: 560px) {
-  .settings-row.crew-shell-cap-row { grid-template-columns: minmax(0, 1fr); }
-  .settings-row.crew-shell-cap-row[data-bot] { grid-template-columns: auto minmax(0, 1fr); }
-  .crew-shell-cap-row[data-bot] > .crew-cap { grid-column: 2; }
-  .crew-shell-cap-row > .crew-cap { align-items: flex-start; }
+  .settings-row.crew-shell-cap-row:has(.crew-cap-editing) { grid-template-columns: minmax(0, 1fr); }
+  .settings-row.crew-shell-cap-row[data-bot]:has(.crew-cap-editing) { grid-template-columns: auto minmax(0, 1fr); }
+  .crew-shell-cap-row[data-bot] > .crew-cap-editing { grid-column: 2; }
+  .crew-shell-cap-row > .crew-cap-editing { justify-content: flex-start; }
 }
 
 .crew-shell-heading { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 28px; margin-bottom: 4px; }

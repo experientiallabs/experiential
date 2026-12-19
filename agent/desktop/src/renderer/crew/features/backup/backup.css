@@ -15,10 +15,11 @@
 .storage-total strong { font-size: var(--text-title); font-weight: 600; letter-spacing: -.02em; color: var(--color-ink); margin-inline-end: 4px; font-variant-numeric: tabular-nums; }
 .storage-bar { display: flex; gap: 2px; height: 6px; margin-bottom: 8px; overflow: hidden; background: var(--color-surface-subtle); }
 .storage-bar span { min-width: 0; }
-.storage-bar [data-tone="a"], .storage-line [data-tone="a"] { background: var(--color-ink); }
-.storage-bar [data-tone="b"], .storage-line [data-tone="b"] { background: color-mix(in srgb, var(--color-ink) 55%, var(--color-surface)); }
-.storage-bar [data-tone="c"], .storage-line [data-tone="c"] { background: color-mix(in srgb, var(--color-ink) 32%, var(--color-surface)); }
-.storage-bar [data-tone="d"], .storage-line [data-tone="d"] { background: color-mix(in srgb, var(--color-ink) 16%, var(--color-surface)); }
+/* Accent shades, like every other meter in the app: conversations are the full accent, each other kind a step lighter. */
+.storage-bar [data-tone="a"], .storage-line [data-tone="a"] { background: var(--color-accent); }
+.storage-bar [data-tone="b"], .storage-line [data-tone="b"] { background: color-mix(in srgb, var(--color-accent) 65%, var(--color-surface)); }
+.storage-bar [data-tone="c"], .storage-line [data-tone="c"] { background: color-mix(in srgb, var(--color-accent) 40%, var(--color-surface)); }
+.storage-bar [data-tone="d"], .storage-line [data-tone="d"] { background: color-mix(in srgb, var(--color-accent) 20%, var(--color-surface)); }
 .storage-line { display: flex; align-items: center; gap: 10px; min-height: 40px; padding: 8px 0; font-size: var(--text-body); }
 .storage-line i { width: 8px; height: 8px; flex: none; border-radius: 50%; }
 .storage-line > span:nth-last-child(2) { flex: 1; min-width: 0; }

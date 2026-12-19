@@ -73,12 +73,7 @@
 .connector-categories button[aria-pressed=true] { background: var(--color-hover); color: var(--color-ink); font-weight: 600; }
 .connector-list > li { padding: 16px 0; }
 .connector-list > li + li { border-top: 1px solid var(--color-line); }
-/* Directory entries are rows without a frame (no bordered button inside a bordered card); the row tints on hover. */
-.connector-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 248px), 1fr)); gap: 4px 12px; margin-inline: -12px; }
-.connector-grid > li { display: flex; flex-direction: column; padding: 12px; border-radius: var(--radius-surface); }
-.connector-grid > li:hover { background: var(--color-hover); }
 .connector-card-main { display: flex; align-items: flex-start; gap: 12px; }
-.connector-grid .connector-card-main { flex: 1; }
 .connector-copy { flex: 1; min-width: 0; }
 .connector-copy strong { display: block; font-size: var(--text-body); font-weight: 600; line-height: 1.4; }
 .connector-copy p { margin-top: 4px; color: var(--color-muted); font-size: var(--text-meta); line-height: 1.5; }
@@ -114,7 +109,7 @@
   .custom-connector-fields { grid-template-columns: 1fr; }
 }
 @media (prefers-color-scheme: dark) { .connector-mark img.github { filter: none; } }
-.settings-search { display: flex; align-items: center; gap: 8px; height: 32px; margin: 0 4px; padding: 0 8px; border: 1px solid var(--color-line-strong); border-radius: var(--radius-control); background: var(--color-surface); color: var(--color-muted); }
+.settings-search { display: flex; flex: none; align-items: center; gap: 8px; height: 32px; margin: 0 4px; padding: 0 8px; border: 1px solid var(--color-line-strong); border-radius: var(--radius-control); background: var(--color-surface); color: var(--color-muted); }
 /* The ring follows the whole field (6px, magnifier included), never the bare input inside it. */
 .settings-search:focus-within { outline: var(--focus-ring-width) solid var(--color-accent); outline-offset: 1px; }
 .settings-search input, .settings-search input:focus-visible { flex: 1; min-width: 0; padding: 0; outline: none; background: transparent; color: var(--color-ink); font-size: var(--text-body); }
@@ -125,8 +120,6 @@
 .settings-hits button:hover, .settings-hits button:focus-visible { background: var(--color-hover); outline: none; }
 .settings-hits small { color: var(--color-muted); font-size: var(--text-meta); }
 .settings-hits .settings-empty { padding: 8px; }
-.settings-advanced { display: flex; align-items: center; gap: 8px; margin-top: auto; padding: 8px; color: var(--color-muted); font-size: var(--text-meta); cursor: pointer; }
-.settings-advanced:hover { color: var(--color-ink); }
 .settings-found { background: var(--color-accent-soft); transition: background-color 1.2s ease-out; }
 @media (prefers-reduced-motion: reduce) { .settings-found { transition: none; } }
 /* A page that stacks several sections: a heading per section, separated by space and a hairline. */
@@ -135,3 +128,5 @@
 .settings-part { display: flex; flex-direction: column; gap: 32px; }
 .settings-part + .settings-part:not([data-continues]) { padding-top: 32px; border-top: 1px solid var(--color-line); }
 .settings-part-title { margin-bottom: -16px; font-size: var(--text-heading); font-weight: 600; letter-spacing: -.01em; }
+/* A continuing part that opens with an untitled group reads as more rows of the group before it: no gap, one hairline. */
+.settings-part[data-continues] > .settings-group:first-child:not(:has(> h4)) { margin-top: -32px; border-top: 1px solid var(--color-line); }

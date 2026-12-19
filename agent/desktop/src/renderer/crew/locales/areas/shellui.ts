@@ -8,7 +8,6 @@ export const shelluiEn = {
   "shellui.nav.bots": "Bots and chat",
   "shellui.nav.connections": "Connections",
   "shellui.nav.usageGroup": "Usage and data",
-  "shellui.nav.advanced": "Advanced",
   "shellui.nav.memorySkills": "Memory and skills",
   "shellui.nav.voiceMedia": "Voice and media",
   "shellui.nav.computerBrowser": "Computer and browser",
@@ -767,6 +766,16 @@ export const shelluiEn = {
   "shellui.account.refreshConnection": "Refresh connection",
   "shellui.account.connected": "Remote gateway connected",
   "shellui.account.notConnected": "Not connected",
+  "shellui.nav.helpGroup": "Help and about",
+  "shellui.notify.everyone": "Every bot and channel",
+  "shellui.notify.addException": "Add exception",
+  "shellui.notify.removeException": "Remove the exception for {name}",
+  "shellui.updates.releaseNotes": "Release notes",
+  "shellui.settings.allSettings": "All settings",
+  "shellui.settings.page.profile": "Profile",
+  "shellui.settings.page.abilities": "Abilities",
+  "shellui.settings.page.rules": "Rules",
+  "shellui.settings.page.usageSharing": "Usage and sharing",
 } as const;
 
 /** One language's text for every key of `shelluiEn`, plus the extra plural forms (`.few`, `.many`) it needs. */

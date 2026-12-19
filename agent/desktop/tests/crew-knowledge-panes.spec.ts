@@ -106,12 +106,13 @@ test("Crew bot panel: what it is doing in the panel, configuration in its settin
     await openProfileTab(page, "Files");
     await expect(panel.getByText("Can edit team files")).toBeVisible();
 
-    // Configuration lives in the bot's settings, one list of sections; skills among them.
-    await openBotSettings(page, "Skills");
+    // Configuration lives in the bot's settings, a few pages of sections; skills among them.
     const settings = page.locator("aside.crew-settings");
     for (const name of ["Overview", "Voice", "Tools", "Memory", "Connectors", "API", "Sharing", "Usage"]) {
+      await openBotSettings(page, name);
       await expect(settings.getByRole("region", { name, exact: true })).toBeVisible();
     }
+    await openBotSettings(page, "Skills");
     await expect(settings.getByRole("region", { name: "Skills", exact: true }).getByRole("button", { name: "Manage skills" })).toBeVisible();
 
     // Work views open from the panel's menu on the Workspace, filtered to the bot.

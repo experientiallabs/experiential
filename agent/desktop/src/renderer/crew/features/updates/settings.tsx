@@ -2,7 +2,7 @@ import { useId, useState } from "react";
 import { ChevronRight } from "lucide-react";
 import type { ReleaseNote, UpdateStatus } from "../../../../main/crew-features/updates/types.js";
 import { Markdown } from "../../../components/Markdown.js";
-import { Button, SettingsRow, SettingsSection, Switch } from "../../../ui/index.js";
+import { Button, Dialog, SettingsRow, SettingsSection, Switch } from "../../../ui/index.js";
 import { currentLocale, useT } from "../../locales/use-locale.js";
 import { formatTime } from "../shell/api.js";
 import { act, problemOf, updates, useUpdateStatus } from "./api.js";
@@ -14,12 +14,12 @@ export function Notes({ release }: { release: ReleaseNote }) {
   return release.body.trim() ? <div className="crew-updates-notes"><Markdown content={release.body} /></div> : <p className="crew-updates-muted">{t("updates.noNotes")}</p>;
 }
 
-/** Settings, Updates: version and state, the actions, the two switches, the notes and earlier releases. */
+/** Settings, Updates: version and state, the actions, the two switches, and one Release notes row. */
 export function UpdatesSettings() {
   const t = useT();
   const status = useUpdateStatus();
   const [problem, setProblem] = useState("");
-  const [open, setOpen] = useState<string | null>(null);
+  const [notesOpen, setNotesOpen] = useState(false);
   const autoId = useId(), idleId = useId();
   if (!status) return null;
   const run = (action: () => Promise<UpdateStatus>) => { setProblem(""); void act(action).catch((error) => setProblem(problemOf(error))); };
@@ -54,24 +54,32 @@ export function UpdatesSettings() {
       <SettingsRow title={t("updates.idleInstall")} description={kind === "appimage" ? t("updates.idleInstallHint") : t("updates.idleInstallUnavailable")} controlId={idleId}>
         <Switch id={idleId} checked={status.prefs.idleInstall && kind === "appimage"} disabled={kind !== "appimage"} onChange={(event) => run(() => updates.setPrefs({ idleInstall: event.target.checked }))} />
       </SettingsRow>
-      <SettingsRow title={t("updates.whatsNewIn", { version: status.current })}>
-        <Button onClick={() => run(() => updates.openWhatsNew())}>{t("updates.whatsNewOpen")}</Button>
+      <SettingsRow title={t("shellui.updates.releaseNotes")}>
+        <Button onClick={() => setNotesOpen(true)}>{t("updates.whatsNewOpen")}</Button>
       </SettingsRow>
     </SettingsSection>
-    {latest && <SettingsSection title={t("updates.notesFor", { version: latest.version })}>
+    {latest && (phase === "available" || phase === "downloading" || phase === "ready") && <SettingsSection title={t("updates.notesFor", { version: latest.version })}>
       <div className="crew-updates-block"><Notes release={latest} /></div>
     </SettingsSection>}
-    <SettingsSection title={t("updates.past")}>
-      {status.past.length === 0 ? <p className="settings-empty">{t("updates.pastEmpty")}</p>
-        : <ol className="crew-updates-past">{status.past.map((release) => {
-          const expanded = open === release.version;
-          return <li key={release.version}>
-            <button type="button" className="crew-updates-past-row" aria-expanded={expanded} aria-label={t("updates.showNotes", { version: release.version })} onClick={() => setOpen(expanded ? null : release.version)}>
-              <ChevronRight size={14} aria-hidden className="crew-updates-chevron" /><strong>{release.version}</strong><span>{releaseDate(release.publishedAt, currentLocale())}</span>
-            </button>
-            {expanded && <div className="crew-updates-past-notes"><Notes release={release} /></div>}
-          </li>;
-        })}</ol>}
-    </SettingsSection>
+    {notesOpen && <ReleaseNotes status={status} onClose={() => setNotesOpen(false)} />}
   </>;
+}
+
+/** Every release we know of, newest first, in one dialog: the running version open, the rest one click away. */
+function ReleaseNotes({ status, onClose }: { status: UpdateStatus; onClose(): void }) {
+  const t = useT();
+  const releases = [...status.latest && !status.past.some((release) => release.version === status.latest!.version) ? [status.latest] : [], ...status.past];
+  const [open, setOpen] = useState<string | null>(releases.find((release) => release.version === status.current)?.version ?? releases[0]?.version ?? null);
+  return <Dialog title={t("shellui.updates.releaseNotes")} width="wide" onClose={onClose}>
+    {releases.length === 0 ? <p className="settings-empty">{t("updates.pastEmpty")}</p>
+      : <ol className="crew-updates-past">{releases.map((release) => {
+        const expanded = open === release.version;
+        return <li key={release.version}>
+          <button type="button" className="crew-updates-past-row" aria-expanded={expanded} aria-label={t("updates.showNotes", { version: release.version })} onClick={() => setOpen(expanded ? null : release.version)}>
+            <ChevronRight size={14} aria-hidden className="crew-updates-chevron" /><strong>{release.version}</strong><span>{releaseDate(release.publishedAt, currentLocale())}</span>
+          </button>
+          {expanded && <div className="crew-updates-past-notes"><Notes release={release} /></div>}
+        </li>;
+      })}</ol>}
+  </Dialog>;
 }

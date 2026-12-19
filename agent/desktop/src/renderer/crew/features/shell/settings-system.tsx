@@ -6,8 +6,8 @@ import { useT } from "../../locales/use-locale.js";
 import { problemOf, shell, useShellStatus } from "./api.js";
 import { Select, SwitchRow } from "./controls.js";
 
-/** Startup, the menu bar item, keep-awake, pausing every bot and the person's name. */
-export function SystemSettings() {
+/** What your bots call you: a row among General's first ones. */
+export function NameSettings() {
   const t = useT();
   const { status } = useShellStatus();
   const [problem, setProblem] = useState("");
@@ -15,18 +15,26 @@ export function SystemSettings() {
   const nameId = useId();
   useEffect(() => { if (status && name === null) setName(status.settings.userName); }, [status, name]);
   if (!status) return null;
+  return <SettingsGroup>
+    <SettingsRow title={t("system.name")} description={problem ? <span role="alert" className="text-danger">{problem}</span> : t("system.nameHint")} controlId={nameId}>
+      <form className="crew-shell-name" onSubmit={(event) => { event.preventDefault(); void shell.change({ userName: name ?? "" }).catch((error) => setProblem(problemOf(error))); }}>
+        {(name ?? "") !== status.settings.userName && <Button type="submit">{t("common.save")}</Button>}
+        <input id={nameId} className="crew-shell-input" value={name ?? ""} maxLength={60} placeholder={status.onboarding.suggestedName} onChange={(event) => setName(event.target.value)} />
+      </form>
+    </SettingsRow>
+  </SettingsGroup>;
+}
+
+/** Startup, the menu bar item and keep-awake. */
+export function SystemSettings() {
+  const t = useT();
+  const { status } = useShellStatus();
+  const [problem, setProblem] = useState("");
+  if (!status) return null;
   const { startup, power } = status.settings;
   const change = (value: Partial<ShellSettings>) => void shell.change(value).catch((error) => setProblem(problemOf(error)));
   return <>
     {problem && <p role="alert" className="connector-problem">{problem}</p>}
-    <SettingsGroup>
-      <SettingsRow title={t("system.name")} description={t("system.nameHint")} controlId={nameId}>
-        <form className="crew-shell-name" onSubmit={(event) => { event.preventDefault(); change({ userName: name ?? "" }); }}>
-          {(name ?? "") !== status.settings.userName && <Button type="submit">{t("common.save")}</Button>}
-          <input id={nameId} className="crew-shell-input" value={name ?? ""} maxLength={60} placeholder={status.onboarding.suggestedName} onChange={(event) => setName(event.target.value)} />
-        </form>
-      </SettingsRow>
-    </SettingsGroup>
     <SettingsGroup title={t("system.startup")}>
       <SwitchRow title={t("system.openAtLogin")} description={status.loginSupported ? t("system.openAtLoginHint") : t("system.openAtLoginUnavailable")}
         checked={startup.openAtLogin} disabled={!status.loginSupported} onChange={(openAtLogin) => change({ startup: { ...startup, openAtLogin } })} />
@@ -37,7 +45,18 @@ export function SystemSettings() {
       <SwitchRow title={t("system.keepAwake")} description={status.keepingAwake ? t("system.keepingAwake") : t("system.keepAwakeHint")} checked={power.keepAwake} onChange={(keepAwake) => change({ power: { ...power, keepAwake } })} />
       <SwitchRow title={t("system.onBattery")} checked={power.onBattery} disabled={!power.keepAwake} onChange={(onBattery) => change({ power: { ...power, onBattery } })} />
     </SettingsGroup>
-    <SettingsGroup title={t("system.bots")}>
+  </>;
+}
+
+/** Pause every bot: one switch on the Chat page, beside the other rules for how bots work. */
+export function PauseSettings() {
+  const t = useT();
+  const { status } = useShellStatus();
+  const [problem, setProblem] = useState("");
+  if (!status) return null;
+  return <>
+    {problem && <p role="alert" className="connector-problem">{problem}</p>}
+    <SettingsGroup>
       <SwitchRow title={t("system.pauseAll")} description={t("system.pauseAllHint")} checked={status.settings.pausedAll} onChange={(paused) => void shell.setPausedAll(paused).catch((error) => setProblem(problemOf(error)))} />
     </SettingsGroup>
   </>;

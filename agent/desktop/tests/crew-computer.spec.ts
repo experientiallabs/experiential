@@ -34,8 +34,8 @@ async function letNovaUseTheMac(page: Page): Promise<void> {
   await openBotSettings(page, "Screen");
   await page.getByRole("button", { name: /^Where Nova works:/ }).click();
   await page.getByRole("menuitemcheckbox", { name: /^This Mac/ }).click();
-  await page.getByRole("button", { name: "Turn on" }).click();
-  await expect(page.getByRole("button", { name: "Turn on" })).toHaveCount(0);
+  await page.locator("aside.crew-settings").getByRole("region", { name: "Screen", exact: true }).getByRole("button", { name: "Turn on" }).click();
+  await expect(page.locator("aside.crew-settings").getByRole("region", { name: "Screen", exact: true }).getByRole("button", { name: "Turn on" })).toHaveCount(0);
 }
 
 async function send(page: Page, text: string): Promise<void> {

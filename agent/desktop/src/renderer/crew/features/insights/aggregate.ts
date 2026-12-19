@@ -23,7 +23,6 @@ export interface Insights {
   total: { credits: number; tokens: number; runs: number };
   byBot: ShareRow[];
   byModel: ShareRow[];
-  top: RunRecord[];
   mix: RunMix;
 }
 
@@ -78,12 +77,10 @@ export function aggregate(runs: readonly RunRecord[], facts: ReadonlyMap<string,
   const byDay = new Map(list.map((day) => [day.key, day]));
   const bots = new Map<string, ShareRow>(), models = new Map<string, ShareRow>();
   const mix: RunMix = { tools: { runs: 0, credits: 0 }, chat: { runs: 0, credits: 0 }, unknown: { runs: 0, credits: 0 } };
-  const inWindow: RunRecord[] = [];
   const total = { credits: 0, tokens: 0, runs: 0 };
   for (const run of runs) {
     const day = byDay.get(dayKey(run.startedAt));
     if (!day) continue;
-    inWindow.push(run);
     const fact = facts.get(run.runId);
     const tokens = fact ? fact.inputTokens + fact.outputTokens : 0;
     day.credits += run.credits; day.tokens += tokens; day.runs += 1;
@@ -104,7 +101,6 @@ export function aggregate(runs: readonly RunRecord[], facts: ReadonlyMap<string,
   return {
     days: list, total: { ...total, credits: round(total.credits) },
     byBot: sorted(bots.values()), byModel: sorted(models.values()),
-    top: inWindow.filter((run) => run.credits > 0).sort((a, b) => b.credits - a.credits).slice(0, 5),
     mix,
   };
 }

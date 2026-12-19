@@ -9,9 +9,9 @@ import { InstructionsSection, replyStyleLabel } from "./Instructions.js";
 import { OverviewSection } from "./Overview.js";
 import { ModelSection } from "./ModelSection.js";
 import { EveryBotSection, FolderSection, LimitsSection, ManageSection, PermissionsSection, useCrewSettings } from "./OtherSections.js";
-import { useT } from "../locales/use-locale.js";
+import { t, useT } from "../locales/use-locale.js";
 import { settingsSections, type SettingsSectionId } from "./sections.js";
-import { mergeSections, SectionedSettings, type SettingsSpec } from "./Sectioned.js";
+import { mergeSections, SectionedSettings, type SettingsPageSpec, type SettingsSpec } from "./Sectioned.js";
 import { Connectors, Skills } from "../CrewProfile.js";
 import { profilePages } from "../slots/profile-tabs.js";
 import { useCrewView } from "../view.js";
@@ -47,6 +47,21 @@ function SectionStatus({ section }: { section: SettingsSectionId }) {
 const ORDER: Record<SettingsSectionId, number> = {
   overview: 0, identity: 10, instructions: 12, model: 14, skills: 18, apps: 22, check: 50, permissions: 52, folder: 54, limits: 56, "every-bot": 95, manage: 999,
 };
+
+/**
+ * A bot's settings in six pages instead of twenty sections: who it is, what it is told, the model,
+ * what it can use, the rules it works under, and its usage and sharing.
+ */
+export function botPages(): SettingsPageSpec[] {
+  return [
+    { id: "page-profile", label: t("shellui.settings.page.profile"), sections: ["overview", "identity", "voice", "manage"] },
+    { id: "page-instructions", label: t("shellui.settings.section.instructions"), sections: ["instructions", "every-bot"] },
+    { id: "page-model", label: t("shellui.settings.section.model"), sections: ["model"] },
+    { id: "page-abilities", label: t("shellui.settings.page.abilities"), sections: ["skills", "tools", "apps", "memory", "screen", "browser"] },
+    { id: "page-rules", label: t("shellui.settings.page.rules"), sections: ["permissions", "check", "folder", "limits"] },
+    { id: "page-usage", label: t("shellui.settings.page.usageSharing"), sections: ["shell-usage", "botapi", "share"] },
+  ];
+}
 
 /** What a bot's settings need from the window beyond the bot: its connected apps and its skills. */
 export interface BotSettingsExtras {
@@ -89,7 +104,7 @@ function Panel({ bot, section, close, extras }: { bot: CrewBot; section?: string
     ...profilePages("bot", "settings").map((entry): SettingsSpec => ({ id: entry.id, label: entry.label, rows: [], keywords: entry.keywords?.() ?? [], order: entry.order ?? 100,
       render: () => <Fragment key={entry.id}>{entry.render({ chat, bot, view })}</Fragment> })),
   ]);
-  return <SectionedSettings title={t("shellui.settings.title", { name: bot.name })} sections={sections} close={close}
+  return <SectionedSettings title={t("shellui.settings.title", { name: bot.name })} sections={sections} pages={botPages()} close={close}
     section={asked?.id ?? section} key={asked?.at} />;
 }
 

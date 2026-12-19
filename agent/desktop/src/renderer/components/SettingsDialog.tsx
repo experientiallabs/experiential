@@ -32,7 +32,7 @@ const englishWords: SettingsWords = {
 };
 /** The rows search finds in the app's own sections. */
 const builtInRows: Record<SettingsSection, string[]> = {
-  general: ["Appearance", "Light", "Dark", "Browser access", "Chrome", "Keyboard", "Open settings"],
+  general: ["Appearance", "Light", "Dark"],
   account: ["Switch account", "Sign in", "Remote gateway", "Credit balance", "Credits and plan"],
   connectors: ["Connectors", "GitHub", "Slack", "Add a connector"],
   skills: ["Skill library", "Manage skills"],
@@ -40,8 +40,25 @@ const builtInRows: Record<SettingsSection, string[]> = {
   about: ["Version", "Open-source notices"],
 };
 const ADVANCED_KEY = "exp-code.settings.advanced";
-function readAdvanced(): boolean {
+/** Whether Advanced mode is on: the settings sheet's switch, which also shows technical detail elsewhere. */
+export function readAdvanced(): boolean {
   try { return localStorage.getItem(ADVANCED_KEY) !== "off"; } catch { return true; }
+}
+/** What the search reads of a drawn section: row titles, group headings, field labels and option names. */
+const INDEXED = ".settings-row-title, .settings-part-title, h3, h4, h5, legend, label, .ui-segmented button, [role=radio], [role=switch][aria-label]";
+/** The words of one drawn section, for search: each title once, trimmed, short enough to be a setting's name. */
+export function harvestRows(node: ParentNode, label: string): string[] {
+  const seen = new Set<string>([label.toLocaleLowerCase()]);
+  const rows: string[] = [];
+  for (const element of node.querySelectorAll<HTMLElement>(INDEXED)) {
+    // A label wrapping its whole row (copy and control) is read through its title instead.
+    if (element.matches("label") && element.querySelector(".settings-row-title")) continue;
+    const text = (element.getAttribute("aria-label") && element.matches("[role=switch]") ? element.getAttribute("aria-label")! : element.textContent ?? "").replace(/\s+/g, " ").trim();
+    if (!text || text.length > 64 || seen.has(text.toLocaleLowerCase())) continue;
+    seen.add(text.toLocaleLowerCase());
+    rows.push(text);
+  }
+  return rows;
 }
 /** A search hit: a section, or a row inside one. Lower scores rank first. */
 interface Hit { id: SettingsSectionId; row?: string; score: number; advanced: boolean }
@@ -131,8 +148,26 @@ export function SettingsDialog(props: SettingsProps) {
   const [anchor, setAnchor] = useState<string | null>(null);
   const labelOf = (id: SettingsSectionId) => words.sections[id as SettingsSection] ?? (sections as Record<string, { label: string }>)[id]?.label ?? props.extraSections?.find(extra => extra.id === id)?.label ?? id;
   const text = useMemo<SheetText>(() => ({ ...englishSheetText, ...words.text }), [words.text]);
-  const all = [...settingsSections.filter((id) => !props.hiddenSections?.includes(id)).map((id) => ({ id: id as SettingsSectionId, label: labelOf(id), rows: builtInRows[id], advanced: false })),
+  // Every section is drawn once, out of sight, the first time a search is typed: search then finds every
+  // title the user can see, not only the rows a section declares (`rows` still covers what loads late).
+  const [drawn, setDrawn] = useState<Record<string, string[]> | null>(null);
+  const indexing = drawn === null && query.trim().length > 0;
+  const index = useRef<HTMLDivElement>(null);
+  const declared = [...settingsSections.filter((id) => !props.hiddenSections?.includes(id)).map((id) => ({ id: id as SettingsSectionId, label: labelOf(id), rows: builtInRows[id], advanced: false })),
     ...(props.extraSections ?? []).map((extra) => ({ id: extra.id as SettingsSectionId, label: extra.label, rows: extra.rows ?? [], advanced: extra.advanced === true }))];
+  const all = declared.map((entry) => ({ ...entry, rows: [...new Set([...entry.rows, ...drawn?.[entry.id] ?? []])] }));
+  useEffect(() => {
+    if (!indexing) return;
+    const timer = setTimeout(() => {
+      const node = index.current;
+      if (!node) return;
+      setDrawn(Object.fromEntries([...node.querySelectorAll<HTMLElement>("[data-index-part]")].map((part) => {
+        const id = part.dataset.indexPart!;
+        return [id, harvestRows(part, labelOf(id))];
+      })));
+    }, 400);
+    return () => clearTimeout(timer);
+  }, [indexing]);
   const pages = settingsPages(all, props.pages);
   const page = pageOf(pages, section) ?? pages[0]!;
   // Advanced mode off hides the technical pages, except the one open now.
@@ -154,8 +189,8 @@ export function SettingsDialog(props: SettingsProps) {
     let tries = 0;
     const find = () => {
       const node = content.current;
-      const target = node && [...node.querySelectorAll<HTMLElement>(".settings-row-title, h4, h3, label, strong")].find((element) => element.textContent?.trim().toLocaleLowerCase() === anchor.toLocaleLowerCase());
-      const row = target?.closest<HTMLElement>(".settings-row, section, li") ?? target;
+      const target = node && [...node.querySelectorAll<HTMLElement>(`${INDEXED}, strong`)].find((element) => (element.matches("[role=switch][aria-label]") ? element.getAttribute("aria-label") : element.textContent)?.replace(/\s+/g, " ").trim().toLocaleLowerCase() === anchor.toLocaleLowerCase());
+      const row = target?.closest<HTMLElement>(".settings-row, .settings-group, section, li") ?? target;
       if (!row) return false;
       row.scrollIntoView({ block: "center" });
       row.classList.add("settings-found");
@@ -175,7 +210,8 @@ export function SettingsDialog(props: SettingsProps) {
     const node = dialog.current;
     if (!node || node.open) return;
     node.showModal();
-    node.querySelector<HTMLButtonElement>(`#settings-tab-${CSS.escape(page.id)}`)?.focus();
+    // The open page's tab takes focus for the arrow keys, without a ring: the ring shows once the keyboard moves it.
+    node.querySelector<HTMLButtonElement>(`#settings-tab-${CSS.escape(page.id)}`)?.focus({ focusVisible: false } as FocusOptions);
   }, []);
   // A section asked for by id (a link, a search hit) scrolls to its part of the page; a page starts at its top.
   useEffect(() => {
@@ -200,6 +236,10 @@ export function SettingsDialog(props: SettingsProps) {
   }
 
   const label = page.label;
+  // Advanced mode is a normal row of General, under its own hint.
+  const advancedRow = <SettingsRow title={words.advanced} description={words.advancedHint} controlId="settings-advanced">
+    <Switch id="settings-advanced" checked={advanced} onChange={(event) => toggleAdvanced(event.target.checked)} />
+  </SettingsRow>;
   return <SheetTextContext.Provider value={text}><dialog ref={dialog} className="settings-sheet" aria-labelledby="settings-title" {...backdrop}
     // React propagates a nested dialog's close (Manage skills) through the component tree; only this dialog's own close counts.
     onClose={event => { if (event.target === event.currentTarget) onClosed(); }}>
@@ -219,7 +259,8 @@ export function SettingsDialog(props: SettingsProps) {
         {hits.length === 0 ? <li className="settings-empty">{words.noMatch(query.trim())}</li>
           : hits.map((hit) => <li key={`${hit.id}:${hit.row ?? ""}`}><button type="button" onClick={() => choose(hit)}>
             <span>{hit.row ?? labelOf(hit.id)}</span>
-            <small>{hit.row ? labelOf(hit.id) : ""}{hit.advanced && !advanced ? `${hit.row ? " · " : ""}${words.advancedTag}` : ""}</small>
+            <small>{[hit.row ? pageOf(pages, hit.id)?.label ?? labelOf(hit.id) : pageOf(pages, hit.id)?.label !== labelOf(hit.id) ? pageOf(pages, hit.id)?.label : "",
+              hit.advanced && !advanced ? words.advancedTag : ""].filter(Boolean).join(" · ")}</small>
           </button></li>)}
       </ul> : <div role="tablist" aria-orientation="vertical" aria-label={text.sectionList} onKeyDown={navigate}>
         {shown.map((entry, index) => {
@@ -233,10 +274,6 @@ export function SettingsDialog(props: SettingsProps) {
           </button></Fragment>;
         })}
       </div>}
-      <label className="settings-advanced" title={words.advancedHint}>
-        <Switch checked={advanced} onChange={(event) => toggleAdvanced(event.target.checked)} />
-        <span>{words.advanced}</span>
-      </label>
     </nav>
     <div className="settings-main">
       <header className="settings-main-header">
@@ -244,24 +281,27 @@ export function SettingsDialog(props: SettingsProps) {
         <button type="button" className="icon-button" aria-label={text.close} title={text.close} onClick={() => dialog.current?.close()}><X size={18} /></button>
       </header>
       <div ref={content} className="settings-content" role="tabpanel" id={"settings-panel-" + page.id} aria-labelledby={"settings-tab-" + page.id}>
-        {page.parts.length === 1 ? <SectionBody {...props} section={page.parts[0]!} />
+        {page.parts.length === 1 ? <SectionBody {...props} section={page.parts[0]!} advanced={advancedRow} />
           : page.parts.map((part) => {
             // A part named like its page (the page's first part, usually) needs no heading of its own.
             const titled = labelOf(part) !== page.label && !page.continues.includes(part);
             return <section key={part} id={"settings-part-" + part} className="settings-part" data-continues={page.continues.includes(part) || undefined} aria-labelledby={titled ? "settings-part-title-" + part : undefined}>
               {titled && <h3 id={"settings-part-title-" + part} className="settings-part-title">{labelOf(part)}</h3>}
-              <SectionBody {...props} section={part} />
+              <SectionBody {...props} section={part} advanced={advancedRow} />
             </section>;
           })}
       </div>
     </div>
+    {indexing && <div ref={index} hidden aria-hidden className="settings-index">
+      {declared.map((entry) => <div key={entry.id} data-index-part={entry.id}><SectionBody {...props} section={entry.id} advanced={advancedRow} /></div>)}
+    </div>}
   </dialog></SheetTextContext.Provider>;
 }
 
-function SectionBody(props: SettingsProps) {
+function SectionBody(props: SettingsProps & { advanced?: ReactNode }) {
   switch (props.section) {
-    // Crew lists Commands on its own page; the classic sheet keeps it under General.
-    case "general": return <GeneralSection commands={!props.pages} />;
+    // Crew lists Commands and browser access on their own page; the classic sheet keeps them under General.
+    case "general": return <GeneralSection own={!props.pages} advanced={props.advanced} />;
     case "account": return <AccountSection {...props} />;
     case "connectors": return <ConnectorSettings rows={props.connectors} signedIn={props.connected && !props.signingIn} problem={props.connectorProblem} />;
     case "skills": return <SkillsSection />;
@@ -271,16 +311,16 @@ function SectionBody(props: SettingsProps) {
   }
 }
 
-function GeneralSection({ commands }: { commands: boolean }) {
+function GeneralSection({ own, advanced }: { own: boolean; advanced?: ReactNode }) {
   const text = useSheetText();
   return <>
-    <SettingsGroup><AppearancePicker /></SettingsGroup>
-    <SettingsGroup title={text.chrome}><BrowserAccessSetting /></SettingsGroup>
-    {commands && <SettingsGroup title="Commands"><ShellConfinementSetting text={SHELL_CONFINEMENT_EN} /></SettingsGroup>}
-    <SettingsGroup title={text.keyboard}>
+    <SettingsGroup><AppearancePicker />{advanced}</SettingsGroup>
+    {own && <SettingsGroup title={text.chrome}><BrowserAccessSetting /></SettingsGroup>}
+    {own && <SettingsGroup title="Commands"><ShellConfinementSetting text={SHELL_CONFINEMENT_EN} /></SettingsGroup>}
+    {own && <SettingsGroup title={text.keyboard}>
       <SettingsRow title={text.openSettings}>
         <span className="settings-keys">{shortcutKeys(navigator.platform.startsWith("Mac") ? "⌘," : "Ctrl+,").map((key, index) => <Kbd key={index}>{key}</Kbd>)}</span>
       </SettingsRow>
-    </SettingsGroup>
+    </SettingsGroup>}
   </>;
 }

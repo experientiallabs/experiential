@@ -26,20 +26,26 @@ export async function openProfileTab(page: Page, name: string): Promise<void> {
   await openSettingsSection(page, name);
 }
 
-/** Opens the open chat's settings (the panel's gear) and, when named, one section of them (Voice, Memory, Room, Turn limit, ...). */
+/** Opens the open chat's settings (the panel's gear) and, when named, the page of one section of them (Voice, Memory, Room, ...), through the settings search. */
 async function openSettingsSection(page: Page, section?: string): Promise<void> {
-  if (!await page.locator("aside.crew-settings").count()) {
+  const settings = page.locator("aside.crew-settings");
+  if (!await settings.count()) {
     await page.locator(".crew-bp-corner").getByRole("button", { name: "Settings", exact: true }).click();
   }
   if (!section) return;
-  const region = page.locator("aside.crew-settings").getByRole("region", { name: section, exact: true });
-  const header = region.locator("[data-section-header]");
-  if (await header.getAttribute("aria-expanded") !== "true") await header.click();
+  if (await settings.getByRole("region", { name: section, exact: true }).count()) return;
+  // An open page leads back to the list (and its search) through its title.
+  const back = settings.locator(".crew-settings-page-back");
+  if (await back.count()) await back.click();
+  const search = settings.getByRole("combobox", { name: "Search settings" });
+  await search.fill(section);
+  await search.press("Enter");
+  await settings.getByRole("region", { name: section, exact: true }).waitFor();
 }
 
 /** The open bot's settings, at a section ("Overview", "Voice", "Tools", "Skills", "Memory", "Connectors", "API", "Sharing", "Usage", ...). */
 export const openBotSettings = openSettingsSection;
-/** The open channel's settings, at a section ("Instructions", "Room", "Turn limit", "Folder", "Skills", "Memory", "Usage", ...). */
+/** The open channel's settings, at a section ("Instructions", "Room", "Folder", "Skills", "Memory", "Usage", ...). */
 export const openChannelSettings = openSettingsSection;
 
 /** Opens a work view of the open bot or channel (Board, Automations, Workflows, Data, Pages, Files) from the panel's "..." menu. */

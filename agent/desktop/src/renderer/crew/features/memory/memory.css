@@ -1,6 +1,7 @@
 /* Crew memory: styles for renderer/crew/features/memory/. Tokens from style.css only; 6px controls, 10px surfaces. */
 .memory-tab { display: flex; flex-direction: column; gap: 20px; }
-.memory-tab > section { display: flex; flex-direction: column; gap: 8px; }
+.memory-tab > section, .memory-advanced > section { display: flex; flex-direction: column; gap: 8px; }
+.memory-advanced[open] { display: flex; flex-direction: column; gap: 20px; }
 .memory-tab h3 { margin-bottom: 0; }
 .memory-setting { gap: 4px !important; }
 .memory-meta { font-size: var(--text-meta); line-height: 16px; color: var(--color-muted); }

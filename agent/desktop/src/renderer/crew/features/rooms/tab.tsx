@@ -1,7 +1,8 @@
-import type { CrewChannel } from "../../../../shared.js";
+import { MoreHorizontal } from "lucide-react";
+import type { CrewBot, CrewChannel } from "../../../../shared.js";
 import { MAX_TURNS_PER_MEMBER } from "../../../../crew-rooms.js";
 import { BotAvatar } from "../../Avatar.js";
-import { Button, ModelName, RadioGroup, Segmented, Select } from "../../../ui/index.js";
+import { IconButton, Menu, ModelName, RadioGroup, Select, SettingsRow, SettingsSection, useMenu } from "../../../ui/index.js";
 import type { CrewView } from "../../slots/types.js";
 import { saveResponder } from "./header.js";
 import { channelMembers, responderOptions } from "./model.js";
@@ -11,7 +12,7 @@ import { useT } from "../../locales/use-locale.js";
 const limits = [10, 20, 30, 60, 120];
 const problem = (error: unknown) => (error as Error).message.replace(/^Error invoking remote method '[^']+': (Error: )?/, "");
 
-/** A channel's Room settings: its lead, who answers, turns, the time limit and which members are held. */
+/** A channel's Room settings: its lead, who answers, how many turns and how long each runs, and the members (hold one from its menu). */
 export function RoomTab({ channel, view }: { channel: CrewChannel; view: CrewView }) {
   const t = useT();
   const room = useRoomState(channel.id, openThread(view));
@@ -25,36 +26,45 @@ export function RoomTab({ channel, view }: { channel: CrewChannel; view: CrewVie
   const timeout = room?.settings.timeoutMinutes ?? 20;
   const limitOptions = [...new Set([...limits, timeout])].sort((a, b) => a - b)
     .map((minutes) => ({ value: String(minutes), label: minutes < 60 ? t("teams.turns.minutes", { count: minutes }) : t("teams.room.hours", { count: minutes / 60 }) }));
-  return <>
-    {members.length > 1 && <section aria-label={t("crew.profile.lead")}>
-      <h3>{t("crew.profile.lead")}</h3>
+  const chosen = responderOptions.find((option) => option.value === channel.responder);
+  return <SettingsSection>
+    {members.length > 1 && <SettingsRow title={t("crew.profile.lead")}>
       <Select label={t("crew.profile.lead")} value={channel.leadId} options={members.map((bot) => ({ value: bot.id, label: bot.name }))}
         onChange={(leadId) => void saveResponder(view, channel, channel.responder, leadId)} />
-    </section>}
-    <section aria-label={t("teams.rooms.whoResponds")}>
-      <h3>{t("teams.rooms.whoResponds")}</h3>
-      <RadioGroup label={t("teams.rooms.whoResponds")} className="crew-room-radios" value={channel.responder}
-        options={responderOptions.map((option) => ({ value: option.value, label: option.label(lead?.name ?? t("teams.room.theLead")), description: option.hint }))}
+    </SettingsRow>}
+    {/* The choices carry no descriptions; one muted line explains the chosen one. */}
+    <SettingsRow stack title={t("teams.rooms.whoResponds")}
+      description={channel.responder === "auto" && room?.routingProblem ? room.routingProblem : chosen?.hint}>
+      <RadioGroup label={t("teams.rooms.whoResponds")} value={channel.responder}
+        options={responderOptions.map((option) => ({ value: option.value, label: option.label(lead?.name ?? t("teams.room.theLead")) }))}
         onChange={(value) => void saveResponder(view, channel, value)} />
-      {channel.responder === "auto" && room?.routingProblem && <p className="crew-room-hint mt-2">{room.routingProblem}</p>}
-    </section>
-    <section aria-label={t("teams.room.turns")}>
-      <h3>{t("teams.room.turns")}</h3>
-      <Segmented label={t("teams.room.turns")} value={String(room?.settings.turns ?? 1)} onChange={(value) => { if (room) configure({ turns: Number(value) }); }}
-        options={Array.from({ length: MAX_TURNS_PER_MEMBER }, (_, index) => ({ value: String(index + 1), label: String(index + 1), disabled: !room }))} />
-    </section>
-    <section aria-label={t("teams.room.timeLimit")}>
-      <h3>{t("teams.room.timeLimit")}</h3>
+    </SettingsRow>
+    <SettingsRow title={t("teams.room.turns")}>
+      <Select label={t("teams.room.turns")} value={String(room?.settings.turns ?? 1)} disabled={!room} onChange={(value) => configure({ turns: Number(value) })}
+        options={Array.from({ length: MAX_TURNS_PER_MEMBER }, (_, index) => ({ value: String(index + 1), label: String(index + 1) }))} />
+    </SettingsRow>
+    <SettingsRow title={t("teams.room.timeLimit")}>
       <Select label={t("teams.room.timeLimit")} value={String(timeout)} disabled={!room} options={limitOptions} onChange={(value) => configure({ timeoutMinutes: Number(value) })} />
-    </section>
-    <section aria-label={t("crew.profile.members")}>
-      <h3>{t("crew.profile.members")}</h3>
-      {members.map((bot) => <div key={bot.id} className="crew-room-member" data-held={held.has(bot.id) ? "" : undefined}>
-        <BotAvatar bot={bot} size={32} />
-        <span className="min-w-0 flex-1"><span className="block truncate text-[13px] font-medium">{bot.name}{bot.id === channel.leadId && <span className="ms-1.5 text-xs font-normal text-muted">{t("crew.profile.lead")}</span>}</span>
-          <span className="block truncate text-xs text-muted">{held.has(bot.id) ? t("teams.room.held") : bot.role || <ModelName id={bot.model} />}</span></span>
-        <Button size="sm" variant="ghost" disabled={!room} aria-label={held.has(bot.id) ? t("pause.resume", { name: bot.name }) : t("teams.room.holdNamed", { name: bot.name })} onClick={() => hold(bot.id, !held.has(bot.id))}>{held.has(bot.id) ? t("teams.room.resume") : t("teams.room.hold")}</Button>
-      </div>)}
-    </section>
-  </>;
+    </SettingsRow>
+    <SettingsRow stack title={t("crew.profile.members")}>
+      <ul className="crew-room-members" aria-label={t("crew.profile.members")}>
+        {members.map((bot) => <MemberRow key={bot.id} bot={bot} isLead={bot.id === channel.leadId} held={held.has(bot.id)} disabled={!room} hold={(on) => hold(bot.id, on)} />)}
+      </ul>
+    </SettingsRow>
+  </SettingsSection>;
+}
+
+/** One member: avatar, name and role (or "Held"), and a menu with Hold or Resume. */
+function MemberRow({ bot, isLead, held, disabled, hold }: { bot: CrewBot; isLead: boolean; held: boolean; disabled: boolean; hold(on: boolean): void }) {
+  const t = useT();
+  const menu = useMenu();
+  return <li className="crew-room-member" data-held={held ? "" : undefined}>
+    <BotAvatar bot={bot} size={24} />
+    <span className="min-w-0 flex-1"><span className="block truncate text-[13px] font-medium">{bot.name}{isLead && <span className="ms-1.5 text-xs font-normal text-muted">{t("crew.profile.lead")}</span>}</span>
+      <span className="block truncate text-xs text-muted">{held ? t("teams.room.held") : bot.role || <ModelName id={bot.model} />}</span></span>
+    <IconButton label={t("crew.sidebar.actions", { name: bot.name })} icon={<MoreHorizontal size={14} />} size={24} disabled={disabled}
+      aria-haspopup="menu" aria-expanded={!!menu.anchor} onClick={(event) => menu.toggle(event.currentTarget)} />
+    {menu.anchor && <Menu label={t("crew.sidebar.actions", { name: bot.name })} anchor={menu.anchor} align="end" close={menu.close}
+      entries={[{ id: "hold", label: held ? t("pause.resume", { name: bot.name }) : t("teams.room.holdNamed", { name: bot.name }), run: () => hold(!held) }]} />}
+  </li>;
 }

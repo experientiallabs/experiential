@@ -1,6 +1,7 @@
 import { useEffect, useState, type ReactNode } from "react";
 import { ChevronRight } from "lucide-react";
 import type { CrewBotChange, CrewPromptSection, SkillSummary } from "../../../shared.js";
+import { readAdvanced } from "../../components/SettingsDialog.js";
 import { useCrewShell } from "../shell.js";
 import { useCrewView } from "../view.js";
 import { useSaver } from "./controls.js";
@@ -69,6 +70,8 @@ export function OverviewSection({ open, close }: { open(section: SettingsSection
   const skills = useHost<SkillSummary[]>(() => window.desktop.skills(bot.conversationId), bot.conversationId);
   const connectors = useHost(() => window.desktop.connectors(), bot.conversationId);
   const preview = useHost(() => crew.promptPreview(bot.id), bot);
+  // The prompt's size in bytes and tokens is technical detail: Advanced mode shows it.
+  const [advanced] = useState(readAdvanced);
   const history = useHost(() => crew.botHistory(bot.id), bot);
   const selections = state.conversations.find((conversation) => conversation.id === bot.conversationId)?.connectors ?? [];
   const apps = selections.map((selection) => connectors?.find((entry) => entry.id === selection.id)?.name ?? selection.id);
@@ -88,9 +91,8 @@ export function OverviewSection({ open, close }: { open(section: SettingsSection
   }
 
   return <div className="crew-overview">
+    {/* Name and role are the Identity rows just below; the overview starts at what the bot is told. */}
     <div className="crew-overview-who">
-      <strong>{bot.name}</strong>
-      {bot.role.trim() && <span className="crew-settings-muted">{bot.role}</span>}
       {excerpt.text
         ? <p className="crew-overview-excerpt">{excerpt.text}</p>
         : <p className="crew-settings-muted">{t("crew.profile.noPersonality")}</p>}
@@ -111,7 +113,7 @@ export function OverviewSection({ open, close }: { open(section: SettingsSection
     <List title={t("shellui.settings.row.does")} empty={t("shellui.overview.doesEmpty")} lines={does} />
     <List title={t("shellui.settings.row.canReach")} empty={t("shellui.overview.reachEmpty")} lines={reachLines(bot, apps, browser)} />
     <List title={t("shellui.settings.row.wont")} empty={t("shellui.overview.wontEmpty")} lines={wontLines(bot, apps.length)} />
-    <PromptPreview sections={preview} />
+    {advanced && <PromptPreview sections={preview} />}
     <RecentChanges changes={history} />
   </div>;
 }

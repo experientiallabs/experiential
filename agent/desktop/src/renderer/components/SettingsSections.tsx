@@ -114,7 +114,6 @@ export function AboutSection() {
       </div>
     </SettingsGroup>
     {about && <SettingsGroup title={text.details}>
-      <SettingsRow title={text.version}><span className="settings-value">{about.version}</span></SettingsRow>
       <SettingsRow title="Electron"><span className="settings-value">{about.electron}</span></SettingsRow>
       <SettingsRow title="Chromium"><span className="settings-value">{about.chrome}</span></SettingsRow>
       <SettingsRow title="Node.js"><span className="settings-value">{about.node}</span></SettingsRow>

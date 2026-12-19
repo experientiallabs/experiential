@@ -127,8 +127,8 @@ test("Computer across the app: a hand-off with a note, Watch while the bot works
     await openBotSettings(page, "Screen");
     await page.getByRole("button", { name: /^Where Nova works:/ }).click();
     await page.getByRole("menuitemcheckbox", { name: /^This Mac/ }).click();
-    await page.getByRole("button", { name: "Turn on" }).click();
-    await expect(page.getByRole("button", { name: "Turn on" })).toHaveCount(0);
+    await page.locator("aside.crew-settings").getByRole("region", { name: "Screen", exact: true }).getByRole("button", { name: "Turn on" }).click();
+    await expect(page.locator("aside.crew-settings").getByRole("region", { name: "Screen", exact: true }).getByRole("button", { name: "Turn on" })).toHaveCount(0);
 
     // A hand-off: "Nova needs you", minutes left, the human-check warning; Skip with a note goes back to Nova.
     gateway.script([{ calls: [{ name: "request_hand_off", arguments: { kind: "check", reason: "Solve the picture check on the sign-in page" } }] }, { text: "I will try another way." }]);

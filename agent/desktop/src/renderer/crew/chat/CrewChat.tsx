@@ -225,7 +225,7 @@ export function CrewChat(props: CrewChatProps) {
           act(() => window.desktop.decideTool(review.id, "allow-once"));
           return true;
         }}
-        renderActivity={(turn, isRunning) => preferences.toolActivity && <TurnActivity turn={turn} running={isRunning} speaker={props.speakerOf(turn.id)} bots={view.roster.bots} queuedCount={queuedCount} hiddenTools={hiddenTools} />}
+        renderActivity={(turn, isRunning) => <TurnActivity turn={turn} running={isRunning} speaker={props.speakerOf(turn.id)} bots={view.roster.bots} queuedCount={queuedCount} hiddenTools={hiddenTools} />}
         renderCards={toolCards}
         renderEnding={(turn, latest, later) => {
           const prompt = promptOf(turn);

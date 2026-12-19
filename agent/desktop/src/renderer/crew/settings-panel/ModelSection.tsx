@@ -3,8 +3,8 @@ import { ArrowDown, ArrowUp, X } from "lucide-react";
 import { MAX_FALLBACK_MODELS, type CrewBotSettings, type CrewEffort, type DesktopModel, type PromotionStatus } from "../../../shared.js";
 import { ModelPicker, useModelName } from "../../components/ModelPicker.js";
 import { useCrewView } from "../view.js";
-import { Row, SectionError, Segmented, useSaver } from "./controls.js";
-import { Select } from "../../ui/index.js";
+import { Row, SectionError, useSaver } from "./controls.js";
+import { Segmented, Select } from "../../ui/index.js";
 import { t, useT } from "../locales/use-locale.js";
 
 const effortValues = ["auto", "low", "medium", "high"] as const;

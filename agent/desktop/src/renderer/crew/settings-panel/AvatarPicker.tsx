@@ -7,6 +7,7 @@ import { CrewViewContext } from "../view.js";
 import { AvatarCrop } from "../avatars/AvatarCrop.js";
 import { AvatarGenerate } from "./AvatarGenerate.js";
 import { t, useT } from "../locales/use-locale.js";
+import { Segmented } from "../../ui/index.js";
 
 const ACCEPT = "image/png,image/jpeg,image/webp";
 
@@ -29,15 +30,11 @@ function placeLook(trigger: HTMLElement, popover: HTMLElement): Placement {
   return { left, top };
 }
 
-function Segmented<T extends string>({ name, group, legend, options, value, pick }: { name: string; group: string; legend: string; options: readonly T[]; value: T | null; pick(option: T): void }) {
+/** One property of a shape avatar as the shared segmented control, under its own small label. */
+function LookChoice<T extends string>({ group, legend, options, value, pick }: { group: string; legend: string; options: readonly T[]; value: T | null; pick(option: T): void }) {
   return <div className="crew-look-group">
     <span className="crew-look-label" aria-hidden="true">{legend}</span>
-    <div role="radiogroup" aria-label={legend} className="appearance-options">
-      {options.map((option) => <label key={option} className="appearance-choice">
-        <input type="radio" name={name} value={option} checked={value === option} onChange={() => pick(option)} />
-        <span>{label(group, option)}</span>
-      </label>)}
-    </div>
+    <Segmented<T | ""> label={legend} value={value ?? ""} onChange={(option) => { if (option) pick(option); }} options={options.map((option) => ({ value: option, label: label(group, option) }))} />
   </div>;
 }
 
@@ -163,8 +160,8 @@ export function AvatarPicker({ bot, value, onChange, size = 36 }: {
               </label>)}
             </div>
           </div>
-          <Segmented name={`${title}-ink`} group="ink" legend={t("shellui.look.ink")} options={crewInks} value={shaped ? look.ink : null} pick={(ink) => shape({ ink })} />
-          <Segmented name={`${title}-finish`} group="finish" legend={t("shellui.look.finish")} options={crewFinishes} value={shaped ? look.finish : null} pick={(finish) => shape({ finish })} />
+          <LookChoice group="ink" legend={t("shellui.look.ink")} options={crewInks} value={shaped ? look.ink : null} pick={(ink) => shape({ ink })} />
+          <LookChoice group="finish" legend={t("shellui.look.finish")} options={crewFinishes} value={shaped ? look.finish : null} pick={(finish) => shape({ finish })} />
           {bot.id && <AvatarGenerate botId={bot.id} name={bot.name} use={(dataUrl) => { choose({ kind: "image", dataUrl }); dismiss(); }} />}
           <div className="crew-look-footer">
             <div className="crew-avatar-options">

@@ -53,7 +53,7 @@ async function launch(root: string, gateway: FakeGateway, feed: string, connect 
 }
 async function openUpdates(app: ElectronApplication, page: Page) {
   await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0]!.webContents.send("desktop:event", { type: "open-settings" }));
-  await page.getByRole("tab", { name: "Notifications", exact: true }).click();
+  await page.getByRole("tab", { name: "About", exact: true }).click();
   return page.getByRole("tabpanel");
 }
 
@@ -72,10 +72,14 @@ test("Crew updates: checks our releases, downloads, verifies and offers the inst
     await panel.getByRole("button", { name: "Check now" }).click();
     await expect(panel.getByRole("status")).toHaveText(`Version ${VERSION} is available`);
     await expect(panel).toContainText("Bots answer faster in busy channels.");
-    // Earlier releases list; drafts and other tools' tags do not.
-    await expect(panel.getByRole("button", { name: "Notes for 0.1.5" })).toBeVisible();
-    await expect(panel).not.toContainText("99.0.0");
-    await expect(panel).not.toContainText("9.1.0");
+    // Earlier releases list behind one Release notes row; drafts and other tools' tags do not.
+    await panel.getByRole("button", { name: "Show", exact: true }).click();
+    const notes = page.getByRole("dialog", { name: "Release notes" });
+    await expect(notes.getByRole("button", { name: "Notes for 0.1.5" })).toBeVisible();
+    await expect(notes).not.toContainText("99.0.0");
+    await expect(notes).not.toContainText("9.1.0");
+    await page.keyboard.press("Escape");
+    await expect(notes).toHaveCount(0);
     await panel.getByRole("button", { name: "Download", exact: true }).click();
     await expect(panel.getByRole("status")).toHaveText(`Version ${VERSION} is ready to install`, { timeout: 30_000 });
     await expect(panel.getByRole("button", { name: "Install", exact: true })).toBeVisible();
@@ -135,8 +139,8 @@ test("Crew updates: What's new shows once after the version changes", async ({},
     await expect(page.getByRole("dialog", { name: `What's new in ${current}` })).toHaveCount(0);
     // It stays reachable from Settings.
     const panel = await openUpdates(app, page);
-    await panel.getByRole("button", { name: "Show" }).click();
-    await expect(page.getByRole("dialog", { name: `What's new in ${current}` })).toBeVisible();
+    await panel.getByRole("button", { name: "Show", exact: true }).click();
+    await expect(page.getByRole("dialog", { name: "Release notes" })).toContainText("Crew checks for updates on its own.");
   } finally {
     await app?.close(); await gateway.close(); await rm(root, { recursive: true, force: true });
   }
