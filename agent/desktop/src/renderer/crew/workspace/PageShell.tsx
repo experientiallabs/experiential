@@ -2,7 +2,7 @@ import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "re
 import { ArrowLeft } from "lucide-react";
 import { IconButton } from "../../ui/index.js";
 import { useT } from "../locales/use-locale.js";
-import { cameFromWorkspace, openWorkspace, pageMounted, useWorkspaceOpen } from "./store.js";
+import { cameFromWorkspace, claimPage, takeFromWorkspace, openWorkspace, pageMounted, useNewestPage, useWorkspaceOpen } from "./store.js";
 
 export interface ChatArea { left: number; top: number; width: number; height: number }
 
@@ -38,7 +38,7 @@ export interface PageShellProps {
   actions?: ReactNode;
   /** A line under the header across the page (a pause notice, a recording hint). */
   notice?: ReactNode;
-  /** Closes the page. Back and Escape call it; Back then returns to the Workspace when the page came from there. */
+  /** Closes the page. Back and Escape call it; Back then returns to the Workspace when the page came from there, Escape goes to the chat. */
   close: () => void;
   /** "content" reads in one centered 720px column; "full" gives the body the whole page (board, calendar, split views). */
   width?: "content" | "full";
@@ -57,7 +57,7 @@ export interface PageShellProps {
 /**
  * The one frame of every Workspace page (Board, Automations, Files, Templates, ...): it covers the
  * chat area and leaves the sidebar, its 56px header holds Back, the title, the page's filters and its
- * actions, and its body scrolls under the header. Escape closes it unless a menu or dialog is open.
+ * actions, and its body scrolls under the header. Escape closes it (to the chat) unless a menu or dialog is open.
  */
 export function PageShell({ title, label, titleNote, tools, actions, notice, close, width = "content", layered = false, scroll = true, bodyClassName, chat, inWorkspace = true, children }: PageShellProps) {
   const t = useT();
@@ -71,6 +71,11 @@ export function PageShell({ title, label, titleNote, tools, actions, notice, clo
   const workspaceOpen = useWorkspaceOpen();
   const back = () => { const returning = fromWorkspace; closing.current(); if (returning) openWorkspace(); };
   useEffect(() => inWorkspace ? pageMounted() : undefined, [inWorkspace]);
+  // One page at a time: a page opened after this one closes it.
+  const mine = useRef(0);
+  const newest = useNewestPage();
+  useLayoutEffect(() => { takeFromWorkspace(); mine.current = claimPage(); }, []);
+  useEffect(() => { if (mine.current && newest > mine.current) closing.current(); }, [newest]);
   // Opening another chat from the sidebar or the palette leaves the page.
   const chatKey = chat ? JSON.stringify(chat) : "";
   const chatAtOpen = useRef(chatKey);
@@ -82,7 +87,8 @@ export function PageShell({ title, label, titleNote, tools, actions, notice, clo
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
       if (event.key !== "Escape" || event.defaultPrevented || covered.current || layeredNow()) return;
-      event.preventDefault(); back();
+      // Escape leaves to the chat; Back (the button) steps back to the Workspace the page came from.
+      event.preventDefault(); closing.current();
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
