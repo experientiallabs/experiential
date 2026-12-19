@@ -23,8 +23,6 @@ export function reasonWord(kind: CrewInboxKind): string {
 
 export const waitingItems = (items: readonly CrewInboxItem[]) => items.filter((item) => !item.done && needsYou(item.kind));
 export const unreadItems = (items: readonly CrewInboxItem[]) => items.filter((item) => !item.done && !item.read);
-/** A count for a quiet badge: "9+" past nine. */
-export const countLabel = (count: number) => count > 9 ? "9+" : String(count);
 
 /** The bot or channel a conversation belongs to. */
 export function chatOfConversation(roster: CrewRoster, conversationId: string): CrewChat | null {

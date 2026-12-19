@@ -17,6 +17,8 @@ async function menu(page: Page, bot: string, item: string) {
   const list = page.getByRole("menu", { name: `${bot.replace(/, .*$/, "")} actions` });
   // The bot menu keeps eight items in three groups; the rest sit in its More submenu.
   if (["Rename…", "Duplicate", "Copy conversation ID", "Make Chief of Staff", "Hide from sidebar", "Archive", "Stop work"].includes(item)) await list.first().getByRole("menuitem", { name: "More", exact: true }).click();
+  // Copy and export items sit together under More › Share and save.
+  if (item === "Copy conversation ID") await list.getByRole("menuitem", { name: "Share and save", exact: true }).click();
   await list.getByRole("menuitem", { name: item, exact: true }).click();
 }
 
@@ -109,6 +111,8 @@ test("Crew: the bot menu, undo after delete, reorder and pins survive a restart"
     await expect(row(page, "Wren, new reply")).toBeVisible();
     await menu(page, "Wren, new reply", "Mark as read");
     await expect(row(page, "Wren")).toBeVisible();
+    // The conversation ID is an Advanced mode item.
+    await page.evaluate(() => localStorage.setItem("exp-code.settings.advanced", "on"));
     await menu(page, "Wren", "Copy conversation ID");
     const conversationId = await page.evaluate(async () => (await window.desktop.crew.roster()).bots.find((bot) => bot.name === "Wren")!.conversationId);
     expect(await app.evaluate(({ clipboard }) => clipboard.readText())).toBe(conversationId);

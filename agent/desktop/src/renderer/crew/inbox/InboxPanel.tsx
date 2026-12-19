@@ -1,11 +1,10 @@
 import { Fragment, useMemo, useRef, useState, type KeyboardEvent } from "react";
-import { MoreHorizontal, Search, X } from "lucide-react";
-import { IconButton } from "../../ui/index.js";
-import { ChatMenu } from "../ChatMenu.js";
+import { CheckCheck, Search, X } from "lucide-react";
+import { Badge, IconButton } from "../../ui/index.js";
 import { useCrewView } from "../view.js";
 import { InboxReading } from "./InboxReading.js";
 import { InboxThreads } from "./InboxThreads.js";
-import { countLabel, groupItems, matchesSearch, nextAfter, waitingItems } from "./model.js";
+import { groupItems, matchesSearch, nextAfter, waitingItems } from "./model.js";
 import { InboxItemRow, chatTitle, senderName } from "./parts.js";
 import { inboxActions, useInbox } from "./store.js";
 import { inboxSections } from "../slots/inbox.js";
@@ -22,7 +21,6 @@ export function InboxPanel({ close }: { close: () => void }) {
   const items = useInbox();
   const [query, setQuery] = useState("");
   const [opened, setOpened] = useState<string | null>(null);
-  const [menu, setMenu] = useState<{ left: number; top: number; right: number; bottom: number } | null>(null);
   const search = useRef<HTMLInputElement>(null);
   const list = useRef<HTMLDivElement>(null);
   const shown = useMemo(() => items.filter((item) => matchesSearch(item, query, { sender: senderName(view, item), conversation: chatTitle(view, item.chat) })),
@@ -59,16 +57,13 @@ export function InboxPanel({ close }: { close: () => void }) {
   }
 
   return <aside className="crew-inbox" aria-label={t("shellui.inbox.title")} onKeyDown={keys}>
-    {/* One header: the stable title with its count, a menu, Close. State is said by the sections, never by the title. */}
+    {/* One header: the stable title with the sidebar row's count (one count, one cap), Mark all as read, Close. State is said by the sections, never by the title. */}
     <header className="crew-inbox-header">
-      <h2>{t("shellui.inbox.title")}{count > 0 && <span className="crew-inbox-count">{countLabel(count)}</span>}</h2>
-      {anyUnread && <IconButton label={t("shellui.profile.more")} icon={<MoreHorizontal size={15} />} aria-haspopup="menu" aria-expanded={!!menu}
-        onClick={(event) => { const box = event.currentTarget.getBoundingClientRect(); setMenu(menu ? null : { left: box.left, top: box.top, right: box.right, bottom: box.bottom }); }} />}
+      <h2>{t("shellui.inbox.title")}<Badge count={count} tone={waiting ? "attention" : "quiet"} /></h2>
+      {anyUnread && <IconButton label={t("shellui.inbox.markAllRead")} icon={<CheckCheck size={15} />}
+        onClick={() => { inboxActions.readAll(); for (const section of sections) section.markAllRead?.(); }} />}
       <IconButton label={t("crew.editor.close")} icon={<X size={15} />} onClick={close} />
     </header>
-    {menu && <ChatMenu label={t("shellui.inbox.title")} at={menu} align="end" close={() => setMenu(null)} actions={[
-      { id: "read-all", label: t("shellui.inbox.markAllRead"), run: () => { inboxActions.readAll(); for (const section of sections) section.markAllRead?.(); } },
-    ]} />}
     {current && index >= 0
       ? <InboxReading item={current} index={index} total={ids.length} back={back} settled={settled}
         go={(by) => { const id = ids[index + by]; if (id) setOpened(id); }} />

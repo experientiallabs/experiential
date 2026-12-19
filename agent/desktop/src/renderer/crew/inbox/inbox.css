@@ -1,8 +1,8 @@
 /* Crew: inbox panel, sidebar row and home. Tokens only; 6px controls, 10px surfaces. */
 .crew-inbox-row { gap: 10px; padding: 6px 8px; color: var(--color-ink-soft); }
-/* Inbox opens a panel beside the open chat: shown open by ink and weight, never by the selected fill, so exactly one row (the page or chat) is current. */
-.crew-inbox-row[aria-pressed="true"] { color: var(--color-ink); }
-.crew-inbox-row[aria-pressed="true"] .crew-inbox-row-name { font-weight: 600; }
+/* While the Inbox is open it is the one current row (the sidebar steps the chat's row back): the selected fill, like Home and Workspace. */
+.crew-inbox-row[aria-pressed="true"], .crew-inbox-row[aria-pressed="true"]:hover { background: var(--color-selected); color: var(--color-ink); }
+.crew-inbox-row[aria-pressed="true"] .crew-inbox-row-name { font-weight: 500; }
 .crew-inbox-row[aria-pressed="true"] svg { color: var(--color-ink); }
 .crew-inbox-row-name { flex: 1; font-size: var(--text-body); }
 /* Unread is the count beside it, never weight: a bold Inbox would read as a second current row. */
@@ -10,9 +10,7 @@
 .crew-inbox { display: flex; flex-direction: column; min-height: 0; height: 100%; width: 100%; min-width: 0; background: var(--color-background); }
 .crew-inbox-header { display: flex; align-items: center; gap: 4px; padding-block: 12px 8px; padding-inline: 16px 12px; }
 .crew-inbox-header h2 { display: flex; align-items: baseline; gap: 8px; flex: 1; min-width: 0; overflow: hidden; white-space: nowrap; font-size: var(--text-heading); line-height: 24px; font-weight: 600; letter-spacing: -.02em; }
-.crew-inbox-count { font-size: var(--text-body); font-weight: 400; letter-spacing: 0; color: var(--color-muted); font-variant-numeric: tabular-nums; }
-.crew-inbox-link { color: var(--color-muted); font-size: var(--text-meta); text-decoration: underline; text-underline-offset: 2px; text-decoration-color: var(--color-line-strong); }
-.crew-inbox-link:hover { color: var(--color-ink); }
+.crew-inbox-header h2 .ui-badge { align-self: center; letter-spacing: 0; }
 /* Never a horizontal scrollbar: every row truncates inside the panel's width. */
 .crew-inbox-scroll { flex: 1; min-height: 0; overflow-x: hidden; overflow-y: auto; padding-block: 0 24px; padding-inline: 16px 12px; }
 .crew-inbox-search { display: flex; align-items: center; gap: 8px; height: 32px; padding: 0 8px; border: 1px solid var(--color-line); border-radius: var(--radius-control); background: var(--color-surface); color: var(--color-muted); }
@@ -90,7 +88,7 @@
 .crew-inbox-convo-status[data-status="unread"] { color: var(--color-ink); font-weight: 600; }
 
 .crew-home { flex: 1; min-height: 0; overflow-y: auto; padding: 48px 32px; }
-/* One centered column: a side panel opening only narrows the margins around it. */
+/* One centered column; its start is held in place while a side panel opens (`useSteadyStart`), so only its end gives way. */
 .crew-home-inner { max-width: 720px; margin-inline: auto; }
 .crew-home-greeting { font-size: var(--text-title); line-height: 26px; font-weight: 600; letter-spacing: -0.02em; }
 .crew-home-sub { margin-top: 4px; font-size: var(--text-body); color: var(--color-muted); }

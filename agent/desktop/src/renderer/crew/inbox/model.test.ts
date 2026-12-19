@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { CrewBot, CrewInboxItem, CrewRoster } from "../../../shared.js";
-import { answerText, approvalItems, chatOfConversation, conversationRows, countLabel, groupItems, matchesSearch, nextAfter, reasonWord, waitingItems } from "./model.js";
+import { answerText, approvalItems, chatOfConversation, conversationRows, groupItems, matchesSearch, nextAfter, reasonWord, waitingItems } from "./model.js";
 
 const item = (patch: Partial<CrewInboxItem>): CrewInboxItem => ({
   id: "i", kind: "asked", chat: { kind: "bot", id: "b1" }, conversationId: "c1", botId: "b1", headline: "Which plan?", text: "Which plan?", at: 1, read: false, done: false, ...patch,
@@ -18,7 +18,6 @@ describe("inbox model", () => {
   it("counts only open items that need the user", () => {
     const items = [item({ id: "a" }), item({ id: "b", kind: "finished" }), item({ id: "c", done: true }), item({ id: "d", kind: "failed" })];
     expect(waitingItems(items).map((entry) => entry.id)).toEqual(["a", "d"]);
-    expect(countLabel(12)).toBe("9+");
     expect(reasonWord("approval")).toBe("Needs your OK");
   });
 

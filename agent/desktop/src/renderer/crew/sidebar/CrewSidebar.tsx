@@ -42,9 +42,10 @@ export function CrewSidebar(): JSX.Element {
   // A Workspace page (Board, Files, ...) keeps the Workspace row selected: the sidebar is its way back.
   const workspacePage = useWorkspacePageOpen();
   const paged = workspaceOpen || mainViews.entries().some((entry) => entry.applies(view));
-  const selected = paged ? null : view.selected;
-  // A row (or Home) leaves the Workspace page even when it is the chat already open under it.
-  const go = (chat: Parameters<typeof view.select>[0]) => { closeWorkspace(); view.select(chat); };
+  // Exactly one current row: while the Inbox is open it is Inbox, and the chat beside it steps back.
+  const selected = paged || shell.inboxOpen ? null : view.selected;
+  // A row (or Home) leaves the Workspace page and the Inbox even when it is the chat already open under them.
+  const go = (chat: Parameters<typeof view.select>[0]) => { closeWorkspace(); if (shell.inboxOpen) shell.toggleInbox(); view.select(chat); };
   // The open place's bots and channels (every place's when they show together).
   const place = useCrewPlace();
   const roster = useMemo(() => chatsInPlace(view.roster, place.places, place.shown), [view.roster, place.places, place.shown]);
@@ -157,7 +158,9 @@ export function CrewSidebar(): JSX.Element {
   function channelRow(channel: CrewChannel): ReactNode {
     const chat = { kind: "channel" as const, id: channel.id };
     const status = shell.status(chat);
-    return <ChatRow key={channel.id} rowKey={`channel:${channel.id}`} title={channel.name} fallback={channelMembers(channel, roster.bots)} status={status}
+    // A channel named for its members (a bot-to-bot channel, "Nova, Orin") does not repeat them.
+    const members = channelMembers(channel, roster.bots);
+    return <ChatRow key={channel.id} rowKey={`channel:${channel.id}`} title={channel.name} fallback={members === channel.name ? "" : members} status={status}
       avatar={<ChannelAvatar size={24} state={avatarState(status)} />} selected={sameChat(selected, chat)}
       renaming={shell.renaming === channel.id} rename={saveName({ kind: "channel", channel })} cancelRename={renameDone} startRename={() => shell.setRenaming(channel.id)}
       open={() => go(chat)} menu={openMenu(t("crew.sidebar.actions", { name: channel.name }), channelMenu(channel, deps))}

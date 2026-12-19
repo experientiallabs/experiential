@@ -26,7 +26,7 @@ async function withClassic(run: (page: Page, gateway: FakeGateway) => Promise<vo
     const page = await app.firstWindow();
     const errors: string[] = []; page.on("pageerror", (error) => errors.push(error.message));
     await page.getByRole("button", { name: "Refresh connection", exact: true }).click();
-    await expect(page.getByText("Remote gateway connected", { exact: true })).toBeVisible();
+    await expect(page.getByTitle("Remote gateway connected", { exact: true })).toBeVisible();
     await page.getByRole("button", { name: "Add project", exact: true }).click();
     await run(page, gateway);
     expect(errors).toEqual([]);

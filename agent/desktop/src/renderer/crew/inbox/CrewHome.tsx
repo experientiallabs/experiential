@@ -1,3 +1,4 @@
+import { useLayoutEffect, useRef, useState, type RefObject } from "react";
 import type { CrewInboxItem } from "../../../shared.js";
 import { shortTime, useCrewShell } from "../shell.js";
 import { useCrewView } from "../view.js";
@@ -27,6 +28,35 @@ function NeedsYou({ item, openInbox }: { item: CrewInboxItem; openInbox(): void 
   </li>;
 }
 
+/** The column's widest measure and the narrowest it gives way to before it moves. */
+const COLUMN = 720, NARROWEST = 560;
+
+/**
+ * Where Home's column starts so a panel opening beside it never moves it: centered in the space Home
+ * has with no panel, then held there while the panel takes room from its end (the column narrows down
+ * to 560px before it gives way). Null before the first measure (plain centering).
+ */
+function useSteadyStart(home: RefObject<HTMLElement | null>): number | null {
+  const [start, setStart] = useState<number | null>(null);
+  useLayoutEffect(() => {
+    const element = home.current;
+    // The row Home shares with the right panel: its width is Home's with no panel open.
+    const row = element?.parentElement?.parentElement;
+    if (!element || !row) return;
+    const measure = () => {
+      const style = getComputedStyle(element);
+      const padding = parseFloat(style.paddingInlineStart) + parseFloat(style.paddingInlineEnd);
+      const width = element.clientWidth - padding, full = row.clientWidth - padding;
+      setStart(Math.round(Math.max(0, Math.min((full - COLUMN) / 2, width - NARROWEST))));
+    };
+    measure();
+    const observer = new ResizeObserver(measure);
+    observer.observe(element); observer.observe(row);
+    return () => observer.disconnect();
+  }, [home]);
+  return start;
+}
+
 /** The window's home when no chat is open: what needs the user, what runs now, recent conversations. */
 export function CrewHome({ openInbox }: { openInbox: () => void }) {
   const t = useT();
@@ -37,15 +67,17 @@ export function CrewHome({ openInbox }: { openInbox: () => void }) {
   const working = rows.filter((row) => row.status === "working");
   const recent = rows.filter((row) => row.status !== "working").slice(0, 6);
   const facts = useHomeFacts({}, view.state.account?.label);
+  const section = useRef<HTMLElement>(null);
+  const start = useSteadyStart(section);
   const line = waiting.length === 0 ? t("shellui.home.nothing") : waiting.length === 1 ? t("shellui.home.oneThing") : t("shellui.home.needsYouCount", { count: waiting.length });
-  return <section className="crew-home" aria-label={t("shellui.home.label")}>
-    <div className="crew-home-inner">
+  return <section ref={section} className="crew-home" aria-label={t("shellui.home.label")}>
+    <div className="crew-home-inner" style={start === null ? undefined : { marginInlineStart: start }}>
       {/* Held invisible for the moment the name takes to read, so the greeting does not change under the reader. */}
       <h1 className={facts === undefined ? "crew-home-greeting invisible" : "crew-home-greeting"}>{greeting(facts?.firstName ?? null)}</h1>
       <p className="crew-home-sub">{line}</p>
 
       {waiting.length > 0 && <div className="crew-home-block">
-        <div className="crew-home-blockhead"><h2>{t("shellui.home.needsYou")}</h2><button type="button" className="crew-inbox-link" onClick={openInbox}>{t("shellui.home.openInbox")}</button></div>
+        <div className="crew-home-blockhead"><h2>{t("shellui.home.needsYou")}</h2><span className="text-meta"><button type="button" className="ui-link" onClick={openInbox}>{t("shellui.home.openInbox")}</button></span></div>
         <ul>{waiting.slice(0, 3).map((item) => <NeedsYou key={item.id} item={item} openInbox={openInbox} />)}</ul>
       </div>}
 
@@ -61,7 +93,7 @@ export function CrewHome({ openInbox }: { openInbox: () => void }) {
       </div>}
 
       {recent.length > 0 && <div className="crew-home-block">
-        <div className="crew-home-blockhead"><h2>{t("shellui.home.recent")}</h2>{waiting.length === 0 && <button type="button" className="crew-inbox-link" onClick={openInbox}>{t("shellui.home.openInbox")}</button>}</div>
+        <div className="crew-home-blockhead"><h2>{t("shellui.home.recent")}</h2>{waiting.length === 0 && <span className="text-meta"><button type="button" className="ui-link" onClick={openInbox}>{t("shellui.home.openInbox")}</button></span>}</div>
         <ul>{recent.map((row) => <li key={row.conversationId}>
           <button type="button" className="crew-home-row" onClick={() => view.select(row.chat)}>
             <RowAvatar row={row} />

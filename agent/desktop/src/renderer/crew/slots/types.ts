@@ -148,6 +148,11 @@ export interface ChatMenuItem {
   order?: number;
   label: string;
   appliesTo?: readonly CrewChatKind[];
+  /**
+   * "share": the item shares or saves the chat (copy link, export, template, skill); in a bot's row menu
+   * these sit together under More › Share and save, so the More list stays short.
+   */
+  group?: "share";
   /** Leave the item out for this record. */
   hidden?(record: CrewBot | CrewChannel, view: CrewView): boolean;
   run(record: CrewBot | CrewChannel, view: CrewView): void | Promise<void>;

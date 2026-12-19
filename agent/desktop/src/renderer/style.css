@@ -332,8 +332,11 @@ summary::-webkit-details-marker { display: none; }
 .account-copy, .settings-thread { flex: 1; min-width: 0; }
 .account-copy strong, .settings-thread strong { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--color-ink); font-size: var(--text-meta); font-weight: 550; }
 .account-copy small, .settings-thread small { display: flex; align-items: center; gap: 5px; margin-top: 3px; font-size: var(--text-meta); color: var(--color-muted); }
-.account-copy i { width: 5px; height: 5px; border-radius: 50%; background: var(--color-line-strong); }
-.account-copy i.connected { background: var(--color-accent); }
+.account-copy i, .account-menu-status i { flex: none; width: 5px; height: 5px; border-radius: 50%; background: var(--color-line-strong); }
+.account-copy i.connected, .account-menu-status i.connected { background: var(--color-accent); }
+.account-copy small > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.account-trigger:focus-visible { outline-offset: -2px; }
+.account-menu-status { display: flex; align-items: center; gap: 7px; margin-bottom: 4px; padding: 6px 10px 8px; border-bottom: 1px solid var(--color-line); font-size: var(--text-meta); color: var(--color-muted); }
 .account-menu { position: absolute; z-index: 5; bottom: calc(100% + 4px); inset-inline: 0; padding: 4px; border: 1px solid var(--color-line-strong); background: var(--color-surface); border-radius: var(--radius-control); box-shadow: var(--shadow-popover); }
 .account-menu button { display: flex; width: 100%; align-items: center; gap: 9px; padding: 8px 10px; border-radius: var(--radius-control); font-size: var(--text-meta); text-align: start; }
 .account-menu svg { color: var(--color-muted); }

@@ -31,7 +31,7 @@ test("the empty screen greets the signed-in person and suggests work from the pr
     const page = await app.firstWindow();
     const errors: string[] = []; page.on("pageerror", (error) => errors.push(error.message));
     await page.getByRole("button", { name: "Refresh connection", exact: true }).click();
-    await expect(page.getByText("Remote gateway connected", { exact: true })).toBeVisible();
+    await expect(page.getByTitle("Remote gateway connected", { exact: true })).toBeVisible();
 
     // A chat without a project: a greeting by name and general starters.
     const home = page.getByTestId("home");
