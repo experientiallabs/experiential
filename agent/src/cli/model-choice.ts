@@ -23,7 +23,7 @@ import { builtinProviders } from "@earendil-works/pi-ai/providers/all";
 import { GATEWAY_PROVIDER_ID, LARGE_MODEL_ALIAS } from "../gateway/config.js";
 
 /** Pi subcommands that take no model. */
-const SUBCOMMANDS = new Set(["auth", "install", "remove", "uninstall", "update", "list", "config", "mcp", "crew"]);
+const SUBCOMMANDS = new Set(["auth", "install", "remove", "uninstall", "update", "list", "config", "mcp", "crew", "review-reports"]);
 
 /** Whether this invocation picks its own start model (it names none and resumes no session). */
 export function wantsDefaultModel(args: string[], parsed: Args): boolean {

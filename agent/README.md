@@ -493,6 +493,15 @@ for a bot you allowed with `exp-code crew bots allow-control BOT`, and the app a
 lists every verb, flag and exit code; the Crew section of `docs/reference/exp-code-desktop.md` covers the
 Crew file format.
 
+## Review diagnostic reports offline
+
+`exp-code review-reports <file> [--json]` compares complete base and head diagnostic reports of a change
+on this machine, with no sign-in, model or network. The file is one JSON document (up to 8 MiB):
+SARIF 2.1.0 pairs (`"format": "sarif-2.1.0"`) or normalized reports, with the changed line ranges.
+It lists confirmed new high-confidence findings on changed lines, says when some may be new, and states
+the scope of a zero result; a missing or incomplete report is never treated as clean. Exit 0: no
+confirmed new findings in the stated scope; 1: new findings; 2: uncertain, incomplete or invalid.
+
 ## Headless runner
 
 `npm run bundle` writes `dist/runner.mjs`, one self-contained file (the skills are embedded) to

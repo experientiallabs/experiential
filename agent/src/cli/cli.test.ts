@@ -92,6 +92,38 @@ describe("exp-code CLI", () => {
     expect(unknownSubcommandMessage(["login"])).toBeUndefined();
   });
 
+  it("reviews diagnostic reports offline with review-reports, without a key or a gateway call", async () => {
+    const before = gateway.completions().length;
+    const examples = join(packageDir, "examples", "cyber-pr");
+    const sarif = await runCli(["review-reports", join(examples, "sarif-input.json")]);
+    expect(sarif.code).toBe(1);
+    expect(sarif.stdout).toContain("1 new high-confidence finding on changed lines:");
+    expect(sarif.stdout).toContain("- atlas-policy / map-label at atlas/key.txt:10");
+    expect(sarif.stdout).toContain("Up to 1 more may be new.");
+    expect(sarif.stdout).not.toMatch(/ridge symbol|atlas\.invalid|2222222222222222/);
+    const json = await runCli(["review-reports", join(examples, "input.json"), "--json"]);
+    expect(json.code).toBe(1);
+    expect(JSON.parse(json.stdout)).toMatchObject({ kind: "findings", count: 1, scope: { checks: ["policy"] } });
+    const quiet = join(home, "quiet.json");
+    const reports = JSON.parse(await readFile(join(examples, "input.json"), "utf8"));
+    await writeFile(quiet, JSON.stringify({ ...reports, changes: [{ path: "src/config.ts", start: 1, end: 2 }] }));
+    const none = await runCli(["review-reports", quiet]);
+    expect(none.code).toBe(0);
+    expect(none.stdout).toContain("No confirmed new high-confidence findings within this scope.");
+    expect(none.stdout).toContain("Scope: policy on 2 changed lines in 1 file");
+    expect(none.stdout).not.toMatch(/\b(safe|clean)\b/i);
+    const duplicate = join(home, "duplicate.json");
+    await writeFile(duplicate, JSON.stringify(reports).replace('"complete":true', '"complete":false,"complete":true'));
+    const refused = await runCli(["review-reports", duplicate]);
+    expect(refused.code).toBe(2);
+    expect(refused.stdout).toContain("repeats a field name");
+    for (const args of [["review-reports"], ["review-reports", "a", "b"], ["review-reports", "--input"]]) {
+      expect((await runCli(args)).code).toBe(2);
+    }
+    expect((await runCli(["review-reports", "--help"])).stdout).toContain("Nothing is sent or fetched.");
+    expect(gateway.completions()).toHaveLength(before);
+  });
+
   it("answers `auth` with the sign-in commands and a bad EXP_CODE_WIRE with one line", async () => {
     const auth = await runCli(["auth", "check", "--provider", "experiential"]);
     expect(auth.code).toBe(2);

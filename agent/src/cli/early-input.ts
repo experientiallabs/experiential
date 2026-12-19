@@ -20,7 +20,7 @@ export const STDIN_WAS_RAW = Symbol.for("exp-code.stdin-was-raw");
 export const EARLY_SIGINT = Symbol.for("exp-code.early-sigint");
 
 /** The commands and options that never open the terminal UI. */
-const NOT_INTERACTIVE_COMMANDS = new Set(["login", "logout", "whoami", "auth", "update", "install", "uninstall", "remove", "list", "mcp", "crew", "help"]);
+const NOT_INTERACTIVE_COMMANDS = new Set(["login", "logout", "whoami", "auth", "update", "install", "uninstall", "remove", "list", "mcp", "crew", "review-reports", "help"]);
 const NOT_INTERACTIVE_OPTIONS = new Set(["-p", "--print", "--mode", "-h", "--help", "-v", "--version", "--list-models", "--export"]);
 
 /** Whether a run with these arguments may open the terminal UI (a cheap check before Pi loads). */

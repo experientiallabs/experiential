@@ -1,0 +1,25 @@
+{
+  "complete": true,
+  "baseSha": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+  "headSha": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+  "renames": [{ "base": "src/settings.ts", "head": "src/config.ts" }],
+  "changes": [{ "path": "src/config.ts", "start": 8, "end": 10 }],
+  "checks": [{
+    "name": "policy",
+    "fingerprintKind": "occurrence",
+    "base": {
+      "complete": true,
+      "findings": [
+        { "rule": "config-label", "fingerprint": "label-a", "path": "src/settings.ts", "line": 6, "confidence": "high" }
+      ]
+    },
+    "head": {
+      "complete": true,
+      "findings": [
+        { "rule": "config-label", "fingerprint": "label-a", "path": "src/config.ts", "line": 8, "confidence": "high" },
+        { "rule": "config-label", "fingerprint": "label-b", "path": "src/config.ts", "line": 10, "confidence": "high" },
+        { "rule": "config-label", "fingerprint": "label-c", "path": "src/config.ts", "line": 17, "confidence": "high" }
+      ]
+    }
+  }]
+}

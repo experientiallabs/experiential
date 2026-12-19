@@ -1,0 +1,65 @@
+{
+  "format": "sarif-2.1.0",
+  "complete": true,
+  "baseSha": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+  "headSha": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+  "renames": [{ "base": "atlas/legend.txt", "head": "atlas/key.txt" }],
+  "changes": [{ "path": "atlas/key.txt", "start": 8, "end": 10 }],
+  "checks": [{
+    "name": "atlas-policy",
+    "base": {
+      "version": "2.1.0",
+      "runs": [{
+        "tool": { "driver": {
+          "name": "Moon Atlas Lint", "semanticVersion": "1.0.0",
+          "rules": [{ "id": "map-label", "properties": { "precision": "high" } }]
+        } },
+        "invocations": [{ "executionSuccessful": true, "exitCode": 0 }],
+        "versionControlProvenance": [{
+          "repositoryUri": "https://atlas.invalid/moon.git",
+          "revisionId": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+        }],
+        "results": [{
+          "ruleId": "map-label",
+          "message": { "text": "Add a label for the crater symbol." },
+          "partialFingerprints": { "primaryLocationLineHash": "1111111111111111:1" },
+          "locations": [{ "physicalLocation": {
+            "artifactLocation": { "uri": "atlas/legend.txt" }, "region": { "startLine": 6 }
+          } }]
+        }]
+      }]
+    },
+    "head": {
+      "version": "2.1.0",
+      "runs": [{
+        "tool": { "driver": {
+          "name": "Moon Atlas Lint", "semanticVersion": "1.0.0",
+          "rules": [{ "id": "map-label", "properties": { "precision": "high" } }]
+        } },
+        "invocations": [{ "executionSuccessful": true, "exitCode": 0 }],
+        "versionControlProvenance": [{
+          "repositoryUri": "https://atlas.invalid/moon.git",
+          "revisionId": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+        }],
+        "results": [
+          {
+            "ruleId": "map-label",
+            "message": { "text": "Add a label for the crater symbol." },
+            "partialFingerprints": { "primaryLocationLineHash": "1111111111111111:1" },
+            "locations": [{ "physicalLocation": {
+              "artifactLocation": { "uri": "atlas/key.txt" }, "region": { "startLine": 8 }
+            } }]
+          },
+          {
+            "ruleId": "map-label",
+            "message": { "text": "Add a label for the ridge symbol." },
+            "partialFingerprints": { "primaryLocationLineHash": "2222222222222222:1" },
+            "locations": [{ "physicalLocation": {
+              "artifactLocation": { "uri": "atlas/key.txt" }, "region": { "startLine": 10 }
+            } }]
+          }
+        ]
+      }]
+    }
+  }]
+}
