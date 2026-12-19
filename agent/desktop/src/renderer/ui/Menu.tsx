@@ -70,7 +70,10 @@ export function Menu({ entries, anchor, label, close, side = "below", align = "s
       window.removeEventListener("pointerdown", outside, true);
       window.removeEventListener("blur", dismiss);
       window.removeEventListener("resize", dismiss);
-      if (opener.current instanceof HTMLElement && document.contains(opener.current)) opener.current.focus({ preventScroll: true });
+      // Back to the opener only when focus went nowhere: an item that moved focus (a Rename field) keeps it.
+      const now = document.activeElement;
+      const lost = !now || now === document.body || !!list.current?.contains(now);
+      if (lost && opener.current instanceof HTMLElement && document.contains(opener.current)) opener.current.focus({ preventScroll: true });
     };
   }, [parentClose]);
 
