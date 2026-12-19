@@ -294,6 +294,7 @@ summary::-webkit-details-marker { display: none; }
 .files-summary { margin: 2px 5px 8px; color: var(--color-muted); font-size: 11px; }
 .file-changed { margin-left: auto; flex: none; color: var(--color-accent); font-size: 10px; font-weight: 600; }
 .tool-step-target { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--color-muted); font: 400 12px/1.4 var(--font-mono); }
+.tool-review-hint { margin: 0; padding: 4px 10px 6px 34px; color: var(--color-muted); font-size: 12px; line-height: 1.5; }
 .tool-review-target { padding: 7px 10px 8px 34px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; border-top: 1px solid var(--color-line); color: var(--color-ink); font: 400 12px/1.5 var(--font-mono); }
 .skill-manage-groups h3 { padding: 12px 20px 0; color: var(--color-muted); font-size: 11px; font-weight: 600; }
 .skill-manage-list button { align-items: center; }

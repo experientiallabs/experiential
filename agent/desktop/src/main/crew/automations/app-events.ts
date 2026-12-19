@@ -1,4 +1,5 @@
 import { createHash, randomUUID } from "node:crypto";
+import { withoutOutbound } from "../../connector-session.js";
 import type { CrewChat, CrewRoster } from "../../../crew-types.js";
 import type { CrewConnectorSession } from "../../crew-features/types.js";
 import { conversationOf, type AutomationEngine } from "./engine.js";
@@ -90,7 +91,7 @@ export class AppEventPoller {
         const tool = toolFor(entry, app.tool);
         if (!tool?.readOnly) throw new Error(`${app.connectorName} no longer offers ${app.tool} as a read-only tool.`);
         // Polling only reads, and the user chose this tool when setting the automation up.
-        const answer = await entry.session.call(tool.name, app.args, this.abort.signal, async () => true);
+        const answer = await entry.session.call(tool.name, app.args, this.abort.signal, withoutOutbound);
         // A connector answer may carry pictures beside its text; the poll compares the text.
         return typeof answer === "string" ? answer : answer.text;
       });

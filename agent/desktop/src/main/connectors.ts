@@ -148,6 +148,7 @@ export class DesktopConnectors {
       ...pendingView,
       ...(cache?.toolCount !== undefined ? { toolCount: cache.toolCount } : {}),
       ...(record?.showAppsInChat ? { showAppsInChat: true } : {}),
+      ...(record?.readOnlyByUser ? { readOnlyByUser: true } : {}),
     };
     if (custom && record) {
       status.enabled = record.enabled !== false;
@@ -346,7 +347,7 @@ export class DesktopConnectors {
     return this.statusOf(checkedId);
   }
   /** Per-connector options: MCP App views in the chat, the call time limit and the result size limit. */
-  async setOptions(id: unknown, options: { showAppsInChat?: unknown; timeoutMs?: unknown; resultLimit?: unknown }): Promise<void> {
+  async setOptions(id: unknown, options: { showAppsInChat?: unknown; readOnly?: unknown; timeoutMs?: unknown; resultLimit?: unknown }): Promise<void> {
     const checkedId = checkedConnector(id);
     if (isBuiltin(checkedId)) throw new Error("This connector has fixed settings.");
     const account = await this.signedIn();
@@ -356,6 +357,10 @@ export class DesktopConnectors {
     if (options.showAppsInChat !== undefined) {
       if (typeof options.showAppsInChat !== "boolean") throw new Error("Choose on or off.");
       if (options.showAppsInChat) next.showAppsInChat = true; else delete next.showAppsInChat;
+    }
+    if (options.readOnly !== undefined) {
+      if (typeof options.readOnly !== "boolean") throw new Error("Choose on or off.");
+      if (options.readOnly) next.readOnlyByUser = true; else delete next.readOnlyByUser;
     }
     // The spec checker owns the bounds and their messages.
     const bounds = checkedServerSpec({ name: record.name, transport: "stdio", command: "x", timeoutMs: options.timeoutMs, resultLimit: options.resultLimit });
@@ -382,7 +387,7 @@ export class DesktopConnectors {
       if (!isBuiltin(id)) {
         const listed = directoryConnector(id)!;
         await this.connectRemote(account, id, "", { kind: "remote", name: listed.name, url: listed.url, label: new URL(listed.url).host, connectionId: randomUUID(),
-          ...(previous?.remote?.showAppsInChat ? { showAppsInChat: true } : {}), ...(previous?.remote?.timeoutMs ? { timeoutMs: previous.remote.timeoutMs } : {}),
+          ...(previous?.remote?.showAppsInChat ? { showAppsInChat: true } : {}), ...(previous?.remote?.readOnlyByUser ? { readOnlyByUser: true } : {}), ...(previous?.remote?.timeoutMs ? { timeoutMs: previous.remote.timeoutMs } : {}),
           ...(previous?.remote?.resultLimit !== undefined ? { resultLimit: previous.remote.resultLimit } : {}) }, entry, signal);
         return;
       }
@@ -603,7 +608,7 @@ export class DesktopConnectors {
     if (!config || (custom && config.enabled === false) || stored.signedOut) return null;
     named(config.name);
     const ref = { namespace: slot ? `${id}-${slot}` : id, label: stored.label, connectionId: stored.connectionId, configHash: configHash(id, slot, custom ? config : undefined),
-      timeoutMs: config.timeoutMs ?? this.options.callTimeoutMs?.(), resultLimit: config.resultLimit };
+      timeoutMs: config.timeoutMs ?? this.options.callTimeoutMs?.(), resultLimit: config.resultLimit, ...(config.readOnlyByUser ? { trustedReadOnly: true } : {}) };
     if (config.transport === "stdio") return openStdioSession({ ...ref, id, name: config.name, secrets: Object.values(config.env ?? {}) }, specOf(config), active, lifetime.authorization.signal);
     return openRemoteSession(this.remoteServer(id, config), ref, this.remoteStore(account, id, slot, stored.connectionId), active, this.options.fetch, lifetime.authorization.signal);
   }

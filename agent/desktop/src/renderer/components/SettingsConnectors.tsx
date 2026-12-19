@@ -47,6 +47,9 @@ function ConnectorCard({ row, signedIn, connected: listed }: { row: ConnectorSta
               <button type="button" disabled={working || !signedIn} onClick={connect}>Reconnect</button>
               {row.kind === "remote" && connected && <label className="manage-check"><input type="checkbox" checked={row.showAppsInChat === true}
                 onChange={event => void act(() => window.desktop.setConnectorOptions(row.id, { showAppsInChat: event.target.checked }))} />Show its apps in chat</label>}
+              {row.kind === "remote" && connected && <label className="manage-check" title="Its calls stop asking each time. Turn on only if none of its tools sends or changes anything; the server's own claim is not enough.">
+                <input type="checkbox" checked={row.readOnlyByUser === true} aria-label={`Treat ${row.name} as read-only`}
+                  onChange={event => void act(() => window.desktop.setConnectorOptions(row.id, { readOnly: event.target.checked }))} />Treat as read-only</label>}
               <button type="button" disabled={working} onClick={() => void act(() => window.desktop.disconnect(row.id))}>Disconnect</button>
             </div></details> :
           <button className="button" type="button" disabled={!signedIn || working || setup} aria-label={"Connect " + row.name} onClick={connect}>Connect</button>}

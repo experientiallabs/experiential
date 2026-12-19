@@ -98,6 +98,9 @@ function ServerRow({ row, signedIn }: { row: ConnectorStatus; signedIn: boolean 
             <button type="button" onClick={() => setEditing(true)} aria-label={`Edit ${row.name}`}>Edit details</button>
             {!stdio && <label className="manage-check"><input type="checkbox" checked={row.showAppsInChat === true}
               onChange={event => void act(() => window.desktop.setConnectorOptions(row.id, { showAppsInChat: event.target.checked }))} />Show its apps in chat</label>}
+            {!stdio && <label className="manage-check" title="Its calls stop asking each time. Turn on only if none of its tools sends or changes anything; the server's own claim is not enough.">
+              <input type="checkbox" checked={row.readOnlyByUser === true} aria-label={`Treat ${row.name} as read-only`}
+                onChange={event => void act(() => window.desktop.setConnectorOptions(row.id, { readOnly: event.target.checked }))} />Treat as read-only</label>}
             <button type="button" onClick={() => setConfirming(true)} aria-label={`Remove ${row.name}`}>Remove</button>
           </div>
         </details>

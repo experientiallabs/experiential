@@ -71,6 +71,8 @@ export interface ConnectorStatus {
   toolCount?: number;
   /** Open MCP App views of its tools in the chat. */
   showAppsInChat?: boolean;
+  /** The person marked this server read-only: its calls are not asked as outbound. A server's own claim never counts. */
+  readOnlyByUser?: boolean;
   /** "On this computer" preset it was added from. */
   preset?: string;
 }
@@ -99,6 +101,8 @@ export interface ToolRequest {
    * time, and only "Allow once" or "Deny" answer it.
    */
   sensitive?: "outbound" | "outside-workspace";
+  /** The server's own annotation says the tool only reads: shown as a hint, never trusted to skip a review. */
+  serverSaysReadOnly?: true;
 }
 export interface ToolApproval extends ToolRequest {
   id: string;
@@ -232,7 +236,7 @@ export interface DesktopApi {
   updateCustomServer(id: ConnectorId, spec: CustomServerSpec, options?: { clientSecret?: string | null; oauthClient?: { clientId: string; scopes?: string; redirectUrl?: string } | null }): Promise<ConnectorStatus>;
   testConnector(id: ConnectorId): Promise<ConnectorStatus>;
   setConnectorEnabled(id: ConnectorId, enabled: boolean): Promise<ConnectorStatus>;
-  setConnectorOptions(id: ConnectorId, options: { showAppsInChat?: boolean; timeoutMs?: number; resultLimit?: number }): Promise<void>;
+  setConnectorOptions(id: ConnectorId, options: { showAppsInChat?: boolean; readOnly?: boolean; timeoutMs?: number; resultLimit?: number }): Promise<void>;
   /** Signs in another account of a connector, under a label unique for it. */
   addAccount(id: ConnectorId, label: string): Promise<void>;
   /** Signs one account out (revoking its tokens where the server offers it) and forgets it. */

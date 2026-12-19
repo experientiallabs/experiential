@@ -129,3 +129,34 @@ it("lists every directory connector and refuses unsafe or duplicate custom URLs 
   await expect(connectors.connect("not-a-connector")).rejects.toThrow("Unknown connector");
   await expect(readdir(root)).resolves.toEqual([]);
 });
+
+it("asks for every call of a network server, even one it claims only reads, until the person marks it read-only", async () => {
+  const { withoutOutbound } = await import("./connector-session.js");
+  const server = await startServer(true);
+  const { connectors, approvals, confirm } = await fixture();
+  const row = await addUrl(connectors, "Acme tracker", server.base + "/mcp");
+  const selected = await connectors.connectedAccounts();
+  let [session] = await connectors.sessions(selected, new AbortController().signal);
+  const search = session!.tools.find((tool) => tool.name.endsWith("search_issues"))!;
+  expect(search.readOnly).toBe(true);
+  const call = session!.call(search.name, { query: "bug" }, new AbortController().signal, confirm);
+  await expect.poll(() => approvals.current()).toMatchObject({ tool: "search_issues", sensitive: "outbound", serverSaysReadOnly: true });
+  expect(approvals.current()!.alwaysAllow).toBeUndefined();
+  approvals.decide(approvals.current()!.id, "allow-once");
+  await call;
+  // A path with no person in the loop (an app's view, a poll) refuses it and says how to allow it.
+  await expect(session!.call(search.name, { query: "bug" }, new AbortController().signal, withoutOutbound)).rejects.toThrow("Mark it read-only in Settings, Connectors");
+  await session!.close();
+
+  await connectors.setOptions(row.id, { readOnly: true });
+  expect((await connectors.statuses()).find((entry) => entry.id === row.id)?.readOnlyByUser).toBe(true);
+  [session] = await connectors.sessions(selected, new AbortController().signal);
+  const marked = session!.call(search.name, { query: "bug" }, new AbortController().signal, confirm);
+  await expect.poll(() => approvals.current()).toMatchObject({ tool: "search_issues" });
+  expect(approvals.current()!.sensitive).toBeUndefined();
+  approvals.decide(approvals.current()!.id, "allow-chat");
+  await marked;
+  await expect(session!.call(search.name, { query: "bug" }, new AbortController().signal, withoutOutbound)).resolves.toBeTruthy();
+  await session!.close();
+  await expect(connectors.setOptions(row.id, { readOnly: "yes" })).rejects.toThrow("Choose on or off.");
+});

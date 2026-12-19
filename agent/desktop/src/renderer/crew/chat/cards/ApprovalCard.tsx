@@ -100,6 +100,7 @@ export function ApprovalCard({ review, position, botName, focusComposer, decide 
     </div>
     <p id={`${detailsId}-scope`} className="crew-card-body">{t("chatui.approval.wants", { name: botName, action: approvalAction(review) })}</p>
     {review.sensitive && <p className="crew-card-meta" data-sensitive={review.sensitive}>{review.sensitive === "outbound" ? t("security.approval.outbound") : t("security.approval.outside")}</p>}
+    {review.serverSaysReadOnly && review.sensitive === "outbound" && <p className="crew-card-meta">{t("security.approval.serverClaim")}</p>}
     {target && <pre className="crew-card-command">{review.tool === "bash" && <span aria-hidden>$ </span>}{target}</pre>}
     {review.tool === "subagent" && <SwarmPreview args={review.arguments} />}
     <div className="crew-card-actions">

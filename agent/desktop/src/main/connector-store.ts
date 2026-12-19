@@ -44,6 +44,8 @@ export interface RemoteRecord {
   keysRefused?: { status: number; names: string[] };
   oauthClient?: OAuthClient;
   showAppsInChat?: boolean;
+  /** The person marked a network server read-only; cleared when its address or command changes. */
+  readOnlyByUser?: boolean;
   preset?: string;
 }
 export type SavedConnector = { clientId: string; connection?: Connection; remote?: never } | { remote: RemoteRecord; clientId?: never; connection?: never };

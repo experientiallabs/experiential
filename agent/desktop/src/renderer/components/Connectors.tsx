@@ -141,6 +141,7 @@ export function ToolReview({ review, focusComposer }: { review: ToolApproval; fo
         <AllowToolButton disabled={deciding} decide={decide} always={review.alwaysAllow} sensitive={review.sensitive} />
       </div>
     </div>
+    {review.serverSaysReadOnly && review.sensitive === "outbound" && <p className="tool-review-hint">The server says this tool only reads. That is its own claim; mark the server read-only in Settings to stop asking.</p>}
     {target && <div className="tool-review-target" title={target}>{review.tool === "bash" && <span aria-hidden>$ </span>}{target}</div>}
     <div id="tool-request-arguments" hidden={!expanded}>
       {expanded && <>

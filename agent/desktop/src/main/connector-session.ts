@@ -30,9 +30,20 @@ export interface McpServerRef {
   resultLimit?: number;
   /** Secrets and addresses replaced before any server text reaches the model or the screen. */
   secrets?: string[];
-  /** A server reached over the network: a tool it does not declare read-only is an outbound action, asked every time. */
+  /** A server reached over the network: each of its calls is an outbound action, asked every time, unless the person marked it read-only. */
   remote?: boolean;
+  /** The person marked this server read-only (`readOnlyByUser`). The server's own annotations never set this. */
+  trustedReadOnly?: boolean;
 }
+
+/**
+ * For host paths that call a tool without a person in the loop (an app's view, a poll): runs only
+ * calls that need no outbound review, and says how to allow the rest.
+ */
+export const withoutOutbound: ConfirmTool = async (request) => {
+  if (request.sensitive) throw new Error(`${request.providerName ?? "This server"} is reached over the network and not marked read-only. Mark it read-only in Settings, Connectors to let it run without asking.`);
+  return true;
+};
 
 /** Replaces every secret and address in `text`, plus anything shaped like a bearer token. */
 export function redact(text: string, secrets: readonly string[] = []): string {
@@ -139,7 +150,8 @@ export function mcpSession(client: McpClient, server: McpServerRef, listed: read
     approval.throwIfAborted();
     if (Buffer.byteLength(JSON.stringify(args), "utf8") > REQUEST_LIMIT) throw new Error("This connector request is too long. Split it into smaller requests.");
     const approved = await confirm({ provider: server.id, providerName: server.name, account: server.label, tool: tool.wireName, arguments: args, connectionId: server.connectionId, configHash: server.configHash,
-      ...(server.remote && !tool.readOnly ? { sensitive: "outbound" as const } : {}) }, approval);
+      // A network server's own read-only claim is shown, never trusted: only the person's mark skips the outbound review.
+      ...(server.remote && !server.trustedReadOnly ? { sensitive: "outbound" as const } : {}), ...(tool.readOnly ? { serverSaysReadOnly: true as const } : {}) }, approval);
     approval.throwIfAborted();
     if (!approved) throw new Error("The user declined this tool request.");
     const result = await client.callTool(tool.wireName, args, { signal: active, timeoutMs: server.timeoutMs ?? CALL_TIMEOUT.default })
