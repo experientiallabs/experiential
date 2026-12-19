@@ -4,6 +4,7 @@ import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { startFakeGateway, type FakeGateway } from "../../src/testing/fake-gateway.js";
 import { encryptTestCredentials, holdTestCredentials, installTestEncryption } from "./credentials.js";
+import { openBotSettings } from "./crew-profile-tabs.js";
 
 const MODELS = ["experiential-large", "experiential-small"].map((id) => ({ id, object: "model", created: 0, owned_by: "exp" }));
 const systemOf = (body: Record<string, unknown>) => {
@@ -72,12 +73,15 @@ test("Crew memory: a bot saves a fact, the next request loads it, Forget removes
     expect(JSON.stringify(gateway.completions().at(-1)!.tools)).toContain("memory_update");
 
     // Forget in the Memory tab removes it; the following request no longer has it.
-    await sidebar.getByRole("button", { name: "Nova", exact: true }).click({ button: "right" });
-    await page.getByRole("menuitem", { name: "Memory" }).click();
+    // Memory is a section of the bot's settings (the right-click menu keeps eight actions).
+    await sidebar.getByRole("button", { name: "Nova", exact: true }).click();
+    await openBotSettings(page, "Memory");
     const notes = page.getByRole("list", { name: "Notes" });
     await expect(notes).toContainText("Prefers tea over coffee");
     await page.screenshot({ path: testInfo.outputPath("crew-memory-tab-light.png") });
-    await notes.getByRole("button", { name: "Forget: Prefers tea over coffee" }).click();
+    // The note's tools show on hover or focus; reach Forget from the keyboard.
+    await notes.getByRole("button", { name: "Forget: Prefers tea over coffee" }).focus();
+    await page.keyboard.press("Enter");
     // Changes, upkeep and the rest sit under the tab's Advanced disclosure.
     await page.locator(".memory-advanced > summary").click();
     await expect(notes).not.toContainText("Prefers tea over coffee");
@@ -140,8 +144,9 @@ test("Crew memory: upkeep proposes a fact into About you, recall comes before th
     await expect.poll(async () => (await readFile(pending, "utf8").catch(() => "[]")).includes("\"botId\"")).toBe(true);
     const before = gateway.completions().length;
     gateway.script([{ text: JSON.stringify({ facts: [{ text: "Is vegetarian", quote: "I'm vegetarian", core: true, about_person: true }] }) }]);
-    await sidebar.getByRole("button", { name: "Nova", exact: true }).click({ button: "right" });
-    await page.getByRole("menuitem", { name: "Memory" }).click();
+    // Memory is a section of the bot's settings (the right-click menu keeps eight actions).
+    await sidebar.getByRole("button", { name: "Nova", exact: true }).click();
+    await openBotSettings(page, "Memory");
     await page.locator(".memory-advanced > summary").click();
     await page.getByRole("button", { name: "Tidy up now" }).click();
     const waiting = page.getByRole("region", { name: "Waiting for you" });

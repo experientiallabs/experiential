@@ -66,7 +66,7 @@ test("Crew: a starter crew, a direct message with one bot, and a channel that de
     await input.fill("Introduce yourself and write a hello file");
     await input.press("Enter");
     const review = page.getByRole("region", { name: "Tool approval" });
-    await expect(review.getByRole("heading", { name: "Write file", exact: true })).toBeVisible({ timeout: 30_000 });
+    await expect(review.getByRole("heading", { name: "Write a file", exact: true })).toBeVisible({ timeout: 30_000 });
     await review.getByRole("button", { name: "Allow for this chat" }).click();
     await expect(page.getByText("I wrote hello.md for you.", { exact: false })).toBeVisible({ timeout: 30_000 });
     await expect(page.getByRole("button", { name: "Stop", exact: true })).toHaveCount(0);
@@ -91,7 +91,7 @@ test("Crew: a starter crew, a direct message with one bot, and a channel that de
     await input.press("Enter");
     // Delegating runs teammates with this chat's tools, so the lead asks first, like any other tool.
     await expect(review).toBeVisible({ timeout: 30_000 });
-    await expect(review.getByRole("heading", { name: "Subagent", exact: true })).toBeVisible();
+    await expect(review.getByRole("heading", { name: "Hand tasks to teammates", exact: true })).toBeVisible();
     await review.getByRole("button", { name: "Allow for this chat" }).click();
     const handoff = page.getByRole("region", { name: "Handed to Orin" });
     await expect(handoff).toContainText("Find three facts about the launch market.", { timeout: 30_000 });
@@ -158,7 +158,7 @@ test("Crew: two bots work at the same time, each waiting on its own approval", a
     await input.fill("Write notes too");
     await input.press("Enter");
     await expect(sidebar.getByRole("button", { name: "Orin, waiting for your approval" })).toBeVisible({ timeout: 30_000 });
-    await expect(review.getByRole("heading", { name: "Write file", exact: true })).toBeVisible();
+    await expect(review.getByRole("heading", { name: "Write a file", exact: true })).toBeVisible();
     expect(await page.evaluate(async () => (await window.desktop.state()).active.length)).toBe(2);
     expect(await page.evaluate(async () => (await window.desktop.toolReviews()).length)).toBe(2);
     // The other bot's request is shown in its own sidebar row, not as a line above this chat's composer.
@@ -172,7 +172,7 @@ test("Crew: two bots work at the same time, each waiting on its own approval", a
     await expect(sidebar.getByRole("button", { name: "Nova, waiting for your approval" })).toBeVisible();
     await sidebar.getByRole("button", { name: "Nova, waiting for your approval" }).click();
     await expect(page.getByRole("heading", { name: "Say hi to Nova" })).toHaveCount(0);
-    await expect(review.getByRole("heading", { name: "Write file", exact: true })).toBeVisible();
+    await expect(review.getByRole("heading", { name: "Write a file", exact: true })).toBeVisible();
     await review.getByRole("button", { name: "Allow for this chat" }).click();
     await expect(page.getByText("Saved notes.md.", { exact: false })).toBeVisible({ timeout: 30_000 });
     await expect(page.getByRole("button", { name: "Stop", exact: true })).toHaveCount(0);

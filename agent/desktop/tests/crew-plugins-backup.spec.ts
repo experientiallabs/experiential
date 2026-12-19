@@ -90,7 +90,7 @@ test("Crew plugins, AI app import, backup with a password, and restore after a w
     // Plugins: review shows what is added and what stays out; one skill on, the command off.
     await openWorkspaceEntry(page, "Plugins");
     const plugins = page.getByRole("region", { name: "Plugins", exact: true });
-    await expect(plugins.getByText("A plugin folder brings skills")).toBeVisible();
+    await expect(plugins.getByText("No plugins yet.")).toBeVisible();
     await stubDialogs(app, { open: plugin });
     await plugins.getByRole("button", { name: "Add plugin…" }).click();
     const review = page.getByRole("dialog", { name: "Add the plugin Writing kit?" });

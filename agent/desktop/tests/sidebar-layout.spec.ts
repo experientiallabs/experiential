@@ -103,6 +103,8 @@ test("resizes, collapses, and restores both sidebars without losing the draft", 
     const panelWidth = (panel: Locator) => panel.evaluate((element) => element.getBoundingClientRect().width);
     const chatWidth = async () => 780 - await panelWidth(navigation) - await panelWidth(workspacePanel);
     await expect.poll(chatWidth).toBeGreaterThanOrEqual(360);
+    // Panels slide open (150ms); measure once they have settled.
+    await page.evaluate(async () => { await Promise.all(document.getAnimations().map((animation) => animation.finished.catch(() => {}))); });
     const otherWidth = await panelWidth(workspacePanel);
     await dragTo(page, left, 750);
     await expect.poll(() => panelWidth(workspacePanel)).toBe(otherWidth);

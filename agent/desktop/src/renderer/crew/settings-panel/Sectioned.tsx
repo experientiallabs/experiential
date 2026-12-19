@@ -77,11 +77,16 @@ export function SectionedSettings({ title, sections, pages: groups, section, clo
     const target = pageOf(id);
     if (!target) return;
     setOpen(target.id); setQuery("");
-    requestAnimationFrame(() => {
+    const place = () => {
       const part = target.id === id ? null : root.current?.querySelector<HTMLElement>(`[data-section="${CSS.escape(id)}"]`);
       if (part) part.scrollIntoView({ block: "start" }); else root.current?.querySelector(".crew-settings-body")?.scrollTo({ top: 0 });
+    };
+    requestAnimationFrame(() => {
+      place();
       if (focus) root.current?.querySelector<HTMLButtonElement>(".crew-settings-page-back")?.focus();
     });
+    // Sections above it fill in as their data loads and push it down: place it again once they have.
+    if (target.id !== id) for (const delay of [150, 450]) setTimeout(place, delay);
   }
   function backToList() {
     const from = open;
