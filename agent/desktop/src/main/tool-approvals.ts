@@ -25,6 +25,12 @@ export interface ToolApprovalsOptions {
 
 /** Local tools that change files, which Auto-accept edits allows. */
 export const EDIT_TOOLS: readonly string[] = ["write", "edit"];
+/**
+ * Local tools that touch nothing outside the conversation: asking the person a question and keeping the
+ * bot's own plan. They never ask for approval, at any level (a gate on them only trains people to click
+ * Allow without reading).
+ */
+export const NO_APPROVAL_TOOLS: readonly string[] = ["ask_user", "todo_write"];
 /** The local tool that runs commands, which the allowlist applies to. */
 export const COMMAND_TOOL = "bash";
 // Anything that could chain, redirect or substitute a second command after an allowed prefix.
@@ -235,6 +241,7 @@ export class ToolApprovals {
     // The configuration (and, for connectors, the tool's own digest) is part of a chat grant too.
     const key = JSON.stringify([request.provider, connectionId, request.tool, configHash ?? null]);
     if (signal.aborted) return Promise.resolve(false);
+    if (request.provider === "local" && NO_APPROVAL_TOOLS.includes(request.tool)) return Promise.resolve(true);
     // A sensitive call (it sends something out, or writes outside the chat's folder) is asked every time.
     const sensitive = Boolean(request.sensitive);
     if (!sensitive && (this.grants.get(chat.id)?.has(key) || this.allowed(chat.id, request) || this.alwaysAllowed(chat.id, scoped))) return Promise.resolve(true);
