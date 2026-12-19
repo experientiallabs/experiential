@@ -4,8 +4,8 @@ import { ArrowLeft, ArrowRight, Plus, RotateCw, X } from "lucide-react";
 import type { PanelState, TabView } from "../../../main/crew/browser/api.js";
 import { useT } from "../locales/use-locale.js";
 
-/** The browser's tabs as one dropdown, with New tab and Close tab beside it; the last tab cannot close. */
-export function TabStrip({ tabs, select, close, add, disabled }: { tabs: TabView[]; select: (id: string) => void; close: (id: string) => void; add: () => void; disabled: boolean }) {
+/** The browser's tabs as one dropdown, with New tab and Close tab beside it (the last tab cannot close), then the view controls. */
+export function TabStrip({ tabs, select, close, add, disabled, children }: { tabs: TabView[]; select: (id: string) => void; close: (id: string) => void; add: () => void; disabled: boolean; children?: ReactNode }) {
   const t = useT();
   const active = tabs.find((tab) => tab.active) ?? tabs[0];
   const title = (tab: TabView) => tab.loading && !tab.title ? t("browser.loading") : tab.title || t("browser.newTab");
@@ -15,13 +15,14 @@ export function TabStrip({ tabs, select, close, add, disabled }: { tabs: TabView
     <span className="flex-1" />
     {tabs.length > 1 && active && <IconButton size={24} label={t("browser.toolbar.closeTab", { title: title(active) })} icon={<X size={13} />} disabled={disabled} onClick={() => close(active.id)} />}
     <IconButton size={24} label={t("browser.newTab")} icon={<Plus size={14} />} disabled={disabled} onClick={add} />
+    {children}
   </div>;
 }
 
-/** Back, forward, reload and the address bar. Escape puts back the page's address. */
-export function AddressRow({ state, inputRef, go, history, disabled, children }: {
+/** Back, forward, reload and the address bar across the panel. Escape puts back the page's address. */
+export function AddressRow({ state, inputRef, go, history, disabled }: {
   state: PanelState | null; inputRef: RefObject<HTMLInputElement | null>; go: (text: string) => Promise<void>;
-  history: (action: "back" | "forward" | "reload" | "stop") => void; disabled: boolean; children?: ReactNode;
+  history: (action: "back" | "forward" | "reload" | "stop") => void; disabled: boolean;
 }) {
   const t = useT();
   const active = state?.tabs.find((tab) => tab.active);
@@ -47,7 +48,6 @@ export function AddressRow({ state, inputRef, go, history, disabled, children }:
           onChange={(event) => { setText(event.target.value); setProblem(""); }}
           onKeyDown={(event) => { if (event.key === "Escape") { event.preventDefault(); setProblem(""); event.currentTarget.blur(); } }} />
       </form>
-      {children}
     </div>
     {problem && <p role="alert" className="bb-problem">{problem}</p>}
   </>;

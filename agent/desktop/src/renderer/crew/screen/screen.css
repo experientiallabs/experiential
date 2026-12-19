@@ -84,3 +84,5 @@
 .screen-kv strong { font-weight: 500; text-align: right; }
 .screen-request { width: 100%; height: 28px; margin-top: 8px; box-sizing: border-box; border: 1px solid var(--color-line-strong); border-radius: 6px; background: var(--color-surface); padding: 0 8px; font: inherit; font-size: 13px; color: var(--color-ink); }
 .screen-request:focus { border-color: var(--color-line-focus); outline: none; }
+.screen-tab { display: flex; flex-direction: column; gap: 20px; }
+.screen-tab > section > h3 { margin-bottom: 6px; }

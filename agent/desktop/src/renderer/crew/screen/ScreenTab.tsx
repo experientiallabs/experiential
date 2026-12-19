@@ -64,7 +64,7 @@ export function ScreenTab({ bot, report }: { bot: CrewBot; report: (problem: str
     : place === "mac" ? <StatusDot status="on">{t("browser.screen.tab.ready")}</StatusDot> : null;
   const shellOn = extensionOf<ComputerExtension>(bot, COMPUTER)?.shell !== false;
   const where = t("browser.screen.tab.where", { name: bot.name });
-  return <>
+  return <div className="screen-tab">
     <section aria-label={where} className="screen-works">
       <div className="screen-works-row">
         <span className="screen-works-label" aria-hidden="true">{t("computer.tab.worksOn")}</span>
@@ -103,5 +103,5 @@ export function ScreenTab({ bot, report }: { bot: CrewBot; report: (problem: str
         <time className="text-muted">{clock(entry.at)}</time>
       </li>)}</ol>
     </section>}
-  </>;
+  </div>;
 }

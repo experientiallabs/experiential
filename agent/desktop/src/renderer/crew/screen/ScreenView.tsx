@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { Crosshair, Eye, EyeOff, Hand, Maximize2 } from "lucide-react";
+import { Crosshair, Eye, EyeOff, Hand } from "lucide-react";
 import { Button, IconButton, Select } from "../../ui/index.js";
 import type { ComputerOverview, FrameRecord, PreviewFrame } from "../../../main/crew/computer/api.js";
 import { useT } from "../locales/use-locale.js";
@@ -83,7 +83,6 @@ export function ScreenView({ overview, conversationId, frames, botName, botId, c
         : <Button size="sm" icon={<Hand size={13} />} onClick={() => void computerApi.take()}>{t("browser.takeControl")}</Button>}
       <span className="flex-1" />
       <IconButton label={t("browser.screen.view.point")} icon={<Crosshair size={14} />} disabled={!screenOk || !canPoint} onClick={() => screenOverlay.open({ kind: "point", conversationId, chat, name: botName, displayId: display?.id ?? null })} />
-      <IconButton label={t("browser.screen.screen.watchFull")} icon={<Maximize2 size={14} />} disabled={!screenOk} onClick={() => screenOverlay.open({ kind: "watch", displayId: display?.id ?? null })} />
     </div>
   </section>;
 }

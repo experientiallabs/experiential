@@ -230,13 +230,13 @@ export function LiveView({ bot, target, state, mode, native, report }: { bot: Cr
       </div>;
 
   return <section className="bb-live" data-mode={mode} aria-label={t("browser.live.label")}>
-    <TabStrip tabs={current?.tabs ?? []} disabled={!running} select={(id) => command(() => browserApi.selectTab(bot.id, id))} close={(id) => command(() => browserApi.closeTab(bot.id, id))} add={() => command(() => browserApi.newTab(bot.id))} />
-    <AddressRow state={current} inputRef={address} disabled={!running} history={(action) => command(() => browserApi.history(bot.id, action))}
-      go={async (text) => outcome(await browserApi.address(bot.id, text))}>
+    <TabStrip tabs={current?.tabs ?? []} disabled={!running} select={(id) => command(() => browserApi.selectTab(bot.id, id))} close={(id) => command(() => browserApi.closeTab(bot.id, id))} add={() => command(() => browserApi.newTab(bot.id))}>
       {mode === "panel" ? <IconButton label={t("browser.live.maximizeShort")} icon={<Maximize2 size={14} />} onClick={actions.maximize.toggle} />
         : <IconButton label={t("browser.live.restore")} icon={<Minimize2 size={14} />} onClick={() => browserOverlay.close()} />}
       <MoreMenu botId={bot.id} state={current} holds={holds} actions={actions} />
-    </AddressRow>
+    </TabStrip>
+    <AddressRow state={current} inputRef={address} disabled={!running} history={(action) => command(() => browserApi.history(bot.id, action))}
+      go={async (text) => outcome(await browserApi.address(bot.id, text))} />
     {refused && <p className="bb-note" role="status">{t("browser.live.framing")}</p>}
     <div ref={stage} className="bb-stage" data-holds={holds || undefined} data-bot={current?.control.state === "bot" || undefined}>
       {surface}
