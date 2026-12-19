@@ -136,7 +136,7 @@ export function MeetingsPage({ view }: { view: CrewView }) {
     if (!page.open) return;
     backButton.current?.focus();
     const escape = (event: KeyboardEvent) => {
-      if (event.key !== "Escape" || event.defaultPrevented || document.querySelector(".crew-menu, [data-ui-menu], dialog[open]")) return;
+      if (event.key !== "Escape" || event.defaultPrevented || document.querySelector("[data-ui-menu], dialog[open]")) return;
       event.preventDefault();
       meetingsPage.close();
     };

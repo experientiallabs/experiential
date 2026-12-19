@@ -65,7 +65,7 @@ function ShareLook({ look, others, view }: { look: ShapeAvatarValue; others: Cre
   return <div className="crew-look-confirm" role="group" aria-label={t("shellui.look.shareConfirmLabel")}>
     <p>{t("shellui.look.shareConfirm", { count })}</p>
     <button type="button" className="button" disabled={busy} onClick={() => { setConfirming(false); setProblem(""); }}>{t("common.cancel")}</button>
-    <button type="button" className="button crew-settings-primary" disabled={busy} autoFocus onClick={() => void apply()}>{busy ? t("shellui.look.applying") : t("shellui.look.apply")}</button>
+    <button type="button" className="button primary" disabled={busy} autoFocus onClick={() => void apply()}>{busy ? t("shellui.look.applying") : t("shellui.look.apply")}</button>
     {problem && <p role="alert" className="crew-settings-error">{problem}</p>}
   </div>;
 }

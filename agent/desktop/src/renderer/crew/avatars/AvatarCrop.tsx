@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type KeyboardEvent, type PointerEvent as ReactPointerEvent } from "react";
-import { X } from "lucide-react";
+import { Button, Dialog } from "../../ui/index.js";
 import type { CrewAvatarShape } from "../../../shared.js";
 import { t, useT } from "../locales/use-locale.js";
 
@@ -34,7 +34,7 @@ export function AvatarCrop({ file, close, save }: {
   file: File; close: () => void; save: (png: Uint8Array, shape: CrewAvatarShape, dataUrl: string) => Promise<void> | void;
 }) {
   const t = useT();
-  const dialog = useRef<HTMLDialogElement>(null);
+  const frame = useRef<HTMLDivElement>(null);
   const [url] = useState(() => URL.createObjectURL(file));
   const [image, setImage] = useState<HTMLImageElement | null>(null);
   const [zoom, setZoom] = useState(1);
@@ -44,7 +44,7 @@ export function AvatarCrop({ file, close, save }: {
   const [problem, setProblem] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
   const drag = useRef<{ x: number; y: number; from: { x: number; y: number } } | null>(null);
-  useEffect(() => { dialog.current?.showModal(); return () => URL.revokeObjectURL(url); }, [url]);
+  useEffect(() => () => URL.revokeObjectURL(url), [url]);
   useEffect(() => {
     const picture = new Image();
     picture.onload = () => {
@@ -89,20 +89,17 @@ export function AvatarCrop({ file, close, save }: {
       await save(new Uint8Array(await blob.arrayBuffer()), shape, inlinePicture(canvas));
     } catch (error) { setProblem((error as Error).message); setSaving(false); }
   }
-  return <dialog ref={dialog} className="crew-dialog" aria-label={t("shellui.crop.title")} onClose={close}>
-    <form method="dialog" onSubmit={(event) => { event.preventDefault(); void done(); }}>
-      <header><h2>{t("shellui.crop.title")}</h2><button type="button" className="icon-button ms-auto" aria-label={t("crew.editor.close")} onClick={close}><X size={16} /></button></header>
-      <div className="crew-fields items-center">
-        <div className="crew-crop" style={{ width: VIEW, height: VIEW }} role="img" tabIndex={0} aria-label={t("shellui.crop.framing")}
-          aria-describedby="crew-crop-hint" onKeyDown={key}
-          onWheel={(event) => zoomTo(zoom * (event.deltaY < 0 ? 1.08 : 1 / 1.08))} onPointerDown={pointerDown} onPointerMove={pointerMove} onPointerUp={() => { drag.current = null; }}>
-          {image && <img src={url} alt={t("shellui.crop.alt")} draggable={false} style={{ width, height, transform: `translate(${position.x}px, ${position.y}px)` }} />}
-        </div>
-        <p id="crew-crop-hint" className="text-[11px] text-muted">{t("shellui.crop.hint")}</p>
-        <label className="crew-field w-full">{t("shellui.crop.zoom")}<input type="range" min={1} max={4} step={0.01} value={zoom} aria-label={t("shellui.crop.zoom")} onChange={(event) => zoomTo(Number(event.target.value))} /></label>
-        {problem && <p role="alert" className="text-xs text-danger">{problem}</p>}
+  return <Dialog title={t("shellui.crop.title")} onClose={close} initialFocus={frame} onSubmit={(event) => { event.preventDefault(); void done(); }}
+    footer={<><Button onClick={close}>{t("common.cancel")}</Button><Button type="submit" variant="primary" disabled={!image || saving}>{saving ? t("shellui.settings.saving") : t("shellui.crop.use")}</Button></>}>
+    <div className="flex flex-col items-center gap-3">
+      <div ref={frame} className="crew-crop" style={{ width: VIEW, height: VIEW }} role="img" tabIndex={0} aria-label={t("shellui.crop.framing")}
+        aria-describedby="crew-crop-hint" onKeyDown={key}
+        onWheel={(event) => zoomTo(zoom * (event.deltaY < 0 ? 1.08 : 1 / 1.08))} onPointerDown={pointerDown} onPointerMove={pointerMove} onPointerUp={() => { drag.current = null; }}>
+        {image && <img src={url} alt={t("shellui.crop.alt")} draggable={false} style={{ width, height, transform: `translate(${position.x}px, ${position.y}px)` }} />}
       </div>
-      <footer><button type="button" className="button" onClick={close}>{t("common.cancel")}</button><button type="submit" className="button primary" disabled={!image || saving}>{saving ? t("shellui.settings.saving") : t("shellui.crop.use")}</button></footer>
-    </form>
-  </dialog>;
+      <p id="crew-crop-hint" className="text-meta text-muted">{t("shellui.crop.hint")}</p>
+      <label className="crew-field w-full">{t("shellui.crop.zoom")}<input type="range" min={1} max={4} step={0.01} value={zoom} aria-label={t("shellui.crop.zoom")} onChange={(event) => zoomTo(Number(event.target.value))} /></label>
+      {problem && <p role="alert" className="text-xs text-danger">{problem}</p>}
+    </div>
+  </Dialog>;
 }

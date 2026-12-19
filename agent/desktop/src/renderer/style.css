@@ -145,7 +145,7 @@ summary::-webkit-details-marker { display: none; }
 .project-thread { display: flex; align-items: center; justify-content: space-between; gap: 6px; padding: 8px 10px; border-radius: inherit; text-align: start; color: var(--color-ink-soft); font-size: 12px; }
 .thread-row { display: flex; align-items: center; min-width: 0; border-radius: 6px; }
 .thread-row:where(:hover, :focus-within, :has(> .thread-action-popover:popover-open)) { background: var(--color-hover); }
-.thread-row.current { background: var(--color-accent-soft); }
+.thread-row.current { background: var(--color-selected); font-weight: 500; }
 .project-thread[aria-current] { color: var(--color-ink); font-weight: 650; }
 .sidebar-group-list button:focus-visible { outline-color: var(--color-ink-soft); outline-offset: -2px; }
 .thread-row.dragging { opacity: .55; }

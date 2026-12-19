@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useId, useRef, useState } from "react";
-import { Button, Select } from "../../ui/index.js";
+import { Button, Dialog, Select } from "../../ui/index.js";
 import { crewReplyStyles, MAX_SOUL_BYTES, type CrewBotChange, type CrewReplyStyle, type CrewSoul } from "../../../shared.js";
 import { isMac } from "../shell.js";
 import { useCrewView } from "../view.js";
@@ -19,32 +19,25 @@ function ByteCounter({ id, text }: { id?: string; text: string }) {
   </span>;
 }
 
-/** A large editor for the instructions. Cmd/Ctrl+Enter keeps the text, Escape cancels. */
+/** A large editor for the instructions. Cmd/Ctrl+Enter keeps the text; Escape and Cancel drop the edit. */
 function InstructionsDialog({ name, value, save, close }: { name: string; value: string; save(text: string): void; close(): void }) {
   const t = useT();
-  const dialog = useRef<HTMLDialogElement>(null);
   const counter = useId();
+  const field = useRef<HTMLTextAreaElement>(null);
   const [text, setText] = useState(value);
-  useEffect(() => { dialog.current?.showModal(); }, []);
-  return <dialog ref={dialog} className="crew-dialog crew-instructions-dialog" aria-label={t("shellui.soul.dialogTitle", { name })} onClose={close}
-    onKeyDown={(event) => {
-      if (event.key === "Escape") event.stopPropagation();
-      if (event.key === "Enter" && (event.metaKey || event.ctrlKey)) { event.preventDefault(); save(text); dialog.current?.close(); }
-    }}>
-    <form method="dialog" onSubmit={(event) => { event.preventDefault(); save(text); dialog.current?.close(); }}>
-      <header><h2>{t("shellui.soul.dialogTitle", { name })}</h2></header>
-      <div className="crew-fields">
-        <textarea aria-label={t("shellui.settings.row.standingInstructions")} className="crew-soul-text" autoFocus value={text} placeholder={t("shellui.soul.placeholder")}
-          aria-invalid={overSoulLimit(text) || undefined} aria-describedby={counter} onChange={(event) => setText(event.target.value)} />
-      </div>
-      <footer>
-        <ByteCounter id={counter} text={text} />
-        <span className="me-auto text-xs text-muted">{t(isMac ? "shellui.soul.saveKeyMac" : "shellui.soul.saveKey")}</span>
-        <button type="button" className="button" onClick={() => dialog.current?.close()}>{t("common.cancel")}</button>
-        <button type="submit" className="button crew-settings-primary">{t("shellui.common.done")}</button>
-      </footer>
-    </form>
-  </dialog>;
+  const done = () => { save(text); close(); };
+  return <Dialog title={t("shellui.soul.dialogTitle", { name })} width="wide" className="crew-instructions-dialog" onClose={close} dirty={text !== value} initialFocus={field}
+    onSubmit={(event) => { event.preventDefault(); done(); }}
+    footer={<>
+      <ByteCounter id={counter} text={text} />
+      <span className="me-auto text-xs text-muted">{t(isMac ? "shellui.soul.saveKeyMac" : "shellui.soul.saveKey")}</span>
+      <Button onClick={close}>{t("common.cancel")}</Button>
+      <Button type="submit" variant="primary">{t("shellui.common.done")}</Button>
+    </>}>
+    <textarea ref={field} aria-label={t("shellui.settings.row.standingInstructions")} className="crew-soul-text" value={text} placeholder={t("shellui.soul.placeholder")}
+      aria-invalid={overSoulLimit(text) || undefined} aria-describedby={counter} onChange={(event) => setText(event.target.value)}
+      onKeyDown={(event) => { if (event.key === "Enter" && (event.metaKey || event.ctrlKey)) { event.preventDefault(); done(); } }} />
+  </Dialog>;
 }
 
 /** SOUL.md's state for a bot: read when the section opens, after each save, and when the window regains focus. */

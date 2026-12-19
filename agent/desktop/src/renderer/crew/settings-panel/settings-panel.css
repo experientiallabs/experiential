@@ -42,8 +42,6 @@
 .crew-settings-error { font-size: 12px; color: var(--color-danger); }
 .crew-settings-note { font-size: 12px; color: var(--color-muted); padding: 0 0 4px; }
 .crew-settings-small { padding: 4px 10px; }
-.crew-settings-primary { background: var(--color-accent); color: var(--color-on-accent); border-color: var(--color-accent); }
-.crew-settings-primary:hover { background: var(--color-accent); filter: brightness(.94); }
 
 .crew-settings-segmented { display: flex; gap: 2px; border: 1px solid var(--color-line); border-radius: 6px; padding: 2px; background: var(--color-surface-subtle); }
 .crew-settings-segmented button { border: 1px solid transparent; border-radius: 6px; padding: 3px 8px; font-size: 12px; color: var(--color-muted); }
@@ -72,7 +70,6 @@
 .crew-settings-action:hover { background: var(--color-hover); }
 .crew-settings-action[data-danger] { color: var(--color-danger); }
 
-.crew-instructions-dialog { width: min(760px, calc(100% - 48px)); }
 .crew-instructions-dialog textarea { width: 100%; min-height: min(56vh, 520px); resize: vertical; border: 1px solid var(--color-line-strong); border-radius: 6px; background: var(--color-surface); padding: 10px 12px; font: inherit; font-size: 13px; line-height: 1.55; color: var(--color-ink); }
 
 /* Avatar picker */
@@ -99,7 +96,7 @@
 .crew-soul-meta { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 4px 12px; width: 100%; font-size: 12px; color: var(--color-muted); }
 .crew-soul-counter { flex: none; font-size: 12px; font-variant-numeric: tabular-nums; color: var(--color-muted); }
 .crew-soul-counter[data-over] { color: var(--color-danger); }
-.crew-instructions-dialog footer .crew-soul-counter { margin-inline-end: 12px; }
+.crew-instructions-dialog .crew-soul-counter { margin-inline-end: 12px; }
 /* A conflict is neutral, one hairline box: the file text is plain mono inside it, the two choices side by side. */
 .crew-soul-conflict { display: flex; flex-direction: column; gap: 8px; border: 1px solid var(--color-line); border-radius: 10px; padding: 12px; font-size: 13px; }
 .crew-soul-conflict pre { max-height: 160px; overflow: auto; font: 12px/1.5 var(--font-mono); color: var(--color-ink-soft); white-space: pre-wrap; overflow-wrap: anywhere; }
