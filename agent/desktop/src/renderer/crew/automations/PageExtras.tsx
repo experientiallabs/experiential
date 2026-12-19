@@ -68,8 +68,13 @@ export function HealthDialog({ close, open }: { close: () => void; open: (id: st
 }
 
 const MODES: readonly ReclaimMode[] = ["off", "report", "auto"];
-/** Idle bots' rebuildable folders: the setting, the last report, Check now and Free now. */
-export function StorageSection({ snapshot, view, readOnly }: { snapshot: AutomationsSnapshot; view: CrewView; readOnly: boolean }) {
+/** Idle bots' rebuildable folders, from the page menu: the setting, the last report, Check now and Free now. */
+export function StorageDialog({ close, ...props }: { close: () => void; snapshot: AutomationsSnapshot; view: CrewView; readOnly: boolean }) {
+  const t = useT();
+  return <Dialog title={t("automations.extras.storage")} onClose={close} className="w-[min(560px,calc(100vw-48px))]!"><StorageSection {...props} /></Dialog>;
+}
+
+function StorageSection({ snapshot, view, readOnly }: { snapshot: AutomationsSnapshot; view: CrewView; readOnly: boolean }) {
   const t = useT();
   const [busy, setBusy] = useState<"check" | "free" | null>(null);
   const [days, setDays] = useState(snapshot.settings.reclaimIdleDays);
@@ -78,8 +83,7 @@ export function StorageSection({ snapshot, view, readOnly }: { snapshot: Automat
   const total = report?.items.reduce((sum, item) => sum + item.bytes, 0) ?? 0;
   const run = (kind: "check" | "free") => { setBusy(kind); void act(() => api.reclaimNow(kind === "free")).catch((error) => view.report(problemText(error))).finally(() => setBusy(null)); };
   const save = (change: Parameters<typeof api.setSettings>[0]) => void act(() => api.setSettings(change)).catch((error) => view.report(problemText(error)));
-  return <section aria-label={t("automations.extras.storage")} className="mt-8 flex flex-col gap-1 border-t border-line px-3 pt-4 text-xs">
-    <h3 className="mb-1 font-semibold text-muted">{t("automations.extras.storage")}</h3>
+  return <section aria-label={t("automations.extras.storage")} className="flex flex-col gap-1 text-xs">
     <div className="flex min-h-9 items-center justify-between gap-3 text-[13px]">
       <span className="min-w-0">{t("automations.extras.freeSpace")}</span>
       <Segmented label={t("automations.extras.freeSpace")} value={snapshot.settings.reclaim} options={MODES.map((value) => ({ value, label: t(`automations.extras.mode.${value}`) }))} onChange={(reclaim) => !readOnly && save({ reclaim })} />

@@ -104,6 +104,11 @@ const closed: PageState = { open: false, view: "list", filter: null, query: "", 
 export const page = observable<PageState>(closed);
 export function usePage(): PageState { return useSyncExternalStore(page.subscribe, page.get, page.get); }
 export function openPage(change: Partial<PageState> = {}) { page.set((current) => ({ ...current, open: true, ...change })); }
+/**
+ * Opens the Automations page on its list, optionally filtered to one bot or channel. The entry point
+ * for any surface that offers Automations (a Workspace menu, the command palette, a chat menu).
+ */
+export function openAutomations(chat?: CrewChat | null) { openPage({ filter: chat ?? null, panel: null, editing: null, view: "list" }); }
 export function closePage() { page.set((current) => ({ ...current, open: false, panel: null, editing: null })); }
 export function setPage(change: Partial<PageState>) { page.set((current) => ({ ...current, ...change })); }
 /** A hand toggle takes an automation out of what "Resume all" turns back on. */

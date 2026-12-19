@@ -81,8 +81,10 @@ export function useRun(token: string | null): RunRecord | null {
 /** The saved-workflows page: closed, or open (optionally with one workflow's run form). */
 export const page = observable<{ open: boolean; run?: string }>({ open: false });
 export const usePage = () => use(page);
+/** Opens the Saved workflows page (optionally with one workflow's run form open); `openSavedWorkflows` for callers outside the feature. */
 export const openPage = (run?: string) => page.set({ open: true, ...(run ? { run } : {}) });
 export const closePage = () => page.set({ open: false });
+export const openSavedWorkflows = (): void => openPage();
 
 /** Notes waiting for the app's one toast; `useToastBridge` (mounted once) hands them on. `undo` is a host undo token. */
 const toasts = observable<{ text: string; undo?: string }[]>([]);

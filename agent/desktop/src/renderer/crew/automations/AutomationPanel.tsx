@@ -67,8 +67,8 @@ function WebhookCard({ entry, snapshot, report }: { entry: Entry; snapshot: Auto
       <LinkButton tone="danger" onClick={() => run(async () => { const secret = await act(() => api.rotateSecret(entry.id)); setConfirm(false); await copy("secret", secret); setNote(t("automations.panel.replaced")); })}>{t("automations.panel.replace")}</LinkButton>
       <LinkButton onClick={() => setConfirm(false)}>{t("common.cancel")}</LinkButton></p>}
     {note && <p role="status" className="text-xs text-muted">{note}</p>}
-    <p className="text-xs text-muted">{t("automations.panel.keepOpen")}{hook.eventTypes.length > 0 && ` ${t("automations.panel.onlyAccepts", { types: hook.eventTypes.join(", ") })}`}
-      {hook.payloadFilter && ` ${t("automations.panel.onlyWhen", { path: hook.payloadFilter.path, value: hook.payloadFilter.equals })}`}</p>
+    {(hook.eventTypes.length > 0 || hook.payloadFilter) && <p className="text-xs text-muted">{[hook.eventTypes.length > 0 ? t("automations.panel.onlyAccepts", { types: hook.eventTypes.join(", ") }) : "",
+      hook.payloadFilter ? t("automations.panel.onlyWhen", { path: hook.payloadFilter.path, value: hook.payloadFilter.equals }) : ""].filter(Boolean).join(" ")}</p>}
     {hook.lastBody && <div className="text-xs"><p className="mb-1 text-muted">{t("automations.panel.lastReceived", { time: hook.lastReceivedAt ? formatInstant(hook.lastReceivedAt, snapshot.timeZone, snapshot.now) : "" })}</p>
       <pre className="max-h-32 overflow-auto whitespace-pre-wrap break-all rounded-[6px] bg-surface-subtle p-2 font-mono text-[11px]">{hook.lastBody}</pre></div>}
     <section aria-label={t("automations.panel.recentCalls")} className="mt-2 flex flex-col">

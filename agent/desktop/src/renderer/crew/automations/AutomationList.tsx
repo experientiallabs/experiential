@@ -46,7 +46,7 @@ export function AutomationList({ entries, snapshot, view, grouped, panel, readOn
 }) {
   const t = useT();
   if (!snapshot.automations.length) return <div className="pt-[14vh]"><EmptyState layout="page" icon={<Zap size={20} />}
-    action={<LinkButton tone="accent" onClick={() => setPage({ editing: { kind: "new", text: t("automations.list.emptyText") } })}>{t("automations.list.emptyTry")}</LinkButton>}>{t("automations.list.emptyTitle")}</EmptyState></div>;
+    action={<Button size="sm" variant="primary" onClick={() => setPage({ editing: { kind: "new" } })}>{t("automations.newAutomation")}</Button>}>{t("automations.list.emptyTitle")}</EmptyState></div>;
   if (!entries.length) return <EmptyState>{t(filtered ? "automations.list.noMatch" : "automations.list.nothingYet")}</EmptyState>;
   const row = (entry: Entry) => <AutomationRow key={entry.id} entry={entry} snapshot={snapshot} view={view} selected={panel === entry.id} readOnly={readOnly} hint={hint} />;
   const active = entries.filter((entry) => entry.enabled || entry.needs);

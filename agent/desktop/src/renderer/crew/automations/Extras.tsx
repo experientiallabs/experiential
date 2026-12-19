@@ -49,7 +49,7 @@ export function Attachments({ entry, disabled }: { entry: Pick<Entry, "id" | "at
       <Paperclip size={12} className="shrink-0 text-muted" aria-hidden="true" /><span className="min-w-0 flex-1 truncate" title={file.name}>{file.name}</span>
       <span className="text-muted">{bytesText(file.bytes)}</span>
       <IconButton size={24} disabled={disabled} label={t("automations.script.removeFile", { name: file.name })} icon={<X size={12} />} onClick={() => run(() => api.removeAttachment(entry.id, file.name))} />
-    </div>) : <p className="text-muted">{t("automations.script.attachmentsEmpty")}</p>}
+    </div>) : null}
     {problem && <p role="alert" className="text-danger">{problem}</p>}
   </section>;
 }
