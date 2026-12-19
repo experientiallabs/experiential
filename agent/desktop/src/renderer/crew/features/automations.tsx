@@ -12,11 +12,11 @@ import { AutomationNote, RunPrompt } from "../automations/TaskBubble.js";
 import { Overlay, ProfileTab } from "../automations/Surfaces.js";
 import { act, api, openAutomations, openPage, runCards, useAutomations, usePage } from "../automations/store.js";
 import { t } from "../locales/use-locale.js";
-import { chatMenuItems } from "../slots/chat-menu.js";
 import { composerGoals } from "../slots/composer.js";
 import { headerActions } from "../slots/header.js";
 import { eventRenderer, messageRenderers, toolRenderer } from "../slots/messages.js";
 import { promptRenderers } from "../slots/prompts.js";
+import { chatMenuItems } from "../slots/chat-menu.js";
 import { overlays } from "../slots/overlays.js";
 import { profileTabs } from "../slots/profile-tabs.js";
 import { newItems, workspaceEntries } from "../slots/workspace.js";
@@ -27,8 +27,6 @@ workspaceEntries.register({ id: "automations", order: 25, label: () => t("automa
   useCount: () => useAutomations().snapshot?.automations.filter((entry) => entry.needs).length ?? 0, useOpen: () => usePage().open });
 newItems.register({ id: "automation", order: 40, label: () => t("automations.newAutomation"), run: () => openPage({ filter: null, panel: null, editing: { kind: "new" }, view: "list" }) });
 overlays.register({ id: "automations", render: (view) => <Overlay key="automations" view={view} /> });
-chatMenuItems.register({ id: "automations", get label() { return t("voice.features.automations"); }, appliesTo: ["bot", "channel"],
-  run: (record) => openPage({ filter: { kind: "leadId" in record ? "channel" : "bot", id: record.id }, panel: null, view: "list" }) });
 profileTabs.register({ id: "automations", order: 20, get label() { return t("voice.features.automations"); }, appliesTo: ["bot", "channel"], place: "work",
   openWork: ({ chat }) => openPage({ filter: { kind: chat.kind, id: chat.id }, panel: null, view: "list" }), render: ({ chat, view }) => <ProfileTab chat={chat} view={view} /> });
 // Whether routine run strips show in transcripts: a chat menu item, so the header carries no automation count.
