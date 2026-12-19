@@ -103,7 +103,8 @@ export function InboxReading({ item, index, total, back, go, settled }: {
     ]} />}
     <div className="crew-inbox-readbody">
       <InboxCaption item={item} />
-      <h3 ref={heading} tabIndex={-1} className="crew-inbox-readhead">{words.headline}</h3>
+      {/* An approval's card carries the same title, so the heading is for screen readers and focus only (round 3 P-R12). */}
+      <h3 ref={heading} tabIndex={-1} className={item.kind === "approval" ? "sr-only" : "crew-inbox-readhead"}>{words.headline}</h3>
       {words.text && words.text !== words.headline && item.kind !== "approval" && <p className="crew-inbox-text">{words.text}</p>}
       {words.details && <details className="crew-inbox-details"><summary>{t("chatui.handoff.details")}</summary><pre className="crew-inbox-args">{words.details}</pre></details>}
       {item.kind === "asked" && !item.done && <QuestionAnswer key={item.id} item={item} settled={settled} />}
