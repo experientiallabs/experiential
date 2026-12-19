@@ -1,9 +1,9 @@
-import { FileSearch } from "lucide-react";
+import { FileSearch, FolderOpen } from "lucide-react";
 import type { ReportReviewApi, ReportReviewResult } from "../../../../main/crew-features/report-review-types.js";
 import { requestChat } from "../../chat/commands-bus.js";
 import { t } from "../../locales/use-locale.js";
 import { composerMenuItems } from "../../slots/composer.js";
-import { openSidePane, sidePanes } from "../../slots/side-panes.js";
+import { openSidePane, sidePaneOf, sidePanes } from "../../slots/side-panes.js";
 import { crewFeature } from "../../view.js";
 import { ReportReviewBody } from "./ReportReviewBody.js";
 
@@ -17,13 +17,19 @@ type Reviewed = Exclude<ReportReviewResult, { kind: "cancelled" }>;
 
 async function review(conversationId: string): Promise<void> {
   const result = await api.review();
-  if (result.kind === "cancelled") { requestChat({ type: "toast", text: t("reportReview.cancelled") }); return; }
+  if (result.kind === "cancelled") {
+    // Say whether the pane still shows an earlier file's result, so it is not mistaken for this one.
+    const kept = sidePaneOf(conversationId)?.id === PANE;
+    requestChat({ type: "toast", text: t(kept ? "reportReview.cancelledKept" : "reportReview.cancelled") });
+    return;
+  }
   openSidePane(conversationId, PANE, result);
 }
 
 function start(conversationId: string | null): void {
   if (!conversationId) { requestChat({ type: "toast", text: t("reportReview.openChat") }); return; }
-  void review(conversationId).catch((error: unknown) => requestChat({ type: "toast", text: error instanceof Error ? error.message : String(error) }));
+  // A failure's own text can quote a path or report contents: the window shows a fixed line, the main process logs the rest.
+  void review(conversationId).catch(() => requestChat({ type: "toast", text: t("reportReview.failed") }));
 }
 
 composerMenuItems.register({
@@ -37,6 +43,7 @@ composerMenuItems.register({
 sidePanes.register({
   id: PANE,
   title: () => t("reportReview.title"),
-  actions: ({ conversationId }) => <button type="button" className="button" onClick={() => start(conversationId)}>{t("reportReview.again")}</button>,
+  // An icon like the other panes' actions, so the title keeps its room at the narrowest width.
+  actions: ({ conversationId }) => <button type="button" className="icon-button" aria-label={t("reportReview.again")} title={t("reportReview.again")} onClick={() => start(conversationId)}><FolderOpen size={15} /></button>,
   render: ({ payload }) => <ReportReviewBody result={payload as Reviewed} />,
 });

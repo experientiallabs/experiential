@@ -80,3 +80,15 @@ it("tells invalid, incomplete, uncertain and scoped zero results apart", async (
   picked = [file];
   expect(await review()).toMatchObject({ kind: "uncertain", uncertain: 1 });
 });
+
+it("keeps a failure's own text out of the window and logs it scrubbed", async () => {
+  const { reviewPickedReports } = await import("./report-review.js");
+  const marker = `MARKER-7f3a ghp_${"a".repeat(36)}`;
+  const lines: string[] = [];
+  const ctx = { app: testServices({ pickFiles: async () => { throw new Error(`dialog failed: ${marker}`); } }) };
+  const failure = await reviewPickedReports(ctx, (line) => lines.push(line)).catch((error: Error) => error);
+  expect(failure).toBeInstanceOf(Error);
+  expect((failure as Error).message).toBe("The reports could not be reviewed.");
+  expect(lines).toEqual([expect.stringContaining("MARKER-7f3a")]);
+  expect(lines[0]).not.toContain("ghp_");
+});

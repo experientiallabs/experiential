@@ -15,8 +15,9 @@ it("never claims safety on zero findings: it names the scope and what was not ch
   expect(shown).toContain("No confirmed new findings in this scope");
   expect(shown).toContain("Checks: policy");
   expect(shown).toContain("3 changed lines in 2 files");
-  expect(shown).toContain("Base aaaaaaaaaaaa, head bbbbbbbbbbbb");
-  expect(shown).toContain("High-confidence findings only");
+  expect(shown).toContain("Base aaaaaaaaaaaa, head bbbbbbbbbbbb, as the reports state (not verified)");
+  expect(shown).toContain("Only high-confidence findings on changed lines in the head report are shown. Matching uses all baseline confidence levels.");
+  expect(shown).not.toMatch(/lower-confidence findings were not|Medium- and low-confidence/);
   expect(shown).toContain("Not checked");
   expect(shown).toContain("Lines outside the changes");
   expect(shown).not.toMatch(VERDICT);
@@ -49,10 +50,20 @@ it("lists new findings and ambiguous groups as text, with report markup left ine
     { check: "policy", rule: "?img src=x onerror=alert(1)?", path: "src/a.ts", line: null, group: 1, count: 2 },
   ] });
   const shown = text(html);
-  expect(shown).toContain("3 new findings on changed lines");
+  // Mixed: the confirmed part and the additional uncertain part are named apart.
+  expect(shown).toContain("3 confirmed new findings on changed lines");
   expect(shown).toContain("src/config.ts:10");
   expect(shown).toContain("2 new, exact line unknown");
   expect(shown).toContain("1 more in the original reports");
-  expect(shown).toContain("Up to 1 finding may be new");
+  expect(shown).toContain("Up to 1 additional finding may be new");
+  expect(shown).not.toContain("Up to 1 finding may be new");
   expect(html).not.toMatch(/<(a|img)\b|\shref="|\ssrc="/);
+});
+
+it("keeps the plain wording when nothing is uncertain, and has one polite status region", () => {
+  const html = render({ kind: "findings", count: 1, uncertain: 0, hidden: 0, scope, file: "r.json", shown: [
+    { check: "policy", rule: "config-label", path: "src/config.ts", line: 10, group: null, count: 1 }] });
+  expect(text(html)).toContain("1 new finding on changed lines");
+  expect(text(html)).not.toMatch(/confirmed|additional/);
+  expect(html.match(/aria-live="polite"/g)).toHaveLength(1);
 });
