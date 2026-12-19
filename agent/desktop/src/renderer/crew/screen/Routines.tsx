@@ -30,9 +30,9 @@ export function ScreenRoutines({ bot, place, pin }: { bot: CrewBot; place: Compu
       <button type="button" className="screen-routine-open" onClick={() => openPage({ panel: entry.id, filter: chat })}>
         <span className="block truncate font-medium">{entry.name}</span>
       </button>
-      <span className="shrink-0 text-[11px] text-muted" data-status={statusOf(entry)}>{t(STATUS_KEYS[statusOf(entry)])}</span>
+      <span className="shrink-0 text-meta text-muted" data-status={statusOf(entry)}>{t(STATUS_KEYS[statusOf(entry)])}</span>
     </li>)}</ul> : <p className="py-1 text-xs text-muted">{t("screen.routines.empty", { name: bot.name })}</p>}
-    <p className="py-1 text-[11px] text-muted">{t(`screen.routines.where.${where}`, { name: bot.name })}</p>
+    <p className="py-1 text-meta text-muted">{t(`screen.routines.where.${where}`, { name: bot.name })}</p>
     <div className="screen-actions">
       <button type="button" className="button sm" disabled={!snapshot || !!snapshot.problem} onClick={() => openPage({ filter: chat, editing: { kind: "new", chat } })}>{t("screen.routines.create")}</button>
       <button type="button" className="button sm" onClick={() => openProfileTab("automations")}>{t("screen.routines.open")}</button>

@@ -7,5 +7,5 @@
 .assignment-card-head { display: flex; align-items: center; gap: 8px; min-width: 0; font-size: 13px; }
 .assignment-card-head svg { flex: none; color: var(--color-muted); }
 .assignment-details summary { cursor: pointer; color: var(--color-muted); }
-.assignment-details pre { margin-top: 8px; max-height: 220px; overflow: auto; white-space: pre-wrap; font-family: var(--font-mono, ui-monospace, monospace); font-size: 11px; line-height: 1.6; color: var(--color-ink-soft); }
+.assignment-details pre { margin-top: 8px; max-height: 220px; overflow: auto; white-space: pre-wrap; font-family: var(--font-mono, ui-monospace, monospace); font-size: var(--text-meta); line-height: 1.6; color: var(--color-ink-soft); }
 .assignment-answered { width: fit-content; max-width: 80%; margin-inline-start: auto; font-size: 12px; color: var(--color-muted); text-align: end; }

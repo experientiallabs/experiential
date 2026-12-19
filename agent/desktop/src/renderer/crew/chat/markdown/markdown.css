@@ -5,7 +5,7 @@
 .md-root :is(.md-p, .md-list, .md-quote, .md-h, .md-card, .md-table-scroll):first-child { margin-top: 0; }
 .md-root :is(.md-p, .md-list, .md-quote, .md-card, .md-table-scroll):last-child { margin-bottom: 0; }
 .md-h { margin: 16px 0 4px; font-weight: 600; line-height: 1.35; }
-.md-h1 { font-size: 17px; } .md-h2 { font-size: 16px; } .md-h3 { font-size: 15px; } .md-h4 { font-size: 14px; color: var(--color-ink-soft); }
+.md-h1 { font-size: var(--text-title); } .md-h2 { font-size: var(--text-heading); } .md-h3 { font-size: 15px; } .md-h4 { font-size: var(--text-ui); color: var(--color-ink-soft); }
 .md-list { margin: 8px 0; padding-inline-start: 20px; }
 .md-ul { list-style: disc; } .md-ol { list-style: decimal; }
 .md-list ::marker { color: var(--color-muted-2); }
@@ -47,7 +47,7 @@ button.md-code-inline.md-file { color: var(--color-accent); }
 
 .md-image { display: block; max-width: min(100%, 480px); max-height: 360px; border-radius: 10px; margin: 8px 0; }
 .md-image-gate { display: inline-flex; align-items: center; flex-wrap: wrap; gap: 8px; padding: 4px 8px; border: 1px solid var(--color-line); border-radius: 6px; font-size: 12px; color: var(--color-muted); }
-.md-image-host { font-family: var(--font-mono); font-size: 11px; }
+.md-image-host { font-family: var(--font-mono); font-size: var(--text-meta); }
 
 .md-math { unicode-bidi: isolate; }
 .md-math-display { margin: 8px 0; overflow-x: auto; text-align: center; }

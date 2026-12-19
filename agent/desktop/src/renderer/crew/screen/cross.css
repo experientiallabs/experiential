@@ -1,6 +1,6 @@
 /* Computer use across the app: chat starters, the header's screen button, page picks, hand-offs, map screens. */
 .chat-starters { margin: 24px auto 0; max-width: 560px; }
-.chat-starters h2 { margin: 0 0 8px; font-size: 11px; font-weight: 600; color: var(--color-muted); text-align: start; }
+.chat-starters h2 { margin: 0 0 8px; font-size: var(--text-meta); font-weight: 600; color: var(--color-muted); text-align: start; }
 .chat-starters-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
 .chat-starter { display: flex; flex-direction: column; gap: 2px; border: 1px solid var(--color-line); border-radius: 10px; background: var(--color-surface); padding: 10px 12px; text-align: start; color: var(--color-ink); cursor: pointer; }
 .chat-starter:hover { background: var(--color-hover); }
@@ -11,9 +11,9 @@
 .screen-routine-open:hover { background: var(--color-hover); }
 .screen-routine-open:focus-visible { outline: 2px solid var(--color-accent); outline-offset: 1px; }
 .map-screen { display: flex; flex-direction: column; gap: 4px; }
-.map-screen-picture { display: grid; place-items: center; aspect-ratio: 16 / 10; overflow: hidden; border-radius: 6px; background: var(--color-surface-subtle); font-size: 11px; color: var(--color-muted); }
+.map-screen-picture { display: grid; place-items: center; aspect-ratio: 16 / 10; overflow: hidden; border-radius: 6px; background: var(--color-surface-subtle); font-size: var(--text-meta); color: var(--color-muted); }
 .map-screen-picture img { width: 100%; height: 100%; object-fit: cover; }
-.map-screen-line { display: flex; align-items: center; gap: 6px; min-width: 0; font-size: 11px; }
+.map-screen-line { display: flex; align-items: center; gap: 6px; min-width: 0; font-size: var(--text-meta); }
 .map-screen-state { flex: none; font-weight: 600; color: var(--color-muted); }
 .map-screen-state[data-working] { color: var(--color-accent); }
 .screen-header-toggle { color: var(--color-muted); }

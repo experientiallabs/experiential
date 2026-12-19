@@ -97,8 +97,8 @@ function Computers() {
   if (!list?.length) return <p className="py-3 text-xs text-muted">{t("browser.screen.settings.noComputers")}</p>;
   return <ul className="screen-computers">{list.map((entry) => <li className="screen-computer" key={entry.botId}>
     {entry.frame && <Thumb conversationId={entry.frame.conversationId} id={entry.frame.id} />}
-    <span className="min-w-0 flex-1"><strong className="block truncate font-medium">{entry.name}</strong><span className="block text-[11px] text-muted">{t(`browser.screen.settings.place.${entry.place}`)}</span></span>
-    <span className="text-[11px] text-muted">{entry.working ? t("browser.screen.settings.working") : t("browser.screen.settings.idle")}</span>
+    <span className="min-w-0 flex-1"><strong className="block truncate font-medium">{entry.name}</strong><span className="block text-meta text-muted">{t(`browser.screen.settings.place.${entry.place}`)}</span></span>
+    <span className="text-meta text-muted">{entry.working ? t("browser.screen.settings.working") : t("browser.screen.settings.idle")}</span>
   </li>)}</ul>;
 }
 function Thumb({ conversationId, id }: { conversationId: string; id: string }) {

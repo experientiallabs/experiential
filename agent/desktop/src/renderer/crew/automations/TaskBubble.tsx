@@ -29,7 +29,7 @@ function PayloadDisclosure({ runId }: { runId: string }) {
   };
   return <>
     <LinkButton onClick={toggle}><span aria-expanded={open}>{open ? t("autoChat.hidePayload") : t("autoChat.viewPayload")}</span></LinkButton>
-    {open && <pre aria-label={t("autoChat.eventPayload")} className={`${quietBlock} order-last w-full max-h-[320px] overflow-auto font-mono text-[11px]`}>
+    {open && <pre aria-label={t("autoChat.eventPayload")} className={`${quietBlock} order-last w-full max-h-[320px] overflow-auto font-mono text-meta`}>
       {payload === undefined ? t("autoChat.loading") : payload ?? t("autoChat.noPayload")}</pre>}
   </>;
 }

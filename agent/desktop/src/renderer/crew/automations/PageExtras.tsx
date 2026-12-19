@@ -103,7 +103,7 @@ function StorageSection({ snapshot, view, readOnly }: { snapshot: AutomationsSna
         {report.items.length > 0 && report.freedBytes === 0 && <> · <LinkButton tone="accent" disabled={readOnly || busy !== null} onClick={() => run("free")}>{t(busy === "free" ? "automations.extras.freeing" : "automations.extras.freeNow")}</LinkButton></>}</p>
       {report.items.slice(0, 20).map((item) => <div key={`${item.chat.id}:${item.path}`} className="flex gap-2 px-1.5 py-0.5">
         <span className="w-28 shrink-0 truncate text-muted">{chatName(view.roster, item.chat)}</span>
-        <span className="min-w-0 flex-1 truncate font-mono text-[11px]" title={item.path}>{item.path}</span>
+        <span className="min-w-0 flex-1 truncate font-mono text-meta" title={item.path}>{item.path}</span>
         <span className="shrink-0 text-muted">{item.kind} · {bytesText(item.bytes)}</span>
       </div>)}
     </div>}

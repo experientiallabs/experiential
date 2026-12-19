@@ -46,7 +46,7 @@ function ActionProgress({ step, state, record, live }: { step: Step; state: RowS
   if (step.kind !== "computer" || step.actions.length < 2) return null;
   const total = step.actions.length;
   const done = state === "running" ? Math.min(live, total) : record?.progress?.done;
-  return done === undefined ? null : <span className="shrink-0 text-[11px] tabular-nums text-muted">{t("workflows.computer.progress", { done, total })}</span>;
+  return done === undefined ? null : <span className="shrink-0 text-meta tabular-nums text-muted">{t("workflows.computer.progress", { done, total })}</span>;
 }
 function StoppedLine({ stoppedAt }: { stoppedAt: { action: number; why: string } }) {
   const t = useT();
@@ -60,8 +60,8 @@ function Row({ step, state, record, indent, live = 0 }: { step: Step; state: Row
     <div className="flex items-center gap-2 text-[13px]">
       <StateIcon state={state} />
       <span className={`min-w-0 flex-1 truncate ${muted ? "text-muted" : ""} ${state === "running" ? "animate-pulse motion-reduce:animate-none" : ""}`}>{step.label}</span>
-      {state === "skipped" && <span className="text-[11px] text-muted">{t("automations.workflows.skipped")}</span>}
-      {state === "not-taken" && <span className="text-[11px] text-muted">{t("automations.workflows.notThisTime")}</span>}
+      {state === "skipped" && <span className="text-meta text-muted">{t("automations.workflows.skipped")}</span>}
+      {state === "not-taken" && <span className="text-meta text-muted">{t("automations.workflows.notThisTime")}</span>}
       {step.judgement && <JudgementTag />}
       {step.kind === "computer" && <ActionProgress step={step} state={state} record={record} live={live} />}
     </div>
@@ -85,11 +85,11 @@ function Steps({ workflow, run, running, live }: { workflow: Workflow; run: RunR
       return <li key={step.id} className="py-1">
         <div className="flex items-center gap-2 text-[13px]"><StateIcon state={state} /><span className="min-w-0 flex-1 truncate">{t("automations.workflows.decide", { question: step.question })}</span></div>
         <div className="ms-5 mt-1 flex flex-wrap gap-1">{[...step.cases.map((item) => item.name), ...(chosen && !step.cases.some((item) => item.name === chosen) ? [chosen] : [])].map((name) =>
-          <span key={name} className={`rounded-[6px] px-1.5 py-0.5 text-[11px] ${name === chosen ? "bg-accent-soft text-ink" : "text-muted"}`}>{name}</span>)}</div>
+          <span key={name} className={`rounded-[6px] px-1.5 py-0.5 text-meta ${name === chosen ? "bg-accent-soft text-ink" : "text-muted"}`}>{name}</span>)}</div>
         {step.cases.map((item) => {
           const branch = workflow.steps.filter((entry) => entry.when?.decide === step.id && entry.when.case === item.name);
           if (!branch.length) return null;
-          return <div key={item.name} className="ms-5 mt-1"><p className="text-[11px] text-muted">{t("automations.workflows.ifCase", { name: item.name })}</p>
+          return <div key={item.name} className="ms-5 mt-1"><p className="text-meta text-muted">{t("automations.workflows.ifCase", { name: item.name })}</p>
             <ol>{branch.map((entry) => <Row key={entry.id} step={entry} state={rowState(byId.get(entry.id), run, running)} record={byId.get(entry.id)} indent live={live} />)}</ol></div>;
         })}
       </li>;

@@ -86,7 +86,7 @@ function SetupSteps({ overview, building, status, botName, onCreate, onStart, re
   return <section className="sandbox-steps" aria-label={t("browser.screen.desktop.setup")}>
     <ol>{steps.map((step, index) => <li key={step.id} className="sandbox-step" data-done={step.done || undefined} data-next={index === next || undefined} aria-label={step.done ? t("browser.screen.desktop.stepDone", { title: step.title }) : step.title}>
       <span className="sandbox-step-mark" aria-hidden="true">{step.done ? <Check size={14} strokeWidth={2.25} /> : index + 1}</span>
-      <span className="min-w-0 flex-1"><span className="sandbox-step-title block text-[13px]">{step.title}</span>{index === next && step.line && <span className="block text-[11px] leading-4 text-muted">{step.line}</span>}
+      <span className="min-w-0 flex-1"><span className="sandbox-step-title block text-[13px]">{step.title}</span>{index === next && step.line && <span className="block text-meta leading-4 text-muted">{step.line}</span>}
         {index === next && step.action && <span className="sandbox-step-actions">{step.action}</span>}</span>
     </li>)}</ol>
     {building && <Progress progress={building} />}

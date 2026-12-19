@@ -28,7 +28,7 @@ export function ProfileTab({ chat, view }: { chat: CrewChat; view: CrewView }) {
         <StatusDot status={statusOf(entry)} />
         <button type="button" className="min-w-0 flex-1 text-start" onClick={() => openPage({ panel: entry.id, filter: chat })}>
           <span className="block truncate text-[13px] font-medium">{entry.name}</span>
-          <span className="block truncate text-[11px] text-muted">{entry.needs ? t("automations.status.needs") : !entry.enabled ? t("automations.status.paused")
+          <span className="block truncate text-meta text-muted">{entry.needs ? t("automations.status.needs") : !entry.enabled ? t("automations.status.paused")
             : entry.nextAt ? t("automations.surfaces.next", { time: formatInstant(entry.nextAt, snapshot.timeZone, snapshot.now) }) : triggerPhrase(entry, snapshot.timeZone)}</span>
         </button>
         <Switch checked={entry.enabled} label={entry.name} disabled={!!snapshot.problem} onChange={(on) => void act(() => api.setEnabled(entry.id, on)).catch(report)} />
@@ -40,7 +40,7 @@ export function ProfileTab({ chat, view }: { chat: CrewChat; view: CrewView }) {
       {goals.length > 0 && <GoalList goals={goals} view={view} now={snapshot.now} timeZone={snapshot.timeZone} compact />}
       {waits.map((wait) => <div key={wait.id} className="flex items-baseline gap-2 py-1 text-xs">
         <span className="min-w-0 flex-1"><span className="block truncate">{wait.label}</span>
-          <span className="block text-[11px] text-muted">{wait.condition.kind === "time" ? t("automations.surfaces.checksBack", { time: formatInstant(wait.condition.at, snapshot.timeZone, snapshot.now) })
+          <span className="block text-meta text-muted">{wait.condition.kind === "time" ? t("automations.surfaces.checksBack", { time: formatInstant(wait.condition.at, snapshot.timeZone, snapshot.now) })
             : t("automations.surfaces.givesUp", { time: formatInstant(wait.endsAt, snapshot.timeZone, snapshot.now) })}{wait.problem ? ` · ${wait.problem}` : ""}</span></span>
         <LinkButton onClick={() => void act(() => api.cancelWait(wait.id)).catch(report)}>{t("common.cancel")}</LinkButton>
       </div>)}

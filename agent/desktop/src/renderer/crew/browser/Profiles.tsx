@@ -140,7 +140,7 @@ export function ManageProfiles({ overview, report }: { overview: BrowserOverview
           <button type="submit" className="button">{t("common.save")}</button>
         </form> : <>
           <span className="min-w-0 flex-1"><span className="block truncate text-[13px]">{profile.name}</span>
-            <span className="block truncate text-[11px] text-muted">{overview.usedBy[profile.id]?.length ? t("browser.profiles.usedBy", { names: overview.usedBy[profile.id]!.join(", ") }) : t("browser.profiles.notInUse")}</span></span>
+            <span className="block truncate text-meta text-muted">{overview.usedBy[profile.id]?.length ? t("browser.profiles.usedBy", { names: overview.usedBy[profile.id]!.join(", ") }) : t("browser.profiles.notInUse")}</span></span>
           <span className="bb-row-tools">
             <IconButton size={24} label={t("browser.profiles.rename", { name: profile.name })} icon={<Pencil size={13} />} onClick={() => { setRenaming(profile.id); setDraft(profile.name); }} />
             <IconButton size={24} label={t("browser.profiles.delete", { name: profile.name })} icon={<Trash2 size={13} />} onClick={() => setDeleting(profile.id)} />

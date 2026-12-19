@@ -56,7 +56,7 @@ export function LinkButton({ children, onClick, disabled, tone, label }: { child
 /** "Judgement": the bot redoes this step with its own judgement. */
 export function JudgementTag() {
   const t = useT();
-  return <span className="shrink-0 font-mono text-[10px] tracking-[.08em] text-muted" title={t("automations.workflows.judgementTitle")}>{t("automations.workflows.ai")}</span>;
+  return <span className="shrink-0 font-mono text-meta tracking-[.08em] text-muted" title={t("automations.workflows.judgementTitle")}>{t("automations.workflows.ai")}</span>;
 }
 
 /** "1 step", "4 steps" in the window's language. */

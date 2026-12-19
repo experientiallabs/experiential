@@ -26,8 +26,8 @@ export function RunLine({ run, view, timeZone, now }: { run: AutomationRun; view
     run.credits ? creditsText(run.credits) : ""].filter(Boolean).join(" · ");
   const body = <>
     <span className="w-28 shrink-0 text-muted">{when}</span>
-    <span className={`min-w-0 flex-1 ${tone}`}><span className="line-clamp-2">{runText(run)}</span>{extra && <span className="block text-[11px] text-muted">{extra}</span>}
-      {run.scriptOutput && <span className="block truncate font-mono text-[11px] text-muted" title={run.scriptOutput}>{run.scriptOutput}</span>}</span>
+    <span className={`min-w-0 flex-1 ${tone}`}><span className="line-clamp-2">{runText(run)}</span>{extra && <span className="block text-meta text-muted">{extra}</span>}
+      {run.scriptOutput && <span className="block truncate font-mono text-meta text-muted" title={run.scriptOutput}>{run.scriptOutput}</span>}</span>
   </>;
   const live = run.status === "running" || run.status === "queued";
   return <div className="flex items-start gap-1">
@@ -70,7 +70,7 @@ function WebhookCard({ entry, snapshot, report }: { entry: Entry; snapshot: Auto
     {(hook.eventTypes.length > 0 || hook.payloadFilter) && <p className="text-xs text-muted">{[hook.eventTypes.length > 0 ? t("automations.panel.onlyAccepts", { types: hook.eventTypes.join(", ") }) : "",
       hook.payloadFilter ? t("automations.panel.onlyWhen", { path: hook.payloadFilter.path, value: hook.payloadFilter.equals }) : ""].filter(Boolean).join(" ")}</p>}
     {hook.lastBody && <div className="text-xs"><p className="mb-1 text-muted">{t("automations.panel.lastReceived", { time: hook.lastReceivedAt ? formatInstant(hook.lastReceivedAt, snapshot.timeZone, snapshot.now) : "" })}</p>
-      <pre className="max-h-32 overflow-auto whitespace-pre-wrap break-all rounded-[6px] bg-surface-subtle p-2 font-mono text-[11px]">{hook.lastBody}</pre></div>}
+      <pre className="max-h-32 overflow-auto whitespace-pre-wrap break-all rounded-[6px] bg-surface-subtle p-2 font-mono text-meta">{hook.lastBody}</pre></div>}
     <section aria-label={t("automations.panel.recentCalls")} className="mt-2 flex flex-col">
     <h3 className="mb-1 text-xs font-semibold text-muted">{t("automations.panel.recentCalls")}</h3>
     {calls === null ? <p className="text-xs text-muted">{t("autoChat.loading")}</p> : !calls.length ? <p className="text-xs text-muted">{t("automations.panel.nothingArrived")}</p> : <>
@@ -79,7 +79,7 @@ function WebhookCard({ entry, snapshot, report }: { entry: Entry; snapshot: Auto
           <span className="w-28 shrink-0 text-muted">{formatInstant(call.at, snapshot.timeZone, snapshot.now)}</span>
           <span className={call.outcome === "accepted" ? "" : "text-danger"}>{callText(call)}</span><span className="ms-auto text-muted">{call.status}</span>
         </summary>
-        {call.preview ? <pre className="mx-1.5 mb-1 max-h-32 overflow-auto whitespace-pre-wrap break-all font-mono text-[11px] text-muted">{call.preview}</pre> : null}
+        {call.preview ? <pre className="mx-1.5 mb-1 max-h-32 overflow-auto whitespace-pre-wrap break-all font-mono text-meta text-muted">{call.preview}</pre> : null}
       </details>)}
       {calls.length > shown && <LinkButton onClick={() => setShown(shown + 10)}>{t("automations.more")}</LinkButton>}
     </>}
@@ -120,7 +120,7 @@ export function AutomationPanel({ entry, snapshot, view, readOnly }: { entry: En
   <div aria-hidden="true" className="absolute inset-0 z-10 hidden bg-scrim max-[970px]:block" onClick={close} />
   <aside aria-label={entry.name} className="flex h-full w-[380px] max-w-full shrink-0 flex-col border-s border-line bg-background max-[970px]:absolute max-[970px]:inset-y-0 max-[970px]:end-0 max-[970px]:z-10 max-[970px]:shadow-overlay">
     <header className="flex items-start gap-2 border-b border-line px-5 py-4">
-      <h2 className="line-clamp-2 min-w-0 flex-1 text-[15px] font-semibold leading-[22px] tracking-[-0.01em]">{sentence(entry, view.roster, timeZone)}</h2>
+      <h2 className="line-clamp-2 min-w-0 flex-1 text-heading font-semibold tracking-[-0.01em]">{sentence(entry, view.roster, timeZone)}</h2>
       <IconButton className="-me-2 -mt-0.5" label={t("automations.panel.closeDetails")} icon={<X size={16} />} onClick={close} />
     </header>
     <div className="flex min-h-0 flex-1 flex-col gap-5 overflow-y-auto px-5 py-4">
@@ -147,8 +147,8 @@ export function AutomationPanel({ entry, snapshot, view, readOnly }: { entry: En
       <section aria-label={t("automations.panel.recentRuns")} className="flex flex-col">
         <div className="mb-1 flex items-baseline gap-2"><h3 className="text-xs font-semibold text-muted">{t("automations.panel.recentRuns")}</h3>
           {runs.length > 0 && <LinkButton onClick={() => setPage({ view: "runs", runsOf: entry.id, panel: null })}>{t("automations.panel.allRuns")}</LinkButton>}</div>
-        {health && <p className="mb-1 text-[11px] text-muted">{health}</p>}
-        {held && <p role="status" className="mb-1 text-[11px] text-danger">{held}</p>}
+        {health && <p className="mb-1 text-meta text-muted">{health}</p>}
+        {held && <p role="status" className="mb-1 text-meta text-danger">{held}</p>}
         {runs.length ? runs.slice(0, shown).map((run) => <RunLine key={run.id} run={run} view={view} timeZone={timeZone} now={now} />) : <p className="text-xs text-muted">{t("automations.panel.noRunsYet")}</p>}
         {runs.length > shown && <LinkButton onClick={() => setShown(shown + 10)}>{t("automations.more")}</LinkButton>}
       </section>

@@ -204,7 +204,7 @@ export function TeamMap({ view, list, announce, live }: { view: CrewView; list: 
   return <div className="crew-map" role="dialog" aria-modal="true" aria-label={t("teams.dept.map")} onKeyDown={keys}>
     <header className="crew-map-head">
       <div className="min-w-0">
-        <h1 className="flex items-baseline gap-2 text-[17px] font-semibold tracking-[-0.02em]">{t("teams.dept.map")}<span className="text-xs font-normal text-muted">{t("crew.profile.botCount", { count })}</span></h1>
+        <h1 className="flex items-baseline gap-2 text-heading font-semibold tracking-[-0.02em]">{t("teams.dept.map")}<span className="text-xs font-normal text-muted">{t("crew.profile.botCount", { count })}</span></h1>
         <p className="truncate text-xs text-muted">{t("teams.map.subtitle")}</p>
       </div>
       <div className="ms-auto flex items-center gap-2">

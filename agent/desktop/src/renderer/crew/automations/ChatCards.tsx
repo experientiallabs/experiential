@@ -122,7 +122,7 @@ export function RunHeader({ turn }: { event: RunEvent; turn: Turn }) {
       {entry && <LinkButton tone="accent" onClick={() => openPage({ panel: entry.id })}>{t("automations.open")}</LinkButton>}
     </div>
     {bad && run.detail && <p className="mt-0.5 text-danger">{run.detail}</p>}
-    {run.scriptOutput && <p className="mt-0.5 line-clamp-2 font-mono text-[11px] text-muted" title={run.scriptOutput}>{run.scriptOutput}</p>}
+    {run.scriptOutput && <p className="mt-0.5 line-clamp-2 font-mono text-meta text-muted" title={run.scriptOutput}>{run.scriptOutput}</p>}
     {entry?.retryAt && entry.retryAt > now ? <p className="mt-0.5 text-muted">{t("automations.card.retryingAt", { time: formatInstant(entry.retryAt, timeZone, now) })}</p>
       : entry?.nextAt && entry.enabled ? <p className="mt-0.5 text-muted">{t("automations.card.nextRun", { time: formatInstant(entry.nextAt, timeZone, now) })}</p> : null}
   </section>;

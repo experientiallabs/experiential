@@ -69,15 +69,15 @@ export function ScriptSection({ entry, readOnly }: { entry: Entry; readOnly: boo
   return <section aria-label={t("automations.script.program")} className="flex flex-col gap-2 text-xs">
     <div className="flex items-baseline gap-2"><h3 className="font-semibold text-muted">{t("automations.script.program")}</h3>
       <span className="text-muted">{script.tools.length ? t("automations.script.uses", { tools: listText(script.tools) }) : t("automations.script.noTools")}</span></div>
-    <pre className="max-h-48 overflow-auto whitespace-pre-wrap break-all rounded-[6px] bg-surface-subtle p-2 font-mono text-[11px]">{script.source}</pre>
-    {Object.keys(script.args).length > 0 && <p className="font-mono text-[11px] text-muted">{argsText(script.args).replace(/\n/g, " · ")}</p>}
+    <pre className="max-h-48 overflow-auto whitespace-pre-wrap break-all rounded-[6px] bg-surface-subtle p-2 font-mono text-meta">{script.source}</pre>
+    {Object.keys(script.args).length > 0 && <p className="font-mono text-meta text-muted">{argsText(script.args).replace(/\n/g, " · ")}</p>}
     {needsApproval && <p className="text-warning">{t("automations.script.botWrote")}</p>}
     <div className="flex gap-2">
       {needsApproval && <Button size="sm" variant="primary" disabled={readOnly} onClick={() => void act(() => api.approveScript(entry.id)).catch((error) => setProblem(problemText(error)))}>{t("automations.script.approve")}</Button>}
       <Button size="sm" disabled={readOnly || busy} onClick={() => void test()}>{t(busy ? "automations.script.testing" : "automations.script.test")}</Button>
     </div>
     {result && <div role="status"><p className={result.run ? "text-ink-soft" : "text-muted"}>{result.note ? t(result.run ? "automations.script.wouldRunNote" : "automations.script.wouldNotRunNote", { note: result.note }) : t(result.run ? "automations.script.wouldRun" : "automations.script.wouldNotRun")}</p>
-      {result.output && <pre className="mt-1 max-h-32 overflow-auto whitespace-pre-wrap break-all font-mono text-[11px] text-muted">{result.output}</pre>}</div>}
+      {result.output && <pre className="mt-1 max-h-32 overflow-auto whitespace-pre-wrap break-all font-mono text-meta text-muted">{result.output}</pre>}</div>}
     {problem && <p role="alert" className="text-danger">{problem}</p>}
   </section>;
 }

@@ -26,7 +26,7 @@ export function SavedStepsList({ botId, names, manage = false, report }: { botId
       {manage ? <input className="screen-routine-name" aria-label={t("browser.screen.saved.name")} defaultValue={entry.name}
         onBlur={(event) => { if (event.target.value.trim() !== entry.name) void computerApi.renameSteps(entry.id, event.target.value).catch((error: Error) => report(error.message)); }} />
         : <span className="block truncate font-medium">{entry.name}</span>}
-      <span className="block truncate text-[11px] text-muted">{names?.get(entry.botId) ? `${names.get(entry.botId)} · ` : ""}{t("browser.screen.saved.count", { count: entry.steps.length })}{entry.lastRunAt ? ` · ${t("browser.screen.saved.ran", { time: clock(entry.lastRunAt) })}` : ""}</span>
+      <span className="block truncate text-meta text-muted">{names?.get(entry.botId) ? `${names.get(entry.botId)} · ` : ""}{t("browser.screen.saved.count", { count: entry.steps.length })}{entry.lastRunAt ? ` · ${t("browser.screen.saved.ran", { time: clock(entry.lastRunAt) })}` : ""}</span>
     </span>
     <button type="button" className="button sm" disabled={running !== null} aria-label={t("browser.screen.saved.runName", { name: entry.name })} onClick={() => void run(entry)}><Play size={12} aria-hidden />{running === entry.id ? t("browser.screen.saved.running") : t("browser.screen.saved.run")}</button>
     {manage && <IconButton label={t("browser.profiles.delete", { name: entry.name })} icon={<Trash2 size={13} />} onClick={() => void computerApi.removeSteps(entry.id).catch((error: Error) => report(error.message))} />}

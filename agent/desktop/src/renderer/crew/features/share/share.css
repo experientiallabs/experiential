@@ -36,7 +36,7 @@
 .share-code pre { margin: 0; font: 12px/1.55 var(--font-mono, ui-monospace, monospace); white-space: pre-wrap; overflow-wrap: anywhere; color: var(--color-ink-soft); }
 .share-code .ui-icon-button { position: absolute; top: 4px; inset-inline-end: 4px; }
 .share-done { display: flex; flex-direction: column; align-items: flex-start; gap: 8px; }
-.share-done strong { font-size: 15px; font-weight: 600; letter-spacing: -.02em; }
+.share-done strong { font-size: var(--text-heading); font-weight: 600; letter-spacing: -.02em; }
 @media (prefers-reduced-motion: reduce) { .share-card { transition: none; } }
 .share-card-chat { display: flex; flex-direction: column; gap: 10px; }
 .share-card-chat-head { display: flex; align-items: flex-start; gap: 8px; }
