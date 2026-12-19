@@ -348,9 +348,8 @@ function CrewWindow() {
     : null;
   const signedOut = !state.connected && roster.bots.length === 0;
   const mainView = mainViews.entries().find((entry) => entry.applies(view));
-  const waitingHere = queue.filter((item) => item.conversationId === conversationId).length;
   const statusLine = review ? <span className="sr-only">{t("crew.app.approvalFor", { tool: review.tool })}</span>
-    : waitingHere && !running ? t("shellui.app.waiting", { count: waitingHere })
+    // Waiting messages count themselves in the message box's queue strip.
     : queued || (startingHere && !running && state.active.length >= state.limit) ? t("crew.app.queued", { count: state.active.length })
     : startingHere ? t("crew.app.starting") : running
     // The presence line under the transcript says what the bot is doing; the composer only announces it.

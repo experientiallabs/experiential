@@ -535,6 +535,8 @@ export const fa: ChatuiPack = {
   "chatui.composer.queuedCountPaused.one": "{count} پیام در صف · منتظر شما",
   "chatui.composer.queuedCountPaused.other": "{count} پیام در صف · منتظر شما",
   "chatui.composer.sendNext": "ارسال بعدی",
+  "chatui.composer.queueShowAll": "نمایش همه",
+  "chatui.composer.queueShowFewer": "نمایش کمتر",
   "chatui.composer.files.one": "{count} فایل",
   "chatui.composer.files.other": "{count} فایل",
   "chatui.composer.steerHint": "ارسال به نوبت در حال اجرا",

@@ -561,6 +561,8 @@ export const ru: ChatuiPack = {
   "chatui.composer.queuedCountPaused.few": "{count} сообщения в очереди · ждут вас",
   "chatui.composer.queuedCountPaused.many": "{count} сообщений в очереди · ждут вас",
   "chatui.composer.sendNext": "Отправить следующим",
+  "chatui.composer.queueShowAll": "Показать все",
+  "chatui.composer.queueShowFewer": "Показать меньше",
   "chatui.composer.files.one": "{count} файл",
   "chatui.composer.files.other": "{count} файла",
   "chatui.composer.files.few": "{count} файла",

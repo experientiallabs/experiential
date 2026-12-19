@@ -535,6 +535,8 @@ export const ja: ChatuiPack = {
   "chatui.composer.queuedCountPaused.one": "キューのメッセージ {count} 件 · あなたを待っています",
   "chatui.composer.queuedCountPaused.other": "キューのメッセージ {count} 件 · あなたを待っています",
   "chatui.composer.sendNext": "次に送信",
+  "chatui.composer.queueShowAll": "すべて表示",
+  "chatui.composer.queueShowFewer": "表示を減らす",
   "chatui.composer.files.one": "{count} 個のファイル",
   "chatui.composer.files.other": "{count} 個のファイル",
   "chatui.composer.steerHint": "実行中のターンに送る",

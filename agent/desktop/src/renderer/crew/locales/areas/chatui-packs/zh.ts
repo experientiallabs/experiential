@@ -535,6 +535,8 @@ export const zh: ChatuiPack = {
   "chatui.composer.queuedCountPaused.one": "{count} 条排队消息 · 正在等你",
   "chatui.composer.queuedCountPaused.other": "{count} 条排队消息 · 正在等你",
   "chatui.composer.sendNext": "发送下一条",
+  "chatui.composer.queueShowAll": "显示全部",
+  "chatui.composer.queueShowFewer": "收起",
   "chatui.composer.files.one": "{count} 个文件",
   "chatui.composer.files.other": "{count} 个文件",
   "chatui.composer.steerHint": "发送到正在运行的轮次中",

@@ -61,7 +61,7 @@ function ToolCard({ output, done, error, args, roster }: { output: string; done:
       <Button size="sm" onClick={() => openBoard(card ? { cardId: card.id } : {})}>{t("teams.work.openBoard")}</Button>
     </header>
     <div className="board-tool-meta">
-      {owner && <><BotAvatar bot={owner} size={18} /><span>{owner.name}</span></>}
+      {owner && <><BotAvatar bot={owner} size={20} /><span>{owner.name}</span></>}
       <span>{card ? statusLabel(card.status) : t("teams.work.gone")}</span>
     </div>
   </section>;

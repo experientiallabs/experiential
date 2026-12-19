@@ -80,7 +80,7 @@ function ShareList({ title, rows, name, avatar }: { title: string; rows: ShareRo
       const bot = avatar?.(row.id);
       return <li key={row.id}>
         <div className="insights-share-line">
-          {bot && <BotAvatar bot={bot} size={18} />}
+          {bot && <BotAvatar bot={bot} size={20} />}
           <span className="insights-share-name" title={name(row.id)}>{name(row.id)}</span>
           <span className="insights-share-figure">{formatCredits(row.credits)}</span>
         </div>

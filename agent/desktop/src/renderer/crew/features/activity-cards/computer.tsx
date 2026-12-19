@@ -23,7 +23,7 @@ export function ComputerCard({ bot }: { bot: CrewBot }) {
     <h3>{t("rosterCross.computer")}</h3>
     <ul className="crew-bp-list"><li>
       <button type="button" className="crew-bp-row" onClick={() => openProfileTab("screen")}>
-        <span className="crew-bp-computer-thumb">{url ? <img src={url} alt="" /> : <BotAvatar bot={{ ...bot, paused: true }} size={28} />}</span>
+        <span className="crew-bp-computer-thumb">{url ? <img src={url} alt="" /> : <BotAvatar bot={{ ...bot, paused: true }} size={24} />}</span>
         <span className="crew-bp-row-title">{t("rosterCross.computerOf", { name: bot.name })}</span>
         <span className="crew-bp-row-meta">{working ? t("rosterCross.working") : t("rosterCross.asleep")}</span>
       </button>

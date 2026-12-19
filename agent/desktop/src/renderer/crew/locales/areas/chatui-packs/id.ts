@@ -535,6 +535,8 @@ export const id: ChatuiPack = {
   "chatui.composer.queuedCountPaused.one": "{count} pesan dalam antrean · menunggu Anda",
   "chatui.composer.queuedCountPaused.other": "{count} pesan dalam antrean · menunggu Anda",
   "chatui.composer.sendNext": "Kirim berikutnya",
+  "chatui.composer.queueShowAll": "Tampilkan semua",
+  "chatui.composer.queueShowFewer": "Tampilkan lebih sedikit",
   "chatui.composer.files.one": "{count} file",
   "chatui.composer.files.other": "{count} file",
   "chatui.composer.steerHint": "Kirim ke giliran yang sedang berjalan",

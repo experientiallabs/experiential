@@ -1,10 +1,22 @@
 import { useState } from "react";
-import { Check, Clock, X } from "lucide-react";
+import { Check, Clock, FilePen, FileText, Globe, Monitor, PanelsTopLeft, Plug, Send, ShieldQuestionMark, SquareTerminal, Users, X, type LucideIcon } from "lucide-react";
 import { ApprovalCard as UiApprovalCard, ModelName } from "../../../ui/index.js";
 import { toolDisplayName, toolRequestAction } from "../../../../connector-writes.js";
 import type { ToolApproval, ToolDecision } from "../../../../shared.js";
 import { requestTarget } from "../../../components/Connectors.js";
 import { t, useT } from "../../locales/use-locale.js";
+import { approvalKind, type ApprovalKind } from "./approval-kind.js";
+
+const MARKS: Readonly<Record<ApprovalKind, LucideIcon>> = {
+  shell: SquareTerminal, "file-write": FilePen, "file-read": FileText, web: Globe, browser: PanelsTopLeft, computer: Monitor,
+  connector: Plug, send: Send, team: Users, unknown: ShieldQuestionMark,
+};
+
+/** The 16px mark of an approval card: what kind of thing the request does. */
+export function ApprovalMark({ request }: { request: Pick<ToolApproval, "provider" | "tool" | "sensitive"> }) {
+  const Mark = MARKS[approvalKind(request)];
+  return <Mark size={16} aria-hidden="true" />;
+}
 
 /** Locale keys of what a local tool does, as a phrase that finishes "{name} wants to ...". */
 const localVerbs: Readonly<Record<string, string>> = {
@@ -103,7 +115,8 @@ export function ApprovalCard({ review, position, botName, focusComposer, decide 
       notes={[...review.sensitive ? [review.sensitive === "outbound" ? t("security.approval.outbound") : t("security.approval.outside")] : [],
         ...review.serverSaysReadOnly && review.sensitive === "outbound" ? [t("security.approval.serverClaim")] : []]}
       onceOnly={!!review.sensitive}
-      {...target ? { target, targetIsCode: review.provider === "local" && review.tool !== "subagent" } : {}} position={position} deciding={deciding} {...problem ? { problem } : {}}
+      // A command reads as code; a file, a page or a task list reads as words.
+      {...target ? { target, targetIsCode: approvalKind(review) === "shell" } : {}} mark={<ApprovalMark request={review} />} position={position} deciding={deciding} {...problem ? { problem } : {}}
       {...review.alwaysAllow && !review.sensitive ? { alwaysLabel: review.alwaysAllow === "bot" ? t("chatui.approval.alwaysBot") : t("chatui.approval.alwaysChat") } : {}}
       details={<>
         <p>{review.provider === "local" ? t("chatui.approval.thisComputer") : review.providerName ?? review.provider} · {review.account}</p>

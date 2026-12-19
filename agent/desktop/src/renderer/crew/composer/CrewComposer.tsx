@@ -343,18 +343,6 @@ export function CrewComposer(props: CrewComposerProps) {
       <Button variant="ghost" size="sm" onClick={() => { setFailed((current) => current.filter((_, item) => item !== at)); void dispatch(entry.text, "auto"); }}>{t("queue.retry")}</Button>
       <IconButton size={24} label={t("chatui.question.dismiss")} icon={<X size={13} />} onClick={() => setFailed((current) => current.filter((_, item) => item !== at))} />
     </div>)}
-    {conversationId && <QueueList queue={queue} running={running}
-      edit={(id) => { const item = queue.items.find((entry) => entry.id === id); if (!item) return;
-        void chatApi.removeQueued(conversationId, id).then(() => { setDraft((current) => ({ ...current, text: item.text, attachments: [...current.attachments, ...item.attachments] })); field.current?.focus(); }); }}
-      remove={(id) => {
-        const item = queue.items.find((entry) => entry.id === id);
-        void chatApi.removeQueued(conversationId, id).then(() => item && requestChat({ type: "toast", text: t("chatui.composer.removedQueue"), undo: () => {
-          void props.send(item.text, { mode: "queue", attachments: item.attachments, ...(item.model ? { model: item.model } : {}) }).catch((error) => setProblem(problemText(error)));
-        } }), (error) => setProblem(problemText(error)));
-      }}
-      steer={(id) => void chatApi.steerQueued(conversationId, id).catch((error) => setProblem(problemText(error)))}
-      resume={() => void chatApi.resumeQueue(conversationId).catch((error) => setProblem(problemText(error)))}
-      reason={waitingReason} retry={(id) => void window.desktop.crew.retryQueued(id).catch((error) => setProblem(problemText(error)))} />}
     {props.above}
     {props.addons?.({ input: field, value: draft.text, setValue: (text) => setText(text) })}
     {trigger && (suggestions.length > 0 || (trigger.kind === "mention" && props.mentionMenu !== false)) && <SuggestList title={trigger.kind === "slash" ? t("chatui.composer.commands") : t("chatui.composer.mention")} items={suggestions} index={index} setIndex={setIndex}
@@ -362,6 +350,19 @@ export function CrewComposer(props: CrewComposerProps) {
     <div className="crew-composer" data-dragging={dragging || undefined} data-blocked={blocked ? "" : undefined}>
       {dragging && <div className="crew-drop" aria-hidden="true">{t("chatui.composer.drop")}</div>}
       {props.inside}
+      {/* Waiting messages: the frame's top strip, under a call or the voice attachments. */}
+      {conversationId && <QueueList queue={queue} running={running}
+        edit={(id) => { const item = queue.items.find((entry) => entry.id === id); if (!item) return;
+          void chatApi.removeQueued(conversationId, id).then(() => { setDraft((current) => ({ ...current, text: item.text, attachments: [...current.attachments, ...item.attachments] })); field.current?.focus(); }); }}
+        remove={(id) => {
+          const item = queue.items.find((entry) => entry.id === id);
+          void chatApi.removeQueued(conversationId, id).then(() => item && requestChat({ type: "toast", text: t("chatui.composer.removedQueue"), undo: () => {
+            void props.send(item.text, { mode: "queue", attachments: item.attachments, ...(item.model ? { model: item.model } : {}) }).catch((error) => setProblem(problemText(error)));
+          } }), (error) => setProblem(problemText(error)));
+        }}
+        steer={(id) => void chatApi.steerQueued(conversationId, id).catch((error) => setProblem(problemText(error)))}
+        resume={() => void chatApi.resumeQueue(conversationId).catch((error) => setProblem(problemText(error)))}
+        reason={waitingReason} retry={(id) => void window.desktop.crew.retryQueued(id).catch((error) => setProblem(problemText(error)))} />}
       {draft.reply && <div className="crew-reply-strip">
         <CornerDownRight size={14} aria-hidden="true" className="flex-none text-muted" />
         <span className="min-w-0 flex-1"><span className="block text-[12px] text-muted">{t("chatui.composer.replyingTo", { name: props.name })}</span><span className="block truncate text-[13px]">{draft.reply}</span></span>

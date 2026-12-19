@@ -1,5 +1,5 @@
 import type { CrewChat, CrewInboxItem, ToolDecision } from "../../../shared.js";
-import { BotAvatar, ChannelAvatar } from "../Avatar.js";
+import { BotAvatar, ChannelAvatar, type AvatarSize } from "../Avatar.js";
 import { shortTime } from "../shell.js";
 import type { CrewView } from "../slots/types.js";
 import { useCrewView } from "../view.js";
@@ -25,7 +25,7 @@ export function chatTitle(view: CrewView, chat: CrewChat): string {
   return bot?.name ?? t("shell.someone");
 }
 
-export function SenderAvatar({ item, size = 32 }: { item: CrewInboxItem; size?: number }) {
+export function SenderAvatar({ item, size = 32 }: { item: CrewInboxItem; size?: AvatarSize }) {
   const view = useCrewView();
   const bot = view.roster.bots.find((entry) => entry.id === item.botId);
   return bot ? <BotAvatar bot={bot} size={size} /> : <ChannelAvatar size={size} />;

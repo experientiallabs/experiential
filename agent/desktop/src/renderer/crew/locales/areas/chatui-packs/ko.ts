@@ -535,6 +535,8 @@ export const ko: ChatuiPack = {
   "chatui.composer.queuedCountPaused.one": "대기 중인 메시지 {count}개 · 나를 기다리는 중",
   "chatui.composer.queuedCountPaused.other": "대기 중인 메시지 {count}개 · 나를 기다리는 중",
   "chatui.composer.sendNext": "다음에 보내기",
+  "chatui.composer.queueShowAll": "모두 보기",
+  "chatui.composer.queueShowFewer": "간단히 보기",
   "chatui.composer.files.one": "파일 {count}개",
   "chatui.composer.files.other": "파일 {count}개",
   "chatui.composer.steerHint": "실행 중인 턴에 보내기",

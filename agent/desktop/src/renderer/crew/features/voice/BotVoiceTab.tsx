@@ -35,7 +35,7 @@ function AvatarSection({ bot, view }: { bot: CrewBot; view: CrewView }) {
   return <section aria-label={t("voice.avatar.title")}>
     <h3>{t("voice.avatar.title")}</h3>
     <div className="flex items-center gap-3">
-      <BotAvatar bot={bot} size={48} />
+      <BotAvatar bot={bot} size={36} />
       <div className="crew-avatar-actions">
         <Button size="sm" disabled={!!busy} icon={busy === "uploading" ? <LoaderCircle size={14} className="animate-spin" /> : <ImagePlus size={14} />} onClick={() => file.current?.click()}>{t("voice.avatar.upload")}</Button>
         {bot.avatar.kind === "image" && <Button size="sm" disabled={!!busy} icon={<Trash2 size={14} />} onClick={() => void setAvatar(bot, { kind: "initial" }).then(() => view.refresh(), fail)}>{t("common.remove")}</Button>}

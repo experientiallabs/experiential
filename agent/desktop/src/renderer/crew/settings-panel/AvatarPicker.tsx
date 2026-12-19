@@ -1,6 +1,6 @@
 import { useContext, useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import { crewColors, crewFaces, crewFinishes, crewInks, crewShapes, type CrewAvatar, type CrewBot, type CrewColor } from "../../../shared.js";
-import { BotAvatar } from "../Avatar.js";
+import { BotAvatar, type AvatarSize } from "../Avatar.js";
 import { defaultShapeAvatar, type ShapeAvatarValue } from "../avatars/shapes.js";
 import type { CrewView } from "../slots/types.js";
 import { CrewViewContext } from "../view.js";
@@ -77,7 +77,7 @@ function ShareLook({ look, others, view }: { look: ShapeAvatarValue; others: Cre
  * color changed. With the bot's `id` (and the Crew view), it can also give the other bots its look.
  */
 export function AvatarPicker({ bot, value, onChange, size = 36 }: {
-  bot: Pick<CrewBot, "name" | "color"> & Partial<Pick<CrewBot, "id">>; value: CrewAvatar; onChange(avatar: CrewAvatar, color?: CrewColor): void; size?: number;
+  bot: Pick<CrewBot, "name" | "color"> & Partial<Pick<CrewBot, "id">>; value: CrewAvatar; onChange(avatar: CrewAvatar, color?: CrewColor): void; size?: AvatarSize;
 }) {
   const t = useT();
   const [open, setOpen] = useState(false);
@@ -93,7 +93,7 @@ export function AvatarPicker({ bot, value, onChange, size = 36 }: {
   const shaped = value.kind === "shape";
   const look: ShapeAvatarValue = shaped ? value : defaultShapeAvatar;
   const others = bot.id && view ? view.roster.bots.filter((other) => other.id !== bot.id && other.archivedAt == null) : [];
-  const preview = (avatar: CrewAvatar, previewSize: number) => <BotAvatar bot={{ name: bot.name, color: bot.color, avatar }} size={previewSize} />;
+  const preview = (avatar: CrewAvatar, previewSize: AvatarSize) => <BotAvatar bot={{ name: bot.name, color: bot.color, avatar }} size={previewSize} />;
   useEffect(() => {
     if (!open) return;
     popover.current?.querySelector<HTMLElement>("input:checked, button")?.focus();

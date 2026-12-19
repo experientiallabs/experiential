@@ -103,4 +103,4 @@
 .board-status { display: flex; min-width: 0; max-width: 280px; align-items: center; gap: 4px; border-radius: 6px; padding: 4px 8px; font-size: 12px; color: var(--color-muted); }
 .board-status:hover { background: var(--color-hover); color: var(--color-ink); }
 .board-status[data-tone="waiting"] { color: var(--color-ink); font-weight: 500; }
-@media (max-width: 860px) { .board-status { max-width: 160px; } .board-problem { flex-wrap: wrap; } .board-problem-actions { width: 100%; padding-inline-start: 40px; } }
+@media (max-width: 860px) { .board-status { max-width: 160px; } .board-problem { flex-wrap: wrap; } .board-problem-actions { width: 100%; padding-inline-start: 44px; } }

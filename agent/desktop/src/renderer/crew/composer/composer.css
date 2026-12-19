@@ -32,13 +32,19 @@
 .crew-tray-chip button { display: grid; place-items: center; width: 24px; height: 24px; flex: none; border-radius: 6px; color: var(--color-muted); }
 .crew-tray-chip button:hover { background: var(--color-hover); color: var(--color-ink); }
 .crew-reply-strip { display: flex; align-items: center; gap: 8px; margin: 8px 12px 0; padding-block: 6px; padding-inline: 8px 4px; border-radius: 6px; background: var(--color-surface-subtle); }
+/* Waiting messages: a tinted list on its own (classic), the top strip of the Crew message box. */
 .crew-queue { border-radius: 10px; background: var(--color-surface-subtle); padding-bottom: 4px; }
-.crew-queue ol { margin: 4px 0 0; padding: 0 4px; }
-.crew-queue li { display: flex; align-items: center; gap: 8px; min-height: 32px; padding-block: 0; padding-inline: 8px 4px; border-radius: 6px; font-size: 13px; color: var(--color-ink); }
+.crew-composer > .crew-queue { border-radius: 9px 9px 0 0; border-bottom: 1px solid var(--color-line); padding-bottom: 2px; }
+.crew-composer > .crew-queue:not(:first-child) { border-radius: 0; }
+.crew-queue-head { display: flex; align-items: center; gap: 4px; min-height: 34px; padding-block: 3px 0; padding-inline: 12px 6px; font-size: 12px; color: var(--color-muted); }
+.crew-queue-head svg[data-open] { rotate: 180deg; }
+.crew-queue ol { margin: 0; padding: 0 4px; }
+.crew-queue li { display: flex; align-items: center; gap: 8px; min-height: 28px; padding-inline: 8px 4px; border-radius: 6px; font-size: 13px; color: var(--color-ink); }
 .crew-queue li:hover { background: var(--color-hover); }
 .crew-queue li button { display: grid; place-items: center; width: 24px; height: 24px; flex: none; border-radius: 6px; color: var(--color-muted); opacity: 0; }
 .crew-queue li:hover button, .crew-queue li:focus-within button { opacity: 1; }
 .crew-queue li button:hover { background: var(--color-surface); color: var(--color-ink); }
+.crew-queue li button:focus-visible { opacity: 1; outline: 2px solid var(--color-accent); outline-offset: -2px; }
 .crew-queue-why { margin-inline-start: 8px; font-size: 12px; color: var(--color-muted); }
 .crew-queue li[data-reason="failed"] .crew-queue-why { color: var(--color-danger); }
 .crew-queue li button.crew-queue-retry { width: auto; padding: 0 8px; font-size: 12px; color: var(--color-accent); opacity: 1; }
