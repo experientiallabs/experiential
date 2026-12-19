@@ -32,7 +32,7 @@ export function NewAutomation({ view, preset, text: initial }: { view: CrewView;
   }
   return <Dialog title={t("automations.new.title")} onClose={() => setPage({ editing: null })} onSubmit={() => void submit()} dirty={!!text.trim() && text !== initial}
     footer={<>
-      <Button variant="ghost" className="me-auto" onClick={() => setPage({ editing: { kind: "editor", id: null, preset: { chat: chat ?? undefined } } })}>{t("automations.new.yourself")}</Button>
+      <Button variant="secondary" className="me-auto" onClick={() => setPage({ editing: { kind: "editor", id: null, preset: { chat: chat ?? undefined } } })}>{t("automations.new.yourself")}</Button>
       <Button type="submit" variant="primary" icon={<Send size={14} />} disabled={busy || !chat || !text.trim()}>{t("automations.new.setUp")}</Button>
     </>}>
     <div className="flex flex-col gap-3">
