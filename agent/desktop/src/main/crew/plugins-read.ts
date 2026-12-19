@@ -1,4 +1,5 @@
 import { createHash } from "node:crypto";
+import { serverCapabilities, type CapabilityChange, type ServerCapabilities } from "../../connector-capabilities.js";
 import { constants } from "node:fs";
 import { lstat, open, readdir } from "node:fs/promises";
 import { join } from "node:path";
@@ -68,7 +69,8 @@ export interface ReviewedSkill {
   draft?: SkillDraft;
   error?: string;
 }
-export interface ReviewedServer { name: string; where: string; spec?: CustomServerSpec; error?: string }
+export type { ServerCapabilities };
+export interface ReviewedServer { name: string; where: string; spec?: CustomServerSpec; capabilities?: ServerCapabilities; error?: string }
 export interface PluginReview {
   name: string;
   version?: string;
@@ -81,6 +83,15 @@ export interface PluginReview {
   notAdded: { kind: "agents" | "hooks"; names: string[] }[];
   /** Files the reader left out (links, oversized, too deep). */
   leftOut: number;
+  /** Set when a plugin of this name is already added: what this version changes, read without running anything. */
+  upgrade?: PluginUpgrade;
+}
+/** A plugin's next version against the one added. */
+export interface PluginUpgrade {
+  id: string;
+  fromVersion?: string;
+  skills: { added: string[]; changed: string[]; removed: string[] };
+  servers: ({ name: string; kind: "new" | "removed" } | { name: string; kind: "changed"; changes: CapabilityChange[] })[];
 }
 
 const decoder = new TextDecoder("utf-8", { fatal: true });
@@ -187,7 +198,7 @@ function reviewServers(files: readonly PluginFile[], manifest: PluginManifest, t
     const spec = parsed.servers[0]!.spec;
     const where = spec.transport === "stdio" ? [spec.command, ...(spec.args ?? [])].join(" ").slice(0, 80) : (spec.url ?? "");
     if (takenServers.has(spec.name.toLowerCase())) return { name: spec.name, where, error: `A connector called ${spec.name} is already added.` };
-    return { name: spec.name, where, spec };
+    return { name: spec.name, where, spec, capabilities: serverCapabilities(spec) };
   }).sort((a, b) => a.name.localeCompare(b.name));
 }
 

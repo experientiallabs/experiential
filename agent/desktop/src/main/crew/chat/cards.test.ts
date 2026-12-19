@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { CARD_RESULTS, cardOutcome, profileChangeId, type ApprovalSettings, type PendingCard, type ProfileChange } from "../../../crew-chat-cards-types.js";
 import type { CrewFeatureContext, CrewRunPlan, CrewTool } from "../../crew-features/types.js";
-import { cardsPart, connectorName, writeSecret, type CardDeps } from "./cards.js";
+import { cardsPart, connectorName, vaultName, type CardDeps } from "./cards.js";
 import { textOf } from "../../crew-features/context.fixture.js";
 
 let folder: string;
@@ -26,7 +26,7 @@ const plan = { conversationId: C1, speaker: { id: "bot-1", name: "Nova" } } as C
 beforeEach(async () => {
   folder = await mkdtemp(join(tmpdir(), "crew-cards-"));
   events = []; store = {};
-  deps = { ...mocks(), workingDirectory: async () => folder };
+  deps = { ...mocks(), workingDirectory: async () => folder, storeSecret: vi.fn(async (_bot: string, name: string) => vaultName(name)) };
 });
 afterEach(async () => { vi.useRealTimers(); await rm(folder, { recursive: true, force: true }); });
 
@@ -47,24 +47,29 @@ it("serves four never-approved tools with lowercase names and standing instructi
   expect(part.instructions?.(plan, ctx)).toContain("request_secret");
 });
 
-it("saves a secret to a private file and never returns its value", async () => {
+it("keeps a secret in the encrypted vault for the bot that asked, and never returns its value or writes a file", async () => {
   const { tools, call, pending } = setup();
   const signal = new AbortController().signal;
-  const result = tools.get("request_secret")!.run({ name: "STRIPE_KEY", label: "Stripe secret key", why: "To list charges", where_to_get: "https://dashboard.example.com/keys" }, { plan, signal });
+  const result = tools.get("request_secret")!.run({ name: "stripe.key", label: "Stripe secret key", why: "To list charges", where_to_get: "https://dashboard.example.com/keys" }, { plan, signal });
   await until(async () => (await pending()).length === 1);
   const [card] = await pending();
-  expect(card).toMatchObject({ tool: "request_secret", conversationId: C1 });
+  expect(card).toMatchObject({ tool: "request_secret", conversationId: C1, botId: "bot-1" });
   expect(events.at(-1)).toMatchObject({ name: "cards-pending", payload: { conversationId: C1, cards: [{ id: card!.id }] } });
   await call("saveSecret", card!.id, "sk_live_supersecret\n");
+  expect(deps.storeSecret).toHaveBeenCalledWith("bot-1", "stripe.key", "sk_live_supersecret", "Stripe secret key");
   const text = await result;
   expect(text).not.toContain("sk_live_supersecret");
-  expect(text).toContain(".secrets/STRIPE_KEY");
+  expect(text).toContain('secrets_run, secrets: ["STRIPE_KEY"]');
   expect(cardOutcome(textOf(text), false)).toBe("saved");
-  expect(await readFile(join(folder, ".secrets", "STRIPE_KEY"), "utf8")).toBe("sk_live_supersecret");
-  expect((await stat(join(folder, ".secrets", "STRIPE_KEY"))).mode & 0o777).toBe(0o600);
-  expect((await stat(join(folder, ".secrets"))).mode & 0o777).toBe(0o700);
+  await expect(stat(join(folder, ".secrets"))).rejects.toThrow();
   expect(await pending()).toEqual([]);
   await expect(call("saveSecret", card!.id, "again")).rejects.toThrow(/no longer waiting/);
+});
+
+it("names vault secrets in the vault's own form", () => {
+  expect(vaultName("STRIPE_KEY")).toBe("STRIPE_KEY");
+  expect(vaultName("openai.api-key")).toBe("OPENAI_API_KEY");
+  expect(vaultName("1password")).toBe("S_1PASSWORD");
 });
 
 it("reports a declined secret, refuses a bad name and a non-https link", async () => {
@@ -130,17 +135,6 @@ it("remembers dismissed cards per conversation", async () => {
   await call("dismissCard", C1, "call_1");
   expect(await call("dismissedCards", C1)).toEqual(["call_1"]);
   expect(await call("dismissedCards", C2)).toEqual([]);
-});
-
-it("refuses a linked secrets folder", async () => {
-  const elsewhere = await mkdtemp(join(tmpdir(), "crew-elsewhere-"));
-  try {
-    await symlink(elsewhere, join(folder, ".secrets"));
-    await expect(writeSecret(folder, "KEY", "v")).rejects.toThrow(/link/);
-    await rm(join(folder, ".secrets"));
-    await mkdir(join(folder, ".secrets", "KEY"), { recursive: true });
-    await expect(writeSecret(folder, "KEY", "v")).rejects.toThrow(/other than a file/);
-  } finally { await rm(elsewhere, { recursive: true, force: true }); }
 });
 
 it("lets a bot change its own profile with approval, and undoes it after a restart", async () => {

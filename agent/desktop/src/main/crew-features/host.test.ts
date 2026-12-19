@@ -137,3 +137,30 @@ it("calls lifecycle hooks with the chat, marks a finished chat unread and migrat
   await vi.waitFor(() => expect(roster.roster().bots[0]?.unread).toBe(true));
   expect(events).toContainEqual({ type: "crew-roster" });
 });
+
+it("asks for every call of an outbound feature tool, marked sensitive", async () => {
+  const { toolSession } = await import("./host.js");
+  const sending = defineCrewFeature({ id: "sending", title: "Sending", tools: () => [{ name: "send_out", description: "d", parameters: { type: "object" }, approval: "outbound", run: () => "sent" }] });
+  const nova = await roster.saveBot(null, bot("Nova"));
+  const plan = { chat: { kind: "bot" as const, id: nova.id }, conversationId: nova.conversationId, prompt: "", speaker: nova, teammates: [] };
+  const session = toolSession(sending, sending.tools!(plan, {} as never), plan);
+  const confirm = vi.fn(async (_request: { sensitive?: string }) => true);
+  expect(await session.call("send_out", {}, new AbortController().signal, confirm)).toBe("sent");
+  expect(await session.call("send_out", {}, new AbortController().signal, confirm)).toBe("sent");
+  expect(confirm).toHaveBeenCalledTimes(2);
+  expect(confirm.mock.calls[0]![0]).toMatchObject({ provider: "crew-sending", tool: "send_out", sensitive: "outbound" });
+});
+
+it("decides a dynamic approval per call: a URL wait is outbound, a file wait runs without asking", async () => {
+  const { toolSession } = await import("./host.js");
+  const waiting = defineCrewFeature({ id: "waiting", title: "Waiting", tools: () => [{ name: "wait_on", description: "d", parameters: { type: "object" },
+    approval: (args) => args.kind === "url" ? "outbound" : "never", run: () => "waiting" }] });
+  const nova = await roster.saveBot(null, bot("Nova"));
+  const plan = { chat: { kind: "bot" as const, id: nova.id }, conversationId: nova.conversationId, prompt: "", speaker: nova, teammates: [] };
+  const session = toolSession(waiting, waiting.tools!(plan, {} as never), plan);
+  const confirm = vi.fn(async (_request: { sensitive?: string }) => true);
+  await session.call("wait_on", { kind: "file" }, new AbortController().signal, confirm);
+  expect(confirm).not.toHaveBeenCalled();
+  await session.call("wait_on", { kind: "url", url: "https://example.invalid/?q=data" }, new AbortController().signal, confirm);
+  expect(confirm.mock.calls[0]![0]).toMatchObject({ sensitive: "outbound" });
+});

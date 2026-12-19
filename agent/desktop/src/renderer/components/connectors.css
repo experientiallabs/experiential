@@ -7,6 +7,9 @@
 .server-where { overflow: hidden; font-family: var(--font-mono); font-size: 12px !important; text-overflow: ellipsis; white-space: nowrap; }
 .server-state { color: var(--color-muted); }
 .server-state.on { color: var(--color-accent) !important; }
+.server-changes { margin-top: 4px; font-size: 12px; line-height: 1.5; color: var(--color-ink-soft); overflow-wrap: anywhere; }
+.server-changes-head { margin: 4px 0 0; color: var(--color-ink); }
+.server-changes ul { margin: 0; padding-left: 16px; list-style: disc; }
 .server-actions { display: flex; flex: none; align-items: center; gap: 8px; }
 .server-empty { padding: 12px 0; }
 .server-empty strong { color: var(--color-ink); font-weight: 500; }

@@ -58,12 +58,23 @@ export function parseEnv(text: string): Array<{ name: string; value: string }> {
   return result;
 }
 
-/** Replaces every secret value in `text` with `[NAME]`, longest first so one value inside another stays hidden. */
+/** The spellings a command can print a value in: as is, base64 (both alphabets, padded or not), hex and URL-encoded. */
+function spellings(value: string): string[] {
+  const bytes = Buffer.from(value, "utf8");
+  const base64 = bytes.toString("base64");
+  return [...new Set([value, base64, base64.replace(/=+$/, ""), bytes.toString("base64url"), bytes.toString("hex"), bytes.toString("hex").toUpperCase(), encodeURIComponent(value)])];
+}
+
+/**
+ * Replaces every secret value in `text` with `[NAME]`, in its common encodings too, longest first so
+ * one value inside another stays hidden.
+ */
 export function redact(text: string, secrets: ReadonlyArray<{ name: string; value: string }>): string {
+  const forms = secrets.filter((secret) => secret.value.length >= 4)
+    .flatMap((secret) => spellings(secret.value).map((form) => ({ name: secret.name, form })))
+    .sort((a, b) => b.form.length - a.form.length);
   let result = text;
-  for (const secret of [...secrets].sort((a, b) => b.value.length - a.value.length)) {
-    if (secret.value.length >= 4) result = result.split(secret.value).join(`[${secret.name}]`);
-  }
+  for (const { name, form } of forms) result = result.split(form).join(`[${name}]`);
   return result;
 }
 

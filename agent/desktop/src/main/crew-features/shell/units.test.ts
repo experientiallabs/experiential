@@ -159,13 +159,18 @@ describe("tray, power and diagnostics", () => {
     expect(hold.mock.calls).toEqual([[true], [false]]);
   });
   it("keeps keys, message text and the person's name out of a diagnostics bundle", () => {
-    expect(scrub("key xpl_abcdefghijkl and /Users/sam/x", "/Users/sam")).toBe("key [key] and ~/x");
+    expect(scrub("key xpl_abcdefghijkl and /Users/sam/x", "/Users/sam")).toBe("key [secret removed] and ~/x");
     const log = new ShellLog();
     log.add("error", "app", "Bearer abcdefghijklmnop failed");
     const settings = { ...defaultSettings(), userName: "Sam" };
     const text = JSON.stringify(diagnosticsBundle({ app: { version: "1", electron: "1", chrome: "1", node: "1", platform: "x", locale: "en" }, settings, roster: roster(), runs: [],
       slots: { active: 0, queued: 0, limit: 6 }, held: 0, secrets: 2, log: log.list(), power: { keepingAwake: false, onBattery: false } }));
     for (const hidden of ["Sam", "Ada", "secret persona", "hush instructions", "abcdefghijklmnop"]) expect(text).not.toContain(hidden);
+    // An entry saved before the wider list still leaves scrubbed.
+    const old = { at: 1, level: "error" as const, source: "app", message: "AKIAABCDEFGHIJKLMNOP and glpat-abcdefghijklmnopqrstu" };
+    const exported = JSON.stringify(diagnosticsBundle({ app: { version: "1", electron: "1", chrome: "1", node: "1", platform: "x", locale: "en" }, settings, roster: roster(), runs: [],
+      slots: { active: 0, queued: 0, limit: 6 }, held: 0, secrets: 0, log: [old], power: { keepingAwake: false, onBattery: false } }));
+    expect(exported).not.toMatch(/AKIAABCDEFGHIJKLMNOP|glpat-/);
     expect(text).toContain('"userNameSet":true');
   });
 });

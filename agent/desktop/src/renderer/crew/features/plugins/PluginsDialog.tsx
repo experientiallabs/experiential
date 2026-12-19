@@ -7,6 +7,7 @@ import { messageOf, Problem, ShareDialog } from "../share/ShareDialog.js";
 import { openPlugins, type PluginsScreen } from "./store.js";
 import { Button, EmptyState, Select, Switch } from "../../../ui/index.js";
 import { t, useT } from "../../locales/use-locale.js";
+import { PluginUpgradeChanges } from "./PluginUpgrade.js";
 
 const api = crewFeature<PluginsApi>("plugins");
 
@@ -77,7 +78,8 @@ function PluginReviewDialog({ view, token, review, target, close }: { view: Crew
   const t = useT();
   const [current, setCurrent] = useState({ token, review, target });
   const [on, setOn] = useState<Set<string>>(new Set());
-  const [servers, setServers] = useState<Set<string>>(new Set(review.servers.filter((server) => server.spec).map((server) => server.name)));
+  // A server is a program or an address from someone else: the person opts in to each, after reading what it gets.
+  const [servers, setServers] = useState<Set<string>>(new Set());
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState("");
   const [problems, setProblems] = useState<string[] | null>(null);
@@ -123,6 +125,8 @@ function PluginReviewDialog({ view, token, review, target, close }: { view: Crew
     <button type="button" className="button primary" disabled={busy || (!usable.length && !servers.size)} onClick={() => void add()}>{busy ? t("sharing.adding") : t("sharing.plugins.add")}</button>
   </>}>
     {(plan.description || plan.version) && <p className="share-lede">{[plan.version && t("sharing.plugins.version", { version: plan.version }), plan.description].filter(Boolean).join(" ")}</p>}
+    {plan.upgrade && <p className="share-lede">{plan.upgrade.fromVersion ? t("security.plugin.updateFrom", { version: plan.upgrade.fromVersion }) : t("security.plugin.updateFromEarlier")}</p>}
+    {plan.upgrade && <PluginUpgradeChanges upgrade={plan.upgrade} />}
     {plan.skills.length > 0 && <section className="flex flex-col gap-1" aria-label={t("sharing.skills")}><h3>{t("sharing.count.skill", { count: plan.skills.length })}</h3><div className="share-list">{plan.skills.map(row)}</div></section>}
     {plan.commands.length > 0 && <section className="flex flex-col gap-1" aria-label={t("sharing.plugins.commands")}>
       <h3>{t("sharing.plugins.commandsHead", { count: plan.commands.length })}</h3><div className="share-list">{plan.commands.map(row)}</div>
@@ -133,7 +137,12 @@ function PluginReviewDialog({ view, token, review, target, close }: { view: Crew
       <div className="share-list">{plan.servers.map((server) => <div className="share-row" key={server.name}>
         <span className="share-row-copy">
           <strong>{server.name}</strong>
-          {server.where && <span className="plugins-where" dir="ltr">{server.where}</span>}
+          {server.capabilities ? <>
+            {server.capabilities.command !== undefined && <span className="plugins-where" dir="ltr">{t("security.plugin.runs", { command: server.capabilities.command })}</span>}
+            {server.capabilities.url !== undefined && <span className="plugins-where" dir="ltr">{t("security.plugin.connects", { url: server.capabilities.url })}</span>}
+            {server.capabilities.env.length > 0 && <span>{t("security.plugin.env", { names: server.capabilities.env.join(", ") })}</span>}
+            {server.capabilities.headers.length > 0 && <span>{t("security.plugin.headers", { names: server.capabilities.headers.join(", ") })}</span>}
+          </> : server.where && <span className="plugins-where" dir="ltr">{server.where}</span>}
           {server.error && <span className="share-attention">{t("sharing.plugins.notAdded", { reason: server.error })}</span>}
         </span>
         {server.spec && <Switch className="mt-0.5" checked={servers.has(server.name)} label={t("sharing.plugins.addNamed", { name: server.name })} onChange={(event) => setServers(toggle(servers, server.name, event.target.checked))} />}

@@ -198,3 +198,47 @@ it("hands a chat's own settings to an owner that takes them over", async () => {
   expect(await approvals.takeChat(chat.id)).toBeNull();
   expect(approvals.settings(chat.id).level).toBe("ask");
 });
+
+it("asks for every sensitive call: no level, allowlist, chat grant or saved grant covers it, and only Allow once answers", async () => {
+  const dir = await mkdtemp(join(tmpdir(), "approvals-sensitive-"));
+  try {
+    const approvals = new ToolApprovals(() => {});
+    await approvals.persistTo(join(dir, "grants.json"), "conversation");
+    await approvals.setLevel(chat.id, "full", true);
+    const send = { provider: "slack" as const, providerName: "Slack", account: "Ada", tool: "slack_send_message", arguments: { text: "hi" }, connectionId: "c1", configHash: "h1", sensitive: "outbound" as const };
+    // Full access covers an ordinary call, never an outbound one.
+    expect(await approvals.confirm(chat, { ...send, sensitive: undefined }, signal)).toBe(true);
+    const first = approvals.confirm(chat, send, signal);
+    const review = approvals.current()!;
+    expect(review).toMatchObject({ sensitive: "outbound" });
+    expect(review.alwaysAllow).toBeUndefined();
+    expect(() => approvals.decide(review.id, "allow-chat")).toThrow("asked each time");
+    expect(() => approvals.decide(review.id, "allow-always")).toThrow("asked each time");
+    approvals.decide(review.id, "allow-once");
+    expect(await first).toBe(true);
+    // The approval was for that one call: the next one asks again, even after a chat grant for the same tool.
+    await approvals.setLevel(chat.id, "ask");
+    const plain = approvals.confirm(chat, { ...send, sensitive: undefined }, signal);
+    approvals.decide(approvals.current()!.id, "allow-always");
+    expect(await plain).toBe(true);
+    const second = approvals.confirm(chat, send, signal);
+    expect(approvals.current()).toMatchObject({ sensitive: "outbound" });
+    approvals.decide(approvals.current()!.id, "deny");
+    expect(await second).toBe(false);
+    // The saved grant for the plain call lands on disk; it never covered the outbound one.
+    await expect.poll(async () => JSON.parse(await readFile(join(dir, "grants.json"), "utf8").catch(() => "{}")).grants?.length ?? 0).toBe(1);
+  } finally { await rm(dir, { recursive: true, force: true }); }
+});
+
+it("asks for a write outside the chat's folder even under Auto-accept edits, and leaves a waiting one alone when the tool is allowed for the chat", async () => {
+  const approvals = new ToolApprovals(() => {});
+  await approvals.setLevel(chat.id, "edits");
+  const write = { ...request, tool: "write", arguments: { path: "/etc/hosts" } };
+  expect(await approvals.confirm(chat, { ...write, arguments: { path: "notes.md" } }, signal)).toBe(true);
+  const outside = approvals.confirm(chat, { ...write, sensitive: "outside-workspace" }, signal);
+  expect(approvals.current()).toMatchObject({ tool: "write", sensitive: "outside-workspace" });
+  await approvals.setLevel(chat.id, "full", true);
+  expect(approvals.current()).toMatchObject({ sensitive: "outside-workspace" });
+  approvals.decide(approvals.current()!.id, "deny");
+  expect(await outside).toBe(false);
+});

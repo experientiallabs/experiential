@@ -50,7 +50,9 @@ function ConnectorCard({ row, signedIn, connected: listed }: { row: ConnectorSta
               { id: "test", label: "Test", disabled: working || !signedIn || signedOut, run: () => void act(() => window.desktop.testConnector(row.id)) },
               { id: "reconnect", label: "Reconnect", disabled: working || !signedIn, run: connect },
               ...(row.kind === "remote" && connected ? [{ id: "apps", label: "Show its apps in chat", checked: row.showAppsInChat === true,
-                run: () => void act(() => window.desktop.setConnectorOptions(row.id, { showAppsInChat: row.showAppsInChat !== true })) }] : []),
+                run: () => void act(() => window.desktop.setConnectorOptions(row.id, { showAppsInChat: row.showAppsInChat !== true })) },
+            { id: "read-only", label: "Treat as read-only", hint: "Its calls stop asking each time. Turn on only if none of its tools sends or changes anything; the server's own claim is not enough.", checked: row.readOnlyByUser === true,
+              run: () => void act(() => window.desktop.setConnectorOptions(row.id, { readOnly: row.readOnlyByUser !== true })) }] : []),
               { kind: "separator" as const, id: "separator" },
               { id: "disconnect", label: "Disconnect", danger: true, disabled: working, run: () => void act(() => window.desktop.disconnect(row.id)) },
             ]} />}

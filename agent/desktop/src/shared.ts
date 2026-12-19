@@ -3,6 +3,7 @@ import type { TokenPrices } from "../../src/gateway/token-prices.js";
 import type { CrewApi, CrewInboxItem, CrewPlaces, CrewQueueItem } from "./crew-types.js";
 import type { HomeFacts } from "./home.js";
 import type { ConnectorTransport, CustomServerSpec } from "./connector-spec.js";
+import type { CapabilityChange, ToolChanges } from "./connector-capabilities.js";
 
 export * from "./crew-types.js";
 
@@ -72,6 +73,12 @@ export interface ConnectorStatus {
   toolCount?: number;
   /** Open MCP App views of its tools in the chat. */
   showAppsInChat?: boolean;
+  /** How its tools changed at the last connection: saved permissions for changed tools no longer apply. */
+  toolChanges?: ToolChanges;
+  /** An edit changed what the server runs, reaches or receives: it stays off until the person turns it on again. */
+  capabilityChange?: CapabilityChange[];
+  /** The person marked this server read-only: its calls are not asked as outbound. A server's own claim never counts. */
+  readOnlyByUser?: boolean;
   /** "On this computer" preset it was added from. */
   preset?: string;
 }
@@ -94,6 +101,14 @@ export interface ToolRequest {
   account: string;
   tool: string;
   arguments: Record<string, unknown>;
+  /**
+   * Set by the host for a call that leaves this computer (a connector write that sends or posts) or
+   * writes outside the chat's folder. No level, allowlist or saved grant covers it: it asks every
+   * time, and only "Allow once" or "Deny" answer it.
+   */
+  sensitive?: "outbound" | "outside-workspace";
+  /** The server's own annotation says the tool only reads: shown as a hint, never trusted to skip a review. */
+  serverSaysReadOnly?: true;
 }
 export interface ToolApproval extends ToolRequest {
   id: string;
@@ -243,7 +258,7 @@ export interface DesktopApi {
   updateCustomServer(id: ConnectorId, spec: CustomServerSpec, options?: { clientSecret?: string | null; oauthClient?: { clientId: string; scopes?: string; redirectUrl?: string } | null }): Promise<ConnectorStatus>;
   testConnector(id: ConnectorId): Promise<ConnectorStatus>;
   setConnectorEnabled(id: ConnectorId, enabled: boolean): Promise<ConnectorStatus>;
-  setConnectorOptions(id: ConnectorId, options: { showAppsInChat?: boolean; timeoutMs?: number; resultLimit?: number }): Promise<void>;
+  setConnectorOptions(id: ConnectorId, options: { showAppsInChat?: boolean; readOnly?: boolean; timeoutMs?: number; resultLimit?: number }): Promise<void>;
   /** Signs in another account of a connector, under a label unique for it. */
   addAccount(id: ConnectorId, label: string): Promise<void>;
   /** Signs one account out (revoking its tokens where the server offers it) and forgets it. */
@@ -262,6 +277,8 @@ export interface DesktopApi {
   decideTool(id: string, decision: ToolDecision): Promise<void>;
   appearance(preference?: AppearancePreference): Promise<AppearancePreference>;
   browserAccess(enabled?: boolean): Promise<boolean>;
+  /** "Keep commands in the chat's folder": reads it, or turns it on or off. */
+  shellConfinement(enabled?: boolean): Promise<{ enabled: boolean; available: boolean }>;
   takeBrowserControl(conversationId: string): Promise<void>;
   state(refreshConnection?: boolean): Promise<DesktopState>;
   accountUsage(): Promise<AccountUsage>;

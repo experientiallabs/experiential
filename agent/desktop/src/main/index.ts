@@ -11,6 +11,7 @@ import { addUrlServer, DesktopConnectors } from "./connectors.js";
 import { useEnvironmentProxy } from "./connector-proxy.js";
 import { readSkillFile } from "./skills.js";
 import { HostBrowserAccess } from "./host-browser-access.js";
+import { ShellConfinement } from "./shell-confinement.js";
 import { connectHostBrowser } from "./host-browser-driver.js";
 import { DesktopService } from "./service.js";
 import { ConversationStore, workspaceFile, writeJson } from "./storage.js";
@@ -206,6 +207,7 @@ if (ownsLock) void app.whenReady().then(async () => {
     return service.approvals.savedGrants({ conversationId: typeof conversationId === "string" ? conversationId : undefined, provider: typeof provider === "string" ? provider : undefined });
   });
   handle("desktop:tool-grant-remove", (id: unknown) => service.approvals.removeGrant(id));
+  const confinement = new ShellConfinement(join(app.getPath("userData"), "shell-confinement.json"));
   const browser = new HostBrowserAccess(join(app.getPath("userData"), "browser-access.json"), async (title, signal) => {
     if (!window || window.isDestroyed() || signal.aborted || quitting) return false;
     const result = await dialog.showMessageBox(window, {
@@ -219,10 +221,12 @@ if (ownsLock) void app.whenReady().then(async () => {
   });
   await browser.initialize();
   handle("desktop:browser-access", (enabled?: unknown) => browser.setting(enabled));
+  handle("desktop:shell-confinement", (enabled?: unknown) => confinement.setting(enabled));
   handle("desktop:take-browser-control", (id: string) => browser.end(id));
   // A Crew backup restore staged in the last session swaps in before anything reads the profile.
   if (variant === "crew") await applyStagedRestore(app.getPath("userData"));
   service = new DesktopService(new ConversationStore(join(app.getPath("userData"), "conversations")), join(__dirname, "runtime", "desktop-runner.mjs"), process.env, emit, () => credentials.read(), process.execPath, browser, connectors);
+  service.confinement = confinement;
   await service.initialize();
   // "Always allow" grants are kept per conversation; in Crew a bot's conversation is the bot.
   await service.approvals.persistTo(join(app.getPath("userData"), "tool-grants.json"), variant === "crew" ? "bot" : "conversation")

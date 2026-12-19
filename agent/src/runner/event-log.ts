@@ -9,6 +9,7 @@
 
 import { appendFileSync, existsSync, readFileSync } from "node:fs";
 import { parseRunEvent, type RunEvent, type RunEventBody } from "./protocol.js";
+import { scrubSecrets } from "./secret-scrub.js";
 
 export const TEXT_FLUSH_MS = 100;
 
@@ -87,8 +88,10 @@ export class EventLog {
 
   private write(body: RunEventBody): void {
     this.seqValue += 1;
-    const event = { seq: this.seqValue, ts: this.now(), ...body } as RunEvent;
-    appendFileSync(this.path, `${JSON.stringify(event)}\n`);
+    // Credential-shaped text never lands in the log on disk or reaches the screen; the line stays valid JSON.
+    const line = scrubSecrets(JSON.stringify({ seq: this.seqValue, ts: this.now(), ...body })).text;
+    const event = JSON.parse(line) as RunEvent;
+    appendFileSync(this.path, `${line}\n`);
     for (const listener of this.listeners) {
       try {
         listener(event);

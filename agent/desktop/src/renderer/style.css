@@ -12,6 +12,7 @@
 @import "./crew/features/localapps/localapps.css";
 @import "./crew/features/knowledge.css";
 @import "./ui/ui.css";
+@import "./crew/features/report-review/report-review.css";
 @font-face { font-family: Geist; font-style: normal; font-weight: 100 900; font-display: swap; src: url("/fonts/geist.woff2") format("woff2"); }
 @font-face { font-family: "Geist Mono"; font-style: normal; font-weight: 100 900; font-display: swap; src: url("/fonts/geist-mono.woff2") format("woff2"); }
 @theme static {
@@ -360,6 +361,7 @@ summary::-webkit-details-marker { display: none; }
 .files-summary { margin: 2px 5px 8px; color: var(--color-muted); font-size: 11px; }
 .file-changed { margin-inline-start: auto; flex: none; color: var(--color-accent); font-size: 10px; font-weight: 600; }
 .tool-step-target { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--color-muted); font: 400 12px/1.4 var(--font-mono); }
+.tool-review-hint { margin: 0; padding-block: 4px 6px; padding-inline: 34px 10px; color: var(--color-muted); font-size: 12px; line-height: 1.5; }
 .tool-review-target { padding-block: 7px 8px; padding-inline: 34px 10px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; border-top: 1px solid var(--color-line); color: var(--color-ink); font: 400 12px/1.5 var(--font-mono); }
 .skill-manage-groups h3 { padding: 12px 20px 0; color: var(--color-muted); font-size: 11px; font-weight: 600; }
 .skill-manage-list button { align-items: center; }

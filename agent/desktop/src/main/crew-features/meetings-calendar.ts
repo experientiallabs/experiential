@@ -1,4 +1,5 @@
 import type { CrewChat, CrewRoster } from "../../shared.js";
+import { withoutOutbound } from "../connector-session.js";
 import type { CrewConnectorSession } from "./types.js";
 
 /**
@@ -160,7 +161,7 @@ export class CalendarPoller {
       const tool = entry.session.tools.find((candidate) => candidate.name === feed.tool);
       if (!tool?.readOnly) throw new Error(`${feed.connectorName} no longer offers ${feed.tool} as a read-only tool.`);
       // Polling only reads, and the person chose this tool when turning the feed on.
-      const answer = await entry.session.call(feed.tool, pollArgs(tool.schema, now), signal, async () => true);
+      const answer = await entry.session.call(feed.tool, pollArgs(tool.schema, now), signal, withoutOutbound);
       return typeof answer === "string" ? answer : answer.text;
     } finally { await Promise.allSettled(sessions.map((entry) => entry.session.close())); }
   }

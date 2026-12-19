@@ -28,6 +28,7 @@ import { botBrowser } from "./bot-browser.js";
 import { computer } from "./computer.js";
 import { sandboxDesktop } from "./sandbox-desktop.js";
 import { attachments } from "./attachments.js";
+import { reportReview } from "./report-review.js";
 
 /**
  * Every Crew feature's host module, in the order their tools, instructions and hooks apply.
@@ -67,4 +68,5 @@ export const crewFeatures: readonly CrewFeature[] = [
   botBrowser,
   sandboxDesktop,
   starters,
+  reportReview,
 ];

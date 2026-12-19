@@ -7,6 +7,7 @@
 
 import type { Edit, FilePatch } from "./pi-patches.js";
 import { TAB_INTERACTIVE_EDITS } from "./pi-tab-patches.js";
+import { untrustedText } from "../runner/untrusted-text.js";
 
 /** The process-wide key exp-code's own key bindings are listed under for `/hotkeys` (hotkeys.ts). */
 export const HOTKEYS_KEY = 'Symbol.for("exp-code.hotkeys")';
@@ -198,3 +199,16 @@ export const FOOTER_FREE_VALUE_EDITS: Edit[] = [
       '        if (usageTotals.cost || usingSubscription || usageTotals.expFree) {\n            const costStr = `$${usageTotals.cost.toFixed(3)}${usingSubscription ? " (sub)" : ""}${usageTotals.expFree ? ` (+$${usageTotals.expFree.toFixed(3)} free)` : ""}`;'
   }
 ];
+
+/**
+ * Tool results from outside (web_fetch, MCP servers) reach the model inside an untrusted-data fence;
+ * the terminal shows the result itself. The unwrapping function is the runner's own, inlined.
+ */
+export const UNTRUSTED_FENCE_PATCH: FilePatch = {
+  pkg: "pi-coding-agent",
+  file: "core/tools/render-utils.js",
+  edits: [
+    { find: "export function getTextOutput(result, showImages) {", replace: `const expUntrustedText = ${untrustedText.toString()};\nexport function getTextOutput(result, showImages) {` },
+    { find: 'sanitizeBinaryOutput(stripAnsi(c.text || ""))', replace: 'sanitizeBinaryOutput(stripAnsi(expUntrustedText(c.text || "")))' }
+  ]
+};

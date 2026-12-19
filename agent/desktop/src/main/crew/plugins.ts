@@ -1,7 +1,8 @@
 import { randomUUID } from "node:crypto";
 import type { SkillDraft } from "../../shared.js";
 import type { CrewFeatureContext } from "../crew-features/types.js";
-import { readPluginFolder, reviewPlugin, type PluginReview, type ReviewedSkill } from "./plugins-read.js";
+import { capabilityDelta, type ServerCapabilities } from "../../connector-capabilities.js";
+import { readPluginFolder, reviewPlugin, type PluginReview, type PluginUpgrade, type ReviewedSkill } from "./plugins-read.js";
 
 /**
  * Installed plugins. A plugin's skills and commands live in its record; a switched-on one is also
@@ -26,6 +27,8 @@ export interface InstalledPlugin {
   skills: PluginSkill[];
   /** Connectors it added (switched off), by name. */
   connectors: string[];
+  /** What each server it declared would run, reach and receive, for the next version's review. Absent on plugins added before it was kept. */
+  servers?: Record<string, ServerCapabilities>;
   /** Parts that were not added, for the inspector. */
   notAdded: PluginReview["notAdded"];
 }
@@ -34,6 +37,35 @@ export interface InstalledPlugin {
 interface PendingReview { review: PluginReview; target: PluginTarget; folder: string }
 export interface InstallChoice { target: PluginTarget; skills: string[]; servers: string[] }
 export interface InstallOutcome { plugin: InstalledPlugin; connectorsAdded: string[]; problems: string[] }
+
+/** The manifest name a folder declares, read the same way the review reads it. */
+function readName(read: Awaited<ReturnType<typeof readPluginFolder>>): string {
+  return reviewPlugin(read, new Set(), new Set()).name;
+}
+
+/** What a new version changes against the added one: skills by name and text, servers by what they run, reach and receive. */
+export function upgradeOf(installed: InstalledPlugin, review: PluginReview): PluginUpgrade {
+  const next = new Map([...review.skills, ...review.commands].filter((skill) => skill.draft).map((skill) => [skill.name, skill.draft!]));
+  const before = new Map(installed.skills.map((skill) => [skill.name, skill.draft]));
+  const servers: PluginUpgrade["servers"] = [];
+  const declared = new Map(review.servers.filter((server) => server.capabilities).map((server) => [server.name, server.capabilities!]));
+  for (const [name, capabilities] of declared) {
+    const was = installed.servers?.[name];
+    if (!was) { servers.push({ name, kind: "new" }); continue; }
+    const changes = capabilityDelta(was, capabilities);
+    if (changes.length) servers.push({ name, kind: "changed", changes });
+  }
+  for (const name of Object.keys(installed.servers ?? {})) if (!declared.has(name)) servers.push({ name, kind: "removed" });
+  return {
+    id: installed.id, ...(installed.version ? { fromVersion: installed.version } : {}),
+    skills: {
+      added: [...next.keys()].filter((name) => !before.has(name)).sort(),
+      changed: [...next].filter(([name, draft]) => before.has(name) && (before.get(name)!.instructions !== draft.instructions || before.get(name)!.description !== draft.description)).map(([name]) => name).sort(),
+      removed: [...before.keys()].filter((name) => !next.has(name)).sort(),
+    },
+    servers,
+  };
+}
 
 export class PluginService {
   private readonly pending = new Map<string, PendingReview>();
@@ -84,9 +116,14 @@ export class PluginService {
     const target = this.checkedTarget(targetValue);
     const read = await readPluginFolder(folder);
     const connectors = await this.ctx.app.connectors();
-    const review = reviewPlugin(read, await this.libraryNames(target), new Set(connectors.map((connector) => connector.name.toLowerCase())));
-    const installed = (await this.list()).find((plugin) => plugin.name === review.name);
-    if (installed) throw new Error(`The plugin ${review.name} is already added. Remove it first to add it again.`);
+    const name = readName(read);
+    const installed = (await this.list()).find((plugin) => plugin.name === name);
+    // An update may keep its own skills and connectors: only other names count as taken.
+    const own = new Set(installed?.skills.map((skill) => skill.name) ?? []);
+    const ownServers = new Set((installed?.connectors ?? []).map((name) => name.toLowerCase()));
+    const taken = new Set([...await this.libraryNames(target)].filter((name) => !own.has(name)));
+    const review = reviewPlugin(read, taken, new Set(connectors.map((connector) => connector.name.toLowerCase()).filter((name) => !ownServers.has(name))));
+    if (installed) review.upgrade = upgradeOf(installed, review);
     const token = randomUUID();
     this.pending.set(token, { review, target, folder });
     return { token, review };
@@ -112,19 +149,30 @@ export class PluginService {
       name: entry.name, description: entry.description, kind: entry.kind, on: picked.has(entry.name), draft: entry.draft, otherFiles: entry.otherFiles, usesPluginFiles: entry.usesPluginFiles }));
     const problems: string[] = [];
     const connectorsAdded: string[] = [];
+    const upgrade = review.upgrade;
+    // An update never changes a connector it added before: a changed server is applied by editing that connector, which shows its own review.
+    const keep = new Set(upgrade?.servers.filter((server) => server.kind !== "new").map((server) => server.name) ?? []);
     for (const server of review.servers) {
-      if (!server.spec || !servers.has(server.name)) continue;
+      if (!server.spec || !servers.has(server.name) || keep.has(server.name)) continue;
       try { await this.ctx.app.addCustomServer(server.spec, { enabled: false }); connectorsAdded.push(server.name); }
       catch (error) { problems.push(`${server.name}: ${(error as Error).message}`); }
     }
     this.pending.delete(token as string);
+    const declared = Object.fromEntries(review.servers.flatMap((server) => server.capabilities ? [[server.name, server.capabilities] as const] : []));
     const plugin = await this.change(async (list) => {
-      if (list.length >= MAX_PLUGINS) throw new Error(`Crew holds up to ${MAX_PLUGINS} plugins. Remove one first.`);
-      if (list.some((entry) => entry.name === review.name)) throw new Error(`The plugin ${review.name} is already added.`);
-      const added: InstalledPlugin = { id: randomUUID(), name: review.name, ...(review.version ? { version: review.version } : {}), description: review.description, digest: review.digest,
-        installedAt: Date.now(), target, enabled: true, skills, connectors: connectorsAdded, notAdded: review.notAdded };
+      const previous = upgrade ? list.find((entry) => entry.id === upgrade.id) : undefined;
+      if (upgrade && !previous) throw new Error(`The plugin ${review.name} was removed while you reviewed the update. Open it again.`);
+      if (!previous && list.length >= MAX_PLUGINS) throw new Error(`Crew holds up to ${MAX_PLUGINS} plugins. Remove one first.`);
+      if (!previous && list.some((entry) => entry.name === review.name)) throw new Error(`The plugin ${review.name} is already added.`);
+      if (previous) {
+        // The old version's skills leave the library first; the new version's chosen ones go in.
+        previous.enabled = false;
+        await this.sync(previous);
+      }
+      const added: InstalledPlugin = { id: previous?.id ?? randomUUID(), name: review.name, ...(review.version ? { version: review.version } : {}), description: review.description, digest: review.digest,
+        installedAt: Date.now(), target, enabled: true, skills, connectors: [...new Set([...(previous?.connectors ?? []), ...connectorsAdded])], servers: declared, notAdded: review.notAdded };
       await this.sync(added);
-      return [[...list, added], added];
+      return [[...list.filter((entry) => entry !== previous), added], added];
     });
     problems.push(...plugin.skills.flatMap((skill) => skill.problem ? [`${skill.name}: ${skill.problem}`] : []));
     return { plugin, connectorsAdded, problems };

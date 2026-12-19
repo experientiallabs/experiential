@@ -1,8 +1,8 @@
 import { randomUUID } from "node:crypto";
-import { chmod, copyFile, lstat, mkdir, realpath, rename, rm, writeFile } from "node:fs/promises";
+import { copyFile } from "node:fs/promises";
 import { basename, join } from "node:path";
 import {
-  APPROVAL_LEVELS, CARD_RESULTS, CARD_WAIT_MS, SECRETS_FOLDER, cardKey,
+  APPROVAL_LEVELS, CARD_RESULTS, CARD_WAIT_MS, cardKey,
   type ApprovalLevel, type ApprovalSettings, type BotProfileFields, type PendingCard, type ProfileChange, type WaitingCardTool,
 } from "../../../crew-chat-cards-types.js";
 import { connectorDirectory } from "../../../connector-directory.js";
@@ -17,6 +17,8 @@ export interface CardDeps {
   openExternal(url: string): Promise<void>;
   /** The conversation's working folder. */
   workingDirectory(conversationId: string): Promise<string>;
+  /** Keeps a requested secret for one bot, encrypted; returns its vault name. Default: the shell's vault. */
+  storeSecret?(botId: string, name: string, value: string, label: string): Promise<string>;
   /** Asks where to save a copy of a file; null when the user cancels. */
   saveCopyPath(defaultName: string): Promise<string | null>;
   /** Changes a bot's own role or personality in the roster; the fields before and after. Without it, bots get no `update_my_profile`. */
@@ -31,7 +33,7 @@ export interface CardDeps {
   };
 }
 
-type Answer = { kind: "secret" } | { kind: "done"; note?: string } | { kind: "declined" } | { kind: "expired" };
+type Answer = { kind: "secret"; name: string } | { kind: "done"; note?: string } | { kind: "declined" } | { kind: "expired" };
 interface Waiting { card: PendingCard; finish(answer: Answer): void }
 
 const SECRET_NAME = /^[A-Za-z0-9_][A-Za-z0-9_.-]{0,63}$/;
@@ -62,24 +64,23 @@ export function connectorName(id: string): string | null {
   return connectorDirectory.find((entry) => entry.id === id || entry.name.toLowerCase() === id.toLowerCase())?.name ?? null;
 }
 
-/** Writes `value` to `<folder>/.secrets/<name>`, readable only by the user. Refuses a linked secrets folder or file. */
-export async function writeSecret(folder: string, name: string, value: string): Promise<string> {
-  if (!SECRET_NAME.test(name)) throw new Error("Choose a secret name of letters, digits, dots, dashes and underscores.");
-  const root = await realpath(folder);
-  const directory = join(root, SECRETS_FOLDER);
-  await mkdir(directory, { recursive: true, mode: 0o700 });
-  if ((await lstat(directory)).isSymbolicLink()) throw new Error("The secrets folder is a link. Remove it and try again.");
-  await chmod(directory, 0o700);
-  const target = join(directory, name);
-  const existing = await lstat(target).catch(() => null);
-  if (existing && !existing.isFile()) throw new Error("Something other than a file already has this secret's name.");
-  const temporary = join(directory, `.${name}.${randomUUID()}.tmp`);
-  try {
-    await writeFile(temporary, value, { mode: 0o600, flag: "wx" });
-    await rename(temporary, target);
-  } catch (error) { await rm(temporary, { force: true }); throw error; }
-  await chmod(target, 0o600);
-  return `${SECRETS_FOLDER}/${name}`;
+/** The vault's name for a secret a bot asked for: upper case letters, digits and underscores. */
+export function vaultName(name: string): string {
+  const upper = name.toUpperCase().replace(/[^A-Z0-9_]/g, "_");
+  return /^[A-Z]/.test(upper) ? upper.slice(0, 64) : `S_${upper}`.slice(0, 64);
+}
+
+/**
+ * Keeps a secret the person pasted in the app's vault (encrypted through the one credential
+ * encryption, never written as plain text), usable only by the bot that asked. It reaches a
+ * command's environment through secrets_run and nothing else.
+ */
+async function vaultSecret(botId: string, name: string, value: string, label: string): Promise<string> {
+  const { runningShell } = await import("../../crew-features/shell/index.js");
+  const shell = runningShell();
+  if (!shell) throw new Error("The secrets vault is not available. Add the secret in Settings, Secrets.");
+  const saved = await shell.vault.save({ name: vaultName(name), value, description: label.slice(0, 200), bots: [botId] });
+  return saved.name;
 }
 
 /** Cards bots raise in the transcript and their tools (`CardsApi` in crew-chat-cards-types.ts). */
@@ -119,10 +120,10 @@ export function cardsPart(deps: CardDeps): ChatPart {
   };
 
   /** Shows a waiting card until the user answers, the run stops, or the wait runs out. */
-  function wait(conversationId: string, tool: WaitingCardTool, args: Record<string, unknown>, signal: AbortSignal): Promise<Answer> {
+  function wait(conversationId: string, tool: WaitingCardTool, args: Record<string, unknown>, signal: AbortSignal, botId?: string): Promise<Answer> {
     signal.throwIfAborted();
     const now = Date.now();
-    const card: PendingCard = { id: randomUUID(), conversationId, tool, args, createdAt: now, expiresAt: now + CARD_WAIT_MS };
+    const card: PendingCard = { id: randomUUID(), conversationId, tool, args, createdAt: now, expiresAt: now + CARD_WAIT_MS, ...(botId ? { botId } : {}) };
     return new Promise<Answer>((resolve, reject) => {
       const done = () => { clearTimeout(timer); signal.removeEventListener("abort", aborted); waiting.delete(card.id); changed(conversationId); };
       const aborted = () => { done(); reject(new Error(`${CARD_RESULTS.stopped} The request was cancelled.`)); };
@@ -138,7 +139,7 @@ export function cardsPart(deps: CardDeps): ChatPart {
   const tools: CrewTool[] = [
     {
       name: "request_secret",
-      description: "Ask the user for an API key, token or password. The user pastes it into a private card; it is saved to a file only they can read, and you get the file's path, never the value. Call it only when a task truly needs a credential you do not have.",
+      description: "Ask the user for an API key, token or password. The user pastes it into a private card; it is kept encrypted in the secrets vault for you alone, and you get its name, never the value: use it with secrets_run. Call it only when a task truly needs a credential you do not have.",
       parameters: { type: "object", additionalProperties: false, required: ["name", "label", "why"], properties: {
         name: { type: "string", description: "File name for the secret, such as OPENAI_API_KEY. Letters, digits, dots, dashes and underscores." },
         label: { type: "string", description: "What it is, as the user knows it, such as \"Stripe secret key\"." },
@@ -152,9 +153,9 @@ export function cardsPart(deps: CardDeps): ChatPart {
         const label = text(args, "label", 200, "Label");
         text(args, "why", 1000, "Reason");
         httpsUrl(optional(args, "where_to_get", 2000, "Link"));
-        const answer = await wait(plan.conversationId, "request_secret", args, signal);
+        const answer = await wait(plan.conversationId, "request_secret", args, signal, plan.speaker.id);
         switch (answer.kind) {
-          case "secret": return `${CARD_RESULTS.saved} The user saved ${label} to ${SECRETS_FOLDER}/${name} in the working folder, readable only by them. Read it from that file when a command needs it. Never print it, repeat it in a reply, or copy it into another file or log.`;
+          case "secret": return `${CARD_RESULTS.saved} The user saved ${label} in the encrypted secrets vault as ${answer.name}, for you only. You never see its value: run a command that needs it with secrets_run, secrets: ["${answer.name}"], and it is set as $${answer.name} in that command's environment. Never print it, repeat it in a reply, or copy it into a file or log.`;
           case "declined": return `${CARD_RESULTS.declined} They chose not to share ${label} now. Continue without it or ask what they would like to do.`;
           case "expired": return `${CARD_RESULTS.expired} The user did not answer the request for ${label} within 15 minutes.`;
           default: return `${CARD_RESULTS.declined}`;
@@ -276,8 +277,9 @@ export function cardsPart(deps: CardDeps): ChatPart {
       saveSecret: async (_ctx, cardId, value) => {
         const entry = take(cardId, "request_secret");
         const secret = checkedText(value, 64 * 1024, "Secret");
-        await writeSecret(await deps.workingDirectory(entry.card.conversationId), String(entry.card.args.name ?? "").trim(), secret.trim());
-        entry.finish({ kind: "secret" });
+        if (!entry.card.botId) throw new Error("This request no longer names its bot. Ask it again.");
+        const name = await (deps.storeSecret ?? vaultSecret)(entry.card.botId, String(entry.card.args.name ?? "").trim(), secret.trim(), String(entry.card.args.label ?? ""));
+        entry.finish({ kind: "secret", name });
       },
       signedIn: async (_ctx, cardId, note) => {
         const entry = take(cardId, "request_sign_in");

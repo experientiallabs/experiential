@@ -189,6 +189,8 @@ export const shellFeature = defineCrewFeature<ShellApi>({
     },
     {
       name: "secrets_run",
+      // A command holding secrets can send them anywhere: the person approves each run, seeing the command and the names.
+      approval: "outbound",
       description: "Run one shell command in your working folder with some of your secrets set as environment variables of the same name (for example curl -H \"Authorization: Bearer $GITHUB_TOKEN\" ...). You never see the values: any value in the output is replaced by [NAME]. Do not print, save or send secret values elsewhere. Times out after 2 minutes.",
       parameters: { type: "object", properties: {
         command: { type: "string", description: "The shell command (sh -c)." },

@@ -1,0 +1,14 @@
+/* Review security reports: the pane beside the chat. One level, sections split by hairlines. */
+.report-review { display: flex; flex-direction: column; gap: 8px; padding: 16px; font-size: 13px; line-height: 1.5; color: var(--color-ink); }
+.report-review-mono { font-family: var(--font-mono); font-size: 12px; }
+.report-review-file { color: var(--color-muted); overflow-wrap: anywhere; }
+.report-review-headline { margin: 0; font-size: 15px; font-weight: 600; line-height: 1.4; }
+.report-review-reason { margin: 0; color: var(--color-ink-soft); overflow-wrap: anywhere; }
+.report-review-findings { display: flex; flex-direction: column; gap: 4px; margin: 4px 0 0; padding: 0; list-style: none; }
+.report-review-findings li { display: flex; flex-direction: column; gap: 0; padding: 4px 8px; border-radius: 6px; background: var(--color-surface-subtle); overflow-wrap: anywhere; }
+.report-review-rule { color: var(--color-muted); font-size: 12px; }
+.report-review-section { display: flex; flex-direction: column; gap: 4px; margin-top: 8px; padding-top: 12px; border-top: 1px solid var(--color-line); }
+.report-review-section h3 { margin: 0; font-size: 12px; font-weight: 600; color: var(--color-muted); }
+.report-review-section p, .report-review-section ul { margin: 0; color: var(--color-ink-soft); overflow-wrap: anywhere; }
+.report-review-section ul { padding-left: 16px; list-style: disc; }
+.report-review-local { margin: 8px 0 0; font-size: 12px; color: var(--color-muted); }

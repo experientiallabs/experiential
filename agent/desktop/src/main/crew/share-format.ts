@@ -52,8 +52,8 @@ export interface CrewFile {
   channels: CrewFileChannel[];
 }
 
-export { SECRET_PLACEHOLDER, scrubSecrets } from "../../secret-scrub.js";
-import { scrubSecrets } from "../../secret-scrub.js";
+export { SECRET_PLACEHOLDER, scrubSecrets } from "../../../../src/runner/secret-scrub.js";
+import { scrubSecrets } from "../../../../src/runner/secret-scrub.js";
 
 /** Every text field of a file scrubbed; `count` is the number of secrets removed. */
 export function scrubFile(file: CrewFile): { file: CrewFile; count: number } {

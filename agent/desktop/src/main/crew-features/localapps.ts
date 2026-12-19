@@ -134,8 +134,10 @@ export const localapps = defineCrewFeature<LocalAppsApi>({
       if (typeof host !== "string") throw new Error("This app is no longer connected.");
       return partsOf(ctx).chatApps.call(host, name, args);
     },
-    openLink: async (_ctx, url) => {
+    openLink: async (ctx, url) => {
       if (typeof url !== "string" || !/^https:\/\/[^\s]+$/.test(url) || url.length > 2048) throw new Error("Only https links open from an app.");
+      // A page (a bot's or an MCP server's) asks; the person decides. A page can never open a link on its own.
+      if (!await ctx.app.confirm("Open this link in your browser?", `A page in the chat wants to open ${url}`, "Open link")) throw new Error("The link was not opened.");
       await shell.openExternal(url);
     },
   },

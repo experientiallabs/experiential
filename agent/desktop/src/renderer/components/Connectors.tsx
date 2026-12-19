@@ -48,7 +48,7 @@ export function useConnectors() {
   return { rows, problem, reviews, review: reviews[0] ?? null, reviewFor };
 }
 
-function AllowToolButton({ disabled, decide, always }: { disabled: boolean; decide: (decision: ToolDecision) => void; always?: ToolApproval["alwaysAllow"] }) {
+function AllowToolButton({ disabled, decide, always, sensitive }: { disabled: boolean; decide: (decision: ToolDecision) => void; always?: ToolApproval["alwaysAllow"]; sensitive?: ToolApproval["sensitive"] }) {
   const menuId = useId();
   const toggle = useRef<HTMLButtonElement>(null);
   const menu = useRef<HTMLDivElement>(null);
@@ -80,6 +80,8 @@ function AllowToolButton({ disabled, decide, always }: { disabled: boolean; deci
     items[next]?.focus();
   }
 
+  // Sending something out or writing outside the chat's folder is asked every time.
+  if (sensitive) return <button type="button" className="button primary" disabled={disabled} onClick={() => decide("allow-once")}>Allow once</button>;
   return <div className="tool-allow-split" onKeyDown={navigate} onBlur={event => {
     if (!event.currentTarget.contains(event.relatedTarget) && menu.current?.matches(":popover-open")) menu.current.hidePopover();
   }}>
@@ -131,7 +133,7 @@ export function ToolReview({ review, focusComposer }: { review: ToolApproval; fo
           : <span className="tool-review-mark"><BrandMark /></span>}
         <div>
           <h2>{toolRequestAction(review)}</h2>
-          <p id="tool-scope">exp-code wants to use <code title={review.tool}>{toolDisplayName(review.tool)}</code>. Allow it once or for the rest of this chat.</p>
+          <p id="tool-scope">exp-code wants to use <code title={review.tool}>{toolDisplayName(review.tool)}</code>. {review.sensitive === "outbound" ? "It sends or posts outside this computer, so it is asked each time." : review.sensitive === "outside-workspace" ? "It writes outside this chat's folder, so it is asked each time." : "Allow it once or for the rest of this chat."}</p>
         </div>
       </div>
       <div className="tool-review-actions">
@@ -139,9 +141,10 @@ export function ToolReview({ review, focusComposer }: { review: ToolApproval; fo
           Details <ChevronDown aria-hidden size={13} />
         </button>
         <button type="button" className="button" disabled={deciding} onClick={() => void decide("deny")}>Deny</button>
-        <AllowToolButton disabled={deciding} decide={decide} always={review.alwaysAllow} />
+        <AllowToolButton disabled={deciding} decide={decide} always={review.alwaysAllow} sensitive={review.sensitive} />
       </div>
     </div>
+    {review.serverSaysReadOnly && review.sensitive === "outbound" && <p className="tool-review-hint">The server says this tool only reads. That is its own claim; mark the server read-only in Settings to stop asking.</p>}
     {target && <div className="tool-review-target" title={target}>{review.tool === "bash" && <span aria-hidden>$ </span>}{target}</div>}
     <div id="tool-request-arguments" hidden={!expanded}>
       {expanded && <>

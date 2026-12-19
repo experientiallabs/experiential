@@ -1,4 +1,5 @@
 import { useEffect, useState, type FormEvent } from "react";
+import type { CapabilityChange } from "../../connector-capabilities.js";
 import { Plus, RefreshCw } from "lucide-react";
 import { localPresets, type LocalPreset } from "../../connector-directory.js";
 import type { ConnectorStatus } from "../../shared.js";
@@ -65,6 +66,40 @@ function FixKeys({ row, close }: { row: ConnectorStatus; close: () => void }) {
   </form>;
 }
 
+/** One line per change, in words; names only, never values. */
+function capabilityLines(changes: readonly CapabilityChange[]): string[] {
+  return changes.flatMap((change): string[] => {
+    switch (change.kind) {
+      case "command": return [change.before === undefined ? `Runs: ${change.after}` : `Now runs: ${change.after} (was: ${change.before})`];
+      case "url": return [change.before === undefined ? `Connects to: ${change.after}` : `Now connects to: ${change.after} (was: ${change.before})`];
+      case "env": case "headers": {
+        const noun = change.kind === "env" ? "variables" : "headers";
+        return [...(change.added.length ? [`Newly receives ${noun}: ${change.added.join(", ")}`] : []), ...(change.removed.length ? [`No longer receives ${noun}: ${change.removed.join(", ")}`] : [])];
+      }
+    }
+  });
+}
+
+/** What changed since the person last saw the server: its declaration (kept off until turned on) and its tools. */
+function ServerChanges({ row }: { row: ConnectorStatus }) {
+  const tools = row.toolChanges;
+  if (!row.capabilityChange?.length && !tools) return null;
+  return <div className="server-changes">
+    {row.capabilityChange?.length ? <>
+      <p className="server-changes-head">Changed. It stays off until you turn it on:</p>
+      <ul>{capabilityLines(row.capabilityChange).map((line) => <li key={line}>{line}</li>)}</ul>
+    </> : null}
+    {tools && <>
+      <p className="server-changes-head">Its tools changed at the last connection; permissions saved for changed tools no longer apply:</p>
+      <ul>
+        {tools.added.length > 0 && <li>New: {tools.added.join(", ")}</li>}
+        {tools.changed.length > 0 && <li>Changed: {tools.changed.join(", ")}</li>}
+        {tools.removed.length > 0 && <li>Gone: {tools.removed.join(", ")}</li>}
+      </ul>
+    </>}
+  </div>;
+}
+
 /** One custom server: state, on/off switch, Test, Edit, Remove, keys, sign-in and its always-allowed tools. */
 function ServerRow({ row, signedIn }: { row: ConnectorStatus; signedIn: boolean }) {
   const [editing, setEditing] = useState(false);
@@ -93,6 +128,7 @@ function ServerRow({ row, signedIn }: { row: ConnectorStatus; signedIn: boolean 
         <strong>{row.name}</strong>
         <p className="server-where" title={where(row)}>{where(row)}</p>
         <p className={"server-state" + (on && !row.pending ? " on" : "")}>{state(row)}</p>
+        <ServerChanges row={row} />
       </div>
       <div className="server-actions">
         <Switch label={`Turn ${row.name} ${on ? "off" : "on"}`} checked={on} disabled={!signedIn || working || Boolean(row.pending)}
@@ -102,7 +138,9 @@ function ServerRow({ row, signedIn }: { row: ConnectorStatus; signedIn: boolean 
         {menu.anchor && <Menu label={`More for ${row.name}`} anchor={menu.anchor} close={menu.close} align="end" entries={[
           { id: "edit", label: "Edit details", run: () => setEditing(true) },
           ...(!stdio ? [{ id: "apps", label: "Show its apps in chat", checked: row.showAppsInChat === true,
-            run: () => void act(() => window.desktop.setConnectorOptions(row.id, { showAppsInChat: row.showAppsInChat !== true })) }] : []),
+            run: () => void act(() => window.desktop.setConnectorOptions(row.id, { showAppsInChat: row.showAppsInChat !== true })) },
+            { id: "read-only", label: "Treat as read-only", hint: "Its calls stop asking each time. Turn on only if none of its tools sends or changes anything; the server's own claim is not enough.", checked: row.readOnlyByUser === true,
+              run: () => void act(() => window.desktop.setConnectorOptions(row.id, { readOnly: row.readOnlyByUser !== true })) }] : []),
           { kind: "separator" as const, id: "separator" },
           { id: "remove", label: "Remove", danger: true, run: () => setConfirming(true) },
         ]} />}

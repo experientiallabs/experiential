@@ -2,6 +2,7 @@ import { homedir } from "node:os";
 import type { CrewRoster } from "../../../shared.js";
 import type { RunRecord } from "./ledger.js";
 import type { ShellSettings } from "./settings.js";
+import { scrubSecrets } from "../../../../../src/runner/secret-scrub.js";
 
 export type LogLevel = "info" | "warn" | "error";
 export interface LogEntry { at: number; level: LogLevel; source: string; message: string }
@@ -12,7 +13,7 @@ const KEYS = [/xpl_[A-Za-z0-9_-]{8,}/g, /sk-[A-Za-z0-9_-]{12,}/g, /gh[pousr]_[A-
 
 /** Strips key-shaped text and the home folder's path from a log line. */
 export function scrub(text: string, home = homedir()): string {
-  let result = text;
+  let result = scrubSecrets(text).text;
   for (const pattern of KEYS) result = result.replace(pattern, "[key]");
   if (home.length > 1) result = result.split(home).join("~");
   return result.replace(/[\p{Cc}\p{Cf}]/gu, " ").slice(0, 2000);
@@ -67,6 +68,7 @@ export function diagnosticsBundle(input: DiagnosticsInput, at = Date.now()): Rec
     power: input.power,
     runs: input.runs.slice(0, 200).map((run) => ({ runId: run.runId, kind: run.chat.kind, bot: run.botId, startedAt: new Date(run.startedAt).toISOString(),
       seconds: run.endedAt ? Math.round((run.endedAt - run.startedAt) / 1000) : null, status: run.status ?? "running", credits: run.credits, responses: run.turns, models: run.models })),
-    log: input.log.map((entry) => ({ ...entry, at: new Date(entry.at).toISOString() })),
+    // Scrubbed again on the way out: entries saved by an older version used a narrower list.
+    log: input.log.map((entry) => ({ ...entry, source: scrub(entry.source).slice(0, 60), message: scrub(entry.message), at: new Date(entry.at).toISOString() })),
   };
 }

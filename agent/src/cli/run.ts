@@ -24,6 +24,7 @@ import { CronUi } from "../cron/extension.js";
 import { createTabsExtension, startTabs } from "../tabs/install.js";
 import { takeResumeTabsFlag } from "../tabs/store.js";
 import { runCrewCommand } from "./crew.js";
+import { runReviewReportsCommand } from "./review-reports.js";
 import type { EarlyInput } from "./early-input.js";
 import { expCodeHome } from "./environment.js";
 import {
@@ -53,13 +54,14 @@ or EXP_GATEWAY_KEY (a local \`exp\` gateway) in the environment take precedence.
 configuration directory (default ~/.exp-code), and EXP_CODE_PLATFORM_TOOLS=0 turns off the tools that read
 your organization's Experiential data (request log, usage, models, evals). Every model runs through the
 gateway. \`exp-code update\` updates exp-code. \`exp-code crew\` drives the Crew desktop app from scripts
-(\`exp-code crew help\`). \`exp-code cron\` schedules prompts (\`exp-code cron help\`). The terminal UI reopens the
-tabs you had open in this folder (--no-resume-tabs, or EXP_CODE_RESUME_TABS=0, starts with one new tab).
+(\`exp-code crew help\`). \`exp-code cron\` schedules prompts (\`exp-code cron help\`). \`exp-code review-reports <file>\`
+compares base and head diagnostic reports of a change locally, with no model or network. The terminal UI reopens
+the tabs you had open in this folder (--no-resume-tabs, or EXP_CODE_RESUME_TABS=0, starts with one new tab).
 Documentation: ${DOCS_URL}
 `;
 
 /** The subcommands exp-code runs itself or hands to Pi; any other bare first word is refused. */
-export const SUBCOMMANDS: readonly string[] = ["login", "logout", "whoami", "update", "install", "remove", "list", "mcp", "crew", "cron", "help"];
+export const SUBCOMMANDS: readonly string[] = ["login", "logout", "whoami", "update", "install", "remove", "list", "mcp", "crew", "cron", "review-reports", "help"];
 
 /**
  * Why the arguments start with an unknown subcommand, or undefined when they do not. A first
@@ -110,6 +112,10 @@ async function runCliWith(args: string[], env: NodeJS.ProcessEnv, earlyInput: Ea
   }
   if (args[0] === "cron") {
     process.exitCode = await runCronCommand(args.slice(1), env);
+    return;
+  }
+  if (args[0] === "review-reports") {
+    process.exitCode = await runReviewReportsCommand(args.slice(1));
     return;
   }
   const auth = parseAuthCommand(args);

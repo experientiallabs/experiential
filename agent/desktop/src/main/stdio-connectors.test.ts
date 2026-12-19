@@ -1,4 +1,5 @@
 import { mkdtemp, readFile, rm } from "node:fs/promises";
+import { untrustedText } from "../../../src/runner/untrusted-text.js";
 import { createServer } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -31,10 +32,11 @@ it("checks arguments, passes images, spills long results to a file and passes th
   const call = (tool: string, args: Record<string, unknown>) => session.call(`mcp__custom_0000000000000000__${tool}`, args, new AbortController().signal, async () => true, { spillDir: root });
   try {
     await expect(call("echo", {})).rejects.toThrow("text is required");
-    await expect(call("echo", { text: "hi" })).resolves.toEqual({ text: "echo: hi" });
-    const picture = await call("picture", {});
-    expect(picture).toMatchObject({ text: "a picture", images: [{ mimeType: "image/png" }] });
-    const big = await call("big_result", { size: 5_000 }) as { text: string };
+    expect(untrustedText((await call("echo", { text: "hi" }) as { text: string }).text)).toBe("echo: hi");
+    const picture = await call("picture", {}) as { text: string };
+    expect(picture).toMatchObject({ images: [{ mimeType: "image/png" }] });
+    expect(untrustedText(picture.text)).toBe("a picture");
+    const big = await call("big_result", { size: 5_000 }).then((result) => ({ text: untrustedText((result as { text: string }).text) }));
     const file = /saved at (\S+)\. Read/.exec(big.text)?.[1];
     expect(big.text.startsWith("x".repeat(1_000))).toBe(true);
     expect((await readFile(file!, "utf8")).length).toBe(5_000);

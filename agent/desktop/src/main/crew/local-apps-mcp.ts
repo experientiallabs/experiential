@@ -1,4 +1,5 @@
 import type { ConnectorSelection } from "../../shared.js";
+import { withoutOutbound } from "../connector-session.js";
 import type { ConnectorSession } from "../connector-tools.js";
 import type { LocalAppServer } from "./local-apps-serve.js";
 
@@ -89,7 +90,7 @@ export class ChatApps {
         const tool = session.tools.find((entry) => entry.name === full);
         if (!tool) throw new Error(`${name} is not one of this connector's tools.`);
         if (!tool.readOnly) throw new Error(`${name} can change data, so only the bot may call it, with your approval.`);
-        const result = await session.call(full, (args ?? {}) as Record<string, unknown>, controller.signal, async () => true);
+        const result = await session.call(full, (args ?? {}) as Record<string, unknown>, controller.signal, withoutOutbound);
         return typeof result === "string" ? result : result.text;
       } finally { await session.close().catch(() => {}); }
     } finally { clearTimeout(timer); }

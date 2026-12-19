@@ -1,0 +1,64 @@
+import { realpathSync } from "node:fs";
+import { homedir } from "node:os";
+import { dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
+
+/** The nearest existing ancestor of `path`, with its links resolved, and the rest appended. */
+function realish(path: string): string {
+  let current = path;
+  const rest: string[] = [];
+  for (;;) {
+    try { return [realpathSync(current), ...rest].join(sep); }
+    catch {
+      const parent = dirname(current);
+      if (parent === current) return path;
+      rest.unshift(current.slice(parent.length + (parent.endsWith(sep) ? 0 : 1)));
+      current = parent;
+    }
+  }
+}
+
+/**
+ * Whether a file tool's path lands outside `workspace`: relative paths resolve against it, `~` is
+ * the home folder, and links are followed as far as the path exists, so a link inside the folder
+ * that points out counts as outside. A path that is not text is not judged here.
+ */
+export function outsideWorkspace(workspace: string, path: unknown): boolean {
+  if (typeof path !== "string" || !path.trim()) return false;
+  const expanded = path === "~" ? homedir() : path.startsWith("~/") ? resolve(homedir(), path.slice(2)) : path;
+  const root = realish(resolve(workspace));
+  const target = realish(isAbsolute(expanded) ? resolve(expanded) : resolve(workspace, expanded));
+  const inner = relative(root, target);
+  return inner === ".." || inner.startsWith(`..${sep}`) || isAbsolute(inner);
+}
+
+/** The file tools whose `path` (or `file_path`) is checked against the chat's folder. */
+export const FILE_WRITE_TOOLS: readonly string[] = ["write", "edit"];
+
+/** The `sensitive` mark for a local tool call: a write or edit outside the chat's folder. */
+export function localSensitivity(workspace: string, tool: string, args: Record<string, unknown>): "outside-workspace" | undefined {
+  if (!FILE_WRITE_TOOLS.includes(tool)) return undefined;
+  return outsideWorkspace(workspace, args.path ?? args.file_path) ? "outside-workspace" : undefined;
+}
+
+/** The tools that put a file's contents into the model's context. */
+const CONTENT_TOOLS: readonly string[] = ["read", "grep"];
+
+/**
+ * Whether a call would read a saved secret (`<folder>/.secrets/...`, where earlier versions of
+ * `request_secret` wrote them; it now keeps them in the encrypted vault) into the model's context. Commands may still use the file; its value never becomes text the
+ * model sees through these tools.
+ */
+export function readsSecretFile(workspace: string, tool: string, args: Record<string, unknown>, folder = ".secrets"): boolean {
+  if (!CONTENT_TOOLS.includes(tool)) return false;
+  const given = args.path ?? args.file_path;
+  // A search with no path searches the chat's folder, secrets folder included.
+  const path = typeof given === "string" && given.trim() ? given : tool === "grep" ? "." : null;
+  if (path === null) return false;
+  const root = realish(resolve(workspace));
+  const target = realish(isAbsolute(path) ? resolve(path) : resolve(workspace, path));
+  const inner = relative(join(root, folder), target);
+  if (inner === "" || (!inner.startsWith("..") && !isAbsolute(inner))) return true;
+  // A search from a folder above the secrets folder would read it too.
+  const above = relative(target, join(root, folder));
+  return tool === "grep" && !above.startsWith("..") && !isAbsolute(above);
+}

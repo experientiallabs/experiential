@@ -256,13 +256,18 @@ it("refreshes after approval and shares rotated tokens across open MCP sessions"
     expect(slackRefreshCount()).toBe(0);
     expect(calls).toHaveLength(0);
     clock.mockReturnValue(start + 61 * 60_000);
-    approvals.decide(approvals.current()!.id, "allow-chat");
+    // A Slack send is outbound: it is asked every time and cannot be allowed for the chat.
+    expect(approvals.current()).toMatchObject({ sensitive: "outbound" });
+    expect(approvals.current()!.alwaysAllow).toBeUndefined();
+    expect(() => approvals.decide(approvals.current()!.id, "allow-chat")).toThrow("asked each time");
+    approvals.decide(approvals.current()!.id, "allow-once");
     await expect(waiting).resolves.toContain("Receipt");
-    await expect(second!.call("slack_send_message", args, signal, confirm)).resolves.toContain("Receipt");
+    const approved: ConfirmTool = async () => true;
+    await expect(second!.call("slack_send_message", args, signal, approved)).resolves.toContain("Receipt");
     expect(slackRefreshCount()).toBe(1);
 
     clock.mockReturnValue(start + 122 * 60_000);
-    await Promise.all([first!, second!].map(session => session.call("slack_send_message", args, signal, confirm)));
+    await Promise.all([first!, second!].map(session => session.call("slack_send_message", args, signal, approved)));
     expect(slackRefreshCount()).toBe(2);
     expect(calls).toHaveLength(4);
   } finally {
@@ -366,7 +371,8 @@ it("connects both accounts and takes real runner read and write calls through MC
     if (tool === "create_pull_request") expect(toolRequestAction(review)).toBe("Open draft request");
     if (tool === "push_files") expect(toolRequestAction(review)).toBe("Commit files");
     expect(calls.some(call => call.name === review.tool)).toBe(false);
-    approvals.decide(review.id, "allow-chat");
+    // Writes that leave the computer are asked each time; reads may be allowed for the chat.
+    approvals.decide(review.id, review.sensitive ? "allow-once" : "allow-chat");
   }
   await expect.poll(() => service?.activeState(), { timeout: 15_000 }).toEqual([]);
   expect(calls.map(call => call.name).sort()).toEqual(requests.map(request => request[1]).sort());
@@ -379,6 +385,9 @@ it("connects both accounts and takes real runner read and write calls through MC
     { text: "Done again" },
   ]);
   await service.send(chat.id, "Read the next issue and post an update.", "fake-model");
+  // The read reuses its chat grant; the second Slack send is asked again.
+  await expect.poll(() => approvals.current()?.tool, { timeout: 10_000 }).toBe("slack_send_message");
+  approvals.decide(approvals.current()!.id, "allow-once");
   await expect.poll(() => service!.activeState(), { timeout: 10_000 }).toEqual([]);
   expect(calls.slice(-2).map(call => call.name).sort()).toEqual(["issue_read", "slack_send_message"]);
 }, 35_000);
@@ -454,7 +463,7 @@ it("starts chats during connector outages, preserves healthy tools, and retries 
   expect(JSON.stringify(recovered.tools)).toContain("slack_read_thread");
 }, 30_000);
 
-it("asks again after a one-time PR approval and scopes chat grants to one chat, project, and desktop session", async () => {
+it("asks for every pull request, even after an approval in the same chat, and in every project and session", async () => {
   const { connectors, calls } = await fixture();
   await connectors.connect("github");
   gateway = await startFakeGateway();
@@ -480,8 +489,7 @@ it("asks again after a one-time PR approval and scopes chat grants to one chat, 
     return chat.id;
   }
   const original = await requestPR(service, { project: projectA.workspace }, "allow-once");
-  await requestPR(service, original, "allow-chat");
-  await requestPR(service, original, "reuse");
+  await requestPR(service, original, "allow-once");
   await requestPR(service, { project: projectA.workspace }, "deny");
   await requestPR(service, { project: projectB.workspace }, "deny");
   await service.close();
@@ -503,7 +511,7 @@ it("requires approval to merge and surfaces a GitHub installation permission den
       expect(toolRequestAction(review)).toBe("Merge pull request");
       expect(review.arguments).toEqual(args);
       expect(calls).toHaveLength(0);
-      approvals.decide(review.id, approve ? "allow-chat" : "deny");
+      approvals.decide(review.id, approve ? "allow-once" : "deny");
       await expect(pending).rejects.toThrow(approve ? /403.*\n.*installation owner/ : /declined/);
     }
     expect(calls).toEqual([{ id: "github", name: "merge_pull_request", args }]);

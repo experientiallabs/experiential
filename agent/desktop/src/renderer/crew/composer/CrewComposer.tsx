@@ -15,6 +15,7 @@ import { chatPreferences } from "../chat/preferences.js";
 import type { ComposerChipItem, SlashCommandItem } from "../slots/types.js";
 import { t, useT } from "../locales/use-locale.js";
 import { queuesFollowUp } from "../../steering.js";
+import { composerMenuItems } from "../slots/composer.js";
 
 export interface ComposerHandle { focus(): void; insert(text: string): void; setText(text: string): void; reply(quote: string): void }
 
@@ -328,6 +329,8 @@ export function CrewComposer(props: CrewComposerProps) {
     ...settingRows,
     { id: "goal", label: t("chatui.composer.goal"), hint: t("chatui.composer.goalHint"), icon: <Target size={15} />, checked: draft.goal, run: () => setDraft((current) => ({ ...current, goal: !current.goal })) },
     ...context.percent !== null ? [{ id: "context", label: t("chatui.composer.context", { percent: context.percent }), icon: <Gauge size={15} />, submenu: contextEntries }] : [],
+    // Rows other features add (Review security reports...), after the composer's own.
+    ...composerMenuItems.entries().map((item): MenuEntry => ({ id: `slot-${item.id}`, label: item.label(), ...item.hint ? { hint: item.hint() } : {}, ...item.icon ? { icon: item.icon } : {}, run: () => item.run({ conversationId }) })),
   ];
   const sendable = !!(draft.text.trim() || draft.attachments.length || chipText.length) && !blocked && !attaching && props.connected;
 

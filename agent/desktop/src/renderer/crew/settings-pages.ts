@@ -19,7 +19,7 @@ export function crewSettingsPages(): SettingsPageSpec[] {
       // Skill learning's rows belong to the Skills section: one concept, one place.
       continues: ["crew-skills"] },
     { id: "page-voice", label: t("shellui.nav.voiceMedia"), group: bots, parts: ["crew-voice", "crew-media"] },
-    { id: "page-computer", label: t("shellui.nav.computerBrowser"), group: bots, parts: ["crew-computer", "crew-bot-browser", "crew-sandbox-desktop", "crew-tools"] },
+    { id: "page-computer", label: t("shellui.nav.computerBrowser"), group: bots, parts: ["crew-computer", "crew-commands", "crew-bot-browser", "crew-sandbox-desktop", "crew-tools"] },
     { id: "page-connectors", label: t("settings.connectors"), group: connections, parts: ["connectors", "crew-plugins"] },
     { id: "page-sharing", label: t("sharing.tab.label"), group: connections, parts: ["crew-share"] },
     { id: "page-usage", label: t("shellui.nav.usage"), group: usage, parts: ["crew-spending", "crew-insights"] },

@@ -230,7 +230,8 @@ export function automationTools(plan: CrewRunPlan, store: AutomationStore, host:
       },
     },
     {
-      name: AUTOMATION_TOOLS.waitUntil, approval: "never",
+      // A wait on a URL fetches it from this computer, and the URL can carry data out: asked each time.
+      name: AUTOMATION_TOOLS.waitUntil, approval: (args) => args.kind === "url" ? "outbound" : "never",
       description: "Tell the user in this chat when a condition holds, without spending model turns while waiting: a URL answers (optionally containing text), a file exists, a process ends, or a teammate finishes its current work. You get one follow-up turn when it holds or when the wait times out. Never poll.",
       parameters: { type: "object", properties: {
         label: { type: "string" }, kind: { type: "string", enum: ["url", "file", "process", "conversation"] },

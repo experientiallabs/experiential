@@ -100,8 +100,11 @@ export function ApprovalCard({ review, position, botName, focusComposer, decide 
   }
   return <div role="region" aria-label={t("chatui.approval.label")}>
     <UiApprovalCard title={toolRequestAction(review)} summary={t("chatui.approval.wants", { name: botName, action: approvalAction(review) })}
+      notes={[...review.sensitive ? [review.sensitive === "outbound" ? t("security.approval.outbound") : t("security.approval.outside")] : [],
+        ...review.serverSaysReadOnly && review.sensitive === "outbound" ? [t("security.approval.serverClaim")] : []]}
+      onceOnly={!!review.sensitive}
       {...target ? { target, targetIsCode: review.provider === "local" && review.tool !== "subagent" } : {}} position={position} deciding={deciding} {...problem ? { problem } : {}}
-      {...review.alwaysAllow ? { alwaysLabel: review.alwaysAllow === "bot" ? t("chatui.approval.alwaysBot") : t("chatui.approval.alwaysChat") } : {}}
+      {...review.alwaysAllow && !review.sensitive ? { alwaysLabel: review.alwaysAllow === "bot" ? t("chatui.approval.alwaysBot") : t("chatui.approval.alwaysChat") } : {}}
       details={<>
         <p>{review.provider === "local" ? t("chatui.approval.thisComputer") : review.providerName ?? review.provider} · {review.account}</p>
         {review.provider === "local" && review.tool === "bash" && <p>{t("chatui.approval.permissions")}</p>}

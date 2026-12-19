@@ -3,6 +3,7 @@ import { Search, X } from "lucide-react";
 import type { ConnectorStatus, Conversation, DesktopState } from "../../shared.js";
 import { AppearancePicker } from "./AppearancePicker.js";
 import { BrowserAccessSetting } from "./BrowserAccessSetting.js";
+import { SHELL_CONFINEMENT_EN, ShellConfinementSetting } from "./ShellConfinementSetting.js";
 import { useBackdropClose } from "./dialog-backdrop.js";
 import { ConnectorSettings } from "./SettingsConnectors.js";
 import { AboutSection, AccountSection, ArchiveSection, SettingsGroup, SettingsRow, SkillsSection } from "./SettingsSections.js";
@@ -259,7 +260,8 @@ export function SettingsDialog(props: SettingsProps) {
 
 function SectionBody(props: SettingsProps) {
   switch (props.section) {
-    case "general": return <GeneralSection />;
+    // Crew lists Commands on its own page; the classic sheet keeps it under General.
+    case "general": return <GeneralSection commands={!props.pages} />;
     case "account": return <AccountSection {...props} />;
     case "connectors": return <ConnectorSettings rows={props.connectors} signedIn={props.connected && !props.signingIn} problem={props.connectorProblem} />;
     case "skills": return <SkillsSection />;
@@ -269,11 +271,12 @@ function SectionBody(props: SettingsProps) {
   }
 }
 
-function GeneralSection() {
+function GeneralSection({ commands }: { commands: boolean }) {
   const text = useSheetText();
   return <>
     <SettingsGroup><AppearancePicker /></SettingsGroup>
     <SettingsGroup title={text.chrome}><BrowserAccessSetting /></SettingsGroup>
+    {commands && <SettingsGroup title="Commands"><ShellConfinementSetting text={SHELL_CONFINEMENT_EN} /></SettingsGroup>}
     <SettingsGroup title={text.keyboard}>
       <SettingsRow title={text.openSettings}>
         <span className="settings-keys">{shortcutKeys(navigator.platform.startsWith("Mac") ? "⌘," : "Ctrl+,").map((key, index) => <Kbd key={index}>{key}</Kbd>)}</span>

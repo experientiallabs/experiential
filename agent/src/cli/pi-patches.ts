@@ -20,7 +20,7 @@ import { registerHooks } from "node:module";
 import { EMPTY_PROMPT_GUARD, PROMPT_SIZE_GUARD } from "./pi-input-patches.js";
 import { EXP_RETRY_POLICY, RETRY_PROVIDER_PATCHES } from "./pi-retry-patches.js";
 import { USER_AGENT_EXPRESSION } from "../user-agent.js";
-import { AGENT_SESSION_UX_EDITS, EDITOR_PATCH, FOOTER_FREE_VALUE_EDITS, FREE_MODEL_BADGE_EDIT, INTERACTIVE_UX_EDITS, TERMINAL_PATCH } from "./pi-ux-patches.js";
+import { AGENT_SESSION_UX_EDITS, EDITOR_PATCH, FOOTER_FREE_VALUE_EDITS, FREE_MODEL_BADGE_EDIT, INTERACTIVE_UX_EDITS, TERMINAL_PATCH, UNTRUSTED_FENCE_PATCH } from "./pi-ux-patches.js";
 
 /** One exact replacement: `find` must occur exactly `count` times (default 1). */
 export interface ExactEdit {
@@ -800,6 +800,7 @@ export const PI_PATCHES: FilePatch[] = [
   { pkg: "pi-coding-agent", file: "modes/interactive/external-editor.js", edits: [{ find: '"pi-editor-"', replace: '"exp-code-editor-"' }] },
   EDITOR_PATCH,
   TERMINAL_PATCH,
+  UNTRUSTED_FENCE_PATCH,
   {
     pkg: "pi-tui",
     file: "tui-main-screen.js",

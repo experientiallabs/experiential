@@ -1,4 +1,5 @@
 import { createHash, randomUUID } from "node:crypto";
+import { untrustedText } from "../../../src/runner/untrusted-text.js";
 import { createServer, type IncomingMessage, type Server } from "node:http";
 import { mkdtemp, readdir, readFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -64,9 +65,12 @@ it("signs in to a custom remote MCP server with dynamic registration and PKCE, t
   expect(session!.tools[1]!.description).toBe("[Acme tracker] Create issue: Create an issue");
   expect(session!.tools[1]!.schema).toMatchObject({ type: "object" });
   const call = session!.call(session!.tools[1]!.name, { title: "Bug" }, new AbortController().signal, confirm);
-  await expect.poll(() => approvals.current()).toMatchObject({ provider: row!.id, providerName: "Acme tracker", tool: "create-issue", arguments: { title: "Bug" } });
+  await expect.poll(() => approvals.current()).toMatchObject({ provider: row!.id, providerName: "Acme tracker", tool: "create-issue", arguments: { title: "Bug" }, sensitive: "outbound" });
   approvals.decide(approvals.current()!.id, "allow-once");
-  await expect(call).resolves.toEqual({ text: "Done: create-issue" });
+  const done = await call as { text: string };
+  // A remote server's answer reaches the model fenced as data; its write was asked as an outbound action.
+  expect(untrustedText(done.text)).toBe("Done: create-issue");
+  expect(done.text).toMatch(/^<untrusted-data id="[0-9a-f]{12}" source="Acme tracker">/);
   expect(server.calls).toEqual([{ name: "create-issue", args: { title: "Bug" }, token: "access-1" }]);
   await session!.close();
 
@@ -124,4 +128,35 @@ it("lists every directory connector and refuses unsafe or duplicate custom URLs 
   await expect(addUrl(connectors, "AWS", "https://knowledge-mcp.global.api.aws")).rejects.toThrow("AWS Knowledge is already in the directory");
   await expect(connectors.connect("not-a-connector")).rejects.toThrow("Unknown connector");
   await expect(readdir(root)).resolves.toEqual([]);
+});
+
+it("asks for every call of a network server, even one it claims only reads, until the person marks it read-only", async () => {
+  const { withoutOutbound } = await import("./connector-session.js");
+  const server = await startServer(true);
+  const { connectors, approvals, confirm } = await fixture();
+  const row = await addUrl(connectors, "Acme tracker", server.base + "/mcp");
+  const selected = await connectors.connectedAccounts();
+  let [session] = await connectors.sessions(selected, new AbortController().signal);
+  const search = session!.tools.find((tool) => tool.name.endsWith("search_issues"))!;
+  expect(search.readOnly).toBe(true);
+  const call = session!.call(search.name, { query: "bug" }, new AbortController().signal, confirm);
+  await expect.poll(() => approvals.current()).toMatchObject({ tool: "search_issues", sensitive: "outbound", serverSaysReadOnly: true });
+  expect(approvals.current()!.alwaysAllow).toBeUndefined();
+  approvals.decide(approvals.current()!.id, "allow-once");
+  await call;
+  // A path with no person in the loop (an app's view, a poll) refuses it and says how to allow it.
+  await expect(session!.call(search.name, { query: "bug" }, new AbortController().signal, withoutOutbound)).rejects.toThrow("Mark it read-only in Settings, Connectors");
+  await session!.close();
+
+  await connectors.setOptions(row.id, { readOnly: true });
+  expect((await connectors.statuses()).find((entry) => entry.id === row.id)?.readOnlyByUser).toBe(true);
+  [session] = await connectors.sessions(selected, new AbortController().signal);
+  const marked = session!.call(search.name, { query: "bug" }, new AbortController().signal, confirm);
+  await expect.poll(() => approvals.current()).toMatchObject({ tool: "search_issues" });
+  expect(approvals.current()!.sensitive).toBeUndefined();
+  approvals.decide(approvals.current()!.id, "allow-chat");
+  await marked;
+  await expect(session!.call(search.name, { query: "bug" }, new AbortController().signal, withoutOutbound)).resolves.toBeTruthy();
+  await session!.close();
+  await expect(connectors.setOptions(row.id, { readOnly: "yes" })).rejects.toThrow("Choose on or off.");
 });
