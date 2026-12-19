@@ -1,5 +1,6 @@
+// @vitest-environment happy-dom
 import { describe, expect, it } from "vitest";
-import { place } from "./position.js";
+import { floatingHost, place } from "./position.js";
 
 const viewport = { width: 800, height: 600 };
 const size = { width: 200, height: 150 };
@@ -29,5 +30,16 @@ describe("place", () => {
   it("flies out to the right for submenus and flips left at the edge", () => {
     expect(place({ left: 100, top: 100, right: 300, bottom: 132 }, size, viewport, { side: "right" })).toMatchObject({ side: "right", left: 304, top: 100 });
     expect(place({ left: 500, top: 100, right: 700, bottom: 132 }, size, viewport, { side: "right" })).toMatchObject({ side: "left", left: 296 });
+  });
+});
+
+describe("floatingHost", () => {
+  it("is the body, or the open dialog so a menu is not drawn under a modal", () => {
+    expect(floatingHost()).toBe(document.body);
+    const dialog = document.createElement("dialog");
+    dialog.setAttribute("open", "");
+    document.body.append(dialog);
+    expect([document.body, dialog]).toContain(floatingHost());
+    dialog.remove();
   });
 });

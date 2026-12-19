@@ -66,7 +66,6 @@ button.crew-media-frame:disabled { cursor: default; }
 .crew-attachment-clip { display: grid; place-items: center; width: 100%; height: 100%; color: var(--color-ink); }
 
 /* Calls: "On call" in the header, the strip at the top of the message box, the row under a reply. */
-.crew-call-status { height: 28px; padding-inline: 8px; font-size: 12px; }
 .crew-call-bar { display: flex; align-items: center; gap: 8px; min-height: 36px; padding: 4px 4px 4px 12px; border-radius: 9px 9px 0 0; background: var(--color-surface-subtle); font-size: 12px; }
 .crew-call-name { flex: none; font-size: 13px; font-weight: 600; color: var(--color-ink); }
 .crew-call-phase, .crew-call-time { flex: none; color: var(--color-muted); }
@@ -88,7 +87,7 @@ button.crew-media-frame:disabled { cursor: default; }
 
 /* Voice chooser: a select-style button, then a searchable list in a popover. */
 .crew-voice-picker { display: flex; flex-direction: column; align-items: flex-end; gap: 4px; }
-.crew-voice-trigger { width: 160px; }
+.crew-voice-trigger { width: 180px; }
 .crew-voice-popover { display: flex; flex-direction: column; gap: 4px; padding: 4px; }
 .crew-voice-search, .crew-input { height: 32px; border: 1px solid var(--color-line-strong); border-radius: 6px; background: var(--color-surface); padding: 0 10px; font-size: 13px; color: var(--color-ink); }
 .crew-voice-search:focus-visible, .crew-input:focus-visible { outline: 2px solid var(--color-accent); outline-offset: 1px; }
@@ -106,7 +105,7 @@ button.crew-media-frame:disabled { cursor: default; }
 /* The bot's Voice tab and the settings pages. */
 .crew-voice-tab section > h3 { margin-bottom: 8px; }
 .crew-voice-tab section + section { margin-top: 16px; }
-.crew-choice.ui-select { width: 160px; }
+.crew-choice.ui-select { width: 180px; }
 .crew-setting-value { font-size: 12px; color: var(--color-muted); white-space: nowrap; }
 .crew-voice-link { font-size: 12px; color: var(--color-accent); }
 .crew-voice-link:hover { text-decoration: underline; }

@@ -70,3 +70,15 @@ export function rectOf(element: Element): Rect {
   const { left, top, right, bottom } = element.getBoundingClientRect();
   return { left, top, right, bottom };
 }
+
+/**
+ * Where a menu or popover is portalled: the topmost open modal dialog, else the body. A modal dialog
+ * sits in the top layer and makes the rest of the page inert, so a floating surface portalled to the
+ * body would be drawn under it and could not be clicked (a Select in Settings).
+ */
+export function floatingHost(doc: Document = document): HTMLElement {
+  let modals: HTMLElement[] = [];
+  try { modals = [...doc.querySelectorAll<HTMLElement>("dialog:modal")]; }
+  catch { modals = [...doc.querySelectorAll<HTMLElement>("dialog[open]")]; }
+  return modals.at(-1) ?? doc.body;
+}

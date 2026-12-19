@@ -1,4 +1,4 @@
-import { useId, useMemo, useState } from "react";
+import { useEffect, useId, useMemo, useRef, useState } from "react";
 import { Check, ChevronDown, LoaderCircle, Play, Square } from "lucide-react";
 import { VOICE_LANGUAGES, VOICE_OPTIONS, VOICE_SAMPLE, voiceLabel } from "../../../../crew-media.js";
 import { IconButton, Popover, useMenu } from "../../../ui/index.js";
@@ -34,6 +34,12 @@ export function VoicePicker({ value, onChange, name, allowDefault, defaultVoice 
   const sample = useSample();
   const [query, setQuery] = useState("");
   const listId = useId();
+  const list = useRef<HTMLDivElement>(null);
+  // The chosen voice is in view when the list opens (the list scrolls, never the page).
+  useEffect(() => {
+    const box = list.current, row = box?.querySelector<HTMLElement>("[aria-selected=true]");
+    if (box && row) box.scrollTop = row.offsetTop - box.offsetTop - box.clientHeight / 2 + row.clientHeight / 2;
+  }, [menu.anchor !== null]);
   const matches = useMemo(() => {
     const words = query.trim().toLowerCase().slice(0, 200);
     return VOICE_OPTIONS.filter((voice) => !words || voice.id.includes(words) || VOICE_LANGUAGES[voice.language].toLowerCase().includes(words));
@@ -68,7 +74,7 @@ export function VoicePicker({ value, onChange, name, allowDefault, defaultVoice 
     {menu.anchor && <Popover anchor={menu.anchor} close={() => { menu.close(); setQuery(""); }} align="start" width={280} label={listName} className="crew-voice-popover">
       <input type="search" className="crew-voice-search" autoFocus aria-label={name ? t("voice.picker.searchFor", { name }) : t("voice.picker.search")} placeholder={t("voice.picker.searchPlaceholder")}
         maxLength={200} aria-controls={listId} value={query} onChange={(event) => setQuery(event.target.value)} />
-      <div id={listId} role="listbox" aria-label={listName} className="crew-voice-list">
+      <div ref={list} id={listId} role="listbox" aria-label={listName} className="crew-voice-list">
         {allowDefault && !query && row(null, t("voice.picker.default"), defaultVoice ? voiceLabel(defaultVoice) : t("voice.picker.none"))}
         {matches.map((voice) => row(voice.id, voice.label, VOICE_LANGUAGES[voice.language]))}
         {matches.length === 0 && <p className="px-2 py-3 text-xs text-muted">{t("voice.picker.noMatch")}</p>}

@@ -30,8 +30,8 @@ function Meter({ phase, level }: { phase: CallPhase; level: number }) {
 }
 
 /**
- * The phone in the window's header: calls the open bot or channel. While this chat is on a call it
- * reads "On call" (hanging up is the call strip's job, in the message box).
+ * The phone in the window's header: calls the open bot or channel. While this chat is on a call it is
+ * the same button, pressed ("On call"); hanging up is the call strip's job, in the message box.
  */
 export function CallButton({ view }: { view: CrewView }) {
   const state = useCall();
@@ -41,7 +41,9 @@ export function CallButton({ view }: { view: CrewView }) {
   const chat = view.selected;
   if (!chat || !view.conversationId) return null;
   const name = view.bot?.name ?? view.channel?.name ?? "";
-  if (call.on(view.conversationId)) return <StatusDot status="on" className="crew-call-status">{t("voice.ui.onCall")}</StatusDot>;
+  // One quiet control in both states: while this chat is on a call it reads pressed and takes you to the call strip.
+  if (call.on(view.conversationId)) return <IconButton label={t("voice.ui.onCall")} pressed icon={<Phone size={15} />}
+    onClick={() => document.querySelector<HTMLElement>(".crew-call-hangup")?.focus()} />;
   const start = () => {
     if (view.bot && !(botVoiceOf(view.bot).voice ?? settings.defaultVoice)) { setSetup(true); return; }
     void call.start(view, chat);
