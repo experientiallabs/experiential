@@ -86,6 +86,18 @@ export function useSteps(conversationId: string | null): FrameRecord[] {
 }
 
 const urls = new Map<string, Promise<string>>();
+/** A picture as a data URL, loaded once and kept for the next viewer. */
+export function stepUrl(conversationId: string, id: string): Promise<string> {
+  const key = `${conversationId}/${id}`;
+  let request = urls.get(key);
+  if (!request) {
+    request = browserApi.step(conversationId, id);
+    urls.set(key, request);
+    request.catch(() => urls.delete(key));
+    if (urls.size > 200) urls.delete(urls.keys().next().value!);
+  }
+  return request;
+}
 /** A step picture as a data URL, loaded once. */
 export function useStepUrl(conversationId: string | null, id: string | null): string | null {
   const [url, setUrl] = useState<string | null>(null);
@@ -93,14 +105,7 @@ export function useStepUrl(conversationId: string | null, id: string | null): st
     setUrl(null);
     if (!conversationId || !id) return;
     let live = true;
-    const key = `${conversationId}/${id}`;
-    let request = urls.get(key);
-    if (!request) {
-      request = browserApi.step(conversationId, id);
-      urls.set(key, request);
-      request.catch(() => urls.delete(key));
-      if (urls.size > 200) urls.delete(urls.keys().next().value!);
-    }
+    const request = stepUrl(conversationId, id);
     void request.then((value) => { if (live) setUrl(value); }, () => {});
     return () => { live = false; };
   }, [conversationId, id]);

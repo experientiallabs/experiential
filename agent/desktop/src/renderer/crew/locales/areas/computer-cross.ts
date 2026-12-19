@@ -1,7 +1,7 @@
 /** English text of computer use across the app (chat starters, page picks, hand-offs, routines, saved steps, the map); the other languages are in `computer-cross-packs-*.ts`. */
 import type { LocaleCode } from "../index.js";
 
-export const computerCrossEn = {
+const computerCrossBaseEn = {
   "starters.label": "Ways to start",
   "starters.research.title": "Research something",
   "starters.research.line": "Look into a topic and bring back what matters",
@@ -73,11 +73,17 @@ export const computerCrossEn = {
 } as const;
 
 /** One language's copy of these keys; Polish, Russian and Ukrainian add their extra plural forms. */
-export type ComputerCrossPack = Record<keyof typeof computerCrossEn, string> & Record<string, string>;
+export type ComputerCrossPack = Record<keyof typeof computerCrossBaseEn, string> & Record<string, string>;
 export type ComputerCrossLocale = Exclude<LocaleCode, "en">;
 
 import { computerCrossPacks1 } from "./computer-cross-packs-1.js";
 import { computerCrossPacks2 } from "./computer-cross-packs-2.js";
 
+import { computerUiEn, type ComputerUiPack } from "./computer-ui.js";
+import { computerUiPacks } from "./computer-ui-packs.js";
+
+/** The English text, with the docked asks, menus and failure lines of `computer-ui.ts`. */
+export const computerCrossEn = { ...computerCrossBaseEn, ...computerUiEn } as const;
+const basePacks = { ...computerCrossPacks1, ...computerCrossPacks2 } as Record<ComputerCrossLocale, ComputerCrossPack>;
 /** The same keys in every other language Crew ships. */
-export const computerCrossPacks = { ...computerCrossPacks1, ...computerCrossPacks2 } as Record<ComputerCrossLocale, ComputerCrossPack>;
+export const computerCrossPacks = Object.fromEntries((Object.keys(basePacks) as ComputerCrossLocale[]).map((code) => [code, { ...basePacks[code], ...computerUiPacks[code] }])) as unknown as Record<ComputerCrossLocale, ComputerCrossPack & ComputerUiPack>;
