@@ -332,7 +332,7 @@ function CrewWindow() {
     </>}
   </>;
   const notices = <>
-    {error && <div role="alert" className="mx-6 mt-4 flex items-start gap-3 rounded-[10px] border border-danger/20 p-3 text-sm text-danger"><span>{error}</span><button className="ms-auto" aria-label={t("crew.app.dismissError")} onClick={() => setError(null)}><X size={16} /></button></div>}
+    {error && <div role="alert" className="mx-6 mt-4 flex items-start gap-3 rounded-surface border border-danger/20 p-3 text-sm text-danger"><span>{error}</span><button className="ms-auto" aria-label={t("crew.app.dismissError")} onClick={() => setError(null)}><X size={16} /></button></div>}
     {state.connected && state.problem && <p role="alert" className="mx-6 mt-4 text-sm text-muted">{state.problem}</p>}
     {windowNotices.entries().map((notice) => <Fragment key={notice.id}>{notice.render(view)}</Fragment>)}
   </>;

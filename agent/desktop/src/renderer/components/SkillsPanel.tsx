@@ -138,7 +138,7 @@ export function SkillsPanel({ id, canRun, launch, managing, closeManager }: {
   }, [tip]);
 
   return <>
-    {error && <div role="alert" className="mb-2 text-xs text-danger">{error} <button className="underline" onClick={() => setRevision((value) => value + 1)}>Retry</button></div>}
+    {error && <div role="alert" className="mb-2 text-xs text-danger">{error} <button className="ui-link" onClick={() => setRevision((value) => value + 1)}>Retry</button></div>}
     <div className="skill-categories" role="group" aria-label="Run a skill">
       {categories.map(({ key, title, skills }) => <SkillCategory key={key} category={key} title={title}>
         {skills.map((skill) => {

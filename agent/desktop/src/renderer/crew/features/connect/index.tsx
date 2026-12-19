@@ -56,7 +56,7 @@ function ConnectCard({ data, view }: { data: ConnectCardData; view: CrewView }) 
       {connected && !granted && <Button size="sm" variant="primary" disabled={busy || !bot} onClick={() => void grant()}>{t("sharing.connect.grant", { name: data.botName })}</Button>}
       {granted && <Button size="sm" variant="primary" disabled={busy} onClick={() => void resume()}>{t("common.continue")}</Button>}
     </div>}
-    {data.related.length > 0 && !granted && <p className="text-xs text-muted">{alsoBefore}{data.related.map((entry, index) => <span key={entry.id}>{index ? ", " : ""}<button className="underline" title={entry.description} onClick={() => openSettings("connectors")}>{entry.name}</button></span>)}{alsoAfter}</p>}
+    {data.related.length > 0 && !granted && <p className="text-xs text-muted">{alsoBefore}{data.related.map((entry, index) => <span key={entry.id}>{index ? ", " : ""}<button className="ui-link" title={entry.description} onClick={() => openSettings("connectors")}>{entry.name}</button></span>)}{alsoAfter}</p>}
     {problem && <p role="alert" className="text-xs text-danger">{problem}</p>}
   </section>;
 }

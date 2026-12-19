@@ -58,7 +58,7 @@ export function HealthDialog({ close, open }: { close: () => void; open: (id: st
           <p className="mt-2 text-muted">{t("automations.health.footnote", { on, paused: snapshot.automations.length - on })}</p>
         </div>
         {report.automations.length > 0 && <div className="flex flex-col border-t border-line pt-3">{[...report.automations].sort((a, b) => order[a.level] - order[b.level]).map((item) =>
-          <button key={item.id} type="button" className="flex items-start gap-2 rounded-[6px] px-1.5 py-1.5 text-start hover:bg-hover" onClick={() => { close(); open(item.id); }}>
+          <button key={item.id} type="button" className="flex items-start gap-2 rounded-control px-1.5 py-1.5 text-start hover:bg-hover" onClick={() => { close(); open(item.id); }}>
             <span aria-label={t(`automations.extras.level.${item.level}`)} className="h-[18px] shrink-0"><StatusDot status={levelStatus[item.level]} className="h-[18px]" /></span>
             <span className="min-w-0 flex-1"><span className="block text-[13px] font-medium leading-[18px]">{item.name}</span>{item.lines.map((line, index) => <span key={index} className="block text-muted">{line}</span>)}</span>
           </button>)}</div>}

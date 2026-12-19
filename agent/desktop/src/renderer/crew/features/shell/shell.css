@@ -4,9 +4,9 @@
 /* A spend cap: the amount, its window and Set/Remove on one line; a problem under them. */
 .crew-cap { display: flex; flex-direction: column; align-items: flex-end; gap: 4px; min-width: 0; }
 .crew-cap-controls { display: flex; flex-wrap: nowrap; align-items: center; gap: 8px; }
-.crew-cap input, .crew-shell-input { width: 96px; height: 32px; padding: 0 10px; border: 1px solid var(--color-line-strong); border-radius: 6px; background: var(--color-surface); color: var(--color-ink); font: inherit; font-size: 13px; font-variant-numeric: tabular-nums; }
+.crew-cap input, .crew-shell-input { width: 96px; height: 32px; padding: 0 10px; border: 1px solid var(--color-line-strong); border-radius: var(--radius-control); background: var(--color-surface); color: var(--color-ink); font: inherit; font-size: var(--text-body); font-variant-numeric: tabular-nums; }
 .crew-cap .crew-shell-select { width: 128px; }
-.crew-cap-problem { color: var(--color-danger); font-size: 12px; }
+.crew-cap-problem { color: var(--color-danger); font-size: var(--text-meta); }
 .crew-cap-bar { display: block; width: 100%; max-width: 320px; height: 4px; margin-top: 8px; overflow: hidden; background: var(--color-surface-subtle); }
 .crew-cap-bar > i { display: block; height: 100%; background: var(--color-accent); transition: width .2s cubic-bezier(.22, 1, .36, 1); }
 .crew-cap-bar[data-state="near"] > i { background: var(--color-warning); }
@@ -24,7 +24,7 @@
 }
 
 .crew-shell-heading { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 28px; margin-bottom: 4px; }
-.crew-shell-heading h4 { margin: 0; font-size: 13px; font-weight: 600; }
+.crew-shell-heading h4 { margin: 0; font-size: var(--text-body); font-weight: 600; }
 .crew-shell-actions { display: flex; align-items: center; gap: 8px; }
 .crew-shell-warn { color: var(--color-warning); }
 
@@ -32,21 +32,21 @@
 .crew-shell-chat-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
 .crew-shell-list > li + li { border-top: 1px solid var(--color-line); }
-.crew-shell-feed { display: flex; align-items: flex-start; gap: 8px; width: 100%; padding: 8px; margin: 4px 0; border-radius: 6px; text-align: start; }
+.crew-shell-feed { display: flex; align-items: flex-start; gap: 8px; width: 100%; padding: 8px; margin: 4px 0; border-radius: var(--radius-control); text-align: start; }
 .crew-shell-feed::before { content: ""; flex: none; width: 6px; height: 6px; margin-top: 7px; border-radius: 50%; }
 .crew-shell-feed[data-unread]::before { background: var(--color-accent); }
 .crew-shell-feed:hover, .crew-shell-feed:focus-visible { background: var(--color-hover); }
 .crew-shell-feed-copy { display: flex; flex: 1; min-width: 0; flex-direction: column; gap: 2px; }
-.crew-shell-feed-copy strong { font-size: 13px; font-weight: 500; }
+.crew-shell-feed-copy strong { font-size: var(--text-body); font-weight: 500; }
 .crew-shell-feed[data-unread] .crew-shell-feed-copy strong { font-weight: 600; }
-.crew-shell-feed-copy span { overflow: hidden; color: var(--color-muted); font-size: 12px; line-height: 1.5; text-overflow: ellipsis; white-space: nowrap; }
-.crew-shell-feed time, .crew-shell-log time { flex: none; color: var(--color-muted); font-size: 12px; font-variant-numeric: tabular-nums; }
+.crew-shell-feed-copy span { overflow: hidden; color: var(--color-muted); font-size: var(--text-meta); line-height: 1.5; text-overflow: ellipsis; white-space: nowrap; }
+.crew-shell-feed time, .crew-shell-log time { flex: none; color: var(--color-muted); font-size: var(--text-meta); font-variant-numeric: tabular-nums; }
 
 .crew-shell-totals { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 16px; padding: 12px 0; }
-.crew-shell-totals small { display: block; color: var(--color-muted); font-size: 12px; }
-.crew-shell-totals strong { display: block; margin-top: 4px; font-size: 20px; font-weight: 600; letter-spacing: -.02em; font-variant-numeric: tabular-nums; }
+.crew-shell-totals small { display: block; color: var(--color-muted); font-size: var(--text-meta); }
+.crew-shell-totals strong { display: block; margin-top: 4px; font-size: var(--text-title); font-weight: 600; letter-spacing: -.02em; font-variant-numeric: tabular-nums; }
 
-.crew-shell-table { width: 100%; border-collapse: collapse; font-size: 12px; }
+.crew-shell-table { width: 100%; border-collapse: collapse; font-size: var(--text-meta); }
 .crew-shell-table th { padding-block: 8px; padding-inline: 0 8px; color: var(--color-muted); font-weight: 500; text-align: start; }
 .crew-shell-table td { padding-block: 8px; padding-inline: 0 8px; border-top: 1px solid var(--color-line); font-variant-numeric: tabular-nums; }
 .crew-shell-table .num { padding-inline-end: 0; text-align: end; }
@@ -55,17 +55,17 @@
 /* The secret form: one column of fields, never wider than a form, one hairline above. */
 .crew-shell-form { display: flex; flex-direction: column; gap: 16px; max-width: 480px; padding: 4px 0; }
 .crew-shell-form .crew-field input { height: 32px; padding-block: 0; }
-.crew-shell-field { display: flex; flex-direction: column; gap: 6px; font-size: 12px; }
+.crew-shell-field { display: flex; flex-direction: column; gap: 6px; font-size: var(--text-meta); }
 .crew-shell-field > span:first-child { font-weight: 600; }
-.crew-shell-field .ui-check { font-size: 13px; }
-.crew-shell-form .crew-field input[data-mono] { font-family: var(--font-mono); font-size: 12px; }
+.crew-shell-field .ui-check { font-size: var(--text-body); }
+.crew-shell-form .crew-field input[data-mono] { font-family: var(--font-mono); font-size: var(--text-meta); }
 .crew-shell-form-actions { display: flex; gap: 8px; }
 .crew-shell-bot-picks { display: grid; grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); gap: 0 16px; padding-inline-start: 24px; }
 .crew-shell-secret { display: flex; align-items: center; gap: 8px; padding: 12px 0; }
-.crew-shell-secret strong { font-family: var(--font-mono); font-size: 12px; font-weight: 500; }
-.crew-shell-secret p { margin-top: 4px; overflow: hidden; color: var(--color-muted); font-size: 12px; text-overflow: ellipsis; white-space: nowrap; }
+.crew-shell-secret strong { font-family: var(--font-mono); font-size: var(--text-meta); font-weight: 500; }
+.crew-shell-secret p { margin-top: 4px; overflow: hidden; color: var(--color-muted); font-size: var(--text-meta); text-overflow: ellipsis; white-space: nowrap; }
 
-.crew-shell-log { font-size: 12px; }
+.crew-shell-log { font-size: var(--text-meta); }
 .crew-shell-log li { display: flex; gap: 12px; padding: 4px 0; line-height: 1.5; }
 .crew-shell-log li + li { border-top: 1px solid var(--color-line); }
 .crew-shell-log-source { flex: none; width: 88px; color: var(--color-muted); }
@@ -74,12 +74,12 @@
 
 /* The bot and channel Usage tab: every control spans the pane, so all right edges line up. */
 .crew-shell-tab { display: flex; flex-direction: column; gap: 20px; }
-.crew-shell-tab h3 { margin-bottom: 8px; color: var(--color-muted); font-size: 12px; font-weight: 600; }
+.crew-shell-tab h3 { margin-bottom: 8px; color: var(--color-muted); font-size: var(--text-meta); font-weight: 600; }
 .crew-shell-stats { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
-.crew-shell-stats dt { color: var(--color-muted); font-size: 12px; }
+.crew-shell-stats dt { color: var(--color-muted); font-size: var(--text-meta); }
 .crew-shell-stats dd { margin-top: 2px; font-size: var(--text-heading); font-weight: 600; font-variant-numeric: tabular-nums; }
-.crew-shell-hint { margin-bottom: 8px; color: var(--color-muted); font-size: 12px; line-height: 1.5; }
-.crew-shell-capline { display: flex; flex-direction: column; gap: 4px; margin-bottom: 8px; color: var(--color-muted); font-size: 12px; }
+.crew-shell-hint { margin-bottom: 8px; color: var(--color-muted); font-size: var(--text-meta); line-height: 1.5; }
+.crew-shell-capline { display: flex; flex-direction: column; gap: 4px; margin-bottom: 8px; color: var(--color-muted); font-size: var(--text-meta); }
 .crew-shell-capline .crew-cap-bar { max-width: none; margin-top: 0; }
 .crew-shell-tab .crew-cap { align-items: stretch; }
 .crew-shell-tab .crew-cap-controls { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) auto; }
@@ -87,17 +87,17 @@
 .crew-shell-tab .button { align-self: flex-start; }
 
 /* Under the message box when messages wait: the reason, then 24px text actions. */
-.crew-shell-held { display: inline-flex; align-items: center; gap: 8px; min-width: 0; max-width: 100%; padding-block: 2px; padding-inline: 8px 4px; border-radius: 6px; background: var(--color-surface-subtle); color: var(--color-ink-soft); font-size: 12px; }
+.crew-shell-held { display: inline-flex; align-items: center; gap: 8px; min-width: 0; max-width: 100%; padding-block: 2px; padding-inline: 8px 4px; border-radius: var(--radius-control); background: var(--color-surface-subtle); color: var(--color-ink-soft); font-size: var(--text-meta); }
 .crew-shell-held-dot { flex: none; width: 6px; height: 6px; border-radius: 50%; background: var(--color-warning); }
-.crew-shell-held-action { flex: none; height: 24px; padding: 0 8px; border-radius: 6px; color: var(--color-ink); font-size: 12px; font-weight: 500; }
+.crew-shell-held-action { flex: none; height: 24px; padding: 0 8px; border-radius: var(--radius-control); color: var(--color-ink); font-size: var(--text-meta); font-weight: 500; }
 .crew-shell-held-action:hover { background: var(--color-hover); }
 
 /* First-run setup: one dialog, two plain choice rows, no nested cards. */
-.crew-onboarding-step { color: var(--color-muted); font-size: 12px; font-variant-numeric: tabular-nums; }
-.crew-onboarding-lede { color: var(--color-muted); font-size: 13px; line-height: 1.6; }
+.crew-onboarding-step { color: var(--color-muted); font-size: var(--text-meta); font-variant-numeric: tabular-nums; }
+.crew-onboarding-lede { color: var(--color-muted); font-size: var(--text-body); line-height: 1.6; }
 .crew-onboarding-body { display: flex; flex-direction: column; gap: 16px; }
 .crew-onboarding-mark { width: 32px; height: 32px; }
-.crew-onboarding-choice .ui-check { padding: 8px; border-radius: 6px; background: var(--color-surface-subtle); }
+.crew-onboarding-choice .ui-check { padding: 8px; border-radius: var(--radius-control); background: var(--color-surface-subtle); }
 .crew-onboarding-choice .ui-check:has(:checked) { background: var(--color-hover); }
 .crew-onboarding-choice.ui-radio-group { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
 .crew-onboarding-choice .ui-check-label { font-weight: 500; }
@@ -108,7 +108,8 @@
 .crew-shell-name { display: flex; align-items: center; gap: 8px; }
 .crew-shell-name .crew-shell-input { width: 200px; }
 .crew-shell-segmented { align-self: flex-start; }
-.crew-shell-inline-link { color: var(--color-accent); text-decoration: underline; text-underline-offset: 2px; }
+.crew-shell-inline-link { color: var(--color-accent); text-decoration: none; text-underline-offset: 2px; }
+.crew-shell-inline-link:hover { text-decoration: underline; }
 .crew-shell-row-problem { display: block; margin-top: 4px; color: var(--color-danger); }
 .crew-shell-start { align-self: flex-start; }
 .crew-shell-card-form { display: flex; flex-direction: column; gap: 12px; margin-top: 12px; }

@@ -85,7 +85,7 @@ function Steps({ workflow, run, running, live }: { workflow: Workflow; run: RunR
       return <li key={step.id} className="py-1">
         <div className="flex items-center gap-2 text-[13px]"><StateIcon state={state} /><span className="min-w-0 flex-1 truncate">{t("automations.workflows.decide", { question: step.question })}</span></div>
         <div className="ms-5 mt-1 flex flex-wrap gap-1">{[...step.cases.map((item) => item.name), ...(chosen && !step.cases.some((item) => item.name === chosen) ? [chosen] : [])].map((name) =>
-          <span key={name} className={`rounded-[6px] px-1.5 py-0.5 text-meta ${name === chosen ? "bg-accent-soft text-ink" : "text-muted"}`}>{name}</span>)}</div>
+          <span key={name} className={`rounded-control px-1.5 py-0.5 text-meta ${name === chosen ? "bg-accent-soft text-ink" : "text-muted"}`}>{name}</span>)}</div>
         {step.cases.map((item) => {
           const branch = workflow.steps.filter((entry) => entry.when?.decide === step.id && entry.when.case === item.name);
           if (!branch.length) return null;
@@ -150,7 +150,7 @@ export function RunCard({ tool, toolId, turn, running, view }: { tool: ToolView;
   const live = calls.slice(lastCall + 1).filter((call) => (COMPUTER_ACTION_TOOLS as readonly string[]).includes(call.name) && call.done && !call.error).length;
   const pathSteps = calls.slice(lastCall + 1).flatMap((call) => { const classified = classify(call); return classified && !call.error ? [classified.step] : []; });
 
-  return <section className="my-2 max-w-[560px] rounded-[10px] bg-surface-subtle px-4 py-3" aria-label={t("automations.workflows.runOf", { name: run.name })}>
+  return <section className="my-2 max-w-[560px] rounded-surface bg-surface-subtle px-4 py-3" aria-label={t("automations.workflows.runOf", { name: run.name })}>
     <div className="flex items-baseline gap-2">
       <strong className="min-w-0 flex-1 truncate text-[13px]">{run.summary}</strong>
       <span className={`shrink-0 text-xs ${stopped ? "text-danger" : "text-muted"}`}>{pill}</span>

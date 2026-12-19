@@ -1,72 +1,74 @@
 /* Custom MCP servers, accounts and always-allowed tools in Settings → Connectors. Tokens from style.css. */
-.link-button { color: var(--color-accent); font-size: 12px; text-decoration: underline; text-underline-offset: 2px; }
+.link-button { color: var(--color-accent); font-size: var(--text-meta); text-decoration: none; text-underline-offset: 2px; }
+.link-button:hover:not(:disabled) { text-decoration: underline; }
 .link-button:disabled { color: var(--color-muted); text-decoration: none; }
 .server-heading-actions { display: flex; flex: none; align-items: center; gap: 8px; }
-.connector-browse-heading .settings-lede { margin-top: 2px; font-size: 12px; }
+.connector-browse-heading .settings-lede { margin-top: 2px; font-size: var(--text-meta); }
 .server-item { display: flex; flex-direction: column; }
-.server-where { overflow: hidden; font-family: var(--font-mono); font-size: 12px !important; text-overflow: ellipsis; white-space: nowrap; }
+.server-where { overflow: hidden; font-family: var(--font-mono); font-size: var(--text-meta) !important; text-overflow: ellipsis; white-space: nowrap; }
 .server-state { color: var(--color-muted); }
 .server-state.on { color: var(--color-accent) !important; }
-.server-changes { margin-top: 4px; font-size: 12px; line-height: 1.5; color: var(--color-ink-soft); overflow-wrap: anywhere; }
+.server-changes { margin-top: 4px; font-size: var(--text-meta); line-height: 1.5; color: var(--color-ink-soft); overflow-wrap: anywhere; }
 .server-changes-head { margin: 4px 0 0; color: var(--color-ink); }
 .server-changes ul { margin: 0; padding-inline-start: 16px; list-style: disc; }
 .server-actions { display: flex; flex: none; align-items: center; gap: 8px; }
 .server-empty { padding: 12px 0; }
 .server-empty strong { color: var(--color-ink); font-weight: 500; }
-.server-form textarea, .server-form select, .server-row input, .fix-keys input, .account-add input { width: 100%; padding: 8px; border: 1px solid var(--color-line-strong); border-radius: 6px; background: var(--color-surface); color: var(--color-ink); font-size: 13px; }
-.server-form textarea { resize: vertical; font-family: var(--font-mono); font-size: 12px; }
+.server-form textarea, .server-form select, .server-row input, .fix-keys input, .account-add input { width: 100%; padding: 8px; border: 1px solid var(--color-line-strong); border-radius: var(--radius-control); background: var(--color-surface); color: var(--color-ink); font-size: var(--text-body); }
+.server-form textarea { resize: vertical; font-family: var(--font-mono); font-size: var(--text-meta); }
 .server-form textarea:focus-visible, .server-form select:focus-visible, .server-row input:focus-visible, .fix-keys input:focus-visible, .account-add input:focus-visible { outline: 2px solid var(--color-accent); outline-offset: 1px; }
-.server-field { display: grid; gap: 4px; font-size: 12px; font-weight: 500; }
+.server-field { display: grid; gap: 4px; font-size: var(--text-meta); font-weight: 500; }
 .server-details { display: grid; gap: 12px; }
-.server-details-toggle { justify-self: start; color: var(--color-accent); font-size: 12px; text-decoration: underline; text-underline-offset: 2px; }
-.server-ready { color: var(--color-accent); font-size: 12px; }
+.server-details-toggle { justify-self: start; color: var(--color-accent); font-size: var(--text-meta); text-decoration: none; text-underline-offset: 2px; }
+.server-details-toggle:hover { text-decoration: underline; }
+.server-ready { color: var(--color-accent); font-size: var(--text-meta); }
 .server-choice { justify-self: start; }
 .server-rows { display: grid; gap: 8px; min-width: 0; }
-.server-rows legend { margin-bottom: 4px; font-size: 12px; font-weight: 500; }
+.server-rows legend { margin-bottom: 4px; font-size: var(--text-meta); font-weight: 500; }
 .server-row { display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, 3fr) auto; align-items: center; gap: 8px; }
 .server-row input[readonly] { background: var(--color-surface-subtle); color: var(--color-ink-soft); }
-.server-add-row { display: inline-flex; justify-self: start; align-items: center; gap: 4px; color: var(--color-muted); font-size: 12px; }
+.server-add-row { display: inline-flex; justify-self: start; align-items: center; gap: 4px; color: var(--color-muted); font-size: var(--text-meta); }
 .server-add-row:hover { color: var(--color-ink); }
-.server-hint { color: var(--color-muted); font-size: 12px; font-weight: 400; line-height: 1.5; }
-.server-advanced summary { display: inline-flex; align-items: center; gap: 4px; cursor: pointer; color: var(--color-muted); font-size: 12px; list-style: none; }
+.server-hint { color: var(--color-muted); font-size: var(--text-meta); font-weight: 400; line-height: 1.5; }
+.server-advanced summary { display: inline-flex; align-items: center; gap: 4px; cursor: pointer; color: var(--color-muted); font-size: var(--text-meta); list-style: none; }
 .server-advanced summary::-webkit-details-marker { display: none; }
 .server-advanced summary:hover { color: var(--color-ink); }
 .server-advanced-chevron { transition: transform .15s; }
 .server-advanced[open] .server-advanced-chevron { transform: rotate(90deg); }
 .server-advanced[open] { display: grid; gap: 12px; }
 .server-advanced-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; margin-top: 12px; }
-.server-confirm { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 12px; padding: 8px 12px; border-radius: 6px; background: var(--color-surface-subtle); font-size: 12px; }
+.server-confirm { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 12px; padding: 8px 12px; border-radius: var(--radius-control); background: var(--color-surface-subtle); font-size: var(--text-meta); }
 .server-confirm span { flex: 1 1 200px; }
 .button.danger { color: var(--color-danger); }
 .fix-keys { margin-top: 12px; margin-bottom: 0; }
-.fix-keys h4 { margin: 0; font-size: 13px; }
+.fix-keys h4 { margin: 0; font-size: var(--text-body); }
 .account-list, .grant-list { display: grid; gap: 4px; margin-top: 12px; padding-inline-start: 48px; }
 .server-item .account-list, .server-item .grant-list { padding-inline-start: 0; }
 .account-list ul, .grant-list ul { display: grid; }
-.account-list li, .grant-list li { display: flex; align-items: center; gap: 8px; min-height: 32px; font-size: 12px; }
+.account-list li, .grant-list li { display: flex; align-items: center; gap: 8px; min-height: 32px; font-size: var(--text-meta); }
 .account-copy, .grant-copy { display: flex; flex: 1; min-width: 0; flex-direction: column; }
 .account-label { overflow: hidden; color: var(--color-ink); text-overflow: ellipsis; white-space: nowrap; }
 .account-state { color: var(--color-danger); }
-.account-url { display: flex; align-items: center; gap: 4px; color: var(--color-muted); font-family: var(--font-mono); font-size: 12px; }
+.account-url { display: flex; align-items: center; gap: 4px; color: var(--color-muted); font-family: var(--font-mono); font-size: var(--text-meta); }
 .account-url span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .account-add { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 4px; }
 .account-add input { flex: 1 1 200px; width: auto; }
-.grant-list h5, .server-presets h5 { color: var(--color-muted); font-size: 12px; font-weight: 500; }
-.grant-copy code { overflow: hidden; color: var(--color-ink); font-family: var(--font-mono); font-size: 12px; text-overflow: ellipsis; white-space: nowrap; }
-.grant-copy > span, .server-presets .grant-copy > span { color: var(--color-muted); font-size: 12px; line-height: 1.5; }
+.grant-list h5, .server-presets h5 { color: var(--color-muted); font-size: var(--text-meta); font-weight: 500; }
+.grant-copy code { overflow: hidden; color: var(--color-ink); font-family: var(--font-mono); font-size: var(--text-meta); text-overflow: ellipsis; white-space: nowrap; }
+.grant-copy > span, .server-presets .grant-copy > span { color: var(--color-muted); font-size: var(--text-meta); line-height: 1.5; }
 .sign-in-waiting { display: grid; gap: 8px; }
 .sign-in-actions { display: flex; flex-wrap: wrap; gap: 12px; }
 .server-presets { display: grid; gap: 4px; margin-top: 16px; }
 .server-presets li { display: flex; align-items: center; gap: 12px; padding: 8px 0; }
 .server-presets li + li { border-top: 1px solid var(--color-line); }
-.server-presets strong { font-size: 13px; font-weight: 500; }
+.server-presets strong { font-size: var(--text-body); font-weight: 500; }
 @media (max-width: 720px) {
   .server-advanced-grid { grid-template-columns: 1fr; }
   .account-list, .grant-list { padding-inline-start: 0; }
   .connector-card-main { flex-wrap: wrap; }
 }
 /* A bot's profile: one row per account when an app has several. */
-.crew-connector-account { display: flex; align-items: center; gap: 10px; padding-block: 4px; padding-inline: 46px 0; color: var(--color-ink-soft); font-size: 12px; }
+.crew-connector-account { display: flex; align-items: center; gap: 10px; padding-block: 4px; padding-inline: 46px 0; color: var(--color-ink-soft); font-size: var(--text-meta); }
 section[aria-label="Connectors"] > .grant-list { padding-inline-start: 0; }
 .connector-card > .connector-note { margin-inline-start: 48px; }
 @media (max-width: 720px) { .connector-card > .connector-note { margin-inline-start: 0; } }

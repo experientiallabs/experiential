@@ -18,7 +18,7 @@ function useSettled(key: string): [string | undefined, (value: string) => void] 
 }
 
 const heading: Record<CardAction, string> = { created: "automations.card.created", updated: "automations.card.updated", paused: "automations.card.paused", resumed: "automations.card.resumed", ran: "automations.card.ran" };
-const strip = "my-2 flex flex-wrap items-center gap-x-2 gap-y-1 rounded-[10px] bg-surface-subtle px-4 py-2.5 text-xs";
+const strip = "my-2 flex flex-wrap items-center gap-x-2 gap-y-1 rounded-surface bg-surface-subtle px-4 py-2.5 text-xs";
 
 export function TriggerCard({ tool, toolId, turn, view }: { tool: ToolView; toolId: string; turn: Turn; view: CrewView }) {
   const t = useT();

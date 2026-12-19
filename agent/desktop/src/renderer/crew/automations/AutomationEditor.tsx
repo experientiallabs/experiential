@@ -40,7 +40,7 @@ function ScheduleFields({ form, set, timeZone, setTimeZone, now }: { form: Sched
       <div className="flex flex-wrap gap-1">{DAY_ORDER.map((day) => {
         const on = form.days.includes(day);
         return <button key={day} type="button" aria-pressed={on} onClick={() => set({ days: on ? form.days.filter((entry) => entry !== day) : [...form.days, day] })}
-          className={`h-8 w-11 rounded-[6px] border text-xs ${on ? "border-accent bg-accent-soft font-medium text-accent" : "border-line-strong text-muted hover:bg-hover hover:text-ink"}`}>{weekdayShort(day)}</button>;
+          className={`h-8 w-11 rounded-control border text-xs ${on ? "border-accent bg-accent-soft font-medium text-accent" : "border-line-strong text-muted hover:bg-hover hover:text-ink"}`}>{weekdayShort(day)}</button>;
       })}</div></fieldset>}
     {form.repeat === "cron" && <Field label={t("automations.editor.cron")}><input className={`${fieldClass} font-mono text-[12px]`} value={form.cron} spellCheck={false} onChange={(event) => set({ cron: event.target.value })} placeholder="0 9 * * 1-5" /></Field>}
     <Field label={t("automations.editor.timeZone")}><Select label={t("automations.editor.timeZone")} value={timeZone} onChange={setTimeZone} options={zones.map((zone) => ({ value: zone, label: zone }))} /></Field>

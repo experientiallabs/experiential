@@ -32,7 +32,7 @@ export function RunLine({ run, view, timeZone, now }: { run: AutomationRun; view
   const live = run.status === "running" || run.status === "queued";
   return <div className="flex items-start gap-1">
     {run.conversationId
-      ? <button type="button" className="flex min-w-0 flex-1 gap-2 rounded-[6px] px-1.5 py-1.5 text-start text-xs hover:bg-hover" onClick={() => { view.select(run.chat); closePage(); }}>{body}</button>
+      ? <button type="button" className="flex min-w-0 flex-1 gap-2 rounded-control px-1.5 py-1.5 text-start text-xs hover:bg-hover" onClick={() => { view.select(run.chat); closePage(); }}>{body}</button>
       : <div className="flex min-w-0 flex-1 gap-2 px-1.5 py-1.5 text-xs" title={t("automations.run.noConversation")}>{body}</div>}
     {live && <LinkButton onClick={() => void act(() => api.stopRun(run.id)).catch((error) => view.report(problemText(error)))}>{t("autoChat.stop")}</LinkButton>}
   </div>;
@@ -58,7 +58,7 @@ function WebhookCard({ entry, snapshot, report }: { entry: Entry; snapshot: Auto
     <h3 className="text-xs font-semibold text-muted">{t("automations.panel.webAddress")}</h3>
     {address ? <div className="flex items-center gap-1">
       <input readOnly value={address} aria-label={t("automations.panel.webAddress")} onFocus={(event) => event.currentTarget.select()}
-        className="h-8 min-w-0 flex-1 truncate rounded-[6px] border border-line bg-surface-subtle px-2 font-mono text-[12px] text-ink-soft outline-none focus-visible:border-line-focus" />
+        className="h-8 min-w-0 flex-1 truncate rounded-control border border-line bg-surface-subtle px-2 font-mono text-[12px] text-ink-soft outline-none focus-visible:border-line-focus" />
       <IconButton label={copied === "address" ? t("automations.copied") : t("automations.copyAddress")} icon={copied === "address" ? <Check size={15} /> : <Copy size={15} />} onClick={() => run(() => copy("address", address))} />
       <MoreMenu label={t("automations.more")} entries={hookMenu} />
     </div>
@@ -70,12 +70,12 @@ function WebhookCard({ entry, snapshot, report }: { entry: Entry; snapshot: Auto
     {(hook.eventTypes.length > 0 || hook.payloadFilter) && <p className="text-xs text-muted">{[hook.eventTypes.length > 0 ? t("automations.panel.onlyAccepts", { types: hook.eventTypes.join(", ") }) : "",
       hook.payloadFilter ? t("automations.panel.onlyWhen", { path: hook.payloadFilter.path, value: hook.payloadFilter.equals }) : ""].filter(Boolean).join(" ")}</p>}
     {hook.lastBody && <div className="text-xs"><p className="mb-1 text-muted">{t("automations.panel.lastReceived", { time: hook.lastReceivedAt ? formatInstant(hook.lastReceivedAt, snapshot.timeZone, snapshot.now) : "" })}</p>
-      <pre className="max-h-32 overflow-auto whitespace-pre-wrap break-all rounded-[6px] bg-surface-subtle p-2 font-mono text-meta">{hook.lastBody}</pre></div>}
+      <pre className="max-h-32 overflow-auto whitespace-pre-wrap break-all rounded-control bg-surface-subtle p-2 font-mono text-meta">{hook.lastBody}</pre></div>}
     <section aria-label={t("automations.panel.recentCalls")} className="mt-2 flex flex-col">
     <h3 className="mb-1 text-xs font-semibold text-muted">{t("automations.panel.recentCalls")}</h3>
     {calls === null ? <p className="text-xs text-muted">{t("autoChat.loading")}</p> : !calls.length ? <p className="text-xs text-muted">{t("automations.panel.nothingArrived")}</p> : <>
       {calls.slice(0, shown).map((call) => <details key={call.id} className="text-xs">
-        <summary className="flex cursor-pointer gap-2 rounded-[6px] px-1.5 py-1 hover:bg-hover">
+        <summary className="flex cursor-pointer gap-2 rounded-control px-1.5 py-1 hover:bg-hover">
           <span className="w-28 shrink-0 text-muted">{formatInstant(call.at, snapshot.timeZone, snapshot.now)}</span>
           <span className={call.outcome === "accepted" ? "" : "text-danger"}>{callText(call)}</span><span className="ms-auto text-muted">{call.status}</span>
         </summary>

@@ -2,23 +2,24 @@
 .crew-search-mark { background: var(--color-accent-soft); color: var(--color-ink); font-weight: 600; }
 
 .crew-search-results { display: flex; flex-direction: column; gap: 4px; padding: 12px 0 8px; border-top: 1px solid var(--color-line); margin-top: 8px; }
-.crew-search-heading { padding: 0 8px 4px; font-size: 12px; font-weight: 600; color: var(--color-muted); }
+.crew-search-heading { padding: 0 8px 4px; font-size: var(--text-meta); font-weight: 600; color: var(--color-muted); }
 .crew-search-count { font-weight: 500; }
-.crew-search-note { padding: 4px 8px; font-size: 12px; color: var(--color-muted); }
-.crew-search-retry { color: var(--color-ink); font-weight: 500; text-decoration: underline; text-underline-offset: 2px; }
+.crew-search-note { padding: 4px 8px; font-size: var(--text-meta); color: var(--color-muted); }
+.crew-search-retry { color: var(--color-accent); font-weight: 500; text-decoration: none; text-underline-offset: 2px; }
+.crew-search-retry:hover { text-decoration: underline; }
 .crew-search-list { display: flex; flex-direction: column; gap: 2px; }
-.crew-search-hit { display: flex; width: 100%; align-items: flex-start; gap: 8px; padding: 6px 8px; border-radius: 6px; text-align: start; }
+.crew-search-hit { display: flex; width: 100%; align-items: flex-start; gap: 8px; padding: 6px 8px; border-radius: var(--radius-control); text-align: start; }
 .crew-search-hit:hover { background: var(--color-hover); }
 .crew-search-hit:focus-visible { outline: 2px solid var(--color-line-focus); outline-offset: -2px; }
 .crew-search-hit > .crew-avatar { flex-shrink: 0; margin-top: 2px; }
 .crew-search-hit-body { display: flex; min-width: 0; flex: 1; flex-direction: column; gap: 2px; }
 .crew-search-hit-top { display: flex; min-width: 0; align-items: center; gap: 4px; }
-.crew-search-hit-name { min-width: 0; flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12px; font-weight: 500; color: var(--color-ink); }
+.crew-search-hit-name { min-width: 0; flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--text-meta); font-weight: 500; color: var(--color-ink); }
 .crew-search-tool { flex-shrink: 0; color: var(--color-muted); }
-.crew-search-hit-time { flex-shrink: 0; font-size: 12px; color: var(--color-muted); }
-.crew-search-snippet { display: -webkit-box; overflow: hidden; -webkit-box-orient: vertical; -webkit-line-clamp: 2; font-size: 12px; line-height: 16px; color: var(--color-ink-soft); overflow-wrap: anywhere; }
+.crew-search-hit-time { flex-shrink: 0; font-size: var(--text-meta); color: var(--color-muted); }
+.crew-search-snippet { display: -webkit-box; overflow: hidden; -webkit-box-orient: vertical; -webkit-line-clamp: 2; font-size: var(--text-meta); line-height: 16px; color: var(--color-ink-soft); overflow-wrap: anywhere; }
 
 /* Palette: a message row has its snippet under the label. */
 .crew-palette-option .crew-search-hit-body { gap: 2px; }
-.crew-palette-option .crew-search-snippet { font-size: 12px; }
+.crew-palette-option .crew-search-snippet { font-size: var(--text-meta); }
 

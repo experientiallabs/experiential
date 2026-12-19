@@ -3,15 +3,15 @@
 .crew-workspace-head { display: flex; align-items: center; gap: 12px; min-height: 56px; padding: 10px 24px; border-bottom: 1px solid var(--color-line); }
 .crew-workspace-head h1 { font-size: var(--text-title); font-weight: 600; letter-spacing: -.02em; }
 .crew-workspace-list { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 300px), 1fr)); align-content: start; gap: 4px 16px; width: 100%; max-width: 760px; padding: 16px 24px; overflow-y: auto; }
-.crew-workspace-entry { display: flex; align-items: center; gap: 12px; width: 100%; min-height: 56px; padding: 8px 12px; border-radius: var(--radius-control); font-size: 14px; color: var(--color-ink); text-align: start; }
+.crew-workspace-entry { display: flex; align-items: center; gap: 12px; width: 100%; min-height: 56px; padding: 8px 12px; border-radius: var(--radius-control); font-size: var(--text-ui); color: var(--color-ink); text-align: start; }
 .crew-workspace-entry:hover { background: var(--color-hover); }
 .crew-workspace-entry:focus-visible { outline: var(--focus-ring-width) solid var(--color-accent); outline-offset: var(--focus-ring-offset); }
 .crew-workspace-icon { display: grid; place-items: center; width: 32px; height: 32px; flex: none; border-radius: var(--radius-control); background: var(--color-surface-subtle); color: var(--color-muted); }
 .crew-workspace-copy { display: flex; flex: 1; flex-direction: column; min-width: 0; }
-.crew-workspace-copy strong { font-size: 14px; font-weight: 500; line-height: 20px; }
+.crew-workspace-copy strong { font-size: var(--text-ui); font-weight: 500; line-height: 20px; }
 .crew-workspace-copy span { overflow: hidden; color: var(--color-muted); font-size: var(--text-meta); line-height: 16px; text-overflow: ellipsis; white-space: nowrap; }
 /* A work view for one bot or channel: the feature's page, read at a comfortable width. */
-.crew-work-for { display: inline-flex; align-items: center; gap: 6px; min-width: 0; font-size: 13px; color: var(--color-muted); }
+.crew-work-for { display: inline-flex; align-items: center; gap: 6px; min-width: 0; font-size: var(--text-body); color: var(--color-muted); }
 .crew-work-body { display: flex; flex: 1; flex-direction: column; gap: 16px; min-height: 0; overflow-y: auto; scrollbar-gutter: stable; padding: 20px 24px 32px; }
 .crew-work-body > * { width: 100%; max-width: 720px; margin-inline: auto; }
-.crew-work-body h3 { margin-bottom: 8px; font-size: 12px; font-weight: 600; color: var(--color-muted); }
+.crew-work-body h3 { margin-bottom: 8px; font-size: var(--text-meta); font-weight: 600; color: var(--color-muted); }

@@ -53,9 +53,9 @@ export function ExportCard({ token }: { token: string }) {
     {card.removedSecrets > 0 && <p className="text-xs text-muted">{t("sharing.card.removed", { count: card.removedSecrets })}</p>}
     {card.savedPath && <p className="truncate text-xs text-muted" title={card.savedPath}>{t("sharing.savedTo", { path: card.savedPath })}</p>}
     {card.published && <p className="text-xs text-muted">{t("sharing.card.publishedTo", { repo: card.published.repo })}
-      {" · "}<button className="underline" onClick={() => void api.openPublished(token, "file")}>{t("sharing.viewOnGithub")}</button>
-      {card.published.pullRequestUrl && <>{" · "}<button className="underline" onClick={() => void api.openPublished(token, "pull")}>{t("sharing.viewPull")}</button></>}
-      {" · "}<button className="underline" onClick={() => void window.desktop.copyText(card.published!.pullRequestUrl ?? card.published!.fileUrl)}>{t("sharing.copyLink")}</button></p>}
+      {" · "}<button className="ui-link" onClick={() => void api.openPublished(token, "file")}>{t("sharing.viewOnGithub")}</button>
+      {card.published.pullRequestUrl && <>{" · "}<button className="ui-link" onClick={() => void api.openPublished(token, "pull")}>{t("sharing.viewPull")}</button></>}
+      {" · "}<button className="ui-link" onClick={() => void window.desktop.copyText(card.published!.pullRequestUrl ?? card.published!.fileUrl)}>{t("sharing.copyLink")}</button></p>}
     <div className="share-card-actions">
       <Button variant="primary" size="sm" disabled={busy} onClick={() => void act(() => api.cardSaveFile(token))}>{t("sharing.saveFile")}</Button>
       {card.templateId ? <span className="inline-flex items-center gap-1 text-xs text-muted"><Check size={13} aria-hidden="true" />{t("sharing.card.templateSaved")}</span>

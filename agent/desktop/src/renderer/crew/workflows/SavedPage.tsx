@@ -93,7 +93,7 @@ function Row({ item, view, runOpen }: { item: WorkflowSummary; view: CrewView; r
     { id: "delete", label: t("automations.delete"), danger: true, run: () => void remove() },
   ];
   return <li className="flex flex-col">
-    <div className="flex min-h-[52px] items-center gap-3 rounded-[6px] px-3 py-2 hover:bg-hover">
+    <div className="flex min-h-[52px] items-center gap-3 rounded-control px-3 py-2 hover:bg-hover">
       <div className="min-w-0 flex-1">
         <p className="truncate text-[13px] font-medium leading-[18px]" title={item.summary}>{item.summary}</p>
         {renaming ? <input autoFocus aria-label={t("automations.editor.name")} className={`${fieldClass} mt-0.5 h-6! font-mono text-[12px]!`} value={name} maxLength={LIMITS.nameLength}
@@ -161,7 +161,7 @@ export function ProfileTab({ bot, view }: { bot: CrewBot | undefined; view: Crew
     <h3>{t("automations.workflows.savedWorkflows")}</h3>
     {ordered.map((item) => <div key={item.name} className="py-1">
       <div className="flex items-center gap-2">
-        <button type="button" className="flex min-w-0 flex-1 items-center gap-2 rounded-[6px] py-1 text-start hover:bg-hover" aria-expanded={open === item.name} onClick={() => toggle(item.name)}>
+        <button type="button" className="flex min-w-0 flex-1 items-center gap-2 rounded-control py-1 text-start hover:bg-hover" aria-expanded={open === item.name} onClick={() => toggle(item.name)}>
           <ChevronRight size={13} className={`shrink-0 text-muted transition-transform ${open === item.name ? "rotate-(--disclosure-turn)" : ""}`} />
           <span className="min-w-0 flex-1"><span className="block truncate text-[13px] font-medium">{item.summary}</span><span className="block truncate text-xs text-muted">{stepsText(item.steps)}</span></span>
         </button>
