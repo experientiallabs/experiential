@@ -1,11 +1,12 @@
 /**
  * The saved-workflows client: the typed host API, the shared list (reloaded on the host's
- * "changed" event), the setting, the page's open state, the toast, saves remembered per run, and
+ * "changed" event), the setting, the page's open state, notes for the shared toast, saves remembered per run, and
  * the save offer's rest after repeated closes.
  */
 import { useEffect, useState, useSyncExternalStore } from "react";
 import type { DesktopEvent } from "../../../shared.js";
 import { WORKFLOWS_FEATURE, type RunRecord, type WorkflowSummary, type WorkflowsApi } from "../../../main/crew/workflows/types.js";
+import { useToast as useUiToast } from "../../ui/index.js";
 import { crewFeature } from "../view.js";
 
 export const api = crewFeature<WorkflowsApi>(WORKFLOWS_FEATURE);
@@ -80,21 +81,27 @@ export function useRun(token: string | null): RunRecord | null {
 /** The saved-workflows page: closed, or open (optionally with one workflow's run form). */
 export const page = observable<{ open: boolean; run?: string }>({ open: false });
 export const usePage = () => use(page);
+/** Opens the Saved workflows page (optionally with one workflow's run form open); `openSavedWorkflows` for callers outside the feature. */
 export const openPage = (run?: string) => page.set({ open: true, ...(run ? { run } : {}) });
 export const closePage = () => page.set({ open: false });
+export const openSavedWorkflows = (): void => openPage();
 
-/** One short notice with an optional Undo, at the bottom of the window for 6 seconds. */
-export interface Toast { text: string; undo?: string; id: number }
-const toastState = observable<Toast | null>(null);
-let toastTimer: ReturnType<typeof setTimeout> | undefined;
-export function showToast(text: string, undo?: string): void {
-  clearTimeout(toastTimer);
-  const toast = { text, ...(undo ? { undo } : {}), id: Date.now() };
-  toastState.set(toast);
-  toastTimer = setTimeout(() => { if (toastState.get()?.id === toast.id) toastState.set(null); }, 6_000);
+/** Notes waiting for the app's one toast; `useToastBridge` (mounted once) hands them on. `undo` is a host undo token. */
+const toasts = observable<{ text: string; undo?: string }[]>([]);
+export function showToast(text: string, undo?: string): void { toasts.set([...toasts.get(), { text, ...(undo ? { undo } : {}) }]); }
+export function useToastBridge(): void {
+  const { push } = useUiToast();
+  useEffect(() => {
+    const flush = () => {
+      const queued = toasts.get();
+      if (!queued.length) return;
+      toasts.set([]);
+      for (const note of queued) push(note.text, note.undo ? { undo: () => api.undo(note.undo!).then((text) => { push(text); }, (error) => { push(problemText(error)); }) } : {});
+    };
+    flush();
+    return toasts.subscribe(flush);
+  }, [push]);
 }
-export const hideToast = () => toastState.set(null);
-export const useToast = () => use(toastState);
 
 /** Saves made from the chat card, by conversation and run, so a chat switch keeps the saved state. */
 export interface SavedRun { name: string; undo: string; undone?: boolean }

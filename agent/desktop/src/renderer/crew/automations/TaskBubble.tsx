@@ -6,11 +6,17 @@ import { useState, type ReactNode } from "react";
 import { History, Zap } from "lucide-react";
 import type { Turn } from "../../../shared.js";
 import { useT } from "../locales/use-locale.js";
+import { messageKey } from "../../../crew-chat-branches.js";
 import { runPromptView } from "./chat-model.js";
+import { useGoalExpanded } from "./Goals.js";
+import { goalOfTurn } from "./logic.js";
 import { api, useAutomations } from "./store.js";
 import { LinkButton } from "./ui.js";
 
-const quietBlock = "whitespace-pre-wrap break-words rounded-[6px] bg-surface px-3 py-2 text-left text-xs leading-5 text-ink-soft";
+/** Text inside the bubble: no inner box, a hairline above it. */
+const quietBlock = "whitespace-pre-wrap break-words border-t border-line pt-2 text-start text-xs leading-5 text-ink-soft";
+/** A standalone quiet card (the note row's instructions, a goal turn's request). */
+const quietCard = "whitespace-pre-wrap break-words rounded-[10px] bg-surface-subtle px-3 py-2 text-start text-xs leading-5 text-ink-soft";
 
 /** "View event payload": loads the event a webhook or app-event run started from, on first open. */
 function PayloadDisclosure({ runId }: { runId: string }) {
@@ -34,23 +40,27 @@ export function RunPrompt({ turn, prompt, bubble }: { turn: Turn; prompt: string
   const { snapshot } = useAutomations();
   const [full, setFull] = useState(false);
   const shown = snapshot ? runPromptView(snapshot, turn.id, prompt) : null;
+  const goalOpen = useGoalExpanded(snapshot ? goalOfTurn(snapshot.goals, turn.id)?.id : undefined);
   if (!shown) return bubble;
   // A note row above the turn (AutomationNote) stands for it.
   if (shown.kind === "note") return null;
   if (shown.kind === "goal-turn") {
-    return <details className="group ml-auto max-w-[560px] text-xs text-muted" aria-label={t("autoChat.automationRequest")}>
+    // A goal's later turns are one collapsed group (GoalStrip); expanded, each shows its request here.
+    if (!goalOpen) return null;
+    return <details data-message={messageKey(turn.id, "user")} className="group ms-auto max-w-[560px] text-xs text-muted" aria-label={t("autoChat.automationRequest")}>
       <summary className="flex cursor-pointer list-none items-center justify-end gap-1.5 hover:text-ink-soft"><Zap size={12} aria-hidden="true" />{t("autoChat.goalTurn", { turn: shown.turn })}</summary>
-      <p className={`mt-2 ${quietBlock} bg-surface-subtle`}>{prompt}</p>
+      <p className={`mt-2 ${quietCard}`}>{prompt}</p>
     </details>;
   }
   const label = shown.key === "autoChat.taskFrom" ? t(shown.key, { source: shown.source }) : shown.key === "autoChat.routine" ? t(shown.key, { name: shown.source }) : t(shown.key);
-  return <section aria-label={label} className="ml-auto flex w-fit min-w-[200px] max-w-[min(560px,85%)] flex-col gap-1.5 rounded-[10px] bg-surface-subtle px-3.5 py-2.5">
+  // data-message: "Jump to message" (Goals panel, pins) finds this request as it finds a plain bubble.
+  return <section aria-label={label} data-message={messageKey(turn.id, "user")} className="ms-auto flex w-fit min-w-[200px] max-w-[min(560px,85%)] flex-col gap-1.5 rounded-[10px] bg-surface-subtle px-3.5 py-2.5">
     <span className="flex items-center gap-1.5 text-xs text-muted">
       <Zap size={12} className="shrink-0 text-accent" aria-hidden="true" /><span className="font-medium text-ink-soft">{label}</span>
       {shown.key === "autoChat.webhookTask" || shown.key === "autoChat.taskFrom" ? <span className="truncate">· {shown.source}</span> : null}
     </span>
     <p className="line-clamp-4 whitespace-pre-wrap break-words text-sm leading-5 text-ink">{shown.body}</p>
-    <span className="flex flex-wrap items-center gap-x-2 gap-y-1.5 -ml-1">
+    <span className="flex flex-wrap items-center gap-x-2 gap-y-1.5 -ms-1">
       <LinkButton onClick={() => setFull(!full)}><span aria-expanded={full}>{full ? t("autoChat.hideRequest") : t("autoChat.showRequest")}</span></LinkButton>
       {shown.payload && <PayloadDisclosure runId={snapshotRunId(snapshot!, turn.id)} />}
       {full && <p className={`${quietBlock} order-last w-full`}>{prompt}</p>}
@@ -77,7 +87,7 @@ export function AutomationNote({ turn }: { turn: Turn }) {
       <History size={12} className="shrink-0" aria-hidden="true" /><span className="truncate">{text}</span>
       {prompt && <LinkButton onClick={() => setOpen(!open)}><span aria-expanded={open}>{open ? t("autoChat.hideInstructions") : t("autoChat.showInstructions")}</span></LinkButton>}
     </span>
-    {open && <p className={`${quietBlock} max-w-[560px] bg-surface-subtle`}>{prompt}</p>}
+    {open && <p className={`${quietCard} max-w-[560px]`}>{prompt}</p>}
   </div>;
 }
 function promptText(turn: Turn): string {

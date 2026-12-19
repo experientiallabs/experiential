@@ -42,8 +42,8 @@ export function TriggerCard({ tool, toolId, turn, view }: { tool: ToolView; tool
   return <section className={strip} aria-label={headline}>
     <Zap size={13} className="shrink-0 text-accent" aria-hidden="true" />
     <strong className="min-w-0 flex-1 basis-[60%] font-medium">{headline}</strong>
-    <span className="flex w-full items-center gap-1 pl-5">
-      <span className="mr-auto text-muted">{done ?? (!snapshot ? "" : entry ? status : t("automations.card.deleted"))}</span>
+    <span className="flex w-full items-center gap-1 ps-5">
+      <span className="me-auto text-muted">{done ?? (!snapshot ? "" : entry ? status : t("automations.card.deleted"))}</span>
       {entry && !done && <>
         <LinkButton onClick={() => run(() => act(() => api.setEnabled(entry.id, !entry.enabled)), entry.enabled ? t("automations.card.paused") : t("automations.card.resumed"))}>{t(entry.enabled ? "automations.pause" : "automations.resume")}</LinkButton>
         <LinkButton onClick={() => openPage({ panel: entry.id, editing: { kind: "editor", id: entry.id } })}>{t("common.edit")}</LinkButton>
@@ -51,7 +51,7 @@ export function TriggerCard({ tool, toolId, turn, view }: { tool: ToolView; tool
       </>}
       {canUndo && !done && <LinkButton tone="accent" onClick={() => run(() => action === "created" ? act(() => api.remove(entry!.id)) : act(() => api.undo(result.undoToken!)), t("automations.card.undone"))}>{t("automations.undo")}</LinkButton>}
     </span>
-    {problem && <p role="alert" className="w-full pl-5 text-danger">{problem}</p>}
+    {problem && <p role="alert" className="w-full ps-5 text-danger">{problem}</p>}
   </section>;
 }
 
@@ -66,7 +66,7 @@ export function DeletedCard({ tool, toolId, turn }: { tool: ToolView; toolId: st
   const back = !!snapshot?.automations.some((entry) => entry.id === result.automationId);
   return <section className={strip} aria-label={t("automations.card.deletedName", { name })}>
     <Zap size={13} className="shrink-0 text-muted" aria-hidden="true" />
-    <span className="mr-auto">{back || done ? t("automations.card.restoredName", { name }) : t("automations.card.deletedName", { name })}</span>
+    <span className="me-auto">{back || done ? t("automations.card.restoredName", { name }) : t("automations.card.deletedName", { name })}</span>
     {result.undoToken && !back && !done && <LinkButton tone="accent" onClick={() => void act(() => api.undo(result.undoToken!)).then(() => setDone("restored"), (error) => setProblem(problemText(error)))}>{t("automations.undo")}</LinkButton>}
     {problem && <p role="alert" className="w-full text-danger">{problem}</p>}
   </section>;

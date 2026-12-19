@@ -1,15 +1,15 @@
 /** The automation side panel: what it is, its webhook or app source, its recent runs, and its actions. */
 import { useState } from "react";
-import { Pause, Pencil, Play, Trash2, X } from "lucide-react";
+import { Check, Copy, Pause, Pencil, Play, X } from "lucide-react";
+import { Button, IconButton, ModelName, type MenuEntry } from "../../ui/index.js";
 import type { AutomationRun, AutomationsSnapshot, WebhookCall } from "../../../main/crew/automations/types.js";
 import { heldSummary } from "../../../main/crew/automations/holds.js";
 import { formatInstant } from "../../../main/crew/automations/schedule.js";
-import { useModelName } from "../../components/ModelPicker.js";
 import { useT } from "../locales/use-locale.js";
 import type { CrewView } from "../slots/types.js";
 import { byCause, callText, chatName, creditsText, durationText, recordOf, problemText, runFailed, runOk, runText, runnerOf, sentence, statusLine, statusOf, triggerPhrase, weekHealth, type Entry } from "./logic.js";
 import { act, api, closePage, removeWithUndo, setPage, useOnChanged } from "./store.js";
-import { LinkButton, StatusDot, useCopied } from "./ui.js";
+import { LinkButton, MoreMenu, StatusDot, useCopied } from "./ui.js";
 import { Attachments, ScriptSection } from "./Extras.js";
 
 function Row({ label, children }: { label: string; children: React.ReactNode }) {
@@ -32,7 +32,7 @@ export function RunLine({ run, view, timeZone, now }: { run: AutomationRun; view
   const live = run.status === "running" || run.status === "queued";
   return <div className="flex items-start gap-1">
     {run.conversationId
-      ? <button type="button" className="flex min-w-0 flex-1 gap-2 rounded-md px-1.5 py-1.5 text-left text-xs hover:bg-hover" onClick={() => { view.select(run.chat); closePage(); }}>{body}</button>
+      ? <button type="button" className="flex min-w-0 flex-1 gap-2 rounded-[6px] px-1.5 py-1.5 text-start text-xs hover:bg-hover" onClick={() => { view.select(run.chat); closePage(); }}>{body}</button>
       : <div className="flex min-w-0 flex-1 gap-2 px-1.5 py-1.5 text-xs" title={t("automations.run.noConversation")}>{body}</div>}
     {live && <LinkButton onClick={() => void act(() => api.stopRun(run.id)).catch((error) => view.report(problemText(error)))}>{t("autoChat.stop")}</LinkButton>}
   </div>;
@@ -49,31 +49,35 @@ function WebhookCard({ entry, snapshot, report }: { entry: Entry; snapshot: Auto
   useOnChanged(() => { void api.calls(entry.id).then(setCalls, () => setCalls([])); }, [entry.id, hook.token]);
   const address = snapshot.webhookBase ? `${snapshot.webhookBase}/hooks/${hook.token}` : null;
   const run = (work: () => Promise<void>) => void work().catch((error) => report(problemText(error)));
+  const hookMenu: MenuEntry[] = [
+    { id: "secret", label: t("automations.panel.copySecret"), run: () => run(async () => { await copy("secret", api.secret(entry.id)); setNote(t("automations.copied")); }) },
+    { id: "test", label: t("automations.panel.sendTest"), run: () => run(async () => { const call = await act(() => api.testWebhook(entry.id)); setNote(t("automations.panel.testNote", { result: callText(call) })); }) },
+    { id: "replace", label: t("automations.panel.replaceAddress"), danger: true, run: () => setConfirm(true) },
+  ];
   return <section aria-label={t("automations.panel.webAddress")} className="flex flex-col gap-2">
     <h3 className="text-xs font-semibold text-muted">{t("automations.panel.webAddress")}</h3>
-    {address ? <code className="block break-all rounded-md bg-surface-subtle px-2 py-1.5 font-mono text-[11px]">{address}</code>
-      : <p className="text-xs text-danger">{snapshot.webhookProblem ?? t("automations.panel.listenerStarting")}</p>}
-    <div className="flex flex-wrap gap-2">
-      <button type="button" className="button" disabled={!address} onClick={() => run(() => copy("address", address!))}>{copied === "address" ? t("automations.copied") : t("automations.copyAddress")}</button>
-      <button type="button" className="button" onClick={() => run(() => copy("secret", api.secret(entry.id)))}>{copied === "secret" ? t("automations.copied") : t("automations.panel.copySecret")}</button>
-      <button type="button" className="button" onClick={() => run(async () => { const call = await act(() => api.testWebhook(entry.id)); setNote(t("automations.panel.testNote", { result: callText(call) })); })}>{t("automations.panel.sendTest")}</button>
-      <button type="button" className="button" onClick={() => setConfirm(true)}>{t("automations.panel.replaceAddress")}</button>
+    {address ? <div className="flex items-center gap-1">
+      <input readOnly value={address} aria-label={t("automations.panel.webAddress")} onFocus={(event) => event.currentTarget.select()}
+        className="h-8 min-w-0 flex-1 truncate rounded-[6px] border border-line bg-surface-subtle px-2 font-mono text-[12px] text-ink-soft outline-none focus-visible:border-line-focus" />
+      <IconButton label={copied === "address" ? t("automations.copied") : t("automations.copyAddress")} icon={copied === "address" ? <Check size={15} /> : <Copy size={15} />} onClick={() => run(() => copy("address", address))} />
+      <MoreMenu label={t("automations.more")} entries={hookMenu} />
     </div>
+      : <p className="text-xs text-danger">{snapshot.webhookProblem ?? t("automations.panel.listenerStarting")}</p>}
     {confirm && <p className="flex flex-wrap items-center gap-2 text-xs">{t("automations.panel.replaceWarning")}
       <LinkButton tone="danger" onClick={() => run(async () => { const secret = await act(() => api.rotateSecret(entry.id)); setConfirm(false); await copy("secret", secret); setNote(t("automations.panel.replaced")); })}>{t("automations.panel.replace")}</LinkButton>
       <LinkButton onClick={() => setConfirm(false)}>{t("common.cancel")}</LinkButton></p>}
     {note && <p role="status" className="text-xs text-muted">{note}</p>}
-    <p className="text-xs text-muted">{t("automations.panel.keepOpen")}{hook.eventTypes.length > 0 && ` ${t("automations.panel.onlyAccepts", { types: hook.eventTypes.join(", ") })}`}
-      {hook.payloadFilter && ` ${t("automations.panel.onlyWhen", { path: hook.payloadFilter.path, value: hook.payloadFilter.equals })}`}</p>
+    {(hook.eventTypes.length > 0 || hook.payloadFilter) && <p className="text-xs text-muted">{[hook.eventTypes.length > 0 ? t("automations.panel.onlyAccepts", { types: hook.eventTypes.join(", ") }) : "",
+      hook.payloadFilter ? t("automations.panel.onlyWhen", { path: hook.payloadFilter.path, value: hook.payloadFilter.equals }) : ""].filter(Boolean).join(" ")}</p>}
     {hook.lastBody && <div className="text-xs"><p className="mb-1 text-muted">{t("automations.panel.lastReceived", { time: hook.lastReceivedAt ? formatInstant(hook.lastReceivedAt, snapshot.timeZone, snapshot.now) : "" })}</p>
-      <pre className="max-h-32 overflow-auto whitespace-pre-wrap break-all rounded-md bg-surface-subtle p-2 font-mono text-[11px]">{hook.lastBody}</pre></div>}
+      <pre className="max-h-32 overflow-auto whitespace-pre-wrap break-all rounded-[6px] bg-surface-subtle p-2 font-mono text-[11px]">{hook.lastBody}</pre></div>}
     <section aria-label={t("automations.panel.recentCalls")} className="mt-2 flex flex-col">
     <h3 className="mb-1 text-xs font-semibold text-muted">{t("automations.panel.recentCalls")}</h3>
     {calls === null ? <p className="text-xs text-muted">{t("autoChat.loading")}</p> : !calls.length ? <p className="text-xs text-muted">{t("automations.panel.nothingArrived")}</p> : <>
       {calls.slice(0, shown).map((call) => <details key={call.id} className="text-xs">
-        <summary className="flex cursor-pointer gap-2 rounded-md px-1.5 py-1 hover:bg-hover">
+        <summary className="flex cursor-pointer gap-2 rounded-[6px] px-1.5 py-1 hover:bg-hover">
           <span className="w-28 shrink-0 text-muted">{formatInstant(call.at, snapshot.timeZone, snapshot.now)}</span>
-          <span className={call.outcome === "accepted" ? "" : "text-danger"}>{callText(call)}</span><span className="ml-auto text-muted">{call.status}</span>
+          <span className={call.outcome === "accepted" ? "" : "text-danger"}>{callText(call)}</span><span className="ms-auto text-muted">{call.status}</span>
         </summary>
         {call.preview ? <pre className="mx-1.5 mb-1 max-h-32 overflow-auto whitespace-pre-wrap break-all font-mono text-[11px] text-muted">{call.preview}</pre> : null}
       </details>)}
@@ -101,7 +105,6 @@ function AppEvents({ entry, snapshot }: { entry: Entry; snapshot: AutomationsSna
 
 export function AutomationPanel({ entry, snapshot, view, readOnly }: { entry: Entry; snapshot: AutomationsSnapshot; view: CrewView; readOnly: boolean }) {
   const t = useT();
-  const modelName = useModelName();
   const [shown, setShown] = useState(10);
   const { timeZone, now } = snapshot;
   const runs = snapshot.runs.filter((run) => run.automationId === entry.id).sort((a, b) => (b.startedAt ?? b.dueAt) - (a.startedAt ?? a.dueAt));
@@ -111,18 +114,22 @@ export function AutomationPanel({ entry, snapshot, view, readOnly }: { entry: En
   const held = heldSummary(snapshot.runs.filter((run) => run.automationId === entry.id), timeZone, now);
   const report = (error: unknown) => view.report(problemText(error));
   const waitingReview = statusOf(entry) === "running" && view.reviews.find((review) => review.conversationId === recordOf(view.roster, entry.chat)?.conversationId);
-  return <aside aria-label={entry.name} className="flex h-full w-[380px] max-w-full shrink-0 flex-col border-l border-line bg-background max-[1000px]:absolute max-[1000px]:inset-y-0 max-[1000px]:right-0 max-[1000px]:z-10 max-[1000px]:shadow-overlay">
+  const close = () => setPage({ panel: null });
+  return <>
+  {/* Under 970px the panel floats over the list or grid; the scrim closes it. */}
+  <div aria-hidden="true" className="absolute inset-0 z-10 hidden bg-scrim max-[970px]:block" onClick={close} />
+  <aside aria-label={entry.name} className="flex h-full w-[380px] max-w-full shrink-0 flex-col border-s border-line bg-background max-[970px]:absolute max-[970px]:inset-y-0 max-[970px]:end-0 max-[970px]:z-10 max-[970px]:shadow-overlay">
     <header className="flex items-start gap-2 border-b border-line px-5 py-4">
-      <h2 className="min-w-0 flex-1 text-[15px] font-semibold leading-snug tracking-[-0.02em]">{sentence(entry, view.roster, timeZone)}</h2>
-      <button type="button" className="icon-button -mr-2 -mt-1" aria-label={t("automations.panel.closeDetails")} onClick={() => setPage({ panel: null })}><X size={16} /></button>
+      <h2 className="line-clamp-2 min-w-0 flex-1 text-[15px] font-semibold leading-[22px] tracking-[-0.01em]">{sentence(entry, view.roster, timeZone)}</h2>
+      <IconButton className="-me-2 -mt-0.5" label={t("automations.panel.closeDetails")} icon={<X size={16} />} onClick={close} />
     </header>
     <div className="flex min-h-0 flex-1 flex-col gap-5 overflow-y-auto px-5 py-4">
-      <div className="flex items-start gap-2 text-xs"><StatusDot status={statusOf(entry)} /><span className={entry.needs ? "text-danger" : ""}>{statusLine(entry, timeZone, now)}</span></div>
+      <div className="flex items-start gap-2 text-xs"><StatusDot status={statusOf(entry)} /><span className={`leading-[18px] ${entry.needs ? "text-warning" : ""}`}>{statusLine(entry, timeZone, now)}</span></div>
       {waitingReview && <p className="text-xs">{t("automations.panel.waitingApproval", { tool: waitingReview.tool })} <LinkButton tone="accent" onClick={() => { view.select(entry.chat); closePage(); }}>{t("automations.fix.approval")}</LinkButton></p>}
       <dl>
         <Row label={t("automations.editor.name")}>{entry.name}</Row>
         <Row label={t("automations.panel.when")}>{triggerPhrase(entry, timeZone)}</Row>
-        <Row label={t("automations.panel.who")}>{chatName(view.roster, entry.chat)}{runner && <span className="text-muted" title={runner.model}> · {modelName(runner.model)}</span>}</Row>
+        <Row label={t("automations.panel.who")}>{chatName(view.roster, entry.chat)}{runner && <span className="text-muted"> · <ModelName id={runner.model} /></span>}</Row>
         <Row label={t("automations.panel.does")}><span className="whitespace-pre-wrap">{entry.instructions}</span></Row>
         {entry.kind === "schedule" && <Row label={t("automations.editor.timeZone")}>{entry.timeZone}</Row>}
         {entry.kind === "app" && entry.app && <Row label={t("automations.panel.checks")}>{t("automations.panel.checksText", { app: entry.app.connectorName, tool: entry.app.tool, count: entry.app.everyMinutes })}
@@ -146,12 +153,14 @@ export function AutomationPanel({ entry, snapshot, view, readOnly }: { entry: En
         {runs.length > shown && <LinkButton onClick={() => setShown(shown + 10)}>{t("automations.more")}</LinkButton>}
       </section>
     </div>
-    <footer className="grid grid-cols-2 gap-2 border-t border-line px-5 py-3">
-      <button type="button" className="button primary" disabled={readOnly} onClick={() => void act(() => api.runNow(entry.id)).catch(report)}><Play size={14} />{t("automations.runNow")}</button>
-      <button type="button" className="button" disabled={readOnly} onClick={() => void act(() => api.setEnabled(entry.id, !entry.enabled)).catch(report)}>
-        {entry.enabled ? <><Pause size={14} />{t("automations.pause")}</> : <><Play size={14} />{t("automations.resume")}</>}</button>
-      <button type="button" className="button" disabled={readOnly} onClick={() => setPage({ editing: { kind: "editor", id: entry.id } })}><Pencil size={14} />{t("common.edit")}</button>
-      <button type="button" className="button text-danger" disabled={readOnly} onClick={() => void removeWithUndo(entry.id, entry.name).catch(report)}><Trash2 size={14} />{t("automations.delete")}</button>
+    <footer className="flex items-center gap-2 border-t border-line px-5 py-3">
+      <Button size="sm" variant="primary" icon={<Play size={14} />} disabled={readOnly} onClick={() => void act(() => api.runNow(entry.id)).catch(report)}>{t("automations.runNow")}</Button>
+      <Button size="sm" icon={entry.enabled ? <Pause size={14} /> : <Play size={14} />} disabled={readOnly} onClick={() => void act(() => api.setEnabled(entry.id, !entry.enabled)).catch(report)}>
+        {entry.enabled ? t("automations.pause") : t("automations.resume")}</Button>
+      <Button size="sm" icon={<Pencil size={14} />} disabled={readOnly} onClick={() => setPage({ editing: { kind: "editor", id: entry.id } })}>{t("common.edit")}</Button>
+      <span className="ms-auto" />
+      <MoreMenu label={t("automations.more")} entries={[{ id: "delete", label: t("automations.delete"), danger: true, disabled: readOnly, run: () => void removeWithUndo(entry.id, entry.name).catch(report) }]} />
     </footer>
-  </aside>;
+  </aside>
+  </>;
 }

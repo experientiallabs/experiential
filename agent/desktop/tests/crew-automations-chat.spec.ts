@@ -191,7 +191,8 @@ test("Crew automations in chat: a routine due while its bot is over its daily ca
     const panel = automations.getByRole("complementary", { name: "Morning brief" });
     await expect(panel.getByRole("region", { name: "Recent runs" }).getByRole("status")).toContainText("Skipped 2 runs: this bot's daily usage cap (5 credits) is reached.");
     await shots(app, page, "A-1124-cap-skips", panel);
-    await automations.getByRole("button", { name: "Health" }).click();
+    await automations.locator("header").getByRole("button", { name: "More" }).click();
+    await page.getByRole("menuitem", { name: "Health" }).click();
     await expect(page.getByRole("dialog", { name: "Health" })).toContainText("Skipped 2 runs: this bot's daily usage cap (5 credits) is reached.");
   });
 });
@@ -215,11 +216,13 @@ test("Crew automations in chat: an app-event routine names the connector account
     await automations.getByRole("button", { name: /^Echo watch, / }).click();
     await automations.getByRole("complementary", { name: "Echo watch" }).getByRole("button", { name: "Edit", exact: true }).click();
     const editor = page.getByRole("dialog", { name: "Edit Echo watch" });
-    const account = editor.getByRole("combobox", { name: "Account" });
-    await expect(account).toHaveValue("gone-account");
-    await expect(account.locator("option")).toHaveText([`Automatic (${label})`, label, "Personal (not available)"]);
+    const account = editor.getByRole("button", { name: /^Account: / });
+    await expect(account).toHaveAccessibleName("Account: Personal (not available)");
+    await account.click();
+    const choices = page.getByRole("menu", { name: "Account" });
+    await expect(choices.getByRole("menuitemcheckbox")).toHaveText([`Automatic (${label})`, label, "Personal (not available)"]);
     await shots(app, page, "A-1082-account-choice", editor);
-    await account.selectOption({ label: `Automatic (${label})` });
+    await choices.getByRole("menuitemcheckbox", { name: `Automatic (${label})` }).click();
     await editor.getByRole("button", { name: "Save" }).click();
     await expect.poll(async () => (await snapshot(page)).automations.find((entry) => entry.id === routine.id)?.app?.connectionId).toBeUndefined();
   });

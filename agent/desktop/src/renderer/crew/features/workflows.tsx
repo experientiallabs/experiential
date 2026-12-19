@@ -3,14 +3,17 @@
  * of a bot's edit, the page with its sidebar row, the bot's profile tab and the setting. The
  * components live in `../workflows/`.
  */
+import { cloneElement, isValidElement } from "react";
 import { EDIT_TOOL, RUN_TOOL } from "../../../main/crew/workflows/types.js";
 import { t } from "../locales/use-locale.js";
 import { messageRenderers, eventRenderer, toolRenderer } from "../slots/messages.js";
+import { promptRenderers } from "../slots/prompts.js";
 import { overlays } from "../slots/overlays.js";
 import { profileTabs } from "../slots/profile-tabs.js";
 import { settingsSections } from "../slots/settings.js";
 import { sidebarSections } from "../slots/sidebar.js";
 import { CaptureCard } from "../workflows/CaptureCard.js";
+import { parseResume } from "../workflows/command.js";
 import { EditCard, RunCard } from "../workflows/RunCard.js";
 import { Overlay, ProfileTab, SettingsSection, SidebarEntry } from "../workflows/SavedPage.js";
 
@@ -23,3 +26,9 @@ messageRenderers.register(eventRenderer({ id: "workflows-capture", event: "run_s
 messageRenderers.register(toolRenderer({ id: "workflows-run", tool: RUN_TOOL,
   render: ({ tool, toolId, turn, running, view }) => <RunCard tool={tool} toolId={toolId} turn={turn} running={running} view={view} /> }));
 messageRenderers.register(toolRenderer({ id: "workflows-edit", tool: EDIT_TOOL, render: ({ tool, running }) => <EditCard tool={tool} running={running} /> }));
+// S14: a resume message carries the run token for the bot; the bubble shows only "Continue from <step>".
+// Early (order 10), so it still holds the plain message bubble before other renderers wrap it.
+promptRenderers.register({ id: "workflows-resume", order: 10, render: ({ prompt, bubble }) => {
+  const step = parseResume(prompt);
+  return step !== null && isValidElement<{ text: string }>(bubble) ? cloneElement(bubble, { text: t("automations.workflows.continueFrom", { step }) }) : bubble;
+} });

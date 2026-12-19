@@ -9,6 +9,7 @@ import { classify, toolCalls } from "../../../main/crew/workflows/classify.js";
 import { COMPUTER_ACTION_TOOLS, RUN_HEADER, RUN_TOOL, type RunRecord, type RunStep, type Step, type Workflow } from "../../../main/crew/workflows/types.js";
 import type { ToolView } from "../../events.js";
 import type { CrewView } from "../slots/types.js";
+import { resumeText } from "./command.js";
 import { api, problemText, useRun, useWorkflows } from "./store.js";
 import { t, useT } from "../locales/use-locale.js";
 import { listText } from "../automations/logic.js";
@@ -49,13 +50,13 @@ function ActionProgress({ step, state, record, live }: { step: Step; state: RowS
 }
 function StoppedLine({ stoppedAt }: { stoppedAt: { action: number; why: string } }) {
   const t = useT();
-  return <p className="ml-5 text-xs text-muted">{t("workflows.computer.stopped", { action: stoppedAt.action, why: stoppedAt.why })}</p>;
+  return <p className="ms-5 text-xs text-muted">{t("workflows.computer.stopped", { action: stoppedAt.action, why: stoppedAt.why })}</p>;
 }
 
 function Row({ step, state, record, indent, live = 0 }: { step: Step; state: RowState; record: RunStep | undefined; indent: boolean; live?: number }) {
   const t = useT();
   const muted = state === "waiting" || state === "skipped" || state === "not-taken";
-  return <li className={`py-1 ${indent ? "ml-5" : ""}`}>
+  return <li className={`py-1 ${indent ? "ms-5" : ""}`}>
     <div className="flex items-center gap-2 text-[13px]">
       <StateIcon state={state} />
       <span className={`min-w-0 flex-1 truncate ${muted ? "text-muted" : ""} ${state === "running" ? "animate-pulse motion-reduce:animate-none" : ""}`}>{step.label}</span>
@@ -65,9 +66,9 @@ function Row({ step, state, record, indent, live = 0 }: { step: Step; state: Row
       {step.kind === "computer" && <ActionProgress step={step} state={state} record={record} live={live} />}
     </div>
     {step.kind === "computer" && record?.progress?.stoppedAt && state !== "running" && <StoppedLine stoppedAt={record.progress.stoppedAt} />}
-    {record?.error && <p className="ml-5 text-xs text-danger">{record.error}</p>}
-    {record?.check && <p className={`ml-5 text-xs ${record.check.passed ? "text-muted" : "text-danger"}`}>{t(record.check.passed ? "automations.workflows.checkPassed" : "automations.workflows.checkFailed", { text: record.check.text })}</p>}
-    {record?.output && step.kind === "delegate" && <details className="ml-5 text-xs"><summary className="cursor-pointer text-muted">{t("automations.workflows.whatCameBack")}</summary>
+    {record?.error && <p className="ms-5 text-xs text-danger">{record.error}</p>}
+    {record?.check && <p className={`ms-5 text-xs ${record.check.passed ? "text-muted" : "text-danger"}`}>{t(record.check.passed ? "automations.workflows.checkPassed" : "automations.workflows.checkFailed", { text: record.check.text })}</p>}
+    {record?.output && step.kind === "delegate" && <details className="ms-5 text-xs"><summary className="cursor-pointer text-muted">{t("automations.workflows.whatCameBack")}</summary>
       <p className="mt-1 max-h-32 overflow-auto whitespace-pre-wrap break-words">{record.output}</p></details>}
   </li>;
 }
@@ -83,12 +84,12 @@ function Steps({ workflow, run, running, live }: { workflow: Workflow; run: RunR
       const chosen = run.chosen[step.id];
       return <li key={step.id} className="py-1">
         <div className="flex items-center gap-2 text-[13px]"><StateIcon state={state} /><span className="min-w-0 flex-1 truncate">{t("automations.workflows.decide", { question: step.question })}</span></div>
-        <div className="ml-5 mt-1 flex flex-wrap gap-1">{[...step.cases.map((item) => item.name), ...(chosen && !step.cases.some((item) => item.name === chosen) ? [chosen] : [])].map((name) =>
+        <div className="ms-5 mt-1 flex flex-wrap gap-1">{[...step.cases.map((item) => item.name), ...(chosen && !step.cases.some((item) => item.name === chosen) ? [chosen] : [])].map((name) =>
           <span key={name} className={`rounded-[6px] px-1.5 py-0.5 text-[11px] ${name === chosen ? "bg-accent-soft text-ink" : "text-muted"}`}>{name}</span>)}</div>
         {step.cases.map((item) => {
           const branch = workflow.steps.filter((entry) => entry.when?.decide === step.id && entry.when.case === item.name);
           if (!branch.length) return null;
-          return <div key={item.name} className="ml-5 mt-1"><p className="text-[11px] text-muted">{t("automations.workflows.ifCase", { name: item.name })}</p>
+          return <div key={item.name} className="ms-5 mt-1"><p className="text-[11px] text-muted">{t("automations.workflows.ifCase", { name: item.name })}</p>
             <ol>{branch.map((entry) => <Row key={entry.id} step={entry} state={rowState(byId.get(entry.id), run, running)} record={byId.get(entry.id)} indent live={live} />)}</ol></div>;
         })}
       </li>;
@@ -104,7 +105,7 @@ function History({ name, token }: { name: string; token: string }) {
     <ul className="mt-1">{(runs ?? []).filter((run) => run.token !== token).slice(0, 5).map((run) => <li key={run.token} className="flex gap-2 py-0.5">
       <span className={run.status === "stopped" ? "text-danger" : ""}>{run.status === "finished" ? t("automations.workflows.finished") : run.status === "stopped" ? (run.stoppedAt ? t("automations.workflows.stoppedAt", { step: run.stoppedAt }) : t("automations.workflows.stoppedAtAStep")) : t(run.status === "expired" ? "automations.workflows.expired" : "automations.workflows.waiting")}</span>
       {run.savedInputs.length > 0 && <span className="text-muted">{t("automations.workflows.usedSaved", { inputs: listText(run.savedInputs) })}</span>}
-      <span className="ml-auto text-muted">{ago(run.startedAt)}</span>
+      <span className="ms-auto text-muted">{ago(run.startedAt)}</span>
     </li>)}{runs && runs.length <= 1 && <li className="text-muted">{t("automations.workflows.noOtherRuns")}</li>}</ul>
   </details>;
 }
@@ -154,10 +155,10 @@ export function RunCard({ tool, toolId, turn, running, view }: { tool: ToolView;
       <strong className="min-w-0 flex-1 truncate text-[13px]">{run.summary}</strong>
       <span className={`shrink-0 text-xs ${stopped ? "text-danger" : "text-muted"}`}>{pill}</span>
     </div>
-    <p className="text-[11px] text-muted">/{run.name} · {status}</p>
+    <p className="text-xs text-muted">{status}</p>
     <Steps workflow={workflow} run={run} running={running} live={live} />
     <div className="mt-2 flex flex-wrap items-center gap-1">
-      {stopped && failedStep && !running && <LinkButton onClick={() => view.insert(`Go on with the run from "${failedStep.label}": resume run ${run.token}.`)}>{t("automations.workflows.goOn")}</LinkButton>}
+      {stopped && failedStep && !running && <LinkButton onClick={() => view.insert(resumeText(failedStep.label, run.token))}>{t("automations.workflows.goOn")}</LinkButton>}
       {run.unsavedCase && !running && !notice && pathSteps.length > 0 && <LinkButton onClick={() => act(() => api.addPath(run.name, run.unsavedCase!.decide, run.unsavedCase!.case, pathSteps), t("automations.workflows.pathAdded", { name: run.unsavedCase!.case }))}>{t("automations.workflows.addPath")}</LinkButton>}
       {run.recovered?.fix && !running && !notice && <LinkButton onClick={() => act(() => api.keepFix(run.token), t("automations.workflows.updatedFix"))}>{t("automations.workflows.updateFix")}</LinkButton>}
     </div>

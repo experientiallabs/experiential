@@ -1,12 +1,13 @@
 /**
  * The Automations client: one shared snapshot (loaded once, reloaded on the host's "changed"
- * event and when a next run comes due), the page's open/filter state, and the undo toast.
+ * event and when a next run comes due), the page's open/filter state, and the notes for the shared toast.
  */
 import { useEffect, useSyncExternalStore } from "react";
 import type { DesktopEvent } from "../../../shared.js";
 import type { CrewChat } from "../../../crew-types.js";
 import { AUTOMATIONS_FEATURE, AUTOMATION_EVENTS, type AutomationsApi, type AutomationsSnapshot } from "../../../main/crew/automations/types.js";
 import { t } from "../locales/use-locale.js";
+import { useToast as useUiToast } from "../../ui/index.js";
 import { crewFeature } from "../view.js";
 import { problemText } from "./logic.js";
 
@@ -103,6 +104,11 @@ const closed: PageState = { open: false, view: "list", filter: null, query: "", 
 export const page = observable<PageState>(closed);
 export function usePage(): PageState { return useSyncExternalStore(page.subscribe, page.get, page.get); }
 export function openPage(change: Partial<PageState> = {}) { page.set((current) => ({ ...current, open: true, ...change })); }
+/**
+ * Opens the Automations page on its list, optionally filtered to one bot or channel. The entry point
+ * for any surface that offers Automations (a Workspace menu, the command palette, a chat menu).
+ */
+export function openAutomations(chat?: CrewChat | null) { openPage({ filter: chat ?? null, panel: null, editing: null, view: "list" }); }
 export function closePage() { page.set((current) => ({ ...current, open: false, panel: null, editing: null })); }
 export function setPage(change: Partial<PageState>) { page.set((current) => ({ ...current, ...change })); }
 /** A hand toggle takes an automation out of what "Resume all" turns back on. */
@@ -112,18 +118,24 @@ export function forgetPausedByAll(id: string) { page.set((current) => ({ ...curr
 export const runCards = observable(true);
 export function useRunCards(): boolean { return useSyncExternalStore(runCards.subscribe, runCards.get, runCards.get); }
 
-export interface Toast { id: number; text: string; undo?: () => Promise<unknown> }
-export const toast = observable<Toast | null>(null);
-let toastId = 0;
-let toastTimer: ReturnType<typeof setTimeout> | null = null;
-/** Shows a short note with an optional Undo for 6 seconds. */
-export function showToast(text: string, undo?: () => Promise<unknown>) {
-  const id = ++toastId;
-  toast.set({ id, text, undo });
-  if (toastTimer) clearTimeout(toastTimer);
-  toastTimer = setTimeout(() => { if (toast.get()?.id === id) toast.set(null); }, 6000);
+/** Notes waiting for the shared toast (the page's code runs outside React; `useToastBridge` hands them on). */
+const toasts = observable<{ text: string; undo?: () => Promise<unknown> }[]>([]);
+/** Shows a short note with an optional Undo, through the app's one toast. */
+export function showToast(text: string, undo?: () => Promise<unknown>) { toasts.set((current) => [...current, { text, undo }]); }
+/** Mounted once (the overlay): passes queued notes to `useToast().push`; an Undo says when it is done. */
+export function useToastBridge() {
+  const { push } = useUiToast();
+  useEffect(() => {
+    const flush = () => {
+      const queued = toasts.get();
+      if (!queued.length) return;
+      toasts.set([]);
+      for (const note of queued) push(note.text, note.undo ? { undo: () => note.undo!().then(() => { push(t("automations.card.undone")); }, (error) => { push(problemText(error)); }) } : {});
+    };
+    flush();
+    return toasts.subscribe(flush);
+  }, [push]);
 }
-export function useToast(): Toast | null { return useSyncExternalStore(toast.subscribe, toast.get, toast.get); }
 
 /** Deletes an automation and offers Undo. */
 export async function removeWithUndo(id: string, name: string): Promise<void> {
