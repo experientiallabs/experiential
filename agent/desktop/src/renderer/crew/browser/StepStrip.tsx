@@ -3,6 +3,7 @@ import { turnView, type ToolView } from "../../events.js";
 import { t, useT } from "../locales/use-locale.js";
 import { StepStatus } from "../screen/FrameStrip.js";
 import { browserOverlay, stepIdsIn, useStepUrl } from "./state.js";
+import { Card } from "../../ui/index.js";
 
 /** Every browser tool the strip folds into one card per turn. */
 export const BROWSER_TOOLS = ["browser_status", "browser_open", "browser_navigate", "browser_snapshot", "browser_read", "browser_screenshot", "browser_click", "browser_fill",
@@ -52,7 +53,7 @@ export function StepStrip({ toolId, turn, running, conversationId }: { toolId: s
   const t = useT();
   const steps = turnView(turn.events).tools.filter(([, tool]) => (BROWSER_TOOLS as readonly string[]).includes(tool.name));
   if (!conversationId || steps[0]?.[0] !== toolId) return null;
-  return <section className="screen-steps" aria-label={t("browser.overlay.steps")}>
+  return <Card padding="compact" className="screen-steps" aria-label={t("browser.overlay.steps")}>
     <ol>{steps.map(([id, tool]) => <Step key={id} conversationId={conversationId} tool={tool} running={running} />)}</ol>
-  </section>;
+  </Card>;
 }

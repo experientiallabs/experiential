@@ -6,9 +6,10 @@ import type { ToolView } from "../../events.js";
 import { formatInstant } from "../../../main/crew/automations/schedule.js";
 import { useT } from "../locales/use-locale.js";
 import type { CrewView } from "../slots/types.js";
-import { creditsText, durationText, ranByCause, goalOfTurn, parseResult, problemText, runFailed, runStatusWord, sentence, statusOf, triggerAction, type CardAction } from "./logic.js";
+import { chatName, creditsText, durationText, ranByCause, goalOfTurn, localTriggerPhrase, parseResult, problemText, runFailed, runStatusWord, statusOf, triggerAction, type CardAction } from "./logic.js";
 import { act, api, openPage, useAutomations, useRunCards } from "./store.js";
 import { LinkButton, useCopied } from "./ui.js";
+import { Card } from "../../ui/index.js";
 
 /** Card actions apply once: a card remembers what it already undid, across re-renders and chat switches. */
 const settled = new Map<string, string>();
@@ -18,7 +19,6 @@ function useSettled(key: string): [string | undefined, (value: string) => void] 
 }
 
 const heading: Record<CardAction, string> = { created: "automations.card.created", updated: "automations.card.updated", paused: "automations.card.paused", resumed: "automations.card.resumed", ran: "automations.card.ran" };
-const strip = "my-2 flex flex-wrap items-center gap-x-2 gap-y-1 rounded-surface bg-surface-subtle px-4 py-2.5 text-xs";
 
 export function TriggerCard({ tool, toolId, turn, view }: { tool: ToolView; toolId: string; turn: Turn; view: CrewView }) {
   const t = useT();
@@ -26,20 +26,21 @@ export function TriggerCard({ tool, toolId, turn, view }: { tool: ToolView; tool
   const [done, setDone] = useSettled(`${turn.id}:${toolId}`);
   const [problem, setProblem] = useState("");
   const [copied, copy] = useCopied();
-  if (!tool.done) return <section className={strip} aria-label={t("automations.card.automation")}><Zap size={13} className="text-muted" />{t("automations.card.settingUp")}</section>;
-  if (tool.error) return <section className={strip} aria-label={t("automations.card.automation")}><Zap size={13} className="text-muted" /><span className="text-danger">{tool.output.split("\n")[0]}</span></section>;
+  if (!tool.done) return <Card padding="compact" className="crew-auto-card" aria-label={t("automations.card.automation")}><Zap size={13} className="text-muted" />{t("automations.card.settingUp")}</Card>;
+  if (tool.error) return <Card padding="compact" className="crew-auto-card" aria-label={t("automations.card.automation")}><Zap size={13} className="text-muted" /><span className="text-danger">{tool.output.split("\n")[0]}</span></Card>;
   const result = parseResult(tool.output);
   const action = triggerAction(tool.output, tool.args);
   const entry = snapshot?.automations.find((item) => item.id === result.automationId);
   const run = (work: () => Promise<unknown>, after: string) => { setProblem(""); void work().then(() => setDone(after), (error) => setProblem(problemText(error))); };
-  const title = entry && snapshot ? sentence(entry, view.roster, snapshot.timeZone) : typeof tool.args.name === "string" ? tool.args.name : t("automations.card.anAutomation");
+  // The viewer's own time, no zone (the list, detail and panel say it the same way).
+  const title = entry && snapshot ? t("automations.sentence", { trigger: localTriggerPhrase(entry, snapshot.timeZone, snapshot.now), chat: chatName(view.roster, entry.chat), name: entry.name }) : typeof tool.args.name === "string" ? tool.args.name : t("automations.card.anAutomation");
   const status = entry && snapshot ? (statusOf(entry) === "needs" ? t("automations.line.needs", { reason: entry.needs!.detail }) : !entry.enabled ? t("automations.status.paused")
     : entry.nextAt ? t("automations.preview.next", { time: formatInstant(entry.nextAt, snapshot.timeZone, snapshot.now) })
     : entry.lastRun ? t("automations.card.lastRan", { time: formatInstant(entry.lastRun.startedAt ?? entry.lastRun.dueAt, snapshot.timeZone, snapshot.now) }) : t("automations.card.notYet")) : null;
   const address = entry?.webhook && snapshot?.webhookBase ? `${snapshot.webhookBase}/hooks/${entry.webhook.token}` : null;
   const canUndo = action === "created" ? !!entry : !!result.undoToken;
   const headline = t("automations.card.title", { action: t(heading[action]), title });
-  return <section className={strip} aria-label={headline}>
+  return <Card padding="compact" className="crew-auto-card" aria-label={headline}>
     <Zap size={13} className="shrink-0 text-accent" aria-hidden="true" />
     <strong className="min-w-0 flex-1 basis-[60%] font-medium">{headline}</strong>
     <span className="flex w-full items-center gap-1 ps-5">
@@ -52,7 +53,7 @@ export function TriggerCard({ tool, toolId, turn, view }: { tool: ToolView; tool
       {canUndo && !done && <LinkButton tone="accent" onClick={() => run(() => action === "created" ? act(() => api.remove(entry!.id)) : act(() => api.undo(result.undoToken!)), t("automations.card.undone"))}>{t("automations.undo")}</LinkButton>}
     </span>
     {problem && <p role="alert" className="w-full ps-5 text-danger">{problem}</p>}
-  </section>;
+  </Card>;
 }
 
 export function DeletedCard({ tool, toolId, turn }: { tool: ToolView; toolId: string; turn: Turn }) {
@@ -64,12 +65,12 @@ export function DeletedCard({ tool, toolId, turn }: { tool: ToolView; toolId: st
   const result = parseResult(tool.output);
   const name = snapshot?.runs.find((run) => run.automationId === result.automationId)?.name ?? (typeof tool.args.name === "string" ? tool.args.name : t("automations.card.anAutomation"));
   const back = !!snapshot?.automations.some((entry) => entry.id === result.automationId);
-  return <section className={strip} aria-label={t("automations.card.deletedName", { name })}>
+  return <Card padding="compact" className="crew-auto-card" aria-label={t("automations.card.deletedName", { name })}>
     <Zap size={13} className="shrink-0 text-muted" aria-hidden="true" />
     <span className="me-auto">{back || done ? t("automations.card.restoredName", { name }) : t("automations.card.deletedName", { name })}</span>
     {result.undoToken && !back && !done && <LinkButton tone="accent" onClick={() => void act(() => api.undo(result.undoToken!)).then(() => setDone("restored"), (error) => setProblem(problemText(error)))}>{t("automations.undo")}</LinkButton>}
     {problem && <p role="alert" className="w-full text-danger">{problem}</p>}
-  </section>;
+  </Card>;
 }
 
 /** C-218: one quiet line for a check-back or a wait, with Cancel while it is pending. */

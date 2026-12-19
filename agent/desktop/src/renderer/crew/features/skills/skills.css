@@ -41,12 +41,10 @@ button.skills-row { width: 100%; padding: 4px 8px; }
 .skills-disclosure[aria-expanded="true"] svg { transform: rotate(90deg); }
 
 /* Transcript card for skill_propose */
-.skills-card { margin: 8px 0; padding: 12px 16px; border-radius: var(--radius-surface); background: var(--color-surface-subtle); }
 .skills-card-head { display: flex; align-items: baseline; gap: 8px; min-width: 0; font-size: var(--text-body); }
 .skills-card-head strong { font-weight: 600; }
 .skills-card-kind { font-size: var(--text-meta); color: var(--color-muted); }
-.skills-card-description { margin-top: 4px; font-size: var(--text-meta); line-height: 18px; color: var(--color-muted); }
-.skills-card-actions { margin-top: 8px; }
+.skills-card-description { font-size: var(--text-meta); line-height: 18px; color: var(--color-muted); }
 
 /* Settings */
 

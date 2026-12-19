@@ -3,6 +3,7 @@ import { FileText } from "lucide-react";
 import type { Turn } from "../../../../shared.js";
 import { fileSize, openFilePane, turnFileChanges } from "./turn-files.js";
 import { useT } from "../../locales/use-locale.js";
+import { Card } from "../../../ui/index.js";
 
 const SHOWN = 6;
 
@@ -18,7 +19,7 @@ export function TurnFiles({ turn, conversationId, previous }: { turn: Turn; conv
   const summary = created === files.length ? t("chatui.files.created", { count: files.length })
     : created === 0 ? t("chatui.activity.filesChanged", { count: files.length })
     : t("chatui.files.mixed", { created, changed: files.length - created });
-  return <section className="crew-card crew-turn-files" aria-label={t("chatui.files.label")}>
+  return <Card className="crew-turn-files" aria-label={t("chatui.files.label")}>
     <p className="crew-card-meta">{summary}</p>
     <ul>{shown.map((file) => {
       const slash = file.path.lastIndexOf("/");
@@ -37,5 +38,5 @@ export function TurnFiles({ turn, conversationId, previous }: { turn: Turn; conv
     })}</ul>
     {files.length > SHOWN && <button type="button" className="crew-card-link" onClick={() => setAll(!all)}>{all ? t("chatui.files.fewer") : t("chatui.files.all", { count: files.length })}</button>}
     {problem && <p role="alert" className="text-xs text-danger">{problem}</p>}
-  </section>;
+  </Card>;
 }

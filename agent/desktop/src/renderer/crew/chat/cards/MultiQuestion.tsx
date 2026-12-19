@@ -1,6 +1,6 @@
 import { useId, useState } from "react";
 import { Check } from "lucide-react";
-import { Button, tabPanelId, Tabs } from "../../../ui/index.js";
+import { Button, Card, tabPanelId, Tabs } from "../../../ui/index.js";
 import { useT } from "../../locales/use-locale.js";
 
 /** One question of a multi-question ask (the `questions` of a `question` event). */
@@ -60,7 +60,7 @@ export function MultiQuestionCard({ questions, botName, running, answer }: {
     const next = questions.findIndex((_, index) => index > tab && !answers[index]);
     if (next >= 0) setTab(next);
   }
-  return <section className="crew-card" aria-label={t("chatui.question.questions")}>
+  return <Card aria-label={t("chatui.question.questions")}>
     <p className="crew-card-meta">{t("chatui.question.has", { name: botName, count: questions.length })}</p>
     {questions.length > 1 && <Tabs label={t("chatui.question.questions")} idBase={base} selected={String(tab)} onSelect={(id) => setTab(Number(id))}
       tabs={questions.map((_, index) => ({ id: String(index), label: t("chatui.question.n", { n: index + 1 }), ...(answers[index] ? { icon: <Check size={12} aria-label={t("chatui.question.answeredMark")} /> } : {}) }))} />}
@@ -90,7 +90,7 @@ export function MultiQuestionCard({ questions, botName, running, answer }: {
       <Button size="sm" variant="primary" disabled={running || answered === 0}
         onClick={() => answer(composeAnswers(questions, answers))}>{t("chatui.question.sendAnswers")}</Button>
     </div>
-  </section>;
+  </Card>;
 }
 
 /** How a multi-question ask settled: each question with the user's answer. */

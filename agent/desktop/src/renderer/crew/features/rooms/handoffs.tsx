@@ -2,7 +2,7 @@ import { ChevronDown, ChevronRight } from "lucide-react";
 import { useState } from "react";
 import { crewAgentName, type CrewBot } from "../../../../shared.js";
 import { Markdown } from "../../../components/Markdown.js";
-import { Button, StatusDot, type Status } from "../../../ui/index.js";
+import { Button, Card, type Status, StatusDot } from "../../../ui/index.js";
 import { BotAvatar } from "../../Avatar.js";
 import { delegations, type Delegation } from "../../crew-events.js";
 import type { CrewView } from "../../slots/types.js";
@@ -41,7 +41,7 @@ function HandoffCard({ item, record, view, running, conversationId, lead }: { it
   // A stop with a reason (the team was cancelled, a limit) says it instead of "Stopped".
   const status = state === "stopped" && record?.outcome && record.outcome !== "stopped" ? record.outcome : chipText(state);
   const busy = view.state.active.some((run) => run.conversationId === conversationId);
-  return <section className="crew-handoff" data-status={item.status} data-state={state} aria-label={t("crew.thread.handedTo", { name })}>
+  return <Card className="crew-handoff" data-status={item.status} data-state={state} aria-label={t("crew.thread.handedTo", { name })}>
     <div className="crew-handoff-head">
       {teammate ? <BotAvatar bot={teammate} size={24} /> : null}
       <strong>{name}</strong>
@@ -58,7 +58,7 @@ function HandoffCard({ item, record, view, running, conversationId, lead }: { it
     {(item.answer.length > 400 || item.task.length > 200) && <Button size="sm" variant="ghost" className="-ms-2 self-start" aria-expanded={open} onClick={() => setOpen(!open)}>
       {open ? (lead ? t("teams.handoff.backTo", { name: lead.name }) : t("teams.handoff.backToLead")) : t("teams.handoff.openExchange", { name })}<ChevronDown size={14} aria-hidden="true" className={open ? "rotate-180" : ""} />
     </Button>}
-  </section>;
+  </Card>;
 }
 
 /** The subagent tool, drawn as one card per task it handed out. */
@@ -77,7 +77,7 @@ export function HandoffResult({ args, output, done, error, view }: { args: Recor
   const refused = error || /^couldn't reach/i.test(output.trim());
   const name = target?.name ?? (typeof args.bot === "string" ? args.bot : t("teams.problems.aBot"));
   const reason = refused ? output.replace(/^couldn't reach[^.:]*[.:]\s*/i, "").trim() : "";
-  return <section className="crew-handoff" data-state={refused ? "failed" : done ? "done" : "working"} aria-label={refused ? t("teams.handoff.couldNotReach", { name }) : t("crew.thread.handedTo", { name })}>
+  return <Card className="crew-handoff" data-state={refused ? "failed" : done ? "done" : "working"} aria-label={refused ? t("teams.handoff.couldNotReach", { name }) : t("crew.thread.handedTo", { name })}>
     <div className="crew-handoff-head">
       {target && <BotAvatar bot={target} size={24} />}
       <strong>{refused ? t("teams.handoff.couldNotReach", { name }) : t("crew.thread.handedTo", { name })}</strong>
@@ -85,5 +85,5 @@ export function HandoffResult({ args, output, done, error, view }: { args: Recor
     </div>
     {!refused && output && <p className="crew-handoff-task">{output}</p>}
     {refused && reason && <Problem text={reason} />}
-  </section>;
+  </Card>;
 }

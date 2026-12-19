@@ -7,6 +7,7 @@ import { replyText } from "../../chat/message-model.js";
 import { goalStatusText, passed, relayed, relayLine } from "./model.js";
 import { openThread, reloadChannel, roomsApi, useRoomState, viewRoom } from "./store.js";
 import { currentLocale, t as translate, useT } from "../../locales/use-locale.js";
+import { Card } from "../../../ui/index.js";
 
 const time = new Intl.DateTimeFormat(undefined, { hour: "numeric", minute: "2-digit" });
 const botOf = (view: CrewView, id: string | undefined): CrewBot | undefined => view.roster.bots.find((bot) => bot.id === id);
@@ -71,7 +72,7 @@ function Queued({ view, channelId, entry }: { view: CrewView; channelId: string;
 export function GoalCard({ view, goal }: { view: CrewView; goal: GoalRun }) {
   const t = useT();
   const coordinator = botOf(view, goal.coordinatorId);
-  return <section className="crew-goal-card" data-status={goal.status} aria-label={t("teams.rooms.finishTogether")}>
+  return <Card className="crew-goal-card" data-status={goal.status} aria-label={t("teams.rooms.finishTogether")}>
     <div className="flex items-baseline gap-2">
       <strong>{t("teams.rooms.finishTogether")}</strong>
       <span className="crew-goal-status">{goalStatusText[goal.status]}</span>
@@ -80,7 +81,7 @@ export function GoalCard({ view, goal }: { view: CrewView; goal: GoalRun }) {
     <p className="crew-goal-text">{goal.goal}</p>
     <p className="text-xs text-muted">{[...coordinator ? [t("teams.rooms.coordinates", { name: coordinator.name })] : [], t("teams.transcript.started", { when: time.format(goal.startedAt) }), ...goal.endedAt ? [t("teams.transcript.ended", { when: time.format(goal.endedAt) })] : []].join(" · ")}</p>
     {goal.detail && <p className="mt-1 text-[12px]">{goal.detail}</p>}
-  </section>;
+  </Card>;
 }
 
 /** Renders nothing; asks the window to draw again when rows appear or go that it has not drawn yet. */

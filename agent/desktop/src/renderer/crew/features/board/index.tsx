@@ -14,7 +14,7 @@ import { useCrewFeatureEvent } from "../../view.js";
 import { BoardPage } from "./BoardPage.js";
 import { ProblemsPage } from "./ProblemsPage.js";
 import { t as translate, useT } from "../../locales/use-locale.js";
-import { Button, EmptyState, Select, SettingsRow, SettingsSection, Switch } from "../../../ui/index.js";
+import { Button, Card, EmptyState, Select, SettingsRow, SettingsSection, Switch } from "../../../ui/index.js";
 import { boardApi, cardByShortId, openBoard, openProblems, problemText, statusLabel, useBoardCards, useBoardPage, useBoardSettings, useProblems } from "./state.js";
 
 function WorkOverlay({ view }: { view: CrewView }) {
@@ -51,20 +51,20 @@ function ToolCard({ output, done, error, args, roster }: { output: string; done:
   const t = useT();
   const cards = useBoardCards();
   const card = done && !error ? cardByShortId(cards, output) : undefined;
-  if (!done) return <section className="crew-handoff board-tool" aria-label={t("teams.work.boardCard")}><span className="text-xs text-muted">{t("teams.work.updating")}</span></section>;
-  if (error) return <section className="crew-handoff board-tool" aria-label={t("teams.work.boardCard")}><span className="text-xs text-muted">{output.replace(/^board_[a-z_]+: /, "")}</span></section>;
+  if (!done) return <Card className="crew-handoff board-tool" aria-label={t("teams.work.boardCard")}><span className="text-xs text-muted">{t("teams.work.updating")}</span></Card>;
+  if (error) return <Card className="crew-handoff board-tool" aria-label={t("teams.work.boardCard")}><span className="text-xs text-muted">{output.replace(/^board_[a-z_]+: /, "")}</span></Card>;
   const owner = roster.bots.find((bot) => bot.id === card?.ownerId);
   const title = card?.title ?? (typeof args.title === "string" ? args.title : t("teams.board.card"));
-  return <section className="crew-handoff board-tool" aria-label={t("teams.work.boardCardNamed", { title })}>
+  return <Card className="crew-handoff board-tool" aria-label={t("teams.work.boardCardNamed", { title })}>
     <header className="board-tool-head">
       <div className="board-tool-title">{title}</div>
-      <Button size="sm" onClick={() => openBoard(card ? { cardId: card.id } : {})}>{t("teams.work.openBoard")}</Button>
+      <Button size="sm" variant="ghost" onClick={() => openBoard(card ? { cardId: card.id } : {})}>{t("teams.work.openBoard")}</Button>
     </header>
     <div className="board-tool-meta">
       {owner && <><BotAvatar bot={owner} size={20} /><span>{owner.name}</span></>}
       <span>{card ? statusLabel(card.status) : t("teams.work.gone")}</span>
     </div>
-  </section>;
+  </Card>;
 }
 
 /**

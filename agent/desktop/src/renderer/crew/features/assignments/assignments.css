@@ -3,7 +3,6 @@
 .assignment-reply { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
 .assignment-reply input { flex: 1 1 180px; min-width: 0; height: 28px; padding: 0 10px; border: 1px solid var(--color-line-strong); border-radius: var(--radius-control); background: var(--color-surface); color: var(--color-ink); font-size: var(--text-body); }
 .assignment-reply input:focus-visible { outline: 2px solid var(--color-accent); outline-offset: 1px; }
-.assignment-card { display: flex; flex-direction: column; gap: 8px; margin: 8px 0; border-radius: var(--radius-surface); background: var(--color-surface-subtle); padding: 12px 16px; }
 .assignment-card-head { display: flex; align-items: center; gap: 8px; min-width: 0; font-size: var(--text-body); }
 .assignment-card-head svg { flex: none; color: var(--color-muted); }
 .assignment-details summary { cursor: pointer; color: var(--color-muted); }

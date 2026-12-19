@@ -7,7 +7,7 @@ import { overlays } from "../../slots/overlays.js";
 import { profileTabs } from "../../slots/profile-tabs.js";
 import type { CrewView } from "../../slots/types.js";
 import { AppFrame } from "./AppFrame.js";
-import { Button } from "../../../ui/index.js";
+import { Button, Card } from "../../../ui/index.js";
 import { AppView } from "./AppView.js";
 import { PagesTab } from "./PagesTab.js";
 import { PreviewPanel } from "./PreviewPanel.js";
@@ -28,14 +28,14 @@ function ShownPage({ output, view }: { output: string; view: CrewView }) {
     if (!view.selected) return;
     try { const app = await api.save(view.selected, path); await reloadApps(); setNote(t("voice.apps.savedAs", { name: app.name })); } catch (error) { setNote(messageOf(error)); }
   }
-  return <section className="localapp-inline" aria-label={t("voice.apps.page", { path })}>
+  return <Card padding="flush" className="localapp-inline" aria-label={t("voice.apps.page", { path })}>
     <header><span className="min-w-0 flex-1 truncate" dir="ltr">{path}</span>
       {note && <span role="status" className="text-muted">{note}</span>}
       {view.selected && <Button size="sm" variant="ghost" onClick={() => openLocalApps({ kind: "preview", chat: view.selected!, path })}>{t("voice.apps.preview")}</Button>}
-      {view.selected && <Button size="sm" onClick={() => void save()}>{t("voice.common.saveAsApp")}</Button>}
+      {view.selected && <Button size="sm" variant="ghost" onClick={() => void save()}>{t("voice.common.saveAsApp")}</Button>}
     </header>
     <AppFrame src={src} title={path} height={360} bridge={{ openLink: api.openLink, message: view.insert }} />
-  </section>;
+  </Card>;
 }
 messageRenderers.register(toolRenderer({ id: "localapps-shown", tool: "crew_show_page",
   render: ({ tool, view }) => tool.done && !tool.error ? <ShownPage output={tool.output} view={view} /> : null }));
@@ -53,12 +53,12 @@ function ConnectorApp({ event, turn, view }: { event: Extract<RunEvent, { type: 
   if (!app) return null;
   const start = turn.events.find((entry) => entry.type === "tool_start" && entry.id === event.id);
   const args = start?.type === "tool_start" ? start.args : {};
-  return <section className="localapp-inline" aria-label={t("voice.apps.connector")}>
+  return <Card padding="flush" className="localapp-inline" aria-label={t("voice.apps.connector")}>
     <AppFrame src={app.url} title={t("voice.apps.connector")} height={360} bridge={{
       tool: { args, output: event.output, isError: event.isError }, openLink: api.openLink, message: view.insert,
       callTool: (name, values) => api.chatAppCall(app.host, name, values),
     }} />
-  </section>;
+  </Card>;
 }
 messageRenderers.register(eventRenderer({ id: "localapps-connector", event: "tool_end",
   render: ({ event, turn, view }) => event.type === "tool_end" && event.name.startsWith("mcp__") ? <ConnectorApp event={event} turn={turn} view={view} /> : null }));

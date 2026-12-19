@@ -6,6 +6,7 @@ import { StateIcon } from "./parts.js";
 import { waitingForFirstReply } from "./rescue.js";
 import { currentStep, livePhrase, outputTail, turnSteps, type StepStatus } from "./steps.js";
 import { t, useT } from "../../locales/use-locale.js";
+import { Card } from "../../../ui/index.js";
 
 /** Locale keys of the phrases that rotate while the bot thinks. */
 const IDLE_PHRASES = ["chatui.step.thinking", "chatui.presence.working", "chatui.presence.together"];
@@ -73,7 +74,7 @@ export function PresenceLine({ turn, speaker, running, stepsShown = false, chat,
       </button>
     </div>
     {rescue && <FirstReplyRescue turn={turn} chat={chat} botName={name} models={models} keepWaiting={() => setPatient(turn.id)} report={report} />}
-    {open && <section id={cardId} className="crew-act-card crew-now" aria-label={t("chatui.presence.doing", { name })}>
+    {open && <Card padding="compact" id={cardId} className="crew-act-card crew-now" aria-label={t("chatui.presence.doing", { name })}>
       <header className="crew-act-head"><strong>{t("chatui.presence.doing", { name })}</strong></header>
       {steps.length === 0
         ? <p className="crew-now-empty">{phrase}</p>
@@ -86,6 +87,6 @@ export function PresenceLine({ turn, speaker, running, stepsShown = false, chat,
         <span className="crew-act-label">{t("chatui.presence.latestOutput")}</span>
         <pre>{outputTail(latest.output, 600)}</pre>
       </div>}
-    </section>}
+    </Card>}
   </div>;
 }
