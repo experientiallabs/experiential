@@ -32,6 +32,11 @@
 .share-card-wrap { position: relative; }
 .share-card-wrap:hover .share-card-remove, .share-card-wrap:focus-within .share-card-remove { opacity: 1; }
 .share-preview { max-height: 220px; overflow: auto; scrollbar-width: thin; border-radius: var(--radius-control); background: var(--color-surface-subtle); padding: 8px 12px; font: var(--text-meta)/1.55 var(--font-mono, ui-monospace, monospace); white-space: pre-wrap; overflow-wrap: anywhere; color: var(--color-ink-soft); }
+.share-copy { display: flex; flex-direction: column; align-items: flex-start; gap: 4px; }
+.share-copy-details { width: 100%; }
+.share-copy-details summary { width: fit-content; color: var(--color-muted); font-size: var(--text-meta); cursor: pointer; }
+.share-copy-details summary:hover { color: var(--color-ink); }
+.share-copy-details pre { margin-top: 4px; border-radius: var(--radius-control); background: var(--color-surface-subtle); padding: 8px 12px; font: var(--text-meta)/1.55 var(--font-mono, ui-monospace, monospace); white-space: pre-wrap; overflow-wrap: anywhere; color: var(--color-ink-soft); }
 .share-code { position: relative; border-radius: var(--radius-control); background: var(--color-surface-subtle); padding-block: 8px; padding-inline: 12px 40px; }
 .share-code pre { margin: 0; font: var(--text-meta)/1.55 var(--font-mono, ui-monospace, monospace); white-space: pre-wrap; overflow-wrap: anywhere; color: var(--color-ink-soft); }
 .share-code .ui-icon-button { position: absolute; top: 4px; inset-inline-end: 4px; }
