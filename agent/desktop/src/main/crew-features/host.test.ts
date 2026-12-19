@@ -137,3 +137,16 @@ it("calls lifecycle hooks with the chat, marks a finished chat unread and migrat
   await vi.waitFor(() => expect(roster.roster().bots[0]?.unread).toBe(true));
   expect(events).toContainEqual({ type: "crew-roster" });
 });
+
+it("asks for every call of an outbound feature tool, marked sensitive", async () => {
+  const { toolSession } = await import("./host.js");
+  const sending = defineCrewFeature({ id: "sending", title: "Sending", tools: () => [{ name: "send_out", description: "d", parameters: { type: "object" }, approval: "outbound", run: () => "sent" }] });
+  const nova = await roster.saveBot(null, bot("Nova"));
+  const plan = { chat: { kind: "bot" as const, id: nova.id }, conversationId: nova.conversationId, prompt: "", speaker: nova, teammates: [] };
+  const session = toolSession(sending, sending.tools!(plan, {} as never), plan);
+  const confirm = vi.fn(async (_request: { sensitive?: string }) => true);
+  expect(await session.call("send_out", {}, new AbortController().signal, confirm)).toBe("sent");
+  expect(await session.call("send_out", {}, new AbortController().signal, confirm)).toBe("sent");
+  expect(confirm).toHaveBeenCalledTimes(2);
+  expect(confirm.mock.calls[0]![0]).toMatchObject({ provider: "crew-sending", tool: "send_out", sensitive: "outbound" });
+});

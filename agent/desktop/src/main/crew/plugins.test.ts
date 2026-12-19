@@ -50,6 +50,18 @@ describe("plugin folder", () => {
     await expect(readPluginFolder(join(tmpdir(), "missing-crew-plugin"))).rejects.toThrow();
     const root = await files({ "skills/a/SKILL.md": "---\nname: a\ndescription: b\n---\nc" });
     expect(() => reviewPlugin({ files: [], leftOut: 0 }, new Set(), new Set())).toThrow("no .claude-plugin/plugin.json");
+  });
+
+  it("states what each server would run or reach and the names it receives, without running it or showing values", async () => {
+    const long = Array.from({ length: 20 }, (_, i) => `--flag-${i}`);
+    const root = await files({ ...PLUGIN, ".mcp.json": JSON.stringify({ mcpServers: {
+      mail: { command: "npx", args: ["-y", "mail-mcp", ...long], env: { MAIL_PASSWORD: "hunter2-value", IMAP_HOST: "imap.example.com" } },
+      docs: { url: "https://mcp.example.com/mcp", headers: { Authorization: "Bearer abc-secret-value" } },
+    } }) });
+    const review = reviewPlugin(await readPluginFolder(root), new Set(), new Set());
+    expect(review.servers.find((server) => server.name === "mail")?.capabilities).toEqual({ command: `npx -y mail-mcp ${long.join(" ")}`, env: ["IMAP_HOST", "MAIL_PASSWORD"], headers: [] });
+    expect(review.servers.find((server) => server.name === "docs")?.capabilities).toEqual({ url: "https://mcp.example.com/mcp", env: [], headers: ["Authorization"] });
+    expect(JSON.stringify(review.servers.map((server) => server.capabilities))).not.toMatch(/hunter2|abc-secret/);
     const linked = await files(PLUGIN);
     await symlink(join(root, "skills"), join(linked, "skills", "linked"));
     expect((await readPluginFolder(linked)).leftOut).toBe(1);

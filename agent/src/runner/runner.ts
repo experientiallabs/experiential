@@ -34,6 +34,7 @@ import type { AskUserDetails } from "../extension/ask-user.js";
 import { createExpCodeExtension, createIdentityExtension } from "../extension/index.js";
 import { addConversationSection } from "../extension/prompt.js";
 import { resolveSkillsDir } from "../extension/skills.js";
+import { untrustedText } from "./untrusted-text.js";
 import { normalizeTodos } from "../extension/todo.js";
 import { createWebFetchTool } from "../extension/web-fetch.js";
 import { createWebSearchTool } from "../extension/web-search.js";
@@ -139,7 +140,8 @@ function tail(text: string, limit: number): string {
 
 function toolOutputText(result: unknown): string {
   const content = (result as { content?: { type: string; text?: string }[] } | undefined)?.content ?? [];
-  return content.map((part) => (part.type === "text" ? (part.text ?? "") : `[${part.type}]`)).join("\n");
+  // Screens show what the tool returned; only the model sees the untrusted-data fence around it.
+  return content.map((part) => (part.type === "text" ? untrustedText(part.text ?? "") : `[${part.type}]`)).join("\n");
 }
 
 /** A media job's progress from a tool's partial result (`details.progress`), when it reports one. */

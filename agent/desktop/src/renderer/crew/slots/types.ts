@@ -68,6 +68,11 @@ export interface ProfileTab {
   render(props: { chat: CrewChat; bot?: CrewBot; channel?: CrewChannel; view: CrewView }): ReactNode;
 }
 /** A control beside the model name under the message box, such as a microphone. */
+/**
+ * A row of the message box's "+" menu, after the app's own (attach, goal). `label` and `hint` are
+ * functions so they follow the language; `run` gets the open conversation (null before it exists).
+ */
+export interface ComposerMenuItem { id: string; order?: number; label(): string; hint?(): string; icon?: ReactNode; run(props: { conversationId: string | null }): void }
 export interface ComposerAccessory { id: string; order?: number; render(props: { chat: CrewChat; view: CrewView }): ReactNode }
 /**
  * Something that works with the message box itself: a menu over the field (mentions), a mode the

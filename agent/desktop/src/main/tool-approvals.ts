@@ -146,8 +146,9 @@ export class ToolApprovals {
     return this.settings(chatId);
   }
 
-  /** Whether a chat's level or allowlist lets a request run without asking. */
+  /** Whether a chat's level or allowlist lets a request run without asking. A sensitive request never runs without asking. */
   private allowed(chatId: string, request: ToolRequest): boolean {
+    if (request.sensitive) return false;
     const entry = this.owner(chatId) ?? this.chats.get(chatId);
     if (!entry) return false;
     if (entry.level === "full") return true;
@@ -217,7 +218,7 @@ export class ToolApprovals {
     if (before !== this.always.length) await this.saveGrants();
   }
   private alwaysAllowed(conversationId: string, request: ScopedRequest): boolean {
-    return Boolean(request.configHash) && this.always.some(grant => grant.conversationId === conversationId && grant.provider === request.provider
+    return !request.sensitive && Boolean(request.configHash) && this.always.some(grant => grant.conversationId === conversationId && grant.provider === request.provider
       && grant.tool === request.tool && grant.configHash === request.configHash);
   }
 
@@ -233,9 +234,11 @@ export class ToolApprovals {
     const { connectionId, configHash, ...request } = scoped;
     const key = JSON.stringify([request.provider, connectionId, request.tool]);
     if (signal.aborted) return Promise.resolve(false);
-    if (this.grants.get(chat.id)?.has(key) || this.allowed(chat.id, request) || this.alwaysAllowed(chat.id, scoped)) return Promise.resolve(true);
+    // A sensitive call (it sends something out, or writes outside the chat's folder) is asked every time.
+    const sensitive = Boolean(request.sensitive);
+    if (!sensitive && (this.grants.get(chat.id)?.has(key) || this.allowed(chat.id, request) || this.alwaysAllowed(chat.id, scoped))) return Promise.resolve(true);
     const id = randomUUID();
-    const review: ToolApproval = { ...request, id, conversationId: chat.id, conversationTitle: chat.title, ...(configHash && this.grantsFile ? { alwaysAllow: this.scope } : {}) };
+    const review: ToolApproval = { ...request, id, conversationId: chat.id, conversationTitle: chat.title, ...(configHash && this.grantsFile && !sensitive ? { alwaysAllow: this.scope } : {}) };
     return new Promise(resolve => {
       const finish = (approved: boolean) => {
         signal.removeEventListener("abort", cancel);
@@ -260,6 +263,7 @@ export class ToolApprovals {
       return;
     }
     if (decision !== "allow-chat" && decision !== "allow-always" && decision !== "deny") throw new Error("Unknown tool approval decision.");
+    if (first.review.sensitive && decision !== "deny") throw new Error("This action is asked each time: allow it once or deny it.");
     const approved = decision !== "deny";
     const chatId = first.review.conversationId;
     if (decision === "allow-always") {
@@ -276,9 +280,9 @@ export class ToolApprovals {
       grants.add(first.key);
       this.grants.set(chatId, grants);
     }
-    // A chat grant or denial also resolves matching requests already waiting in this chat.
+    // A chat grant or denial also resolves matching requests already waiting in this chat; a sensitive one waits for its own answer.
     for (const entry of this.pending.values()) {
-      if (entry.review.conversationId === chatId && entry.key === first.key) entry.finish(approved);
+      if (entry.review.conversationId === chatId && entry.key === first.key && (entry === first || !entry.review.sensitive)) entry.finish(approved);
     }
     this.changed();
   }

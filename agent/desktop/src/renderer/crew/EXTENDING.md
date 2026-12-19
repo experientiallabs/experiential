@@ -62,7 +62,8 @@ tool calls until it resolves (the user took the screen from the bot).
 A `CrewTool` has `name` (lowercase and underscores; never one of exp-code's own tools or a
 connector prefix), `description`, `parameters` (JSON Schema), `readOnly`, `approval`
 (`first-use`, the default, asks once per chat like a connector; `never` for tools that only touch
-Crew's own data) and `run(args, { plan, signal })` returning text, or `{ text, images }` with up to four PNG or JPEG
+Crew's own data; `outbound` for a tool that can send data off the computer: it asks every call, and no
+approval level or grant skips it) and `run(args, { plan, signal })` returning text, or `{ text, images }` with up to four PNG or JPEG
 pictures (base64) the model sees after the text. `plan` (`CrewRunPlan`) names
 the chat, the conversation, the answering bot (`speaker`), the channel and the teammates.
 
@@ -131,6 +132,7 @@ feature's file. Every entry has a unique `id` and an optional `order` (default 1
 | `inboxSections` (`inbox.ts`) | `render({ view, query, close })`, `useUnread?()` (a hook), `markAllRead?()` | Sections of the Inbox panel below what needs the person (the shell's notifications, for example). The Inbox is the window's one inbox and the sidebar's Inbox row its one entry point; `useUnread` counts on that row and Mark all as read reaches `markAllRead`. |
 | `activityCards` (`activity-cards.ts`) | `render({ bot, view })` | Cards in a bot's Activity tab under Now and Waiting (automations, waiting to happen, computer, try asking). A card returns null when it has nothing to show. |
 | `composerAccessories` (`composer.ts`) | `render({ chat, view })` | Beside the model name under the message box. |
+| `composerMenuItems` (`composer.ts`) | `label()`, `hint?()`, `icon?`, `run({ conversationId })` | Rows of the message box's "+" menu after Attach and Goal (Review security reports). |
 | `composerBanners` (`composer.ts`) | `render({ chat, view })` | Strips above the message box, above any tool review (a call in progress, attached pictures). |
 | `messageFooters` (`messages.ts`) | `render({ turn, text, running, speaker, view })` | Under a reply, after its text (read aloud, a call's row). |
 | `headerActions` (`header.ts`) | `render(view)` | Window header, right of the chat's name. |

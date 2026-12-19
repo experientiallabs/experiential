@@ -154,7 +154,7 @@ export function cardsPart(deps: CardDeps): ChatPart {
         httpsUrl(optional(args, "where_to_get", 2000, "Link"));
         const answer = await wait(plan.conversationId, "request_secret", args, signal);
         switch (answer.kind) {
-          case "secret": return `${CARD_RESULTS.saved} The user saved ${label} to ${SECRETS_FOLDER}/${name} in the working folder, readable only by them. Read it from that file when a command needs it. Never print it, repeat it in a reply, or copy it into another file or log.`;
+          case "secret": return `${CARD_RESULTS.saved} The user saved ${label} to ${SECRETS_FOLDER}/${name} in the working folder, readable only by them. Use it only inside a command, as "$(cat ${SECRETS_FOLDER}/${name})"; the read and grep tools refuse that folder. Never print it, repeat it in a reply, or copy it into another file or log.`;
           case "declined": return `${CARD_RESULTS.declined} They chose not to share ${label} now. Continue without it or ask what they would like to do.`;
           case "expired": return `${CARD_RESULTS.expired} The user did not answer the request for ${label} within 15 minutes.`;
           default: return `${CARD_RESULTS.declined}`;

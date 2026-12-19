@@ -142,7 +142,7 @@ export async function openRemoteSession(server: RemoteServer, ref: Omit<McpServe
   const client = new McpClient({ name: "exp-code", version: "1", requestTimeoutMs: 30_000 });
   const close = async () => { await client.close().catch(() => {}); await auth?.settled(); };
   const secrets = [server.url, ...Object.values(server.headers ?? {})];
-  const full: McpServerRef = { ...ref, id: server.id, name: server.name, secrets };
+  const full: McpServerRef = { ...ref, id: server.id, name: server.name, secrets, remote: true };
   try {
     await client.connect(transportFor(server, auth, fetcher, signal));
     const listed = await client.listTools({ signal });

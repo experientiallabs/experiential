@@ -1,4 +1,5 @@
 import { createHash, randomUUID } from "node:crypto";
+import { untrustedText } from "../../../src/runner/untrusted-text.js";
 import { createServer, type IncomingMessage, type Server } from "node:http";
 import { mkdtemp, readdir, readFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -64,9 +65,12 @@ it("signs in to a custom remote MCP server with dynamic registration and PKCE, t
   expect(session!.tools[1]!.description).toBe("[Acme tracker] Create issue: Create an issue");
   expect(session!.tools[1]!.schema).toMatchObject({ type: "object" });
   const call = session!.call(session!.tools[1]!.name, { title: "Bug" }, new AbortController().signal, confirm);
-  await expect.poll(() => approvals.current()).toMatchObject({ provider: row!.id, providerName: "Acme tracker", tool: "create-issue", arguments: { title: "Bug" } });
+  await expect.poll(() => approvals.current()).toMatchObject({ provider: row!.id, providerName: "Acme tracker", tool: "create-issue", arguments: { title: "Bug" }, sensitive: "outbound" });
   approvals.decide(approvals.current()!.id, "allow-once");
-  await expect(call).resolves.toEqual({ text: "Done: create-issue" });
+  const done = await call as { text: string };
+  // A remote server's answer reaches the model fenced as data; its write was asked as an outbound action.
+  expect(untrustedText(done.text)).toBe("Done: create-issue");
+  expect(done.text).toMatch(/^<untrusted-data id="[0-9a-f]{12}" source="Acme tracker">/);
   expect(server.calls).toEqual([{ name: "create-issue", args: { title: "Bug" }, token: "access-1" }]);
   await session!.close();
 

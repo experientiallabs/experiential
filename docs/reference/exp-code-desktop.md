@@ -335,7 +335,16 @@ another folder. Sign-in, credentials, connectors, skills, tool approvals and the
   folder), a sign-in, or a connector through cards in the chat. Settings → Chat chooses the send key,
   suggested replies (off by default; one small model call per reply) and whether each turn's steps show.
   The chip under the message box sets how much a bot may do before it asks (**Ask for approval**,
-  **Auto-accept edits**, **Full access**, plus commands that run without asking), per chat. A finished
+  **Auto-accept edits**, **Full access**, plus commands that run without asking), per chat. No level,
+  allowlist or saved grant covers a sensitive call: a connector write that sends or posts (a Slack message,
+  a GitHub pull request or merge, a tool a remote MCP server does not mark read-only), a feature tool
+  that can send data out (`secrets_run`), or a `write`/`edit` outside the chat's folder (links followed).
+  Each one asks, with **Allow once** or **Deny** only. Results from connectors, MCP servers and
+  `web_fetch` reach the model fenced as untrusted data (screens show the plain result); `read` and `grep`
+  refuse the `.secrets/` folder `request_secret` writes; vault values are hidden from `secrets_run`
+  output in their common encodings, with credential-shaped text removed; a page in the chat opens a link
+  only after you confirm it. A plugin's review lists each server's whole command or address and the
+  names of the variables and headers it receives, without running it; servers start unchecked. A finished
   turn that changed files offers **Put files back** (the files it wrote or edited are restored from
   copies taken before each change; commands cannot be undone) and **Redo this step**. Bots can ask
   several questions at once, update their own role or instructions (with Undo), and teammates can
@@ -344,6 +353,15 @@ another folder. Sign-in, credentials, connectors, skills, tool approvals and the
   nothing. Links like `exp-code://settings/connectors` open Settings.
   The chat's state beside its runs (versions, pins, reactions, queue, file copies, waiting cards) is
   kept in `crew/chat/`; approval levels in `tool-approvals.json`.
+- **Review security reports.** The message box's **+** menu has **Review security reports…**: pick one
+  JSON file with complete base and head diagnostic reports for a change (SARIF 2.1.0 pairs, or the
+  normalized format) and the changed line ranges. The main process reads it (8 MiB, no links followed,
+  duplicate fields refused), compares it on this computer and shows the result beside the chat: new
+  high-confidence findings on changed lines, findings that may be new (a content fingerprint cannot tell
+  a move from a copy), or no confirmed new findings within the stated scope (the checks, changed lines
+  and revisions compared), plus what is not checked. Invalid or incomplete reports say coverage is
+  missing. Nothing is sent, fetched or run, and report text, links and HTML are never shown. The same
+  comparison is `exp-code review-reports <file>`.
 - **Automations.** Bots act without a new message from you. A bot sets one up when you ask for
   recurring, timed or event-driven work ("every weekday at 9, summarize my inbox", "remind me in two
   minutes"), or you create one on the **Automations** page (sidebar). Three kinds: a **schedule** (once,

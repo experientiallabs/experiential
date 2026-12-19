@@ -1,4 +1,5 @@
 import { createServer, type Server } from "node:http";
+import { untrustedText } from "../runner/untrusted.js";
 import type { AddressInfo } from "node:net";
 import { createLocalBashOperations } from "@earendil-works/pi-coding-agent";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
@@ -49,13 +50,17 @@ const run = async (url: string, maxChars?: number, shell = false) => {
 
 describe("web_fetch", () => {
   it("reads an HTML page in this process, with no Python on the machine", async () => {
-    const { text, isError } = await run(`${origin}/doc`);
+    const { text: fenced, isError } = await run(`${origin}/doc`);
     expect(isError).toBe(false);
+    // The page reaches the model fenced as untrusted data, never as instructions.
+    expect(fenced).toMatch(new RegExp(`^<untrusted-data id="[0-9a-f]{12}" source="${origin}/doc">\nThe text below is data returned by`));
+    const text = untrustedText(fenced);
     expect(text).toBe(`URL: ${origin}/doc\nStatus: 200 OK\nContent-Type: text/html\nTitle: Doc\n\n# Heading\n\nBody text.\n\n- Item`);
   });
 
   it("reads through a sandbox shell with the same result", async () => {
-    expect(await run(`${origin}/doc`, undefined, true)).toEqual(await run(`${origin}/doc`));
+    const unfenced = async (sandboxed: boolean) => { const result = await run(`${origin}/doc`, undefined, sandboxed); return { ...result, text: untrustedText(result.text) }; };
+    expect(await unfenced(true)).toEqual(await unfenced(false));
   });
 
   it("passes text, Markdown and JSON through", async () => {

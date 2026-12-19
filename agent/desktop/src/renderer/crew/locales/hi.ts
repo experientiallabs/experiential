@@ -1,4 +1,6 @@
 import type { Messages } from "./index.js";
+import { reportReviewPacks } from "./areas/report-review.js";
+import { securityPacks } from "./areas/security.js";
 import { autoChatPacks } from "./areas/auto-chat.js";
 import { queuePacks } from "./areas/queue.js";
 import { p6MediaPacks } from "./areas/p6-media.js";
@@ -18,6 +20,8 @@ import { knowledgePacks } from "./areas/knowledge-packs.js";
 import { automationsPacks } from "./areas/automations-packs.js";
 
 export const hi: Messages = {
+  ...reportReviewPacks["hi"],
+  ...securityPacks["hi"],
   ...autoChatPacks["hi"],
   ...queuePacks["hi"],
   ...p6MediaPacks["hi"],

@@ -68,7 +68,13 @@ export interface ReviewedSkill {
   draft?: SkillDraft;
   error?: string;
 }
-export interface ReviewedServer { name: string; where: string; spec?: CustomServerSpec; error?: string }
+/**
+ * What a server would be able to do, read from its declaration without running it: the whole
+ * command it starts (or the address it connects to) and the names of the variables and headers it
+ * receives. Values are never shown.
+ */
+export interface ServerCapabilities { command?: string; url?: string; env: string[]; headers: string[] }
+export interface ReviewedServer { name: string; where: string; spec?: CustomServerSpec; capabilities?: ServerCapabilities; error?: string }
 export interface PluginReview {
   name: string;
   version?: string;
@@ -187,7 +193,11 @@ function reviewServers(files: readonly PluginFile[], manifest: PluginManifest, t
     const spec = parsed.servers[0]!.spec;
     const where = spec.transport === "stdio" ? [spec.command, ...(spec.args ?? [])].join(" ").slice(0, 80) : (spec.url ?? "");
     if (takenServers.has(spec.name.toLowerCase())) return { name: spec.name, where, error: `A connector called ${spec.name} is already added.` };
-    return { name: spec.name, where, spec };
+    const capabilities: ServerCapabilities = {
+      ...(spec.transport === "stdio" ? { command: [spec.command, ...(spec.args ?? [])].join(" ") } : { url: spec.url ?? "" }),
+      env: Object.keys(spec.env ?? {}).sort(), headers: Object.keys(spec.headers ?? {}).sort(),
+    };
+    return { name: spec.name, where, spec, capabilities };
   }).sort((a, b) => a.name.localeCompare(b.name));
 }
 

@@ -99,6 +99,7 @@ export function ApprovalCard({ review, position, botName, focusComposer, decide 
       {position.count > 1 && <span className="crew-card-meta">{t("chatui.find.count", { current: position.index, total: position.count })}</span>}
     </div>
     <p id={`${detailsId}-scope`} className="crew-card-body">{t("chatui.approval.wants", { name: botName, action: approvalAction(review) })}</p>
+    {review.sensitive && <p className="crew-card-meta" data-sensitive={review.sensitive}>{review.sensitive === "outbound" ? t("security.approval.outbound") : t("security.approval.outside")}</p>}
     {target && <pre className="crew-card-command">{review.tool === "bash" && <span aria-hidden>$ </span>}{target}</pre>}
     {review.tool === "subagent" && <SwarmPreview args={review.arguments} />}
     <div className="crew-card-actions">
@@ -107,9 +108,9 @@ export function ApprovalCard({ review, position, botName, focusComposer, decide 
       </button>
       <span className="flex-1" />
       <button type="button" className="button" disabled={deciding} onClick={() => void choose("deny")}>{t("chatui.approval.decline")}</button>
-      <button type="button" className="button" disabled={deciding} onClick={() => void choose("allow-once")}>{t("chatui.approval.once")}</button>
-      <button type="button" className="button primary" disabled={deciding} onClick={() => void choose("allow-chat")}>{t("chatui.approval.chat")}</button>
-      {review.alwaysAllow && <button type="button" className="button" disabled={deciding} onClick={() => void choose("allow-always")}>{review.alwaysAllow === "bot" ? t("chatui.approval.alwaysBot") : t("chatui.approval.alwaysChat")}</button>}
+      <button type="button" className={review.sensitive ? "button primary" : "button"} disabled={deciding} onClick={() => void choose("allow-once")}>{t("chatui.approval.once")}</button>
+      {!review.sensitive && <button type="button" className="button primary" disabled={deciding} onClick={() => void choose("allow-chat")}>{t("chatui.approval.chat")}</button>}
+      {review.alwaysAllow && !review.sensitive && <button type="button" className="button" disabled={deciding} onClick={() => void choose("allow-always")}>{review.alwaysAllow === "bot" ? t("chatui.approval.alwaysBot") : t("chatui.approval.alwaysChat")}</button>}
     </div>
     <div id={detailsId} hidden={!expanded}>
       {expanded && <>

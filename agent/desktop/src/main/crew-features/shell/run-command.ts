@@ -1,4 +1,5 @@
 import { spawn } from "node:child_process";
+import { scrubSecrets } from "../../../secret-scrub.js";
 import { redact } from "./vault.js";
 
 /** The variables a command keeps from the app's own environment; everything else is left out. */
@@ -35,7 +36,8 @@ export function runWithSecrets(command: string, cwd: string, secrets: ReadonlyAr
     child.once("close", (code, killedBy) => {
       clearTimeout(timer);
       signal.removeEventListener("abort", abort);
-      const text = redact(output.slice(0, MAX_OUTPUT), secrets) + (truncated ? "\n[Output truncated]" : "");
+      // The vault's values in any common spelling, then anything else shaped like a credential.
+      const text = scrubSecrets(redact(output.slice(0, MAX_OUTPUT), secrets)).text + (truncated ? "\n[Output truncated]" : "");
       if (reason) { reject(new Error(`${reason}${text ? `\n${text}` : ""}`)); return; }
       resolve(`${text}${text.endsWith("\n") || !text ? "" : "\n"}[exit ${code ?? killedBy}]`);
     });

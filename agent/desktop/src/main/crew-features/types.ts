@@ -97,8 +97,10 @@ export interface CrewTool {
   /**
    * `first-use` (the default): the user approves the first call in each chat, like a connector tool.
    * `never`: no approval, for tools that only read or change Crew's own data.
+   * `outbound`: the user approves every call (allow once or deny), for a tool that can send data off
+   * this computer; no level or grant skips it.
    */
-  approval?: "first-use" | "never";
+  approval?: "first-use" | "never" | "outbound";
   /** The tool's text result, or text with pictures for the model to see. A thrown error becomes the tool's error. */
   run(args: Record<string, unknown>, call: { plan: CrewRunPlan; signal: AbortSignal }): Promise<string | CrewToolResult> | string | CrewToolResult;
 }

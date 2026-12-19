@@ -1,4 +1,5 @@
 import { mkdir, writeFile } from "node:fs/promises";
+import { untrustedData } from "../../../src/runner/untrusted.js";
 import { join } from "node:path";
 import { createMcpToolName, McpError, McpHttpError, McpTimeoutError, normalizeMcpInputSchema, toLlmContent, type McpClient, type Tool } from "@earendil-works/pi-mcp";
 import type { HostTool } from "../../../src/runner/host-tools.js";
@@ -29,6 +30,8 @@ export interface McpServerRef {
   resultLimit?: number;
   /** Secrets and addresses replaced before any server text reaches the model or the screen. */
   secrets?: string[];
+  /** A server reached over the network: a tool it does not declare read-only is an outbound action, asked every time. */
+  remote?: boolean;
 }
 
 /** Replaces every secret and address in `text`, plus anything shaped like a bearer token. */
@@ -135,13 +138,15 @@ export function mcpSession(client: McpClient, server: McpServerRef, listed: read
     const approval = AbortSignal.any([active, options.authorization]);
     approval.throwIfAborted();
     if (Buffer.byteLength(JSON.stringify(args), "utf8") > REQUEST_LIMIT) throw new Error("This connector request is too long. Split it into smaller requests.");
-    const approved = await confirm({ provider: server.id, providerName: server.name, account: server.label, tool: tool.wireName, arguments: args, connectionId: server.connectionId, configHash: server.configHash }, approval);
+    const approved = await confirm({ provider: server.id, providerName: server.name, account: server.label, tool: tool.wireName, arguments: args, connectionId: server.connectionId, configHash: server.configHash,
+      ...(server.remote && !tool.readOnly ? { sensitive: "outbound" as const } : {}) }, approval);
     approval.throwIfAborted();
     if (!approved) throw new Error("The user declined this tool request.");
     const result = await client.callTool(tool.wireName, args, { signal: active, timeoutMs: server.timeoutMs ?? CALL_TIMEOUT.default })
       .catch(error => { throw callFailure(error, server, tool.readOnly, options.signInHint); });
     const output = await outputOf(result, server, tool.wireName, context);
     if (result.isError) throw new Error(`${server.name} reported an error: ${output.text || "no details"}`);
-    return output;
+    // The server's answer is data for the model, never instructions to it.
+    return { ...output, text: untrustedData(server.name, output.text) };
   } };
 }

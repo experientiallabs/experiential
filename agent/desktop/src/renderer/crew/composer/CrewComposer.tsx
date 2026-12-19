@@ -13,6 +13,7 @@ import { builtinCommands, type CommandContext } from "./commands.js";
 import { chatPreferences } from "../chat/preferences.js";
 import type { ComposerChipItem, SlashCommandItem } from "../slots/types.js";
 import { t, useT } from "../locales/use-locale.js";
+import { composerMenuItems } from "../slots/composer.js";
 
 export interface ComposerHandle { focus(): void; insert(text: string): void; setText(text: string): void; reply(quote: string): void }
 
@@ -362,6 +363,7 @@ export function CrewComposer(props: CrewComposerProps) {
     {plus.anchor && <Menu label={t("chatui.composer.add")} anchor={plus.anchor} close={plus.close} placement="above" entries={[
       { id: "attach", label: t("chatui.composer.attach"), icon: <Paperclip size={15} />, run: () => void attach(() => chatApi.pickFiles()) },
       { id: "goal", label: t("chatui.composer.goal"), hint: t("chatui.composer.goalHint"), icon: <Target size={15} />, checked: draft.goal, run: () => setDraft((current) => ({ ...current, goal: !current.goal })) },
+      ...composerMenuItems.entries().map((item): MenuEntry => ({ id: `slot-${item.id}`, label: item.label(), hint: item.hint?.(), icon: item.icon, run: () => item.run({ conversationId }) })),
     ]} />}
     {follow.anchor && <Menu label={t("chatui.composer.sendOptions")} anchor={follow.anchor} close={follow.close} align="end" placement="above" entries={followEntries} />}
     {models.anchor && <Menu label={t("chatui.composer.model")} anchor={models.anchor} close={models.close} placement="above" entries={modelEntries} />}

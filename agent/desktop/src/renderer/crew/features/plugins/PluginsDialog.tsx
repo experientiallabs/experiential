@@ -77,7 +77,8 @@ function PluginReviewDialog({ view, token, review, target, close }: { view: Crew
   const t = useT();
   const [current, setCurrent] = useState({ token, review, target });
   const [on, setOn] = useState<Set<string>>(new Set());
-  const [servers, setServers] = useState<Set<string>>(new Set(review.servers.filter((server) => server.spec).map((server) => server.name)));
+  // A server is a program or an address from someone else: the person opts in to each, after reading what it gets.
+  const [servers, setServers] = useState<Set<string>>(new Set());
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState("");
   const [problems, setProblems] = useState<string[] | null>(null);
@@ -133,7 +134,12 @@ function PluginReviewDialog({ view, token, review, target, close }: { view: Crew
       <div className="share-list">{plan.servers.map((server) => <div className="share-row" key={server.name}>
         <span className="share-row-copy">
           <strong>{server.name}</strong>
-          {server.where && <span className="plugins-where">{server.where}</span>}
+          {server.capabilities ? <>
+            {server.capabilities.command !== undefined && <span className="plugins-where">{t("security.plugin.runs", { command: server.capabilities.command })}</span>}
+            {server.capabilities.url !== undefined && <span className="plugins-where">{t("security.plugin.connects", { url: server.capabilities.url })}</span>}
+            {server.capabilities.env.length > 0 && <span>{t("security.plugin.env", { names: server.capabilities.env.join(", ") })}</span>}
+            {server.capabilities.headers.length > 0 && <span>{t("security.plugin.headers", { names: server.capabilities.headers.join(", ") })}</span>}
+          </> : server.where && <span className="plugins-where">{server.where}</span>}
           {server.error && <span className="share-attention">{t("sharing.plugins.notAdded", { reason: server.error })}</span>}
         </span>
         {server.spec && <label className="plugins-check"><input type="checkbox" checked={servers.has(server.name)} aria-label={t("sharing.plugins.addNamed", { name: server.name })} onChange={(event) => setServers(toggle(servers, server.name, event.target.checked))} />{t("sharing.plugins.addOne")}</label>}

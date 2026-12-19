@@ -93,6 +93,12 @@ export interface ToolRequest {
   account: string;
   tool: string;
   arguments: Record<string, unknown>;
+  /**
+   * Set by the host for a call that leaves this computer (a connector write that sends or posts) or
+   * writes outside the chat's folder. No level, allowlist or saved grant covers it: it asks every
+   * time, and only "Allow once" or "Deny" answer it.
+   */
+  sensitive?: "outbound" | "outside-workspace";
 }
 export interface ToolApproval extends ToolRequest {
   id: string;
