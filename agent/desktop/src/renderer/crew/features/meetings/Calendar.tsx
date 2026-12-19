@@ -65,8 +65,8 @@ export function CalendarPrompt() {
   return <div className="meetings-side-prompt" role="status">
     <span>{t("notices.calendar.title", { meeting })}</span>
     <span className="meetings-side-prompt-actions">
-      <button type="button" className="button primary" onClick={() => { setMeeting(null); meetingsPage.open(); }}>{t("notices.calendar.open")}</button>
-      <button type="button" className="button" onClick={() => setMeeting(null)}>{t("notices.calendar.dismiss")}</button>
+      <button type="button" className="button primary sm" onClick={() => { setMeeting(null); meetingsPage.open(); }}>{t("notices.calendar.open")}</button>
+      <button type="button" className="button sm" onClick={() => setMeeting(null)}>{t("notices.calendar.dismiss")}</button>
     </span>
   </div>;
 }

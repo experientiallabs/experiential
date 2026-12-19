@@ -75,6 +75,8 @@ export const HELP_TEXT = [
   "/model picks a model · /thinking sets the reasoning level · /usage shows time, tokens and cost",
   "/settings changes options · /hotkeys lists keyboard shortcuts · /new starts a new session · /quit (or /exit) quits",
   "!command runs a shell command (!!command keeps its output out of the conversation)",
+  "Tabs: Alt+T new tab · Alt+W close · Alt+. / Alt+, next / previous · Alt+1..9 go to a tab · /tabs lists them (a tab keeps running in the background; * working, ? waiting for your answer, + new output, ! interrupted)",
+  "/cron schedules prompts (/cron add \"every weekday at 9\" \"Summarize yesterday's commits\", /cron list, /cron help); due crons run in the crons tab",
   `Documentation: ${DOCS_URL}`
 ].join("\n");
 

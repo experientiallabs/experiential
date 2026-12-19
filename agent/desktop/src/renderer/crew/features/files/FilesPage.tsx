@@ -12,6 +12,7 @@ import { PreviewPane } from "./PreviewPane.js";
 import { FilesScope, useFilesScope } from "./FilesScope.js";
 import { filesPage, useFilesPage, type FilesPlace } from "./state.js";
 import { useT } from "../../locales/use-locale.js";
+import { Button, EmptyState, IconButton } from "../../../ui/index.js";
 
 const api = crewFeature<FilesApi>("files");
 export const chatKey = (chat: CrewChat) => `${chat.kind}:${chat.id}`;
@@ -100,7 +101,7 @@ export function FilesPage({ view }: { view: CrewView }) {
 
   return <div className="files-page" role="region" aria-label={t("knowledge.files.page")} style={style}>
     <header className="files-page-head">
-      <button ref={back} type="button" className="button" onClick={() => filesPage.close()}><ArrowLeft size={14} />{t("knowledge.backToChat")}</button>
+      <Button ref={back} size="sm" icon={<ArrowLeft size={14} />} onClick={() => filesPage.close()}>{t("knowledge.backToChat")}</Button>
       <h2>{t("knowledge.files.files")}</h2>
     </header>
     <div className="files-page-body" data-preview={openPath ? "" : undefined}>
@@ -115,8 +116,8 @@ export function FilesPage({ view }: { view: CrewView }) {
       <section className="files-list" aria-label={heading}>
         {place.root !== "team" && <div className="files-toolbar">
           <h3 className="files-list-title">{heading}</h3>
-          {place.root !== "activity" && <button type="button" className="icon-button" aria-label={t("knowledge.files.showFolder")} title={t("knowledge.files.reveal")}
-            onClick={() => void api.reveal(place.root as FilesRootKey, null).catch((error: Error) => view.report(error.message))}><FolderOpen size={16} /></button>}
+          {place.root !== "activity" && <IconButton label={t("knowledge.files.showFolder")} title={t("knowledge.files.reveal")} icon={<FolderOpen size={16} />}
+            onClick={() => void api.reveal(place.root as FilesRootKey, null).catch((error: Error) => view.report(error.message))} />}
         </div>}
         {problem ? <p role="alert" className="files-empty">{problem}</p>
           : !loaded ? <p className="files-empty">{t("knowledge.loading")}</p>
@@ -131,7 +132,7 @@ export function FilesPage({ view }: { view: CrewView }) {
                 <span>{describeActivity(item)}</span>
                 <span className="files-meta">{item.root === "team" ? t("knowledge.files.team") : roster.bots.find((bot) => `bot:${bot.id}` === item.root)?.name ?? roster.channels.find((channel) => `channel:${channel.id}` === item.root)?.name ?? ""} · {formatWhen(item.at)}</span>
               </button>
-            </li>) : <p className="files-empty">{t("knowledge.files.activityEmpty")}</p>}
+            </li>) : <li className="files-empty"><EmptyState>{t("knowledge.files.activityEmpty")}</EmptyState></li>}
           </ol>}
       </section>
       {openRoot && openPath && <PreviewPane key={`${openRoot}/${openPath}`} root={openRoot} path={openPath} entry={entry} target={targetFor(openRoot)} chatKey={chatKey}

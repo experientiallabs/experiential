@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { ChevronLeft, ChevronRight, Copy, Download, ExternalLink, FolderOpen, Maximize2 } from "lucide-react";
 import type { AttachmentsApi } from "../../../../main/crew-features/attachments.js";
 import type { FilesApi, FilesPreview, FilesRootKey } from "../../../../main/crew-features/files-types.js";
+import { IconButton } from "../../../ui/index.js";
 import { t, useT } from "../../locales/use-locale.js";
 import { closeSidePane, openSidePane, sidePanes } from "../../slots/side-panes.js";
 import type { SidePaneProps } from "../../slots/types.js";
@@ -58,8 +59,8 @@ sidePanes.register({
     const { root, path } = payload as FilePanePayload;
     const act = (action: () => Promise<unknown>) => void action().catch((error) => view.report(problemText(error)));
     return <>
-      <button type="button" className="icon-button" aria-label={t("knowledge.pane.open")} title={t("knowledge.pane.open")} onClick={() => act(() => files.open(root, path))}><ExternalLink size={15} /></button>
-      <button type="button" className="icon-button" aria-label={t("knowledge.pane.reveal")} title={t("knowledge.pane.reveal")} onClick={() => act(() => files.reveal(root, path))}><FolderOpen size={15} /></button>
+      <IconButton label={t("knowledge.pane.open")} icon={<ExternalLink size={15} />} onClick={() => act(() => files.open(root, path))} />
+      <IconButton label={t("knowledge.pane.reveal")} icon={<FolderOpen size={15} />} onClick={() => act(() => files.reveal(root, path))} />
     </>;
   },
   render: ({ payload }) => <FileBody key={`${(payload as FilePanePayload).root}/${(payload as FilePanePayload).path}`} payload={payload as FilePanePayload} />,
@@ -83,8 +84,8 @@ function MediaBody({ props }: { props: SidePaneProps }) {
   };
   return <div className="knowledge-media" onWheel={(event) => { if (item.kind === "image") zoomTo(zoom * (event.deltaY < 0 ? 1.1 : 1 / 1.1)); }}
     onKeyDown={(event) => { if (list.length > 1 && (event.key === "ArrowLeft" || event.key === "ArrowRight") && !(event.target as HTMLElement).closest("video, audio")) { event.preventDefault(); step(event.key === "ArrowRight" ? 1 : -1); } }}>
-    {list.length > 1 && <button type="button" className="icon-button knowledge-media-step" data-side="left" aria-label={t("attach.previous")} onClick={() => step(-1)}><ChevronLeft size={18} /></button>}
-    {list.length > 1 && <button type="button" className="icon-button knowledge-media-step" data-side="right" aria-label={t("attach.next")} onClick={() => step(1)}><ChevronRight size={18} /></button>}
+    {list.length > 1 && <IconButton className="knowledge-media-step" data-side="left" label={t("attach.previous")} icon={<ChevronLeft size={18} />} onClick={() => step(-1)} />}
+    {list.length > 1 && <IconButton className="knowledge-media-step" data-side="right" label={t("attach.next")} icon={<ChevronRight size={18} />} onClick={() => step(1)} />}
     {item.kind === "video" ? <video src={url} controls aria-label={name} />
       : item.kind === "audio" ? <audio src={url} controls aria-label={name} />
       : <img src={url} alt={name} title={t("knowledge.media.zoomHint")} style={{ transform: `scale(${zoom})` }} onDoubleClick={() => zoomTo(zoom > 1 ? 1 : 2)} />}
@@ -103,14 +104,10 @@ sidePanes.register({
     const { list, index } = mediaList(props);
     return <>
       {list.length > 1 && <span className="crew-card-meta me-1 shrink-0" aria-live="polite">{t("attach.position", { index: index + 1, total: list.length })}</span>}
-      <button type="button" className="icon-button" aria-label={t("attach.openOriginal")} title={t("attach.openOriginal")}
-        onClick={() => void attachments.open(conversationId, item.path).catch(report)}><ExternalLink size={15} /></button>
-      <button type="button" className="icon-button" aria-label={t("knowledge.media.fullView")} title={t("knowledge.media.fullView")}
-        onClick={() => { closeSidePane(conversationId, "media"); openViewer(conversationId, list, item.path); }}><Maximize2 size={15} /></button>
-      {item.kind === "image" && <button type="button" className="icon-button" aria-label={t("knowledge.media.copy")} title={t("knowledge.media.copy")}
-        onClick={() => void voiceApi.copyImage(conversationId, item.path).catch(report)}><Copy size={15} /></button>}
-      <button type="button" className="icon-button" aria-label={t("knowledge.media.download")} title={t("knowledge.media.download")}
-        onClick={() => void voiceApi.saveMedia(conversationId, item.path).catch(report)}><Download size={15} /></button>
+      <IconButton label={t("attach.openOriginal")} icon={<ExternalLink size={15} />} onClick={() => void attachments.open(conversationId, item.path).catch(report)} />
+      <IconButton label={t("knowledge.media.fullView")} icon={<Maximize2 size={15} />} onClick={() => { closeSidePane(conversationId, "media"); openViewer(conversationId, list, item.path); }} />
+      {item.kind === "image" && <IconButton label={t("knowledge.media.copy")} icon={<Copy size={15} />} onClick={() => void voiceApi.copyImage(conversationId, item.path).catch(report)} />}
+      <IconButton label={t("knowledge.media.download")} icon={<Download size={15} />} onClick={() => void voiceApi.saveMedia(conversationId, item.path).catch(report)} />
     </>;
   },
   render: (props) => <MediaBody key={(props.payload as MediaPanePayload).item.path} props={props} />,

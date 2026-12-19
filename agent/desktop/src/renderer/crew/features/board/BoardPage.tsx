@@ -3,8 +3,8 @@ import { ChevronLeft, ChevronRight, MoreHorizontal, Plus } from "lucide-react";
 import type { CrewRoster } from "../../../../shared.js";
 import { BOARD_STATUSES, canMove, column, type BoardCard, type BoardStatus } from "../../../../main/crew-features/board-model.js";
 import { BotAvatar } from "../../Avatar.js";
-import { ChatMenu, type MenuAction } from "../../ChatMenu.js";
 import type { CrewView } from "../../slots/types.js";
+import { Button, EmptyState, IconButton, Menu, rectOf, Select, type Anchor, type MenuEntry } from "../../../ui/index.js";
 import { CardDialog, NewCardDialog } from "./CardDialog.js";
 import { CatchUpDialog } from "./CatchUpDialog.js";
 import { PageFrame } from "./PageFrame.js";
@@ -34,9 +34,9 @@ function CardMeta({ card, roster, now }: { card: BoardCard; roster: CrewRoster; 
     : card.status === "later" && card.laterUntil ? { text: t("teams.board.back", { date: shortDate(card.laterUntil) }), tone: "muted" }
     : card.dueAt && card.status !== "done" ? { text: t("teams.board.due", { date: shortDate(card.dueAt) }), tone: card.dueAt < now ? "problem" : "muted" } : null;
   return <span className="board-card-meta">
-    {owner ? <><BotAvatar bot={owner} size={18} state={card.run ? "working" : undefined} /><span className="truncate">{owner.name}</span></> : <span>{t("teams.board.noOwner")}</span>}
+    {owner ? <><BotAvatar bot={owner} size={18} state={card.run ? "working" : undefined} /><span className="truncate">{owner.name}</span></> : <span>{t("teams.board.nobody")}</span>}
     {channel && <span className="truncate">#{channel.name}</span>}
-    {note && <span className="ms-auto shrink-0" data-tone={note.tone}>{note.text}</span>}
+    {note && <span className="ml-auto shrink-0" data-tone={note.tone}>{note.text}</span>}
   </span>;
 }
 
@@ -54,7 +54,7 @@ export function BoardPage({ view }: { view: CrewView }) {
   const [folds, setFolds] = useState(savedFolds);
   const [dragging, setDragging] = useState<BoardCard | null>(null);
   const [drop, setDrop] = useState<{ status: BoardStatus; index: number } | null>(null);
-  const [menu, setMenu] = useState<{ card: BoardCard; at: { x: number; y: number } } | null>(null);
+  const [menu, setMenu] = useState<{ card: BoardCard; at: Anchor } | null>(null);
   const [announcement, setAnnouncement] = useState("");
   const columnsRef = useRef<HTMLDivElement>(null);
   const refocus = useRef<string | null>(null);
@@ -120,22 +120,25 @@ export function BoardPage({ view }: { view: CrewView }) {
       for (let col = columnIndex + step; col >= 0 && col < columns.length; col += step) if (columns[col]!.cards.length) { focusAt(col, row); break; }
     }
   }
-  function openMenu(event: MouseEvent | KeyboardEvent, card: BoardCard) {
+  /** A right click opens the menu at the pointer; the "..." button and the menu key open it below the card's corner, clear of its text. */
+  function openMenu(event: MouseEvent | KeyboardEvent, card: BoardCard, fromButton = false) {
     event.preventDefault();
-    const box = (event.currentTarget as HTMLElement).getBoundingClientRect();
-    const pointer = "clientX" in event && event.clientX ? { x: event.clientX, y: event.clientY } : { x: box.right - 8, y: box.bottom };
-    setMenu({ card, at: pointer });
+    const pointer = !fromButton && "clientX" in event && event.clientX ? { x: event.clientX, y: event.clientY } : null;
+    const target = (event.currentTarget as HTMLElement).closest<HTMLElement>("[data-card]") ?? event.currentTarget as HTMLElement;
+    setMenu({ card, at: pointer ?? rectOf(target) });
   }
-  function menuActions(card: BoardCard): MenuAction[] {
+  function menuEntries(card: BoardCard): MenuEntry[] {
     const owner = roster.bots.find((bot) => bot.id === card.ownerId);
     const list = column(visible, card.status), row = list.findIndex((entry) => entry.id === card.id);
+    const moves = BOARD_STATUSES.filter((status) => status !== card.status && canMove(card.status, status));
     return [
       { id: "open", label: t("teams.board.open"), run: () => setOpenCard(card.id) },
       ...(owner && !card.run && card.status !== "done" ? [{ id: "work", label: t("teams.board.askWork", { name: owner.name }), run: () => void boardApi.work(card.id).catch((error) => view.report(problemText(error))) }] : []),
-      ...(row > 0 ? [{ id: "up", label: t("teams.dept.menu.moveUp"), separated: true, run: () => void move(card, card.status, row - 1, true) }] : []),
-      ...(row < list.length - 1 ? [{ id: "down", label: t("teams.dept.menu.moveDown"), separated: row === 0, run: () => void move(card, card.status, row + 1, true) }] : []),
-      ...BOARD_STATUSES.filter((status) => status !== card.status && canMove(card.status, status)).map((status, index): MenuAction =>
-        ({ id: `to-${status}`, label: t("teams.board.moveTo", { status: statusLabel(status) }), separated: index === 0, run: () => void move(card, status, undefined, true) })),
+      ...(row > 0 || row < list.length - 1 ? [{ kind: "separator" as const, id: "order" }] : []),
+      ...(row > 0 ? [{ id: "up", label: t("teams.dept.menu.moveUp"), run: () => void move(card, card.status, row - 1, true) }] : []),
+      ...(row < list.length - 1 ? [{ id: "down", label: t("teams.dept.menu.moveDown"), run: () => void move(card, card.status, row + 1, true) }] : []),
+      ...(moves.length ? [{ kind: "separator" as const, id: "columns" }] : []),
+      ...moves.map((status): MenuEntry => ({ id: `to-${status}`, label: t("teams.board.moveTo", { status: statusLabel(status) }), run: () => void move(card, status, undefined, true) })),
     ];
   }
 
@@ -162,17 +165,12 @@ export function BoardPage({ view }: { view: CrewView }) {
   }
 
   const actions = <>
-    <select aria-label={t("teams.board.filterBot")} value={ownerFilter} onChange={(event) => setOwnerFilter(event.target.value)}>
-      <option value="">{t("teams.board.allBots")}</option>
-      {roster.bots.map((bot) => <option key={bot.id} value={bot.id}>{bot.name}</option>)}
-      <option value="none">{t("teams.board.noOwner")}</option>
-    </select>
-    <select aria-label={t("teams.board.filterChannel")} value={channelFilter} onChange={(event) => setChannelFilter(event.target.value)}>
-      <option value="">{t("teams.board.allChannels")}</option>
-      {roster.channels.map((channel) => <option key={channel.id} value={channel.id}>#{channel.name}</option>)}
-    </select>
-    <button type="button" className="button" onClick={() => setCatchingUp(true)}>{t("teams.board.catchUp")}</button>
-    <button type="button" className="button primary board-new" onClick={() => setAdding("todo")}><Plus size={14} />{t("teams.board.newCard")}</button>
+    <Select variant="chip" label={t("teams.board.filterBot")} value={ownerFilter} onChange={setOwnerFilter}
+      options={[{ value: "", label: t("teams.board.allBots") }, ...roster.bots.map((bot) => ({ value: bot.id, label: bot.name })), { value: "none", label: t("teams.board.noOwner") }]} />
+    <Select variant="chip" label={t("teams.board.filterChannel")} value={channelFilter} onChange={setChannelFilter}
+      options={[{ value: "", label: t("teams.board.allChannels") }, ...roster.channels.map((channel) => ({ value: channel.id, label: `#${channel.name}` }))]} />
+    <Button size="sm" onClick={() => setCatchingUp(true)}>{t("teams.board.catchUp")}</Button>
+    <Button size="sm" variant="primary" icon={<Plus size={14} />} onClick={() => setAdding("todo")}>{t("teams.board.newCard")}</Button>
   </>;
   return <PageFrame label={t("teams.board.title")} actions={actions} layered={!!(menu || current || adding || catchingUp)}>{(area) => {
     const stacked = area.width < STACK_BELOW;
@@ -191,16 +189,17 @@ export function BoardPage({ view }: { view: CrewView }) {
           if (isFolded) {
             return <section key={status} className="board-column" data-folded="" aria-label={statusLabel(status)} data-status={status}
               data-blocked={blocked ? "" : undefined} data-drop={drop?.status === status ? "" : undefined} {...dropHandlers}>
-              <button type="button" className="board-fold" aria-expanded="false" aria-label={t("teams.board.showColumn", { status: statusLabel(status), count: list.length })} onClick={() => toggleFold(status, true)}>
-                <ChevronLeft size={14} aria-hidden="true" /><span>{statusLabel(status)}</span><span className="board-count">{list.length}</span>
+              <button type="button" className="board-fold" aria-expanded="false" aria-label={t("teams.board.showColumn", { status: statusLabel(status), count: list.length })}
+                title={`${statusLabel(status)} ${list.length}`} onClick={() => toggleFold(status, true)}>
+                <ChevronLeft size={14} aria-hidden="true" /><span className="board-count">{list.length}</span>
               </button>
             </section>;
           }
           return <section key={status} className="board-column" aria-label={statusLabel(status)} data-status={status} data-blocked={blocked ? "" : undefined} {...dropHandlers}>
             <h2><span>{statusLabel(status)}</span><span className="board-count">{list.length}</span>
-              <span className="ms-auto flex items-center">
-                {FOLDABLE.includes(status) && !stacked && <button type="button" className="icon-button" aria-label={t("teams.board.fold", { status: statusLabel(status) })} onClick={() => toggleFold(status, false)}><ChevronRight size={14} /></button>}
-                <button type="button" className="icon-button" aria-label={t("teams.board.newCardIn", { status: statusLabel(status) })} onClick={() => setAdding(status)}><Plus size={14} /></button>
+              <span className="ml-auto flex items-center">
+                {FOLDABLE.includes(status) && !stacked && <IconButton size={24} label={t("teams.board.fold", { status: statusLabel(status) })} icon={<ChevronRight size={14} />} onClick={() => toggleFold(status, false)} />}
+                <IconButton size={24} label={t("teams.board.newCardIn", { status: statusLabel(status) })} icon={<Plus size={14} />} onClick={() => setAdding(status)} />
               </span>
             </h2>
             <ol className="board-cards">
@@ -218,8 +217,8 @@ export function BoardPage({ view }: { view: CrewView }) {
                   <span className="board-card-title">{card.title}</span>
                   {card.detail && <span className="board-card-detail">{card.detail}</span>}
                   <CardMeta card={card} roster={roster} now={now} />
-                  <button type="button" className="icon-button board-card-more" aria-label={t("teams.board.cardActions", { title: card.title })} aria-haspopup="menu" tabIndex={-1}
-                    onClick={(event) => { event.stopPropagation(); openMenu(event, card); }}><MoreHorizontal size={14} /></button>
+                  <IconButton size={24} className="board-card-more" label={t("teams.board.cardActions", { title: card.title })} aria-haspopup="menu" tabIndex={-1}
+                    icon={<MoreHorizontal size={14} />} onClick={(event) => { event.stopPropagation(); openMenu(event, card, true); }} />
                 </div>
               </li>)}
               {drop?.status === status && drop.index >= list.filter((card) => card.id !== dragging?.id).length && <li aria-hidden="true"><span className="board-drop" /></li>}
@@ -228,8 +227,8 @@ export function BoardPage({ view }: { view: CrewView }) {
         })}
       </div>
       <p id="board-hint" className="sr-only">{t("teams.board.hint")}</p>
-      {cards?.length === 0 && <p className="board-empty">{t("teams.board.empty")}</p>}
-      {menu && <ChatMenu label={t("teams.board.cardActions", { title: menu.card.title })} at={menu.at} actions={menuActions(menu.card)} close={closeMenu} />}
+      {cards?.length === 0 && <div className="board-empty"><EmptyState>{t("teams.board.empty")}</EmptyState></div>}
+      {menu && <Menu label={t("teams.board.cardActions", { title: menu.card.title })} anchor={menu.at} align="end" entries={menuEntries(menu.card)} close={closeMenu} />}
       {current && <CardDialog key={current.id} card={current} roster={roster} close={() => setOpenCard(null)} />}
       {adding && <NewCardDialog roster={roster} preset={{ status: adding, ownerId: ownerFilter && ownerFilter !== "none" ? ownerFilter : undefined, channelId: channelFilter || undefined }} close={() => setAdding(null)} />}
       {catchingUp && <CatchUpDialog close={() => setCatchingUp(false)} />}

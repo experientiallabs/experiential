@@ -2,6 +2,7 @@ import { useEffect, useRef, useState, type RefObject } from "react";
 import { ChevronDown, ChevronUp, X } from "lucide-react";
 import type { FindHit } from "../../../crew-chat-types.js";
 import { chatApi } from "./useConversation.js";
+import { IconButton } from "../../ui/index.js";
 import { useT } from "../locales/use-locale.js";
 
 /** Text ranges of `query` inside `root`, in reading order, case-insensitively. */
@@ -84,9 +85,9 @@ export function FindBar({ conversationId, root, close, onSearch, openBranch }: {
           else if (event.key === "Escape") { event.preventDefault(); close(); }
         }} />
       <span className="crew-find-count" role="status">{count}</span>
-      <button type="button" aria-label={t("chatui.find.previous")} disabled={!ranges.length} onClick={() => step(-1)}><ChevronUp size={15} /></button>
-      <button type="button" aria-label={t("chatui.find.next")} disabled={!ranges.length} onClick={() => step(1)}><ChevronDown size={15} /></button>
-      <button type="button" aria-label={t("chatui.find.close")} onClick={close}><X size={15} /></button>
+      <IconButton label={t("chatui.find.previous")} disabled={!ranges.length} onClick={() => step(-1)} icon={<ChevronUp size={15} />} />
+      <IconButton label={t("chatui.find.next")} disabled={!ranges.length} onClick={() => step(1)} icon={<ChevronDown size={15} />} />
+      <IconButton label={t("chatui.find.close")} onClick={close} icon={<X size={15} />} />
     </div>
     {offBranch.length > 0 && <div className="crew-find-results" aria-label={t("chatui.find.otherResults")}>
       <p className="px-3 py-1 text-[12px] text-muted">{t("chatui.find.otherVersions")}</p>

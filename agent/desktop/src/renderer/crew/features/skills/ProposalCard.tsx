@@ -28,10 +28,10 @@ export function ProposalCard({ tool }: { tool: ToolView }) {
     {description && data?.action !== "delete" && <p className="skills-card-description">{description}</p>}
     {tool.done && tool.error && <p className="text-xs text-danger">{tool.output}</p>}
     {data?.status === "waiting" && <div className="skills-card-actions">
-      <button type="button" className="button" onClick={() => void dialogs.proposal(data.id)}>{t("knowledge.skills.review")}</button>
+      <button type="button" className="button sm" onClick={() => void dialogs.proposal(data.id)}>{t("knowledge.skills.review")}</button>
     </div>}
     {data?.status === "enabled" && data.restore && <div className="skills-card-actions">
-      <button type="button" className="button" onClick={() => void skillsApi.undoProposal(data.id).then((result) => setNotice(result.notice), (error) => setNotice(problemText(error)))}>{t("knowledge.undo")}</button>
+      <button type="button" className="button sm" onClick={() => void skillsApi.undoProposal(data.id).then((result) => setNotice(result.notice), (error) => setNotice(problemText(error)))}>{t("knowledge.undo")}</button>
     </div>}
     {notice && <p className="mt-2 text-xs text-muted" role="status">{notice}</p>}
     {dialogs.dialog}

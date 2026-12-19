@@ -1,5 +1,6 @@
 import { useState } from "react";
-import { Check, ChevronDown, Clock, X } from "lucide-react";
+import { Check, Clock, X } from "lucide-react";
+import { ApprovalCard as UiApprovalCard, ModelName } from "../../../ui/index.js";
 import { toolDisplayName, toolRequestAction } from "../../../../connector-writes.js";
 import type { ToolApproval, ToolDecision } from "../../../../shared.js";
 import { requestTarget } from "../../../components/Connectors.js";
@@ -48,23 +49,34 @@ export function ResolvedApproval({ title, decision }: { title: string; decision:
 
 interface SwarmTask { agent?: unknown; name?: unknown; task?: unknown; model?: unknown }
 
+/** "2 tasks: writer, Task 2", the one line an approval card shows for a `subagent` call. */
+export function swarmLine(args: Record<string, unknown>): string | null {
+  const tasks = Array.isArray(args.tasks) ? args.tasks as SwarmTask[] : [];
+  if (!tasks.length) return null;
+  return `${t("chatui.approval.tasks", { count: tasks.length })}: ${tasks.map(taskLabel).join(", ")}`;
+}
+
+function taskLabel(task: SwarmTask, index: number): string {
+  return [task.agent, task.name].find((value): value is string => typeof value === "string" && value.trim() !== "") ?? t("chatui.approval.task", { n: index + 1 });
+}
+
 /** The tasks of a `subagent` call, shown before the user approves it. */
 export function SwarmPreview({ args }: { args: Record<string, unknown> }) {
   const t = useT();
   const tasks = Array.isArray(args.tasks) ? args.tasks as SwarmTask[] : [];
   if (!tasks.length) return null;
-  const label = (task: SwarmTask, index: number) => [task.agent, task.name].find((value): value is string => typeof value === "string" && value.trim() !== "") ?? t("chatui.approval.task", { n: index + 1 });
+  const label = taskLabel;
   return <div className="crew-card-swarm">
     <p className="crew-card-meta">{t("chatui.approval.tasks", { count: tasks.length })}</p>
     <ol>{tasks.map((task, index) => <li key={index}>
       <strong>{label(task, index)}</strong>
-      {typeof task.model === "string" && <span className="crew-card-meta"> {task.model}</span>}
+      {typeof task.model === "string" && <span className="crew-card-meta"> <ModelName id={task.model} /></span>}
       {typeof task.task === "string" && <p>{task.task}</p>}
     </li>)}</ol>
   </div>;
 }
 
-/** The pending approval of a bot's tool call, above the message box. */
+/** The pending approval of a bot's tool call, above the message box: the shared approval card. */
 export function ApprovalCard({ review, position, botName, focusComposer, decide }: {
   review: ToolApproval;
   position: { index: number; count: number };
@@ -73,53 +85,31 @@ export function ApprovalCard({ review, position, botName, focusComposer, decide 
   decide(decision: ToolDecision): Promise<void>;
 }) {
   const t = useT();
-  const [expanded, setExpanded] = useState(false);
   const [deciding, setDeciding] = useState(false);
   const [problem, setProblem] = useState("");
   // Crew features name what their action touches (a computer click names the button) in `target`.
-  const target = review.provider === "local" || review.provider.startsWith("crew-") ? requestTarget(review.arguments) : null;
-  const detailsId = `approval-details-${review.id}`;
+  const target = review.tool === "subagent" ? swarmLine(review.arguments)
+    : review.provider === "local" || review.provider.startsWith("crew-") ? requestTarget(review.arguments) : null;
   async function choose(decision: ToolDecision) {
     if (deciding) return;
     setDeciding(true);
     setProblem("");
     focusComposer();
     try { await decide(decision); }
-    catch (error) { setProblem((error as Error).message); setDeciding(false); }
+    catch (error) { console.warn("approval decision failed", error); setProblem(t("chatui.approval.failed")); setDeciding(false); }
   }
-  return <section className="crew-card crew-approval" aria-label={t("chatui.approval.label")} aria-describedby={`${detailsId}-scope`}
-    onKeyDown={(event) => {
-      if (event.key !== "Escape" || event.defaultPrevented) return;
-      event.preventDefault();
-      event.stopPropagation();
-      void choose("deny");
-    }}>
-    <div className="crew-card-head">
-      <h2>{toolRequestAction(review)}</h2>
-      {position.count > 1 && <span className="crew-card-meta">{t("chatui.find.count", { current: position.index, total: position.count })}</span>}
-    </div>
-    <p id={`${detailsId}-scope`} className="crew-card-body">{t("chatui.approval.wants", { name: botName, action: approvalAction(review) })}</p>
-    {target && <pre className="crew-card-command">{review.tool === "bash" && <span aria-hidden>$ </span>}{target}</pre>}
-    {review.tool === "subagent" && <SwarmPreview args={review.arguments} />}
-    <div className="crew-card-actions">
-      <button type="button" className="crew-card-link" aria-expanded={expanded} aria-controls={detailsId} onClick={() => setExpanded(!expanded)}>
-        {t("chatui.handoff.details")} <ChevronDown aria-hidden size={13} className={expanded ? "rotate-180" : ""} />
-      </button>
-      <span className="flex-1" />
-      <button type="button" className="button" disabled={deciding} onClick={() => void choose("deny")}>{t("chatui.approval.decline")}</button>
-      <button type="button" className="button" disabled={deciding} onClick={() => void choose("allow-once")}>{t("chatui.approval.once")}</button>
-      <button type="button" className="button primary" disabled={deciding} onClick={() => void choose("allow-chat")}>{t("chatui.approval.chat")}</button>
-      {review.alwaysAllow && <button type="button" className="button" disabled={deciding} onClick={() => void choose("allow-always")}>{review.alwaysAllow === "bot" ? t("chatui.approval.alwaysBot") : t("chatui.approval.alwaysChat")}</button>}
-    </div>
-    <div id={detailsId} hidden={!expanded}>
-      {expanded && <>
-        <p className="crew-card-meta">{review.provider === "local" ? t("chatui.approval.thisComputer") : review.providerName ?? review.provider} · {review.account} · <code>{review.tool}</code></p>
-        {review.provider === "local" && review.tool === "bash" && <p className="crew-card-meta">{t("chatui.approval.permissions")}</p>}
-        <pre className="crew-card-args">{JSON.stringify(review.arguments, null, 2)}</pre>
+  return <div role="region" aria-label={t("chatui.approval.label")}>
+    <UiApprovalCard title={toolRequestAction(review)} summary={t("chatui.approval.wants", { name: botName, action: approvalAction(review) })}
+      {...target ? { target, targetIsCode: review.provider === "local" && review.tool !== "subagent" } : {}} position={position} deciding={deciding} {...problem ? { problem } : {}}
+      {...review.alwaysAllow ? { alwaysLabel: review.alwaysAllow === "bot" ? t("chatui.approval.alwaysBot") : t("chatui.approval.alwaysChat") } : {}}
+      details={<>
+        <p>{review.provider === "local" ? t("chatui.approval.thisComputer") : review.providerName ?? review.provider} · {review.account}</p>
+        {review.provider === "local" && review.tool === "bash" && <p>{t("chatui.approval.permissions")}</p>}
+        {review.tool === "subagent" && <SwarmPreview args={review.arguments} />}
+        <pre>{JSON.stringify(review.arguments, null, 2)}</pre>
       </>}
-    </div>
-    {problem && <p role="alert" className="text-xs text-danger">{problem}</p>}
-  </section>;
+      onDecide={(decision) => void choose(decision)} />
+  </div>;
 }
 
 /** The message box placeholder while an approval waits (a locale key; the composer translates it). */

@@ -5,6 +5,7 @@ import { turnView } from "../../../events.js";
 import { useModelName } from "../../../components/ModelPicker.js";
 import { turnEnding, type EndingInfo } from "./classify.js";
 import { useT } from "../../locales/use-locale.js";
+import { Button } from "../../../ui/index.js";
 
 export { announcement, turnEnding, type EndingInfo, type EndingKind } from "./classify.js";
 
@@ -30,13 +31,13 @@ function RetryAt({ at, retry }: { at: number; retry(): void }) {
   if (scheduled) {
     return <span className="crew-end-actions">
       <span className="crew-end-note" role="status">{t("chatui.end.tryingAt", { time: label })}</span>
-      <button type="button" className="crew-end-button" onClick={() => { if (timer.current) clearTimeout(timer.current); timer.current = null; setScheduled(false); }}>{t("common.cancel")}</button>
+      <Button size="sm" onClick={() => { if (timer.current) clearTimeout(timer.current); timer.current = null; setScheduled(false); }}>{t("common.cancel")}</Button>
     </span>;
   }
-  return <button type="button" className="crew-end-button" onClick={() => {
+  return <Button size="sm" onClick={() => {
     timer.current = setTimeout(() => { timer.current = null; setScheduled(false); retry(); }, Math.max(0, at - Date.now()));
     setScheduled(true);
-  }}>{t("chatui.end.tryAt", { time: label })}</button>;
+  }}>{t("chatui.end.tryAt", { time: label })}</Button>;
 }
 
 /**
@@ -66,9 +67,9 @@ export function TurnEnding({ turn, latest, laterMessages, speakerName, retry, sw
       <pre>{ending.details}</pre>
     </details>}
     {current && (showRetry || ending.fix) && <div className="crew-end-actions">
-      {showRetry && <button type="button" className="crew-end-button" onClick={retry}>{t("queue.retry")}</button>}
-      {ending.fix === "switch_model" && <button type="button" className="crew-end-button" aria-expanded={picking} onClick={() => setPicking(!picking)}>{t("chatui.rescue.switch")}</button>}
-      {ending.fix === "credits" && <button type="button" className="crew-end-button" onClick={openCredits}>{t("chatui.end.openCredits")}</button>}
+      {showRetry && <Button size="sm" onClick={retry}>{t("queue.retry")}</Button>}
+      {ending.fix === "switch_model" && <Button size="sm" aria-expanded={picking} onClick={() => setPicking(!picking)}>{t("chatui.rescue.switch")}</Button>}
+      {ending.fix === "credits" && <Button size="sm" onClick={openCredits}>{t("chatui.end.openCredits")}</Button>}
       {ending.fix === "retry_at" && ending.retryAt !== null && <RetryAt at={ending.retryAt} retry={retry} />}
     </div>}
     {current && picking && ending.fix === "switch_model" && <ModelChoices models={models} current={model} choose={(id) => { setPicking(false); switchModel(id); }} />}

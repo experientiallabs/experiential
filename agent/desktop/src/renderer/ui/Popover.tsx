@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { useEffect, useRef, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { floatingHost, useFloatingPosition, type Align, type Anchor, type Side } from "./position.js";
 
@@ -12,7 +12,7 @@ export function Popover({ anchor, children, close, side = "below", align = "star
   anchor: Anchor; children: ReactNode; close(): void; side?: Side; align?: Align; label?: string; width?: number; className?: string; dismissible?: boolean;
 }) {
   const box = useRef<HTMLDivElement>(null);
-  const [host] = useState(floatingHost);
+  const host = useRef(typeof document === "undefined" ? null : floatingHost(document.activeElement));
   const placement = useFloatingPosition(box, anchor, { side, align, gap: 6 });
   const closeRef = useRef(close);
   closeRef.current = close;
@@ -30,5 +30,5 @@ export function Popover({ anchor, children, close, side = "below", align = "star
   return createPortal(<div ref={box} role="dialog" aria-label={label} className={["ui-popover", className].filter(Boolean).join(" ")} data-side={placement?.side}
     style={{ ...(width ? { width } : {}), ...(placement ? { left: placement.left, top: placement.top, maxHeight: placement.maxHeight } : { left: 0, top: 0, visibility: "hidden" }) }}>
     {children}
-  </div>, host);
+  </div>, host.current ?? document.body);
 }

@@ -15,10 +15,10 @@ export function codeFileName(language: string): string {
   return `snippet.${EXTENSIONS[language.toLowerCase()] ?? "txt"}`;
 }
 
-/** The caption under a code block: "{language} · {lines} lines". */
-export function codeCaption(language: string, code: string): string {
+/** The caption under a code block: "{lines} lines" (the language is in the card head already). */
+export function codeCaption(code: string): string {
   const lines = code.replace(/\n$/, "").split("\n").length;
-  return t("chatui.code.caption", { language: language || t("chatui.code.text"), count: lines });
+  return t("chatui.code.caption", { count: lines });
 }
 
 function ActionButton({ label, flash, icon, onClick, pressed }: { label: string; flash?: string | null; icon: React.ReactNode; onClick(): void; pressed?: boolean }) {
@@ -50,7 +50,7 @@ export const CodeCard = memo(function CodeCard({ code, language, title }: { code
         : <code>{code}</code>}
     </pre>
     <figcaption className="md-caption">
-      {codeCaption(language, code)}{code.length > HIGHLIGHT_LIMIT ? t("chatui.code.plain") : ""}
+      {codeCaption(code)}{code.length > HIGHLIGHT_LIMIT ? t("chatui.code.plain") : ""}
     </figcaption>
   </figure>;
 });

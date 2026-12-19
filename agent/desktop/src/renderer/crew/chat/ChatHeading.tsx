@@ -9,7 +9,7 @@ import { useCrewView } from "../view.js";
 import { delegations } from "../crew-events.js";
 import { Inspector } from "./Inspector.js";
 import { openActivityPanel } from "./activity/panel-model.js";
-import { Menu, MOD, useMenu, type MenuEntry } from "./Menu.js";
+import { Menu, MOD, useMenu, type MenuEntry } from "../../ui/index.js";
 import { promptOf, replyText } from "./message-model.js";
 import { requestChat } from "./commands-bus.js";
 import { chatApi, problemText, useConversation } from "./useConversation.js";

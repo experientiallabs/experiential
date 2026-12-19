@@ -1,9 +1,10 @@
 import { clsx } from "clsx";
+import type { Starter } from "../../home.js";
 
-/** Suggested prompts for a new conversation. */
+/** Suggested starts for a new conversation: a request for the message box, or a recent conversation to pick up. */
 export function ChatStarters({ starters, onPick, columns = 2, testId = "chat-starters" }: {
-  starters: readonly string[];
-  onPick: (starter: string) => void;
+  starters: readonly Starter[];
+  onPick: (starter: Starter) => void;
   /** One column in a narrow panel, two on a page. */
   columns?: 1 | 2;
   testId?: string;
@@ -13,11 +14,11 @@ export function ChatStarters({ starters, onPick, columns = 2, testId = "chat-sta
       {starters.map((starter) => (
         <button
           className="rounded-[10px] border border-line px-3.5 py-3 text-left text-[13.5px] leading-5 text-ink-soft transition-colors hover:bg-hover hover:text-ink"
-          key={starter}
+          key={starter.label}
           onClick={() => onPick(starter)}
           type="button"
         >
-          {starter}
+          {starter.label}
         </button>
       ))}
     </div>

@@ -39,7 +39,7 @@ export function FinderSidebar({ folders, location, go, drop, unlink, link, depar
             onDragStart={(event) => { if (folder.botId) { event.dataTransfer.setData(BOT_DRAG, folder.botId); event.dataTransfer.effectAllowed = "move"; } }}
             onDragOver={(event) => { if (!folder.readOnly && (hasSkills(event.dataTransfer) || hasFiles(event.dataTransfer))) { event.preventDefault(); setOver(folder.location); } }}
             onDragLeave={() => setOver(null)} onDrop={(event) => { setOver(null); drop(event, folder.location); }}>
-            <span className="truncate">{folder.label}</span><span className="skill-finder-place-count">{folder.count}</span>
+            <span className="truncate">{folder.label}</span>{folder.count > 0 && <span className="skill-finder-place-count">{folder.count}</span>}
           </button>
           {folder.linked && <button type="button" className="icon-button skill-finder-unlink" aria-label={t("knowledge.skills.sidebar.unlink", { name: folder.label })} onClick={() => unlink(folder.location)}><X size={12} /></button>}
         </div>)}

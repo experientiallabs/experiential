@@ -6,6 +6,8 @@ import { dayLabel, memoryApi, problemOf, useMemoryChanged, when, type MemoryOwne
 import { WaitingProposals } from "./Proposals.js";
 import { MemoryJournal } from "./MemoryJournal.js";
 import { t as translate, useT } from "../../locales/use-locale.js";
+import { Button } from "../../../ui/index.js";
+import { NoteText } from "./NoteText.js";
 
 const KIND = { person: "knowledge.memory.kind.person", place: "knowledge.memory.kind.place", decision: "knowledge.memory.kind.decision", term: "knowledge.memory.kind.term" } as const;
 const teamFiles = () => ({ "MEMORY.md": translate("knowledge.memory.teamFile"), "archive.md": translate("knowledge.memory.teamArchive") });
@@ -21,7 +23,7 @@ function TeamNote({ entry, owner, versions, act }: { entry: MemoryEntry; owner: 
   }
   return <li className="memory-note" data-pinned={entry.pinned ? "" : undefined}>
     <div className="min-w-0 flex-1">
-      {editing === null ? <p className="memory-note-text">{entry.text}</p>
+      {editing === null ? <NoteText text={entry.text} />
         : <input className="memory-input w-full" autoFocus value={editing} aria-label={t("knowledge.memory.editNote")} maxLength={1000} onChange={(event) => setEditing(event.target.value)}
           onBlur={() => void save()} onKeyDown={(event) => {
             if (event.key === "Enter") { event.preventDefault(); void save(); }
@@ -38,6 +40,7 @@ function TeamNote({ entry, owner, versions, act }: { entry: MemoryEntry; owner: 
       <button type="button" className="memory-icon" aria-label={t("knowledge.memory.forgetEntry", { text: entry.text })} title={t("knowledge.memory.forget")} onClick={() => void act(() => memoryApi.forget(owner, "MEMORY.md", entry.line))}><X size={13} /></button>
     </div>
     {history && <div className="memory-versions" aria-label={t("knowledge.memory.versions")}>
+        <p className="memory-versions-label">{t("knowledge.memory.previous")}</p>
         {versions.map((version) => <div key={version.at} className="memory-version">
           <div className="min-w-0 flex-1"><p className="memory-note-text">{version.text}</p><p className="memory-meta">{when(version.at)}</p></div>
           <button type="button" className="memory-link" onClick={() => void act(() => memoryApi.restoreVersion(owner.id, entry.line, version.text)).then(() => setHistory(false))}>{t("knowledge.memory.restore")}</button>
@@ -70,7 +73,7 @@ export function TeamMemoryTab({ channel }: { channel: CrewChannel }) {
       <h3>{t("knowledge.memory.team")}</h3>
       <form onSubmit={add} className="memory-add">
         <input className="memory-input" value={note} onChange={(event) => setNote(event.target.value)} placeholder={t("knowledge.memory.teamPlaceholder")} aria-label={t("knowledge.memory.newTeamNote")} maxLength={1000} />
-        <button type="submit" className="button memory-small" disabled={!note.trim()}>{t("knowledge.add")}</button>
+        <Button type="submit" size="sm" disabled={!note.trim()}>{t("knowledge.add")}</Button>
       </form>
       {problem && <p role="alert" className="memory-problem">{problem}</p>}
       {data.entries.length ? <ul className="memory-notes" aria-label={t("knowledge.memory.teamNotes")}>

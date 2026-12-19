@@ -1,7 +1,6 @@
-import { useEffect, useRef, useSyncExternalStore, type ReactNode } from "react";
-import { X } from "lucide-react";
+import { useSyncExternalStore, type ReactNode } from "react";
 import type { CrewChat } from "../../../../shared.js";
-import { useT } from "../../locales/use-locale.js";
+import { Dialog } from "../../../ui/index.js";
 
 /**
  * The dialogs the chat's knowledge entries open (new work from a message, a scheduled room
@@ -19,15 +18,8 @@ export function useKnowledgeDialog(): KnowledgeDialog | null {
 }
 
 /** A modal form with the app's dialog frame: heading, close, fields and a footer. */
-export function FormDialog({ label, close, submit, footer, children }: { label: string; close(): void; submit(): void; footer: ReactNode; children: ReactNode }) {
-  const t = useT();
-  const dialog = useRef<HTMLDialogElement>(null);
-  useEffect(() => { dialog.current?.showModal(); }, []);
-  return <dialog ref={dialog} className="crew-dialog" aria-label={label} onClose={close}>
-    <form onSubmit={(event) => { event.preventDefault(); submit(); }}>
-      <header><h2>{label}</h2><button type="button" className="icon-button ms-auto" aria-label={t("knowledge.close")} onClick={() => dialog.current?.close()}><X size={16} /></button></header>
-      <div className="crew-fields">{children}</div>
-      <footer className="justify-end">{footer}</footer>
-    </form>
-  </dialog>;
+export function FormDialog({ label, close, submit, footer, children, dirty }: { label: string; close(): void; submit(): void; footer: ReactNode; children: ReactNode; dirty?: boolean }) {
+  return <Dialog className="knowledge-form" title={label} onClose={close} onSubmit={() => submit()} footer={footer} dirty={dirty}>
+    <div className="crew-fields">{children}</div>
+  </Dialog>;
 }

@@ -325,7 +325,9 @@ function CrewWindow() {
     : bot?.paused ? t("shellui.app.pausedLine", { name: bot.name })
     : waitingHere && !running ? t("shellui.app.waiting", { count: waitingHere })
     : queued || (startingHere && !running && state.active.length >= state.limit) ? t("crew.app.queued", { count: state.active.length })
-    : startingHere ? t("crew.app.starting") : running ? t("crew.app.isWorking", { name: speakerOf(state.active.find((run) => run.conversationId === conversationId)?.runId ?? "")?.name ?? t("crew.app.theBot") }) : "";
+    : startingHere ? t("crew.app.starting") : running
+    // The presence line under the transcript says what the bot is doing; the composer only announces it.
+    ? <span className="sr-only">{t("crew.app.isWorking", { name: speakerOf(state.active.find((run) => run.conversationId === conversationId)?.runId ?? "")?.name ?? t("crew.app.theBot") })}</span> : "";
   return <ModelNames.Provider value={modelNamer(state.models)}>
     <CrewViewContext.Provider value={view}><CrewShellContext.Provider value={shell}><CrewPlaceProvider>
       <div className="crew-window">

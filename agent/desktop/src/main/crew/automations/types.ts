@@ -3,24 +3,13 @@
  * Pure types shared by the host module (main) and the Automations page (renderer).
  */
 import type { CrewChat } from "../../../crew-types.js";
+import type { Schedule } from "../../../../../src/schedule/schedule.js";
 
 /** The feature id: IPC channels `desktop:crew-automations:<handler>`, data in `<app data>/crew/automations/`. */
 export const AUTOMATIONS_FEATURE = "automations";
 
-/** When a schedule fires. Times are wall-clock "HH:MM" in the automation's time zone. */
-export type Schedule =
-  | { kind: "once"; at: number }
-  | { kind: "interval"; everyMinutes: number; startAt: number }
-  | { kind: "daily"; time: string }
-  | { kind: "weekdays"; time: string }
-  /** `days`: 0 = Sunday ... 6 = Saturday. */
-  | { kind: "weekly"; time: string; days: number[] }
-  /** Day of the month, 1..31; a shorter month fires on its last day. */
-  | { kind: "monthly"; time: string; day: number }
-  | { kind: "yearly"; time: string; month: number; day: number }
-  /** Five fields: minute hour day-of-month month day-of-week. */
-  | { kind: "cron"; expression: string };
-export type ScheduleKind = Schedule["kind"];
+/** When a schedule fires: agent/src/schedule/schedule.ts, shared with the exp-code crons. */
+export type { Schedule, ScheduleKind } from "../../../../../src/schedule/schedule.js";
 
 /** Only a body that passes this test starts a run: the value at a dotted path equals the given text. */
 export interface PayloadFilter { path: string; equals: string }

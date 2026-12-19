@@ -145,11 +145,12 @@ export class SessionLocks {
     return holderAlive(holder, this.startTime) ? holder : undefined;
   }
 
-  /** Release every session this process holds except `keep`. */
-  releaseAllBut(keep: string | undefined): void {
-    const kept = keep === undefined ? undefined : resolve(keep);
+  /** Release every session this process holds except `keep` (one file, or several: the sessions open in tabs). */
+  releaseAllBut(keep: string | undefined | Iterable<string | undefined>): void {
+    const list = keep === undefined || typeof keep === "string" ? [keep] : [...keep];
+    const kept = new Set(list.filter((file): file is string => file !== undefined).map((file) => resolve(file)));
     for (const [file, path] of this.held) {
-      if (file === kept) continue;
+      if (kept.has(file)) continue;
       this.held.delete(file);
       try {
         const holder = this.read(path);
@@ -158,6 +159,13 @@ export class SessionLocks {
         // Already gone.
       }
     }
+  }
+
+  /** Release one session this process holds (a closed tab's). */
+  release(sessionFile: string): void {
+    const file = resolve(sessionFile);
+    const others = [...this.held.keys()].filter((held) => held !== file);
+    if (others.length < this.held.size) this.releaseAllBut(others);
   }
 
   private read(path: string): SessionLockHolder | undefined {
@@ -170,6 +178,15 @@ export class SessionLocks {
       return undefined;
     }
   }
+}
+
+/** Where the terminal UI's tabs publish the session files they hold open (tabs/controller.ts). */
+export const OPEN_TAB_SESSIONS = Symbol.for("exp-code.open-tab-sessions");
+
+/** The session files open in this process's tabs, besides the current one. */
+export function openTabSessionFiles(): string[] {
+  const source = (process as unknown as Record<symbol, (() => string[]) | undefined>)[OPEN_TAB_SESSIONS];
+  return source?.() ?? [];
 }
 
 /** Why a session cannot be opened here, in one sentence naming the other process. */
@@ -228,7 +245,8 @@ export function createSessionLockExtension(locks: SessionLocks): ExtensionFactor
       // The startup claim happened before the session started (pi-patches.ts); a claim that fails
       // here is a session switched to without session_before_switch, which keeps running unlocked.
       locks.claim(file);
-      locks.releaseAllBut(file);
+      // Sessions open in other tabs of this process stay claimed (tabs/controller.ts).
+      locks.releaseAllBut([file, ...openTabSessionFiles()]);
     });
   };
 }

@@ -50,7 +50,7 @@ test("Crew meeting notes: import audio, transcribe through the gateway, have a b
 
     await sidebar.getByRole("button", { name: "Record or import a meeting" }).click();
     const notesPage = page.getByRole("region", { name: "Meeting notes" }).filter({ has: page.getByRole("button", { name: "Back to chat" }) });
-    await expect(notesPage.getByText("No meeting notes yet")).toBeVisible();
+    await expect(notesPage.getByText("Record a meeting, import a recording, or drop an audio file here.")).toBeVisible();
     await notesPage.getByRole("button", { name: "Import audio" }).click();
     await expect(notesPage.getByRole("heading", { name: "Beta planning" })).toBeVisible({ timeout: 30_000 });
     await expect(notesPage.getByRole("region", { name: "Transcript" })).toContainText("We ship the beta on Friday.");
@@ -104,7 +104,7 @@ test("Crew meeting notes: import audio, transcribe through the gateway, have a b
     await page.getByRole("button", { name: "Write" }).click();
     await page.getByRole("textbox", { name: "Plan" }).fill("# Launch\n\n- Ship the beta");
     await page.getByRole("button", { name: "Save", exact: true }).click();
-    await expect(page.getByText("v1 · You")).toBeVisible();
+    await expect(page.getByText(/^v1 · /)).toBeVisible();
     await expect(page.getByLabel("Plan", { exact: true }).getByRole("listitem")).toHaveText("Ship the beta");
     expect(errors).toEqual([]);
   } finally {

@@ -4,6 +4,7 @@ import type { Turn } from "../../../../shared.js";
 import { StepRow } from "./parts.js";
 import { ACTIVITY_FILTERS, activityGroups, filterCounts, type ActivityFilter } from "./panel-model.js";
 import { useT } from "../../locales/use-locale.js";
+import { IconButton, Segmented } from "../../../ui/index.js";
 
 const clock = new Intl.DateTimeFormat(undefined, { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" });
 
@@ -22,12 +23,13 @@ export function ActivityPanel({ conversationId, turns, close }: { conversationId
         <span className="block truncate text-[13px] font-semibold">{t("chatui.heading.activity")}</span>
         <span className="block truncate text-[12px] text-muted">{t("chatui.activity.steps", { count: counts.all })}</span>
       </span>
-      <button type="button" className="crew-icon" aria-label={t("chatui.activity.close")} onClick={close}><X size={15} /></button>
+      <IconButton label={t("chatui.activity.close")} icon={<X size={15} />} onClick={close} />
     </header>
-    <div className="crew-activity-filters" role="toolbar" aria-label={t("chatui.activity.show")}>
-      {ACTIVITY_FILTERS.map((entry) => <button key={entry.id} type="button" aria-pressed={filter === entry.id} onClick={() => setFilter(entry.id)}>
-        {t(entry.label)}{entry.id !== "all" && counts[entry.id] > 0 && <span className="crew-activity-count">{counts[entry.id]}</span>}
-      </button>)}
+    {/* Only filters with something in them, so the row fits the panel on one line. */}
+    <div className="crew-activity-filters">
+      <Segmented<ActivityFilter> label={t("chatui.activity.show")} value={filter} onChange={setFilter}
+        options={ACTIVITY_FILTERS.filter((entry) => entry.id === "all" || entry.id === filter || counts[entry.id] > 0)
+          .map((entry) => ({ value: entry.id, label: entry.id === "all" ? t(entry.label) : `${t(entry.label)} ${counts[entry.id]}` }))} />
     </div>
     <div className="crew-activity-list">
       {groups.length === 0
