@@ -2,9 +2,10 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { Download, Search, Trash2 } from "lucide-react";
 import type { ShareApi, TemplateCard } from "../../../../main/crew-features/share.js";
 import { BotAvatar } from "../../Avatar.js";
-import { Button, buttonClass, EmptyState, IconButton } from "../../../ui/index.js";
+import { Button, EmptyState, IconButton } from "../../../ui/index.js";
 import { crewFeature, useCrewFeatureEvent } from "../../view.js";
-import { messageOf, Problem, ShareDialog } from "./ShareDialog.js";
+import { messageOf, Problem } from "./ShareDialog.js";
+import { PageShell } from "../../workspace/PageShell.js";
 import { openShare } from "./store.js";
 import { useT } from "../../locales/use-locale.js";
 
@@ -15,7 +16,7 @@ function Card({ card, open, remove }: { card: TemplateCard; open: () => void; re
   const counts = card.kind === "team" ? `${t("sharing.count.bot", { count: card.bots.length })} · ${t("sharing.count.channel", { count: card.channels.length })}` : card.bots[0]?.role ?? t("sharing.kind.bot");
   return <div className="share-card-wrap">
     <button type="button" className="share-card" onClick={open} aria-label={`${card.name}: ${card.description || counts}`}>
-      <span className="share-card-head"><strong>{card.name}</strong><span className={buttonClass("secondary", "sm")} aria-hidden="true">{t("sharing.gallery.use")}</span></span>
+      <span className="share-card-head"><strong>{card.name}</strong><span className="share-card-use" aria-hidden="true">{t("sharing.gallery.use")}</span></span>
       {card.description && <p>{card.description}</p>}
       <span className="share-card-foot">
         <span className="share-faces">{card.bots.slice(0, 5).map((bot) => <BotAvatar key={bot.name} bot={bot} size={20} />)}</span>
@@ -26,8 +27,8 @@ function Card({ card, open, remove }: { card: TemplateCard; open: () => void; re
   </div>;
 }
 
-/** Bundled teams and bots, and the ones the user saved; choosing one opens its review. */
-export function TemplateGallery({ close }: { close: () => void }) {
+/** Templates, a Workspace page: bundled teams and bots, and the ones the user saved; choosing a card opens its review. */
+export function TemplateGallery({ close, covered = false }: { close: () => void; covered?: boolean }) {
   const t = useT();
   const [cards, setCards] = useState<TemplateCard[] | null>(null);
   const [problem, setProblem] = useState("");
@@ -54,20 +55,18 @@ export function TemplateGallery({ close }: { close: () => void }) {
     { title: t("sharing.gallery.teams"), cards: shown.filter((card) => card.source === "builtin" && card.kind === "team") },
     { title: t("sharing.bots"), cards: shown.filter((card) => card.source === "builtin" && card.kind !== "team") },
   ];
-  return <ShareDialog title={t("sharing.templates")} wide close={close}>
-    <div className="share-gallery-bar">
-      <label className="share-search"><Search size={14} aria-hidden="true" />
-        <input type="search" aria-label={t("sharing.gallery.search")} placeholder={t("sharing.gallery.search")} value={query} autoFocus onChange={(event) => setQuery(event.target.value)} />
-      </label>
-      <Button icon={<Download size={14} />} onClick={() => openShare({ kind: "import" })}>{t("sharing.importAction")}</Button>
-    </div>
-    {cards === null && !problem && <p className="text-xs text-muted">{t("sharing.loading")}</p>}
-    {groups.filter((group) => group.cards.length).map((group) => <section key={group.title} aria-label={group.title} className="flex flex-col gap-2">
-      <h3>{group.title}</h3>
+  const tools = <label className="crew-page-search"><Search size={14} aria-hidden="true" className="shrink-0" />
+    <input type="search" aria-label={t("sharing.gallery.search")} placeholder={t("sharing.gallery.search")} value={query} onChange={(event) => setQuery(event.target.value)} />
+  </label>;
+  const actions = <Button size="sm" icon={<Download size={14} />} onClick={() => openShare({ kind: "import" })}>{t("sharing.importAction")}</Button>;
+  return <PageShell title={t("sharing.templates")} tools={tools} actions={actions} close={close} layered={covered}>
+    {cards === null && !problem && <EmptyState layout="page">{t("sharing.loading")}</EmptyState>}
+    {groups.filter((group) => group.cards.length).map((group) => <section key={group.title} aria-label={group.title} className="share-gallery-group">
+      <h2 className="crew-page-section">{group.title}</h2>
       <div className="share-gallery">{group.cards.map((card) => <Card key={`${card.source}-${card.id}`} card={card} open={() => void open(card)}
         remove={card.source === "saved" ? () => void remove(card) : undefined} />)}</div>
     </section>)}
     {cards !== null && !shown.length && <EmptyState>{t("sharing.gallery.noMatch", { query: query.trim() })}</EmptyState>}
     <Problem text={problem} />
-  </ShareDialog>;
+  </PageShell>;
 }

@@ -1,10 +1,11 @@
 import { useEffect, useState } from "react";
-import { ChevronRight } from "lucide-react";
+import { ChevronRight, Puzzle } from "lucide-react";
 import type { InstalledPlugin, PluginReview, PluginsApi, PluginTarget } from "../../../../main/crew-features/plugins.js";
 import type { CrewView } from "../../slots/types.js";
 import { crewFeature, useCrewFeatureEvent } from "../../view.js";
 import { messageOf, Problem, ShareDialog } from "../share/ShareDialog.js";
-import { openPlugins, type PluginsScreen } from "./store.js";
+import { closePluginDialog, openPlugins, usePluginsScreen } from "./store.js";
+import { PageShell } from "../../workspace/PageShell.js";
 import { Button, EmptyState, Select, Switch } from "../../../ui/index.js";
 import { t, useT } from "../../locales/use-locale.js";
 import { PluginUpgradeChanges } from "./PluginUpgrade.js";
@@ -27,12 +28,12 @@ export function usePlugins(view: CrewView): [InstalledPlugin[] | null, () => voi
 }
 
 /** Where a new plugin's skills go: every bot (the app's library) or one bot. */
-function TargetPicker({ view, target, change, disabled }: { view: CrewView; target: PluginTarget; change: (target: PluginTarget) => void; disabled?: boolean }) {
+function TargetPicker({ view, target, change, disabled, chip }: { view: CrewView; target: PluginTarget; change: (target: PluginTarget) => void; disabled?: boolean; chip?: boolean }) {
   const t = useT();
   const value = target.kind === "app" ? "app" : target.botId;
   return <div className="plugins-target">
     <span aria-hidden="true">{t("sharing.plugins.skillsGoTo")}</span>
-    <Select label={t("sharing.plugins.skillsGoTo")} value={value} disabled={disabled} className="plugins-select"
+    <Select label={t("sharing.plugins.skillsGoTo")} value={value} disabled={disabled} className="plugins-select" variant={chip ? "chip" : "field"}
       onChange={(next) => change(next === "app" ? { kind: "app" } : { kind: "bot", botId: next })}
       options={[{ value: "app", label: t("sharing.plugins.everyBot") }, ...view.roster.bots.map((bot) => ({ value: bot.id, label: bot.name }))]} />
   </div>;
@@ -46,17 +47,16 @@ export async function choosePlugin(target: PluginTarget, report: (message: strin
   } catch (error) { report(messageOf(error)); }
 }
 
-function PluginList({ view, close }: { view: CrewView; close: () => void }) {
+/** Plugins, a Workspace page: the added plugins; one opens its inspector, Add opens a folder and its review. */
+function PluginsPage({ view, covered }: { view: CrewView; covered: boolean }) {
   const t = useT();
   const [list] = usePlugins(view);
   const [target, setTarget] = useState<PluginTarget>({ kind: "app" });
   const [problem, setProblem] = useState("");
-  return <ShareDialog title={t("sharing.plugins.title")} close={close} footer={<>
-    <TargetPicker view={view} target={target} change={setTarget} />
-    <Button variant="primary" onClick={() => void choosePlugin(target, setProblem)}>{t("sharing.plugins.addAction")}</Button>
-  </>}>
-    <p className="share-lede">{t("sharing.plugins.lede")}</p>
-    {list && list.length === 0 && <EmptyState>{t("sharing.plugins.none")}</EmptyState>}
+  const add = <Button size="sm" variant="primary" onClick={() => void choosePlugin(target, setProblem)}>{t("sharing.plugins.addAction")}</Button>;
+  const actions = list?.length ? <><TargetPicker view={view} target={target} change={setTarget} chip />{add}</> : undefined;
+  return <PageShell title={t("sharing.plugins.title")} actions={actions} close={() => openPlugins(null)} layered={covered}>
+    {list && list.length === 0 && <EmptyState layout="page" icon={<Puzzle size={20} />} action={add}>{t("sharing.plugins.lede")}</EmptyState>}
     {list && list.length > 0 && <div className="share-list" aria-label={t("sharing.plugins.added")}>
       {list.map((plugin) => {
         const on = plugin.skills.filter((skill) => skill.on).length;
@@ -65,12 +65,12 @@ function PluginList({ view, close }: { view: CrewView; close: () => void }) {
             <strong>{plugin.name}{plugin.version && <span className="plugins-version"> {plugin.version}</span>}</strong>
             <span>{targetName(view, plugin.target)} · {plugin.enabled ? t("sharing.plugins.onOf", { on, count: plugin.skills.length }) : t("sharing.plugins.off")}</span>
           </span>
-          <ChevronRight size={15} className="text-muted" aria-hidden="true" />
+          <ChevronRight size={15} className="text-muted rtl:-scale-x-100" aria-hidden="true" />
         </button>;
       })}
     </div>}
     <Problem text={problem} />
-  </ShareDialog>;
+  </PageShell>;
 }
 
 /** The review before anything is added: what each part becomes, and what stays out. */
@@ -204,11 +204,13 @@ function PluginInspector({ view, id, close }: { view: CrewView; id: string; clos
   </ShareDialog>;
 }
 
-export function PluginsOverlay({ view, screen }: { view: CrewView; screen: PluginsScreen }) {
-  const close = () => openPlugins(null);
-  switch (screen.kind) {
-    case "list": return <PluginList key="list" view={view} close={close} />;
-    case "inspect": return <PluginInspector key={screen.id} view={view} id={screen.id} close={close} />;
-    case "review": return <PluginReviewDialog key={screen.token} view={view} token={screen.token} review={screen.review} target={screen.target} close={close} />;
-  }
+export function PluginsOverlay({ view }: { view: CrewView }) {
+  const { page, dialog } = usePluginsScreen();
+  // Back from a dialog returns to the page when it is open, else closes.
+  const close = page ? closePluginDialog : () => openPlugins(null);
+  return <>
+    {page && <PluginsPage view={view} covered={!!dialog} />}
+    {dialog?.kind === "inspect" && <PluginInspector key={dialog.id} view={view} id={dialog.id} close={close} />}
+    {dialog?.kind === "review" && <PluginReviewDialog key={dialog.token} view={view} token={dialog.token} review={dialog.review} target={dialog.target} close={close} />}
+  </>;
 }

@@ -53,8 +53,12 @@ function ShareOverlay({ view }: { view: CrewView }) {
   switch (screen?.kind) {
     case "export": return <ExportDialog key={JSON.stringify(screen.target)} target={screen.target} close={close} />;
     case "gallery": return <TemplateGallery key="gallery" close={close} />;
+    // A template's review opens over the Templates page, which stays behind it.
     case "import": return <ImportDialog key={screen.found ? "import-found" : "import"} found={screen.found} close={close} />;
-    case "review": return <ReviewDialog key={screen.token} token={screen.token} from={screen.from} view={view} close={close} />;
+    case "review": return <>
+      {screen.from === "gallery" && <TemplateGallery key="gallery" close={close} covered />}
+      <ReviewDialog key={screen.token} token={screen.token} from={screen.from} view={view} close={close} />
+    </>;
     case "apps": return <AppsDialog key="apps" view={view} focus={screen.connector} close={close} />;
     case "publish": return "token" in screen ? <PublishDialog key={screen.token} token={screen.token} close={close} /> : <PublishDialog key="publish" target={screen.target} close={close} />;
     default: return null;
