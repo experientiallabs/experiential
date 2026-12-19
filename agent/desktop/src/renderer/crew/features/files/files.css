@@ -142,7 +142,7 @@
 .files-find input:focus { outline: var(--focus-ring-width) solid var(--color-accent); outline-offset: -1px; }
 .files-find .files-meta { margin: 0 4px; white-space: nowrap; }
 .files-pdf-text mark { background: var(--color-accent-soft); color: var(--color-ink); }
-.files-pdf-text mark[data-current] { background: var(--color-accent); color: var(--color-on-accent); }
+.files-pdf-text mark[data-current] { background: var(--color-accent-fill); color: var(--color-on-accent); }
 .files-changes-title { margin: 4px 0 4px; font-size: 13px; font-weight: 600; }
 .files-diff td:nth-child(2) { width: 1%; padding-inline-end: 12px; text-align: end; color: var(--color-muted-2); user-select: none; font-variant-numeric: tabular-nums; }
 .files-diff td:first-child { color: var(--color-muted-2); padding-inline-end: 8px; font-variant-numeric: tabular-nums; }

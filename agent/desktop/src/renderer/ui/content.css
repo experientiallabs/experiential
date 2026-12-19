@@ -17,7 +17,7 @@
 .ui-approval-problem { padding-inline-start: 24px; color: var(--color-danger); font-size: var(--text-meta); }
 .ui-split { display: inline-flex; }
 .ui-split[data-split] > .button:first-child { border-start-end-radius: 0; border-end-end-radius: 0; }
-.ui-split-toggle { width: 24px; padding: 0; border-start-start-radius: 0; border-end-start-radius: 0; border-inline-start-color: color-mix(in srgb, var(--color-on-accent) 28%, var(--color-accent)); }
+.ui-split-toggle { width: 24px; padding: 0; border-start-start-radius: 0; border-end-start-radius: 0; border-inline-start-color: color-mix(in srgb, var(--color-on-accent) 28%, var(--color-accent-fill)); }
 
 .ui-model-name { display: inline-flex; align-items: baseline; gap: 6px; min-width: 0; max-width: 100%; }
 .ui-model-label { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

@@ -42,7 +42,7 @@
 .crew-inbox-item:is(:hover, :focus-within):has(.crew-inbox-actions) .crew-inbox-meta { padding-inline-end: 132px; }
 .crew-inbox-quick { height: 24px; padding: 0 8px; border-radius: 6px; font-size: 12px; color: var(--color-ink-soft); background: var(--color-hover); }
 .crew-inbox-quick:hover { background: var(--color-selected); color: var(--color-ink); }
-.crew-inbox-quick[data-primary] { background: var(--color-accent); color: var(--color-on-accent); }
+.crew-inbox-quick[data-primary] { background: var(--color-accent-fill); color: var(--color-on-accent); }
 .crew-inbox-quick[data-primary]:hover { filter: brightness(.94); }
 
 .crew-inbox-reading { display: flex; flex: 1; min-height: 0; flex-direction: column; }

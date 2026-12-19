@@ -23,7 +23,7 @@
 .crew-card-option:disabled { opacity: .5; }
 .crew-card-key-gap { display: block; width: 20px; height: 20px; }
 .crew-card-check { display: grid; place-items: center; flex: none; width: 16px; height: 16px; margin: 2px; border: 1px solid var(--color-line-strong); border-radius: var(--radius-control); background: var(--color-surface); color: var(--color-on-accent); }
-.crew-card-option[aria-checked="true"] .crew-card-check { border-color: var(--color-accent); background: var(--color-accent); }
+.crew-card-option[aria-checked="true"] .crew-card-check { border-color: var(--color-accent-fill); background: var(--color-accent-fill); }
 .crew-card-option .ui-kbd { display: grid; }
 .crew-card-other { display: flex; gap: 8px; }
 .crew-card-other input, .crew-card-note { flex: 1; min-width: 0; padding: 8px 12px; border: 1px solid var(--color-line-strong); border-radius: 6px; background: var(--color-surface); font-size: 13px; color: var(--color-ink); }

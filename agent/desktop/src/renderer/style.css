@@ -30,9 +30,12 @@
   --color-surface-subtle: light-dark(#f5f5f5, #232323);
   --color-hover: light-dark(#efefef, rgb(255 255 255 / .07));
   --color-on-ink: light-dark(#ffffff, #0a0a0a);
-  --color-accent: light-dark(#168a49, #b6f7c8);
-  --color-on-accent: light-dark(#ffffff, #0a0a0a);
-  --color-accent-soft: light-dark(#eafaf0, rgb(182 247 200 / .16));
+  /* Accent as text, rings and small marks: >= 4.5 on the canvas in both themes. */
+  --color-accent: light-dark(#148245, #4cc47a);
+  /* Accent as a filled control (primary, send, checked switch) under white text: >= 4.5 in both themes. */
+  --color-accent-fill: light-dark(#148245, #1d7f47);
+  --color-on-accent: #ffffff;
+  --color-accent-soft: light-dark(#eafaf0, rgb(76 196 122 / .14));
   --color-danger: light-dark(#dc3c3c, #f87171);
   --color-danger-soft: color-mix(in srgb, var(--color-danger) 10%, transparent);
   /* "Waiting for you" everywhere: approvals, held hand-offs, attention. Never accent, never danger. */
@@ -64,6 +67,9 @@
   --text-heading--line-height: 22px;
   --text-title: 20px;
   --text-title--line-height: 26px;
+  /* Chat reading size: message text, bubbles and the composer field only. Everything else uses the scale above. */
+  --text-chat: 15px;
+  --text-chat--line-height: 22px;
 }
 :root {
   color-scheme: light dark;
@@ -71,21 +77,21 @@
   --focus-ring-width: 2px;
   --focus-ring-offset: 2px;
   /* One avatar palette, shared by the crew avatars and ui/Avatar. */
-  --avatar-green: light-dark(#168a49, #b6f7c8);
-  --avatar-blue: light-dark(#2563c9, #a9c8ff);
-  --avatar-violet: light-dark(#6d4bc4, #cbb8ff);
-  --avatar-amber: light-dark(#a35d00, #ffd28a);
-  --avatar-rose: light-dark(#be3455, #ffb3c4);
-  --avatar-slate: light-dark(#4b5563, #cfd5dd);
-  --avatar-teal: light-dark(#0f7c78, #9fe8e1);
-  --avatar-coral: light-dark(#b8452a, #ffbfa8);
-  --avatar-cyan: light-dark(#0a7491, #a3e4f5);
-  --avatar-pink: light-dark(#b02f87, #ffb8e6);
-  --avatar-lime: light-dark(#4f7a00, #d2f28a);
-  --avatar-indigo: light-dark(#4a50c8, #bfc3ff);
-  --avatar-ink: light-dark(#ffffff, #0a0a0a);
+  --avatar-green: #148245;
+  --avatar-blue: #2563c9;
+  --avatar-violet: #6d4bc4;
+  --avatar-amber: #a35d00;
+  --avatar-rose: #be3455;
+  --avatar-slate: #4b5563;
+  --avatar-teal: #0f7c78;
+  --avatar-coral: #b8452a;
+  --avatar-cyan: #0a7491;
+  --avatar-pink: #b02f87;
+  --avatar-lime: #4f7a00;
+  --avatar-indigo: #4a50c8;
+  --avatar-ink: #ffffff;
   /* Native checkboxes, radios, ranges and progress bars take the brand color, never OS blue. */
-  accent-color: var(--color-accent);
+  accent-color: var(--color-accent-fill);
 }
 html, body, #root { height: 100%; margin: 0; }
 body { color: var(--color-ink); background: var(--color-background); font-family: var(--font-sans); -webkit-font-smoothing: antialiased; }
@@ -97,6 +103,8 @@ button:disabled { cursor: default; opacity: .45; }
 button:focus-visible, summary:focus-visible, select:focus-visible { outline: var(--focus-ring-width) solid var(--color-accent); outline-offset: 3px; }
 /* Fields take the same 2px accent ring, never the browser's own (zero specificity: a field that draws its ring on a wrapper wins). */
 :where(input, textarea, [contenteditable="true"]):focus-visible { outline: var(--focus-ring-width) solid var(--color-accent); outline-offset: 1px; }
+/* A composer's field draws its focus on the rounded wrapper (focus-within), never a square ring inside it. */
+.composer-field:focus-visible { outline: none; }
 summary { list-style: none; }
 summary::-webkit-details-marker { display: none; }
 .app-layout { display: flex; height: 100%; overflow: hidden; background: var(--color-surface); }
@@ -124,7 +132,7 @@ summary::-webkit-details-marker { display: none; }
 .button { display: inline-flex; flex: none; align-items: center; justify-content: center; gap: 6px; height: 32px; border: 1px solid var(--color-line-strong); border-radius: var(--radius-control); padding: 0 12px; background: var(--color-surface); color: var(--color-ink); font-size: 13px; font-weight: 500; line-height: 1; white-space: nowrap; }
 .button.sm { height: 28px; padding: 0 10px; gap: 4px; }
 .button:hover { background: var(--color-hover); }
-.button.primary { background: var(--color-accent); color: var(--color-on-accent); border-color: var(--color-accent); }
+.button.primary { background: var(--color-accent-fill); color: var(--color-on-accent); border-color: var(--color-accent-fill); }
 .button.primary:hover { filter: brightness(.94); }
 .button.ghost { border-color: transparent; background: transparent; }
 .button.ghost:hover { background: var(--color-hover); }
@@ -343,7 +351,7 @@ summary::-webkit-details-marker { display: none; }
 .tool-review-actions .button { height: 28px; padding: 0 10px; }
 .tool-allow-split { display: inline-flex; }
 .tool-allow-split > .button:first-child { border-start-start-radius: 6px; border-start-end-radius: 0; border-end-end-radius: 0; border-end-start-radius: 6px; }
-.tool-allow-split > .tool-allow-toggle { min-width: 26px; padding-inline: 5px; border-start-start-radius: 0; border-start-end-radius: 6px; border-end-end-radius: 6px; border-end-start-radius: 0; border-inline-start-color: color-mix(in srgb, var(--color-on-accent) 28%, var(--color-accent)); }
+.tool-allow-split > .tool-allow-toggle { min-width: 26px; padding-inline: 5px; border-start-start-radius: 0; border-start-end-radius: 6px; border-end-end-radius: 6px; border-end-start-radius: 0; border-inline-start-color: color-mix(in srgb, var(--color-on-accent) 28%, var(--color-accent-fill)); }
 .tool-allow-split:has(:popover-open) .tool-allow-toggle svg { transform: rotate(180deg); }
 .tool-allow-menu { position: fixed; inset: auto; position-area: top span-left; justify-self: end; position-try-fallbacks: flip-block; width: max-content; margin: 5px 0; padding: 3px; border: 1px solid var(--color-line-strong); border-radius: 6px; background: var(--color-surface); color: var(--color-ink); box-shadow: var(--shadow-popover); }
 .tool-allow-menu button { display: block; width: 100%; border-radius: 6px; padding: 5px 8px; font-size: 12px; text-align: start; }
@@ -358,7 +366,7 @@ summary::-webkit-details-marker { display: none; }
 /* The one switch (ui/Switch, 32x18); this class draws the same control for markup that has not moved to it yet. */
 .browser-access-switch { appearance: none; display: grid; flex: none; align-items: center; width: 32px; height: 18px; margin: 0; padding: 2px; border-radius: 9px; background: var(--color-line-focus); cursor: pointer; transition: background-color 120ms; }
 .browser-access-switch::after { content: ""; width: 14px; height: 14px; border-radius: 50%; background: var(--color-surface); box-shadow: 0 1px 2px rgb(0 0 0 / .2); }
-.browser-access-switch:checked { background: var(--color-accent); }
+.browser-access-switch:checked { background: var(--color-accent-fill); }
 .browser-access-switch:checked::after { justify-self: end; }
 .browser-access-switch:focus-visible { outline: var(--focus-ring-width) solid var(--color-accent); outline-offset: var(--focus-ring-offset); }
 .browser-access-switch:disabled { opacity: .5; cursor: default; }

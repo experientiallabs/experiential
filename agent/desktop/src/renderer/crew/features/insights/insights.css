@@ -25,7 +25,7 @@
 .insights-trace-bar { position: absolute; display: flex; align-items: center; height: 20px; min-width: 6px; padding: 0 6px; overflow: hidden; border-radius: 6px;
   background: color-mix(in srgb, var(--color-ink) 22%, var(--color-surface)); color: var(--color-ink); font-size: 12px; text-align: start; }
 .insights-trace-bar > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.insights-trace-bar[data-kind="model"], .insights-trace-bar[data-kind="teammate"] { background: var(--color-accent); color: var(--color-on-accent); }
+.insights-trace-bar[data-kind="model"], .insights-trace-bar[data-kind="teammate"] { background: var(--color-accent-fill); color: var(--color-on-accent); }
 .insights-trace-bar[data-kind="handoff"] { background: color-mix(in srgb, var(--color-accent) 28%, var(--color-surface)); }
 .insights-trace-bar[data-error] { background: color-mix(in srgb, var(--color-danger) 80%, var(--color-surface)); color: var(--color-on-accent); }
 /* The chosen step is tinted darker; the accent ring is for keyboard focus only. */

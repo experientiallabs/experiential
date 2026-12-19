@@ -16,7 +16,7 @@
 .crew-mode-chip button:hover { background: var(--color-hover); color: var(--color-ink); }
 .crew-feature-chip { max-width: 220px; min-width: 0; background: var(--color-hover); }
 /* The one send button of every composer (crew, rooms, classic, map): a 32px square IconButton with the accent fill. */
-.ui-icon-button.composer-send, .ui-icon-button.composer-send:hover:not(:disabled) { background: var(--color-accent); color: var(--color-on-accent); transition: opacity 120ms ease-out; }
+.ui-icon-button.composer-send, .ui-icon-button.composer-send:hover:not(:disabled) { background: var(--color-accent-fill); color: var(--color-on-accent); transition: opacity 120ms ease-out; }
 .ui-icon-button.composer-send:hover:not(:disabled) { opacity: .88; }
 .ui-icon-button.composer-send:disabled { opacity: .4; cursor: default; }
 .ui-icon-button.composer-stop, .ui-icon-button.composer-stop:hover:not(:disabled) { background: var(--color-ink); color: var(--color-on-ink); }
