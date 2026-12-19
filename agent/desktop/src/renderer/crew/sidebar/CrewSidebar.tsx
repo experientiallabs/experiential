@@ -25,7 +25,7 @@ import { chatsInPlace, folderOf, PlaceGroups, useCrewPlace } from "../places/ind
 import { ChiefBadge } from "../ChiefBadge.js";
 import { useT } from "../locales/use-locale.js";
 import { botGroups } from "../slots/workspace.js";
-import { closeWorkspace, openWorkspace, useWorkspaceOpen } from "../workspace/index.js";
+import { closeWorkspace, openWorkspace, useWorkspaceOpen, useWorkspacePageOpen } from "../workspace/index.js";
 
 const EXPANDED_KEY = "crew.sidebar.expanded";
 function loadExpanded(): Set<string> {
@@ -39,6 +39,8 @@ export function CrewSidebar(): JSX.Element {
   const modelName = useModelName();
   // A page (Board, Meeting notes, ...) open over the chat is the one current row; the chat's row steps back.
   const workspaceOpen = useWorkspaceOpen();
+  // A Workspace page (Board, Files, ...) keeps the Workspace row selected: the sidebar is its way back.
+  const workspacePage = useWorkspacePageOpen();
   const paged = workspaceOpen || mainViews.entries().some((entry) => entry.applies(view));
   const selected = paged ? null : view.selected;
   // A row (or Home) leaves the Workspace page even when it is the chat already open under it.
@@ -185,10 +187,10 @@ export function CrewSidebar(): JSX.Element {
       <NewMenu archived={archived.length} />
     </div>
     <div className="crew-sb-home">
-      <button type="button" className="crew-sb-home-row" aria-current={!view.selected && !paged && !shell.inboxOpen && !workspaceOpen ? "page" : undefined} onClick={() => go(null)}>
+      <button type="button" className="crew-sb-home-row" aria-current={!view.selected && !paged && !shell.inboxOpen && !workspaceOpen && !workspacePage ? "page" : undefined} onClick={() => go(null)}>
         <House size={15} aria-hidden="true" />{t("shellui.home.label")}</button>
       <InboxRow open={shell.inboxOpen} toggle={shell.toggleInbox} />
-      <button type="button" className="crew-sb-home-row" aria-current={workspaceOpen ? "page" : undefined} onClick={openWorkspace}>
+      <button type="button" className="crew-sb-home-row" aria-current={workspaceOpen || workspacePage ? "page" : undefined} onClick={openWorkspace}>
         <LayoutGrid size={15} aria-hidden="true" />{t("ui.workspace")}</button>
     </div>
     <div className="crew-sb-list">

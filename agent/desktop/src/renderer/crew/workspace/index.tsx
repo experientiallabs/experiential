@@ -13,7 +13,8 @@ import { openWorkspace, useWorkspaceOpen } from "./store.js";
 import { openProfileTab, profileTabs } from "../slots/profile-tabs.js";
 import { openWorkFor, WorkView } from "./WorkView.js";
 
-export { closeWorkspace, closeWorkView, openWorkspace, useWorkspaceOpen } from "./store.js";
+export { closeWorkspace, closeWorkView, openWorkspace, useWorkspaceOpen, useWorkspacePageOpen } from "./store.js";
+export { PageShell, useChatArea, type ChatArea } from "./PageShell.js";
 
 function WorkspaceOverlay({ view }: { view: CrewView }) {
   return useWorkspaceOpen() ? <WorkspacePage view={view} /> : null;

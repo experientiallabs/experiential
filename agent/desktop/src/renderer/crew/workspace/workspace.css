@@ -1,17 +1,42 @@
-/* The Workspace page: one list of the places that are not chats, over the chat area. */
-.crew-workspace { position: fixed; z-index: 30; display: flex; flex-direction: column; min-width: 0; background: var(--color-background); color: var(--color-ink); }
-.crew-workspace-head { display: flex; align-items: center; gap: 12px; min-height: 56px; padding: 10px 24px; border-bottom: 1px solid var(--color-line); }
-.crew-workspace-head h1 { font-size: var(--text-title); font-weight: 600; letter-spacing: -.02em; }
-.crew-workspace-list { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 300px), 1fr)); align-content: start; gap: 4px 16px; width: 100%; max-width: 760px; padding: 16px 24px; overflow-y: auto; }
-.crew-workspace-entry { display: flex; align-items: center; gap: 12px; width: 100%; min-height: 56px; padding: 8px 12px; border-radius: var(--radius-control); font-size: 14px; color: var(--color-ink); text-align: start; }
+/* The one Workspace page frame (PageShell): over the chat area, the sidebar stays. */
+.crew-page { position: fixed; z-index: 30; display: flex; flex-direction: column; min-width: 0; background: var(--color-background); color: var(--color-ink); animation: crew-page-in 140ms ease-out; }
+@keyframes crew-page-in { from { opacity: 0; } to { opacity: 1; } }
+@media (prefers-reduced-motion: reduce) { .crew-page { animation: none; } }
+.crew-page-head { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; min-height: 56px; padding-block: 12px; padding-inline: 16px 24px; border-bottom: 1px solid var(--color-line); }
+.crew-page-head h1 { flex: none; max-width: 40%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--text-heading); line-height: var(--text-heading--line-height); font-weight: 600; letter-spacing: -.01em; outline: none; }
+.crew-page-note { display: inline-flex; align-items: center; gap: 6px; min-width: 0; font-size: var(--text-body); color: var(--color-muted); }
+.crew-page-tools { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; min-width: 0; margin-inline-start: 8px; }
+.crew-page-actions { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 8px; margin-inline-start: auto; }
+.crew-page-tools .ui-select-chip { max-width: 180px; }
+.crew-page-notice { margin: 0; padding: 8px 24px; border-bottom: 1px solid var(--color-line); font-size: var(--text-meta); color: var(--color-ink-soft); }
+/* One search field for every page that filters by text. */
+.crew-page-search { display: flex; align-items: center; gap: 8px; width: min(240px, 28vw); min-width: 120px; height: 28px; padding: 0 8px; border: 1px solid var(--color-line-strong); border-radius: var(--radius-control); background: var(--color-surface); color: var(--color-muted); }
+.crew-page-search:focus-within { outline: var(--focus-ring-width) solid var(--color-accent); outline-offset: 1px; }
+.crew-page-search input { flex: 1; min-width: 0; background: transparent; outline: none; font-size: var(--text-body); color: var(--color-ink); }
+.crew-page-search input::-webkit-search-cancel-button { display: none; }
+.crew-page-body { display: flex; flex: 1; flex-direction: column; min-width: 0; min-height: 0; }
+.crew-page-body[data-scroll] { overflow-y: auto; scrollbar-gutter: stable; padding: 16px 24px 32px; }
+.crew-page[data-width="content"] .crew-page-body > * { width: 100%; max-width: 720px; margin-inline: auto; }
+/* A page's empty state sits in the top third, not centered in the void. */
+.crew-page-body .ui-empty[data-layout="page"] { flex: none; justify-content: flex-start; padding-block: 16vh 24px; }
+.crew-page-body h2.crew-page-section { padding: 16px 0 6px; font-size: var(--text-meta); font-weight: 600; color: var(--color-muted); }
+.crew-page-body h2.crew-page-section:first-child { padding-top: 0; }
+@media (max-width: 1000px) {
+  .crew-page-head { padding-inline: 12px 16px; }
+  .crew-page-body[data-scroll] { padding: 12px 16px 24px; }
+  .crew-page-notice { padding-inline: 16px; }
+}
+
+/* The Workspace index: one column of places, plain icons, the count right after the name. */
+.crew-workspace-list { display: flex; flex-direction: column; gap: 2px; }
+.crew-workspace-entry { display: flex; align-items: center; gap: 12px; width: 100%; min-height: 52px; padding: 8px 12px; border-radius: var(--radius-control); color: var(--color-ink); text-align: start; }
 .crew-workspace-entry:hover { background: var(--color-hover); }
 .crew-workspace-entry:focus-visible { outline: var(--focus-ring-width) solid var(--color-accent); outline-offset: var(--focus-ring-offset); }
-.crew-workspace-icon { display: grid; place-items: center; width: 32px; height: 32px; flex: none; border-radius: var(--radius-control); background: var(--color-surface-subtle); color: var(--color-muted); }
+.crew-workspace-icon { display: grid; place-items: center; width: 16px; flex: none; color: var(--color-muted); }
 .crew-workspace-copy { display: flex; flex: 1; flex-direction: column; min-width: 0; }
-.crew-workspace-copy strong { font-size: 14px; font-weight: 500; line-height: 20px; }
-.crew-workspace-copy span { overflow: hidden; color: var(--color-muted); font-size: var(--text-meta); line-height: 16px; text-overflow: ellipsis; white-space: nowrap; }
+.crew-workspace-name { display: flex; align-items: center; gap: 8px; min-width: 0; font-size: var(--text-ui); line-height: 20px; font-weight: 500; }
+.crew-workspace-copy > span:last-child { overflow: hidden; color: var(--color-muted); font-size: var(--text-meta); line-height: 16px; text-overflow: ellipsis; white-space: nowrap; }
+
 /* A work view for one bot or channel: the feature's page, read at a comfortable width. */
-.crew-work-for { display: inline-flex; align-items: center; gap: 6px; min-width: 0; font-size: 13px; color: var(--color-muted); }
-.crew-work-body { display: flex; flex: 1; flex-direction: column; gap: 16px; min-height: 0; overflow-y: auto; scrollbar-gutter: stable; padding: 20px 24px 32px; }
-.crew-work-body > * { width: 100%; max-width: 720px; margin-inline: auto; }
-.crew-work-body h3 { margin-bottom: 8px; font-size: 12px; font-weight: 600; color: var(--color-muted); }
+.crew-work-body h3 { margin-bottom: 8px; font-size: var(--text-meta); font-weight: 600; color: var(--color-muted); }
+.crew-work-body > * + * { margin-top: 16px; }

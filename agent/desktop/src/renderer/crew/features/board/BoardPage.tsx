@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState, type DragEvent, type KeyboardEvent, type MouseEvent } from "react";
-import { ChevronLeft, ChevronRight, MoreHorizontal, Plus } from "lucide-react";
+import { ChevronRight, MoreHorizontal, Plus } from "lucide-react";
 import type { CrewRoster } from "../../../../shared.js";
 import { BOARD_STATUSES, canMove, column, type BoardCard, type BoardStatus } from "../../../../main/crew-features/board-model.js";
 import { BotAvatar } from "../../Avatar.js";
@@ -7,13 +7,13 @@ import type { CrewView } from "../../slots/types.js";
 import { arrowStep, Button, EmptyState, IconButton, Menu, rectOf, Select, type Anchor, type MenuEntry } from "../../../ui/index.js";
 import { CardDialog, NewCardDialog } from "./CardDialog.js";
 import { CatchUpDialog } from "./CatchUpDialog.js";
-import { PageFrame } from "./PageFrame.js";
+import { PageShell, useChatArea } from "../../workspace/PageShell.js";
 import { DispatchPauseNote } from "./DispatchPause.js";
 import { useT } from "../../locales/use-locale.js";
-import { boardApi, problemText, shortDate, statusLabel, useBoardCards, useBoardPage } from "./state.js";
+import { boardApi, closeBoard, problemText, shortDate, statusLabel, useBoardCards, useBoardPage } from "./state.js";
 
 const DRAG_TYPE = "application/x-crew-board-card";
-/** Below this page width, Done and Later fold into narrow strips unless opened. */
+/** Below this page width, Done and Later fold into a toolbar button each unless opened. */
 const FOLD_BELOW = 1400;
 /** Below this page width, the columns stack. */
 const STACK_BELOW = 720;
@@ -164,74 +164,76 @@ export function BoardPage({ view }: { view: CrewView }) {
     if (card && target?.status === status) void move(card, status, target.index);
   }
 
-  const actions = <>
+  const area = useChatArea();
+  const width = area?.width ?? 1200;
+  const stacked = width < STACK_BELOW;
+  const folded = (status: BoardStatus) => FOLDABLE.includes(status) && !stacked && (folds[status] ?? width < FOLD_BELOW);
+  const dropHandlersFor = (status: BoardStatus, list: BoardCard[]) => ({
+    onDragOver: (event: DragEvent<HTMLElement>) => onDragOver(event, status, list), onDrop: (event: DragEvent<HTMLElement>) => onDrop(event, status),
+    onDragLeave: (event: DragEvent<HTMLElement>) => { if (!event.currentTarget.contains(event.relatedTarget as Node)) setDrop(null); },
+  });
+  const tools = <>
     <Select variant="chip" label={t("teams.board.filterBot")} value={ownerFilter} onChange={setOwnerFilter}
       options={[{ value: "", label: t("teams.board.allBots") }, ...roster.bots.map((bot) => ({ value: bot.id, label: bot.name })), { value: "none", label: t("teams.board.noOwner") }]} />
     <Select variant="chip" label={t("teams.board.filterChannel")} value={channelFilter} onChange={setChannelFilter}
       options={[{ value: "", label: t("teams.board.allChannels") }, ...roster.channels.map((channel) => ({ value: channel.id, label: `#${channel.name}` }))]} />
+  </>;
+  // A folded column is a text button in the toolbar ("Done 3 >"): it opens the column and still takes a dropped card.
+  const foldedButtons = columns.filter(({ status }) => folded(status)).map(({ status, cards: list }) =>
+    <button key={status} type="button" className="board-folded" aria-label={t("teams.board.showColumn", { status: statusLabel(status), count: list.length })}
+      data-blocked={dragging && !canMove(dragging.status, status) ? "" : undefined} data-drop={drop?.status === status ? "" : undefined}
+      onClick={() => toggleFold(status, true)} {...dropHandlersFor(status, [])}>
+      <span>{statusLabel(status)}</span><span className="board-count">{list.length}</span><ChevronRight size={14} aria-hidden="true" className="rtl:-scale-x-100" />
+    </button>);
+  const actions = <>
+    {foldedButtons}
     <Button size="sm" onClick={() => setCatchingUp(true)}>{t("teams.board.catchUp")}</Button>
     <Button size="sm" variant="primary" icon={<Plus size={14} />} onClick={() => setAdding("todo")}>{t("teams.board.newCard")}</Button>
   </>;
-  return <PageFrame label={t("teams.board.title")} actions={actions} layered={!!(menu || current || adding || catchingUp)}>{(area) => {
-    const stacked = area.width < STACK_BELOW;
-    const folded = (status: BoardStatus) => FOLDABLE.includes(status) && !stacked && (folds[status] ?? area.width < FOLD_BELOW);
-    return <>
-      <p className="sr-only" aria-live="polite">{announcement}</p>
-      <DispatchPauseNote />
-      <div ref={columnsRef} className="board-columns" data-layout={stacked ? "stacked" : "columns"}>
-        {columns.map(({ status, cards: list }, columnIndex) => {
-          const blocked = !!dragging && !canMove(dragging.status, status);
-          const isFolded = folded(status);
-          const dropHandlers = {
-            onDragOver: (event: DragEvent<HTMLElement>) => onDragOver(event, status, isFolded ? [] : list), onDrop: (event: DragEvent<HTMLElement>) => onDrop(event, status),
-            onDragLeave: (event: DragEvent<HTMLElement>) => { if (!event.currentTarget.contains(event.relatedTarget as Node)) setDrop(null); },
-          };
-          if (isFolded) {
-            return <section key={status} className="board-column" data-folded="" aria-label={statusLabel(status)} data-status={status}
-              data-blocked={blocked ? "" : undefined} data-drop={drop?.status === status ? "" : undefined} {...dropHandlers}>
-              <button type="button" className="board-fold" aria-expanded="false" aria-label={t("teams.board.showColumn", { status: statusLabel(status), count: list.length })}
-                title={`${statusLabel(status)} ${list.length}`} onClick={() => toggleFold(status, true)}>
-                <ChevronLeft size={14} aria-hidden="true" /><span className="board-count">{list.length}</span>
-              </button>
-            </section>;
-          }
-          return <section key={status} className="board-column" aria-label={statusLabel(status)} data-status={status} data-blocked={blocked ? "" : undefined} {...dropHandlers}>
-            <h2><span>{statusLabel(status)}</span><span className="board-count">{list.length}</span>
-              <span className="ms-auto flex items-center">
-                {FOLDABLE.includes(status) && !stacked && <IconButton size={24} label={t("teams.board.fold", { status: statusLabel(status) })} icon={<ChevronRight size={14} />} onClick={() => toggleFold(status, false)} />}
-                <IconButton size={24} label={t("teams.board.newCardIn", { status: statusLabel(status) })} icon={<Plus size={14} />} onClick={() => setAdding(status)} />
-              </span>
-            </h2>
-            <ol className="board-cards">
-              {list.map((card, row) => <li key={card.id}>
-                {drop?.status === status && card.id !== dragging?.id && drop.index === list.filter((entry) => entry.id !== dragging?.id).indexOf(card) && <span className="board-drop" aria-hidden="true" />}
-                <div className="board-card" role="button" tabIndex={0} data-card={card.id} draggable data-dragging={dragging?.id === card.id ? "" : undefined}
-                  aria-label={card.title} aria-describedby="board-hint"
-                  onClick={() => setOpenCard(card.id)} onContextMenu={(event) => openMenu(event, card)} onKeyDown={(event) => onCardKey(event, card, columnIndex, row)}
-                  onDragStart={(event) => {
-                    event.dataTransfer.setData(DRAG_TYPE, card.id); event.dataTransfer.effectAllowed = "move";
-                    // Changing the dragged element inside dragstart cancels the drag in Chromium: mark it a tick later.
-                    dragged.current = card; setTimeout(() => { if (dragged.current === card) setDragging(card); }, 0);
-                  }}
-                  onDragEnd={() => { dragged.current = null; setDragging(null); setDrop(null); }}>
-                  <span className="board-card-title">{card.title}</span>
-                  {card.detail && <span className="board-card-detail">{card.detail}</span>}
-                  <CardMeta card={card} roster={roster} now={now} />
-                  <IconButton size={24} className="board-card-more" label={t("teams.board.cardActions", { title: card.title })} aria-haspopup="menu" tabIndex={-1}
-                    icon={<MoreHorizontal size={14} />} onClick={(event) => { event.stopPropagation(); openMenu(event, card, true); }} />
-                </div>
-              </li>)}
-              {drop?.status === status && drop.index >= list.filter((card) => card.id !== dragging?.id).length && <li aria-hidden="true"><span className="board-drop" /></li>}
-            </ol>
-          </section>;
-        })}
-      </div>
-      <p id="board-hint" className="sr-only">{t("teams.board.hint")}</p>
-      {cards?.length === 0 && <div className="board-empty"><EmptyState>{t("teams.board.empty")}</EmptyState></div>}
-      {menu && <Menu label={t("teams.board.cardActions", { title: menu.card.title })} anchor={menu.at} align="end" entries={menuEntries(menu.card)} close={closeMenu} />}
-      {current && <CardDialog key={current.id} card={current} roster={roster} close={() => setOpenCard(null)} />}
-      {adding && <NewCardDialog roster={roster} preset={{ status: adding, ownerId: ownerFilter && ownerFilter !== "none" ? ownerFilter : undefined, channelId: channelFilter || undefined }} close={() => setAdding(null)} />}
-      {catchingUp && <CatchUpDialog close={() => setCatchingUp(false)} />}
-    </>;
-  }}</PageFrame>;
+  return <PageShell title={t("teams.board.title")} tools={tools} actions={actions} width="full" scroll={false} close={closeBoard} chat={view.selected}
+    layered={!!(menu || current || adding || catchingUp)} notice={<DispatchPauseNote />}>
+    <p className="sr-only" aria-live="polite">{announcement}</p>
+    <div ref={columnsRef} className="board-columns" data-layout={stacked ? "stacked" : "columns"}>
+      {columns.filter(({ status }) => !folded(status)).map(({ status, cards: list }) => {
+        const columnIndex = columns.findIndex((entry) => entry.status === status);
+        const blocked = !!dragging && !canMove(dragging.status, status);
+        return <section key={status} className="board-column" aria-label={statusLabel(status)} data-status={status} data-blocked={blocked ? "" : undefined}
+          data-drop={drop?.status === status ? "" : undefined} {...dropHandlersFor(status, list)}>
+          <h2><span>{statusLabel(status)}</span><span className="board-count">{list.length}</span>
+            <span className="ms-auto flex items-center">
+              {FOLDABLE.includes(status) && !stacked && <IconButton size={24} label={t("teams.board.fold", { status: statusLabel(status) })} icon={<ChevronRight size={14} className="rtl:-scale-x-100" />} onClick={() => toggleFold(status, false)} />}
+              <IconButton size={24} label={t("teams.board.newCardIn", { status: statusLabel(status) })} icon={<Plus size={14} />} onClick={() => setAdding(status)} />
+            </span>
+          </h2>
+          <ol className="board-cards">
+            {list.map((card, row) => <li key={card.id}>
+              {drop?.status === status && card.id !== dragging?.id && drop.index === list.filter((entry) => entry.id !== dragging?.id).indexOf(card) && <span className="board-drop" aria-hidden="true" />}
+              <div className="board-card" role="button" tabIndex={0} data-card={card.id} draggable data-dragging={dragging?.id === card.id ? "" : undefined}
+                aria-label={card.title} aria-describedby="board-hint"
+                onClick={() => setOpenCard(card.id)} onContextMenu={(event) => openMenu(event, card)} onKeyDown={(event) => onCardKey(event, card, columnIndex, row)}
+                onDragStart={(event) => {
+                  event.dataTransfer.setData(DRAG_TYPE, card.id); event.dataTransfer.effectAllowed = "move";
+                  // Changing the dragged element inside dragstart cancels the drag in Chromium: mark it a tick later.
+                  dragged.current = card; setTimeout(() => { if (dragged.current === card) setDragging(card); }, 0);
+                }}
+                onDragEnd={() => { dragged.current = null; setDragging(null); setDrop(null); }}>
+                <span className="board-card-title">{card.title}</span>
+                {card.detail && <span className="board-card-detail">{card.detail}</span>}
+                <CardMeta card={card} roster={roster} now={now} />
+                <IconButton size={24} className="board-card-more" label={t("teams.board.cardActions", { title: card.title })} aria-haspopup="menu" tabIndex={-1}
+                  icon={<MoreHorizontal size={14} />} onClick={(event) => { event.stopPropagation(); openMenu(event, card, true); }} />
+              </div>
+            </li>)}
+            {drop?.status === status && drop.index >= list.filter((card) => card.id !== dragging?.id).length && <li aria-hidden="true"><span className="board-drop" /></li>}
+          </ol>
+        </section>;
+      })}
+    </div>
+    <p id="board-hint" className="sr-only">{t("teams.board.hint")}</p>
+    {cards?.length === 0 && <div className="board-empty"><EmptyState>{t("teams.board.empty")}</EmptyState></div>}
+    {menu && <Menu label={t("teams.board.cardActions", { title: menu.card.title })} anchor={menu.at} align="end" entries={menuEntries(menu.card)} close={closeMenu} />}
+    {current && <CardDialog key={current.id} card={current} roster={roster} close={() => setOpenCard(null)} />}
+    {adding && <NewCardDialog roster={roster} preset={{ status: adding, ownerId: ownerFilter && ownerFilter !== "none" ? ownerFilter : undefined, channelId: channelFilter || undefined }} close={() => setAdding(null)} />}
+    {catchingUp && <CatchUpDialog close={() => setCatchingUp(false)} />}
+  </PageShell>;
 }
