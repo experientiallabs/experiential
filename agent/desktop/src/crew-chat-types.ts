@@ -56,6 +56,8 @@ export interface RunLink {
   fresh?: boolean;
   /** It answers a message the user edited, or regenerates a reply. */
   kind?: "edit" | "regenerate";
+  /** Queued messages that started together as this run (joined by a blank line into its prompt): each is drawn as its own message. */
+  parts?: string[];
 }
 
 /** A conversation's local state beside its runs. */
