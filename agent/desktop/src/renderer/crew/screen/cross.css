@@ -1,8 +1,8 @@
 /* Computer use across the app: chat starters, the header's screen button, page picks, hand-offs, map screens. */
 .chat-starters { margin: 24px auto 0; max-width: 560px; }
-.chat-starters h2 { margin: 0 0 8px; font-size: 11px; font-weight: 600; color: var(--color-muted); text-align: left; }
+.chat-starters h2 { margin: 0 0 8px; font-size: 11px; font-weight: 600; color: var(--color-muted); text-align: start; }
 .chat-starters-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
-.chat-starter { display: flex; flex-direction: column; gap: 2px; border: 1px solid var(--color-line); border-radius: 10px; background: var(--color-surface); padding: 10px 12px; text-align: left; color: var(--color-ink); cursor: pointer; }
+.chat-starter { display: flex; flex-direction: column; gap: 2px; border: 1px solid var(--color-line); border-radius: 10px; background: var(--color-surface); padding: 10px 12px; text-align: start; color: var(--color-ink); cursor: pointer; }
 .chat-starter:hover { background: var(--color-hover); }
 .chat-starter:focus-visible { outline: 2px solid var(--color-accent); outline-offset: 1px; }
 .chat-starter strong { display: block; font-size: 13px; font-weight: 600; }

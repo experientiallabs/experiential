@@ -4,6 +4,7 @@ import { useModelName } from "../../../components/ModelPicker.js";
 import { BotAvatar } from "../../Avatar.js";
 import type { CrewView } from "../../slots/types.js";
 import { crewFeature } from "../../view.js";
+import { Checkbox } from "../../../ui/index.js";
 import { messageOf, Problem, ShareDialog } from "./ShareDialog.js";
 import { openConnectorSettings, openShare } from "./store.js";
 import { useT } from "../../locales/use-locale.js";
@@ -64,7 +65,7 @@ export function ReviewDialog({ token, from, view, close }: { token: string; from
       <h3>{t("sharing.count.bot", { count: plan.bots.length })}</h3>
       <div className="share-list">
         {plan.bots.map((bot) => <div className="share-row" key={bot.source}>
-          <BotAvatar bot={bot} size={30} />
+          <BotAvatar bot={bot} size={32} />
           <span className="share-row-copy">
             <strong>{bot.name}</strong>
             <span>{[bot.role, modelName(bot.model)].filter(Boolean).join(" · ")}</span>
@@ -88,10 +89,8 @@ export function ReviewDialog({ token, from, view, close }: { token: string; from
         </div>)}
       </div>
     </section>}
-    {plan && skills > 0 && <label className="share-check">
-      <input type="checkbox" checked={enableSkills} onChange={(event) => setEnableSkills(event.target.checked)} />
-      <span>{t("sharing.review.enableSkills", { count: skills })}<span>{t("sharing.review.enableLine")}</span></span>
-    </label>}
+    {plan && skills > 0 && <Checkbox checked={enableSkills} onChange={(event) => setEnableSkills(event.target.checked)}
+      label={t("sharing.review.enableSkills", { count: skills })} description={t("sharing.review.enableLine")} />}
     {plan && <p className="text-xs leading-5 text-muted">
       {t("sharing.review.noAccess")}
       {missing.length > 0 && <> {connectBefore}<button type="button" className="underline" onClick={() => openConnectorSettings()}>{t("sharing.review.settings")}</button>{connectAfter}</>}

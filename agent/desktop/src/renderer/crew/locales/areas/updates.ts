@@ -28,7 +28,7 @@ export const updatesEn = {
   "updates.idleInstallHint": "After 10 idle minutes with Crew in the background and no bot working.",
   "updates.idleInstallUnavailable": "Only for AppImage installs. Others get a notice instead.",
   "updates.notes": "Release notes",
-  "updates.notesFor": "What is in {version}",
+  "updates.notesFor": "What's new in {version}",
   "updates.noNotes": "This release has no notes.",
   "updates.past": "Past releases",
   "updates.pastEmpty": "Check for updates to list earlier releases.",

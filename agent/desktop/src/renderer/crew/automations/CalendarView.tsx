@@ -157,7 +157,7 @@ export function CalendarView({ view, snapshot, entries, filter }: { view: CrewVi
           <span className="w-14 shrink-0 self-end pb-1 pe-2 text-end text-[10px] text-muted">{zoneLabel(timeZone, now, currentLocale())}</span>
           {days.map((day) => {
             const isToday = day === today;
-            return <div key={day} className="flex min-w-0 flex-1 flex-col items-center border-l border-line py-1.5">
+            return <div key={day} className="flex min-w-0 flex-1 flex-col items-center border-s border-line py-1.5">
               <span className={`text-[10px] font-medium uppercase tracking-wide ${isToday ? "text-accent" : "text-muted"}`}>{new Intl.DateTimeFormat(currentLocale(), { timeZone, weekday: "short" }).format(day)}</span>
               <span className={`grid size-6 place-items-center rounded-[6px] text-[13px] tabular-nums ${isToday ? "bg-accent-soft font-semibold text-accent" : ""}`}>{wallClock(day, timeZone).day}</span>
             </div>;

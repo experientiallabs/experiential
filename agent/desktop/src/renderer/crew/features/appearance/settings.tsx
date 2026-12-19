@@ -1,35 +1,32 @@
 import { useEffect, useId, useState } from "react";
 import type { AppearancePrefs, AppearanceStatus } from "../../../../main/crew-features/appearance/index.js";
-import type { ChatWidth, TextSize, ThemeId, WindowFrame } from "../../../../main/crew-features/appearance/prefs.js";
-import { SettingsGroup, SettingsRow } from "../../../components/SettingsSections.js";
+import type { ChatWidth, InterfaceFont, TextSize, ThemeId, WindowFrame } from "../../../../main/crew-features/appearance/prefs.js";
+import { openSettings } from "../../../components/SettingsDialog.js";
+import { Button, Kbd, Segmented, Select, SettingsRow, SettingsSection, shortcutKeys, Switch } from "../../../ui/index.js";
 import { useT } from "../../locales/use-locale.js";
 import { problemOf } from "../shell/api.js";
-import { Select, SwitchRow } from "../shell/controls.js";
 import { accept, appearance, useAppearance } from "./api.js";
 import { acceleratorOf, formatAccelerator } from "./keys.js";
 
-/** A row of mutually exclusive choices, the same control as General's System/Light/Dark. */
+/** Mutually exclusive choices shown at once; the choice shows at once and the saved value replaces it when the host answers. */
 function Segment<T extends string>({ label, value, options, onChange }: { label: string; value: T; options: ReadonlyArray<{ value: T; label: string }>; onChange: (value: T) => void }) {
-  const name = useId();
-  // The choice shows at once; the saved value replaces it when the host answers.
   const [shown, setShown] = useState(value);
   useEffect(() => setShown(value), [value]);
-  return <div className="appearance-options crew-appearance-segment" role="radiogroup" aria-label={label}>
-    {options.map((option) => <label key={option.value} className="appearance-choice">
-      <input type="radio" name={name} value={option.value} checked={shown === option.value} onChange={() => { setShown(option.value); onChange(option.value); }} />
-      <span>{option.label}</span>
-    </label>)}
-  </div>;
+  return <Segmented label={label} value={shown} options={options} onChange={(next) => { setShown(next); onChange(next); }} />;
 }
 
-const IN_WINDOW: ReadonlyArray<{ key: string; accelerator: string }> = [
-  { key: "appearance.shortcut.newBot", accelerator: "CmdOrCtrl+N" },
-  { key: "appearance.shortcut.newChannel", accelerator: "CmdOrCtrl+Shift+N" },
-  { key: "appearance.shortcut.jump", accelerator: "CmdOrCtrl+1" },
-  { key: "appearance.shortcut.cycle", accelerator: "CmdOrCtrl+Alt+Down" },
-  { key: "appearance.shortcut.sidebar", accelerator: "CmdOrCtrl+Alt+S" },
-  { key: "appearance.shortcut.find", accelerator: "CmdOrCtrl+F" },
-];
+/** A settings row with the one switch, named by its title. */
+function SwitchSetting({ title, description, checked, onChange }: { title: string; description?: string; checked: boolean; onChange: (value: boolean) => void }) {
+  const id = useId();
+  return <SettingsRow title={title} description={description} controlId={id}>
+    <Switch id={id} checked={checked} onChange={(event) => onChange(event.target.checked)} />
+  </SettingsRow>;
+}
+
+/** A shortcut as one keycap per key. */
+function Keys({ accelerator, mac }: { accelerator: string; mac: boolean }) {
+  return <span className="crew-appearance-keycaps">{shortcutKeys(formatAccelerator(accelerator, mac)).map((key, index) => <Kbd key={index}>{key}</Kbd>)}</span>;
+}
 
 function ShortcutRow({ status, report }: { status: AppearanceStatus; report: (problem: string) => void }) {
   const t = useT();
@@ -38,21 +35,19 @@ function ShortcutRow({ status, report }: { status: AppearanceStatus; report: (pr
   const current = status.prefs.globalShortcut;
   const save = (accelerator: string | null) => void appearance.setGlobalShortcut(accelerator).then((next) => { accept(next); report(""); }, (error) => report(problemOf(error)));
   return <SettingsRow title={t("appearance.shortcut.title")} description={status.shortcutProblem ?? undefined}>
-    <div className="crew-appearance-keys">
-      {recording
-        ? <button type="button" className="button crew-appearance-recording" autoFocus onBlur={() => setRecording(false)}
-          onKeyDown={(event) => {
-            event.preventDefault();
-            if (event.key === "Escape") { setRecording(false); return; }
-            const accelerator = acceleratorOf(event.nativeEvent, mac);
-            if (!accelerator) return;
-            setRecording(false);
-            save(accelerator);
-          }}>{t("appearance.shortcut.recording")}</button>
-        : <kbd>{current ? formatAccelerator(current, mac) : t("appearance.shortcut.off")}</kbd>}
-      {!recording && <button type="button" className="button" onClick={() => setRecording(true)}>{t("appearance.shortcut.record")}</button>}
-      {!recording && current && <button type="button" className="button" onClick={() => save(null)}>{t("appearance.shortcut.turnOff")}</button>}
-    </div>
+    {recording
+      ? <Button className="crew-appearance-recording" autoFocus onBlur={() => setRecording(false)}
+        onKeyDown={(event) => {
+          event.preventDefault();
+          if (event.key === "Escape") { setRecording(false); return; }
+          const accelerator = acceleratorOf(event.nativeEvent, mac);
+          if (!accelerator) return;
+          setRecording(false);
+          save(accelerator);
+        }}>{t("appearance.shortcut.recording")}</Button>
+      : current ? <Keys accelerator={current} mac={mac} /> : <span className="settings-value">{t("appearance.shortcut.off")}</span>}
+    {!recording && <Button onClick={() => setRecording(true)}>{t("appearance.shortcut.record")}</Button>}
+    {!recording && current && <Button onClick={() => save(null)}>{t("appearance.shortcut.turnOff")}</Button>}
   </SettingsRow>;
 }
 
@@ -71,25 +66,24 @@ export function AppearanceSettings() {
     ...theme ? [{ value: "custom" as const, label: theme.name ? t("appearance.theme.customNamed", { name: theme.name }) : t("appearance.theme.custom") }] : [],
   ] as const;
   const mac = status.platform === "darwin";
+  const fonts: Array<{ value: InterfaceFont; label: string }> = [
+    { value: "geist", label: t("appearance.font.geist") }, { value: "system", label: t("appearance.font.system") }, { value: "mono", label: t("appearance.font.mono") },
+  ];
   return <>
     {problem && <p role="alert" className="connector-problem">{problem}</p>}
-    <SettingsGroup title={t("appearance.theme.group")}>
+    <SettingsSection title={t("appearance.theme.group")}>
       <SettingsRow title={t("appearance.theme.title")} description={t("appearance.theme.hint")}>
         <Select label={t("appearance.theme.title")} value={prefs.theme} options={themes} onChange={(value) => change({ theme: value })} />
       </SettingsRow>
       <SettingsRow title={t("appearance.theme.customTitle")} description={t("appearance.theme.customHint")}>
-        <div className="crew-appearance-keys">
-          <button type="button" className="button" onClick={() => run(appearance.importTheme())}>{t("appearance.theme.import")}</button>
-          {theme && <button type="button" className="button" onClick={() => run(appearance.removeTheme())}>{t("appearance.theme.remove")}</button>}
-        </div>
+        <Button onClick={() => run(appearance.importTheme())}>{t("appearance.theme.import")}</Button>
+        {theme && <Button onClick={() => run(appearance.removeTheme())}>{t("appearance.theme.remove")}</Button>}
       </SettingsRow>
       <SettingsRow title={t("appearance.font.title")}>
-        <Select label={t("appearance.font.title")} value={prefs.font} onChange={(font) => change({ font })} options={[
-          { value: "geist", label: t("appearance.font.geist") }, { value: "system", label: t("appearance.font.system") }, { value: "mono", label: t("appearance.font.mono") },
-        ]} />
+        <Select label={t("appearance.font.title")} value={prefs.font} onChange={(font) => change({ font })} options={fonts} />
       </SettingsRow>
-    </SettingsGroup>
-    <SettingsGroup title={t("appearance.chat.group")}>
+    </SettingsSection>
+    <SettingsSection title={t("appearance.chat.group")}>
       <SettingsRow title={t("appearance.chat.width")}>
         <Segment<ChatWidth> label={t("appearance.chat.width")} value={prefs.chatWidth} onChange={(chatWidth) => change({ chatWidth })} options={[
           { value: "narrow", label: t("appearance.chat.narrow") }, { value: "standard", label: t("appearance.chat.standard") }, { value: "wide", label: t("appearance.chat.wide") },
@@ -100,27 +94,27 @@ export function AppearanceSettings() {
           { value: "small", label: t("appearance.chat.small") }, { value: "default", label: t("appearance.chat.default") }, { value: "large", label: t("appearance.chat.large") },
         ]} />
       </SettingsRow>
-      <SwitchRow title={t("appearance.chat.botColor")} description={t("appearance.chat.botColorHint")} checked={prefs.botColorBubbles} onChange={(botColorBubbles) => change({ botColorBubbles })} />
-      <SwitchRow title={t("appearance.chat.showSteps")} description={t("appearance.chat.showStepsHint")} checked={prefs.showSteps} onChange={(showSteps) => change({ showSteps })} />
-    </SettingsGroup>
-    <SettingsGroup title={t("appearance.frame.group")}>
+      <SwitchSetting title={t("appearance.chat.botColor")} description={t("appearance.chat.botColorHint")} checked={prefs.botColorBubbles} onChange={(botColorBubbles) => change({ botColorBubbles })} />
+      <SwitchSetting title={t("appearance.chat.showSteps")} description={t("appearance.chat.showStepsHint")} checked={prefs.showSteps} onChange={(showSteps) => change({ showSteps })} />
+    </SettingsSection>
+    <SettingsSection title={t("appearance.frame.group")}>
       <SettingsRow title={t("appearance.frame.title")} description={t(mac ? "appearance.frame.hintMac" : "appearance.frame.hint")}>
         <Segment<WindowFrame> label={t("appearance.frame.title")} value={prefs.windowFrame} onChange={(windowFrame) => change({ windowFrame })} options={[
           { value: "standard", label: t("appearance.frame.standard") }, { value: "compact", label: t("appearance.frame.compact") },
         ]} />
       </SettingsRow>
       {status.frameNeedsRestart && <SettingsRow title={t("appearance.frame.restartTitle")} description={t("appearance.frame.restartHint")}>
-        <button type="button" className="button primary" onClick={() => void appearance.restart().catch((error) => setProblem(problemOf(error)))}>{t("appearance.frame.restart")}</button>
+        <Button variant="primary" onClick={() => void appearance.restart().catch((error) => setProblem(problemOf(error)))}>{t("appearance.frame.restart")}</Button>
       </SettingsRow>}
-    </SettingsGroup>
-    <SettingsGroup title={t("appearance.typing.group")}>
-      <SwitchRow title={t("appearance.spellcheck")} checked={prefs.spellcheck} onChange={(spellcheck) => change({ spellcheck })} />
-    </SettingsGroup>
-    <SettingsGroup title={t("appearance.shortcut.group")}>
+    </SettingsSection>
+    <SettingsSection title={t("appearance.typing.group")}>
+      <SwitchSetting title={t("appearance.spellcheck")} checked={prefs.spellcheck} onChange={(spellcheck) => change({ spellcheck })} />
+    </SettingsSection>
+    <SettingsSection title={t("appearance.shortcut.group")}>
       <ShortcutRow status={status} report={setProblem} />
-    </SettingsGroup>
-    <SettingsGroup title={t("appearance.shortcut.list")}>
-      {IN_WINDOW.map((entry) => <SettingsRow key={entry.key} title={t(entry.key)}><kbd className="crew-appearance-kbd">{formatAccelerator(entry.accelerator, mac)}</kbd></SettingsRow>)}
-    </SettingsGroup>
+      <SettingsRow title={t("tour.shortcuts")}>
+        <Button onClick={() => openSettings("crew-help")}>{t("tour.help")}</Button>
+      </SettingsRow>
+    </SettingsSection>
   </>;
 }

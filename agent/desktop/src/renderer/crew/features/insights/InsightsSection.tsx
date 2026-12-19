@@ -61,10 +61,13 @@ function DayChart({ days }: { days: DayTotal[] }) {
         return <g key={day.key} tabIndex={0} role="img" aria-label={t("insights.dayLine", { day: formatDay(day.start), credits: formatCredits(day.credits), tokens: formatTokens(day.tokens) })}
           onMouseEnter={() => setActive(index)} onFocus={() => setActive(index)} onBlur={() => setActive(null)} data-active={active === index || undefined} className="insights-chart-day">
           <rect x={x} y={0} width={bar} height={height} className="insights-chart-hit" />
-          <rect x={x} y={height - h} width={bar} height={h} rx={2} className="insights-chart-bar" />
+          <rect x={x} y={height - h} width={bar} height={h} className="insights-chart-bar" />
         </g>;
       })}
-</svg>
+    </svg>
+    {days.length > 0 && <div className="insights-chart-axis" aria-hidden>
+      <span>{formatDay(days[0]!.start)}</span><span>{formatDay(days[Math.floor((days.length - 1) / 2)]!.start)}</span><span>{formatDay(days[days.length - 1]!.start)}</span>
+    </div>}
   </div>;
 }
 
@@ -72,7 +75,7 @@ function ShareList({ title, rows, name, avatar }: { title: string; rows: ShareRo
   const t = useT();
   const total = rows.reduce((sum, row) => sum + row.credits, 0);
   return <section className="insights-share" aria-label={title}>
-    <h5>{title}</h5>
+    <h4>{title}</h4>
     {rows.length === 0 ? <p className="insights-muted">{t("insights.none")}</p> : <ul>{rows.slice(0, 6).map((row) => {
       const bot = avatar?.(row.id);
       return <li key={row.id}>
@@ -103,7 +106,7 @@ export function InsightsSection({ view }: { view: CrewView }) {
       <div className="crew-shell-totals" role="group" aria-label={t("insights.last30")}>
         <div><small>{t("insights.credits30")}</small><strong>{formatCredits(insights.total.credits)}</strong></div>
         <div><small>{t("insights.tokens30")}</small><strong>{formatTokens(insights.total.tokens)}</strong></div>
-        <div><small>{t("insights.runs30")}</small><strong>{insights.total.runs}</strong></div>
+        <div><small>{t("insights.runs30")}</small><strong>{formatTokens(insights.total.runs)}</strong></div>
       </div>
       <DayChart days={insights.days} />
     </section>

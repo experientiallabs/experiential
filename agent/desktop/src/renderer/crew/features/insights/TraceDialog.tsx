@@ -1,11 +1,10 @@
 import { useEffect, useMemo, useRef, useState, type KeyboardEvent } from "react";
-import { X } from "lucide-react";
 import type { RunRecord } from "../../../../main/crew-features/shell/ledger.js";
 import { crewAgentName, type CrewBot, type RunEvent } from "../../../../shared.js";
 import { useModelName } from "../../../components/ModelPicker.js";
 import { BotAvatar } from "../../Avatar.js";
 import { useT } from "../../locales/use-locale.js";
-import { formatCredits } from "../shell/api.js";
+import { Dialog, formatCredits } from "../../../ui/index.js";
 import { formatDuration, formatMoment, formatTokens } from "./format.js";
 import { buildTrace, traceOrder, type Trace, type TraceStep } from "./trace.js";
 
@@ -122,26 +121,17 @@ function Timeline({ trace, bots, botId }: { trace: Trace; bots: readonly CrewBot
 /** A run as a timeline: the answering bot's model responses and tools, and one lane per teammate it handed work to. */
 export function TraceDialog({ run, bots, close }: { run: RunRecord; bots: readonly CrewBot[]; close: () => void }) {
   const t = useT();
-  const dialog = useRef<HTMLDialogElement>(null);
   const { events, problem } = useRunEvents(run);
   const trace = useMemo(() => events ? buildTrace(events, run.endedAt ?? Date.now()) : null, [events, run.endedAt]);
-  useEffect(() => { dialog.current?.showModal(); }, []);
   const name = bots.find((bot) => bot.id === run.botId)?.name ?? t("shell.removedBot");
-  return <dialog ref={dialog} className="crew-dialog insights-trace-dialog" aria-label={t("insights.trace.title", { name })} onClose={close}
-    onClick={(event) => { if (event.target === event.currentTarget) dialog.current?.close(); }}>
-    <header className="insights-dialog-head">
-      <div className="min-w-0">
-        <h2>{t("insights.trace.title", { name })}</h2>
-        <p>{[formatMoment(run.startedAt), trace ? formatDuration(trace.end - trace.start) : null,
-          t("credits.amount", { amount: formatCredits(trace ? Math.max(trace.credits, run.credits) : run.credits) }),
-          trace ? t("insights.tokensAmount", { amount: formatTokens(trace.inputTokens + trace.outputTokens) }) : null].filter(Boolean).join(" · ")}</p>
-      </div>
-      <button type="button" className="icon-button ml-auto" aria-label={t("insights.close")} onClick={() => dialog.current?.close()}><X size={16} /></button>
-    </header>
+  return <Dialog title={t("insights.trace.title", { name })} width="wide" onClose={close} closeLabel={t("insights.close")} className="insights-trace-dialog">
+    <p className="insights-trace-facts">{[formatMoment(run.startedAt), trace ? formatDuration(trace.end - trace.start) : null,
+      t("credits.amount", { amount: formatCredits(trace ? Math.max(trace.credits, run.credits) : run.credits) }),
+      trace ? t("insights.tokensAmount", { amount: formatTokens(trace.inputTokens + trace.outputTokens) }) : null].filter(Boolean).join(" · ")}</p>
     <div className="insights-dialog-body">
       {problem ? <p className="insights-muted">{t(problem === "missing" ? "insights.trace.missing" : "insights.trace.failedLoad")}</p>
         : !trace ? <p className="insights-muted">{t("insights.loading")}</p>
         : <Timeline trace={trace} bots={bots} botId={run.botId} />}
     </div>
-  </dialog>;
+  </Dialog>;
 }

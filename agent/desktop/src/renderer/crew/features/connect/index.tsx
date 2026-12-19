@@ -3,6 +3,7 @@ import type { ConnectCardData } from "../../../../main/crew-features/connect.js"
 import { ConnectorMark, useConnectors } from "../../../components/Connectors.js";
 import { openSettings } from "../../../components/SettingsDialog.js";
 import { messageRenderers, toolRenderer } from "../../slots/messages.js";
+import { Button } from "../../../ui/index.js";
 import type { CrewView } from "../../slots/types.js";
 import { t, useT } from "../../locales/use-locale.js";
 
@@ -37,21 +38,23 @@ function ConnectCard({ data, view }: { data: ConnectCardData; view: CrewView }) 
     await window.desktop.crew.send(data.chat, t("sharing.connect.resume", { connector: data.connector.name, bot: data.botName }));
     setContinued(true);
   });
-  const step = continued ? t("sharing.connect.continued") : granted ? t("sharing.connect.ready") : connected ? t("sharing.connect.needsAccess", { bot: data.botName }) : pending ? t("sharing.connect.browser") : t("sharing.connect.notConnected");
+  const step = continued ? t("sharing.connect.continued") : granted ? t("sharing.connect.ready") : connected ? t("sharing.connect.needsAccessShort", { bot: data.botName }) : pending ? t("sharing.connect.browser") : t("sharing.connect.notConnected");
   // The related apps sit inside the sentence wherever the language puts them.
   const [alsoBefore, alsoAfter = ""] = t("sharing.connect.also").split("{names}");
   return <section className="crew-handoff share-card-chat" aria-label={t("sharing.connect.named", { name: data.connector.name })}>
     <div className="flex items-center gap-3">
       <ConnectorMark id={data.connector.id} name={data.connector.name} />
-      <span className="min-w-0 flex-1"><strong className="block text-[13px]">{data.connector.name}</strong><span className="block truncate text-xs text-muted">{data.connector.description}</span></span>
-      <span className="text-xs text-muted">{step}</span>
+      <span className="min-w-0 flex-1">
+        <span className="flex min-w-0 items-baseline gap-2"><strong className="text-[13px] font-semibold">{data.connector.name}</strong><span className="truncate text-xs text-muted">{step}</span></span>
+        <span className="block truncate text-xs text-muted">{data.connector.description}</span>
+      </span>
     </div>
     {data.reason && <p className="text-[13px] leading-6 text-ink-soft">{data.reason}</p>}
     {!continued && <div className="flex flex-wrap gap-2">
-      {!connected && (row ? <button className="button primary" disabled={busy || pending} onClick={() => void act(() => window.desktop.connect(data.connector.id))}>{pending ? t("sharing.connect.waiting") : t("sharing.connect.named", { name: data.connector.name })}</button>
-        : <button className="button" onClick={() => openSettings("connectors")}>{t("sharing.connect.open")}</button>)}
-      {connected && !granted && <button className="button primary" disabled={busy || !bot} onClick={() => void grant()}>{t("sharing.connect.grant", { name: data.botName })}</button>}
-      {granted && <button className="button primary" disabled={busy} onClick={() => void resume()}>{t("common.continue")}</button>}
+      {!connected && (row ? <Button size="sm" variant="primary" disabled={busy || pending} onClick={() => void act(() => window.desktop.connect(data.connector.id))}>{pending ? t("sharing.connect.waiting") : t("sharing.connect.named", { name: data.connector.name })}</Button>
+        : <Button size="sm" onClick={() => openSettings("connectors")}>{t("sharing.connect.open")}</Button>)}
+      {connected && !granted && <Button size="sm" variant="primary" disabled={busy || !bot} onClick={() => void grant()}>{t("sharing.connect.grant", { name: data.botName })}</Button>}
+      {granted && <Button size="sm" variant="primary" disabled={busy} onClick={() => void resume()}>{t("common.continue")}</Button>}
     </div>}
     {data.related.length > 0 && !granted && <p className="text-xs text-muted">{alsoBefore}{data.related.map((entry, index) => <span key={entry.id}>{index ? ", " : ""}<button className="underline" title={entry.description} onClick={() => openSettings("connectors")}>{entry.name}</button></span>)}{alsoAfter}</p>}
     {problem && <p role="alert" className="text-xs text-danger">{problem}</p>}

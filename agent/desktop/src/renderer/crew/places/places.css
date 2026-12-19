@@ -20,9 +20,9 @@
 .crew-place-mark[data-missing] { opacity: .55; filter: grayscale(1); }
 
 /* Rail: a narrow strip at the window's left edge. The open place has a straight bar on the flush edge. */
-.crew-places-rail { display: flex; flex: none; flex-direction: column; align-items: center; gap: 8px; width: 44px; padding: 12px 0; overflow-y: auto; border-right: 1px solid var(--color-line); background: var(--color-background); }
+.crew-places-rail { display: flex; flex: none; flex-direction: column; align-items: center; gap: 8px; width: 44px; padding: 12px 0; overflow-y: auto; border-inline-end: 1px solid var(--color-line); background: var(--color-background); }
 .crew-place-tile-wrap { position: relative; display: flex; justify-content: center; width: 100%; }
-.crew-place-tile-wrap::before { content: ""; position: absolute; left: 0; top: 50%; width: 3px; height: 0; translate: 0 -50%; background: var(--color-ink); transition: height 120ms ease; }
+.crew-place-tile-wrap::before { content: ""; position: absolute; inset-inline-start: 0; top: 50%; width: 3px; height: 0; translate: 0 -50%; background: var(--color-ink); transition: height 120ms ease; }
 .crew-place-tile-wrap:hover::before { height: 8px; }
 .crew-place-tile-wrap[data-current]::before { height: 16px; }
 .crew-place-tile { position: relative; display: grid; place-items: center; width: 28px; height: 28px; border-radius: 6px; color: var(--color-muted); }
@@ -39,7 +39,7 @@
 :is(.crew-place-sheet-head, .crew-place-preview) strong { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; }
 :is(.crew-place-sheet-head, .crew-place-preview) span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12px; color: var(--color-muted); }
 .crew-place-preview { padding: 0; }
-.crew-place-item { display: flex; align-items: center; gap: 8px; width: 100%; padding: 6px 8px; border-radius: 6px; text-align: left; font-size: 13px; color: var(--color-ink); }
+.crew-place-item { display: flex; align-items: center; gap: 8px; width: 100%; padding: 6px 8px; border-radius: 6px; text-align: start; font-size: 13px; color: var(--color-ink); }
 .crew-place-item:is(:hover, :focus-visible) { background: var(--color-hover); outline: none; }
 .crew-place-item[data-danger], .button[data-danger] { color: var(--color-danger); }
 .crew-place-item:disabled { opacity: .55; }

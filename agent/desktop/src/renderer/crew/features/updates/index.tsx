@@ -1,5 +1,6 @@
 // Crew's updates renderer module: registers its slot entries.
 import { t } from "../../locales/use-locale.js";
+import { windowNotices } from "../../slots/notices.js";
 import { overlays } from "../../slots/overlays.js";
 import { settingsSections } from "../../slots/settings.js";
 import { sidebarSections } from "../../slots/sidebar.js";
@@ -8,5 +9,5 @@ import { UpdatesSettings } from "./settings.js";
 
 settingsSections.register({ id: "updates", order: 85, get label() { return t("updates.section"); }, render: () => <UpdatesSettings /> });
 sidebarSections.register({ id: "updates", order: 200, render: (view) => <UpdateRow view={view} /> });
-overlays.register({ id: "updates-failed", order: 60, render: () => <InstallFailedBanner /> });
+windowNotices.register({ id: "updates-failed", order: 60, render: () => <InstallFailedBanner /> });
 overlays.register({ id: "updates-whats-new", order: 61, render: () => <WhatsNewDialog /> });

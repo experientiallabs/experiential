@@ -1,6 +1,6 @@
 import { useEffect, useState, type FormEvent } from "react";
 import type { LoginInfo } from "../../../../main/crew-features/shell/index.js";
-import { SettingsGroup, SettingsRow } from "../../../components/SettingsSections.js";
+import { Button, Checkbox, EmptyState, SettingsRow, SettingsSection as SettingsGroup } from "../../../ui/index.js";
 import { useT } from "../../locales/use-locale.js";
 import { formatTime, problemOf, shell } from "./api.js";
 
@@ -59,15 +59,15 @@ function LoginForm({ editing, done }: { editing: LoginInfo | null; done: () => v
       <input value={site} autoFocus={!editing} spellCheck={false} required maxLength={2000} placeholder={EXAMPLE_SITE} onChange={(event) => setSite(event.target.value)} />
     </label>
     <LoginFields username={username} setUsername={setUsername} password={password} setPassword={setPassword} totp={totp} setTotp={setTotp} keep={!!editing} />
-    {editing?.hasTotp && <button type="button" className="crew-shell-link w-fit" onClick={() => void shell.removeLoginTotp(editing.id).then(done, (error) => setProblem(loginProblem(t, error)))}>{t("logins.removeTotp")}</button>}
-    <label className="crew-shell-check"><input type="checkbox" checked={exactHost} onChange={(event) => setExactHost(event.target.checked)} />{t("logins.exactHost")}</label>
+    {editing?.hasTotp && <Button variant="ghost" className="crew-shell-start" onClick={() => void shell.removeLoginTotp(editing.id).then(done, (error) => setProblem(loginProblem(t, error)))}>{t("logins.removeTotp")}</Button>}
+    <Checkbox label={t("logins.exactHost")} checked={exactHost} onChange={(event) => setExactHost(event.target.checked)} />
     <label className="crew-field">{t("logins.alsoHosts")}
       <input value={also} spellCheck={false} maxLength={600} placeholder={EXAMPLE_HOST} onChange={(event) => setAlso(event.target.value)} />
     </label>
     {problem && <p role="alert" className="connector-problem">{problem}</p>}
-    <div className="flex gap-2">
-      <button type="submit" className="button primary" disabled={saving}>{t("logins.save")}</button>
-      <button type="button" className="button" onClick={done}>{t("common.cancel")}</button>
+    <div className="crew-shell-form-actions">
+      <Button type="submit" variant="primary" disabled={saving}>{t("logins.save")}</Button>
+      <Button onClick={done}>{t("common.cancel")}</Button>
     </div>
   </form>;
 }
@@ -85,14 +85,14 @@ export function LoginsSettings() {
     login.hasTotp ? t("logins.hasTotp") : "", login.usedAt ? t("logins.used", { when: formatTime(login.usedAt) }) : t("logins.unused")].filter(Boolean).join(" · ");
   const rule = (login: LoginInfo) => [login.exactHost ? t("logins.exactHostShort") : "", login.alsoHosts.length ? t("logins.alsoOn", { hosts: login.alsoHosts.join(", ") }) : ""].filter(Boolean).join(" · ");
   return <>
-    <SettingsGroup title={t("logins.title")}>
+    <SettingsGroup>
       <SettingsRow title={t("logins.title")} description={t("logins.hint")}>
-        <button type="button" className="button" onClick={() => { setEditing("new"); setProblem(""); }}>{t("logins.add")}</button>
+        <Button onClick={() => { setEditing("new"); setProblem(""); }}>{t("logins.add")}</Button>
       </SettingsRow>
     </SettingsGroup>
     {problem && <p role="alert" className="connector-problem">{problem}</p>}
     {editing && <LoginForm editing={editing === "new" ? null : editing} done={() => { setEditing(null); load(); }} />}
-    {logins && (logins.length === 0 ? !editing && <p className="settings-empty">{t("logins.none")}</p>
+    {logins && (logins.length === 0 ? !editing && <EmptyState>{t("logins.none")}</EmptyState>
       : <ul className="crew-shell-list" aria-label={t("logins.title")}>{logins.map((login) => <li key={login.id} className="crew-shell-secret">
         <div className="min-w-0 flex-1">
           <strong>{login.host}</strong>
@@ -100,11 +100,11 @@ export function LoginsSettings() {
           {rule(login) && <p>{rule(login)}</p>}
         </div>
         {deleting === login.id ? <>
-          <button type="button" className="crew-shell-link settings-delete" onClick={() => void shell.removeLogin(login.id).then(() => { setDeleting(null); load(); }, (error) => setProblem(loginProblem(t, error)))}>{t("logins.deleteForGood")}</button>
-          <button type="button" className="crew-shell-link" onClick={() => setDeleting(null)}>{t("common.cancel")}</button>
+          <Button variant="danger" onClick={() => void shell.removeLogin(login.id).then(() => { setDeleting(null); load(); }, (error) => setProblem(loginProblem(t, error)))}>{t("logins.deleteForGood")}</Button>
+          <Button onClick={() => setDeleting(null)}>{t("common.cancel")}</Button>
         </> : <>
-          <button type="button" className="crew-shell-link" onClick={() => setEditing(login)}>{t("logins.change")}</button>
-          <button type="button" className="crew-shell-link settings-delete" onClick={() => setDeleting(login.id)}>{t("logins.delete")}</button>
+          <Button onClick={() => setEditing(login)}>{t("logins.change")}</Button>
+          <Button className="settings-delete" onClick={() => setDeleting(login.id)}>{t("logins.delete")}</Button>
         </>}
       </li>)}</ul>)}
   </>;

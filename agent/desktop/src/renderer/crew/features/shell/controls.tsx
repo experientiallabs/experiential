@@ -1,5 +1,5 @@
 import { useEffect, useId, useState, type ReactNode } from "react";
-import { SettingsRow } from "../../../components/SettingsSections.js";
+import { Button, Select as UiSelect, SettingsRow, Switch } from "../../../ui/index.js";
 import type { CapPeriod, SpendCap } from "../../../../main/crew-features/shell/settings.js";
 import { useT } from "../../locales/use-locale.js";
 
@@ -11,18 +11,16 @@ export function SwitchRow({ title, description, checked, disabled, onChange }: {
   // The switch moves at once; the saved value replaces it when the host answers.
   const [shown, setShown] = useState(checked);
   useEffect(() => setShown(checked), [checked]);
-  return <SettingsRow title={<label htmlFor={id}>{title}</label>} description={description}>
-    <input id={id} type="checkbox" role="switch" className="browser-access-switch" checked={shown} disabled={disabled} onChange={(event) => { setShown(event.target.checked); onChange(event.target.checked); }} />
+  return <SettingsRow title={title} description={description} controlId={id}>
+    <Switch id={id} checked={shown} disabled={disabled} onChange={(event) => { setShown(event.target.checked); onChange(event.target.checked); }} />
   </SettingsRow>;
 }
 
-/** A native select styled like the app's other controls. */
-export function Select<T extends string>({ label, value, options, onChange, disabled }: {
-  label: string; value: T; options: ReadonlyArray<{ value: T; label: string }>; onChange: (value: T) => void; disabled?: boolean;
+/** A choice from a short list: the ui layer's Select (the shared menu, never the OS popup). */
+export function Select<T extends string>({ label, value, options, onChange, disabled, id }: {
+  label: string; value: T; options: ReadonlyArray<{ value: T; label: string }>; onChange: (value: T) => void; disabled?: boolean; id?: string;
 }) {
-  return <select aria-label={label} className="crew-shell-select" value={value} disabled={disabled} onChange={(event) => onChange(event.target.value as T)}>
-    {options.map((option) => <option key={option.value} value={option.value}>{option.label}</option>)}
-  </select>;
+  return <UiSelect id={id} label={label} value={value} options={options} disabled={disabled} onChange={onChange} className="crew-shell-select" />;
 }
 
 /** Edits a spend cap: credits and a window, or none. Saves on Set; Remove clears it. */
@@ -41,12 +39,14 @@ export function CapEditor({ label, cap, save }: { label: string; cap: SpendCap |
     finally { setSaving(false); }
   }
   return <form className="crew-cap" aria-label={label} onSubmit={(event) => { event.preventDefault(); if (Number.isFinite(value) && value > 0) void run({ credits: value, period }); else setProblem(t("cap.invalid")); }}>
-    <input aria-label={t("cap.credits")} inputMode="decimal" placeholder={t("cap.none")} value={credits} onChange={(event) => setCredits(event.target.value)} />
-    <Select label={t("cap.period")} value={period} onChange={setPeriod} options={[
-      { value: "day", label: t("cap.perDay") }, { value: "month", label: t("cap.perMonth") }, { value: "total", label: t("cap.allTime") },
-    ]} />
-    {changed && <button type="submit" className="button" disabled={saving}>{t("cap.set")}</button>}
-    {cap && !changed && <button type="button" className="button" disabled={saving} onClick={() => void run(null)}>{t("cap.remove")}</button>}
+    <span className="crew-cap-controls">
+      <input aria-label={t("cap.credits")} inputMode="decimal" placeholder={t("cap.none")} value={credits} onChange={(event) => setCredits(event.target.value)} />
+      <Select label={t("cap.period")} value={period} onChange={setPeriod} options={[
+        { value: "day", label: t("cap.perDay") }, { value: "month", label: t("cap.perMonth") }, { value: "total", label: t("cap.allTime") },
+      ]} />
+      {changed && <Button type="submit" disabled={saving}>{t("cap.set")}</Button>}
+      {cap && !changed && <Button disabled={saving} onClick={() => void run(null)}>{t("cap.remove")}</Button>}
+    </span>
     {problem && <span role="alert" className="crew-cap-problem">{problem}</span>}
   </form>;
 }

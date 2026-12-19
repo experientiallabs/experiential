@@ -8,7 +8,7 @@
 textarea.bb-input { resize: vertical; font: inherit; font-size: 13px; }
 
 .bb-profile { position: relative; min-width: 0; flex: 1; }
-.bb-profile-button { display: inline-flex; align-items: center; gap: 4px; max-width: 100%; padding: 4px 8px; margin-left: -8px; border-radius: 6px; font-size: 13px; font-weight: 600; color: var(--color-ink); }
+.bb-profile-button { display: inline-flex; align-items: center; gap: 4px; max-width: 100%; padding: 4px 8px; margin-inline-start: -8px; border-radius: 6px; font-size: 13px; font-weight: 600; color: var(--color-ink); }
 .bb-profile-button:hover, .bb-profile-button[aria-expanded="true"] { background: var(--color-hover); }
 .bb-profile-button:focus-visible { outline: 2px solid var(--color-accent); outline-offset: 1px; }
 
@@ -40,7 +40,7 @@ textarea.bb-input { resize: vertical; font: inherit; font-size: 13px; }
 .bb-empty { display: flex; flex-direction: column; align-items: center; gap: 8px; padding: 24px 16px; font-size: 13px; text-align: center; color: var(--color-muted); }
 
 /* Cards: what the page asks for, on top of the page (under it in the narrow panel) */
-.bb-card { position: absolute; left: 8px; right: 8px; bottom: 8px; display: flex; flex-direction: column; gap: 8px; max-height: calc(100% - 16px); overflow: auto; padding: 12px; border: 1px solid var(--color-line); border-radius: 10px; background: var(--color-surface); box-shadow: var(--shadow-popover); font-size: 12px; }
+.bb-card { position: absolute; inset-inline-start: 8px; inset-inline-end: 8px; bottom: 8px; display: flex; flex-direction: column; gap: 8px; max-height: calc(100% - 16px); overflow: auto; padding: 12px; border: 1px solid var(--color-line); border-radius: 10px; background: var(--color-surface); box-shadow: var(--shadow-popover); font-size: 12px; }
 .bb-live[data-mode="panel"] .bb-card { position: static; max-height: none; box-shadow: none; }
 .bb-card form { display: flex; flex-direction: column; gap: 8px; }
 .bb-card-title { font-size: 13px; font-weight: 600; }
@@ -93,7 +93,7 @@ textarea.bb-input { resize: vertical; font: inherit; font-size: 13px; }
 /* Full window view */
 .bb-max { display: flex; flex-direction: column; width: calc(100vw - 48px); height: calc(100vh - 48px); max-width: none; max-height: none; }
 .bb-max:not([open]) { display: none; }
-.bb-max > header { display: flex; align-items: center; gap: 8px; padding: 8px 8px 8px 16px; border-bottom: 1px solid var(--color-line); font-size: 13px; }
+.bb-max > header { display: flex; align-items: center; gap: 8px; padding-block: 8px; padding-inline: 16px 8px; border-bottom: 1px solid var(--color-line); font-size: 13px; }
 .bb-max-body { display: flex; flex: 1; flex-direction: column; min-height: 0; padding: 12px 16px 16px; }
 .bb-max-body > .bb-live { flex: 1; min-height: 0; }
 .bb-stage:fullscreen { background: var(--color-background); }

@@ -83,7 +83,7 @@
 
 .files-lines { overflow-x: auto; font-family: var(--font-mono); font-size: 12px; line-height: 20px; }
 .files-lines table { border-collapse: collapse; }
-.files-lines td:first-child { position: sticky; left: 0; width: 1%; padding-right: 12px; background: var(--color-surface); text-align: right; vertical-align: top; user-select: none; }
+.files-lines td:first-child { position: sticky; left: 0; width: 1%; padding-inline-end: 12px; background: var(--color-surface); text-align: end; vertical-align: top; user-select: none; }
 .files-lines td:first-child button { min-width: 24px; padding: 0 4px; border-radius: 6px; color: var(--color-muted-2); font-variant-numeric: tabular-nums; }
 .files-lines td:first-child button:hover { background: var(--color-hover); color: var(--color-ink); }
 .files-lines code { white-space: pre; }
@@ -144,12 +144,12 @@
 .files-pdf-text mark { background: var(--color-accent-soft); color: var(--color-ink); }
 .files-pdf-text mark[data-current] { background: var(--color-accent); color: var(--color-on-accent); }
 .files-changes-title { margin: 4px 0 4px; font-size: 13px; font-weight: 600; }
-.files-diff td:nth-child(2) { width: 1%; padding-right: 12px; text-align: right; color: var(--color-muted-2); user-select: none; font-variant-numeric: tabular-nums; }
-.files-diff td:first-child { color: var(--color-muted-2); padding-right: 8px; font-variant-numeric: tabular-nums; }
+.files-diff td:nth-child(2) { width: 1%; padding-inline-end: 12px; text-align: end; color: var(--color-muted-2); user-select: none; font-variant-numeric: tabular-nums; }
+.files-diff td:first-child { color: var(--color-muted-2); padding-inline-end: 8px; font-variant-numeric: tabular-nums; }
 .files-diff tr[data-kind="added"] td:last-child { background: var(--color-accent-soft); }
 .files-diff tr[data-kind="removed"] td:last-child { background: color-mix(in srgb, var(--color-danger) 12%, transparent); }
 .files-diff tr[data-kind="removed"] code { text-decoration: line-through; text-decoration-color: color-mix(in srgb, var(--color-danger) 55%, transparent); }
-.files-diff-fold td { padding: 4px 0; font-family: var(--font-sans); font-size: 12px; color: var(--color-muted); text-align: left !important; }
+.files-diff-fold td { padding: 4px 0; font-family: var(--font-sans); font-size: 12px; color: var(--color-muted); text-align: start !important; }
 .files-lines .files-note { font-family: var(--font-sans); }
 .files-find input::-webkit-search-cancel-button, .files-table-bar input::-webkit-search-cancel-button { filter: grayscale(1); opacity: .6; }
 .files-scope { flex: none; max-width: 180px; height: 28px; }

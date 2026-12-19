@@ -34,7 +34,8 @@ function SidebarDivider({ side, width, max, resize, collapse }: {
   side: Side; width: number; max: number; resize: (width: number) => void; collapse: (restoreWidth: number) => void;
 }) {
   const drag = useRef<{ pointer: number; x: number; width: number } | null>(null);
-  const direction = side === "left" ? 1 : -1;
+  // A right-to-left window puts the "left" sidebar on the right, so dragging away from it grows it the other way.
+  const direction = (side === "left" ? 1 : -1) * (document.documentElement.dir === "rtl" ? -1 : 1);
   const { id, name } = panels[side];
   const clamp = (value: number) => Math.min(max, Math.max(MIN_SIDEBAR, value));
   function move(event: PointerEvent<HTMLDivElement>, finished: boolean) {

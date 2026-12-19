@@ -9,6 +9,9 @@ import { BrandMark } from "./BrandMark.js";
 
 const marks: Record<string, string> = { ...connectorLogos, github: githubMark, slack: slackMark };
 
+/** Whether a connector ships its own logo; rows without one show no tile at all. */
+export function hasConnectorMark(id: string): boolean { return id in marks; }
+
 /** A connector's bundled logo. Custom connectors, which have none, get a neutral monogram tile. */
 export function ConnectorMark({ id, name, className = "" }: { id: string; name: string; className?: string }) {
   const icon = marks[id];

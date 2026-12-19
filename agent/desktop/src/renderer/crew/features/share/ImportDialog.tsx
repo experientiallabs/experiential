@@ -56,7 +56,7 @@ export function ImportDialog({ found: initial, close }: { found?: ImportCandidat
       <h3><label htmlFor="share-github-link">{t("sharing.import.github")}</label></h3>
       <div className="share-link">
         <input id="share-github-link" type="url" inputMode="url" placeholder={t("sharing.import.githubPlaceholder")} value={link} onChange={(event) => setLink(event.target.value)} />
-        <button type="submit" className="button" disabled={!link.trim() || busy !== null}>{busy === "github" ? t("sharing.reading") : t("sharing.import.read")}</button>
+        <button type="submit" className="button" disabled={!link.trim() || busy !== null}>{busy === "github" ? t("sharing.reading") : t("sharing.import.open")}</button>
       </div>
     </form>
     <Problem text={problem} />

@@ -58,7 +58,7 @@ export function Skills({ conversationId, canRun, launch }: { conversationId: str
   const t = useT();
   const [managing, setManaging] = useState(false);
   return <section aria-label={t("crew.profile.skills")}>
-    <div className="flex items-center"><h3>{t("crew.profile.skills")}</h3><button className="skill-manage ml-auto" aria-haspopup="dialog" aria-label={t("crew.profile.manageSkills")} onClick={() => setManaging(true)}>{t("crew.profile.manage")}</button></div>
+    <div className="flex items-center"><h3>{t("crew.profile.skills")}</h3><button className="skill-manage ms-auto" aria-haspopup="dialog" aria-label={t("crew.profile.manageSkills")} onClick={() => setManaging(true)}>{t("crew.profile.manage")}</button></div>
     <SkillsPanel key={conversationId} id={conversationId} canRun={canRun} launch={launch} managing={managing} closeManager={() => setManaging(false)} />
   </section>;
 }

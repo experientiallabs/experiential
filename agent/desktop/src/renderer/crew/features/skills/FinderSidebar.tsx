@@ -32,7 +32,7 @@ export function FinderSidebar({ folders, location, go, drop, unlink, link, depar
   </nav>;
   function section(group: typeof GROUPS[number], entries: FinderFolder[]) {
       return <section key={group.id} aria-label={t(group.title)}>
-        {group.id !== "library" && <h2 className="skill-finder-group">{t(group.title)}{group.id === "locations" && <button type="button" className="icon-button ml-auto" aria-label={t("knowledge.skills.sidebar.link")} title={t("knowledge.skills.sidebar.link")} onClick={link}><Plus size={13} /></button>}</h2>}
+        {group.id !== "library" && <h2 className="skill-finder-group">{t(group.title)}{group.id === "locations" && <button type="button" className="icon-button ms-auto" aria-label={t("knowledge.skills.sidebar.link")} title={t("knowledge.skills.sidebar.link")} onClick={link}><Plus size={13} /></button>}</h2>}
         {entries.map((folder) => <div key={folder.location} className="skill-finder-place-wrap group">
           <button type="button" className="skill-finder-place" aria-current={location === folder.location ? "page" : undefined} data-over={over === folder.location ? "" : undefined}
             title={folder.path} onClick={() => go(folder.location)} draggable={!!folder.botId}

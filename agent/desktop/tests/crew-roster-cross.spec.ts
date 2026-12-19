@@ -132,7 +132,7 @@ test("Crew room thread menu sets the conversation's turn limit, and Settings set
 
     expect((await settings(page)).connectorCallMinutes).toBe(10);
     await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0]!.webContents.send("desktop:event", { type: "open-settings" }));
-    await page.getByRole("tablist", { name: "Settings sections" }).getByRole("tab", { name: "Crew turns" }).click();
+    await page.getByRole("tablist", { name: "Settings sections" }).getByRole("tab", { name: "Chat" }).click();
     const field = page.getByRole("textbox", { name: /Stop a connector call after/ });
     await field.fill("61"); await field.press("Enter");
     await expect(page.getByText("Enter a whole number from 1 to 60.")).toBeVisible();

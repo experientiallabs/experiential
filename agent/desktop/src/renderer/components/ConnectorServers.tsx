@@ -1,10 +1,11 @@
-import { useState, type FormEvent } from "react";
+import { useEffect, useState, type FormEvent } from "react";
 import { Plus, RefreshCw } from "lucide-react";
 import { localPresets, type LocalPreset } from "../../connector-directory.js";
 import type { ConnectorStatus } from "../../shared.js";
 import { ConnectorAccounts, SignInWaiting, ToolGrantList, useToolGrants } from "./ConnectorAccounts.js";
 import { ConnectorServerForm } from "./ConnectorServerForm.js";
-import { ConnectorMark } from "./Connectors.js";
+import { ConnectorMark, hasConnectorMark } from "./Connectors.js";
+import { Menu, Switch, useMenu } from "../ui/index.js";
 
 /** A server over this many tools is reached through tool search (main/connector-menu.ts). */
 const SEARCH_THRESHOLD = 40;
@@ -21,7 +22,8 @@ function state(row: ConnectorStatus): string {
   if (row.pending) return "Testing it now.";
   if (row.enabled === false) return row.offReason ? "Saved, but off: the test failed." : "Off";
   const tools = row.toolCount === undefined ? "" : row.toolCount === 0 ? " · Connected, but it offers no tools yet" : ` · ${row.toolCount} ${row.toolCount === 1 ? "tool" : "tools"}`;
-  return "On" + tools;
+  // Past the threshold its tools are reached through tool search (main/connector-menu.ts).
+  return "On" + tools + ((row.toolCount ?? 0) > SEARCH_THRESHOLD ? " · found through tool search" : "");
 }
 
 /** Asks only for the refused header or variable values, then tests the server again. */
@@ -70,7 +72,10 @@ function ServerRow({ row, signedIn }: { row: ConnectorStatus; signedIn: boolean 
   const [confirming, setConfirming] = useState(false);
   const [working, setWorking] = useState(false);
   const [problem, setProblem] = useState("");
+  // A confirmation is a passing line, not page text: it clears itself (toasts sit under the modal sheet).
   const [notice, setNotice] = useState("");
+  useEffect(() => { if (!notice) return; const timer = setTimeout(() => setNotice(""), 5000); return () => clearTimeout(timer); }, [notice]);
+  const menu = useMenu();
   const grants = useToolGrants({ provider: row.id });
   const on = row.enabled !== false;
   async function act(action: () => Promise<unknown>, done?: string) {
@@ -83,33 +88,32 @@ function ServerRow({ row, signedIn }: { row: ConnectorStatus; signedIn: boolean 
   const stdio = row.server?.transport === "stdio";
   return <li className="server-item" data-connector={row.id} data-state={row.pending ? "pending" : on ? "on" : "off"}>
     <div className="connector-card-main">
-      <ConnectorMark id={row.id} name={row.name} />
+      {hasConnectorMark(row.id) && <ConnectorMark id={row.id} name={row.name} />}
       <div className="connector-copy">
         <strong>{row.name}</strong>
         <p className="server-where" title={where(row)}>{where(row)}</p>
         <p className={"server-state" + (on && !row.pending ? " on" : "")}>{state(row)}</p>
       </div>
       <div className="server-actions">
-        <input type="checkbox" role="switch" className="browser-access-switch" aria-label={`Turn ${row.name} ${on ? "off" : "on"}`} checked={on} disabled={!signedIn || working || Boolean(row.pending)}
+        <Switch label={`Turn ${row.name} ${on ? "off" : "on"}`} checked={on} disabled={!signedIn || working || Boolean(row.pending)}
           onChange={event => void act(() => window.desktop.setConnectorEnabled(row.id, event.target.checked), `${row.name} is now ${event.target.checked ? "on" : "off"}. New chats use this change.`)} />
         <button type="button" className="button" disabled={!signedIn || working || Boolean(row.pending)} aria-label={`Test ${row.name}`} onClick={() => void act(() => window.desktop.testConnector(row.id))}>{working ? "Testing..." : "Test"}</button>
-        <details className="connector-manage"><summary className="button" aria-label={`More for ${row.name}`}>More</summary>
-          <div className="connector-manage-menu">
-            <button type="button" onClick={() => setEditing(true)} aria-label={`Edit ${row.name}`}>Edit details</button>
-            {!stdio && <label className="manage-check"><input type="checkbox" checked={row.showAppsInChat === true}
-              onChange={event => void act(() => window.desktop.setConnectorOptions(row.id, { showAppsInChat: event.target.checked }))} />Show its apps in chat</label>}
-            <button type="button" onClick={() => setConfirming(true)} aria-label={`Remove ${row.name}`}>Remove</button>
-          </div>
-        </details>
+        <button type="button" className="button" aria-label={`More for ${row.name}`} aria-haspopup="menu" aria-expanded={menu.anchor !== null} onClick={event => menu.toggle(event.currentTarget)}>More</button>
+        {menu.anchor && <Menu label={`More for ${row.name}`} anchor={menu.anchor} close={menu.close} align="end" entries={[
+          { id: "edit", label: "Edit details", run: () => setEditing(true) },
+          ...(!stdio ? [{ id: "apps", label: "Show its apps in chat", checked: row.showAppsInChat === true,
+            run: () => void act(() => window.desktop.setConnectorOptions(row.id, { showAppsInChat: row.showAppsInChat !== true })) }] : []),
+          { kind: "separator" as const, id: "separator" },
+          { id: "remove", label: "Remove", danger: true, run: () => setConfirming(true) },
+        ]} />}
       </div>
     </div>
     {row.offReason && !row.pending && <div className="connector-note connector-problem" role="alert">
-      {row.offReason}{row.enabled === false && " Your bots can use it once it's on."}{" "}
-      {row.keysRefused ? <button type="button" className="link-button" onClick={() => setFixing(true)}>Fix the keys</button>
+      {row.offReason}{!fixing && row.enabled === false && " Your bots can use it once it's on."}{" "}
+      {fixing ? null : row.keysRefused ? <button type="button" className="link-button" onClick={() => setFixing(true)}>Fix the keys</button>
         : <button type="button" className="link-button" disabled={!signedIn || working} onClick={() => void act(() => window.desktop.testConnector(row.id))}>Try again</button>}
     </div>}
     {row.problem && <p role="alert" className="connector-note connector-problem">{row.problem}</p>}
-    {(row.toolCount ?? 0) > SEARCH_THRESHOLD && on && <p className="connector-note">It offers {row.toolCount} tools, more than some AIs take at once, so its tools are found through tool search.</p>}
     <SignInWaiting row={row} />
     {fixing && <FixKeys row={row} close={() => setFixing(false)} />}
     {confirming && <div className="server-confirm" role="alertdialog" aria-label={`Remove ${row.name}`}>
@@ -131,10 +135,7 @@ export function ConnectorServers({ rows, signedIn }: { rows: ConnectorStatus[]; 
   const servers = rows.filter(row => row.custom);
   return <section className="connector-group" aria-labelledby="connectors-servers">
     <div className="connector-browse-heading">
-      <div>
-        <h4 id="connectors-servers">Your MCP servers</h4>
-        <p className="settings-lede">Add a server once, as a command on this computer or an address, and every bot you allow can use its tools.</p>
-      </div>
+      <h4 id="connectors-servers">Your MCP servers</h4>
       <div className="server-heading-actions">
         <button type="button" className="icon-button" aria-label="Refresh servers" disabled={refreshing}
           onClick={() => { setRefreshing(true); void window.desktop.connectors().finally(() => setRefreshing(false)); }}><RefreshCw size={14} /></button>

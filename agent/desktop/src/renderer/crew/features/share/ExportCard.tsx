@@ -1,4 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
+import { Check, MoreHorizontal } from "lucide-react";
+import { Button, IconButton, Menu, useMenu, type MenuEntry } from "../../../ui/index.js";
 import type { ExportCardView, ShareApi } from "../../../../main/crew-features/share.js";
 import { crewFeature, useCrewFeatureEvent } from "../../view.js";
 import { messageOf } from "./ShareDialog.js";
@@ -23,6 +25,7 @@ export function ExportCard({ token }: { token: string }) {
   const [card, setCard] = useState<ExportCardView | null>(null);
   const [problem, setProblem] = useState("");
   const [busy, setBusy] = useState(false);
+  const more = useMenu();
   const load = useCallback(() => void api.card(token).then(setCard, (error) => setProblem(messageOf(error))), [token]);
   useEffect(load, [load]);
   useCrewFeatureEvent("share", "card-changed", (payload) => { if ((payload as { token?: string })?.token === token) load(); });
@@ -41,7 +44,7 @@ export function ExportCard({ token }: { token: string }) {
   ];
   return <section className="crew-handoff share-card-chat" aria-label={t("sharing.card.named", { name: card.name })}>
     <div className="flex items-baseline gap-2">
-      <strong className="text-[13px]">{card.name}</strong>
+      <strong className="text-[13px] font-semibold">{card.name}</strong>
       <span className="text-xs text-muted">{t(`sharing.kind.${card.kind}`)} · {t(`sharing.card.status.${card.status}`)}</span>
     </div>
     <dl className="share-details">
@@ -53,15 +56,18 @@ export function ExportCard({ token }: { token: string }) {
       {" · "}<button className="underline" onClick={() => void api.openPublished(token, "file")}>{t("sharing.viewOnGithub")}</button>
       {card.published.pullRequestUrl && <>{" · "}<button className="underline" onClick={() => void api.openPublished(token, "pull")}>{t("sharing.viewPull")}</button></>}
       {" · "}<button className="underline" onClick={() => void window.desktop.copyText(card.published!.pullRequestUrl ?? card.published!.fileUrl)}>{t("sharing.copyLink")}</button></p>}
-    <div className="flex flex-wrap gap-2">
-      <button className="button" disabled={busy} onClick={() => void act(() => api.cardSaveFile(token))}>{t("sharing.saveFile")}</button>
-      <button className="button" disabled={busy} onClick={() => void act(() => api.cardSaveTemplate(token))}>{card.templateId ? t("sharing.card.templateSaved") : t("sharing.saveTemplate")}</button>
-      <button className="button" disabled={busy} onClick={() => openShare({ kind: "publish", token })}>{t("sharing.card.publish")}</button>
-      {(card.savedPath || card.templateId) && <>
-        <button className="button" disabled={busy} onClick={() => void act(() => api.cardUpdate(token))}>{t("sharing.card.update")}</button>
-        <button className="button" disabled={busy} onClick={() => void act(() => api.cardRemove(token))}>{t("sharing.delete")}</button>
-      </>}
+    <div className="share-card-actions">
+      <Button variant="primary" size="sm" disabled={busy} onClick={() => void act(() => api.cardSaveFile(token))}>{t("sharing.saveFile")}</Button>
+      {card.templateId ? <span className="inline-flex items-center gap-1 text-xs text-muted"><Check size={13} aria-hidden="true" />{t("sharing.card.templateSaved")}</span>
+        : <Button size="sm" disabled={busy} onClick={() => void act(() => api.cardSaveTemplate(token))}>{t("sharing.saveTemplate")}</Button>}
+      <Button size="sm" disabled={busy} onClick={() => openShare({ kind: "publish", token })}>{t("sharing.card.publish")}</Button>
+      {(card.savedPath || card.templateId) && <IconButton label={t("sharing.card.more")} icon={<MoreHorizontal size={15} />} disabled={busy} aria-haspopup="menu" onClick={(event) => more.toggle(event.currentTarget)} />}
     </div>
+    {more.anchor && <Menu label={t("sharing.card.more")} anchor={more.anchor} close={more.close} align="end" entries={[
+      { id: "update", label: t("sharing.card.update"), run: () => void act(() => api.cardUpdate(token)) },
+      { kind: "separator", id: "sep" },
+      { id: "delete", label: t("sharing.delete"), danger: true, run: () => void act(() => api.cardRemove(token)) },
+    ] satisfies MenuEntry[]} />}
     {problem && <p role="alert" className="text-xs text-danger">{problem}</p>}
   </section>;
 }

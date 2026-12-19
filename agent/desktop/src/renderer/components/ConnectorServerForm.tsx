@@ -1,5 +1,6 @@
 import { useId, useMemo, useState, type FormEvent } from "react";
-import { Plus, X } from "lucide-react";
+import { ChevronRight, Plus, X } from "lucide-react";
+import { Segmented, Select } from "../ui/index.js";
 import type { LocalPreset } from "../../connector-directory.js";
 import { parsePaste, pasteSummary, type PastedServer } from "../../connector-paste.js";
 import { CALL_TIMEOUT, MAX_ENV, MAX_HEADERS, RESULT_LIMIT, type ConnectorTransport, type CustomServerSpec } from "../../connector-spec.js";
@@ -136,26 +137,22 @@ export function ConnectorServerForm({ editing, preset, signedIn, close }: { edit
     {!many.length && !details && <button type="button" className="server-details-toggle" onClick={() => setDetails(true)}>Edit details</button>}
     {!many.length && details && <div className="server-details">
       <label className="server-field">Name<input required maxLength={60} value={draft.name} onChange={event => update({ name: event.target.value })} autoComplete="off" autoFocus={Boolean(preset) || Boolean(editing)} /></label>
-      <div className="server-choice" role="radiogroup" aria-label="Connection type">
-        {([["stdio", "Run a command"], ["http", "Connect to a URL"]] as const).map(([value, text]) => <label key={value}>
-          <input type="radio" name={id + "-kind"} disabled={Boolean(editing)} checked={value === "stdio" ? draft.transport === "stdio" : draft.transport !== "stdio"} onChange={() => update({ transport: value })} />{text}
-        </label>)}
-      </div>
+      <Segmented label="Connection type" className="server-choice" value={draft.transport === "stdio" ? "stdio" : "http"} onChange={(value) => update({ transport: value })}
+        options={[{ value: "stdio", label: "Run a command", disabled: Boolean(editing) }, { value: "http", label: "Connect to a URL", disabled: Boolean(editing) }]} />
       {draft.transport === "stdio" ? <>
         <label className="server-field">Command<input required value={draft.command} onChange={event => update({ command: event.target.value })} placeholder="npx" autoComplete="off" spellCheck={false} /></label>
         <label className="server-field">Arguments, one per line<textarea rows={3} value={draft.args} onChange={event => update({ args: event.target.value })} spellCheck={false} /></label>
         <SecretRows label="Environment variables" nameLabel="Variable" rows={draft.env} max={MAX_ENV} onChange={env => update({ env })} />
       </> : <>
         <label className="server-field">Server URL<input required type="url" value={draft.url} onChange={event => update({ url: event.target.value })} placeholder="https://mcp.example.com/mcp" autoComplete="off" spellCheck={false} /></label>
-        <label className="server-field">Connection
-          <select value={draft.transport} onChange={event => update({ transport: event.target.value as ConnectorTransport })}>
-            <option value="http">Streamable HTTP (most servers)</option><option value="sse">SSE (older servers)</option>
-          </select>
-        </label>
+        <div className="server-field"><span id={id + "-connection"}>Connection</span>
+          <Select<ConnectorTransport> label="Connection" value={draft.transport} onChange={(transport) => update({ transport })}
+            options={[{ value: "http", label: "Streamable HTTP (most servers)" }, { value: "sse", label: "SSE (older servers)" }]} />
+        </div>
         <SecretRows label="Headers" nameLabel="Header" rows={draft.headers} max={MAX_HEADERS} hint="For example Authorization, with Bearer and your key." onChange={headers => update({ headers })} />
       </>}
       <details className="server-advanced">
-        <summary>Limits{draft.transport !== "stdio" ? " and sign-in app" : ""}</summary>
+        <summary><ChevronRight size={14} aria-hidden className="server-advanced-chevron" />Limits{draft.transport !== "stdio" ? " and sign-in app" : ""}</summary>
         <div className="server-advanced-grid">
           <label className="server-field">Call time limit, minutes<input inputMode="numeric" value={draft.timeoutMinutes} onChange={event => update({ timeoutMinutes: event.target.value })} placeholder="1" /></label>
           <label className="server-field">Result size limit, characters<input inputMode="numeric" value={draft.resultLimit} onChange={event => update({ resultLimit: event.target.value })} placeholder={RESULT_LIMIT.default.toLocaleString("en-US")} /></label>

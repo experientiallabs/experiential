@@ -47,7 +47,7 @@ export function Notices({ view, query, close }: { view: CrewView; query: string;
   </section>;
   return <section className="crew-inbox-section" aria-label={t("inbox.title")}>
     <h3 className="crew-inbox-label">{t("inbox.title")}
-      {feed && feed.length > 0 && <button type="button" className="crew-inbox-link ml-auto" onClick={() => act(() => shell.clearFeed())}>{t("inbox.clear")}</button>}
+      {feed && feed.length > 0 && <button type="button" className="crew-inbox-link ms-auto" onClick={() => act(() => shell.clearFeed())}>{t("inbox.clear")}</button>}
     </h3>
     {problem && <p role="alert" className="crew-inbox-empty">{problem}</p>}
     {group(t("inbox.today"), shown.filter((entry) => sameDay(entry.at, now)))}

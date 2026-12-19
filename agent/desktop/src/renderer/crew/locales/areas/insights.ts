@@ -64,6 +64,7 @@ export const insightsEn = {
   "insights.chip.today": "Today",
   "insights.chip.total": "In total",
   "insights.chip.unit": "1 credit = 1 cent",
+  "insights.chip.short": "{amount} credits today",
   "insights.ring.label": "Daily plan usage: {percent}",
   "insights.ring.detail": "{used} of {limit} {unit} used today",
   "insights.ring.credits": "credits",

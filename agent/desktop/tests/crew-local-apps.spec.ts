@@ -154,15 +154,15 @@ test("Crew local apps: save a page a bot wrote, open it sandboxed in its own win
     await saved.getByRole("button", { name: "Open Budget board" }).click();
     await viewer.getByRole("button", { name: "Newest" }).click();
     const versions = viewer.getByRole("menu", { name: "Versions" });
-    await expect(versions.getByRole("menuitemradio")).toHaveCount(3);
+    await expect(versions.getByRole("menuitemcheckbox")).toHaveCount(3);
     await shots(app, page, "versions");
-    await versions.getByRole("menuitemradio", { name: /Version 1/ }).click();
+    await versions.getByRole("menuitemcheckbox", { name: /Version 1/ }).click();
     await expect(viewer.getByRole("button", { name: "Version 1" })).toBeVisible();
     await expect(page.frameLocator('dialog iframe[title="Budget board"]').locator("#title")).toHaveText("Budget v1");
     await expect.poll(ownTitle, { timeout: 15_000 }).toBe("Budget v1");
 
     // Rename and remove (with Undo) from the card's menu.
-    await viewer.getByRole("button", { name: "Back to apps" }).click();
+    await viewer.getByRole("button", { name: "Close" }).click();
     await saved.getByRole("button", { name: "More for Budget board" }).click();
     await page.getByRole("menuitem", { name: "Rename" }).click();
     const rename = saved.getByRole("textbox", { name: "Rename Budget board" });

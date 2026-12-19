@@ -39,7 +39,7 @@
 .crew-avatar[data-color="indigo"] { --avatar: var(--avatar-indigo); }
 .crew-avatar > img { width: 100%; height: 100%; border-radius: inherit; object-fit: cover; }
 .crew-avatar[data-channel] { border-radius: 6px; background: var(--color-surface-subtle); color: var(--color-ink); }
-.crew-avatar-status { position: absolute; right: -1px; bottom: -1px; width: 10px; height: 10px; border-radius: 999px; border: 2px solid var(--color-background); background: var(--color-accent); }
+.crew-avatar-status { position: absolute; inset-inline-end: -1px; bottom: -1px; width: 10px; height: 10px; border-radius: 999px; border: 2px solid var(--color-background); background: var(--color-accent); }
 .crew-avatar-status[data-state="working"] { animation: crew-pulse 1.4s ease-in-out infinite; }
 .crew-avatar-status[data-state="approval"] { background: var(--color-warning); }
 .crew-avatar-status[data-state="queued"] { background: var(--color-muted); }
@@ -62,7 +62,7 @@
 .crew-hidden-toggle { padding: 4px 8px; font-size: 12px; color: var(--color-muted); text-align: left; }
 .crew-hidden-toggle:hover { color: var(--color-ink); }
 .crew-menu { position: fixed; z-index: 50; min-width: 180px; overflow-y: auto; margin: 0; padding: 4px; border: 1px solid var(--color-line); border-radius: 10px; background: var(--color-surface); color: var(--color-ink); box-shadow: var(--shadow-popover); }
-.crew-menu button { display: block; width: 100%; padding: 6px 10px; border-radius: 6px; text-align: left; font-size: 13px; }
+.crew-menu button { display: block; width: 100%; padding: 6px 10px; border-radius: 6px; text-align: start; font-size: 13px; }
 .crew-menu button:hover, .crew-menu button:focus-visible { background: var(--color-hover); outline: none; }
 .crew-menu button[data-danger] { color: var(--color-danger); }
 .crew-menu hr { margin: 4px 0; border: 0; border-top: 1px solid var(--color-line); }
@@ -74,7 +74,7 @@
 .crew-message-head { display: flex; align-items: baseline; gap: 8px; margin-bottom: 4px; font-size: 13px; }
 .crew-message-head strong { font-weight: 650; }
 .crew-message-head span { font-size: 11px; color: var(--color-muted); }
-.crew-user-bubble { width: fit-content; max-width: 80%; margin-left: auto; white-space: pre-wrap; border-radius: 10px; background: var(--color-accent-soft); padding: 10px 16px; font-size: 14px; line-height: 1.55; }
+.crew-user-bubble { width: fit-content; max-width: 80%; margin-inline-start: auto; white-space: pre-wrap; border-radius: 10px; background: var(--color-accent-soft); padding: 10px 16px; font-size: 14px; line-height: 1.55; }
 .crew-activity { margin: 8px 0; border-radius: 10px; background: var(--color-surface-subtle); }
 .crew-activity > summary { display: flex; align-items: center; gap: 8px; padding: 8px 12px; font-size: 12px; color: var(--color-muted); cursor: pointer; }
 .crew-activity-list { border-top: 1px solid var(--color-line); padding: 4px 12px; }
@@ -133,7 +133,7 @@
 .crew-members .ui-check-copy { flex: 1; }
 .crew-member-line { display: flex; min-width: 0; align-items: center; gap: 8px; }
 .crew-starters { display: grid; grid-template-columns: repeat(auto-fit, minmax(168px, 1fr)); gap: 12px; }
-.crew-starter { display: flex; flex-direction: column; gap: 8px; border: 1px solid var(--color-line); border-radius: 10px; background: var(--color-surface); padding: 16px; text-align: left; }
+.crew-starter { display: flex; flex-direction: column; gap: 8px; border: 1px solid var(--color-line); border-radius: 10px; background: var(--color-surface); padding: 16px; text-align: start; }
 .crew-starter strong { font-size: 13px; }
 .crew-starter > span, .crew-starter-role { font-size: 12px; line-height: 1.5; color: var(--color-muted); }
 
@@ -286,7 +286,7 @@ button.crew-room-face:focus-visible { outline: 2px solid var(--color-accent); ou
 @keyframes crew-map-flow { to { stroke-dashoffset: -11; } }
 @media (prefers-reduced-motion: reduce) { .crew-map-line[data-state="working"] { animation: none; } }
 .crew-map-card[data-linked] { box-shadow: 0 0 0 2px var(--color-accent); }
-.crew-map-flows { position: absolute; left: 16px; top: 88px; z-index: 3; width: min(360px, calc(100% - 32px)); border: 1px solid var(--color-line); border-radius: 10px; background: var(--color-surface); }
+.crew-map-flows { position: absolute; inset-inline-start: 16px; top: 88px; z-index: 3; width: min(360px, calc(100% - 32px)); border: 1px solid var(--color-line); border-radius: 10px; background: var(--color-surface); }
 .crew-map-flows-head { display: flex; align-items: center; justify-content: space-between; width: 100%; padding: 8px 12px; font-size: 12px; font-weight: 600; }
 .crew-map-flows ul { max-height: 240px; overflow: auto; padding: 0 4px 4px; }
 .crew-map-flows li button { display: flex; align-items: center; gap: 8px; width: 100%; padding: 6px 8px; border-radius: 6px; font-size: 12px; text-align: start; color: var(--color-muted); }

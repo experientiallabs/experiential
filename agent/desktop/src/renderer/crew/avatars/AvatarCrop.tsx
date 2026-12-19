@@ -91,7 +91,7 @@ export function AvatarCrop({ file, close, save }: {
   }
   return <dialog ref={dialog} className="crew-dialog" aria-label={t("shellui.crop.title")} onClose={close}>
     <form method="dialog" onSubmit={(event) => { event.preventDefault(); void done(); }}>
-      <header><h2>{t("shellui.crop.title")}</h2><button type="button" className="icon-button ml-auto" aria-label={t("crew.editor.close")} onClick={close}><X size={16} /></button></header>
+      <header><h2>{t("shellui.crop.title")}</h2><button type="button" className="icon-button ms-auto" aria-label={t("crew.editor.close")} onClick={close}><X size={16} /></button></header>
       <div className="crew-fields items-center">
         <div className="crew-crop" style={{ width: VIEW, height: VIEW }} role="img" tabIndex={0} aria-label={t("shellui.crop.framing")}
           aria-describedby="crew-crop-hint" onKeyDown={key}

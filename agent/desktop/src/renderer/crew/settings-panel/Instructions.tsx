@@ -39,7 +39,7 @@ function InstructionsDialog({ name, value, save, close }: { name: string; value:
       </div>
       <footer>
         <ByteCounter id={counter} text={text} />
-        <span className="mr-auto text-xs text-muted">{t(isMac ? "shellui.soul.saveKeyMac" : "shellui.soul.saveKey")}</span>
+        <span className="me-auto text-xs text-muted">{t(isMac ? "shellui.soul.saveKeyMac" : "shellui.soul.saveKey")}</span>
         <button type="button" className="button" onClick={() => dialog.current?.close()}>{t("common.cancel")}</button>
         <button type="submit" className="button crew-settings-primary">{t("shellui.common.done")}</button>
       </footer>

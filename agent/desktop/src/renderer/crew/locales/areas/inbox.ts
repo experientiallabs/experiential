@@ -20,7 +20,7 @@ export const inboxEn = {
   "tour.tabs": "A bot's profile, usage and alerts, one tab each.",
   "tour.settings": "Settings, credits and your account.",
   "tour.hintLabel": "Tip",
-  "tour.hint": "Say hi to {name}. Enter sends, Shift+Enter adds a line.",
+  "tour.hint": "Say hi to {name}.",
   "tour.hintDismiss": "Got it",
   "tour.help": "Help",
   "tour.replayTitle": "Guided tour",

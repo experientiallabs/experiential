@@ -9,6 +9,7 @@ import { AiAppsImport } from "./AiAppsImport.js";
 import { choosePlugin, PluginsOverlay, targetName, usePlugins } from "./PluginsDialog.js";
 import { openPlugins, usePluginsScreen } from "./store.js";
 import { t, useT } from "../../locales/use-locale.js";
+import { Button, SettingsRow, SettingsSection } from "../../../ui/index.js";
 
 export { AiAppsImport };
 
@@ -21,30 +22,17 @@ function PluginsSettings({ view }: { view: CrewView }) {
   const [problem, setProblem] = useState("");
   const target: PluginTarget = { kind: "app" };
   return <div className="flex flex-col gap-8">
-    <section className="settings-group" aria-label={t("sharing.plugins.title")}>
-      <h4>{t("sharing.plugins.title")}</h4>
-      <div className="settings-card">
-        {list?.map((plugin) => <div className="settings-row" key={plugin.id}>
-          <div className="settings-row-copy">
-            <span className="settings-row-title">{plugin.name}</span>
-            <p>{targetName(view, plugin.target)} · {plugin.enabled ? t("sharing.plugins.onOf", { on: plugin.skills.filter((skill) => skill.on).length, count: plugin.skills.length }) : t("sharing.plugins.off")}</p>
-          </div>
-          <div className="settings-row-control"><button type="button" className="button" onClick={() => openPlugins({ kind: "inspect", id: plugin.id })}>{t("sharing.plugins.manage")}</button></div>
-        </div>)}
-        <div className="settings-row">
-          <div className="settings-row-copy">
-            <span className="settings-row-title">{t("sharing.plugins.addTitle")}</span>
-            <p>{t("sharing.plugins.addLine")}</p>
-          </div>
-          <div className="settings-row-control"><button type="button" className="button" onClick={() => void choosePlugin(target, setProblem)}>{t("sharing.chooseFolder")}</button></div>
-        </div>
-      </div>
-      {problem && <p role="alert" className="text-xs text-danger">{problem}</p>}
-    </section>
-    <section className="settings-group" aria-label={t("sharing.plugins.bringIn")}>
-      <h4>{t("sharing.plugins.bringIn")}</h4>
-      <div className="settings-card"><AiAppsImport mode="settings" /></div>
-    </section>
+    <SettingsSection title={t("sharing.plugins.title")}>
+      {list?.map((plugin) => <SettingsRow key={plugin.id} title={plugin.name}
+        description={`${targetName(view, plugin.target)} · ${plugin.enabled ? t("sharing.plugins.onOf", { on: plugin.skills.filter((skill) => skill.on).length, count: plugin.skills.length }) : t("sharing.plugins.off")}`}>
+        <Button onClick={() => openPlugins({ kind: "inspect", id: plugin.id })}>{t("sharing.plugins.manage")}</Button>
+      </SettingsRow>)}
+      <SettingsRow title={t("sharing.plugins.addTitle")} description={t("sharing.plugins.addLine")}>
+        <Button onClick={() => void choosePlugin(target, setProblem)}>{t("sharing.chooseFolder")}</Button>
+      </SettingsRow>
+    </SettingsSection>
+    {problem && <p role="alert" className="text-xs text-danger">{problem}</p>}
+    <SettingsSection title={t("sharing.plugins.bringIn")}><AiAppsImport mode="settings" /></SettingsSection>
   </div>;
 }
 

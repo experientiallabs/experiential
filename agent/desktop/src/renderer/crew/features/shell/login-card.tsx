@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from "react";
 import { KeyRound } from "lucide-react";
 import type { LoginRequest } from "../../../../main/crew-features/shell/index.js";
 import type { ToolView } from "../../../events.js";
+import { Button, Checkbox } from "../../../ui/index.js";
 import { useT } from "../../locales/use-locale.js";
 import { useCrewFeatureEvent } from "../../view.js";
 import { SHELL, shell } from "./api.js";
@@ -40,17 +41,17 @@ export function LoginRequestCard({ tool, running, conversationId, botName }: { t
     <div className="crew-card-head"><KeyRound size={14} aria-hidden /><h2>{t("logins.card.title", { name: request?.botName ?? botName, host })}</h2></div>
     {typeof tool.args.why === "string" && tool.args.why && <p className="crew-card-body">{tool.args.why}</p>}
     {settled ? <p className="crew-card-meta" role="status">{settled}</p> : !request ? <p className="crew-card-meta">{t("logins.card.waiting")}</p> : <>
-      <form className="mt-3 flex flex-col gap-3" aria-label={t("logins.card.form", { host })} onSubmit={(event) => { event.preventDefault(); void act(() => shell.answerLoginRequest(request.id, { username, password, totpKey: totp, exactHost })); }}>
+      <form className="crew-shell-card-form" aria-label={t("logins.card.form", { host })} onSubmit={(event) => { event.preventDefault(); void act(() => shell.answerLoginRequest(request.id, { username, password, totpKey: totp, exactHost })); }}>
         <LoginFields username={username} setUsername={setUsername} password={password} setPassword={setPassword} totp={totp} setTotp={setTotp} keep={false} autoFocus />
-        <label className="crew-shell-check"><input type="checkbox" checked={exactHost} onChange={(event) => setExactHost(event.target.checked)} />{t("logins.exactHost")}</label>
+        <Checkbox label={t("logins.exactHost")} checked={exactHost} onChange={(event) => setExactHost(event.target.checked)} />
         <p className="crew-card-meta">{t("logins.card.private", { name: request.botName })}</p>
         <div className="crew-card-actions">
           <span className="flex-1" />
-          <button type="button" className="button" disabled={busy} onClick={() => void act(() => shell.declineLoginRequest(request.id))}>{t("logins.card.notNow")}</button>
-          <button type="submit" className="button primary" disabled={busy || !password}>{t("logins.card.save")}</button>
+          <Button size="sm" disabled={busy} onClick={() => void act(() => shell.declineLoginRequest(request.id))}>{t("logins.card.notNow")}</Button>
+          <Button size="sm" type="submit" variant="primary" disabled={busy || !password}>{t("logins.card.save")}</Button>
         </div>
       </form>
     </>}
-    {problem && <p role="alert" className="text-xs text-danger">{problem}</p>}
+    {problem && <p role="alert" className="crew-cap-problem">{problem}</p>}
   </section>;
 }

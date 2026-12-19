@@ -45,7 +45,7 @@
 .crew-file-pane { position: relative; display: flex; flex: none; flex-direction: column; min-width: 280px; max-width: 70%; height: 100%; border-inline-start: 1px solid var(--color-line); background: var(--color-surface); }
 .crew-file-pane-handle { position: absolute; inset-block: 0; inset-inline-start: -4px; width: 8px; cursor: col-resize; z-index: 1; }
 .crew-file-pane-handle:hover, .crew-file-pane-handle:focus-visible { background: color-mix(in srgb, var(--color-line-focus) 40%, transparent); outline: none; }
-.crew-file-pane-head { display: flex; align-items: center; gap: 4px; padding: 8px 8px 8px 16px; border-bottom: 1px solid var(--color-line); }
+.crew-file-pane-head { display: flex; align-items: center; gap: 4px; padding-block: 8px; padding-inline: 16px 8px; border-bottom: 1px solid var(--color-line); }
 .crew-file-pane-status { padding: 8px 16px; font-size: 12px; color: var(--color-muted); border-bottom: 1px solid var(--color-line); overflow-wrap: anywhere; }
 .crew-file-pane-body { flex: 1; min-height: 0; overflow: auto; padding: 16px; }
 .crew-side-pane-body { display: flex; flex: 1; min-height: 0; flex-direction: column; overflow: auto; }

@@ -3,6 +3,7 @@ import { profileTabs } from "../../slots/profile-tabs.js";
 import { settingsSections } from "../../slots/settings.js";
 import { ToolsTab } from "./ToolsTab.js";
 import { t, useT } from "../../locales/use-locale.js";
+import { SettingsRow, SettingsSection, Switch } from "../../../ui/index.js";
 
 /** Show tool calls: a setting of this computer, read before the first chat renders. */
 const SHOW_TOOL_CALLS = "crew.showToolCalls";
@@ -23,13 +24,11 @@ function ToolCallsSetting() {
     applyShowToolCalls(value);
     try { localStorage.setItem(SHOW_TOOL_CALLS, value ? "1" : "0"); } catch { /* Kept for this window only. */ }
   };
-  return <section aria-label={t("shellui.tools.callsSection")}>
-    <label className="flex cursor-pointer items-center justify-between gap-4">
-      <span className="settings-row-title">{t("shellui.tools.showCalls")}</span>
-      <input type="checkbox" role="switch" className="browser-access-switch" aria-describedby="crew-tool-calls-description" checked={on} onChange={(event) => change(event.target.checked)} />
-    </label>
-    <p id="crew-tool-calls-description" className="mt-1 text-xs text-muted">{t("shellui.tools.showCallsHint")}</p>
-  </section>;
+  return <SettingsSection>
+    <SettingsRow title={t("shellui.tools.showCalls")} description={t("shellui.tools.showCallsHint")} controlId="crew-tool-calls">
+      <Switch id="crew-tool-calls" checked={on} onChange={(event) => change(event.target.checked)} />
+    </SettingsRow>
+  </SettingsSection>;
 }
 
 profileTabs.register({ id: "tools", order: 20, get label() { return t("shellui.tools.title"); }, appliesTo: ["bot"], render: ({ bot, view }) => bot ? <ToolsTab key={bot.id} bot={bot} view={view} /> : null });

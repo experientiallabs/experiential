@@ -1,5 +1,7 @@
+import { sharingMoreEn } from "./sharing-more.js";
+
 /** English text of sharing, plugins, backup and storage, the bot API, connect cards and data cards; packs in sharing-packs. */
-export const sharingEn = {
+export const sharingBaseEn = {
   // Shared words.
   "sharing.crewFile": "Crew file",
   "sharing.templates": "Templates",
@@ -463,3 +465,6 @@ export const sharingEn = {
   "sharing.data.kind.view": "view",
   "sharing.data.kind.result": "result",
 } as const;
+
+/** Every sharing word: the base set and the words added with the Crew UI fixes. */
+export const sharingEn = { ...sharingBaseEn, ...sharingMoreEn } as const;

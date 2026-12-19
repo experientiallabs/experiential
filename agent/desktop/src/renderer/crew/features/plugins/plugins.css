@@ -1,17 +1,12 @@
 /* Plugins and imports from other AI apps. One surface level; rows are separated by hairlines. */
-.plugins-row { display: flex; align-items: center; gap: 12px; width: 100%; padding: 10px 8px; margin: 0 -8px; width: calc(100% + 16px); border-radius: 6px; text-align: left; }
-.plugins-row:hover, .plugins-row:focus-visible { background: var(--color-hover); outline: none; }
+.plugins-row { display: flex; align-items: center; gap: 12px; width: calc(100% + 16px); padding: 10px 8px; margin-inline: -8px; border-radius: 6px; text-align: start; }
+.plugins-row:hover { background: var(--color-hover); }
 .plugins-version { font-weight: 400; color: var(--color-muted); }
-.plugins-target { display: flex; align-items: center; gap: 8px; margin-right: auto; min-width: 0; font-size: 12px; color: var(--color-muted); }
-.plugins-select { min-width: 0; max-width: 180px; border: 1px solid var(--color-line-strong); border-radius: 6px; background: var(--color-surface); padding: 5px 8px; font-size: 12px; color: var(--color-ink); }
-.plugins-select:focus-visible { outline: 2px solid var(--color-accent); outline-offset: 1px; }
-.plugins-check { display: flex; flex: none; align-items: center; gap: 6px; padding-top: 2px; font-size: 12px; color: var(--color-muted); cursor: pointer; }
-.plugins-where { overflow-wrap: anywhere; font-family: var(--font-mono, ui-monospace, monospace); font-size: 11px !important; }
+.plugins-target { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-inline-end: auto; min-width: 0; font-size: 12px; color: var(--color-muted); }
+.plugins-select { max-width: 180px; }
+.plugins-where { overflow-wrap: anywhere; font-family: var(--font-mono, ui-monospace, monospace); font-size: 12px !important; }
 .plugins-master { display: flex; align-items: center; gap: 12px; cursor: pointer; }
-.plugins-problems { display: flex; flex-direction: column; gap: 4px; padding-left: 16px; list-style: disc; font-size: 12px; line-height: 1.5; color: var(--color-ink-soft); }
-.plugins-danger { color: var(--color-danger); border-color: color-mix(in srgb, var(--color-danger) 40%, var(--color-line-strong)); }
-.plugins-danger:hover { background: color-mix(in srgb, var(--color-danger) 8%, var(--color-surface)); }
+.plugins-problems { display: flex; flex-direction: column; gap: 4px; padding-inline-start: 16px; list-style: disc; font-size: 12px; line-height: 1.5; color: var(--color-ink-soft); }
 .plugins-found { display: flex; flex-direction: column; gap: 16px; padding: 4px 0 8px; }
-.plugins-app { font-size: 12px; font-weight: 600; color: var(--color-muted); }
+.plugins-app { font-size: 12px; font-weight: 500; color: var(--color-muted); }
 .plugins-state { flex: none; padding-top: 2px; font-size: 12px; color: var(--color-muted); }
-@media (max-width: 860px) { .plugins-target span { display: none; } }

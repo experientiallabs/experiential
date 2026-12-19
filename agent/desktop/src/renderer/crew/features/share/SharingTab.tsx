@@ -1,4 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
+import { ChevronRight } from "lucide-react";
+import { Button, useToast } from "../../../ui/index.js";
 import type { ShareApi } from "../../../../main/crew-features/share.js";
 import type { CrewBot, CrewChannel, SkillDraft } from "../../../../shared.js";
 import type { CrewView } from "../../slots/types.js";
@@ -25,15 +27,15 @@ function WaitingSkills({ bot, view }: { bot: CrewBot; view: CrewView }) {
   if (!skills.length) return null;
   return <section aria-label={t("sharing.tab.waiting")}>
     <div className="flex items-center"><h3>{t("sharing.tab.waiting")}</h3>
-      {skills.length > 1 && <button className="skill-manage ml-auto" disabled={busy} onClick={() => void act(() => api.enableSkills(bot.id, null))}>{t("sharing.tab.allOn")}</button>}</div>
+      {skills.length > 1 && <Button size="sm" variant="ghost" className="ms-auto" disabled={busy} onClick={() => void act(() => api.enableSkills(bot.id, null))}>{t("sharing.tab.allOn")}</Button>}</div>
     <div className="share-list">
-      {skills.map((skill) => <details key={skill.name} className="py-2">
-        <summary className="flex cursor-pointer items-center gap-2 text-[13px]"><span className="min-w-0 flex-1 truncate font-medium">{skill.name}</span></summary>
+      {skills.map((skill) => <details key={skill.name} className="tools-disclosure py-1">
+        <summary><ChevronRight size={13} /><span className="min-w-0 flex-1 truncate text-[13px] font-medium text-ink">{skill.name}</span></summary>
         <p className="mt-1 text-xs leading-5 text-muted">{skill.description}</p>
         <pre className="share-preview mt-2">{skill.instructions}</pre>
         <div className="mt-2 flex gap-2">
-          <button className="button primary" disabled={busy} onClick={() => void act(() => api.enableSkills(bot.id, [skill.name]))}>{t("sharing.tab.turnOn")}</button>
-          <button className="button" disabled={busy} onClick={() => void act(() => api.discardSkills(bot.id, [skill.name]))}>{t("sharing.tab.discard")}</button>
+          <Button size="sm" variant="primary" disabled={busy} onClick={() => void act(() => api.enableSkills(bot.id, [skill.name]))}>{t("sharing.tab.turnOn")}</Button>
+          <Button size="sm" disabled={busy} onClick={() => void act(() => api.discardSkills(bot.id, [skill.name]))}>{t("sharing.tab.discard")}</Button>
         </div>
       </details>)}
     </div>
@@ -66,7 +68,7 @@ function OwnSkills({ bot, view }: { bot: CrewBot; view: CrewView }) {
       {names.map((name) => <div key={name} className="share-row items-center">
         <span className="share-row-copy"><strong>{name}</strong></span>
         {shared.has(name) ? <span className="share-row-aside">{t("sharing.tab.inLibrary")}</span>
-          : <button className="button" onClick={() => void addToLibrary(name)} aria-label={t("sharing.tab.addNamed", { name })}>{t("sharing.tab.add")}</button>}
+          : <Button size="sm" onClick={() => void addToLibrary(name)} aria-label={t("sharing.tab.addNamed", { name })}>{t("sharing.tab.add")}</Button>}
       </div>)}
     </div>
   </section>;
@@ -77,22 +79,21 @@ export function SharingTab({ bot, channel, view }: { bot?: CrewBot; channel?: Cr
   const t = useT();
   const target = bot ? { kind: "bot" as const, id: bot.id } : { kind: "channel" as const, id: channel!.id };
   const name = bot?.name ?? channel?.name ?? "";
-  const [saved, setSaved] = useState("");
-  return <>
+  const toast = useToast();
+  return <div className="flex flex-col gap-6">
     <section aria-label={t("sharing.tab.share")} className="flex flex-col gap-2">
       <h3>{t("sharing.tab.share")}</h3>
-      <p className="text-xs leading-5 text-muted">{bot ? t("sharing.tab.botLine", { name }) : t("sharing.tab.channelLine", { name })}</p>
+      <p className="text-xs leading-5 text-muted">{bot ? t("sharing.tab.botShort") : t("sharing.tab.channelShort")}</p>
       <div className="flex flex-wrap gap-2">
-        <button className="button" onClick={() => openShare({ kind: "export", target })}>{t("sharing.exportAction")}</button>
-        <button className="button" onClick={() => void api.saveTemplate(target).then((card) => setSaved(t("sharing.tab.saved", { name: card.name })), (error) => view.report(messageOf(error)))}>{t("sharing.saveTemplate")}</button>
+        <Button size="sm" onClick={() => openShare({ kind: "export", target })}>{t("sharing.exportAction")}</Button>
+        <Button size="sm" onClick={() => void api.saveTemplate(target).then((card) => toast.push(t("sharing.tab.saved", { name: card.name })), (error) => view.report(messageOf(error)))}>{t("sharing.saveTemplate")}</Button>
       </div>
-      {saved && <p role="status" className="text-xs text-muted">{saved}</p>}
     </section>
     <section aria-label={t("sharing.tab.conversation")} className="flex flex-col gap-2">
       <h3>{t("sharing.tab.conversation")}</h3>
-      <div><button className="button" onClick={() => void api.exportConversation(bot ? { kind: "bot", id: bot.id } : { kind: "channel", id: channel!.id }).catch((error) => view.report(messageOf(error)))}>{t("sharing.tab.markdown")}</button></div>
+      <div><Button size="sm" onClick={() => void api.exportConversation(bot ? { kind: "bot", id: bot.id } : { kind: "channel", id: channel!.id }).catch((error) => view.report(messageOf(error)))}>{t("sharing.tab.markdown")}</Button></div>
     </section>
     {bot && <WaitingSkills bot={bot} view={view} />}
     {bot && <OwnSkills bot={bot} view={view} />}
-  </>;
+  </div>;
 }

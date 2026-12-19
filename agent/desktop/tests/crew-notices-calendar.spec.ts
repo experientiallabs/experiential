@@ -43,7 +43,8 @@ test("Crew board waits with automatic starts while the account has no credits; t
     await board.getByRole("button", { name: "New card", exact: true }).click();
     const create = page.getByRole("dialog", { name: "New card" });
     await create.getByLabel("Title").fill("Summarize the market notes");
-    await create.getByLabel("Owner").selectOption({ label: "Orin" });
+    await create.getByRole("button", { name: /^Owner/ }).click();
+    await page.getByRole("menuitemcheckbox", { name: "Orin" }).click();
     await create.getByRole("button", { name: "Add card" }).click();
     await expect(board.getByRole("status").filter({ hasText: "Automatic starts wait until you add credits." })).toBeVisible({ timeout: 30_000 });
     await expect(board.getByRole("region", { name: "To do" }).getByRole("button", { name: "Summarize the market notes", exact: true })).toBeVisible();
@@ -54,10 +55,11 @@ test("Crew board waits with automatic starts while the account has no credits; t
     // The meeting calendar setting: off until a calendar is chosen; a bot without one says so.
     await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0]!.webContents.send("desktop:event", { type: "open-settings" }));
     const settings = page.getByRole("dialog", { name: "Settings", exact: true });
-    await settings.getByRole("tab", { name: "Meeting calendar" }).click();
+    await settings.getByRole("tab", { name: "Memory and skills" }).click();
     const offer = settings.getByRole("switch", { name: "Offer notes when a meeting starts" });
     await expect(offer).toBeDisabled();
-    await settings.getByLabel("Calendar of").selectOption({ label: "Nova" });
+    await settings.getByRole("button", { name: /^Calendar of:/ }).click();
+    await page.getByRole("menuitemcheckbox", { name: "Nova" }).click();
     await expect(settings.getByText("Nova has no calendar connected. Connect one in its connectors.")).toBeVisible({ timeout: 30_000 });
     await expect(offer).not.toBeChecked();
     expect(errors).toEqual([]);

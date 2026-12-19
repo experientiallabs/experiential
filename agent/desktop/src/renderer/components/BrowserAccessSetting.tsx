@@ -1,6 +1,11 @@
-import { useEffect, useState } from "react";
+import { useEffect, useId, useState } from "react";
+import { SettingsRow, Switch } from "../ui/index.js";
+import { useSheetText } from "./settings-text.js";
 
+/** Chrome tab-group access: a switch row, and once it is on, how to set up the extension. */
 export function BrowserAccessSetting() {
+  const text = useSheetText();
+  const id = useId();
   const [enabled, setEnabled] = useState<boolean | null>(null);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
@@ -9,7 +14,7 @@ export function BrowserAccessSetting() {
     let mounted = true;
     void window.desktop.browserAccess().then(
       (value) => { if (mounted) setEnabled(value); },
-      () => { if (mounted) setError("Could not read the browser setting."); },
+      () => { if (mounted) setError(text.browserReadProblem); },
     );
     return () => { mounted = false; };
   }, []);
@@ -22,24 +27,20 @@ export function BrowserAccessSetting() {
       setEnabled(await window.desktop.browserAccess(value));
     } catch {
       setEnabled(await window.desktop.browserAccess().catch(() => null));
-      setError("Could not save the browser setting. Try again.");
+      setError(text.browserSaveProblem);
     } finally {
       setSaving(false);
     }
   }
 
   return <>
-    <label className="flex cursor-pointer items-center justify-between gap-4">
-      <span className="settings-row-title">Browser access</span>
-      <input type="checkbox" role="switch" aria-describedby="browser-access-description"
-        className="browser-access-switch" checked={enabled === true} disabled={enabled === null || saving}
-        onChange={(event) => void change(event.target.checked)} />
-    </label>
-    <p id="browser-access-description" className="mt-1 text-xs text-muted">Give each chat a shared, colored tab group in your regular Chrome window.</p>
-    {enabled && <div className="mt-2 space-y-2 text-xs text-muted">
-      <p>Install the Playwright Extension in the Chrome profile you use. When a chat connects, pick its tabs in Chrome. Drag tabs into or out of the group to change what you share.</p>
-      <button type="button" className="account-usage-link" onClick={() => void window.desktop.openBrowserExtension().catch(() => setError("Could not open the Chrome Web Store."))}>Get the Chrome extension</button>
+    <SettingsRow title={text.browserAccess} description={text.browserAccessHint} controlId={id}>
+      <Switch id={id} checked={enabled === true} disabled={enabled === null || saving} onChange={(event) => void change(event.target.checked)} />
+    </SettingsRow>
+    {(enabled || error) && <div className="settings-row settings-row-stack settings-browser-setup">
+      {enabled && <p>{text.browserAccessSetup}</p>}
+      {enabled && <button type="button" className="button" onClick={() => void window.desktop.openBrowserExtension().catch(() => setError(text.browserStoreProblem))}>{text.browserExtension}</button>}
+      {error && <p role="alert" className="connector-problem">{error}</p>}
     </div>}
-    {error && <p role="alert" className="mt-2 text-xs text-danger">{error}</p>}
   </>;
 }

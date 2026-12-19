@@ -54,7 +54,7 @@ button.md-code-inline.md-file { color: var(--color-accent); }
 .md-root math { font-size: 1.05em; }
 
 .md-card { margin: 12px 0; overflow: hidden; border: 1px solid var(--color-line); border-radius: 10px; background: var(--color-surface-subtle); }
-.md-card-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; min-height: 32px; padding: 0 4px 0 12px; border-bottom: 1px solid var(--color-line); }
+.md-card-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; min-height: 32px; padding-block: 0; padding-inline: 12px 4px; border-bottom: 1px solid var(--color-line); }
 .md-card-label { display: inline-flex; align-items: center; gap: 4px; font-family: var(--font-mono); font-size: 12px; color: var(--color-muted); }
 .md-edited { font-family: var(--font-sans); }
 .md-card-actions { display: flex; align-items: center; gap: 2px; }
@@ -64,7 +64,7 @@ button.md-code-inline.md-file { color: var(--color-accent); }
 .md-action-strong { color: var(--color-accent); font-weight: 500; }
 .md-icon { display: grid; place-items: center; width: 28px; height: 28px; border-radius: 6px; color: var(--color-muted); }
 .md-icon:hover { background: var(--color-hover); color: var(--color-ink); }
-.md-pre { margin: 0; max-height: 480px; overflow: auto; padding: 12px; font-family: var(--font-mono); font-size: 13px; line-height: 1.6; tab-size: 2; white-space: pre; direction: ltr; text-align: left; }
+.md-pre { margin: 0; max-height: 480px; overflow: auto; padding: 12px; font-family: var(--font-mono); font-size: 13px; line-height: 1.6; tab-size: 2; white-space: pre; direction: ltr; text-align: start; }
 .md-pre[data-wrap] { white-space: pre-wrap; overflow-wrap: anywhere; }
 .md-caption { padding: 4px 12px 8px; font-size: 12px; color: var(--color-muted); }
 .md-code[data-streaming] .md-pre { color: var(--color-ink-soft); }
@@ -84,7 +84,7 @@ button.md-code-inline.md-file { color: var(--color-accent); }
 .md-table-inline .md-table td + td, .md-table-inline .md-table th + th { border-inline-start: 1px solid var(--color-line); }
 .md-sort { display: inline-flex; align-items: center; gap: 4px; font-weight: 600; color: inherit; }
 .md-sort:hover { color: var(--color-accent); }
-.md-table-bar { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; padding: 4px 4px 4px 8px; border-bottom: 1px solid var(--color-line); }
+.md-table-bar { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; padding-block: 4px; padding-inline: 8px 4px; border-bottom: 1px solid var(--color-line); }
 .md-search { display: flex; align-items: center; gap: 4px; flex: 1 1 160px; min-width: 120px; padding: 0 8px; height: 28px; border: 1px solid var(--color-line); border-radius: 6px; background: var(--color-surface); color: var(--color-muted); }
 .md-search:focus-within { border-color: var(--color-line-focus); }
 .md-search input { flex: 1; min-width: 0; background: transparent; font-size: 12px; color: var(--color-ink); outline: none; }
@@ -93,7 +93,7 @@ button.md-code-inline.md-file { color: var(--color-accent); }
 
 .md-scrim { position: fixed; inset: 0; z-index: 60; display: grid; place-items: center; padding: 24px; background: rgb(0 0 0 / .32); animation: md-fade 160ms cubic-bezier(.22,1,.36,1); }
 .md-dialog { display: flex; flex-direction: column; width: min(1100px, 100%); max-height: 100%; overflow: hidden; border: 1px solid var(--color-line-strong); border-radius: 10px; background: var(--color-surface); box-shadow: var(--shadow-overlay); }
-.md-dialog-head { display: flex; align-items: center; justify-content: space-between; padding: 8px 8px 8px 16px; border-bottom: 1px solid var(--color-line); font-size: 13px; font-weight: 600; }
+.md-dialog-head { display: flex; align-items: center; justify-content: space-between; padding-block: 8px; padding-inline: 16px 8px; border-bottom: 1px solid var(--color-line); font-size: 13px; font-weight: 600; }
 
 /* Diagrams (mermaid, drawn as an image) and HTML previews (sandboxed frame). */
 .md-diagram-view { display: flex; justify-content: center; overflow: auto; max-height: 560px; padding: 16px; background: var(--color-surface); }

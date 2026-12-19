@@ -83,7 +83,7 @@ test("Crew media: the talk key falls back without the key helper, and a connecto
     const errors: string[] = []; page.on("pageerror", (error) => errors.push(error.message));
 
     // Settings > Voice: without the native helper the switch is off and says what still works.
-    await openSettings(app, page, "Voice");
+    await openSettings(app, page, "Voice and media");
     const talk = page.getByRole("switch", { name: "Talk from any app" });
     await expect(talk).toBeDisabled();
     await expect(talk).not.toBeChecked();
@@ -153,7 +153,7 @@ test("Crew logins: Settings > Secrets > Logins, the request_login card, and brow
     const errors: string[] = []; page.on("pageerror", (error) => errors.push(error.message));
 
     // Settings > Secrets > Logins: add one, change it to its exact address, then delete it for good.
-    await openSettings(app, page, "Secrets");
+    await openSettings(app, page, "Privacy and data");
     await page.getByRole("button", { name: "Add login" }).click();
     const add = page.getByRole("form", { name: "Add a login" });
     await add.getByLabel("Sign-in page address").fill("https://app.example.com/login");
@@ -217,7 +217,7 @@ test("Crew logins: Settings > Secrets > Logins, the request_login card, and brow
     expect(posted).toHaveLength(1);
 
     // The vault lists it as saved from a chat and used.
-    await openSettings(app, page, "Secrets");
+    await openSettings(app, page, "Privacy and data");
     await expect(page.getByRole("list", { name: "Logins" })).toContainText(/ana@example.com · Saved from a chat · Used /);
     // Nothing about the password reached Crew's own files in readable form.
     for (const name of await readdir(join(root, "app"), { recursive: true })) expect(String(name)).not.toContain("s3cret");

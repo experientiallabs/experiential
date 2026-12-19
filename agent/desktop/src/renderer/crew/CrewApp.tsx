@@ -42,9 +42,11 @@ import { useCrewUiWords } from "./ui-words.js";
 import { composerAccessories } from "./slots/composer.js";
 import { headerActions } from "./slots/header.js";
 import { overlays } from "./slots/overlays.js";
+import { windowNotices } from "./slots/notices.js";
 import { mainViews } from "./slots/main-views.js";
 import { settingsSections } from "./slots/settings.js";
 import { settingsWords } from "./settings-words.js";
+import { crewSettingsPages } from "./settings-pages.js";
 import type { CrewActivity, CrewView } from "./slots/types.js";
 import "./features/index.js";
 import { registerWorkspaceCommands } from "./workspace/index.js";
@@ -303,8 +305,9 @@ function CrewWindow() {
     </>}
   </>;
   const notices = <>
-    {error && <div role="alert" className="mx-6 mt-4 flex items-start gap-3 rounded-[10px] border border-danger/20 p-3 text-sm text-danger"><span>{error}</span><button className="ml-auto" aria-label={t("crew.app.dismissError")} onClick={() => setError(null)}><X size={16} /></button></div>}
+    {error && <div role="alert" className="mx-6 mt-4 flex items-start gap-3 rounded-[10px] border border-danger/20 p-3 text-sm text-danger"><span>{error}</span><button className="ms-auto" aria-label={t("crew.app.dismissError")} onClick={() => setError(null)}><X size={16} /></button></div>}
     {state.connected && state.problem && <p role="alert" className="mx-6 mt-4 text-sm text-muted">{state.problem}</p>}
+    {windowNotices.entries().map((notice) => <Fragment key={notice.id}>{notice.render(view)}</Fragment>)}
   </>;
   const launch = (skill: SkillRef) => void send(skill);
   const profile = inboxOpen ? <InboxPanel close={() => setInboxOpen(false)} />
@@ -348,7 +351,7 @@ function CrewWindow() {
       </DesktopLayout>
       </div>
       <SettingsHost {...accountProps} connectors={connectors.rows} connectorProblem={connectors.problem} conversations={[]} onAction={async () => {}}
-        extraSections={settingsSections.entries().map((entry) => ({ id: `crew-${entry.id}`, label: entry.label, render: () => entry.render(view), rows: entry.rows?.(), advanced: entry.advanced }))} words={settingsWords()} />
+        extraSections={settingsSections.entries().map((entry) => ({ id: `crew-${entry.id}`, label: entry.label, render: () => entry.render(view), rows: entry.rows?.(), advanced: entry.advanced }))} words={settingsWords()} hiddenSections={["archived"]} pages={crewSettingsPages()} />
       {editing?.kind === "bot" && <BotEditor bot={editing.bot} folder={editing.bot ? undefined : newBotFolder} models={state.models} promotionStatus={state.promotionStatus} defaultModel={defaultModel}
         close={() => setEditing(null)} saved={(next) => saved({ kind: "bot", id: next.id })} />}
       {editing?.kind === "channel" && <ChannelEditor channel={editing.channel} bots={roster.bots} close={() => setEditing(null)} saved={(next) => saved({ kind: "channel", id: next.id })} />}

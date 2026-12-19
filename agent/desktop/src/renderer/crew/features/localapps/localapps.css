@@ -1,23 +1,11 @@
 /* Local apps: saved apps, the app view, the live preview beside the chat and pages in the transcript. */
 .localapp-mark { border-radius: 10px; }
 .localapp-mark[data-plain] { --avatar: var(--color-surface-subtle); --avatar-ink: var(--color-muted); }
-.localapp-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(160px, 1fr)); gap: 12px; }
-.localapp-card { display: flex; min-width: 0; flex-direction: column; gap: 8px; }
-.localapp-thumb { position: relative; display: grid; place-items: center; aspect-ratio: 4 / 3; overflow: hidden; border: 1px solid var(--color-line); border-radius: 10px; background: var(--color-surface-subtle); transition: border-color .12s; }
-.localapp-thumb:hover { border-color: var(--color-line-focus); }
-.localapp-thumb:focus-visible { outline: 2px solid var(--color-accent); outline-offset: 1px; }
-/* The page drawn at window size, scaled to the card; it cannot be clicked or focused. */
-.localapp-thumb iframe { position: absolute; top: 0; left: 0; width: 400%; height: 400%; border: 0; transform: scale(.25); transform-origin: 0 0; pointer-events: none; background: #fff; }
-.localapp-thumb .localapp-mark { position: relative; }
-.localapp-card-foot { display: flex; align-items: flex-start; gap: 4px; min-width: 0; }
+.localapp-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 4px 12px; }
+.localapp-card { display: flex; align-items: center; gap: 10px; min-width: 0; padding: 6px 0; }
+.localapp-thumb { display: grid; flex: none; place-items: center; border-radius: 10px; }
 .localapp-rename { width: 100%; border: 1px solid var(--color-line-strong); border-radius: 6px; background: var(--color-surface); padding: 2px 6px; font-size: 13px; color: var(--color-ink); }
-.localapp-rename:focus-visible { outline: 2px solid var(--color-accent); outline-offset: 1px; }
-.localapp-empty { display: flex; flex-direction: column; align-items: center; gap: 4px; padding: 20px 12px; text-align: center; }
-.localapp-empty strong { font-size: 13px; font-weight: 600; }
-.localapp-empty span { font-size: 12px; color: var(--color-muted); }
 .localapp-note { padding: 8px 16px; font-size: 12px; color: var(--color-muted); border-bottom: 1px solid var(--color-line); }
-.localapp-toast { position: fixed; bottom: 20px; left: 50%; z-index: 60; display: flex; align-items: center; gap: 12px; width: min(360px, calc(100% - 32px)); transform: translateX(-50%);
-  border: 1px solid var(--color-line); border-radius: 10px; background: var(--color-surface); padding: 8px 8px 8px 14px; font-size: 13px; color: var(--color-ink); box-shadow: var(--shadow-popover); }
 .localapp-page { display: flex; align-items: center; gap: 8px; min-width: 0; }
 
 /* The app view: the whole window, one surface. */
@@ -25,26 +13,25 @@
   border: 1px solid var(--color-line); border-radius: 10px; background: var(--color-surface); color: var(--color-ink); }
 .localapp-view:not([open]) { display: none; }
 .localapp-view::backdrop { background: var(--color-scrim); }
-.localapp-view > header { display: flex; align-items: center; gap: 10px; padding: 10px 12px; border-bottom: 1px solid var(--color-line); min-width: 0; }
-.localapp-view-frame { flex: 1; width: 100%; min-height: 0; border: 0; background: #fff; }
-.localapp-versions { position: absolute; top: calc(100% + 4px); right: 0; z-index: 5; width: 260px; max-height: 360px; overflow: auto; padding: 4px;
-  border: 1px solid var(--color-line); border-radius: 10px; background: var(--color-surface); box-shadow: var(--shadow-popover); }
-.localapp-versions button { display: flex; align-items: center; gap: 8px; width: 100%; padding: 6px 10px; border-radius: 6px; text-align: left; }
-.localapp-versions button:hover, .localapp-versions button:focus-visible { background: var(--color-hover); outline: none; }
-.localapp-versions strong { display: block; font-size: 13px; font-weight: 500; }
-.localapp-versions span span { display: block; font-size: 11px; color: var(--color-muted); }
-.localapp-versions hr { margin: 4px 0; border: 0; border-top: 1px solid var(--color-line); }
+.localapp-view > header { display: flex; align-items: center; gap: 8px; padding: 8px 12px; border-bottom: 1px solid var(--color-line); min-width: 0; }
+.localapp-view-frame { flex: 1; width: 100%; min-height: 0; border: 0; background: var(--color-surface); color-scheme: light dark; }
 
-/* The live preview: a full-height panel on the window's right edge, resized from its left edge. */
-.localapp-preview { position: fixed; top: 0; right: 0; bottom: 0; z-index: 40; display: flex; flex-direction: column; max-width: 75vw; background: var(--color-surface); border-left: 1px solid var(--color-line); box-shadow: var(--shadow-popover); }
-.localapp-preview > header { display: flex; align-items: center; gap: 6px; padding: 10px 12px 10px 16px; border-bottom: 1px solid var(--color-line); }
-.localapp-preview-frame { flex: 1; width: 100%; min-height: 0; border: 0; background: #fff; }
+/* The live preview: a full-height panel on the window's end edge, resized from its start edge. From 970px
+   wide the window makes room for it (it sits beside the chat); narrower, it floats over the chat. */
+.localapp-preview { position: fixed; top: 0; inset-inline-end: 0; bottom: 0; z-index: 40; display: flex; flex-direction: column; max-width: 85vw; background: var(--color-surface); border-inline-start: 1px solid var(--color-line); box-shadow: var(--shadow-popover); }
+@media (min-width: 970px) {
+  /* The preview takes the bot panel's place while it is open. */
+  :root[data-localapp-preview] .crew-window { padding-inline-end: var(--localapp-preview-width, 0px); }
+  :root[data-localapp-preview] .crew-window .workspace-panel { display: none; }
+  .localapp-preview { box-shadow: none; }
+}
+.localapp-preview > header { display: flex; align-items: center; gap: 4px; min-height: 48px; padding-block: 8px; padding-inline: 16px 8px; border-bottom: 1px solid var(--color-line); }
+.localapp-preview-frame { flex: 1; width: 100%; min-height: 0; border: 0; background: var(--color-surface); color-scheme: light dark; }
 .localapp-preview[data-dragging] .localapp-preview-frame { pointer-events: none; }
-.localapp-preview-edge { position: absolute; top: 0; bottom: 0; left: -3px; width: 6px; cursor: col-resize; z-index: 1; }
+.localapp-preview-edge { position: absolute; top: 0; bottom: 0; inset-inline-start: -3px; width: 6px; cursor: col-resize; z-index: 1; }
 .localapp-preview-edge:hover, .localapp-preview-edge:focus-visible { background: var(--color-line-focus); outline: none; }
 
 /* A page in the transcript. */
 .localapp-inline { overflow: hidden; border: 1px solid var(--color-line); border-radius: 10px; background: var(--color-surface); }
-.localapp-inline > header { display: flex; align-items: center; gap: 8px; padding: 6px 8px 6px 12px; font-size: 12px; border-bottom: 1px solid var(--color-line); }
-.localapp-inline iframe { display: block; width: 100%; border: 0; background: #fff; }
-@media (prefers-reduced-motion: reduce) { .localapp-thumb { transition: none; } }
+.localapp-inline > header { display: flex; align-items: center; gap: 8px; padding-block: 6px; padding-inline: 12px 8px; font-size: 12px; border-bottom: 1px solid var(--color-line); }
+.localapp-inline iframe { display: block; width: 100%; border: 0; background: var(--color-surface); color-scheme: light dark; }

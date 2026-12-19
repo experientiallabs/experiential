@@ -109,7 +109,7 @@ test("Crew connectors: add a command server and a keyed URL server, fix keys, sw
     await fix.getByLabel("X-Api-Key").fill("right-key-1");
     await fix.getByRole("button", { name: "Save and test" }).click();
     await expect(keyedRow).toContainText("On · 61 tools");
-    await expect(keyedRow).toContainText("its tools are found through tool search");
+    await expect(keyedRow).toContainText("On · 61 tools · found through tool search");
 
     // Switch off and on again.
     await keyedRow.getByRole("switch", { name: "Turn catalog off" }).click();
@@ -146,7 +146,8 @@ test("Crew connectors: add a command server and a keyed URL server, fix keys, sw
     const review = page.getByRole("region", { name: "Tool approval" });
     await expect(review).toBeVisible({ timeout: 30_000 });
     await shots(app, page, testInfo, "connectors-always-allow", review);
-    await review.getByRole("button", { name: "Always allow for this bot" }).click();
+    await review.getByRole("button", { name: "More ways to allow" }).click();
+    await page.getByRole("menuitem", { name: "Always allow for this bot" }).click();
     await expect(page.getByText("Echoed once.")).toBeVisible({ timeout: 30_000 });
     const listed = ((gateway.completions().at(-1)!.tools ?? []) as { function?: { name?: string } }[]).map((tool) => tool.function?.name ?? "");
     expect(listed).toContain(echo);

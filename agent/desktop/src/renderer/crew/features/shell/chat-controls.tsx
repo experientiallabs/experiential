@@ -5,6 +5,7 @@ import type { NotifyRule } from "../../../../main/crew-features/shell/index.js";
 import { openSettings } from "../../../components/SettingsDialog.js";
 import { useT } from "../../locales/use-locale.js";
 import type { CrewView } from "../../slots/types.js";
+import { Button } from "../../../ui/index.js";
 import { formatCredits, problemOf, shell, useShellStatus } from "./api.js";
 import { CapBar, CapEditor, Select } from "./controls.js";
 
@@ -19,12 +20,11 @@ export function BotUsageTab({ bot }: { bot: CrewBot }) {
   if (!status || !entry) return null;
   const rules: Array<{ value: NotifyRule; label: string }> = [{ value: "all", label: t("notify.all") }, { value: "needs-you", label: t("notify.needsYou") }, { value: "off", label: t("notify.off") }];
   return <div className="workspace-pane crew-shell-tab">
-    <dl className="crew-shell-stats">
+    <dl className="crew-shell-stats" title={t("spend.inCredits")}>
       <div><dt>{t("spend.today")}</dt><dd>{formatCredits(entry.spend.today)}</dd></div>
       <div><dt>{t("spend.month")}</dt><dd>{formatCredits(entry.spend.month)}</dd></div>
       <div><dt>{t("spend.total")}</dt><dd>{formatCredits(entry.spend.total)}</dd></div>
     </dl>
-    <p className="crew-shell-unit">{t("spend.inCredits")}</p>
     <section aria-label={t("spend.capOf", { name: bot.name })}>
       <h3>{t("tab.cap")}</h3>
       {entry.cap && <div className="crew-shell-capline"><CapBar ratio={entry.cap.ratio} label={t("spend.capOf", { name: bot.name })} />
@@ -39,7 +39,7 @@ export function BotUsageTab({ bot }: { bot: CrewBot }) {
     <section aria-label={t("tab.pause")}>
       <h3>{t("tab.pause")}</h3>
       <p className="crew-shell-hint">{entry.hold ? t(holdKey[entry.hold], { name: bot.name }) : t("tab.pauseHint")}</p>
-      <button type="button" className="button" onClick={() => void shell.setPaused(bot.id, !entry.paused).catch((error) => setProblem(problemOf(error)))}>{entry.paused ? t("pause.resume", { name: bot.name }) : t("pause.pause", { name: bot.name })}</button>
+      <Button size="sm" onClick={() => void shell.setPaused(bot.id, !entry.paused).catch((error) => setProblem(problemOf(error)))}>{entry.paused ? t("pause.resume", { name: bot.name }) : t("pause.pause", { name: bot.name })}</Button>
     </section>
     {problem && <p role="alert" className="connector-problem">{problem}</p>}
   </div>;
@@ -89,7 +89,7 @@ export function HeldRow({ chat, view }: { chat: CrewChat; view: CrewView }) {
   return <span className="crew-shell-held" role="status" aria-label={t("hold.label")}>
     <span className="crew-shell-held-dot" aria-hidden />
     <span className="truncate">{reason ? t(holdKey[reason], { name }) : t("hold.sending")}{held.length > 0 && ` · ${t("hold.waiting", { count: held.length })}`}</span>
-    {action && <button type="button" className="crew-shell-link" onClick={() => void action.run().catch((error) => view.report(problemOf(error)))}>{action.label}</button>}
-    {held.length > 0 && <button type="button" className="crew-shell-link" title={held.map((entry) => entry.prompt).join("\n\n").slice(0, 600)} onClick={() => void Promise.all(held.map((entry) => shell.discardHeld(entry.id))).catch(() => {})}>{t("hold.discard")}</button>}
+    {action && <button type="button" className="crew-shell-held-action" onClick={() => void action.run().catch((error) => view.report(problemOf(error)))}>{action.label}</button>}
+    {held.length > 0 && <button type="button" className="crew-shell-held-action" title={held.map((entry) => entry.prompt).join("\n\n").slice(0, 600)} onClick={() => void Promise.all(held.map((entry) => shell.discardHeld(entry.id))).catch(() => {})}>{t("hold.discard")}</button>}
   </span>;
 }

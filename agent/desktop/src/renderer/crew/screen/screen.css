@@ -38,7 +38,7 @@
 .screen-dialog::backdrop { background: var(--color-scrim); }
 .screen-viewer { display: flex; flex-direction: column; width: min(1200px, calc(100vw - 48px)); max-height: calc(100vh - 48px); }
 .screen-viewer:not([open]) { display: none; }
-.screen-viewer > header { display: flex; align-items: center; gap: 8px; padding: 8px 8px 8px 16px; border-bottom: 1px solid var(--color-line); font-size: 13px; }
+.screen-viewer > header { display: flex; align-items: center; gap: 8px; padding-block: 8px; padding-inline: 16px 8px; border-bottom: 1px solid var(--color-line); font-size: 13px; }
 .screen-viewer-body { display: grid; place-items: center; min-height: 240px; overflow: auto; padding: 12px; background: var(--color-surface-subtle); }
 .screen-viewer-body img { max-width: 100%; max-height: calc(100vh - 220px); border-radius: 6px; object-fit: contain; }
 .screen-point { position: relative; cursor: crosshair; touch-action: none; user-select: none; }
@@ -55,7 +55,7 @@
 .screen-routines { display: flex; flex-direction: column; }
 .screen-routine { display: flex; align-items: center; gap: 8px; padding: 6px 0; font-size: 12px; }
 .screen-routine + .screen-routine { border-top: 1px solid var(--color-line); }
-.screen-routine-name { width: 100%; border: 1px solid transparent; border-radius: 6px; background: transparent; padding: 2px 4px; margin-left: -4px; font: inherit; font-weight: 500; color: var(--color-ink); }
+.screen-routine-name { width: 100%; border: 1px solid transparent; border-radius: 6px; background: transparent; padding: 2px 4px; margin-inline-start: -4px; font: inherit; font-weight: 500; color: var(--color-ink); }
 .screen-routine-name:hover { border-color: var(--color-line-strong); }
 .screen-routine-name:focus-visible { outline: 2px solid var(--color-accent); outline-offset: 1px; }
 .screen-switch-row { display: flex; align-items: center; gap: 12px; cursor: pointer; }

@@ -1,7 +1,7 @@
-import { useEffect, useState } from "react";
+import { useEffect, useId, useState, type ReactNode } from "react";
 import type { CrewChat } from "../../../../shared.js";
 import type { FeedEntry, NotifyRule, ShellSettings } from "../../../../main/crew-features/shell/index.js";
-import { SettingsGroup, SettingsRow } from "../../../components/SettingsSections.js";
+import { Button, EmptyState, SettingsRow, SettingsSection as SettingsGroup } from "../../../ui/index.js";
 import { BotAvatar, ChannelAvatar } from "../../Avatar.js";
 import { useT } from "../../locales/use-locale.js";
 import type { CrewView } from "../../slots/types.js";
@@ -29,8 +29,8 @@ export function NotificationSettings({ view }: { view: CrewView }) {
       <SwitchRow title={t("notifications.enabled")} description={t("notifications.enabledHint")} checked={notifications.enabled} onChange={(enabled) => change({ enabled })} />
       <SwitchRow title={t("notifications.sound")} checked={notifications.sound} disabled={!notifications.enabled} onChange={(sound) => change({ sound })} />
       <SettingsRow title={t("notifications.test")} description={tested === "sent" ? t("notifications.testSent") : tested === "none" ? t("notifications.testNone") : undefined}>
-        <button type="button" className="button" disabled={!notifications.enabled} onClick={() => void shell.testNotification().then((shown) => setTested(shown ? "sent" : "none"), (error) => setProblem(problemOf(error)))}>{t("notifications.sendTest")}</button>
-        {navigator.platform.startsWith("Mac") && <button type="button" className="button" onClick={() => void shell.openNotificationSettings().catch((error) => setProblem(problemOf(error)))}>{t("notifications.system")}</button>}
+        <Button disabled={!notifications.enabled} onClick={() => void shell.testNotification().then((shown) => setTested(shown ? "sent" : "none"), (error) => setProblem(problemOf(error)))}>{t("notifications.sendTest")}</Button>
+        {navigator.platform.startsWith("Mac") && <Button onClick={() => void shell.openNotificationSettings().catch((error) => setProblem(problemOf(error)))}>{t("notifications.system")}</Button>}
       </SettingsRow>
     </SettingsGroup>
     <SettingsGroup title={t("notifications.when")}>
@@ -40,23 +40,19 @@ export function NotificationSettings({ view }: { view: CrewView }) {
       <SwitchRow title={t("notifications.spend")} checked={notifications.spend} disabled={!notifications.enabled} onChange={(spend) => change({ spend })} />
     </SettingsGroup>
     {(view.roster.bots.length > 0 || view.roster.channels.length > 0) && <SettingsGroup title={t("notifications.perChat")}>
-      {view.roster.bots.map((bot) => <div className="settings-row crew-shell-chat-row" key={bot.id}>
-        <BotAvatar bot={bot} size={24} /><span className="crew-shell-chat-name">{bot.name}</span>
-        <Select label={t("notifications.ruleFor", { name: bot.name })} value={status.bots[bot.id]?.notify ?? "all"} options={rules} disabled={!notifications.enabled} onChange={(rule) => setRule({ kind: "bot", id: bot.id }, rule)} />
-      </div>)}
-      {view.roster.channels.map((channel) => <div className="settings-row crew-shell-chat-row" key={channel.id}>
-        <ChannelAvatar size={24} /><span className="crew-shell-chat-name">{channel.name}</span>
-        <Select label={t("notifications.ruleFor", { name: channel.name })} value={status.channels[channel.id]?.notify ?? "all"} options={rules} disabled={!notifications.enabled} onChange={(rule) => setRule({ kind: "channel", id: channel.id }, rule)} />
-      </div>)}
+      {view.roster.bots.map((bot) => <ChatRuleRow key={bot.id} avatar={<BotAvatar bot={bot} size={24} />} name={bot.name}
+        label={t("notifications.ruleFor", { name: bot.name })} value={status.bots[bot.id]?.notify ?? "all"} options={rules} disabled={!notifications.enabled} onChange={(rule) => setRule({ kind: "bot", id: bot.id }, rule)} />)}
+      {view.roster.channels.map((channel) => <ChatRuleRow key={channel.id} avatar={<ChannelAvatar size={24} />} name={channel.name}
+        label={t("notifications.ruleFor", { name: channel.name })} value={status.channels[channel.id]?.notify ?? "all"} options={rules} disabled={!notifications.enabled} onChange={(rule) => setRule({ kind: "channel", id: channel.id }, rule)} />)}
     </SettingsGroup>}
     <section className="settings-group" aria-label={t("notifications.recent")}>
       <div className="crew-shell-heading"><h4>{t("notifications.recent")}</h4>
         {feed.length > 0 && <span className="crew-shell-actions">
-          {status.feedUnread > 0 && <button type="button" className="crew-shell-link" onClick={() => void shell.markAllRead()}>{t("notifications.markRead")}</button>}
-          <button type="button" className="crew-shell-link" onClick={() => void shell.clearFeed()}>{t("notifications.clear")}</button>
+          {status.feedUnread > 0 && <Button size="sm" variant="ghost" onClick={() => void shell.markAllRead()}>{t("notifications.markRead")}</Button>}
+          <Button size="sm" variant="ghost" onClick={() => void shell.clearFeed()}>{t("notifications.clear")}</Button>
         </span>}
       </div>
-      {feed.length === 0 ? <p className="settings-empty">{t("notifications.none")}</p>
+      {feed.length === 0 ? <EmptyState>{t("notifications.none")}</EmptyState>
         : <ul className="crew-shell-list" aria-label={t("notifications.recent")}>{feed.slice(0, 50).map((entry) => <li key={entry.id}>
           <button type="button" className="crew-shell-feed" data-unread={entry.read ? undefined : ""} onClick={() => void shell.openNotice(entry.id)}>
             <span className="crew-shell-feed-copy"><strong>{entry.title}</strong>{entry.body && <span>{entry.body}</span>}</span>
@@ -65,4 +61,16 @@ export function NotificationSettings({ view }: { view: CrewView }) {
         </li>)}</ul>}
     </section>
   </>;
+}
+
+/** One bot or channel and when it notifies: its avatar and name as the row title, the rule on the end side. */
+function ChatRuleRow({ avatar, name, label, value, options, disabled, onChange }: {
+  avatar: ReactNode; name: string; label: string; value: NotifyRule; options: Array<{ value: NotifyRule; label: string }>; disabled: boolean; onChange: (rule: NotifyRule) => void;
+}) {
+  const id = useId();
+  return <div className="crew-shell-chat-row">
+    <SettingsRow title={<>{avatar}<span className="crew-shell-chat-name">{name}</span></>} controlId={id}>
+      <Select id={id} label={label} value={value} options={options} disabled={disabled} onChange={onChange} />
+    </SettingsRow>
+  </div>;
 }

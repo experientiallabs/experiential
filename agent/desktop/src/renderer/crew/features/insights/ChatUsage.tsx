@@ -60,7 +60,7 @@ export function useChannelTurns(view: CrewView): Turn[] | null {
   }, [channel?.id, read, view.conversationId, view.turns]);
 }
 
-/** Header chip: the open chat's credits today and in total; the split by model on hover or focus. In a channel, all of its threads. */
+/** Header chip: the open chat's credits today, one figure; the total and the split by model on hover or focus. In a channel, all of its threads. */
 export function ChatUsageChip({ view }: { view: CrewView }) {
   const t = useT();
   const modelName = useModelName();
@@ -77,7 +77,7 @@ export function ChatUsageChip({ view }: { view: CrewView }) {
   return <span className="insights-chip-wrap" onMouseEnter={show} onMouseLeave={hide}>
     <button type="button" className="insights-chip" aria-label={label} aria-describedby={open ? id : undefined} aria-expanded={open}
       onFocus={show} onBlur={hide} onClick={() => setOpen((value) => !value)} onKeyDown={(event) => { if (event.key === "Escape") setOpen(false); }}>
-      <span>{formatCredits(usage.today)}</span><span className="insights-chip-sep" aria-hidden>/</span><span>{formatCredits(usage.total)}</span>
+      {t("insights.chip.short", { amount: formatCredits(usage.today) })}
     </button>
     {open && <div className="insights-popover" role="tooltip" id={id}>
       <div className="insights-popover-row"><span>{t("insights.chip.today")}</span><strong>{formatCredits(usage.today)}</strong></div>

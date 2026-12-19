@@ -46,10 +46,10 @@
 .crew-inbox-quick[data-primary]:hover { filter: brightness(.94); }
 
 .crew-inbox-reading { display: flex; flex: 1; min-height: 0; flex-direction: column; }
-.crew-inbox-readbar { display: flex; align-items: center; gap: 2px; padding: 0 12px 8px 8px; border-bottom: 1px solid var(--color-line); }
+.crew-inbox-readbar { display: flex; align-items: center; gap: 2px; padding-block: 0 8px; padding-inline: 8px 12px; border-bottom: 1px solid var(--color-line); }
 .crew-inbox-back { display: inline-flex; align-items: center; gap: 2px; padding: 4px 6px; border-radius: 6px; font-size: 13px; color: var(--color-ink-soft); }
 .crew-inbox-back:hover { background: var(--color-hover); color: var(--color-ink); }
-.crew-inbox-position { flex: 1; padding-left: 8px; font-size: 12px; color: var(--color-muted); font-variant-numeric: tabular-nums; }
+.crew-inbox-position { flex: 1; padding-inline-start: 8px; font-size: 12px; color: var(--color-muted); font-variant-numeric: tabular-nums; }
 .crew-inbox-readbar .icon-button:disabled { opacity: .4; pointer-events: none; }
 .crew-inbox-readbody { flex: 1; min-height: 0; overflow-y: auto; padding: 16px; }
 .crew-inbox-caption { display: flex; align-items: center; gap: 8px; min-width: 0; font-size: 12px; color: var(--color-muted); }
@@ -78,13 +78,13 @@
 .crew-inbox-filters { display: flex; gap: 4px; margin-top: 16px; }
 .crew-inbox-convo { display: flex; align-items: center; border-radius: 6px; }
 .crew-inbox-convo:hover, .crew-inbox-convo:focus-within { background: var(--color-hover); }
-.crew-inbox-convo-open { display: flex; align-items: center; gap: 8px; flex: 1; min-width: 0; padding: 6px 8px; border-radius: 6px; text-align: left; font-size: 13px; }
+.crew-inbox-convo-open { display: flex; align-items: center; gap: 8px; flex: 1; min-width: 0; padding: 6px 8px; border-radius: 6px; text-align: start; font-size: 13px; }
 .crew-inbox-convo-title { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--color-ink); }
 .crew-inbox-convo-title > span { color: var(--color-muted); }
 .crew-inbox-convo-status { flex: none; font-size: 12px; color: var(--color-muted); }
 .crew-inbox-convo-status[data-status="working"] { color: var(--color-accent); }
 .crew-inbox-convo-status[data-status="unread"] { color: var(--color-ink); font-weight: 600; }
-.crew-inbox-convo-unpin { display: none; margin-right: 4px; padding: 4px; }
+.crew-inbox-convo-unpin { display: none; margin-inline-end: 4px; padding: 4px; }
 .crew-inbox-convo:hover .crew-inbox-convo-unpin, .crew-inbox-convo:focus-within .crew-inbox-convo-unpin { display: grid; }
 
 .crew-home { flex: 1; min-height: 0; overflow-y: auto; padding: 48px 32px; }

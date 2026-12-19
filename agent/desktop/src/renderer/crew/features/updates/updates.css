@@ -1,5 +1,4 @@
-/* Crew's updates: the Updates section, the sidebar line, the install banner and What's new. App tokens only. */
-.crew-updates-primary { padding: 8px 12px; font-size: 12px; }
+/* Crew's updates: the Updates section, the sidebar line, the install strip and What's new. App tokens only. */
 .crew-updates-state { color: var(--color-muted); }
 .crew-updates-state[data-failed] { color: var(--color-danger); }
 .crew-updates-muted { color: var(--color-muted); font-size: 13px; }
@@ -11,31 +10,35 @@
 .crew-updates-notes > [data-testid="markdown"] { font-size: 13px; line-height: 1.55; color: var(--color-ink-soft); }
 .crew-updates-notes :is(h1, h2, h3, h4):first-child { margin-top: 0; }
 .crew-updates-notes :is(h1, h2, h3, h4) { margin: 12px 0 4px; font-size: 13px; font-weight: 600; color: var(--color-ink); }
-.crew-updates-notes :is(ul, ol) { padding-left: 20px; }
+.crew-updates-notes :is(ul, ol) { padding-inline-start: 20px; }
 .crew-updates-notes li + li { margin-top: 4px; }
 .crew-updates-notes p + p { margin-top: 8px; }
 
+/* Past releases: plain rows on the section's edge, a chevron that turns when the notes open. */
 .crew-updates-past { display: flex; flex-direction: column; }
 .crew-updates-past > li + li { border-top: 1px solid var(--color-line); }
-/* The row's hover tint reaches 8px past the text, so versions line up with the headings. */
-.crew-updates-past-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; width: calc(100% + 16px); margin: 0 -8px; padding: 12px 8px; border-radius: 6px; text-align: left; font-size: 13px; color: var(--color-ink); }
-.crew-updates-past-row:hover { background: var(--color-hover); }
-.crew-updates-past-row:focus-visible { outline: 2px solid var(--color-accent); outline-offset: -2px; }
-.crew-updates-past-row strong { font-weight: 600; font-variant-numeric: tabular-nums; }
-.crew-updates-past-row span { color: var(--color-muted); font-size: 12px; }
-.crew-updates-past-notes { padding: 0 0 12px; }
+.crew-updates-past-row { display: flex; align-items: center; gap: 8px; width: 100%; padding: 12px 0; border-radius: 6px; text-align: start; font-size: 13px; color: var(--color-ink); }
+.crew-updates-past-row:hover strong { text-decoration: underline; text-underline-offset: 2px; }
+.crew-updates-past-row:focus-visible { outline: 2px solid var(--color-accent); outline-offset: 1px; }
+.crew-updates-past-row strong { font-weight: 500; font-variant-numeric: tabular-nums; }
+.crew-updates-past-row span { margin-inline-start: auto; color: var(--color-muted); font-size: 12px; }
+.crew-updates-chevron { flex: none; color: var(--color-muted); transition: transform .12s ease; }
+.crew-updates-past-row[aria-expanded="true"] .crew-updates-chevron { transform: rotate(90deg); }
+:root[dir="rtl"] .crew-updates-past-row[aria-expanded="false"] .crew-updates-chevron { transform: scaleX(-1); }
+.crew-updates-past-notes { padding-block: 0 12px; padding-inline: 22px 0; }
 
-.crew-updates-row { display: flex; align-items: center; gap: 4px; margin-top: 8px; padding: 4px 8px; border-radius: 6px; background: var(--color-accent-soft); font-size: 12px; }
-.crew-updates-row-copy { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--color-ink); font-weight: 500; text-align: left; }
-.crew-updates-dot { color: var(--color-muted); }
-.crew-updates-row-action { flex: none; color: var(--color-accent); font-weight: 600; }
-.crew-updates-row :is(button):hover { text-decoration: underline; }
-.crew-updates-row :is(button):focus-visible { outline: 2px solid var(--color-accent); outline-offset: 1px; border-radius: 4px; }
+/* The sidebar line: one 28px row, an accent dot for the news, the action as a quiet link. */
+.crew-updates-row { display: flex; align-items: center; gap: 8px; height: 28px; margin-top: 8px; padding: 0 8px; border-radius: 6px; font-size: 12px; }
+.crew-updates-row:hover { background: var(--color-hover); }
+.crew-updates-mark { flex: none; width: 6px; height: 6px; border-radius: 50%; background: var(--color-accent); }
+.crew-updates-row-copy { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--color-ink); font-weight: 500; text-align: start; }
+.crew-updates-row-action { flex: none; color: var(--color-accent); font-weight: 500; }
+.crew-updates-row :is(button):hover { text-decoration: underline; text-underline-offset: 2px; }
+.crew-updates-row :is(button):focus-visible { outline: 2px solid var(--color-accent); outline-offset: 1px; border-radius: 6px; }
 
-.crew-updates-banner { position: fixed; z-index: 40; left: 50%; bottom: 16px; transform: translateX(-50%); display: flex; align-items: center; gap: 8px;
-  width: min(560px, calc(100% - 32px)); padding: 12px 12px 12px 16px; border: 1px solid var(--color-line); border-radius: 10px; background: var(--color-surface); color: var(--color-ink); box-shadow: var(--shadow-popover); }
+/* A failed install: in flow under the chat header, a tint with no border or shadow. */
+.crew-updates-banner { display: flex; align-items: center; gap: 8px; margin: 12px 24px 0; padding-block: 8px; padding-inline: 12px 8px; border-radius: 10px; background: var(--color-surface-subtle); color: var(--color-ink); }
 .crew-updates-banner-copy { display: flex; flex: 1; min-width: 0; flex-direction: column; gap: 2px; font-size: 13px; }
 .crew-updates-banner-copy strong { font-weight: 600; color: var(--color-danger); }
 .crew-updates-banner-copy span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--color-muted); font-size: 12px; }
-
-.crew-updates-whatsnew-body { max-height: min(420px, 60vh); overflow: auto; padding: 16px 20px; font-size: 13px; line-height: 1.55; color: var(--color-ink-soft); }
+@media (prefers-reduced-motion: reduce) { .crew-updates-chevron, .crew-updates-bar > i { transition: none; } }

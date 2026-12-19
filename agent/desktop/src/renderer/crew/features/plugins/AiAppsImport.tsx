@@ -3,6 +3,7 @@ import type { AppFindings, ImportResult, PluginsApi } from "../../../../main/cre
 import { crewFeature } from "../../view.js";
 import { messageOf } from "../share/ShareDialog.js";
 import { useT } from "../../locales/use-locale.js";
+import { Button, SettingsRow, Switch } from "../../../ui/index.js";
 
 const api = crewFeature<PluginsApi>("plugins");
 
@@ -48,7 +49,7 @@ export function AiAppsImport({ mode = "settings", onDone }: { mode?: "settings" 
   const fresh = found?.reduce((total, group) => total + [...group.skills, ...group.tools].filter((item) => item.state === "new").length, 0) ?? 0;
   const toggle = (key: string, on: boolean) => setChosen((current) => { const next = new Set(current); if (on) next.add(key); else next.delete(key); return next; });
   const check = (key: string, label: string, state: "new" | "present" | "conflict") => state === "new"
-    ? <input type="checkbox" className="flex-none" aria-label={t("sharing.ai.bringNamed", { name: label })} checked={chosen.has(key)} onChange={(event) => toggle(key, event.target.checked)} />
+    ? <Switch className="mt-0.5" label={t("sharing.ai.bringNamed", { name: label })} checked={chosen.has(key)} onChange={(event) => toggle(key, event.target.checked)} />
     : <span className="plugins-state">{t(state === "present" ? "sharing.ai.present" : "sharing.ai.conflict")}</span>;
 
   const brought = (done: ImportResult) => {
@@ -57,13 +58,9 @@ export function AiAppsImport({ mode = "settings", onDone }: { mode?: "settings" 
     return skills && servers ? t("sharing.and", { first: skills, second: servers }) : skills || servers;
   };
   return <div className="flex flex-col gap-3" aria-label={t("sharing.ai.title")}>
-    {!found && !result && mode === "settings" && <div className="settings-row">
-      <div className="settings-row-copy">
-        <span className="settings-row-title">{t("sharing.ai.title")}</span>
-        <p>{t("sharing.ai.line")}</p>
-      </div>
-      <div className="settings-row-control"><button type="button" className="button" disabled={looking} onClick={() => void look()}>{looking ? t("sharing.ai.looking") : t("sharing.ai.look")}</button></div>
-    </div>}
+    {!found && !result && mode === "settings" && <SettingsRow title={t("sharing.ai.title")} description={t("sharing.ai.line")}>
+      <Button disabled={looking} onClick={() => void look()}>{looking ? t("sharing.ai.looking") : t("sharing.ai.look")}</Button>
+    </SettingsRow>}
     {looking && mode === "onboarding" && <p className="text-xs text-muted" role="status">{t("sharing.ai.looking")}</p>}
     {found && fresh === 0 && <p className="text-xs text-muted" role="status">{t("sharing.ai.nothingNew")}</p>}
     {found && found.length > 0 && <div className="plugins-found">
@@ -80,7 +77,7 @@ export function AiAppsImport({ mode = "settings", onDone }: { mode?: "settings" 
           {group.tools.map((tool) => <label key={`t-${tool.name}`} className="share-row cursor-pointer">
             <span className="share-row-copy">
               <strong>{tool.name}</strong>
-              <span className="plugins-where">{[t("sharing.ai.server"), tool.where, tool.needsValues ? t("sharing.ai.values", { count: tool.needsValues }) : ""].filter(Boolean).join(", ")}</span>
+              <span className="plugins-where" dir="ltr">{[t("sharing.ai.server"), tool.where, tool.needsValues ? t("sharing.ai.values", { count: tool.needsValues }) : ""].filter(Boolean).join(", ")}</span>
             </span>
             {check(`tool:${tool.name}`, tool.name, tool.state)}
           </label>)}
@@ -97,9 +94,9 @@ export function AiAppsImport({ mode = "settings", onDone }: { mode?: "settings" 
     </div>}
     {problem && <p role="alert" className="text-xs text-danger">{problem}</p>}
     {(found || mode === "onboarding") && !result && <div className="flex flex-wrap items-center justify-end gap-2">
-      {mode === "onboarding" && <button type="button" className="button" onClick={() => onDone?.(null)}>{t("sharing.skip")}</button>}
-      {mode === "settings" && found && <button type="button" className="button" onClick={() => setFound(null)}>{t("common.cancel")}</button>}
-      {found && fresh > 0 && <button type="button" className="button primary" disabled={busy || !chosen.size} onClick={() => void bring()}>{busy ? t("sharing.ai.bringing") : t("sharing.ai.bring")}</button>}
+      {mode === "onboarding" && <Button onClick={() => onDone?.(null)}>{t("sharing.skip")}</Button>}
+      {mode === "settings" && found && <Button onClick={() => setFound(null)}>{t("common.cancel")}</Button>}
+      {found && fresh > 0 && <Button variant="primary" disabled={busy || !chosen.size} onClick={() => void bring()}>{busy ? t("sharing.ai.bringing") : t("sharing.ai.bring")}</Button>}
     </div>}
   </div>;
 }
