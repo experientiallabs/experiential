@@ -1,49 +1,38 @@
 /* Computer use: the Screen tab, the transcript's picture steps, the screen views and the control bar. */
-.screen-places { display: flex; flex-direction: column; gap: 2px; }
-.screen-place { position: relative; display: flex; align-items: flex-start; gap: 8px; padding: 8px; border-radius: 6px; cursor: pointer; }
-.screen-place:hover { background: var(--color-hover); }
-.screen-place[data-checked] { background: var(--color-accent-soft); }
-.screen-place input { margin-top: 3px; accent-color: var(--color-accent); }
-.screen-place input:focus-visible { outline: 2px solid var(--color-accent); outline-offset: 2px; }
 .screen-note { font-size: 12px; line-height: 1.5; color: var(--color-muted); }
-.screen-link { color: var(--color-ink); font-size: 12px; text-decoration: underline; text-underline-offset: 2px; }
-.screen-callout { display: flex; align-items: center; gap: 12px; padding: 8px 8px 8px 12px; border-radius: 6px; background: var(--color-surface-subtle); }
+.screen-link { color: var(--color-accent); font-size: 12px; font-weight: 500; }
+.screen-link:hover { text-decoration: underline; text-underline-offset: 2px; }
+.screen-link:focus-visible { outline: 2px solid var(--color-accent); outline-offset: 2px; border-radius: 6px; }
+.screen-callout { display: flex; align-items: center; gap: 12px; padding: 8px 8px 8px 12px; border-radius: 10px; background: var(--color-surface-subtle); font-size: 12px; color: var(--color-ink-soft); }
 .screen-permissions { display: flex; flex-direction: column; gap: 4px; }
-.screen-permission { display: flex; align-items: center; gap: 12px; padding: 8px 0; border-bottom: 1px solid var(--color-line); }
-.screen-permission:last-of-type { border-bottom: 0; }
-.screen-permission:not([data-ok]) .text-muted { color: var(--color-danger); }
+.screen-permission { display: flex; align-items: center; gap: 12px; padding: 6px 0; }
+.screen-permission-title { display: block; overflow: hidden; font-size: 13px; font-weight: 500; text-overflow: ellipsis; white-space: nowrap; }
+.screen-permission-state { display: block; font-size: 12px; color: var(--color-muted); }
+.screen-permission:not([data-ok]) .screen-permission-state { color: var(--color-danger); }
 
 .screen-view { display: flex; flex-direction: column; gap: 8px; }
-.screen-display { display: flex; align-items: center; justify-content: space-between; gap: 12px; font-size: 12px; color: var(--color-muted); }
-.screen-display select { min-width: 0; max-width: 70%; border: 1px solid var(--color-line-strong); border-radius: 6px; background: var(--color-surface); padding: 4px 8px; font: inherit; color: var(--color-ink); }
-.screen-display select:focus-visible { outline: 2px solid var(--color-accent); outline-offset: 1px; }
 .screen-frame { display: grid; place-items: center; aspect-ratio: 16 / 10; overflow: hidden; border-radius: 10px; background: var(--color-surface-subtle); }
-.screen-frame[data-taken] { box-shadow: inset 0 0 0 2px var(--color-ink); }
-.screen-frame[data-busy] { box-shadow: inset 0 0 0 2px var(--color-accent); }
+.screen-frame[data-taken] { box-shadow: inset 0 0 0 1px var(--color-line-focus); }
+.screen-frame[data-busy] { box-shadow: inset 0 0 0 1px var(--color-accent); }
 .screen-frame-open { display: block; width: 100%; height: 100%; cursor: zoom-in; }
 .screen-frame-open img { width: 100%; height: 100%; object-fit: contain; }
 .screen-frame-empty { display: flex; flex-direction: column; align-items: center; gap: 8px; padding: 16px; font-size: 12px; text-align: center; color: var(--color-muted); }
-.screen-status { font-size: 12px; color: var(--color-ink-soft); }
+.screen-status { font-size: 12px; color: var(--color-muted); }
 .screen-problem { font-size: 12px; color: var(--color-danger); }
 .screen-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
 .screen-actions .button[data-danger] { color: var(--color-danger); }
-.screen-kv { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; padding: 4px 0; font-size: 12px; }
-.screen-kv > span:first-child { color: var(--color-muted); }
-.screen-kv strong { font-weight: 500; text-align: right; }
-.screen-sandbox { display: flex; flex-direction: column; gap: 4px; }
-.screen-sandbox .screen-actions { margin-top: 8px; }
 .screen-activity { display: flex; flex-direction: column; }
 .screen-activity li { display: flex; align-items: baseline; gap: 8px; padding: 4px 0; font-size: 12px; }
 .screen-activity [data-outcome="failed"], .screen-activity [data-outcome="stopped"] { color: var(--color-danger); }
 
-.screen-steps { margin: 8px 0; border-radius: 10px; background: var(--color-surface-subtle); padding: 4px 12px; }
+.screen-steps { margin: 8px 0; padding: 6px 12px; border-radius: 10px; background: var(--color-surface-subtle); font-size: 13px; }
 .screen-steps ol { display: flex; flex-direction: column; }
-.screen-step { display: flex; align-items: center; gap: 12px; padding: 6px 0; }
-.screen-step + .screen-step { border-top: 1px solid var(--color-line); }
-.screen-step-thumb { display: grid; place-items: center; flex: none; width: 72px; aspect-ratio: 16 / 10; overflow: hidden; border-radius: 6px; background: var(--color-surface); color: var(--color-muted); }
-button.screen-step-thumb { cursor: zoom-in; }
-button.screen-step-thumb:hover { outline: 1px solid var(--color-line-focus); }
-.screen-step-thumb img { width: 100%; height: 100%; object-fit: cover; }
+.screen-step { display: flex; align-items: center; gap: 8px; min-height: 30px; padding: 2px 0; }
+.screen-step-status { display: grid; flex: none; place-items: center; width: 16px; }
+.screen-step-thumb { flex: none; width: 48px; height: 30px; overflow: hidden; border-radius: 6px; cursor: zoom-in; }
+.screen-step-thumb:hover { outline: 1px solid var(--color-line-focus); outline-offset: 1px; }
+.screen-step-thumb:focus-visible { outline: 2px solid var(--color-accent); outline-offset: 1px; }
+.screen-step-thumb img { display: block; width: 100%; height: 100%; object-fit: cover; }
 
 .screen-dialog { margin: auto; padding: 0; border: 1px solid var(--color-line); border-radius: 10px; background: var(--color-surface); color: var(--color-ink); box-shadow: var(--shadow-overlay); }
 .screen-dialog::backdrop { background: var(--color-scrim); }
@@ -52,46 +41,46 @@ button.screen-step-thumb:hover { outline: 1px solid var(--color-line-focus); }
 .screen-viewer > header { display: flex; align-items: center; gap: 8px; padding: 8px 8px 8px 16px; border-bottom: 1px solid var(--color-line); font-size: 13px; }
 .screen-viewer-body { display: grid; place-items: center; min-height: 240px; overflow: auto; padding: 12px; background: var(--color-surface-subtle); }
 .screen-viewer-body img { max-width: 100%; max-height: calc(100vh - 220px); border-radius: 6px; object-fit: contain; }
-.screen-strip { display: flex; gap: 8px; overflow-x: auto; padding: 8px 12px; border-top: 1px solid var(--color-line); }
-.screen-thumb { flex: none; width: 88px; aspect-ratio: 16 / 10; overflow: hidden; border-radius: 6px; background: var(--color-surface-subtle); opacity: .7; }
-.screen-thumb[aria-current] { opacity: 1; outline: 2px solid var(--color-accent); outline-offset: -2px; }
-.screen-thumb img { width: 100%; height: 100%; object-fit: cover; }
 .screen-point { position: relative; cursor: crosshair; touch-action: none; user-select: none; }
 .screen-point img { display: block; }
 .screen-point-mark { position: absolute; border: 2px solid var(--color-accent); background: color-mix(in srgb, var(--color-accent) 14%, transparent); pointer-events: none; }
 .screen-point-mark[data-spot] { border-radius: 999px; translate: -5px -5px; }
 .screen-point-ask { display: flex; gap: 8px; padding: 12px; border-top: 1px solid var(--color-line); }
 .screen-point-ask input { flex: 1; min-width: 0; border: 1px solid var(--color-line-strong); border-radius: 6px; background: var(--color-surface); padding: 8px 12px; font-size: 13px; color: var(--color-ink); }
-.screen-point-ask input:focus-visible { outline: 2px solid var(--color-accent); outline-offset: 1px; }
+.screen-point-ask input:focus { border-color: var(--color-line-focus); outline: none; }
 
-.screen-control-bar { position: fixed; z-index: 60; top: 60px; left: 50%; translate: -50% 0; display: flex; align-items: center; gap: 12px; width: min(640px, calc(100vw - 32px)); padding: 8px 8px 8px 16px; border-radius: 10px; background: var(--color-ink); color: var(--color-on-ink); font-size: 13px; box-shadow: var(--shadow-popover); }
-.screen-control-bar .button { border-color: transparent; background: color-mix(in srgb, var(--color-on-ink) 14%, transparent); color: var(--color-on-ink); }
-.screen-control-bar .button.primary { background: var(--color-accent); color: var(--color-on-accent); }
-.screen-header { display: inline-flex; align-items: center; gap: 8px; max-width: 280px; padding: 2px 2px 2px 10px; border-radius: 6px; background: var(--color-accent-soft); font-size: 12px; }
-.screen-header .icon-button { padding: 5px; }
-.screen-header-dot { width: 6px; height: 6px; flex: none; border-radius: 999px; background: var(--color-accent); animation: crew-pulse 1.4s ease-in-out infinite; }
-@media (prefers-reduced-motion: reduce) { .screen-header-dot { animation: none; } }
-.screen-steps-foot { display: flex; align-items: center; gap: 8px; padding: 6px 0; border-top: 1px solid var(--color-line); font-size: 12px; }
+@media (prefers-reduced-motion: reduce) { .screen-steps-foot { display: flex; align-items: center; gap: 8px; min-height: 30px; padding: 2px 0 0 24px; font-size: 12px; }
 .screen-steps-foot input { flex: 1; min-width: 0; border: 1px solid var(--color-line-strong); border-radius: 6px; background: var(--color-surface); padding: 6px 10px; font: inherit; color: var(--color-ink); }
-.screen-steps-foot input:focus-visible { outline: 2px solid var(--color-accent); outline-offset: 1px; }
+.screen-steps-foot input:focus { border-color: var(--color-line-focus); outline: none; }
 .screen-routines { display: flex; flex-direction: column; }
 .screen-routine { display: flex; align-items: center; gap: 8px; padding: 6px 0; font-size: 12px; }
 .screen-routine + .screen-routine { border-top: 1px solid var(--color-line); }
 .screen-routine-name { width: 100%; border: 1px solid transparent; border-radius: 6px; background: transparent; padding: 2px 4px; margin-left: -4px; font: inherit; font-weight: 500; color: var(--color-ink); }
 .screen-routine-name:hover { border-color: var(--color-line-strong); }
 .screen-routine-name:focus-visible { outline: 2px solid var(--color-accent); outline-offset: 1px; }
-.screen-chip { display: inline-flex; align-items: center; }
-.screen-chip select { appearance: none; field-sizing: content; max-width: 220px; border: 0; border-radius: 6px; background: transparent; padding: 4px 8px; font: inherit; font-size: 12px; color: var(--color-muted); cursor: pointer; }
-.screen-chip select:hover { background: var(--color-hover); color: var(--color-ink); }
-.screen-chip select:focus-visible { outline: 2px solid var(--color-accent); outline-offset: 1px; }
-.screen-place [data-tone="warn"] { color: var(--color-warning); }
-.screen-place [data-tone="ok"] { color: var(--color-accent); }
 .screen-switch-row { display: flex; align-items: center; gap: 12px; cursor: pointer; }
 .screen-label { font-size: 11px; font-weight: 600; color: var(--color-muted); }
 .screen-computers { display: flex; flex-direction: column; padding: 8px 0; }
 .screen-computer { display: flex; align-items: center; gap: 12px; padding: 6px 0; font-size: 12px; }
 .screen-computer + .screen-computer { border-top: 1px solid var(--color-line); }
-.screen-check { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; color: var(--color-ink-soft); cursor: pointer; }
-.screen-check input { accent-color: var(--color-accent); }
-.screen-request { width: 100%; margin-top: 8px; box-sizing: border-box; border: 1px solid var(--color-line-strong); border-radius: 6px; background: var(--color-surface); padding: 6px 10px; font: inherit; font-size: 12px; color: var(--color-ink); }
-.screen-request:focus-visible { outline: 2px solid var(--color-accent); outline-offset: 1px; }
+.screen-dock { margin-bottom: 8px; }
+.screen-dock-note { margin: 4px 0 0 24px; width: calc(100% - 24px); height: 28px; box-sizing: border-box; border: 1px solid var(--color-line-strong); border-radius: 6px; background: var(--color-surface); padding: 0 8px; font-size: 13px; color: var(--color-ink); }
+.screen-dock-note:focus { border-color: var(--color-line-focus); outline: none; }
+.screen-dock-strip { display: flex; align-items: center; gap: 8px; margin-bottom: 8px; padding: 6px 6px 6px 12px; border-radius: 10px; background: var(--color-surface-subtle); font-size: 13px; color: var(--color-ink); }
+.screen-header { display: inline-flex; align-items: center; gap: 4px; min-width: 0; max-width: 320px; height: 28px; padding: 0 6px 0 8px; border-radius: 6px; }
+.screen-header:hover, .screen-header[aria-expanded="true"] { background: var(--color-hover); }
+.screen-header:focus-visible { outline: 2px solid var(--color-accent); outline-offset: 1px; }
+.screen-view-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; min-height: 24px; }
+.screen-toolbar { display: flex; align-items: center; gap: 4px; }
+.screen-works { display: flex; flex-direction: column; gap: 6px; }
+.screen-works-row { display: flex; align-items: center; gap: 12px; }
+.screen-works-row .ui-select { flex: 1; min-width: 0; max-width: 260px; }
+.screen-works-label { flex: none; font-size: 13px; font-weight: 500; }
+.screen-works-status { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; min-height: 20px; }
+.screen-keys { display: inline-flex; gap: 2px; margin: 0 2px; vertical-align: middle; }
+.screen-computer-thumb { flex: none; width: 48px; height: 30px; border-radius: 6px; object-fit: cover; }
+.screen-kv { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; padding: 4px 0; font-size: 12px; }
+.screen-kv > span:first-child { color: var(--color-muted); }
+.screen-kv strong { font-weight: 500; text-align: right; }
+.screen-request { width: 100%; height: 28px; margin-top: 8px; box-sizing: border-box; border: 1px solid var(--color-line-strong); border-radius: 6px; background: var(--color-surface); padding: 0 8px; font: inherit; font-size: 13px; color: var(--color-ink); }
+.screen-request:focus { border-color: var(--color-line-focus); outline: none; }

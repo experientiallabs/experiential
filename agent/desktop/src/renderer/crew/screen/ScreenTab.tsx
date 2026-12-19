@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import type { ActivityEntry, ComputerExtension, ComputerPlace } from "../../../main/crew/computer/api.js";
 import type { CrewBot } from "../../../shared.js";
 import { useModelName } from "../../components/ModelPicker.js";
+import { Button, Select, StatusDot, Switch } from "../../ui/index.js";
 import { extensionOf, useCrewFeatureEvent, useCrewView } from "../view.js";
 import { PermissionRows } from "./PermissionRows.js";
 import { LocalApps } from "./LocalApps.js";
@@ -53,37 +54,31 @@ export function ScreenTab({ bot, report }: { bot: CrewBot; report: (problem: str
   }
   if (!current) return <p className="text-xs text-muted">{problem || t("browser.loading")}</p>;
   const macReady = current.permissions.supported && current.permissions.screen === "granted" && current.permissions.accessibility;
-  // One short state line under each choice, from what this computer reports.
-  const status = (id: ComputerPlace): { text: string; tone: "ok" | "warn" } | null => {
-    if (id !== "mac" && id !== "auto") return null;
-    if (!current.permissions.supported) return { text: id === "mac" ? t("browser.screen.tab.notAvailable") : t("browser.screen.tab.sandboxOnly"), tone: "warn" };
-    if (!current.settings.enabled) return { text: t("browser.screen.tab.offInSettings"), tone: "warn" };
-    if (!macReady) return { text: t("browser.screen.tab.needsPermission"), tone: "warn" };
-    return id === "mac" ? { text: t("browser.screen.tab.ready"), tone: "ok" } : null;
-  };
+  // One short state line under the choice, from what this computer reports; warnings carry a dot and a way to fix them.
+  const onMac = place === "mac" || place === "auto";
+  const turnOn = () => void computerApi.setSettings({ enabled: true }).then(setCurrent, (error: Error) => report(error.message));
+  const status = !onMac ? null
+    : !current.permissions.supported ? <StatusDot status="waiting">{place === "mac" ? t("browser.screen.tab.notAvailable") : t("browser.screen.tab.sandboxOnly")}</StatusDot>
+    : !current.settings.enabled ? <><StatusDot status="waiting">{t("browser.screen.tab.offInSettings")}</StatusDot><button type="button" className="screen-link" onClick={turnOn}>{t("browser.screen.tab.turnOn")}</button></>
+    : !macReady ? <StatusDot status="waiting">{t("browser.screen.tab.needsPermission")}</StatusDot>
+    : place === "mac" ? <StatusDot status="on">{t("browser.screen.tab.ready")}</StatusDot> : null;
   const shellOn = extensionOf<ComputerExtension>(bot, COMPUTER)?.shell !== false;
+  const where = t("browser.screen.tab.where", { name: bot.name });
   return <>
-    <section aria-label={t("browser.screen.tab.where", { name: bot.name })}>
-      <h3>{t("browser.screen.tab.where", { name: bot.name })}</h3>
-      <div className="screen-places" role="radiogroup" aria-label={t("browser.screen.tab.where", { name: bot.name })}>
-        {places().map((entry) => <label key={entry.id} className="screen-place" data-checked={place === entry.id || undefined}>
-          <input type="radio" name={`place-${bot.id}`} value={entry.id} checked={place === entry.id} onChange={() => void choose(entry.id)} />
-          <span className="min-w-0 flex-1"><span className="block text-[13px] font-medium">{entry.title}</span><span className="block text-[11px] leading-4 text-muted">{entry.line}</span>
-            {status(entry.id) && <span className="block text-[11px] leading-4" data-tone={status(entry.id)!.tone}>{status(entry.id)!.text}</span>}</span>
-        </label>)}
+    <section aria-label={where} className="screen-works">
+      <div className="screen-works-row">
+        <span className="screen-works-label" aria-hidden="true">{t("computer.tab.worksOn")}</span>
+        <Select label={where} value={place} onChange={(next) => void choose(next)} options={places().map((entry) => ({ value: entry.id, label: entry.title, hint: entry.line }))} />
       </div>
+      {status && <p className="screen-works-status">{status}</p>}
+      {pin?.by === "user" && <p className="screen-note" role="note">{t("browser.screen.tab.pinned", { place: placeWord(pin.place) })}</p>}
     </section>
-    {pin?.by === "user" && <p className="screen-callout text-xs" role="note">{t("browser.screen.tab.pinned", { place: placeWord(pin.place) })}</p>}
-    {place !== "off" && model?.vision === false && <div className="screen-callout text-xs" role="note">
+    {place !== "off" && model?.vision === false && <div className="screen-callout" role="note">
       <span className="min-w-0 flex-1">{allowBlind ? t("browser.screen.tab.blindAllowed", { model: modelName(bot.model), name: bot.name }) : t("browser.screen.tab.blind", { model: modelName(bot.model), name: bot.name })}</span>
-      <button type="button" className="button" onClick={() => void computerApi.setVisionOverride(bot.conversationId, !allowBlind).then(() => setAllowBlind(!allowBlind), (error: Error) => report(error.message))}>{allowBlind ? t("browser.screen.tab.withhold") : t("browser.screen.tab.allow")}</button>
+      <Button size="sm" onClick={() => void computerApi.setVisionOverride(bot.conversationId, !allowBlind).then(() => setAllowBlind(!allowBlind), (error: Error) => report(error.message))}>{allowBlind ? t("browser.screen.tab.withhold") : t("browser.screen.tab.allow")}</Button>
     </div>}
-    {(place === "mac" || place === "auto") && <section aria-label={t("browser.screen.tab.access")}>
-      {!current.settings.enabled && <div className="screen-callout">
-        <span className="min-w-0 flex-1 text-xs">{t("browser.screen.tab.offForApp")}</span>
-        <button type="button" className="button" onClick={() => void computerApi.setSettings({ enabled: true }).then(setCurrent, (error: Error) => report(error.message))}>{t("browser.screen.tab.turnOn")}</button>
-      </div>}
-      {!macReady && <PermissionRows overview={current} changed={(next) => { setCurrent(next); void reload(); }} />}
+    {onMac && current.settings.enabled && !macReady && <section aria-label={t("browser.screen.tab.access")}>
+      <PermissionRows overview={current} changed={(next) => { setCurrent(next); void reload(); }} />
     </section>}
     {(place === "sandbox" || place === "auto") && <SandboxPanel botId={bot.id} botName={bot.name} />}
     {(place === "mac" || place === "auto" || frames.length > 0) && <ScreenView overview={current} conversationId={bot.conversationId} frames={frames} botName={bot.name} botId={bot.id}
@@ -93,8 +88,8 @@ export function ScreenTab({ bot, report }: { bot: CrewBot; report: (problem: str
     <section aria-label={t("browser.screen.tab.accessTitle")}>
       <h3>{t("browser.screen.tab.accessTitle")}</h3>
       <label className="screen-switch-row">
-        <span className="min-w-0 flex-1"><span className="block text-[12px] font-medium">{t("browser.screen.tab.shell")}</span><span className="block text-[11px] text-muted">{t("browser.screen.tab.shellLine")}</span></span>
-        <input type="checkbox" role="switch" className="browser-access-switch" checked={shellOn} aria-label={t("browser.screen.tab.shellLabel", { name: bot.name })}
+        <span className="min-w-0 flex-1"><span className="block truncate text-[13px] font-medium">{t("browser.screen.tab.shell")}</span><span className="block truncate text-[12px] text-muted">{t("browser.screen.tab.shellLine")}</span></span>
+        <Switch checked={shellOn} label={t("browser.screen.tab.shellLabel", { name: bot.name })}
           onChange={(event) => void computerApi.setShell(bot.id, event.target.checked).catch((error: Error) => report(error.message))} />
       </label>
     </section>

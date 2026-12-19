@@ -34,8 +34,8 @@ export function ScreenRoutines({ bot, place, pin }: { bot: CrewBot; place: Compu
     </li>)}</ul> : <p className="py-1 text-xs text-muted">{t("screen.routines.empty", { name: bot.name })}</p>}
     <p className="py-1 text-[11px] text-muted">{t(`screen.routines.where.${where}`, { name: bot.name })}</p>
     <div className="screen-actions">
-      <button type="button" className="button" disabled={!snapshot || !!snapshot.problem} onClick={() => openPage({ filter: chat, editing: { kind: "new", chat } })}>{t("screen.routines.create")}</button>
-      <button type="button" className="button" onClick={() => openProfileTab("automations")}>{t("screen.routines.open")}</button>
+      <button type="button" className="button sm" disabled={!snapshot || !!snapshot.problem} onClick={() => openPage({ filter: chat, editing: { kind: "new", chat } })}>{t("screen.routines.create")}</button>
+      <button type="button" className="button sm" onClick={() => openProfileTab("automations")}>{t("screen.routines.open")}</button>
     </div>
   </section>;
 }

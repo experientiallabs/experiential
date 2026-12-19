@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import type { ActivityEntry, ComputerOverview, HelperState } from "../../../main/crew/computer/api.js";
 import { SettingsGroup, SettingsRow } from "../../components/SettingsSections.js";
+import { Kbd, Switch } from "../../ui/index.js";
 import { t, useT } from "../locales/use-locale.js";
 import { useCrewView } from "../view.js";
 import { PermissionRows } from "./PermissionRows.js";
@@ -8,9 +9,18 @@ import { SavedStepsList } from "./SavedSteps.js";
 import { clock, computerApi, useComputer, useFrameUrl } from "./state.js";
 
 /** Electron's accelerator in macOS key symbols: CommandOrControl+Shift+Escape → ⌘⇧Esc. */
-export function shortcutLabel(accelerator: string): string {
+/** "Press ⌘ ⇧ Esc from any app.", each key a keycap, the sentence whole from the pack. */
+function ShortcutLine({ accelerator }: { accelerator: string }) {
+  const t = useT();
+  const [before, after = ""] = t("browser.screen.settings.stopShortcut").split("{shortcut}");
+  return <>{before}<span className="screen-keys">{shortcutParts(accelerator).map((key, index) => <Kbd key={index}>{key}</Kbd>)}</span>{after}</>;
+}
+
+export function shortcutLabel(accelerator: string): string { return shortcutParts(accelerator).join(""); }
+/** Each key of an accelerator in macOS key symbols, one per keycap. */
+function shortcutParts(accelerator: string): string[] {
   const symbols: Record<string, string> = { CommandOrControl: "⌘", Command: "⌘", Control: "⌃", Shift: "⇧", Alt: "⌥", Option: "⌥", Escape: "Esc" };
-  return accelerator.split("+").map((part) => symbols[part] ?? part).join("");
+  return accelerator.split("+").map((part) => symbols[part] ?? part);
 }
 const helperWord = (status: HelperState["status"]): string => t(`browser.screen.helper.${status}`);
 const outcomeWord = (outcome: ActivityEntry["outcome"]): string => t(`browser.screen.outcome.${outcome}`);
@@ -35,18 +45,18 @@ export function ComputerSettings() {
   return <>
     <SettingsGroup title={t("browser.screen.settings.thisMac")}>
       <SettingsRow title={t("browser.screen.settings.computerUse")} description={t("browser.screen.settings.computerUseLine")}>
-        <input type="checkbox" role="switch" className="browser-access-switch" aria-label={t("browser.screen.settings.computerUse")} checked={current.settings.enabled} onChange={(event) => void change("enabled", event.target.checked)} />
+        <Switch label={t("browser.screen.settings.computerUse")} checked={current.settings.enabled} onChange={(event) => void change("enabled", event.target.checked)} />
       </SettingsRow>
       <SettingsRow title={t("browser.screen.settings.keepAwake")} description={t("browser.screen.settings.keepAwakeLine")}>
-        <input type="checkbox" role="switch" className="browser-access-switch" aria-label={t("browser.screen.settings.keepAwake")} checked={current.settings.keepAwake} onChange={(event) => void change("keepAwake", event.target.checked)} />
+        <Switch label={t("browser.screen.settings.keepAwake")} checked={current.settings.keepAwake} onChange={(event) => void change("keepAwake", event.target.checked)} />
       </SettingsRow>
       <SettingsRow title={t("browser.screen.settings.pointAnywhere")} description={t("browser.screen.settings.pointAnywhereLine")}>
-        <input type="checkbox" role="switch" className="browser-access-switch" aria-label={t("browser.screen.settings.pointAnywhere")} disabled={!current.settings.enabled} checked={current.settings.pointAnywhere} onChange={(event) => void change("pointAnywhere", event.target.checked)} />
+        <Switch label={t("browser.screen.settings.pointAnywhere")} disabled={!current.settings.enabled} checked={current.settings.pointAnywhere} onChange={(event) => void change("pointAnywhere", event.target.checked)} />
       </SettingsRow>
       <SettingsRow title={t("browser.screen.settings.showTell")} description={t("browser.screen.settings.showTellLine")}>
-        <input type="checkbox" role="switch" className="browser-access-switch" aria-label={t("browser.screen.settings.showTell")} disabled={!current.settings.enabled} checked={current.settings.showAndTell} onChange={(event) => void change("showAndTell", event.target.checked)} />
+        <Switch label={t("browser.screen.settings.showTell")} disabled={!current.settings.enabled} checked={current.settings.showAndTell} onChange={(event) => void change("showAndTell", event.target.checked)} />
       </SettingsRow>
-      <SettingsRow title={t("browser.screen.settings.stopAll")} description={current.shortcut.registered ? t("browser.screen.settings.stopShortcut", { shortcut: shortcutLabel(current.shortcut.accelerator) }) : current.settings.enabled ? t("browser.screen.settings.stopHeld") : undefined}>
+      <SettingsRow title={t("browser.screen.settings.stopAll")} description={current.shortcut.registered ? <ShortcutLine accelerator={current.shortcut.accelerator} /> : current.settings.enabled ? t("browser.screen.settings.stopHeld") : undefined}>
         <button type="button" className="button" onClick={() => void computerApi.stopAll()}>{t("browser.screen.settings.stopNow")}</button>
       </SettingsRow>
     </SettingsGroup>
@@ -61,7 +71,7 @@ export function ComputerSettings() {
     </SettingsGroup>
     <SettingsGroup title={t("browser.screen.settings.savedSteps")}>
       <SettingsRow title={t("screen.steps.setting")} description={t(current.platform === "darwin" ? "screen.steps.settingHint" : "screen.steps.settingMacOnly")}>
-        <input type="checkbox" role="switch" className="browser-access-switch" aria-label={t("screen.steps.setting")} checked={current.settings.savedSteps} onChange={(event) => void change("savedSteps", event.target.checked)} />
+        <Switch label={t("screen.steps.setting")} checked={current.settings.savedSteps} onChange={(event) => void change("savedSteps", event.target.checked)} />
       </SettingsRow>
       <SavedStepsList manage names={new Map(view.roster.bots.map((bot) => [bot.id, bot.name]))} report={(problem) => setError(problem)} />
     </SettingsGroup>
@@ -86,12 +96,12 @@ function Computers() {
   useEffect(() => { void computerApi.computers().then(setList, () => setList([])); }, [overview?.control]);
   if (!list?.length) return <p className="py-3 text-xs text-muted">{t("browser.screen.settings.noComputers")}</p>;
   return <ul className="screen-computers">{list.map((entry) => <li className="screen-computer" key={entry.botId}>
-    {entry.frame ? <Thumb conversationId={entry.frame.conversationId} id={entry.frame.id} /> : <span className="screen-step-thumb" aria-hidden />}
+    {entry.frame && <Thumb conversationId={entry.frame.conversationId} id={entry.frame.id} />}
     <span className="min-w-0 flex-1"><strong className="block truncate font-medium">{entry.name}</strong><span className="block text-[11px] text-muted">{t(`browser.screen.settings.place.${entry.place}`)}</span></span>
     <span className="text-[11px] text-muted">{entry.working ? t("browser.screen.settings.working") : t("browser.screen.settings.idle")}</span>
   </li>)}</ul>;
 }
 function Thumb({ conversationId, id }: { conversationId: string; id: string }) {
   const url = useFrameUrl(conversationId, id);
-  return <span className="screen-step-thumb">{url && <img src={url} alt="" />}</span>;
+  return url ? <img className="screen-computer-thumb" src={url} alt="" /> : null;
 }
