@@ -151,7 +151,8 @@ test("forks and reorders project chats, archives by dragging, and deletes only t
     for (const title of sampleTitles) await archiveList.getByRole("button", { name: `Delete ${title}`, exact: true }).click();
     await archiveList.getByRole("button", { name: "Restore Archive this thread" }).press("Enter");
     await expect(dialog.getByText("No archived conversations.")).toBeVisible();
-    await expect(openArchive).toHaveAccessibleDescription("0");
+    // A zero count is not shown on the nav row.
+    await expect(openArchive).toHaveAccessibleDescription("");
     await dialog.press("Escape");
     await expect(account).toBeFocused();
     await account.press("ArrowDown");

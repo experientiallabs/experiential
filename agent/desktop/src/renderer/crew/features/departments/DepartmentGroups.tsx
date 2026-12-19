@@ -65,7 +65,7 @@ export function DepartmentMenu({ view, department, index, list, at, close }: {
  * The optional department groups at the top of the sidebar's Bots: each one folds open to its bots,
  * drawn by the sidebar's own row (`row`). Nothing shows until a department exists.
  */
-export function DepartmentGroups({ view, row }: { view: CrewView; row: (botId: string) => ReactNode }) {
+export function DepartmentGroups({ view, row }: { view: CrewView; row: (botId: string, note?: string) => ReactNode }) {
   const t = useT();
   const { list, problem } = useDepartments();
   const [collapsed, setCollapsed] = useState(readCollapsed);
@@ -108,7 +108,7 @@ export function DepartmentGroups({ view, row }: { view: CrewView; row: (botId: s
             <span className="crew-dept-count">{members.length}</span>
           </button>
           <button className="crew-row-more icon-button" aria-label={t("teams.dept.actionsFor", { name: department.name })} aria-haspopup="menu" onClick={open(department.id)}><MoreHorizontal size={14} /></button>
-          {!shut && members.length > 0 && <div className="crew-dept-members">{members.map((bot) => <Fragment key={bot.id}>{row(bot.id)}</Fragment>)}</div>}
+          {!shut && members.length > 0 && <div className="crew-dept-members">{members.map((bot) => <Fragment key={bot.id}>{row(bot.id, bot.id === department.chiefId ? t("teams.dept.chief") : undefined)}</Fragment>)}</div>}
         </div>;
       })}
     {menu && menuOf && <DepartmentMenu view={view} department={menuOf} index={list.indexOf(menuOf)} list={list} at={menu.at} close={closeMenu} />}

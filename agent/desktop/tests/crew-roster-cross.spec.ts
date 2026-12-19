@@ -123,11 +123,13 @@ test("Crew room thread menu sets the conversation's turn limit, and Settings set
     });
 
     await panel.getByRole("button", { name: "Thread actions" }).click();
-    await page.getByRole("menuitem", { name: "Time per turn: 1 hour" }).click();
+    await page.getByRole("menuitem", { name: "Time per turn" }).click();
+    await page.getByRole("menuitemcheckbox", { name: "1 hour" }).click();
     await expect.poll(async () => (await settings(page)).turnLimits[thread]).toBe(60);
     await panel.getByRole("button", { name: "Thread actions" }).click();
-    await expect(page.getByRole("menuitem", { name: "Time per turn: 1 hour (current)" })).toBeVisible();
-    await page.getByRole("menuitem", { name: /^Time per turn: Default/ }).click();
+    await page.getByRole("menuitem", { name: "Time per turn" }).click();
+    await expect(page.getByRole("menuitemcheckbox", { name: "1 hour" })).toBeChecked();
+    await page.getByRole("menuitemcheckbox", { name: /^Default/ }).click();
     await expect.poll(async () => (await settings(page)).turnLimits[thread]).toBeUndefined();
 
     expect((await settings(page)).connectorCallMinutes).toBe(10);

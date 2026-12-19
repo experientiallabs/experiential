@@ -128,7 +128,7 @@ export function CrewSidebar(): JSX.Element {
   const saveName = (target: Parameters<typeof rename>[0]) => (name: string) => { renameDone(); void shell.run(() => rename(target, name)); };
   const toggle = (id: string) => setExpanded((current) => { const next = new Set(current); if (next.has(id)) next.delete(id); else next.add(id); return next; });
 
-  function botRow(bot: CrewBot): ReactNode {
+  function botRow(bot: CrewBot, note?: string): ReactNode {
     const chat = { kind: "bot" as const, id: bot.id };
     const status = shell.status(chat);
     const threads = threadsOf(bot, view.state.conversations);
@@ -138,7 +138,7 @@ export function CrewSidebar(): JSX.Element {
     const open = nested && (expanded.has(bot.id) || onThread || !!matched);
     const listed = matched ? threads.filter((entry) => entry.main || matched.has(entry.id)) : threads;
     return <Fragment key={bot.id}>
-      <ChatRow rowKey={`bot:${bot.id}`} title={bot.name} fallback={bot.role || modelName(bot.model)} status={status}
+      <ChatRow rowKey={`bot:${bot.id}`} title={bot.name} fallback={[note, bot.role || modelName(bot.model)].filter(Boolean).join(" · ")} status={status}
         avatar={<span className="relative flex"><BotAvatar bot={bot} size={36} state={status.paused ? undefined : avatarState(status)} />{bot.id === chiefId && <ChiefBadge size={12} />}</span>}
         selected={selected?.kind === "bot" && selected.id === bot.id && !open} dimmed={bot.hidden}
         renaming={shell.renaming === bot.id} rename={saveName({ kind: "bot", bot })} cancelRename={renameDone} startRename={() => shell.setRenaming(bot.id)}
@@ -195,11 +195,11 @@ export function CrewSidebar(): JSX.Element {
       {nothing && !searchable(query) && <p className="crew-sb-empty">{t("shellui.sidebar.noMatch", { query: query.trim() })}</p>}
       {(shownBots.length > 0 || (!result && hidden.length > 0)) && <Section title={t("crew.sidebar.bots")}>
         <div className="flex flex-col gap-0.5" {...listDrop}>
-          {!result && botGroups.entries().map((group) => <Fragment key={group.id}>{group.render(view, (id) => {
+          {!result && botGroups.entries().map((group) => <Fragment key={group.id}>{group.render(view, (id, note) => {
             const bot = shownBots.find((entry) => entry.id === id);
-            return bot ? botRow(bot) : null;
+            return bot ? botRow(bot, note) : null;
           })}</Fragment>)}
-          <PlaceGroups bots={result ? shownBots : shownBots.filter((bot) => !claimed.has(bot.id))} render={(bots) => bots.map(botRow)}
+          <PlaceGroups bots={result ? shownBots : shownBots.filter((bot) => !claimed.has(bot.id))} render={(bots) => bots.map((bot) => botRow(bot))}
             onNewBot={(id) => { const target = place.places.places.find((entry) => entry.id === id); shell.newBot(target ? folderOf(target) : undefined); }} />
         </div>
         {!result && hidden.length > 0 && <button className="crew-hidden-toggle" aria-expanded={showHidden} onClick={() => setShowHidden(!showHidden)}>

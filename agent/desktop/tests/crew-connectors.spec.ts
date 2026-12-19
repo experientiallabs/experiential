@@ -5,6 +5,7 @@ import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { startFakeGateway, type FakeGateway } from "../../src/testing/fake-gateway.js";
 import { encryptTestCredentials, holdTestCredentials, installTestEncryption } from "./credentials.js";
+import { openProfileTab } from "./crew-profile-tabs.js";
 import { openWorkspaceEntry } from "./crew-helpers.js";
 
 const MODELS = ["experiential-large", "experiential-small"].map((id) => ({ id, object: "model", created: 0, owned_by: "exp" }));
@@ -162,7 +163,7 @@ test("Crew connectors: add a command server and a keyed URL server, fix keys, sw
     await expect(page.getByText("Echoed twice.")).toBeVisible({ timeout: 30_000 });
     await expect(review).toHaveCount(0);
     // The grant lists in the bot's Library tab, under its connectors.
-    await page.locator("#crew-bp-tab-library").click();
+    await openProfileTab(page, "Library");
     const grants = page.getByRole("list", { name: "Always allowed tools" });
     await expect(grants).toContainText("stdio-mcp-server");
     await grants.getByRole("button", { name: /Stop always allowing/ }).click();

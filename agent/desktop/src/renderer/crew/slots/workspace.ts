@@ -34,6 +34,7 @@ export interface BotGroups {
   id: string;
   order?: number;
   useClaimed(view: CrewView): ReadonlySet<string>;
-  render(view: CrewView, row: (botId: string) => ReactNode): ReactNode;
+  /** `note` leads the row's subtitle (a department's "Chief"). */
+  render(view: CrewView, row: (botId: string, note?: string) => ReactNode): ReactNode;
 }
 export const botGroups = defineSlot<BotGroups>("bot groups");

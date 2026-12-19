@@ -30,8 +30,8 @@ messageRenderers.register(toolRenderer({ id: "workflows-run", tool: RUN_TOOL,
   render: ({ tool, toolId, turn, running, view }) => <RunCard tool={tool} toolId={toolId} turn={turn} running={running} view={view} /> }));
 messageRenderers.register(toolRenderer({ id: "workflows-edit", tool: EDIT_TOOL, render: ({ tool, running }) => <EditCard tool={tool} running={running} /> }));
 // S14: a resume message carries the run token for the bot; the bubble shows only "Continue from <step>".
-// Early (order 10), so it still holds the plain message bubble before other renderers wrap it.
-promptRenderers.register({ id: "workflows-resume", order: 10, render: ({ prompt, bubble }) => {
+// First (order 1), so it still holds the plain message bubble before other renderers (an answered hand-off, order 5) wrap it.
+promptRenderers.register({ id: "workflows-resume", order: 1, render: ({ prompt, bubble }) => {
   const step = parseResume(prompt);
   return step !== null && isValidElement<{ text: string }>(bubble) ? cloneElement(bubble, { text: t("automations.workflows.continueFrom", { step }) }) : bubble;
 } });
