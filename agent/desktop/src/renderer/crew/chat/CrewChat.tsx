@@ -18,7 +18,7 @@ import { closeActivityPanel, useActivityPanelOpen } from "./activity/panel-model
 import { PutBack } from "./ending/PutBack.js";
 import { TurnEnding, announcement } from "./ending/TurnEnding.js";
 import { RichMarkdown } from "./markdown/RichMarkdown.js";
-import { ApprovalCard, ApprovalLevelChip, APPROVAL_BLOCKED_PLACEHOLDER, PendingCards, QuestionCard, openFilePane } from "./cards/index.js";
+import { ApprovalCard, ApprovalLevelChip, PendingCards, QuestionCard, openFilePane } from "./cards/index.js";
 import { FindBar } from "./FindBar.js";
 import { SelectionQuote } from "./SelectionQuote.js";
 import { ForkPanel, type OpenFork } from "./ForkPanel.js";
@@ -240,9 +240,13 @@ export function CrewChat(props: CrewChatProps) {
         markdown={(text, streaming) => <RichMarkdown content={text} streaming={streaming} conversationId={conversationId} botNames={view.roster.bots.map((bot) => bot.name)}
           onInsert={(value) => props.composerRef.current?.insert(value)} onOpenFile={(file) => openFilePane(conversationId, file)} />}
         empty={props.empty}
-        after={running && activeRunId ? <div className="-mt-2"><PresenceLine turn={turns.find((turn) => turn.id === activeRunId) ?? { id: activeRunId, index: 0, events: [] }}
-          speaker={props.speakerOf(activeRunId)} running queuedCount={queuedCount} chat={chat} models={view.state.models} report={report} /></div>
-          : queuedCount > 0 && <p className="mt-6 text-[12px] text-muted">{queue.paused ? t("chatui.chat.queuedWait") : ""}</p>} />
+        after={<>{running && activeRunId ? <div className="-mt-2"><PresenceLine turn={turns.find((turn) => turn.id === activeRunId) ?? { id: activeRunId, index: 0, events: [] }}
+          speaker={props.speakerOf(activeRunId)} running stepsShown={preferences.toolActivity} chat={chat} models={view.state.models} report={report} /></div>
+          : queuedCount > 0 && <p className="mt-6 text-[12px] text-muted">{queue.paused ? t("chatui.chat.queuedWait") : ""}</p>}
+          {/* A waiting approval sits in the conversation, under the turn that asked; the message box stays open (typing steers). */}
+          {review && <div className="mt-4"><ApprovalCard key={review.id} review={review} botName={props.speakerOf(activeRunId ?? "")?.name ?? name}
+            position={{ index: reviews.indexOf(review) + 1, count: reviews.length }} focusComposer={() => props.composerRef.current?.focus()}
+            decide={(decision) => window.desktop.decideTool(review.id, decision)} /></div>}</>} />
       <SelectionQuote root={column} quote={(text) => props.composerRef.current?.reply(text)} />
       <p className="sr-only" aria-live="polite" role="status">{spoken}</p>
       <div className="crew-dock mx-auto w-full max-w-[816px] shrink-0 px-7 pb-5 pt-3">
@@ -250,13 +254,10 @@ export function CrewChat(props: CrewChatProps) {
         <CrewComposer ref={props.composerRef} draftKey={conversationId} conversationId={conversationId} name={view.bot?.name ?? view.channel?.name ?? t("crew.app.theChannel")}
           mentionable={mentionable} skills={skills} models={view.state.models} botModel={lead?.model ?? ""} modelName={modelName}
           connected={view.state.connected && !props.signingIn} working={working} running={running}
-          blocked={review ? t(APPROVAL_BLOCKED_PLACEHOLDER) : null} queue={queue} context={{ percent, tokens: context.tokens, window: contextWindow }}
+          queue={queue} context={{ percent, tokens: context.tokens, window: contextWindow }}
           send={send} startGoal={startGoal} stop={() => act(() => window.desktop.stop(conversationId))} editLast={() => transcript.current?.editLast() ?? false} command={command}
           inside={composerBanners.entries().filter((entry) => entry.inside).map((entry) => <Fragment key={entry.id}>{entry.render({ chat, view })}</Fragment>)}
-          above={<>{composerBanners.entries().filter((entry) => !entry.inside).map((entry) => <Fragment key={entry.id}>{entry.render({ chat, view })}</Fragment>)}
-            {review && <ApprovalCard key={review.id} review={review} botName={props.speakerOf(activeRunId ?? "")?.name ?? name}
-            position={{ index: reviews.indexOf(review) + 1, count: reviews.length }} focusComposer={() => props.composerRef.current?.focus()}
-            decide={(decision) => window.desktop.decideTool(review.id, decision)} />}</>}
+          above={<>{composerBanners.entries().filter((entry) => !entry.inside).map((entry) => <Fragment key={entry.id}>{entry.render({ chat, view })}</Fragment>)}</>}
           accessories={<><ApprovalLevelChip conversationId={conversationId} botName={name} />
             {composerAccessories.entries().map((entry) => <Fragment key={entry.id}>{entry.render({ chat, view })}</Fragment>)}</>}
           addons={(field) => composerAddons.entries().map((addon) => addon.render ? <Fragment key={addon.id}>{addon.render({ chat, view, ...field })}</Fragment> : null)}

@@ -38,8 +38,8 @@ describe("TurnActivity", () => {
     const live = turn(run(), tool("s", "subagent", { tasks: [{ agent: "ana", task: "Draft the intro" }] }), tool("1", "bash", { command: "npm test" }));
     const html = renderToStaticMarkup(<TurnActivity turn={live} running speaker={nova} bots={[nova, ana]} queuedCount={0} />);
     expect(html).toContain("aria-label=\"Nova is working\"");
-    expect(html).toContain("Ran a command");
-    expect(html).toContain("Running");
+    expect(html).toContain("Running a command");
+    expect(html).not.toContain(">Running<");
     expect(html).toContain("aria-label=\"Handed to Ana\"");
     expect(html).toContain("Draft the intro");
   });
@@ -49,12 +49,14 @@ describe("TurnActivity", () => {
 });
 
 describe("PresenceLine", () => {
-  it("shows what the bot is doing and the queue", () => {
-    const html = renderToStaticMarkup(<PresenceLine turn={turn(run(), tool("1", "write", { path: "notes.md" }))} speaker={nova} running queuedCount={1} />);
+  it("shows what the bot is doing until the step card takes over, and never the queue", () => {
+    const working = turn(run(), tool("1", "write", { path: "notes.md" }));
+    const html = renderToStaticMarkup(<PresenceLine turn={working} speaker={nova} running />);
     expect(html).toContain("Writing notes.md");
-    expect(html).toContain(">Next: your request<");
-    expect(renderToStaticMarkup(<PresenceLine turn={turn(run())} speaker={nova} running queuedCount={3} />)).toContain("Next: your request, then 2 more");
-    expect(renderToStaticMarkup(<PresenceLine turn={turn(run())} speaker={nova} running={false} queuedCount={1} />)).toBe("");
+    expect(html).not.toContain("Next:");
+    expect(renderToStaticMarkup(<PresenceLine turn={working} speaker={nova} running stepsShown />)).toBe("");
+    expect(renderToStaticMarkup(<PresenceLine turn={turn(run())} speaker={nova} running stepsShown />)).toContain("Thinking it through");
+    expect(renderToStaticMarkup(<PresenceLine turn={turn(run())} speaker={nova} running={false} />)).toBe("");
   });
 });
 

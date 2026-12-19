@@ -1,30 +1,54 @@
 /**
- * The save offer under a turn: a compact row that counts the run's steps while the bot works and
- * offers "Save" once a finished run is worth saving; it unfolds into one card (title, steps,
- * "Review steps · Save"), the summary editable in place and a full review in a dialog.
+ * The save offer of a finished turn. Nothing shows while the bot works or until the person picks
+ * "Save as workflow" in the message's menu (`captureOffered` decides when that entry shows); the
+ * entry opens one card under the turn (title, steps, "Review steps · Save"), the summary editable in
+ * place and a full review in a dialog.
  */
 import { useEffect, useRef, useState, type KeyboardEvent } from "react";
-import { Check, ChevronDown, X } from "lucide-react";
+import { Check, X } from "lucide-react";
 import type { RunEvent, Turn } from "../../../shared.js";
 import { actionCount, classify, runSteps, toolCalls, WORTH_SAVING } from "../../../main/crew/workflows/classify.js";
 import { localSummary } from "../../../main/crew/workflows/draft.js";
-import { EDIT_TOOL, LIMITS, RUN_TOOL, type Step, type WorkflowDraft, type WorkflowInput } from "../../../main/crew/workflows/types.js";
+import { EDIT_TOOL, LIMITS, RUN_TOOL, type WorkflowDraft, type WorkflowInput } from "../../../main/crew/workflows/types.js";
 import type { CrewView } from "../slots/types.js";
 import { countLine, DraftDialog } from "./DraftDialog.js";
-import { api, countClose, offerResting, problemText, rememberSave, resetCloses, savedRun, useWorkflows, type SavedRun } from "./store.js";
+import { api, countClose, problemText, rememberSave, resetCloses, savedRun, useWorkflows, type SavedRun } from "./store.js";
 import { useT } from "../locales/use-locale.js";
-import { JudgementTag, LinkButton, Marks, StateIcon, stepsText, type Mark } from "./ui.js";
+import { JudgementTag, LinkButton, StateIcon } from "./ui.js";
 import { Button, IconButton } from "../../ui/index.js";
 
 const closed = new Set<string>();
-const markOf = (step: Pick<Step, "kind"> & { app?: string }): Mark => ({ kind: step.kind, ...(step.kind === "app" && step.app ? { app: step.app } : {}) });
+/** Cards a menu pick asked to open, by `conversation:run`, and the mounted cards listening for one. */
+const requested = new Set<string>();
+const listeners = new Set<(key: string) => void>();
+
+/** Opens the save card of one finished turn (the message menu's "Save as workflow"). */
+export function openCapture(conversationId: string, runId: string): void {
+  const key = `${conversationId}:${runId}`;
+  requested.add(key);
+  for (const listen of listeners) listen(key);
+}
+
+/** Whether a finished turn offers "Save as workflow": the same test the card makes before it shows. */
+export function captureOffered(turn: Turn, running: boolean, offer: boolean): boolean {
+  if (running || !offer) return false;
+  const calls = toolCalls(turn.events);
+  if (calls.some((call) => call.name === RUN_TOOL || call.name === EDIT_TOOL)) return false;
+  const end = turn.events.findLast((item) => item.type === "run_end");
+  return end?.type === "run_end" && end.status === "complete" && actionCount(runSteps(calls)) >= WORTH_SAVING;
+}
 
 export function CaptureCard({ event, turn, running, view }: { event: Extract<RunEvent, { type: "run_start" }>; turn: Turn; running: boolean; view: CrewView }) {
   const t = useT();
   const { offer } = useWorkflows();
   const key = `${view.conversationId ?? ""}:${event.runId}`;
-  const [open, setOpen] = useState(false);
+  const [open, setOpen] = useState(() => requested.has(key));
   const [hidden, setHidden] = useState(() => closed.has(key));
+  useEffect(() => {
+    const listen = (wanted: string) => { if (wanted === key) { closed.delete(key); setHidden(false); setOpen(true); } };
+    listeners.add(listen);
+    return () => { listeners.delete(listen); };
+  }, [key]);
   const [saved, setSaved] = useState<SavedRun | undefined>(() => savedRun(key));
   const [summary, setSummary] = useState<string | null>(null);
   const [editing, setEditing] = useState(false);
@@ -55,13 +79,10 @@ export function CaptureCard({ event, turn, running, view }: { event: Extract<Run
   }, [complete, worth, open, draft, view.conversationId, turn.events]);
   useEffect(() => { if (editing) editor.current?.select(); }, [editing]);
 
-  if (!offer || hidden || usesWorkflow) return null;
-  if (!saved && offerResting()) return null;
-  if (running ? !live.length : !(complete && worth)) return null;
+  // Only a picked offer shows: never a pill while the bot works or under every finished turn.
+  if (!open || !offer || hidden || usesWorkflow || running || !(complete && worth)) return null;
 
   const failed = live.some((item) => item.call.done && item.call.error);
-  const count = running ? live.length : steps.length;
-  const marks = (running ? live : steps).map((item) => markOf(item.classified.step as Step));
 
   async function getDraft(): Promise<WorkflowDraft> {
     if (draft) return draft;
@@ -98,6 +119,7 @@ export function CaptureCard({ event, turn, running, view }: { event: Extract<Run
   }
   function close() {
     closed.add(key);
+    requested.delete(key);
     countClose();
     setHidden(true);
   }
@@ -108,14 +130,12 @@ export function CaptureCard({ event, turn, running, view }: { event: Extract<Run
   }
 
   const isSaved = saved && !saved.undone;
-  const label = running ? t("automations.workflows.working", { count }) : stepsText(count);
-  const listed = running ? live.map((item) => ({ id: item.call.id, label: item.classified.step.label ?? "", state: item.call.done ? item.call.error ? "failed" as const : "done" as const : "running" as const, judged: !!item.classified.step.judgement }))
-    : (draft?.steps.map((item) => ({ id: item.step.id, label: item.step.label, state: "done" as const, judged: !!item.step.judgement }))
+  const listed = (draft?.steps.map((item) => ({ id: item.step.id, label: item.step.label, state: "done" as const, judged: !!item.step.judgement }))
       ?? steps.map((item) => ({ id: item.call.id, label: item.classified.step.label ?? "", state: "done" as const, judged: !!item.classified.step.judgement })));
 
-  // One card: closed it is the compact row; open it is the title row, the steps and the footer (no second Save).
+  // One card: the title row, the steps and the footer.
   return <div className="my-2 flex flex-col items-end gap-1.5" aria-label={t("automations.workflows.saveAs")}>
-    {open ? <section className="w-full max-w-[560px] rounded-[10px] bg-surface-subtle px-3 py-2.5">
+    <section className="w-full max-w-[560px] rounded-[10px] bg-surface-subtle px-3 py-2.5">
       <div className="flex items-center gap-1">
         <div className="min-w-0 flex-1">
           {editing ? <input ref={editor} aria-label={t("automations.workflows.summary")} value={line} maxLength={LIMITS.summaryLength}
@@ -125,14 +145,13 @@ export function CaptureCard({ event, turn, running, view }: { event: Extract<Run
               className="block h-7 w-full truncate rounded-[6px] px-1.5 text-start text-[13px] font-semibold enabled:hover:bg-hover disabled:opacity-100"
               onClick={() => { before.current = line; setEditing(true); }}>{line}</button>}
         </div>
-        <IconButton size={24} label={t("automations.workflows.hideSteps")} aria-expanded icon={<ChevronDown size={14} className="rotate-180" />} onClick={() => setOpen(false)} />
         <IconButton size={24} label={t("automations.close")} icon={<X size={14} />} onClick={close} />
       </div>
-      <p className={`px-1.5 text-xs ${failed ? "text-danger" : "text-muted"}`}>{running ? label : countLine(listed.map((item) => ({ judgement: item.judged })))}</p>
+      <p className={`px-1.5 text-xs ${failed ? "text-danger" : "text-muted"}`}>{countLine(listed.map((item) => ({ judgement: item.judged })))}</p>
       <ol className="mt-1.5 max-h-56 overflow-auto px-1.5">
         {listed.map((item) => <li key={item.id} className="flex items-center gap-2 py-1 text-[13px]">
           <StateIcon state={item.state} />
-          <span className={`min-w-0 flex-1 truncate ${item.state === "running" ? "animate-pulse motion-reduce:animate-none" : ""} ${item.judged ? "text-ink-soft" : ""}`}>{item.label}</span>
+          <span className={`min-w-0 flex-1 truncate ${item.judged ? "text-ink-soft" : ""}`}>{item.label}</span>
           {item.judged && <JudgementTag />}
         </li>)}
       </ol>
@@ -144,19 +163,6 @@ export function CaptureCard({ event, turn, running, view }: { event: Extract<Run
       {status && <p role="status" className="px-1.5 pt-2 text-xs text-muted">{status}</p>}
       {problem && <p role="alert" className="px-1.5 pt-2 text-xs text-danger">{problem}</p>}
     </section>
-    : <div className="flex items-center gap-1 rounded-[10px] bg-surface-subtle py-1 ps-2 pe-1">
-      <Marks marks={marks} size={18} />
-      <button type="button" aria-expanded={false} onClick={() => setOpen(true)} title={t("automations.workflows.showSteps")}
-        className={`flex items-center gap-1 rounded-[6px] px-1.5 py-1 text-xs hover:bg-hover ${failed ? "text-danger" : "text-ink-soft"}`}>
-        <span aria-live="polite" className={running ? "animate-pulse motion-reduce:animate-none" : ""}>{label}</span>
-        <span className="sr-only">{t("automations.workflows.showSteps")}</span>
-        <ChevronDown size={12} />
-      </button>
-      {isSaved ? <span className="flex items-center gap-1 px-1.5 text-xs text-accent"><Check size={12} />{t("automations.workflows.saved")}</span>
-        : <button type="button" disabled={running || busy} title={running ? t("automations.workflows.saveWhenDone") : undefined}
-          className="rounded-[6px] px-2 py-1 text-xs font-semibold text-ink hover:bg-hover disabled:text-muted-2" onClick={() => void save()}>{t("automations.workflows.saveAs")}</button>}
-    </div>}
-    {!open && problem && <p role="alert" className="text-xs text-danger">{problem}</p>}
     {reviewing && draft && <DraftDialog draft={draft} summary={line} close={() => setReviewing(false)} save={save} />}
   </div>;
 }

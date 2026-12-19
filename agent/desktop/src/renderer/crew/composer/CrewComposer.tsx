@@ -1,5 +1,5 @@
 import { useEffect, useImperativeHandle, useMemo, useRef, useState, type ClipboardEvent, type DragEvent, type KeyboardEvent, type ReactNode, type Ref, type RefObject } from "react";
-import { ArrowUp, AtSign, ChevronDown, Clock, CornerDownRight, Gauge, Paperclip, Plus, Square, Target, X } from "lucide-react";
+import { ArrowUp, AtSign, ChevronDown, Clock, CornerDownRight, Paperclip, Plus, Square, Target, X } from "lucide-react";
 import type { AttachmentRef, ChatSendOptions, ConversationQueue, SendMode } from "../../../crew-chat-types.js";
 import type { DesktopModel, SkillSummary } from "../../../shared.js";
 import { Button, IconButton, Menu, MOD, useMenu, type MenuEntry } from "../../ui/index.js";
@@ -8,7 +8,7 @@ import { requestChat } from "../chat/commands-bus.js";
 import { emptyDraft, readDraft, writeDraft, type Draft } from "./drafts.js";
 import { applyTrigger, continueList, indentList, isLongPaste, triggerAt, type Trigger } from "./keys.js";
 import { ComposerMenuContext, menuShape, type ComposerMenuRegistry } from "./accessory-menu.js";
-import { AttachmentTray, composerAnchor, QueueList, SuggestList, type Suggestion } from "./pieces.js";
+import { AttachmentTray, composerAnchor, ContextRing, QueueList, SuggestList, type Suggestion } from "./pieces.js";
 import { useWaitingReason } from "../bot-panel/QueueStrip.js";
 import { builtinCommands, type CommandContext } from "./commands.js";
 import { chatPreferences } from "../chat/preferences.js";
@@ -36,8 +36,6 @@ export interface CrewComposerProps {
   working: boolean;
   /** Actually running: a message can steer it. */
   running: boolean;
-  /** Why the field is closed (an approval above waits), or null. */
-  blocked: string | null;
   queue: ConversationQueue;
   context: { percent: number | null; tokens: number; window: number | null };
   send(text: string, options: ChatSendOptions): Promise<void>;
@@ -68,7 +66,7 @@ export interface CrewComposerProps {
 
 
 export function CrewComposer(props: CrewComposerProps) {
-  const { draftKey, conversationId, working, running, blocked, queue } = props;
+  const { draftKey, conversationId, working, running, queue } = props;
   const t = useT();
   const waitingReason = useWaitingReason();
   const chips = props.chips ?? [];
@@ -127,7 +125,7 @@ export function CrewComposer(props: CrewComposerProps) {
   }));
 
   const chosenModel = model && props.models.some((entry) => entry.id === model) ? model : null;
-  const placeholder = blocked ?? (attaching ? t("chatui.composer.attaching") : draft.goal ? t("chatui.composer.goalPlaceholder", { name: props.name })
+  const placeholder = (attaching ? t("chatui.composer.attaching") : draft.goal ? t("chatui.composer.goalPlaceholder", { name: props.name })
     : draft.reply ? t("chatui.composer.reply") : props.suggestion && !working ? t("chatui.composer.suggestion", { text: props.suggestion }) : running ? t("chatui.composer.workingSteer", { name: props.name }) : working ? t("chatui.composer.workingQueue", { name: props.name }) : props.idlePlaceholder ?? t("chatui.composer.message", { name: props.name }));
 
   async function attach(work: () => Promise<AttachmentRef[]>) {
@@ -142,7 +140,7 @@ export function CrewComposer(props: CrewComposerProps) {
 
   async function submit(mode: SendMode = "auto") {
     const text = draft.text.trim();
-    if (blocked || attaching || !props.connected) return;
+    if (attaching || !props.connected) return;
     if (!text && !draft.attachments.length && !chipText.length) {
       // The send key again right after queueing a message sends it into the running turn.
       const recent = lastQueued.current;
@@ -321,18 +319,20 @@ export function CrewComposer(props: CrewComposerProps) {
   // Accessories below order 100 add to the message (pictures, dictation); the rest are how the chat runs.
   const adding = accessories.filter((entry) => entry.order < 100).flatMap((entry) => entry.entries);
   const settingRows = accessories.filter((entry) => entry.order >= 100).flatMap((entry) => entry.entries);
-  // Everything that is not the message, the model or send lives behind "+"; set state shows as a chip.
-  const plusEntries: MenuEntry[] = [
+  // "+" holds actions only, one line each: what adds to the message, then a run's own setting rows
+  // (where a bot works), "Work until done" and features' actions. Approval mode and context are chips.
+  const oneLine = (entry: MenuEntry): MenuEntry => entry.kind === "separator" || entry.kind === "heading" ? entry : { ...entry, hint: undefined };
+  const plusEntries: MenuEntry[] = ([
     { id: "attach", label: t("chatui.composer.attach"), icon: <Paperclip size={15} />, run: () => void attach(() => chatApi.pickFiles()) },
     ...adding,
     { kind: "separator", id: "modes" },
     ...settingRows,
-    { id: "goal", label: t("chatui.composer.goal"), hint: t("chatui.composer.goalHint"), icon: <Target size={15} />, checked: draft.goal, run: () => setDraft((current) => ({ ...current, goal: !current.goal })) },
-    ...context.percent !== null ? [{ id: "context", label: t("chatui.composer.context", { percent: context.percent }), icon: <Gauge size={15} />, submenu: contextEntries }] : [],
+    { id: "goal", label: t("chatui.composer.goal"), icon: <Target size={15} />, checked: draft.goal, run: () => setDraft((current) => ({ ...current, goal: !current.goal })) },
     // Rows other features add (Review security reports...), after the composer's own.
-    ...composerMenuItems.entries().map((item): MenuEntry => ({ id: `slot-${item.id}`, label: item.label(), ...item.hint ? { hint: item.hint() } : {}, ...item.icon ? { icon: item.icon } : {}, run: () => item.run({ conversationId }) })),
-  ];
-  const sendable = !!(draft.text.trim() || draft.attachments.length || chipText.length) && !blocked && !attaching && props.connected;
+    ...composerMenuItems.entries().map((item): MenuEntry => ({ id: `slot-${item.id}`, label: item.label(), ...item.icon ? { icon: item.icon } : {}, run: () => item.run({ conversationId }) })),
+  ] satisfies MenuEntry[]).map(oneLine);
+  const hasContent = !!(draft.text.trim() || draft.attachments.length || chipText.length);
+  const sendable = hasContent && !attaching && props.connected;
 
   return <div className="crew-composer-wrap" onDragEnter={(event: DragEvent) => { if (event.dataTransfer.types.includes("Files")) { event.preventDefault(); setDragging(true); } }}
     onDragOver={(event) => { if (event.dataTransfer.types.includes("Files")) event.preventDefault(); }}
@@ -347,7 +347,7 @@ export function CrewComposer(props: CrewComposerProps) {
     {props.addons?.({ input: field, value: draft.text, setValue: (text) => setText(text) })}
     {trigger && (suggestions.length > 0 || (trigger.kind === "mention" && props.mentionMenu !== false)) && <SuggestList title={trigger.kind === "slash" ? t("chatui.composer.commands") : t("chatui.composer.mention")} items={suggestions} index={index} setIndex={setIndex}
       empty={trigger.kind === "mention" ? t("chatui.composer.noOne", { query: trigger.query }) : undefined} />}
-    <div className="crew-composer" data-dragging={dragging || undefined} data-blocked={blocked ? "" : undefined}>
+    <div className="crew-composer" data-dragging={dragging || undefined}>
       {dragging && <div className="crew-drop" aria-hidden="true">{t("chatui.composer.drop")}</div>}
       {props.inside}
       {/* Waiting messages: the frame's top strip, under a call or the voice attachments. */}
@@ -378,7 +378,7 @@ export function CrewComposer(props: CrewComposerProps) {
       {mentionPattern && mentionPattern.test(draft.text) && <div ref={mirror} className="crew-mirror" aria-hidden="true">
         {draft.text.split(mentionPattern).map((part, at) => at % 2 ? <mark key={at}>{part}</mark> : <span key={at}>{part}</span>)}{"\n"}
       </div>}
-      <textarea ref={field} aria-label={t("chatui.composer.field")} rows={1} onScroll={(event) => { if (mirror.current) mirror.current.scrollTop = event.currentTarget.scrollTop; }} value={draft.text} disabled={!!blocked} placeholder={placeholder}
+      <textarea ref={field} aria-label={t("chatui.composer.field")} rows={1} onScroll={(event) => { if (mirror.current) mirror.current.scrollTop = event.currentTarget.scrollTop; }} value={draft.text} placeholder={placeholder}
         aria-autocomplete="list" aria-controls={trigger ? "crew-suggest" : undefined} aria-activedescendant={trigger && suggestions.length ? `crew-suggest-${index}` : undefined}
         onChange={(event) => { setText(event.target.value); setTrigger(triggerAt(event.target.value, event.target.selectionStart)); }}
         onSelect={(event) => setTrigger(triggerAt(event.currentTarget.value, event.currentTarget.selectionStart))}
@@ -391,21 +391,21 @@ export function CrewComposer(props: CrewComposerProps) {
           <button type="button" aria-label={t("chatui.composer.goalOff")} onClick={() => setDraft((current) => ({ ...current, goal: false }))}><X size={12} /></button></span>}
         <button type="button" className="crew-chip" title={chosenModel ? t("chatui.composer.ownModel") : t("chatui.composer.usesModel", { name: props.name })} aria-label={t("chatui.composer.model")} aria-expanded={!!models.anchor}
           onClick={(event) => toggleAbove(models, event.currentTarget)}><span className="truncate">{props.modelName(chosenModel ?? props.botModel)}</span><ChevronDown size={12} aria-hidden="true" /></button>
+        {context.percent !== null && <ContextRing percent={context.percent} expanded={!!gauge.anchor} onClick={(event) => toggleAbove(gauge, event.currentTarget)} />}
         {chips.map((chip) => <span key={chip.key} className="crew-mode-chip crew-feature-chip" title={chip.title ?? chip.label}>{chip.icon}<span className="truncate">{chip.label}</span>
           <button type="button" aria-label={t("slots.chip.remove", { label: chip.label })} onClick={chip.remove}><X size={12} /></button></span>)}
         <ComposerMenuContext.Provider value={accessoryMenu}>{props.accessories}</ComposerMenuContext.Provider>
         <div className="min-w-0 flex-1 truncate px-1 text-[12px] text-muted" role="status">{problem ? <span className="text-danger">{problem}</span> : props.status}</div>
-        {context.percent !== null && context.percent >= 80 && <button type="button" className="crew-chip" data-context-button="" aria-label={t("chatui.composer.context", { percent: context.percent })} title={t("chatui.composer.contextUsed", { percent: context.percent })} data-tone={context.percent >= 80 ? "warn" : undefined}
-          aria-expanded={!!gauge.anchor} onClick={(event) => toggleAbove(gauge, event.currentTarget)}><Gauge size={13} aria-hidden="true" />{context.percent}%</button>}
-        {working && <IconButton size={32} className="composer-stop" label={t("chatui.composer.stop")} title={t("chatui.composer.stopHint")} onClick={props.stop}
-          icon={<Square size={11} className="fill-current" strokeWidth={0} />} />}
-        <span className="crew-send-group">
+        {/* One button in the send slot: Stop while the bot works and the box is empty, Send (steer or queue) once there is something to send. */}
+        {working && !hasContent ? <IconButton size={32} className="composer-stop" label={t("chatui.composer.stop")} title={t("chatui.composer.stopHint")} onClick={props.stop}
+          icon={<Square size={11} className="fill-current" strokeWidth={0} />} />
+        : <span className="crew-send-group">
           <IconButton size={32} className="composer-send" label={working ? (running ? t("chatui.composer.steerHint") : t("chatui.composer.queueMessage")) : t("chatui.message.send")} disabled={!sendable}
             title={working ? (running ? t("chatui.composer.sendsSteer") : t("chatui.composer.sendsQueue")) : t("chatui.message.send")} onClick={() => void submit("auto")}
             icon={working && !running ? <Clock size={15} /> : <ArrowUp size={16} strokeWidth={2.2} />} />
           {working && <IconButton size={32} className="composer-send crew-send-more" label={t("chatui.composer.moreWays")} title={t("chatui.composer.moreWaysHint", { mod: MOD })} disabled={!sendable} aria-expanded={!!follow.anchor}
             onClick={(event) => toggleAbove(follow, event.currentTarget.parentElement!)} icon={<ChevronDown size={13} />} />}
-        </span>
+        </span>}
       </div>
     </div>
     {plus.anchor && <Menu label={t("chatui.composer.add")} anchor={plus.anchor} close={plus.close} side="above" entries={plusEntries} />}

@@ -15,7 +15,8 @@ export function ActivityTab({ bot }: { bot: CrewBot }) {
   const reason = useQueueReason();
   const { open } = botThreads(bot, view.state.conversations);
   const now = open.map((row) => ({ row, status: shell.status(row.chat) })).filter(({ status }) => status.working || status.awaitingApproval);
-  const waiting = shell.queue.filter((item) => item.botId === bot.id);
+  // The open chat's waiting messages live in its message box; this lists only the bot's other threads'.
+  const waiting = shell.queue.filter((item) => item.botId === bot.id && item.conversationId !== view.conversationId);
   const recent = recentThreads(open, (row) => now.some((entry) => entry.row.conversationId === row.conversationId));
   const titleOf = (conversationId: string) => open.find((row) => row.conversationId === conversationId)?.title;
   return <div className="crew-bp-stack">

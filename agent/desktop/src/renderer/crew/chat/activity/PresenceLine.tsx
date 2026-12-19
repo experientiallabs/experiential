@@ -31,12 +31,6 @@ export function liveness(lastTs: number | undefined, now: number): string | null
   return null;
 }
 
-/** The words of the queue line, or null for an empty queue. */
-export function queueLine(queuedCount: number): string | null {
-  if (queuedCount <= 0) return null;
-  return queuedCount === 1 ? t("chatui.presence.next") : t("chatui.presence.nextMore", { count: queuedCount - 1 });
-}
-
 /** The phrase for this moment: the current tool, else a rotating plain phrase. */
 export function presencePhrase(events: readonly RunEvent[], tick: number): string {
   const step = currentStep(turnSteps(events, true));
@@ -46,11 +40,13 @@ export function presencePhrase(events: readonly RunEvent[], tick: number): strin
 }
 
 /**
- * Under the latest turn while its bot works: what it is doing now, and what waits next. With `chat`
- * and `models`, a turn with no first token after 45 s offers another model.
+ * Under the latest turn while its bot works and nothing else says so: what it is doing now. Once the
+ * turn's step card shows (`stepsShown`), that card is the one live line and this draws nothing. The
+ * queue lives in the message box. With `chat` and `models`, a turn with no first token after 45 s
+ * offers another model.
  */
-export function PresenceLine({ turn, speaker, running, queuedCount, chat, models, report }: {
-  turn: Turn; speaker: CrewBot | undefined; running: boolean; queuedCount: number; chat?: CrewChat; models?: DesktopModel[]; report?(problem: string): void;
+export function PresenceLine({ turn, speaker, running, stepsShown = false, chat, models, report }: {
+  turn: Turn; speaker: CrewBot | undefined; running: boolean; stepsShown?: boolean; chat?: CrewChat; models?: DesktopModel[]; report?(problem: string): void;
 }) {
   const t = useT();
   const [open, setOpen] = useState(false);
@@ -65,8 +61,8 @@ export function PresenceLine({ turn, speaker, running, queuedCount, chat, models
   const phrase = presencePhrase(turn.events, tick);
   const live = liveness(turn.events.at(-1)?.ts, now);
   const latest = turn.events.findLast((event) => event.type === "tool_update" || (event.type === "tool_end" && event.output.trim() !== ""));
-  const queue = queueLine(queuedCount);
   const rescue = chat && models && patient !== turn.id && waitingForFirstReply(turn.events, now);
+  if (stepsShown && steps.length > 0) return null;
   return <div className="crew-presence">
     <div className="crew-presence-row">
       <button type="button" className="crew-presence-toggle" aria-expanded={open} aria-controls={cardId} onClick={() => setOpen(!open)}>
@@ -77,7 +73,6 @@ export function PresenceLine({ turn, speaker, running, queuedCount, chat, models
       </button>
     </div>
     {rescue && <FirstReplyRescue turn={turn} chat={chat} botName={name} models={models} keepWaiting={() => setPatient(turn.id)} report={report} />}
-    {queue && <p className="crew-presence-queue">{queue}</p>}
     {open && <section id={cardId} className="crew-act-card crew-now" aria-label={t("chatui.presence.doing", { name })}>
       <header className="crew-act-head"><strong>{t("chatui.presence.doing", { name })}</strong></header>
       {steps.length === 0

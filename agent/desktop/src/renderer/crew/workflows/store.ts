@@ -52,6 +52,8 @@ export function reload(): Promise<void> {
 }
 let started = false;
 /** The saved workflows and the setting, shared by every view and kept current. */
+/** Whether the save offer is on (Settings), read outside a component. */
+export const workflowsOffered = (): boolean => listState.get().offer;
 export function useWorkflows(): ListState & { reload: () => Promise<void> } {
   const state = use(listState);
   useEffect(() => {

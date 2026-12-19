@@ -71,13 +71,13 @@ describe("first-reply rescue", () => {
   const chat: CrewChat = { kind: "bot", id: "n" };
   const silent = at("r", 0, run("Hello"));
   it("offers another model when the turn has no first token", () => {
-    const html = renderToStaticMarkup(<PresenceLine turn={silent} speaker={nova} running queuedCount={0} chat={chat} models={[{ id: "m1" }, { id: "m2" }]} />);
+    const html = renderToStaticMarkup(<PresenceLine turn={silent} speaker={nova} running chat={chat} models={[{ id: "m1" }, { id: "m2" }]} />);
     expect(html).toContain("Nova hasn&#x27;t heard back from m1 yet.");
     expect(html).toContain("Switch model");
     expect(html).toContain("Keep waiting");
   });
   it("stays quiet once a token arrives, or without a chat", () => {
-    expect(renderToStaticMarkup(<PresenceLine turn={at("r", 0, run(), tool("1", "read"))} speaker={nova} running queuedCount={0} chat={chat} models={[]} />)).not.toContain("heard back");
-    expect(renderToStaticMarkup(<PresenceLine turn={silent} speaker={nova} running queuedCount={0} />)).not.toContain("heard back");
+    expect(renderToStaticMarkup(<PresenceLine turn={at("r", 0, run(), tool("1", "read"))} speaker={nova} running chat={chat} models={[]} />)).not.toContain("heard back");
+    expect(renderToStaticMarkup(<PresenceLine turn={silent} speaker={nova} running />)).not.toContain("heard back");
   });
 });

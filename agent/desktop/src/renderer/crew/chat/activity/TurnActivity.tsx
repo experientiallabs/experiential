@@ -32,6 +32,7 @@ export function TurnActivity({ turn, running, speaker, bots, queuedCount: _queue
   const files = filesChanged(steps);
   const badge = teammatesBadge(handoffs.map((item) => item.status));
   const failed = steps.filter((step) => step.status === "failed").length;
+  const elapsed = turnElapsed(turn.events);
   // Index each hand-off within its own call, so its usage section lines up with it.
   const seen = new Map<string, number>();
   if (!plan && steps.length === 0 && handoffs.length === 0 && progress.length === 0) return null;
@@ -39,13 +40,14 @@ export function TurnActivity({ turn, running, speaker, bots, queuedCount: _queue
     {plan && <PlanCard plan={plan} name={name} />}
     {steps.length > 0 && (running
       ? <section className="crew-act-card" aria-label={t("crew.app.isWorking", { name })}>
-        <header className="crew-act-head"><strong>{t("crew.thread.workingLabel")}</strong><span>{t("chatui.activity.steps", { count: steps.length })}</span></header>
+        <header className="crew-act-head"><strong>{t("crew.thread.workingLabel")}</strong><span>· {t("chatui.activity.steps", { count: steps.length })}</span></header>
         <StepList steps={steps} running />
       </section>
       : <details className="crew-act-card crew-worked">
         <summary className="crew-act-head">
           <ChevronRight size={13} className="crew-step-chevron" aria-hidden="true" />
-          <strong>{t("chatui.activity.workedFor", { time: formatElapsed(turnElapsed(turn.events)) })}</strong>
+          {/* A turn under a second reads "Worked", never "Worked for 0s". */}
+          <strong>{elapsed >= 1000 ? t("chatui.activity.workedFor", { time: formatElapsed(elapsed) }) : t("chatui.activity.worked")}</strong>
           <span>· {t("chatui.activity.steps", { count: steps.length })}</span>
           {files.length > 0 && <span title={files.join("\n")}>· {t("chatui.activity.filesChanged", { count: files.length })}</span>}
           {failed > 0 && <span className="crew-act-meta" data-tone="danger">{t("chatui.activity.failed", { count: failed })}</span>}
