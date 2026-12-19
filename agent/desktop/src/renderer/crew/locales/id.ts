@@ -363,7 +363,6 @@ export const id: Messages = {
 
   "crew.profile.skills": "Keahlian",
   "crew.profile.manageSkills": "Kelola keahlian",
-  "crew.profile.manage": "Kelola",
   "crew.profile.files": "File",
   "crew.profile.connectors": "Konektor",
   "crew.profile.letUse": "Izinkan {bot} memakai {connector}",

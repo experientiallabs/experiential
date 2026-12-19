@@ -87,3 +87,41 @@ button.ui-chip:focus-visible { outline-offset: 1px; }
 
 .ui-kbd { display: inline-grid; place-items: center; min-width: 20px; height: 20px; padding: 0 5px; border: 1px solid var(--color-line-strong); border-radius: var(--radius-control); background: var(--color-surface-subtle); color: var(--color-ink-soft); font: 500 var(--text-kbd)/1 var(--font-sans); }
 .ui-kbd + .ui-kbd { margin-inline-start: 2px; }
+
+/* DateTimeField: the field reads like Select; the popover holds a month grid and a time column. */
+.ui-datetime { min-width: 160px; }
+.ui-datetime .ui-chip-icon { margin-inline-start: -2px; }
+.ui-popover.ui-datetime-pop { max-width: calc(100vw - 16px); gap: 8px; }
+.ui-datetime-body { display: flex; gap: 12px; }
+.ui-datetime-divider { flex: none; width: 1px; background: var(--color-line); }
+.ui-datetime-foot { display: flex; align-items: center; gap: 8px; }
+.ui-datetime-action { height: 24px; padding: 0 8px; border-radius: var(--radius-control); color: var(--color-accent); font-size: var(--text-meta); font-weight: 500; }
+.ui-datetime-action:hover { background: var(--color-accent-soft); }
+.ui-datetime-clear { margin-inline-start: auto; }
+.ui-cal { display: grid; flex: none; align-content: start; gap: 4px; width: 222px; }
+.ui-cal-head { display: flex; align-items: center; gap: 4px; height: 28px; }
+.ui-cal-title { flex: 1; min-width: 0; overflow: hidden; font-size: var(--text-body); font-weight: 600; text-align: center; text-overflow: ellipsis; white-space: nowrap; }
+[dir="rtl"] .ui-cal-step svg { scale: -1 1; }
+.ui-cal-grid { display: grid; gap: 2px; }
+.ui-cal-row { display: grid; grid-template-columns: repeat(7, 30px); gap: 2px; }
+.ui-cal-weekday { display: grid; place-items: center; height: 24px; color: var(--color-muted); font-size: var(--text-meta); }
+.ui-cal-day { display: grid; place-items: center; width: 30px; height: 30px; border-radius: var(--radius-control); color: var(--color-ink); font-size: var(--text-body); font-variant-numeric: tabular-nums; }
+.ui-cal-day[data-outside] { color: var(--color-muted-2); }
+.ui-cal-day:hover:not(:disabled) { background: var(--color-hover); }
+.ui-cal-day[data-today] { color: var(--color-accent); font-weight: 600; box-shadow: inset 0 0 0 1px var(--color-line-strong); }
+.ui-cal-day[data-selected] { background: var(--color-accent); color: var(--color-on-accent); font-weight: 600; box-shadow: none; }
+.ui-cal-day[data-selected]:hover { background: var(--color-accent); }
+.ui-cal-day:disabled { color: var(--color-muted-2); opacity: .45; cursor: default; }
+.ui-cal-day:focus-visible { outline: var(--focus-ring-width) solid var(--color-accent); outline-offset: 1px; }
+.ui-time { display: flex; flex: none; flex-direction: column; gap: 6px; width: 120px; min-height: 0; }
+.ui-time-input { height: 32px; padding: 0 8px; border: 1px solid var(--color-line-strong); border-radius: var(--radius-control); background: var(--color-surface); color: var(--color-ink); font-size: var(--text-body); font-variant-numeric: tabular-nums; }
+.ui-time-input:focus-visible { outline: var(--focus-ring-width) solid var(--color-accent); outline-offset: 1px; }
+.ui-time-input[aria-invalid="true"] { border-color: var(--color-danger); }
+.ui-time-problem { color: var(--color-danger); font-size: var(--text-meta); line-height: 16px; }
+/* Beside the month the list takes the month's height (it never sets the popover's); alone it is 224px tall. */
+.ui-time-list { display: flex; flex: 1 1 0; height: 0; flex-direction: column; gap: 2px; min-height: 0; overflow-y: auto; overscroll-behavior: contain; scrollbar-width: thin; }
+.ui-time:only-child .ui-time-list { flex: none; height: 224px; }
+.ui-time-option { flex: none; height: 28px; padding: 0 8px; border-radius: var(--radius-control); color: var(--color-ink); font-size: var(--text-body); font-variant-numeric: tabular-nums; text-align: start; }
+.ui-time-option:hover { background: var(--color-hover); }
+.ui-time-option[aria-selected="true"] { background: var(--color-accent); color: var(--color-on-accent); font-weight: 500; }
+.ui-time-option:focus-visible { outline: var(--focus-ring-width) solid var(--color-accent); outline-offset: -2px; }

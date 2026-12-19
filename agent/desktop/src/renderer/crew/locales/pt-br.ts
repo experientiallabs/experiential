@@ -363,7 +363,6 @@ export const ptBr: Messages = {
 
   "crew.profile.skills": "Skills",
   "crew.profile.manageSkills": "Gerenciar skills",
-  "crew.profile.manage": "Gerenciar",
   "crew.profile.files": "Arquivos",
   "crew.profile.connectors": "Conectores",
   "crew.profile.letUse": "Permitir que {bot} use {connector}",

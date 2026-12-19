@@ -377,7 +377,6 @@ export const ru: Messages = {
 
   "crew.profile.skills": "Навыки",
   "crew.profile.manageSkills": "Управлять навыками",
-  "crew.profile.manage": "Управлять",
   "crew.profile.files": "Файлы",
   "crew.profile.connectors": "Коннекторы",
   "crew.profile.letUse": "Разрешить {bot} использовать {connector}",

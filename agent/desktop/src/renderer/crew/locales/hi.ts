@@ -363,7 +363,6 @@ export const hi: Messages = {
 
   "crew.profile.skills": "स्किल",
   "crew.profile.manageSkills": "स्किल प्रबंधित करें",
-  "crew.profile.manage": "प्रबंधित करें",
   "crew.profile.files": "फ़ाइलें",
   "crew.profile.connectors": "कनेक्टर",
   "crew.profile.letUse": "{bot} को {connector} इस्तेमाल करने दें",

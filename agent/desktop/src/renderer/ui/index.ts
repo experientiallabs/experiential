@@ -6,6 +6,8 @@ export { Checkbox } from "./Checkbox.js";
 export { Chip } from "./Chip.js";
 export { ConfirmDialog, type ConfirmRequest } from "./ConfirmDialog.js";
 export { Credits, creditsFromUsd, creditsLabel, formatCredits } from "./Credits.js";
+export { today } from "./calendar.js";
+export { DateTimeField, type DateTimeMode } from "./DateTime.js";
 export { Dialog } from "./Dialog.js";
 export { EmptyState } from "./EmptyState.js";
 export { IconButton } from "./IconButton.js";

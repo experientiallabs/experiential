@@ -60,8 +60,10 @@ textarea.bb-input { resize: vertical; font: inherit; font-size: 13px; }
 /* Control */
 .bb-control { display: flex; flex-direction: column; gap: 4px; }
 .bb-control-row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
-.bb-control-row > .button { margin-inline-start: auto; }
-.bb-control-status { min-width: 0; flex: 1 1 180px; font-size: 12px; line-height: 16px; color: var(--color-muted); }
+/* Status and button share a line while both fit; in a narrow panel the button drops under the status, and a long
+   translation wraps inside the button rather than running past the panel's edge. */
+.bb-control-row > .button.sm { margin-inline-start: auto; max-width: 100%; height: auto; min-height: 28px; padding-block: 6px; line-height: 16px; white-space: normal; text-align: start; }
+.bb-control-status { min-width: 0; flex: 1 1 96px; font-size: 12px; line-height: 16px; color: var(--color-muted); }
 .bb-control[data-state="user"] .bb-control-status { color: var(--color-ink); }
 
 /* Sign-ins and profiles */

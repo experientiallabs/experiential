@@ -363,7 +363,6 @@ export const tr: Messages = {
 
   "crew.profile.skills": "Beceriler",
   "crew.profile.manageSkills": "Becerileri yönet",
-  "crew.profile.manage": "Yönet",
   "crew.profile.files": "Dosyalar",
   "crew.profile.connectors": "Bağlayıcılar",
   "crew.profile.letUse": "{bot} botunun {connector} kullanmasına izin ver",

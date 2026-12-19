@@ -1,11 +1,11 @@
 // Every ui component in one page, for the headless gallery screenshots (tests/ui-gallery.spec.ts).
-// `?show=<overlay>` opens one overlay at a time: dialog, confirm, menu, submenu, select, tabs-more, media, toast, popover.
+// `?show=<overlay>` opens one overlay at a time: dialog, confirm, menu, submenu, select, tabs-more, media, toast, popover, date, time, datetime.
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { createRoot } from "react-dom/client";
 import { Archive, Bell, Copy, FileText, Image, Pencil, Trash2 } from "lucide-react";
 import { ModelNames } from "../../src/renderer/components/ModelPicker.js";
 import {
-  ApprovalCard, Avatar, Badge, Button, Checkbox, Chip, ConfirmDialog, Credits, Dialog, EmptyState, IconButton, Kbd, MediaViewer, Menu,
+  ApprovalCard, Avatar, Badge, Button, Checkbox, Chip, ConfirmDialog, Credits, DateTimeField, Dialog, EmptyState, IconButton, Kbd, MediaViewer, Menu,
   ModelName, Popover, RadioGroup, rectOf, Segmented, Select, SettingsRow, SettingsSection, StatusDot, Switch, Tabs, ToastProvider, useToast,
   type Anchor, type MenuEntry,
 } from "../../src/renderer/ui/index.js";
@@ -51,6 +51,7 @@ function Overlays() {
     }, 100);
     if (show === "tabs-more") setTimeout(() => document.querySelector<HTMLElement>(".ui-tabs .ui-tab-more:not([tabindex])")?.click(), 100);
     if (show === "select") (document.querySelector(".ui-select") as HTMLElement | null)?.click();
+    if (show === "date" || show === "time" || show === "datetime") (document.querySelector(`[data-gallery-open] .ui-datetime`) as HTMLElement | null)?.click();
   }, []);
   return <>
     <div style={{ display: "flex", gap: 8, alignItems: "center" }}>
@@ -74,7 +75,20 @@ function Overlays() {
       { kind: "image", src: dot("#168a49"), title: "The same lighthouse in spring", meta: "GPT Image 2 · 1024×640" },
       { kind: "image", src: dot("#be3455"), title: "Opened the order page", meta: "Step 3" },
     ]} />}
+    {(show === "date" || show === "time" || show === "datetime") && <div data-gallery-open style={{ width: 240 }}><DateTimeField mode={show} label="Due" value={show === "time" ? "09:30" : show === "date" ? "2026-12-19" : "2026-12-19T14:00"} min={show === "datetime" ? "2026-12-10" : undefined} clearable onChange={() => {}} /></div>}
     {show === "select" && <Select label="Turn time" value="5" onChange={() => {}} options={[{ value: "1", label: "1 minute" }, { value: "5", label: "5 minutes" }, { value: "15", label: "15 minutes" }]} />}
+  </>;
+}
+
+function DateTimes() {
+  const [day, setDay] = useState("2026-12-19");
+  const [time, setTime] = useState("09:30");
+  const [when, setWhen] = useState("");
+  return <>
+    <DateTimeField mode="date" label="Due" value={day} clearable onChange={setDay} />
+    <DateTimeField mode="time" label="Time" value={time} onChange={setTime} />
+    <DateTimeField mode="datetime" label="Send at" value={when} clearable onChange={setWhen} />
+    <DateTimeField mode="date" label="Disabled" value="2026-12-19" disabled onChange={() => {}} />
   </>;
 }
 
@@ -95,6 +109,7 @@ function Gallery() {
         <Select variant="chip" label="Responder" value="nova" onChange={() => {}} options={[{ value: "nova", label: "Lead: Nova" }]} />
         <Segmented label="Isolation" value={seg} onChange={setSeg} options={[{ value: "bot", label: "Per bot" }, { value: "shared", label: "Shared" }]} />
         <Switch label="Voice" defaultChecked /><Switch label="Off" /><Switch label="Disabled" disabled /></div>
+      <div style={row}><DateTimes /></div>
       <div style={{ ...row, alignItems: "flex-start", gap: 32 }}>
         <div style={{ display: "grid", gap: 4 }}><Checkbox label="Nova" defaultChecked /><Checkbox label="Orin" /><Checkbox label="Everyone" indeterminate /><Checkbox label="Archived" disabled /></div>
         <RadioGroup label="Approvals" value={radio} onChange={setRadio} options={[{ value: "ask", label: "Ask every time", description: "The bot waits for you before it acts" }, { value: "chat", label: "Allow for this chat" }, { value: "full", label: "Full access", disabled: true }]} />

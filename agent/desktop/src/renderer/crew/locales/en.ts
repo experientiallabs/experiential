@@ -329,7 +329,6 @@ export const en = {
 
   "crew.profile.skills": "Skills",
   "crew.profile.manageSkills": "Manage skills",
-  "crew.profile.manage": "Manage",
   "crew.profile.files": "Files",
   "crew.profile.connectors": "Connectors",
   "crew.profile.letUse": "Let {bot} use {connector}",

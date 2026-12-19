@@ -48,6 +48,7 @@ a pale accent (X2, S6, p7 X4).
 | `Tabs`, `TabPanel` | `tabs: {id,label,count?,icon?}[]`, `selected`, `onSelect`, `label`, `idBase`. 32px underline tabs (inset 2px ink), tabs that do not fit go behind More, the selected tab never hides; `splitTabs` is the pure rule | X11, review top 9, p7 X1 |
 | `ToastProvider`, `useToast` | `push(text, {undo?, action?})` returns an id; `dismiss(id)`. Bottom-start (`--ui-toast-bottom`, default 104px, above the composer; the palette is at the top), 340px max, 6s, pauses on hover, three at most | X14, p7 X6, P4-6 toasts |
 | `Select` | `value`, `options: {value,label,hint?,icon?,disabled?}[]`, `onChange`, `label`, `variant: field\|chip`. Replaces native `<select>` with the shared Menu | X12, review top 3 |
+| `DateTimeField` | `mode: date\|time\|datetime`, `value`/`onChange` as the native inputs' strings (`YYYY-MM-DD`, `HH:MM`, `YYYY-MM-DDTHH:MM`, `""` empty), `label`, `id`, `clearable`, `min` (first day), `step` (minutes, 30), `disabled`. Replaces `<input type=date\|time\|datetime-local>`: a `Select`-height field opening a `Popover` with a six-week month grid (30px days, 6px radius, today ringed in accent, chosen day accent-filled; arrows, Page Up/Down a month, Shift a year, Home/End the week, Enter, Escape) and a typed hh:mm (`9`, `930`, `9:30 pm`, `21h30`; a wrong one is flagged) over a list of times. Week start, month, weekday and time text follow the document's `lang` through Intl; arrows mirror in RTL. Pure arithmetic in `calendar.ts` | native date pickers |
 | `Segmented` | `value`, `options`, `onChange`, `label`, `size`. 6px track, 2px padding, 24px segments, radio group with arrows | X12, P20 |
 | `Checkbox` | native input drawn with tokens; `label`, `description`, `indeterminate` | X12 |
 | `RadioGroup` | `value`, `options: {value,label,description?,disabled?}[]`, `onChange`, `label` | X12 |
@@ -96,7 +97,8 @@ Adopt per surface; delete the old rule or component in the same change (no paral
     `overflow-x: auto`, wrap and negative-margin underline rules). Filter rows stay `Segmented`.
 11. Toasts: `crew/Toasts.tsx` + `useToasts` and `.crew-toast(s)` (ink, top-center), the workflow undo pill,
     p9 banners used as confirmations -> `useToast().push`.
-12. Native `<select>` (40 files), raw checkboxes (49) and radios (23) in product chrome -> `Select`,
+12. Native `<input type="date" | "time" | "datetime-local">` -> `DateTimeField` (keep the form's string state).
+    Native `<select>` (40 files), raw checkboxes (49) and radios (23) in product chrome -> `Select`,
     `Checkbox`, `RadioGroup`; `.browser-access-switch` and other switches -> `Switch`.
 13. Warning color: every `#a35d00` / `#ffd28a` / amber literal (11 files) and `.crew-avatar-status[data-state="approval"]`
     -> `var(--color-warning)`; "needs you" never danger or accent.

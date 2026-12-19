@@ -12,7 +12,7 @@ test.skip(process.env.EXP_UI_GALLERY !== "1", "Set EXP_UI_GALLERY=1 to render th
 
 const root = resolve(".");
 const out = process.env.EXP_UI_GALLERY_OUT ?? join(homedir(), ".explabs-ops/desktop-ui/parity/ds");
-const overlays = ["dialog", "confirm", "menu", "submenu", "select", "tabs-more", "media", "toast", "popover"];
+const overlays = ["dialog", "confirm", "menu", "submenu", "select", "tabs-more", "media", "toast", "popover", "date", "time", "datetime"];
 let app: ElectronApplication;
 let page: Page;
 let pagePath: string;

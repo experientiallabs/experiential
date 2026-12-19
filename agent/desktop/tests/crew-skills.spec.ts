@@ -89,7 +89,7 @@ test("Crew skills: a proposed skill stays out of every run until it is reviewed,
     await expect(page.getByRole("switch", { name: "Disable weekly-report" })).toBeChecked();
 
     // The Finder opens at Nova and copies the skill to Orin.
-    await page.getByRole("button", { name: "Manage all skills" }).click();
+    await page.getByRole("button", { name: "Manage skills", exact: true }).click();
     const finder = page.getByRole("dialog", { name: "Skill Finder" });
     await expect(finder.getByRole("heading", { name: "Nova" })).toBeVisible();
     const row = finder.getByRole("row").filter({ hasText: "weekly-report" });
@@ -168,7 +168,7 @@ test("Crew skills: an automatic learning pass drafts a disabled proposal, and a 
     expect(outcome.notice).toContain("Imported notes, off until you review it.");
     expect(outcome.notice).toContain("setup.sh (a script");
     await expect(page.getByRole("switch", { name: "Enable notes" })).not.toBeChecked();
-    await page.getByRole("button", { name: "Manage all skills" }).click();
+    await page.getByRole("button", { name: "Manage skills", exact: true }).click();
     const finder = page.getByRole("dialog", { name: "Skill Finder" });
     await finder.getByRole("row").filter({ hasText: "notes" }).first().click();
     await expect(finder.getByRole("complementary").getByRole("button", { name: "references/style.md", exact: true })).toBeVisible();

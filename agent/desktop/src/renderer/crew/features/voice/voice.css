@@ -85,8 +85,9 @@ button.crew-media-frame:disabled { cursor: default; }
 @media (prefers-reduced-motion: reduce) { .crew-call-bar[data-phase="speaking"] .crew-call-meter > span { animation: none; } }
 
 /* Voice chooser: a select-style button, then a searchable list in a popover. */
-.crew-voice-picker { display: flex; flex-direction: column; align-items: flex-end; gap: 4px; }
-.crew-voice-trigger { width: 180px; }
+.crew-voice-picker { display: flex; flex-direction: column; align-items: flex-end; gap: 4px; min-width: 0; max-width: 100%; }
+.crew-voice-picker > span { min-width: 0; max-width: 100%; }
+.crew-voice-trigger { width: 180px; min-width: 0; max-width: 100%; }
 .crew-voice-popover { display: flex; flex-direction: column; gap: 4px; padding: 4px; }
 .crew-voice-search, .crew-input { height: 32px; border: 1px solid var(--color-line-strong); border-radius: 6px; background: var(--color-surface); padding: 0 10px; font-size: 13px; color: var(--color-ink); }
 .crew-voice-search:focus-visible, .crew-input:focus-visible { outline: 2px solid var(--color-accent); outline-offset: 1px; }

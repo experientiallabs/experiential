@@ -363,7 +363,6 @@ export const fa: Messages = {
 
   "crew.profile.skills": "مهارت‌ها",
   "crew.profile.manageSkills": "مدیریت مهارت‌ها",
-  "crew.profile.manage": "مدیریت",
   "crew.profile.files": "فایل‌ها",
   "crew.profile.connectors": "اتصال‌دهنده‌ها",
   "crew.profile.letUse": "اجازه به {bot} برای استفاده از {connector}",

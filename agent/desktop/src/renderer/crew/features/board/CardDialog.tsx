@@ -1,7 +1,7 @@
 import { useEffect, useId, useRef, useState } from "react";
 import type { CrewRoster } from "../../../../shared.js";
 import { BOARD_LIMITS, BOARD_STATUSES, canMove, type BoardActor, type BoardCard, type BoardStatus } from "../../../../main/crew-features/board-model.js";
-import { Button, Checkbox, Dialog, Select } from "../../../ui/index.js";
+import { Button, Checkbox, DateTimeField, Dialog, Select } from "../../../ui/index.js";
 import { t as translate, useT } from "../../locales/use-locale.js";
 import { boardApi, problemText, statusLabel } from "./state.js";
 
@@ -19,8 +19,10 @@ const fromDateTimeInput = (value: string) => value ? new Date(value).getTime() :
 /** Due date and approval, shared by the new-card and card dialogs. */
 function PlanFields({ due, review, set }: { due: string; review: boolean; set: (change: { due?: string; review?: boolean }) => void }) {
   const t = useT();
+  const id = useId();
   return <div className="board-field-pair">
-    <label className="crew-field">{t("teams.board.dueLabel")}<input type="date" value={due} onChange={(event) => set({ due: event.target.value })} /></label>
+    <div className="crew-field"><label htmlFor={`${id}-due`}>{t("teams.board.dueLabel")}</label>
+      <DateTimeField id={`${id}-due`} mode="date" clearable label={t("teams.board.dueLabel")} value={due} onChange={(next) => set({ due: next })} /></div>
     <Checkbox className="board-check" checked={review} onChange={(event) => set({ review: event.target.checked })} label={t("teams.board.askApprove")} />
   </div>;
 }
@@ -72,6 +74,7 @@ export function CardDialog({ card, roster, close }: { card: BoardCard; roster: C
   const t = useT();
   const initial = { title: card.title, detail: card.detail, ownerId: card.ownerId ?? "", channelId: card.channelId ?? "", due: dateInput(card.dueAt), review: card.review, back: dateTimeInput(card.laterUntil) };
   const [draft, setDraft] = useState(initial);
+  const backId = useId();
   const [comment, setComment] = useState("");
   const [problem, setProblem] = useState("");
   const [confirming, setConfirming] = useState(false);
@@ -116,7 +119,8 @@ export function CardDialog({ card, roster, close }: { card: BoardCard; roster: C
       <label className="crew-field">{t("teams.memory.detail")}<textarea value={draft.detail} maxLength={BOARD_LIMITS.detail} onChange={(event) => set({ detail: event.target.value })} /></label>
       <OwnerFields roster={roster} ownerId={draft.ownerId} channelId={draft.channelId} set={set} />
       <PlanFields due={draft.due} review={draft.review} set={set} />
-      {card.status === "later" && <label className="crew-field">{t("teams.board.bringBack")}<input type="datetime-local" value={draft.back} onChange={(event) => set({ back: event.target.value })} /></label>}
+      {card.status === "later" && <div className="crew-field"><label htmlFor={`${backId}`}>{t("teams.board.bringBack")}</label>
+        <DateTimeField id={`${backId}`} mode="datetime" clearable label={t("teams.board.bringBack")} value={draft.back} onChange={(next) => set({ back: next })} /></div>}
       {card.result && <section aria-label={t("teams.board.result")} className="board-block">
         <h3>{t("teams.board.result")}</h3>
         {card.resultBy && card.resultAt && <span className="board-log-meta"><strong>{actorName(roster, card.resultBy)}</strong> {when.format(card.resultAt)}</span>}

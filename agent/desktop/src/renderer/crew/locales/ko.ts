@@ -363,7 +363,6 @@ export const ko: Messages = {
 
   "crew.profile.skills": "스킬",
   "crew.profile.manageSkills": "스킬 관리",
-  "crew.profile.manage": "관리",
   "crew.profile.files": "파일",
   "crew.profile.connectors": "커넥터",
   "crew.profile.letUse": "{bot}이(가) {connector}을(를) 사용하도록 허용",

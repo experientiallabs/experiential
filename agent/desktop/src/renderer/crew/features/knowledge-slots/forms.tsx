@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useId, useState } from "react";
 import type { CrewRoster } from "../../../../shared.js";
 import { BOARD_LIMITS } from "../../../../main/crew-features/board-model.js";
 import { AUTOMATIONS_FEATURE, type AutomationsApi } from "../../../../main/crew/automations/types.js";
@@ -8,7 +8,7 @@ import type { CrewView } from "../../slots/types.js";
 import { crewFeature } from "../../view.js";
 import { openBoard, boardApi } from "../board/state.js";
 import { FormDialog, openKnowledgeDialog, useKnowledgeDialog, type KnowledgeDialog } from "./dialogs.js";
-import { Button, Select } from "../../../ui/index.js";
+import { Button, DateTimeField, Select, today } from "../../../ui/index.js";
 
 const automations = crewFeature<AutomationsApi>(AUTOMATIONS_FEATURE);
 const problemOf = (error: unknown) => (error as Error).message.replace(/^Error invoking remote method '[^']+': (Error: )?/, "");
@@ -71,6 +71,7 @@ function ScheduleDialog({ dialog, view }: { dialog: Extract<KnowledgeDialog, { k
   const t = useT();
   const [text, setText] = useState(dialog.text);
   const [when, setWhen] = useState(() => nextHour());
+  const whenId = useId();
   const [problem, setProblem] = useState("");
   const [busy, setBusy] = useState(false);
   const room = view.roster.channels.find((entry) => entry.id === dialog.chat.id)?.name ?? "";
@@ -92,9 +93,9 @@ function ScheduleDialog({ dialog, view }: { dialog: Extract<KnowledgeDialog, { k
     <label className="crew-field">{t("knowledge.schedule.message", { room })}
       <textarea value={text} autoFocus onChange={(event) => setText(event.target.value)} />
     </label>
-    <label className="crew-field">{t("knowledge.schedule.when")}
-      <input type="datetime-local" value={when} onChange={(event) => setWhen(event.target.value)} />
-    </label>
+    <div className="crew-field"><label htmlFor={whenId}>{t("knowledge.schedule.when")}</label>
+      <DateTimeField id={whenId} mode="datetime" min={today()} label={t("knowledge.schedule.when")} value={when} onChange={setWhen} />
+    </div>
     {problem && <p role="alert" className="text-xs text-danger">{problem}</p>}
   </FormDialog>;
 }

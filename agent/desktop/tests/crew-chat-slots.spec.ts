@@ -152,7 +152,13 @@ test("Crew chat slots: a room's one-line empty state, /schedule in the slash men
     await expect(dialog.getByRole("textbox", { name: "Message for Launch team" })).toHaveValue("Post the standup notes");
     const when = new Date(Date.now() + 2 * 86_400_000);
     const pad = (value: number) => String(value).padStart(2, "0");
-    await dialog.getByLabel("Send at").fill(`${when.getFullYear()}-${pad(when.getMonth() + 1)}-${pad(when.getDate())}T09:30`);
+    // The shared date and time field: pick the day in the month grid (six weeks, so two days ahead is always there), then type the time.
+    await dialog.getByRole("button", { name: /^Send at: / }).click();
+    const picker = page.getByRole("dialog", { name: "Send at" });
+    await picker.locator(`[data-date="${when.getFullYear()}-${pad(when.getMonth() + 1)}-${pad(when.getDate())}"]`).click();
+    await picker.getByRole("textbox", { name: "Time" }).fill("9:30");
+    await picker.getByRole("textbox", { name: "Time" }).press("Enter");
+    await expect(picker).toHaveCount(0);
     await shot(page, "schedule-dialog-light");
     await dialog.getByRole("button", { name: "Schedule", exact: true }).click();
     await expect(dialog).toHaveCount(0);

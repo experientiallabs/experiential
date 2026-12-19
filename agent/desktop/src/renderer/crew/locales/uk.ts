@@ -377,7 +377,6 @@ export const uk: Messages = {
 
   "crew.profile.skills": "Навички",
   "crew.profile.manageSkills": "Керувати навичками",
-  "crew.profile.manage": "Керувати",
   "crew.profile.files": "Файли",
   "crew.profile.connectors": "Конектори",
   "crew.profile.letUse": "Дозволити {bot} використовувати {connector}",
