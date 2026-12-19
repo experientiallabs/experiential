@@ -335,7 +335,7 @@ export const browserPack_ko: BrowserPack = {
   "browser.screen.settings.repeat": "모델 없이 컴퓨터 작업 반복",
   "browser.screen.settings.repeatLine": "한 차례의 단계를 저장해 다시 실행합니다. 끄면 저장도 반복도 하지 않습니다.",
   "browser.screen.settings.activity": "활동",
-  "browser.screen.settings.activityEmpty": "봇이 수행한 모든 컴퓨터 작업이 여기에 표시됩니다.",
+  "browser.screen.settings.activityEmpty": "아직 컴퓨터 작업이 없습니다.",
   "browser.screen.settings.clear": "지우기",
   "browser.screen.settings.openFile": "설정 파일 열기",
   "browser.screen.settings.place.off": "컴퓨터 없음",

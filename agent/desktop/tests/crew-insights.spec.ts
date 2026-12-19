@@ -94,7 +94,9 @@ test("Crew insights: a run's trace with a teammate lane, the Insights page, the 
     // One stat row (Spending's) and one table (Recent runs) on the Usage page.
     await expect(settings.getByRole("group", { name: "Credits used by all bots" })).toContainText("5");
     await expect(settings.getByRole("group", { name: "Last 30 days" })).toHaveCount(0);
-    await expect(settings.getByRole("region", { name: "Insights" }).getByRole("region", { name: "By bot" })).toContainText("Ada");
+    // Spending lists each bot; Insights does not repeat it (round 5 S38).
+    await expect(settings.getByRole("region", { name: "Insights" }).getByRole("region", { name: "By bot" })).toHaveCount(0);
+    await expect(settings.getByRole("region", { name: "Insights" }).getByRole("region", { name: "By model" })).toBeVisible();
     await expect(settings.getByRole("region", { name: "Most expensive runs" })).toHaveCount(0);
     await page.screenshot({ path: testInfo.outputPath("insights-page-light.png") });
     await page.keyboard.press("Escape");

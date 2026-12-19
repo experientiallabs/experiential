@@ -80,6 +80,10 @@
 .connector-account { display: flex; align-items: center; gap: 4px; margin-top: 4px; color: var(--color-ink-soft); font-size: var(--text-meta); overflow-wrap: anywhere; }
 .connector-badge { margin-inline-start: 8px; color: var(--color-muted); font-size: var(--text-meta); font-weight: 400; }
 .connector-actions { flex: none; }
+/* The directory's Connect shows on the row under the pointer or with focus inside it, never as ~60 buttons at once (S9). */
+.connector-card[data-state="available"] .connector-actions > .button { opacity: 0; }
+.connector-card[data-state="available"]:is(:hover, :focus-within) .connector-actions > .button { opacity: 1; }
+@media (hover: none) { .connector-card[data-state="available"] .connector-actions > .button { opacity: 1; } }
 .connector-mark { display: grid; flex: none; place-items: center; width: 36px; height: 36px; overflow: hidden; border: 0; border-radius: var(--radius-control); background: #ffffff; }
 .connector-mark img { width: 24px; height: 24px; object-fit: contain; }
 .connector-mark.monogram { background: var(--color-surface-subtle); color: var(--color-ink-soft); font-size: var(--text-body); font-weight: 600; }
@@ -118,7 +122,8 @@
 .settings-hits { display: flex; flex-direction: column; gap: 2px; }
 .settings-hits button { display: flex; width: 100%; flex-direction: column; gap: 2px; padding: 6px 8px; border-radius: var(--radius-control); text-align: start; font-size: var(--text-body); }
 .settings-hits button:hover, .settings-hits button:focus-visible { background: var(--color-hover); outline: none; }
-.settings-hits small { color: var(--color-muted); font-size: var(--text-meta); }
+.settings-hits button[aria-current="true"] { background: var(--color-selected); font-weight: 500; }
+.settings-hits small { color: var(--color-muted); font-size: var(--text-meta); font-weight: 400; }
 .settings-hits .settings-empty { padding: 8px; }
 .settings-found { background: var(--color-accent-soft); transition: background-color 1.2s ease-out; }
 @media (prefers-reduced-motion: reduce) { .settings-found { transition: none; } }

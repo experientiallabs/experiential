@@ -101,6 +101,7 @@ export const shelluiFa: ShelluiPack = {
   "shellui.profile.moreSections": "بخش‌های بیشتر",
   "shellui.profile.moreSectionsList": "بخش‌های بیشتر: {sections}",
   "shellui.profile.letUseAccount": "اجازه دهید {bot} از {connector} ({account}) استفاده کند",
+  "shellui.profile.customServer": "سرور سفارشی",
   "shellui.editor.startFrom": "شروع از",
   "shellui.editor.blankBot": "بات خالی",
   "shellui.editor.saved": "ذخیره شد",

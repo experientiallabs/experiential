@@ -1,9 +1,15 @@
 /* Crew: settings-panel styles. */
 .crew-settings { container-type: inline-size; display: flex; flex-direction: column; height: 100%; min-width: 0; background: var(--color-background); color: var(--color-ink); }
-.crew-settings-header { display: flex; align-items: center; gap: 8px; padding: 12px 12px 8px; min-width: 0; }
-.crew-settings-header h2 { min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; font-size: var(--text-ui); font-weight: 600; letter-spacing: -.02em; }
-.crew-settings-back { display: inline-flex; flex: none; align-items: center; gap: 4px; border-radius: var(--radius-control); padding-block: 4px; padding-inline: 4px 8px; font-size: var(--text-meta); color: var(--color-muted); }
-.crew-settings-back:hover { background: var(--color-hover); color: var(--color-ink); }
+/* One header row: "← Nova settings" on the list, "‹ Abilities" on a page; each goes one level up (N5). */
+.crew-settings-header { display: flex; align-items: center; gap: 8px; min-height: 32px; padding: 12px 12px 8px; min-width: 0; }
+.crew-settings-back, .crew-settings-page-back { display: inline-flex; align-items: center; gap: 6px; min-width: 0; margin-inline-start: -6px; border-radius: var(--radius-control); padding: 4px 8px 4px 4px; font-size: var(--text-ui); font-weight: 600; letter-spacing: -.02em; color: var(--color-ink); }
+.crew-settings-back span, .crew-settings-page-back span { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.crew-settings-back svg, .crew-settings-page-back svg { flex: none; color: var(--color-muted); }
+.crew-settings-back:hover, .crew-settings-page-back:hover { background: var(--color-hover); }
+/* The list's header: what the bot does and what it can reach, two short lines (N6). */
+.crew-settings-intro { display: flex; flex-direction: column; gap: 2px; margin: 0 12px 12px; min-width: 0; font-size: var(--text-body); color: var(--color-ink); }
+.crew-settings-intro p { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.crew-settings-intro p + p { font-size: var(--text-meta); color: var(--color-muted); }
 .crew-settings-search { display: flex; flex: none; align-items: center; gap: 6px; height: 32px; margin: 0 12px 8px; border: 1px solid var(--color-line-strong); border-radius: var(--radius-control); padding-block: 0; padding-inline: 8px 4px; background: var(--color-surface); color: var(--color-muted); }
 /* The ring is the field's own (6px, around the icon too), never a square box on the bare input. */
 .crew-settings-search:has(input:focus-visible) { outline: var(--focus-ring-width) solid var(--color-accent); outline-offset: 1px; }
@@ -23,11 +29,6 @@
 .crew-settings-section-header > svg { flex: none; margin-inline-start: auto; color: var(--color-muted); }
 .crew-settings-summary + svg { margin-inline-start: 0; }
 /* An open page: its title leads back to the list; its sections stack under small headings. */
-.crew-settings-page-head { display: flex; align-items: center; gap: 8px; min-height: 32px; margin: 0 12px 8px; }
-.crew-settings-page-back { display: inline-flex; align-items: center; gap: 4px; min-width: 0; margin-inline-start: -6px; border-radius: var(--radius-control); padding: 4px 6px 4px 2px; font-size: var(--text-ui); font-weight: 600; color: var(--color-ink); }
-.crew-settings-page-back span { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
-.crew-settings-page-back svg { flex: none; color: var(--color-muted); }
-.crew-settings-page-back:hover { background: var(--color-hover); }
 .crew-settings-page-status { flex: none; }
 .crew-settings-page-status:empty { display: none; }
 .crew-settings-page-status:first-of-type { margin-inline-start: auto; }
@@ -63,7 +64,7 @@
 .crew-settings .model-trigger { max-width: 100%; }
 .crew-settings-row-control .model-picker, .crew-settings-add-model { max-width: 100%; }
 
-.crew-settings-path { display: block; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; color: var(--color-muted); }
+.crew-settings-path { display: block; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; font-size: var(--text-body); color: var(--color-muted); }
 
 .crew-settings-actions { display: flex; flex-direction: column; margin: 0 -8px; }
 .crew-settings .ui-select { width: 100%; }
@@ -89,7 +90,6 @@
 .crew-avatar-option:hover { background: var(--color-hover); }
 .crew-avatar-option[aria-pressed="true"] { background: var(--color-selected); font-weight: 500; }
 .crew-avatar-option[data-danger] { color: var(--color-danger); }
-.crew-avatar-actions { display: flex; justify-content: flex-end; gap: 6px; width: 100%; }
 
 /* Standing instructions (SOUL.md) */
 .crew-settings textarea.crew-soul-text { min-height: 220px; }
@@ -119,22 +119,6 @@
 .crew-settings-switch-row p { grid-column: 1 / -1; color: var(--color-muted); line-height: 1.4; }
 
 /* Overview */
-.crew-overview { display: flex; flex-direction: column; gap: 16px; font-size: var(--text-meta); }
-.crew-overview h3 { font-size: var(--text-meta); font-weight: 600; color: var(--color-muted); }
-.crew-overview-who { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; min-width: 0; }
-.crew-overview-who strong { font-size: var(--text-body); font-weight: 600; }
-.crew-overview-excerpt { margin-top: 4px; max-width: 100%; overflow: hidden; white-space: pre-wrap; overflow-wrap: anywhere; color: var(--color-ink-soft); line-height: 1.5; }
-.crew-overview-setup { display: flex; flex-direction: column; gap: 2px; }
-.crew-overview-setup ul { display: flex; flex-direction: column; gap: 2px; }
-.crew-overview-setup-action { display: flex; }
-.crew-overview-step { display: flex; align-items: center; justify-content: space-between; gap: 8px; width: calc(100% + 16px); margin: 0 -8px; padding: 6px 8px; border-radius: var(--radius-control); text-align: start; font-size: var(--text-body); color: var(--color-ink); }
-.crew-overview-step:hover { background: var(--color-hover); }
-.crew-overview-step svg { flex: none; color: var(--color-muted); }
-.crew-overview-list { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
-.crew-overview-list ul { display: flex; flex-direction: column; gap: 2px; }
-.crew-overview-list li { overflow-wrap: anywhere; line-height: 1.45; }
-.crew-overview-heading { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; }
-.crew-overview-change { display: flex; min-width: 0; }
 .crew-overview-preview > summary, .crew-overview-prompt > summary { cursor: pointer; border-radius: var(--radius-control); padding: 4px 0; }
 .crew-overview-preview > summary { font-weight: 500; }
 .crew-overview-preview[open] { display: flex; flex-direction: column; gap: 2px; }

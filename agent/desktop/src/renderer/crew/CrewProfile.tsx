@@ -1,7 +1,7 @@
-import { Fragment, useEffect } from "react";
+import { Fragment, useEffect, useState } from "react";
 import { MoreHorizontal, Settings } from "lucide-react";
 import type { ConnectorStatus, Conversation, CrewBot, CrewChannel, SkillRef } from "../../shared.js";
-import { openSettings } from "../components/SettingsDialog.js";
+import { openSettings, readAdvanced } from "../components/SettingsDialog.js";
 import { ConnectorMark } from "../components/Connectors.js";
 import { ToolGrantList, useToolGrants } from "../components/ConnectorAccounts.js";
 import { SkillsPanel } from "../components/SkillsPanel.js";
@@ -30,10 +30,13 @@ export function Connectors({ bot, conversation, rows, changed }: { bot: CrewBot;
   // One key per chosen account, so a bot can use one account of an app and not another.
   const chosen = new Set(conversation?.connectors?.map((choice) => `${choice.id}/${choice.connectionId}`) ?? []);
   const grants = useToolGrants({ conversationId: bot.conversationId });
+  const [advanced] = useState(readAdvanced);
   const connected = rows.flatMap((row) => {
     const accounts = row.enabled === false ? [] : (row.accounts ?? []).filter((account) => !account.signedOut);
     return accounts.length ? [{ row, accounts }] : [];
   });
+  // A server's account is its host: the server's kind stands in for it, the host only in Advanced mode (N20).
+  const accountLine = (row: ConnectorStatus, label: string) => row.kind !== "remote" || advanced ? label : row.custom ? t("shellui.profile.customServer") : "";
   async function toggle(keys: string[], on: boolean) {
     const next = [...chosen].filter((entry) => !keys.includes(entry));
     try { await window.desktop.crew.setConnectors(bot.id, on ? [...next, ...keys] : next); changed(); }
@@ -46,7 +49,7 @@ export function Connectors({ bot, conversation, rows, changed }: { bot: CrewBot;
       return <Fragment key={row.id}>
         <div className="crew-connector">
           <ConnectorMark id={row.id} name={row.name} />
-          <span className="crew-connector-name">{row.name}{one && <span>{one.label}</span>}</span>
+          <span className="crew-connector-name">{row.name}{one && <span>{accountLine(row, one.label)}</span>}</span>
           {one && <Switch checked={chosen.has(`${row.id}/${one.connectionId}`)} onChange={(event) => void toggle([`${row.id}/${one.connectionId}`], event.target.checked)} label={t("crew.profile.letUse", { bot: bot.name, connector: row.name })} />}
         </div>
         {accounts.length > 1 && accounts.map((account) => <div key={account.connectionId} className="crew-connector-account">

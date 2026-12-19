@@ -2,6 +2,7 @@ import { useCallback, useEffect, useId, useRef, useState } from "react";
 import { Button, Dialog, Select } from "../../ui/index.js";
 import { crewReplyStyles, MAX_SOUL_BYTES, type CrewBotChange, type CrewReplyStyle, type CrewSoul } from "../../../shared.js";
 import { readAdvanced } from "../../components/SettingsDialog.js";
+import { PromptPreview } from "./Overview.js";
 import { isMac } from "../shell.js";
 import { useCrewView } from "../view.js";
 import { hostMessage, Row, SectionError, useDraft, useSaver } from "./controls.js";
@@ -146,6 +147,7 @@ export function InstructionsSection() {
         onChange={(replyStyle) => void patch("instructions", { settings: { replyStyle } })}
         options={crewReplyStyles.map((style) => ({ value: style, label: replyStyleLabel(style) }))} />
     </Row>
+    <PromptPreview />
     <SectionError section="instructions" />
     {large && <InstructionsDialog name={bot.name} value={personality.draft}
       save={(text) => { personality.change(text); personality.flush(); }}

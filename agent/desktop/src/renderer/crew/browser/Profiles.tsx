@@ -79,8 +79,8 @@ export function ProfileChooser({ bot, target, overview, locked, report, changed 
     { id: "manage", label: `${t("browser.tab.manageProfiles")}...`, run: () => setManaging(true) },
   ];
   return <div className="bb-profile">
-    <button type="button" className="bb-profile-button" aria-haspopup="menu" aria-expanded={menu.anchor !== null} aria-label={t("browser.profile.button", { title: target.title })}
-      onClick={(event) => menu.toggle(event.currentTarget)}><span className="truncate">{target.title}</span><ChevronDown size={14} aria-hidden /></button>
+    <button type="button" className="ui-select" aria-haspopup="menu" aria-expanded={menu.anchor !== null} aria-label={t("browser.profile.button", { title: target.title })}
+      onClick={(event) => menu.toggle(event.currentTarget)}><span className="ui-select-value">{target.title}</span><ChevronDown size={14} aria-hidden className="ui-select-chevron" /></button>
     {menu.anchor && <Menu label={t("browser.profile.where", { name: bot.name })} anchor={menu.anchor} close={menu.close} entries={entries} />}
     {managing && <Dialog title={t("browser.tab.manageProfiles")} onClose={() => setManaging(false)} footer={<Button onClick={() => setManaging(false)}>{t("browser.close")}</Button>}>
       <ManageProfiles overview={overview} report={report} />

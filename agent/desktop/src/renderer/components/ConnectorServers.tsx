@@ -7,6 +7,7 @@ import { ConnectorAccounts, SignInWaiting, ToolGrantList, useToolGrants } from "
 import { ConnectorServerForm } from "./ConnectorServerForm.js";
 import { ConnectorMark, hasConnectorMark } from "./Connectors.js";
 import { Menu, Switch, useMenu } from "../ui/index.js";
+import { readAdvanced } from "./SettingsDialog.js";
 
 /** A server over this many tools is reached through tool search (main/connector-menu.ts). */
 const SEARCH_THRESHOLD = 40;
@@ -111,6 +112,7 @@ function ServerRow({ row, signedIn }: { row: ConnectorStatus; signedIn: boolean 
   const [notice, setNotice] = useState("");
   useEffect(() => { if (!notice) return; const timer = setTimeout(() => setNotice(""), 5000); return () => clearTimeout(timer); }, [notice]);
   const menu = useMenu();
+  const [advanced] = useState(readAdvanced);
   const grants = useToolGrants({ provider: row.id });
   const on = row.enabled !== false;
   async function act(action: () => Promise<unknown>, done?: string) {
@@ -126,7 +128,8 @@ function ServerRow({ row, signedIn }: { row: ConnectorStatus; signedIn: boolean 
       {hasConnectorMark(row.id) && <ConnectorMark id={row.id} name={row.name} />}
       <div className="connector-copy">
         <strong>{row.name}</strong>
-        <p className="server-where" title={where(row)}>{where(row)}</p>
+        {/* Where it runs (a host or a command line) is technical detail: Advanced mode shows it (N20). */}
+        {advanced && <p className="server-where" title={where(row)}>{where(row)}</p>}
         <p className={"server-state" + (on && !row.pending ? " on" : "")}>{state(row)}</p>
         <ServerChanges row={row} />
       </div>

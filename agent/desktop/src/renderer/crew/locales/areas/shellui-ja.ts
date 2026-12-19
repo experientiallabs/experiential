@@ -101,6 +101,7 @@ export const shelluiJa: ShelluiPack = {
   "shellui.profile.moreSections": "その他のセクション",
   "shellui.profile.moreSectionsList": "その他のセクション: {sections}",
   "shellui.profile.letUseAccount": "{bot} に {connector} ({account}) の使用を許可",
+  "shellui.profile.customServer": "カスタムサーバー",
   "shellui.editor.startFrom": "ひな形",
   "shellui.editor.blankBot": "空のボット",
   "shellui.editor.saved": "保存しました",

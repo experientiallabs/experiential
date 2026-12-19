@@ -142,7 +142,7 @@ test("Crew assignments: hand-offs are recorded, a teammate's question reaches th
     await expect(review).toBeVisible({ timeout: 30_000 });
     await review.getByRole("button", { name: "Allow for this chat" }).click();
     const server = page.getByRole("region", { name: "MCP server Docs" });
-    await expect(server).toContainText("added, off", { timeout: 30_000 });
+    await expect(server).toContainText("Added, off", { timeout: 30_000 });
     const docs = await page.evaluate(async () => (await window.desktop.connectors()).find((entry) => entry.name === "Docs" || entry.label === "Docs"));
     expect(docs).toBeTruthy();
     expect(docs).toMatchObject({ enabled: false });

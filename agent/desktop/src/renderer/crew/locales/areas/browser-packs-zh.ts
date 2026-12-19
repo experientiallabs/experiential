@@ -335,7 +335,7 @@ export const browserPack_zh: BrowserPack = {
   "browser.screen.settings.repeat": "无需模型即可重复电脑任务",
   "browser.screen.settings.repeatLine": "保存一个回合的步骤并再次运行；关闭后将停止保存和重复。",
   "browser.screen.settings.activity": "活动",
-  "browser.screen.settings.activityEmpty": "机器人执行的每个电脑操作都会列在这里。",
+  "browser.screen.settings.activityEmpty": "还没有电脑操作。",
   "browser.screen.settings.clear": "清除",
   "browser.screen.settings.openFile": "打开设置文件",
   "browser.screen.settings.place.off": "不使用电脑",

@@ -101,6 +101,7 @@ export const shelluiTh: ShelluiPack = {
   "shellui.profile.moreSections": "ส่วนอื่นๆ",
   "shellui.profile.moreSectionsList": "ส่วนอื่นๆ: {sections}",
   "shellui.profile.letUseAccount": "ให้ {bot} ใช้ {connector} ({account})",
+  "shellui.profile.customServer": "เซิร์ฟเวอร์ที่กำหนดเอง",
   "shellui.editor.startFrom": "เริ่มจาก",
   "shellui.editor.blankBot": "บอทเปล่า",
   "shellui.editor.saved": "บันทึกแล้ว",

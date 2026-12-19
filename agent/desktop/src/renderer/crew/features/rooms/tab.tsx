@@ -2,7 +2,7 @@ import { MoreHorizontal } from "lucide-react";
 import type { CrewBot, CrewChannel } from "../../../../shared.js";
 import { MAX_TURNS_PER_MEMBER } from "../../../../crew-rooms.js";
 import { BotAvatar } from "../../Avatar.js";
-import { IconButton, Menu, ModelName, RadioGroup, Select, SettingsRow, SettingsSection, useMenu } from "../../../ui/index.js";
+import { IconButton, Menu, ModelName, Select, SettingsRow, SettingsSection, useMenu } from "../../../ui/index.js";
 import type { CrewView } from "../../slots/types.js";
 import { saveResponder } from "./header.js";
 import { channelMembers, responderOptions } from "./model.js";
@@ -32,11 +32,11 @@ export function RoomTab({ channel, view }: { channel: CrewChannel; view: CrewVie
       <Select label={t("crew.profile.lead")} value={channel.leadId} options={members.map((bot) => ({ value: bot.id, label: bot.name }))}
         onChange={(leadId) => void saveResponder(view, channel, channel.responder, leadId)} />
     </SettingsRow>}
-    {/* The choices carry no descriptions; one muted line explains the chosen one. */}
-    <SettingsRow stack title={t("teams.rooms.whoResponds")}
+    {/* One row like the others (S6): the choice in a field whose menu explains each; one muted line explains the chosen one. */}
+    <SettingsRow title={t("teams.rooms.whoResponds")}
       description={channel.responder === "auto" && room?.routingProblem ? room.routingProblem : chosen?.hint}>
-      <RadioGroup label={t("teams.rooms.whoResponds")} value={channel.responder}
-        options={responderOptions.map((option) => ({ value: option.value, label: option.label(lead?.name ?? t("teams.room.theLead")) }))}
+      <Select label={t("teams.rooms.whoResponds")} value={channel.responder}
+        options={responderOptions.map((option) => ({ value: option.value, label: option.label(lead?.name ?? t("teams.room.theLead")), hint: option.hint }))}
         onChange={(value) => void saveResponder(view, channel, value)} />
     </SettingsRow>
     <SettingsRow title={t("teams.room.turns")}>

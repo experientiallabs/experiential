@@ -108,7 +108,7 @@ test("Crew bot panel: what it is doing in the panel, configuration in its settin
 
     // Configuration lives in the bot's settings, a few pages of sections; skills among them.
     const settings = page.locator("aside.crew-settings");
-    for (const name of ["Overview", "Voice", "Tools", "Memory", "Connectors", "API", "Sharing", "Usage"]) {
+    for (const name of ["Voice", "Tools", "Memory", "Connectors", "API", "Sharing", "Usage"]) {
       await openBotSettings(page, name);
       await expect(settings.getByRole("region", { name, exact: true })).toBeVisible();
     }

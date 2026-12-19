@@ -1,5 +1,5 @@
 import { useId, useState } from "react";
-import { AvatarPicker } from "./AvatarPicker.js";
+import { AvatarPicker, ColorSwatches } from "./AvatarPicker.js";
 import { Row, SectionError, useDraft, useSaver } from "./controls.js";
 import { useT } from "../locales/use-locale.js";
 
@@ -15,8 +15,9 @@ export function IdentitySection() {
   });
   const role = useDraft(bot.role, (text) => void patch("identity", { role: text.trim() }));
   return <>
+    {/* The one place the picture is edited: upload, generate, shapes and the initial all open from it (N6). */}
     <Row label={t("shellui.settings.row.avatar")}>
-      <AvatarPicker bot={bot} value={bot.avatar} size={36}
+      <AvatarPicker bot={bot} value={bot.avatar} size={36} withColor={false}
         onChange={(avatar, color) => void patch("identity", color ? { avatar, color } : { avatar })} />
     </Row>
     <Row label={t("shellui.settings.row.name")} htmlFor={`${id}-name`}>
@@ -26,6 +27,9 @@ export function IdentitySection() {
     </Row>
     <Row label={t("shellui.settings.row.role")} htmlFor={`${id}-role`}>
       <input id={`${id}-role`} value={role.draft} maxLength={80} placeholder={t("shellui.identity.rolePlaceholder")} onChange={(event) => role.change(event.target.value)} onBlur={role.flush} />
+    </Row>
+    <Row label={t("shellui.settings.row.color")}>
+      <ColorSwatches value={bot.color} onChange={(color) => void patch("identity", { color })} />
     </Row>
     <SectionError section="identity" />
   </>;
