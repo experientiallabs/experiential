@@ -55,3 +55,20 @@ describe("keyed toasts", () => {
     expect(third.map((toast) => toast.text)).toEqual(["Copied", "No file chosen again"]);
   });
 });
+
+describe("anchored toasts", () => {
+  it("center where the app's anchor says, and fall back when it has none", () => {
+    let push!: ReturnType<typeof useToast>["push"];
+    let at: { center: number; bottom: number; room: number } | null = { center: 700, bottom: 140, room: 600 };
+    mount(<ToastProvider anchor={() => at}><Pusher onReady={(value) => { push = value; }} /></ToastProvider>);
+    act(() => { push("Archived Nova"); });
+    const stack = document.querySelector<HTMLElement>(".ui-toasts")!;
+    expect(stack.dataset.anchored).toBe("");
+    expect(stack.style.getPropertyValue("--ui-toast-x")).toBe("700px");
+    expect(stack.style.getPropertyValue("--ui-toast-y")).toBe("140px");
+    expect(stack.style.getPropertyValue("--ui-toast-room")).toBe("600px");
+    at = null;
+    act(() => { push("Saved"); });
+    expect(stack.dataset.anchored).toBeUndefined();
+  });
+});

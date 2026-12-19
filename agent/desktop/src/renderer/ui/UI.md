@@ -19,7 +19,7 @@ section 4), `M*`, `S*` and `P*` are in `review/p4-6.md`.
 | `--color-scrim-media`, `--color-on-scrim(-muted,-hover)` | the media viewer, dark in both themes | M14, S25 |
 | `--color-warning`, `--color-warning-soft` | "waiting for you" (approvals, held hand-offs). Never accent, never danger | X6, M10, p7 X14 |
 | `--color-danger-soft` | danger hover tint | |
-| `--color-selected` | the chosen row (sidebar, lists, settings nav); hover stays `--color-hover` | X8, p7 X10 |
+| `--color-selected`, `--color-hover` | the chosen row (sidebar, lists, settings nav) and the lighter hover under it; light `#e4e4e4` over `#f1f1f1`, dark `.12` over `.05`, so a hovered row never reads as the open one (round 4 M19). A selected sidebar name is 600 | X8, p7 X10, M19 |
 | `--radius-control` 6px, `--radius-surface` 10px | controls/rows/menu items; popovers/dialogs/cards (`rounded-control`, `rounded-surface`) | radii findings |
 | `--text-kbd` 11, `--text-meta` 12/16, `--text-body` 13/20, `--text-ui` 14/18, `--text-heading` 16/22, `--text-title` 20/26 | type scale (`text-meta` etc. utilities). 11 is keycaps only; dialog titles are `--text-title` | X10, X16, p7 X2 |
 | `--focus-ring-width`, `--focus-ring-offset` | the one 2px accent focus ring | X5 p7 |
@@ -41,13 +41,13 @@ a pale accent (X2, S6, p7 X4).
 | `IconButton` | `label` (required), `icon`, `size: 24\|28\|32`, `tone: danger`, `pressed`. Square, 6px | M6, M7, S34 round controls |
 | `Dialog` | `title`, `children` (body), `footer`, `onClose`, `onSubmit` (makes it a form), `dirty`, `width: form\|wide`, `role`, `initialFocus`. Fixed header and footer, scrolling body; hairlines only while content scrolls under them; focuses the first field (never the close X); Escape closes; backdrop click closes unless `dirty` | X10, review top 4, p7 X2, P24 |
 | `ConfirmDialog` | `request: {title, body?, action, danger?, cancel?}`, `answer(confirmed)` called once | X10 |
-| `Menu` | `entries: MenuEntry[]` (item: `icon`, `hint` (wraps to two lines), `shortcut`, `checked`, `danger`, `disabled`, `submenu`; `heading`; `separator`), `anchor`, `label`, `close`, `side`, `align`. 32px rows, 14/18, icon gutter all-or-none, check in the gutter, submenus fly out right, arrows/Home/End/type-ahead/Enter/Escape, ArrowRight/Left for submenus | X5, p7 X3, menu ellipsis cut-off |
+| `Menu` | `entries: MenuEntry[]` (item: `icon`, `hint` (wraps to two lines), `shortcut`, `checked`, `danger`, `disabled`, `submenu`; `heading`; `separator`), `anchor`, `label`, `close`, `side`, `align`, `width` (at least this wide, a Select field's menu matches its field, never wider than the window). 32px rows, 14/18, icon gutter all-or-none, check in the gutter, submenus fly out right, arrows/Home/End/type-ahead/Enter/Escape, ArrowRight/Left for submenus | X5, p7 X3, menu ellipsis cut-off |
 | `ContextMenu`, `useMenu` | right-click wrapper; `open(target)`, `toggle(button)`, `close()` | X5 |
 | `Popover` | `anchor`, `close`, `side`, `align`, `width`, `dismissible`. Portal + fixed coordinates, flips and clamps | hover card clipped, M12, P14 |
-| `place`, `useFloatingPosition`, `rectOf` | the positioning helper behind Menu and Popover: flips to the roomier side, clamps 8px inside the window, returns `maxHeight` to scroll instead of overflow | p7 X3 |
+| `place`, `useFloatingPosition`, `rectOf` | the positioning helper behind Menu and Popover: flips to the roomier side, clamps 8px inside the window, returns `maxHeight` to scroll instead of overflow. A menu at a point (right click) that fits the window shifts up to stay whole instead of flipping or scrolling (round 4 M9) | p7 X3, M9 |
 | `Tabs`, `TabPanel` | `tabs: {id,label,count?,icon?}[]`, `selected`, `onSelect`, `label`, `idBase`. 32px underline tabs (inset 2px ink), tabs that do not fit go behind More, the selected tab never hides; `splitTabs` is the pure rule | X11, review top 9, p7 X1 |
-| `ToastProvider`, `useToast` | `push(text, {undo?, action?})` returns an id; `dismiss(id)`. Bottom-start (`--ui-toast-bottom`, default 104px, above the composer; the palette is at the top), 340px max, 6s, pauses on hover, three at most | X14, p7 X6, P4-6 toasts |
-| `Select` | `value`, `options: {value,label,hint?,icon?,disabled?}[]`, `onChange`, `label`, `variant: field\|chip`. Replaces native `<select>` with the shared Menu | X12, review top 3 |
+| `ToastProvider`, `useToast` | `push(text, {undo?, action?})` returns an id; `dismiss(id)`. Bottom-start (`--ui-toast-bottom`, default 104px, above the composer; the palette is at the top), 340px max, 6s, pauses on hover, three at most. `anchor` (+ `watchAnchor`) lets an app center the stack on its own column above its message box, 420px max: Crew's `crew/toast-anchor.ts` keeps toasts off the sidebar footer and panels (round 4 M12) | X14, p7 X6, P4-6 toasts, M12 |
+| `Select` | `value`, `options: {value,label,hint?,icon?,disabled?}[]`, `onChange`, `label`, `variant: field\|chip`. Replaces native `<select>` with the shared Menu; a field's menu is the field's width (220 at least) | X12, review top 3, M21 |
 | `DateTimeField` | `mode: date\|time\|datetime`, `value`/`onChange` as the native inputs' strings (`YYYY-MM-DD`, `HH:MM`, `YYYY-MM-DDTHH:MM`, `""` empty), `label`, `id`, `clearable`, `min` (first day), `step` (minutes, 30), `disabled`. Replaces `<input type=date\|time\|datetime-local>`: a `Select`-height field opening a `Popover` with a six-week month grid (30px days, 6px radius, today ringed in accent, chosen day accent-filled; arrows, Page Up/Down a month, Shift a year, Home/End the week, Enter, Escape) and a typed hh:mm (`9`, `930`, `9:30 pm`, `21h30`; a wrong one is flagged) over a list of times. Week start, month, weekday and time text follow the document's `lang` through Intl; arrows mirror in RTL. Pure arithmetic in `calendar.ts` | native date pickers |
 | `Segmented` | `value`, `options`, `onChange`, `label`, `size`. 6px track, 2px padding, 24px segments, radio group with arrows | X12, P20 |
 | `Checkbox` | native input drawn with tokens; `label`, `description`, `indeterminate` | X12 |
@@ -63,7 +63,7 @@ a pale accent (X2, S6, p7 X4).
 | `SettingsSection`, `SettingsRow` | the settings sheet's own classes; `controlId` labels the control by the row title, `stack` for wide controls. `components/SettingsSections.tsx` now re-exports these | settings consistency |
 | `StatusDot` | `status: on\|working\|waiting\|off\|error` + words; waiting is `--color-warning` | X6, M10, M16 |
 | `Badge` | `count`, `tone: quiet\|attention`. A tabular count, hidden at 0, `99+`; not a pill | count badges in headers |
-| `Kbd`, `shortcutKeys` | one keycap per key, 20px, 11px sans so glyphs match letters | X15, p7 X8 |
+| `Kbd`, `shortcutKeys` | a keycap, 20px, 11px sans so glyphs match letters. `children` is one key; `keys` is a whole shortcut in ONE cap with its keys 4px apart ("⌘,"), how shortcuts are shown (round 4 P5) | X15, p7 X8, P5 |
 | `UiText`, `useUiText`, `englishUiWords` | every word the layer shows. Crew provides its translated pack once at its root so adoption adds no hard-coded English (the locales test scans `crew/`) | locales |
 
 ## Checklist for fixers

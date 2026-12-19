@@ -1,5 +1,5 @@
 import { PanelLeftClose, PanelLeftOpen, PanelRightClose, PanelRightOpen } from "lucide-react";
-import { useEffect, useRef, useState, useSyncExternalStore, type CSSProperties, type PointerEvent, type ReactElement, type ReactNode } from "react";
+import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, type CSSProperties, type PointerEvent, type ReactElement, type ReactNode } from "react";
 
 type Side = "left" | "right";
 const panels = {
@@ -7,6 +7,9 @@ const panels = {
   right: { id: "workspace-panel", name: "Workspace", Close: PanelRightClose, Open: PanelRightOpen },
 };
 const MIN_SIDEBAR = 180;
+/** How long a panel takes to slide in or out when its toggle is pressed (never while dragging its divider). */
+const SLIDE_MS = 150;
+const reducedMotion = () => typeof window.matchMedia === "function" && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
 const MIN_CHAT = 360;
 const COLLAPSE_AT = 48;
 // Below these window widths a panel starts hidden so the conversation keeps its room.
@@ -116,14 +119,41 @@ export function DesktopLayout({ navigation, heading, notices, workspace, childre
     setPinned((current) => ({ ...current, right: current.right || viewport < AUTO_HIDE_BELOW.right }));
     // Only a new request reveals; a resize must not reopen a panel the person closed.
   }, [revealWorkspace]);
+  // A toggled panel slides its width over SLIDE_MS (ease-out) with its content laid out at full width,
+  // so nothing inside reflows; the chat column beside it just narrows or widens.
+  const asides = { left: useRef<HTMLElement>(null), right: useRef<HTMLElement>(null) };
+  const sliding = useRef<{ side: Side; width: number } | null>(null);
+  function slide(element: HTMLElement, from: number, to: number, done?: () => void) {
+    element.dataset.sliding = "";
+    element.style.setProperty("--slide-width", `${Math.max(from, to)}px`);
+    // Held at its end until React has hidden the panel, so a closing panel never flashes back to full width.
+    const animation = element.animate([{ width: `${from}px` }, { width: `${to}px` }], { duration: SLIDE_MS, easing: "ease-out", fill: "forwards" });
+    animation.onfinish = () => {
+      done?.();
+      requestAnimationFrame(() => { delete element.dataset.sliding; animation.cancel(); });
+    };
+  }
+  useLayoutEffect(() => {
+    const pending = sliding.current;
+    sliding.current = null;
+    const element = pending && asides[pending.side].current;
+    if (element && !element.hidden) slide(element, 0, pending.width);
+  });
   function toggle(side: Side) {
     const next = !visible[side];
-    setOpen((current) => ({ ...current, [side]: next }));
-    setPinned((current) => ({ ...current, [side]: next && viewport < AUTO_HIDE_BELOW[side] }));
+    const apply = () => {
+      setOpen((current) => ({ ...current, [side]: next }));
+      setPinned((current) => ({ ...current, [side]: next && viewport < AUTO_HIDE_BELOW[side] }));
+    };
+    const element = asides[side].current;
+    const width = side === "left" ? leftWidth : rightWidth;
+    if (!element || reducedMotion() || typeof element.animate !== "function") return apply();
+    if (next) { sliding.current = { side, width: side === "left" ? widths.left : widths.right }; apply(); }
+    else slide(element, width, 0, apply);
   }
 
   return <div className="app-layout">
-    <aside id={panels.left.id} aria-label={panels.left.name} className="sidebar" hidden={!visible.left} style={{ width: leftWidth }}>
+    <aside ref={asides.left} id={panels.left.id} aria-label={panels.left.name} className="sidebar" hidden={!visible.left} style={{ width: leftWidth }}>
       {navigation}
     </aside>
     {visible.left && <SidebarDivider side="left" width={leftWidth} max={budget - rightWidth}
@@ -136,10 +166,10 @@ export function DesktopLayout({ navigation, heading, notices, workspace, childre
       </header>
       {notices}
       <div className="flex min-h-0 flex-1">
-        <div className="flex min-w-0 flex-1 flex-col">{children}</div>
+        <div className="app-column flex min-w-0 flex-1 flex-col">{children}</div>
         {visible.right && <SidebarDivider side="right" width={rightWidth} max={budget - leftWidth}
           resize={(next) => resize("right", next)} collapse={(original) => collapse("right", original)} />}
-        <aside id={panels.right.id} aria-label={panels.right.name} className="workspace-panel" hidden={!visible.right}
+        <aside ref={asides.right} id={panels.right.id} aria-label={panels.right.name} className="workspace-panel" hidden={!visible.right}
           style={{ "--workspace-width": `${rightWidth}px` } as CSSProperties}>
           {workspace}
         </aside>

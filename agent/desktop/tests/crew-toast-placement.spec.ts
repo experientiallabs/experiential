@@ -36,14 +36,20 @@ async function expectClearOfPane(page: Page, words: typeof en, step: string) {
   }
 }
 
-/** With no pane, the stack is back in its own place: bottom-start, 16px from the window's start edge, 340px wide at most. */
+/**
+ * With no pane, the stack is back in Crew's own place: centered on the chat column, above the
+ * message box, 420px at most, never over the sidebar (and its footer) or the right panel.
+ */
 async function expectDefaultPlacement(page: Page, words: typeof en) {
   await unrelatedToast(page, words);
-  const viewport = await page.evaluate(() => window.innerWidth);
-  const rtl = await page.evaluate(() => document.documentElement.dir === "rtl");
   const box = (await page.locator(".ui-toast").last().boundingBox())!;
-  expect(Math.round(rtl ? viewport - (box.x + box.width) : box.x)).toBe(16);
-  expect(box.width).toBeLessThanOrEqual(Math.min(340, viewport - 32));
+  const column = (await page.locator(".app-column").boundingBox())!;
+  const composer = (await page.locator(".crew-composer-wrap").boundingBox())!;
+  expect(Math.abs(box.x + box.width / 2 - (column.x + column.width / 2))).toBeLessThanOrEqual(2);
+  expect(box.x).toBeGreaterThanOrEqual(column.x);
+  expect(box.x + box.width).toBeLessThanOrEqual(column.x + column.width);
+  expect(box.width).toBeLessThanOrEqual(420);
+  expect(box.y + box.height).toBeLessThanOrEqual(composer.y);
   expect(await page.evaluate(() => document.documentElement.style.getPropertyValue("--crew-toast-center"))).toBe("");
 }
 

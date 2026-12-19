@@ -6,7 +6,7 @@ import { DesktopLayout } from "../components/DesktopLayout.js";
 import { BrandMark } from "../components/BrandMark.js";
 import { AccountMenu } from "../components/AccountMenu.js";
 import { SettingsHost } from "../components/SettingsDialog.js";
-import { AccountUsagePanel } from "../components/AccountUsagePanel.js";
+import { AccountUsageCard } from "../components/AccountUsagePanel.js";
 import { useConnectors } from "../components/Connectors.js";
 import { WelcomeScreen } from "../components/WelcomeScreen.js";
 import { BotAvatar, ChannelAvatar, avatarState } from "./Avatar.js";
@@ -41,6 +41,7 @@ import { ModelNames, modelNamer } from "../components/ModelPicker.js";
 import { CrewViewContext } from "./view.js";
 import { ConfirmDialog, ToastProvider, UiText, useToast, type ConfirmRequest } from "../ui/index.js";
 import { useCrewUiWords } from "./ui-words.js";
+import { crewToastAnchor, watchCrewToastAnchor } from "./toast-anchor.js";
 import { composerAccessories } from "./slots/composer.js";
 import { headerActions } from "./slots/header.js";
 import { overlays } from "./slots/overlays.js";
@@ -77,7 +78,7 @@ function channelHint(channel: CrewChannel | undefined, lead: CrewBot | undefined
 
 /** Crew with the shared ui layer's words in the window's language and the one toast stack. */
 export function CrewApp() {
-  return <UiText.Provider value={useCrewUiWords()}><ToastProvider><CrewWindow /></ToastProvider></UiText.Provider>;
+  return <UiText.Provider value={useCrewUiWords()}><ToastProvider anchor={crewToastAnchor} watchAnchor={watchCrewToastAnchor}><CrewWindow /></ToastProvider></UiText.Provider>;
 }
 
 function CrewWindow() {
@@ -314,16 +315,16 @@ function CrewWindow() {
   const navigation = <>
     <div className="flex items-center gap-2 px-2 py-3"><BrandMark /><span className="text-[13px] font-semibold">exp-code</span><span className="text-[13px] text-muted">Crew</span></div>
     <CrewSidebar />
-    {!signingIn && (state.connected || state.account) && <AccountUsagePanel key={state.account?.label} completedRuns={completedRuns} text={accountProps.text} locale={currentLocale()}
-      onOpen={() => void window.desktop.openCredits().catch(() => setError(t("crew.app.openCreditsFailed")))} />}
-    <AccountMenu {...accountProps} />
+    {/* One account row; credits and the daily plan show on its hover (the one place they live). */}
+    <AccountMenu {...accountProps} peek={!signingIn && (state.connected || state.account) ? (open) => <AccountUsageCard key={state.account?.label} open={open}
+      completedRuns={completedRuns} text={accountProps.text} locale={currentLocale()}
+      onOpen={() => void window.desktop.openCredits().catch(() => setError(t("crew.app.openCreditsFailed")))} /> : undefined} />
   </>;
+  // The open chat's name and menu, then its actions; the sidebar's brand already says Crew.
   const heading = <>
-    <span className="shrink-0 text-[13px] text-muted">Crew</span>
-    {(bot || channel) && <><span aria-hidden="true" className="text-line-strong">/</span>
+    {(bot || channel) && <>
       <span className="flex min-w-0 flex-1 items-center gap-2">
-        <ChatHeading bot={bot} channel={channel} turns={turns}
-          editProfile={() => bot ? setEditing({ kind: "bot", bot }) : channel && setEditing({ kind: "channel", channel })} />
+        <ChatHeading bot={bot} channel={channel} turns={turns} />
         {bot && selected?.thread && selected.thread !== bot.conversationId && <><span aria-hidden="true" className="text-line-strong">/</span>
           <span className="truncate text-[13px]">{state.conversations.find((entry) => entry.id === selected.thread)?.title ?? t("shellui.app.thread")}</span></>}
         {bot && bot.id === chiefId && <ChiefLabel />}

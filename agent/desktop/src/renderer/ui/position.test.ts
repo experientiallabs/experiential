@@ -22,6 +22,11 @@ describe("place", () => {
     expect(at.top).toBe(132);
     expect(at.maxHeight).toBe(600 - 128 - 4 - 8);
   });
+  it("shifts a right-click menu up to stay whole instead of flipping or scrolling", () => {
+    const at = place({ x: 100, y: 500 }, { width: 200, height: 300 }, viewport);
+    expect(at).toMatchObject({ side: "below", left: 100, top: 600 - 300 - 8 });
+    expect(at.maxHeight).toBe(600 - 16);
+  });
   it("never leaves the window horizontally", () => {
     expect(place({ x: 790, y: 10 }, size, viewport).left).toBe(800 - 200 - 8);
     expect(place({ x: -50, y: 10 }, size, viewport).left).toBe(8);

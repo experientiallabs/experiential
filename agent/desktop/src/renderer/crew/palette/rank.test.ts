@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { EMPTY_QUERY_BOTS, flatten, groupCaps, matchScore, moveHighlight, rankEntries, type PaletteEntry } from "./rank.js";
+import { EMPTY_QUERY_BOTS, flatten, groupCaps, matchScore, moveHighlight, rankEntries, type PaletteEntry, foldChildren } from "./rank.js";
 
 describe("palette matching", () => {
   it("ranks a prefix over a word start over words anywhere over letters in order", () => {
@@ -76,5 +76,28 @@ describe("palette ranking", () => {
     expect(moveHighlight(0, 3, -1)).toBe(2);
     expect(moveHighlight(-1, 3, -1)).toBe(2);
     expect(moveHighlight(0, 0, 1)).toBe(-1);
+  });
+});
+
+describe("foldChildren", () => {
+  const parent = { id: "command:bot-settings", group: "Commands" as const, label: "Open settings for Nova" };
+  const voice = { id: "command:voice", group: "Commands" as const, label: "Nova settings: Voice", parent: parent.id };
+  const skills = { id: "command:skills", group: "Commands" as const, label: "Nova settings: Skills", parent: parent.id };
+  const other = { id: "command:theme", group: "Commands" as const, label: "Switch theme" };
+  const all = [parent, voice, skills, other];
+
+  it("folds two or more parts under their parent, counting them", () => {
+    const { sections, folded } = foldChildren([{ group: "Commands", items: [voice, other, skills] }], all, new Set());
+    expect(sections[0]!.items.map((item) => item.id)).toEqual([parent.id, other.id]);
+    expect(folded.get(parent.id)).toBe(2);
+  });
+  it("lists the parts right under an expanded parent", () => {
+    const { sections, folded } = foldChildren([{ group: "Commands", items: [parent, other, voice, skills] }], all, new Set([parent.id]));
+    expect(sections[0]!.items.map((item) => item.id)).toEqual([parent.id, voice.id, skills.id, other.id]);
+    expect(folded.size).toBe(0);
+  });
+  it("leaves one part as a plain row", () => {
+    const { sections } = foldChildren([{ group: "Commands", items: [voice, other] }], all, new Set());
+    expect(sections[0]!.items.map((item) => item.id)).toEqual([voice.id, other.id]);
   });
 });

@@ -50,6 +50,7 @@
 .crew-row { display: flex; align-items: center; gap: 10px; width: 100%; min-width: 0; padding: 8px; border-radius: var(--radius-control); text-align: start; color: var(--color-ink-soft); }
 .crew-row:hover { background: var(--color-hover); }
 .crew-row[aria-current="page"] { background: var(--color-selected); color: var(--color-ink); }
+.crew-row[aria-current="page"] .crew-row-copy strong { font-weight: 600; }
 .crew-row-copy { display: flex; min-width: 0; flex: 1; flex-direction: column; }
 .crew-row-copy strong { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--text-ui); line-height: 20px; font-weight: 500; color: var(--color-ink); }
 .crew-row-copy span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--text-meta); line-height: 16px; color: var(--color-muted); }
@@ -99,6 +100,11 @@
 .crew-field :is(input:not([type="checkbox"], [type="radio"]), textarea, select):focus-visible { outline: 2px solid var(--color-accent); outline-offset: 1px; }
 .crew-field-hint { font-weight: 400; color: var(--color-muted); }
 .crew-field .ui-select { font-weight: 400; }
+/* A form's model is a full-width field like its Selects (the composer keeps the chip). */
+.crew-field-model .model-trigger { width: 100%; max-width: none; height: 32px; padding-block: 0; padding-inline: 10px 8px; border-color: var(--color-line-strong); background: var(--color-surface); font-size: var(--text-body); font-weight: 400; }
+.crew-field-model .model-trigger > :last-child { margin-inline-start: auto; }
+.crew-field-model .model-trigger > svg:first-child { display: none; }
+.crew-editor-face { display: flex; justify-content: center; }
 .crew-colors { display: flex; gap: 8px; }
 .crew-colors label { cursor: pointer; }
 .crew-colors input { position: absolute; opacity: 0; width: 1px; height: 1px; }
@@ -167,7 +173,8 @@
 .crew-dept-head[aria-expanded="true"] .crew-dept-chevron { rotate: var(--disclosure-turn); }
 .crew-dept-count { flex: none; font-size: var(--text-meta); font-variant-numeric: tabular-nums; font-weight: 400; color: var(--color-muted); }
 .crew-row-wrap:hover .crew-dept-count { opacity: 0; }
-.crew-dept-members { display: flex; flex-direction: column; gap: 2px; padding-block: 2px 4px; padding-inline: 20px 0; }
+/* A department's bots keep the avatar column of every other row; only the group's label is indented. */
+.crew-dept-members { display: flex; flex-direction: column; gap: 2px; padding-block: 2px 4px; }
 .crew-dept-member { display: flex; align-items: center; gap: 8px; min-width: 0; padding: 4px 8px; border-radius: var(--radius-control); text-align: start; font-size: var(--text-meta); color: var(--color-ink-soft); }
 .crew-dept-member:hover { background: var(--color-hover); }
 .crew-dept-member[aria-current="page"] { color: var(--color-ink); font-weight: 500; }

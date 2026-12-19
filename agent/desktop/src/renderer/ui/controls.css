@@ -89,7 +89,7 @@ button.ui-chip:focus-visible { outline-offset: 1px; }
 .ui-badge { display: inline-block; flex: none; min-width: 16px; color: var(--color-muted); font-size: var(--text-meta); font-weight: 500; line-height: 16px; font-variant-numeric: tabular-nums; text-align: center; }
 .ui-badge[data-tone="attention"] { padding: 0 4px; border-radius: var(--radius-control); background: var(--color-accent-soft); color: var(--color-accent); }
 
-.ui-kbd { display: inline-grid; place-items: center; min-width: 20px; height: 20px; padding: 0 5px; border: 1px solid var(--color-line-strong); border-radius: var(--radius-control); background: var(--color-surface-subtle); color: var(--color-ink-soft); font: 500 var(--text-kbd)/1 var(--font-sans); }
+.ui-kbd { direction: ltr; unicode-bidi: isolate; display: inline-flex; align-items: center; justify-content: center; gap: 4px; min-width: 20px; height: 20px; padding: 0 5px; border: 1px solid var(--color-line-strong); border-radius: var(--radius-control); background: var(--color-surface-subtle); color: var(--color-ink-soft); font: 500 var(--text-kbd)/1 var(--font-sans); }
 .ui-kbd + .ui-kbd { margin-inline-start: 2px; }
 
 /* DateTimeField: the field reads like Select; the popover holds a month grid and a time column. */

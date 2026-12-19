@@ -19,8 +19,21 @@ export const searchable = (query: string) => query.trim().length >= MIN_QUERY;
 export function snippetParts(hit: Pick<CrewSearchHit, "snippet" | "match">): [string, string, string] {
   const [start, end] = hit.match;
   const text = hit.snippet;
-  if (!(start >= 0 && end > start && end <= text.length)) return [text, "", ""];
-  return [text.slice(0, start), text.slice(start, end), text.slice(end)];
+  if (!(start >= 0 && end > start && end <= text.length)) return [plainSnippet(text), "", ""];
+  return [plainSnippet(text.slice(0, start)), text.slice(start, end), plainSnippet(text.slice(end))];
+}
+
+/**
+ * A snippet's text as it reads, not as it was typed: Markdown marks (emphasis, code ticks, heading
+ * hashes, table pipes and rule rows) go and spaces collapse. The match itself is left as found.
+ */
+export function plainSnippet(text: string): string {
+  return text
+    .replace(/\|?\s*:?-{3,}:?\s*(\|\s*:?-{3,}:?\s*)*\|?/g, " ")
+    .replace(/\s*\|\s*/g, " ")
+    .replace(/(\*\*|__|`+|~~)/g, "")
+    .replace(/(^|\s)#{1,6}\s+/g, "$1")
+    .replace(/\s+/g, " ");
 }
 
 /** Who a hit belongs to: the bot (any of its threads) or the channel; null when the chat is gone. */

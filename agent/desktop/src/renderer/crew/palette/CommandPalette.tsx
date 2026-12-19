@@ -1,5 +1,5 @@
 import { useEffect, useId, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
-import { Search } from "lucide-react";
+import { ChevronRight, Search } from "lucide-react";
 import { Kbd } from "../../ui/index.js";
 import type { CrewChat } from "../../../shared.js";
 import { openSettings } from "../../components/SettingsDialog.js";
@@ -8,7 +8,7 @@ import { isMac, useCrewShell, type CrewShell } from "../shell.js";
 import { useCrewView } from "../view.js";
 import type { CrewView } from "../slots/types.js";
 import { paletteCommands } from "../slots/palette.js";
-import { flatten, moveHighlight, rankEntries, type PaletteEntry } from "./rank.js";
+import { flatten, foldChildren, moveHighlight, rankEntries, type PaletteEntry } from "./rank.js";
 import { shortcutKeys, type CrewShortcutId } from "./shortcuts.js";
 import { KeyCaps } from "./ShortcutSheet.js";
 import { openHit, useMessageSearch, type SearchShell } from "../search/hits.js";
@@ -63,14 +63,14 @@ function paletteItems(view: CrewView, shell: CrewShell, returnFocus: HTMLElement
       detail: channel.name, keywords: [channel.name], recency: record?.updatedAt, avatar: <ChannelAvatar size={24} />,
       run: open({ kind: "channel", id: channel.id }) });
   }
-  const command = (id: string, label: string, run: () => void, shortcut?: CrewShortcutId, keywords: string[] = []) =>
-    items.push({ id: `command:${id}`, group: "Commands", label, run, shortcut, keywords });
+  const command = (id: string, label: string, run: () => void, shortcut?: CrewShortcutId, keywords: string[] = [], parent?: string) =>
+    items.push({ id: `command:${id}`, group: "Commands", label, run, shortcut, keywords, ...parent ? { parent } : {} });
   const act = (action: () => Promise<unknown>) => () => void shell.run(action);
   const openBot = view.bot && !view.bot.archivedAt ? view.bot : undefined;
   command("new-bot", t("crew.sidebar.newBot"), shell.newBot, "new-bot", ["create"]);
   if (openBot) command("new-thread", t("shellui.new.threadWith", { name: openBot.name }), () => void shell.newThread(openBot.id).catch((error: Error) => view.report(error.message)), "new-thread");
   command("new-channel", t("crew.sidebar.newChannel"), shell.newChannel, undefined, ["group", "create"]);
-  command("gallery", t("shellui.gallery.title"), shell.openGallery, undefined, ["templates", "gallery"]);
+  command("gallery", t("shellui.new.templates"), shell.openGallery, undefined, ["templates", "gallery", t("shellui.gallery.title")]);
   command("archived", t("shellui.archived.title"), shell.openArchived, undefined, ["restore"]);
   if (openBot) {
     command("bot-settings", t("shellui.palette.botSettings", { name: openBot.name }), () => shell.openSettings(openBot.id), "bot-settings");
@@ -82,7 +82,9 @@ function paletteItems(view: CrewView, shell: CrewShell, returnFocus: HTMLElement
   command("shortcuts", t("shellui.palette.shortcuts"), shell.openShortcuts, "shortcuts", ["help", "keys"]);
   command("settings", t("shellui.panel.settings"), () => openSettings("general", returnFocus), "settings", ["preferences", "account"]);
   for (const entry of paletteCommands.entries()) {
-    if (!entry.hidden?.(view)) command(`feature-${entry.id}`, entry.label(view), () => entry.run(view), undefined, entry.keywords?.(view) ?? []);
+    // A bot's settings sections fold under its "Open settings" row (foldChildren).
+    const part = openBot && entry.id.startsWith("settings-page-") ? "command:bot-settings" : undefined;
+    if (!entry.hidden?.(view)) command(`feature-${entry.id}`, entry.label(view), () => entry.run(view), undefined, entry.keywords?.(view) ?? [], part);
   }
   return items;
 }
@@ -105,7 +107,9 @@ export function CommandPalette({ close }: { close(): void }) {
     id: `message:${index}:${hit.conversationId}:${hit.runId}:${hit.at}`, group: "Messages", label, matched: true, queryOnly: true,
     avatar: avatar(24), snippet: <HitSnippet hit={hit} className="crew-search-snippet" />, run: () => openHit(hit, view, shell as SearchShell),
   }))], [base, hitRows, view, shell]);
-  const sections = useMemo(() => rankEntries(items, query), [items, query]);
+  // Parent rows the person opened (Enter, a click or the end arrow on a folded row).
+  const [expanded, setExpanded] = useState<ReadonlySet<string>>(new Set());
+  const { sections, folded } = useMemo(() => foldChildren(rankEntries(items, query), items, expanded), [items, query, expanded]);
   const rows = useMemo(() => flatten(sections), [sections]);
   const current = rows[active];
   const optionId = (item: PaletteItem) => `${id}-${item.id}`;
@@ -124,6 +128,11 @@ export function CommandPalette({ close }: { close(): void }) {
     close();
     action?.();
   }
+  /** A folded parent opens its parts in place; any other row runs. */
+  function choose(item: PaletteItem) {
+    if (folded.has(item.id)) setExpanded((current) => new Set([...current, item.id]));
+    else finish(item.run);
+  }
   function onKeyDown(event: KeyboardEvent<HTMLDialogElement>) {
     if (event.key === "Escape") { event.preventDefault(); event.stopPropagation(); finish(); return; }
     if ((isMac ? event.metaKey : event.ctrlKey) && event.key.toLowerCase() === "k") { event.preventDefault(); event.stopPropagation(); finish(); return; }
@@ -132,9 +141,12 @@ export function CommandPalette({ close }: { close(): void }) {
       setActive((index) => moveHighlight(index, rows.length, event.key === "ArrowDown" ? 1 : -1));
     } else if (event.key === "Enter" && !event.nativeEvent.isComposing) {
       event.preventDefault();
-      if (current) finish(current.run);
+      if (current) choose(current);
     } else if (event.key === "Home" && rows.length) { event.preventDefault(); setActive(0); }
     else if (event.key === "End" && rows.length) { event.preventDefault(); setActive(rows.length - 1); }
+    else if ((event.key === "ArrowRight" || event.key === "ArrowLeft") && current && folded.has(current.id) && (event.target as HTMLInputElement).selectionStart === query.length) {
+      event.preventDefault(); choose(current);
+    }
   }
 
   return <dialog ref={dialog} className="crew-palette" aria-label={t("shellui.palette.label")} onKeyDown={onKeyDown}
@@ -157,7 +169,8 @@ export function CommandPalette({ close }: { close(): void }) {
           const keys = item.shortcut ? shortcutKeys(item.shortcut, isMac) : [];
           return <div key={item.id} id={optionId(item)} role="option" aria-selected={index === active} className="crew-palette-option"
             onMouseMove={() => { if (index !== active) setActive(index); }}
-            onMouseDown={(event) => event.preventDefault()} onClick={() => finish(item.run)}>
+            data-part={item.parent && expanded.has(item.parent) ? "" : undefined}
+            onMouseDown={(event) => event.preventDefault()} onClick={() => choose(item)}>
             {item.avatar}
             {item.snippet ? <span className="crew-search-hit-body">
               <span className="crew-palette-label">{item.label}</span>
@@ -166,7 +179,8 @@ export function CommandPalette({ close }: { close(): void }) {
               <span className="crew-palette-label">{item.label}</span>
               {item.detail && item.detail !== item.label && <span className="crew-palette-detail">{item.detail}</span>}
             </>}
-            {keys.length > 0 && <KeyCaps keys={keys.slice(0, 1)} />}
+            {keys.length > 0 && !folded.has(item.id) && <KeyCaps keys={keys.slice(0, 1)} />}
+            {folded.has(item.id) && <ChevronRight size={14} aria-hidden="true" className="crew-palette-more" />}
           </div>;
         })}
       </div>)}

@@ -3,7 +3,7 @@ import { shortTime, useCrewShell } from "../shell.js";
 import { useCrewView } from "../view.js";
 import { SenderAvatar, senderName } from "./parts.js";
 import { reasonWord, waitingItems } from "./model.js";
-import { useConversationRows } from "./InboxThreads.js";
+import { RowAvatar, useConversationRows } from "./InboxThreads.js";
 import { useInbox } from "./store.js";
 import { t, useT } from "../locales/use-locale.js";
 import { useHomeFacts } from "../../home-facts.js";
@@ -53,6 +53,7 @@ export function CrewHome({ openInbox }: { openInbox: () => void }) {
         <div className="crew-home-blockhead"><h2>{t("shellui.home.workingNow")}</h2></div>
         <ul>{working.map((row) => <li key={row.conversationId}>
           <button type="button" className="crew-home-row" onClick={() => view.select(row.chat)}>
+            <RowAvatar row={row} />
             <span className="crew-home-row-title">{row.title}</span>
             <span className="crew-home-row-meta">{shell.status(row.chat).step ?? t("shellui.status.working")}</span>
           </button>
@@ -63,6 +64,7 @@ export function CrewHome({ openInbox }: { openInbox: () => void }) {
         <div className="crew-home-blockhead"><h2>{t("shellui.home.recent")}</h2>{waiting.length === 0 && <button type="button" className="crew-inbox-link" onClick={openInbox}>{t("shellui.home.openInbox")}</button>}</div>
         <ul>{recent.map((row) => <li key={row.conversationId}>
           <button type="button" className="crew-home-row" onClick={() => view.select(row.chat)}>
+            <RowAvatar row={row} />
             <span className="crew-home-row-title">{row.title}{row.title !== row.ownerName && <span> · {row.ownerName}</span>}</span>
             <span className="crew-home-row-meta">{shortTime(row.updatedAt)}</span>
           </button>

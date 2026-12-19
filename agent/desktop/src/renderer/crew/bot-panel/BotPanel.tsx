@@ -53,7 +53,7 @@ export function botMenuEntries(bot: CrewBot, props: ProfileTabProps, shell: Retu
     ...work.length ? [{ kind: "separator" as const, id: "work-separator" }, { kind: "heading" as const, id: "work-heading", label: t("shellui.work.heading") },
       ...work.map((entry): MenuEntry => ({ id: `work-${entry.id}`, label: entry.label, run: () => openWorkFor(entry, props) }))] : [],
     { kind: "separator", id: "delete-separator" },
-    { id: "delete", label: t("shellui.settings.row.delete"), danger: true, run: () => shell.removeBot(bot) },
+    { id: "delete", label: t("shellui.menu.delete"), danger: true, run: () => shell.removeBot(bot) },
   ];
 }
 
@@ -95,26 +95,27 @@ export function BotPanel(props: BotPanelProps) {
   const render = (entry: ProfileTab) => <Fragment key={entry.id}>{entry.render(pageProps)}</Fragment>;
 
   return <aside className="workspace-pane crew-bp" aria-label={t("shellui.panel.label", { name: bot.name })} onKeyDown={escape}>
-    <div className="crew-bp-corner">
-      <IconButton label={t("shellui.panel.settings")} icon={<Settings size={15} />} onClick={() => shell.openSettings(bot.id)} />
-      <IconButton label={t("shellui.profile.more")} icon={<MoreHorizontal size={15} />} aria-haspopup="menu" aria-expanded={!!menu.anchor}
-        onClick={(event) => menu.toggle(event.currentTarget)} />
-    </div>
-    {menu.anchor && <Menu label={t("crew.sidebar.actions", { name: bot.name })} anchor={menu.anchor} align="end" close={menu.close} entries={botMenuEntries(bot, pageProps, shell)} />}
+    {/* Who it is in one row: a 36px face, name and role, the model muted under them; the gear and menu beside; the tabs follow at once. */}
     <header className="crew-bp-hero">
       <button type="button" className="crew-bp-avatar" aria-label={t("shellui.panel.editAvatarNamed", { name: bot.name })} title={t("shellui.panel.editAvatar")} onClick={() => shell.openSettings(bot.id, "identity")}>
-        <span className="relative flex"><BotAvatar bot={bot} size={64} state={bot.paused ? undefined : avatarState(view.activity(chat))} />{shell.crewSettings?.chiefId === bot.id && <ChiefBadge size={20} />}</span>
+        <span className="relative flex"><BotAvatar bot={bot} size={36} state={bot.paused ? undefined : avatarState(view.activity(chat))} />{shell.crewSettings?.chiefId === bot.id && <ChiefBadge size={14} />}</span>
       </button>
-      <h2>{bot.name}</h2>
-      {shell.crewSettings?.chiefId === bot.id && <ChiefLabel />}
-      {bot.role && <p className="crew-bp-role">{bot.role}</p>}
-      <ModelName id={bot.model} className="crew-bp-model" />
-      {/* The bot's state, said once here (and in its sidebar row): no sentence, one Resume. */}
-      {bot.paused && <p className="crew-bp-paused" role="status">
-        <span>{t("shellui.app.paused")}</span>
-        <button type="button" className="crew-bp-link" onClick={() => void shell.run(() => crew.setFlags(chat, { paused: false }))}>{t("shellui.manage.resume")}</button>
-      </p>}
+      <div className="crew-bp-ident">
+        <h2>{bot.name}{bot.role && <span className="crew-bp-role">{bot.role}</span>}</h2>
+        <p className="crew-bp-model">{shell.crewSettings?.chiefId === bot.id && <><ChiefLabel /><span aria-hidden="true"> · </span></>}<ModelName id={bot.model} /></p>
+      </div>
+      <div className="crew-bp-corner">
+        <IconButton label={t("shellui.panel.settings")} icon={<Settings size={15} />} onClick={() => shell.openSettings(bot.id)} />
+        <IconButton label={t("shellui.profile.more")} icon={<MoreHorizontal size={15} />} aria-haspopup="menu" aria-expanded={!!menu.anchor}
+          onClick={(event) => menu.toggle(event.currentTarget)} />
+      </div>
     </header>
+    {menu.anchor && <Menu label={t("crew.sidebar.actions", { name: bot.name })} anchor={menu.anchor} align="end" close={menu.close} entries={botMenuEntries(bot, pageProps, shell)} />}
+    {/* The bot's state, said once here (and in its sidebar row): no sentence, one Resume. */}
+    {bot.paused && <p className="crew-bp-paused" role="status">
+      <span>{t("shellui.app.paused")}</span>
+      <button type="button" className="crew-bp-link" onClick={() => void shell.run(() => crew.setFlags(chat, { paused: false }))}>{t("shellui.manage.resume")}</button>
+    </p>}
     <div className="crew-bp-tabs">
       <Tabs tabs={tabs} selected={current} onSelect={setTab} label={t("shellui.panel.sections", { name: bot.name })} idBase="crew-bp" />
     </div>

@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 import type { CrewRoster, CrewSearchHit } from "../../../shared.js";
 import type { CrewView } from "../slots/types.js";
-import { hitLabel, hitOwner, openHit, searchable, snippetParts, type SearchShell } from "./hits.js";
+import { hitLabel, hitOwner, openHit, plainSnippet, searchable, snippetParts, type SearchShell } from "./hits.js";
 
 const hit = (extra: Partial<CrewSearchHit> = {}): CrewSearchHit => ({
   conversationId: "c", runId: "r", kind: "bot", snippet: "…the parser is fine…", match: [5, 11], at: 1, chat: { kind: "bot", id: "b" }, title: "Parser", ...extra,
@@ -18,6 +18,9 @@ describe("message search helpers", () => {
     expect(snippetParts(hit())).toEqual(["…the ", "parser", " is fine…"]);
     expect(snippetParts(hit({ match: [0, 0] }))).toEqual(["…the parser is fine…", "", ""]);
     expect(snippetParts(hit({ match: [3, 99] }))).toEqual(["…the parser is fine…", "", ""]);
+  });
+  it("reads a snippet without its Markdown marks", () => {
+    expect(plainSnippet("## Plan **drafted** | Week | Goal |\n| --- | --- |\n| 1 | `Beta` |")).toBe("Plan drafted Week Goal 1 Beta ");
   });
 
   it("finds the bot or channel a hit belongs to", () => {

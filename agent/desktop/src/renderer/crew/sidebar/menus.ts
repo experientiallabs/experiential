@@ -20,7 +20,7 @@ const crew = () => window.desktop.crew;
 /** A shortcut's first way to press it, as one hint ("⌘⇧N", "Ctrl+Shift+N"). */
 const keysOf = (id: Parameters<typeof shortcutKeys>[0]) => (shortcutKeys(id, isMac)[0] ?? []).join(isMac ? "" : "+") || undefined;
 
-/** The features' items for a record, after a separator. */
+/** The features' items for a record (export, share, skills, ...): they live in the menu's More submenu. */
 function featureItems(kind: CrewChatKind, record: CrewBot | CrewChannel, view: CrewView): MenuAction[] {
   return chatMenuItems.entries().filter((item) => (item.appliesTo ?? ["bot"]).includes(kind) && !item.hidden?.(record, view))
     .map((item, index): MenuAction => ({ id: `feature-${item.id}`, label: item.label, separated: index === 0, run: () => {
@@ -34,49 +34,54 @@ function readItem(chat: CrewChat, unread: boolean, { shell }: Deps): MenuAction 
     : { id: "unread", label: t("shellui.menu.markUnread"), run: () => void shell.run(() => crew().setFlags(chat, { unread: true })) };
 }
 
+/**
+ * A bot's row menu: eight items in three groups (conversations; pin, unread, pause; Settings, More,
+ * Delete). Everything else, features' items included, is in More; the whole crew's pause is the
+ * tray's and the palette's, never a bot's menu.
+ */
 export function botMenu(bot: CrewBot, status: CrewChatStatus, deps: Deps): MenuAction[] {
   const { view, shell } = deps;
   const chat: CrewChat = { kind: "bot", id: bot.id };
-  const active = view.roster.bots.filter((entry) => entry.archivedAt === null);
-  const allPaused = active.length > 0 && active.every((entry) => entry.paused);
+  const chief = shell.crewSettings?.chiefId === bot.id;
   return [
-    { id: "pin", label: bot.pinned ? t("crew.sidebar.unpin") : t("crew.sidebar.pin"), run: () => void shell.run(() => crew().setFlags(chat, { pinned: !bot.pinned })) },
-    readItem(chat, bot.unread, deps),
-    { id: "chief", label: shell.crewSettings?.chiefId === bot.id ? t("shellui.menu.removeChief") : t("shellui.menu.makeChief"),
-      run: () => void shell.run(async () => { await crew().setChief(shell.crewSettings?.chiefId === bot.id ? null : bot.id); await shell.refreshSettings(); }) },
-    { id: "new-thread", label: t("shellui.threads.new"), separated: true, shortcut: keysOf("new-thread"), run: () => void shell.newThread(bot.id) },
+    { id: "new-thread", label: t("shellui.threads.new"), shortcut: keysOf("new-thread"), run: () => void shell.newThread(bot.id) },
     { id: "threads", label: t("shellui.menu.viewThreads"), run: () => { view.select(chat); shell.openPanel("threads"); } },
-    ...(deps.folders ? [{ id: "new-folder", label: t("shellui.folders.new"), run: () => deps.folders!.editFolder(bot, null) }] : []),
-    { id: "profile", label: t("shellui.menu.editProfile"), separated: true, shortcut: keysOf("bot-settings"), run: () => shell.openSettings(bot.id) },
-    { id: "more", label: t("shellui.profile.more"), run: () => {}, submenu: [
-      { id: "rename", label: t("shellui.threads.rename"), shortcut: "F2", run: () => shell.setRenaming(bot.id) },
-      { id: "duplicate", label: t("crew.sidebar.duplicate"), run: () => void shell.run(async () => { const copy = await crew().duplicateBot(bot.id); view.select({ kind: "bot", id: copy.id }); }) },
-      { id: "copy-id", label: t("shellui.menu.copyId"), run: () => void shell.run(() => window.desktop.copyText(bot.conversationId)) },
-    ] },
+    { id: "pin", label: bot.pinned ? t("crew.sidebar.unpin") : t("crew.sidebar.pin"), separated: true, run: () => void shell.run(() => crew().setFlags(chat, { pinned: !bot.pinned })) },
+    readItem(chat, bot.unread, deps),
     // The one pause state (the shell's tray, settings and chat controls change the same flags).
-    { id: "pause", label: bot.paused ? t("pause.menuResume") : t("pause.menuPause"), separated: true, shortcut: keysOf("pause-bot"), run: () => void shell.run(() => crew().setFlags(chat, { paused: !bot.paused })) },
-    { id: "pause-all", label: allPaused ? t("tray.resumeAll") : t("pause.menuPauseAll"), run: () => void shell.run(() => crew().pauseAll(!allPaused)) },
-    ...(status.working ? [{ id: "stop", label: t("shellui.menu.stopWork"), run: () => void shell.run(() => crew().stopBot(bot.id)) }] : []),
-    { id: "hide", label: bot.hidden ? t("crew.sidebar.show") : t("crew.sidebar.hide"), run: () => void shell.run(() => crew().setFlags(chat, { hidden: !bot.hidden })) },
-    { id: "archive", label: t("shellui.settings.row.archive"), run: () => void shell.run(async () => {
-      await crew().archiveBot(bot.id, true);
-      shell.toast(t("shellui.menu.archivedBot", { name: bot.name }), () => shell.run(() => crew().archiveBot(bot.id, false)));
-    }) },
-    ...featureItems("bot", bot, view),
-    { id: "remove", label: t("shellui.menu.deleteBot"), danger: true, separated: true, run: () => shell.removeBot(bot) },
+    { id: "pause", label: bot.paused ? t("pause.menuResume") : t("pause.menuPause"), shortcut: keysOf("pause-bot"), run: () => void shell.run(() => crew().setFlags(chat, { paused: !bot.paused })) },
+    { id: "settings", label: t("shellui.menu.settings"), separated: true, shortcut: keysOf("bot-settings"), run: () => shell.openSettings(bot.id) },
+    { id: "more", label: t("shellui.profile.more"), run: () => {}, submenu: [
+      { id: "rename", label: t("shellui.menu.rename"), shortcut: "F2", run: () => shell.setRenaming(bot.id) },
+      { id: "duplicate", label: t("crew.sidebar.duplicate"), run: () => void shell.run(async () => { const copy = await crew().duplicateBot(bot.id); view.select({ kind: "bot", id: copy.id }); }) },
+      { id: "chief", label: chief ? t("shellui.menu.removeChief") : t("shellui.menu.makeChief"),
+        run: () => void shell.run(async () => { await crew().setChief(chief ? null : bot.id); await shell.refreshSettings(); }) },
+      ...(deps.folders ? [{ id: "new-folder", label: t("shellui.folders.new"), run: () => deps.folders!.editFolder(bot, null) }] : []),
+      ...(status.working ? [{ id: "stop", label: t("shellui.menu.stopWork"), run: () => void shell.run(() => crew().stopBot(bot.id)) }] : []),
+      { id: "hide", label: bot.hidden ? t("crew.sidebar.show") : t("crew.sidebar.hide"), separated: true, run: () => void shell.run(() => crew().setFlags(chat, { hidden: !bot.hidden })) },
+      { id: "archive", label: t("shellui.settings.row.archive"), run: () => void shell.run(async () => {
+        await crew().archiveBot(bot.id, true);
+        shell.toast(t("shellui.menu.archivedBot", { name: bot.name }), () => shell.run(() => crew().archiveBot(bot.id, false)));
+      }) },
+      ...featureItems("bot", bot, view),
+      { id: "copy-id", label: t("shellui.menu.copyId"), separated: true, run: () => void shell.run(() => window.desktop.copyText(bot.conversationId)) },
+    ] },
+    { id: "remove", label: t("shellui.menu.delete"), danger: true, run: () => shell.removeBot(bot) },
   ];
 }
 
+/** A channel's row menu, in the bot menu's words: pin and unread; Rename, Settings, More (features), Delete. */
 export function channelMenu(channel: CrewChannel, deps: Deps): MenuAction[] {
   const { view, shell } = deps;
   const chat: CrewChat = { kind: "channel", id: channel.id };
+  const features = featureItems("channel", channel, view).map((item, index) => ({ ...item, separated: index === 0 ? false : item.separated }));
   return [
     { id: "pin", label: channel.pinned ? t("crew.sidebar.unpin") : t("crew.sidebar.pin"), run: () => void shell.run(() => crew().setFlags(chat, { pinned: !channel.pinned })) },
     readItem(chat, channel.unread, deps),
-    { id: "rename", label: t("shellui.threads.rename"), separated: true, run: () => shell.setRenaming(channel.id) },
-    { id: "edit", label: t("common.edit"), run: () => shell.edit(chat) },
-    ...featureItems("channel", channel, view),
-    { id: "remove", label: t("common.remove"), danger: true, separated: true, run: () => shell.removeChannel(channel) },
+    { id: "rename", label: t("shellui.menu.rename"), separated: true, shortcut: "F2", run: () => shell.setRenaming(channel.id) },
+    { id: "settings", label: t("shellui.menu.settings"), run: () => shell.openChannelSettings(channel.id) },
+    ...(features.length ? [{ id: "more", label: t("shellui.profile.more"), run: () => {}, submenu: features }] : []),
+    { id: "remove", label: t("shellui.menu.delete"), danger: true, run: () => shell.removeChannel(channel) },
   ];
 }
 

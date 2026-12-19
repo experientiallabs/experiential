@@ -66,6 +66,7 @@ test("Crew departments: create, move bots, shared instructions, the team map and
 
     // The bot menu moves Nova into Design.
     await sidebar.getByRole("button", { name: "Nova actions" }).click();
+    await page.getByRole("menuitem", { name: "More", exact: true }).click();
     await page.getByRole("menuitem", { name: "Move to department…" }).click();
     dialog = page.getByRole("dialog", { name: "Move Nova to a department" });
     await dialog.getByRole("radio", { name: /Design/ }).check();
@@ -82,6 +83,7 @@ test("Crew departments: create, move bots, shared instructions, the team map and
     await dialog.getByRole("button", { name: "Save shared instructions" }).click();
     await expect(dialog).toHaveCount(0);
     await sidebar.getByRole("button", { name: "Orin actions" }).click();
+    await page.getByRole("menuitem", { name: "More", exact: true }).click();
     await page.getByRole("menuitem", { name: "Make department chief" }).click();
     await expect(departments.getByText("Chief")).toBeVisible();
     await sidebar.getByRole("button", { name: "Orin", exact: true }).first().click();
@@ -97,6 +99,7 @@ test("Crew departments: create, move bots, shared instructions, the team map and
 
     // The crew's Chief of Staff (a separate item) coordinates across departments through their chiefs.
     await sidebar.getByRole("button", { name: "Nova actions" }).click();
+    await page.getByRole("menuitem", { name: "More", exact: true }).click();
     await expect(page.getByRole("menuitem", { name: "Make department chief" })).toHaveCount(1);
     await page.getByRole("menuitem", { name: "Make Chief of Staff", exact: true }).click();
     await sidebar.getByRole("button", { name: "Nova", exact: true }).first().click();
@@ -109,6 +112,7 @@ test("Crew departments: create, move bots, shared instructions, the team map and
     expect(chief).toMatch(/- orin: Orin[^\n]*chief of the Research department/);
     expect(chief).not.toContain("- wren:");
     await sidebar.getByRole("button", { name: "Nova actions" }).click();
+    await page.getByRole("menuitem", { name: "More", exact: true }).click();
     await page.getByRole("menuitem", { name: "Remove Chief of Staff", exact: true }).click();
 
     // The team map: tiles, cards, a drag that asks before moving a bot.

@@ -28,7 +28,7 @@ function roundedRect(x: number, y: number, width: number, height: number, r: num
     + `H${x + r}A${r} ${r} 0 0 1 ${x} ${bottom - r}V${y + r}A${r} ${r} 0 0 1 ${x + r} ${y}Z`;
 }
 
-/** A polygon whose corners are rounded with quadratic curves of about `r` units. */
+/** A polygon whose corners are rounded-control with quadratic curves of about `r` units. */
 function roundedPolygon(points: Point[], r: number): string {
   const toward = (from: Point, to: Point, distance: number): Point => {
     const length = Math.hypot(to[0] - from[0], to[1] - from[1]);

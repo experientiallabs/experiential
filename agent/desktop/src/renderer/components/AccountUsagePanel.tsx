@@ -56,16 +56,9 @@ function AllowanceMeter({ allowance, text, format }: { allowance: DailyModelAllo
   </div>;
 }
 
-/** The sidebar's credits and daily usage. `text` and `locale` translate it (English by default). */
-export function AccountUsagePanel({ completedRuns, onOpen, text: words, locale = "en-US" }: { completedRuns: number; onOpen: () => void; text?: Partial<AccountText>; locale?: string }) {
-  const text = accountText(words);
-  const format = figures(locale);
+/** The account's credits and daily allowances, read now and every minute while the window is in view; undefined until the first read. */
+function useAccountUsage(completedRuns: number): AccountUsage | undefined {
   const [usage, setUsage] = useState<AccountUsage>();
-  const [peek, setPeek] = useState(false);
-  const leaving = useRef<number | undefined>(undefined);
-  const show = () => { window.clearTimeout(leaving.current); setPeek(true); };
-  const hide = () => { window.clearTimeout(leaving.current); leaving.current = window.setTimeout(() => setPeek(false), 120); };
-  useEffect(() => () => window.clearTimeout(leaving.current), []);
   useEffect(() => {
     let current = true;
     let lastRead = -Infinity;
@@ -90,6 +83,30 @@ export function AccountUsagePanel({ completedRuns, onOpen, text: words, locale =
       document.removeEventListener("visibilitychange", refresh);
     };
   }, [completedRuns]);
+  return usage;
+}
+
+/**
+ * The usage card alone, for a footer that is one account row (Crew): the row shows it on hover or
+ * focus, so credits and the daily plan live in one place without taking rows of the sidebar.
+ */
+export function AccountUsageCard({ open, completedRuns, onOpen, text: words, locale = "en-US" }: { open: boolean; completedRuns: number; onOpen: () => void; text?: Partial<AccountText>; locale?: string }) {
+  // Mounted with the row so the figures are read before the first hover.
+  const usage = useAccountUsage(completedRuns);
+  if (!open || usage === undefined) return null;
+  return <UsageCard balance={usage.balanceCredits} daily={usage.daily ?? []} text={accountText(words)} format={figures(locale)} onOpen={onOpen} />;
+}
+
+/** The sidebar's credits and daily usage. `text` and `locale` translate it (English by default). */
+export function AccountUsagePanel({ completedRuns, onOpen, text: words, locale = "en-US" }: { completedRuns: number; onOpen: () => void; text?: Partial<AccountText>; locale?: string }) {
+  const text = accountText(words);
+  const format = figures(locale);
+  const usage = useAccountUsage(completedRuns);
+  const [peek, setPeek] = useState(false);
+  const leaving = useRef<number | undefined>(undefined);
+  const show = () => { window.clearTimeout(leaving.current); setPeek(true); };
+  const hide = () => { window.clearTimeout(leaving.current); leaving.current = window.setTimeout(() => setPeek(false), 120); };
+  useEffect(() => () => window.clearTimeout(leaving.current), []);
 
   const pending = usage === undefined;
   const balance = usage?.balanceCredits;

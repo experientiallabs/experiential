@@ -37,8 +37,10 @@ export function typeAheadIndex(labels: readonly string[], text: string, current:
  * closes it; Escape and Tab close
  * and hand focus back to the opener. Clicking outside closes.
  */
-export function Menu({ entries, anchor, label, close, side = "below", align = "start", parentClose }: {
+export function Menu({ entries, anchor, label, close, side = "below", align = "start", parentClose, width }: {
   entries: readonly MenuEntry[]; anchor: Anchor; label: string; close(): void; side?: Side; align?: Align;
+  /** At least this wide (a Select's menu matches its field), never wider than the window allows. */
+  width?: number;
   /** Set on a submenu: picking a row closes the whole chain. */
   parentClose?(): void;
 }) {
@@ -110,7 +112,8 @@ export function Menu({ entries, anchor, label, close, side = "below", align = "s
   const subEntries = sub ? entries.find((entry): entry is Item => isItem(entry) && entry.id === sub.id)?.submenu : undefined;
   return createPortal(<div ref={list} role="menu" aria-label={label} className="ui-menu" data-ui-menu="" data-gutter={gutter || undefined}
     onKeyDown={keyDown} onContextMenu={(event) => event.preventDefault()}
-    style={placement ? { left: placement.left, top: placement.top, maxHeight: placement.maxHeight } : { left: 0, top: 0, visibility: "hidden" }}>
+    style={{ ...(width ? { minWidth: `min(${Math.round(width)}px, 100vw - 16px)`, maxWidth: `max(320px, min(${Math.round(width)}px, 100vw - 16px))` } : {}),
+      ...(placement ? { left: placement.left, top: placement.top, maxHeight: placement.maxHeight } : { left: 0, top: 0, visibility: "hidden" }) }}>
     {entries.map((entry) => {
       if (entry.kind === "separator") return <hr key={entry.id} />;
       if (entry.kind === "heading") return <p key={entry.id} className="ui-menu-heading">{entry.label}</p>;

@@ -20,6 +20,8 @@ export interface PaletteEntry {
   queryOnly?: boolean;
   /** Already matched elsewhere (message hits): kept in its given order, never scored here. */
   matched?: boolean;
+  /** The entry this one opens a part of (a bot's settings section under "Open settings for Nova"): see `foldChildren`. */
+  parent?: string;
 }
 
 const subsequence = (text: string, query: string) => {
@@ -84,6 +86,43 @@ export function rankEntries<T extends PaletteEntry>(entries: readonly T[], query
     }).sort((a, b) => b.score - a.score || a.index - b.index);
     return { group, items: scored.slice(0, groupCaps[group]).map(({ entry }) => entry) };
   }).filter((section) => section.items.length > 0);
+}
+
+/**
+ * Folds parts under their parent: when two or more entries of one parent show, they leave the list
+ * and the parent row stands for them (taking the first part's place when the query did not match
+ * it), unless that parent is `expanded`, which lists the parts right under it. `folded` counts the
+ * hidden parts of each folded parent. One part alone stays a plain row.
+ */
+export function foldChildren<T extends PaletteEntry>(sections: readonly PaletteSection<T>[], all: readonly T[], expanded: ReadonlySet<string>):
+  { sections: PaletteSection<T>[]; folded: Map<string, number> } {
+  const folded = new Map<string, number>();
+  const result = sections.map((section): PaletteSection<T> => {
+    const parts = new Map<string, T[]>();
+    for (const item of section.items) if (item.parent) parts.set(item.parent, [...parts.get(item.parent) ?? [], item]);
+    const items: T[] = [];
+    const placed = new Set<string>();
+    for (const item of section.items) {
+      const parentId = item.parent;
+      const siblings = parentId ? parts.get(parentId)! : [];
+      if (!parentId || siblings.length < 2) {
+        if (placed.has(item.id)) continue;
+        items.push(item); placed.add(item.id);
+        const own = parts.get(item.id);
+        if (own && own.length >= 2 && expanded.has(item.id)) for (const part of own) { items.push(part); placed.add(part.id); }
+        continue;
+      }
+      if (placed.has(parentId)) continue;
+      const parent = section.items.find((entry) => entry.id === parentId) ?? all.find((entry) => entry.id === parentId);
+      if (!parent) { items.push(item); continue; }
+      items.push(parent); placed.add(parentId);
+      if (expanded.has(parentId)) for (const part of siblings) { items.push(part); placed.add(part.id); }
+      else { folded.set(parentId, siblings.length); for (const part of siblings) placed.add(part.id); }
+    }
+    for (const [parentId, siblings] of parts) if (siblings.length >= 2 && !expanded.has(parentId) && placed.has(parentId)) folded.set(parentId, siblings.length);
+    return { group: section.group, items };
+  });
+  return { sections: result, folded };
 }
 
 /** The rows in display order, for arrow-key movement. */

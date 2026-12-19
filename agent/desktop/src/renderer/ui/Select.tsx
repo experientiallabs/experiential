@@ -9,6 +9,9 @@ export interface SelectOption<T extends string> { value: T; label: string; hint?
  * the current label and opens the shared Menu with a check on the current row. `variant="field"` is the
  * 32px bordered form control; `variant="chip"` is the quiet 24px chip for headers and the composer.
  */
+/** A field's menu is as wide as the field, and never narrower than this. */
+const MIN_MENU_WIDTH = 220;
+
 export function Select<T extends string>({ value, options, onChange, label, variant = "field", disabled, placeholder, className, id }: {
   value: T | null; options: readonly SelectOption<T>[]; onChange(value: T): void; label: string;
   variant?: "field" | "chip"; disabled?: boolean; placeholder?: string; className?: string; id?: string;
@@ -28,6 +31,7 @@ export function Select<T extends string>({ value, options, onChange, label, vari
       <span className="ui-select-value" data-placeholder={current ? undefined : ""}>{current?.label ?? placeholder ?? ""}</span>
       <ChevronDown size={14} aria-hidden="true" className="ui-select-chevron" />
     </button>
-    {menu.anchor && <Menu label={label} anchor={menu.anchor} close={menu.close} entries={entries} />}
+    {menu.anchor && <Menu label={label} anchor={menu.anchor} close={menu.close} entries={entries}
+      width={"right" in menu.anchor && variant === "field" ? Math.max(MIN_MENU_WIDTH, menu.anchor.right - menu.anchor.left) : undefined} />}
   </>;
 }

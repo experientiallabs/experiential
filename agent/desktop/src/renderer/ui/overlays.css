@@ -18,7 +18,8 @@
 .ui-menu-label { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 /* Descriptions wrap to two lines rather than being cut off. */
 .ui-menu-hint { display: -webkit-box; overflow: hidden; -webkit-box-orient: vertical; -webkit-line-clamp: 2; color: var(--color-muted); font-size: var(--text-meta); line-height: 16px; }
-.ui-menu-shortcut { flex: none; margin-inline-start: 12px; color: var(--color-muted); font: var(--text-meta)/1 var(--font-sans); }
+/* A shortcut reads left to right in every language (⌘⇧N, never N⇧⌘ in a right-to-left menu). */
+.ui-menu-shortcut { flex: none; margin-inline-start: 12px; color: var(--color-muted); font: var(--text-meta)/1 var(--font-sans); direction: ltr; unicode-bidi: isolate; }
 .ui-menu-chevron { flex: none; margin-inline-start: 8px; color: var(--color-muted); }
 @keyframes ui-pop-in { from { opacity: 0; transform: scale(.97); } }
 
@@ -42,6 +43,8 @@
 @keyframes ui-dialog-in { from { opacity: 0; transform: translateY(4px) scale(.99); } }
 
 .ui-toasts { position: fixed; z-index: 60; inset: auto; inset-inline-start: var(--ui-toast-start, 16px); bottom: var(--ui-toast-bottom, 104px); margin: 0; border: 0; padding: 0; background: transparent; color: inherit; overflow: visible; display: flex; flex-direction: column; gap: 8px; width: min(340px, calc(100vw - 32px)); pointer-events: none; }
+/* An app's anchor (ToastProvider `anchor`): centered on its column, above its message box, 420px at most. */
+.ui-toasts[data-anchored] { inset-inline: auto; left: var(--ui-toast-x); bottom: var(--ui-toast-y); translate: -50% 0; width: min(420px, var(--ui-toast-room)); }
 /* While a side pane is open (crew/chat/SidePaneFrame publishes the chat column's center and room), the stack sits at the top of the chat column (or the widest free stretch, crew/chat/toast-placement.ts): clear of the pane and of the composer and its menus. */
 :root[style*="--crew-toast-center"] .ui-toasts { inset-inline: auto; left: var(--crew-toast-center); top: var(--crew-toast-top, 68px); bottom: var(--crew-toast-bottom, auto); translate: -50% 0; width: min(340px, var(--crew-toast-room)); }
 .ui-toast { display: flex; align-items: center; gap: 8px; min-height: 40px; padding-block: 4px; padding-inline: 12px 4px; border: 1px solid var(--color-line); border-radius: var(--radius-surface);
