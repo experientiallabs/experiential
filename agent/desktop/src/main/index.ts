@@ -14,6 +14,9 @@ import { HostBrowserAccess } from "./host-browser-access.js";
 import { connectHostBrowser } from "./host-browser-driver.js";
 import { DesktopService } from "./service.js";
 import { ConversationStore, workspaceFile, writeJson } from "./storage.js";
+import { FollowUps } from "./follow-ups.js";
+import { projectFacts } from "./home-facts.js";
+import { firstNameFromAbout, firstNameFromEmail, type HomeFacts } from "../home.js";
 import { CrewRosterStore } from "./crew.js";
 import { installBotApprovals } from "./crew-approvals.js";
 import { CrewFeatureHost } from "./crew-features/host.js";
@@ -226,6 +229,26 @@ if (ownsLock) void app.whenReady().then(async () => {
     .catch((error: Error) => emit({ type: "error", message: error.message }));
   service.listen({ deleted: (id) => void service.approvals.forget(id) });
   stopConnectorHealth = connectors.startHealthChecks();
+  // The classic app's follow-ups (Crew queues through its run scheduler, with the same rules).
+  let followUps: FollowUps | null = null;
+  if (variant !== "crew") {
+    const queue = new FollowUps(join(app.getPath("userData"), "follow-ups.json"), {
+      isWorking: (id) => service.isWorking(id), steer: (id, text) => service.steer(id, text),
+      start: (id, text, model) => {
+        if (loginController) throw new Error("Finish or cancel sign-in before sending a message.");
+        return service.send(id, text, model);
+      },
+      changed: (items) => emit({ type: "follow-ups", items }), report: (message) => emit({ type: "error", message }),
+    });
+    await queue.load();
+    service.listen({ ended: (run) => queue.ended(run.conversationId, run.status), deleted: (id) => void queue.forget(id) });
+    handle("desktop:follow-ups", () => queue.list());
+    handle("desktop:follow-up-add", (id: string, text: string, model: string) => queue.add(id, text, model));
+    handle("desktop:follow-up-remove", (id: string) => queue.remove(id));
+    handle("desktop:follow-up-steer", (id: string) => queue.steer(id));
+    handle("desktop:follow-up-resume", (id: string) => queue.resume(id));
+    followUps = queue;
+  }
   if (variant === "crew") {
     const crew = new CrewRosterStore(join(app.getPath("userData"), "crew"), {
       store: service.store,
@@ -526,6 +549,20 @@ if (ownsLock) void app.whenReady().then(async () => {
     if (problem) throw new Error("Could not open the open-source notices.");
   });
   handle("desktop:history", (id: string) => service.store.history(id));
+  // The empty conversation screen's facts: local and bounded (no network, no model call).
+  handle("desktop:home-facts", async (target: unknown): Promise<HomeFacts> => {
+    const { conversationId, project } = (target ?? {}) as { conversationId?: unknown; project?: unknown };
+    const conversation = typeof conversationId === "string" ? service.store.conversations.find((entry) => entry.id === conversationId) : undefined;
+    // Only a folder the person added as a project, never a path the window names.
+    const folder = conversation ? (conversation.temporary ? null : conversation.workspace)
+      : typeof project === "string" && service.store.projects.includes(project) ? project : null;
+    const about = variant === "crew" ? await readFile(join(app.getPath("userData"), "crew", "memory", "person", "ABOUT.md"), "utf8").then((text) => text.slice(0, 64_000), () => null) : null;
+    const saved = await credentials.read().catch(() => null);
+    const recent = service.store.savedConversations
+      .filter((entry) => entry.id !== conversation?.id && !entry.archived && entry.runs.length > 0 && (folder ? !entry.temporary && entry.workspace === folder : !!entry.temporary))
+      .sort((a, b) => b.updatedAt - a.updatedAt).slice(0, 3).map((entry) => ({ id: entry.id, title: entry.title }));
+    return { firstName: firstNameFromAbout(about) ?? firstNameFromEmail(saved?.accountEmail), project: folder ? await projectFacts(folder) : null, recent };
+  });
   handle("desktop:skills", (id: string | null) => service.skills.list(id));
   handle("desktop:read-skill", (id: string | null, skill: SkillRef) => service.skills.read(id, skill));
   handle("desktop:save-skill", (id: string | null, scope: SkillScope, draft: SkillDraft, create: boolean) => service.skills.save(id, scope, draft, create));
@@ -534,9 +571,16 @@ if (ownsLock) void app.whenReady().then(async () => {
     const result = await dialog.showOpenDialog(window!, { title: "Import skill instructions", properties: ["openFile"], filters: [{ name: "Markdown skill", extensions: ["md"] }] });
     return result.canceled || !result.filePaths[0] ? null : readSkillFile(result.filePaths[0]);
   });
-  handle("desktop:send", (target: ConversationTarget, prompt: string, model: string, skill?: SkillRef) => {
+  handle("desktop:send", async (target: ConversationTarget, prompt: string, model: string, skill?: SkillRef) => {
     if (loginController) throw new Error("Finish or cancel sign-in before sending a message.");
-    return service.send(target, prompt, model, skill);
+    const conversation = await service.send(target, prompt, model, skill);
+    // A new message lets a queue the person stopped go on, after this turn.
+    if (followUps) await followUps.resume(conversation.id);
+    return conversation;
+  });
+  handle("desktop:steer", (id: unknown, text: unknown) => {
+    if (typeof id !== "string" || typeof text !== "string") throw new Error("Choose the conversation to send into.");
+    return service.steer(id, text);
   });
   handle("desktop:stop", (id: unknown) => {
     if (typeof id !== "string") throw new Error("Choose the conversation to stop.");

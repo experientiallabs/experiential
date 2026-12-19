@@ -43,6 +43,7 @@ export function Menu({ entries, anchor, label, close, side = "below", align = "s
 }) {
   const list = useRef<HTMLDivElement>(null);
   const opener = useRef<Element | null>(typeof document === "undefined" ? null : document.activeElement);
+  const host = useRef(typeof document === "undefined" ? null : floatingHost(opener.current));
   const typed = useRef({ text: "", at: 0 });
   const [sub, setSub] = useState<{ id: string; anchor: Anchor } | null>(null);
   const placement = useFloatingPosition(list, anchor, { side, align });
@@ -55,7 +56,12 @@ export function Menu({ entries, anchor, label, close, side = "below", align = "s
   closeRef.current = close;
   useEffect(() => {
     if (parentClose) return;
-    const outside = (event: PointerEvent) => { if (!(event.target as Element | null)?.closest?.("[data-ui-menu]")) closeRef.current(); };
+    // A press on the button that opened the menu is left to that button's own toggle, so a second click closes it instead of reopening it.
+    const outside = (event: PointerEvent) => {
+      const target = event.target as Element | null;
+      if (target?.closest?.("[data-ui-menu]") || (opener.current instanceof HTMLElement && opener.current !== document.body && target instanceof Node && opener.current.contains(target))) return;
+      closeRef.current();
+    };
     const dismiss = () => closeRef.current();
     window.addEventListener("pointerdown", outside, true);
     window.addEventListener("blur", dismiss);
@@ -64,7 +70,10 @@ export function Menu({ entries, anchor, label, close, side = "below", align = "s
       window.removeEventListener("pointerdown", outside, true);
       window.removeEventListener("blur", dismiss);
       window.removeEventListener("resize", dismiss);
-      if (opener.current instanceof HTMLElement && document.contains(opener.current)) opener.current.focus({ preventScroll: true });
+      // Back to the opener only when focus went nowhere: an item that moved focus (a Rename field) keeps it.
+      const now = document.activeElement;
+      const lost = !now || now === document.body || !!list.current?.contains(now);
+      if (lost && opener.current instanceof HTMLElement && document.contains(opener.current)) opener.current.focus({ preventScroll: true });
     };
   }, [parentClose]);
 
@@ -122,7 +131,7 @@ export function Menu({ entries, anchor, label, close, side = "below", align = "s
     })}
     {sub && subEntries && <Menu entries={subEntries} anchor={sub.anchor} label={label} side="right"
       close={() => { setSub(null); list.current?.querySelector<HTMLElement>(`[data-id="${CSS.escape(sub.id)}"]`)?.focus(); }} parentClose={closeAll} />}
-  </div>, floatingHost());
+  </div>, host.current ?? document.body);
 }
 
 /** Open/close state for a menu anchored to its trigger or to a pointer position. */

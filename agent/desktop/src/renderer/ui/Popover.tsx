@@ -12,6 +12,7 @@ export function Popover({ anchor, children, close, side = "below", align = "star
   anchor: Anchor; children: ReactNode; close(): void; side?: Side; align?: Align; label?: string; width?: number; className?: string; dismissible?: boolean;
 }) {
   const box = useRef<HTMLDivElement>(null);
+  const host = useRef(typeof document === "undefined" ? null : floatingHost(document.activeElement));
   const placement = useFloatingPosition(box, anchor, { side, align, gap: 6 });
   const closeRef = useRef(close);
   closeRef.current = close;
@@ -29,5 +30,5 @@ export function Popover({ anchor, children, close, side = "below", align = "star
   return createPortal(<div ref={box} role="dialog" aria-label={label} className={["ui-popover", className].filter(Boolean).join(" ")} data-side={placement?.side}
     style={{ ...(width ? { width } : {}), ...(placement ? { left: placement.left, top: placement.top, maxHeight: placement.maxHeight } : { left: 0, top: 0, visibility: "hidden" }) }}>
     {children}
-  </div>, floatingHost());
+  </div>, host.current ?? document.body);
 }

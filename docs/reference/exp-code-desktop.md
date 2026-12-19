@@ -67,6 +67,22 @@ row. Click **+** again to resume typing, even after restarting the app. Each pro
 keeps its own unsent prompt, and **Chats** has a separate draft. Sending the first
 message saves the conversation in the sidebar. Choose the **Files** tab in the right panel to see files from a run.
 
+A new conversation opens on a screen that greets you by first name when the signed-in account
+carries one (an address like `ada.lovelace@` or a name you told Crew's bots under **About you**,
+never a guess from initials or a role mailbox) and suggests work from facts read locally, with no
+network or model call: in a project, its git branch and uncommitted changes, its test command
+(`package.json` scripts, `pyproject.toml`, a `Makefile` test target, Cargo, Go), whether it has a
+README, and the latest conversation there to pick up; in **Chats**, recent chats. The app runs one
+short `git status` (at most 1.5 seconds) and only with a git that does not need installing.
+
+While a turn runs the message box stays open, as in the exp-code CLI. **Enter** sends your message
+into the running turn: the agent reads it at its next step, and the transcript shows it as
+**Sent mid-turn**. **Tab**, **Alt+Enter** or **⌘/Ctrl+Enter** queues it to start after the turn;
+queued messages show above the box, where you can edit, delete or send one into the turn now.
+Several queued messages start together as one turn. **Esc** in an empty box stops the turn, and a
+stopped turn keeps its queue until you send again or choose **Send next**. Crew's chat uses the
+same keys.
+
 ### Skills
 
 The right panel opens on **Skills**, including before sign-in. **Coding** appears first. Its
@@ -173,8 +189,9 @@ exp-code loads the catalog at startup and saves it locally for the current login
 On later launches your saved list opens immediately. New models, prices, and
 offers appear in place as the gateway responds. The app checks again every five
 minutes while it is open. **Refresh connection** checks immediately.
-The picker uses the signed-in workspace’s catalog prices. Featured offers appear
-first. **Promotional** shows all callable models covered by a discount or free
+The picker uses the signed-in workspace’s catalog prices. The model in use opens the list in
+its own **Current** row, with the model an alias serves now, and the highlight starts on it.
+Featured offers follow. **Promotional** shows all callable models covered by a discount or free
 allowance for that workspace, including offers outside the featured list. Beside the context window, three slash-separated prices show
 input, output, and cache reads in USD per million tokens, rounded to the nearest
 cent. These prices include applicable discounts. Hover over them for exact amounts
@@ -318,7 +335,7 @@ another folder. Sign-in, credentials, connectors, skills, tool approvals and the
   tool approval, or have a reply you have not read. The approval strip shows the open chat's request;
   a link above the message box opens the next chat that waits.
 - **The chat.** While a bot works, **Enter** sends your message into the running turn (steering) and
-  **⌘/Ctrl+Enter** queues it for after the turn; the arrow beside Send also offers **Restart turn**.
+  **Tab**, **Alt+Enter** or **⌘/Ctrl+Enter** queue it for after the turn; the arrow beside Send also offers **Restart turn**.
   Queued messages can be edited, deleted or sent into the turn; **Stop** keeps them until you send the
   next one. Hover a message (or right-click it) to reply, copy, react, pin, see the Markdown source,
   download it, edit your message (a new version with 1/2 arrows), regenerate the reply, or fork the

@@ -63,7 +63,7 @@ test("Crew board: a bot adds a card, a drag to Done survives a restart, work and
     // The card sits in To do under Nova; dragging it to Done saves the move.
     await toolCard.getByRole("button", { name: "Open board" }).click();
     const board = page.getByRole("region", { name: "Board", exact: true });
-    await expect(page.getByRole("dialog", { name: "Card" })).toBeVisible();
+    await expect(page.getByRole("dialog", { name: "Write the launch post" })).toBeVisible();
     await page.keyboard.press("Escape");
     const todo = board.getByRole("region", { name: "To do" }), done = board.getByRole("region", { name: "Done" });
     const card = board.getByRole("button", { name: "Write the launch post", exact: true });
@@ -82,7 +82,8 @@ test("Crew board: a bot adds a card, a drag to Done survives a restart, work and
     await board.getByRole("button", { name: "New card", exact: true }).click();
     const create = page.getByRole("dialog", { name: "New card" });
     await create.getByLabel("Title").fill("Summarize the market notes");
-    await create.getByLabel("Owner").selectOption({ label: "Orin" });
+    await create.getByRole("button", { name: /^Owner:/ }).click();
+    await page.getByRole("menu", { name: "Owner" }).getByRole("menuitemcheckbox", { name: "Orin" }).click();
     gateway.script([{ text: "Summary written." }]);
     await create.getByRole("button", { name: "Add card" }).click();
     await expect(board.getByRole("region", { name: "Review" }).getByRole("button", { name: "Summarize the market notes", exact: true })).toBeVisible({ timeout: 30_000 });

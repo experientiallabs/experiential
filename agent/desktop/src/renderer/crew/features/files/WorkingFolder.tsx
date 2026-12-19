@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState, type MouseEvent } from "react";
 import type { CrewChat } from "../../../../shared.js";
 import type { FilesApi, FilesFolderInfo } from "../../../../main/crew-features/files-types.js";
-import { ChatMenu, type MenuAction } from "../../ChatMenu.js";
+import { Menu, rectOf, type MenuEntry, type Rect } from "../../../ui/index.js";
 import type { CrewView } from "../../slots/types.js";
 import { crewFeature } from "../../view.js";
 import { useT } from "../../locales/use-locale.js";
@@ -19,7 +19,7 @@ const folderName = (path: string) => path.split(/[\\/]/).filter(Boolean).at(-1) 
 export function WorkingFolder({ chat, view, working }: { chat: CrewChat; view: CrewView; working: boolean }) {
   const t = useT();
   const [info, setInfo] = useState<FilesFolderInfo | null>(null);
-  const [menu, setMenu] = useState<{ x: number; y: number } | null>(null);
+  const [menu, setMenu] = useState<Rect | null>(null);
   const [busy, setBusy] = useState(false);
   const load = useCallback(() => void api.folderInfo(chat).then(setInfo, (error: Error) => view.report(error.message)), [chat.kind, chat.id]);
   useEffect(load, [load]);
@@ -40,14 +40,17 @@ export function WorkingFolder({ chat, view, working }: { chat: CrewChat; view: C
     const path = await api.pickFolder().catch((error: Error) => { view.report(error.message); return null; });
     if (path) await move({ kind: "project", path });
   }
-  const actions: MenuAction[] = [
-    ...(info?.recent ?? []).map((path) => ({ id: `recent-${path}`, label: folderName(path), run: () => void move({ kind: "project", path }) })),
-    { id: "choose", label: t("knowledge.files.chooseFolder"), separated: (info?.recent.length ?? 0) > 0, run: () => void choose() },
+  const recent = info?.recent ?? [];
+  const actions: MenuEntry[] = [
+    ...recent.map((path) => ({ id: `recent-${path}`, label: folderName(path), hint: shortPath(path), run: () => void move({ kind: "project", path }) })),
+    ...(recent.length ? [{ kind: "separator" as const, id: "choose-separator" }] : []),
+    { id: "choose", label: t("knowledge.files.chooseFolder"), run: () => void choose() },
     ...(info?.kind === "project" ? [{ id: "private", label: t("knowledge.files.usePrivate"), run: () => void move({ kind: "private" }) }] : []),
   ];
+  // With nothing to pick between, Change opens the folder picker directly instead of a one-item menu.
   const open = (event: MouseEvent<HTMLButtonElement>) => {
-    const box = event.currentTarget.getBoundingClientRect();
-    setMenu({ x: box.left, y: box.bottom + 4 });
+    if (actions.length === 1) void choose();
+    else setMenu(rectOf(event.currentTarget));
   };
   const root = `${chat.kind}:${chat.id}` as const;
   return <section className="files-folder" aria-label={t("knowledge.files.workingFolder")}>
@@ -56,9 +59,9 @@ export function WorkingFolder({ chat, view, working }: { chat: CrewChat; view: C
       <span className="files-meta truncate" title={info?.path}>{!info ? t("knowledge.loading") : info.kind === "private" ? t("knowledge.files.privateFolder") : shortPath(info.path)}</span>
     </div>
     <div className="files-links">
-      <button type="button" aria-haspopup="menu" disabled={busy || working} title={working ? t("knowledge.files.waitFinish") : undefined} onClick={open}>{t("knowledge.files.change")}</button>
+      <button type="button" aria-haspopup={actions.length > 1 ? "menu" : undefined} disabled={busy || working} title={working ? t("knowledge.files.waitFinish") : undefined} onClick={open}>{t("knowledge.files.change")}</button>
       <button type="button" onClick={() => void api.reveal(root, null).catch((error: Error) => view.report(error.message))}>{t("knowledge.files.reveal")}</button>
     </div>
-    {menu && <ChatMenu label={t("knowledge.files.workingFolder")} at={menu} actions={actions} close={close} />}
+    {menu && <Menu label={t("knowledge.files.workingFolder")} anchor={menu} entries={actions} close={close} />}
   </section>;
 }

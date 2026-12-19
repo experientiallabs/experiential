@@ -15,6 +15,7 @@ import { BoardPage } from "./BoardPage.js";
 import { DispatchPauseNote } from "./DispatchPause.js";
 import { ProblemsPage } from "./ProblemsPage.js";
 import { t as translate, useT } from "../../locales/use-locale.js";
+import { Button, EmptyState, Select, SettingsRow, SettingsSection, Switch } from "../../../ui/index.js";
 import { boardApi, cardByShortId, openBoard, openProblems, problemText, statusLabel, useBoardCards, useBoardPage, useBoardSettings, useProblems } from "./state.js";
 
 /** The sidebar's Work section: the board (what waits on you) and the problems to look at. */
@@ -34,7 +35,7 @@ function WorkSection({ view }: { view: CrewView }) {
     </button>
     <button className="crew-row" aria-current={page.open === "problems" ? "page" : undefined} onClick={() => openProblems()}
       aria-label={problems.length ? t("teams.work.problemsOpen", { count: problems.length }) : t("teams.problems.title")}>
-      <span className="crew-row-copy"><strong>{t("teams.problems.title")}</strong><span data-tone={problems.length ? "problem" : undefined}>{problems.length ? t("teams.work.open", { count: problems.length }) : t("teams.board.none")}</span></span>
+      <span className="crew-row-copy"><strong>{t("teams.problems.title")}</strong><span>{problems.length ? t("teams.work.open", { count: problems.length }) : t("teams.board.none")}</span></span>
     </button>
   </Section>;
 }
@@ -62,8 +63,8 @@ function ProfileBoard({ filter, open }: { filter: (card: BoardCard) => boolean; 
     {groups.length ? groups.map((group) => <section key={group.status} aria-label={statusLabel(group.status)}>
       <h3>{statusLabel(group.status)}</h3>
       {group.cards.map((card) => <CardRow key={card.id} card={card} />)}
-    </section>) : <p className="text-xs text-muted">{t("teams.work.noCards")}</p>}
-    <button type="button" className="button self-start" onClick={open}>{t("teams.work.openBoard")}</button>
+    </section>) : <EmptyState>{t("teams.work.noCards")}</EmptyState>}
+    <Button size="sm" className="self-start" onClick={open}>{t("teams.work.openBoard")}</Button>
   </div>;
 }
 
@@ -77,11 +78,13 @@ function ToolCard({ output, done, error, args, roster }: { output: string; done:
   const owner = roster.bots.find((bot) => bot.id === card?.ownerId);
   const title = card?.title ?? (typeof args.title === "string" ? args.title : t("teams.board.card"));
   return <section className="crew-handoff board-tool" aria-label={t("teams.work.boardCardNamed", { title })}>
-    <div className="board-tool-title">{title}</div>
+    <header className="board-tool-head">
+      <div className="board-tool-title">{title}</div>
+      <Button size="sm" onClick={() => openBoard(card ? { cardId: card.id } : {})}>{t("teams.work.openBoard")}</Button>
+    </header>
     <div className="board-tool-meta">
       {owner && <><BotAvatar bot={owner} size={18} /><span>{owner.name}</span></>}
       <span>{card ? statusLabel(card.status) : t("teams.work.gone")}</span>
-      <button type="button" className="board-link ml-auto" onClick={() => openBoard(card ? { cardId: card.id } : {})}>{t("teams.work.openBoard")}</button>
     </div>
   </section>;
 }
@@ -109,16 +112,15 @@ function BoardSettingsSection({ view }: { view: CrewView }) {
   const settings = useBoardSettings();
   const save = (patch: Parameters<typeof boardApi.setSettings>[0]) => void boardApi.setSettings(patch).catch((error) => view.report(problemText(error)));
   if (!settings) return null;
-  return <div className="board-settings">
-    <label className="board-check"><input type="checkbox" checked={settings.autoDispatch} onChange={(event) => save({ autoDispatch: event.target.checked })} />
-      {t("teams.work.autoDispatch")}</label>
-    <label className="board-inline-field">{t("teams.problems.reportTo")}
-      <select value={settings.reportTo ?? ""} onChange={(event) => save({ reportTo: event.target.value || null })}>
-        <option value="">{t("teams.board.nobody")}</option>
-        {view.roster.bots.map((bot) => <option key={bot.id} value={bot.id}>{bot.name}</option>)}
-      </select>
-    </label>
-  </div>;
+  return <SettingsSection>
+    <SettingsRow title={t("teams.work.autoDispatch")} controlId="board-auto-dispatch">
+      <Switch id="board-auto-dispatch" checked={settings.autoDispatch} onChange={(event) => save({ autoDispatch: event.target.checked })} />
+    </SettingsRow>
+    <SettingsRow title={t("teams.problems.reportTo")} controlId="board-report-to">
+      <Select id="board-report-to" label={t("teams.problems.reportTo")} value={settings.reportTo ?? ""} onChange={(value) => save({ reportTo: value || null })}
+        options={[{ value: "", label: t("teams.board.nobody") }, ...view.roster.bots.map((bot) => ({ value: bot.id, label: bot.name }))]} />
+    </SettingsRow>
+  </SettingsSection>;
 }
 
 sidebarSections.register({ id: "board", order: 40, render: (view) => <WorkSection key="board" view={view} /> });

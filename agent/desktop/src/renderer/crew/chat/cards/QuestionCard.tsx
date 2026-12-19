@@ -1,6 +1,7 @@
 import { useId, useState, type KeyboardEvent, type ReactNode } from "react";
 import { Check } from "lucide-react";
 import { MultiQuestionCard, parseAnswers, SettledAnswers, type AskedQuestion } from "./MultiQuestion.js";
+import { Button, Kbd } from "../../../ui/index.js";
 import { useT } from "../../locales/use-locale.js";
 
 const FOLD_AT = 280;
@@ -41,10 +42,10 @@ export function OptionCard({ label, title, options, disabled = false, allowOther
     <div className="crew-card-options" role="group" aria-label={t("chatui.question.choices")}>
       {options.map((option, index) => <button type="button" key={`${index}-${option}`} className="crew-card-option" disabled={disabled}
         aria-keyshortcuts={index < 9 ? String(index + 1) : undefined} onClick={() => onPick(option)}>
-        {index < 9 && <kbd aria-hidden>{index + 1}</kbd>}<span>{option}</span>
+        <span aria-hidden="true">{index < 9 ? <Kbd>{String(index + 1)}</Kbd> : <span className="crew-card-key-gap" />}</span><span>{option}</span>
       </button>)}
       {allowOther && !other && <button type="button" className="crew-card-option text-muted" disabled={disabled} onClick={() => setOther(true)}>
-        <kbd aria-hidden /><span>{otherLabel ?? t("chatui.question.somethingElse")}</span>
+        <span className="crew-card-key-gap" aria-hidden="true" /><span>{otherLabel ?? t("chatui.question.somethingElse")}</span>
       </button>}
     </div>
     {allowOther && other && <form className="crew-card-other" onSubmit={(event) => { event.preventDefault(); submit(); }}>
@@ -52,7 +53,7 @@ export function OptionCard({ label, title, options, disabled = false, allowOther
       <input id={inputId} autoFocus value={draft} disabled={disabled} placeholder={t("chatui.question.type")} maxLength={4000}
         onChange={(event) => setDraft(event.target.value)}
         onKeyDown={(event) => { if (event.key === "Escape") { event.preventDefault(); event.stopPropagation(); setOther(false); setDraft(""); } }} />
-      <button type="submit" className="button primary" disabled={disabled || !draft.trim()}>{t("chatui.message.send")}</button>
+      <Button type="submit" size="sm" variant="primary" disabled={disabled || !draft.trim()}>{t("chatui.message.send")}</Button>
     </form>}
     {onDismiss && <div className="crew-card-actions"><button type="button" className="crew-card-link" onClick={onDismiss}>{t("chatui.question.dismiss")}</button></div>}
   </section>;

@@ -72,13 +72,10 @@ export function rectOf(element: Element): Rect {
 }
 
 /**
- * Where a menu or popover is portalled: the topmost open modal dialog, else the body. A modal dialog
- * sits in the top layer and makes the rest of the page inert, so a floating surface portalled to the
- * body would be drawn under it and could not be clicked (a Select in Settings).
+ * Where a floating layer mounts: inside the open modal dialog that holds `opener` (a modal dialog
+ * makes the rest of the page inert and sits in the top layer, so a layer in `body` would be hidden
+ * behind it and unclickable), else `body`.
  */
-export function floatingHost(doc: Document = document): HTMLElement {
-  let modals: HTMLElement[] = [];
-  try { modals = [...doc.querySelectorAll<HTMLElement>("dialog:modal")]; }
-  catch { modals = [...doc.querySelectorAll<HTMLElement>("dialog[open]")]; }
-  return modals.at(-1) ?? doc.body;
+export function floatingHost(opener: Element | null): HTMLElement {
+  return (opener?.closest?.("dialog[open]") as HTMLElement | null) ?? document.body;
 }

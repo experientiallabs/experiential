@@ -1,5 +1,6 @@
 import { useId, useState } from "react";
 import { Check } from "lucide-react";
+import { Button, Kbd, tabPanelId, Tabs } from "../../../ui/index.js";
 import { useT } from "../../locales/use-locale.js";
 
 /** One question of a multi-question ask (the `questions` of a `question` event). */
@@ -61,17 +62,9 @@ export function MultiQuestionCard({ questions, botName, running, answer }: {
   }
   return <section className="crew-card" aria-label={t("chatui.question.questions")}>
     <p className="crew-card-meta">{t("chatui.question.has", { name: botName, count: questions.length })}</p>
-    {questions.length > 1 && <div className="crew-card-tabs" role="tablist" aria-label={t("chatui.question.questions")}>
-      {questions.map((_, index) => <button key={index} type="button" role="tab" id={`${base}-tab-${index}`} aria-controls={`${base}-panel`}
-        aria-selected={index === tab} tabIndex={index === tab ? 0 : -1} className="crew-card-tab" onClick={() => setTab(index)}
-        onKeyDown={(event) => {
-          const step = event.key === "ArrowRight" ? 1 : event.key === "ArrowLeft" ? -1 : 0;
-          if (step) { event.preventDefault(); setTab((tab + step + questions.length) % questions.length); }
-        }}>
-        {answers[index] && <Check size={12} aria-label={t("chatui.question.answeredMark")} />}{t("chatui.question.n", { n: index + 1 })}
-      </button>)}
-    </div>}
-    <div id={`${base}-panel`} role={questions.length > 1 ? "tabpanel" : undefined} aria-labelledby={questions.length > 1 ? `${base}-tab-${tab}` : undefined}
+    {questions.length > 1 && <Tabs label={t("chatui.question.questions")} idBase={base} selected={String(tab)} onSelect={(id) => setTab(Number(id))}
+      tabs={questions.map((_, index) => ({ id: String(index), label: t("chatui.question.n", { n: index + 1 }), ...(answers[index] ? { icon: <Check size={12} aria-label={t("chatui.question.answeredMark")} /> } : {}) }))} />}
+    <div {...questions.length > 1 ? { role: "tabpanel", id: tabPanelId(base, String(tab)), "aria-labelledby": `${base}-tab-${tab}` } : {}}
       className="crew-card-question flex flex-col gap-2">
       <p>{current.question}</p>
       {current.multiple && <p className="crew-card-meta">{t("chatui.question.all")}</p>}
@@ -80,7 +73,9 @@ export function MultiQuestionCard({ questions, botName, running, answer }: {
           const on = draft.picked.includes(option);
           return <button type="button" key={`${index}-${option}`} className="crew-card-option" disabled={running}
             role={current.multiple ? "checkbox" : "radio"} aria-checked={on} onClick={() => pick(option)}>
-            <kbd aria-hidden>{on ? <Check size={12} /> : index < 9 ? index + 1 : ""}</kbd><span>{option}</span>
+            {current.multiple ? <span className="crew-card-check" aria-hidden="true">{on && <Check size={12} strokeWidth={3} />}</span>
+              : <span aria-hidden="true">{index < 9 ? <Kbd>{String(index + 1)}</Kbd> : <span className="crew-card-key-gap" />}</span>}
+            <span>{option}</span>
           </button>;
         })}
       </div>}
@@ -92,8 +87,8 @@ export function MultiQuestionCard({ questions, botName, running, answer }: {
     <div className="crew-card-actions">
       <span className="crew-card-meta">{t("chatui.question.progress", { answered, total: questions.length })}</span>
       <span className="flex-1" />
-      <button type="button" className="button primary" disabled={running || answered === 0}
-        onClick={() => answer(composeAnswers(questions, answers))}>{t("chatui.question.sendAnswers")}</button>
+      <Button size="sm" variant="primary" disabled={running || answered === 0}
+        onClick={() => answer(composeAnswers(questions, answers))}>{t("chatui.question.sendAnswers")}</Button>
     </div>
   </section>;
 }

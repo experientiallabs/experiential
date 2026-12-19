@@ -1,5 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { ArrowLeft } from "lucide-react";
+import { Button } from "../../../ui/index.js";
 import { useT } from "../../locales/use-locale.js";
 import { closeBoard } from "./state.js";
 
@@ -43,7 +44,7 @@ export function PageFrame({ label, actions, layered, children }: { label: string
   if (!area) return null;
   return <section ref={page} className="board-page" aria-label={label} style={area}>
     <header className="board-header">
-      <button type="button" className="button" onClick={closeBoard}><ArrowLeft size={14} />{t("teams.board.backToChat")}</button>
+      <Button size="sm" icon={<ArrowLeft size={14} />} onClick={closeBoard}>{t("teams.board.backToChat")}</Button>
       <h1 tabIndex={-1}>{label}</h1>
       {actions && <div className="board-filters">{actions}</div>}
     </header>

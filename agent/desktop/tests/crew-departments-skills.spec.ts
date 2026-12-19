@@ -110,13 +110,15 @@ test("Crew departments in skills and files: grant a skill by drag, move a bot wi
     // The Files page's scope: a department's own folder, empty at first.
     await sidebar.getByRole("button", { name: "Team files" }).click();
     const files = page.getByRole("region", { name: "Files page" });
-    await files.getByRole("combobox", { name: "Files scope" }).selectOption({ label: "Research" });
+    await files.getByRole("button", { name: /^Files scope:/ }).click();
+    await page.getByRole("menuitemcheckbox", { name: "Research" }).click();
     await expect(files.getByText("No files in Research yet")).toBeVisible();
     await expect(files.getByRole("navigation", { name: "Folder path" })).toContainText("Research");
     await page.setViewportSize({ width: 780, height: 700 }).catch(() => {});
     await page.waitForTimeout(500);
     await page.screenshot({ path: testInfo.outputPath("files-scope-light.png") });
-    await files.getByRole("combobox", { name: "Files scope" }).selectOption({ label: "All Organization" });
+    await files.getByRole("button", { name: /^Files scope:/ }).click();
+    await page.getByRole("menuitemcheckbox", { name: "All Organization" }).click();
     await expect(files.getByRole("button", { name: /^departments/ }).first()).toBeVisible();
     expect(errors).toEqual([]);
   } finally {
