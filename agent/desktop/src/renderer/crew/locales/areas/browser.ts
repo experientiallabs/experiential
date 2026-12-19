@@ -462,6 +462,7 @@ export const browserEn = {
   "browser.screen.pin.macOnly": "This Mac, this chat only",
   "browser.screen.pin.sandboxOnly": "Private sandbox, this chat only",
   "browser.screen.pin.offOnly": "No computer, this chat only",
+  "browser.screen.pin.clear": "Follow the bot's setting again",
 
   "browser.screen.desktop.notCreated": "Not created",
   "browser.screen.desktop.building": "Preparing image",

@@ -421,6 +421,7 @@ export const browserPack_ko: BrowserPack = {
   "browser.screen.pin.macOnly": "이 Mac, 이 채팅만",
   "browser.screen.pin.sandboxOnly": "개인 샌드박스, 이 채팅만",
   "browser.screen.pin.offOnly": "컴퓨터 없음, 이 채팅만",
+  "browser.screen.pin.clear": "봇 설정을 다시 따르기",
   "browser.screen.desktop.notCreated": "만들어지지 않음",
   "browser.screen.desktop.building": "이미지 준비 중",
   "browser.screen.desktop.creating": "만드는 중",

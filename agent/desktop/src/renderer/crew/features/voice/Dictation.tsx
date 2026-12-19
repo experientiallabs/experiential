@@ -1,6 +1,7 @@
 import { useEffect, useSyncExternalStore } from "react";
 import { LoaderCircle, Mic, Square } from "lucide-react";
 import type { CrewView } from "../../slots/types.js";
+import { useComposerMenu } from "../../composer/accessory-menu.js";
 import { problemText, voiceApi } from "./api.js";
 import { callActive } from "./call-store.js";
 import { mark } from "./probe.js";
@@ -71,7 +72,7 @@ class Dictation {
 
 export const dictation = new Dictation();
 
-/** The microphone beside the model name: starts and stops dictation. */
+/** Dictation: "Start dictation" in the "+" menu (and ⌘D); while it records or transcribes, the stop control shows in the box. */
 export function DictationButton({ view }: { view: CrewView }) {
   useSyncExternalStore(dictation.subscribe, dictation.snapshot);
   const t = useT();
@@ -89,6 +90,8 @@ export function DictationButton({ view }: { view: CrewView }) {
   const state = dictation.state;
   const recording = state === "recording";
   const shortcut = navigator.platform.startsWith("Mac") ? "⌘D" : "Ctrl+D";
+  const inMenu = useComposerMenu("voice-dictation", [{ id: "voice-dictation", label: t("voice.dictation.start"), icon: <Mic size={15} />, shortcut, disabled: state !== "idle", run: () => dictation.toggle() }], 50);
+  if (inMenu && state === "idle") return null;
   return <button type="button" className="crew-mic" data-state={state} aria-pressed={recording}
     aria-label={recording ? t("voice.dictation.stop") : state === "transcribing" ? t("voice.dictation.transcribing") : t("voice.dictation.start")}
     title={recording ? t("voice.dictation.stopTitle", { shortcut }) : t("voice.dictation.startTitle", { shortcut })} disabled={state === "transcribing" || state === "starting"} onClick={() => dictation.toggle()}>

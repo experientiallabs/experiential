@@ -17,6 +17,7 @@ import { useCrewFeatureEvent } from "../view.js";
 import { t as translate, useT } from "../locales/use-locale.js";
 import { chatMenuItems } from "../slots/chat-menu.js";
 import { composerAccessories } from "../slots/composer.js";
+import { useComposerMenu } from "../composer/accessory-menu.js";
 import { headerActions } from "../slots/header.js";
 import { messageRenderers, toolRenderer } from "../slots/messages.js";
 import { overlays } from "../slots/overlays.js";
@@ -47,8 +48,12 @@ settingsSections.register({ id: "computer", get label() { return translate("voic
 function PointButton({ view }: { view: CrewView }) {
   const t = useT();
   const { overview } = useComputer();
-  if (!view.bot || !["mac", "auto"].includes(placeOf(view.bot)) || !overview?.settings.enabled || !view.conversationId) return null;
   const bot = view.bot;
+  const shown = !!bot && ["mac", "auto"].includes(placeOf(bot)) && !!overview?.settings.enabled && !!view.conversationId;
+  const open = () => { if (bot) screenOverlay.open({ kind: "point", conversationId: bot.conversationId, chat: { kind: "bot", id: bot.id }, name: bot.name }); };
+  // In the message box's "+" menu; elsewhere, its own button.
+  const inMenu = useComposerMenu("computer-point", shown && bot ? [{ id: "computer-point", label: t("voice.features.pointAsk", { name: bot.name }), icon: <Crosshair size={15} />, run: open }] : null, 40);
+  if (!shown || !bot || !overview || inMenu) return null;
   // Where hold-to-point works from any app, the button says so.
   const title = overview.settings.pointAnywhere && overview.platform === "darwin" ? t("screen.point.anywhere") : t("screen.point.title");
   return <button type="button" className="icon-button" aria-label={t("voice.features.pointAsk", { name: bot.name })} title={title}

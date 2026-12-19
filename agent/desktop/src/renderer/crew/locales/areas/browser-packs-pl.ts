@@ -421,6 +421,7 @@ export const browserPack_pl: BrowserPack = {
   "browser.screen.pin.macOnly": "Ten Mac, tylko ten czat",
   "browser.screen.pin.sandboxOnly": "Prywatna piaskownica, tylko ten czat",
   "browser.screen.pin.offOnly": "Bez komputera, tylko ten czat",
+  "browser.screen.pin.clear": "Znowu stosuj ustawienie bota",
   "browser.screen.desktop.notCreated": "Nie utworzono",
   "browser.screen.desktop.building": "Przygotowywanie obrazu",
   "browser.screen.desktop.creating": "Tworzenie",

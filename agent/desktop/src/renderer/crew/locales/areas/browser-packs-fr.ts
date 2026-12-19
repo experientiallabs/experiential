@@ -421,6 +421,7 @@ export const browserPack_fr: BrowserPack = {
   "browser.screen.pin.macOnly": "Ce Mac, cette discussion uniquement",
   "browser.screen.pin.sandboxOnly": "Sandbox privée, cette discussion uniquement",
   "browser.screen.pin.offOnly": "Aucun ordinateur, cette discussion uniquement",
+  "browser.screen.pin.clear": "Suivre de nouveau le réglage du bot",
   "browser.screen.desktop.notCreated": "Non créé",
   "browser.screen.desktop.building": "Préparation de l'image",
   "browser.screen.desktop.creating": "Création",

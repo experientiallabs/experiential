@@ -4,6 +4,7 @@ import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { startFakeGateway, type FakeGateway } from "../../src/testing/fake-gateway.js";
 import { encryptTestCredentials, holdTestCredentials, installTestEncryption } from "./credentials.js";
+import { composerAction } from "./crew-chat-helpers.js";
 import { openProfileTab } from "./crew-profile-tabs.js";
 
 // The bots' model sees pictures, so screenshots reach it.
@@ -118,11 +119,12 @@ test("Computer use: a screenshot shows in the Screen tab and the transcript; eac
     await page.screenshot({ path: testInfo.outputPath("computer-saved-steps-light.png") });
 
     // This chat can be pinned to no computer without changing Nova's setting.
-    const chip = page.getByRole("combobox", { name: "Where this conversation works" });
-    await expect(chip).toHaveValue("follow");
-    await chip.selectOption("off");
+    // The choice is in the message box's "+" menu; while pinned, a chip says so and clears it.
+    await expect(page.getByRole("button", { name: "Follow the bot's setting again" })).toHaveCount(0);
+    await composerAction(page, "Where this conversation works", /^No computer, this chat only/);
     await expect(page.getByRole("note").filter({ hasText: "This chat is pinned to No computer" })).toBeVisible();
-    await chip.selectOption("follow");
+    await page.getByRole("button", { name: "Follow the bot's setting again" }).click();
+    await expect(page.getByRole("button", { name: "Follow the bot's setting again" })).toHaveCount(0);
 
     // Another bot, not allowed on the Mac, gets no computer tools.
     gateway.script([{ text: "Hello from Orin." }]);

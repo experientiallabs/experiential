@@ -1,6 +1,6 @@
 import { expect, test } from "@playwright/test";
 import { readFile } from "node:fs/promises";
-import { box, idle, say, userTexts, withCrew } from "./crew-chat-helpers.js";
+import { box, composerAction, idle, say, userTexts, withCrew } from "./crew-chat-helpers.js";
 
 const workingFolder = (page: import("@playwright/test").Page) => page.evaluate(async () => {
   const nova = (await window.desktop.crew.roster()).bots.find((bot) => bot.name === "Nova")!;
@@ -9,7 +9,7 @@ const workingFolder = (page: import("@playwright/test").Page) => page.evaluate(a
 
 test("Crew chat: auto-accept edits writes without asking, and Put files back restores the file", async () => {
   await withCrew(async (page, gateway) => {
-    await page.getByRole("button", { name: /^Before Nova acts/ }).click();
+    await composerAction(page, /^Before Nova acts/);
     await page.getByRole("radio", { name: /Auto-accept edits/ }).click();
     await page.keyboard.press("Escape");
     gateway.script([

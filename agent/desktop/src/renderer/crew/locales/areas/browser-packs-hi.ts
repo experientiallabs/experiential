@@ -421,6 +421,7 @@ export const browserPack_hi: BrowserPack = {
   "browser.screen.pin.macOnly": "यह Mac, सिर्फ़ इस चैट के लिए",
   "browser.screen.pin.sandboxOnly": "निजी सैंडबॉक्स, सिर्फ़ इस चैट के लिए",
   "browser.screen.pin.offOnly": "कोई कंप्यूटर नहीं, सिर्फ़ इस चैट के लिए",
+  "browser.screen.pin.clear": "फिर से बॉट की सेटिंग का पालन करें",
   "browser.screen.desktop.notCreated": "नहीं बनाया गया",
   "browser.screen.desktop.building": "इमेज तैयार हो रही है",
   "browser.screen.desktop.creating": "बन रहा है",

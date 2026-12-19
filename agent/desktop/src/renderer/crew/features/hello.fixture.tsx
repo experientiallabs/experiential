@@ -4,6 +4,8 @@ import type { HelloApi, HelloExtension } from "../../../main/crew-features/hello
 import { Section } from "../CrewSidebar.js";
 import { chatMenuItems } from "../slots/chat-menu.js";
 import { composerAccessories } from "../slots/composer.js";
+import type { CrewView } from "../slots/types.js";
+import { useComposerMenu } from "../composer/accessory-menu.js";
 import { messageRenderers, toolRenderer } from "../slots/messages.js";
 import { profileTabs } from "../slots/profile-tabs.js";
 import { sidebarSections } from "../slots/sidebar.js";
@@ -29,11 +31,16 @@ export function registerHello(): () => void {
     <p className="text-xs text-muted">{bot?.name} waved {extensionOf<HelloExtension>(bot, "hello")?.waves ?? 0} times.</p> });
   messageRenderers.register(toolRenderer({ id: "hello-wave", tool: "hello_wave", render: ({ tool }) =>
     <section className="crew-handoff" aria-label="Wave"><Hand size={14} /> {tool.done ? tool.output : "Waving..."}</section> }));
-  composerAccessories.register({ id: "hello", render: ({ view }) =>
-    <button type="button" className="icon-button" aria-label="Insert a greeting" onClick={() => view.insert("Hello!")}><Hand size={14} /></button> });
+  composerAccessories.register({ id: "hello", render: ({ view }) => <HelloAccessory view={view} /> });
   chatMenuItems.register({ id: "hello", label: "Say hello", run: async (record, view) => { view.report(await api.greet("name" in record ? record.name : "")); } });
   return () => {
     for (const slot of [sidebarSections, profileTabs, composerAccessories, chatMenuItems]) slot.unregister("hello");
     messageRenderers.unregister("hello-wave");
   };
+}
+
+/** The example accessory: one "+" menu row that inserts a greeting (its own button outside a message box). */
+function HelloAccessory({ view }: { view: CrewView }) {
+  const inMenu = useComposerMenu("hello", [{ id: "hello", label: "Insert a greeting", icon: <Hand size={15} />, run: () => view.insert("Hello!") }], 60);
+  return inMenu ? null : <button type="button" className="icon-button" aria-label="Insert a greeting" onClick={() => view.insert("Hello!")}><Hand size={14} /></button>;
 }
