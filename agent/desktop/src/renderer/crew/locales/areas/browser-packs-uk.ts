@@ -335,7 +335,7 @@ export const browserPack_uk: BrowserPack = {
   "browser.screen.settings.repeat": "Повторювати завдання на комп'ютері без моделі",
   "browser.screen.settings.repeatLine": "Зберігайте кроки ходу й запускайте їх знову; якщо вимкнено, збереження й повтор не працюють.",
   "browser.screen.settings.activity": "Активність",
-  "browser.screen.settings.activityEmpty": "Тут показано кожну дію бота на комп'ютері.",
+  "browser.screen.settings.activityEmpty": "Дій на комп'ютері ще немає.",
   "browser.screen.settings.clear": "Очистити",
   "browser.screen.settings.openFile": "Відкрити файл налаштувань",
   "browser.screen.settings.place.off": "Без комп'ютера",

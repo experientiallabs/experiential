@@ -60,7 +60,6 @@
 .insights-chart-day[data-active] .insights-chart-bar { opacity: 1; }
 .insights-chart-day:focus-visible .insights-chart-hit { fill: var(--color-hover); }
 .insights-chart-day:focus-visible .insights-chart-bar { fill: var(--color-ink); }
-.insights-shares { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 32px; }
 .insights-share ul { display: flex; flex-direction: column; gap: 8px; }
 .insights-share-line { display: flex; align-items: center; gap: 8px; font-size: var(--text-meta); }
 .insights-share-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -102,4 +101,3 @@
 .insights-storage-action { flex: none; }
 
 @media (prefers-reduced-motion: reduce) { .insights-popover { animation: none; } .insights-ring-value, .insights-chart-bar { transition: none; } }
-@media (max-width: 860px) { .insights-shares { grid-template-columns: 1fr; gap: 20px; } }

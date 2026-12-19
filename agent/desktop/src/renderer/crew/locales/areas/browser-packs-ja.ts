@@ -335,7 +335,7 @@ export const browserPack_ja: BrowserPack = {
   "browser.screen.settings.repeat": "モデルなしでコンピュータ作業を繰り返す",
   "browser.screen.settings.repeatLine": "ターンのステップを保存して再実行します。オフにすると保存も繰り返しもしません。",
   "browser.screen.settings.activity": "アクティビティ",
-  "browser.screen.settings.activityEmpty": "ボットが行ったコンピュータ操作はすべてここに表示されます。",
+  "browser.screen.settings.activityEmpty": "コンピューター操作はまだありません。",
   "browser.screen.settings.clear": "消去",
   "browser.screen.settings.openFile": "設定ファイルを開く",
   "browser.screen.settings.place.off": "コンピュータなし",

@@ -49,7 +49,11 @@ async function pickResponder(page: Page, value: string) {
   const words: Record<string, string> = { mentioned: "Only who I @mention", auto: "Pick automatically", everyone: "Everyone" };
   await openChannelSettings(page, "Room");
   const room = page.locator("aside.crew-settings").getByRole("region", { name: "Room", exact: true });
-  const radios = room.getByRole("radiogroup", { name: "Who responds" });
+  const pick = async (label: string) => {
+    await room.getByRole("button", { name: /^Who responds: / }).click();
+    await page.getByRole("menu", { name: "Who responds" }).getByRole("menuitemcheckbox", { name: new RegExp(`^${label}`) }).click();
+    await expect(room.getByRole("button", { name: `Who responds: ${label}`, exact: true })).toBeVisible();
+  };
   if (value.startsWith("lead:")) {
     const name = await page.evaluate(async (id) => (await window.desktop.crew.roster()).bots.find((bot) => bot.id === id)!.name, value.slice(5));
     const lead = room.getByRole("button", { name: /^Lead: / });
@@ -58,13 +62,9 @@ async function pickResponder(page: Page, value: string) {
       await page.getByRole("menu", { name: "Lead" }).getByRole("menuitemcheckbox", { name, exact: true }).click();
     }
     await expect(room.getByRole("button", { name: `Lead: ${name}`, exact: true })).toBeVisible();
-    const radio = radios.getByRole("radio", { name: new RegExp(`^Lead: ${name}`) });
-    await radio.click();
-    await expect(radio).toBeChecked();
+    await pick(`Lead: ${name}`);
   } else {
-    const radio = radios.getByRole("radio", { name: new RegExp(`^${words[value]!}`) });
-    await radio.click();
-    await expect(radio).toBeChecked();
+    await pick(words[value]!);
   }
 }
 /** Sets the Room's turns per member through its select (the shared menu). */

@@ -335,7 +335,7 @@ export const browserPack_vi: BrowserPack = {
   "browser.screen.settings.repeat": "Lặp lại tác vụ máy tính không cần mô hình",
   "browser.screen.settings.repeatLine": "Lưu các bước của một lượt và chạy lại; tắt sẽ ngừng lưu và lặp lại.",
   "browser.screen.settings.activity": "Hoạt động",
-  "browser.screen.settings.activityEmpty": "Mọi thao tác máy tính của bot đều được liệt kê ở đây.",
+  "browser.screen.settings.activityEmpty": "Chưa có thao tác máy tính nào.",
   "browser.screen.settings.clear": "Xóa",
   "browser.screen.settings.openFile": "Mở tệp cài đặt",
   "browser.screen.settings.place.off": "Không dùng máy tính",

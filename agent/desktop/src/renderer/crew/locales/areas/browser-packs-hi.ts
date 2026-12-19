@@ -335,7 +335,7 @@ export const browserPack_hi: BrowserPack = {
   "browser.screen.settings.repeat": "मॉडल के बिना कंप्यूटर के काम दोहराएँ",
   "browser.screen.settings.repeatLine": "किसी बारी के स्टेप सहेजें और फिर से चलाएँ; बंद करने पर सहेजना और दोहराना रुक जाता है।",
   "browser.screen.settings.activity": "गतिविधि",
-  "browser.screen.settings.activityEmpty": "बॉट की हर कंप्यूटर कार्रवाई यहाँ दिखती है।",
+  "browser.screen.settings.activityEmpty": "अभी तक कंप्यूटर पर कोई कार्रवाई नहीं हुई।",
   "browser.screen.settings.clear": "साफ़ करें",
   "browser.screen.settings.openFile": "सेटिंग्स फ़ाइल खोलें",
   "browser.screen.settings.place.off": "कोई कंप्यूटर नहीं",

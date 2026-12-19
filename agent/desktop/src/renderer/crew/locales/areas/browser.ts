@@ -371,7 +371,7 @@ export const browserEn = {
   "browser.screen.settings.repeat": "Repeat computer tasks without the model",
   "browser.screen.settings.repeatLine": "Save a turn's steps and run them again; off stops saving and repeating.",
   "browser.screen.settings.activity": "Activity",
-  "browser.screen.settings.activityEmpty": "Every computer action a bot takes is listed here.",
+  "browser.screen.settings.activityEmpty": "No computer actions yet.",
   "browser.screen.settings.clear": "Clear",
   "browser.screen.settings.openFile": "Open the settings file",
   "browser.screen.settings.place.off": "No computer",

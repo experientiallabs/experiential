@@ -5,7 +5,7 @@ import type { CrewView } from "../slots/types.js";
 import { BrowserGate, LiveView } from "./LiveView.js";
 import { useT } from "../locales/use-locale.js";
 import { ProfileChooser, SignedInSitesList } from "./Profiles.js";
-import { EmptyState, Switch } from "../../ui/index.js";
+import { EmptyState, SettingsRow, Switch } from "../../ui/index.js";
 import { browserApi, useBrowserOverlay, useBrowserOverview, usePanelTarget } from "./state.js";
 
 /**
@@ -52,21 +52,24 @@ export function BrowserTab({ bot, view }: { bot: CrewBot; view: CrewView }) {
   const elsewhere = overlay?.kind === "max" && overlay.botId === bot.id;
   const ready = builtIn && target.enabled && overview.engine.state === "ready";
   return <>
+    {/* Plain settings rows (P11): the one switch, where it browses as a field (never a label with a chevron), then extensions. */}
     <section aria-label={t("browser.tab.setup")} className="bb-head">
-      <ProfileChooser bot={bot} target={target} overview={overview} locked={working ? t("browser.tab.locked") : null} report={view.report} changed={() => void reload()} />
-      {builtIn && <Switch label={t("browser.tab.give", { name: bot.name })} title={target.enabled ? t("browser.tab.can", { name: bot.name }) : t("browser.tab.give", { name: bot.name })}
-        checked={chosen ?? target.enabled} disabled={!overview.settings.enabled} onChange={(event) => {
+      {builtIn && <SettingsRow title={t("browser.tab.give", { name: bot.name })}
+        description={target.sharedWith.length > 0 ? t("browser.tab.sharedWith", { names: target.sharedWith.join(", ") }) : undefined}>
+        <Switch label={t("browser.tab.give", { name: bot.name })} checked={chosen ?? target.enabled} disabled={!overview.settings.enabled} onChange={(event) => {
           const on = event.target.checked;
           setChosen(on);
           void browserApi.setBot(bot.id, { enabled: on }).then(reload, (error: Error) => { setChosen(null); view.report(error.message); });
-        }} />}
+        }} />
+      </SettingsRow>}
+      <SettingsRow title={t("browser.profile.where", { name: bot.name })}>
+        <ProfileChooser bot={bot} target={target} overview={overview} locked={working ? t("browser.tab.locked") : null} report={view.report} changed={() => void reload()} />
+      </SettingsRow>
+      {builtIn && target.enabled && <SettingsRow title={target.sharedWith.length > 0 ? t("browser.tab.extensionsShared") : t("browser.tab.extensions")}>
+        <Switch label={t("browser.tab.extensions")} checked={target.extensions}
+          onChange={(event) => void browserApi.setBot(bot.id, { extensions: event.target.checked }).then(reload, (error: Error) => view.report(error.message))} />
+      </SettingsRow>}
     </section>
-    {target.sharedWith.length > 0 && builtIn && <p className="bb-note">{t("browser.tab.sharedWith", { names: target.sharedWith.join(", ") })}</p>}
-    {builtIn && target.enabled && <label className="bb-switch-row">
-      <span className="min-w-0 flex-1 truncate" title={target.sharedWith.length > 0 ? t("browser.tab.extensionsShared") : undefined}>{t("browser.tab.extensions")}</span>
-      <Switch checked={target.extensions}
-        onChange={(event) => void browserApi.setBot(bot.id, { extensions: event.target.checked }).then(reload, (error: Error) => view.report(error.message))} />
-    </label>}
     {!builtIn ? <YourChrome bot={bot} view={view} /> : <BrowserGate bot={bot} target={target} overview={overview} report={view.report} switched>
       {elsewhere ? <EmptyState>{t("browser.tab.elsewhere")}</EmptyState>
         : <LiveView bot={bot} target={target} state={state} mode="panel" native={overview.settings.nativePages} report={view.report} />}

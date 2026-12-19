@@ -1,7 +1,9 @@
 import { useEffect, useState } from "react";
 import type { ActivityEntry, ComputerOverview, HelperState } from "../../../main/crew/computer/api.js";
 import { SettingsGroup, SettingsRow } from "../../components/SettingsSections.js";
-import { Kbd, Switch } from "../../ui/index.js";
+import { EmptyState, IconButton, Kbd, Switch } from "../../ui/index.js";
+import { ExternalLink } from "lucide-react";
+import { readAdvanced } from "../../components/SettingsDialog.js";
 import { t, useT } from "../locales/use-locale.js";
 import { useCrewView } from "../view.js";
 import { PermissionRows } from "./PermissionRows.js";
@@ -9,11 +11,11 @@ import { SavedStepsList } from "./SavedSteps.js";
 import { clock, computerApi, useComputer, useFrameUrl } from "./state.js";
 
 /** Electron's accelerator in macOS key symbols: CommandOrControl+Shift+Escape → ⌘⇧Esc. */
-/** "Press ⌘ ⇧ Esc from any app.", each key a keycap, the sentence whole from the pack. */
+/** "Press ⌘⇧Esc from any app.", the shortcut one keycap group, the sentence whole from the pack. */
 function ShortcutLine({ accelerator }: { accelerator: string }) {
   const t = useT();
   const [before, after = ""] = t("browser.screen.settings.stopShortcut").split("{shortcut}");
-  return <>{before}<span className="screen-keys">{shortcutParts(accelerator).map((key, index) => <Kbd key={index}>{key}</Kbd>)}</span>{after}</>;
+  return <>{before}<span className="screen-keys"><Kbd keys={shortcutParts(accelerator)} /></span>{after}</>;
 }
 
 export function shortcutLabel(accelerator: string): string { return shortcutParts(accelerator).join(""); }
@@ -33,6 +35,7 @@ export function ComputerSettings() {
   const [current, setCurrent] = useState<ComputerOverview | null>(null);
   const [activity, setActivity] = useState<ActivityEntry[]>([]);
   const [error, setError] = useState("");
+  const [advanced] = useState(readAdvanced);
   const [helper, setHelper] = useState<HelperState | null>(null);
   useEffect(() => { void computerApi.helper().then(setHelper, () => {}); }, [overview?.settings]);
   useEffect(() => setCurrent(overview), [overview]);
@@ -80,10 +83,13 @@ export function ComputerSettings() {
         <span className="min-w-0 flex-1 truncate"><strong className="font-medium">{entry.botName}</strong> {entry.action}{entry.target ? <span className="text-muted"> · {entry.target}</span> : null}</span>
         <span className="text-muted">{outcomeWord(entry.outcome)}</span>
         <time className="text-muted">{clock(entry.at)}</time>
-      </li>)}</ol> : <p className="py-3 text-xs text-muted">{t("browser.screen.settings.activityEmpty")}</p>}
+      </li>)}</ol> : <EmptyState>{t("browser.screen.settings.activityEmpty")}</EmptyState>}
       {activity.length > 0 && <div className="flex justify-end pb-3"><button type="button" className="button" onClick={() => void computerApi.clearActivity().then(() => setActivity([]))}>{t("browser.screen.settings.clear")}</button></div>}
+      {/* The raw settings file is technical detail: a row of its own in Advanced mode, never a lone link (S15). */}
+      {advanced && <SettingsRow title={t("browser.screen.settings.openFile")}>
+        <IconButton label={t("browser.screen.settings.openFile")} icon={<ExternalLink size={14} />} onClick={() => void computerApi.openSettingsFile().catch((failure: Error) => setError(failure.message))} />
+      </SettingsRow>}
     </SettingsGroup>
-    <div className="flex justify-end"><button type="button" className="screen-link" onClick={() => void computerApi.openSettingsFile().catch((failure: Error) => setError(failure.message))}>{t("browser.screen.settings.openFile")}</button></div>
     {error && <p role="alert" className="text-xs text-danger">{error}</p>}
   </>;
 }

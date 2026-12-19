@@ -335,7 +335,7 @@ export const browserPack_tr: BrowserPack = {
   "browser.screen.settings.repeat": "Bilgisayar görevlerini model olmadan tekrarla",
   "browser.screen.settings.repeatLine": "Bir turun adımlarını kaydedip yeniden çalıştır; kapalıyken kaydetme ve tekrarlama durur.",
   "browser.screen.settings.activity": "Etkinlik",
-  "browser.screen.settings.activityEmpty": "Bir botun bilgisayarda yaptığı her eylem burada listelenir.",
+  "browser.screen.settings.activityEmpty": "Henüz bilgisayar işlemi yok.",
   "browser.screen.settings.clear": "Temizle",
   "browser.screen.settings.openFile": "Ayar dosyasını aç",
   "browser.screen.settings.place.off": "Bilgisayar yok",
