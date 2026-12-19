@@ -84,7 +84,8 @@ export function FindBar({ conversationId, root, close, onSearch, openBranch }: {
 
   const step = (delta: number) => { if (ranges.length) setCurrent((index) => (index + delta + ranges.length) % ranges.length); };
   const count = query.trim() ? (ranges.length ? t("chatui.find.count", { current: current + 1, total: ranges.length }) : t("chatui.find.none")) : "";
-  const slot = typeof document === "undefined" ? null : document.getElementById(FIND_SLOT_ID);
+  // The window's own chat docks find in the header; a chat inside a panel (a channel's thread) keeps it in the panel.
+  const slot = typeof document === "undefined" || root.current?.closest('section[aria-label], [role="region"]') ? null : document.getElementById(FIND_SLOT_ID);
   const bar = <div className="crew-find-wrap">
     <div className="crew-find" role="search" aria-label={t("chatui.find.label")}>
       <input ref={field} value={query} aria-label={t("chatui.find.label")} placeholder={t("chatui.find.label")}

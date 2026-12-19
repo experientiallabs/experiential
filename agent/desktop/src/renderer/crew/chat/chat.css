@@ -71,6 +71,8 @@
 
 /* Find bar: a right-aligned field in the header row; other versions' hits drop below it. */
 .crew-find-wrap { position: relative; }
+/* Inside a panel (a channel's thread), find sits above that chat, aligned to its end. */
+.crew-chat-column > .crew-find-wrap { display: flex; justify-content: flex-end; margin: 8px 16px 0; }
 .crew-find { display: flex; align-items: center; gap: 2px; width: clamp(200px, 24vw, 280px); height: 32px; padding-inline: 10px 2px; border: 1px solid var(--color-line-focus); border-radius: 6px; background: var(--color-surface); animation: crew-fade 120ms ease-out; }
 .crew-find input { min-width: 0; flex: 1; height: 28px; background: transparent; font-size: 13px; color: var(--color-ink); outline: none; }
 .crew-find .ui-icon-button { width: 24px; height: 24px; }
