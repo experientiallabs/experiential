@@ -7,7 +7,7 @@ import { ApprovalCard } from "./ApprovalCard.js";
 import { Avatar, initialOf } from "./Avatar.js";
 import { Credits, creditsLabel, formatCredits } from "./Credits.js";
 import { EmptyState } from "./EmptyState.js";
-import { shortcutKeys } from "./Kbd.js";
+import { Kbd, shortcutKeys } from "./Kbd.js";
 import { MediaViewer, stepIndex } from "./MediaViewer.js";
 import { ModelName } from "./ModelName.js";
 import { SettingsRow, SettingsSection } from "./Settings.js";
@@ -122,5 +122,10 @@ describe("small pieces", () => {
   it("splits shortcuts into keys", () => {
     expect(shortcutKeys("⌘⇧K")).toEqual(["⌘", "⇧", "K"]);
     expect(shortcutKeys("Ctrl+Shift+K")).toEqual(["Ctrl", "Shift", "K"]);
+  });
+  it("draws a whole shortcut in one keycap", () => {
+    const html = renderToStaticMarkup(<Kbd keys={["⌘", ","]} />);
+    expect(html.match(/<kbd/g)).toHaveLength(1);
+    expect(html).toContain("<span>⌘</span><span>,</span>");
   });
 });

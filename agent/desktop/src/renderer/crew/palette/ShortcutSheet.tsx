@@ -1,16 +1,16 @@
 import { Fragment, useState } from "react";
-import { Button, Dialog, Kbd } from "../../ui/index.js";
+import { Dialog, Kbd } from "../../ui/index.js";
 import { isMac } from "../shell.js";
 import { useT } from "../locales/use-locale.js";
 import { crewShortcutGroups, crewShortcuts, groupLabel, type CrewShortcut } from "./shortcuts.js";
 
-/** Key caps for a shortcut (one `Kbd` per key); alternatives side by side, split by a slash. */
+/** Key caps for a shortcut: one `Kbd` holding the whole shortcut; alternatives side by side, split by a slash. */
 export function KeyCaps({ keys }: { keys: readonly (readonly string[])[] }) {
   const t = useT();
   return <span className="crew-keys">
     {keys.map((way, index) => <Fragment key={way.join("+")}>
       {index > 0 && <span className="crew-keys-or"><span aria-hidden="true">/</span><span className="sr-only">{t("shortcuts.or")}</span></span>}
-      <span className="crew-keys-way">{way.map((key) => <Kbd key={key}>{key}</Kbd>)}</span>
+      <Kbd keys={way} />
     </Fragment>)}
   </span>;
 }
@@ -45,11 +45,9 @@ export function ShortcutSheet({ close }: { close(): void }) {
     const mod = isMac ? event.metaKey : event.ctrlKey;
     if (mod && event.key === "/") { event.preventDefault(); event.stopPropagation(); finish(); }
   }}>
+    {/* The close X is the one way out (with Escape); no second Done button. */}
     <Dialog title={t("tour.shortcuts")} onClose={finish} closeLabel={t("inbox.close")} className="crew-shortcuts"
-      footer={<>
-        <span className="crew-shortcuts-hint">{t("shortcuts.pressHint.before")}<Kbd>?</Kbd>{t("shortcuts.pressHint.after")}</span>
-        <Button onClick={finish}>{t("tour.done")}</Button>
-      </>}>
+      footer={<span className="crew-shortcuts-hint">{t("shortcuts.pressHint.before")}<Kbd>?</Kbd>{t("shortcuts.pressHint.after")}</span>}>
       <input className="crew-shortcuts-filter" type="search" aria-label={t("shortcuts.search")} placeholder={t("shortcuts.search")} value={query} onChange={(event) => setQuery(event.target.value)} />
       <ShortcutList shown={shown} />
       {!shown.length && <p className="crew-shortcuts-empty" role="status">{t("shortcuts.noMatch", { query: query.trim() })}</p>}

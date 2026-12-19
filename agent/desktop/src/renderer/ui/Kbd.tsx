@@ -1,5 +1,10 @@
-/** A keycap: 20px tall, 6px radius, 11px sans (so ⌘ ⇧ ⌥ render at the size of letters), subtle fill. One per key. */
-export function Kbd({ children }: { children: string }) {
+/**
+ * A keycap: 20px tall, 6px radius, 11px sans (so ⌘ ⇧ ⌥ render at the size of letters), subtle fill.
+ * `children` is one key; `keys` is a whole shortcut in ONE cap ("⌘," or "⌘⇧K"), its keys 4px apart,
+ * which is how a shortcut is shown (menus, the palette, the shortcut list).
+ */
+export function Kbd({ children, keys }: { children?: string; keys?: readonly string[] }) {
+  if (keys) return <kbd className="ui-kbd">{keys.map((key, index) => <span key={index}>{key}</span>)}</kbd>;
   return <kbd className="ui-kbd">{children}</kbd>;
 }
 
