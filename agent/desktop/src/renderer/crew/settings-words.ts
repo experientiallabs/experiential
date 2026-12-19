@@ -1,5 +1,6 @@
 import type { SettingsWords } from "../components/SettingsDialog.js";
 import { englishSheetText, type SheetText } from "../components/settings-text.js";
+import { englishAccountText, type AccountText } from "../components/account-text.js";
 import { t } from "./locales/use-locale.js";
 
 /** The settings sheet's own words in the window's language. */
@@ -11,4 +12,9 @@ export function settingsWords(): SettingsWords {
     // Every word inside the built-in sections, from the shell's pack (keys `shellui.sheet.<name>`).
     text: Object.fromEntries(Object.keys(englishSheetText).map((key) => [key, t(`shellui.sheet.${key}`)])) as SheetText,
   };
+}
+
+/** The sidebar account footer's words in the window's language (keys `shellui.account.<name>`). */
+export function accountWords(): AccountText {
+  return Object.fromEntries(Object.keys(englishAccountText).map((key) => [key, t(`shellui.account.${key}`)])) as AccountText;
 }

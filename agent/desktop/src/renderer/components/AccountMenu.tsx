@@ -3,6 +3,7 @@ import { CreditCoins } from "./CreditCoins.js";
 import { ArrowUpRight, ChevronsUpDown, LogIn, RefreshCw, Settings, UserRound } from "lucide-react";
 import type { DesktopState } from "../../shared.js";
 import { openSettings as showSettings } from "./SettingsDialog.js";
+import { accountText, type AccountText } from "./account-text.js";
 
 interface Props {
   account: DesktopState["account"];
@@ -13,16 +14,19 @@ interface Props {
   onCancel: () => void;
   onRefresh: () => void;
   onOpenCredits: () => void;
+  /** The footer's words in the window's language (English by default). */
+  text?: Partial<AccountText>;
 }
 
-export function AccountMenu({ account, connected, signingIn, switchDisabled, onLogin, onCancel, onRefresh, onOpenCredits }: Props) {
+export function AccountMenu({ account, connected, signingIn, switchDisabled, onLogin, onCancel, onRefresh, onOpenCredits, text: words }: Props) {
+  const text = accountText(words);
   const [open, setOpen] = useState(false);
   const root = useRef<HTMLDivElement>(null);
   const trigger = useRef<HTMLButtonElement>(null);
   const settingsItem = useRef<HTMLButtonElement>(null);
-  const label = account?.label ?? "Account";
+  const label = account?.label ?? text.account;
   const hasAccount = connected || account !== null;
-  const status = connected ? "Remote gateway connected" : "Not connected";
+  const status = connected ? text.connected : text.notConnected;
 
   useEffect(() => {
     if (!open) return;
@@ -59,21 +63,21 @@ export function AccountMenu({ account, connected, signingIn, switchDisabled, onL
     items[next]?.focus();
   }
   return <div className="account-footer" ref={root}>
-    {open && <div className="account-menu" id="account-menu" role="menu" aria-label="Account" onKeyDown={moveInMenu}
+    {open && <div className="account-menu" id="account-menu" role="menu" aria-label={text.account} onKeyDown={moveInMenu}
       onBlur={(event) => { if (event.relatedTarget && !root.current?.contains(event.relatedTarget)) setOpen(false); }}>
-      <button role="menuitem" ref={settingsItem} onClick={openSettings}><Settings size={15} />Settings</button>
-      <button role="menuitem" onClick={() => { setOpen(false); onOpenCredits(); }}><CreditCoins size={15} />Credits and plan<ArrowUpRight size={13} className="ml-auto text-muted" aria-hidden /></button>
-      <button role="menuitem" disabled={switchDisabled} onClick={() => { setOpen(false); onLogin(); }}><LogIn size={15} />Switch account</button>
+      <button role="menuitem" ref={settingsItem} onClick={openSettings}><Settings size={15} />{text.settings}</button>
+      <button role="menuitem" onClick={() => { setOpen(false); onOpenCredits(); }}><CreditCoins size={15} />{text.creditsAndPlan}<ArrowUpRight size={13} className="ms-auto text-muted" aria-hidden /></button>
+      <button role="menuitem" disabled={switchDisabled} onClick={() => { setOpen(false); onLogin(); }}><LogIn size={15} />{text.switchAccount}</button>
     </div>}
-    {signingIn ? <button className="button w-full" onClick={onCancel}>Cancel sign-in</button> : hasAccount ?
+    {signingIn ? <button className="button w-full" onClick={onCancel}>{text.cancelSignIn}</button> : hasAccount ?
       <button ref={trigger} className="account-trigger" aria-label={label} aria-haspopup="menu" aria-expanded={open} aria-controls={open ? "account-menu" : undefined}
         onClick={() => setOpen(!open)} onKeyDown={(event) => { if (event.key === "ArrowDown") { event.preventDefault(); setOpen(true); } }}>
         <UserRound size={17} aria-hidden /><span className="account-copy"><strong title={label}>{label}</strong>
           <small><i className={connected ? "connected" : ""} />{status}</small></span><ChevronsUpDown size={13} aria-hidden />
       </button> : <div className="account-signed-out">
-        <button className="button flex-1" disabled={switchDisabled} onClick={onLogin}><LogIn size={14} />Sign in</button>
-        <button className="icon-button" aria-label="Refresh connection" title="Refresh connection" onClick={onRefresh}><RefreshCw size={14} /></button>
-        <button ref={trigger} className="icon-button" aria-label="Settings" title="Settings" onClick={openSettings}><Settings size={15} /></button>
+        <button className="button flex-1" disabled={switchDisabled} onClick={onLogin}><LogIn size={14} />{text.signIn}</button>
+        <button className="icon-button" aria-label={text.refreshConnection} title={text.refreshConnection} onClick={onRefresh}><RefreshCw size={14} /></button>
+        <button ref={trigger} className="icon-button" aria-label={text.settings} title={text.settings} onClick={openSettings}><Settings size={15} /></button>
       </div>}
   </div>;
 }

@@ -2,51 +2,64 @@ import { useEffect, useRef, useState } from "react";
 import { ArrowUpRight, Gauge } from "lucide-react";
 import { PLATFORM_CREDITS_URL, type AccountUsage, type DailyModelAllowance } from "../../shared.js";
 import { CreditCoins } from "./CreditCoins.js";
+import { accountText, type AccountText } from "./account-text.js";
+import { fill } from "./settings-text.js";
 
 const refreshInterval = 60_000;
-const counts = new Intl.NumberFormat("en-US", { maximumFractionDigits: 2 });
-const percentages = new Intl.NumberFormat("en-US", { maximumFractionDigits: 1 });
 
-function formatCredits(value: number) {
-  const size = Math.abs(value);
-  return value.toLocaleString("en-US", { maximumFractionDigits: size === 0 || size >= 100 ? 0 : size < 1 ? 2 : 1 });
+/** The footer's figures in one locale (English unless a variant passes its own). */
+function figures(locale: string) {
+  const counts = new Intl.NumberFormat(locale, { maximumFractionDigits: 2 });
+  const percentages = new Intl.NumberFormat(locale, { style: "percent", maximumFractionDigits: 1 });
+  const compact = new Intl.NumberFormat(locale, { notation: "compact", maximumFractionDigits: 1 });
+  const credits = (value: number) => {
+    const size = Math.abs(value);
+    return value.toLocaleString(locale, { maximumFractionDigits: size === 0 || size >= 100 ? 0 : size < 1 ? 2 : 1 });
+  };
+  return {
+    counts: (value: number) => counts.format(value),
+    credits,
+    /** The sidebar figure: exact below a million, compact above so it never collides with its label. */
+    summary: (value: number) => Math.abs(value) >= 1_000_000 ? compact.format(value) : credits(value),
+    percent: (percent: number) => percent > 0 && percent < 1 ? `<${percentages.format(0.01)}`
+      : percent > 99.9 && percent < 100 ? `>${percentages.format(0.999)}` : percentages.format(percent / 100),
+  };
 }
-const compact = new Intl.NumberFormat("en-US", { notation: "compact", maximumFractionDigits: 1 });
-/** The sidebar figure: exact below a million, compact above so it never collides with its label. */
-function summaryCredits(value: number) {
-  return Math.abs(value) >= 1_000_000 ? compact.format(value) : formatCredits(value);
-}
-function percentFigure(percent: number) {
-  return percent > 0 && percent < 1 ? "<1%" : percent > 99.9 && percent < 100 ? ">99.9%" : `${percentages.format(percent)}%`;
+type Figures = ReturnType<typeof figures>;
+
+function usedToday(allowance: DailyModelAllowance, text: AccountText, format: Figures) {
+  return fill(allowance.unit === "credits" ? text.creditsUsedToday : text.tokensUsedToday, { used: format.counts(allowance.used), limit: format.counts(allowance.limit) });
 }
 
 /** The quick view on hover or focus: every figure in full, and one way out to the website. */
-function UsageCard({ balance, daily, onOpen }: { balance: number | null | undefined; daily: DailyModelAllowance[]; onOpen: () => void }) {
+function UsageCard({ balance, daily, onOpen, text, format }: { balance: number | null | undefined; daily: DailyModelAllowance[]; onOpen: () => void; text: AccountText; format: Figures }) {
   return <div className="usage-card" role="tooltip" id="account-usage-card">
-    <div className="usage-card-row"><span>Credit balance</span><strong>{balance != null ? formatCredits(balance) : "Unavailable"}</strong></div>
+    <div className="usage-card-row"><span>{text.creditBalance}</span><strong>{balance != null ? format.credits(balance) : text.unavailable}</strong></div>
     {daily.map((allowance, index) => <div className="usage-card-allowance" key={allowance.model?.slug ?? `shared-${index}`}>
-      <div className="usage-card-row"><span>{allowance.model ? allowance.model.name : "Daily plan usage"}</span><strong>{percentFigure(allowance.percent)}</strong></div>
+      <div className="usage-card-row"><span>{allowance.model ? allowance.model.name : text.dailyPlanUsage}</span><strong>{format.percent(allowance.percent)}</strong></div>
       <div className="usage-card-bar" aria-hidden><i style={{ width: `${Math.min(100, allowance.percent)}%` }} /></div>
-      <small>{counts.format(allowance.used)} of {counts.format(allowance.limit)} {allowance.unit} used today</small>
+      <small>{usedToday(allowance, text, format)}</small>
     </div>)}
-    <button type="button" className="usage-card-more" tabIndex={-1} onMouseDown={(event) => event.preventDefault()} onClick={onOpen}>More info<ArrowUpRight size={12} aria-hidden /></button>
+    <button type="button" className="usage-card-more" tabIndex={-1} onMouseDown={(event) => event.preventDefault()} onClick={onOpen}>{text.moreInfo}<ArrowUpRight size={12} aria-hidden /></button>
   </div>;
 }
 
-function AllowanceMeter({ allowance }: { allowance: DailyModelAllowance }) {
-  const { percent, used, limit, unit } = allowance;
-  const figure = percentFigure(percent);
-  const detail = `${counts.format(used)} of ${counts.format(limit)} ${unit} used today`;
+function AllowanceMeter({ allowance, text, format }: { allowance: DailyModelAllowance; text: AccountText; format: Figures }) {
+  const figure = format.percent(allowance.percent);
+  const detail = usedToday(allowance, text, format);
   return <div className="account-usage-meter" title={detail}>
     <div className="account-usage-row">
-      <span className="account-usage-label"><Gauge size={15} strokeWidth={1.8} aria-hidden /><span>Daily plan usage</span></span>
+      <span className="account-usage-label"><Gauge size={15} strokeWidth={1.8} aria-hidden /><span>{text.dailyPlanUsage}</span></span>
       <span className="account-usage-figure">{figure}</span>
     </div>
-    <progress aria-label="Daily plan usage" aria-valuetext={`${figure} used. ${detail}`} value={percent} max={100} />
+    <progress aria-label={text.dailyPlanUsage} aria-valuetext={`${fill(text.percentUsed, { figure })} ${detail}`} value={allowance.percent} max={100} />
   </div>;
 }
 
-export function AccountUsagePanel({ completedRuns, onOpen }: { completedRuns: number; onOpen: () => void }) {
+/** The sidebar's credits and daily usage. `text` and `locale` translate it (English by default). */
+export function AccountUsagePanel({ completedRuns, onOpen, text: words, locale = "en-US" }: { completedRuns: number; onOpen: () => void; text?: Partial<AccountText>; locale?: string }) {
+  const text = accountText(words);
+  const format = figures(locale);
   const [usage, setUsage] = useState<AccountUsage>();
   const [peek, setPeek] = useState(false);
   const leaving = useRef<number | undefined>(undefined);
@@ -82,26 +95,26 @@ export function AccountUsagePanel({ completedRuns, onOpen }: { completedRuns: nu
   const balance = usage?.balanceCredits;
   const daily = usage?.daily ?? [];
   const shared = daily.find((allowance) => !allowance.model);
-  const dailyStatus = pending ? "Loading…" : usage?.daily ? "No shared daily limit" : "View";
-  return <section className="account-usage" aria-label="Account usage" aria-busy={pending}
+  const dailyStatus = pending ? text.loading : usage?.daily ? text.noSharedLimit : text.view;
+  return <section className="account-usage" aria-label={text.accountUsage} aria-busy={pending}
     onPointerEnter={(event) => { if (event.pointerType !== "touch" && !pending) show(); }} onPointerLeave={hide}
     onFocus={() => { if (!pending) show(); }} onBlur={hide} onKeyDown={(event) => { if (event.key === "Escape") setPeek(false); }}>
-    {peek && <UsageCard balance={balance} daily={daily} onOpen={() => { setPeek(false); onOpen(); }} />}
+    {peek && <UsageCard balance={balance} daily={daily} text={text} format={format} onOpen={() => { setPeek(false); onOpen(); }} />}
     <a className="account-usage-link" href={PLATFORM_CREDITS_URL} aria-describedby={peek ? "account-usage-card" : undefined}
       onClick={(event) => { event.preventDefault(); onOpen(); }}>
       <div className="account-usage-row">
-        <span className="account-usage-label"><CreditCoins size={15} strokeWidth={1.8} aria-hidden /><span>Credits</span></span>
-        <span className="account-usage-figure">{balance != null ? summaryCredits(balance) : pending ? "…" : "Unavailable"}</span>
+        <span className="account-usage-label"><CreditCoins size={15} strokeWidth={1.8} aria-hidden /><span>{text.credits}</span></span>
+        <span className="account-usage-figure">{balance != null ? format.summary(balance) : pending ? "…" : text.unavailable}</span>
       </div>
-      {shared ? <AllowanceMeter allowance={shared} /> :
+      {shared ? <AllowanceMeter allowance={shared} text={text} format={format} /> :
         <div className="account-usage-row">
-          <span className="account-usage-label"><Gauge size={15} strokeWidth={1.8} aria-hidden /><span>Daily plan usage</span></span>
+          <span className="account-usage-label"><Gauge size={15} strokeWidth={1.8} aria-hidden /><span>{text.dailyPlanUsage}</span></span>
           <span className="account-usage-figure">{dailyStatus}</span>
         </div>}
       {daily.length > (shared ? 1 : 0) && <span className="account-usage-more">
-        {daily.length === 1 ? "View model limit" : `View all ${daily.length} daily limits`}<ArrowUpRight size={12} aria-hidden />
+        {daily.length === 1 ? text.viewModelLimit : fill(text.viewAllLimits, { count: format.counts(daily.length) })}<ArrowUpRight size={12} aria-hidden />
       </span>}
-      <span className="sr-only">Opens the platform Credits page in your browser</span>
+      <span className="sr-only">{text.opensCredits}</span>
     </a>
   </section>;
 }

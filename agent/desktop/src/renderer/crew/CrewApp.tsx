@@ -47,12 +47,12 @@ import { overlays } from "./slots/overlays.js";
 import { windowNotices } from "./slots/notices.js";
 import { mainViews } from "./slots/main-views.js";
 import { settingsSections } from "./slots/settings.js";
-import { settingsWords } from "./settings-words.js";
+import { accountWords, settingsWords } from "./settings-words.js";
 import { crewSettingsPages } from "./settings-pages.js";
 import type { CrewActivity, CrewView } from "./slots/types.js";
 import "./features/index.js";
 import { registerWorkspaceCommands } from "./workspace/index.js";
-import { useT } from "./locales/use-locale.js";
+import { currentLocale, useT } from "./locales/use-locale.js";
 
 registerWorkspaceCommands();
 
@@ -310,11 +310,11 @@ function CrewWindow() {
   const accountProps = { account: state.account, connected: state.connected, signingIn, switchDisabled: checking || state.active.length > 0 || sending.size > 0,
     onLogin: () => void signIn(), onCancel: () => void window.desktop.cancelLogin(),
     onRefresh: () => void refresh(true).catch((failure) => setError(message(failure))),
-    onOpenCredits: () => void window.desktop.openCredits().catch(() => setError(t("crew.app.openCreditsFailed"))) };
+    onOpenCredits: () => void window.desktop.openCredits().catch(() => setError(t("crew.app.openCreditsFailed"))), text: accountWords() };
   const navigation = <>
     <div className="flex items-center gap-2 px-2 py-3"><BrandMark /><span className="text-[13px] font-semibold">exp-code</span><span className="text-[13px] text-muted">Crew</span></div>
     <CrewSidebar />
-    {!signingIn && (state.connected || state.account) && <AccountUsagePanel key={state.account?.label} completedRuns={completedRuns}
+    {!signingIn && (state.connected || state.account) && <AccountUsagePanel key={state.account?.label} completedRuns={completedRuns} text={accountProps.text} locale={currentLocale()}
       onOpen={() => void window.desktop.openCredits().catch(() => setError(t("crew.app.openCreditsFailed")))} />}
     <AccountMenu {...accountProps} />
   </>;
