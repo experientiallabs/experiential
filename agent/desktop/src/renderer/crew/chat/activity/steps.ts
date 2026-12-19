@@ -1,5 +1,8 @@
 import type { RunEvent } from "../../../../shared.js";
 import { t } from "../../locales/use-locale.js";
+import { shortPath, toolPhrase } from "../../tool-phrase.js";
+
+export { shortPath };
 
 /**
  * Pure helpers behind a turn's activity: friendly step names, the live phrase, elapsed time,
@@ -36,66 +39,19 @@ function text(args: Record<string, unknown>, ...keys: string[]): string | null {
   return null;
 }
 
-/** A path short enough for one line: as given when short, else its last two parts. */
-export function shortPath(path: string): string {
-  if (path.length <= 40) return path;
-  const parts = path.split(/[\\/]/).filter(Boolean);
-  return parts.length <= 2 ? path : `…/${parts.slice(-2).join("/")}`;
-}
-
 function clip(value: string, max = 48): string {
   const line = value.replace(/\s+/g, " ").trim();
   return line.length <= max ? line : `${line.slice(0, max - 1)}…`;
 }
 
-function host(url: string): string {
-  try { return new URL(url).host || url; } catch { return url; }
-}
-
-/** "github__create_issue" or "make_slides" as plain words. */
-function words(name: string): string {
-  const last = name.split("__").pop() ?? name;
-  return last.replace(/[_-]+/g, " ").trim() || name;
-}
-
-interface Phrases { now: string; past: string }
-
-function phrases(tool: string, args: Record<string, unknown>): Phrases {
-  const path = text(args, "path", "file_path");
-  const file = path ? shortPath(path) : null;
-  const query = text(args, "query", "pattern");
-  // Locale keys "chatui.step.<name>.now" / ".past"; a "<name>File"/"<name>Query" key carries the target.
-  const pair = (name: string, vars?: Record<string, string>): Phrases => ({ now: t(`chatui.step.${name}.now`, vars), past: t(`chatui.step.${name}.past`, vars) });
-  switch (tool) {
-    case "bash": return pair("bash");
-    case "read": return file ? pair("readFile", { file }) : pair("read");
-    case "write": return file ? pair("writeFile", { file }) : pair("write");
-    case "edit": return file ? pair("editFile", { file }) : pair("edit");
-    case "grep": return query ? pair("grepQuery", { query: clip(query, 32) }) : pair("grep");
-    case "find": return query ? pair("findQuery", { query: clip(query, 32) }) : pair("find");
-    case "ls": return file ? pair("lsFile", { file }) : pair("ls");
-    case "web_search": return query ? pair("webSearchQuery", { query: clip(query, 40) }) : pair("webSearch");
-    case "web_fetch": { const url = text(args, "url"); return url ? pair("webFetchHost", { host: host(url) }) : pair("webFetch"); }
-    case "generate_image": return pair("generateImage");
-    case "edit_image": return pair("editImage");
-    case "generate_video": return pair("generateVideo");
-    case "speak": return pair("speak");
-    case "transcribe": return pair("transcribe");
-    case "host_browser": return pair("browser");
-    case "todo_write": return pair("plan");
-    case "subagent": return pair("subagent");
-    default: return pair("tool", { tool: words(tool) });
-  }
-}
-
 /** The friendly name of a finished (or failed) step. */
-export function stepLabel(tool: string, args: Record<string, unknown>): string {
-  return phrases(tool, args).past;
+export function stepLabel(tool: string, args: Record<string, unknown>, running = false): string {
+  return toolPhrase(t, tool, args, running ? "now" : "past");
 }
 
 /** What the bot is doing right now, for the presence line: "Writing notes.md". */
 export function livePhrase(tool: { name: string; args: Record<string, unknown> } | undefined, writing = false): string {
-  if (tool) return phrases(tool.name, tool.args).now;
+  if (tool) return toolPhrase(t, tool.name, tool.args, "now");
   return writing ? t("chatui.step.writingReply") : t("chatui.step.thinking");
 }
 
@@ -111,17 +67,17 @@ export function turnSteps(events: readonly RunEvent[], running: boolean, hidden:
   for (const event of events) {
     if (event.type === "tool_start") {
       if (OWN_CARD_TOOLS.has(event.name) || hidden.has(event.name)) continue;
-      steps.set(event.id, { id: event.id, tool: event.name, args: event.args, output: "", status: "running", label: stepLabel(event.name, event.args),
+      steps.set(event.id, { id: event.id, tool: event.name, args: event.args, output: "", status: "running", label: stepLabel(event.name, event.args, true),
         detail: stepDetail(event.name, event.args), startedAt: event.ts, durationMs: null });
     }
     if (event.type === "tool_update") { const step = steps.get(event.id); if (step) step.output = event.output; }
     if (event.type === "tool_end") {
       const step = steps.get(event.id);
-      if (step) Object.assign(step, { output: event.output, status: event.isError ? "failed" : "completed", durationMs: event.durationMs });
+      if (step) Object.assign(step, { output: event.output, status: event.isError ? "failed" : "completed", durationMs: event.durationMs, label: stepLabel(step.tool, step.args) });
     }
   }
   const list = [...steps.values()];
-  if (!running) for (const step of list) if (step.status === "running") step.status = "no_result";
+  if (!running) for (const step of list) if (step.status === "running") Object.assign(step, { status: "no_result", label: stepLabel(step.tool, step.args) });
   return list;
 }
 

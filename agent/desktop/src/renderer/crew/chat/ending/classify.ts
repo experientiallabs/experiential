@@ -112,6 +112,17 @@ function classifyError(error: ErrorEvent, all: string, now: number): EndingInfo 
   return info("failed", t("chatui.end.failed"), t("chatui.end.couldNotFinish"), { details });
 }
 
+/** A raw model or gateway error ("402 (invalid_request_error): ...") as the plain headline and sentence a person reads. */
+export function plainError(message: string, now = Date.now()): { title: string; cause: string } {
+  const ending = classifyError({ type: "error", message } as ErrorEvent, message, now);
+  return { title: ending.title, cause: ending.cause };
+}
+
+/** Whether text is a wire error (an HTTP status, an error class or type) rather than words written for a person. */
+export function looksLikeWireError(text: string): boolean {
+  return /^(?:Error: )?\d{3}\b|^\w*Error:|\(\w+_error\)|\b\w+_error\b/.test(text.trim());
+}
+
 /** The model's stop reason on its last call ("stop", "length", "toolUse", "error", ...). */
 function lastStopReason(events: readonly RunEvent[]): string | undefined {
   const turn = events.findLast((event) => event.type === "turn");
@@ -159,6 +170,15 @@ export function turnEnding(turn: Pick<Turn, "events">, now = Date.now()): Ending
   }
 }
 
+/**
+ * Tools that ask the person for something (a key, a sign-in, taking over the screen, an app). Their
+ * "failure" is the person's answer (declined, skipped, not now), a choice its own card shows, never a
+ * step that did not work.
+ */
+const ASKS_THE_PERSON = new Set(["ask_user", "request_credential", "request_secret", "request_hand_off", "request_connector", "suggest_connector",
+  "request_sign_in", "request_login", "browser_request_sign_in", "request_computer"]);
+const PERSON_SAID_NO = /declined|skipped|did not answer|not saved|cancel(?:l?ed)?\b|not now/i;
+
 /** One line per failed tool step: the tool, its target and the first line of its output. */
 function failedToolNames(events: readonly RunEvent[]): string[] {
   const starts = new Map<string, { name: string; args: Record<string, unknown> }>();
@@ -167,6 +187,7 @@ function failedToolNames(events: readonly RunEvent[]): string[] {
     if (event.type === "tool_start") starts.set(event.id, { name: event.name, args: event.args });
     if (event.type === "tool_end" && event.isError) {
       const start = starts.get(event.id);
+      if ((start && ASKS_THE_PERSON.has(start.name)) || PERSON_SAID_NO.test(event.output)) continue;
       const target = start && ["path", "file_path", "command", "url", "query"].map((key) => start.args[key]).find((value) => typeof value === "string");
       const first = event.output.trim().split("\n")[0] ?? "";
       failed.push(`${event.name}${target ? ` ${String(target)}` : ""}: ${first}`.trim());

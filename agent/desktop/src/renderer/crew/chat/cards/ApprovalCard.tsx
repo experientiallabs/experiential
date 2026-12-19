@@ -1,11 +1,11 @@
 import { useState } from "react";
 import { Check, Clock, FilePen, FileText, Globe, Monitor, PanelsTopLeft, Plug, Send, ShieldQuestionMark, SquareTerminal, Users, X, type LucideIcon } from "lucide-react";
 import { ApprovalCard as UiApprovalCard, ModelName } from "../../../ui/index.js";
-import { toolDisplayName, toolRequestAction } from "../../../../connector-writes.js";
 import type { ToolApproval, ToolDecision } from "../../../../shared.js";
 import { requestTarget } from "../../../components/Connectors.js";
 import { t, useT } from "../../locales/use-locale.js";
 import { approvalKind, type ApprovalKind } from "./approval-kind.js";
+import { approvalPhrase, capitalized, toolPhrase } from "../../tool-phrase.js";
 
 const MARKS: Readonly<Record<ApprovalKind, LucideIcon>> = {
   shell: SquareTerminal, "file-write": FilePen, "file-read": FileText, web: Globe, browser: PanelsTopLeft, computer: Monitor,
@@ -18,19 +18,14 @@ export function ApprovalMark({ request }: { request: Pick<ToolApproval, "provide
   return <Mark size={16} aria-hidden="true" />;
 }
 
-/** Locale keys of what a local tool does, as a phrase that finishes "{name} wants to ...". */
-const localVerbs: Readonly<Record<string, string>> = {
-  bash: "chatui.approval.verb.bash", write: "chatui.approval.verb.write", edit: "chatui.approval.verb.edit", read: "chatui.approval.verb.read",
-  subagent: "chatui.approval.verb.subagent", web_fetch: "chatui.approval.verb.webFetch", web_search: "chatui.approval.verb.webSearch",
-  generate_image: "chatui.approval.verb.generateImage", edit_image: "chatui.approval.verb.editImage", generate_video: "chatui.approval.verb.generateVideo",
-  speak: "chatui.approval.verb.speak", transcribe: "chatui.approval.verb.transcribe",
-};
-
-/** What the bot asks to do, in words that finish "{name} wants to ...". */
+/** What the bot asks to do, in words that finish "{name} wants to ...": a connector's action names its app. */
 export function approvalAction(review: Pick<ToolApproval, "provider" | "providerName" | "tool" | "arguments">): string {
-  if (review.provider === "local") { const verb = localVerbs[review.tool]; return verb ? t(verb) : t("chatui.approval.verb.tool", { tool: toolDisplayName(review.tool).toLowerCase() }); }
-  const action = toolRequestAction({ ...review, account: "" });
-  return t("chatui.approval.verb.remote", { action: `${action.charAt(0).toLowerCase()}${action.slice(1)}`, provider: review.providerName ?? review.provider });
+  return approvalPhrase(t, review);
+}
+
+/** The card's title: the action alone, "Send a message". */
+export function approvalTitle(review: Pick<ToolApproval, "provider" | "providerName" | "tool" | "arguments">): string {
+  return capitalized(toolPhrase(t, review.tool, review.arguments, "ask"));
 }
 
 /** How an approval ended. */
@@ -111,7 +106,7 @@ export function ApprovalCard({ review, position, botName, focusComposer, decide 
     catch (error) { console.warn("approval decision failed", error); setProblem(t("chatui.approval.failed")); setDeciding(false); }
   }
   return <div role="region" aria-label={t("chatui.approval.label")}>
-    <UiApprovalCard title={toolRequestAction(review)} summary={t("chatui.approval.wants", { name: botName, action: approvalAction(review) })}
+    <UiApprovalCard title={approvalTitle(review)} summary={t("chatui.approval.wants", { name: botName, action: approvalAction(review) })}
       notes={[...review.sensitive ? [review.sensitive === "outbound" ? t("security.approval.outbound") : t("security.approval.outside")] : [],
         ...review.serverSaysReadOnly && review.sensitive === "outbound" ? [t("security.approval.serverClaim")] : []]}
       onceOnly={!!review.sensitive}
@@ -127,6 +122,3 @@ export function ApprovalCard({ review, position, botName, focusComposer, decide 
       onDecide={(decision) => void choose(decision)} />
   </div>;
 }
-
-/** The message box placeholder while an approval waits (a locale key; the composer translates it). */
-export const APPROVAL_BLOCKED_PLACEHOLDER = "chatui.approval.blocked";

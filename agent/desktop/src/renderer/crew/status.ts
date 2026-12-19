@@ -1,4 +1,5 @@
 import { t } from "./locales/use-locale.js";
+import { toolPhrase } from "./tool-phrase.js";
 import type { CrewBot, CrewChat, CrewRoster, Turn } from "../../shared.js";
 
 /** Every conversation a chat covers: a bot's thread, or all of a bot's conversations, or a channel's. */
@@ -26,21 +27,9 @@ export function openConversation(roster: CrewRoster, chat: CrewChat | null): str
   return channel ? chat.thread ?? channel.conversationId : null;
 }
 
-const pathOf = (args: Record<string, unknown>) => typeof args.path === "string" ? args.path.split("/").at(-1) : undefined;
-
-/** A tool call in plain words: what the bot is doing. */
+/** A tool call in plain words: what the bot is doing (the one phrase registry, present tense). */
 export function describeTool(name: string, args: Record<string, unknown> = {}): string {
-  switch (name) {
-    case "bash": return t("shellui.status.bash");
-    case "read": return pathOf(args) ? t("shellui.status.readFile", { file: pathOf(args)! }) : t("shellui.status.read");
-    case "write": case "edit": return pathOf(args) ? t("shellui.status.editFile", { file: pathOf(args)! }) : t("shellui.status.edit");
-    case "web_search": return t("shellui.status.webSearch");
-    case "web_fetch": return t("shellui.status.webFetch");
-    case "subagent": return t("shellui.status.subagent");
-    case "todo_write": return t("shellui.status.planning");
-    case "ask_user": return t("shellui.status.askUser");
-    default: return t("shellui.status.using", { tool: name.replace(/_/g, " ") });
-  }
+  return toolPhrase(t, name, args, "now");
 }
 
 /** What a running turn is doing now, from its latest events. */

@@ -2,7 +2,7 @@ import type { CrewInboxItem } from "../../../shared.js";
 import { shortTime, useCrewShell } from "../shell.js";
 import { useCrewView } from "../view.js";
 import { SenderAvatar, senderName } from "./parts.js";
-import { reasonWord, waitingItems } from "./model.js";
+import { itemWords, reasonWord, waitingItems } from "./model.js";
 import { useConversationRows } from "./InboxThreads.js";
 import { useInbox } from "./store.js";
 import { t, useT } from "../locales/use-locale.js";
@@ -21,7 +21,7 @@ function NeedsYou({ item, openInbox }: { item: CrewInboxItem; openInbox(): void 
   return <li>
     <button type="button" className="crew-home-row" onClick={openInbox}>
       <SenderAvatar item={item} size={24} />
-      <span className="crew-home-row-title">{item.headline}<span> · {senderName(view, item)}</span></span>
+      <span className="crew-home-row-title">{itemWords(item).headline}<span> · {senderName(view, item)}</span></span>
       <span className="crew-home-row-meta" data-tone="waiting">{reasonWord(item.kind)}</span>
     </button>
   </li>;

@@ -3,7 +3,7 @@ import { end, events, run, say, done, tool } from "./fixtures.js";
 import { handoffUsage, teammatesBadge } from "./handoffs.js";
 import { planView } from "./plan.js";
 import { currentStep, filesChanged, formatElapsed, livePhrase, narration, shortPath, stepLabel, turnElapsed, turnSteps } from "./steps.js";
-import { liveness, presencePhrase, queueLine } from "./PresenceLine.js";
+import { liveness, presencePhrase } from "./PresenceLine.js";
 
 describe("step names", () => {
   it("names each tool in plain words", () => {
@@ -13,7 +13,9 @@ describe("step names", () => {
     expect(stepLabel("write", { file_path: "a.txt" })).toBe("Wrote a.txt");
     expect(stepLabel("web_search", { query: "vite 7" })).toBe("Searched the web for “vite 7”");
     expect(stepLabel("web_fetch", { url: "https://example.com/a" })).toBe("Opened example.com");
-    expect(stepLabel("github__create_issue", {})).toBe("Used create issue");
+    expect(stepLabel("github__create_issue", {})).toBe("Made a change");
+    expect(stepLabel("mystery_tool", {})).toBe("Used a tool");
+    expect(stepLabel("write", { path: "notes.md" }, true)).toBe("Writing notes.md");
     expect(stepLabel("read", {})).toBe("Read a file");
   });
   it("shortens long paths to their last two parts", () => {
@@ -96,11 +98,6 @@ describe("hand-offs", () => {
 });
 
 describe("presence", () => {
-  it("lines up the queue", () => {
-    expect(queueLine(0)).toBeNull();
-    expect(queueLine(1)).toBe("Next: your request");
-    expect(queueLine(3)).toBe("Next: your request, then 2 more");
-  });
   it("speaks of liveness only when output is stale", () => {
     expect(liveness(0, 30_000)).toBeNull();
     expect(liveness(0, 130_000)).toBe("last output 2 min ago");

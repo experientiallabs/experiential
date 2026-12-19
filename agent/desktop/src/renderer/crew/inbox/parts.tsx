@@ -3,7 +3,7 @@ import { BotAvatar, ChannelAvatar, type AvatarSize } from "../Avatar.js";
 import { shortTime } from "../shell.js";
 import type { CrewView } from "../slots/types.js";
 import { useCrewView } from "../view.js";
-import { reasonWord } from "./model.js";
+import { itemWords, reasonWord } from "./model.js";
 import { inboxActions } from "./store.js";
 import { t, useT } from "../locales/use-locale.js";
 
@@ -83,11 +83,11 @@ export function InboxItemRow({ item, open, reply }: { item: CrewInboxItem; open:
   const title = chatTitle(view, item.chat);
   const name = senderName(view, item);
   return <li className="crew-inbox-item" data-item={item.id} data-kind={item.kind} data-waiting={!item.done && item.kind !== "finished" ? "" : undefined} data-unread={!item.read ? "" : undefined}>
-    <button type="button" className="crew-inbox-open" onClick={open} aria-label={t("shellui.inbox.rowLabel", { reason: reasonWord(item.kind), headline: item.headline, name, title })}>
+    <button type="button" className="crew-inbox-open" onClick={open} aria-label={t("shellui.inbox.rowLabel", { reason: reasonWord(item.kind), headline: itemWords(item).headline, name, title })}>
       <SenderAvatar item={item} />
       <span className="crew-inbox-copy">
         <span className="crew-inbox-meta">{!item.read && <i className="crew-inbox-dot" aria-hidden="true" />}<span className="crew-inbox-name">{name}</span><strong>{reasonWord(item.kind)}</strong><span className="crew-inbox-time">{shortTime(item.at)}</span></span>
-        <span className="crew-inbox-headline">{item.headline}</span>
+        <span className="crew-inbox-headline">{itemWords(item).headline}</span>
         {item.chat.thread || item.chat.kind === "channel" ? <span className="crew-inbox-where">{title}</span> : null}
       </span>
     </button>

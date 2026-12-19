@@ -3,7 +3,7 @@ import { ArrowUp, ChevronDown, ChevronLeft, ChevronUp, MoreHorizontal } from "lu
 import type { CrewInboxItem } from "../../../shared.js";
 import { ChatMenu } from "../ChatMenu.js";
 import { useCrewView } from "../view.js";
-import { READ_AFTER_MS, answerText } from "./model.js";
+import { itemWords, READ_AFTER_MS, answerText } from "./model.js";
 import { InboxCaption, decide, message, openInChat, senderName } from "./parts.js";
 import { ApprovalCard } from "../../ui/index.js";
 import { ApprovalMark } from "../chat/cards/index.js";
@@ -79,6 +79,7 @@ export function InboxReading({ item, index, total, back, go, settled }: {
 }) {
   const t = useT();
   const view = useCrewView();
+  const words = itemWords(item);
   const [menu, setMenu] = useState<{ left: number; top: number; right: number; bottom: number } | null>(null);
   const [marked, setMarked] = useState(false);
   useEffect(() => setMarked(false), [item.id]);
@@ -102,8 +103,9 @@ export function InboxReading({ item, index, total, back, go, settled }: {
     ]} />}
     <div className="crew-inbox-readbody">
       <InboxCaption item={item} />
-      <h3 ref={heading} tabIndex={-1} className="crew-inbox-readhead">{item.headline}</h3>
-      {item.text && item.text !== item.headline && item.kind !== "approval" && <p className="crew-inbox-text">{item.text}</p>}
+      <h3 ref={heading} tabIndex={-1} className="crew-inbox-readhead">{words.headline}</h3>
+      {words.text && words.text !== words.headline && item.kind !== "approval" && <p className="crew-inbox-text">{words.text}</p>}
+      {words.details && <details className="crew-inbox-details"><summary>{t("chatui.handoff.details")}</summary><pre className="crew-inbox-args">{words.details}</pre></details>}
       {item.kind === "asked" && !item.done && <QuestionAnswer key={item.id} item={item} settled={settled} />}
       {item.kind === "approval" && <div className="crew-inbox-approval">
         <ApprovalCard title={item.headline} summary={senderName(view, item)} {...item.request ? { mark: <ApprovalMark request={item.request} /> } : {}} details={item.text ? <pre className="crew-inbox-args">{item.text}</pre> : undefined}

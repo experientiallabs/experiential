@@ -52,7 +52,7 @@ export const en = {
   "notifications.none": "Nothing yet.",
 
   "notice.approvalTitle": "{name} needs your approval",
-  "notice.approvalBody": "Wants to use {tool}.",
+  "notice.approvalBody": "Wants to {action}.",
   "notice.questionTitle": "{name} asked you",
   "notice.failedTitle": "{name} stopped with an error",
   "notice.failedBody": "Open the chat to see what went wrong.",

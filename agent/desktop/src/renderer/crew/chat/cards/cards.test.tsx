@@ -30,12 +30,12 @@ const review: ToolApproval = { id: "a", conversationId: "c", conversationTitle: 
 it("draws an approval with the request whole, its position and three choices", () => {
   const html = renderToStaticMarkup(<ApprovalCard review={review} position={{ index: 2, count: 3 }} botName="Nova" focusComposer={() => {}} decide={async () => {}} />);
   expect(html).toContain("aria-label=\"Tool approval\"");
-  expect(html).toContain("<h2>Write file</h2>");
+  expect(html).toContain("<h2>Write a file</h2>");
   expect(html).toContain("Nova wants to write a file.");
   expect(html).toContain("notes/plan.md");
   expect(html).toContain("2 of 3");
   for (const label of ["Decline", "Allow once", "Allow for this chat", "Details"]) expect(html).toContain(label);
-  expect(approvalAction({ provider: "linear", providerName: "Linear", tool: "save_issue", arguments: {} })).toBe("save issue in Linear");
+  expect(approvalAction({ provider: "linear", providerName: "Linear", tool: "save_issue", arguments: {} })).toBe("make a change in Linear");
   expect(approvalStatusLine("expired")).toContain("did not run");
   expect(renderToStaticMarkup(<ResolvedApproval title="Run a shell command" decision="deny" />)).toContain("Declined");
   const swarm = renderToStaticMarkup(<ApprovalCard review={{ ...review, tool: "subagent", arguments: { tasks: [{ agent: "writer", task: "Draft it" }, { task: "Check it" }] } }}
