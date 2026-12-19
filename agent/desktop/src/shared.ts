@@ -157,6 +157,8 @@ export interface Turn {
   index: number;
   events: RunEvent[];
   loadError?: string;
+  /** The failed turn this one answers again (Retry): it shows no second copy of the message. */
+  retryOf?: string;
 }
 export interface DesktopModel {
   id: string;
@@ -222,7 +224,7 @@ export type DesktopEvent =
   | { type: "open-settings" }
   | { type: "tool-review" }
   | { type: "browser-chats"; chats: string[] }
-  | { type: "events"; conversationId: string; runId: string; index: number; events: RunEvent[] }
+  | { type: "events"; conversationId: string; runId: string; index: number; events: RunEvent[]; retryOf?: string }
   | { type: "connection-changed" }
   | ({ type: "state" } & RunSlots)
   /** Crew's roster changed in the host (a reply arrived for a bot, for example). */
@@ -305,6 +307,11 @@ export interface DesktopApi {
   homeFacts(target: { conversationId?: string; project?: string | null }): Promise<HomeFacts>;
   /** Sends a message into the conversation's running turn; false when no turn runs there. */
   steer(conversationId: string, text: string): Promise<boolean>;
+  /**
+   * Runs the latest turn again after it failed, with the same message and no second copy of it, on
+   * `model` or the turn's own. Idempotent: a repeat while it starts or runs starts nothing.
+   */
+  retry(conversationId: string, model?: string): Promise<Conversation>;
   /** The classic app's follow-ups: queue one for after the turn, list, remove, send one now, or let a stopped queue go on. */
   followUps: {
     list(): Promise<FollowUp[]>;
