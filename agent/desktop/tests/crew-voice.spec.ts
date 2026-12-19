@@ -390,18 +390,25 @@ test("Crew media: working files, a widget, a clip with its cost and the first-cl
     await expect(crop).toHaveCount(0);
     await expect(page.getByRole("navigation", { name: "Crew" }).locator(".crew-avatar img").first()).toBeVisible();
 
-    // A call shows in the sidebar while it is on, and the latency probe records its turn.
+    // In the call's own chat the call strip is the one place a call shows; the header's phone is not pressed.
     await feedMicrophone(page, clip);
     gateway.script([{ text: "Hello from the call." }]);
     await page.getByRole("button", { name: "Call Nova" }).click();
+    const callStrip = page.getByRole("region", { name: "Call with Nova" });
     const presence = page.getByRole("region", { name: "On a call" });
-    await expect(presence).toContainText("Nova");
+    await expect(callStrip).toBeVisible();
+    await expect(presence).toHaveCount(0);
+    await expect(page.locator("main header").getByRole("button", { name: "On call", exact: true })).not.toHaveAttribute("aria-pressed", "true");
     await expect.poll(() => bodies(gateway, "/v1/audio/speech").map((body) => body.input), { timeout: 30_000 }).toContain("Hello from the call.");
     expect(await page.evaluate(() => (window as unknown as { __crewVoiceProbe: { between(a: string, b: string): number | null } }).__crewVoiceProbe.between("turn-ended", "sent"))).toBeGreaterThanOrEqual(0);
-    // The sidebar row only goes back to the call; hanging up is the call strip's job.
+    // With a Workspace page over the chat, the sidebar shows it; its row only goes back to the call (hanging up is the call strip's job).
+    await page.getByRole("navigation", { name: "Crew" }).getByRole("button", { name: "Workspace", exact: true }).click();
+    await expect(presence).toContainText("Nova");
     await expect(presence.getByRole("button", { name: "Hang up on Nova" })).toHaveCount(0);
-    await page.getByRole("region", { name: "Call with Nova" }).getByRole("button", { name: "Hang up on Nova" }).click();
+    await presence.getByRole("button", { name: "Back to the call with Nova" }).click();
     await expect(presence).toHaveCount(0);
+    await callStrip.getByRole("button", { name: "Hang up on Nova" }).click();
+    await expect(callStrip).toHaveCount(0);
     expect(errors).toEqual([]);
   } finally {
     await app?.close(); await gateway.close(); await rm(root, { recursive: true, force: true });
