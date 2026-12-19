@@ -391,7 +391,7 @@ export function CrewComposer(props: CrewComposerProps) {
           <button type="button" aria-label={t("chatui.composer.goalOff")} onClick={() => setDraft((current) => ({ ...current, goal: false }))}><X size={12} /></button></span>}
         <button type="button" className="crew-chip" title={chosenModel ? t("chatui.composer.ownModel") : t("chatui.composer.usesModel", { name: props.name })} aria-label={t("chatui.composer.model")} aria-expanded={!!models.anchor}
           onClick={(event) => toggleAbove(models, event.currentTarget)}><span className="truncate">{props.modelName(chosenModel ?? props.botModel)}</span><ChevronDown size={12} aria-hidden="true" /></button>
-        {context.percent !== null && <ContextRing percent={context.percent} expanded={!!gauge.anchor} onClick={(event) => toggleAbove(gauge, event.currentTarget)} />}
+        {context.percent !== null && context.percent > 0 && <ContextRing percent={context.percent} expanded={!!gauge.anchor} onClick={(event) => toggleAbove(gauge, event.currentTarget)} />}
         {chips.map((chip) => <span key={chip.key} className="crew-mode-chip crew-feature-chip" title={chip.title ?? chip.label}>{chip.icon}<span className="truncate">{chip.label}</span>
           <button type="button" aria-label={t("slots.chip.remove", { label: chip.label })} onClick={chip.remove}><X size={12} /></button></span>)}
         <ComposerMenuContext.Provider value={accessoryMenu}>{props.accessories}</ComposerMenuContext.Provider>
