@@ -81,7 +81,8 @@ export function roomTools(plan: CrewRunPlan, ctx: CrewFeatureContext, engine: Ro
       },
     },
     {
-      name: "post_to_room", approval: "never",
+      // Moves words from this chat into another channel with other members: the person allows it once per chat.
+      name: "post_to_room", approval: "first-use",
       description: "Posts one message into another channel you belong to. Members you list in mention_ids (or @mention by name) answer there; nobody else is woken.",
       parameters: {
         type: "object", required: ["room_id", "text"],

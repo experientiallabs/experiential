@@ -99,8 +99,9 @@ export interface CrewTool {
    * `never`: no approval, for tools that only read or change Crew's own data.
    * `outbound`: the user approves every call (allow once or deny), for a tool that can send data off
    * this computer; no level or grant skips it.
+   * A function decides per call from the arguments (a wait on a URL is outbound, on a file is not).
    */
-  approval?: "first-use" | "never" | "outbound";
+  approval?: CrewToolApproval | ((args: Record<string, unknown>) => CrewToolApproval);
   /** The tool's text result, or text with pictures for the model to see. A thrown error becomes the tool's error. */
   run(args: Record<string, unknown>, call: { plan: CrewRunPlan; signal: AbortSignal }): Promise<string | CrewToolResult> | string | CrewToolResult;
 }
@@ -115,6 +116,9 @@ export type CrewHandlers<Api> = {
     : never;
 };
 export type CrewHandler = (ctx: CrewFeatureContext, ...args: unknown[]) => unknown;
+
+/** How a feature tool is approved; see `CrewTool.approval`. */
+export type CrewToolApproval = "first-use" | "never" | "outbound";
 
 /** A Crew feature's host module. List it once in `crew-features/index.ts`. */
 export interface CrewFeature {
