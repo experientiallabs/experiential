@@ -17,7 +17,7 @@ import { DiagnosticsSettings } from "./settings-diagnostics.js";
 import { NotificationSettings } from "./settings-notifications.js";
 import { SecretsSettings } from "./settings-secrets.js";
 import { SpendingSettings } from "./settings-spending.js";
-import { LanguageSettings, PauseSettings, SystemSettings } from "./settings-system.js";
+import { LanguageSettings, NameSettings, PauseSettings, SystemSettings } from "./settings-system.js";
 
 /** An entry whose label is read when drawn, so it follows the window's language. */
 function labeled<E extends { label: string }>(key: string, entry: Omit<E, "label">): E {
@@ -34,7 +34,8 @@ settingsSections.register(labeled<SettingsSectionEntry>("section.secrets", { id:
 // S-073: a bot's request_login card, saving into the login vault.
 messageRenderers.register(toolRenderer({ id: "shell-request-login", tool: "request_login",
   render: ({ tool, running, view }) => <LoginRequestCard tool={tool} running={running} conversationId={view.conversationId} botName={view.bot?.name ?? view.channel?.name ?? ""} /> }));
-settingsSections.register(labeled<SettingsSectionEntry>("section.system", { id: "system", rows: () => (["system.openAtLogin","system.tray","system.closeToTray","system.keepAwake","system.onBattery","system.name"] as const).map((key) => t(key)), order: 13, render: () => <SystemSettings /> }));
+settingsSections.register(labeled<SettingsSectionEntry>("section.system", { id: "system", rows: () => (["system.openAtLogin","system.tray","system.closeToTray","system.keepAwake","system.onBattery"] as const).map((key) => t(key)), order: 13, render: () => <SystemSettings /> }));
+settingsSections.register(labeled<SettingsSectionEntry>("system.name", { id: "name", rows: () => [t("system.name")], order: 13, render: () => <NameSettings /> }));
 settingsSections.register(labeled<SettingsSectionEntry>("system.bots", { id: "pause", rows: () => [t("system.pauseAll")], order: 15, render: () => <PauseSettings /> }));
 settingsSections.register(labeled<SettingsSectionEntry>("section.language", { id: "language", rows: () => (["language.title"] as const).map((key) => t(key)), order: 14, render: () => <LanguageSettings /> }));
 settingsSections.register(labeled<SettingsSectionEntry>("section.diagnostics", { id: "diagnostics", advanced: true, rows: () => (["diagnostics.report","diagnostics.data","diagnostics.log","diagnostics.version"] as const).map((key) => t(key)), order: 90, render: () => <DiagnosticsSettings /> }));

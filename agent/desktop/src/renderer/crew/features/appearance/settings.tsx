@@ -54,7 +54,7 @@ function ShortcutRow({ status, report }: { status: AppearanceStatus; report: (pr
   </SettingsRow>;
 }
 
-/** Crew's Appearance section: themes, chats, typing and keyboard shortcuts. */
+/** Crew's Appearance section: theme and window, chats (typing included) and keyboard shortcuts. */
 export function AppearanceSettings() {
   const t = useT();
   const status = useAppearance();
@@ -85,6 +85,14 @@ export function AppearanceSettings() {
       <SettingsRow title={t("appearance.font.title")}>
         <Select label={t("appearance.font.title")} value={prefs.font} onChange={(font) => change({ font })} options={fonts} />
       </SettingsRow>
+      <SettingsRow title={t("appearance.frame.title")} description={t(mac ? "appearance.frame.hintMac" : "appearance.frame.hint")}>
+        <Segment<WindowFrame> label={t("appearance.frame.title")} value={prefs.windowFrame} onChange={(windowFrame) => change({ windowFrame })} options={[
+          { value: "standard", label: t("appearance.frame.standard") }, { value: "compact", label: t("appearance.frame.compact") },
+        ]} />
+      </SettingsRow>
+      {status.frameNeedsRestart && <SettingsRow title={t("appearance.frame.restartTitle")} description={t("appearance.frame.restartHint")}>
+        <Button variant="primary" onClick={() => void appearance.restart().catch((error) => setProblem(problemOf(error)))}>{t("appearance.frame.restart")}</Button>
+      </SettingsRow>}
     </SettingsSection>
     <SettingsSection title={t("appearance.chat.group")}>
       <SettingsRow title={t("appearance.chat.width")}>
@@ -98,18 +106,6 @@ export function AppearanceSettings() {
         ]} />
       </SettingsRow>
       <SwitchSetting title={t("appearance.chat.botColor")} description={t("appearance.chat.botColorHint")} checked={prefs.botColorBubbles} onChange={(botColorBubbles) => change({ botColorBubbles })} />
-    </SettingsSection>
-    <SettingsSection title={t("appearance.frame.group")}>
-      <SettingsRow title={t("appearance.frame.title")} description={t(mac ? "appearance.frame.hintMac" : "appearance.frame.hint")}>
-        <Segment<WindowFrame> label={t("appearance.frame.title")} value={prefs.windowFrame} onChange={(windowFrame) => change({ windowFrame })} options={[
-          { value: "standard", label: t("appearance.frame.standard") }, { value: "compact", label: t("appearance.frame.compact") },
-        ]} />
-      </SettingsRow>
-      {status.frameNeedsRestart && <SettingsRow title={t("appearance.frame.restartTitle")} description={t("appearance.frame.restartHint")}>
-        <Button variant="primary" onClick={() => void appearance.restart().catch((error) => setProblem(problemOf(error)))}>{t("appearance.frame.restart")}</Button>
-      </SettingsRow>}
-    </SettingsSection>
-    <SettingsSection title={t("appearance.typing.group")}>
       <SwitchSetting title={t("appearance.spellcheck")} checked={prefs.spellcheck} onChange={(spellcheck) => change({ spellcheck })} />
     </SettingsSection>
     <SettingsSection title={t("appearance.shortcut.group")}>
