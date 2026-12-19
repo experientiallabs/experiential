@@ -6,6 +6,7 @@ import { useCrewView } from "../view.js";
 import { READ_AFTER_MS, answerText } from "./model.js";
 import { InboxCaption, decide, message, openInChat, senderName } from "./parts.js";
 import { ApprovalCard } from "../../ui/index.js";
+import { ApprovalMark } from "../chat/cards/index.js";
 import { inboxActions } from "./store.js";
 import { useT } from "../locales/use-locale.js";
 
@@ -105,7 +106,7 @@ export function InboxReading({ item, index, total, back, go, settled }: {
       {item.text && item.text !== item.headline && item.kind !== "approval" && <p className="crew-inbox-text">{item.text}</p>}
       {item.kind === "asked" && !item.done && <QuestionAnswer key={item.id} item={item} settled={settled} />}
       {item.kind === "approval" && <div className="crew-inbox-approval">
-        <ApprovalCard title={item.headline} summary={senderName(view, item)} details={item.text ? <pre className="crew-inbox-args">{item.text}</pre> : undefined}
+        <ApprovalCard title={item.headline} summary={senderName(view, item)} {...item.request ? { mark: <ApprovalMark request={item.request} /> } : {}} details={item.text ? <pre className="crew-inbox-args">{item.text}</pre> : undefined}
           onDecide={(decision) => { decide(view, item, decision); settled(); }} />
       </div>}
       {item.kind !== "asked" && item.kind !== "approval" && <div className="crew-inbox-buttons">
