@@ -59,6 +59,8 @@ function paletteItems(view: CrewView, shell: CrewShell, returnFocus: HTMLElement
   }
   for (const channel of roster.channels) {
     const record = conversation(channel.conversationId);
+    // The channel row above already opens this conversation; list it again only under its own title (P7).
+    if (!record?.title || record.title === channel.name) continue;
     items.push({ id: `conversation:${channel.conversationId}`, group: "Conversations", queryOnly: true, label: record?.title || channel.name,
       detail: channel.name, keywords: [channel.name], recency: record?.updatedAt, avatar: <ChannelAvatar size={24} />,
       run: open({ kind: "channel", id: channel.id }) });
