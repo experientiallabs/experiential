@@ -2,13 +2,13 @@ import { useEffect, useRef, useState, type KeyboardEvent } from "react";
 import { MoreHorizontal } from "lucide-react";
 import { Button, EmptyState, IconButton, Menu, useMenu, useToast, type MenuEntry } from "../../../ui/index.js";
 import type { LocalAppCard } from "../../../../main/crew-features/localapps.js";
-import { initials } from "../../Avatar.js";
+import { initials, type AvatarSize } from "../../Avatar.js";
 import type { CrewView } from "../../slots/types.js";
 import { t } from "../../locales/use-locale.js";
 import { api, messageOf, openLocalApps, reloadApps, removeApp, undoRemoval, usePendingRemoval, useSavedApps } from "./store.js";
 
 /** An app's mark: its first letter on a plate in its bot's color; plain once the bot is gone. */
-export function AppMark({ app, size = 40 }: { app: Pick<LocalAppCard, "name" | "chatColor" | "chatExists" | "chat">; size?: number }) {
+export function AppMark({ app, size = 32 }: { app: Pick<LocalAppCard, "name" | "chatColor" | "chatExists" | "chat">; size?: AvatarSize }) {
   const colored = app.chatExists && app.chat.kind === "bot" && app.chatColor;
   return <span aria-hidden="true" className="crew-avatar localapp-mark" data-color={colored ? app.chatColor : undefined} data-plain={colored ? undefined : ""}
     style={{ width: size, height: size, fontSize: Math.round(size * 0.42) }}>{initials(app.name)}</span>;
@@ -49,7 +49,7 @@ function AppCardView({ app, view, inline, report }: { app: LocalAppCard; view: C
   ];
   return <div className="localapp-card" onContextMenu={(event) => { event.preventDefault(); menu.open({ x: event.clientX, y: event.clientY }); }}>
     <button type="button" className="localapp-thumb" aria-label={t("voice.common.openName", { name: app.name })} onClick={() => openLocalApps({ kind: "app", id: app.id })}>
-      <AppMark app={app} size={32} />
+      <AppMark app={app} />
     </button>
     <span className="min-w-0 flex-1 cursor-pointer" onClick={() => { if (!renaming) openLocalApps({ kind: "app", id: app.id }); }}>
       {renaming ? <RenameField app={app} done={(problem) => { setRenaming(false); if (problem) report(problem); }} />

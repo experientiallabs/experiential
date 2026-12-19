@@ -49,7 +49,7 @@ export function ProblemsPage({ view }: { view: CrewView }) {
     const retryBlocked = problem.status === "retrying" ? t("teams.problems.retryingNow") : problem.retries >= PROBLEM_LIMITS.retries ? t("teams.problems.tried", { count: PROBLEM_LIMITS.retries }) : null;
     const chatRecord = problem.chat.kind === "bot" ? roster.bots.find((entry) => entry.id === problem.chat.id) : roster.channels.find((entry) => entry.id === problem.chat.id);
     return <li key={problem.id} className="board-problem" data-closed={live ? undefined : ""} aria-label={`${whoName(roster, problem)}: ${problemLine(problem.error)}`}>
-      {bot ? <BotAvatar bot={bot} size={28} /> : <ChannelAvatar size={28} />}
+      {bot ? <BotAvatar bot={bot} size={32} /> : <ChannelAvatar size={32} />}
       <div className="board-problem-copy">
         <strong>{problemLine(problem.error)}</strong>
         <span className="board-meta-line">

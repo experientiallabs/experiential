@@ -41,7 +41,7 @@ export function AppView({ id, view }: { id: string; view: CrewView }) {
   return <dialog ref={dialog} className="localapp-view" aria-label={app?.name ?? t("voice.apps.app")} onClose={() => openLocalApps(null)}>
     <header>
       {app && <>
-        <AppMark app={app} size={28} />
+        <AppMark app={app} />
         <span className="min-w-0"><strong className="block truncate text-[14px] font-semibold">{app.name}</strong><span className="block truncate text-xs text-muted">{byLine(app)}</span></span>
         <span className="ms-auto flex items-center gap-1">
           {app.chatExists && <Button size="sm" variant="ghost" onClick={() => { dialog.current?.close(); view.select(app.chat); }}>{t("voice.common.goToChat")}</Button>}

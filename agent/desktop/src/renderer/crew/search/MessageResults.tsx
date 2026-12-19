@@ -1,7 +1,7 @@
 import { useMemo, useRef, type JSX, type KeyboardEvent } from "react";
 import { Wrench } from "lucide-react";
 import type { CrewSearchHit } from "../../../shared.js";
-import { BotAvatar, ChannelAvatar } from "../Avatar.js";
+import { BotAvatar, ChannelAvatar, type AvatarSize } from "../Avatar.js";
 import { shortTime, useCrewShell } from "../shell.js";
 import { useCrewView } from "../view.js";
 import { useT } from "../locales/use-locale.js";
@@ -20,7 +20,7 @@ export function useHitRows(hits: readonly CrewSearchHit[] | undefined) {
     const owner = hitOwner(hit, roster);
     if (!owner) return [];
     const name = owner.kind === "bot" ? owner.bot.name : owner.channel.name;
-    const avatar = (size: number) => owner.kind === "bot" ? <BotAvatar bot={owner.bot} size={size} /> : <ChannelAvatar size={size} />;
+    const avatar = (size: AvatarSize) => owner.kind === "bot" ? <BotAvatar bot={owner.bot} size={size} /> : <ChannelAvatar size={size} />;
     return [{ hit, label: hitLabel(name, hit.title), avatar }];
   }), [hits, roster]);
 }

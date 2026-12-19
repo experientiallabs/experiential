@@ -34,7 +34,7 @@ function CardMeta({ card, roster, now }: { card: BoardCard; roster: CrewRoster; 
     : card.status === "later" && card.laterUntil ? { text: t("teams.board.back", { date: shortDate(card.laterUntil) }), tone: "muted" }
     : card.dueAt && card.status !== "done" ? { text: t("teams.board.due", { date: shortDate(card.dueAt) }), tone: card.dueAt < now ? "problem" : "muted" } : null;
   return <span className="board-card-meta">
-    {owner ? <><BotAvatar bot={owner} size={18} state={card.run ? "working" : undefined} /><span className="truncate">{owner.name}</span></> : <span>{t("teams.board.nobody")}</span>}
+    {owner ? <><BotAvatar bot={owner} size={20} state={card.run ? "working" : undefined} /><span className="truncate">{owner.name}</span></> : <span>{t("teams.board.nobody")}</span>}
     {channel && <span className="truncate">#{channel.name}</span>}
     {note && <span className="ms-auto shrink-0" data-tone={note.tone}>{note.text}</span>}
   </span>;

@@ -22,7 +22,7 @@ function RelayLine({ view, runId }: { view: CrewView; runId: string }) {
   if (!relayed(meta)) return null;
   const from = botOf(view, meta!.fromId);
   return <p className="crew-room-line">
-    {from && <BotAvatar bot={from} size={16} />}
+    {from && <BotAvatar bot={from} size={20} />}
     <span>{relayLine(meta!, (id) => botOf(view, id)?.name ?? t("shell.someone"))}</span>
   </p>;
 }
@@ -53,7 +53,7 @@ function Row({ view, row }: { view: CrewView; row: RoomRow }) {
     const from = openThread(view) ?? channel.conversationId;
     void roomsApi.continueFresh(channel.id, from).then((made) => { reloadChannel(channel.id); view.select({ kind: "channel", id: channel.id, thread: made.conversationId }); }, (error: Error) => view.report(error.message));
   }}>{t("teams.transcript.fresh")}</button> : null;
-  return <p className="crew-room-line" data-kind={row.kind}>{bot && <BotAvatar bot={bot} size={16} />}<span>{row.text}</span>{fresh}<time>{time.format(row.at)}</time></p>;
+  return <p className="crew-room-line" data-kind={row.kind}>{bot && <BotAvatar bot={bot} size={20} />}<span>{row.text}</span>{fresh}<time>{time.format(row.at)}</time></p>;
 }
 
 function Queued({ view, channelId, entry }: { view: CrewView; channelId: string; entry: RoomQueued }) {

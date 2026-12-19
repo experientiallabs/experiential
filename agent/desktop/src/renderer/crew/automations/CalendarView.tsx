@@ -144,8 +144,8 @@ export function CalendarView({ view, snapshot, entries, filter }: { view: CrewVi
         <MiniMonth anchor={anchor} timeZone={timeZone} now={now} pick={setAnchor} />
         <section aria-label={t("automations.calendar.dragBot")} className="flex flex-col gap-0.5">
           <h3 className="mb-1 text-xs font-semibold text-muted">{t("automations.calendar.dragOnto")}</h3>
-          {[...bots.map((bot) => ({ chat: { kind: "bot" as const, id: bot.id }, avatar: <BotAvatar bot={bot} size={22} />, name: bot.name })),
-            ...view.roster.channels.map((channel) => ({ chat: { kind: "channel" as const, id: channel.id }, avatar: <ChannelAvatar size={22} />, name: channel.name }))]
+          {[...bots.map((bot) => ({ chat: { kind: "bot" as const, id: bot.id }, avatar: <BotAvatar bot={bot} size={24} />, name: bot.name })),
+            ...view.roster.channels.map((channel) => ({ chat: { kind: "channel" as const, id: channel.id }, avatar: <ChannelAvatar size={24} />, name: channel.name }))]
             .map(({ chat, avatar, name }) => <div key={chatKey(chat)} draggable role="button" tabIndex={0} aria-label={t("automations.calendar.scheduleName", { name })}
               onDragStart={(event) => { event.dataTransfer.setData(CHAT_TYPE, JSON.stringify(chat)); event.dataTransfer.effectAllowed = "copy"; }}
               onKeyDown={(event) => { if (event.key === "Enter") create(Math.ceil(now / 3_600_000) * 3_600_000, chat); }}

@@ -57,7 +57,7 @@ export function Notices({ view, query, close }: { view: CrewView; query: string;
 
 function NoticeAvatar({ chat, view }: { chat?: CrewChat; view: CrewView }) {
   const bot = chat?.kind === "bot" ? view.roster.bots.find((entry) => entry.id === chat.id) : undefined;
-  if (bot) return <BotAvatar bot={bot} size={28} />;
-  if (chat?.kind === "channel") return <ChannelAvatar size={28} />;
+  if (bot) return <BotAvatar bot={bot} size={32} />;
+  if (chat?.kind === "channel") return <ChannelAvatar size={32} />;
   return <span className="inbox-app-avatar" aria-hidden="true"><Bell size={14} /></span>;
 }

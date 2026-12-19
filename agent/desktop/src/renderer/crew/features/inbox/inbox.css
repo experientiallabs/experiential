@@ -1,7 +1,7 @@
 /* Crew's inbox feature: notifications in the Inbox panel, unread pulses and dividers, the guided tour and Help. */
 
 /* A notice from the app itself (no bot or channel) and the day headings of the notifications. */
-.inbox-app-avatar { display: grid; place-items: center; flex: none; width: 28px; height: 28px; border-radius: 50%; background: var(--color-surface-subtle); color: var(--color-muted); }
+.inbox-app-avatar { display: grid; place-items: center; flex: none; width: 32px; height: 32px; border-radius: 50%; background: var(--color-surface-subtle); color: var(--color-muted); }
 .crew-inbox-day { padding: 8px 0 4px; font-size: 12px; font-weight: 500; color: var(--color-muted); }
 
 /* A sidebar row's unread dot pulses twice when a reply lands, then stays. */
