@@ -80,7 +80,7 @@ test("Crew chat slots: a file of the bot's Library opens beside the chat and is 
     await expect(page.getByText("I wrote notes.md.")).toBeVisible({ timeout: 30_000 });
     await idle(page);
 
-    await openProfileTab(page, "Library");
+    await openProfileTab(page, "Files");
     // The file shows under "Changed in this chat" and in the folder list; both open the same pane.
     const opener = page.locator(".files-lib-row").filter({ hasText: "notes.md" }).first();
     await opener.click();

@@ -57,18 +57,16 @@ test("Crew channel header: pinned message, find, export, long messages and usage
     const bubble = page.locator(".crew-msg-user .crew-bubble").first();
     await expect(bubble).toHaveAttribute("data-clipped", "");
     await expect(page.getByRole("button", { name: "Show full message" })).toBeVisible();
-    const find = page.getByRole("button", { name: "Find in conversation" });
-    await expect(find).toHaveAttribute("aria-pressed", "false");
-    await find.click();
+    // Find is Cmd/Ctrl+F (and the chat menu): the header keeps only faces, Threads and the panel toggle.
+    await expect(page.getByRole("button", { name: "Find in conversation" })).toHaveCount(0);
+    await page.keyboard.press("ControlOrMeta+F");
     const bar = page.getByRole("search", { name: "Find in this conversation" });
     await expect(bar).toBeVisible();
-    await expect(find).toHaveAttribute("aria-pressed", "true");
     await bar.getByRole("textbox").fill("zephyr");
     await expect(page.locator(".crew-chat-column[data-finding]")).toHaveCount(1);
     expect(await bubble.evaluate((element) => element.scrollHeight <= element.clientHeight + 1)).toBe(true);
-    await find.click();
+    await bar.getByRole("textbox").press("Escape");
     await expect(bar).toHaveCount(0);
-    await expect(find).toHaveAttribute("aria-pressed", "false");
 
     // Pin the reply: the header's pinned menu shows it, jumps to it and unpins it.
     const reply = page.locator(".crew-msg[data-message$=':bot']").first();
@@ -86,7 +84,6 @@ test("Crew channel header: pinned message, find, export, long messages and usage
 
     // A thread from the feed: the header now acts on it. Find, pin and export reach the thread panel.
     await page.getByRole("button", { name: "Threads", exact: true }).click();
-    await expect(find).toBeDisabled();
     gateway.script([{ text: "Thread reply about pricing.", cost: 0.03 }]);
     const start = page.getByRole("textbox", { name: "Start a thread" });
     await start.fill("Price the launch");
@@ -94,10 +91,11 @@ test("Crew channel header: pinned message, find, export, long messages and usage
     const panel = page.getByRole("region", { name: /^Thread: / });
     await expect(panel.getByText("Thread reply about pricing.")).toBeVisible({ timeout: 30_000 });
     await idle(page);
-    await expect(find).toBeEnabled();
-    await find.click();
-    await expect(panel.getByRole("search", { name: "Find in this conversation" })).toBeVisible();
-    await find.click();
+    await page.keyboard.press("ControlOrMeta+F");
+    const threadFind = panel.getByRole("search", { name: "Find in this conversation" });
+    await expect(threadFind).toBeVisible();
+    await threadFind.getByRole("textbox").press("Escape");
+    await expect(threadFind).toHaveCount(0);
     const threadReply = panel.locator(".crew-msg[data-message$=':bot']").first();
     await threadReply.hover();
     await threadReply.getByRole("button", { name: "More actions" }).click();

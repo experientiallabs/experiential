@@ -441,8 +441,6 @@ export const pack: TeamsPack = {
   "teams.room.holdNamed": "Suspendre {name}",
   "teams.room.resume": "Reprendre",
   "teams.room.hold": "Suspendre",
-  "teams.room.folder": "Dossier de travail",
-  "teams.room.ownFolder": "Son propre dossier",
   "teams.thread.titleLabel": "Titre du fil",
   "teams.thread.thread": "Fil",
   "teams.thread.label": "Fil : {name}",

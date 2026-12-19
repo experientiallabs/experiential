@@ -7,7 +7,7 @@ import type { CrewView } from "../slots/types.js";
 import { closeWorkspace } from "./store.js";
 
 /** The chat area's box, so the page covers it and leaves the sidebar in place. */
-function useChatArea(): CSSProperties | null {
+export function useChatArea(): CSSProperties | null {
   const [box, setBox] = useState<CSSProperties | null>(null);
   useLayoutEffect(() => {
     const main = document.querySelector(".app-layout > main");

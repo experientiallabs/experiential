@@ -19,7 +19,7 @@ export function BotUsageTab({ bot }: { bot: CrewBot }) {
   const entry = status?.bots[bot.id];
   if (!status || !entry) return null;
   const rules: Array<{ value: NotifyRule; label: string }> = [{ value: "all", label: t("notify.all") }, { value: "needs-you", label: t("notify.needsYou") }, { value: "off", label: t("notify.off") }];
-  return <div className="workspace-pane crew-shell-tab">
+  return <div className="crew-shell-tab">
     <dl className="crew-shell-stats" title={t("spend.inCredits")}>
       <div><dt>{t("spend.today")}</dt><dd>{formatCredits(entry.spend.today)}</dd></div>
       <div><dt>{t("spend.month")}</dt><dd>{formatCredits(entry.spend.month)}</dd></div>
@@ -52,7 +52,7 @@ export function ChannelAlertsTab({ channel }: { channel: CrewChannel }) {
   if (!status) return null;
   const rules: Array<{ value: NotifyRule; label: string }> = [{ value: "all", label: t("notify.all") }, { value: "needs-you", label: t("notify.needsYou") }, { value: "off", label: t("notify.off") }];
   const cap = status.channels[channel.id]?.cap ?? null;
-  return <div className="workspace-pane crew-shell-tab">
+  return <div className="crew-shell-tab">
     <section aria-label={t("spend.capOf", { name: channel.name })}>
       <h3>{t("tab.cap")}</h3>
       <p className="crew-shell-hint">{t("channelCap.hint")}</p>

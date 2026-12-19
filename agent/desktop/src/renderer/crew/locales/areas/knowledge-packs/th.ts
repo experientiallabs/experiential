@@ -482,7 +482,6 @@ export const knowledgeTh: KnowledgePack = {
   "knowledge.files.sharedWithEvery": "แชร์กับบอททุกตัว",
   "knowledge.files.recent": "การเปลี่ยนแปลงล่าสุด",
   "knowledge.files.recentHint": "ใครเปลี่ยนไฟล์ไหน",
-  "knowledge.files.libraryTab": "คลัง",
   "knowledge.files.viewerFailed": "โหลดตัวแสดงไม่สำเร็จ ปิดแล้วลองอีกครั้ง",
   "knowledge.files.firstLines": "แสดง {shown} บรรทัดแรกจาก {total} บรรทัด",
   "knowledge.files.commentLine": "แสดงความคิดเห็นที่บรรทัด {line}",

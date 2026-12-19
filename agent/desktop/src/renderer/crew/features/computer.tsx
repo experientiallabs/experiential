@@ -29,7 +29,9 @@ import type { CrewView } from "../slots/types.js";
 import type { CrewChat } from "../../../shared.js";
 
 // Local computer use: this Mac's screen and a private sandbox per bot.
-profileTabs.register({ id: "screen", get label() { return translate("voice.features.screen"); }, appliesTo: ["bot"], order: 40, render: ({ bot, view }) => bot ? <ScreenBoundary key={bot.id}><ScreenTab bot={bot} report={view.report} /></ScreenBoundary> : null });
+profileTabs.register({ id: "screen", get label() { return translate("voice.features.screen"); }, appliesTo: ["bot"], order: 40, place: "settings",
+  // A live panel tab while the bot uses a computer; its settings section otherwise.
+  usePanel: ({ bot }) => placeOf(bot) !== "off", render: ({ bot, view }) => bot ? <ScreenBoundary key={bot.id}><ScreenTab bot={bot} report={view.report} /></ScreenBoundary> : null });
 for (const tool of COMPUTER_TOOLS) {
   messageRenderers.register(toolRenderer({ id: `computer-${tool.replaceAll("_", "-")}`, tool,
     render: ({ toolId, turn, running, view }) => <FrameStrip toolId={toolId} turn={turn} running={running} conversationId={view.conversationId} botId={view.channel ? undefined : view.bot?.id} /> }));

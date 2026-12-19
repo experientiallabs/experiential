@@ -482,7 +482,6 @@ export const knowledgeVi: KnowledgePack = {
   "knowledge.files.sharedWithEvery": "Chia sẻ với mọi bot",
   "knowledge.files.recent": "Thay đổi gần đây",
   "knowledge.files.recentHint": "Ai đã đổi tệp nào",
-  "knowledge.files.libraryTab": "Thư viện",
   "knowledge.files.viewerFailed": "Trình xem không tải được. Hãy đóng và thử lại.",
   "knowledge.files.firstLines": "Đang hiện {shown} dòng đầu trên tổng {total} dòng.",
   "knowledge.files.commentLine": "Bình luận ở dòng {line}",

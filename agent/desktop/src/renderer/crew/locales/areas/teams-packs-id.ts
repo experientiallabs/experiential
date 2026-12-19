@@ -441,8 +441,6 @@ export const pack: TeamsPack = {
   "teams.room.holdNamed": "Tahan {name}",
   "teams.room.resume": "Lanjutkan",
   "teams.room.hold": "Tahan",
-  "teams.room.folder": "Folder kerja",
-  "teams.room.ownFolder": "Foldernya sendiri",
   "teams.thread.titleLabel": "Judul utas",
   "teams.thread.thread": "Utas",
   "teams.thread.label": "Utas: {name}",

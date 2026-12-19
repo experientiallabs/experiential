@@ -1,4 +1,3 @@
-import { useEffect, useRef, useState } from "react";
 import type { CrewChannel } from "../../../../shared.js";
 import { MAX_TURNS_PER_MEMBER } from "../../../../crew-rooms.js";
 import { BotAvatar } from "../../Avatar.js";
@@ -12,35 +11,7 @@ import { useT } from "../../locales/use-locale.js";
 const limits = [10, 20, 30, 60, 120];
 const problem = (error: unknown) => (error as Error).message.replace(/^Error invoking remote method '[^']+': (Error: )?/, "");
 
-function Instructions({ channel, view }: { channel: CrewChannel; view: CrewView }) {
-  const t = useT();
-  const [draft, setDraft] = useState(channel.instructions);
-  const [editing, setEditing] = useState(false);
-  const field = useRef<HTMLTextAreaElement>(null);
-  useEffect(() => { if (!editing) setDraft(channel.instructions); }, [channel.instructions, editing]);
-  useEffect(() => { if (editing) field.current?.focus(); }, [editing]);
-  async function save() {
-    setEditing(false);
-    if (draft.trim() === channel.instructions) return;
-    try {
-      await window.desktop.crew.saveChannel(channel.id, { name: channel.name, leadId: channel.leadId, memberIds: channel.memberIds, instructions: draft, folder: channel.folder, responder: channel.responder });
-      await view.refresh();
-    } catch (error) { view.report(problem(error)); setDraft(channel.instructions); }
-  }
-  return <section aria-label={t("crew.profile.instructions")}>
-    <div className="flex items-center"><h3>{t("crew.profile.instructions")}</h3>{!editing && <button className="skill-manage ms-auto" onClick={() => setEditing(true)}>{t("common.edit")}</button>}</div>
-    {editing
-      ? <div className="crew-field"><textarea ref={field} rows={6} value={draft} aria-label={t("teams.room.instructionsLabel")} placeholder={t("teams.room.instructionsPlaceholder")}
-        onChange={(event) => setDraft(event.target.value)} onBlur={() => void save()}
-        onKeyDown={(event) => {
-          if (event.key === "Enter" && (event.metaKey || event.ctrlKey)) { event.preventDefault(); void save(); }
-          if (event.key === "Escape") { event.preventDefault(); event.stopPropagation(); setDraft(channel.instructions); setEditing(false); }
-        }} /><span className="crew-field-hint">{t("teams.room.instructionsHint")}</span></div>
-      : <button className="crew-room-instructions" onClick={() => setEditing(true)}>{channel.instructions || <span className="text-muted">{t("teams.room.instructionsEmpty")}</span>}</button>}
-  </section>;
-}
-
-/** The Room tab of a channel's profile: who answers, turns, time limit, members, instructions, folder. */
+/** A channel's Room settings: its lead, who answers, turns, the time limit and which members are held. */
 export function RoomTab({ channel, view }: { channel: CrewChannel; view: CrewView }) {
   const t = useT();
   const room = useRoomState(channel.id, openThread(view));
@@ -55,6 +26,11 @@ export function RoomTab({ channel, view }: { channel: CrewChannel; view: CrewVie
   const limitOptions = [...new Set([...limits, timeout])].sort((a, b) => a - b)
     .map((minutes) => ({ value: String(minutes), label: minutes < 60 ? t("teams.turns.minutes", { count: minutes }) : t("teams.room.hours", { count: minutes / 60 }) }));
   return <>
+    {members.length > 1 && <section aria-label={t("crew.profile.lead")}>
+      <h3>{t("crew.profile.lead")}</h3>
+      <Select label={t("crew.profile.lead")} value={channel.leadId} options={members.map((bot) => ({ value: bot.id, label: bot.name }))}
+        onChange={(leadId) => void saveResponder(view, channel, channel.responder, leadId)} />
+    </section>}
     <section aria-label={t("teams.rooms.whoResponds")}>
       <h3>{t("teams.rooms.whoResponds")}</h3>
       <RadioGroup label={t("teams.rooms.whoResponds")} className="crew-room-radios" value={channel.responder}
@@ -79,11 +55,6 @@ export function RoomTab({ channel, view }: { channel: CrewChannel; view: CrewVie
           <span className="block truncate text-xs text-muted">{held.has(bot.id) ? t("teams.room.held") : bot.role || <ModelName id={bot.model} />}</span></span>
         <Button size="sm" variant="ghost" disabled={!room} aria-label={held.has(bot.id) ? t("pause.resume", { name: bot.name }) : t("teams.room.holdNamed", { name: bot.name })} onClick={() => hold(bot.id, !held.has(bot.id))}>{held.has(bot.id) ? t("teams.room.resume") : t("teams.room.hold")}</Button>
       </div>)}
-    </section>
-    <Instructions channel={channel} view={view} />
-    <section aria-label={t("teams.room.folder")}>
-      <h3>{t("teams.room.folder")}</h3>
-      <p className="truncate text-xs" title={channel.folder.kind === "project" ? channel.folder.path : undefined}>{channel.folder.kind === "project" ? channel.folder.path.replace(/^\/Users\/[^/]+/, "~") : t("teams.room.ownFolder")}</p>
     </section>
   </>;
 }

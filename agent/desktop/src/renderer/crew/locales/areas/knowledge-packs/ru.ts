@@ -514,7 +514,6 @@ export const knowledgeRu: KnowledgePack = {
   "knowledge.files.sharedWithEvery": "Общая для всех ботов",
   "knowledge.files.recent": "Последние изменения",
   "knowledge.files.recentHint": "Кто какой файл изменил",
-  "knowledge.files.libraryTab": "Библиотека",
   "knowledge.files.viewerFailed": "Просмотр не загрузился. Закройте его и попробуйте снова.",
   "knowledge.files.firstLines": "Показаны первые {shown} из {total} строк.",
   "knowledge.files.commentLine": "Комментировать строку {line}",

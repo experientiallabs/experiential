@@ -149,7 +149,7 @@ test("Crew files: a bot's files across conversations, previews, team uploads a b
     expect(JSON.stringify(second!.messages)).toContain("Laptop,1200");
 
     // The profile's Library tab lists the bot's files and turns on team edits.
-    await openProfileTab(page, "Library");
+    await openProfileTab(page, "Files");
     await expect(page.getByRole("region", { name: "In Launch team" })).toContainText("plan.md");
     await page.getByRole("switch", { name: /Can edit team files/ }).click();
     await expect(page.getByRole("switch", { name: /Can edit team files/ })).toBeChecked();

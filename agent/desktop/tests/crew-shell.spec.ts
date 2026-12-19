@@ -7,7 +7,7 @@ import { join, resolve } from "node:path";
 import { startFakeGateway, type FakeGateway } from "../../src/testing/fake-gateway.js";
 import { encryptTestCredentials, holdTestCredentials, installTestEncryption } from "./credentials.js";
 import { composerAction } from "./crew-chat-helpers.js";
-import { openProfileTab } from "./crew-profile-tabs.js";
+import { openBotSettings } from "./crew-profile-tabs.js";
 
 const MODELS = ["experiential-large", "experiential-small"].map((id) => ({ id, object: "model", created: 0, owned_by: "exp" }));
 type Banner = { title: string; body: string; closed: boolean };
@@ -83,7 +83,7 @@ test("Crew shell: notifications, the dock badge, a spend cap that pauses a bot, 
     await input.fill("And one more"); await input.press("Enter");
     await expect(held).toContainText("1 message waits");
     expect(gateway.completions().length).toBe(before);
-    await openProfileTab(page, "Usage");
+    await openBotSettings(page, "Usage");
     await expect(page.getByRole("meter", { name: "Spend cap for Ada" })).toHaveAttribute("aria-valuenow", "100");
     await page.screenshot({ path: testInfo.outputPath("crew-cap-light.png") });
     // Raising the cap sends the waiting message.
@@ -235,7 +235,7 @@ test("Crew shell: settings search and Advanced mode, a bot's approval level and 
     // One approval control per bot: the Usage tab has none of its own.
     const sidebar = page.getByRole("navigation", { name: "Crew" });
     await sidebar.getByRole("button", { name: "Ada", exact: true }).click();
-    await openProfileTab(page, "Usage");
+    await openBotSettings(page, "Usage");
     await expect(page.getByRole("combobox", { name: "Approvals for Ada" })).toHaveCount(0);
     // Full access from the chip under the message box, confirmed once: the bot writes a file without the approval strip.
     await composerAction(page, /^Before Ada acts/);
@@ -249,7 +249,7 @@ test("Crew shell: settings search and Advanced mode, a bot's approval level and 
     await expect(page.getByText("Wrote it.")).toBeVisible({ timeout: 30_000 });
     await expect(page.getByRole("region", { name: "Tool approval" })).toHaveCount(0);
     // The bot settings panel edits the same value: Ask is back, and an allowed command (even one that chains) runs without asking.
-    await page.getByRole("button", { name: "Settings", exact: true }).click();
+    await openBotSettings(page);
     const settings = page.getByLabel("Ada settings");
     await settings.getByRole("button", { name: /^Permissions/ }).first().click();
     const approval = settings.getByRole("group", { name: "Before Ada acts" });

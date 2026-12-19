@@ -482,7 +482,6 @@ export const knowledgePtBr: KnowledgePack = {
   "knowledge.files.sharedWithEvery": "Compartilhada com todos os bots",
   "knowledge.files.recent": "Alterações recentes",
   "knowledge.files.recentHint": "Quem alterou qual arquivo",
-  "knowledge.files.libraryTab": "Biblioteca",
   "knowledge.files.viewerFailed": "O visualizador não carregou. Feche e tente de novo.",
   "knowledge.files.firstLines": "Mostrando as primeiras {shown} de {total} linhas.",
   "knowledge.files.commentLine": "Comentar na linha {line}",

@@ -441,8 +441,6 @@ export const pack: TeamsPack = {
   "teams.room.holdNamed": "พัก {name} ไว้",
   "teams.room.resume": "ทำต่อ",
   "teams.room.hold": "พักไว้",
-  "teams.room.folder": "โฟลเดอร์ทำงาน",
-  "teams.room.ownFolder": "โฟลเดอร์ของตัวเอง",
   "teams.thread.titleLabel": "ชื่อเธรด",
   "teams.thread.thread": "เธรด",
   "teams.thread.label": "เธรด: {name}",

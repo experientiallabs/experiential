@@ -514,7 +514,6 @@ export const knowledgeUk: KnowledgePack = {
   "knowledge.files.sharedWithEvery": "Спільна для всіх ботів",
   "knowledge.files.recent": "Останні зміни",
   "knowledge.files.recentHint": "Хто який файл змінив",
-  "knowledge.files.libraryTab": "Бібліотека",
   "knowledge.files.viewerFailed": "Перегляд не завантажився. Закрийте його й спробуйте ще раз.",
   "knowledge.files.firstLines": "Показано перші {shown} з {total} рядків.",
   "knowledge.files.commentLine": "Коментувати рядок {line}",

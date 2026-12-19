@@ -514,7 +514,6 @@ export const knowledgePl: KnowledgePack = {
   "knowledge.files.sharedWithEvery": "Wspólny dla wszystkich botów",
   "knowledge.files.recent": "Ostatnie zmiany",
   "knowledge.files.recentHint": "Kto zmienił który plik",
-  "knowledge.files.libraryTab": "Biblioteka",
   "knowledge.files.viewerFailed": "Przeglądarka pliku się nie wczytała. Zamknij ją i spróbuj ponownie.",
   "knowledge.files.firstLines": "Pokazano pierwsze {shown} z {total} wierszy.",
   "knowledge.files.commentLine": "Skomentuj wiersz {line}",

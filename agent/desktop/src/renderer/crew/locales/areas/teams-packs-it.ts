@@ -441,8 +441,6 @@ export const pack: TeamsPack = {
   "teams.room.holdNamed": "Trattieni {name}",
   "teams.room.resume": "Riprendi",
   "teams.room.hold": "Trattieni",
-  "teams.room.folder": "Cartella di lavoro",
-  "teams.room.ownFolder": "La sua cartella",
   "teams.thread.titleLabel": "Titolo del thread",
   "teams.thread.thread": "Thread",
   "teams.thread.label": "Thread: {name}",

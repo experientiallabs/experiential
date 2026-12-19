@@ -5,7 +5,7 @@ import { join, resolve } from "node:path";
 import { startFakeGateway, type FakeGateway } from "../../src/testing/fake-gateway.js";
 import { encryptTestCredentials, holdTestCredentials, installTestEncryption } from "./credentials.js";
 import { runPaletteCommand } from "./crew-helpers.js";
-import { openProfileTab } from "./crew-profile-tabs.js";
+import { openBotSettings, openProfileTab } from "./crew-profile-tabs.js";
 
 const MODELS = ["experiential-large", "experiential-small"].map((id) => ({ id, object: "model", created: 0, owned_by: "exp", supports_image_input: true }));
 
@@ -50,7 +50,8 @@ test("Computer across the app: starters, Bot's screen, routines, the Team map an
     await expect(starters.getByRole("button", { name: /^Research something/ })).toBeVisible();
     await expect(starters.getByRole("button", { name: /^Work on my computer/ })).toHaveCount(0);
     await expect(page.getByRole("button", { name: "Bot's screen" })).toHaveCount(0);
-    await openProfileTab(page, "Screen");
+    // Without a computer, Screen is a section of Nova's settings; with one, it is also a panel tab.
+    await openBotSettings(page, "Screen");
     await page.getByRole("button", { name: /^Where Nova works:/ }).click();
     await page.getByRole("menuitemcheckbox", { name: /^Private sandbox/ }).click();
     await expect(starters.getByRole("button", { name: /^Work on my computer/ })).toBeVisible();
@@ -67,21 +68,26 @@ test("Computer across the app: starters, Bot's screen, routines, the Team map an
     await expect(input).toHaveValue("Every weekday morning, ");
     await input.fill("");
 
+    await openProfileTab(page, "Screen");
     // Routines in the Screen tab: where they run, and the way to schedules.
     const routines = page.getByRole("region", { name: "Routines" });
     await expect(routines).toContainText("Nova has no scheduled tasks yet.");
     await expect(routines).toContainText("Runs on Nova's private desktop. A run never moves to another computer.");
     await expect(routines.getByRole("button", { name: "Create schedule" })).toBeVisible();
     await routines.getByRole("button", { name: "Open schedules" }).click();
-    await expect(page.getByRole("tab", { name: "Automations", selected: true })).toBeVisible();
+    // Automations is a work view: its page opens filtered to Nova.
+    const automations = page.getByRole("region", { name: "Automations" });
+    await expect(automations).toBeVisible();
+    await page.keyboard.press("Escape");
+    await expect(automations).toHaveCount(0);
 
     // The header's Bot's screen opens the Screen tab.
-    await openProfileTab(page, "About");
+    await openProfileTab(page, "Activity");
     await page.getByRole("button", { name: "Bot's screen" }).click();
     await expect(page.getByRole("tab", { name: "Screen", selected: true })).toBeVisible();
 
     // Files written in this chat show in Nova's Library under "Changed in this chat".
-    await openProfileTab(page, "Library");
+    await openProfileTab(page, "Files");
     const changed = page.getByRole("region", { name: "Changed in this chat" });
     await expect(changed).toContainText("Files Nova makes or changes in this chat will show up here.");
     gateway.script([{ calls: [{ name: "write", arguments: { path: "plan.md", content: "# Plan" } }] }, { text: "Wrote the plan." }]);
@@ -118,7 +124,7 @@ test("Computer across the app: a hand-off with a note, Watch while the bot works
     app = launched.app;
     const page = launched.page;
     const errors: string[] = []; page.on("pageerror", (error) => errors.push(error.message));
-    await openProfileTab(page, "Screen");
+    await openBotSettings(page, "Screen");
     await page.getByRole("button", { name: /^Where Nova works:/ }).click();
     await page.getByRole("menuitemcheckbox", { name: /^This Mac/ }).click();
     await page.getByRole("button", { name: "Turn on" }).click();

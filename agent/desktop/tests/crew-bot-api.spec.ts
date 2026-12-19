@@ -4,7 +4,7 @@ import { homedir, tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { startFakeGateway, type FakeGateway } from "../../src/testing/fake-gateway.js";
 import { encryptTestCredentials, holdTestCredentials, installTestEncryption } from "./credentials.js";
-import { openProfileTab } from "./crew-profile-tabs.js";
+import { openBotSettings } from "./crew-profile-tabs.js";
 
 const MODELS = ["experiential-large", "experiential-small"].map((id) => ({ id, object: "model", created: 0, owned_by: "exp" }));
 const SHOTS = join(homedir(), ".explabs-ops/desktop-ui/parity/built/p8");
@@ -61,7 +61,7 @@ test("Crew Bot API: a key shown once, fenced replies over 127.0.0.1, refusals, r
     const nova = (await page.evaluate(() => window.desktop.crew.roster())).bots.find((bot) => bot.name === "Nova")!;
 
     // Off by default; turning it on shows the key once inside a ready curl command.
-    await openProfileTab(page, "API");
+    await openBotSettings(page, "API");
     const tab = page.getByRole("region", { name: "Bot API" });
     const toggle = tab.getByRole("switch", { name: "Let apps talk to this bot" });
     await expect(toggle).not.toBeChecked();

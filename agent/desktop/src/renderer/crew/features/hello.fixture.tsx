@@ -27,7 +27,7 @@ function Greetings() {
  */
 export function registerHello(): () => void {
   sidebarSections.register({ id: "hello", order: 50, render: () => <Greetings key="hello" /> });
-  profileTabs.register({ id: "hello", label: "Hello", appliesTo: ["bot"], render: ({ bot }) =>
+  profileTabs.register({ id: "hello", label: "Hello", appliesTo: ["bot"], place: "panel", render: ({ bot }) =>
     <p className="text-xs text-muted">{bot?.name} waved {extensionOf<HelloExtension>(bot, "hello")?.waves ?? 0} times.</p> });
   messageRenderers.register(toolRenderer({ id: "hello-wave", tool: "hello_wave", render: ({ tool }) =>
     <section className="crew-handoff" aria-label="Wave"><Hand size={14} /> {tool.done ? tool.output : "Waving..."}</section> }));

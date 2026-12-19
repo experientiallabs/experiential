@@ -482,7 +482,6 @@ export const knowledgeKo: KnowledgePack = {
   "knowledge.files.sharedWithEvery": "모든 봇과 공유",
   "knowledge.files.recent": "최근 변경 사항",
   "knowledge.files.recentHint": "누가 어떤 파일을 바꿨는지",
-  "knowledge.files.libraryTab": "라이브러리",
   "knowledge.files.viewerFailed": "뷰어를 불러오지 못했습니다. 닫고 다시 시도하세요.",
   "knowledge.files.firstLines": "{total}줄 중 처음 {shown}줄을 표시합니다.",
   "knowledge.files.commentLine": "{line}번째 줄에 댓글 달기",

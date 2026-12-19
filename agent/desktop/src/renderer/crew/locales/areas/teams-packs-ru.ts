@@ -497,8 +497,6 @@ export const pack: TeamsPack = {
   "teams.room.holdNamed": "Удержать {name}",
   "teams.room.resume": "Возобновить",
   "teams.room.hold": "Удержать",
-  "teams.room.folder": "Рабочая папка",
-  "teams.room.ownFolder": "Своя папка",
   "teams.thread.titleLabel": "Название ветки",
   "teams.thread.thread": "Ветка",
   "teams.thread.label": "Ветка: {name}",

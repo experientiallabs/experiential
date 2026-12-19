@@ -439,8 +439,6 @@ export const teamsEn = {
   "teams.room.holdNamed": "Hold {name}",
   "teams.room.resume": "Resume",
   "teams.room.hold": "Hold",
-  "teams.room.folder": "Working folder",
-  "teams.room.ownFolder": "Its own folder",
   "teams.thread.titleLabel": "Thread title",
   "teams.thread.thread": "Thread",
   "teams.thread.label": "Thread: {name}",

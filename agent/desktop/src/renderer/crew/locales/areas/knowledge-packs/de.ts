@@ -482,7 +482,6 @@ export const knowledgeDe: KnowledgePack = {
   "knowledge.files.sharedWithEvery": "Mit jedem Bot geteilt",
   "knowledge.files.recent": "Letzte Änderungen",
   "knowledge.files.recentHint": "Wer welche Datei geändert hat",
-  "knowledge.files.libraryTab": "Bibliothek",
   "knowledge.files.viewerFailed": "Die Ansicht wurde nicht geladen. Schließ sie und versuch es erneut.",
   "knowledge.files.firstLines": "Die ersten {shown} von {total} Zeilen werden gezeigt.",
   "knowledge.files.commentLine": "Zeile {line} kommentieren",

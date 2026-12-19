@@ -7,7 +7,7 @@ import { startFakeGateway, type FakeGateway, type FakeTurn, type PostAnswer, typ
 type FakeTurnList = FakeTurn[];
 import { encryptTestCredentials, holdTestCredentials, installTestEncryption } from "./credentials.js";
 import { composerAction } from "./crew-chat-helpers.js";
-import { openProfileTab } from "./crew-profile-tabs.js";
+import { openBotSettings } from "./crew-profile-tabs.js";
 
 const CHAT = ["experiential-large", "experiential-small"];
 /** What `GET /v1/models` lists: chat models plus the gateway's Deepgram audio models. */
@@ -117,7 +117,7 @@ test("Crew voice and media: image card and viewer on the bot's model, read aloud
     const errors: string[] = []; page.on("pageerror", (error) => errors.push(error.message));
 
     // Nova's Voice tab: its own voice and its own image model.
-    await openProfileTab(page, "Voice");
+    await openBotSettings(page, "Voice");
     const tab = page.locator(".crew-voice-tab");
     await tab.getByRole("button", { name: /^Nova's voice: / }).click();
     await page.getByRole("searchbox", { name: "Search voices for Nova" }).fill("luna");
@@ -381,7 +381,7 @@ test("Crew media: working files, a widget, a clip with its cost and the first-cl
     await page.keyboard.press("Escape");
 
     // An uploaded picture is cropped to a circle and drawn everywhere.
-    await openProfileTab(page, "Voice");
+    await openBotSettings(page, "Voice");
     await page.locator(".crew-voice-tab").getByLabel("Upload a picture").setInputFiles({ name: "me.png", mimeType: "image/png", buffer: png(200, [30, 160, 90]) });
     const crop = page.getByRole("dialog", { name: "Crop the picture" });
     await crop.getByRole("slider", { name: "Zoom" }).fill("2");
@@ -439,7 +439,10 @@ test("Crew voice: a call in a channel thread talks in that thread", async ({}, t
 
     said = "What comes after the launch page";
     gateway.script([{ text: "The pricing page comes next." }]);
-    await page.getByRole("button", { name: "Call Launch team" }).click();
+    // A channel's call is in its chat menu; the header keeps faces, Threads and the panel toggle.
+    await expect(page.getByRole("button", { name: "Call Launch team" })).toHaveCount(0);
+    await page.getByRole("button", { name: "Launch team menu", exact: true }).click();
+    await page.getByRole("menuitem", { name: "Call Launch team" }).click();
     const bar = panel.getByRole("region", { name: "Call with Launch team" });
     await expect(bar).toBeVisible();
     await expect(panel.locator(".crew-msg-user .crew-bubble", { hasText: said })).toBeVisible({ timeout: 30_000 });

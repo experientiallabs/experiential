@@ -10,6 +10,7 @@ import { RoomFeed } from "./feed.js";
 import { feedOn } from "./feed-state.js";
 import { RoomHeader } from "./header.js";
 import { RoomTab } from "./tab.js";
+import { ChannelActivity, ChannelThreads } from "./panel.js";
 import { MentionMenu } from "./composer.js";
 import { afterTurn, passedTurn, relayAbove, roomRows, runMeta } from "./transcript.js";
 import { RoutingSection } from "./settings.js";
@@ -18,7 +19,12 @@ import { t } from "../../locales/use-locale.js";
 
 // Channels: who answers, rounds, mentions and "Finish together". The host side is main/crew-features/rooms.ts.
 headerActions.register({ id: "rooms", order: 10, render: (view) => view.channel ? <RoomHeader view={view} /> : null });
-profileTabs.register({ id: "rooms", order: 10, get label() { return t("teams.room.tab"); }, appliesTo: ["channel"], render: ({ channel, view }) => channel ? <RoomTab channel={channel} view={view} /> : null });
+// A channel's panel: what it is doing (Activity, Threads); its Room settings sit behind the gear.
+profileTabs.register({ id: "room-activity", order: 1, get label() { return t("shellui.panel.tab.activity"); }, appliesTo: ["channel"], place: "panel",
+  render: ({ channel, view }) => channel ? <ChannelActivity key={channel.id} channel={channel} view={view} /> : null });
+profileTabs.register({ id: "room-threads", order: 2, get label() { return t("shellui.panel.tab.threads"); }, appliesTo: ["channel"], place: "panel",
+  render: ({ channel, view }) => channel ? <ChannelThreads key={channel.id} channel={channel} view={view} /> : null });
+profileTabs.register({ id: "rooms", order: 10, get label() { return t("teams.room.tab"); }, appliesTo: ["channel"], place: "settings", render: ({ channel, view }) => channel ? <RoomTab channel={channel} view={view} /> : null });
 composerAddons.register({
   id: "rooms-mentions", order: 10, mentions: true,
   placeholder: ({ view }) => view.channel ? placeholder(view.channel, channelMembers(view.channel, view.roster.bots).find((bot) => bot.id === view.channel!.leadId)) : undefined,

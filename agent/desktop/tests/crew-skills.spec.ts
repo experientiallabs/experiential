@@ -5,7 +5,7 @@ import { join, resolve } from "node:path";
 import { startFakeGateway, type FakeGateway } from "../../src/testing/fake-gateway.js";
 import { makeZip } from "../src/main/crew-features/files.fixture.js";
 import { encryptTestCredentials, holdTestCredentials, installTestEncryption } from "./credentials.js";
-import { openProfileTab } from "./crew-profile-tabs.js";
+import { openBotSettings } from "./crew-profile-tabs.js";
 
 const MODELS = ["experiential-large", "experiential-small"].map((id) => ({ id, object: "model", created: 0, owned_by: "exp" }));
 const systemOf = (body: Record<string, unknown>) => {
@@ -65,7 +65,7 @@ test("Crew skills: a proposed skill stays out of every run until it is reviewed,
     expect(JSON.stringify(before.tools)).toContain("skill_propose");
 
     // The Skills tab shows the waiting proposal; review and enable it from the card.
-    await openProfileTab(page, "Skills");
+    await openBotSettings(page, "Skills");
     await expect(page.getByText("1 proposal is waiting for review.")).toBeVisible();
     await card.getByRole("button", { name: "Review" }).click();
     const review = page.getByRole("dialog", { name: "Review weekly-report before enabling" });
@@ -140,7 +140,7 @@ test("Crew skills: an automatic learning pass drafts a disabled proposal, and a 
       { text: JSON.stringify({ action: "create", name: "release-check", description: "Check a release before it ships.", instructions: "1. List the changes.\n2. Run the checks.", reason: "The person checks releases weekly." }) },
     ]);
     await send("Check the release", "Checked the release three ways.");
-    await openProfileTab(page, "Skills");
+    await openBotSettings(page, "Skills");
     await expect(page.getByText("1 proposal is waiting for review.")).toBeVisible({ timeout: 30_000 });
     const review = gateway.completions().slice(before).at(-1)!;
     expect(review.model).toBe("experiential-small");

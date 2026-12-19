@@ -482,7 +482,6 @@ export const knowledgeHi: KnowledgePack = {
   "knowledge.files.sharedWithEvery": "हर बॉट के साथ साझा",
   "knowledge.files.recent": "हाल के बदलाव",
   "knowledge.files.recentHint": "किसने कौन सी फ़ाइल बदली",
-  "knowledge.files.libraryTab": "लाइब्रेरी",
   "knowledge.files.viewerFailed": "व्यूअर लोड नहीं हुआ। इसे बंद करके फिर कोशिश करें।",
   "knowledge.files.firstLines": "{total} में से पहली {shown} लाइनें दिखाई जा रही हैं।",
   "knowledge.files.commentLine": "लाइन {line} पर टिप्पणी करें",

@@ -441,8 +441,6 @@ export const pack: TeamsPack = {
   "teams.room.holdNamed": "{name} को रोकें",
   "teams.room.resume": "फिर शुरू करें",
   "teams.room.hold": "रोकें",
-  "teams.room.folder": "काम का फ़ोल्डर",
-  "teams.room.ownFolder": "इसका अपना फ़ोल्डर",
   "teams.thread.titleLabel": "थ्रेड का शीर्षक",
   "teams.thread.thread": "थ्रेड",
   "teams.thread.label": "थ्रेड: {name}",

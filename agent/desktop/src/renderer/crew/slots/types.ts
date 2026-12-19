@@ -54,18 +54,31 @@ export type MessageRenderer =
  * return it unchanged for turns the feature does not own, such as a run an automation started.
  */
 export interface PromptRenderer { id: string; order?: number; render(props: { turn: Turn; prompt: string; bubble: ReactNode; view: CrewView }): ReactNode }
-/** A tab of the right-hand profile panel, beside About. */
+/**
+ * Where a bot's or channel's page lives. `panel`: the right-hand panel, which is about what the bot or
+ * channel is doing (Activity, Threads, Files, Screen). `settings`: a section of its settings (the gear).
+ * `work`: a work view (Board, Automations, Data, ...) opened from the panel's menu and Cmd+K on the
+ * Workspace, filtered to that bot or channel.
+ */
+export type ProfilePlace = "panel" | "settings" | "work";
+export interface ProfileTabProps { chat: CrewChat; bot?: CrewBot; channel?: CrewChannel; view: CrewView }
+/** A page of a bot or channel, drawn where `place` says. */
 export interface ProfileTab {
   id: string;
   order?: number;
   label: string;
   appliesTo: readonly CrewChatKind[];
+  place: ProfilePlace;
   /**
-   * A bot's files: shown at the top of the bot panel's own Library tab (beside skills and connectors)
-   * instead of as a second tab of the same name. `openProfileTab(id)` opens that Library tab.
+   * A settings page that is also a panel tab while this returns true (Screen while the bot uses a
+   * computer). A hook, called once per render of the panel.
    */
-  inLibrary?: boolean;
-  render(props: { chat: CrewChat; bot?: CrewBot; channel?: CrewChannel; view: CrewView }): ReactNode;
+  usePanel?(props: ProfileTabProps): boolean;
+  /** A work view's own page, filtered to this bot or channel. Without it the Workspace draws `render` on a page of its own. */
+  openWork?(props: ProfileTabProps): void;
+  /** More words the settings search matches. */
+  keywords?(): string[];
+  render(props: ProfileTabProps): ReactNode;
 }
 /** A control beside the model name under the message box, such as a microphone. */
 /**

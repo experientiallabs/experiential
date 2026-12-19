@@ -101,7 +101,7 @@ export function OverviewSection({ open, close }: { open(section: SettingsSection
       {steps.length > 0 && <ul>
         {steps.map((step) => <li key={step.label}>
           <button type="button" className="crew-overview-step"
-            onClick={() => step.target === "library" ? shell.openPanel("library") : open(step.target)}><span>{step.label}</span><ChevronRight size={14} aria-hidden="true" /></button>
+            onClick={() => open(step.target)}><span>{step.label}</span><ChevronRight size={14} aria-hidden="true" /></button>
         </li>)}
       </ul>}
       {idle && <div className="crew-overview-setup-action">

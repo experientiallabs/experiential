@@ -18,7 +18,7 @@ describe("overview lines", () => {
   });
 
   it("lists only undone setup steps", () => {
-    expect(setupSteps(bot(), 0).map((step) => step.target)).toEqual(["identity", "instructions", "folder", "library"]);
+    expect(setupSteps(bot(), 0).map((step) => step.target)).toEqual(["identity", "instructions", "folder", "apps"]);
     expect(setupSteps(bot({ role: "Writer", personality: "Kind." }, { folder: { kind: "project", path: "/p" } }), 2)).toEqual([]);
   });
 

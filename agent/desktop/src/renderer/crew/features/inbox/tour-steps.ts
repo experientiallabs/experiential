@@ -16,7 +16,7 @@ export const tourSteps: readonly TourStep[] = [
   { id: "message", text: "tour.message", find: composer },
   // The model name is the last short label among the controls under the message box.
   { id: "model", text: "tour.model", find: (root) => { const box = composer(root); return box ? last(box, ":scope > div .truncate.px-1") : null; } },
-  { id: "tabs", text: "tour.tabs", find: (root) => root.querySelector(".crew-bp-tabs [role='tablist'], .crew-profile-tabs [role='tablist']") },
+  { id: "tabs", text: "tour.tabs", find: (root) => root.querySelector(".crew-bp-tabs [role='tablist']") },
   { id: "settings", text: "tour.settings", find: (root) => root.querySelector(".account-footer") },
 ];
 

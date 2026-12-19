@@ -497,8 +497,6 @@ export const pack: TeamsPack = {
   "teams.room.holdNamed": "Wstrzymaj {name}",
   "teams.room.resume": "Wznów",
   "teams.room.hold": "Wstrzymaj",
-  "teams.room.folder": "Folder roboczy",
-  "teams.room.ownFolder": "Własny folder",
   "teams.thread.titleLabel": "Tytuł wątku",
   "teams.thread.thread": "Wątek",
   "teams.thread.label": "Wątek: {name}",

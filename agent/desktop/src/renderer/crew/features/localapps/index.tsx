@@ -14,7 +14,7 @@ import { PreviewPanel } from "./PreviewPanel.js";
 import { api, messageOf, openLocalApps, reloadApps, useLocalAppsScreen } from "./store.js";
 import { t, useT } from "../../locales/use-locale.js";
 
-profileTabs.register({ id: "localapps", order: 40, get label() { return t("voice.apps.pages"); }, appliesTo: ["bot", "channel"], render: ({ chat, view }) => <PagesTab chat={chat} view={view} /> });
+profileTabs.register({ id: "localapps", order: 40, get label() { return t("voice.apps.pages"); }, appliesTo: ["bot", "channel"], place: "work", render: ({ chat, view }) => <PagesTab chat={chat} view={view} /> });
 
 /** A page a bot showed with `crew_show_page`, as it was when shown. */
 function ShownPage({ output, view }: { output: string; view: CrewView }) {

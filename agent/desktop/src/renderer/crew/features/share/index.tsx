@@ -37,7 +37,7 @@ chatMenuItems.register({ id: "share-template", order: 51, get label() { return t
 chatMenuItems.register({ id: "share-transcript", order: 52, get label() { return t("sharing.menu.conversation"); }, appliesTo: ["bot", "channel"],
   run: async (record) => { await api.exportConversation(targetOf(record)); } });
 
-profileTabs.register({ id: "share", order: 90, get label() { return t("sharing.tab.label"); }, appliesTo: ["bot", "channel"], render: ({ bot, channel, view }) => <SharingTab bot={bot} channel={channel} view={view} /> });
+profileTabs.register({ id: "share", order: 90, get label() { return t("sharing.tab.label"); }, appliesTo: ["bot", "channel"], place: "settings", render: ({ bot, channel, view }) => <SharingTab bot={bot} channel={channel} view={view} /> });
 
 settingsSections.register({ id: "share", order: 50, get label() { return t("sharing.tab.label"); }, render: (view) => <SharingSettings view={view} /> });
 

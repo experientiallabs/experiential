@@ -44,5 +44,6 @@ workspaceEntries.register({ id: "files", order: 30, label: () => translate("know
 paletteCommands.register({ id: "files-recent", order: 31, label: () => translate("knowledge.files.recent"), run: () => filesPage.open("activity") });
 overlays.register({ id: "files", render: (view) => <FilesOverlay key="files" view={view} /> });
 // Slot labels are read at render, so a getter follows the window's language.
-profileTabs.register({ id: "files", get label() { return translate("knowledge.files.libraryTab"); }, appliesTo: ["bot"], inLibrary: true, render: ({ bot, view }) => <Library key={bot?.id} bot={bot} view={view} /> });
-profileTabs.register({ id: "files-channel", get label() { return translate("crew.profile.files"); }, appliesTo: ["channel"], render: ({ channel, view }) => <Library key={channel?.id} channel={channel} view={view} /> });
+profileTabs.register({ id: "files", get label() { return translate("crew.profile.files"); }, appliesTo: ["bot"], place: "panel", render: ({ bot, view }) => <Library key={bot?.id} bot={bot} view={view} /> });
+profileTabs.register({ id: "files-channel", order: 35, get label() { return translate("crew.profile.files"); }, appliesTo: ["channel"], place: "work",
+  openWork: ({ channel }) => { if (channel) filesPage.open(`channel:${channel.id}`); }, render: ({ channel, view }) => <Library key={channel?.id} channel={channel} view={view} /> });

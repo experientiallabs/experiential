@@ -7,7 +7,7 @@ import { join, resolve } from "node:path";
 import { startFakeGateway, type FakeGateway } from "../../src/testing/fake-gateway.js";
 import { binaryCookies, writeFirefoxProfile } from "../src/main/crew/browser/cookie.fixture.js";
 import { encryptTestCredentials, holdTestCredentials, installTestEncryption } from "./credentials.js";
-import { openProfileTab } from "./crew-profile-tabs.js";
+import { openBotSettings, openProfileTab } from "./crew-profile-tabs.js";
 
 const MODELS = ["experiential-large", "experiential-small"].map((id) => ({ id, object: "model", created: 0, owned_by: "exp", supports_image_input: true }));
 
@@ -80,9 +80,11 @@ test("Bot browser: live page, address bar, take control, steps in the transcript
     app = launched.app;
     const page = launched.page;
     const errors: string[] = []; page.on("pageerror", (error) => errors.push(error.message));
-    await openProfileTab(page, "Browser");
+    await openBotSettings(page, "Browser");
     await expect(page.getByText("The browser is off for Nova")).toBeVisible();
     await page.getByRole("switch", { name: "Give Nova a built-in browser" }).check();
+    // With its browser on, Browser is a live tab of Nova's panel.
+    await openProfileTab(page, "Browser");
     // The test page runs on this computer: let bot browsers open local sites.
     await page.evaluate(() => window.desktop.crew.invoke("bot-browser", "setSettings", { allowLocal: true }));
 
@@ -207,8 +209,10 @@ test("Bot browser: floating window, extensions, the image menu, native pages wit
     app = launched.app;
     const page = launched.page;
     const errors: string[] = []; page.on("pageerror", (error) => errors.push(error.message));
-    await openProfileTab(page, "Browser");
+    await openBotSettings(page, "Browser");
     await page.getByRole("switch", { name: "Give Nova a built-in browser" }).check();
+    // With its browser on, Browser is a live tab of Nova's panel.
+    await openProfileTab(page, "Browser");
     await page.evaluate(() => window.desktop.crew.invoke("bot-browser", "setSettings", { allowLocal: true }));
     const browser = page.getByRole("region", { name: "Browser", exact: true });
     const live = browser.getByRole("img", { name: /^Live page/ });
@@ -225,8 +229,10 @@ test("Bot browser: floating window, extensions, the image menu, native pages wit
       return page.getByRole("menu").nth(1);
     };
     await expect(await openExtensions()).toContainText("No extensions in this profile");
+    // Escape closes the submenu, then the menu; one more would close Nova's settings, where the browser is.
     await page.keyboard.press("Escape");
-    await page.keyboard.press("Escape");
+    if (await page.getByRole("menu").count()) await page.keyboard.press("Escape");
+    await expect(page.getByRole("menu")).toHaveCount(0);
     const data = findFolder(join(root, "app"), (name) => name === "bot-browser")!;
     const profile = findFolder(join(data, "profiles"), (name) => name.startsWith("bot-"), 0)!;
     expect(profile).toBeTruthy();

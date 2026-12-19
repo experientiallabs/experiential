@@ -482,7 +482,6 @@ export const knowledgeJa: KnowledgePack = {
   "knowledge.files.sharedWithEvery": "すべてのボットと共有",
   "knowledge.files.recent": "最近の変更",
   "knowledge.files.recentHint": "誰がどのファイルを変更したか",
-  "knowledge.files.libraryTab": "ライブラリ",
   "knowledge.files.viewerFailed": "ビューアを読み込めませんでした。閉じてもう一度お試しください。",
   "knowledge.files.firstLines": "{total} 行のうち最初の {shown} 行を表示しています。",
   "knowledge.files.commentLine": "{line} 行目にコメント",
