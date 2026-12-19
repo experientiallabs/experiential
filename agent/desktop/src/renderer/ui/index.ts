@@ -24,5 +24,5 @@ export { SettingsRow, SettingsSection } from "./Settings.js";
 export { Badge, StatusDot, type Status } from "./StatusDot.js";
 export { Switch } from "./Switch.js";
 export { TabPanel, tabPanelId, Tabs, type Tab } from "./Tabs.js";
-export { ToastProvider, useToast, type ToastOptions } from "./Toast.js";
+export { ToastProvider, useToast, type ToastAnchor, type ToastOptions } from "./Toast.js";
 export { englishUiWords, UiText, useUiText, type UiWords } from "./text.js";
