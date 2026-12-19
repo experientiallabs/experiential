@@ -65,7 +65,7 @@ test("Computer use: a screenshot shows in the Screen tab and the transcript; eac
     ]);
     await send(page, "Send the draft in Mail");
     const review = page.getByRole("region", { name: "Tool approval" });
-    await expect(review.getByRole("heading", { name: "See your screen", exact: true })).toBeVisible({ timeout: 30_000 });
+    await expect(review.getByRole("heading", { name: "Look at your screen", exact: true })).toBeVisible({ timeout: 30_000 });
     await review.getByRole("button", { name: "Allow for this chat" }).click();
 
     // A click names the action and its target; Deny skips it.
@@ -156,7 +156,7 @@ test("Computer use: Take control pauses the bot until Hand back", async ({}, tes
     const before = gateway.completions().length;
     await send(page, "Look at my screen");
     const review = page.getByRole("region", { name: "Tool approval" });
-    await expect(review.getByRole("heading", { name: "See your screen", exact: true })).toBeVisible({ timeout: 30_000 });
+    await expect(review.getByRole("heading", { name: "Look at your screen", exact: true })).toBeVisible({ timeout: 30_000 });
     await review.getByRole("button", { name: "Allow for this chat" }).click();
     // Holding the screen is said once, in the dock above the message box; the header adds nothing.
     await expect(page.getByRole("button", { name: /^Computer use:/ })).toHaveCount(0);
@@ -183,7 +183,7 @@ test("Computer use: Take control pauses the bot until Hand back", async ({}, tes
     expect(gateway.completions().length).toBe(held + 1);
     await expect(review).toHaveCount(0);
     await bar.getByRole("button", { name: "Hand back" }).click();
-    await expect(review.getByRole("heading", { name: "Write file", exact: true })).toBeVisible({ timeout: 30_000 });
+    await expect(review.getByRole("heading", { name: "Write a file", exact: true })).toBeVisible({ timeout: 30_000 });
     await review.getByRole("button", { name: "Allow for this chat" }).click();
     await expect(page.getByText("Wrote the notes.")).toBeVisible({ timeout: 30_000 });
   } finally {

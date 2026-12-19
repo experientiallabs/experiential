@@ -110,16 +110,12 @@ test("Crew channel header: pinned message, find, export, long messages and usage
     await expect.poll(() => app!.evaluate(({ clipboard }) => clipboard.readText())).toContain("Thread reply about pricing.");
     expect(await app.evaluate(({ clipboard }) => clipboard.readText())).not.toContain("Main answer about the plan.");
 
-    // The usage chip counts every member's runs in the channel and its threads: 2 + 3 credits.
-    const chip = page.getByRole("button", { name: /^Credits in this channel and its threads:/ });
-    await expect(chip).toHaveAccessibleName(/5 in total$/);
-    await chip.focus();
-    await expect(page.getByRole("tooltip")).toContainText("Every member's runs in this channel and its threads");
+    // Credits show in one place (the sidebar): the header carries no usage chip.
+    await expect(page.getByRole("button", { name: /^Credits in this/ })).toHaveCount(0);
     await page.screenshot({ path: testInfo.outputPath("rooms-head-thread-light.png") });
     await page.emulateMedia({ colorScheme: "dark" });
     await page.screenshot({ path: testInfo.outputPath("rooms-head-thread-dark.png") });
     await page.emulateMedia({ colorScheme: "light" });
-    await chip.blur();
     await page.setViewportSize({ width: 780, height: 900 });
     await page.screenshot({ path: testInfo.outputPath("rooms-head-780.png") });
     expect(errors).toEqual([]);

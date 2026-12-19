@@ -239,7 +239,7 @@ test("Crew shell: settings search and Advanced mode, a bot's approval level and 
     await openBotSettings(page, "Usage");
     await expect(page.getByRole("combobox", { name: "Approvals for Ada" })).toHaveCount(0);
     // Full access from the chip under the message box, confirmed once: the bot writes a file without the approval strip.
-    await composerAction(page, /^Before Ada acts/);
+    await page.getByRole("button", { name: /^Before Ada acts:/ }).click();
     await page.getByRole("radio", { name: /Full access/ }).click();
     await page.getByRole("button", { name: "Turn on Full access" }).click();
     await expect(page.getByRole("button", { name: "Before Ada acts: Full access" })).toBeVisible();
@@ -256,8 +256,8 @@ test("Crew shell: settings search and Advanced mode, a bot's approval level and 
     const approval = settings.getByRole("group", { name: "Before Ada acts" });
     await expect(approval.getByRole("radio", { name: /Full access/ })).toHaveAttribute("aria-checked", "true");
     await approval.getByRole("radio", { name: /Ask for approval/ }).click();
-    // The default level shows no chip in the message box; it is a "+" menu row.
-    await expect(page.getByRole("button", { name: /^Before Ada acts/ })).toHaveCount(0);
+    // The message box's chip always names the level, the default included.
+    await expect(page.getByRole("button", { name: "Before Ada acts: Ask for approval" })).toBeVisible();
     await approval.getByRole("textbox", { name: "Commands that run without asking" }).fill("echo allowed && echo twice");
     await approval.getByRole("button", { name: "Add", exact: true }).click();
     await expect(approval.getByRole("listitem")).toContainText("echo allowed && echo twice");
@@ -267,15 +267,13 @@ test("Crew shell: settings search and Advanced mode, a bot's approval level and 
     await expect(page.getByText("Ran it.")).toBeVisible({ timeout: 30_000 });
     await expect(page.getByRole("region", { name: "Tool approval" })).toHaveCount(0);
     // The chip shows the allowlist the settings panel saved.
-    await composerAction(page, /^Before Ada acts/);
+    await page.getByRole("button", { name: /^Before Ada acts:/ }).click();
     await expect(page.getByRole("dialog", { name: "Before Ada acts" }).getByRole("listitem")).toContainText("echo allowed && echo twice");
     await page.keyboard.press("Escape");
 
     // A channel uses its answering bot's level: the lead, Ada, until a member answers.
     await sidebar.getByRole("button", { name: "Team", exact: true }).click();
-    await page.getByRole("button", { name: "Add", exact: true }).first().click();
-    await expect(page.getByRole("menuitem", { name: /^Before Ada acts.*Ask for approval/ })).toBeVisible();
-    await page.keyboard.press("Escape");
+    await expect(page.getByRole("button", { name: "Before Ada acts: Ask for approval" })).toBeVisible();
 
     // A channel cap counts the channel's runs and keeps its next message.
     await page.evaluate((id) => window.desktop.crew.invoke("shell", "setChannelCap", id, { credits: 2, period: "day" }), channel.id);

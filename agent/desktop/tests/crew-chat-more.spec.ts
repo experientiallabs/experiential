@@ -1,6 +1,6 @@
 import { expect, test } from "@playwright/test";
 import { readFile } from "node:fs/promises";
-import { box, composerAction, idle, say, userTexts, withCrew } from "./crew-chat-helpers.js";
+import { box, idle, say, userTexts, withCrew } from "./crew-chat-helpers.js";
 
 const workingFolder = (page: import("@playwright/test").Page) => page.evaluate(async () => {
   const nova = (await window.desktop.crew.roster()).bots.find((bot) => bot.name === "Nova")!;
@@ -9,7 +9,7 @@ const workingFolder = (page: import("@playwright/test").Page) => page.evaluate(a
 
 test("Crew chat: auto-accept edits writes without asking, and Put files back restores the file", async () => {
   await withCrew(async (page, gateway) => {
-    await composerAction(page, /^Before Nova acts/);
+    await page.getByRole("button", { name: /^Before Nova acts:/ }).click();
     await page.getByRole("radio", { name: /Auto-accept edits/ }).click();
     await page.keyboard.press("Escape");
     gateway.script([
@@ -48,8 +48,7 @@ test("Crew chat: several questions at once show as tabs and send one composed an
       { question: "Which channels?", options: ["Blog", "Email", "Social"], multiple: true },
     ] } }] }]);
     await say(page, "Plan the launch post");
-    const review = page.getByRole("region", { name: "Tool approval" });
-    await review.getByRole("button", { name: "Allow for this chat" }).click({ timeout: 30_000 });
+    // Asking a question never waits for an approval.
     const card = page.getByRole("region", { name: "Questions" });
     await expect(card.getByRole("tab", { name: /Question 2/ })).toBeVisible({ timeout: 30_000 });
     await idle(page);

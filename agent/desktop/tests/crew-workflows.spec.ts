@@ -53,9 +53,14 @@ test("Crew: save a finished run as a workflow, run it with /name, stop at a fail
     const review = page.getByRole("region", { name: "Tool approval" });
     await review.getByRole("button", { name: "Allow for this chat" }).click({ timeout: 30_000 });
     await expect(page.getByText("Both notes are written.")).toBeVisible({ timeout: 30_000 });
+    // No pill under the turn: "Save as workflow" is an entry in the finished turn's message menu.
     const offer = page.getByLabel("Save as workflow", { exact: true });
-    await expect(offer.getByRole("button", { name: /2 steps/ })).toBeVisible();
-    await offer.getByRole("button", { name: /2 steps/ }).click();
+    await expect(offer).toHaveCount(0);
+    const reply = page.locator("[data-message$=':bot']").last();
+    await reply.hover();
+    await reply.getByRole("button", { name: "More actions" }).click();
+    await page.getByRole("menuitem", { name: "Save as workflow" }).click();
+    await expect(offer.getByText("2 steps", { exact: false })).toBeVisible();
     await expect(offer.getByText("Write plan.md")).toBeVisible();
     await shot(page, "capture-open-light");
     await offer.getByRole("button", { name: "Review steps" }).click();

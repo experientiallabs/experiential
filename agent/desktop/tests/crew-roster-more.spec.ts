@@ -42,11 +42,7 @@ test("Crew: message search, the inbox answers a question, and a follow-up steers
     await row(page, "Orin").click();
     await sidebarOf(page).getByRole("button", { name: /^Inbox/ }).click();
     const inbox = page.getByRole("complementary", { name: "Inbox" });
-    // The question tool asks for its first use, like any tool: approve it from the inbox.
-    await expect(inbox.getByRole("region", { name: "For you" })).toContainText("Needs your OK");
-    await page.screenshot({ path: testInfo.outputPath("inbox-approval-light.png") });
-    await inbox.getByRole("region", { name: "For you" }).getByRole("button", { name: /Needs your OK/ }).first().focus();
-    await inbox.getByRole("button", { name: "Approve" }).first().click();
+    // Asking a question never waits for an approval: the question itself is what lands in the inbox.
     await expect(inbox.getByRole("region", { name: "For you" })).toContainText("Which quarter should the report cover?", { timeout: 30_000 });
     await page.screenshot({ path: testInfo.outputPath("inbox-light.png") });
     await inbox.getByRole("region", { name: "For you" }).getByRole("button", { name: /Which quarter/ }).first().click();
