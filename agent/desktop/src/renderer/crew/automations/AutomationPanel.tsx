@@ -7,7 +7,7 @@ import { heldSummary } from "../../../main/crew/automations/holds.js";
 import { formatInstant } from "../../../main/crew/automations/schedule.js";
 import { useT } from "../locales/use-locale.js";
 import type { CrewView } from "../slots/types.js";
-import { byCause, callText, chatName, creditsText, durationText, recordOf, problemText, runFailed, runOk, runText, runnerOf, sentence, statusLine, statusOf, triggerPhrase, weekHealth, type Entry } from "./logic.js";
+import { byCause, callText, chatName, creditsText, durationText, recordOf, problemText, runFailed, runOk, runText, runnerOf, statusLine, statusOf, localTriggerPhrase, weekHealth, type Entry } from "./logic.js";
 import { act, api, closePage, removeWithUndo, setPage, useOnChanged } from "./store.js";
 import { LinkButton, MoreMenu, StatusDot, useCopied } from "./ui.js";
 import { Attachments, ScriptSection } from "./Extras.js";
@@ -119,19 +119,19 @@ export function AutomationPanel({ entry, snapshot, view, readOnly }: { entry: En
   {/* Under 970px the panel floats over the list or grid; the scrim closes it. */}
   <div aria-hidden="true" className="absolute inset-0 z-10 hidden bg-scrim max-[970px]:block" onClick={close} />
   <aside aria-label={entry.name} className="flex h-full w-[380px] max-w-full shrink-0 flex-col border-s border-line bg-background max-[970px]:absolute max-[970px]:inset-y-0 max-[970px]:end-0 max-[970px]:z-10 max-[970px]:shadow-overlay">
+    {/* The list row's title; When and Who below say the rest, in the viewer's local time (S33). */}
     <header className="flex items-start gap-2 border-b border-line px-5 py-4">
-      <h2 className="line-clamp-2 min-w-0 flex-1 text-heading font-semibold tracking-[-0.01em]">{sentence(entry, view.roster, timeZone)}</h2>
+      <h2 className="line-clamp-2 min-w-0 flex-1 text-heading font-semibold tracking-[-0.01em]">{entry.name}</h2>
       <IconButton className="-me-2 -mt-0.5" label={t("automations.panel.closeDetails")} icon={<X size={16} />} onClick={close} />
     </header>
     <div className="flex min-h-0 flex-1 flex-col gap-5 overflow-y-auto px-5 py-4">
       <div className="flex items-start gap-2 text-xs"><StatusDot status={statusOf(entry)} /><span className={`leading-[18px] ${entry.needs ? "text-warning" : ""}`}>{statusLine(entry, timeZone, now)}</span></div>
       {waitingReview && <p className="text-xs">{t("automations.panel.waitingApproval", { tool: waitingReview.tool })} <LinkButton tone="accent" onClick={() => { view.select(entry.chat); closePage(); }}>{t("automations.fix.approval")}</LinkButton></p>}
       <dl>
-        <Row label={t("automations.editor.name")}>{entry.name}</Row>
-        <Row label={t("automations.panel.when")}>{triggerPhrase(entry, timeZone)}</Row>
+        <Row label={t("automations.panel.when")}>{localTriggerPhrase(entry, timeZone, now)}</Row>
         <Row label={t("automations.panel.who")}>{chatName(view.roster, entry.chat)}{runner && <span className="text-muted"> · <ModelName id={runner.model} /></span>}</Row>
         <Row label={t("automations.panel.does")}><span className="whitespace-pre-wrap">{entry.instructions}</span></Row>
-        {entry.kind === "schedule" && <Row label={t("automations.editor.timeZone")}>{entry.timeZone}</Row>}
+        {/* Every time here is the viewer's own (S33); the zone the schedule keeps is set and shown in the editor. */}
         {entry.kind === "app" && entry.app && <Row label={t("automations.panel.checks")}>{t("automations.panel.checksText", { app: entry.app.connectorName, tool: entry.app.tool, count: entry.app.everyMinutes })}
           <span className="block text-muted">{entry.app.lastPolledAt ? t("automations.panel.lastChecked", { time: formatInstant(entry.app.lastPolledAt, timeZone, now) }) : t("automations.panel.waitingFirstLine")}</span></Row>}
         <Row label={t("automations.panel.ifStill")}>{t(entry.overlap === "skip" ? "automations.panel.skipNew" : "automations.editor.runAfter")}</Row>

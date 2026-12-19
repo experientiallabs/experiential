@@ -22,7 +22,10 @@
 .crew-bp-tabs { position: sticky; top: -16px; z-index: 1; margin-inline: -16px; padding-inline: 16px; background: var(--color-background); box-shadow: inset 0 -1px var(--color-line); }
 .crew-bp-body { min-width: 0; }
 .crew-bp-stack { display: flex; flex-direction: column; gap: 16px; }
-.crew-bp-heading { display: flex; align-items: center; }
+/* A section heading with its action at the panel's end edge, under the hero's gear and menu (N23). */
+.crew-bp-heading { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 4px; }
+.crew-bp-heading h3 { margin-bottom: 0; }
+.crew-bp-heading > .ui-icon-button:last-child { margin-inline-end: 2px; }
 .crew-bp-empty { font-size: var(--text-meta); line-height: 20px; color: var(--color-muted); }
 
 .crew-bp-list { display: flex; flex-direction: column; margin: 0 -8px; padding: 0; list-style: none; }

@@ -2,7 +2,7 @@ import { IconButton } from "../../../ui/index.js";
 import { Plus } from "lucide-react";
 import type { CrewBot, CrewChat } from "../../../../shared.js";
 import { formatInstant } from "../../../../main/crew/automations/schedule.js";
-import { problemText, sameChat, triggerPhrase } from "../../automations/logic.js";
+import { problemText, sameChat, localTriggerPhrase } from "../../automations/logic.js";
 import { act, api, openPage, useAutomations } from "../../automations/store.js";
 import { Switch } from "../../automations/ui.js";
 import { botThreads } from "../../bot-panel/model.js";
@@ -41,7 +41,7 @@ export function AutomationsCard({ bot, view }: { bot: CrewBot; view: CrewView })
         return <li key={entry.id} className="crew-bp-card-row">
           <button type="button" className="crew-bp-row" onClick={() => editor(entry.id)}>
             <span className="crew-bp-card-copy">
-              <span className="crew-bp-row-title">{entry.name} <span className="text-muted">· {triggerPhrase(entry, snapshot.timeZone)}</span></span>
+              <span className="crew-bp-row-title">{entry.name} <span className="text-muted">· {localTriggerPhrase(entry, snapshot.timeZone, snapshot.now)}</span></span>
               {entry.failures > 0 && <span className="crew-bp-row-meta" data-tone="danger">{t("rosterCross.failures", { count: entry.failures })}</span>}
             </span>
           </button>
