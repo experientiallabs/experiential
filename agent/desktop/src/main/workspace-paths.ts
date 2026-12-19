@@ -44,8 +44,8 @@ export function localSensitivity(workspace: string, tool: string, args: Record<s
 const CONTENT_TOOLS: readonly string[] = ["read", "grep"];
 
 /**
- * Whether a call would read a saved secret (`<folder>/.secrets/...`, where `request_secret` keeps
- * them) into the model's context. Commands may still use the file; its value never becomes text the
+ * Whether a call would read a saved secret (`<folder>/.secrets/...`, where earlier versions of
+ * `request_secret` wrote them; it now keeps them in the encrypted vault) into the model's context. Commands may still use the file; its value never becomes text the
  * model sees through these tools.
  */
 export function readsSecretFile(workspace: string, tool: string, args: Record<string, unknown>, folder = ".secrets"): boolean {

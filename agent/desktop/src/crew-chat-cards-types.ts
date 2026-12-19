@@ -7,8 +7,6 @@ export type CardTool = (typeof CARD_TOOLS)[number];
 
 /** How long a waiting card stays open before the tool gives up. */
 export const CARD_WAIT_MS = 15 * 60 * 1000;
-/** Where saved secrets live, relative to the conversation's working folder. */
-export const SECRETS_FOLDER = ".secrets";
 
 /** A card whose tool call waits for the user. */
 export interface PendingCard {
@@ -16,6 +14,8 @@ export interface PendingCard {
   conversationId: string;
   tool: WaitingCardTool;
   args: Record<string, unknown>;
+  /** The bot that asked; a requested secret is kept for it alone. */
+  botId?: string;
   createdAt: number;
   expiresAt: number;
   /** Set when the app restarted while the card waited: the tool call can no longer be answered. */
