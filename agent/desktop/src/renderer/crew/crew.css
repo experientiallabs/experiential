@@ -38,7 +38,7 @@
 .crew-avatar[data-color="lime"] { --avatar: var(--avatar-lime); }
 .crew-avatar[data-color="indigo"] { --avatar: var(--avatar-indigo); }
 .crew-avatar > img { width: 100%; height: 100%; border-radius: inherit; object-fit: cover; }
-.crew-avatar[data-channel] { border-radius: 6px; background: var(--color-surface-subtle); color: var(--color-ink); }
+.crew-avatar[data-channel] { border-radius: max(var(--radius-control), 16%); background: var(--color-surface-subtle); color: var(--color-ink); }
 .crew-avatar-status { position: absolute; inset-inline-end: -1px; bottom: -1px; width: 10px; height: 10px; border-radius: 999px; border: 2px solid var(--color-background); background: var(--color-accent); }
 .crew-avatar-status[data-state="working"] { animation: crew-pulse 1.4s ease-in-out infinite; }
 .crew-avatar-status[data-state="approval"] { background: var(--color-warning); }
@@ -65,11 +65,6 @@
 .crew-unread { width: 8px; height: 8px; flex: none; border-radius: 999px; background: var(--color-accent); }
 
 .crew-message { display: flex; gap: 12px; align-items: flex-start; }
-.crew-message-body { min-width: 0; flex: 1; }
-.crew-message-head { display: flex; align-items: baseline; gap: 8px; margin-bottom: 4px; font-size: 13px; }
-.crew-message-head strong { font-weight: 650; }
-.crew-message-head span { font-size: 11px; color: var(--color-muted); }
-.crew-user-bubble { width: fit-content; max-width: 80%; margin-inline-start: auto; white-space: pre-wrap; border-radius: 10px; background: var(--color-accent-soft); padding: 10px 16px; font-size: 14px; line-height: 1.55; }
 .crew-activity { margin: 8px 0; border-radius: 10px; background: var(--color-surface-subtle); }
 .crew-activity > summary { display: flex; align-items: center; gap: 8px; padding: 8px 12px; font-size: 12px; color: var(--color-muted); cursor: pointer; }
 .crew-activity-list { border-top: 1px solid var(--color-line); padding: 4px 12px; }
