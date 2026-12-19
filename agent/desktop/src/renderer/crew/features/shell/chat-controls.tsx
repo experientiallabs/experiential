@@ -5,7 +5,7 @@ import type { NotifyRule } from "../../../../main/crew-features/shell/index.js";
 import { openSettings } from "../../../components/SettingsDialog.js";
 import { useT } from "../../locales/use-locale.js";
 import type { CrewView } from "../../slots/types.js";
-import { Button } from "../../../ui/index.js";
+import { Button, Credits } from "../../../ui/index.js";
 import { formatCredits, problemOf, shell, useShellStatus } from "./api.js";
 import { CapBar, CapEditor, Select } from "./controls.js";
 
@@ -21,9 +21,9 @@ export function BotUsageTab({ bot }: { bot: CrewBot }) {
   const rules: Array<{ value: NotifyRule; label: string }> = [{ value: "all", label: t("notify.all") }, { value: "needs-you", label: t("notify.needsYou") }, { value: "off", label: t("notify.off") }];
   return <div className="crew-shell-tab">
     <dl className="crew-shell-stats" title={t("spend.inCredits")}>
-      <div><dt>{t("spend.today")}</dt><dd>{formatCredits(entry.spend.today)}</dd></div>
-      <div><dt>{t("spend.month")}</dt><dd>{formatCredits(entry.spend.month)}</dd></div>
-      <div><dt>{t("spend.total")}</dt><dd>{formatCredits(entry.spend.total)}</dd></div>
+      <div><dt>{t("spend.today")}</dt><dd><Credits credits={entry.spend.today} /></dd></div>
+      <div><dt>{t("spend.month")}</dt><dd><Credits credits={entry.spend.month} /></dd></div>
+      <div><dt>{t("spend.total")}</dt><dd><Credits credits={entry.spend.total} /></dd></div>
     </dl>
     <section aria-label={t("spend.capOf", { name: bot.name })}>
       <h3>{t("tab.cap")}</h3>
