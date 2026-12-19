@@ -12,7 +12,8 @@ const conversations = [
 
 describe("queue wording", () => {
   it("says why each message waits", () => {
-    expect(queueReasonText({ reason: "paused" }, "Ada", 4)).toBe("Waiting: Ada is paused");
+    expect(queueReasonText({ reason: "paused" }, "Ada", 4)).toBe("Paused");
+    expect(queueReasonText({ reason: "paused" }, "Ada", 4, true)).toBe("Archived");
     expect(queueReasonText({ reason: "busy" }, "Ada", 4)).toBe("Waiting for the current reply");
     expect(queueReasonText({ reason: "limit" }, "Ada", 4)).toBe("Waiting for a free slot (4 threads at once)");
     expect(queueReasonText({ reason: "limit" }, "Ada", 1)).toBe("Waiting for a free slot (1 thread at once)");

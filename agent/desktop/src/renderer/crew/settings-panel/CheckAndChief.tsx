@@ -1,4 +1,5 @@
 import { useId, useRef, useState, type ReactNode } from "react";
+import { Select, Switch as UiSwitch } from "../../ui/index.js";
 import { CHECK_WORK_FIXES, CHECK_WORK_ROUNDS, type CrewCheckWork } from "../../../shared.js";
 import { ModelPicker } from "../../components/ModelPicker.js";
 import { ChiefBadge } from "../ChiefBadge.js";
@@ -7,16 +8,17 @@ import { Row, SectionError, useSaver } from "./controls.js";
 import { AddModel } from "./ModelSection.js";
 import { useT } from "../locales/use-locale.js";
 
-/** A labelled on/off switch with one line under it. */
-function Switch({ label, hint, checked, disabled, onChange, mark }: {
+/** A labelled on/off switch (the shared `ui/Switch`) with one short line under it. */
+function Switch({ label, hint, long, checked, disabled, onChange, mark }: {
   label: string; hint: string; checked: boolean; disabled?: boolean; onChange(checked: boolean): void; mark?: ReactNode;
+  /** A hint longer than one line goes to the label's tooltip (and the switch's description), not under it. */
+  long?: boolean;
 }) {
   const id = useId();
   return <div className="crew-settings-switch-row">
-    <label htmlFor={id} className="crew-settings-switch-label">{mark}{label}</label>
-    <input id={id} type="checkbox" role="switch" className="crew-settings-switch" checked={checked} disabled={disabled}
-      aria-describedby={`${id}-hint`} onChange={(event) => onChange(event.target.checked)} />
-    <p id={`${id}-hint`}>{hint}</p>
+    <label htmlFor={id} className="crew-settings-switch-label" title={long ? hint : undefined}>{mark}{label}</label>
+    <UiSwitch id={id} checked={checked} disabled={disabled} aria-describedby={`${id}-hint`} onChange={(event) => onChange(event.target.checked)} />
+    <p id={`${id}-hint`} className={long ? "sr-only" : undefined}>{hint}</p>
   </div>;
 }
 
@@ -35,13 +37,11 @@ export function CheckSection() {
   const checker = others.some((other) => other.id === check.checker) ? check.checker : "model";
   const finish = () => { setChoosing(false); requestAnimationFrame(() => chooseButton.current?.focus()); };
   return <>
-    <Switch label={t("shellui.settings.row.checkBeforeDone")} checked={check.enabled} onChange={(enabled) => set({ enabled })}
+    <Switch long label={t("shellui.settings.row.checkBeforeDone")} checked={check.enabled} onChange={(enabled) => set({ enabled })}
       hint={t("shellui.check.hint", { rounds: CHECK_WORK_ROUNDS, fixes: CHECK_WORK_FIXES })} />
     <Row label={t("shellui.settings.row.checkedBy")} htmlFor={`${id}-checker`}>
-      <select id={`${id}-checker`} value={checker} onChange={(event) => set({ checker: event.target.value })}>
-        <option value="model">{t("shellui.check.ownThread")}</option>
-        {others.map((other) => <option key={other.id} value={other.id}>{other.name}</option>)}
-      </select>
+      <Select id={`${id}-checker`} label={t("shellui.settings.row.checkedBy")} value={checker} onChange={(next) => set({ checker: next })}
+        options={[{ value: "model", label: t("shellui.check.ownThread") }, ...others.map((other) => ({ value: other.id, label: other.name }))]} />
     </Row>
     {checker === "model" && <Row label={t("shellui.check.model")}>
       {check.model

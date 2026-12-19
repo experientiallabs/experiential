@@ -25,9 +25,10 @@ export function PinnedTiles({ bots, dropping }: { bots: CrewBot[]; dropping: boo
     onDragOver={(event) => { if (accepts()) { event.preventDefault(); setOver(true); } }} onDragLeave={() => setOver(false)} onDrop={land}>
     {bots.map((bot) => {
       const chat = { kind: "bot" as const, id: bot.id };
-      return <button key={bot.id} className="crew-sb-tile" title={bot.name} aria-label={t("shellui.pinned.named", { name: bot.name })} aria-current={sameChat(view.selected, chat) ? "page" : undefined}
+      return <button key={bot.id} className="crew-sb-tile" aria-label={t("shellui.pinned.named", { name: bot.name })} aria-current={sameChat(view.selected, chat) ? "page" : undefined}
         draggable onDragStart={(event) => startDrag(event, { kind: "bot", id: bot.id, from: "tile" })} onDragEnd={endDrag} onClick={() => view.select(chat)}>
         <BotAvatar bot={bot} size={36} state={avatarState(shell.status(chat))} />
+        <span className="crew-sb-tile-name" aria-hidden="true">{bot.name}</span>
       </button>;
     })}
     {!bots.length && <span className="crew-sb-tiles-hint">{t("shellui.pinned.drop")}</span>}

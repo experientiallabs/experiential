@@ -65,7 +65,7 @@ describe("inbox model", () => {
       { id: "r2", conversationId: "zz", conversationTitle: "", provider: "local", account: "", tool: "x", arguments: {} },
     ], roster, 42);
     expect(items).toHaveLength(1);
-    expect(items[0]).toMatchObject({ id: "approval:r1", kind: "approval", reviewId: "r1", botId: "b1", headline: "Use run bash", at: 42 });
+    expect(items[0]).toMatchObject({ id: "approval:r1", kind: "approval", reviewId: "r1", botId: "b1", headline: "Using run bash", at: 42 });
   });
 
   it("lists open conversations and filters them", () => {

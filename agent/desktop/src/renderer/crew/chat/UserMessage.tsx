@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { ChevronLeft, ChevronRight, FileText, Pin } from "lucide-react";
 import { MessageActions, Reactions } from "./MessageActions.js";
-import { Menu, type MenuEntry } from "./Menu.js";
+import { Button, Menu, type MenuEntry } from "../../ui/index.js";
 import { attachmentName, isLong, quoteOf, timeLabel } from "./message-model.js";
 import { useT } from "../locales/use-locale.js";
 
@@ -35,8 +35,8 @@ function BubbleEditor({ initial, save, cancel }: { initial: string; save(text: s
         else if (event.key === "Enter" && !event.shiftKey && !event.nativeEvent.isComposing) { event.preventDefault(); if (text.trim()) save(text); }
       }} />
     <div className="mt-2 flex justify-end gap-2">
-      <button type="button" className="button" onClick={cancel}>{t("common.cancel")}</button>
-      <button type="button" className="crew-primary" disabled={!text.trim() || text === initial} onClick={() => save(text)}>{t("chatui.message.send")}</button>
+      <Button size="sm" onClick={cancel}>{t("common.cancel")}</Button>
+      <Button size="sm" variant="primary" disabled={!text.trim() || text === initial} onClick={() => save(text)}>{t("chatui.message.send")}</Button>
     </div>
   </div>;
 }

@@ -16,7 +16,7 @@ import { CrewChat as ChatView } from "./chat/CrewChat.js";
 import { ChatHeading } from "./chat/ChatHeading.js";
 import { useChatRequests } from "./chat/commands-bus.js";
 import type { ComposerHandle } from "./composer/CrewComposer.js";
-import { BotProfile, ChannelProfile } from "./CrewProfile.js";
+import { ChannelProfile } from "./CrewProfile.js";
 import { ArchivedBots } from "./sidebar/ArchivedBots.js";
 import { CommandPalette } from "./palette/CommandPalette.js";
 import { ShortcutSheet } from "./palette/ShortcutSheet.js";
@@ -231,9 +231,6 @@ function CrewWindow() {
     confirm: (request: ConfirmRequest) => new Promise<boolean>((resolve) => setAsking({ request, answer: (confirmed) => { setAsking(null); resolve(confirmed); } })),
   }), [roster, state, selected, bot, channel, conversationId, turns, connectors.reviews, activity, select, report, refresh]);
 
-  // The first other chat that waits for the user, so its request is one click away.
-  const waiting = connectors.reviews.find((entry) => entry.conversationId !== conversationId);
-  const waitingChat = waiting ? [...roster.bots, ...roster.channels].find((entry) => entry.conversationId === waiting.conversationId) : undefined;
   function showPanel() {
     const toggle = document.getElementById("workspace-panel-toggle");
     if (toggle?.getAttribute("aria-expanded") === "false") toggle.click();
@@ -293,13 +290,12 @@ function CrewWindow() {
     <span className="shrink-0 text-[13px] text-muted">Crew</span>
     {(bot || channel) && <><span aria-hidden="true" className="text-line-strong">/</span>
       <span className="flex min-w-0 flex-1 items-center gap-2">
-        <ChatHeading bot={bot} channel={channel} lead={lead} turns={turns}
+        <ChatHeading bot={bot} channel={channel} turns={turns}
           editProfile={() => bot ? setEditing({ kind: "bot", bot }) : channel && setEditing({ kind: "channel", channel })} />
         {bot && selected?.thread && selected.thread !== bot.conversationId && <><span aria-hidden="true" className="text-line-strong">/</span>
           <span className="truncate text-[13px]">{state.conversations.find((entry) => entry.id === selected.thread)?.title ?? t("shellui.app.thread")}</span></>}
         {bot && bot.id === chiefId && <ChiefLabel />}
-        {bot?.paused && <span className="shrink-0 text-xs text-muted">{t("shellui.app.paused")}</span>}
-        <span className="ml-auto flex shrink-0 items-center gap-1">{headerActions.entries().map((action) => <Fragment key={action.id}>{action.render(view)}</Fragment>)}</span>
+        <span className="order-last flex shrink-0 items-center gap-1">{headerActions.entries().map((action) => <Fragment key={action.id}>{action.render(view)}</Fragment>)}</span>
       </span>
     </>}
   </>;
@@ -315,15 +311,16 @@ function CrewWindow() {
       remove={() => shell.removeBot(bot)} changed={(problem) => problem ? setError(problem) : void refresh().catch(() => {})} />
     : channel ? <ChannelProfile channel={channel} bots={roster.bots} files={files} canRun={canSend} launch={launch} openFile={openFile}
       edit={() => setEditing({ kind: "channel", channel })} remove={() => shell.removeChannel(channel)} />
-    : <div className="workspace-pane"><p className="text-xs leading-5 text-muted">{t("crew.app.chooseChat")}</p></div>;
+    : <div className="workspace-pane" />;
   const signedOut = !state.connected && roster.bots.length === 0;
   const mainView = mainViews.entries().find((entry) => entry.applies(view));
   const waitingHere = queue.filter((item) => item.conversationId === conversationId).length;
   const statusLine = review ? <span className="sr-only">{t("crew.app.approvalFor", { tool: review.tool })}</span>
-    : bot?.paused ? t("shellui.app.pausedLine", { name: bot.name })
     : waitingHere && !running ? t("shellui.app.waiting", { count: waitingHere })
     : queued || (startingHere && !running && state.active.length >= state.limit) ? t("crew.app.queued", { count: state.active.length })
-    : startingHere ? t("crew.app.starting") : running ? t("crew.app.isWorking", { name: speakerOf(state.active.find((run) => run.conversationId === conversationId)?.runId ?? "")?.name ?? t("crew.app.theBot") }) : "";
+    : startingHere ? t("crew.app.starting") : running
+    // The presence line under the transcript says what the bot is doing; the composer only announces it.
+    ? <span className="sr-only">{t("crew.app.isWorking", { name: speakerOf(state.active.find((run) => run.conversationId === conversationId)?.runId ?? "")?.name ?? t("crew.app.theBot") })}</span> : "";
   return <ModelNames.Provider value={modelNamer(state.models)}>
     <CrewViewContext.Provider value={view}><CrewShellContext.Provider value={shell}><CrewPlaceProvider>
       <div className="crew-window">
@@ -338,8 +335,6 @@ function CrewWindow() {
             starting={startingHere} signingIn={signingIn} review={review ?? undefined} status={statusLine} openFile={openFile} composerRef={composer}
             notice={<>
               {!state.connected && <p className="mb-3 text-xs text-muted">{signingIn ? t("crew.app.finishSignIn") : state.problem ?? t("crew.app.signInToConnect")}</p>}
-              {waitingChat && <button className="mb-3 text-xs text-accent" onClick={() => select("leadId" in waitingChat ? { kind: "channel", id: waitingChat.id } : { kind: "bot", id: waitingChat.id })}>
-                {t("crew.app.waitingApproval", { name: waitingChat.name })}</button>}
               {channel && <ChannelHolds channel={channel} />}
             </>}
             empty={<div className="mx-auto max-w-[560px] pt-[10vh] text-center">

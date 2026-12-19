@@ -3,6 +3,7 @@ import { crewColors, type CrewColor, type CrewPlace } from "../../../shared.js";
 import { useCrewPlace } from "./context.js";
 import { isMissing, nameClash, problemText } from "./model.js";
 import { PlaceMark } from "./PlaceMark.js";
+import { Button, Switch } from "../../ui/index.js";
 import { useT } from "../locales/use-locale.js";
 
 /** Where a sheet opens: beside a tile (its rect) or at a point. Kept inside the window. */
@@ -68,8 +69,8 @@ function RenameRow({ place, done }: { place: CrewPlace; done: () => void }) {
         else if (event.key === "Escape") { event.preventDefault(); event.stopPropagation(); setEditing(false); setName(place.name); setProblem(""); }
       }} />
     <div className="crew-place-actions">
-      <button type="button" className="button" onClick={() => { setEditing(false); setName(place.name); setProblem(""); }}>{t("common.cancel")}</button>
-      <button type="button" className="button" onClick={() => void save()}>{t("common.save")}</button>
+      <Button size="sm" onClick={() => { setEditing(false); setName(place.name); setProblem(""); }}>{t("common.cancel")}</Button>
+      <Button size="sm" variant="primary" onClick={() => void save()}>{t("common.save")}</Button>
     </div>
     {problem && <p role="alert" className="crew-place-problem">{problem}</p>}
   </div>;
@@ -93,8 +94,8 @@ function RemoveRow({ place, done }: { place: CrewPlace; done: () => void }) {
   return <div className="crew-place-confirm">
     <p>{t("shellui.places.removeConfirm", { name: place.name })}</p>
     <div className="crew-place-actions">
-      <button type="button" className="button" onClick={() => setAsking(false)} autoFocus>{t("common.cancel")}</button>
-      <button type="button" className="button" data-danger="" disabled={busy} onClick={() => void remove()}>{t("common.remove")}</button>
+      <Button size="sm" onClick={() => setAsking(false)} autoFocus>{t("common.cancel")}</Button>
+      <Button size="sm" variant="danger" disabled={busy} onClick={() => void remove()}>{t("common.remove")}</Button>
     </div>
     {problem && <p role="alert" className="crew-place-problem">{problem}</p>}
   </div>;
@@ -127,8 +128,8 @@ export function PlaceMenu({ place, at, close }: { place: CrewPlace; at: SheetAnc
     <RenameRow place={place} done={() => {}} />
     <div className="crew-place-group"><span>{t("shellui.settings.row.color")}</span><PlaceColors name={`place-color-${place.id}`} value={place.color} onChange={(next) => void color(next)} /></div>
     <label className="crew-place-item crew-place-check">
-      <input type="checkbox" checked={places.together} disabled={saving} onChange={(event) => void together(event.target.checked)} />
       {t("shellui.places.together")}
+      <Switch checked={places.together} disabled={saving} onChange={(event) => void together(event.target.checked)} />
     </label>
     {problem && <p role="alert" className="crew-place-problem">{problem}</p>}
     {place.kind === "project" && <><hr /><RemoveRow place={place} done={close} /></>}

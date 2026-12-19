@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useId, useRef, useState } from "react";
+import { Button, Select } from "../../ui/index.js";
 import { crewReplyStyles, MAX_SOUL_BYTES, type CrewBotChange, type CrewReplyStyle, type CrewSoul } from "../../../shared.js";
 import { isMac } from "../shell.js";
 import { useCrewView } from "../view.js";
@@ -117,8 +118,8 @@ export function InstructionsSection() {
       <p>{t("shellui.soul.conflict")}</p>
       <pre tabIndex={0} aria-label={t("shellui.soul.conflictText")}>{soul.conflict}</pre>
       <div className="crew-soul-conflict-actions">
-        <button type="button" className="button crew-settings-small" onClick={() => resolve("file")}>{t("shellui.soul.useFile")}</button>
-        <button type="button" className="button crew-settings-small" onClick={() => resolve("saved")}>{t("shellui.soul.keepSaved")}</button>
+        <Button onClick={() => resolve("file")}>{t("shellui.soul.useFile")}</Button>
+        <Button onClick={() => resolve("saved")}>{t("shellui.soul.keepSaved")}</Button>
       </div>
     </div>}
     <Row label={t("shellui.settings.row.standingInstructions")} htmlFor={`${id}-soul`} stack>
@@ -144,10 +145,9 @@ export function InstructionsSection() {
       </ul>
     </div>}
     <Row label={t("shellui.settings.row.replyStyle")} htmlFor={`${id}-reply`}>
-      <select id={`${id}-reply`} value={bot.settings.replyStyle}
-        onChange={(event) => void patch("instructions", { settings: { replyStyle: event.target.value as CrewReplyStyle } })}>
-        {crewReplyStyles.map((style) => <option key={style} value={style}>{replyStyleLabel(style)}</option>)}
-      </select>
+      <Select<CrewReplyStyle> id={`${id}-reply`} label={t("shellui.settings.row.replyStyle")} value={bot.settings.replyStyle}
+        onChange={(replyStyle) => void patch("instructions", { settings: { replyStyle } })}
+        options={crewReplyStyles.map((style) => ({ value: style, label: replyStyleLabel(style) }))} />
     </Row>
     <SectionError section="instructions" />
     {large && <InstructionsDialog name={bot.name} value={personality.draft}

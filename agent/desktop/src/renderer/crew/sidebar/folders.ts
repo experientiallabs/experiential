@@ -7,20 +7,15 @@ export type FolderedBot = Pick<CrewBot, "folders" | "threadMeta">;
 export const foldersOf = (bot: FolderedBot): CrewThreadFolder[] => bot.folders;
 export const metaOf = (bot: FolderedBot, conversationId: string): CrewThreadMeta => bot.threadMeta[conversationId] ?? {};
 
-/** The icons a folder offers; any one emoji can be typed instead. */
-export const FOLDER_ICONS = ["📁", "💼", "🏠", "📬", "💡", "🚀", "🎨", "🧪", "📚", "🌱", "⭐", "🛠️"] as const;
-export const DEFAULT_FOLDER_ICON = FOLDER_ICONS[0];
+/** The icons a folder offers, by name; `FolderIcon` draws each as a lucide glyph. */
+export const FOLDER_ICONS = ["folder", "case", "home", "inbox", "bulb", "rocket", "palette", "flask", "book", "sprout", "star", "wrench"] as const;
+export type FolderIconName = typeof FOLDER_ICONS[number];
+export const DEFAULT_FOLDER_ICON: FolderIconName = "folder";
 export const FOLDER_NAME_MAX = 80;
 
-/** The graphemes of a text (an emoji with modifiers is one). */
-export function graphemes(text: string): string[] {
-  return [...new Intl.Segmenter(undefined, { granularity: "grapheme" }).segment(text)].map((part) => part.segment);
-}
-
-/** A typed icon: one grapheme, or null when the text is empty or longer. */
-export function iconFrom(text: string): string | null {
-  const parts = graphemes(text.trim());
-  return parts.length === 1 ? parts[0]! : null;
+/** A stored icon as one of the offered names; anything else (an old emoji) draws as the plain folder. */
+export function folderIconName(icon: string | undefined): FolderIconName {
+  return (FOLDER_ICONS as readonly string[]).includes(icon ?? "") ? icon as FolderIconName : DEFAULT_FOLDER_ICON;
 }
 
 /** Whether a snooze still hides its thread: before its time, or until the thread changes after it started. */

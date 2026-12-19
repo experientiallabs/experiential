@@ -1,6 +1,7 @@
 import { Inbox } from "lucide-react";
 import { inboxSections } from "../slots/inbox.js";
-import { countLabel, waitingItems } from "./model.js";
+import { waitingItems } from "./model.js";
+import { Badge } from "../../ui/index.js";
 import { useInbox } from "./store.js";
 import { useT } from "../locales/use-locale.js";
 
@@ -18,6 +19,6 @@ export function InboxRow({ open, toggle }: { open: boolean; toggle: () => void }
   return <button type="button" className="crew-row crew-inbox-row" aria-label={label} aria-pressed={open} data-unread={unread > 0 ? "" : undefined} onClick={toggle}>
     <Inbox size={16} aria-hidden="true" />
     <span className="crew-inbox-row-name">{t("shellui.inbox.title")}</span>
-    {waiting > 0 && <span className="crew-inbox-row-count" aria-hidden="true">{countLabel(waiting)}</span>}
+    <span aria-hidden="true"><Badge count={waiting} /></span>
   </button>;
 }

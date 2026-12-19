@@ -13,6 +13,7 @@ import { MemoryCard, ProposalCard } from "./MemoryCard.js";
 import { MemorySettings } from "./MemoryUpkeep.js";
 import { TeamMemoryTab } from "./TeamMemoryTab.js";
 import { t as translate, useT } from "../../locales/use-locale.js";
+import { IconButton } from "../../../ui/index.js";
 
 /** The header's mark when part of the open bot's MEMORY.md no longer loads. */
 function LimitMark({ botId, name }: { botId: string; name: string }) {
@@ -22,7 +23,7 @@ function LimitMark({ botId, name }: { botId: string; name: string }) {
   useMemoryChanged({ kind: "bot", id: botId }, load);
   if (!cut) return null;
   const text = t("knowledge.memory.limit", { count: cut, name });
-  return <button type="button" className="icon-button memory-limit" aria-label={text} title={text} onClick={() => openMemoryTab("memory")}><TriangleAlert size={15} /></button>;
+  return <IconButton className="memory-limit" label={text} icon={<TriangleAlert size={15} />} onClick={() => openMemoryTab("memory")} />;
 }
 
 // Slot labels are read at render, so a getter follows the window's language.

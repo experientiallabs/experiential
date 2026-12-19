@@ -19,6 +19,10 @@ import { createPromptStashExtension } from "../stash/extension.js";
 import { EXP_CODE_VERSION } from "../version.js";
 import { createBrandingExtension } from "./branding.js";
 import { createSupportCommandsExtension, DOCS_URL } from "./commands.js";
+import { cronStore, runCronCommand } from "../cron/cli.js";
+import { CronUi } from "../cron/extension.js";
+import { createTabsExtension, startTabs } from "../tabs/install.js";
+import { takeResumeTabsFlag } from "../tabs/store.js";
 import { runCrewCommand } from "./crew.js";
 import type { EarlyInput } from "./early-input.js";
 import { expCodeHome } from "./environment.js";
@@ -49,11 +53,13 @@ or EXP_GATEWAY_KEY (a local \`exp\` gateway) in the environment take precedence.
 configuration directory (default ~/.exp-code), and EXP_CODE_PLATFORM_TOOLS=0 turns off the tools that read
 your organization's Experiential data (request log, usage, models, evals). Every model runs through the
 gateway. \`exp-code update\` updates exp-code. \`exp-code crew\` drives the Crew desktop app from scripts
-(\`exp-code crew help\`). Documentation: ${DOCS_URL}
+(\`exp-code crew help\`). \`exp-code cron\` schedules prompts (\`exp-code cron help\`). The terminal UI reopens the
+tabs you had open in this folder (--no-resume-tabs, or EXP_CODE_RESUME_TABS=0, starts with one new tab).
+Documentation: ${DOCS_URL}
 `;
 
 /** The subcommands exp-code runs itself or hands to Pi; any other bare first word is refused. */
-export const SUBCOMMANDS: readonly string[] = ["login", "logout", "whoami", "update", "install", "remove", "list", "mcp", "crew", "help"];
+export const SUBCOMMANDS: readonly string[] = ["login", "logout", "whoami", "update", "install", "remove", "list", "mcp", "crew", "cron", "help"];
 
 /**
  * Why the arguments start with an unknown subcommand, or undefined when they do not. A first
@@ -89,6 +95,9 @@ export async function runCli(args: string[], env: NodeJS.ProcessEnv = process.en
 
 async function runCliWith(args: string[], env: NodeJS.ProcessEnv, earlyInput: EarlyInput | undefined): Promise<void> {
   if (args.length === 1 && args[0] === "help") args = ["--help"];
+  // `--resume-tabs` / `--no-resume-tabs` are exp-code's (tabs/store.ts), not the agent's.
+  const tabFlag = takeResumeTabsFlag(args);
+  args = tabFlag.args;
   const unknown = unknownSubcommandMessage(args);
   if (unknown !== undefined) {
     console.error(unknown);
@@ -97,6 +106,10 @@ async function runCliWith(args: string[], env: NodeJS.ProcessEnv, earlyInput: Ea
   }
   if (args[0] === "crew") {
     process.exitCode = await runCrewCommand(args.slice(1), env);
+    return;
+  }
+  if (args[0] === "cron") {
+    process.exitCode = await runCronCommand(args.slice(1), env);
     return;
   }
   const auth = parseAuthCommand(args);
@@ -217,6 +230,9 @@ async function runCliWith(args: string[], env: NodeJS.ProcessEnv, earlyInput: Ea
   else earlyInput?.release();
   // One process per session file: Pi's startup claims the session it opens (session-lock.ts).
   const sessionLocks = installSessionLocks(join(agentDir, "session-locks"));
+  // Tabs: the folder's saved tabs reopen, the one in front as the session Pi starts on.
+  if (interactive) finalArgs = startTabs(finalArgs, { env, home, launchCwd: process.cwd(), ...(tabFlag.flag === undefined ? {} : { flag: tabFlag.flag }), parsed, locks: sessionLocks });
+  const cronUi = new CronUi({ store: cronStore(env), home, env, gateway: resolution.config, ...(wire === undefined ? {} : { wire }) });
   await main(finalArgs, {
     extensionFactories: [
       {
@@ -234,6 +250,8 @@ async function runCliWith(args: string[], env: NodeJS.ProcessEnv, earlyInput: Ea
       { name: "exp-code-commands", hidden: true, factory: createSupportCommandsExtension({ version: EXP_CODE_VERSION }) },
       { name: "exp-code-prompt-stash", hidden: true, factory: createPromptStashExtension({ agentDir }) },
       { name: "exp-code-session-lock", hidden: true, factory: createSessionLockExtension(sessionLocks) },
+      { name: "exp-code-tabs", hidden: true, factory: createTabsExtension(home) },
+      { name: "exp-code-cron", hidden: true, factory: cronUi.extension() },
       // Last, so its preamble swap sees every other prompt edit.
       { name: "exp-code-identity", hidden: true, factory: createIdentityExtension() }
     ]

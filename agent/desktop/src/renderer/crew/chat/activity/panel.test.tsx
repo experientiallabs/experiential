@@ -38,7 +38,7 @@ describe("activity filters", () => {
     const html = renderToStaticMarkup(<ActivityPanel conversationId="c" turns={[first, second]} close={() => {}} />);
     expect(html).toContain("aria-label=\"Activity\"");
     expect(html).toContain("5 steps");
-    expect(html).toContain("aria-pressed=\"true\">All");
+    expect(html).toMatch(/aria-checked="true"[^>]*>All</);
     expect(html).toContain("Fix the build");
     expect(html).toContain("Edited src/app.ts");
     expect(html).toContain("Searched the web for");

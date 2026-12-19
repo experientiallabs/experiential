@@ -226,7 +226,10 @@ describe("Fleet", () => {
     await seed();
     const control = await key();
     const count = async () => ((await call("config.backups", {}, control)).result as { backups: unknown[] }).backups.length;
-    await vi.waitFor(async () => expect(await count()).toBeGreaterThanOrEqual(1), { timeout: 3000 });
+    // Seeding saves three times and backups follow a debounced file watch, so one to three may land:
+    // wait for the backup of its last save (two bots and the channel) before counting.
+    const list = async () => ((await call("config.backups", {}, control)).result as { backups: { bots: number; channels: number }[] }).backups;
+    await vi.waitFor(async () => expect((await list()).some((backup) => backup.bots === 2 && backup.channels === 1)).toBe(true), { timeout: 3000 });
     const before = await count();
     expect((await readdir(join(root, "crew", "backups"))).every((name) => BACKUP_NAME.test(name))).toBe(true);
     await store.saveBot(null, { name: "Kit", role: "", personality: "", model: "experiential-large", color: "rose" });

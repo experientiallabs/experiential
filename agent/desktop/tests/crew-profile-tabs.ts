@@ -4,6 +4,7 @@ import type { Page } from "@playwright/test";
 export async function openProfileTab(page: Page, name: string): Promise<void> {
   const tab = page.getByRole("tab", { name, exact: true });
   if (await tab.count()) { await tab.click(); return; }
-  await page.getByRole("button", { name: /^More sections/ }).click();
-  await page.getByRole("menu", { name: "More sections" }).getByRole("menuitem", { name, exact: true }).click();
+  // ui/Tabs: the visible More button (the measuring copy has tabindex -1) opens "More: <strip label>".
+  await page.locator(".ui-tabs > .ui-tab-more:not([tabindex='-1'])").first().click();
+  await page.getByRole("menu", { name: /^More:/ }).getByRole("menuitem", { name, exact: true }).click();
 }

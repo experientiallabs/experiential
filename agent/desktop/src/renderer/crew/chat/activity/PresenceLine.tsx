@@ -1,7 +1,6 @@
 import { useEffect, useId, useState } from "react";
 import { ChevronDown } from "lucide-react";
 import type { CrewBot, CrewChat, DesktopModel, RunEvent, Turn } from "../../../../shared.js";
-import { BotAvatar } from "../../Avatar.js";
 import { FirstReplyRescue } from "./FirstReplyRescue.js";
 import { StateIcon } from "./parts.js";
 import { waitingForFirstReply } from "./rescue.js";
@@ -70,7 +69,6 @@ export function PresenceLine({ turn, speaker, running, queuedCount, chat, models
   const rescue = chat && models && patient !== turn.id && waitingForFirstReply(turn.events, now);
   return <div className="crew-presence">
     <div className="crew-presence-row">
-      {speaker ? <BotAvatar bot={speaker} size={22} state="working" /> : null}
       <button type="button" className="crew-presence-toggle" aria-expanded={open} aria-controls={cardId} onClick={() => setOpen(!open)}>
         <span className="crew-presence-phrase" aria-live="polite">{phrase}</span>
         {steps.length > 0 && <span className="crew-act-meta">{t("chatui.activity.steps", { count: steps.length })}</span>}

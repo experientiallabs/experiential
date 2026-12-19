@@ -3,13 +3,11 @@ import { Braces, ChevronDown, ListTree, Copy, Download, Eraser, Pencil, Pin, Pin
 import { messageKey } from "../../../crew-chat-branches.js";
 import type { CrewBot, CrewChannel, Turn } from "../../../shared.js";
 import { BotAvatar, ChannelAvatar, avatarState } from "../Avatar.js";
-import { creditsFromUsd, creditsLabel, useUiText } from "../../ui/index.js";
-import { useModelName } from "../../components/ModelPicker.js";
+import { creditsFromUsd, creditsLabel, Menu, MOD, useMenu, useUiText, type MenuEntry } from "../../ui/index.js";
 import { useCrewView } from "../view.js";
 import { delegations } from "../crew-events.js";
 import { Inspector } from "./Inspector.js";
 import { openActivityPanel } from "./activity/panel-model.js";
-import { Menu, MOD, useMenu, type MenuEntry } from "./Menu.js";
 import { promptOf, replyText } from "./message-model.js";
 import { requestChat } from "./commands-bus.js";
 import { chatApi, problemText, useConversation } from "./useConversation.js";
@@ -19,13 +17,12 @@ import { useT } from "../locales/use-locale.js";
  * The chat's part of the window header: the bot or channel (click for its menu, double-click a bot
  * to rename it), the pinned message, teammates at work, Stop, and the model it answers on.
  */
-export function ChatHeading({ bot, channel, lead, turns, editProfile }: {
-  bot?: CrewBot; channel?: CrewChannel; lead?: CrewBot; turns: Turn[]; editProfile(): void;
+export function ChatHeading({ bot, channel, turns, editProfile }: {
+  bot?: CrewBot; channel?: CrewChannel; turns: Turn[]; editProfile(): void;
 }) {
   const t = useT();
   const words = useUiText();
   const view = useCrewView();
-  const modelName = useModelName();
   const conversationId = view.conversationId;
   const runs = useMemo(() => turns.map((turn) => turn.id), [turns]);
   const { meta, path } = useConversation(conversationId, runs);
@@ -75,15 +72,15 @@ export function ChatHeading({ bot, channel, lead, turns, editProfile }: {
       onKeyDown={(event) => { if (event.key === "Enter") void rename(); else if (event.key === "Escape") setRenaming(false); }} />
       : <button type="button" className="crew-head-pill" aria-label={t("chatui.heading.menu", { name: bot?.name ?? channel?.name ?? "" })} aria-expanded={!!pill.anchor} title={bot ? t("chatui.heading.doubleClick") : undefined}
         onClick={(event) => pill.toggle(event.currentTarget)} onDoubleClick={() => { if (bot) { pill.close(); setName(bot.name); setRenaming(true); } }}>
-        {bot ? <BotAvatar bot={bot} size={22} state={avatarState(activity)} /> : <ChannelAvatar size={22} state={avatarState(activity)} />}
+        {bot ? <BotAvatar bot={bot} size={24} state={bot.paused ? undefined : avatarState(activity)} /> : <ChannelAvatar size={24} state={avatarState(activity)} />}
         <span className="truncate text-[13px] font-semibold">{bot?.name ?? channel?.name}</span>
-        {bot?.role && <span className="hidden truncate text-[12px] text-muted min-[980px]:inline">{bot.role}</span>}
+        {bot?.role && <span className="hidden truncate text-meta text-muted min-[980px]:inline"><span aria-hidden="true">· </span>{bot.role}</span>}
         <ChevronDown size={13} className="flex-none text-muted" aria-hidden="true" />
       </button>}
     {teammates > 0 && <span className="crew-head-status"><Users size={13} className="mr-1 inline" aria-hidden="true" />{t("chatui.heading.teammates")}</span>}
-    <span className="ml-auto flex shrink-0 items-center gap-1">
+    {/* The header's right group: last in the bar whatever the window puts between (thread name, chief). */}
+    <span className="order-last ml-auto flex shrink-0 items-center gap-1">
       {pinned && <button type="button" className="crew-head-button" aria-label={t("chatui.heading.pinned")} aria-expanded={!!pin.anchor} onClick={(event) => pin.toggle(event.currentTarget)}><Pin size={14} /></button>}
-      {lead && <span className="crew-head-status hidden min-[1100px]:inline" title={lead.model}>{channel ? `${lead.name} · ` : ""}{modelName(lead.model)}</span>}
       {/* Stop lives once, in the message box (and Cmd/Ctrl+.). */}
     </span>
     {inspecting && <Inspector turns={turns} close={() => setInspecting(false)} />}

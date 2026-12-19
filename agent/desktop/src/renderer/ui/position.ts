@@ -70,3 +70,12 @@ export function rectOf(element: Element): Rect {
   const { left, top, right, bottom } = element.getBoundingClientRect();
   return { left, top, right, bottom };
 }
+
+/**
+ * Where a floating layer mounts: inside the open modal dialog that holds `opener` (a modal dialog
+ * makes the rest of the page inert and sits in the top layer, so a layer in `body` would be hidden
+ * behind it and unclickable), else `body`.
+ */
+export function floatingHost(opener: Element | null): HTMLElement {
+  return (opener?.closest?.("dialog[open]") as HTMLElement | null) ?? document.body;
+}

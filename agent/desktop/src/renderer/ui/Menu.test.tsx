@@ -29,6 +29,17 @@ describe("Menu", () => {
     expect(run).toHaveBeenCalled();
   });
 
+  it("renders inside the open modal dialog it was opened from, so it is not inert behind it", () => {
+    const dialog = document.createElement("dialog");
+    dialog.setAttribute("open", "");
+    const trigger = document.createElement("button");
+    dialog.append(trigger);
+    document.body.append(dialog);
+    trigger.focus();
+    mount(<Menu entries={[{ id: "a", label: "One", run: () => {} }]} anchor={{ x: 0, y: 0 }} label="M" close={() => {}} />);
+    expect(dialog.querySelector(".ui-menu")).not.toBeNull();
+  });
+
   it("closes on Escape and on a press outside", () => {
     const close = vi.fn();
     mount(<Menu entries={[{ id: "a", label: "One", run: () => {} }]} anchor={{ x: 0, y: 0 }} label="M" close={close} />);
@@ -36,6 +47,16 @@ describe("Menu", () => {
     expect(close).toHaveBeenCalledTimes(1);
     document.body.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true }));
     expect(close).toHaveBeenCalledTimes(2);
+  });
+
+  it("leaves a press on its opener to the opener's toggle", () => {
+    const close = vi.fn();
+    const opener = document.createElement("button");
+    document.body.append(opener);
+    opener.focus();
+    mount(<Menu entries={[{ id: "a", label: "One", run: () => {} }]} anchor={{ x: 0, y: 0 }} label="M" close={close} />);
+    opener.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true }));
+    expect(close).not.toHaveBeenCalled();
   });
 
   it("opens a submenu with ArrowRight, closes it with ArrowLeft, and a submenu pick closes the chain", () => {
@@ -54,6 +75,11 @@ describe("Menu", () => {
     click(document.activeElement);
     expect(pick).toHaveBeenCalledTimes(1);
     expect(close).toHaveBeenCalled();
+  });
+
+  it("names a row by its label only; the shortcut is shown, not read into the name", () => {
+    mount(<Menu entries={[{ id: "a", label: "Pause bot", shortcut: "⌘⇧P", run: () => {} }]} anchor={{ x: 0, y: 0 }} label="M" close={() => {}} />);
+    expect(document.querySelector(".ui-menu-shortcut")?.getAttribute("aria-hidden")).toBe("true");
   });
 
   it("marks the checked row with a check and reserves the gutter on every row", () => {
@@ -77,5 +103,16 @@ describe("menu helpers", () => {
     expect(typeAheadIndex(labels, "re", 0)).toBe(0);
     expect(typeAheadIndex(labels, "rem", 0)).toBe(1);
     expect(typeAheadIndex(labels, "z", 0)).toBeUndefined();
+  });
+
+  it("mounts inside the open modal dialog that holds its opener, so it is not hidden behind the top layer", () => {
+    const dialog = document.createElement("dialog");
+    dialog.setAttribute("open", "");
+    const opener = document.createElement("button");
+    dialog.append(opener);
+    document.body.append(dialog);
+    opener.focus();
+    mount(<Menu entries={[{ id: "a", label: "Alpha", run: () => {} }]} anchor={{ x: 10, y: 10 }} label="Pick" close={() => {}} />);
+    expect(document.querySelector(".ui-menu")?.parentElement).toBe(dialog);
   });
 });

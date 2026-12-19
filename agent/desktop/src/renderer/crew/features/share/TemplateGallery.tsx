@@ -17,7 +17,7 @@ function Card({ card, open, remove }: { card: TemplateCard; open: () => void; re
       <strong>{card.name}</strong>
       {card.description && <p>{card.description}</p>}
       <span className="share-card-foot">
-        <span className="share-faces">{card.bots.slice(0, 5).map((bot) => <BotAvatar key={bot.name} bot={bot} size={22} />)}</span>
+        <span className="share-faces">{card.bots.slice(0, 5).map((bot) => <BotAvatar key={bot.name} bot={bot} size={24} />)}</span>
         <span className="truncate">{counts}{card.skills ? ` · ${t("sharing.count.skill", { count: card.skills })}` : ""}</span>
       </span>
     </button>

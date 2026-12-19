@@ -83,8 +83,8 @@ export function ChatRow(props: RowProps) {
         <span data-tone={status.awaitingApproval ? "approval" : status.failed && line === t("shellui.row.failed") ? "failed" : undefined}>{line}</span>
       </span>
       <span className="crew-sb-meta" aria-hidden="true">
-        <span className="crew-sb-time">{status.paused && line !== t("shellui.app.paused") ? t("shellui.app.paused") : shortTime(status.updatedAt)}</span>
         {status.unread && !selected && <span className="crew-unread" />}
+        <span className="crew-sb-time">{shortTime(status.updatedAt)}</span>
       </span>
     </button>
     <button className="crew-row-more icon-button" aria-label={t("crew.sidebar.actions", { name: title })} aria-haspopup="menu" onClick={openMenu}><MoreHorizontal size={14} /></button>

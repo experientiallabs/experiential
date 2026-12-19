@@ -4,6 +4,7 @@ import type { CrewBot, CrewChat, CrewThreadFolder } from "../../../shared.js";
 import type { MenuAction } from "../ChatMenu.js";
 import { sameChat, type CrewShell } from "../shell.js";
 import type { CrewView } from "../slots/types.js";
+import { FolderIcon } from "./FolderIcon.js";
 import { folderMarks, groupThreads, isSnoozed, loadCollapsed, metaOf, nextWake, saveCollapsed } from "./folders.js";
 import { threadChat, threadMenu, type FolderDeps } from "./menus.js";
 import type { ThreadEntry } from "./model.js";
@@ -180,12 +181,11 @@ export function BotThreads({ bot, entries, searching, view, shell, folders, open
           {...folderDropProps(folder)} onContextMenu={menu}>
           <button type="button" className="crew-sb-folder-button" aria-expanded={open} aria-label={`${t("shellui.folders.label", { name: folder.name, count: threads.length })}${open ? "" : marksSuffix(marks)}`}
             onClick={() => setFolderOpen(folder, !open)} onKeyDown={(event) => { if (event.key === "ContextMenu" || (event.shiftKey && event.key === "F10")) menu(event); }}>
-            <span className="crew-sb-folder-icon" aria-hidden="true">{folder.icon}</span>
+            <FolderIcon icon={folder.icon} />
             <span className="crew-sb-thread-title">{folder.name}</span>
             {!open && marks.waiting && <span className="crew-sb-time" data-tone="approval">{t("shellui.inbox.status.waiting")}</span>}
             {!open && marks.working && <span className="crew-sb-working" aria-hidden="true" />}
             {!open && marks.unread && <span className="crew-unread" aria-hidden="true" />}
-            <span className="crew-sb-time">{threads.length}</span>
             <ChevronRight className="crew-sb-folder-chevron" size={12} aria-hidden="true" />
           </button>
           <span className="crew-sb-folder-actions">

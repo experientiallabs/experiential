@@ -38,7 +38,8 @@ export function PlanCard({ plan, name }: { plan: PlanView; name: string }) {
     <ol className="crew-plan">{shown.map((step, index) => <li key={index} data-state={step.state}>
       <StateIcon state={step.state} spin={plan.state === "running"} />
       <span className="crew-plan-text">{step.content}</span>
-      <span className="crew-act-meta">{t(PLAN_STEP_WORDS[step.state])}</span>
+      {/* "Not finished" is said once, on the header; the rows keep the dash. */}
+      {step.state !== "not_finished" && <span className="crew-act-meta">{t(PLAN_STEP_WORDS[step.state])}</span>}
     </li>)}</ol>
     {!all && plan.steps.length > PLAN_PREVIEW && <button type="button" className="crew-act-more" onClick={() => setAll(true)}>{t("chatui.plan.showAll", { count: plan.total })}</button>}
   </section>;

@@ -1,16 +1,23 @@
 import { useState } from "react";
+import { MoreHorizontal } from "lucide-react";
 import type { CrewBot, CrewChat } from "../../../shared.js";
+import { Button, IconButton } from "../../ui/index.js";
+import { ChatMenu, type MenuAction } from "../ChatMenu.js";
 import { sameChat, useCrewShell } from "../shell.js";
 import { useCrewView } from "../view.js";
 import { useT } from "../locales/use-locale.js";
 
-/** The bar under a bulk selection: count, Cancel, Name by content, Archive and Delete (the host confirms deletes). */
-export function BulkBar({ bot, chats, cancel, done }: { bot: CrewBot; chats: CrewChat[]; cancel(): void; done(): void }) {
+/**
+ * The one bar over a bulk selection: count, Archive, Delete, Name by content and Cancel as text
+ * buttons, and a menu of ways to pick (all, older than 30 days, archived, clear). The host confirms deletes.
+ */
+export function BulkBar({ bot, chats, cancel, done, pickers }: { bot: CrewBot; chats: CrewChat[]; cancel(): void; done(): void; pickers: MenuAction[] }) {
   const t = useT();
   const shell = useCrewShell();
   const view = useCrewView();
   const [busy, setBusy] = useState<string | null>(null);
   const [outcome, setOutcome] = useState("");
+  const [menu, setMenu] = useState<{ left: number; top: number; right: number; bottom: number } | null>(null);
   const count = chats.length;
   const crew = window.desktop.crew;
 
@@ -26,19 +33,23 @@ export function BulkBar({ bot, chats, cancel, done }: { bot: CrewBot; chats: Cre
       });
     } finally { setBusy(null); }
   }
+  const off = !count || !!busy;
   return <div className="crew-bp-bulk">
     <div className="crew-bp-bulk-bar" role="toolbar" aria-label={t("shellui.bulk.label")}>
       <span className="crew-bp-bulk-count">{t("shellui.bulk.selected", { count })}</span>
-      <button type="button" className="crew-bp-chip" onClick={cancel}>{t("common.cancel")}</button>
+      <Button size="sm" variant="ghost" disabled={off}
+        onClick={() => void act("archive", () => crew.archiveThreads(chats), (n) => t("shellui.bulk.archived", { count: n }), true)}>{t("shellui.settings.row.archive")}</Button>
+      <Button size="sm" variant="ghost" className="crew-bp-danger" disabled={off}
+        onClick={() => void act("delete", () => crew.deleteThreads(chats), (n) => n ? t("shellui.bulk.deleted", { count: n }) : t("shellui.bulk.nothingDeleted"), true)}>{t("shellui.settings.row.delete")}</Button>
+      <Button size="sm" variant="ghost" disabled={off}
+        onClick={() => void act("name", () => crew.nameThreads(chats), (n) => t("shellui.bulk.renamed", { count: n }), false)}>{busy === "name" ? t("shellui.bulk.naming") : t("shellui.bulk.name")}</Button>
       <span className="crew-bp-bulk-actions">
-        <button type="button" className="button" disabled={!count || !!busy}
-          onClick={() => void act("name", () => crew.nameThreads(chats), (n) => t("shellui.bulk.renamed", { count: n }), false)}>{busy === "name" ? t("shellui.bulk.naming") : t("shellui.bulk.name")}</button>
-        <button type="button" className="button" disabled={!count || !!busy}
-          onClick={() => void act("archive", () => crew.archiveThreads(chats), (n) => t("shellui.bulk.archived", { count: n }), true)}>{t("shellui.bulk.archive", { count })}</button>
-        <button type="button" className="button crew-bp-danger" disabled={!count || !!busy}
-          onClick={() => void act("delete", () => crew.deleteThreads(chats), (n) => n ? t("shellui.bulk.deleted", { count: n }) : t("shellui.bulk.nothingDeleted"), true)}>{t("shellui.bulk.delete", { count })}</button>
+        <IconButton size={24} label={t("shellui.threads.pick")} icon={<MoreHorizontal size={14} />} aria-haspopup="menu" aria-expanded={!!menu}
+          onClick={(event) => { const box = event.currentTarget.getBoundingClientRect(); setMenu(menu ? null : { left: box.left, top: box.top, right: box.right, bottom: box.bottom }); }} />
+        <Button size="sm" variant="ghost" onClick={cancel}>{t("common.cancel")}</Button>
       </span>
     </div>
-    <p className="crew-bp-bulk-outcome" role="status">{outcome}</p>
+    {menu && <ChatMenu label={t("shellui.threads.pick")} at={menu} align="end" actions={pickers} close={() => setMenu(null)} />}
+    {outcome && <p className="crew-bp-bulk-outcome" role="status">{outcome}</p>}
   </div>;
 }

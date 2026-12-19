@@ -1,4 +1,5 @@
 import { useEffect, useId, useRef, useState } from "react";
+import { Select } from "../../ui/index.js";
 import { MAX_THREAD_LIMIT, type CrewSettings } from "../../../shared.js";
 import { BotApprovalSettings } from "../chat/cards/index.js";
 import { useCrewShell } from "../shell.js";
@@ -65,11 +66,11 @@ export function LimitsSection({ defaultLimit }: { defaultLimit: number | null })
   const id = useId();
   return <>
     <Row label={t("shellui.settings.row.parallelThreads")} htmlFor={`${id}-limit`} hint={t("shellui.limits.hint", { name: bot.name })}>
-      <select id={`${id}-limit`} value={bot.settings.threadLimit ?? ""}
-        onChange={(event) => void patch("limits", { settings: { threadLimit: event.target.value ? Number(event.target.value) : null } })}>
-        <option value="">{defaultLimit ? t("shellui.settings.summary.defaultLimit", { count: defaultLimit }) : t("shellui.settings.summary.default")}</option>
-        {Array.from({ length: MAX_THREAD_LIMIT }, (_, index) => index + 1).map((count) => <option key={count} value={count}>{count}</option>)}
-      </select>
+      <Select id={`${id}-limit`} label={t("shellui.settings.row.parallelThreads")} value={String(bot.settings.threadLimit ?? "")}
+        onChange={(value) => void patch("limits", { settings: { threadLimit: value ? Number(value) : null } })} options={[
+          { value: "", label: defaultLimit ? t("shellui.settings.summary.defaultLimit", { count: defaultLimit }) : t("shellui.settings.summary.default") },
+          ...Array.from({ length: MAX_THREAD_LIMIT }, (_, index) => ({ value: String(index + 1), label: String(index + 1) })),
+        ]} />
     </Row>
     <SectionError section="limits" />
   </>;
@@ -81,10 +82,12 @@ export function EveryBotSection({ settings, saved }: { settings: CrewSettings | 
   const id = useId();
   const rules = useDraft(settings?.rules ?? "", (text) => void save("every-bot", async () => saved(await window.desktop.crew.saveSettings({ rules: text }))));
   return <>
-    <Row label={t("shellui.settings.row.rulesForEveryBot")} hint={t("shellui.rules.hint")} htmlFor={`${id}-rules`} stack>
-      <textarea id={`${id}-rules`} value={rules.draft} rows={5} disabled={!settings} placeholder={t("shellui.rules.placeholder")}
+    {/* The section's title already names it; the field needs no second label. */}
+    <p className="crew-settings-note">{t("shellui.rules.hint")}</p>
+    <div className="crew-settings-row" data-stack="">
+      <textarea id={`${id}-rules`} aria-label={t("shellui.settings.row.rulesForEveryBot")} value={rules.draft} rows={5} disabled={!settings} placeholder={t("shellui.rules.placeholder")}
         onChange={(event) => rules.change(event.target.value)} onBlur={rules.flush} />
-    </Row>
+    </div>
     <SectionError section="every-bot" />
   </>;
 }
@@ -109,7 +112,6 @@ export function ManageSection({ close }: { close(): void }) {
     },
   ];
   return <div className="crew-settings-actions">
-    {bot.paused && <p className="crew-settings-note">{t("shellui.manage.pausedNote", { name: bot.name })}</p>}
     {actions.map((action) => <button key={action.label} type="button" className="crew-settings-action" onClick={action.run}>{action.label}</button>)}
     <button type="button" className="crew-settings-action" data-danger="" onClick={() => { close(); shell.removeBot(bot); }}>{t("shellui.settings.row.delete")}</button>
   </div>;

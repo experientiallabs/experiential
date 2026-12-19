@@ -4,7 +4,8 @@ import type { FilesApi, FilesBotExtension, FilesEntry, FilesLibraryGroup, FilesR
 import type { CrewView } from "../../slots/types.js";
 import { crewFeature, extensionOf, useCrewFeatureEvent } from "../../view.js";
 import { useT } from "../../locales/use-locale.js";
-import { baseName, notSharedHint, rowMeta } from "./format.js";
+import { EmptyState, Switch } from "../../../ui/index.js";
+import { notSharedHint, rowMeta } from "./format.js";
 import { WorkingFolder } from "./WorkingFolder.js";
 import { ChangedHere } from "./ChangedHere.js";
 import { filesPage } from "./state.js";
@@ -20,7 +21,7 @@ function Group({ group, single, open }: { group: FilesLibraryGroup; single: bool
     {!single && <h4>{group.label}</h4>}
     {(all ? group.files : group.files.slice(0, SHOWN)).map((file: FilesEntry) => <button key={file.path} type="button" className="files-lib-row" title={file.path}
       onClick={() => open(file.path)}>
-      <span className="truncate">{baseName(file.path)}</span>
+      <span className="truncate">{file.path}</span>
       <span className="files-meta truncate" title={file.shared === false ? notSharedHint() : undefined}>{rowMeta(file)}</span>
     </button>)}
     {!all && group.files.length > SHOWN && <button type="button" className="files-more" onClick={() => setAll(true)}>{t("knowledge.showAll", { count: group.files.length })}</button>}
@@ -50,7 +51,7 @@ export function Library({ bot, channel, view }: { bot?: CrewBot; channel?: CrewC
     {root && <WorkingFolder chat={bot ? { kind: "bot", id: bot.id } : { kind: "channel", id: channel!.id }} view={view} working={working} />}
     {bot && <label className="files-switch">
       <span><strong>{t("knowledge.files.canEdit")}</strong><span className="files-meta">{t(canEdit ? "knowledge.files.canEditOn" : "knowledge.files.canEditOff")}</span></span>
-      <input type="checkbox" role="switch" className="browser-access-switch" checked={canEdit} onChange={(event) => void api.setCanEditTeam(bot.id, event.target.checked)
+      <Switch checked={canEdit} onChange={(event) => void api.setCanEditTeam(bot.id, event.target.checked)
         .then(() => view.refresh()).catch((error: Error) => view.report(error.message))} />
     </label>}
     {bot && <ChangedHere bot={bot} view={view} />}
@@ -60,7 +61,7 @@ export function Library({ bot, channel, view }: { bot?: CrewBot; channel?: CrewC
     </div>
     {problem ? <p role="alert" className="files-meta">{problem}</p>
       : !groups ? <p className="files-meta">{t("knowledge.loading")}</p>
-      : !shown.length ? <p className="files-meta">{bot ? t("knowledge.files.libraryEmpty", { bot: bot.name }) : t("knowledge.files.channelEmpty")}</p>
+      : !shown.length ? <EmptyState>{bot ? t("knowledge.files.libraryEmpty", { bot: bot.name }) : t("knowledge.files.channelEmpty")}</EmptyState>
       : shown.map((group) => <Group key={group.root} group={group} single={shown.length === 1 && group.root === root}
         open={(path) => {
           // Beside the chat when one is open (the file stays next to the conversation); otherwise the Files page.

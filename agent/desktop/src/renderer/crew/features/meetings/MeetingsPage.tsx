@@ -4,7 +4,7 @@ import { ArrowLeft, Mic, MoreHorizontal, Square, Upload } from "lucide-react";
 import type { MeetingsSnapshot } from "../../../../main/crew-features/meetings.js";
 import type { MeetingEntry } from "../../../../main/crew-features/meetings-store.js";
 import { Markdown } from "../../../components/Markdown.js";
-import { ChatMenu, type MenuAction } from "../../ChatMenu.js";
+import { Button, EmptyState, IconButton, Menu, rectOf, type Anchor, type MenuEntry } from "../../../ui/index.js";
 import type { CrewView } from "../../slots/types.js";
 import { recorder, END_TEXT } from "./recorder.js";
 import { useT } from "../../locales/use-locale.js";
@@ -26,13 +26,13 @@ function RecordControl({ compact = false }: { compact?: boolean }) {
     return <span className="meetings-live" role="status" aria-label={t("voice.meetings.recordingAt", { time: clock(state.elapsedMs) })}>
       <span className="meetings-live-dot" aria-hidden="true" style={{ opacity: 0.45 + state.level * 0.55 }} />
       <span className="meetings-live-time">{clock(state.elapsedMs)}</span>
-      <button type="button" className="button" onClick={() => void recorder.stop("stopped")}><Square size={12} aria-hidden="true" />{t("voice.common.stop")}</button>
+      <Button size="sm" icon={<Square size={12} />} onClick={() => void recorder.stop("stopped")}>{t("voice.common.stop")}</Button>
     </span>;
   }
   if (state.phase === "saving") return <span className="meetings-live" role="status">{t("voice.common.transcribing")}</span>;
-  return <button type="button" className="button" disabled={state.phase === "starting"} onClick={() => void recorder.start()}>
-    <Mic size={14} aria-hidden="true" />{compact ? t("voice.meetings.record") : state.phase === "starting" ? t("voice.meetings.starting") : t("voice.meetings.record")}
-  </button>;
+  return <Button size="sm" icon={<Mic size={14} />} disabled={state.phase === "starting"} onClick={() => void recorder.start()}>
+    {compact ? t("voice.meetings.record") : state.phase === "starting" ? t("voice.meetings.starting") : t("voice.meetings.record")}
+  </Button>;
 }
 
 function NotesList({ snapshot, selected, choose }: { snapshot: MeetingsSnapshot; selected: string | null; choose(id: string): void }) {
@@ -52,7 +52,7 @@ function NotesList({ snapshot, selected, choose }: { snapshot: MeetingsSnapshot;
 
 function NoteDetail({ entry, snapshot, view, back, problem }: { entry: MeetingEntry; snapshot: MeetingsSnapshot; view: CrewView; back(): void; problem(text: string | null): void }) {
   const [body, setBody] = useState<{ notes: string; transcript: string } | null>(null);
-  const [menu, setMenu] = useState<{ kind: "summarize" | "more"; at: { x: number; y: number } } | null>(null);
+  const [menu, setMenu] = useState<{ kind: "summarize" | "more"; at: Anchor } | null>(null);
   const [renaming, setRenaming] = useState(false);
   const titleInput = useRef<HTMLInputElement>(null);
   const writer = snapshot.summarizing[entry.id];
@@ -65,18 +65,20 @@ function NoteDetail({ entry, snapshot, view, back, problem }: { entry: MeetingEn
   useEffect(() => { if (renaming) titleInput.current?.select(); }, [renaming]);
   const act = (work: () => Promise<unknown>) => void work().then(() => problem(null), (error) => problem(message(error)));
   const openMenu = (kind: "summarize" | "more") => (event: MouseEvent<HTMLButtonElement>) => {
-    const box = event.currentTarget.getBoundingClientRect();
-    setMenu({ kind, at: { x: box.left, y: box.bottom + 4 } });
+    setMenu({ kind, at: rectOf(event.currentTarget) });
   };
-  const summarizeActions: MenuAction[] = [
-    ...view.roster.bots.filter((bot) => !bot.hidden).map((bot) => ({ id: `bot-${bot.id}`, label: bot.name, run: () => act(() => meetingsApi.summarize(entry.id, { kind: "bot", id: bot.id })) })),
-    ...view.roster.channels.map((channel, index) => ({ id: `channel-${channel.id}`, label: `# ${channel.name}`, separated: index === 0 && view.roster.bots.length > 0,
+  const bots = view.roster.bots.filter((bot) => !bot.hidden);
+  const summarizeEntries: MenuEntry[] = [
+    ...bots.map((bot): MenuEntry => ({ id: `bot-${bot.id}`, label: bot.name, run: () => act(() => meetingsApi.summarize(entry.id, { kind: "bot", id: bot.id })) })),
+    ...(bots.length && view.roster.channels.length ? [{ kind: "separator" as const, id: "channels" }] : []),
+    ...view.roster.channels.map((channel): MenuEntry => ({ id: `channel-${channel.id}`, label: `#${channel.name}`,
       run: () => act(() => meetingsApi.summarize(entry.id, { kind: "channel", id: channel.id })) })),
   ];
-  const moreActions: MenuAction[] = [
+  const moreEntries: MenuEntry[] = [
     { id: "rename", label: t("voice.common.rename"), run: () => setRenaming(true) },
     { id: "reveal", label: t("voice.common.showInFolder"), run: () => act(() => meetingsApi.reveal(entry.id)) },
-    { id: "delete", label: t("voice.common.delete"), danger: true, separated: true, run: () => act(async () => { if (await meetingsApi.remove(entry.id)) meetingsPage.select(null); }) },
+    { kind: "separator", id: "delete-separator" },
+    { id: "delete", label: t("voice.common.delete"), danger: true, run: () => act(async () => { if (await meetingsApi.remove(entry.id)) meetingsPage.select(null); }) },
   ];
   function rename(event: FormEvent) {
     event.preventDefault();
@@ -84,21 +86,21 @@ function NoteDetail({ entry, snapshot, view, back, problem }: { entry: MeetingEn
     setRenaming(false);
     if (title.trim() && title.trim() !== entry.title) act(() => meetingsApi.rename(entry.id, title));
   }
-  const facts = [shortDate(entry.date), clock(entry.durationMs), entry.speakers.length ? entry.speakers.join(", ") : null, entry.model].filter(Boolean).join(" · ");
+  const facts = [shortDate(entry.date), clock(entry.durationMs), entry.speakers.length ? entry.speakers.join(", ") : null].filter(Boolean).join(" · ");
   return <article className="meetings-detail" aria-label={entry.title}>
     <header className="meetings-detail-head">
-      <button type="button" className="icon-button meetings-detail-back" aria-label={t("voice.meetings.allNotes")} onClick={back}><ArrowLeft size={15} /></button>
+      <IconButton size={28} className="meetings-detail-back" label={t("voice.meetings.allNotes")} icon={<ArrowLeft size={15} />} onClick={back} />
       <div className="min-w-0 flex-1">
         {renaming
           ? <form onSubmit={rename}><input ref={titleInput} className="meetings-title-input" aria-label={t("voice.meetings.noteTitle")} defaultValue={entry.title} maxLength={120}
               onBlur={rename} onKeyDown={(event) => { if (event.key === "Escape") { event.preventDefault(); event.stopPropagation(); setRenaming(false); } }} /></form>
           : <h2 className="meetings-detail-title">{entry.title}</h2>}
-        <p className="meetings-meta">{facts}</p>
+        <p className="meetings-meta meetings-facts" title={facts}>{facts}</p>
       </div>
-      <button type="button" className="button" aria-haspopup="menu" disabled={!summarizeActions.length || Boolean(writer)} onClick={openMenu("summarize")}>
+      <Button size="sm" aria-haspopup="menu" disabled={!summarizeEntries.length || Boolean(writer)} onClick={openMenu("summarize")}>
         {writer ? t("voice.meetings.writerShort", { name: writer.name }) : entry.notes ? t("voice.meetings.rewrite") : t("voice.meetings.summarize")}
-      </button>
-      <button type="button" className="icon-button" aria-label={t("voice.meetings.actions")} aria-haspopup="menu" onClick={openMenu("more")}><MoreHorizontal size={15} /></button>
+      </Button>
+      <IconButton size={28} label={t("voice.meetings.actions")} aria-haspopup="menu" icon={<MoreHorizontal size={15} />} onClick={openMenu("more")} />
     </header>
     <div className="meetings-detail-body">
       {writer && <p className="meetings-status" role="status">{t("voice.meetings.writing")}</p>}
@@ -115,8 +117,8 @@ function NoteDetail({ entry, snapshot, view, back, problem }: { entry: MeetingEn
           : <p className="meetings-meta">{t("voice.meetings.noSpeech")}</p>}
       </section>
     </div>
-    {menu && <ChatMenu label={menu.kind === "summarize" ? t("voice.meetings.summarizeMenu") : t("voice.meetings.actions")} at={menu.at}
-      actions={menu.kind === "summarize" ? summarizeActions : moreActions} close={() => setMenu(null)} />}
+    {menu && <Menu label={menu.kind === "summarize" ? t("voice.meetings.summarizeMenu") : t("voice.meetings.actions")} anchor={menu.at} align="end"
+      entries={menu.kind === "summarize" ? summarizeEntries : moreEntries} close={() => setMenu(null)} />}
   </article>;
 }
 
@@ -134,7 +136,7 @@ export function MeetingsPage({ view }: { view: CrewView }) {
     if (!page.open) return;
     backButton.current?.focus();
     const escape = (event: KeyboardEvent) => {
-      if (event.key !== "Escape" || event.defaultPrevented || document.querySelector(".crew-menu, .crew-chat-menu, dialog[open]")) return;
+      if (event.key !== "Escape" || event.defaultPrevented || document.querySelector(".crew-menu, [data-ui-menu], dialog[open]")) return;
       event.preventDefault();
       meetingsPage.close();
     };
@@ -168,28 +170,25 @@ export function MeetingsPage({ view }: { view: CrewView }) {
     onDragLeave={(event) => { if (!event.currentTarget.contains(event.relatedTarget as Node | null)) setDragging(false); }}
     onDrop={(event) => void drop(event)}>
     <header className="meetings-page-head">
-      <button ref={backButton} type="button" className="button meetings-back" onClick={() => meetingsPage.close()}><ArrowLeft size={14} aria-hidden="true" />{t("voice.meetings.back")}</button>
+      <Button ref={backButton} size="sm" icon={<ArrowLeft size={14} />} onClick={() => meetingsPage.close()}>{t("voice.meetings.back")}</Button>
       <h1 className="meetings-page-title">{t("voice.meetings.title")}</h1>
       <span className="ml-auto flex items-center gap-2">
-        <button type="button" className="button" onClick={importAudio}><Upload size={14} aria-hidden="true" />{t("voice.meetings.import")}</button>
+        <Button size="sm" icon={<Upload size={14} />} onClick={importAudio}>{t("voice.meetings.import")}</Button>
         <RecordControl />
       </span>
     </header>
     {live.phase === "recording" && <p className="meetings-hint">{t("voice.meetings.recordingHint")}</p>}
     {shownProblem && <div role="alert" className="meetings-problem"><span>{shownProblem}</span>
-      {live.canRetry && !problem && <button type="button" onClick={() => void recorder.retry()}>{t("voice.meetings.tryAgain")}</button>}
-      <button type="button" onClick={() => { setProblem(null); recorder.dismiss(); }}>{t("voice.meetings.dismiss")}</button></div>}
+      {live.canRetry && !problem && <Button size="sm" onClick={() => void recorder.retry()}>{t("voice.meetings.tryAgain")}</Button>}
+      <Button size="sm" variant="ghost" onClick={() => { setProblem(null); recorder.dismiss(); }}>{t("voice.meetings.dismiss")}</Button></div>}
     {!shownProblem && live.ended && <p className="meetings-hint" role="status">{t(END_TEXT[live.ended.reason])}</p>}
     <div className="meetings-body">
-      {!snapshot ? <p className="meetings-empty">{t("voice.common.loading")}</p>
-        : !notes.length && !snapshot.pending.length ? <div className="meetings-empty">
-          <p className="meetings-empty-title">{t("voice.meetings.empty")}</p>
-          <p>{t("voice.meetings.emptyHint")}</p>
-        </div>
+      {!snapshot ? <div className="meetings-empty"><EmptyState layout="page">{t("voice.common.loading")}</EmptyState></div>
+        : !notes.length && !snapshot.pending.length ? <div className="meetings-empty"><EmptyState layout="page">{t("voice.meetings.emptyHint")}</EmptyState></div>
         : <>
           <NotesList snapshot={snapshot} selected={selected?.id ?? null} choose={(id) => meetingsPage.select(id)} />
           {selected ? <NoteDetail key={selected.id} entry={selected} snapshot={snapshot} view={view} back={() => meetingsPage.select(null)} problem={setProblem} />
-            : <div className="meetings-detail meetings-empty"><p>{t("voice.meetings.choose")}</p></div>}
+            : <div className="meetings-detail meetings-empty"><EmptyState layout="page">{t("voice.meetings.choose")}</EmptyState></div>}
         </>}
     </div>
     {dragging && <div className="meetings-drop" aria-hidden="true">{t("voice.meetings.drop")}</div>}
