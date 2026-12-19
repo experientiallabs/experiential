@@ -11,7 +11,7 @@ import { sidebarSections } from "../../slots/sidebar.js";
 import { t } from "../../locales/use-locale.js";
 import { AttachButton, AttachmentStrip } from "./Attachments.js";
 import { AutoRead } from "./AutoRead.js";
-import { BotVoiceTab } from "./BotVoiceTab.js";
+import { BotMediaModels, BotVoiceTab } from "./BotVoiceTab.js";
 import { CallBar, CallButton, CallPresence, CallRecordRow, TalkKey } from "./Call.js";
 import { DictationButton } from "./Dictation.js";
 import { AttachedFileCard, MediaToolCard, ToolImagesCard, VoiceNoteCard, WidgetCard, WorkingFiles } from "./MediaCards.js";
@@ -51,6 +51,7 @@ headerActions.register({ id: "voice-call", order: 20, render: (view) => <CallBut
 chatHeadingItems.register({ id: "voice-call", appliesTo: ["channel"], label: (view) => t("voice.call.call", { name: view.channel?.name ?? "" }), icon: <Phone size={15} />,
   disabled: () => call.get() !== null, run: (view) => { if (view.selected) void call.start(view, view.selected); } });
 
+profileTabs.register({ id: "media", order: 23, get label() { return t("voice.bot.media"); }, keywords: () => [t("voice.bot.imageModel"), t("voice.bot.videoModel"), "image", "video", "picture"], appliesTo: ["bot"], place: "settings", render: ({ bot, view }) => bot ? <BotMediaModels bot={bot} view={view} /> : null });
 profileTabs.register({ id: "voice", order: 16, get label() { return t("voice.tab"); }, appliesTo: ["bot"], place: "settings", render: ({ bot, view }) => bot ? <BotVoiceTab bot={bot} view={view} /> : null });
 settingsSections.register({ id: "voice", get label() { return t("voice.tab"); }, render: () => <VoiceSettings /> });
 settingsSections.register({ id: "media", get label() { return t("voice.mediaSection"); }, render: () => <MediaGenerationSettings /> });

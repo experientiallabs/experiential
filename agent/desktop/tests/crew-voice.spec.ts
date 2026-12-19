@@ -123,14 +123,19 @@ test("Crew voice and media: image card and viewer on the bot's model, read aloud
     await page.getByRole("searchbox", { name: "Search voices for Nova" }).fill("luna");
     await page.getByRole("listbox", { name: "Nova's voice" }).getByRole("button", { name: "Luna", exact: true }).click();
     await expect(tab.getByRole("button", { name: "Nova's voice: Luna" })).toBeVisible();
+    // Its media models sit on Abilities, beside what else it can use.
+    await openBotSettings(page, "Media");
     await tab.getByRole("button", { name: /^Image model for this bot: / }).click();
     await page.getByRole("menu", { name: "Image model for this bot" }).getByRole("menuitemcheckbox", { name: "flux-pro" }).click();
     await expect.poll(() => page.evaluate(async () => (await window.desktop.crew.roster()).bots.find((bot) => bot.name === "Nova")?.extensions.voice)).toMatchObject({ voice: "luna", imageModel: "flux-pro" });
     await page.screenshot({ path: testInfo.outputPath("voice-tab-light.png") });
 
-    // A generated avatar becomes Nova's picture everywhere.
-    await tab.getByRole("textbox", { name: "Describe the picture" }).fill("a calm fox in a blue scarf");
-    await tab.getByRole("button", { name: "Generate" }).click();
+    // A generated avatar becomes Nova's picture everywhere; the picture is edited only from Profile's avatar.
+    await openBotSettings(page, "Identity");
+    await page.locator("aside.crew-settings").getByRole("button", { name: "Change avatar" }).click();
+    const picker = page.getByRole("dialog", { name: "Avatar" });
+    await picker.getByRole("textbox", { name: "Direction for the picture" }).fill("a calm fox in a blue scarf");
+    await picker.getByRole("button", { name: "Generate avatar" }).click();
     const sidebar = page.getByRole("navigation", { name: "Crew" });
     await expect(sidebar.getByRole("button", { name: "Nova", exact: true }).locator("img")).toBeVisible({ timeout: 20_000 });
     const avatarRequest = bodies(gateway, "/v1/images/generations").at(-1)!;
@@ -381,8 +386,11 @@ test("Crew media: working files, a widget, a clip with its cost and the first-cl
     await page.keyboard.press("Escape");
 
     // An uploaded picture is cropped to a circle and drawn everywhere.
-    await openBotSettings(page, "Voice");
-    await page.locator(".crew-voice-tab").getByLabel("Upload a picture").setInputFiles({ name: "me.png", mimeType: "image/png", buffer: png(200, [30, 160, 90]) });
+    await openBotSettings(page, "Identity");
+    await page.locator("aside.crew-settings").getByRole("button", { name: "Change avatar" }).click();
+    const chooser = page.waitForEvent("filechooser");
+    await page.getByRole("dialog", { name: "Avatar" }).getByRole("button", { name: "Upload picture", exact: true }).click();
+    await (await chooser).setFiles({ name: "me.png", mimeType: "image/png", buffer: png(200, [30, 160, 90]) });
     const crop = page.getByRole("dialog", { name: "Crop the picture" });
     await crop.getByRole("slider", { name: "Zoom" }).fill("2");
     await page.screenshot({ path: testInfo.outputPath("avatar-crop-light.png") });

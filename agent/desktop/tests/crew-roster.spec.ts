@@ -127,7 +127,7 @@ test("Crew: the bot menu, undo after delete, reorder and pins survive a restart"
     await expect(page.getByRole("tab", { name: "Threads", selected: true })).toBeVisible();
     await menu(page, "Wren Ash", "Settings…");
     await expect(page.getByRole("region", { name: "Wren Ash settings" }).or(page.getByLabel("Wren Ash settings"))).toBeVisible();
-    await page.getByRole("button", { name: "Back" }).click();
+    await page.getByRole("button", { name: "Wren Ash settings", exact: true }).click();
     // The whole crew's pause is the palette's (and the tray's), never one bot's menu.
     await expect(page.getByRole("menuitem", { name: "Pause every bot" })).toHaveCount(0);
     await page.keyboard.press("ControlOrMeta+K");
@@ -342,7 +342,7 @@ test("Crew: the command palette finds bots and conversations, and every listed s
         await page.keyboard.press("ControlOrMeta+Shift+N");
         await expect.poll(() => page.evaluate(async () => (await window.desktop.crew.roster()).bots.find((bot) => bot.name === "Nova")!.threads.length)).toBe(before + 1);
       },
-      "bot-settings": async () => { await row(page, "Nova").click(); await page.keyboard.press("ControlOrMeta+Shift+E"); await expect(page.getByLabel("Nova settings")).toBeVisible(); await page.getByRole("button", { name: "Back", exact: true }).click(); },
+      "bot-settings": async () => { await row(page, "Nova").click(); await page.keyboard.press("ControlOrMeta+Shift+E"); await expect(page.getByLabel("Nova settings")).toBeVisible(); await page.getByRole("button", { name: "Nova settings", exact: true }).click(); },
       "pause-bot": async () => {
         await row(page, "Nova").click();
         await page.keyboard.press("ControlOrMeta+Shift+P"); await expect(row(page, "Nova, paused")).toBeVisible();

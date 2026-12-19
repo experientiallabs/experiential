@@ -38,6 +38,18 @@ function LookChoice<T extends string>({ group, legend, options, value, pick }: {
   </div>;
 }
 
+/** The bot palette as one row of swatches, a radio group named "Color". */
+export function ColorSwatches({ value, onChange }: { value: CrewColor; onChange(color: CrewColor): void }) {
+  const t = useT();
+  const name = useId();
+  return <div role="radiogroup" aria-label={t("shellui.settings.row.color")} className="crew-avatar-swatches">
+    {crewColors.map((color) => <label key={color} title={label("color", color)}>
+      <input type="radio" name={name} value={color} aria-label={label("color", color)} checked={value === color} onChange={() => onChange(color)} />
+      <span className="crew-avatar-swatch crew-avatar" data-color={color} aria-hidden="true" />
+    </label>)}
+  </div>;
+}
+
 /** "Use this look for the other bots": an inline confirmation, then one patch per bot keeping each bot's color. */
 function ShareLook({ look, others, view }: { look: ShapeAvatarValue; others: CrewBot[]; view: CrewView }) {
   const t = useT();
@@ -73,8 +85,10 @@ function ShareLook({ look, others, view }: { look: ShapeAvatarValue; others: Cre
  * the shape chosen there. `onChange` gets the new avatar, and the color when the
  * color changed. With the bot's `id` (and the Crew view), it can also give the other bots its look.
  */
-export function AvatarPicker({ bot, value, onChange, size = 36 }: {
+export function AvatarPicker({ bot, value, onChange, size = 36, withColor = true }: {
   bot: Pick<CrewBot, "name" | "color"> & Partial<Pick<CrewBot, "id">>; value: CrewAvatar; onChange(avatar: CrewAvatar, color?: CrewColor): void; size?: AvatarSize;
+  /** Off where the color has a row of its own beside the picture (a bot's Profile). */
+  withColor?: boolean;
 }) {
   const t = useT();
   const [open, setOpen] = useState(false);
@@ -133,15 +147,10 @@ export function AvatarPicker({ bot, value, onChange, size = 36 }: {
       style={place ? { top: place.top, left: place.left } : { top: 0, left: 0, visibility: "hidden" }}>
       <h3 id={title} className="sr-only">{t("shellui.settings.row.avatar")}</h3>
       <>
-          <div className="crew-look-group">
+          {withColor && <div className="crew-look-group">
             <span className="crew-look-label" aria-hidden="true">{t("shellui.settings.row.color")}</span>
-            <div role="radiogroup" aria-label={t("shellui.settings.row.color")} className="crew-avatar-swatches">
-              {crewColors.map((color) => <label key={color} title={label("color", color)}>
-                <input type="radio" name={`${title}-color`} value={color} aria-label={label("color", color)} checked={bot.color === color} onChange={() => choose(value, color)} />
-                <span className="crew-avatar-swatch crew-avatar" data-color={color} aria-hidden="true" />
-              </label>)}
-            </div>
-          </div>
+            <ColorSwatches value={bot.color} onChange={(color) => choose(value, color)} />
+          </div>}
           <div className="crew-look-group">
             <span className="crew-look-label" aria-hidden="true">{t("shellui.look.shape")}</span>
             <div role="radiogroup" aria-label={t("shellui.look.shape")} className="crew-look-tiles">

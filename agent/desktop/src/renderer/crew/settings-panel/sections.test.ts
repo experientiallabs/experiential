@@ -40,7 +40,6 @@ describe("settings search", () => {
     expect(matchSettings("chief")[0]).toEqual({ id: "permissions", label: "Permissions", rows: ["Chief of Staff"] });
     expect(matchSettings("cache warm")[0]?.id).toBe("model");
     expect(matchSettings("checked by")[0]).toEqual({ id: "check", label: "Check before done", rows: ["Checked by"] });
-    expect(matchSettings("setup")[0]?.id).toBe("overview");
     expect(matchSettings("standing")[0]?.rows).toEqual(["Standing instructions"]);
   });
 

@@ -2,7 +2,6 @@ import { useEffect, useId, useRef, useState } from "react";
 import { Button, RadioGroup, Select } from "../../ui/index.js";
 import { MAX_THREAD_LIMIT, type CrewSettings } from "../../../shared.js";
 import { BotApprovalSettings } from "../chat/cards/index.js";
-import { useCrewShell } from "../shell.js";
 import { useCrewView } from "../view.js";
 import { ChiefRow } from "./CheckAndChief.js";
 import { hostMessage, Row, SectionError, useDraft, useSaver } from "./controls.js";
@@ -84,29 +83,4 @@ export function EveryBotSection({ settings, saved }: { settings: CrewSettings | 
     </div>
     <SectionError section="every-bot" />
   </>;
-}
-
-export function ManageSection({ close }: { close(): void }) {
-  const t = useT();
-  const { bot } = useSaver();
-  const shell = useCrewShell();
-  const view = useCrewView();
-  const crew = window.desktop.crew;
-  const chat = { kind: "bot" as const, id: bot.id };
-  const actions = [
-    { label: bot.paused ? t("shellui.manage.resume") : t("shellui.settings.row.pause"), run: () => void shell.run(() => crew.setFlags(chat, { paused: !bot.paused })) },
-    { label: bot.hidden ? t("crew.sidebar.show") : t("crew.sidebar.hide"), run: () => void shell.run(() => crew.setFlags(chat, { hidden: !bot.hidden })) },
-    { label: t("crew.sidebar.duplicate"), run: () => void shell.run(async () => view.select({ kind: "bot", id: (await crew.duplicateBot(bot.id)).id })) },
-    {
-      label: t("shellui.settings.row.archive"), run: () => void shell.run(async () => {
-        await crew.archiveBot(bot.id, true);
-        close();
-        shell.toast(t("shellui.manage.archived", { name: bot.name }), () => crew.archiveBot(bot.id, false));
-      }),
-    },
-  ];
-  return <div className="crew-settings-actions">
-    {actions.map((action) => <button key={action.label} type="button" className="crew-settings-action" onClick={action.run}>{action.label}</button>)}
-    <button type="button" className="crew-settings-action" data-danger="" onClick={() => { close(); shell.removeBot(bot); }}>{t("shellui.settings.row.delete")}</button>
-  </div>;
 }
