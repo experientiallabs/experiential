@@ -6,6 +6,8 @@ import { BROWSER_TOOLS, StepStrip } from "../browser/StepStrip.js";
 import "../browser/picks.js";
 import { messageRenderers, toolRenderer } from "../slots/messages.js";
 import { overlays } from "../slots/overlays.js";
+import { composerBanners } from "../slots/composer.js";
+import { BrowserDock } from "../browser/Dock.js";
 import { profileTabs } from "../slots/profile-tabs.js";
 import { settingsSections } from "../slots/settings.js";
 
@@ -15,5 +17,7 @@ for (const tool of BROWSER_TOOLS) {
   messageRenderers.register(toolRenderer({ id: `bot-browser-${tool.replaceAll("_", "-")}`, tool,
     render: ({ toolId, turn, running, view }) => <StepStrip toolId={toolId} turn={turn} running={running} conversationId={view.conversationId} /> }));
 }
+// The browser's requests (hand over, the page's questions) dock above the message box with the approvals.
+composerBanners.register({ id: "bot-browser-dock", order: 6, render: ({ view }) => <BrowserDock view={view} /> });
 overlays.register({ id: "bot-browser", render: () => <BrowserOverlayHost /> });
 settingsSections.register({ id: "bot-browser", get label() { return t("voice.features.browser"); }, order: 41, render: () => <BrowserSettings /> });

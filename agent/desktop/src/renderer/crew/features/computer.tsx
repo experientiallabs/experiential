@@ -1,7 +1,9 @@
 import { Crosshair } from "lucide-react";
+import { IconButton } from "../../ui/index.js";
 import { ComputerSettings } from "../screen/ComputerSettings.js";
 import { COMPUTER_TOOLS, FrameStrip } from "../screen/FrameStrip.js";
-import { ControlBar, ScreenOverlayHost } from "../screen/Overlays.js";
+import { ScreenOverlayHost } from "../screen/Overlays.js";
+import { ScreenDock } from "../screen/HandOff.js";
 import { ScreenHeader } from "../screen/ScreenHeader.js";
 import { PlaceChip } from "../screen/PlaceChip.js";
 import { ScreenBoundary } from "../screen/ScreenBoundary.js";
@@ -16,7 +18,7 @@ import { COMPUTER, computerApi, screenOverlay, useComputer } from "../screen/sta
 import { useCrewFeatureEvent } from "../view.js";
 import { t as translate, useT } from "../locales/use-locale.js";
 import { chatMenuItems } from "../slots/chat-menu.js";
-import { composerAccessories } from "../slots/composer.js";
+import { composerAccessories, composerBanners } from "../slots/composer.js";
 import { headerActions } from "../slots/header.js";
 import { messageRenderers, toolRenderer } from "../slots/messages.js";
 import { overlays } from "../slots/overlays.js";
@@ -41,7 +43,9 @@ function FocusReport({ view }: { view: CrewView }) {
   useCrewFeatureEvent(COMPUTER, "open-chat", (payload) => { if (payload && typeof payload === "object") view.select(payload as CrewChat); });
   return null;
 }
-overlays.register({ id: "computer", render: (view) => <><FocusReport view={view} /><ControlBar /><ScreenOverlayHost /></> });
+overlays.register({ id: "computer", render: (view) => <><FocusReport view={view} /><ScreenOverlayHost /></> });
+// A hand-off request, or the screen held by the person, docks above the message box with the approvals.
+composerBanners.register({ id: "computer-dock", order: 5, render: () => <ScreenDock /> });
 settingsSections.register({ id: "computer", get label() { return translate("voice.features.computerUse"); }, render: () => <ComputerSettings /> });
 
 function PointButton({ view }: { view: CrewView }) {
@@ -51,8 +55,8 @@ function PointButton({ view }: { view: CrewView }) {
   const bot = view.bot;
   // Where hold-to-point works from any app, the button says so.
   const title = overview.settings.pointAnywhere && overview.platform === "darwin" ? t("screen.point.anywhere") : t("screen.point.title");
-  return <button type="button" className="icon-button" aria-label={t("voice.features.pointAsk", { name: bot.name })} title={title}
-    onClick={() => screenOverlay.open({ kind: "point", conversationId: bot.conversationId, chat: { kind: "bot", id: bot.id }, name: bot.name })}><Crosshair size={14} /></button>;
+  return <IconButton label={t("voice.features.pointAsk", { name: bot.name })} title={title} icon={<Crosshair size={14} />}
+    onClick={() => screenOverlay.open({ kind: "point", conversationId: bot.conversationId, chat: { kind: "bot", id: bot.id }, name: bot.name })} />;
 }
 composerAccessories.register({ id: "computer-point", order: 40, render: ({ view }) => <PointButton view={view} /> });
 composerAccessories.register({ id: "computer-place", order: 41, render: ({ view }) => view.bot && !view.channel ? <PlaceChip bot={view.bot} report={view.report} /> : null });
