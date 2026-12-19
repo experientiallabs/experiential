@@ -36,10 +36,10 @@
 .crew-queue { border-radius: 10px; background: var(--color-surface-subtle); padding-bottom: 4px; }
 .crew-composer > .crew-queue { border-radius: 9px 9px 0 0; border-bottom: 1px solid var(--color-line); padding-bottom: 2px; }
 .crew-composer > .crew-queue:not(:first-child) { border-radius: 0; }
-.crew-queue-head { display: flex; align-items: center; gap: 4px; min-height: 36px; padding: 4px 6px 0 12px; font-size: 12px; color: var(--color-muted); }
+.crew-queue-head { display: flex; align-items: center; gap: 4px; min-height: 34px; padding-block: 3px 0; padding-inline: 12px 6px; font-size: 12px; color: var(--color-muted); }
 .crew-queue-head svg[data-open] { rotate: 180deg; }
 .crew-queue ol { margin: 0; padding: 0 4px; }
-.crew-queue li { display: flex; align-items: center; gap: 8px; min-height: 28px; padding: 0 4px 0 8px; border-radius: 6px; font-size: 13px; color: var(--color-ink); }
+.crew-queue li { display: flex; align-items: center; gap: 8px; min-height: 28px; padding-inline: 8px 4px; border-radius: 6px; font-size: 13px; color: var(--color-ink); }
 .crew-queue li:hover { background: var(--color-hover); }
 .crew-queue li button { display: grid; place-items: center; width: 24px; height: 24px; flex: none; border-radius: 6px; color: var(--color-muted); opacity: 0; }
 .crew-queue li:hover button, .crew-queue li:focus-within button { opacity: 1; }
