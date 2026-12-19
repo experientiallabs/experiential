@@ -3,8 +3,9 @@ import type { Department } from "../../../../crew-departments.js";
 import type { CrewBot } from "../../../../shared.js";
 import { useModelName } from "../../../components/ModelPicker.js";
 import { BotAvatar } from "../../Avatar.js";
+import { Select } from "../../../ui/index.js";
 import type { CrewView } from "../../slots/types.js";
-import { Dialog } from "./dialogs.js";
+import { FormDialog } from "./dialogs.js";
 import { t as translate, useT } from "../../locales/use-locale.js";
 import { membersOf, message } from "./store.js";
 
@@ -46,26 +47,23 @@ export function BulkSettings({ view, department }: { view: CrewView; department:
     setProgress({ done: changing.length, problems, result: bulkSummary(applied, verdicts.filter((entry) => entry.verdict.kind === "same").length, skipped) });
   }
   const applying = useRef(false);
-  return <Dialog title={t("teams.bulk.title", { name: department.name })} action={finished ? t("run.complete") : t("teams.bulk.apply", { count: changing.length })}
+  return <FormDialog title={t("teams.bulk.title", { name: department.name })} action={finished ? t("run.complete") : t("teams.bulk.apply", { count: changing.length })}
     disabled={!finished && (!changing.length || progress !== null)}
     stay={() => applying.current} submit={async () => { applying.current = !finished; await apply(); }}>
-    <p className="text-xs font-normal leading-5 text-muted">{t("teams.bulk.intro", { count: bots.length, name: department.name })}</p>
-    <label className="crew-field">{t("crew.editor.model")}
-      <select value={model} disabled={progress !== null} onChange={(event) => setModel(event.target.value)} aria-label={t("teams.bulk.modelLabel")}>
-        <option value="">{t("teams.bulk.keepModel")}</option>
-        {view.state.models.map((entry) => <option key={entry.id} value={entry.id}>{modelName(entry.id)}</option>)}
-      </select>
-    </label>
+    <div className="crew-field">{t("crew.editor.model")}
+      <Select label={t("teams.bulk.modelLabel")} value={model} disabled={progress !== null} onChange={setModel}
+        options={[{ value: "", label: t("teams.bulk.keepModel") }, ...view.state.models.map((entry) => ({ value: entry.id, label: modelName(entry.id) }))]} />
+    </div>
     <div className="crew-field">{t("teams.bulk.rows")}
       <ul className="crew-bulk-rows" aria-label={t("teams.bulk.rows")}>
         {verdicts.map(({ bot, verdict }) => <li key={bot.id}>
           <BotAvatar bot={bot} size={20} />
           <span className="min-w-0 flex-1 truncate font-normal">{bot.name}</span>
-          <span className="text-[11px] font-normal text-muted" data-kind={verdict.kind}>{verdict.kind === "change" ? t("teams.bulk.willChange") : verdict.kind === "same" ? t("teams.bulk.alreadySet") : t("teams.bulk.skipped", { reason: verdict.reason })}</span>
+          <span className="text-xs font-normal text-muted" data-kind={verdict.kind}>{verdict.kind === "change" ? t("teams.bulk.willChange") : verdict.kind === "same" ? t("teams.bulk.alreadySet") : t("teams.bulk.skipped", { reason: verdict.reason })}</span>
         </li>)}
       </ul>
     </div>
     {progress && <p role="status" className="text-xs font-normal text-muted">{progress.result ?? t("teams.bulk.progress", { done: progress.done, total: changing.length })}</p>}
     {progress?.problems.map((problem) => <p key={problem} className="text-xs font-normal text-danger">{problem}</p>)}
-  </Dialog>;
+  </FormDialog>;
 }

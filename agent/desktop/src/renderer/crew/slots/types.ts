@@ -92,6 +92,8 @@ export interface TurnDecoration {
   order?: number;
   /** Leaves out the user bubble, for a turn that no person typed (a bot woke another bot). */
   hidePrompt?(props: TurnProps): boolean;
+  /** Leaves out the bot's message, for a finished turn with nothing to show (a member that passed, which a row already says). */
+  hideReply?(props: TurnProps): boolean;
   /** Rewrites the reply's text before it is drawn (hides a control block, for example). */
   text?(text: string, props: TurnProps): string;
   above?(props: TurnProps): ReactNode;

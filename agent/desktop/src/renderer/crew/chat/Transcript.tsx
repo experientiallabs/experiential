@@ -251,6 +251,7 @@ export function Transcript(props: TranscriptProps) {
         ];
         const markProps = { turn, running, view: crew };
         const hidePrompt = marks.some((mark) => mark.hidePrompt?.(markProps));
+        const hideReply = marks.some((mark) => mark.hideReply?.(markProps));
         const segments = segmentsOf(turn).map((segment) => segment.kind === "text" ? { ...segment, text: marks.reduce((text, mark) => mark.text ? mark.text(text, markProps) : text, segment.text) } : segment);
         return <Fragment key={runId}>
           {rowsUntil(turn.events[0]?.ts ?? Number.POSITIVE_INFINITY)}
@@ -274,7 +275,7 @@ export function Transcript(props: TranscriptProps) {
                 if (source) reveal(messageKey(source.id, replyText(source.events).includes(line) ? "bot" : "user"));
                 else report(t("chatui.transcript.sourceGone"));
               }} />)}
-            <BotMessage runId={runId} speaker={props.speakerOf(runId)} ts={turn.events.find((event) => event.type === "text" || event.type === "tool_start")?.ts ?? time}
+            {!hideReply && <BotMessage runId={runId} speaker={props.speakerOf(runId)} ts={turn.events.find((event) => event.type === "text" || event.type === "tool_start")?.ts ?? time}
               running={running} segments={segments} raw={raw.has(runId)}
               activity={props.renderActivity(turn, running)} cards={props.renderCards(turn, running)}
               footer={messageFooters.entries().map((entry) => <Fragment key={`footer-${entry.id}`}>{entry.render({ turn, text: reply, running, speaker: props.speakerOf(runId), view: crew })}</Fragment>)}
@@ -282,7 +283,7 @@ export function Transcript(props: TranscriptProps) {
               cost={running ? 0 : turn.events.reduce((sum, event) => sum + (event.type === "turn" ? event.costUsd ?? 0 : 0), 0)}
               pinned={pinnedKey === botKey} reactions={meta.reactions[botKey] ?? []} forks={meta.forks[botKey] ?? []}
               versions={versionsOf(runId, "bot")} copy={() => copy(reply)} reply={() => props.reply(reply)} react={react(botKey, runId)}
-              menu={botMenu} openFork={props.openFork} />
+              menu={botMenu} openFork={props.openFork} />}
             {marks.map((mark) => mark.below ? <Fragment key={`below-${mark.id}`}>{mark.below(markProps)}</Fragment> : null)}
           </article></MessageBoundary>
         </Fragment>;

@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState, type FormEvent } from "react";
 import type { Turn } from "../../../../shared.js";
 import type { Assignment, AssignmentsApi } from "../../../../main/crew-features/assignments.js";
 import { delegations } from "../../crew-events.js";
+import { Button } from "../../../ui/index.js";
 import type { CrewView } from "../../slots/types.js";
 import { crewFeature, useCrewFeatureEvent } from "../../view.js";
 import { useT } from "../../locales/use-locale.js";
@@ -74,11 +75,18 @@ export function Question({ item, view, busy }: { item: HandOffItem; view: CrewVi
   };
   const submit = (event: FormEvent) => { event.preventDefault(); void send(text); };
   return <div className="assignment-question" role="group" aria-label={t("voice.assign.asks", { name: item.agent })}>
-    <p className="text-[13px]">{item.question}</p>
+    <p className="text-[13px] text-ink">{item.question}</p>
     {canAnswer ? <form className="assignment-reply" onSubmit={submit}>
-      {item.defaultAnswer && <button type="button" className="button" title={t("voice.assign.useSuggested")} disabled={sending} onClick={() => void send(item.defaultAnswer!)}>{item.defaultAnswer}</button>}
+      {item.defaultAnswer && <Button size="sm" title={t("voice.assign.useSuggested")} disabled={sending} onClick={() => void send(item.defaultAnswer!)}>{item.defaultAnswer}</Button>}
       <input aria-label={t("voice.assign.answer", { name: item.agent })} placeholder={t("voice.assign.typeAnswer")} value={text} disabled={sending} onChange={(event) => setText(event.target.value)} />
-      <button type="submit" className="button" disabled={sending || !text.trim()}>{t("voice.assign.send")}</button>
+      <Button size="sm" variant="primary" type="submit" disabled={sending || !text.trim()}>{t("voice.assign.send")}</Button>
     </form> : <p className="text-xs text-muted">{busy ? t("voice.assign.leadBusy") : item.status === "needs_input" ? t("voice.assign.leadDeciding") : null}</p>}
   </div>;
+}
+
+/** The message the app sends a lead for a person's answer: who asked, then the answer. The person sees only "You answered Orin: Europe". */
+const ANSWER = /^Answer for (.+?) \(assignment [^)]+\), who asked "[\s\S]*?": ([\s\S]+)$/;
+export function answeredPrompt(prompt: string): { name: string; answer: string } | null {
+  const match = ANSWER.exec(prompt);
+  return match ? { name: match[1]!, answer: match[2]!.trim() } : null;
 }

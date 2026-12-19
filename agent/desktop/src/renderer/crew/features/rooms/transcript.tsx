@@ -3,7 +3,8 @@ import type { CrewBot } from "../../../../shared.js";
 import { MAX_GOAL_TURNS, type GoalRun, type RoomQueued, type RoomRow, type RoomRunMeta, type RoomState } from "../../../../crew-rooms.js";
 import { BotAvatar } from "../../Avatar.js";
 import type { CrewView, TurnProps } from "../../slots/types.js";
-import { goalStatusText, relayed, relayLine } from "./model.js";
+import { replyText } from "../../chat/message-model.js";
+import { goalStatusText, passed, relayed, relayLine } from "./model.js";
 import { openThread, reloadChannel, roomsApi, useRoomState, viewRoom } from "./store.js";
 import { currentLocale, t as translate, useT } from "../../locales/use-locale.js";
 
@@ -30,14 +31,17 @@ function AfterTurn({ props }: { props: TurnProps }) {
   const t = useT();
   const meta = useRoomState(props.view.channel?.id, openThread(props.view))?.runs[props.turn.id];
   const names = (meta?.addressees ?? []).map((id) => botOf(props.view, id)?.name).filter(Boolean);
-  const parts: ReactNode[] = [];
-  if (meta?.routed) parts.push(<span key="routed" title={t("teams.transcript.routedHint")}>{t("teams.transcript.routed", { percent: Math.round(meta.routed.probability * 100) })}</span>);
-  if (names.length) parts.push(<span key="to">→ {new Intl.ListFormat(currentLocale(), { style: "narrow", type: "unit" }).format(names as string[])}</span>);
-  if (!parts.length) return null;
-  return <p className="crew-room-line crew-room-after">{parts.flatMap((part, index) => index ? [<span key={`dot-${index}`} aria-hidden="true">·</span>, part] : [part])}</p>;
+  if (!meta?.routed && !names.length) return null;
+  // "Picked automatically (90%) → Wren": one phrase, one arrow.
+  return <p className="crew-room-line crew-room-after">
+    {meta?.routed && <span title={t("teams.transcript.routedHint")}>{t("teams.transcript.routed", { percent: Math.round(meta.routed.probability * 100) })}</span>}
+    {names.length > 0 && <span>→ {new Intl.ListFormat(currentLocale(), { style: "narrow", type: "unit" }).format(names as string[])}</span>}
+  </p>;
 }
 
-export const relayAbove = (props: TurnProps) => props.view.channel ? <RelayLine view={props.view} runId={props.turn.id} /> : null;
+/** A finished channel turn whose whole reply is "(pass)": the room's own row says the member passed. */
+export const passedTurn = (props: TurnProps) => !props.running && !!props.view.channel && passed(replyText(props.turn.events));
+export const relayAbove = (props: TurnProps) => props.view.channel && !passedTurn(props) ? <RelayLine view={props.view} runId={props.turn.id} /> : null;
 export const afterTurn = (props: TurnProps) => props.view.channel ? <AfterTurn props={props} /> : null;
 
 function Row({ view, row }: { view: CrewView; row: RoomRow }) {
@@ -71,10 +75,10 @@ export function GoalCard({ view, goal }: { view: CrewView; goal: GoalRun }) {
     <div className="flex items-baseline gap-2">
       <strong>{t("teams.rooms.finishTogether")}</strong>
       <span className="crew-goal-status">{goalStatusText[goal.status]}</span>
-      <span className="ml-auto text-[11px] text-muted">{t("teams.transcript.turnOf", { turn: goal.turn, total: goal.max || MAX_GOAL_TURNS })}</span>
+      <span className="ms-auto text-xs text-muted tabular-nums">{t("teams.transcript.turnOf", { turn: goal.turn, total: goal.max || MAX_GOAL_TURNS })}</span>
     </div>
     <p className="crew-goal-text">{goal.goal}</p>
-    <p className="text-[11px] text-muted">{[...coordinator ? [t("teams.rooms.coordinates", { name: coordinator.name })] : [], t("teams.transcript.started", { when: time.format(goal.startedAt) }), ...goal.endedAt ? [t("teams.transcript.ended", { when: time.format(goal.endedAt) })] : []].join(" · ")}</p>
+    <p className="text-xs text-muted">{[...coordinator ? [t("teams.rooms.coordinates", { name: coordinator.name })] : [], t("teams.transcript.started", { when: time.format(goal.startedAt) }), ...goal.endedAt ? [t("teams.transcript.ended", { when: time.format(goal.endedAt) })] : []].join(" · ")}</p>
     {goal.detail && <p className="mt-1 text-[12px]">{goal.detail}</p>}
   </section>;
 }

@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
 import type { CrewBot, CrewChannel, CrewHold } from "../../../shared.js";
+import { Button } from "../../ui/index.js";
 import { useCrewShell } from "../shell.js";
 import { useCrewView } from "../view.js";
 import { currentLocale, useT } from "../locales/use-locale.js";
@@ -33,14 +34,18 @@ export function ChannelHolds({ channel }: { channel: CrewChannel }) {
   const held = members.filter((bot) => holds.some((hold) => hold.botId === bot.id));
   const working = view.activity({ kind: "channel", id: channel.id }).working;
   const free = members.filter((bot) => !held.includes(bot));
-  if (!held.length && !(working && members.length > 1)) return null;
+  // While a tool approval waits, the approval is the one thing above the message box.
+  const reviewing = view.reviews.some((review) => review.conversationId === channel.conversationId);
+  // Per-member stops are for rounds where several members answer; a lead's turn has the message box's one Stop.
+  const stops = working && members.length > 1 && channel.responder !== "lead" && !reviewing;
+  if (!held.length && !stops) return null;
   return <section className="crew-holds" aria-label={t("teams.holds.label")}>
     {held.length > 0 && <p className="crew-holds-line">
       <span>{t("teams.holds.line", { names: names(held) })}</span>
-      {held.map((bot) => <button key={bot.id} type="button" className="crew-holds-link" onClick={() => set(bot.id, false)}>{t("pause.resume", { name: bot.name })}</button>)}
+      {held.map((bot) => <Button key={bot.id} size="sm" variant="ghost" onClick={() => set(bot.id, false)}>{t("pause.resume", { name: bot.name })}</Button>)}
     </p>}
-    {working && members.length > 1 && <div className="crew-holds-stops">
-      {free.map((bot) => <button key={bot.id} type="button" className="crew-holds-stop" title={t("teams.holds.stopHint", { name: bot.name })} onClick={() => set(bot.id, true)}>{t("teams.holds.stop", { name: bot.name })}</button>)}
+    {stops && <div className="crew-holds-stops">
+      {free.map((bot) => <Button key={bot.id} size="sm" title={t("teams.holds.stopHint", { name: bot.name })} onClick={() => set(bot.id, true)}>{t("teams.holds.stop", { name: bot.name })}</Button>)}
     </div>}
   </section>;
 }

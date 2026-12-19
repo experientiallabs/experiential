@@ -1,4 +1,3 @@
-import type { RunEvent } from "../../../../shared.js";
 import type { Delegation } from "../../crew-events.js";
 import { t } from "../../locales/use-locale.js";
 
@@ -23,17 +22,23 @@ export function handoffState(item: Delegation, running: boolean, approvalPending
   if (!running) return "stopped";
   return approvalPending ? "waiting" : "working";
 }
-export function chipText(state: HandoffState, problem?: string): string {
+/** A hand-off's status word, in sentence case. A failure's reason is shown behind Details, never in the chip. */
+export function chipText(state: HandoffState): string {
   switch (state) {
     case "queued": return t("teams.handoff.queued");
-    case "working": return t("crew.thread.working");
+    case "working": return t("teams.handoff.working");
     case "waiting": return t("teams.handoff.waiting");
     case "asking": return t("teams.handoff.asking");
     case "answer": return t("teams.handoff.answer");
-    case "done": return t("crew.thread.done");
-    case "failed": return problem ? t("teams.handoff.failed", { problem: problem.replace(/^\d{3} \([^)]*\):\s*/, "") }) : t("crew.thread.couldNotFinish");
-    case "stopped": return t("crew.thread.stopped");
+    case "done": return t("teams.handoff.done");
+    case "failed": return t("teams.handoff.couldNotFinishShort");
+    case "stopped": return t("teams.handoff.stopped");
   }
+}
+
+/** A teammate's reply as shown: without a bare "(no answer)" line, which only says there is nothing to show. */
+export function shownAnswer(reply: string): string {
+  return reply.split("\n").filter((line) => !/^\s*[*_`>]*\s*\(no answer\)\s*[*_`.]*\s*$/i.test(line)).join("\n").trim();
 }
 
 /** The "Done when:" line of a task, if it has one. */
@@ -44,22 +49,4 @@ export function doneWhen(task: string): string | undefined {
 export function filesIn(answer: string): string[] {
   const found = answer.match(/(?:^|[\s(`'"])((?:[\w.-]+\/)*[\w-][\w.-]*\.(?:md|txt|csv|json|ts|tsx|js|py|html|css|pdf|png|jpg|yaml|yml|docx|xlsx))(?=[\s)`'".,:;]|$)/gm) ?? [];
   return [...new Set(found.map((match) => match.replace(/^[\s(`'"]/, "")))].slice(0, 8);
-}
-
-/** How long a subagent call took, from its start to its end, in the run's events. */
-export function callDuration(events: readonly RunEvent[], callId: string): number | undefined {
-  const start = events.find((event) => event.type === "tool_start" && event.id === callId);
-  const end = events.find((event) => event.type === "tool_end" && event.id === callId);
-  return start && end ? end.ts - start.ts : undefined;
-}
-export function durationLabel(ms: number): string {
-  const seconds = Math.max(1, Math.round(ms / 1000));
-  return seconds < 60 ? t("teams.handoff.seconds", { seconds }) : t("teams.handoff.minutes", { minutes: Math.floor(seconds / 60), seconds: seconds % 60 });
-}
-
-/** The live line above the message box while a teammate works on a hand-off. */
-export function exchangeLine(lead: string, teammate: string, item: Delegation, events: readonly RunEvent[]): string {
-  if (item.status === "done") { const ms = callDuration(events, item.callId); return ms !== undefined ? t("teams.handoff.answeredIn", { name: teammate, duration: durationLabel(ms) }) : t("teams.handoff.answered", { name: teammate }); }
-  if (item.status === "failed") return /time/i.test(item.problem ?? "") ? t("teams.handoff.outOfTime", { name: teammate }) : t("teams.handoff.couldNotFinish", { name: teammate });
-  return item.answer ? t("teams.handoff.workingOn", { name: teammate }) : t("teams.handoff.asking2", { lead, name: teammate });
 }

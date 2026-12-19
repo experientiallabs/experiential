@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import type { CrewChannel } from "../../../../shared.js";
 import { MAX_TURNS_PER_MEMBER } from "../../../../crew-rooms.js";
 import { BotAvatar } from "../../Avatar.js";
-import { useModelName } from "../../../components/ModelPicker.js";
+import { Button, ModelName, RadioGroup, Segmented, Select } from "../../../ui/index.js";
 import type { CrewView } from "../../slots/types.js";
 import { saveResponder } from "./header.js";
 import { channelMembers, responderOptions } from "./model.js";
@@ -28,7 +28,7 @@ function Instructions({ channel, view }: { channel: CrewChannel; view: CrewView 
     } catch (error) { view.report(problem(error)); setDraft(channel.instructions); }
   }
   return <section aria-label={t("crew.profile.instructions")}>
-    <div className="flex items-center"><h3>{t("crew.profile.instructions")}</h3>{!editing && <button className="skill-manage ml-auto" onClick={() => setEditing(true)}>{t("common.edit")}</button>}</div>
+    <div className="flex items-center"><h3>{t("crew.profile.instructions")}</h3>{!editing && <button className="skill-manage ms-auto" onClick={() => setEditing(true)}>{t("common.edit")}</button>}</div>
     {editing
       ? <div className="crew-field"><textarea ref={field} rows={6} value={draft} aria-label={t("teams.room.instructionsLabel")} placeholder={t("teams.room.instructionsPlaceholder")}
         onChange={(event) => setDraft(event.target.value)} onBlur={() => void save()}
@@ -44,7 +44,6 @@ function Instructions({ channel, view }: { channel: CrewChannel; view: CrewView 
 export function RoomTab({ channel, view }: { channel: CrewChannel; view: CrewView }) {
   const t = useT();
   const room = useRoomState(channel.id, openThread(view));
-  const modelName = useModelName();
   const members = channelMembers(channel, view.roster.bots);
   const lead = members.find((bot) => bot.id === channel.leadId);
   const held = new Set(room?.settings.holds ?? []);
@@ -52,47 +51,39 @@ export function RoomTab({ channel, view }: { channel: CrewChannel; view: CrewVie
     void roomsApi.configure(channel.id, settings).then(() => reloadChannel(channel.id), (error) => view.report(problem(error)));
   const hold = (botId: string, on: boolean) =>
     void roomsApi.hold(channel.id, botId, on).then(() => reloadChannel(channel.id), (error) => view.report(problem(error)));
+  const timeout = room?.settings.timeoutMinutes ?? 20;
+  const limitOptions = [...new Set([...limits, timeout])].sort((a, b) => a - b)
+    .map((minutes) => ({ value: String(minutes), label: minutes < 60 ? t("teams.turns.minutes", { count: minutes }) : t("teams.room.hours", { count: minutes / 60 }) }));
   return <>
     <section aria-label={t("teams.rooms.whoResponds")}>
       <h3>{t("teams.rooms.whoResponds")}</h3>
-      <p className="crew-room-hint">{t("teams.room.whoHint")}</p>
-      <div className="crew-room-radios" role="radiogroup" aria-label={t("teams.rooms.whoResponds")}>
-        {responderOptions.map((option) => <label key={option.value} className="crew-room-radio">
-          <input type="radio" name={`responder-${channel.id}`} checked={channel.responder === option.value} onChange={() => void saveResponder(view, channel, option.value)} />
-          <span><strong>{option.label(lead?.name ?? t("teams.room.theLead"))}</strong><span>{option.hint}</span></span>
-        </label>)}
-      </div>
+      <RadioGroup label={t("teams.rooms.whoResponds")} className="crew-room-radios" value={channel.responder}
+        options={responderOptions.map((option) => ({ value: option.value, label: option.label(lead?.name ?? t("teams.room.theLead")), description: option.hint }))}
+        onChange={(value) => void saveResponder(view, channel, value)} />
       {channel.responder === "auto" && room?.routingProblem && <p className="crew-room-hint mt-2">{room.routingProblem}</p>}
     </section>
     <section aria-label={t("teams.room.turns")}>
       <h3>{t("teams.room.turns")}</h3>
-      <div className="crew-room-segments" role="radiogroup" aria-label={t("teams.room.turns")}>
-        {Array.from({ length: MAX_TURNS_PER_MEMBER }, (_, index) => index + 1).map((count) => <button key={count} role="radio"
-          aria-checked={(room?.settings.turns ?? 1) === count} disabled={!room} onClick={() => configure({ turns: count })}>{count}</button>)}
-      </div>
-      <p className="crew-room-hint mt-2">{t("teams.room.turnsHint")}</p>
+      <Segmented label={t("teams.room.turns")} value={String(room?.settings.turns ?? 1)} onChange={(value) => { if (room) configure({ turns: Number(value) }); }}
+        options={Array.from({ length: MAX_TURNS_PER_MEMBER }, (_, index) => ({ value: String(index + 1), label: String(index + 1), disabled: !room }))} />
     </section>
     <section aria-label={t("teams.room.timeLimit")}>
       <h3>{t("teams.room.timeLimit")}</h3>
-      <div className="crew-field"><select aria-label={t("teams.room.timeLimit")} value={room?.settings.timeoutMinutes ?? 20} disabled={!room}
-        onChange={(event) => configure({ timeoutMinutes: Number(event.target.value) })}>
-        {[...new Set([...limits, room?.settings.timeoutMinutes ?? 20])].sort((a, b) => a - b).map((minutes) => <option key={minutes} value={minutes}>{minutes < 60 ? t("teams.turns.minutes", { count: minutes }) : t("teams.room.hours", { count: minutes / 60 })}</option>)}
-      </select></div>
+      <Select label={t("teams.room.timeLimit")} value={String(timeout)} disabled={!room} options={limitOptions} onChange={(value) => configure({ timeoutMinutes: Number(value) })} />
     </section>
     <section aria-label={t("crew.profile.members")}>
       <h3>{t("crew.profile.members")}</h3>
       {members.map((bot) => <div key={bot.id} className="crew-room-member" data-held={held.has(bot.id) ? "" : undefined}>
-        <BotAvatar bot={bot} size={28} />
-        <span className="min-w-0 flex-1"><span className="block truncate text-[13px] font-medium">{bot.name}{bot.id === channel.leadId && <span className="ml-1.5 text-[11px] font-normal text-muted">{t("crew.profile.lead")}</span>}</span>
-          <span className="block truncate text-[11px] text-muted">{held.has(bot.id) ? t("teams.room.held") : bot.role || modelName(bot.model)}</span></span>
-        <button className="crew-room-link" disabled={!room} aria-label={held.has(bot.id) ? t("pause.resume", { name: bot.name }) : t("teams.room.holdNamed", { name: bot.name })} onClick={() => hold(bot.id, !held.has(bot.id))}>{held.has(bot.id) ? t("teams.room.resume") : t("teams.room.hold")}</button>
+        <BotAvatar bot={bot} size={32} />
+        <span className="min-w-0 flex-1"><span className="block truncate text-[13px] font-medium">{bot.name}{bot.id === channel.leadId && <span className="ms-1.5 text-xs font-normal text-muted">{t("crew.profile.lead")}</span>}</span>
+          <span className="block truncate text-xs text-muted">{held.has(bot.id) ? t("teams.room.held") : bot.role || <ModelName id={bot.model} />}</span></span>
+        <Button size="sm" variant="ghost" disabled={!room} aria-label={held.has(bot.id) ? t("pause.resume", { name: bot.name }) : t("teams.room.holdNamed", { name: bot.name })} onClick={() => hold(bot.id, !held.has(bot.id))}>{held.has(bot.id) ? t("teams.room.resume") : t("teams.room.hold")}</Button>
       </div>)}
     </section>
     <Instructions channel={channel} view={view} />
     <section aria-label={t("teams.room.folder")}>
       <h3>{t("teams.room.folder")}</h3>
       <p className="truncate text-xs" title={channel.folder.kind === "project" ? channel.folder.path : undefined}>{channel.folder.kind === "project" ? channel.folder.path.replace(/^\/Users\/[^/]+/, "~") : t("teams.room.ownFolder")}</p>
-      <p className="crew-room-hint mt-1">{t("teams.room.folderHint")}</p>
     </section>
   </>;
 }

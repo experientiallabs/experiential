@@ -48,7 +48,7 @@ export const relayed = (meta: RoomRunMeta | undefined) => !!meta && meta.origin 
 export function relayLine(meta: RoomRunMeta, name: (id: string | undefined) => string): string {
   const who = name(meta.botId);
   switch (meta.origin) {
-    case "mention": return meta.hop ? t("teams.rooms.relay.mentionHop", { from: name(meta.fromId), to: who, hop: meta.hop }) : t("teams.rooms.relay.mention", { from: name(meta.fromId), to: who });
+    case "mention": return t("teams.rooms.relay.asked", { from: name(meta.fromId), to: who });
     case "round": return meta.turn && meta.of ? t(meta.turn === meta.of && meta.of > 1 ? "teams.rooms.relay.roundFinal" : "teams.rooms.relay.round", { name: who, turn: meta.turn, total: meta.of }) : t("teams.rooms.relay.roundNext", { name: who });
     case "goal": return meta.fromId && meta.fromId !== meta.botId ? t("teams.rooms.relay.goalFrom", { from: name(meta.fromId), to: who }) : t("teams.rooms.relay.goal", { name: who });
     case "post": return t("teams.rooms.relay.post", { from: name(meta.fromId), to: who });
@@ -63,13 +63,6 @@ export function visibleText(text: string): string {
   return PASS.test(stripped.trim()) ? "" : stripped;
 }
 export const passed = (text: string) => PASS.test(text.replace(GOAL_BLOCK, "").trim());
-
-/** A draft in goal mode starts with the goal command. */
-export const GOAL_PREFIX = "/goal ";
-export const isGoalDraft = (value: string) => /^\/goal(?:\s|$)/i.test(value);
-export function toggleGoal(value: string): string {
-  return isGoalDraft(value) ? value.replace(/^\/goal\s*/i, "") : `${GOAL_PREFIX}${value.replace(/^\s+/, "")}`;
-}
 
 /** Status words for a goal run's card. */
 export const goalStatusText: Record<GoalRun["status"], string> = {

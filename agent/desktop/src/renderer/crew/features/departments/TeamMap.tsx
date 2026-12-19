@@ -3,7 +3,8 @@ import { MessageSquare, Minus, MoreHorizontal, Network, Plus, X } from "lucide-r
 import type { CrewBot } from "../../../../shared.js";
 import type { Department } from "../../../../crew-departments.js";
 import { useModelName } from "../../../components/ModelPicker.js";
-import { BotAvatar, avatarState } from "../../Avatar.js";
+import { BotAvatar } from "../../Avatar.js";
+import { Button, IconButton, Menu, ModelName, StatusDot, rectOf, useMenu, type Anchor, type Status } from "../../../ui/index.js";
 import { mapCardExtras } from "../../slots/map.js";
 import type { CrewView } from "../../slots/types.js";
 import { DepartmentMenu } from "./DepartmentsSection.js";
@@ -33,26 +34,27 @@ function BotCard({ bot, department, chief, view, ringed, flashing, dragging, onP
   const t = useT();
   const modelName = useModelName();
   const activity = view.activity({ kind: "bot", id: bot.id });
-  const status = department?.paused ? { text: t("teams.dept.paused"), tone: "paused" } : activity.awaitingApproval ? { text: t("teams.map.waitingForYou"), tone: "approval" } : activity.working ? { text: t("run.running"), tone: "working" } : activity.queued ? { text: t("crew.sidebar.lineQueued"), tone: "" } : null;
+  const status: { text: string; dot: Status } | null = department?.paused ? { text: t("teams.dept.paused"), dot: "off" } : activity.awaitingApproval ? { text: t("teams.map.waitingForYou"), dot: "waiting" }
+    : activity.working ? { text: t("run.running"), dot: "working" } : activity.queued ? { text: t("crew.sidebar.lineQueued"), dot: "off" } : null;
   return <div className="crew-map-card" data-bot-id={bot.id} data-linked={linked ? "" : undefined} onFocus={choose} data-ringed={ringed ? "" : undefined} data-flash={flashing ? "" : undefined} data-dragging={dragging ? "" : undefined}
     tabIndex={0} aria-label={t("teams.map.cardLabel", { details: [bot.name, ...chief ? [t("teams.map.deptChief")] : [], ...status ? [status.text] : []].join(", ") })}
     onPointerDown={onPointerDown} onClick={open}
     onKeyDown={(event) => { if (event.key === "Enter" && event.target === event.currentTarget) { event.preventDefault(); open(); } if (event.altKey && (event.key === "ArrowUp" || event.key === "ArrowDown")) { event.preventDefault(); event.stopPropagation(); arrange(event.key === "ArrowUp" ? -1 : 1); } }}>
     <div className="flex items-center gap-3">
-      <button type="button" className="rounded-full" aria-label={t("teams.map.showHandOffs", { name: bot.name })}
-        onClick={(event) => { event.stopPropagation(); choose(); }}><BotAvatar bot={bot} size={36} state={avatarState(activity)} /></button>
+      <button type="button" className="crew-map-face" aria-label={t("teams.map.showHandOffs", { name: bot.name })}
+        onClick={(event) => { event.stopPropagation(); choose(); }}><BotAvatar bot={bot} size={36} /></button>
       <div className="min-w-0 flex-1">
         <strong className="block truncate text-[13px] font-semibold">{bot.name}</strong>
-        <span className="block truncate text-[11px] text-muted">{chief ? (department ? t("teams.map.chiefOf", { name: department.name }) : t("teams.dept.chief")) : bot.role || t("crew.thread.bot")}</span>
+        <span className="block truncate text-xs text-muted">{chief ? (department ? t("teams.map.chiefOf", { name: department.name }) : t("teams.dept.chief")) : bot.role || t("crew.thread.bot")}</span>
       </div>
     </div>
     {mapCardExtras.entries().map((extra) => <Fragment key={extra.id}>{extra.render({ bot, view })}</Fragment>)}
     <div className="crew-map-card-foot">
-      <button type="button" className="icon-button" aria-label={t("teams.map.openChatWith", { name: bot.name })} title={t("teams.map.openChat")}
-        onPointerDown={(event) => event.stopPropagation()} onClick={(event) => { event.stopPropagation(); view.select({ kind: "bot", id: bot.id }); setMap(false); }}><MessageSquare size={14} /></button>
-      {status && <span className="crew-map-status" data-tone={status.tone}>{status.text}</span>}
+      <IconButton size={24} label={t("teams.map.openChatWith", { name: bot.name })} title={t("teams.map.openChat")} icon={<MessageSquare size={14} />}
+        onPointerDown={(event) => event.stopPropagation()} onClick={(event) => { event.stopPropagation(); view.select({ kind: "bot", id: bot.id }); setMap(false); }} />
+      {status && <StatusDot status={status.dot}>{status.text}</StatusDot>}
       <button type="button" className="crew-map-model" title={t("teams.map.changeModel", { name: bot.name })} aria-label={t("teams.map.changeModelTo", { name: bot.name, model: modelName(bot.model) })}
-        onPointerDown={(event) => event.stopPropagation()} onClick={(event) => { event.stopPropagation(); view.openSettings({ kind: "bot", id: bot.id }); }}>{modelName(bot.model)}</button>
+        onPointerDown={(event) => event.stopPropagation()} onClick={(event) => { event.stopPropagation(); view.openSettings({ kind: "bot", id: bot.id }); }}><ModelName id={bot.model} /></button>
     </div>
   </div>;
 }
@@ -68,8 +70,9 @@ export function TeamMap({ view, list, announce, live }: { view: CrewView; list: 
   const [drag, setDrag] = useState<{ botId: string; from: string; at: Point; over: string | null } | null>(null);
   const [tagged, setTagged] = useState<string[]>([]);
   const [flash, setFlash] = useState<string[]>([]);
-  const [menu, setMenu] = useState<{ id: string; at: Point } | null>(null);
-  const [adding, setAdding] = useState(false);
+  const [menu, setMenu] = useState<{ id: string; at: Anchor } | null>(null);
+  const adding = useMenu();
+  const overflow = useMenu();
   const gesture = useRef<{ kind: "pan" | "tile" | "card"; id: string; start: Point; origin: Point; moved: boolean } | null>(null);
   const fitted = useRef(false);
   /** The last pointer gesture moved something: its click is a drop, not a click on a card. */
@@ -183,7 +186,7 @@ export function TeamMap({ view, list, announce, live }: { view: CrewView; list: 
     if (event.key === "Escape") {
       event.preventDefault();
       if (drag || gesture.current) { gesture.current = null; setDrag(null); announce(t("teams.map.moveCancelled")); }
-      else if (menu || adding) { setMenu(null); setAdding(false); }
+      else if (menu) setMenu(null);
       else setMap(false);
     } else if (event.key === "+" || event.key === "=") zoomAt(1.2);
     else if (event.key === "-") zoomAt(1 / 1.2);
@@ -204,14 +207,22 @@ export function TeamMap({ view, list, announce, live }: { view: CrewView; list: 
         <h1 className="flex items-baseline gap-2 text-[17px] font-semibold tracking-[-0.02em]">{t("teams.dept.map")}<span className="text-xs font-normal text-muted">{t("crew.profile.botCount", { count })}</span></h1>
         <p className="truncate text-xs text-muted">{t("teams.map.subtitle")}</p>
       </div>
-      <div className="relative ml-auto flex items-center gap-2">
-        <button className="button" onClick={() => void openGroupChat("everyone", view)} title={t("teams.map.everyoneHint")}>{t("teams.map.openEveryone")}</button>
-        <button className="button" aria-haspopup="dialog" onClick={() => openDialog({ kind: "coordination" })}><Network size={14} />{t("teams.map.coordination")}</button>
-        <button className="button" aria-haspopup="menu" aria-expanded={adding} onClick={() => setAdding(!adding)}><Plus size={14} />{t("teams.map.add")}</button>
-        {adding && <div role="menu" aria-label={t("teams.map.add")} className="crew-menu" style={{ position: "absolute", top: "calc(100% + 4px)", right: 40 }}>
-          <button type="button" role="menuitem" onClick={() => { setAdding(false); openDialog({ kind: "create" }); }}>{t("teams.dept.create")}</button>
-        </div>}
-        <button className="icon-button" aria-label={t("teams.map.close")} onClick={() => setMap(false)}><X size={16} /></button>
+      <div className="ms-auto flex items-center gap-2">
+        {/* Below 960px the two less used actions fold into the More menu instead of disappearing. */}
+        <span className="crew-map-wide flex items-center gap-2">
+          <Button onClick={() => void openGroupChat("everyone", view)} title={t("teams.map.everyoneHint")}>{t("teams.map.openEveryone")}</Button>
+          <Button aria-haspopup="dialog" icon={<Network size={14} />} onClick={() => openDialog({ kind: "coordination" })}>{t("teams.map.coordination")}</Button>
+        </span>
+        <IconButton className="crew-map-narrow" size={32} label={t("ui.more")} icon={<MoreHorizontal size={16} />} aria-haspopup="menu" aria-expanded={overflow.anchor !== null} onClick={(event) => overflow.toggle(event.currentTarget)} />
+        {overflow.anchor && <Menu label={t("ui.more")} anchor={overflow.anchor} align="end" close={overflow.close} entries={[
+          { id: "everyone", label: t("teams.map.openEveryone"), run: () => void openGroupChat("everyone", view) },
+          { id: "coordination", label: t("teams.map.coordination"), run: () => openDialog({ kind: "coordination" }) },
+        ]} />}
+        <Button aria-haspopup="menu" aria-expanded={adding.anchor !== null} icon={<Plus size={14} />} onClick={(event) => adding.toggle(event.currentTarget)}>{t("teams.map.add")}</Button>
+        {adding.anchor && <Menu label={t("teams.map.add")} anchor={adding.anchor} align="end" close={adding.close} entries={[
+          { id: "create", label: t("teams.dept.create"), run: () => openDialog({ kind: "create" }) },
+        ]} />}
+        <IconButton size={32} label={t("teams.map.close")} icon={<X size={16} />} onClick={() => setMap(false)} />
       </div>
     </header>
     <div ref={canvas} tabIndex={-1} className="crew-map-canvas" aria-label={t("teams.map.canvas")} onWheel={wheel}
@@ -226,10 +237,10 @@ export function TeamMap({ view, list, announce, live }: { view: CrewView; list: 
             onPointerDown={begin("tile", tile.id, tile.at)} onKeyDown={tileKeys(tile.id, tile.at)}>
             {tile.department?.color && <span className="crew-dept-dot" data-color={tile.department.color} aria-hidden="true" />}
             <h2 className="min-w-0 flex-1 truncate">{tile.department?.name ?? t("teams.map.general")}</h2>
-            <span className="text-[11px] text-muted">{tile.bots.length}</span>
-            {tile.department && <button type="button" className="icon-button" aria-label={t("teams.map.manage", { name: tile.department.name })} aria-haspopup="menu"
+            <span className="text-xs tabular-nums text-muted">{tile.bots.length}</span>
+            {tile.department && <IconButton size={24} label={t("teams.map.manage", { name: tile.department.name })} icon={<MoreHorizontal size={14} />} aria-haspopup="menu"
               onPointerDown={(event) => event.stopPropagation()}
-              onClick={(event) => { const box = event.currentTarget.getBoundingClientRect(); setMenu({ id: tile.department!.id, at: { x: box.left, y: box.bottom + 4 } }); }}><MoreHorizontal size={14} /></button>}
+              onClick={(event) => setMenu({ id: tile.department!.id, at: rectOf(event.currentTarget) })} />}
           </div>
           <div className="crew-map-cards">
             {tile.bots.length ? tile.bots.map((bot) => <BotCard key={bot.id} bot={bot} department={tile.department} chief={tile.department?.chiefId === bot.id} view={view}
@@ -238,7 +249,7 @@ export function TeamMap({ view, list, announce, live }: { view: CrewView; list: 
               arrange={(delta) => arrange(tile, bot.id, delta)}
               linked={linked.has(bot.id)} choose={() => setChosen(bot.id)}
               open={() => { if (!dragged.current) view.openSettings({ kind: "bot", id: bot.id }); dragged.current = false; }} />)
-              : <p className="px-1 py-6 text-center text-xs leading-5 text-muted">{tile.department ? t("teams.map.dragHere") : t("teams.map.allHoused")}</p>}
+              : <p className="px-1 py-6 text-center text-xs text-muted">{tile.department ? t("teams.map.dragHere") : t("teams.map.allHoused")}</p>}
           </div>
         </section>)}
       </div>
@@ -246,12 +257,11 @@ export function TeamMap({ view, list, announce, live }: { view: CrewView; list: 
         {view.roster.bots.find((bot) => bot.id === drag.botId)?.name}
       </div>}
     </div>
-    <p className="crew-map-hint">{t("teams.map.hint")}</p>
     <p className="sr-only" aria-live="polite">{live}</p>
     <div className="crew-map-zoom" role="group" aria-label={t("teams.map.zoom")}>
-      <button className="icon-button" aria-label={t("teams.map.zoomOut")} onClick={() => zoomAt(1 / 1.2)}><Minus size={14} /></button>
-      <button className="crew-map-zoom-value" aria-label={t("teams.map.fit")} title={t("teams.map.fit")} onClick={fit}>{Math.round(zoom * 100)}%</button>
-      <button className="icon-button" aria-label={t("teams.map.zoomIn")} onClick={() => zoomAt(1.2)}><Plus size={14} /></button>
+      <IconButton label={t("teams.map.zoomOut")} icon={<Minus size={14} />} onClick={() => zoomAt(1 / 1.2)} />
+      <button type="button" className="crew-map-zoom-value" aria-label={t("teams.map.fit")} title={t("teams.map.fit")} onClick={fit}>{Math.round(zoom * 100)}%</button>
+      <IconButton label={t("teams.map.zoomIn")} icon={<Plus size={14} />} onClick={() => zoomAt(1.2)} />
     </div>
     <HandOffFooter edges={edges} bots={view.roster.bots} view={view} />
     <MapComposer bots={view.roster.bots} departments={list} tagged={setTagged} report={view.report} sent={(ids) => { setFlash(ids); setTagged([]); announce(t("teams.map.sent", { count: ids.length })); }} />

@@ -1,7 +1,8 @@
 import { useEffect, useState } from "react";
 import { COORDINATION_MODES, type Coordination, type Department } from "../../../../crew-departments.js";
 import type { CrewView } from "../../slots/types.js";
-import { Dialog } from "./dialogs.js";
+import { FormDialog } from "./dialogs.js";
+import { Checkbox, RadioGroup } from "../../../ui/index.js";
 import { useT } from "../../locales/use-locale.js";
 import { api } from "./store.js";
 
@@ -24,22 +25,15 @@ export function CoordinationDialog({ view, list }: { view: CrewView; list: Depar
   const toggle = (pair: readonly [Department, Department], on: boolean) => setValue((current) => current && ({
     ...current, links: on ? [...current.links, [pair[0].id, pair[1].id]] : current.links.filter((link) => key(link) !== key([pair[0].id, pair[1].id])),
   }));
-  return <Dialog title={t("teams.coord.title")} action={t("common.save")} disabled={!value} submit={async () => { if (value) await api.setCoordination(value); }}>
-    <p className="text-xs font-normal text-muted">{t("teams.coord.intro")}</p>
-    <div className="crew-dept-radios" role="radiogroup" aria-label={t("teams.map.coordination")}>
-      {COORDINATION_MODES.map((mode) => <label key={mode}>
-        <input type="radio" name="coordination" checked={value?.mode === mode} disabled={!value} onChange={() => setValue((current) => current && { ...current, mode })} />
-        <span><strong>{t(COORDINATION_LABELS[mode].label)}</strong><span>{t(COORDINATION_LABELS[mode].hint)}</span></span>
-      </label>)}
-    </div>
+  return <FormDialog title={t("teams.coord.title")} action={t("common.save")} disabled={!value} submit={async () => { if (value) await api.setCoordination(value); }}>
+    <RadioGroup label={t("teams.map.coordination")} value={value?.mode ?? null} onChange={(mode) => setValue((current) => current && { ...current, mode })}
+      options={COORDINATION_MODES.map((mode) => ({ value: mode, label: t(COORDINATION_LABELS[mode].label), description: t(COORDINATION_LABELS[mode].hint), disabled: !value }))} />
     {pairs.length > 1 && value && (value.mode === "chiefs" || value.mode === "chief-coordinates") && <div className="crew-field">{t("teams.coord.linked")}
       <span className="crew-field-hint">{t("teams.coord.linkedHint")}</span>
       <div className="crew-members" role="group" aria-label={t("teams.coord.linked")}>
-        {pairs.map((pair) => <label key={key([pair[0].id, pair[1].id])}>
-          <input type="checkbox" checked={linked.has(key([pair[0].id, pair[1].id]))} onChange={(event) => toggle(pair, event.target.checked)} />
-          <span className="flex-1">{pair[0].name} ↔ {pair[1].name}</span>
-        </label>)}
+        {pairs.map((pair) => <Checkbox key={key([pair[0].id, pair[1].id])} checked={linked.has(key([pair[0].id, pair[1].id]))} onChange={(event) => toggle(pair, event.target.checked)}
+          label={`${pair[0].name} ↔ ${pair[1].name}`} />)}
       </div>
     </div>}
-  </Dialog>;
+  </FormDialog>;
 }

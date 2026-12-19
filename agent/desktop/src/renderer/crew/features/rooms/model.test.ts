@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { CrewBot, CrewChannel } from "../../../../shared.js";
 import type { RoomState } from "../../../../crew-rooms.js";
-import { channelMembers, faces, isGoalDraft, passed, placeholder, relayed, relayLine, toggleGoal, visibleText } from "./model.js";
+import { channelMembers, faces, passed, placeholder, relayed, relayLine, visibleText } from "./model.js";
 import { channelTargets } from "./composer.js";
 import { mentionMatches } from "../../../../crew-mentions.js";
 import { botFields } from "../../../../crew-bot.fixture.js";
@@ -29,12 +29,6 @@ describe("composer", () => {
     expect(placeholder({ ...channel, responder: "everyone" }, a)).toContain("everyone");
     expect(placeholder({ ...channel, responder: "auto" }, a)).toContain("picks");
   });
-  it("toggles the goal prefix", () => {
-    expect(toggleGoal("ship it")).toBe("/goal ship it");
-    expect(toggleGoal("/goal ship it")).toBe("ship it");
-    expect(isGoalDraft("/goal")).toBe(true);
-    expect(isGoalDraft("/goals")).toBe(false);
-  });
   it("offers members, everyone and departments with members here", () => {
     const targets = channelTargets(channel, [a, b, c, d], [{ id: "x", name: "Research", botIds: ["b", "zz"] }, { id: "y", name: "Empty", botIds: ["zz"] }]);
     expect(targets.map((target) => target.name)).toEqual(["Nova", "Orin", "Wren", "Pax", "everyone", "Research"]);
@@ -47,7 +41,7 @@ describe("turn decorations", () => {
     expect(relayed({ origin: "user", botId: "a" })).toBe(false);
     expect(relayed({ origin: "mention", botId: "c", fromId: "a", hop: 1 })).toBe(true);
     const name = (id: string | undefined) => ({ a: "Nova", c: "Wren" } as Record<string, string>)[id ?? ""] ?? "?";
-    expect(relayLine({ origin: "mention", botId: "c", fromId: "a", hop: 1 }, name)).toBe("Nova → Wren · mentioned (hop 1)");
+    expect(relayLine({ origin: "mention", botId: "c", fromId: "a", hop: 1 }, name)).toBe("Nova asked Wren");
     expect(relayLine({ origin: "round", botId: "c", turn: 2, of: 2 }, name)).toBe("Wren · turn 2 of 2, final");
     expect(relayLine({ origin: "goal", botId: "c", fromId: "a" }, name)).toBe("Goal step · Nova → Wren");
   });

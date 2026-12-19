@@ -7,6 +7,8 @@ import { DepartmentDialogs } from "./dialogs.js";
 import { DepartmentsSection } from "./DepartmentsSection.js";
 import { TeamMap } from "./TeamMap.js";
 import { act, api, current, departmentOf, openDialog, reload, useDepartments } from "./store.js";
+
+export { openTeamMap } from "./store.js";
 import { useCrewFeatureEvent } from "../../view.js";
 import { DEPARTMENTS_FEATURE } from "../../../../crew-departments.js";
 import { t } from "../../locales/use-locale.js";

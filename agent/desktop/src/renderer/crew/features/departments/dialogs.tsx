@@ -1,11 +1,10 @@
-import { useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
-import { X } from "lucide-react";
+import { useState, type ReactNode } from "react";
 import { byteLength, MAX_DEPARTMENT_INSTRUCTIONS, MAX_DEPARTMENT_NAME, type Department } from "../../../../crew-departments.js";
 import type { CrewBot } from "../../../../shared.js";
-import { ModelPicker } from "../../../components/ModelPicker.js";
+import { useModelName } from "../../../components/ModelPicker.js";
 import { BotAvatar } from "../../Avatar.js";
 import { BotEditor } from "../../Editors.js";
-import { ConfirmDialog } from "../../../ui/index.js";
+import { Button, Checkbox, ConfirmDialog, Dialog, RadioGroup, Select } from "../../../ui/index.js";
 import type { CrewView } from "../../slots/types.js";
 import { useT } from "../../locales/use-locale.js";
 import { api, departmentOf, message, openDialog, reload, type DepartmentDialog } from "./store.js";
@@ -16,37 +15,34 @@ import { MemoryDialog } from "./memory.js";
 
 const time = new Intl.DateTimeFormat(undefined, { dateStyle: "medium", timeStyle: "short" });
 
-/** A modal form in Crew's dialog style. `guard` asks before closing with unsaved changes. */
-export function Dialog({ title, action, submit, children, disabled, danger, guard, stay }: {
-  title: string; action: string; submit: () => Promise<void>; children: ReactNode; disabled?: boolean; danger?: boolean; guard?: () => boolean | Promise<boolean>;
+/**
+ * A department form in the app's one dialog: title, the fields, then Cancel and the action. `guard` asks
+ * before closing with unsaved changes; `dirty` keeps a stray backdrop click from closing it.
+ */
+export function FormDialog({ title, action, submit, children, disabled, danger, guard, dirty, stay }: {
+  title: string; action: string; submit: () => Promise<void>; children: ReactNode; disabled?: boolean; danger?: boolean; guard?: () => boolean | Promise<boolean>; dirty?: boolean;
   /** Keeps the dialog open after this submit (a result to read before Done). */
   stay?: () => boolean;
 }) {
   const t = useT();
-  const dialog = useRef<HTMLDialogElement>(null);
   const [problem, setProblem] = useState("");
   const [busy, setBusy] = useState(false);
-  useEffect(() => { dialog.current?.showModal(); }, []);
-  const close = () => void Promise.resolve(guard ? guard() : true).then((leave) => { if (leave) dialog.current?.close(); });
-  async function onSubmit(event: FormEvent) {
-    event.preventDefault();
+  const close = () => void Promise.resolve(guard ? guard() : true).then((leave) => { if (leave) openDialog(null); });
+  async function onSubmit() {
+    if (busy || disabled) return;
     setProblem(""); setBusy(true);
-    try { await submit(); if (!stay?.()) dialog.current?.close(); } catch (error) { setProblem(message(error)); } finally { setBusy(false); }
+    try { await submit(); if (!stay?.()) openDialog(null); } catch (error) { setProblem(message(error)); } finally { setBusy(false); }
   }
-  return <dialog ref={dialog} className="crew-dialog" aria-label={title} onClose={() => openDialog(null)}
-    onCancel={(event) => { if (guard) { event.preventDefault(); close(); } }}>
-    <form onSubmit={(event) => void onSubmit(event)}>
-      <header><h2>{title}</h2><button type="button" className="icon-button ml-auto" aria-label={t("crew.editor.close")} onClick={close}><X size={16} /></button></header>
-      <div className="crew-fields">
-        {children}
-        {problem && <p role="alert" className="text-xs text-danger">{problem}</p>}
-      </div>
-      <footer>
-        <button type="button" className="button" onClick={close}>{t("common.cancel")}</button>
-        <button type="submit" className={danger ? "button crew-danger-button" : "button primary"} disabled={busy || disabled}>{busy ? t("teams.dialog.saving") : action}</button>
-      </footer>
-    </form>
-  </dialog>;
+  return <Dialog title={title} onClose={close} onSubmit={() => void onSubmit()} dirty={dirty} closeLabel={t("crew.editor.close")}
+    footer={<>
+      <Button onClick={close}>{t("common.cancel")}</Button>
+      <Button type="submit" variant={danger ? "danger" : "primary"} disabled={busy || disabled}>{busy ? t("teams.dialog.saving") : action}</Button>
+    </>}>
+    <div className="flex flex-col gap-4">
+      {children}
+      {problem && <p role="alert" className="text-xs text-danger">{problem}</p>}
+    </div>
+  </Dialog>;
 }
 
 /** A checklist of bots with avatars and roles. */
@@ -54,12 +50,9 @@ function BotChecklist({ bots, chosen, toggle, label, note }: { bots: CrewBot[]; 
   const t = useT();
   if (!bots.length) return <p className="text-xs text-muted">{t("teams.dialog.noBots")}</p>;
   return <div className="crew-members" role="group" aria-label={label}>
-    {bots.map((bot) => <label key={bot.id}>
-      <input type="checkbox" checked={chosen.has(bot.id)} onChange={(event) => toggle(bot.id, event.target.checked)} aria-label={bot.name} />
-      <BotAvatar bot={bot} size={24} />
-      <span className="min-w-0 flex-1 truncate">{bot.name}{bot.role && <span className="ml-2 text-muted">{bot.role}</span>}</span>
-      {note?.(bot) && <span className="shrink-0 text-[11px] text-muted">{note(bot)}</span>}
-    </label>)}
+    {bots.map((bot) => <Checkbox key={bot.id} checked={chosen.has(bot.id)} onChange={(event) => toggle(bot.id, event.target.checked)} aria-label={bot.name}
+      label={<span className="crew-member-line"><BotAvatar bot={bot} size={24} /><span className="min-w-0 flex-1 truncate">{bot.name}{bot.role && <span className="ms-2 text-muted">{bot.role}</span>}</span>
+        {note?.(bot) && <span className="shrink-0 text-xs text-muted">{note(bot)}</span>}</span>} />)}
   </div>;
 }
 function useChosen(initial: readonly string[]) {
@@ -73,13 +66,13 @@ function Create({ view, list, preset }: { view: CrewView; list: Department[]; pr
   const [name, setName] = useState("");
   const [chosen, toggle] = useChosen(preset ?? []);
   const note = (bot: CrewBot) => { const from = departmentOf(list, bot.id); return from ? t("teams.dialog.inDepartment", { name: from.name }) : undefined; };
-  return <Dialog title={t("teams.dept.create")} action={t("teams.dept.create")} disabled={!name.trim()} submit={async () => {
+  return <FormDialog title={t("teams.dept.create")} action={t("teams.dept.create")} disabled={!name.trim()} submit={async () => {
     await api.create(name, [...chosen]); await reload();
   }}>
     <label className="crew-field">{t("teams.dialog.name")}<input value={name} maxLength={MAX_DEPARTMENT_NAME} required autoFocus onChange={(event) => setName(event.target.value)} placeholder={t("teams.dialog.namePlaceholder")} /></label>
     <div className="crew-field">{t("teams.dialog.existingBots")}<span className="crew-field-hint">{t("teams.dialog.existingBotsHint")}</span>
       <BotChecklist bots={view.roster.bots} chosen={chosen} toggle={toggle} label={t("teams.dialog.botsToMove")} note={note} /></div>
-  </Dialog>;
+  </FormDialog>;
 }
 
 function Members({ view, list, department }: { view: CrewView; list: Department[]; department: Department }) {
@@ -87,20 +80,19 @@ function Members({ view, list, department }: { view: CrewView; list: Department[
   const [chosen, toggle] = useChosen(department.botIds);
   const changed = chosen.size !== department.botIds.length || department.botIds.some((id) => !chosen.has(id));
   const note = (bot: CrewBot) => { const from = departmentOf(list, bot.id); return from && from.id !== department.id ? t("teams.dialog.inDepartment", { name: from.name }) : undefined; };
-  return <Dialog title={department.botIds.length ? t("teams.dept.menu.editBots") : t("teams.dept.menu.addBots")} action={t("common.save")} disabled={!changed} submit={async () => {
+  return <FormDialog title={department.botIds.length ? t("teams.dept.menu.editBots") : t("teams.dept.menu.addBots")} action={t("common.save")} disabled={!changed} submit={async () => {
     await api.setBots(department.id, [...chosen]); await reload();
   }}>
-    <p className="text-xs font-normal text-muted">{t("teams.dialog.membersHint", { name: department.name })}</p>
     <BotChecklist bots={view.roster.bots} chosen={chosen} toggle={toggle} label={t("teams.dialog.botsIn", { name: department.name })} note={note} />
-    <button type="button" className="button self-start" onClick={() => openDialog({ kind: "new-bot", id: department.id })}>{t("teams.dialog.newBotIn", { name: department.name })}</button>
-  </Dialog>;
+    <Button size="sm" className="self-start" onClick={() => openDialog({ kind: "new-bot", id: department.id })}>{t("teams.dialog.newBotIn", { name: department.name })}</Button>
+  </FormDialog>;
 }
 
 function Instructions({ view, department }: { view: CrewView; department: Department }) {
   const t = useT();
   const [text, setText] = useState(department.instructions);
   const bytes = byteLength(text), over = bytes > MAX_DEPARTMENT_INSTRUCTIONS, dirty = text !== department.instructions;
-  return <Dialog title={t("teams.dialog.instructionsTitle", { name: department.name })} action={t("teams.dialog.saveInstructions")} disabled={!dirty || over}
+  return <FormDialog title={t("teams.dialog.instructionsTitle", { name: department.name })} action={t("teams.dialog.saveInstructions")} disabled={!dirty || over} dirty={dirty}
     guard={() => !dirty || view.confirm({ title: t("teams.dialog.discardTitle"), body: t("teams.dialog.discardBody"), action: t("hold.discard"), danger: true })}
     submit={async () => { await api.setInstructions(department.id, text); await reload(); }}>
     <label className="crew-field">{t("crew.profile.instructions")}
@@ -108,35 +100,37 @@ function Instructions({ view, department }: { view: CrewView; department: Depart
       <textarea className="font-mono" rows={12} value={text} onChange={(event) => setText(event.target.value)} autoFocus
         placeholder={t("teams.dialog.instructionsPlaceholder")} />
     </label>
-    <p className="flex text-[11px] font-normal text-muted">
-      <span>{department.instructionsSavedAt ? t("teams.dialog.lastSaved", { when: time.format(department.instructionsSavedAt) }) : t("teams.dialog.notSaved")}</span>
-      <span className={`ml-auto tabular-nums ${over ? "text-danger" : ""}`}>{t("teams.dialog.bytes", { used: bytes, max: MAX_DEPARTMENT_INSTRUCTIONS })}</span>
+    <p className="flex text-xs text-muted">
+      {department.instructionsSavedAt && <span>{t("teams.dialog.lastSaved", { when: time.format(department.instructionsSavedAt) })}</span>}
+      {/* The size limit shows only near it. */}
+      {bytes > MAX_DEPARTMENT_INSTRUCTIONS * 0.8 && <span className={`ms-auto tabular-nums ${over ? "text-danger" : ""}`}>{t("teams.dialog.bytes", { used: bytes, max: MAX_DEPARTMENT_INSTRUCTIONS })}</span>}
     </p>
-  </Dialog>;
+  </FormDialog>;
 }
 
 function Defaults({ view, department }: { view: CrewView; department: Department }) {
   const t = useT();
+  const modelName = useModelName();
   const [model, setModel] = useState(department.defaults.model ?? "");
   const [instructions, setInstructions] = useState(department.defaults.instructions ?? "");
-  return <Dialog title={t("teams.dialog.defaultsTitle", { name: department.name })} action={t("teams.dialog.saveDefaults")}
+  const options = [{ value: "", label: t("teams.dialog.noDefault") }, ...view.state.models.map((entry) => ({ value: entry.id, label: modelName(entry.id) })),
+    ...model && !view.state.models.some((entry) => entry.id === model) ? [{ value: model, label: modelName(model) }] : []];
+  return <FormDialog title={t("teams.dialog.defaultsTitle", { name: department.name })} action={t("teams.dialog.saveDefaults")}
     submit={async () => { await api.setDefaults(department.id, { ...(model ? { model } : {}), ...(instructions.trim() ? { instructions } : {}) }); await reload(); }}>
-    <p className="text-xs font-normal text-muted">{t("teams.dialog.defaultsHint", { name: department.name })}</p>
     <div className="crew-field">{t("crew.editor.model")}
-      <label className="flex items-center gap-2 font-normal"><input type="checkbox" checked={!model} onChange={(event) => setModel(event.target.checked ? "" : view.state.models[0]?.id ?? "")} />{t("teams.dialog.noDefault")}</label>
-      {model && <ModelPicker models={view.state.models} promotionStatus={view.state.promotionStatus} value={model} onChange={setModel} disabled={!view.state.models.length} />}
+      <Select label={t("crew.editor.model")} value={model} options={options} onChange={setModel} />
     </div>
     <label className="crew-field">{t("crew.editor.personality")}<textarea rows={5} maxLength={4000} value={instructions} onChange={(event) => setInstructions(event.target.value)} placeholder={t("teams.dialog.personalityPlaceholder")} /></label>
-  </Dialog>;
+  </FormDialog>;
 }
 
 function Rename({ department }: { department: Department }) {
   const t = useT();
   const [name, setName] = useState(department.name);
-  return <Dialog title={t("teams.dialog.renameTitle")} action={t("teams.dialog.saveName")} disabled={!name.trim() || name.trim() === department.name}
+  return <FormDialog title={t("teams.dialog.renameTitle")} action={t("teams.dialog.saveName")} disabled={!name.trim() || name.trim() === department.name}
     submit={async () => { await api.rename(department.id, name); await reload(); }}>
     <label className="crew-field">{t("teams.dialog.name")}<input value={name} maxLength={MAX_DEPARTMENT_NAME} required autoFocus onChange={(event) => setName(event.target.value)} /></label>
-  </Dialog>;
+  </FormDialog>;
 }
 
 /** Deleting a department asks with the app's one confirm dialog. */
@@ -155,22 +149,19 @@ function MoveBot({ list, bot }: { list: Department[]; bot: CrewBot }) {
   const from = departmentOf(list, bot.id);
   const [choice, setChoice] = useState<string>(from?.id ?? "");
   const [name, setName] = useState("");
-  return <Dialog title={t("teams.dialog.moveTitle", { name: bot.name })} action={t("teams.dialog.moveBot")} disabled={choice === "new" ? !name.trim() : choice === (from?.id ?? "")}
+  return <FormDialog title={t("teams.dialog.moveTitle", { name: bot.name })} action={t("teams.dialog.moveBot")} disabled={choice === "new" ? !name.trim() : choice === (from?.id ?? "")}
     submit={async () => {
       if (choice === "new") await api.create(name, [bot.id]);
       else if (choice === "") await api.release([bot.id]);
       else await api.moveBots(choice, [bot.id]);
       await reload();
     }}>
-    <div className="crew-members" role="radiogroup" aria-label={t("teams.dept.title")}>
-      {list.map((entry) => <label key={entry.id}><input type="radio" name="department" checked={choice === entry.id} onChange={() => setChoice(entry.id)} />
-        <span className="crew-dept-dot" data-color={entry.color ?? undefined} aria-hidden="true" /><span className="flex-1">{entry.name}</span>
-        <span className="text-[11px] text-muted">{entry.botIds.length}</span></label>)}
-      <label><input type="radio" name="department" checked={choice === ""} onChange={() => setChoice("")} /><span className="flex-1">{t("teams.dialog.noDepartment")}</span></label>
-      <label><input type="radio" name="department" checked={choice === "new"} onChange={() => setChoice("new")} /><span className="flex-1">{t("teams.dialog.newDepartment")}</span></label>
-    </div>
+    <RadioGroup label={t("teams.dept.title")} value={choice} onChange={setChoice} options={[
+      ...list.map((entry) => ({ value: entry.id, label: entry.name })),
+      { value: "", label: t("teams.dialog.noDepartment") }, { value: "new", label: t("teams.dialog.newDepartment") },
+    ]} />
     {choice === "new" && <label className="crew-field">{t("teams.dialog.name")}<input value={name} maxLength={MAX_DEPARTMENT_NAME} autoFocus onChange={(event) => setName(event.target.value)} /></label>}
-  </Dialog>;
+  </FormDialog>;
 }
 
 /** A drag on the team map asks before it moves a bot, with the app's one confirm dialog. */
