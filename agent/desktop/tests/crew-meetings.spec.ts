@@ -102,7 +102,7 @@ test("Crew meeting notes: import audio, transcribe through the gateway, have a b
     // A channel's shared plan, edited by hand.
     await sidebar.getByRole("button", { name: "Launch team", exact: true }).click();
     await openChannelSettings(page, "Plan");
-    await page.getByRole("button", { name: "Write" }).click();
+    await page.getByRole("button", { name: "Write one", exact: true }).click();
     await page.getByRole("textbox", { name: "Plan" }).fill("# Launch\n\n- Ship the beta");
     await page.getByRole("button", { name: "Save", exact: true }).click();
     await expect(page.getByText(/^v1 · /)).toBeVisible();

@@ -65,7 +65,6 @@ export const voiceEn = {
   "voice.desktops.first": "First desktop",
   "voice.desktops.second": "Second desktop",
   "voice.desktops.choose": "Choose",
-  "voice.desktops.filesKept": "Files in each bot's folder survive replacing or deleting its desktop; everything else is disposable.",
 
   // Voice: tabs, read aloud, pickers.
   "voice.tab": "Voice",
@@ -334,7 +333,6 @@ export const voiceEn = {
   "voice.meetings.plan": "Plan",
   "voice.meetings.noPlan": "No plan yet",
   "voice.meetings.history": "History",
-  "voice.meetings.write": "Write",
   "voice.meetings.planHint": "The channel's bots read and update this page with the room_plan tool.",
   "voice.meetings.planHistory": "Plan history",
   "voice.meetings.fromVersion": "from v{version}",
