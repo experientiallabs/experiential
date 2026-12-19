@@ -1,7 +1,7 @@
-import { useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
-import { X } from "lucide-react";
+import { useEffect, useId, useRef, useState } from "react";
 import type { CrewRoster } from "../../../../shared.js";
 import { BOARD_LIMITS, BOARD_STATUSES, canMove, type BoardActor, type BoardCard, type BoardStatus } from "../../../../main/crew-features/board-model.js";
+import { Button, Checkbox, Dialog, Select } from "../../../ui/index.js";
 import { t as translate, useT } from "../../locales/use-locale.js";
 import { boardApi, problemText, statusLabel } from "./state.js";
 
@@ -21,40 +21,24 @@ function PlanFields({ due, review, set }: { due: string; review: boolean; set: (
   const t = useT();
   return <div className="board-field-pair">
     <label className="crew-field">{t("teams.board.dueLabel")}<input type="date" value={due} onChange={(event) => set({ due: event.target.value })} /></label>
-    <label className="board-check"><input type="checkbox" checked={review} onChange={(event) => set({ review: event.target.checked })} />{t("teams.board.askApprove")}</label>
+    <Checkbox className="board-check" checked={review} onChange={(event) => set({ review: event.target.checked })} label={t("teams.board.askApprove")} />
   </div>;
 }
 
 /** The owner and channel pickers, shared by the new-card and card dialogs. */
 function OwnerFields({ roster, ownerId, channelId, set }: { roster: CrewRoster; ownerId: string; channelId: string; set: (change: { ownerId?: string; channelId?: string }) => void }) {
   const t = useT();
+  const id = useId();
   return <div className="board-field-pair">
-    <label className="crew-field">{t("teams.board.owner")}
-      <select value={ownerId} onChange={(event) => set({ ownerId: event.target.value })}>
-        <option value="">{t("teams.board.nobody")}</option>
-        {roster.bots.map((bot) => <option key={bot.id} value={bot.id}>{bot.name}</option>)}
-      </select>
-    </label>
-    <label className="crew-field">{t("crew.app.channel")}
-      <select value={channelId} onChange={(event) => set({ channelId: event.target.value })}>
-        <option value="">{t("teams.board.none")}</option>
-        {roster.channels.map((channel) => <option key={channel.id} value={channel.id}>{channel.name}</option>)}
-      </select>
-    </label>
+    <div className="crew-field"><label htmlFor={`${id}-owner`}>{t("teams.board.owner")}</label>
+      <Select id={`${id}-owner`} label={t("teams.board.owner")} value={ownerId} onChange={(value) => set({ ownerId: value })}
+        options={[{ value: "", label: t("teams.board.nobody") }, ...roster.bots.map((bot) => ({ value: bot.id, label: bot.name }))]} />
+    </div>
+    <div className="crew-field"><label htmlFor={`${id}-channel`}>{t("crew.app.channel")}</label>
+      <Select id={`${id}-channel`} label={t("crew.app.channel")} value={channelId} onChange={(value) => set({ channelId: value })}
+        options={[{ value: "", label: t("knowledge.board.noChannel") }, ...roster.channels.map((channel) => ({ value: channel.id, label: `#${channel.name}` }))]} />
+    </div>
   </div>;
-}
-
-function Dialog({ label, title, close, onSubmit, footer, children }: { label: string; title: ReactNode; close: () => void; onSubmit: () => Promise<void>; footer: ReactNode; children: ReactNode }) {
-  const t = useT();
-  const dialog = useRef<HTMLDialogElement>(null);
-  useEffect(() => { dialog.current?.showModal(); }, []);
-  return <dialog ref={dialog} className="crew-dialog board-dialog" aria-label={label} onClose={close}>
-    <form onSubmit={(event: FormEvent) => { event.preventDefault(); void onSubmit(); }}>
-      <header>{title}<button type="button" className="icon-button ml-auto" aria-label={t("crew.editor.close")} onClick={() => dialog.current?.close()}><X size={16} /></button></header>
-      {children}
-      <footer>{footer}</footer>
-    </form>
-  </dialog>;
 }
 
 /** "New card": title, detail, owner and channel. */
@@ -64,15 +48,16 @@ export function NewCardDialog({ roster, preset, close }: { roster: CrewRoster; p
   const [problem, setProblem] = useState("");
   const [busy, setBusy] = useState(false);
   const set = (change: Partial<typeof draft>) => setDraft((current) => ({ ...current, ...change }));
-  return <Dialog label={t("teams.board.newCard")} title={<h2>{t("teams.board.newCard")}</h2>} close={close} onSubmit={async () => {
+  const dirty = !!(draft.title.trim() || draft.detail.trim());
+  return <Dialog title={t("teams.board.newCard")} onClose={close} dirty={dirty} onSubmit={() => void (async () => {
     setBusy(true); setProblem("");
     try { await boardApi.create({ title: draft.title, detail: draft.detail, ownerId: draft.ownerId || null, channelId: draft.channelId || null, status: preset.status ?? "todo", dueAt: fromDateInput(draft.due), review: draft.review }); close(); }
     catch (error) { setProblem(problemText(error)); } finally { setBusy(false); }
-  }} footer={<>
-    <button type="button" className="button" onClick={close}>{t("common.cancel")}</button>
-    <button type="submit" className="button primary" disabled={busy || !draft.title.trim()}>{t("teams.board.addCard")}</button>
+  })()} footer={<>
+    <Button onClick={close}>{t("common.cancel")}</Button>
+    <Button type="submit" variant="primary" disabled={busy || !draft.title.trim()}>{t("teams.board.addCard")}</Button>
   </>}>
-    <div className="crew-fields">
+    <div className="board-fields">
       <label className="crew-field">{t("teams.board.cardTitle")}<input value={draft.title} maxLength={BOARD_LIMITS.title} required autoFocus onChange={(event) => set({ title: event.target.value })} placeholder={t("teams.board.titlePlaceholder")} /></label>
       <label className="crew-field">{t("teams.memory.detail")}<textarea value={draft.detail} maxLength={BOARD_LIMITS.detail} onChange={(event) => set({ detail: event.target.value })} /></label>
       <OwnerFields roster={roster} ownerId={draft.ownerId} channelId={draft.channelId} set={set} />
@@ -107,28 +92,24 @@ export function CardDialog({ card, roster, close }: { card: BoardCard; roster: C
 
   const actions = <div className="board-actions">
     {card.status === "review" && !working && <>
-      <button type="button" className="button" onClick={() => void act(() => boardApi.move(card.id, "done"), true)}>{t("teams.board.approve")}</button>
-      {owner && <button type="button" className="button" disabled={!comment.trim()} title={t("teams.board.requestHint")}
-        onClick={() => void act(async () => { await sendComment(); await boardApi.work(card.id); }, true)}>{t("teams.board.requestChanges")}</button>}
+      <Button size="sm" onClick={() => void act(() => boardApi.move(card.id, "done"), true)}>{t("teams.board.approve")}</Button>
+      {owner && <Button size="sm" disabled={!comment.trim()} title={t("teams.board.requestHint")}
+        onClick={() => void act(async () => { await sendComment(); await boardApi.work(card.id); }, true)}>{t("teams.board.requestChanges")}</Button>}
     </>}
-    {card.status !== "review" && card.status !== "done" && owner && <button type="button" className="button" disabled={!canWork} onClick={() => void act(() => boardApi.work(card.id), true)}>
-      {working ? t("teams.board.isWorking", { name: owner.name }) : t("teams.board.askWork", { name: owner.name })}</button>}
-    <label className="board-column-pick">
-      <span className="sr-only">{t("teams.board.column")}</span>
-      <select aria-label={t("teams.board.column")} value={card.status} onChange={(event) => void act(() => boardApi.move(card.id, event.target.value as BoardStatus))}>
-        {BOARD_STATUSES.filter((status) => canMove(card.status, status)).map((status) => <option key={status} value={status}>{statusLabel(status)}</option>)}
-      </select>
-    </label>
+    {card.status !== "review" && card.status !== "done" && owner && <Button size="sm" disabled={!canWork} onClick={() => void act(() => boardApi.work(card.id), true)}>
+      {working ? t("teams.board.isWorking", { name: owner.name }) : t("teams.board.askWork", { name: owner.name })}</Button>}
+    <Select className="board-column-pick" label={t("teams.board.column")} value={card.status} onChange={(status) => void act(() => boardApi.move(card.id, status))}
+      options={BOARD_STATUSES.filter((status) => canMove(card.status, status)).map((status) => ({ value: status, label: statusLabel(status) }))} />
   </div>;
 
-  return <Dialog label={t("teams.board.card")} title={<h2 className="truncate">{card.title}</h2>} close={close} onSubmit={() => act(save)} footer={confirming
+  return <Dialog title={<span className="block truncate">{card.title}</span>} onClose={close} dirty={changed || !!comment.trim()} onSubmit={() => void act(save)} footer={confirming
     ? <><span className="mr-auto text-[13px]">{t("teams.board.deleteConfirm")}</span>
-      <button ref={cancelDelete} type="button" className="button" onClick={() => setConfirming(false)}>{t("common.cancel")}</button>
-      <button type="button" className="button board-danger" onClick={() => void act(() => boardApi.remove(card.id), true)}>{t("teams.dept.menu.delete")}</button></>
-    : <><button type="button" className="board-text-danger mr-auto" onClick={() => setConfirming(true)}>{t("teams.board.deleteCard")}</button>
-      <button type="button" className="button" onClick={close}>{t("crew.editor.close")}</button>
-      <button type="submit" className="button primary" disabled={!changed || !draft.title.trim()}>{t("common.save")}</button></>}>
-    <div className="crew-fields">
+      <Button ref={cancelDelete} onClick={() => setConfirming(false)}>{t("common.cancel")}</Button>
+      <Button variant="danger" onClick={() => void act(() => boardApi.remove(card.id), true)}>{t("teams.dept.menu.delete")}</Button></>
+    : <><Button variant="ghost" className="board-delete mr-auto" onClick={() => setConfirming(true)}>{t("teams.board.deleteCard")}</Button>
+      <Button onClick={close}>{t("crew.editor.close")}</Button>
+      <Button type="submit" variant="primary" disabled={!changed || !draft.title.trim()}>{t("common.save")}</Button></>}>
+    <div className="board-fields">
       {actions}
       {problem && <p role="alert" className="text-xs text-danger">{problem}</p>}
       <label className="crew-field">{t("teams.board.cardTitle")}<input value={draft.title} maxLength={BOARD_LIMITS.title} required onChange={(event) => set({ title: event.target.value })} /></label>
@@ -154,7 +135,7 @@ export function CardDialog({ card, roster, close }: { card: BoardCard; roster: C
           <input aria-label={t("teams.board.comment")} value={comment} maxLength={BOARD_LIMITS.comment} placeholder={t("teams.board.addComment")}
             onChange={(event) => setComment(event.target.value)}
             onKeyDown={(event) => { if (event.key === "Enter") { event.preventDefault(); void act(sendComment); } }} />
-          <button type="button" className="button" disabled={!comment.trim()} onClick={() => void act(sendComment)}>{t("teams.board.comment")}</button>
+          <Button disabled={!comment.trim()} onClick={() => void act(sendComment)}>{t("teams.board.comment")}</Button>
         </div>
       </section>
       <section aria-label={t("teams.board.history")} className="board-block">

@@ -117,6 +117,7 @@ saved when neither key variable is set:
 | `EXP_CODE_PLATFORM_TOOLS` | `0` (or `false`, `off`, `no`) turns off the tools that read your organization's Experiential data. See [Working with your Experiential data](#working-with-your-experiential-data). |
 | `EXP_PLATFORM_URL` | Platform origin `exp-code login` opens (default `https://platform.experientiallabs.ai`). |
 | `EXP_CODE_NO_UPDATE_CHECK` | `1` turns off the daily check for a newer release. |
+| `EXP_CODE_RESUME_TABS` | `0` starts the terminal UI with one new tab instead of reopening the folder's tabs (see [Tabs](#tabs)). |
 | `EXP_CODE_NPM_REGISTRY` | Registry the update check reads (default `https://registry.npmjs.org`). |
 
 Every model runs through the gateway, which does the routing and fallback. exp-code does not
@@ -374,6 +375,130 @@ Without a key, `/stash` does the same:
 | `/stash list` | Shows what is stashed, newest first. |
 | `/stash drop` | Discards the newest stashed prompt. |
 | `/stash help` | Explains the above. |
+
+## Tabs
+
+The terminal UI holds several sessions at once, as tabs: each its own conversation, folder and
+model. A tab you switch away from keeps running (its model calls and tools go on); it just does not
+draw. With two or more tabs open, a tab bar above the input shows them all:
+
+```
+[ 1 fix the tests ]  2 *refactor   3 ?deploy notes   4 +release   Alt+T new · Alt+./, switch
+```
+
+`*` working, `?` waiting for your answer, `+` new output since you last looked, `!` its last run
+was interrupted. The tab in front is highlighted.
+
+| Key | Command | What it does |
+|---|---|---|
+| Alt+T | `/tabs new [folder]` | Opens a new tab with a new session, in the front tab's folder or another one. |
+| Alt+W | `/tabs close [n]` | Closes the tab (asks first when it is still working; closing stops its run). |
+| Alt+. / Alt+, | `/tabs next`, `/tabs prev` | The next / previous tab. |
+| Alt+1 .. Alt+9 | `/tabs <n>` | Goes to tab n. |
+|  | `/tabs` | Lists the tabs with their folder, model and state. |
+|  | `/tabs restore on\|off` | Whether the next start here reopens the tabs (default on). |
+
+The keys work while the input has focus (a dialog or picker keeps its own keys); `/hotkeys` and
+`/help` list them. At most 9 tabs are open at once.
+
+- **Questions from a background tab wait for you.** When a tab in the background asks something
+  (`ask_user`, or an extension's approval prompt), its tab is marked `?` and a line in the tab in
+  front says which tab is waiting; the question opens when you switch to that tab. Nothing takes
+  the screen from the tab you are in. Notifications from a background tab are shown when you
+  switch to it.
+- **Tabs come back.** Quit exp-code and start it again in the same folder: the same tabs reopen
+  with their transcripts, the one that was in front first (the others load when you first switch
+  to them). A tab whose run was going when exp-code quit, crashed or its terminal closed comes back
+  marked interrupted, with a note; it is never run again on its own: send a message to continue.
+  `--no-resume-tabs` (or `EXP_CODE_RESUME_TABS=0`, or `/tabs restore off`) starts with one new tab
+  instead, `--resume-tabs` reopens them for this start. `-c`, `-r`, `--session` and a prompt on the
+  command line open that session in front, with the saved tabs beside it.
+- **Where they are saved.** `~/.exp-code/tabs/<digest of the folder>.json` (under `EXP_CODE_HOME`),
+  one file per folder you started exp-code in, listing each tab's session file, folder and title.
+  The transcripts are the normal session files. Tabs whose session file is gone are dropped, and tab
+  files untouched for 30 days (or beyond the newest 200) are removed. One exp-code owns a folder's
+  tabs at a time: a second exp-code started in the same folder while the first is open says so and
+  does not reopen or save them. `--no-session` saves no tabs.
+- `/resume` of a session another tab has open switches to that tab. Each session is open in at most
+  one tab and one exp-code process.
+
+## Crons: scheduled prompts
+
+A cron sends a prompt on a schedule, unattended: "every weekday at 9, summarize yesterday's
+commits". Manage crons from the shell or from the terminal UI (`/cron` takes the same commands):
+
+```bash
+exp-code cron add "every weekday at 9" "Summarize yesterday's commits" --model experiential-small
+exp-code cron add "0 */6 * * *" "Check the CI status and report failures" --allow bash --budget 0.50
+exp-code cron list                 # each cron with its next and last run
+exp-code cron pause <id>           # also: resume, remove
+exp-code cron run <id>             # run it now
+exp-code cron logs <id> [-n 20]    # runs: status, cost, model calls, the start of the answer, transcript
+```
+
+| `add` option | Meaning |
+|---|---|
+| `--model <alias>` | Model to run on (default: your default model). |
+| `--cwd <folder>` | Folder it works in (default: the current folder). |
+| `--tz <zone>` | Time zone of the schedule, an IANA name (default: your local zone). |
+| `--allow <tools>` | Tools that need approval it may use anyway, comma separated (`bash,edit,write`), or `'*'`. |
+| `--budget <usd>` | Most a run may spend in credits, in USD (default 1.00). |
+| `--max-turns <n>` | Most model calls a run may make (default 30). |
+| `--paused` | Add it paused. |
+
+**Schedules.** Five cron fields (`minute hour day-of-month month day-of-week`, with `*`, lists,
+ranges, steps and names: `30 8 * * mon-fri`; when both day fields are set, either matching is
+enough, as in standard cron), the shortcuts `@hourly`, `@daily` (`@midnight`), `@weekly`,
+`@monthly`, `@yearly` (`@annually`), or a phrase that means one thing: `every weekday at 9`,
+`every day at 18:30`, `every monday at 9am`, `every weekend at 10`, `every hour`, `every 15
+minutes`, `every 6 hours`. Anything else is refused with the five-field form to use. Schedules that
+run more than every five minutes for over an hour are refused. Times are wall-clock times in the
+cron's time zone: on a daylight saving change, a time the clocks skip (02:30) runs once at the moved
+time (03:30), and a time they repeat runs once, the first time. The schedule arithmetic is shared
+with the desktop app's Crew automations (`src/schedule/schedule.ts`).
+
+**When crons run.** While any exp-code terminal UI is open, it checks every 30 seconds and runs due
+crons in its **crons tab** (open it with `/cron tab`, or Alt+. / Alt+,; it shows the run live and
+takes no input). With nothing open, crons run only if you install the background agent:
+
+```bash
+exp-code cron install     # run `exp-code cron tick` every minute, also with no exp-code open
+exp-code cron uninstall   # remove it
+```
+
+On macOS `install` writes a per-user launchd agent, `~/Library/LaunchAgents/ai.experiential.exp-code.cron.plist`
+(a suffix per `EXP_CODE_HOME`), and loads it with `launchctl bootstrap gui/<uid>`; it runs this
+exp-code's Node and script every 60 seconds while you are logged in, and once at login. On Linux it
+writes a systemd user service and timer (`~/.config/systemd/user/exp-code-cron.{service,timer}`) and
+enables it with `systemctl --user enable --now`. Elsewhere, run `exp-code cron tick` from your own
+scheduler. The agent keeps exp-code's home and gateway settings from the shell you install from, but
+never a key: it uses the login `exp-code login` saved (a key only in your shell's `EXP_API_KEY` is
+not seen). Its output goes to `~/.exp-code/crons/agent.log`. Nothing is ever installed unless you run
+`cron install`.
+
+**Missed runs.** When the computer was asleep or nothing was running, a cron catches up once: the
+newest missed time runs, the earlier ones are logged as missed. A paused cron catches nothing up
+when it is resumed.
+
+**Unattended safety.** Nobody watches a cron run, so tools that need approval are declined unless
+the cron was created with them in `--allow`: it may read files, search, list, search the web, read
+pages and keep its task list; shell commands, file edits and writes, subagents, media tools and
+tools from MCP servers that do not declare themselves read-only are declined (the model is told why
+and finishes what it can). `ask_user` is always declined (nobody can answer). A run loads exp-code's
+own tools, skills and `AGENTS.md`, but not your own extensions, MCP servers or the folder's
+`.exp-code/` settings. Each run stops at its credit budget (checked after each model call, so the
+last call can go over it) and at its turn limit, and is logged with its status (`done`, `error`,
+`budget`, `turns`, `aborted`).
+
+**Locking.** A run holds the cron's lock file for its whole length, so two processes (two terminals,
+or a terminal and the background agent) never run the same cron, or the same scheduled time, twice.
+A lock left by a process that died is taken over.
+
+**Where crons live.** `~/.exp-code/crons/`: `jobs/<id>.json` (the cron), `state/<id>.json` (the
+newest time it handled and its last run), `logs/<id>.jsonl` (one line per run or missed time),
+`locks/<id>.lock`, and `sessions/<id>/` (each run's transcript, the newest 50). Open a run's
+transcript with `exp-code --session <file>` (`cron logs` prints the command) or `/cron open <id>` in
+the terminal UI, which opens the latest run in a normal tab.
 
 ## The extension
 

@@ -74,7 +74,8 @@ test("Crew: a starter crew, a direct message with one bot, and a channel that de
     expect(systemOf(direct)).toContain("You are Nova, Engineer.");
     expect(systemOf(direct)).toContain("You write, run and fix code.");
     await openProfileTab(page, "Library");
-    await expect(page.getByRole("tabpanel").locator(".files-lib-row").filter({ hasText: "hello.md" })).toBeVisible();
+    // The file also shows under "Changed in this chat"; the folder list is the last of the two.
+    await expect(page.getByRole("tabpanel").locator(".files-lib-row").filter({ hasText: "hello.md" }).last()).toBeVisible();
     await page.screenshot({ path: testInfo.outputPath("crew-direct-light.png") });
 
     // A team chat: the lead hands research to Orin, who runs on its own model and instructions.

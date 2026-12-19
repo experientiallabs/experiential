@@ -72,12 +72,10 @@ export function rectOf(element: Element): Rect {
 }
 
 /**
- * Where a floating surface mounts: the topmost open modal dialog when there is one (everything
- * outside a modal dialog is inert, so a menu under it could be seen but never clicked), else the body.
+ * Where a floating layer mounts: inside the open modal dialog that holds `opener` (a modal dialog
+ * makes the rest of the page inert and sits in the top layer, so a layer in `body` would be hidden
+ * behind it and unclickable), else `body`.
  */
-export function floatingHost(): HTMLElement {
-  const open = [...document.querySelectorAll<HTMLDialogElement>("dialog[open]")].filter((dialog) => {
-    try { return dialog.matches(":modal"); } catch { return false; }
-  });
-  return open.at(-1) ?? document.body;
+export function floatingHost(opener: Element | null): HTMLElement {
+  return (opener?.closest?.("dialog[open]") as HTMLElement | null) ?? document.body;
 }

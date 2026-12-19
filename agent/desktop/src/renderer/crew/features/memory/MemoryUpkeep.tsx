@@ -4,6 +4,7 @@ import type { MemoryOverview, UpkeepSettings } from "../../../../main/crew-featu
 import { useModelName } from "../../../components/ModelPicker.js";
 import type { CrewView } from "../../slots/types.js";
 import { memoryApi, problemOf, when } from "./api.js";
+import { Button, Select, SettingsRow, SettingsSection, Switch as UiSwitch } from "../../../ui/index.js";
 import { t as translate, useT } from "../../locales/use-locale.js";
 
 type Act = (action: () => Promise<unknown>) => Promise<void>;
@@ -11,7 +12,7 @@ type Act = (action: () => Promise<unknown>) => Promise<void>;
 function Switch({ label, checked, disabled, change }: { label: string; checked: boolean; disabled?: boolean; change: (on: boolean) => void }) {
   return <label className="flex cursor-pointer items-center justify-between gap-3">
     <span className="text-[13px]">{label}</span>
-    <input type="checkbox" role="switch" className="browser-access-switch" checked={checked} disabled={disabled} onChange={(event) => change(event.target.checked)} />
+    <UiSwitch checked={checked} disabled={disabled} onChange={(event) => change(event.target.checked)} />
   </label>;
 }
 
@@ -29,7 +30,7 @@ export function UpkeepSection({ bot, data, act }: { bot: CrewBot; data: MemoryOv
     <p className="memory-meta">{t("knowledge.memory.upkeepDetail")}</p>
     <Switch label={t("knowledge.memory.learnAbout")} checked={aboutMe && upkeep && data.enabled} disabled={!data.enabled || !upkeep} change={(on) => { setAboutMe(on); void act(() => memoryApi.setBotOptions(bot.id, { aboutMe: on })); }} />
     <div className="memory-actions">
-      <button type="button" className="button memory-small" disabled={tidying} onClick={() => { setTidying(true); void act(() => memoryApi.tidy(bot.id)).finally(() => setTidying(false)); }}>{t(tidying ? "knowledge.memory.tidying" : "knowledge.memory.tidyNow")}</button>
+      <Button size="sm" disabled={tidying} onClick={() => { setTidying(true); void act(() => memoryApi.tidy(bot.id)).finally(() => setTidying(false)); }}>{t(tidying ? "knowledge.memory.tidying" : "knowledge.memory.tidyNow")}</Button>
     </div>
     <p className="memory-meta" role="status">{[data.tidy.at ? t("knowledge.memory.lastTidy", { when: when(data.tidy.at), text: data.tidy.text }) : data.tidy.text,
       noticed ? t("knowledge.memory.lastNoticed", { count: noticed.count, when: when(noticed.at) }) : ""].filter(Boolean).join(" ")}</p>
@@ -55,11 +56,9 @@ export function InstructionHistory({ bot, history, act }: { bot: CrewBot; histor
     <h3>{t("knowledge.memory.history")}</h3>
     <div className="memory-rows">
       {(all ? changes : changes.slice(0, 4)).map((row) => <div key={row.at} className="memory-change">
-        <div className="memory-change-main">
-          <p className="memory-change-text">{t("knowledge.memory.historyChanged", { fields: row.changed.join(", ") })}</p>
-          <p className="memory-meta">{when(row.at)}</p>
-        </div>
-        <button type="button" className="memory-link" aria-label={t("knowledge.memory.historyUndo", { when: when(row.at) })} onClick={() => void act(() => restore(row.at))}>{t("knowledge.undo")}</button>
+        <p className="memory-change-text">{t("knowledge.memory.historyChanged", { fields: row.changed.join(", ") })}</p>
+        <p className="memory-meta">{when(row.at)}</p>
+        <button type="button" className="memory-link memory-change-undo" aria-label={t("knowledge.memory.historyUndo", { when: when(row.at) })} onClick={() => void act(() => restore(row.at))}>{t("knowledge.undo")}</button>
       </div>)}
       {changes.length > 4 && <button type="button" className="memory-link self-start" onClick={() => setAll(!all)}>{all ? t("knowledge.showFewer") : t("knowledge.showAll", { count: changes.length })}</button>}
     </div>
@@ -77,21 +76,14 @@ export function MemorySettings({ view }: { view: CrewView }) {
     setSettings((current) => (current ? { ...current, ...next } : current));
     try { setSettings(await memoryApi.setSettings(next)); } catch (error) { setProblem(problemOf(error)); }
   }
-  return <div className="memory-tab memory-settings">
-    <section aria-label={t("knowledge.memory.upkeepModel")}>
-      <label className="flex items-center justify-between gap-3">
-        <span className="text-[13px]">{t("knowledge.memory.upkeepModel")}</span>
-        <select className="memory-select" value={settings?.model ?? ""} disabled={!settings} onChange={(event) => void change({ model: event.target.value || null })}>
-          <option value="">{t("knowledge.memory.automatic")}</option>
-          {view.state.models.map((model) => <option key={model.id} value={model.id}>{modelName(model.id)}</option>)}
-        </select>
-      </label>
-      <p className="memory-meta">{t("knowledge.memory.automaticDetail")}</p>
-    </section>
-    <section aria-label={t("knowledge.memory.groups")}>
-      <Switch label={t("knowledge.memory.groups")} checked={settings?.learnFromGroups === true} disabled={!settings} change={(on) => void change({ learnFromGroups: on })} />
-      <p className="memory-meta">{t("knowledge.memory.groupsDetail")}</p>
-    </section>
+  return <SettingsSection>
+    <SettingsRow title={t("knowledge.memory.upkeepModel")} description={t("knowledge.memory.automaticDetail")} controlId="memory-upkeep-model">
+      <Select id="memory-upkeep-model" label={t("knowledge.memory.upkeepModel")} value={settings?.model ?? ""} disabled={!settings} onChange={(value) => void change({ model: value || null })}
+        options={[{ value: "", label: t("knowledge.memory.automatic") }, ...view.state.models.map((model) => ({ value: model.id, label: modelName(model.id) }))]} />
+    </SettingsRow>
+    <SettingsRow title={t("knowledge.memory.groups")} description={t("knowledge.memory.groupsDetail")} controlId="memory-learn-groups">
+      <UiSwitch id="memory-learn-groups" checked={settings?.learnFromGroups === true} disabled={!settings} onChange={(event) => void change({ learnFromGroups: event.target.checked })} />
+    </SettingsRow>
     {problem && <p role="alert" className="memory-problem">{problem}</p>}
-  </div>;
+  </SettingsSection>;
 }

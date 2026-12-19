@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { SettingsRow, SettingsSection, Switch } from "../../../ui/index.js";
 import { Section } from "../../CrewSidebar.js";
 import { chatMenuItems } from "../../slots/chat-menu.js";
 import { messageRenderers, toolRenderer } from "../../slots/messages.js";
@@ -22,23 +23,23 @@ function SkillsSettings() {
   const [problem, setProblem] = useState<string | null>(null);
   const [steps, setSteps] = useState<string | null>(null);
   const save = (change: Partial<SkillsSettings>) => void skillsApi.setSettings(change).then(() => { setProblem(null); reload(); }, (error) => setProblem(problemText(error)));
-  const toggle = (label: string, detail: string, key: "proposalsAllowed" | "learnAutomatically", disabled = false) => <label className="skills-setting">
-    <span><strong>{label}</strong><span>{detail}</span></span>
-    <input type="checkbox" role="switch" className="skills-switch" checked={data?.[key] ?? false} disabled={!data || disabled} onChange={(event) => save({ [key]: event.target.checked })} />
-  </label>;
-  return <section className="skills-settings" aria-label={t("knowledge.skills.settings.label")}>
-    {toggle(t("knowledge.skills.settings.propose"), t("knowledge.skills.settings.proposeDetail"), "proposalsAllowed")}
-    {toggle(t("knowledge.skills.settings.learn"), t("knowledge.skills.settings.learnDetail"), "learnAutomatically", data?.proposalsAllowed === false)}
-    <label className="skills-setting">
-      <span><strong>{t("knowledge.skills.settings.steps")}</strong><span>{t("knowledge.skills.settings.stepsDetail")}</span></span>
-      <input type="number" min={3} max={100} className="skills-number" aria-label={t("knowledge.skills.settings.steps")} disabled={!data?.learnAutomatically}
-        value={steps ?? String(data?.reviewSteps ?? 10)} onChange={(event) => setSteps(event.target.value)}
-        onKeyDown={(event) => { if (event.key === "Enter") event.currentTarget.blur(); }}
-        onBlur={() => { if (steps !== null) { save({ reviewSteps: Number(steps) }); setSteps(null); } }} />
-    </label>
-    <ShareLearnedSetting value={data?.shareLearned ?? "off"} disabled={!data || data.proposalsAllowed === false} save={(shareLearned) => save({ shareLearned })} />
+  const toggle = (id: string, label: string, detail: string, key: "proposalsAllowed" | "learnAutomatically", disabled = false) => <SettingsRow title={label} description={detail} controlId={id}>
+    <Switch id={id} checked={data?.[key] ?? false} disabled={!data || disabled} onChange={(event) => save({ [key]: event.target.checked })} />
+  </SettingsRow>;
+  return <div className="skills-settings" aria-label={t("knowledge.skills.settings.label")} role="group">
+    <SettingsSection>
+      {toggle("skills-propose", t("knowledge.skills.settings.propose"), t("knowledge.skills.settings.proposeDetail"), "proposalsAllowed")}
+      {toggle("skills-learn", t("knowledge.skills.settings.learn"), t("knowledge.skills.settings.learnDetail"), "learnAutomatically", data?.proposalsAllowed === false)}
+      <SettingsRow title={t("knowledge.skills.settings.steps")} description={t("knowledge.skills.settings.stepsDetail")} controlId="skills-steps">
+        <input id="skills-steps" type="number" min={3} max={100} className="skills-number" disabled={!data?.learnAutomatically}
+          value={steps ?? String(data?.reviewSteps ?? 10)} onChange={(event) => setSteps(event.target.value)}
+          onKeyDown={(event) => { if (event.key === "Enter") event.currentTarget.blur(); }}
+          onBlur={() => { if (steps !== null) { save({ reviewSteps: Number(steps) }); setSteps(null); } }} />
+      </SettingsRow>
+      <ShareLearnedSetting value={data?.shareLearned ?? "off"} disabled={!data || data.proposalsAllowed === false} save={(shareLearned) => save({ shareLearned })} />
+    </SettingsSection>
     {problem && <p role="alert" className="text-xs text-danger">{problem}</p>}
-  </section>;
+  </div>;
 }
 
 function SkillsNav() {

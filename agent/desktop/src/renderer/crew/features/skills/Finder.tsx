@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState, type DragEvent, type KeyboardEvent } from "react";
 import { ArrowLeft, ArrowUp, ChevronLeft, ChevronRight, LayoutGrid, List, PanelRight, Plus, RotateCw, Search, X } from "lucide-react";
-import { ChatMenu, type MenuAction } from "../../ChatMenu.js";
+import { Menu, Select, type Anchor } from "../../../ui/index.js";
+import { menuEntries, type SkillMenuAction } from "./menu-entries.js";
 import { closeFinder, problemText, skillsApi, useFinderState, useSkillsData, type SkillItem } from "./api.js";
 import { FinderCanvas } from "./FinderCanvas.js";
 import { FinderInspector } from "./FinderInspector.js";
@@ -37,7 +38,7 @@ function FinderPage({ start }: { start: string }) {
   const [anchor, setAnchor] = useState<string | null>(null);
   const [sort, setSort] = useState<{ key: SortKey; descending: boolean }>({ key: "name", descending: false });
   const [notice, setNotice] = useState<Notice | null>(null);
-  const [menu, setMenu] = useState<{ at: { x: number; y: number }; label: string; actions: MenuAction[] } | null>(null);
+  const [menu, setMenu] = useState<{ anchor: Anchor; label: string; actions: SkillMenuAction[] } | null>(null);
   const [renaming, setRenaming] = useState<string | null>(null);
   const [dropping, setDropping] = useState(false);
   const [scanning, setScanning] = useState(false);
@@ -103,9 +104,9 @@ function FinderPage({ start }: { start: string }) {
     : say(t("knowledge.skills.finder.newWhere"), { error: true });
   const duplicate = (key = active?.key) => { if (key && active && !active.readOnly && (active.section ?? "own") === "own") void act(skillsApi.duplicate(key)); };
 
-  function addMenu(at: { x: number; y: number }, to = location) {
+  function addMenu(anchor: Anchor, to = location) {
     const can = !!snapshot?.folders.some((entry) => entry.location === to && !entry.readOnly);
-    setMenu({ at, label: t("knowledge.add"), actions: [
+    setMenu({ anchor, label: t("knowledge.add"), actions: [
       ...(can ? [{ id: "new", label: t("knowledge.skills.menu.new"), run: () => newSkill(to) },
         ...(clipboard ? [{ id: "paste", label: t("knowledge.skills.menu.paste"), run: () => void paste(to) }] : []),
         { id: "paste-text", label: t("knowledge.skills.menu.pasteText"), run: () => dialogs.paste(to) },
@@ -114,12 +115,12 @@ function FinderPage({ start }: { start: string }) {
       { id: "link", label: t("knowledge.skills.menu.link"), separated: can, run: () => void act(skillsApi.link().then((result) => { reload(); return result; })) },
     ] });
   }
-  function rowMenu(at: { x: number; y: number }, row: Row) {
+  function rowMenu(anchor: Anchor, row: Row) {
     if (!selected.has(row.key)) { setSelected(new Set([row.key])); setAnchor(row.key); }
     const keys = selected.has(row.key) ? [...selected] : [row.key];
     const own = row.section === "own" && !row.readOnly;
     const targets = (snapshot?.folders ?? []).filter((entry) => !entry.readOnly && entry.location !== row.location);
-    setMenu({ at, label: t("knowledge.actions", { name: row.name }), actions: [
+    setMenu({ anchor, label: t("knowledge.actions", { name: row.name }), actions: [
       { id: "open", label: t("knowledge.skills.menu.open"), run: () => go(`skill:${row.key}`) },
       { id: "copy", label: t("knowledge.skills.menu.copy"), run: () => copy("copy", keys) },
       ...(own ? [{ id: "cut", label: t("knowledge.skills.menu.cut"), run: () => copy("move", keys) }, { id: "duplicate", label: t("knowledge.skills.menu.duplicate"), run: () => duplicate(row.key) },
@@ -185,19 +186,17 @@ function FinderPage({ start }: { start: string }) {
         <button type="button" className="icon-button" aria-label={t("knowledge.skills.finder.forward")} title={t("knowledge.skills.finder.forwardHint")} disabled={history.index >= history.stack.length - 1} onClick={forward}><ChevronRight size={16} /></button>
         <button type="button" className="icon-button" aria-label={t("knowledge.skills.finder.up")} title={t("knowledge.skills.finder.upHint")} disabled={!parentOf(location)} onClick={up}><ArrowUp size={16} /></button>
       </span>
-      <select className="skill-finder-location" aria-label={t("knowledge.skills.finder.location")} value={isSkillLocation(location) ? folder?.location ?? "root" : location} onChange={(event) => go(event.target.value)}>
-        <option value="root">{t("knowledge.skills.finder.allFolders")}</option>
-        {snapshot?.folders.map((entry) => <option key={entry.location} value={entry.location}>{entry.label}</option>)}
-      </select>
+      <Select className="skill-finder-location" label={t("knowledge.skills.finder.location")} value={isSkillLocation(location) ? folder?.location ?? "root" : location} onChange={go}
+        options={[{ value: "root", label: t("knowledge.skills.finder.allFolders") }, ...(snapshot?.folders ?? []).map((entry) => ({ value: entry.location, label: entry.label }))]} />
       <h1 className="skill-finder-title">{titleAt(snapshot, location)}</h1>
-      <span className="skill-finder-segment" role="group" aria-label={t("knowledge.skills.finder.view")}>
-        <button type="button" aria-label={t("knowledge.skills.finder.listView")} aria-pressed={view === "list"} onClick={() => { setView("list"); remember("view", "list"); }}><List size={15} /></button>
-        <button type="button" aria-label={t("knowledge.skills.finder.iconView")} aria-pressed={view === "icons"} onClick={() => { setView("icons"); remember("view", "icons"); }}><LayoutGrid size={15} /></button>
+      <span className="ui-segmented skill-finder-view" role="radiogroup" aria-label={t("knowledge.skills.finder.view")}>
+        <button type="button" role="radio" aria-label={t("knowledge.skills.finder.listView")} aria-checked={view === "list"} onClick={() => { setView("list"); remember("view", "list"); }}><List size={14} /></button>
+        <button type="button" role="radio" aria-label={t("knowledge.skills.finder.iconView")} aria-checked={view === "icons"} onClick={() => { setView("icons"); remember("view", "icons"); }}><LayoutGrid size={14} /></button>
       </span>
       <button type="button" className="icon-button" aria-label={t("knowledge.skills.finder.togglePreview")} aria-pressed={inspector} title={t("knowledge.skills.finder.togglePreviewHint")} onClick={() => setInspector((open) => { remember("inspector", open ? "closed" : "open"); return !open; })}><PanelRight size={16} /></button>
       <button type="button" className="icon-button" aria-label={t("knowledge.skills.finder.rescan")} title={t("knowledge.skills.finder.rescan")} data-spinning={scanning ? "" : undefined}
         onClick={() => { setScanning(true); void skillsApi.snapshot(true).then(reload, (error) => say(problemText(error), { error: true })).finally(() => setScanning(false)); }}><RotateCw size={15} /></button>
-      <button type="button" className="button" aria-haspopup="menu" onClick={(event) => { const box = event.currentTarget.getBoundingClientRect(); addMenu({ x: box.left, y: box.bottom + 4 }); }}><Plus size={13} />{t("knowledge.add")}</button>
+      <button type="button" className="button sm" aria-haspopup="menu" onClick={(event) => addMenu(event.currentTarget.getBoundingClientRect())}><Plus size={13} />{t("knowledge.add")}</button>
       <label className="skill-finder-search"><Search size={14} aria-hidden="true" />
         <input ref={search} type="search" placeholder={t("knowledge.skills.finder.search")} aria-label={t("knowledge.skills.finder.search")} value={query} onChange={(event) => setQuery(event.target.value)} />
         {query && <button type="button" aria-label={t("knowledge.skills.finder.clearSearch")} onClick={() => setQuery("")}><X size={13} /></button>}
@@ -213,7 +212,7 @@ function FinderPage({ start }: { start: string }) {
         onDragOver={(event) => { if (hasFiles(event.dataTransfer) || hasSkills(event.dataTransfer)) { event.preventDefault(); if (hasFiles(event.dataTransfer)) setDropping(true); } }}
         onDragLeave={(event) => { if (!event.currentTarget.contains(event.relatedTarget as Node)) setDropping(false); }}
         onDrop={(event) => void onDrop(event)}
-        onContextMenu={(event) => { if (event.target === event.currentTarget || (event.target as HTMLElement).dataset.empty !== undefined) { event.preventDefault(); addMenu({ x: event.clientX, y: event.clientY }); } }}
+        onContextMenu={(event) => { if (event.target === event.currentTarget || (event.target as HTMLElement).closest("[data-empty]")) { event.preventDefault(); addMenu({ x: event.clientX, y: event.clientY }); } }}
         onClick={(event) => { if (event.target === event.currentTarget) setSelected(new Set()); }}>
         <FinderCanvas snapshot={snapshot} location={location} rows={rows} view={view} query={query} selected={selected} anchor={anchor} cut={cut} sort={sort} writable={writable}
           renaming={renaming} setSort={setSort} go={go}
@@ -247,7 +246,7 @@ function FinderPage({ start }: { start: string }) {
         }}>{t("knowledge.undo")}</button>}</span> : <span />}
       <span className="skill-finder-count">{selected.size > 0 ? t("knowledge.skills.finder.selected", { count: selected.size }) : t("knowledge.skills.finder.items", { count })}</span>
     </footer>
-    {menu && <ChatMenu label={menu.label} at={menu.at} actions={menu.actions} close={() => setMenu(null)} />}
+    {menu && <Menu label={menu.label} anchor={menu.anchor} entries={menuEntries(menu.actions)} close={() => setMenu(null)} />}
     {dialogs.dialog}
   </div>;
 }

@@ -20,8 +20,15 @@ export function folderOf(snapshot: Snapshot | null, location: string): FinderFol
 }
 
 /** The scope column: who has the skill, or where it was found. */
+/** A path under the person's home as "~/…"; null for any other path (a temp or system folder). */
+export function homeRelative(path: string | undefined): string | null {
+  const match = path ? /^(?:\/Users|\/home)\/[^/]+(\/.*)?$/.exec(path) ?? /^[A-Za-z]:\\Users\\[^\\]+(\\.*)?$/.exec(path) : null;
+  return match ? `~${match[1] ?? ""}` : null;
+}
+
 export function scopeLabel(item: SkillItem, snapshot: Snapshot): string {
-  if (item.origin === "found") return item.source ?? t("knowledge.skills.scope.thisComputer");
+  // Never the raw path (a temp folder reads as noise): the place's own name, else a home-relative path. The row's tooltip has the full path.
+  if (item.origin === "found") return snapshot.folders.find((folder) => folder.location === item.location)?.label ?? homeRelative(item.source) ?? t("knowledge.skills.scope.thisComputer");
   if (item.origin === "builtin") return t("knowledge.skills.scope.builtin");
   if (item.location !== "library") return snapshot.folders.find((folder) => folder.location === item.location)?.label ?? "";
   const on = (item.availability ?? []).filter((entry) => entry.state === "on");

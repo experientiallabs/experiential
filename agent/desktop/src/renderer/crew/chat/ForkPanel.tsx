@@ -12,6 +12,7 @@ import { RichMarkdown } from "./markdown/RichMarkdown.js";
 import { Transcript } from "./Transcript.js";
 import { chatApi, problemText, useConversation } from "./useConversation.js";
 import { useT } from "../locales/use-locale.js";
+import { Button, IconButton } from "../../ui/index.js";
 
 export interface OpenFork { conversationId: string; title: string; runId: string; side?: boolean }
 
@@ -60,10 +61,10 @@ export function ForkPanel({ fork, chat, speaker, close, report }: { fork: OpenFo
         <span className="block truncate text-[13px] font-semibold">{fork.side ? t("chatui.fork.sideQuestion") : fork.title || t("chatui.fork.forked")}</span>
         <span className="block truncate text-[12px] text-muted">{fork.side && !kept ? t("chatui.fork.notAdded") : t("chatui.fork.forked")}</span>
       </span>
-      {fork.side && !kept && fork.runId && <button type="button" className="crew-quiet" onClick={() => {
+      {fork.side && !kept && fork.runId && <Button variant="ghost" size="sm" onClick={() => {
         void chatApi.keepFork(chat, fork.runId, id, fork.title === "Side question" ? "Side question" : fork.title).then(() => setKept(true), (error) => report(problemText(error)));
-      }}>{t("chatui.fork.keep")}</button>}
-      <button type="button" className="crew-icon" aria-label={fork.side ? t("chatui.fork.closeSide") : t("chatui.fork.close")} onClick={dismiss}><X size={15} /></button>
+      }}>{t("chatui.fork.keep")}</Button>}
+      <IconButton label={fork.side ? t("chatui.fork.closeSide") : t("chatui.fork.close")} icon={<X size={15} />} onClick={dismiss} />
     </header>
     {problem ? <div className="p-4 text-[13px] text-muted"><p>{t("chatui.fork.unavailable")}</p><p className="mt-1">{problem}</p></div>
       : !turns ? <p className="p-4 text-[13px] text-muted">{t("chatui.fork.loading")}</p>
@@ -75,7 +76,7 @@ export function ForkPanel({ fork, chat, speaker, close, report }: { fork: OpenFo
           models={view.state.models} openCredits={() => void window.desktop.openCredits()} retry={() => void chatApi.regenerate(chat, turn.id).catch(() => {})} switchModel={() => {}} />}
         markdown={(text, streaming) => <RichMarkdown content={text} streaming={streaming} conversationId={id} />}
         empty={<p className="pt-8 text-center text-[13px] text-muted">{fork.side ? t("chatui.fork.sideEmpty") : t("chatui.fork.forkEmpty")}</p>} />}
-    <div className="shrink-0 px-4 pb-4 pt-2">
+    <div className="shrink-0 px-4 pb-5 pt-3">
       <CrewComposer ref={composer} draftKey={`fork:${id}`} conversationId={id} name={speaker?.name ?? t("chatui.fork.theBot")} mentionable={[]} skills={[]} models={view.state.models}
         botModel={speaker?.model ?? ""} modelName={modelName} connected={view.state.connected} working={working} running={activeRunId !== null} blocked={null}
         queue={queue} context={{ percent: null, tokens: 0, window: null }} editLast={() => false} command={command}

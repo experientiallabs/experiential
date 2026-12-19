@@ -44,9 +44,15 @@ test("shows the account's promotions and token prices first and sends the select
     await expect(search).toBeFocused();
     const list = page.getByRole("listbox", { name: "Available models" });
     const promo = list.getByRole("group", { name: "Promotional", exact: true });
-    await expect(list.getByRole("group").first()).toHaveAccessibleName("Promotional");
-    await expect(promo.getByRole("option")).toHaveCount(2);
-    await expect(promo.getByRole("option").first()).toHaveAccessibleName("sample-coder:free");
+    // The model in use is the first row, in its own group, highlighted, and not repeated below.
+    const current = list.getByRole("group", { name: "Current", exact: true });
+    await expect(list.getByRole("group").first()).toHaveAccessibleName("Current");
+    await expect(list.getByRole("option").first()).toHaveAccessibleName("sample-coder:free");
+    await expect(current.getByRole("option")).toHaveAttribute("aria-selected", "true");
+    await expect(list.getByRole("option", { name: "sample-coder:free", exact: true })).toHaveCount(1);
+    expect(await page.evaluate((id) => document.getElementById(id!)?.getAttribute("aria-label"), await search.getAttribute("aria-activedescendant"))).toBe("sample-coder:free");
+    await expect(list.getByRole("group").nth(1)).toHaveAccessibleName("Promotional");
+    await expect(promo.getByRole("option")).toHaveCount(1);
     const discounted = promo.getByRole("option", { name: "sample-plan" });
     await expect(discounted.locator(".model-rates")).toHaveText("$0.25/1.50/0.03");
     await expect(discounted).toHaveAccessibleDescription(/1M context.*input \$0\.25, output \$1\.5, cache read \$0\.025/);
@@ -77,7 +83,7 @@ test("shows the account's promotions and token prices first and sends the select
     await trigger.press("Enter");
     await search.fill("sample coder");
     await expect(page.getByRole("option")).toHaveCount(2);
-    await expect(promo.getByRole("option")).toHaveAccessibleDescription(/128K context/);
+    await expect(current.getByRole("option")).toHaveAccessibleDescription(/128K context/);
     await search.press("ArrowDown");
     gateway.setModels([{ id: "sample-coder-published" }, ...initialModels]);
     await page.evaluate(() => window.desktop.state(true));

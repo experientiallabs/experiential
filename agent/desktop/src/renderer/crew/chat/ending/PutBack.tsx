@@ -5,6 +5,7 @@ import type { CrewChat, Turn } from "../../../../shared.js";
 import { crewFeature } from "../../view.js";
 import { restorable, resultLine, turnWroteFiles } from "./put-back.js";
 import { useT } from "../../locales/use-locale.js";
+import { Button } from "../../../ui/index.js";
 
 const activity = crewFeature<ActivityApi>("chat");
 const chatApi = crewFeature<ChatApi>("chat");
@@ -66,18 +67,18 @@ export function PutBack({ chat, conversationId, turn, working, report }: {
         <p>{phase.redo ? t("chatui.putback.askRedo") : t("chatui.putback.ask")}</p>
         {changes.commands.length > 0 && <p className="crew-end-note">{t("chatui.putback.commands")}</p>}
         <div className="crew-end-actions">
-          <button type="button" className="crew-end-button" disabled={working} onClick={() => void run(phase.redo)}>{phase.redo ? t("chatui.putback.redo") : t("chatui.putback.putBack")}</button>
-          <button type="button" className="crew-quiet" onClick={() => setPhase({ kind: "idle" })}>{t("common.cancel")}</button>
+          <Button size="sm" disabled={working} onClick={() => void run(phase.redo)}>{phase.redo ? t("chatui.putback.redo") : t("chatui.putback.putBack")}</Button>
+          <Button variant="ghost" size="sm" onClick={() => setPhase({ kind: "idle" })}>{t("common.cancel")}</Button>
         </div>
       </div>
       : putBack ? <div className="crew-end-actions">
         <span className="crew-end-note" role="status">{phase.kind === "done" ? phase.line : t("chatui.putback.done")}</span>
-        <button type="button" className="crew-quiet" disabled={working} title={working ? BUSY : undefined} onClick={() => void undo()}>{t("chatui.putback.undo")}</button>
+        <Button variant="ghost" size="sm" disabled={working} title={working ? BUSY : undefined} onClick={() => void undo()}>{t("chatui.putback.undo")}</Button>
       </div>
       : <div className="crew-end-actions">
         {phase.kind === "done" && <span className="crew-end-note" role="status">{phase.line}</span>}
-        <button type="button" className="crew-quiet" disabled={working} title={working ? BUSY : t("chatui.putback.changed", { count })} onClick={() => setPhase({ kind: "confirm", redo: false })}>{t("chatui.putback.putFilesBack")}</button>
-        <button type="button" className="crew-quiet" disabled={working} title={working ? BUSY : undefined} onClick={() => setPhase({ kind: "confirm", redo: true })}>{t("chatui.putback.redoStep")}</button>
+        <Button variant="ghost" size="sm" disabled={working} title={working ? BUSY : t("chatui.putback.changed", { count })} onClick={() => setPhase({ kind: "confirm", redo: false })}>{t("chatui.putback.putFilesBack")}</Button>
+        <Button variant="ghost" size="sm" disabled={working} title={working ? BUSY : undefined} onClick={() => setPhase({ kind: "confirm", redo: true })}>{t("chatui.putback.redoStep")}</Button>
       </div>}
   </div>;
 }

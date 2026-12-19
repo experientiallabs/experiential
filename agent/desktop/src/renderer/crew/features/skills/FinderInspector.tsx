@@ -5,6 +5,7 @@ import type { ActiveSkill } from "./Finder.js";
 import { Warnings } from "./SkillDialogs.js";
 import { SkillSwitch } from "./SkillsTab.js";
 import { switchLabel } from "./FinderCanvas.js";
+import { Select } from "../../../ui/index.js";
 import { useT } from "../../locales/use-locale.js";
 import type { useSkillDialogs } from "./useSkillDialogs.js";
 import { DepartmentsPicker } from "./FinderDepartments.js";
@@ -61,20 +62,20 @@ export function FinderInspector({ item, snapshot, file, setFile, close, say, dia
     </header>
     <div className="skill-finder-inspector-body">
       <p className="text-[13px] leading-5">{item.description}</p>
-      <p className="text-xs text-muted">{usageLine(item.usage)}</p>
+      {item.usage?.count ? <p className="text-xs text-muted">{usageLine(item.usage)}</p> : null}
       <Warnings warnings={item.warnings} />
       {item.plugin && own && <div className="skill-finder-callout">
         <span>{t("knowledge.skills.inspector.plugin", { plugin: item.plugin! })}</span>
         <span className="flex gap-2">
-          <button type="button" className="button" onClick={() => void run(skillsApi.setPlugin(item.location, item.plugin!, !item.on))}>{t(item.on ? "knowledge.skills.inspector.pluginOff" : "knowledge.skills.inspector.pluginOn")}</button>
-          <button type="button" className="button" data-danger="" onClick={() => dialogs.confirm(t("knowledge.skills.inspector.removePluginTitle", { plugin: item.plugin! }), t("knowledge.skills.inspector.removePluginDetail"), t("knowledge.skills.inspector.removePlugin"),
+          <button type="button" className="button sm" onClick={() => void run(skillsApi.setPlugin(item.location, item.plugin!, !item.on))}>{t(item.on ? "knowledge.skills.inspector.pluginOff" : "knowledge.skills.inspector.pluginOn")}</button>
+          <button type="button" className="button sm" data-danger="" onClick={() => dialogs.confirm(t("knowledge.skills.inspector.removePluginTitle", { plugin: item.plugin! }), t("knowledge.skills.inspector.removePluginDetail"), t("knowledge.skills.inspector.removePlugin"),
             async () => { await run(skillsApi.removePlugin(item.location, item.plugin!)); })}>{t("knowledge.skills.inspector.removePlugin")}</button>
         </span>
       </div>}
       {!item.reviewed && <p className="text-xs text-muted">{t("knowledge.skills.inspector.offUntilReview")}<button type="button" className="skills-link ml-2" onClick={() => void dialogs.view(item, true)}>{t("knowledge.skills.review")}</button></p>}
       {item.origin === "found" && <div className="skill-finder-callout">
         <span>{t("knowledge.skills.inspector.found")}</span>
-        <button type="button" className="button" onClick={() => void run(skillsApi.transfer([item.key], "library", "copy"))}>{t("knowledge.skills.inspector.addToLibrary")}</button>
+        <button type="button" className="button sm" onClick={() => void run(skillsApi.transfer([item.key], "library", "copy"))}>{t("knowledge.skills.inspector.addToLibrary")}</button>
       </div>}
       <section aria-label={t("knowledge.skills.inspector.files")}>
         <h3>{t("knowledge.skills.inspector.files")}</h3>
@@ -87,7 +88,7 @@ export function FinderInspector({ item, snapshot, file, setFile, close, say, dia
           : <form className="mt-1 flex gap-2" onSubmit={(event) => { event.preventDefault(); const path = newFile.trim(); if (path) void run(skillsApi.saveFile(item.key, path, "")).then((ok) => { if (ok) { setNewFile(null); setFile(path); } }); }}>
             <input autoFocus className="skills-input flex-1 font-mono" placeholder={t("knowledge.skills.inspector.newFilePlaceholder")} aria-label={t("knowledge.skills.inspector.newFilePath")} value={newFile} onChange={(event) => setNewFile(event.target.value)}
               onKeyDown={(event) => { if (event.key === "Escape") { event.stopPropagation(); setNewFile(null); } }} />
-            <button type="submit" className="button">{t("knowledge.add")}</button></form>)}
+            <button type="submit" className="button sm">{t("knowledge.add")}</button></form>)}
       </section>
       <section aria-label={t("knowledge.skills.inspector.preview")}>
         <div className="flex items-center"><h3>{current}</h3>
@@ -109,16 +110,14 @@ export function FinderInspector({ item, snapshot, file, setFile, close, say, dia
             ? skillsApi.assign(entry.location, item.name, on) : skillsApi.setOn(item.key, on, { forLocation: entry.location }))} />
         </div>) : <p className="text-xs text-muted">{item.origin === "found" || item.origin === "builtin" ? t("knowledge.skills.inspector.noBotYet") : folder ? t("knowledge.skills.inspector.onlyBot", { bot: folder.label }) : t("knowledge.skills.inspector.onlyThisBot")}</p>}
         {item.location === "library" && !item.on && <p className="text-xs text-muted">{t("knowledge.skills.inspector.offInLibrary")}</p>}
-        {targets.length > 0 && <select className="skills-select mt-2" aria-label={t("knowledge.skills.inspector.copyTo")} value="" onChange={(event) => { if (event.target.value) void run(skillsApi.transfer([item.key], event.target.value, "copy")); }}>
-          <option value="">{t("knowledge.skills.inspector.copyToChoose")}</option>
-          {targets.map((entry) => <option key={entry.location} value={entry.location}>{entry.label}</option>)}
-        </select>}
+        {targets.length > 0 && <div className="mt-2"><Select label={t("knowledge.skills.inspector.copyTo")} value={null} placeholder={t("knowledge.skills.inspector.copyToChoose")}
+          onChange={(to) => void run(skillsApi.transfer([item.key], to, "copy"))} options={targets.map((entry) => ({ value: entry.location, label: entry.label }))} /></div>}
       </section>
     </div>
     <footer className="skill-finder-inspector-foot">
-      {item.origin === "found" && <button type="button" className="button" onClick={() => void skillsApi.reveal(item.key).catch((error) => say(problemText(error), true))}>{t("knowledge.skills.menu.reveal")}</button>}
-      {own && <button type="button" className="button" onClick={duplicate}>{t("knowledge.skills.menu.duplicate")}</button>}
-      {own && <button type="button" className="button ml-auto" data-danger="" onClick={remove}>{t("common.remove")}</button>}
+      {item.origin === "found" && <button type="button" className="button sm" onClick={() => void skillsApi.reveal(item.key).catch((error) => say(problemText(error), true))}>{t("knowledge.skills.menu.reveal")}</button>}
+      {own && <button type="button" className="button sm" onClick={duplicate}>{t("knowledge.skills.menu.duplicate")}</button>}
+      {own && <button type="button" className="button sm ml-auto" data-danger="" onClick={remove}>{t("common.remove")}</button>}
     </footer>
   </aside>;
 }

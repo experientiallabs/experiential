@@ -79,7 +79,7 @@ test("Computer across the app: starters, Bot's screen, routines, the Team map an
     await expect(page.getByRole("tab", { name: "Screen", selected: true })).toBeVisible();
 
     // Files written in this chat show in Nova's Library under "Changed in this chat".
-    await page.locator("#crew-bp-tab-files").click();
+    await openProfileTab(page, "Library");
     const changed = page.getByRole("region", { name: "Changed in this chat" });
     await expect(changed).toContainText("Files Nova makes or changes in this chat will show up here.");
     gateway.script([{ calls: [{ name: "write", arguments: { path: "plan.md", content: "# Plan" } }] }, { text: "Wrote the plan." }]);

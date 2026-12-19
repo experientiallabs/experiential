@@ -1,6 +1,6 @@
 import { useState, type ReactNode } from "react";
 import { Check, Copy, Ellipsis, Eye, Heart, Laugh, PartyPopper, Reply, SmilePlus, ThumbsDown, ThumbsUp } from "lucide-react";
-import { Menu, useMenu, type MenuEntry } from "./Menu.js";
+import { Menu, useMenu, type MenuEntry } from "../../ui/index.js";
 import { useT } from "../locales/use-locale.js";
 
 /** The reactions a message can carry, stored by name and drawn as icons; `label` is a locale key. */
