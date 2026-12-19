@@ -1,5 +1,5 @@
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState, type DragEvent, type JSX, type ReactNode } from "react";
-import { House, Search, X } from "lucide-react";
+import { House, LayoutGrid, Search, X } from "lucide-react";
 import type { CrewBot, CrewChannel, CrewChatKind, CrewMove } from "../../../shared.js";
 import { BotAvatar, ChannelAvatar, avatarState } from "../Avatar.js";
 import { ChatMenu, type MenuAction } from "../ChatMenu.js";
@@ -21,10 +21,11 @@ import { Section } from "./Section.js";
 import { MessageResults } from "../search/MessageResults.js";
 import { searchable } from "../search/hits.js";
 import { InboxRow } from "../inbox/InboxRow.js";
-import { chatsInPlace, folderOf, PlaceGroups, PlacesToggle, useCrewPlace } from "../places/index.js";
+import { chatsInPlace, folderOf, PlaceGroups, useCrewPlace } from "../places/index.js";
 import { ChiefBadge } from "../ChiefBadge.js";
 import { useT } from "../locales/use-locale.js";
-import { Button, EmptyState } from "../../ui/index.js";
+import { botGroups } from "../slots/workspace.js";
+import { closeWorkspace, openWorkspace, useWorkspaceOpen } from "../workspace/index.js";
 
 const EXPANDED_KEY = "crew.sidebar.expanded";
 function loadExpanded(): Set<string> {
@@ -37,8 +38,11 @@ export function CrewSidebar(): JSX.Element {
   const shell = useCrewShell();
   const modelName = useModelName();
   // A page (Board, Meeting notes, ...) open over the chat is the one current row; the chat's row steps back.
-  const paged = mainViews.entries().some((entry) => entry.applies(view));
+  const workspaceOpen = useWorkspaceOpen();
+  const paged = workspaceOpen || mainViews.entries().some((entry) => entry.applies(view));
   const selected = paged ? null : view.selected;
+  // A row (or Home) leaves the Workspace page even when it is the chat already open under it.
+  const go = (chat: Parameters<typeof view.select>[0]) => { closeWorkspace(); view.select(chat); };
   // The open place's bots and channels (every place's when they show together).
   const place = useCrewPlace();
   const roster = useMemo(() => chatsInPlace(view.roster, place.places, place.shown), [view.roster, place.places, place.shown]);
@@ -63,6 +67,8 @@ export function CrewSidebar(): JSX.Element {
 
   const result = useMemo(() => searchRoster(roster, view.state.conversations, query), [roster, view.state.conversations, query]);
   const { visible, hidden, archived } = listedBots(roster.bots);
+  // Departments (and any other optional groups) show their bots under a group heading; the rest list plainly.
+  const claimed = new Set(botGroups.entries().flatMap((group) => [...group.useClaimed(view)]));
   const shownBots = result ? [...visible, ...hidden].filter((bot) => result.bots.has(bot.id)) : [...visible, ...(showHidden ? hidden : [])];
   const shownChannels = result ? roster.channels.filter((channel) => result.channels.has(channel.id)) : roster.channels;
   const botIds = shownBots.map((bot) => bot.id), channelIds = shownChannels.map((channel) => channel.id);
@@ -136,7 +142,7 @@ export function CrewSidebar(): JSX.Element {
         avatar={<span className="relative flex"><BotAvatar bot={bot} size={36} state={status.paused ? undefined : avatarState(status)} />{bot.id === chiefId && <ChiefBadge size={12} />}</span>}
         selected={selected?.kind === "bot" && selected.id === bot.id && !open} dimmed={bot.hidden}
         renaming={shell.renaming === bot.id} rename={saveName({ kind: "bot", bot })} cancelRename={renameDone} startRename={() => shell.setRenaming(bot.id)}
-        open={() => view.select(chat)} menu={openMenu(t("crew.sidebar.actions", { name: bot.name }), botMenu(bot, status, deps))}
+        open={() => go(chat)} menu={openMenu(t("crew.sidebar.actions", { name: bot.name }), botMenu(bot, status, deps))}
         step={(delta) => { const move = stepMove("bot", botIds, bot.id, delta); if (move && !result) finishMove(move, botIds, bot.name); }}
         threads={nested ? { expanded: open, toggle: () => toggle(bot.id) } : undefined}
         drop={markOf("bot", bot.id)} drag={dragHandlers("bot", bot.id, bot.name, botIds)} />
@@ -151,7 +157,7 @@ export function CrewSidebar(): JSX.Element {
     return <ChatRow key={channel.id} rowKey={`channel:${channel.id}`} title={channel.name} fallback={channelMembers(channel, roster.bots)} status={status}
       avatar={<ChannelAvatar size={36} state={avatarState(status)} />} selected={sameChat(selected, chat)}
       renaming={shell.renaming === channel.id} rename={saveName({ kind: "channel", channel })} cancelRename={renameDone} startRename={() => shell.setRenaming(channel.id)}
-      open={() => view.select(chat)} menu={openMenu(t("crew.sidebar.actions", { name: channel.name }), channelMenu(channel, deps))}
+      open={() => go(chat)} menu={openMenu(t("crew.sidebar.actions", { name: channel.name }), channelMenu(channel, deps))}
       step={(delta) => { const move = stepMove("channel", channelIds, channel.id, delta); if (move && !result) finishMove(move, channelIds, channel.name); }}
       drop={markOf("channel", channel.id)} drag={dragHandlers("channel", channel.id, channel.name, channelIds)} />;
   }
@@ -176,28 +182,31 @@ export function CrewSidebar(): JSX.Element {
         {query && <button type="button" className="crew-sb-clear" aria-label={t("shellui.sidebar.clearSearch")} onClick={() => { setQuery(""); searchField.current?.focus(); }}><X size={12} /></button>}
       </label>
       <NewMenu archived={archived.length} />
-      <PlacesToggle />
     </div>
     <div className="crew-sb-home">
-      <button type="button" className="crew-sb-home-row" aria-current={!view.selected && !paged && !shell.inboxOpen ? "page" : undefined} onClick={() => view.select(null)}>
+      <button type="button" className="crew-sb-home-row" aria-current={!view.selected && !paged && !shell.inboxOpen && !workspaceOpen ? "page" : undefined} onClick={() => go(null)}>
         <House size={15} aria-hidden="true" />{t("shellui.home.label")}</button>
       <InboxRow open={shell.inboxOpen} toggle={shell.toggleInbox} />
+      <button type="button" className="crew-sb-home-row" aria-current={workspaceOpen ? "page" : undefined} onClick={openWorkspace}>
+        <LayoutGrid size={15} aria-hidden="true" />{t("ui.workspace")}</button>
     </div>
     <div className="crew-sb-list">
       {!result && <PinnedTiles bots={visible.filter((bot) => bot.pinned)} dropping={draggingBot} />}
       {nothing && !searchable(query) && <p className="crew-sb-empty">{t("shellui.sidebar.noMatch", { query: query.trim() })}</p>}
-      {(!result || shownBots.length > 0) && <Section title={t("crew.sidebar.bots")} add={shell.newBot} addLabel={t("crew.sidebar.newBot")}>
+      {(shownBots.length > 0 || (!result && hidden.length > 0)) && <Section title={t("crew.sidebar.bots")}>
         <div className="flex flex-col gap-0.5" {...listDrop}>
-          {roster.bots.length ? <PlaceGroups bots={shownBots} render={(bots) => bots.map(botRow)}
+          {!result && botGroups.entries().map((group) => <Fragment key={group.id}>{group.render(view, (id) => {
+            const bot = shownBots.find((entry) => entry.id === id);
+            return bot ? botRow(bot) : null;
+          })}</Fragment>)}
+          <PlaceGroups bots={result ? shownBots : shownBots.filter((bot) => !claimed.has(bot.id))} render={(bots) => bots.map(botRow)}
             onNewBot={(id) => { const target = place.places.places.find((entry) => entry.id === id); shell.newBot(target ? folderOf(target) : undefined); }} />
-            : <p className="crew-sb-empty">{view.roster.bots.length ? t("shellui.places.noBots") : t("crew.sidebar.noBots")}</p>}
         </div>
         {!result && hidden.length > 0 && <button className="crew-hidden-toggle" aria-expanded={showHidden} onClick={() => setShowHidden(!showHidden)}>
           {showHidden ? t("crew.sidebar.hideHidden") : t("crew.sidebar.hiddenBots", { count: hidden.length })}</button>}
       </Section>}
-      {(!result || shownChannels.length > 0) && <Section title={t("crew.sidebar.channels")} add={shell.newChannel} addLabel={t("crew.sidebar.newChannel")}>
-        {roster.channels.length ? shownChannels.map(channelRow)
-          : <EmptyState action={<Button size="sm" onClick={() => shell.newChannel()}>{t("crew.sidebar.newChannel")}</Button>}>{t("crew.sidebar.noChannels")}</EmptyState>}
+      {shownChannels.length > 0 && <Section title={t("crew.sidebar.channels")}>
+        {shownChannels.map(channelRow)}
       </Section>}
       {sidebarSections.entries().map((section) => <Fragment key={section.id}>{section.render(view)}</Fragment>)}
       <MessageResults query={query} onOpen={() => setQuery("")} />

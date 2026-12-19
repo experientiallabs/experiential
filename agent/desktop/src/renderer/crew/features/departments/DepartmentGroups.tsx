@@ -1,9 +1,8 @@
-import { useCallback, useState, type MouseEvent } from "react";
-import { ChevronRight, Map as MapIcon, MoreHorizontal, Plus } from "lucide-react";
+import { Fragment, useCallback, useState, type MouseEvent, type ReactNode } from "react";
+import { ChevronRight, MoreHorizontal } from "lucide-react";
 import type { CrewColor } from "../../../../shared.js";
 import type { Department } from "../../../../crew-departments.js";
-import { BotAvatar, avatarState } from "../../Avatar.js";
-import { IconButton, Menu, rectOf, type Anchor, type MenuEntry } from "../../../ui/index.js";
+import { Menu, rectOf, type Anchor, type MenuEntry } from "../../../ui/index.js";
 import type { CrewView } from "../../slots/types.js";
 import { currentLocale, useT } from "../../locales/use-locale.js";
 import { act, api, membersOf, openDialog, openGroupChat, reload, setMap, useDepartments } from "./store.js";
@@ -46,6 +45,7 @@ export function DepartmentMenu({ view, department, index, list, at, close }: {
     { id: "group", label: t("teams.dept.menu.groupChat"), disabled: department.botIds.length < 2, run: () => void openGroupChat(department.id, view) },
     { id: "rename", label: t("teams.dept.menu.rename"), run: () => openDialog({ kind: "rename", id: department.id }) },
     { id: "template", label: t("teams.dept.menu.template"), disabled: empty, run: () => openDialog({ kind: "template", id: department.id }) },
+    { id: "map", label: t("teams.dept.openMap"), run: () => setMap(true) },
     { id: "color", label: t("crew.editor.color"), submenu: [
       { id: "color-none", label: t("teams.dept.noColor"), checked: department.color === null, run: color(null) },
       ...DEPARTMENT_COLORS.map((value): MenuEntry => ({ id: `color-${value}`, label: t(`color.${value}`), checked: department.color === value, run: color(value) })),
@@ -61,8 +61,11 @@ export function DepartmentMenu({ view, department, index, list, at, close }: {
   return <Menu label={t("teams.dept.actionsFor", { name: department.name })} anchor={at} close={close} entries={entries} />;
 }
 
-/** The sidebar's Departments: each one folds open to its bots. */
-export function DepartmentsSection({ view }: { view: CrewView }) {
+/**
+ * The optional department groups at the top of the sidebar's Bots: each one folds open to its bots,
+ * drawn by the sidebar's own row (`row`). Nothing shows until a department exists.
+ */
+export function DepartmentGroups({ view, row }: { view: CrewView; row: (botId: string) => ReactNode }) {
   const t = useT();
   const { list, problem } = useDepartments();
   const [collapsed, setCollapsed] = useState(readCollapsed);
@@ -79,16 +82,9 @@ export function DepartmentsSection({ view }: { view: CrewView }) {
   };
   const closeMenu = useCallback(() => setMenu(null), []);
   const menuOf = menu ? list.find((entry) => entry.id === menu.id) : undefined;
-  return <section className="crew-section" aria-label={t("teams.dept.title")}>
-    <div className="sidebar-group-heading"><h2 className="ps-2">{t("teams.dept.title")}</h2>
-      <span className="flex">
-        <IconButton label={t("teams.dept.openMap")} title={t("teams.dept.map")} icon={<MapIcon size={15} />} onClick={() => setMap(true)} />
-        <IconButton label={t("teams.dept.create")} icon={<Plus size={15} />} onClick={() => openDialog({ kind: "create" })} />
-      </span>
-    </div>
+  if (!list.length && !problem) return null;
+  return <div className="flex flex-col gap-0.5" role="group" aria-label={t("teams.dept.title")}>
     {problem && <p role="alert" className="px-2 py-1 text-xs text-danger">{problem}</p>}
-    {!list.length && <p className="px-2 py-1 text-xs leading-5 text-muted">{t("teams.dept.empty")}</p>}
-    <div className="flex flex-col gap-0.5">
       {list.map((department, index) => {
         const members = membersOf(department, view.roster.bots);
         const shut = collapsed.has(department.id);
@@ -112,20 +108,9 @@ export function DepartmentsSection({ view }: { view: CrewView }) {
             <span className="crew-dept-count">{members.length}</span>
           </button>
           <button className="crew-row-more icon-button" aria-label={t("teams.dept.actionsFor", { name: department.name })} aria-haspopup="menu" onClick={open(department.id)}><MoreHorizontal size={14} /></button>
-          {!shut && members.length > 0 && <div className="crew-dept-members">
-            {members.map((bot) => {
-              const activity = view.activity({ kind: "bot", id: bot.id });
-              return <button key={bot.id} className="crew-dept-member" data-paused={department.paused ? "" : undefined} aria-current={view.selected?.kind === "bot" && view.selected.id === bot.id ? "page" : undefined}
-                onClick={() => view.select({ kind: "bot", id: bot.id })}>
-                <BotAvatar bot={bot} size={20} state={avatarState(activity)} />
-                <span className="min-w-0 flex-1 truncate">{bot.name}</span>
-                {bot.id === department.chiefId && <span className="crew-row-tag">{t("teams.dept.chief")}</span>}
-              </button>;
-            })}
-          </div>}
+          {!shut && members.length > 0 && <div className="crew-dept-members">{members.map((bot) => <Fragment key={bot.id}>{row(bot.id)}</Fragment>)}</div>}
         </div>;
       })}
-    </div>
     {menu && menuOf && <DepartmentMenu view={view} department={menuOf} index={list.indexOf(menuOf)} list={list} at={menu.at} close={closeMenu} />}
-  </section>;
+  </div>;
 }

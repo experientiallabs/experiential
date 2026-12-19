@@ -3,8 +3,7 @@ import { Puzzle } from "lucide-react";
 import type { PluginTarget } from "../../../../main/crew-features/plugins.js";
 import { overlays } from "../../slots/overlays.js";
 import { settingsSections } from "../../slots/settings.js";
-import { LibraryRow } from "../share/index.js";
-import { libraryRows } from "../share/store.js";
+import { workspaceEntries } from "../../slots/workspace.js";
 import type { CrewView } from "../../slots/types.js";
 import { AiAppsImport } from "./AiAppsImport.js";
 import { choosePlugin, PluginsOverlay, targetName, usePlugins } from "./PluginsDialog.js";
@@ -13,12 +12,7 @@ import { t, useT } from "../../locales/use-locale.js";
 
 export { AiAppsImport };
 
-/** A row of the Library section: Plugins. */
-function PluginsRow() {
-  const t = useT();
-  return <LibraryRow icon={<Puzzle size={15} />} label={t("sharing.plugins.title")} open={() => openPlugins({ kind: "list" })} />;
-}
-libraryRows.register({ id: "plugins", render: () => <PluginsRow /> });
+workspaceEntries.register({ id: "plugins", order: 80, label: () => t("sharing.plugins.title"), icon: <Puzzle size={16} />, open: () => openPlugins({ kind: "list" }) });
 
 /** Settings → Plugins and imports: added plugins, adding one, and bringing things in from other AI apps. */
 function PluginsSettings({ view }: { view: CrewView }) {

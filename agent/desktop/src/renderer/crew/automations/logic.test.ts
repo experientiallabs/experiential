@@ -1,7 +1,7 @@
 import { expect, it } from "vitest";
 import type { CrewBot, CrewChannel, CrewRoster } from "../../../shared.js";
 import type { AutomationRun, AutomationsSnapshot } from "../../../main/crew/automations/types.js";
-import { callText, dueSoon, durationText, filterAutomations, goalProgress, groupByChat, parseArgs, parseResult, sentence, sidebarPreview, statusLine, statusOf, triggerAction, weekHealth, type Entry } from "./logic.js";
+import { callText, dueSoon, durationText, filterAutomations, goalProgress, groupByChat, parseArgs, parseResult, sentence, statusLine, statusOf, triggerAction, weekHealth, type Entry } from "./logic.js";
 import { botFields } from "../../../crew-bot.fixture.js";
 
 const bot = (id: string, name: string): CrewBot => ({ id, name, role: "", personality: "", model: "m", color: "green", avatar: { kind: "initial" }, pinned: false, hidden: false,
@@ -50,15 +50,12 @@ it("filters by text and by bot, a channel keeping its members' automations, and 
   expect(groupByChat([list[2]!, list[3]!, list[0]!], roster).map((group) => group.name)).toEqual(["Scout", "Hazel", "Sales"]);
 });
 
-it("counts the week's health and words webhook calls and the sidebar line", () => {
+it("counts the week's health and words webhook calls", () => {
   const runs = [run({ id: "1", status: "failed", startedAt: now - 1000 }), run({ id: "2", status: "failed", startedAt: now - 2000 }), run({ id: "3", startedAt: now - 3000 })];
   expect(weekHealth(runs, now)).toBe("1 of 3 runs OK this week · 2 failed in a row");
   expect(weekHealth([], now)).toBeNull();
   expect(callText({ id: "c", automationId: "1", at: now, outcome: "filtered", status: 202, eventType: "issues" })).toBe('Skipped: it doesn\'t accept "issues"');
   expect(callText({ id: "c", automationId: "1", at: now, outcome: "bad-secret", status: 401 })).toBe("Wrong secret");
-  const snapshot = { automations: [entry("1", "a")], runs: [run({ endedAt: now - 60_000 })], waits: [], timeZone: zone } as unknown as AutomationsSnapshot;
-  expect(sidebarPreview(snapshot, now)).toBe('"Job 1" finished');
-  expect(sidebarPreview({ ...snapshot, automations: [entry("1", "a", { needs: { reason: "sign-in", detail: "", since: 0 } })] }, now)).toBe('"Job 1" needs you');
 });
 
 it("shows a retry, goal progress, what low credits would stop, and parses script arguments", () => {

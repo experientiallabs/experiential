@@ -21,12 +21,11 @@ const startOf = (events: RunEvent[]) => events[0] as Extract<RunEvent, { type: "
 
 it("registers its entry points and offers to save a finished run worth saving", async () => {
   await import("../features/workflows.js");
-  const { sidebarSections } = await import("../slots/sidebar.js");
+  const { workspaceEntries } = await import("../slots/workspace.js");
   const { messageRenderers } = await import("../slots/messages.js");
   const { profileTabs } = await import("../slots/profile-tabs.js");
   const { overlays } = await import("../slots/overlays.js");
-  for (const slot of [sidebarSections, profileTabs, overlays]) expect(slot.entries().some((entry) => entry.id === "workflows")).toBe(true);
-  expect(sidebarSections.entries().find((entry) => entry.id === "workflows")?.order).toBe(120);
+  for (const slot of [workspaceEntries, profileTabs, overlays]) expect(slot.entries().some((entry) => entry.id === "workflows")).toBe(true);
   const tools = messageRenderers.entries().flatMap((entry) => "tool" in entry ? [entry.tool] : []);
   expect(tools).toEqual(expect.arrayContaining(["run_workflow", "workflow_edit"]));
 

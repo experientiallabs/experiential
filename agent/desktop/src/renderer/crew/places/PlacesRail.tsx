@@ -1,5 +1,5 @@
-import { useCallback, useState, type KeyboardEvent, type MouseEvent } from "react";
-import { Ellipsis, PanelLeftClose, PanelLeftOpen, Plus } from "lucide-react";
+import { useCallback, useEffect, useState, type KeyboardEvent, type MouseEvent } from "react";
+import { Ellipsis, Plus } from "lucide-react";
 import type { CrewPlace } from "../../../shared.js";
 import { AddPlace } from "./AddPlace.js";
 import { useCrewPlace } from "./context.js";
@@ -7,6 +7,15 @@ import { isMissing, matchingPlaces, placeLabel, placeStatus, shownPlaces } from 
 import { PlaceMenu, Sheet, type SheetAnchor } from "./PlaceMenu.js";
 import { PlaceMark, usePlaceActivity } from "./PlaceMark.js";
 import { useT } from "../locales/use-locale.js";
+
+const addListeners = new Set<() => void>();
+const toggleListeners = new Set<() => void>();
+const listen = (set: Set<() => void>) => (listener: () => void) => { set.add(listener); return () => { set.delete(listener); }; };
+/** Opens the Add place dialog (the sidebar's "+" menu, the palette). */
+export function addPlace(): void { for (const listener of addListeners) listener(); }
+/** Shows or hides the rail (the palette). */
+export function togglePlacesRail(): void { for (const listener of toggleListeners) listener(); }
+const onAddPlace = listen(addListeners), onToggleRail = listen(toggleListeners);
 
 /** Where a sheet for a rail control opens: to its right, level with it. */
 export function besideOf(element: Element): SheetAnchor {
@@ -53,14 +62,18 @@ function MorePlaces({ at, close, open }: { at: SheetAnchor; close: () => void; o
  */
 export function PlacesRail() {
   const t = useT();
-  const { places, place: open, setPlace, railShown } = useCrewPlace();
+  const { places, place: open, setPlace, railShown, setRailShown } = useCrewPlace();
   const activity = usePlaceActivity();
   const [menu, setMenu] = useState<{ place: CrewPlace; at: SheetAnchor } | null>(null);
   const [more, setMore] = useState<SheetAnchor | null>(null);
   const [adding, setAdding] = useState(false);
   const closeMenu = useCallback(() => setMenu(null), []);
   const closeMore = useCallback(() => setMore(null), []);
-  if (!railShown) return null;
+  useEffect(() => onAddPlace(() => setAdding(true)), []);
+  useEffect(() => onToggleRail(() => setRailShown(!railShown)), [railShown, setRailShown]);
+  const dialog = adding && <AddPlace close={() => setAdding(false)} added={(place) => setPlace(place.id)} />;
+  // One place needs no rail: it appears with the second place (the "+" menu adds one).
+  if (!railShown || places.places.length < 2) return dialog || null;
   const { shown, more: hasMore } = shownPlaces(places.places, open);
   const choose = (place: CrewPlace) => setPlace(place.id === open ? "all" : place.id);
   const live = menu && places.places.find((place) => place.id === menu.place.id);
@@ -84,16 +97,7 @@ export function PlacesRail() {
       onClick={() => setAdding(true)}><Plus size={16} /></button>
     {live && menu && <PlaceMenu place={live} at={menu.at} close={closeMenu} />}
     {more && <MorePlaces at={more} close={closeMore} open={(place) => { setPlace(place.id); setMore(null); }} />}
-    {adding && <AddPlace close={() => setAdding(false)} added={(place) => setPlace(place.id)} />}
+    {dialog}
   </nav>;
 }
 
-/** Shows or hides the rail; for the sidebar's top row. */
-export function PlacesToggle() {
-  const t = useT();
-  const { railShown, setRailShown } = useCrewPlace();
-  const label = railShown ? t("shellui.places.hideRail") : t("shellui.places.showRail");
-  return <button type="button" className="icon-button" aria-label={label} title={label} aria-pressed={railShown} onClick={() => setRailShown(!railShown)}>
-    {railShown ? <PanelLeftClose size={16} /> : <PanelLeftOpen size={16} />}
-  </button>;
-}

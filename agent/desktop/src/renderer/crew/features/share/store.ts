@@ -1,7 +1,5 @@
 import { useSyncExternalStore } from "react";
 import { openSettings } from "../../../components/SettingsDialog.js";
-import type { ReactNode } from "react";
-import { defineSlot } from "../../slots/registry.js";
 import type { ExportTarget, ImportCandidate } from "../../../../main/crew-features/share.js";
 
 /** The sharing screen on top of the window: one at a time, opened from menus, the sidebar and Settings. */
@@ -32,5 +30,3 @@ export function openConnectorSettings(): void {
   openSettings("connectors");
 }
 
-/** Rows other features add to the sidebar's Library section, after Templates and Apps (see `LibraryRow`). */
-export const libraryRows = defineSlot<{ id: string; order?: number; render(): ReactNode }>("library row");

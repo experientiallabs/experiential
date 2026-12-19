@@ -97,7 +97,7 @@
 
 @media (prefers-reduced-motion: reduce) { .crew-sb-chevron svg, .crew-sb-folder-chevron { transition: none; } .crew-sb-working { animation: none; } }
 .crew-sb-home { display: flex; flex-direction: column; gap: 2px; margin: 8px 0 4px; }
-.crew-sb-home-row { display: flex; align-items: center; gap: 10px; padding: 6px 8px; border-radius: 6px; font-size: 13px; color: var(--color-ink-soft); text-align: left; }
+.crew-sb-home-row { display: flex; align-items: center; gap: 10px; padding: 6px 8px; border-radius: 6px; font-size: 13px; color: var(--color-ink-soft); text-align: start; }
 .crew-sb-home-row:hover { background: var(--color-hover); }
 .crew-sb-home-row[aria-current="page"] { background: var(--color-selected); color: var(--color-ink); font-weight: 500; }
 .crew-sb-home-row svg { color: var(--color-muted); }

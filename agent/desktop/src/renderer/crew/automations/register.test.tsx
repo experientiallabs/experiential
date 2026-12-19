@@ -14,13 +14,13 @@ afterEach(() => { vi.unstubAllGlobals(); });
 
 it("registers every entry point once and draws the cards it owns", async () => {
   await import("../features/automations.js");
-  const { sidebarSections } = await import("../slots/sidebar.js");
+  const { newItems, workspaceEntries } = await import("../slots/workspace.js");
   const { overlays } = await import("../slots/overlays.js");
   const { chatMenuItems } = await import("../slots/chat-menu.js");
   const { profileTabs } = await import("../slots/profile-tabs.js");
   const { messageRenderers } = await import("../slots/messages.js");
   const { headerActions } = await import("../slots/header.js");
-  for (const slot of [sidebarSections, overlays, chatMenuItems, profileTabs]) expect(slot.entries().some((entry) => entry.id === "automations")).toBe(true);
+  for (const slot of [workspaceEntries, overlays, chatMenuItems, profileTabs]) expect(slot.entries().some((entry) => entry.id === "automations")).toBe(true);
   // M16: no automation count in the window header; only the goal item and the Goals button live there.
   expect(headerActions.entries().map((entry) => entry.id).filter((id) => id.startsWith("automations"))).toEqual(["automations-goal", "automations-goals"]);
   expect(chatMenuItems.entries().find((entry) => entry.id === "automations-routine")?.label).toBe("Hide routine updates");
@@ -30,8 +30,9 @@ it("registers every entry point once and draws the cards it owns", async () => {
   expect(tools).not.toContain("trigger_info");
   expect(tools).not.toContain("list_waits");
 
-  const sidebar = renderToStaticMarkup(<>{sidebarSections.entries().find((entry) => entry.id === "automations")!.render(view)}</>);
-  expect(sidebar).toContain('aria-label="Automations"');
+  // Automations live behind the Workspace page and Cmd+K, and the sidebar's "+" offers a new one.
+  expect(workspaceEntries.entries().find((entry) => entry.id === "automations")!.label()).toBe("Automations");
+  expect(newItems.entries().find((entry) => entry.id === "automation")!.label()).toBe("New automation");
   const trigger = messageRenderers.entries().find((entry) => "tool" in entry && entry.tool === "trigger")!;
   const turn: Turn = { id: "run", index: 0, events: [] };
   const running = "tool" in trigger ? renderToStaticMarkup(<>{trigger.render({ tool: { name: "trigger", args: {}, output: "", done: false, error: false }, toolId: "t", turn, running: true, view })}</>) : "";

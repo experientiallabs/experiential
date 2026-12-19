@@ -1,12 +1,13 @@
 import { useCallback, useState } from "react";
 import { chatMenuItems } from "../../slots/chat-menu.js";
 import { overlays } from "../../slots/overlays.js";
-import { sidebarSections } from "../../slots/sidebar.js";
+import { paletteCommands } from "../../slots/palette.js";
+import { botGroups, newItems } from "../../slots/workspace.js";
 import type { CrewView } from "../../slots/types.js";
 import { DepartmentDialogs } from "./dialogs.js";
-import { DepartmentsSection } from "./DepartmentsSection.js";
+import { DepartmentGroups } from "./DepartmentGroups.js";
 import { TeamMap } from "./TeamMap.js";
-import { act, api, current, departmentOf, openDialog, reload, useDepartments } from "./store.js";
+import { act, api, current, departmentOf, openDialog, openTeamMap, reload, useDepartments } from "./store.js";
 
 export { openTeamMap } from "./store.js";
 import { useCrewFeatureEvent } from "../../view.js";
@@ -28,7 +29,13 @@ function DepartmentsOverlay({ view }: { view: CrewView }) {
   </>;
 }
 
-sidebarSections.register({ id: "departments", order: 20, render: (view) => <DepartmentsSection key="departments" view={view} /> });
+botGroups.register({
+  id: "departments",
+  useClaimed: () => new Set(useDepartments().list.flatMap((department) => department.botIds)),
+  render: (view, row) => <DepartmentGroups key="departments" view={view} row={row} />,
+});
+newItems.register({ id: "department", order: 30, label: () => t("ui.newDepartment"), run: () => openDialog({ kind: "create" }) });
+paletteCommands.register({ id: "team-map", order: 40, label: () => t("teams.dept.map"), run: () => openTeamMap() });
 overlays.register({ id: "departments", render: (view) => <DepartmentsOverlay key="departments" view={view} /> });
 chatMenuItems.register({ id: "department-move", get label() { return t("teams.dept.moveTo"); }, run: (record) => openDialog({ kind: "move-bot", botId: record.id }) });
 chatMenuItems.register({

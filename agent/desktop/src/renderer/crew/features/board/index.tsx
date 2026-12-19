@@ -1,47 +1,25 @@
+import { CircleAlert, SquareKanban } from "lucide-react";
 import type { CrewRoster } from "../../../../shared.js";
 import { BOARD_STATUSES, column, type BoardCard } from "../../../../main/crew-features/board-model.js";
 import { isOpen } from "../../../../main/crew-features/board-problems.js";
 import { BotAvatar } from "../../Avatar.js";
-import { Section } from "../../CrewSidebar.js";
 import { headerActions } from "../../slots/header.js";
 import { messageRenderers, toolRenderer } from "../../slots/messages.js";
 import { overlays } from "../../slots/overlays.js";
 import { profileTabs } from "../../slots/profile-tabs.js";
 import { settingsSections } from "../../slots/settings.js";
-import { sidebarSections } from "../../slots/sidebar.js";
+import { workspaceEntries } from "../../slots/workspace.js";
 import type { CrewView } from "../../slots/types.js";
 import { useCrewFeatureEvent } from "../../view.js";
 import { BoardPage } from "./BoardPage.js";
-import { DispatchPauseNote } from "./DispatchPause.js";
 import { ProblemsPage } from "./ProblemsPage.js";
 import { t as translate, useT } from "../../locales/use-locale.js";
 import { Button, EmptyState, Select, SettingsRow, SettingsSection, Switch } from "../../../ui/index.js";
 import { boardApi, cardByShortId, openBoard, openProblems, problemText, statusLabel, useBoardCards, useBoardPage, useBoardSettings, useProblems } from "./state.js";
 
-/** The sidebar's Work section: the board (what waits on you) and the problems to look at. */
-function WorkSection({ view }: { view: CrewView }) {
-  const t = useT();
-  const cards = useBoardCards();
-  const problems = (useProblems() ?? []).filter(isOpen);
-  const page = useBoardPage();
-  const settings = useBoardSettings();
-  useCrewFeatureEvent("board", "problem", (payload) => view.report((payload as { message: string }).message));
-  const waiting = cards?.filter((card) => card.status === "waiting").length ?? 0;
-  const open = cards?.filter((card) => card.status !== "done").length ?? 0;
-  const line = waiting ? t("teams.work.waiting", { count: waiting }) : open ? t("teams.work.openCards", { count: open }) : t("teams.work.track");
-  return <Section title={t("teams.work.title")}>
-    <button className="crew-row" aria-current={page.open === "board" ? "page" : undefined} onClick={() => openBoard()} aria-label={waiting ? t("teams.work.boardWaiting", { count: waiting }) : t("teams.board.title")}>
-      <span className="crew-row-copy"><strong>{t("teams.board.title")}</strong>{settings?.dispatchPause ? <DispatchPauseNote compact /> : <span>{line}</span>}</span>
-    </button>
-    <button className="crew-row" aria-current={page.open === "problems" ? "page" : undefined} onClick={() => openProblems()}
-      aria-label={problems.length ? t("teams.work.problemsOpen", { count: problems.length }) : t("teams.problems.title")}>
-      <span className="crew-row-copy"><strong>{t("teams.problems.title")}</strong><span>{problems.length ? t("teams.work.open", { count: problems.length }) : t("teams.board.none")}</span></span>
-    </button>
-  </Section>;
-}
-
 function WorkOverlay({ view }: { view: CrewView }) {
   const page = useBoardPage();
+  useCrewFeatureEvent("board", "problem", (payload) => view.report((payload as { message: string }).message));
   if (page.open === "board") return <BoardPage key={page.nonce} view={view} />;
   if (page.open === "problems") return <ProblemsPage key={page.nonce} view={view} />;
   return null;
@@ -123,7 +101,10 @@ function BoardSettingsSection({ view }: { view: CrewView }) {
   </SettingsSection>;
 }
 
-sidebarSections.register({ id: "board", order: 40, render: (view) => <WorkSection key="board" view={view} /> });
+workspaceEntries.register({ id: "board", order: 10, label: () => translate("teams.board.title"), icon: <SquareKanban size={16} />, open: () => openBoard(),
+  useCount: () => (useBoardCards() ?? []).filter((card) => card.status === "waiting").length, useOpen: () => useBoardPage().open === "board" });
+workspaceEntries.register({ id: "problems", order: 20, label: () => translate("teams.problems.title"), icon: <CircleAlert size={16} />, open: () => openProblems(),
+  useCount: () => (useProblems() ?? []).filter(isOpen).length, useOpen: () => useBoardPage().open === "problems" });
 overlays.register({ id: "board", order: 20, render: (view) => <WorkOverlay key="board" view={view} /> });
 headerActions.register({ id: "board-status", order: 30, render: (view) => <WorkStatus key="board-status" view={view} /> });
 settingsSections.register({ id: "board", get label() { return translate("teams.board.title"); }, render: (view) => <BoardSettingsSection view={view} /> });

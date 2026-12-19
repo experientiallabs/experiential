@@ -142,17 +142,6 @@ export function Overlay({ view }: { view: CrewView }) {
 }
 
 /** The second row of the sidebar's Tools group (under Automations). */
-export function SidebarEntry() {
-  const t = useT();
-  const { list, offer } = useWorkflows();
-  const { open } = usePage();
-  if (!offer) return null;
-  return <div className="mt-0.5">
-    <ToolRow icon={<WorkflowIcon size={16} />} label={t("automations.workflows.savedWorkflows")} current={open} onClick={() => openPage()}
-      meta={list && list.length > 0 ? t("automations.workflows.count", { count: list.length }) : null} />
-  </div>;
-}
-
 /** A bot's panel: every saved workflow (all bots share them), its steps on click, Run here, Delete with Undo. */
 export function ProfileTab({ bot, view }: { bot: CrewBot | undefined; view: CrewView }) {
   const t = useT();

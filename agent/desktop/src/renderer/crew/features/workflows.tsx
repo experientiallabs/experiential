@@ -4,6 +4,7 @@
  * components live in `../workflows/`.
  */
 import { cloneElement, isValidElement } from "react";
+import { Workflow } from "lucide-react";
 import { EDIT_TOOL, RUN_TOOL } from "../../../main/crew/workflows/types.js";
 import { t } from "../locales/use-locale.js";
 import { messageRenderers, eventRenderer, toolRenderer } from "../slots/messages.js";
@@ -11,13 +12,15 @@ import { promptRenderers } from "../slots/prompts.js";
 import { overlays } from "../slots/overlays.js";
 import { profileTabs } from "../slots/profile-tabs.js";
 import { settingsSections } from "../slots/settings.js";
-import { sidebarSections } from "../slots/sidebar.js";
+import { workspaceEntries } from "../slots/workspace.js";
 import { CaptureCard } from "../workflows/CaptureCard.js";
 import { parseResume } from "../workflows/command.js";
 import { EditCard, RunCard } from "../workflows/RunCard.js";
-import { Overlay, ProfileTab, SettingsSection, SidebarEntry } from "../workflows/SavedPage.js";
+import { Overlay, ProfileTab, SettingsSection } from "../workflows/SavedPage.js";
+import { openSavedWorkflows, usePage, useWorkflows } from "../workflows/store.js";
 
-sidebarSections.register({ id: "workflows", order: 120, render: () => <SidebarEntry key="workflows" /> });
+workspaceEntries.register({ id: "workflows", order: 26, label: () => t("automations.workflows.savedWorkflows"), icon: <Workflow size={16} />, open: () => openSavedWorkflows(),
+  useHidden: () => !useWorkflows().offer, useOpen: () => usePage().open });
 overlays.register({ id: "workflows", render: (view) => <Overlay key="workflows" view={view} /> });
 profileTabs.register({ id: "workflows", get label() { return t("voice.features.workflows"); }, appliesTo: ["bot"], render: ({ bot, view }) => <ProfileTab bot={bot} view={view} /> });
 settingsSections.register({ id: "workflows", get label() { return t("voice.features.savedWorkflows"); }, render: () => <SettingsSection key="workflows" /> });

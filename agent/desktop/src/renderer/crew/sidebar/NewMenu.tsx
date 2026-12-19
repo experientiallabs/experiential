@@ -4,8 +4,10 @@ import { ChatMenu, type MenuAction } from "../ChatMenu.js";
 import { useCrewShell } from "../shell.js";
 import { useCrewView } from "../view.js";
 import { useT } from "../locales/use-locale.js";
+import { newItems } from "../slots/workspace.js";
+import { addPlace } from "../places/index.js";
 
-/** The "+" button: new bot, thread, channel, ready-made bots and archived bots. */
+/** The one "+" button: a thread, a bot, a channel, what features add (department, automation, import), ready-made bots and archived bots. */
 export function NewMenu({ archived }: { archived: number }) {
   const t = useT();
   const view = useCrewView();
@@ -20,7 +22,9 @@ export function NewMenu({ archived }: { archived: number }) {
     ...(bot ? [{ id: "thread", label: t("shellui.new.threadWith", { name: bot.name }), run: () => void shell.newThread(bot.id) }] : []),
     { id: "bot", label: t("crew.sidebar.newBot"), separated: !!bot, run: shell.newBot },
     { id: "channel", label: t("crew.sidebar.newChannel"), run: shell.newChannel },
-    { id: "gallery", label: t("shellui.gallery.title"), run: shell.openGallery },
+    ...newItems.entries().map((item) => ({ id: item.id, label: item.label(), run: () => item.run(view) })),
+    { id: "place", label: t("ui.newPlace"), run: addPlace },
+    { id: "gallery", label: t("shellui.gallery.title"), separated: true, run: shell.openGallery },
     ...(archived > 0 ? [{ id: "archived", label: t("shellui.new.archivedCount", { count: archived }), separated: true, run: shell.openArchived }] : []),
   ];
   return <>

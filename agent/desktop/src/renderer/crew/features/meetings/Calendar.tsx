@@ -5,6 +5,7 @@ import { SettingsGroup, SettingsRow } from "../../../components/SettingsSections
 import { useT } from "../../locales/use-locale.js";
 import type { CrewView } from "../../slots/types.js";
 import { useCrewFeatureEvent } from "../../view.js";
+import { useToast } from "../../../ui/index.js";
 import { Select, SwitchRow } from "../shell/controls.js";
 import { meetingsApi, meetingsPage, message } from "./state.js";
 
@@ -56,17 +57,12 @@ export function CalendarSettings({ view }: { view: CrewView }) {
   </>;
 }
 
-/** "Start notes for ...?" in the sidebar when a watched meeting starts: opens Meeting notes, records nothing itself. */
-export function CalendarPrompt() {
+/** "Start notes for ...?" as a toast when a watched meeting starts: Open goes to Meeting notes, nothing records by itself. */
+export function useCalendarStartToast(): void {
   const t = useT();
-  const [meeting, setMeeting] = useState<string | null>(null);
-  useCrewFeatureEvent("meetings", "calendar-start", (payload) => setMeeting((payload as { title?: string }).title ?? null));
-  if (!meeting) return null;
-  return <div className="meetings-side-prompt" role="status">
-    <span>{t("notices.calendar.title", { meeting })}</span>
-    <span className="meetings-side-prompt-actions">
-      <button type="button" className="button primary sm" onClick={() => { setMeeting(null); meetingsPage.open(); }}>{t("notices.calendar.open")}</button>
-      <button type="button" className="button sm" onClick={() => setMeeting(null)}>{t("notices.calendar.dismiss")}</button>
-    </span>
-  </div>;
+  const toast = useToast();
+  useCrewFeatureEvent("meetings", "calendar-start", (payload) => {
+    const meeting = (payload as { title?: string }).title;
+    if (meeting) toast.push(t("notices.calendar.title", { meeting }), { action: { label: t("notices.calendar.open"), run: () => meetingsPage.open() } });
+  });
 }

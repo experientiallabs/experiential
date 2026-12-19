@@ -1,5 +1,6 @@
 /* Crew: a team of bots in a chat app. Built from the app's own tokens; colors only tell bots apart. */
 @import "./features/shell/shell.css";
+@import "./workspace/workspace.css";
 @import "./features/insights/insights.css";
 @import "./features/inbox/inbox.css";
 @import "./features/updates/updates.css";

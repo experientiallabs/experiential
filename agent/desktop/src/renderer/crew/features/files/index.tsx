@@ -1,9 +1,10 @@
+import { Folder } from "lucide-react";
 import { useEffect } from "react";
 import type { FilesApi } from "../../../../main/crew-features/files-types.js";
-import { Section } from "../../CrewSidebar.js";
 import { overlays } from "../../slots/overlays.js";
 import { profileTabs } from "../../slots/profile-tabs.js";
-import { sidebarSections } from "../../slots/sidebar.js";
+import { paletteCommands } from "../../slots/palette.js";
+import { workspaceEntries } from "../../slots/workspace.js";
 import type { CrewView } from "../../slots/types.js";
 import { crewFeature } from "../../view.js";
 import { chatKey, FilesPage } from "./FilesPage.js";
@@ -18,17 +19,6 @@ import { t as translate, useT } from "../../locales/use-locale.js";
  */
 
 const api = crewFeature<FilesApi>("files");
-
-function FilesNav() {
-  const t = useT();
-  const { open, place } = useFilesPage();
-  return <Section title={t("knowledge.files.files")}>
-    <button type="button" className="crew-row" aria-label={t("knowledge.files.team")} aria-current={open && place.root === "team" ? "page" : undefined} onClick={() => filesPage.open("team")}>
-      <span className="crew-row-copy"><strong>{t("knowledge.files.team")}</strong><span>{t("knowledge.files.sharedWithEvery")}</span></span></button>
-    <button type="button" className="crew-row" aria-label={t("knowledge.files.recent")} aria-current={open && place.root === "activity" ? "page" : undefined} onClick={() => filesPage.open("activity")}>
-      <span className="crew-row-copy"><strong>{t("knowledge.files.recent")}</strong><span>{t("knowledge.files.recentHint")}</span></span></button>
-  </Section>;
-}
 
 /** The page while open, and a comment waiting for its chat's message box. */
 function FilesOverlay({ view }: { view: CrewView }) {
@@ -49,7 +39,9 @@ function FilesOverlay({ view }: { view: CrewView }) {
   return open ? <FilesPage view={view} /> : null;
 }
 
-sidebarSections.register({ id: "files", order: 70, render: () => <FilesNav key="files" /> });
+workspaceEntries.register({ id: "files", order: 30, label: () => translate("knowledge.files.files"), icon: <Folder size={16} />, open: () => filesPage.open("team"),
+  useOpen: () => useFilesPage().open });
+paletteCommands.register({ id: "files-recent", order: 31, label: () => translate("knowledge.files.recent"), run: () => filesPage.open("activity") });
 overlays.register({ id: "files", render: (view) => <FilesOverlay key="files" view={view} /> });
 // Slot labels are read at render, so a getter follows the window's language.
 profileTabs.register({ id: "files", get label() { return translate("knowledge.files.libraryTab"); }, appliesTo: ["bot"], inLibrary: true, render: ({ bot, view }) => <Library key={bot?.id} bot={bot} view={view} /> });

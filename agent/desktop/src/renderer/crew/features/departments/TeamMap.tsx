@@ -7,7 +7,7 @@ import { BotAvatar } from "../../Avatar.js";
 import { Button, IconButton, Menu, ModelName, StatusDot, rectOf, useMenu, type Anchor, type Status } from "../../../ui/index.js";
 import { mapCardExtras } from "../../slots/map.js";
 import type { CrewView } from "../../slots/types.js";
-import { DepartmentMenu } from "./DepartmentsSection.js";
+import { DepartmentMenu } from "./DepartmentGroups.js";
 import { MapComposer } from "./MapComposer.js";
 import { EdgeLines, HandOffFooter, mapEdges, useHandOffs } from "./MapEdges.js";
 import { useT } from "../../locales/use-locale.js";

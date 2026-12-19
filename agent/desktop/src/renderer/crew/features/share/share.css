@@ -43,8 +43,6 @@
 .share-done { display: flex; flex-direction: column; align-items: flex-start; gap: 8px; }
 .share-done strong { font-size: 15px; font-weight: 600; letter-spacing: -.02em; }
 @media (prefers-reduced-motion: reduce) { .share-card { transition: none; } }
-.share-library-row { gap: 12px; }
-.share-library-icon { display: grid; place-items: center; width: 30px; height: 30px; flex: none; border-radius: 6px; background: var(--color-surface-subtle); color: var(--color-muted); }
 .share-card-chat { display: flex; flex-direction: column; gap: 10px; }
 .share-details { display: grid; grid-template-columns: max-content 1fr; gap: 4px 16px; font-size: 12px; }
 .share-details > div { display: contents; }

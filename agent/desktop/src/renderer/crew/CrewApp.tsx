@@ -47,7 +47,10 @@ import { settingsSections } from "./slots/settings.js";
 import { settingsWords } from "./settings-words.js";
 import type { CrewActivity, CrewView } from "./slots/types.js";
 import "./features/index.js";
+import { registerWorkspaceCommands } from "./workspace/index.js";
 import { useT } from "./locales/use-locale.js";
+
+registerWorkspaceCommands();
 
 const emptyState: DesktopState = { projects: [], conversations: [], active: [], queued: [], limit: 1, browserChats: [], account: null, connected: false, models: [], promotionStatus: "loading", problem: null };
 const emptyRoster: CrewRoster = { bots: [], channels: [] };
@@ -311,7 +314,7 @@ function CrewWindow() {
       remove={() => shell.removeBot(bot)} changed={(problem) => problem ? setError(problem) : void refresh().catch(() => {})} />
     : channel ? <ChannelProfile channel={channel} bots={roster.bots} files={files} canRun={canSend} launch={launch} openFile={openFile}
       edit={() => setEditing({ kind: "channel", channel })} remove={() => shell.removeChannel(channel)} />
-    : <div className="workspace-pane" />;
+    : null;
   const signedOut = !state.connected && roster.bots.length === 0;
   const mainView = mainViews.entries().find((entry) => entry.applies(view));
   const waitingHere = queue.filter((item) => item.conversationId === conversationId).length;

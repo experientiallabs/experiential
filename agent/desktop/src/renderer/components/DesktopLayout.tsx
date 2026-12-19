@@ -75,7 +75,9 @@ function SidebarDivider({ side, width, max, resize, collapse }: {
 }
 
 export function DesktopLayout({ navigation, heading, notices, workspace, children, revealWorkspace }: {
-  navigation: ReactNode; heading: ReactNode; notices: ReactNode; workspace: ReactElement; children: ReactNode;
+  navigation: ReactNode; heading: ReactNode; notices: ReactNode;
+  /** The right panel; null leaves it (and its toggle) out, such as when nothing is open to describe. */
+  workspace: ReactElement | null; children: ReactNode;
   /** Bumping this number shows the right panel (a feature opened one of its tabs). */
   revealWorkspace?: number;
 }) {
@@ -86,7 +88,7 @@ export function DesktopLayout({ navigation, heading, notices, workspace, childre
   const viewport = useSyncExternalStore(subscribeToResize, viewportWidth);
   const budget = Math.max(0, viewport - Math.min(MIN_CHAT, Math.floor(viewport / 2)));
   const shown = (side: Side) => open[side] && (viewport >= AUTO_HIDE_BELOW[side] || pinned[side]);
-  const visible = { left: shown("left"), right: shown("right") };
+  const visible = { left: shown("left"), right: workspace !== null && shown("right") };
   const left = visible.left ? widths.left : 0;
   const right = visible.right ? widths.right : 0;
   // When both panels outgrow the window, share the space each can actually use.
@@ -129,7 +131,7 @@ export function DesktopLayout({ navigation, heading, notices, workspace, childre
       <header className="flex h-14 shrink-0 items-center gap-3 border-b border-line px-7">
         <SidebarToggle side="left" open={visible.left} toggle={() => toggle("left")} />
         {heading}
-        <SidebarToggle side="right" open={visible.right} toggle={() => toggle("right")} />
+        {workspace !== null && <SidebarToggle side="right" open={visible.right} toggle={() => toggle("right")} />}
       </header>
       {notices}
       <div className="flex min-h-0 flex-1">

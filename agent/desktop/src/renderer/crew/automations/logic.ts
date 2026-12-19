@@ -185,22 +185,6 @@ export function callText(call: WebhookCall): string {
   return call.outcome === "accepted" && call.eventType ? t("automations.call.receivedType", { type: call.eventType }) : t(`automations.call.${callKeys[call.outcome]}`);
 }
 
-/** The sidebar row's subtitle: the most telling recent fact, or null. */
-export function sidebarPreview(snapshot: AutomationsSnapshot, now: number): string | null {
-  const needs = snapshot.automations.find((entry) => entry.needs);
-  if (needs) return t("automations.preview.needs", { name: needs.name });
-  const running = snapshot.automations.find((entry) => entry.lastRun?.status === "running");
-  if (running) return t("automations.preview.running", { name: running.name });
-  const recent = snapshot.runs.filter((run) => run.endedAt && run.endedAt > now - DAY && run.cause !== "check-back" && run.cause !== "wait" && run.cause !== "goal")
-    .sort((a, b) => b.endedAt! - a.endedAt!)[0];
-  if (recent) {
-    const key = recent.status === "done" ? "finished" : recent.status === "missed" ? "late" : recent.status === "stopped" ? "stopped" : runFailed(recent) ? "failed" : null;
-    if (key) return t(`automations.preview.${key}`, { name: recent.name });
-  }
-  const next = snapshot.automations.filter((entry) => entry.enabled && entry.nextAt).sort((a, b) => a.nextAt! - b.nextAt!)[0];
-  return next ? t("automations.preview.next", { time: formatInstant(next.nextAt!, snapshot.timeZone, now) }) : null;
-}
-
 /** Strips Electron's invoke wrapper from a host error. */
 export const problemText = (error: unknown) => ((error as Error)?.message ?? String(error)).replace(/^Error invoking remote method '[^']+': (Error: )?/, "");
 

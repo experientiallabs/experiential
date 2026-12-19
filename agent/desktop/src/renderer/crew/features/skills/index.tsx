@@ -1,6 +1,6 @@
+import { BookOpen } from "lucide-react";
 import { useState } from "react";
 import { SettingsRow, SettingsSection, Switch } from "../../../ui/index.js";
-import { Section } from "../../CrewSidebar.js";
 import { chatMenuItems } from "../../slots/chat-menu.js";
 import { messageRenderers, toolRenderer } from "../../slots/messages.js";
 import { overlays } from "../../slots/overlays.js";
@@ -8,7 +8,7 @@ import { paletteCommands } from "../../slots/palette.js";
 import { t } from "../../locales/use-locale.js";
 import { openProfileTab, profileTabs } from "../../slots/profile-tabs.js";
 import { settingsSections } from "../../slots/settings.js";
-import { sidebarSections } from "../../slots/sidebar.js";
+import { workspaceEntries } from "../../slots/workspace.js";
 import type { SkillsSettings } from "../../../../main/crew-features/skills.js";
 import { openFinder, problemText, skillsApi, useSkillsData } from "./api.js";
 import { SkillFinder } from "./Finder.js";
@@ -42,14 +42,7 @@ function SkillsSettings() {
   </div>;
 }
 
-function SkillsNav() {
-  const t = useT();
-  return <Section title={t("knowledge.skills.sidebar.section")}>
-    <button type="button" className="crew-row skills-nav" onClick={() => openFinder()}><span className="crew-row-copy"><strong>{t("knowledge.skills.finder.title")}</strong><span>{t("knowledge.skills.sidebar.finderHint")}</span></span></button>
-  </Section>;
-}
-
-sidebarSections.register({ id: "skills", order: 60, render: () => <SkillsNav key="skills" /> });
+workspaceEntries.register({ id: "skills", order: 50, label: () => translate("knowledge.skills.finder.title"), icon: <BookOpen size={16} />, open: () => openFinder() });
 // Slot labels are read at render, so a getter follows the window's language.
 profileTabs.register({ id: "skills", get label() { return translate("crew.profile.skills"); }, appliesTo: ["bot", "channel"], render: ({ chat, bot, channel }) =>
   <SkillsTab key={`${chat.kind}:${chat.id}`} chat={chat} name={bot?.name ?? channel?.name ?? translate("knowledge.skills.tab.thisBot")} /> });

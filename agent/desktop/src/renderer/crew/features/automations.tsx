@@ -3,13 +3,14 @@
  * check-backs and waits). The page, chat cards, profile tab and entry points register here; the
  * components live in `../automations/`.
  */
+import { Zap } from "lucide-react";
 import { AUTOMATION_TOOLS } from "../../../main/crew/automations/types.js";
 import { DeletedCard, RunHeader, TriggerCard, WaitLine } from "../automations/ChatCards.js";
 import { GoalHeader, GoalStrip } from "../automations/Goals.js";
 import { GoalsButton } from "../automations/GoalsPanel.js";
 import { AutomationNote, RunPrompt } from "../automations/TaskBubble.js";
-import { Overlay, ProfileTab, SidebarEntry } from "../automations/Surfaces.js";
-import { act, api, openPage, runCards } from "../automations/store.js";
+import { Overlay, ProfileTab } from "../automations/Surfaces.js";
+import { act, api, openAutomations, openPage, runCards, useAutomations, usePage } from "../automations/store.js";
 import { t } from "../locales/use-locale.js";
 import { chatMenuItems } from "../slots/chat-menu.js";
 import { composerGoals } from "../slots/composer.js";
@@ -18,10 +19,12 @@ import { eventRenderer, messageRenderers, toolRenderer } from "../slots/messages
 import { promptRenderers } from "../slots/prompts.js";
 import { overlays } from "../slots/overlays.js";
 import { profileTabs } from "../slots/profile-tabs.js";
-import { sidebarSections } from "../slots/sidebar.js";
+import { newItems, workspaceEntries } from "../slots/workspace.js";
 import { turnDecorations } from "../slots/turns.js";
 
-sidebarSections.register({ id: "automations", order: 110, render: () => <SidebarEntry key="automations" /> });
+workspaceEntries.register({ id: "automations", order: 25, label: () => t("automations.title"), icon: <Zap size={16} />, open: () => openAutomations(),
+  useCount: () => useAutomations().snapshot?.automations.filter((entry) => entry.needs).length ?? 0, useOpen: () => usePage().open });
+newItems.register({ id: "automation", order: 40, label: () => t("automations.newAutomation"), run: () => openPage({ filter: null, panel: null, editing: { kind: "new" }, view: "list" }) });
 overlays.register({ id: "automations", render: (view) => <Overlay key="automations" view={view} /> });
 chatMenuItems.register({ id: "automations", get label() { return t("voice.features.automations"); }, appliesTo: ["bot", "channel"],
   run: (record) => openPage({ filter: { kind: "leadId" in record ? "channel" : "bot", id: record.id }, panel: null, view: "list" }) });

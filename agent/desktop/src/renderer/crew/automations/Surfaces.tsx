@@ -1,5 +1,4 @@
 /** The small entry points: the sidebar row, the profile tab and the overlay. */
-import { Zap } from "lucide-react";
 import type { CrewChat } from "../../../shared.js";
 import { AUTOMATIONS_FEATURE, AUTOMATION_EVENTS } from "../../../main/crew/automations/types.js";
 import { formatInstant } from "../../../main/crew/automations/schedule.js";
@@ -9,23 +8,9 @@ import { Button } from "../../ui/index.js";
 import { useCrewFeatureEvent } from "../view.js";
 import { AutomationsPage } from "./AutomationsPage.js";
 import { GoalList } from "./Goals.js";
-import { problemText, sameChat, sidebarPreview, statusOf, triggerPhrase } from "./logic.js";
+import { problemText, sameChat, statusOf, triggerPhrase } from "./logic.js";
 import { act, api, closePage, openPage, useAutomations, usePage, useToastBridge } from "./store.js";
 import { LinkButton, StatusDot, Switch, ToolRow } from "./ui.js";
-
-export function SidebarEntry() {
-  const t = useT();
-  const { snapshot } = useAutomations();
-  const { open } = usePage();
-  const needs = snapshot?.automations.filter((entry) => entry.needs).length ?? 0;
-  const preview = snapshot ? sidebarPreview(snapshot, snapshot.now) : null;
-  // The Tools group: Automations here, Saved workflows (its own slot) right under it.
-  return <section className="crew-section" aria-label={t("automations.tools")}>
-    <div className="sidebar-group-heading"><h2 className="pl-2">{t("automations.tools")}</h2></div>
-    <ToolRow icon={<Zap size={16} />} label={t("automations.title")} current={open} onClick={() => openPage({ filter: null, panel: null })}
-      meta={needs > 0 ? <span className="text-warning" aria-label={t("automations.surfaces.needYou", { count: needs })}>{t("automations.status.needs")}</span> : preview} />
-  </section>;
-}
 
 /** A bot's or channel's automations and pending check-backs, in its profile. */
 export function ProfileTab({ chat, view }: { chat: CrewChat; view: CrewView }) {
