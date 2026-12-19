@@ -95,8 +95,7 @@
 .memory-proposal + .memory-proposal { border-top: 1px solid var(--color-line); }
 .memory-proposal .memory-actions { margin-top: 4px; }
 .memory-quote { font-style: italic; overflow-wrap: anywhere; }
-.memory-proposal-card { margin: 8px 0; padding: 4px 16px 8px; border-radius: var(--radius-surface); background: var(--color-surface-subtle); }
-.memory-proposal-card > .memory-card-label { padding-top: 8px; font-size: var(--text-meta); }
+.memory-proposal-card > .memory-card-label { font-size: var(--text-meta); }
 .memory-proposal-card .memory-proposal { padding-bottom: 0; }
 .memory-versions { display: flex; flex-basis: 100%; flex-direction: column; gap: 6px; margin-top: 4px; }
 .memory-versions-label { font-size: var(--text-meta); color: var(--color-muted); }

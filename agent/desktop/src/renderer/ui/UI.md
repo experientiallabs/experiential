@@ -20,6 +20,7 @@ section 4), `M*`, `S*` and `P*` are in `review/p4-6.md`.
 | `--color-warning`, `--color-warning-soft` | "waiting for you" (approvals, held hand-offs). Never accent, never danger | X6, M10, p7 X14 |
 | `--color-danger-soft` | danger hover tint | |
 | `--color-selected`, `--color-hover` | the chosen row (sidebar, lists, settings nav) and the lighter hover under it; light `#e4e4e4` over `#f1f1f1`, dark `.12` over `.05`, so a hovered row never reads as the open one (round 4 M19). A selected sidebar name is 600 | X8, p7 X10, M19 |
+| `--color-hover-strong` | hover inside a grey `Card` (ghost buttons, links, options), a step darker than the card's fill where `--color-hover` would vanish; light `#ebebeb`, dark `.08` | round 5 N14 |
 | `--radius-control` 6px, `--radius-surface` 10px | controls/rows/menu items; popovers/dialogs/cards (`rounded-control`, `rounded-surface`) | radii findings |
 | `--text-kbd` 11, `--text-meta` 12/16, `--text-body` 13/20, `--text-ui` 14/18, `--text-heading` 16/22, `--text-title` 20/26 | type scale (`text-meta` etc. utilities). 11 is keycaps only; dialog titles are `--text-title` | X10, X16, p7 X2 |
 | `--focus-ring-width`, `--focus-ring-offset` | the one 2px accent focus ring | X5 p7 |
@@ -38,6 +39,7 @@ a pale accent (X2, S6, p7 X4).
 | Component | API | Resolves |
 |---|---|---|
 | `Button` | `variant: primary\|secondary\|ghost\|danger`, `size: sm\|md`, `icon`; `buttonClass()` for a label or link that must look like one | X2, X3, S6, p7 X4 |
+| `Card`, `CardActions` | `as: section\|figure\|div\|details`, `padding: normal\|compact\|flush`, `className`, any section attributes. THE transcript card for everything a bot made, asked or did in the conversation (files changed, board card, question, credential, sign-in, connector, widget, skill, automation, hand-off, computer steps, data, meetings, media): grey `--color-surface-subtle` fill, `--radius-surface`, no border, no shadow, 8px block margin, never a card in a card. `compact` for one-line strips (Worked for, an automation, steps), `flush` for a frame that fills it (a widget, a local app). Base rules are in `:where()` so a feature's own class may lay it out (a row, its gap) without restating the fill. Actions go in `CardActions` as ghost `Button size="sm"` (first label lines up with the text); a form's submit may be the one primary; never a bordered secondary inside a card. Classic chat may use it for its tool cards | round 5 N14, S10 |
 | `IconButton` | `label` (required), `icon`, `size: 24\|28\|32`, `tone: danger`, `pressed`. Square, 6px | M6, M7, S34 round controls |
 | `Dialog` | `title`, `children` (body), `footer`, `onClose`, `onSubmit` (makes it a form), `dirty`, `width: form\|wide`, `role`, `initialFocus`. Fixed header and footer, scrolling body; hairlines only while content scrolls under them; focuses the first field (never the close X); Escape closes; backdrop click closes unless `dirty` | X10, review top 4, p7 X2, P24 |
 | `ConfirmDialog` | `request: {title, body?, action, danger?, cancel?}`, `answer(confirmed)` called once | X10 |
@@ -119,3 +121,4 @@ Adopt per surface; delete the old rule or component in the same change (no paral
 21. Keycaps: `.settings-kbd`, `.crew-chat-kbd`, palette and shortcut sheet caps -> `Kbd`.
 22. Status words and counts: header pills, "6" count pills -> `StatusDot` / `Badge`.
 23. Settings: hand-written `.settings-row` markup in `crew/settings-panel` -> `SettingsRow` with `controlId`.
+24. Transcript cards: every card a bot shows in the conversation is `Card` (grey, no border); its actions are ghost (`CardActions`). Do not add a per-feature fill, border, radius or padding for a transcript card.

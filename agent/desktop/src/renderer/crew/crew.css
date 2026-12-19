@@ -70,19 +70,17 @@
 .crew-activity-list { border-top: 1px solid var(--color-line); padding: 4px 12px; }
 .crew-activity-list > details { border-bottom: 1px solid var(--color-line); padding: 7px 0; }
 .crew-activity-list > details:last-child { border-bottom: 0; }
-.crew-handoff { margin: 8px 0; border-radius: var(--radius-surface); background: var(--color-surface-subtle); padding: 12px 16px; }
 .crew-handoff-head { display: flex; align-items: center; gap: 8px; min-width: 0; font-size: var(--text-body); }
 .crew-handoff-head strong { font-weight: 600; white-space: nowrap; }
-.crew-handoff-meta { margin-top: 4px; font-size: var(--text-meta); line-height: 16px; color: var(--color-muted); }
-.crew-handoff-answer { margin-top: 8px; }
+.crew-handoff-meta { font-size: var(--text-meta); line-height: 16px; color: var(--color-muted); }
 .crew-handoff-answer [data-testid="markdown"] { font-size: var(--text-body); line-height: 20px; }
-.crew-handoff-details { margin-top: 8px; font-size: var(--text-meta); color: var(--color-muted); }
+.crew-handoff-details { font-size: var(--text-meta); color: var(--color-muted); }
 .crew-handoff-details summary { display: flex; width: fit-content; align-items: center; gap: 4px; list-style: none; cursor: pointer; border-radius: var(--radius-control); }
 .crew-handoff-details summary::-webkit-details-marker { display: none; }
 .crew-handoff-details summary svg { transition: rotate .15s ease; }
 .crew-handoff-details[open] summary svg { rotate: var(--disclosure-turn); }
 .crew-handoff-details p { margin-top: 4px; white-space: pre-wrap; overflow-wrap: anywhere; color: var(--color-ink-soft); }
-.crew-handoff-task { margin: 8px 0 4px; font-size: var(--text-body); line-height: 20px; color: var(--color-ink-soft); white-space: pre-wrap; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
+.crew-handoff-task { font-size: var(--text-body); line-height: 20px; color: var(--color-ink-soft); white-space: pre-wrap; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
 
 .crew-profile { display: flex; flex-direction: column; gap: 18px; }
 .crew-profile h3 { margin-bottom: 8px; font-size: var(--text-meta); font-weight: 600; color: var(--color-muted); }
@@ -151,7 +149,9 @@
 .crew-mention-menu strong { display: block; font-size: var(--text-body); font-weight: 500; }
 .crew-mention-menu span > span { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--text-meta); color: var(--color-muted); }
 .crew-mention-group { display: grid; place-items: center; width: 24px; height: 24px; flex: none; border-radius: var(--radius-control); background: var(--color-surface-subtle); font-size: var(--text-meta); font-weight: 600; color: var(--color-muted); }
-.crew-goal-card { display: flex; flex-direction: column; gap: 4px; padding: 12px 16px; border-radius: var(--radius-surface); background: var(--color-surface-subtle); font-size: var(--text-body); }
+.crew-goal-card { gap: 4px; }
+/* An automation's transcript card: one wrapping row (the headline, then its status and actions). */
+.crew-auto-card { flex-direction: row; flex-wrap: wrap; align-items: center; gap: 4px 8px; font-size: var(--text-meta); }
 .crew-goal-status { font-size: var(--text-meta); color: var(--color-muted); }
 .crew-goal-card[data-status="completed"] .crew-goal-status { color: var(--color-accent); }
 .crew-goal-card[data-status="blocked"] .crew-goal-status, .crew-goal-card[data-status="failed"] .crew-goal-status { color: var(--color-danger); }

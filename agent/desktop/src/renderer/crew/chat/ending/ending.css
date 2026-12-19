@@ -20,12 +20,19 @@
 .crew-putback-ask { display: flex; flex-direction: column; gap: 8px; }
 .crew-putback-ask > p:first-child { color: var(--color-ink); }
 
-/* Per-turn actions under a reply (Put files back, Redo this step): quiet like the message actions,
-   always shown on the latest turn, on hover or keyboard focus for earlier ones. They keep their
-   space so nothing moves when they appear. */
+/* Per-turn actions (Put files back, Redo this step): the first items of the reply's one action row
+   (.crew-msg-meta), quiet like its icons and shown with them on hover or keyboard focus. "Put files
+   back" stays in view on the latest turn that changed files ([data-pinned]). They keep their space,
+   so nothing moves when they appear. */
+.crew-msg-meta .crew-putback { margin: 0; font-size: var(--text-meta); }
+/* Asking before putting files back takes its own line at the start of the row; the icons follow below. */
+.crew-msg-meta .crew-putback:has(.crew-putback-ask) { flex-basis: 100%; padding-block: 4px; }
+.crew-msg-meta .crew-putback-ask { color: var(--color-ink); }
+.crew-msg-meta .crew-putback-ask > p:first-child { font-size: var(--text-body); }
 .button.ghost.crew-turn-action { color: var(--color-muted); font-weight: 400; }
-.crew-turn-actions > .crew-turn-action:first-child { margin-inline-start: -8px; }
+.crew-turn-actions > .crew-turn-action:first-child { margin-inline-start: -10px; }
 .button.ghost.crew-turn-action:hover:not(:disabled) { color: var(--color-ink); }
-.crew-turn-actions { gap: 4px; transition: opacity 120ms ease-out; }
-.crew-turn:not([data-latest]):not(:hover):not(:focus-within) .crew-turn-actions { opacity: 0; }
-@media (prefers-reduced-motion: reduce) { .crew-turn-actions { transition: none; } }
+.crew-turn-actions { gap: 2px; }
+.crew-turn-action { transition: opacity 120ms ease-out; }
+.crew-msg:not(:hover):not(:focus-within) .crew-turn-action:not([data-pinned]) { opacity: 0; }
+@media (prefers-reduced-motion: reduce) { .crew-turn-action { transition: none; } }

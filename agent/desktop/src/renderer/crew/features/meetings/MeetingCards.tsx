@@ -2,7 +2,7 @@ import { useEffect, useSyncExternalStore } from "react";
 import type { MeetingEntry } from "../../../../main/crew-features/meetings-store.js";
 import type { ToolView } from "../../../events.js";
 import { clock, meetingsApi, meetingsPage, message, shortDate, useMeetings } from "./state.js";
-import { Button } from "../../../ui/index.js";
+import { Button, Card } from "../../../ui/index.js";
 import { t } from "../../locales/use-locale.js";
 
 const strings = (value: unknown): string[] => Array.isArray(value) ? value.filter((item): item is string => typeof item === "string" && item.trim() !== "") : [];
@@ -21,7 +21,7 @@ function useNote(id: unknown): MeetingEntry | undefined {
 
 function OpenNote({ id }: { id: unknown }) {
   if (typeof id !== "string") return null;
-  return <Button size="sm" className="meetings-card-open" onClick={() => meetingsPage.open(id)}>{t("voice.meetings.openNote")}</Button>;
+  return <Button size="sm" variant="ghost" className="meetings-card-open" onClick={() => meetingsPage.open(id)}>{t("voice.meetings.openNote")}</Button>;
 }
 
 /**
@@ -57,12 +57,12 @@ export function MeetingNotesCard({ tool }: { tool: ToolView }) {
   const note = useNote(tool.args.note_id);
   usePostedNote(tool.error ? undefined : tool.args.note_id);
   const title = typeof tool.args.title === "string" && tool.args.title.trim() ? tool.args.title : note?.title ?? t("voice.meetings.title");
-  if (tool.error) return <section className="meetings-card" aria-label={t("voice.meetings.title")}><p className="meetings-meta">{t("voice.meetings.saveFailed", { problem: tool.output })}</p></section>;
+  if (tool.error) return <Card className="meetings-card" aria-label={t("voice.meetings.title")}><p className="meetings-meta">{t("voice.meetings.saveFailed", { problem: tool.output })}</p></Card>;
   const attendees = strings(tool.args.attendees);
   const people = attendees.length ? attendees : note?.speakers ?? [];
   const facts = [note ? shortDate(note.date) : null, note ? clock(note.durationMs) : null, people.length ? people.join(", ") : null].filter(Boolean).join(" · ");
   const items = actions(tool.args.action_items);
-  return <section className="meetings-card" aria-label={t("voice.meetings.title")}>
+  return <Card className="meetings-card" aria-label={t("voice.meetings.title")}>
     <header><span className="meetings-card-head"><strong>{title}</strong>{facts && <span className="meetings-meta">{facts}</span>}</span>{tool.done && <OpenNote id={tool.args.note_id} />}</header>
     {!tool.done ? <p className="meetings-meta">{t("voice.meetings.writing")}</p> : <>
       {typeof tool.args.summary === "string" && <p className="meetings-card-summary">{tool.args.summary}</p>}
@@ -73,7 +73,7 @@ export function MeetingNotesCard({ tool }: { tool: ToolView }) {
       <List title={t("voice.meetings.openQuestions")} items={strings(tool.args.open_questions)} />
       {note?.excerpt && <p className="meetings-card-excerpt">{note.excerpt}</p>}
     </>}
-  </section>;
+  </Card>;
 }
 
 /** A note a bot read: one line with its title, date, length and speakers. */
@@ -81,8 +81,8 @@ export function MeetingReadCard({ tool }: { tool: ToolView }) {
   const note = useNote(tool.args.note_id);
   const covered = useHasNotesCard(note?.id);
   if (!note || covered) return null;
-  return <section className="meetings-card" data-compact="" aria-label={t("voice.meetings.note")}>
+  return <Card padding="compact" className="meetings-card" aria-label={t("voice.meetings.note")}>
     <header><span className="meetings-card-head"><strong>{note.title}</strong><span className="meetings-meta">{[shortDate(note.date), clock(note.durationMs), note.speakers.join(", ")].filter(Boolean).join(" · ")}</span></span><OpenNote id={note.id} /></header>
-  </section>;
+  </Card>;
 }
 

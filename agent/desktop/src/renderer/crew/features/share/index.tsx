@@ -22,6 +22,7 @@ import { openShare, useShareScreen } from "./store.js";
 import { TemplateGallery } from "./TemplateGallery.js";
 import "./department-exporters.js";
 import { t } from "../../locales/use-locale.js";
+import { Card } from "../../../ui/index.js";
 
 const api = crewFeature<ShareApi>("share");
 const isChannel = (record: CrewBot | CrewChannel): record is CrewChannel => "leadId" in record;
@@ -68,7 +69,7 @@ function ShareOverlay({ view }: { view: CrewView }) {
 messageRenderers.register(toolRenderer({ id: "share-card", tool: "crew_share", render: ({ tool, running }) => {
   const token = tool.done && !tool.error ? cardToken(tool.output) : null;
   if (token) return <ExportCard token={token} />;
-  return <section className="crew-handoff" aria-label={t("sharing.crewFile")}><p className="text-xs text-muted">{running && !tool.done ? t("sharing.card.preparing") : tool.output.split("\n")[0]}</p></section>;
+  return <Card className="crew-handoff" aria-label={t("sharing.crewFile")}><p className="text-xs text-muted">{running && !tool.done ? t("sharing.card.preparing") : tool.output.split("\n")[0]}</p></Card>;
 } }));
 
 overlays.register({ id: "share", render: (view) => <ShareOverlay view={view} /> });

@@ -10,6 +10,7 @@ import { messageRenderers, toolRenderer } from "../slots/messages.js";
 import { profileTabs } from "../slots/profile-tabs.js";
 import { sidebarSections } from "../slots/sidebar.js";
 import { crewFeature, extensionOf, useCrewFeatureEvent } from "../view.js";
+import { Card } from "../../ui/index.js";
 
 const api = crewFeature<HelloApi>("hello");
 
@@ -30,7 +31,7 @@ export function registerHello(): () => void {
   profileTabs.register({ id: "hello", label: "Hello", appliesTo: ["bot"], place: "panel", render: ({ bot }) =>
     <p className="text-xs text-muted">{bot?.name} waved {extensionOf<HelloExtension>(bot, "hello")?.waves ?? 0} times.</p> });
   messageRenderers.register(toolRenderer({ id: "hello-wave", tool: "hello_wave", render: ({ tool }) =>
-    <section className="crew-handoff" aria-label="Wave"><Hand size={14} /> {tool.done ? tool.output : "Waving..."}</section> }));
+    <Card className="crew-handoff" aria-label="Wave"><Hand size={14} /> {tool.done ? tool.output : "Waving..."}</Card> }));
   composerAccessories.register({ id: "hello", render: ({ view }) => <HelloAccessory view={view} /> });
   chatMenuItems.register({ id: "hello", label: "Say hello", run: async (record, view) => { view.report(await api.greet("name" in record ? record.name : "")); } });
   return () => {

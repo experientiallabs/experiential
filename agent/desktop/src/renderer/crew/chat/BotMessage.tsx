@@ -9,7 +9,7 @@ import { timeLabel, type ReplySegment } from "./message-model.js";
 import { useT } from "../locales/use-locale.js";
 
 /** The bot's side of one run: who answered, its work, its reply (split where the user steered), and how it ended. */
-export function BotMessage({ runId, speaker, ts, running, segments, raw, activity, cards, footer, ending, markdown, cost, pinned, reactions, forks, versions,
+export function BotMessage({ runId, speaker, ts, running, segments, raw, activity, cards, footer, ending, turnActions, markdown, cost, pinned, reactions, forks, versions,
   copy, reply, react, menu, openFork }: {
   runId: string;
   speaker: CrewBot | undefined;
@@ -23,6 +23,8 @@ export function BotMessage({ runId, speaker, ts, running, segments, raw, activit
   /** Feature rows under the reply's text (read aloud, media): the `messageFooters` slot. */
   footer?: ReactNode;
   ending: ReactNode;
+  /** Actions on the turn (Put files back, Redo this step): the first items of the one action row under the reply. */
+  turnActions?: ReactNode;
   markdown(text: string, streaming: boolean): ReactNode;
   cost: number;
   pinned: boolean;
@@ -72,7 +74,9 @@ export function BotMessage({ runId, speaker, ts, running, segments, raw, activit
       <Reactions reactions={reactions} toggle={react} />
       {forks.length > 0 && <div className="crew-forks">{forks.map((fork) => <button key={fork.conversationId} type="button" onClick={() => openFork(fork)}>
         <GitFork size={12} className="me-1 inline" aria-hidden="true" />{t("chatui.message.openFork", { title: fork.title })}</button>)}</div>}
-      {!running && (hasText || versions) && <div className="crew-msg-meta">
+      {/* One action row: the turn's own actions, the version switch, then reply, copy, react and more on hover. */}
+      {!running && (hasText || versions || turnActions) && <div className="crew-msg-meta">
+        {turnActions}
         {versions && <BranchNav {...versions} />}
         {hasText && <MessageActions copy={copy} reply={reply} react={react} menu={menu} />}
       </div>}

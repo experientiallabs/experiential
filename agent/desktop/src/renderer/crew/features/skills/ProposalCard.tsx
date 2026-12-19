@@ -3,6 +3,7 @@ import type { ToolView } from "../../../events.js";
 import { problemText, proposalWords, skillsApi, useSkillsData } from "./api.js";
 import { useSkillDialogs } from "./useSkillDialogs.js";
 import { useT } from "../../locales/use-locale.js";
+import { Card, CardActions } from "../../../ui/index.js";
 
 const STATUS = {
   waiting: "knowledge.skills.proposal.status.waiting", enabled: "knowledge.skills.proposal.status.enabled",
@@ -19,7 +20,7 @@ export function ProposalCard({ tool }: { tool: ToolView }) {
   const name = data?.name ?? (typeof tool.args.name === "string" ? tool.args.name : typeof tool.args.skill_name === "string" ? tool.args.skill_name : t("knowledge.skills.proposal.fallbackName"));
   const description = data?.description ?? (typeof tool.args.description === "string" ? tool.args.description : "");
   const words = data ? proposalWords(data) : { kind: t(tool.name === "skill_manage" ? "knowledge.skills.words.change" : "knowledge.skills.words.new") };
-  return <section className="skills-card" aria-label={t("knowledge.skills.proposal.label", { name })}>
+  return <Card className="skills-card" aria-label={t("knowledge.skills.proposal.label", { name })}>
     <div className="skills-card-head">
       <span className="skills-card-kind">{words.kind}</span>
       <strong>{data?.action === "rename" ? t("knowledge.skills.proposal.renameTo", { name, newName: data.newName ?? "" }) : name}</strong>
@@ -27,13 +28,13 @@ export function ProposalCard({ tool }: { tool: ToolView }) {
     </div>
     {description && data?.action !== "delete" && <p className="skills-card-description">{description}</p>}
     {tool.done && tool.error && <p className="text-xs text-danger">{tool.output}</p>}
-    {data?.status === "waiting" && <div className="skills-card-actions">
-      <button type="button" className="button sm" onClick={() => void dialogs.proposal(data.id)}>{t("knowledge.skills.review")}</button>
-    </div>}
-    {data?.status === "enabled" && data.restore && <div className="skills-card-actions">
-      <button type="button" className="button sm" onClick={() => void skillsApi.undoProposal(data.id).then((result) => setNotice(result.notice), (error) => setNotice(problemText(error)))}>{t("knowledge.undo")}</button>
-    </div>}
-    {notice && <p className="mt-2 text-xs text-muted" role="status">{notice}</p>}
+    {data?.status === "waiting" && <CardActions>
+      <button type="button" className="button ghost sm" onClick={() => void dialogs.proposal(data.id)}>{t("knowledge.skills.review")}</button>
+    </CardActions>}
+    {data?.status === "enabled" && data.restore && <CardActions>
+      <button type="button" className="button ghost sm" onClick={() => void skillsApi.undoProposal(data.id).then((result) => setNotice(result.notice), (error) => setNotice(problemText(error)))}>{t("knowledge.undo")}</button>
+    </CardActions>}
+    {notice && <p className="text-xs text-muted" role="status">{notice}</p>}
     {dialogs.dialog}
-  </section>;
+  </Card>;
 }

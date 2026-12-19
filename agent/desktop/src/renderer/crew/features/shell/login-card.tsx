@@ -2,7 +2,7 @@ import { useCallback, useEffect, useState } from "react";
 import { KeyRound } from "lucide-react";
 import type { LoginRequest } from "../../../../main/crew-features/shell/index.js";
 import type { ToolView } from "../../../events.js";
-import { Button, Checkbox } from "../../../ui/index.js";
+import { Button, Card, Checkbox } from "../../../ui/index.js";
 import { useT } from "../../locales/use-locale.js";
 import { useCrewFeatureEvent } from "../../view.js";
 import { SHELL, shell } from "./api.js";
@@ -37,7 +37,7 @@ export function LoginRequestCard({ tool, running, conversationId, botName }: { t
     try { await action(); setPassword(""); setTotp(""); } catch (error) { setProblem(loginProblem(t, error)); } finally { setBusy(false); }
   };
   const settled = tool.done ? (tool.error ? t("logins.card.stopped") : tool.output.startsWith("Saved.") ? t("logins.card.saved", { host }) : t("logins.card.notSaved")) : null;
-  return <section className="crew-card" aria-label={t("logins.card.label")}>
+  return <Card aria-label={t("logins.card.label")}>
     <div className="crew-card-head"><KeyRound size={14} aria-hidden /><h2>{t("logins.card.title", { name: request?.botName ?? botName, host })}</h2></div>
     {typeof tool.args.why === "string" && tool.args.why && <p className="crew-card-body">{tool.args.why}</p>}
     {settled ? <p className="crew-card-meta" role="status">{settled}</p> : !request ? <p className="crew-card-meta">{t("logins.card.waiting")}</p> : <>
@@ -47,11 +47,11 @@ export function LoginRequestCard({ tool, running, conversationId, botName }: { t
         <p className="crew-card-meta">{t("logins.card.private", { name: request.botName })}</p>
         <div className="crew-card-actions">
           <span className="flex-1" />
-          <Button size="sm" disabled={busy} onClick={() => void act(() => shell.declineLoginRequest(request.id))}>{t("logins.card.notNow")}</Button>
+          <Button size="sm" variant="ghost" disabled={busy} onClick={() => void act(() => shell.declineLoginRequest(request.id))}>{t("logins.card.notNow")}</Button>
           <Button size="sm" type="submit" variant="primary" disabled={busy || !password}>{t("logins.card.save")}</Button>
         </div>
       </form>
     </>}
     {problem && <p role="alert" className="crew-cap-problem">{problem}</p>}
-  </section>;
+  </Card>;
 }

@@ -7,6 +7,7 @@ import { Handoff, Narration, PlanCard, StepList } from "./parts.js";
 import { planView } from "./plan.js";
 import { filesChanged, formatElapsed, narration, turnElapsed, turnSteps } from "./steps.js";
 import { useT } from "../../locales/use-locale.js";
+import { Card } from "../../../ui/index.js";
 
 const NO_HIDDEN: ReadonlySet<string> = new Set();
 
@@ -39,11 +40,11 @@ export function TurnActivity({ turn, running, speaker, bots, queuedCount: _queue
   return <div className="crew-turn-activity">
     {plan && <PlanCard plan={plan} name={name} />}
     {steps.length > 0 && (running
-      ? <section className="crew-act-card" aria-label={t("crew.app.isWorking", { name })}>
+      ? <Card padding="compact" className="crew-act-card" aria-label={t("crew.app.isWorking", { name })}>
         <header className="crew-act-head"><strong>{t("crew.thread.workingLabel")}</strong><span>· {t("chatui.activity.steps", { count: steps.length })}</span></header>
         <StepList steps={steps} running />
-      </section>
-      : <details className="crew-act-card crew-worked">
+      </Card>
+      : <Card as="details" padding="compact" className="crew-act-card crew-worked">
         <summary className="crew-act-head">
           <ChevronRight size={13} className="crew-step-chevron" aria-hidden="true" />
           {/* A turn under a second reads "Worked", never "Worked for 0s". */}
@@ -53,7 +54,7 @@ export function TurnActivity({ turn, running, speaker, bots, queuedCount: _queue
           {failed > 0 && <span className="crew-act-meta" data-tone="danger">{t("chatui.activity.failed", { count: failed })}</span>}
         </summary>
         <StepList steps={steps} running={false} />
-      </details>)}
+      </Card>)}
     {badge && <p className="crew-act-badge">{badge}</p>}
     {handoffs.map((item, index) => {
       const position = seen.get(item.callId) ?? 0;

@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
 import { Check, MoreHorizontal } from "lucide-react";
-import { Button, IconButton, Menu, useMenu, type MenuEntry } from "../../../ui/index.js";
+import { Button, Card, IconButton, Menu, type MenuEntry, useMenu } from "../../../ui/index.js";
 import type { ExportCardView, ShareApi } from "../../../../main/crew-features/share.js";
 import { crewFeature, useCrewFeatureEvent } from "../../view.js";
 import { messageOf } from "./ShareDialog.js";
@@ -33,7 +33,7 @@ export function ExportCard({ token }: { token: string }) {
     setBusy(true); setProblem("");
     try { setCard(await action()); } catch (error) { setProblem(messageOf(error)); } finally { setBusy(false); }
   }
-  if (!card) return <section className="crew-handoff share-card-chat" aria-label={t("sharing.crewFile")}>{problem ? <p className="text-xs text-danger">{problem}</p> : <p className="text-xs text-muted">{t("sharing.card.preparing")}</p>}</section>;
+  if (!card) return <Card className="crew-handoff share-card-chat" aria-label={t("sharing.crewFile")}>{problem ? <p className="text-xs text-danger">{problem}</p> : <p className="text-xs text-muted">{t("sharing.card.preparing")}</p>}</Card>;
   const lead = card.channels[0]?.lead;
   const rows: [string, string][] = [
     ...(card.kind === "bot" ? [[t("sharing.card.personality"), card.bots[0]?.personality || t("sharing.card.none")] as [string, string]] : []),
@@ -42,7 +42,7 @@ export function ExportCard({ token }: { token: string }) {
     [t("sharing.skills"), [...new Set(card.bots.flatMap((bot) => bot.skills))].join(", ") || t("sharing.card.none")],
     [t("sharing.card.connectors"), [...new Set(card.bots.flatMap((bot) => bot.connectors))].join(", ") || t("sharing.card.none")],
   ];
-  return <section className="crew-handoff share-card-chat" aria-label={t("sharing.card.named", { name: card.name })}>
+  return <Card className="crew-handoff share-card-chat" aria-label={t("sharing.card.named", { name: card.name })}>
     <div className="flex items-baseline gap-2">
       <strong className="text-[13px] font-semibold">{card.name}</strong>
       <span className="text-xs text-muted">{t(`sharing.kind.${card.kind}`)} · {t(`sharing.card.status.${card.status}`)}</span>
@@ -59,8 +59,8 @@ export function ExportCard({ token }: { token: string }) {
     <div className="share-card-actions">
       <Button variant="primary" size="sm" disabled={busy} onClick={() => void act(() => api.cardSaveFile(token))}>{t("sharing.saveFile")}</Button>
       {card.templateId ? <span className="inline-flex items-center gap-1 text-xs text-muted"><Check size={13} aria-hidden="true" />{t("sharing.card.templateSaved")}</span>
-        : <Button size="sm" disabled={busy} onClick={() => void act(() => api.cardSaveTemplate(token))}>{t("sharing.saveTemplate")}</Button>}
-      <Button size="sm" disabled={busy} onClick={() => openShare({ kind: "publish", token })}>{t("sharing.card.publish")}</Button>
+        : <Button size="sm" variant="ghost" disabled={busy} onClick={() => void act(() => api.cardSaveTemplate(token))}>{t("sharing.saveTemplate")}</Button>}
+      <Button size="sm" variant="ghost" disabled={busy} onClick={() => openShare({ kind: "publish", token })}>{t("sharing.card.publish")}</Button>
       {(card.savedPath || card.templateId) && <IconButton label={t("sharing.card.more")} icon={<MoreHorizontal size={15} />} disabled={busy} aria-haspopup="menu" onClick={(event) => more.toggle(event.currentTarget)} />}
     </div>
     {more.anchor && <Menu label={t("sharing.card.more")} anchor={more.anchor} close={more.close} align="end" entries={[
@@ -69,5 +69,5 @@ export function ExportCard({ token }: { token: string }) {
       { id: "delete", label: t("sharing.delete"), danger: true, run: () => void act(() => api.cardRemove(token)) },
     ] satisfies MenuEntry[]} />}
     {problem && <p role="alert" className="text-xs text-danger">{problem}</p>}
-  </section>;
+  </Card>;
 }
