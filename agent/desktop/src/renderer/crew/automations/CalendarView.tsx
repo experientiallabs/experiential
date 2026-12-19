@@ -69,7 +69,7 @@ function Block({ item, entry, style, height, timeZone, open, resize }: {
   return <div style={shown} className={`group absolute overflow-hidden rounded-[6px] ${tone}`} onClick={(event) => event.stopPropagation()}>
     <button type="button" draggable={!!item.movable && !!entry} title={`${item.title} · ${time}`}
       onDragStart={(event) => { event.dataTransfer.setData(ITEM_TYPE, JSON.stringify({ id: item.automationId, at: item.at })); event.dataTransfer.effectAllowed = "move"; }}
-      onClick={open} className="block size-full min-w-0 px-1.5 py-[3px] text-start align-top text-[12px] leading-4 hover:brightness-95">
+      onClick={open} className="flex size-full min-w-0 flex-col items-stretch justify-start px-1.5 py-[3px] text-start text-[12px] leading-4 hover:brightness-95">
       <span className="block truncate"><span className="font-medium">{item.title}</span><span className="opacity-75"> · {live === null ? sub : durationText(live * 60_000)}</span></span>
     </button>
     {resizable && <div role="slider" tabIndex={0} aria-label={t("automations.calendar.resize", { name: item.title })} aria-valuemin={5} aria-valuemax={240} aria-valuenow={minutes} aria-valuetext={t("automations.panel.minutes", { count: minutes })}
@@ -153,7 +153,7 @@ export function CalendarView({ view, snapshot, entries, filter }: { view: CrewVi
         </section>
       </aside>
       <div className="flex min-w-0 flex-1 flex-col">
-        <div className="flex shrink-0 border-b border-line">
+        <div className="flex shrink-0 overflow-hidden border-b border-line [scrollbar-gutter:stable]">
           <span className="w-14 shrink-0 self-end pb-1 pe-2 text-end text-[10px] text-muted">{zoneLabel(timeZone, now, currentLocale())}</span>
           {days.map((day) => {
             const isToday = day === today;
@@ -163,7 +163,7 @@ export function CalendarView({ view, snapshot, entries, filter }: { view: CrewVi
             </div>;
           })}
         </div>
-        {bands.length > 0 && <div className="flex shrink-0 flex-col gap-0.5 border-b border-line py-1">
+        {bands.length > 0 && <div className="flex shrink-0 flex-col gap-0.5 overflow-hidden border-b border-line py-1 [scrollbar-gutter:stable]">
           {/* A rule that fires more than hourly is one all-day row across the range, not a chip per day. */}
           {[...new Map(bands.map((band) => [band.automationId, band])).values()].map((band) => {
             const entry = byId.get(band.automationId);
