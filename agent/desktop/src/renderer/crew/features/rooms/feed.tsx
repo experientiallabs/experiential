@@ -135,7 +135,7 @@ export function RoomFeed({ view }: { view: CrewView }) {
     {marks.below && <button type="button" className="crew-feed-jump" data-at="bottom" onClick={() => marks.below?.scrollIntoView({ block: "center" })}><ArrowDown size={12} />{t("teams.feed.unreadBelow")}</button>}
     <div className="crew-feed-composer">
       <MentionMenu chat={{ kind: "channel", id: channel.id }} view={view} input={input} value={draft} setValue={setDraft} />
-      <ChatComposer inputRef={input} value={draft} onChange={setDraft} onSubmit={() => void start()} running={false} rows={2} size="compact"
+      <ChatComposer inputRef={input} value={draft} onChange={setDraft} onSubmit={() => void start()} running={false} rows={1} size="compact"
         sendDisabled={!draft.trim() || !view.state.connected} placeholder={t("teams.feed.composer")} ariaLabel={t("teams.feed.startThread")} testId="feed-composer" />
     </div>
   </div>;

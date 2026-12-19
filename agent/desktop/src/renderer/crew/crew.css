@@ -253,6 +253,8 @@ button.crew-room-face:focus-visible { outline: 2px solid var(--color-accent); ou
 .crew-feed-jump[data-at="top"] { top: 12px; }
 .crew-feed-jump[data-at="bottom"] { bottom: 112px; }
 .crew-feed-composer, .crew-thread-reply { flex: none; padding: 12px 28px 20px; }
+/* The threads view's box is the chat composer's size, so switching views never moves it (P-R9). */
+.crew-feed-composer .composer-field { min-height: 38px; padding: 10px 12px 2px; font-size: var(--text-chat); line-height: var(--text-chat--line-height); }
 .crew-feed-composer, .crew-feed-frame > .crew-thread-panel:only-child .crew-thread-reply { padding-inline: max(28px, calc((100% - var(--crew-chat-width, 760px)) / 2)); }
 .crew-feed-frame > .crew-thread-panel:only-child :is(.crew-thread-head, .crew-thread-body) { padding-inline: max(28px, calc((100% - var(--crew-chat-width, 760px)) / 2)); }
 .crew-thread-panel { display: flex; min-width: 360px; min-height: 0; flex: 1 1 0; flex-direction: column; border-inline-start: 1px solid var(--color-line); }
