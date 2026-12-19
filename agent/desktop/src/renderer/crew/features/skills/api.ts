@@ -30,9 +30,9 @@ export function useSkillsData<T>(load: () => Promise<T>, deps: readonly unknown[
 }
 
 /** The Skill Finder is a page over the chat; it opens from the sidebar or from a bot's Skills tab. */
-let finder: { open: boolean; location: string } = { open: false, location: "library" };
+let finder: { open: boolean; location: string } = { open: false, location: "all" };
 const watchers = new Set<() => void>();
-export function openFinder(location = "library"): void { finder = { open: true, location }; watchers.forEach((watch) => watch()); }
+export function openFinder(location = "all"): void { finder = { open: true, location }; watchers.forEach((watch) => watch()); }
 export function closeFinder(): void { finder = { ...finder, open: false }; watchers.forEach((watch) => watch()); }
 export function useFinderState() {
   return useSyncExternalStore((watch) => { watchers.add(watch); return () => watchers.delete(watch); }, () => finder);

@@ -5,7 +5,6 @@
  */
 
 export interface DroppedFile { path: string; text: string | null; base64?: string }
-export const SKILL_DRAG = "application/x-crew-skills";
 
 const MAX_FILES = 400;
 const MAX_DEPTH = 8;
@@ -57,4 +56,3 @@ export async function readDrop(transfer: DataTransfer): Promise<DroppedFile[]> {
 }
 
 export const hasFiles = (transfer: DataTransfer | null) => !!transfer && [...transfer.types].includes("Files");
-export const hasSkills = (transfer: DataTransfer | null) => !!transfer && [...transfer.types].includes(SKILL_DRAG);
