@@ -132,7 +132,7 @@ test("local file work, isolated rendering, cancellation, errors, and restart", a
     const shellReview = page.getByRole("region", { name: "Tool approval" });
     await expect(shellReview.getByRole("heading", { name: "Run a shell command", exact: true })).toBeVisible();
     await shellReview.getByRole("button", { name: "Allow for this chat" }).click();
-    await expect(page.getByTestId("turn").last().getByText("bash", { exact: true })).toBeVisible({ timeout: 30_000 });
+    await expect(page.getByTestId("turn").last().getByText(/^(Running|Ran) a command$/)).toBeVisible({ timeout: 30_000 });
     await page.getByRole("button", { name: "Stop", exact: true }).click();
     await expect(page.getByText("Stopped. Send a message to continue.")).toBeVisible({ timeout: 15_000 });
     await expect(page.getByRole("button", { name: "Stop", exact: true })).toHaveCount(0);
@@ -144,7 +144,7 @@ test("local file work, isolated rendering, cancellation, errors, and restart", a
     gateway.script([{ calls: [{ name: "bash", arguments: { command: "sleep 30", timeout: 40 } }] }]);
     await page.getByRole("textbox", { name: "Message" }).fill("Wait while the app is interrupted");
     await page.getByRole("button", { name: "Send", exact: true }).click();
-    await expect(page.getByTestId("turn").last().getByText("bash", { exact: true })).toBeVisible({ timeout: 30_000 });
+    await expect(page.getByTestId("turn").last().getByText(/^(Running|Ran) a command$/)).toBeVisible({ timeout: 30_000 });
     const appProcess = application!.process();
     const exited = new Promise<void>((resolve) => appProcess.once("exit", () => resolve()));
     appProcess.kill("SIGKILL"); await exited; application = undefined;
