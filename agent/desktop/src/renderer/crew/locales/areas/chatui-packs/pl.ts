@@ -561,6 +561,8 @@ export const pl: ChatuiPack = {
   "chatui.composer.queuedCountPaused.few": "{count} wiadomości w kolejce · czekają na Ciebie",
   "chatui.composer.queuedCountPaused.many": "{count} wiadomości w kolejce · czeka na Ciebie",
   "chatui.composer.sendNext": "Wyślij jako następną",
+  "chatui.composer.queueShowAll": "Pokaż wszystkie",
+  "chatui.composer.queueShowFewer": "Pokaż mniej",
   "chatui.composer.files.one": "{count} plik",
   "chatui.composer.files.other": "{count} pliku",
   "chatui.composer.files.few": "{count} pliki",

@@ -55,20 +55,11 @@
 .crew-bp-toggle:hover { color: var(--color-ink); }
 
 
-/* Waiting messages above the message box: one surface, hairline rows. */
-.crew-queue-strip { margin-bottom: 8px; border-radius: 10px; background: var(--color-surface-subtle); }
-.crew-queue-row { display: flex; align-items: center; gap: 12px; padding: 8px 12px; }
-.crew-queue-row + .crew-queue-row { border-top: 1px solid var(--color-line); }
-.crew-queue-copy { display: flex; min-width: 0; flex: 1; align-items: baseline; gap: 8px; font-size: 12px; }
-.crew-queue-label { flex: none; font-size: 12px; color: var(--color-muted); }
-.crew-queue-text { min-width: 0; flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--color-ink); }
-.crew-queue-reason { flex: none; max-width: 45%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12px; color: var(--color-muted); }
-.crew-queue-row[data-failed] .crew-queue-reason { color: var(--color-danger); }
+/* Send now / Retry / Remove of a waiting message in the Activity tab. */
 .crew-queue-actions { display: flex; flex: none; gap: 2px; }
 .crew-queue-actions button { padding: 2px 6px; border-radius: 6px; font-size: 12px; color: var(--color-ink-soft); }
 .crew-queue-actions button:hover { background: var(--color-hover); color: var(--color-ink); }
 .crew-queue-actions button:focus-visible { outline: 2px solid var(--color-accent); outline-offset: -1px; }
-@media (max-width: 900px) { .crew-queue-copy { flex-wrap: wrap; } .crew-queue-reason { max-width: none; } }
 
 /* Bulk selection of threads: one 32px bar of text buttons. */
 .crew-bp-bulk { display: flex; flex-direction: column; gap: 4px; }

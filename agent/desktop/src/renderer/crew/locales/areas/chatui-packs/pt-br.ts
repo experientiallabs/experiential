@@ -535,6 +535,8 @@ export const ptbr: ChatuiPack = {
   "chatui.composer.queuedCountPaused.one": "{count} mensagem na fila · esperando por você",
   "chatui.composer.queuedCountPaused.other": "{count} mensagens na fila · esperando por você",
   "chatui.composer.sendNext": "Enviar a próxima",
+  "chatui.composer.queueShowAll": "Mostrar todas",
+  "chatui.composer.queueShowFewer": "Mostrar menos",
   "chatui.composer.files.one": "{count} arquivo",
   "chatui.composer.files.other": "{count} arquivos",
   "chatui.composer.steerHint": "Enviar para o turno em andamento",

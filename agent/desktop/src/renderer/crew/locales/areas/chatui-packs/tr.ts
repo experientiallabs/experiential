@@ -535,6 +535,8 @@ export const tr: ChatuiPack = {
   "chatui.composer.queuedCountPaused.one": "Sırada {count} mesaj · seni bekliyor",
   "chatui.composer.queuedCountPaused.other": "Sırada {count} mesaj · seni bekliyor",
   "chatui.composer.sendNext": "Sıradakini gönder",
+  "chatui.composer.queueShowAll": "Tümünü göster",
+  "chatui.composer.queueShowFewer": "Daha az göster",
   "chatui.composer.files.one": "{count} dosya",
   "chatui.composer.files.other": "{count} dosya",
   "chatui.composer.steerHint": "Süren tura gönder",

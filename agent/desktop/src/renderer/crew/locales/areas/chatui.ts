@@ -540,6 +540,8 @@ export const chatuiEn = {
   "chatui.composer.queuedCountPaused.one": "{count} queued message · waiting for you",
   "chatui.composer.queuedCountPaused.other": "{count} queued messages · waiting for you",
   "chatui.composer.sendNext": "Send next",
+  "chatui.composer.queueShowAll": "Show all",
+  "chatui.composer.queueShowFewer": "Show fewer",
   "chatui.composer.files.one": "{count} file",
   "chatui.composer.files.other": "{count} files",
   "chatui.composer.steerHint": "Send into the running turn",

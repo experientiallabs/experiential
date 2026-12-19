@@ -1,5 +1,5 @@
-import { useEffect, useRef, type ReactNode } from "react";
-import { ArrowUpRight, ClipboardList, File, FileText, Image, Pencil, Trash2, X } from "lucide-react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
+import { ArrowUpRight, ChevronDown, ClipboardList, File, FileText, Image, Pencil, Trash2, X } from "lucide-react";
 import type { AttachmentRef, QueuedMessage } from "../../../crew-chat-types.js";
 import { useT } from "../locales/use-locale.js";
 import { sizeLabel } from "./keys.js";
@@ -26,10 +26,14 @@ export function AttachmentTray({ attachments, remove, unpaste }: { attachments: 
 /** What the queue list needs of a waiting message: Crew's queued messages and the classic app's follow-ups both fit. */
 export type QueueRow = Pick<QueuedMessage, "id" | "text" | "attachments" | "reason" | "problem">;
 
+/** More waiting messages than this fold to the next one, with Show all. */
+const QUEUE_FOLD = 2;
+
 /**
  * The conversation's waiting messages (the run scheduler's queue, or the classic app's follow-ups),
  * each one editable, removable or sent into the turn now, with why it waits when the heading does not
- * say it (a paused or capped bot, a full thread limit, a failed start with Retry).
+ * say it (a paused or capped bot, a full thread limit, a failed start with Retry). In the Crew message
+ * box it is the frame's top strip; more than two fold to the next one until Show all.
  */
 export function QueueList<Row extends QueueRow>({ queue, running, edit, remove, steer, resume, reason, retry }: {
   queue: { items: Row[]; paused: boolean }; running: boolean;
@@ -37,15 +41,20 @@ export function QueueList<Row extends QueueRow>({ queue, running, edit, remove, 
   reason(item: NoInfer<Row>): string | null; retry(id: string): void;
 }) {
   const t = useT();
+  const [open, setOpen] = useState(false);
   if (!queue.items.length) return null;
   const count = queue.items.length;
+  const folds = count > QUEUE_FOLD;
+  const shown = folds && !open ? queue.items.slice(0, 1) : queue.items;
   return <section className="crew-queue" aria-label={t("chatui.composer.queued")}>
-    <div className="flex items-center gap-2 px-3 pt-2 text-[12px] text-muted">
-      <span>{queue.paused ? t("chatui.composer.queuedCountPaused", { count }) : t("chatui.composer.queuedCount", { count })}</span>
-      {queue.paused && !running && <Button variant="ghost" size="sm" className="ms-auto" onClick={resume}>{t("chatui.composer.sendNext")}</Button>}
+    <div className="crew-queue-head">
+      <span className="min-w-0 flex-1 truncate">{queue.paused ? t("chatui.composer.queuedCountPaused", { count }) : t("chatui.composer.queuedCount", { count })}</span>
+      {queue.paused && !running && <Button variant="ghost" size="sm" onClick={resume}>{t("chatui.composer.sendNext")}</Button>}
+      {folds && <Button variant="ghost" size="sm" aria-expanded={open} onClick={() => setOpen(!open)}>
+        {open ? t("chatui.composer.queueShowFewer") : t("chatui.composer.queueShowAll")}<ChevronDown size={13} aria-hidden="true" data-open={open || undefined} /></Button>}
     </div>
     <ol>
-      {queue.items.map((item, index) => {
+      {shown.map((item, index) => {
         const why = reason(item);
         return <li key={item.id} data-reason={item.reason}>
           <span className="crew-queue-index" aria-hidden="true">{index + 1}</span>
