@@ -18,8 +18,11 @@ function Segment<T extends string>({ label, value, options, onChange }: { label:
 /** A settings row with the one switch, named by its title. */
 function SwitchSetting({ title, description, checked, onChange }: { title: string; description?: string; checked: boolean; onChange: (value: boolean) => void }) {
   const id = useId();
+  // Shown at once; the saved value replaces it when the host answers (a refused change reads back).
+  const [shown, setShown] = useState(checked);
+  useEffect(() => setShown(checked), [checked]);
   return <SettingsRow title={title} description={description} controlId={id}>
-    <Switch id={id} checked={checked} onChange={(event) => onChange(event.target.checked)} />
+    <Switch id={id} checked={shown} onChange={(event) => { setShown(event.target.checked); onChange(event.target.checked); }} />
   </SettingsRow>;
 }
 
