@@ -35,3 +35,17 @@ it("renders pinned faces, rows in host order with their state, threads, and skip
   expect(html).toContain('aria-label="Pricing"');
   expect(html).not.toContain("Ash");
 });
+
+it("shows only sections with something in them, no helper sentences, and one Workspace row", () => {
+  const view = { roster: { bots: [bot("n", "Nova")], channels: [] }, state: { conversations: [] } as unknown as DesktopState,
+    selected: null, conversationId: null, turns: [], reviews: [],
+    activity: () => idle, select: vi.fn(), refresh: vi.fn(), report: vi.fn(), insert: vi.fn(), openSettings: vi.fn(), confirm: vi.fn(async () => true) } satisfies CrewView;
+  const shell = { status: () => idle, renaming: null } as Partial<CrewShell> as CrewShell;
+  const html = renderToStaticMarkup(<CrewViewContext.Provider value={view}><CrewShellContext.Provider value={shell}><CrewPlaceContext.Provider value={places}><CrewSidebar /></CrewPlaceContext.Provider></CrewShellContext.Provider></CrewViewContext.Provider>);
+  expect(html).toContain('aria-label="Bots"');
+  // No channel yet: no Channels section and no sentence about it; the "+" menu makes the first one.
+  expect(html).not.toContain('aria-label="Channels"');
+  expect(html).not.toContain("crew-sb-empty");
+  expect(html).toContain(">Workspace</button>");
+  expect(html.match(/aria-label="New"/g)?.length).toBe(1);
+});
