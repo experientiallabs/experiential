@@ -12,6 +12,7 @@ from exp.runtime.gateway.sqlite.cache_write_migration import (
     CACHE_WRITE_MIGRATION,
     migrate_cache_write,
 )
+from exp.runtime.gateway.sqlite.frozen_rate_migration import FROZEN_RATE_COLUMNS
 from exp.runtime.gateway.sqlite.migrations import (
     SCHEMA_VERSION,
     GatewaySchemaError,
@@ -109,6 +110,8 @@ def test_both_published_v22_layouts_preserve_attempt_evidence(
             "billed_input_quantity_milli",
             "image_input_rate",
             "long_context_image_input_rate",
+            # v36: the frozen image-output and 12-hour cache-write rates.
+            *FROZEN_RATE_COLUMNS,
         }
         assert after.keys() - before.keys() == added | {"accounting_recovery"}
         assert all(after[column] is None for column in added)
