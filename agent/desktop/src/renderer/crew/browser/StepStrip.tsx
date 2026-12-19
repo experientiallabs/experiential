@@ -1,7 +1,7 @@
-import { Check, Globe, LoaderCircle, X } from "lucide-react";
 import type { Turn } from "../../../shared.js";
 import { turnView, type ToolView } from "../../events.js";
 import { t, useT } from "../locales/use-locale.js";
+import { StepStatus } from "../screen/FrameStrip.js";
 import { browserOverlay, stepIdsIn, useStepUrl } from "./state.js";
 
 /** Every browser tool the strip folds into one card per turn. */
@@ -37,17 +37,13 @@ function Step({ conversationId, tool, running }: { conversationId: string; tool:
   const frameId = stepIdsIn(tool.output).at(-1) ?? null;
   const url = useStepUrl(conversationId, frameId);
   const label = browserStepLabel(tool);
+  const paused = !tool.error && tool.done && tool.output?.startsWith("The user took the browser");
   return <li className="screen-step" data-error={tool.error || undefined}>
-    {frameId ? <button type="button" className="screen-step-thumb" aria-label={t("browser.step.openPicture", { label })} onClick={() => browserOverlay.open({ kind: "steps", conversationId, frameId })}>
-      {url ? <img src={url} alt="" /> : null}
-    </button> : <span className="screen-step-thumb" aria-hidden><Globe size={14} /></span>}
-    <span className="min-w-0 flex-1">
-      <span className="block truncate text-[12px]" title={label}>{label}</span>
-      {tool.error ? <span className="block truncate text-[11px] text-danger" title={tool.output}>{tool.output || t("browser.step.failed")}</span>
-        : tool.done && tool.output?.startsWith("The user took the browser") ? <span className="block truncate text-[11px] text-muted">{t("browser.step.paused")}</span> : null}
-    </span>
-    {tool.error ? <X size={13} className="text-danger" aria-label={t("browser.step.failed")} /> : tool.done ? <Check size={13} className="text-muted" aria-label={t("browser.step.done")} />
-      : <LoaderCircle size={13} className={running ? "animate-spin text-muted" : "text-muted"} aria-label={running ? t("browser.step.working") : t("browser.step.stopped")} />}
+    <StepStatus tool={tool} running={running} />
+    <span className="min-w-0 flex-1 truncate" title={label}>{label}{paused && <span className="text-muted"> · {t("browser.step.paused")}</span>}</span>
+    {frameId && url && <button type="button" className="screen-step-thumb" aria-label={t("browser.step.openPicture", { label })} onClick={() => browserOverlay.open({ kind: "steps", conversationId, frameId })}>
+      <img src={url} alt="" />
+    </button>}
   </li>;
 }
 

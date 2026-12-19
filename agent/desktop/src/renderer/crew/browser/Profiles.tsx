@@ -1,42 +1,17 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useState } from "react";
 import { ChevronDown, Pencil, Trash2 } from "lucide-react";
 import { MAX_PROFILE_NAME, type BrowserOverview, type ImportSource, type PanelTarget, type ProfileChoice, type SignedInSites } from "../../../main/crew/browser/api.js";
 import type { CrewBot } from "../../../shared.js";
 import { useT } from "../locales/use-locale.js";
-import { useAnchored } from "./Menu.js";
+import { Button, ConfirmDialog, Dialog, IconButton, Menu, Select, useMenu, type MenuEntry } from "../../ui/index.js";
 import { browserApi } from "./state.js";
 
 /** A sample site in the import field; a domain reads the same in every language. */
 const EXAMPLE_SITE = "example.com";
 
-/** A modal `<dialog>` that opens when it mounts. */
-function useModal() {
-  const ref = useRef<HTMLDialogElement>(null);
-  useEffect(() => { if (ref.current && !ref.current.open) ref.current.showModal(); }, []);
-  return ref;
-}
-
-export function ConfirmDialog({ title, line, confirm, danger, close, run }: { title: string; line: string; confirm: string; danger?: boolean; close: () => void; run: () => Promise<void> }) {
-  const t = useT();
-  const ref = useModal();
-  const [busy, setBusy] = useState(false);
-  const [problem, setProblem] = useState("");
-  return <dialog ref={ref} className="bb-dialog" aria-label={title} onClose={close}>
-    <h2>{title}</h2>
-    <p className="bb-dialog-line">{line}</p>
-    {problem && <p role="alert" className="bb-problem">{problem}</p>}
-    <div className="bb-dialog-actions">
-      <button type="button" className="button" autoFocus onClick={() => ref.current?.close()}>{t("common.cancel")}</button>
-      <button type="button" className="button primary" data-danger={danger || undefined} disabled={busy}
-        onClick={() => { setBusy(true); void run().then(() => ref.current?.close(), (error: Error) => { setProblem(error.message); setBusy(false); }); }}>{confirm}</button>
-    </div>
-  </dialog>;
-}
-
 /** Copies one site's sign-in from a browser on this computer into the bot's browser. */
 export function ImportDialog({ botId, botName, close }: { botId: string; botName: string; close: () => void }) {
   const t = useT();
-  const ref = useModal();
   const [sources, setSources] = useState<ImportSource[] | null>(null);
   const [source, setSource] = useState("");
   const [site, setSite] = useState("");
@@ -62,44 +37,29 @@ export function ImportDialog({ botId, botName, close }: { botId: string; botName
     } catch (error) { setResult({ ok: false, text: (error as Error).message }); }
     setBusy(false);
   }
-  return <dialog ref={ref} className="bb-dialog" aria-label={t("browser.import.title")} onClose={close}>
-    <form onSubmit={(event) => { event.preventDefault(); void submit(); }}>
-      <h2>{t("browser.import.title")}</h2>
-      {sources === null ? <p className="bb-dialog-line">{t("browser.import.looking")}</p>
-        : !sources.length ? <p className="bb-dialog-line">{t("browser.import.none")} <button type="button" className="screen-link" onClick={() => void pickFolder()}>{t("browser.import.chooseFolder")}</button></p>
-        : <div className="bb-form">
-          <label><span>{t("browser.import.from")}</span><select className="bb-input" value={source} onChange={(event) => setSource(event.target.value)}>
-            {sources.map((entry) => <option key={entry.id} value={entry.id}>{entry.browser} · {entry.profile}</option>)}
-          </select></label>
-          <button type="button" className="screen-link bb-form-link" onClick={() => void pickFolder()}>{t("browser.import.chooseFolder")}</button>
-          <label><span>{t("browser.import.site")}</span><input className="bb-input" placeholder={EXAMPLE_SITE} value={site} autoFocus onChange={(event) => { setSite(event.target.value); setResult(null); }} /></label>
-          <p className="bb-note">{site.trim() && chosen ? t("browser.import.copies", { site: site.trim(), browser: chosen.browser, name: botName }) : t("browser.import.only")}</p>
-        </div>}
-      {result && <p role={result.ok ? "status" : "alert"} className={result.ok ? "bb-note" : "bb-problem"}>{result.text}</p>}
-      <div className="bb-dialog-actions">
-        <button type="button" className="button" onClick={() => ref.current?.close()}>{result?.ok ? t("browser.import.done") : sources?.length === 0 ? t("browser.close") : t("common.cancel")}</button>
-        {!result?.ok && sources?.length !== 0 && <button type="submit" className="button primary" disabled={busy || !source || !site.trim()}>{busy ? t("browser.import.importing") : t("browser.import.import")}</button>}
-      </div>
-    </form>
-  </dialog>;
+  const none = sources?.length === 0;
+  return <Dialog title={t("browser.import.title")} onClose={close} onSubmit={() => void submit()} dirty={!!site.trim() && !result?.ok}
+    footer={none ? <><Button onClick={close}>{t("common.cancel")}</Button><Button variant="primary" onClick={() => void pickFolder()}>{t("browser.import.chooseFolder")}</Button></>
+      : <><Button onClick={close}>{result?.ok ? t("browser.import.done") : t("common.cancel")}</Button>
+        {!result?.ok && <Button type="submit" variant="primary" disabled={busy || !source || !site.trim()}>{busy ? t("browser.import.importing") : t("browser.import.import")}</Button>}</>}>
+    {sources === null ? <p className="bb-dialog-line">{t("browser.import.looking")}</p>
+      : none ? <p className="bb-dialog-line">{t("browser.import.none")}</p>
+      : <div className="bb-form">
+        <label><span>{t("browser.import.site")}</span><input className="bb-input" placeholder={EXAMPLE_SITE} value={site} onChange={(event) => { setSite(event.target.value); setResult(null); }} /></label>
+        <div className="bb-form-row"><span>{t("browser.import.from")}</span>
+          <Select label={t("browser.import.from")} value={source || null} onChange={setSource} options={sources.map((entry) => ({ value: entry.id, label: `${entry.browser} · ${entry.profile}` }))} />
+          <button type="button" className="screen-link" onClick={() => void pickFolder()}>{t("browser.import.chooseFolder")}</button></div>
+        <p className="bb-note">{site.trim() && chosen ? t("browser.import.copies", { site: site.trim(), browser: chosen.browser, name: botName }) : t("browser.import.only")}</p>
+      </div>}
+    {result && <p role={result.ok ? "status" : "alert"} className={result.ok ? "bb-note mt-2" : "bb-problem mt-2"}>{result.text}</p>}
+  </Dialog>;
 }
 
 /** The browser a bot uses: its own, a shared profile, a temporary one, or the user's Chrome. */
 export function ProfileChooser({ bot, target, overview, locked, report, changed }: { bot: CrewBot; target: PanelTarget; overview: BrowserOverview; locked: string | null; report: (problem: string) => void; changed: () => void }) {
   const t = useT();
-  const [open, setOpen] = useState(false);
-  const box = useRef<HTMLDivElement>(null);
-  const button = useRef<HTMLButtonElement>(null);
-  const placed = useAnchored(button, open, "left");
-  useEffect(() => {
-    if (!open) return;
-    box.current?.querySelector<HTMLInputElement>("input:checked")?.focus();
-    const outside = (event: PointerEvent) => { if (!box.current?.contains(event.target as Node) && !button.current?.contains(event.target as Node)) setOpen(false); };
-    const escape = (event: KeyboardEvent) => { if (event.key === "Escape") { event.preventDefault(); event.stopPropagation(); setOpen(false); button.current?.focus(); } };
-    document.addEventListener("pointerdown", outside, true);
-    document.addEventListener("keydown", escape, true);
-    return () => { document.removeEventListener("pointerdown", outside, true); document.removeEventListener("keydown", escape, true); };
-  }, [open]);
+  const menu = useMenu();
+  const [managing, setManaging] = useState(false);
   const choices: { id: ProfileChoice; title: string; line: string }[] = [
     { id: "own", title: t("browser.profile.own", { name: bot.name }), line: t("browser.profile.ownLine") },
     ...overview.profiles.map((profile) => {
@@ -110,21 +70,21 @@ export function ProfileChooser({ bot, target, overview, locked, report, changed 
     { id: "chrome", title: t("browser.chrome.label"), line: t("browser.profile.chromeLine") },
   ];
   async function choose(profile: ProfileChoice) {
-    setOpen(false);
-    button.current?.focus();
     try { await browserApi.setBot(bot.id, { profile }); changed(); } catch (error) { report((error as Error).message); }
   }
+  const entries: MenuEntry[] = [
+    ...(locked ? [{ kind: "heading" as const, id: "locked", label: locked }] : []),
+    ...choices.map((choice): MenuEntry => ({ id: choice.id, label: choice.title, hint: choice.line, checked: target.profile === choice.id, disabled: !!locked, run: () => void choose(choice.id) })),
+    { kind: "separator", id: "s" },
+    { id: "manage", label: `${t("browser.tab.manageProfiles")}...`, run: () => setManaging(true) },
+  ];
   return <div className="bb-profile">
-    <button ref={button} type="button" className="bb-profile-button" aria-haspopup="dialog" aria-expanded={open} aria-label={t("browser.profile.button", { title: target.title })}
-      onClick={() => setOpen(!open)}><span className="truncate">{target.title}</span><ChevronDown size={13} aria-hidden /></button>
-    {open && <div ref={box} className="bb-menu bb-profile-menu" style={placed} role="dialog" aria-label={t("browser.profile.menu")}>
-      {locked ? <p className="bb-note px-2 py-1">{locked}</p> : <div role="radiogroup" aria-label={t("browser.profile.where", { name: bot.name })}>
-        {choices.map((choice) => <label key={choice.id} className="screen-place" data-checked={target.profile === choice.id || undefined}>
-          <input type="radio" name={`bb-profile-${bot.id}`} checked={target.profile === choice.id} onChange={() => void choose(choice.id)} />
-          <span className="min-w-0 flex-1"><span className="block text-[13px] font-medium">{choice.title}</span><span className="block text-[11px] leading-4 text-muted">{choice.line}</span></span>
-        </label>)}
-      </div>}
-    </div>}
+    <button type="button" className="bb-profile-button" aria-haspopup="menu" aria-expanded={menu.anchor !== null} aria-label={t("browser.profile.button", { title: target.title })}
+      onClick={(event) => menu.toggle(event.currentTarget)}><span className="truncate">{target.title}</span><ChevronDown size={14} aria-hidden /></button>
+    {menu.anchor && <Menu label={t("browser.profile.where", { name: bot.name })} anchor={menu.anchor} close={menu.close} entries={entries} />}
+    {managing && <Dialog title={t("browser.tab.manageProfiles")} onClose={() => setManaging(false)} footer={<Button onClick={() => setManaging(false)}>{t("browser.close")}</Button>}>
+      <ManageProfiles overview={overview} report={report} />
+    </Dialog>}
   </div>;
 }
 
@@ -156,8 +116,9 @@ export function SignedInSitesList({ botId, refresh }: { botId: string; refresh?:
       <ul aria-label={t("browser.sites.othersLabel")}>{others.map((entry) => <li key={entry.site}><span className="min-w-0 flex-1 truncate">{entry.site}</span>
         <button type="button" className="bb-row-action" aria-label={t("browser.sites.clearSite", { site: entry.site })} onClick={() => signOut(entry.site)}>{t("browser.sites.clear")}</button></li>)}</ul>
     </details>}
-    {sites.sites.length > 0 && <div className="screen-actions"><button type="button" className="button" onClick={() => setConfirmAll(true)}>{t("browser.sites.signOutAll")}</button></div>}
-    {confirmAll && <ConfirmDialog title={t("browser.sites.signOutAllTitle")} line={t("browser.sites.signOutAllLine")} confirm={t("browser.sites.signOutAll")} danger close={() => setConfirmAll(false)} run={async () => setSites(await browserApi.signOut(botId, null))} />}
+    {sites.sites.length > 0 && <div className="screen-actions"><Button size="sm" onClick={() => setConfirmAll(true)}>{t("browser.sites.signOutAll")}</Button></div>}
+    {confirmAll && <ConfirmDialog request={{ title: t("browser.sites.signOutAllTitle"), body: t("browser.sites.signOutAllLine"), action: t("browser.sites.signOutAll"), danger: true }}
+      answer={(yes) => { setConfirmAll(false); if (yes) signOut(null); }} />}
   </div>;
 }
 
@@ -180,8 +141,10 @@ export function ManageProfiles({ overview, report }: { overview: BrowserOverview
         </form> : <>
           <span className="min-w-0 flex-1"><span className="block truncate text-[13px]">{profile.name}</span>
             <span className="block truncate text-[11px] text-muted">{overview.usedBy[profile.id]?.length ? t("browser.profiles.usedBy", { names: overview.usedBy[profile.id]!.join(", ") }) : t("browser.profiles.notInUse")}</span></span>
-          <button type="button" className="icon-button" aria-label={t("browser.profiles.rename", { name: profile.name })} onClick={() => { setRenaming(profile.id); setDraft(profile.name); }}><Pencil size={13} /></button>
-          <button type="button" className="icon-button" aria-label={t("browser.profiles.delete", { name: profile.name })} onClick={() => setDeleting(profile.id)}><Trash2 size={13} /></button>
+          <span className="bb-row-tools">
+            <IconButton size={24} label={t("browser.profiles.rename", { name: profile.name })} icon={<Pencil size={13} />} onClick={() => { setRenaming(profile.id); setDraft(profile.name); }} />
+            <IconButton size={24} label={t("browser.profiles.delete", { name: profile.name })} icon={<Trash2 size={13} />} onClick={() => setDeleting(profile.id)} />
+          </span>
         </>}
       </li>)}
     </ul>}
@@ -189,8 +152,8 @@ export function ManageProfiles({ overview, report }: { overview: BrowserOverview
       <input className="bb-input min-w-0 flex-1" aria-label={t("browser.profiles.newName")} placeholder={t("browser.profiles.newName")} maxLength={MAX_PROFILE_NAME} value={name} onChange={(event) => setName(event.target.value)} />
       <button type="submit" className="button" disabled={!name.trim()}>{t("browser.profiles.create")}</button>
     </form>
-    {target && <ConfirmDialog title={t("browser.profiles.deleteTitle", { name: target.name })} danger confirm={t("browser.profiles.deleteConfirm")} close={() => setDeleting(null)}
-      line={overview.usedBy[target.id]?.length ? t("browser.profiles.deleteLineUsed", { names: overview.usedBy[target.id]!.join(", ") }) : t("browser.profiles.deleteLine")}
-      run={() => browserApi.deleteProfile(target.id)} />}
+    {target && <ConfirmDialog request={{ title: t("browser.profiles.deleteTitle", { name: target.name }), action: t("browser.profiles.deleteConfirm"), danger: true,
+      body: overview.usedBy[target.id]?.length ? t("browser.profiles.deleteLineUsed", { names: overview.usedBy[target.id]!.join(", ") }) : t("browser.profiles.deleteLine") }}
+      answer={(yes) => { setDeleting(null); if (yes) void run(browserApi.deleteProfile(target.id)); }} />}
   </div>;
 }

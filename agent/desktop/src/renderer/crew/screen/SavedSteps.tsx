@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { Play, Trash2 } from "lucide-react";
 import type { SavedSteps } from "../../../main/crew/computer/api.js";
+import { IconButton } from "../../ui/index.js";
 import { useT } from "../locales/use-locale.js";
 import { useCrewFeatureEvent } from "../view.js";
 import { clock, COMPUTER, computerApi } from "./state.js";
@@ -27,8 +28,8 @@ export function SavedStepsList({ botId, names, manage = false, report }: { botId
         : <span className="block truncate font-medium">{entry.name}</span>}
       <span className="block truncate text-[11px] text-muted">{names?.get(entry.botId) ? `${names.get(entry.botId)} · ` : ""}{t("browser.screen.saved.count", { count: entry.steps.length })}{entry.lastRunAt ? ` · ${t("browser.screen.saved.ran", { time: clock(entry.lastRunAt) })}` : ""}</span>
     </span>
-    <button type="button" className="button" disabled={running !== null} aria-label={t("browser.screen.saved.runName", { name: entry.name })} onClick={() => void run(entry)}><Play size={12} aria-hidden />{running === entry.id ? t("browser.screen.saved.running") : t("browser.screen.saved.run")}</button>
-    {manage && <button type="button" className="icon-button" aria-label={t("browser.profiles.delete", { name: entry.name })} onClick={() => void computerApi.removeSteps(entry.id).catch((error: Error) => report(error.message))}><Trash2 size={13} /></button>}
+    <button type="button" className="button sm" disabled={running !== null} aria-label={t("browser.screen.saved.runName", { name: entry.name })} onClick={() => void run(entry)}><Play size={12} aria-hidden />{running === entry.id ? t("browser.screen.saved.running") : t("browser.screen.saved.run")}</button>
+    {manage && <IconButton label={t("browser.profiles.delete", { name: entry.name })} icon={<Trash2 size={13} />} onClick={() => void computerApi.removeSteps(entry.id).catch((error: Error) => report(error.message))} />}
   </li>)}</ul>;
   return <section aria-label={t("browser.screen.settings.savedSteps")}>
     {!manage && <h3>{t("browser.screen.settings.savedSteps")}</h3>}
@@ -47,6 +48,6 @@ export function RepeatedSteps({ tool, botId }: { tool: { args: Record<string, un
     void computerApi.steps(botId).then((list) => setId(list.find((entry) => entry.id === name || entry.name.toLowerCase() === name)?.id ?? null), () => {});
   }, [botId, name]);
   if (!tool.done) return <p className="screen-steps-foot text-muted" role="status">{t("screen.steps.repeating")}</p>;
-  if (tool.error) return <p className="screen-steps-foot text-danger" role="alert">{tool.output.trim() || t("screen.steps.repeatFailed")}</p>;
+  if (tool.error) return <p className="screen-steps-foot text-danger" role="alert">{t("screen.steps.repeatFailed")}</p>;
   return <SavedChip id={id} kind="repeated" />;
 }

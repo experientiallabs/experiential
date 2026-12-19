@@ -41,6 +41,18 @@ export function useFrames(conversationId: string | null): FrameRecord[] {
 }
 
 const urls = new Map<string, Promise<string>>();
+/** A picture as a data URL, loaded once and kept for the next viewer. */
+export function frameUrl(conversationId: string, id: string): Promise<string> {
+  const key = `${conversationId}/${id}`;
+  let request = urls.get(key);
+  if (!request) {
+    request = computerApi.frame(conversationId, id);
+    urls.set(key, request);
+    request.catch(() => urls.delete(key));
+    if (urls.size > 200) urls.delete(urls.keys().next().value!);
+  }
+  return request;
+}
 /** A frame's picture as a data URL, loaded once per frame. */
 export function useFrameUrl(conversationId: string | null, id: string | null): string | null {
   const [url, setUrl] = useState<string | null>(null);
@@ -48,14 +60,7 @@ export function useFrameUrl(conversationId: string | null, id: string | null): s
     setUrl(null);
     if (!conversationId || !id) return;
     let live = true;
-    const key = `${conversationId}/${id}`;
-    let request = urls.get(key);
-    if (!request) {
-      request = computerApi.frame(conversationId, id);
-      urls.set(key, request);
-      request.catch(() => urls.delete(key));
-      if (urls.size > 200) urls.delete(urls.keys().next().value!);
-    }
+    const request = frameUrl(conversationId, id);
     void request.then((value) => { if (live) setUrl(value); }, () => {});
     return () => { live = false; };
   }, [conversationId, id]);

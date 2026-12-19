@@ -3,6 +3,7 @@ import { Monitor, X } from "lucide-react";
 import { useComposerMenu } from "../composer/accessory-menu.js";
 import type { ComputerExtension, ComputerPlace, Pin } from "../../../main/crew/computer/api.js";
 import type { CrewBot } from "../../../shared.js";
+import { Select } from "../../ui/index.js";
 import { extensionOf, useCrewFeatureEvent } from "../view.js";
 import { t, useT } from "../locales/use-locale.js";
 import { COMPUTER, computerApi } from "./state.js";
@@ -45,10 +46,5 @@ export function PlaceChip({ bot, report }: { bot: CrewBot; report: (problem: str
     return <span className="crew-mode-chip" title={t("browser.screen.pin.where")}><Monitor size={13} aria-hidden="true" />{label}
       <button type="button" aria-label={t("browser.screen.pin.clear")} title={t("browser.screen.pin.clear")} onClick={() => choose("follow")}><X size={12} /></button></span>;
   }
-  return <label className="screen-chip" title={t("browser.screen.pin.where")}>
-    <span className="sr-only">{t("browser.screen.pin.where")}</span>
-    <select aria-label={t("browser.screen.pin.where")} value={value} onChange={(event) => choose(event.target.value)}>
-      {options.map((option) => <option key={option.value} value={option.value}>{option.label}</option>)}
-    </select>
-  </label>;
+  return <Select variant="chip" className="screen-chip" label={t("browser.screen.pin.where")} value={value} onChange={choose} options={options} />;
 }

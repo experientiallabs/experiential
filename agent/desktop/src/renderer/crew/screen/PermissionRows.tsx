@@ -1,5 +1,6 @@
 import { useState } from "react";
 import type { ComputerOverview } from "../../../main/crew/computer/api.js";
+import { Button } from "../../ui/index.js";
 import { useT } from "../locales/use-locale.js";
 import { computerApi } from "./state.js";
 
@@ -14,7 +15,7 @@ export function PermissionRows({ overview, changed }: { overview: ComputerOvervi
   if (!permissions.supported) return <p className="screen-note" role="note">{permissions.problem ?? t("browser.screen.permission.unsupported")}</p>;
   async function request(kind: "screen" | "accessibility") {
     setProblem("");
-    try { changed(await computerApi.requestAccess(kind)); setAsked(true); } catch (error) { setProblem((error as Error).message); }
+    try { changed(await computerApi.requestAccess(kind)); setAsked(true); } catch (error) { console.warn("[computer] permission request failed", error); setProblem((error as Error).message); }
   }
   if (overview.platform === "linux" && permissions.screen === "granted" && permissions.accessibility) return <p className="screen-note" role="note">{t("browser.screen.permission.linuxReady")}</p>;
   const rows = [
@@ -23,11 +24,11 @@ export function PermissionRows({ overview, changed }: { overview: ComputerOvervi
   ];
   return <div className="screen-permissions" role="group" aria-label={t("browser.screen.settings.permissions")}>
     {rows.map((row) => <div className="screen-permission" key={row.kind} data-ok={row.ok || undefined}>
-      <span className="min-w-0 flex-1"><span className="block text-[12px] font-medium">{row.title}</span><span className="block text-[11px] text-muted">{row.state}</span></span>
-      {!row.ok && <button type="button" className="button" onClick={() => void request(row.kind)}>{t("browser.screen.permission.open")}</button>}
+      <span className="min-w-0 flex-1"><span className="screen-permission-title">{row.title}</span><span className="screen-permission-state">{row.state}</span></span>
+      {!row.ok && <Button size="sm" onClick={() => void request(row.kind)}>{t("browser.screen.permission.open")}</Button>}
     </div>)}
     {permissions.problem && <p className="screen-note" role="note">{permissions.problem}</p>}
     {asked && permissions.screen !== "granted" && <button type="button" className="screen-link" onClick={() => void computerApi.relaunch()}>{t("browser.screen.permission.relaunch")}</button>}
-    {problem && <p role="alert" className="text-xs text-danger">{problem}</p>}
+    {problem && <p role="alert" className="text-xs text-danger">{t("computer.permission.failed")}</p>}
   </div>;
 }

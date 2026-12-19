@@ -32,7 +32,8 @@ async function launch(root: string, gateway: FakeGateway, screen: "stub" | "stub
 /** Opens Nova's Screen tab and lets Nova use this Mac. */
 async function letNovaUseTheMac(page: Page): Promise<void> {
   await openProfileTab(page, "Screen");
-  await page.getByRole("radio", { name: /^This Mac/ }).check();
+  await page.getByRole("button", { name: /^Where Nova works:/ }).click();
+  await page.getByRole("menuitemcheckbox", { name: /^This Mac/ }).click();
   await page.getByRole("button", { name: "Turn on" }).click();
   await expect(page.getByRole("button", { name: "Turn on" })).toHaveCount(0);
 }
@@ -94,7 +95,7 @@ test("Computer use: a screenshot shows in the Screen tab and the transcript; eac
 
     // The picture queue: open the first picture, step to the next with the arrow key.
     await steps.getByRole("button", { name: /Open picture: Looked at the screen/ }).click();
-    const viewer = page.getByRole("dialog", { name: "Screen pictures" });
+    const viewer = page.locator("dialog.ui-media");
     await expect(viewer).toContainText("1 of 3");
     await page.keyboard.press("ArrowRight");
     await expect(viewer).toContainText("2 of 3");
@@ -157,7 +158,8 @@ test("Computer use: Take control pauses the bot until Hand back", async ({}, tes
     const review = page.getByRole("region", { name: "Tool approval" });
     await expect(review.getByRole("heading", { name: "See your screen", exact: true })).toBeVisible({ timeout: 30_000 });
     await review.getByRole("button", { name: "Allow for this chat" }).click();
-    await expect(page.getByRole("status", { name: "Computer use" })).toContainText("Waiting for you to hand back");
+    // Holding the screen is said once, in the dock above the message box; the header adds nothing.
+    await expect(page.getByRole("button", { name: /^Computer use:/ })).toHaveCount(0);
     // Paused: no new model request while the user has the screen.
     await page.waitForTimeout(2500);
     expect(gateway.completions().length).toBe(before + 1);
@@ -204,10 +206,11 @@ test("Computer use: the stop switch cancels a running computer action and the ru
 
     gateway.script([{ calls: [{ name: "computer_wait", arguments: { seconds: 30 } }] }, { text: "This should not arrive." }]);
     await send(page, "Wait for the page to load");
-    const working = page.getByRole("status", { name: "Computer use" });
-    await expect(working).toContainText("Nova is using this Mac", { timeout: 30_000 });
+    const working = page.getByRole("button", { name: "Computer use: Nova is using this Mac" });
+    await expect(working).toBeVisible({ timeout: 30_000 });
     const started = Date.now();
-    await working.getByRole("button", { name: "Stop computer use" }).click();
+    await working.click();
+    await page.getByRole("menuitem", { name: "Stop computer use" }).click();
     await expect(page.getByText("You stopped this.")).toBeVisible({ timeout: 15_000 });
     expect(Date.now() - started).toBeLessThan(15_000);
     await expect(page.getByText("This should not arrive.")).toHaveCount(0);

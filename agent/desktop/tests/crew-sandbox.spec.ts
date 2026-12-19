@@ -110,7 +110,8 @@ test("Private desktop: setup checklist, create, a viewer window with the desktop
     const page = launched.page;
     const errors: string[] = []; page.on("pageerror", (error) => errors.push(error.message));
     await openProfileTab(page, "Screen");
-    await page.getByRole("radio", { name: /Private sandbox/ }).check();
+    await page.getByRole("button", { name: /^Where Nova works:/ }).click();
+    await page.getByRole("menuitemcheckbox", { name: /Private sandbox/ }).click();
 
     // The setup checklist: the runtime is found; the image, the desktop and its start are next.
     const steps = page.getByRole("region", { name: "Set up the private desktop" });
@@ -121,7 +122,7 @@ test("Private desktop: setup checklist, create, a viewer window with the desktop
 
     // Create builds the image (with progress), then creates and starts the desktop.
     await steps.getByRole("button", { name: "Prepare desktop" }).click();
-    await expect(steps.getByRole("status")).toContainText(/Step \d of 4/);
+    await expect(steps.getByRole("status")).toContainText(/step \d of 4/);
     await expect(steps.getByRole("listitem", { name: "Desktop image is ready, done" })).toBeVisible({ timeout: 15_000 });
     await steps.getByRole("button", { name: "Create" }).click();
     const panel = page.getByRole("region", { name: "Private desktop" });
@@ -151,14 +152,17 @@ test("Private desktop: setup checklist, create, a viewer window with the desktop
     // A shared folder is read only by default and needs a replace to apply.
     await panel.getByRole("button", { name: "Share a folder" }).click();
     const folders = panel.getByRole("region", { name: "Shared folders" });
-    await expect(folders.getByRole("combobox", { name: `Access to ${join(root, "notes")}` })).toHaveValue("ro");
+    await expect(folders.getByRole("button", { name: `Access to ${join(root, "notes")}: Read only` })).toBeVisible();
     await expect(folders.getByText("Replace to apply")).toBeVisible();
-    await panel.getByRole("button", { name: "Replace Nova's private desktop" }).click();
-    await panel.getByRole("group", { name: "Confirm replace" }).getByRole("button", { name: "Replace" }).click();
+    const more = panel.getByRole("button", { name: "More for Nova's desktop" });
+    await more.click();
+    await page.getByRole("menuitem", { name: "Replace..." }).click();
+    await page.getByRole("alertdialog", { name: "Replace Nova's private desktop" }).getByRole("button", { name: "Replace", exact: true }).click();
     await expect(folders.getByText("Replace to apply")).toHaveCount(0, { timeout: 15_000 });
     await expect(panel.getByText("Running", { exact: true })).toBeVisible({ timeout: 15_000 });
 
-    await panel.getByRole("button", { name: "Stop", exact: true }).click();
+    await more.click();
+    await page.getByRole("menuitem", { name: "Stop", exact: true }).click();
     await expect(panel.getByText("Stopped", { exact: true })).toBeVisible({ timeout: 15_000 });
     await expect(panel.getByRole("button", { name: "Start the private desktop" })).toBeVisible();
     expect(errors).toEqual([]);

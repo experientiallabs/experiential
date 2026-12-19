@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { Check, LoaderCircle, MonitorUp, X } from "lucide-react";
+import { Check, LoaderCircle, X } from "lucide-react";
 import type { Turn } from "../../../shared.js";
 import { turnView, type ToolView } from "../../events.js";
 import { t, useT } from "../locales/use-locale.js";
@@ -24,7 +24,7 @@ function SaveSteps({ botId, tools, request }: { botId: string; tools: ToolView[]
   return <form className="screen-steps-foot" onSubmit={(event) => { event.preventDefault(); void save(); }}>
     <input aria-label={t("browser.screen.frames.nameLabel")} placeholder={t("browser.screen.frames.namePlaceholder")} value={name} autoFocus onChange={(event) => setName(event.target.value)}
       onKeyDown={(event) => { if (event.key === "Escape") { event.stopPropagation(); setNaming(false); } }} />
-    <button type="submit" className="button" disabled={!name.trim()}>{t("common.save")}</button>
+    <button type="submit" className="button sm" disabled={!name.trim()}>{t("common.save")}</button>
     {state.problem && <span role="alert" className="text-danger">{state.problem}</span>}
   </form>;
 }
@@ -74,21 +74,26 @@ export function stepLabel(tool: ToolView): string {
   return typeof subject === "string" && subject ? t(`${key}.with`, { subject }) : t(key);
 }
 
+/** The status of one step at the start of its row: done, failed, working, or stopped. */
+export function StepStatus({ tool, running }: { tool: Pick<ToolView, "done" | "error">; running: boolean }) {
+  const t = useT();
+  return <span className="screen-step-status">
+    {tool.error ? <X size={14} className="text-danger" aria-label={t("browser.step.failed")} /> : tool.done ? <Check size={14} className="text-muted" aria-label={t("browser.step.done")} />
+      : <LoaderCircle size={14} className={running ? "animate-spin text-muted" : "text-muted"} aria-label={running ? t("browser.step.working") : t("browser.step.stopped")} />}
+  </span>;
+}
+
 function Step({ conversationId, tool, running, ids }: { conversationId: string; tool: ToolView; running: boolean; ids: string[] }) {
   const t = useT();
   const frameId = frameIdsIn(tool.output).at(-1) ?? null;
   const url = useFrameUrl(conversationId, frameId);
   const label = stepLabel(tool);
   return <li className="screen-step" data-error={tool.error || undefined}>
-    {frameId ? <button type="button" className="screen-step-thumb" aria-label={t("browser.step.openPicture", { label })} onClick={() => screenOverlay.open({ kind: "frames", conversationId, frameId, ids })}>
-      {url ? <img src={url} alt="" /> : null}
-    </button> : <span className="screen-step-thumb" aria-hidden><MonitorUp size={14} /></span>}
-    <span className="min-w-0 flex-1">
-      <span className="block truncate text-[12px]" title={label}>{label}</span>
-      {tool.error && <span className="block truncate text-[11px] text-danger" title={tool.output}>{tool.output || t("browser.step.failed")}</span>}
-    </span>
-    {tool.error ? <X size={13} className="text-danger" aria-label={t("browser.step.failed")} /> : tool.done ? <Check size={13} className="text-muted" aria-label={t("browser.step.done")} />
-      : <LoaderCircle size={13} className={running ? "animate-spin text-muted" : "text-muted"} aria-label={running ? t("browser.step.working") : t("browser.step.stopped")} />}
+    <StepStatus tool={tool} running={running} />
+    <span className="min-w-0 flex-1 truncate" title={label}>{label}</span>
+    {frameId && url && <button type="button" className="screen-step-thumb" aria-label={t("browser.step.openPicture", { label })} onClick={() => screenOverlay.open({ kind: "frames", conversationId, frameId, ids })}>
+      <img src={url} alt="" />
+    </button>}
   </li>;
 }
 

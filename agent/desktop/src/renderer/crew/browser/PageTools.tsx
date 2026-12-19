@@ -1,75 +1,26 @@
-import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent } from "react";
-import { Puzzle } from "lucide-react";
-import type { ExtensionInfo, ImageAction, ImageAtPoint } from "../../../main/crew/browser/api.js";
-import { MenuItem, Popover } from "./Menu.js";
-import { t, useT } from "../locales/use-locale.js";
+import { useEffect, useRef, useState } from "react";
+import type { ImageAction, ImageAtPoint } from "../../../main/crew/browser/api.js";
+import { Menu } from "../../ui/index.js";
+import { useT } from "../locales/use-locale.js";
 import { browserApi } from "./state.js";
-
-const pageLabel = (kind: ExtensionInfo["pages"][number]["kind"]): string => kind === "popup" ? t("browser.tools.popup") : kind === "options" ? t("browser.tools.options") : t("browser.tools.open");
-
-/** The extensions list, loaded when the menu opens. */
-function ExtensionList({ botId, close, report }: { botId: string; close: () => void; report: (problem: string) => void }) {
-  useT();
-  const [list, setList] = useState<ExtensionInfo[] | null>(null);
-  const [problem, setProblem] = useState("");
-  useEffect(() => { void browserApi.extensions(botId).then(setList, (error: Error) => setProblem(error.message)); }, [botId]);
-  if (problem) return <p className="bb-note px-2 py-1" role="alert">{problem}</p>;
-  if (!list) return <p className="bb-note px-2 py-1">{t("browser.tools.looking")}</p>;
-  if (!list.length) return <p className="bb-note px-2 py-1">{t("browser.tools.none")}</p>;
-  const open = (id: string, path: string) => { close(); void browserApi.openExtension(botId, id, path).catch((error: Error) => report(error.message)); };
-  return <>{list.map((extension, index) => <div key={extension.id} role="group" aria-label={extension.name}>
-    {index > 0 && <hr />}
-    <div className="bb-menu-label bb-menu-label-row"><span className="min-w-0 flex-1 truncate">{extension.name}</span>{extension.version && <span>{extension.version}</span>}</div>
-    {extension.pages.length ? extension.pages.map((page) => <MenuItem key={`${page.kind}-${page.path}`} onSelect={() => open(extension.id, page.path)}>{page.kind === "page" ? t("browser.tools.openPath", { path: page.path }) : pageLabel(page.kind)}</MenuItem>)
-      : <MenuItem disabled onSelect={() => {}}>{t("browser.tools.noPage")}</MenuItem>}
-  </div>)}</>;
-}
-
-/** The extensions of the bot's browser profile, with the pages a person can open in a new tab. */
-export function ExtensionsMenu({ botId, disabled, report }: { botId: string; disabled: boolean; report: (problem: string) => void }) {
-  useT();
-  return <Popover label={t("browser.tools.extensions")} icon={<Puzzle size={14} />} disabled={disabled}>{(close) => <ExtensionList botId={botId} close={close} report={report} />}</Popover>;
-}
 
 export type ImageMenuAt = ImageAtPoint & { x: number; y: number };
 
 /** The menu of an image of the page, at the pointer: copy, save into the bot's folder, open in a new tab. */
 export function ImageMenu({ at, close, run }: { at: ImageMenuAt; close: () => void; run: (action: ImageAction) => void }) {
-  useT();
-  const menu = useRef<HTMLDivElement>(null);
-  const [place, setPlace] = useState({ left: at.x, top: at.y });
-  useLayoutEffect(() => {
-    const box = menu.current?.getBoundingClientRect();
-    if (box) setPlace({ left: Math.max(8, Math.min(at.x, window.innerWidth - box.width - 8)), top: Math.max(8, Math.min(at.y, window.innerHeight - box.height - 8)) });
-    menu.current?.querySelector<HTMLElement>("[role=menuitem]")?.focus();
-  }, [at.x, at.y]);
-  useEffect(() => {
-    const outside = (event: PointerEvent) => { if (!menu.current?.contains(event.target as Node)) close(); };
-    const escape = (event: globalThis.KeyboardEvent) => { if (event.key === "Escape") { event.preventDefault(); event.stopPropagation(); close(); } };
-    document.addEventListener("pointerdown", outside, true);
-    document.addEventListener("keydown", escape, true);
-    window.addEventListener("blur", close);
-    return () => { document.removeEventListener("pointerdown", outside, true); document.removeEventListener("keydown", escape, true); window.removeEventListener("blur", close); };
-  }, [close]);
-  const keys = (event: KeyboardEvent) => {
-    if (event.key !== "ArrowDown" && event.key !== "ArrowUp") return;
-    event.preventDefault();
-    const items = [...menu.current!.querySelectorAll<HTMLElement>("[role=menuitem]")];
-    const index = items.indexOf(document.activeElement as HTMLElement);
-    items[(index + (event.key === "ArrowDown" ? 1 : -1) + items.length) % items.length]?.focus();
-  };
-  return <div ref={menu} className="bb-menu bb-image-menu" role="menu" aria-label={t("browser.image.label")} style={{ position: "fixed", ...place }} onKeyDown={keys}>
-    <MenuItem onSelect={() => run("copy")}>{t("browser.image.copy")}</MenuItem>
-    <MenuItem onSelect={() => run("save")}>{t("browser.image.save")}</MenuItem>
-    <MenuItem onSelect={() => run("open")}>{t("browser.image.open")}</MenuItem>
-  </div>;
+  const t = useT();
+  return <Menu label={t("browser.image.label")} anchor={{ x: at.x, y: at.y }} close={close} entries={[
+    { id: "copy", label: t("browser.image.copy"), run: () => run("copy") },
+    { id: "save", label: t("browser.image.save"), run: () => run("save") },
+    { id: "open", label: t("browser.image.open"), run: () => run("open") },
+  ]} />;
 }
 
 /**
  * Whether something is drawn over the page area that the native page (drawn above the app) must not
  * cover: a menu, or a dialog other than the one the area itself is in.
  */
-const covered = (element: HTMLElement) => document.visibilityState === "hidden" || !!document.querySelector(".bb-menu, [role=menu]")
+const covered = (element: HTMLElement) => document.visibilityState === "hidden" || !!document.querySelector("[role=menu]")
   || [...document.querySelectorAll("dialog[open]")].some((dialog) => !dialog.contains(element));
 
 /** The part of an element that its scrolling ancestors and the window show, in window CSS pixels. */

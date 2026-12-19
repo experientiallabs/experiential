@@ -37,8 +37,10 @@ xsetroot -solid '#3d4a44'
 x11vnc -display ${DESKTOP_DISPLAY} -localhost -rfbport ${DESKTOP_VNC_PORT} -rfbauth /run/exp-desktop/passwd -forever -shared -noxdamage -quiet &
 wait
 `;
+// A desktop stopped without closing the browser must not greet the next session with "Restore pages?".
 const BROWSER = `#!/bin/sh
-exec chromium --no-sandbox --test-type --disable-dev-shm-usage --no-first-run --no-default-browser-check --password-store=basic --user-data-dir="$HOME/.config/chromium" "$@"
+sed -i 's/"exit_type":"Crashed"/"exit_type":"Normal"/; s/"exited_cleanly":false/"exited_cleanly":true/' "$HOME/.config/chromium/Default/Preferences" 2>/dev/null
+exec chromium --no-sandbox --test-type --disable-dev-shm-usage --no-first-run --no-default-browser-check --disable-session-crashed-bubble --hide-crash-restore-bubble --password-store=basic --user-data-dir="$HOME/.config/chromium" "$@"
 `;
 /** The right-click menu: the two apps the desktop has. */
 const MENU = `<?xml version="1.0" encoding="UTF-8"?>

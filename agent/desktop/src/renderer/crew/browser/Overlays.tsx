@@ -1,13 +1,14 @@
 import { useEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from "react";
-import { ChevronLeft, ChevronRight, X } from "lucide-react";
+import { X } from "lucide-react";
+import { Button, IconButton } from "../../ui/index.js";
+import { PictureViewer } from "../screen/PictureViewer.js";
 import type { FrameRecord } from "../../../main/crew/browser/api.js";
 import type { CrewBot } from "../../../shared.js";
 import { useCrewView } from "../view.js";
 import { useT } from "../locales/use-locale.js";
 import { addPagePick } from "./picks.js";
-import { clock } from "../screen/state.js";
 import { BrowserGate, LiveView } from "./LiveView.js";
-import { browserApi, browserOverlay, useBrowserOverlay, useBrowserOverview, usePanelTarget, useStepUrl, useSteps } from "./state.js";
+import { browserApi, browserOverlay, stepUrl, useBrowserOverlay, useBrowserOverview, usePanelTarget, useSteps } from "./state.js";
 
 function useModal() {
   const ref = useRef<HTMLDialogElement>(null);
@@ -32,32 +33,15 @@ function Maximized({ bot }: { bot: CrewBot }) {
   return <dialog ref={ref} className="screen-dialog bb-max" aria-label={t("browser.overlay.title", { name: bot.name })} onClose={() => browserOverlay.close()}
     onCancel={(event) => { if ((event.target as HTMLElement).closest?.(".bb-frame")) event.preventDefault(); }}>
     <header><strong className="min-w-0 flex-1 truncate">{t("browser.overlay.title", { name: bot.name })}</strong>
-      <button type="button" className="icon-button" aria-label={t("browser.close")} onClick={() => ref.current?.close()}><X size={16} /></button></header>
+      <IconButton label={t("browser.close")} icon={<X size={16} />} onClick={() => ref.current?.close()} /></header>
     <div className="bb-max-body"><Elsewhere bot={bot} /></div>
   </dialog>;
 }
 
-/** Every browser picture of a chat, one at a time; arrows step through them. */
+/** Every browser picture of a chat in the shared viewer, titled by its step. */
 function StepQueue({ conversationId, frameId }: { conversationId: string; frameId: string }) {
-  const t = useT();
   const steps = useSteps(conversationId);
-  const [current, setCurrent] = useState(frameId);
-  const index = steps.findIndex((entry) => entry.id === current);
-  const record: FrameRecord | undefined = steps[index];
-  const url = useStepUrl(conversationId, record?.id ?? null);
-  const ref = useModal();
-  const step = (by: number) => { const next = steps[index + by]; if (next) setCurrent(next.id); };
-  return <dialog ref={ref} className="screen-dialog screen-viewer" aria-label={t("browser.overlay.steps")} onClose={() => browserOverlay.close()}
-    onKeyDown={(event) => { if (event.key === "ArrowLeft") { event.preventDefault(); step(-1); } if (event.key === "ArrowRight") { event.preventDefault(); step(1); } }}>
-    <header>
-      <strong className="min-w-0 flex-1 truncate">{record?.caption ?? t("browser.overlay.step")}</strong>
-      {record && <span className="text-xs text-muted">{t("browser.overlay.position", { index: index + 1, total: steps.length, time: clock(record.at) })}</span>}
-      <button type="button" className="icon-button" aria-label={t("browser.overlay.previousStep")} disabled={index <= 0} onClick={() => step(-1)}><ChevronLeft size={16} /></button>
-      <button type="button" className="icon-button" aria-label={t("browser.overlay.nextStep")} disabled={index < 0 || index >= steps.length - 1} onClick={() => step(1)}><ChevronRight size={16} /></button>
-      <button type="button" className="icon-button" aria-label={t("browser.close")} onClick={() => ref.current?.close()}><X size={16} /></button>
-    </header>
-    <div className="screen-viewer-body">{url ? <img src={url} alt={record?.caption ?? t("browser.overlay.stepAlt")} /> : <span className="text-xs text-muted">{t("browser.loading")}</span>}</div>
-  </dialog>;
+  return <PictureViewer records={steps} start={frameId} load={(id) => stepUrl(conversationId, id)} onClose={() => browserOverlay.close()} />;
 }
 
 /** Point at page: a picture of the page now; drag over a part (or click a spot) and ask the bot about it. */
@@ -99,8 +83,7 @@ function PointAtPage({ botId, name, select }: { botId: string; name: string; sel
   return <dialog ref={ref} className="screen-dialog screen-viewer" aria-label={t("browser.point.label")} onClose={() => browserOverlay.close()}>
     <header>
       <strong className="flex-1">{t("browser.point.title", { name })}</strong>
-      <span className="text-xs text-muted">{region ? region.width < 4 && region.height < 4 ? t("browser.point.spot") : t("browser.point.area") : t("browser.point.hint")}</span>
-      <button type="button" className="icon-button" aria-label={t("browser.close")} onClick={() => ref.current?.close()}><X size={16} /></button>
+      <IconButton label={t("browser.close")} icon={<X size={16} />} onClick={() => ref.current?.close()} />
     </header>
     <div className="screen-viewer-body">
       {capture ? <div className="screen-point" onPointerDown={(event) => { event.currentTarget.setPointerCapture(event.pointerId); start.current = toPage(event); setRegion({ ...start.current, width: 0, height: 0 }); }}
@@ -112,9 +95,9 @@ function PointAtPage({ botId, name, select }: { botId: string; name: string; sel
       </div> : <span className="text-xs text-muted">{problem || t("browser.point.capturing")}</span>}
     </div>
     <form className="screen-point-ask" onSubmit={(event) => { event.preventDefault(); void ask(); }}>
-      <input aria-label={t("browser.point.question")} placeholder={t("browser.point.placeholder", { name })} value={question} autoFocus onChange={(event) => setQuestion(event.target.value)} />
-      <button type="button" className="button" disabled={!capture || sending} onClick={() => void pick()}>{t("browser.pick.add")}</button>
-      <button type="submit" className="button primary" disabled={!capture || !question.trim() || sending}>{t("browser.point.ask")}</button>
+      <input aria-label={t("browser.point.question")} placeholder={region ? t("browser.point.placeholder", { name }) : t("browser.point.hint")} value={question} autoFocus onChange={(event) => setQuestion(event.target.value)} />
+      <Button disabled={!capture || sending} onClick={() => void pick()}>{t("browser.pick.add")}</Button>
+      <Button type="submit" variant="primary" disabled={!capture || !question.trim() || sending}>{t("browser.point.ask")}</Button>
     </form>
     {problem && capture && <p role="alert" className="px-4 pb-3 text-xs text-danger">{problem}</p>}
   </dialog>;

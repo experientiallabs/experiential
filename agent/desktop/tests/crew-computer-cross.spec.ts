@@ -51,7 +51,8 @@ test("Computer across the app: starters, Bot's screen, routines, the Team map an
     await expect(starters.getByRole("button", { name: /^Work on my computer/ })).toHaveCount(0);
     await expect(page.getByRole("button", { name: "Bot's screen" })).toHaveCount(0);
     await openProfileTab(page, "Screen");
-    await page.getByRole("radio", { name: /^Private sandbox/ }).check();
+    await page.getByRole("button", { name: /^Where Nova works:/ }).click();
+    await page.getByRole("menuitemcheckbox", { name: /^Private sandbox/ }).click();
     await expect(starters.getByRole("button", { name: /^Work on my computer/ })).toBeVisible();
     await page.screenshot({ path: testInfo.outputPath("cross-starters-light.png") });
     await page.emulateMedia({ colorScheme: "dark" });
@@ -118,15 +119,16 @@ test("Computer across the app: a hand-off with a note, Watch while the bot works
     const page = launched.page;
     const errors: string[] = []; page.on("pageerror", (error) => errors.push(error.message));
     await openProfileTab(page, "Screen");
-    await page.getByRole("radio", { name: /^This Mac/ }).check();
+    await page.getByRole("button", { name: /^Where Nova works:/ }).click();
+    await page.getByRole("menuitemcheckbox", { name: /^This Mac/ }).click();
     await page.getByRole("button", { name: "Turn on" }).click();
     await expect(page.getByRole("button", { name: "Turn on" })).toHaveCount(0);
 
     // A hand-off: "Nova needs you", minutes left, the human-check warning; Skip with a note goes back to Nova.
     gateway.script([{ calls: [{ name: "request_hand_off", arguments: { kind: "check", reason: "Solve the picture check on the sign-in page" } }] }, { text: "I will try another way." }]);
     await send(page, "Sign in for me");
-    const bar = page.getByRole("status", { name: "A bot needs you" });
-    await expect(bar).toContainText("Nova needs you: Solve the picture check on the sign-in page", { timeout: 30_000 });
+    const bar = page.getByRole("status", { name: "Nova needs you" });
+    await expect(bar).toContainText("Solve the picture check on the sign-in page", { timeout: 30_000 });
     await expect(bar).toContainText("15 minutes left");
     await expect(bar).toContainText("This is a check for people.");
     await bar.getByRole("button", { name: "Add a note" }).click();
@@ -135,7 +137,7 @@ test("Computer across the app: a hand-off with a note, Watch while the bot works
     await page.emulateMedia({ colorScheme: "dark" });
     await page.screenshot({ path: testInfo.outputPath("cross-handoff-dark.png") });
     await page.emulateMedia({ colorScheme: "light" });
-    await bar.getByRole("button", { name: "Skip" }).click();
+    await bar.getByRole("button", { name: "Not now" }).click();
     await expect(page.getByText("I will try another way.")).toBeVisible({ timeout: 30_000 });
     expect(JSON.stringify(gateway.completions().at(-1)!.messages)).toContain("Their note: Use the backup account");
 
@@ -143,12 +145,13 @@ test("Computer across the app: a hand-off with a note, Watch while the bot works
     gateway.script([{ calls: [{ name: "computer_wait", arguments: { seconds: 4 } }] }, { text: "The page settled." }]);
     await send(page, "Wait for the page");
     const review = page.getByRole("region", { name: "Tool approval" });
-    const status = page.getByRole("status", { name: "Computer use" });
+    const status = page.getByRole("button", { name: "Computer use: Nova is using this Mac" });
     await expect(review.or(status)).toBeVisible({ timeout: 30_000 });
     if (await review.count()) await review.getByRole("button", { name: "Allow for this chat" }).click();
-    await expect(status.getByRole("button", { name: "Watch" })).toBeVisible({ timeout: 30_000 });
+    await expect(status).toBeVisible({ timeout: 30_000 });
     await page.screenshot({ path: testInfo.outputPath("cross-header-watch-light.png") });
-    await status.getByRole("button", { name: "Watch" }).click();
+    await status.click();
+    await page.getByRole("menuitem", { name: "Watch" }).click();
     await expect(page.getByRole("dialog", { name: "Watching this Mac" })).toBeVisible();
     await page.keyboard.press("Escape");
     await expect(page.getByText("The page settled.")).toBeVisible({ timeout: 30_000 });
