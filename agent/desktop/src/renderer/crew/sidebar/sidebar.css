@@ -33,7 +33,7 @@
 .crew-sb-time { font-size: 12px; line-height: 16px; color: var(--color-muted); white-space: nowrap; font-variant-numeric: tabular-nums; }
 .crew-sb-time[data-tone="approval"] { color: var(--color-warning); }
 .crew-row-wrap:is(:hover, :focus-within) .crew-sb-meta, .crew-row-wrap:is(:hover, :focus-within) > button > .crew-sb-time { opacity: 0; }
-.crew-sb-chevron { display: grid; flex: none; place-items: center; width: 24px; height: 24px; margin-left: 2px; border-radius: 6px; color: var(--color-muted); opacity: 0; }
+.crew-sb-chevron { display: grid; flex: none; place-items: center; width: 24px; height: 24px; margin-inline-start: 2px; border-radius: 6px; color: var(--color-muted); opacity: 0; }
 .crew-row-wrap:is(:hover, :focus-within) > .crew-sb-chevron, .crew-sb-chevron[aria-expanded="true"] { opacity: 1; }
 .crew-sb-chevron:hover { background: var(--color-hover); color: var(--color-ink); }
 .crew-sb-chevron svg { transition: rotate 150ms ease; }

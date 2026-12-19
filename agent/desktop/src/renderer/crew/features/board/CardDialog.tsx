@@ -103,10 +103,10 @@ export function CardDialog({ card, roster, close }: { card: BoardCard; roster: C
   </div>;
 
   return <Dialog title={<span className="block truncate">{card.title}</span>} onClose={close} dirty={changed || !!comment.trim()} onSubmit={() => void act(save)} footer={confirming
-    ? <><span className="mr-auto text-[13px]">{t("teams.board.deleteConfirm")}</span>
+    ? <><span className="me-auto text-[13px]">{t("teams.board.deleteConfirm")}</span>
       <Button ref={cancelDelete} onClick={() => setConfirming(false)}>{t("common.cancel")}</Button>
       <Button variant="danger" onClick={() => void act(() => boardApi.remove(card.id), true)}>{t("teams.dept.menu.delete")}</Button></>
-    : <><Button variant="ghost" className="board-delete mr-auto" onClick={() => setConfirming(true)}>{t("teams.board.deleteCard")}</Button>
+    : <><Button variant="ghost" className="board-delete me-auto" onClick={() => setConfirming(true)}>{t("teams.board.deleteCard")}</Button>
       <Button onClick={close}>{t("crew.editor.close")}</Button>
       <Button type="submit" variant="primary" disabled={!changed || !draft.title.trim()}>{t("common.save")}</Button></>}>
     <div className="board-fields">

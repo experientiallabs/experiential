@@ -75,10 +75,10 @@ export function MemoryEditor({ owner, path, title, readOnly, placeholder, back, 
         <Button size="sm" variant="primary" disabled={!dirty || saving} onClick={() => void save()}>{saving ? t("knowledge.memory.savingFile") : t("common.save")}</Button>
         <Button size="sm" disabled={saving} onClick={() => { setDraft(null); setConflict(null); }}>{t("knowledge.memory.discardChanges")}</Button>
       </>}
-      <span className="memory-meta ml-auto" role="status">{saved ? t("knowledge.memory.saved") : dirty ? t("knowledge.memory.unsaved") : ""}</span>
+      <span className="memory-meta ms-auto" role="status">{saved ? t("knowledge.memory.saved") : dirty ? t("knowledge.memory.unsaved") : ""}</span>
     </div>}
     {kept !== null && <div className="memory-kept">
-      <div className="flex items-center gap-2"><p className="memory-meta mr-auto">{t("knowledge.memory.kept")}</p>
+      <div className="flex items-center gap-2"><p className="memory-meta me-auto">{t("knowledge.memory.kept")}</p>
         <button type="button" className="memory-link" onClick={() => void navigator.clipboard?.writeText(kept)}><Copy size={12} aria-hidden="true" />{t("knowledge.memory.copyDraft")}</button>
         <button type="button" className="memory-link" onClick={() => setKept(null)}>{t("knowledge.dismiss")}</button></div>
       <pre>{kept}</pre>

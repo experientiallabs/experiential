@@ -47,7 +47,7 @@
 @media (prefers-reduced-motion: reduce) { .crew-avatar-status[data-state="working"] { animation: none; } }
 
 .crew-section + .crew-section { margin-top: 20px; }
-.crew-row { display: flex; align-items: center; gap: 10px; width: 100%; min-width: 0; padding: 8px; border-radius: 6px; text-align: left; color: var(--color-ink-soft); }
+.crew-row { display: flex; align-items: center; gap: 10px; width: 100%; min-width: 0; padding: 8px; border-radius: 6px; text-align: start; color: var(--color-ink-soft); }
 .crew-row:hover { background: var(--color-hover); }
 .crew-row[aria-current="page"] { background: var(--color-selected); color: var(--color-ink); }
 .crew-row-copy { display: flex; min-width: 0; flex: 1; flex-direction: column; }
@@ -59,7 +59,7 @@
 .crew-row[data-hidden] { opacity: .6; }
 .crew-row-tag { flex: none; font-size: 12px; color: var(--color-muted); }
 .crew-row-tag[data-tone="approval"] { color: var(--color-warning); }
-.crew-hidden-toggle { padding: 4px 8px; font-size: 12px; color: var(--color-muted); text-align: left; }
+.crew-hidden-toggle { padding: 4px 8px; font-size: 12px; color: var(--color-muted); text-align: start; }
 .crew-hidden-toggle:hover { color: var(--color-ink); }
 .crew-menu { position: fixed; z-index: 50; min-width: 180px; overflow-y: auto; margin: 0; padding: 4px; border: 1px solid var(--color-line); border-radius: 10px; background: var(--color-surface); color: var(--color-ink); box-shadow: var(--shadow-popover); }
 .crew-menu button { display: block; width: 100%; padding: 6px 10px; border-radius: 6px; text-align: start; font-size: 13px; }
@@ -270,7 +270,7 @@ button.crew-room-face:focus-visible { outline: 2px solid var(--color-accent); ou
 .crew-thread-panel { display: flex; min-width: 360px; min-height: 0; flex: 1 1 0; flex-direction: column; border-inline-start: 1px solid var(--color-line); }
 .crew-feed-frame > .crew-thread-panel:only-child { border-inline-start: 0; }
 .crew-thread-head { display: flex; flex-direction: column; gap: 6px; padding: 16px 28px 12px; border-bottom: 1px solid var(--color-line); }
-.crew-thread-title { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; padding: 2px 4px; margin-inline-start: -4px; border-radius: 6px; font-size: 14px; font-weight: 600; text-align: left; }
+.crew-thread-title { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; padding: 2px 4px; margin-inline-start: -4px; border-radius: 6px; font-size: 14px; font-weight: 600; text-align: start; }
 .crew-thread-title:hover { background: var(--color-hover); }
 .crew-thread-title-field { width: 100%; padding: 4px 8px; border: 1px solid var(--color-line-strong); border-radius: 6px; background: var(--color-surface); font-size: 13px; color: var(--color-ink); }
 .crew-thread-chat { display: flex; min-height: 0; flex: 1; flex-direction: column; }

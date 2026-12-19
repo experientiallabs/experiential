@@ -81,7 +81,7 @@
 .screen-computer-thumb { flex: none; width: 48px; height: 30px; border-radius: 6px; object-fit: cover; }
 .screen-kv { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; padding: 4px 0; font-size: 12px; }
 .screen-kv > span:first-child { color: var(--color-muted); }
-.screen-kv strong { font-weight: 500; text-align: right; }
+.screen-kv strong { font-weight: 500; text-align: end; }
 .screen-request { width: 100%; height: 28px; margin-top: 8px; box-sizing: border-box; border: 1px solid var(--color-line-strong); border-radius: 6px; background: var(--color-surface); padding: 0 8px; font: inherit; font-size: 13px; color: var(--color-ink); }
 .screen-request:focus { border-color: var(--color-line-focus); outline: none; }
 .screen-tab { display: flex; flex-direction: column; gap: 20px; }

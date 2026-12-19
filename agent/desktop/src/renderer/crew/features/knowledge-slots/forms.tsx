@@ -38,7 +38,7 @@ function WorkDialog({ dialog, roster }: { dialog: Extract<KnowledgeDialog, { kin
     } catch (error) { setProblem(problemOf(error)); } finally { setBusy(false); }
   }
   return <FormDialog label={t("knowledge.work.title")} close={close} submit={() => void submit()} footer={<>
-    <Button className="mr-auto" onClick={() => { close(); openBoard(); }}>{t("knowledge.work.openBoard")}</Button>
+    <Button className="me-auto" onClick={() => { close(); openBoard(); }}>{t("knowledge.work.openBoard")}</Button>
     <Button type="submit" variant="primary" disabled={busy || !titleOf(draft.excerpt)}>{t("knowledge.work.add")}</Button>
   </>}>
     <div className="crew-field"><span>{t("knowledge.work.team")}</span>

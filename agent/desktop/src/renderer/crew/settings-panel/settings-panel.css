@@ -19,9 +19,9 @@
 .crew-settings-section-title { display: flex; flex-direction: column; flex: none; max-width: 70%; font-weight: 600; }
 .crew-settings-section-rows { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; font-size: 12px; font-weight: 400; color: var(--color-muted); }
 .crew-settings-status { flex: none; font-size: 12px; color: var(--color-muted); }
-.crew-settings-summary { flex: 1; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; text-align: right; font-size: 12px; color: var(--color-muted); }
-.crew-settings-section-header > svg { flex: none; margin-left: auto; color: var(--color-muted); }
-.crew-settings-summary + svg { margin-left: 0; }
+.crew-settings-summary { flex: 1; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; text-align: end; font-size: 12px; color: var(--color-muted); }
+.crew-settings-section-header > svg { flex: none; margin-inline-start: auto; color: var(--color-muted); }
+.crew-settings-summary + svg { margin-inline-start: 0; }
 .crew-settings-chevron { transition: transform .15s ease; }
 .crew-settings-section-header[aria-expanded="true"] .crew-settings-chevron { transform: rotate(90deg); }
 @media (prefers-reduced-motion: reduce) { .crew-settings-chevron { transition: none; } }
@@ -68,7 +68,7 @@
 
 .crew-settings-actions { display: flex; flex-direction: column; margin: 0 -8px; }
 .crew-settings .ui-select { width: 100%; }
-.crew-settings-action { border-radius: 6px; padding: 7px 8px; text-align: left; font-size: 13px; }
+.crew-settings-action { border-radius: 6px; padding: 7px 8px; text-align: start; font-size: 13px; }
 .crew-settings-action:hover { background: var(--color-hover); }
 .crew-settings-action[data-danger] { color: var(--color-danger); }
 
@@ -87,7 +87,7 @@
 .crew-avatar-swatches input:checked + .crew-avatar { outline: 2px solid var(--color-ink); outline-offset: 2px; }
 .crew-avatar-swatches input:focus-visible + .crew-avatar { outline: 2px solid var(--color-accent); outline-offset: 2px; }
 .crew-avatar-options { display: flex; flex-direction: column; }
-.crew-avatar-option { display: flex; align-items: center; gap: 8px; border-radius: 6px; padding: 6px 8px; text-align: left; font-size: 13px; }
+.crew-avatar-option { display: flex; align-items: center; gap: 8px; border-radius: 6px; padding: 6px 8px; text-align: start; font-size: 13px; }
 .crew-avatar-option:hover { background: var(--color-hover); }
 .crew-avatar-option[aria-pressed="true"] { background: var(--color-selected); font-weight: 500; }
 .crew-avatar-option[data-danger] { color: var(--color-danger); }
@@ -99,12 +99,12 @@
 .crew-soul-meta { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 4px 12px; width: 100%; font-size: 12px; color: var(--color-muted); }
 .crew-soul-counter { flex: none; font-size: 12px; font-variant-numeric: tabular-nums; color: var(--color-muted); }
 .crew-soul-counter[data-over] { color: var(--color-danger); }
-.crew-instructions-dialog footer .crew-soul-counter { margin-right: 12px; }
+.crew-instructions-dialog footer .crew-soul-counter { margin-inline-end: 12px; }
 /* A conflict is neutral, one hairline box: the file text is plain mono inside it, the two choices side by side. */
 .crew-soul-conflict { display: flex; flex-direction: column; gap: 8px; border: 1px solid var(--color-line); border-radius: 10px; padding: 12px; font-size: 13px; }
 .crew-soul-conflict pre { max-height: 160px; overflow: auto; font: 12px/1.5 var(--font-mono); color: var(--color-ink-soft); white-space: pre-wrap; overflow-wrap: anywhere; }
 .crew-soul-conflict-actions { display: flex; flex-wrap: wrap; gap: 8px; }
-.crew-settings-link { display: inline; border-radius: 6px; padding: 0 2px; font-size: inherit; color: var(--color-accent); text-decoration: underline; text-underline-offset: 2px; text-align: left; }
+.crew-settings-link { display: inline; border-radius: 6px; padding: 0 2px; font-size: inherit; color: var(--color-accent); text-decoration: underline; text-underline-offset: 2px; text-align: start; }
 .crew-settings-link:hover { text-decoration-thickness: 2px; }
 .crew-settings-muted { color: var(--color-muted); }
 .crew-settings-value { font-size: 12px; color: var(--color-muted); padding: 6px 0 0; }
@@ -128,7 +128,7 @@
 .crew-overview-setup { display: flex; flex-direction: column; gap: 2px; }
 .crew-overview-setup ul { display: flex; flex-direction: column; gap: 2px; }
 .crew-overview-setup-action { display: flex; }
-.crew-overview-step { display: flex; align-items: center; justify-content: space-between; gap: 8px; width: calc(100% + 16px); margin: 0 -8px; padding: 6px 8px; border-radius: 6px; text-align: left; font-size: 13px; color: var(--color-ink); }
+.crew-overview-step { display: flex; align-items: center; justify-content: space-between; gap: 8px; width: calc(100% + 16px); margin: 0 -8px; padding: 6px 8px; border-radius: 6px; text-align: start; font-size: 13px; color: var(--color-ink); }
 .crew-overview-step:hover { background: var(--color-hover); }
 .crew-overview-step svg { flex: none; color: var(--color-muted); }
 .crew-overview-list { display: flex; flex-direction: column; gap: 4px; min-width: 0; }

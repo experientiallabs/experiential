@@ -77,9 +77,9 @@ export function ChatHeading({ bot, channel, turns, editProfile }: {
         {bot?.role && <span className="hidden truncate text-meta text-muted min-[980px]:inline"><span aria-hidden="true">· </span>{bot.role}</span>}
         <ChevronDown size={13} className="flex-none text-muted" aria-hidden="true" />
       </button>}
-    {teammates > 0 && <span className="crew-head-status"><Users size={13} className="mr-1 inline" aria-hidden="true" />{t("chatui.heading.teammates")}</span>}
+    {teammates > 0 && <span className="crew-head-status"><Users size={13} className="me-1 inline" aria-hidden="true" />{t("chatui.heading.teammates")}</span>}
     {/* The header's right group: last in the bar whatever the window puts between (thread name, chief). */}
-    <span className="order-last ml-auto flex shrink-0 items-center gap-1">
+    <span className="order-last ms-auto flex shrink-0 items-center gap-1">
       {pinned && <button type="button" className="crew-head-button" aria-label={t("chatui.heading.pinned")} aria-expanded={!!pin.anchor} onClick={(event) => pin.toggle(event.currentTarget)}><Pin size={14} /></button>}
       {/* Stop lives once, in the message box (and Cmd/Ctrl+.). */}
     </span>

@@ -80,7 +80,7 @@ export function SkillsTab({ chat, name }: { chat: CrewChat; name: string }) {
   return <div className="skills-tab">
     <div className="skills-tab-bar">
       <button type="button" className="button sm" aria-haspopup="menu" onClick={(event) => setMenu({ anchor: event.currentTarget.getBoundingClientRect(), label: t("knowledge.skills.tab.addSkill"), actions: addActions })}><Plus size={13} />{t("knowledge.add")}</button>
-      <button type="button" className="skills-link ml-auto" onClick={() => openFinder(location)}>{t("knowledge.skills.tab.manageAll")}</button>
+      <button type="button" className="skills-link ms-auto" onClick={() => openFinder(location)}>{t("knowledge.skills.tab.manageAll")}</button>
     </div>
     {waiting > 0 && <div className="skills-proposals" role="status">
       <span>{t("knowledge.skills.tab.waiting", { count: waiting })}</span>

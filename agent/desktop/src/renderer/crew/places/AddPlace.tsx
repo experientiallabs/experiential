@@ -68,7 +68,7 @@ export function AddPlace({ close, added }: { close: () => void; added: (place: C
         <div className="crew-place-preview">
           <PlaceMark place={{ kind: "project", name: name.trim() || chosen.place.name, color }} size={36} />
           <div className="min-w-0"><strong>{name.trim() || chosen.place.name}</strong><span title={chosen.place.path ?? undefined}>{chosen.place.path}</span></div>
-          <Button size="sm" className="ml-auto" disabled={busy} onClick={() => void choose()}>{t("shellui.places.change")}</Button>
+          <Button size="sm" className="ms-auto" disabled={busy} onClick={() => void choose()}>{t("shellui.places.change")}</Button>
         </div>
         <label className="crew-field">{t("shellui.settings.row.name")}
           <input value={name} maxLength={80} required autoFocus onFocus={(event) => event.currentTarget.select()} onChange={(event) => { setName(event.target.value); setProblem(""); }} />

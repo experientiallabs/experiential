@@ -65,7 +65,7 @@ export function DataTab({ chat }: { chat: CrewChat }) {
     {current ? <div className="data-tab-open">
       <div className="data-tab-bar">
         <Button size="sm" variant="ghost" className="data-back" icon={<ChevronLeft size={14} />} onClick={() => setOpen(null)}>{t("sharing.data.all")}</Button>
-        <span className="ml-auto" />
+        <span className="ms-auto" />
         <Button size="sm" variant="ghost" className="data-delete" onClick={() => void api.remove(chat, current.name).then((removed) => { if (removed) { setOpen(null); load(); } }, (error) => setProblem(message(error)))}>{t("sharing.delete")}</Button>
       </div>
       <p className="data-tab-name"><strong>{current.name}</strong><span className="data-meta">{[kindText(current.kind), current.rows === null ? null : t("sharing.data.rows", { count: current.rows })].filter(Boolean).join(" · ")}</span></p>

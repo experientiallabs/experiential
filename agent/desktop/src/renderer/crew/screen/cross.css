@@ -7,7 +7,7 @@
 .chat-starter:focus-visible { outline: 2px solid var(--color-accent); outline-offset: 1px; }
 .chat-starter strong { display: block; font-size: 13px; font-weight: 600; }
 .chat-starter span { font-size: 12px; line-height: 1.4; color: var(--color-muted); }
-.screen-routine-open { min-width: 0; flex: 1; border: 0; border-radius: 6px; background: transparent; padding: 2px 4px; margin-left: -4px; text-align: left; font: inherit; color: var(--color-ink); cursor: pointer; }
+.screen-routine-open { min-width: 0; flex: 1; border: 0; border-radius: 6px; background: transparent; padding: 2px 4px; margin-inline-start: -4px; text-align: start; font: inherit; color: var(--color-ink); cursor: pointer; }
 .screen-routine-open:hover { background: var(--color-hover); }
 .screen-routine-open:focus-visible { outline: 2px solid var(--color-accent); outline-offset: 1px; }
 .map-screen { display: flex; flex-direction: column; gap: 4px; }

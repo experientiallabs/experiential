@@ -42,7 +42,7 @@ export function QueueList<Row extends QueueRow>({ queue, running, edit, remove, 
   return <section className="crew-queue" aria-label={t("chatui.composer.queued")}>
     <div className="flex items-center gap-2 px-3 pt-2 text-[12px] text-muted">
       <span>{queue.paused ? t("chatui.composer.queuedCountPaused", { count }) : t("chatui.composer.queuedCount", { count })}</span>
-      {queue.paused && !running && <Button variant="ghost" size="sm" className="ml-auto" onClick={resume}>{t("chatui.composer.sendNext")}</Button>}
+      {queue.paused && !running && <Button variant="ghost" size="sm" className="ms-auto" onClick={resume}>{t("chatui.composer.sendNext")}</Button>}
     </div>
     <ol>
       {queue.items.map((item, index) => {
