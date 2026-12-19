@@ -28,7 +28,7 @@
   --color-line-focus: light-dark(#bdbdbd, rgb(255 255 255 / .42));
   --color-surface: light-dark(#ffffff, #1a1a1a);
   --color-surface-subtle: light-dark(#f5f5f5, #232323);
-  --color-hover: light-dark(#efefef, rgb(255 255 255 / .07));
+  --color-hover: light-dark(#f1f1f1, rgb(255 255 255 / .05));
   --color-on-ink: light-dark(#ffffff, #0a0a0a);
   --color-accent: light-dark(#168a49, #b6f7c8);
   --color-on-accent: light-dark(#ffffff, #0a0a0a);
@@ -39,7 +39,7 @@
   --color-warning: light-dark(#9a5b00, #f5c26b);
   --color-warning-soft: light-dark(#fdf3e1, rgb(245 194 107 / .14));
   /* A chosen row (sidebar, lists, settings nav). Hover sits under it; accent stays for focus and primary. */
-  --color-selected: light-dark(#ebebeb, rgb(255 255 255 / .1));
+  --color-selected: light-dark(#e4e4e4, rgb(255 255 255 / .12));
   /* Modal backdrop, visible over the dark background too; media keeps a dark scrim in both themes. */
   --color-scrim: light-dark(rgb(20 22 20 / .22), rgb(0 0 0 / .62));
   --color-scrim-media: rgb(10 10 10 / .9);
@@ -230,6 +230,10 @@ summary::-webkit-details-marker { display: none; }
 .workspace-tabs { display: flex; gap: 18px; }
 .workspace-tabs button { display: flex; align-items: center; gap: 6px; height: 45px; border-bottom: 2px solid transparent; color: var(--color-muted); font-size: 12px; }
 .workspace-tabs button[aria-selected="true"] { color: var(--color-ink); border-color: var(--color-accent); font-weight: 600; }
+/* While a panel slides (DesktopLayout's toggle), its content keeps its full width and is clipped, never reflowed. */
+:is(.sidebar, .workspace-panel)[data-sliding] { overflow: hidden; }
+:is(.sidebar, .workspace-panel)[data-sliding] > * { min-width: calc(var(--slide-width) - 28px); }
+.workspace-panel[data-sliding] > * { min-width: var(--slide-width); }
 .workspace-pane { min-height: 0; overflow-y: auto; overscroll-behavior: contain; padding: 16px; }
 .workspace-pane:focus-visible { outline: 1px solid var(--color-line-focus); outline-offset: -2px; }
 .files-heading, .skill-dialog-header, .skill-dialog-footer { display: flex; align-items: center; justify-content: space-between; gap: 8px; }

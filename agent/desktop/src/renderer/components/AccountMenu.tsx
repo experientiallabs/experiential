@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type KeyboardEvent } from "react";
+import { useEffect, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
 import { CreditCoins } from "./CreditCoins.js";
 import { ArrowUpRight, ChevronsUpDown, LogIn, RefreshCw, Settings, UserRound } from "lucide-react";
 import type { DesktopState } from "../../shared.js";
@@ -16,11 +16,22 @@ interface Props {
   onOpenCredits: () => void;
   /** The footer's words in the window's language (English by default). */
   text?: Partial<AccountText>;
+  /**
+   * A card the account row shows on hover or focus while its menu is closed (Crew's credits and
+   * daily plan, `AccountUsageCard`); its element carries `id="account-usage-card"`.
+   */
+  peek?: (open: boolean) => ReactNode;
 }
 
-export function AccountMenu({ account, connected, signingIn, switchDisabled, onLogin, onCancel, onRefresh, onOpenCredits, text: words }: Props) {
+export function AccountMenu({ account, connected, signingIn, switchDisabled, onLogin, onCancel, onRefresh, onOpenCredits, text: words, peek }: Props) {
   const text = accountText(words);
   const [open, setOpen] = useState(false);
+  const [peeking, setPeeking] = useState(false);
+  const leaving = useRef<number | undefined>(undefined);
+  const showPeek = () => { window.clearTimeout(leaving.current); setPeeking(true); };
+  const hidePeek = () => { window.clearTimeout(leaving.current); leaving.current = window.setTimeout(() => setPeeking(false), 120); };
+  useEffect(() => () => window.clearTimeout(leaving.current), []);
+  const peekOpen = !!peek && peeking && !open;
   const root = useRef<HTMLDivElement>(null);
   const trigger = useRef<HTMLButtonElement>(null);
   const settingsItem = useRef<HTMLButtonElement>(null);
@@ -62,7 +73,9 @@ export function AccountMenu({ account, connected, signingIn, switchDisabled, onL
     event.preventDefault();
     items[next]?.focus();
   }
-  return <div className="account-footer" ref={root}>
+  return <div className="account-footer" ref={root} data-peek={peek ? "" : undefined}
+    onPointerEnter={(event) => { if (peek && event.pointerType !== "touch") showPeek(); }} onPointerLeave={hidePeek}>
+    {peek?.(peekOpen)}
     {open && <div className="account-menu" id="account-menu" role="menu" aria-label={text.account} onKeyDown={moveInMenu}
       onBlur={(event) => { if (event.relatedTarget && !root.current?.contains(event.relatedTarget)) setOpen(false); }}>
       <button role="menuitem" ref={settingsItem} onClick={openSettings}><Settings size={15} />{text.settings}</button>
@@ -71,7 +84,10 @@ export function AccountMenu({ account, connected, signingIn, switchDisabled, onL
     </div>}
     {signingIn ? <button className="button w-full" onClick={onCancel}>{text.cancelSignIn}</button> : hasAccount ?
       <button ref={trigger} className="account-trigger" aria-label={label} aria-haspopup="menu" aria-expanded={open} aria-controls={open ? "account-menu" : undefined}
-        onClick={() => setOpen(!open)} onKeyDown={(event) => { if (event.key === "ArrowDown") { event.preventDefault(); setOpen(true); } }}>
+        aria-describedby={peekOpen ? "account-usage-card" : undefined}
+        onFocus={() => { if (peek && trigger.current?.matches(":focus-visible")) showPeek(); }} onBlur={hidePeek}
+        onClick={() => { setPeeking(false); setOpen(!open); }}
+        onKeyDown={(event) => { if (event.key === "ArrowDown") { event.preventDefault(); setOpen(true); } else if (event.key === "Escape" && peekOpen) setPeeking(false); }}>
         <UserRound size={17} aria-hidden /><span className="account-copy"><strong title={label}>{label}</strong>
           <small><i className={connected ? "connected" : ""} />{status}</small></span><ChevronsUpDown size={13} aria-hidden />
       </button> : <div className="account-signed-out">
