@@ -123,6 +123,8 @@ export function SectionedSettings({ title, sections, pages: groups, section, clo
         const hide = repeats && (!titled || heading);
         first?.classList.toggle("sr-only", hide);
         first?.closest(".crew-settings-row")?.toggleAttribute("data-label-hidden", hide && !first.nextElementSibling);
+        for (const row of part.querySelectorAll("[data-stands-in]")) row.removeAttribute("data-stands-in");
+        if (repeats && titled && !heading) first?.closest(".settings-row")?.setAttribute("data-stands-in", "");
       }
     };
     tidy();

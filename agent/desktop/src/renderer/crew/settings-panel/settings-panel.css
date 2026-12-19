@@ -38,6 +38,10 @@
 .crew-settings-part + .crew-settings-part { padding-top: 24px; border-top: 1px solid var(--color-line); }
 .crew-settings-part-title { font-size: var(--text-body); font-weight: 600; color: var(--color-ink); }
 .crew-settings-part[data-title-repeated] > .crew-settings-part-title { display: none; }
+/* The row that stands in for a hidden title sits where the title would (round 6 P-R1). */
+.crew-settings-part [data-stands-in] { padding-top: 0; }
+/* The Profile page is one form: Identity and Voice part with the page's 24px gap, no rule between them (P-R1). */
+.crew-settings-body[data-page="page-profile"] > .crew-settings-part + .crew-settings-part { padding-top: 0; border-top: 0; }
 
 .crew-settings-row { display: grid; grid-template-columns: minmax(96px, 40%) minmax(0, 1fr); align-items: start; gap: 4px 12px; }
 .crew-settings-row:is([data-stack], [data-label-hidden]) { grid-template-columns: minmax(0, 1fr); }
@@ -63,6 +67,8 @@
 .crew-settings-backup-index { width: 16px; flex: none; font-variant-numeric: tabular-nums; color: var(--color-muted); }
 .crew-settings .model-trigger { max-width: 100%; }
 .crew-settings-row-control .model-picker, .crew-settings-add-model { max-width: 100%; }
+/* A model field is as wide as every other field of the panel (round 6 P-R2). */
+.crew-settings-row-control > .model-picker { align-self: stretch; }
 
 .crew-settings-path { display: block; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; font-size: var(--text-body); color: var(--color-muted); }
 
