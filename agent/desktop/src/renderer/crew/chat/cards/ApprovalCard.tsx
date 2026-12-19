@@ -107,7 +107,8 @@ export function ApprovalCard({ review, position, botName, focusComposer, decide 
   }
   return <div role="region" aria-label={t("chatui.approval.label")}>
     <UiApprovalCard title={approvalTitle(review)} summary={t("chatui.approval.wants", { name: botName, action: approvalAction(review) })}
-      notes={[...review.sensitive ? [review.sensitive === "outbound" ? t("security.approval.outbound") : t("security.approval.outside")] : [],
+      // An outbound action needs no note: its verb and "Allow once" already say it is asked each time.
+      notes={[...review.sensitive === "outside-workspace" ? [t("security.approval.outside")] : [],
         ...review.serverSaysReadOnly && review.sensitive === "outbound" ? [t("security.approval.serverClaim")] : []]}
       onceOnly={!!review.sensitive}
       // A command reads as code; a file, a page or a task list reads as words.
