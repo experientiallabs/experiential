@@ -2,6 +2,7 @@ import { useEffect, useRef, useState, type KeyboardEvent, type PointerEvent } fr
 import { X } from "lucide-react";
 import type { SidePane, SidePaneProps } from "../slots/types.js";
 import { useT } from "../locales/use-locale.js";
+import { applyToastPlacement, clearToastPlacement, toastPlacement } from "./toast-placement.js";
 
 const MIN = 280;
 const MAX = 960;
@@ -11,20 +12,6 @@ function storedWidth(id: string): number {
   try { const value = Number(localStorage.getItem(widthKey(id))); return value ? clamp(value) : 440; } catch { return 440; }
 }
 
-/** Narrower than this, the chat column cannot hold a readable toast: the stack keeps its window-centered place. */
-const MIN_TOAST_ROOM = 200;
-
-/** Centers the toast stack on the chat column's box; a column too narrow leaves the default placement. */
-export function placeToasts(root: HTMLElement, column: { left: number; width: number }): void {
-  const room = column.width - 32;
-  if (room < MIN_TOAST_ROOM) { clearToastPlacement(root); return; }
-  root.style.setProperty("--crew-toast-center", `${Math.round(column.left + column.width / 2)}px`);
-  root.style.setProperty("--crew-toast-room", `${Math.round(room)}px`);
-}
-export function clearToastPlacement(root: HTMLElement): void {
-  root.style.removeProperty("--crew-toast-center");
-  root.style.removeProperty("--crew-toast-room");
-}
 
 /** The frame of a feature's pane beside the chat: a resizable divider, its heading, actions and close. */
 export function SidePaneFrame({ pane, props }: { pane: SidePane; props: SidePaneProps }) {
@@ -33,17 +20,22 @@ export function SidePaneFrame({ pane, props }: { pane: SidePane; props: SidePane
   const drag = useRef<{ x: number; width: number } | null>(null);
   const frame = useRef<HTMLElement>(null);
   const title = pane.title(props);
-  // The window's toasts center on the chat column beside the pane (left of it, or right in a
-  // right-to-left window), so a notice never covers the pane's heading.
+  // The window's toasts stay off the pane: on the chat column beside it (left of it, or right in a
+  // right-to-left window), or on the widest free stretch when the column is narrow (toast-placement.ts).
   useEffect(() => {
     const element = frame.current;
     const column = element?.parentElement?.querySelector<HTMLElement>(".crew-chat-column");
     if (!element || !column) return;
     const root = document.documentElement;
-    const place = () => placeToasts(root, column.getBoundingClientRect());
+    const workspace = document.getElementById("workspace-panel");
+    const span = (box: DOMRect) => ({ left: box.left, right: box.right });
+    const place = () => {
+      const shown = workspace && !workspace.hidden && workspace.getBoundingClientRect().width > 0 ? span(workspace.getBoundingClientRect()) : null;
+      applyToastPlacement(root, toastPlacement({ viewport: window.innerWidth, column: span(column.getBoundingClientRect()), pane: span(element.getBoundingClientRect()), workspace: shown }));
+    };
     place();
     const observer = new ResizeObserver(place);
-    for (const target of [element, column, element.parentElement!]) observer.observe(target);
+    for (const target of [element, column, element.parentElement!, ...(workspace ? [workspace] : [])]) observer.observe(target);
     // A direction change moves the pane to the other side without resizing anything.
     const direction = new MutationObserver(place);
     direction.observe(root, { attributes: true, attributeFilter: ["dir"] });
