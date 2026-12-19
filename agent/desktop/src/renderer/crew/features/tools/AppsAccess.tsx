@@ -1,9 +1,8 @@
-import { openSettings } from "../../../components/SettingsDialog.js";
 import { ChevronRight } from "lucide-react";
 import type { ToolsConnector } from "../../../../main/crew-features/tools.js";
 import { connectorPrefix, type AppAccess, type ToolSettings } from "../../../../crew-tools.js";
 import { useT } from "../../locales/use-locale.js";
-import { Button, EmptyState, Select, Switch } from "../../../ui/index.js";
+import { Select, Switch } from "../../../ui/index.js";
 
 const ACCESS: readonly AppAccess[] = ["off", "read", "write"];
 
@@ -24,7 +23,8 @@ function AppTools({ app, prefix, known, granted, disabled, change }: { app: Tool
 
 /**
  * Connected apps: limit the bot to some apps, each Off, Read or Read and write, and pick the tools
- * of each app it may call. The Connected apps group switch above turns them all off.
+ * of each app it may call. The Connected apps group switch above turns them all off. Drawn only once an app
+ * is connected.
  */
 export function AppsAccess({ name, settings, connectors, sizes, disabled, save }: {
   name: string; settings: ToolSettings; connectors: ToolsConnector[]; sizes: Record<string, number>;
@@ -34,6 +34,8 @@ export function AppsAccess({ name, settings, connectors, sizes, disabled, save }
   const limited = settings.limitApps === true;
   // Only apps this computer is signed in to; the directory's others are connected in Settings first.
   const apps = connectors.filter((app) => app.connected);
+  // With no app connected there is nothing to limit: the Connectors section below says so once, with its one action (round 6 S-R3).
+  if (!apps.length) return null;
   const setAccess = (id: string, access: AppAccess) => void save({ ...settings, apps: { ...settings.apps, [id]: access } });
   const setTools = (id: string, names: string[] | undefined) => {
     const appTools = { ...settings.appTools };
@@ -63,7 +65,6 @@ export function AppsAccess({ name, settings, connectors, sizes, disabled, save }
           </details>
         </div>;
       })}
-      {!apps.length && <EmptyState action={<Button size="sm" onClick={() => openSettings("connectors")}>{t("shellui.tools.connectApp")}</Button>}>{t("shellui.tools.noApps")}</EmptyState>}
     </div>
   </section>;
 }

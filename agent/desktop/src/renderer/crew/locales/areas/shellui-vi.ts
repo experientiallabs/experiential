@@ -623,8 +623,6 @@ export const shelluiVi: ShelluiPack = {
   "shellui.tools.access.write": "Đọc và ghi",
   "shellui.tools.chosen.one": "Đã chọn {count}",
   "shellui.tools.chosen.other": "Đã chọn {count}",
-  "shellui.tools.noApps": "Chưa có ứng dụng nào.",
-  "shellui.tools.connectApp": "Kết nối ứng dụng…",
   "shellui.tools.callsSection": "Lệnh gọi công cụ",
   "shellui.tools.showCalls": "Hiện lệnh gọi công cụ",
   "shellui.tools.showCallsHint": "Hiện mỗi công cụ bot chạy trong cuộc trò chuyện. Lỗi luôn được hiện.",

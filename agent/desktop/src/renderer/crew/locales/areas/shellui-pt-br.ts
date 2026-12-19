@@ -623,8 +623,6 @@ export const shelluiPtBr: ShelluiPack = {
   "shellui.tools.access.write": "Leitura e escrita",
   "shellui.tools.chosen.one": "{count} escolhida",
   "shellui.tools.chosen.other": "{count} escolhidas",
-  "shellui.tools.noApps": "Nenhum app ainda.",
-  "shellui.tools.connectApp": "Conectar um app…",
   "shellui.tools.callsSection": "Chamadas de ferramentas",
   "shellui.tools.showCalls": "Mostrar chamadas de ferramentas",
   "shellui.tools.showCallsHint": "Mostra no chat cada ferramenta que um bot executa. Os erros sempre aparecem.",

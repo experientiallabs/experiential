@@ -623,8 +623,6 @@ export const shelluiId: ShelluiPack = {
   "shellui.tools.access.write": "Baca dan tulis",
   "shellui.tools.chosen.one": "{count} dipilih",
   "shellui.tools.chosen.other": "{count} dipilih",
-  "shellui.tools.noApps": "Belum ada aplikasi.",
-  "shellui.tools.connectApp": "Hubungkan aplikasi…",
   "shellui.tools.callsSection": "Panggilan alat",
   "shellui.tools.showCalls": "Tampilkan panggilan alat",
   "shellui.tools.showCallsHint": "Tampilkan setiap alat yang dijalankan bot di chat. Error selalu ditampilkan.",

@@ -621,8 +621,6 @@ export const shelluiEn = {
   "shellui.tools.access.write": "Read and write",
   "shellui.tools.chosen.one": "{count} chosen",
   "shellui.tools.chosen.other": "{count} chosen",
-  "shellui.tools.noApps": "No apps yet.",
-  "shellui.tools.connectApp": "Connect an app…",
   "shellui.tools.callsSection": "Tool calls",
   "shellui.tools.showCalls": "Show tool calls",
   "shellui.tools.showCallsHint": "Show each tool a bot runs in the chat. Errors always show.",
