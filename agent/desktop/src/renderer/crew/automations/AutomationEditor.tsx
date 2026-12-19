@@ -11,7 +11,7 @@ import { chatChoices, parseArgs, problemText, runnerOf } from "./logic.js";
 import { REPEATS, formFor, repeatLabel, preview, scheduleOf, timeZones, type ScheduleForm } from "./schedule-form.js";
 import { act, api, setPage } from "./store.js";
 import { areaClass, ChatSelect, Dialog, Field, fieldClass, Segmented, Switch } from "./ui.js";
-import { Select } from "../../ui/index.js";
+import { DateTimeField, Select } from "../../ui/index.js";
 
 const KINDS = ["schedule", "webhook", "app"] as const;
 /** A weekday's short name in the window's language (0 = Sunday; 2024-01-07 was a Sunday). */
@@ -25,15 +25,16 @@ function ScheduleFields({ form, set, timeZone, setTimeZone, now }: { form: Sched
   try { const schedule = scheduleOf(form, timeZone, now); checked = { text: describeSchedule(schedule, timeZone), next: preview(schedule, timeZone, now) }; }
   catch (error) { checked = { error: problemText(error) }; }
   const needsDate = form.repeat === "once" || form.repeat === "interval" || form.repeat === "yearly";
+  const timeLabel = t(form.repeat === "interval" ? "automations.editor.startingAt" : "automations.editor.time");
+  const dateLabel = t(form.repeat === "yearly" ? "automations.editor.dateEachYear" : form.repeat === "interval" ? "automations.editor.firstDay" : "automations.editor.date");
   return <>
     <div className="flex flex-wrap gap-3">
       <Field label={t("automations.editor.repeat")}><Select label={t("automations.editor.repeat")} value={form.repeat} onChange={(repeat) => set({ repeat })}
         options={REPEATS.map((repeat) => ({ value: repeat, label: repeatLabel(repeat) }))} /></Field>
       {form.repeat === "interval" && <Field label={t("automations.editor.everyMinutes")}><input type="number" className={fieldClass} min={5} max={10080} value={form.everyMinutes} onChange={(event) => set({ everyMinutes: Number(event.target.value) })} /></Field>}
-      {form.repeat !== "cron" && <Field label={t(form.repeat === "interval" ? "automations.editor.startingAt" : "automations.editor.time")}><input type="time" className={fieldClass} required value={form.time} onChange={(event) => set({ time: event.target.value })} /></Field>}
+      {form.repeat !== "cron" && <Field label={timeLabel}><DateTimeField mode="time" label={timeLabel} value={form.time} onChange={(time) => set({ time })} /></Field>}
       {form.repeat === "monthly" && <Field label={t("automations.editor.monthDay")}><input type="number" className={fieldClass} min={1} max={31} value={form.monthDay} onChange={(event) => set({ monthDay: Number(event.target.value) })} /></Field>}
-      {needsDate && <Field label={t(form.repeat === "yearly" ? "automations.editor.dateEachYear" : form.repeat === "interval" ? "automations.editor.firstDay" : "automations.editor.date")}>
-        <input type="date" className={fieldClass} required value={form.date} onChange={(event) => set({ date: event.target.value })} /></Field>}
+      {needsDate && <Field label={dateLabel}><DateTimeField mode="date" label={dateLabel} value={form.date} onChange={(date) => set({ date })} /></Field>}
     </div>
     {form.repeat === "weekly" && <fieldset><legend className="mb-1.5 text-xs font-medium text-ink-soft">{t("automations.editor.days")}</legend>
       <div className="flex flex-wrap gap-1">{DAY_ORDER.map((day) => {
