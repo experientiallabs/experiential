@@ -9,7 +9,9 @@ import { t } from "./locales/use-locale.js";
 export function crewSettingsPages(): SettingsPageSpec[] {
   const app = t("shellui.nav.app"), bots = t("shellui.nav.bots"), connections = t("shellui.nav.connections"), usage = t("shellui.nav.usageGroup"), advanced = t("shellui.nav.advanced");
   return [
-    { id: "page-general", label: t("settings.general"), group: app, parts: ["general", "crew-appearance", "crew-language", "crew-system"] },
+    { id: "page-general", label: t("settings.general"), group: app, parts: ["general", "crew-appearance", "crew-language", "crew-system"],
+      // Crew's theme, chat and window rows extend the sheet's own Appearance row.
+      continues: ["crew-appearance"] },
     { id: "page-account", label: t("settings.account"), group: app, parts: ["account", "about"] },
     { id: "page-notifications", label: t("section.notifications"), group: app, parts: ["crew-notifications", "crew-updates"] },
     { id: "page-chat", label: t("chatui.settings.section"), group: bots, parts: ["crew-chat", "crew-turns", "crew-rooms", "crew-board", "crew-workflows"] },
