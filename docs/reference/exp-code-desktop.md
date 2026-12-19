@@ -339,12 +339,20 @@ another folder. Sign-in, credentials, connectors, skills, tool approvals and the
   allowlist or saved grant covers a sensitive call: a connector write that sends or posts (a Slack message,
   a GitHub pull request or merge, a tool a remote MCP server does not mark read-only), a feature tool
   that can send data out (`secrets_run`), or a `write`/`edit` outside the chat's folder (links followed).
-  Each one asks, with **Allow once** or **Deny** only. Results from connectors, MCP servers and
-  `web_fetch` reach the model fenced as untrusted data (screens show the plain result); `read` and `grep`
-  refuse the `.secrets/` folder `request_secret` writes; vault values are hidden from `secrets_run`
-  output in their common encodings, with credential-shaped text removed; a page in the chat opens a link
-  only after you confirm it. A plugin's review lists each server's whole command or address and the
-  names of the variables and headers it receives, without running it; servers start unchecked. A finished
+  Each one asks, with **Allow once** or **Deny** only. A network MCP server's own read-only claim is shown
+  as a hint, never trusted: mark the server **Treat as read-only** in Settings to stop the asking. A `wait_until`
+  on a URL is outbound too, and `post_to_room` asks once per chat; every tool that runs without asking is
+  listed with its reason in `crew-features/tool-approval-audit.test.ts`. Grants carry each tool's digest,
+  so a tool whose description or schema changes asks again, and Settings shows how a server's tools
+  changed. Editing a server so it runs, reaches or receives something new keeps it off, without starting
+  it, with the difference listed; a plugin of a name already added opens as an update with its changes.
+  Results from connectors, MCP servers and `web_fetch` reach the model fenced as untrusted data (screens
+  and the terminal show the plain result). `request_secret` keeps the value in the encrypted secrets vault
+  for the asking bot, used only through `secrets_run`; vault values are hidden from its output in common
+  encodings, and credential-shaped text is removed from that output, run event logs and diagnostics. A page
+  in the chat opens a link only after you confirm it. Settings, **Commands**, **Keep commands in the
+  chat's folder** (off by default) runs every shell command under macOS `sandbox-exec`, allowed to write
+  only in the chat's folder and temporary folders; where it cannot run, commands are refused. A finished
   turn that changed files offers **Put files back** (the files it wrote or edited are restored from
   copies taken before each change; commands cannot be undone) and **Redo this step**. Bots can ask
   several questions at once, update their own role or instructions (with Undo), and teammates can

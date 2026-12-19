@@ -23,6 +23,7 @@ const api: DesktopApi = {
   decideTool: (id, decision) => ipcRenderer.invoke("desktop:tool-decide", id, decision),
   appearance: (preference) => ipcRenderer.invoke("desktop:appearance", preference),
   browserAccess: (enabled) => ipcRenderer.invoke("desktop:browser-access", enabled),
+  shellConfinement: (enabled) => ipcRenderer.invoke("desktop:shell-confinement", enabled),
   takeBrowserControl: (id) => ipcRenderer.invoke("desktop:take-browser-control", id),
   state: (refreshConnection = false) => ipcRenderer.invoke("desktop:state", refreshConnection),
   accountUsage: () => ipcRenderer.invoke("desktop:account-usage"),

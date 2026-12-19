@@ -1,4 +1,5 @@
 import { spawn, type ChildProcess } from "node:child_process";
+import type { ShellConfinement } from "./shell-confinement.js";
 import { scrubSecrets } from "../../../src/runner/secret-scrub.js";
 import { randomUUID } from "node:crypto";
 import { appendFile, mkdir, readFile, rm, stat } from "node:fs/promises";
@@ -123,6 +124,8 @@ export class DesktopService {
   private readonly credits = new AccountCredits();
   private readonly catalog: DesktopModelCache;
   readonly approvals: ToolApprovals;
+  /** The opt-in confinement of shell commands to the chat's folder; set by the app after construction. */
+  confinement?: ShellConfinement;
   constructor(
     readonly store: ConversationStore,
     private runner: string,
@@ -365,6 +368,11 @@ export class DesktopService {
         // The shell registers its commands' process groups, so the app can list and stop servers a chat started.
         env.EXP_CODE_PROCESS_LOG = this.processLog(id);
         if (this.browser?.enabled) env.EXP_CODE_DESKTOP_BROWSER = "1";
+        if (this.confinement?.enabled) {
+          env.EXP_CODE_CONFINE_SHELL = "1";
+          const stub = this.confinement.sandboxExecOverride;
+          if (stub) env.EXP_CODE_SANDBOX_EXEC = stub;
+        }
         if (additions?.crewBotId) { env.EXP_CODE_CREW_BOT_ID = additions.crewBotId; env.EXP_CODE_CREW_RUN_ID = runId; }
         const args = [this.runner, runId, "--session-dir", this.store.directory(id), "--work-dir", workspace];
         if (platformToolsEnabled(this.env)) args.push("--platform-tools");

@@ -35,6 +35,7 @@ import { createExpCodeExtension, createIdentityExtension } from "../extension/in
 import { addConversationSection } from "../extension/prompt.js";
 import { resolveSkillsDir } from "../extension/skills.js";
 import { untrustedText } from "./untrusted-text.js";
+import { confinedSpawnHook, confinementAvailable, confinementProfile, refusedShell } from "./confine.js";
 import { normalizeTodos } from "../extension/todo.js";
 import { createWebFetchTool } from "../extension/web-fetch.js";
 import { createWebSearchTool } from "../extension/web-search.js";
@@ -111,6 +112,8 @@ export interface RunnerOptions {
    * so the desktop host can list and stop the servers a chat started (local apps).
    */
   processLog?: string;
+  /** Run the agent's shell commands under macOS sandbox-exec, writing only inside the working folder (confine.ts). */
+  confineShell?: { sandboxExec: string };
   /** fetch for the callback, push, web search and the platform tools (model calls use Pi's own HTTP client). */
   fetch?: typeof globalThis.fetch;
   /** Clock, for tests. */
@@ -194,6 +197,16 @@ function writeAtomic(path: string, value: unknown): void {
  */
 export function processLogPrefix(path: string): string {
   return `printf '%s %s\n' "$$" "$(date +%s)" >> '${path.replaceAll("'", "'\\''")}' 2>/dev/null || true`;
+}
+
+/** The desktop's local bash tool: the process log prefix, and confinement when it is on. */
+export function localBashTool(options: Pick<RunnerOptions, "workDir" | "processLog" | "confineShell">): ToolDefinition {
+  const prefix = options.processLog ? { commandPrefix: processLogPrefix(options.processLog) } : {};
+  const confine = options.confineShell;
+  if (!confine) return createBashToolDefinition(options.workDir, prefix) as ToolDefinition;
+  if (!confinementAvailable(confine.sandboxExec)) return createBashToolDefinition(options.workDir, { ...prefix, operations: refusedShell }) as ToolDefinition;
+  const profile = confinementProfile({ workDir: options.workDir, writableFiles: options.processLog ? [options.processLog] : [] });
+  return createBashToolDefinition(options.workDir, { ...prefix, spawnHook: confinedSpawnHook(profile, confine.sandboxExec) }) as ToolDefinition;
 }
 
 /** The runner's own tool set: built-ins on sandbox operations plus the exp-code tools. */
@@ -364,7 +377,7 @@ export async function runOnce(options: RunnerOptions): Promise<RunEndStatus> {
     if (options.hostBrowser) pi.registerTool(createHostBrowserTool());
     // Pi's own file tools run with the runner's privileges; replace every one with the account's.
     if (options.account) for (const name of ["read", "bash", "write", "edit"]) pi.registerTool(tools.get(name)!);
-    else if (options.processLog) pi.registerTool(createBashToolDefinition(options.workDir, { commandPrefix: processLogPrefix(options.processLog) }) as ToolDefinition);
+    else if (options.processLog || options.confineShell) pi.registerTool(localBashTool(options));
   };
   const runnerExtension: ExtensionFactory = async (pi) => {
     await runnerToolsExtension(pi);

@@ -3,6 +3,7 @@ import { Search, X } from "lucide-react";
 import type { ConnectorStatus, Conversation, DesktopState } from "../../shared.js";
 import { AppearancePicker } from "./AppearancePicker.js";
 import { BrowserAccessSetting } from "./BrowserAccessSetting.js";
+import { SHELL_CONFINEMENT_EN, ShellConfinementSetting } from "./ShellConfinementSetting.js";
 import { useBackdropClose } from "./dialog-backdrop.js";
 import { ConnectorSettings } from "./SettingsConnectors.js";
 import { AboutSection, AccountSection, ArchiveSection, SettingsGroup, SkillsSection } from "./SettingsSections.js";
@@ -235,6 +236,7 @@ function SectionBody(props: SettingsProps) {
     case "general": return <>
       <SettingsGroup><div className="settings-row"><AppearancePicker /></div></SettingsGroup>
       <SettingsGroup title="Chrome"><div className="settings-row settings-row-stack"><BrowserAccessSetting /></div></SettingsGroup>
+      <SettingsGroup title="Commands"><ShellConfinementSetting text={SHELL_CONFINEMENT_EN} /></SettingsGroup>
       <SettingsGroup title="Keyboard">
         <div className="settings-row"><div className="settings-row-copy"><div className="settings-row-title">Open settings</div></div><kbd className="settings-kbd">{navigator.platform.startsWith("Mac") ? "⌘ ," : "Ctrl ,"}</kbd></div>
       </SettingsGroup>

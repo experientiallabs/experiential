@@ -36,3 +36,4 @@ import "./bot-browser.js";
 import "./sandbox-desktop.js";
 import "./activity-cards/index.js";
 import "./report-review/index.js";
+import "./confine.js";

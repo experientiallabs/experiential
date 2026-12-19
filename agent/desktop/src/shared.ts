@@ -260,6 +260,8 @@ export interface DesktopApi {
   decideTool(id: string, decision: ToolDecision): Promise<void>;
   appearance(preference?: AppearancePreference): Promise<AppearancePreference>;
   browserAccess(enabled?: boolean): Promise<boolean>;
+  /** "Keep commands in the chat's folder": reads it, or turns it on or off. */
+  shellConfinement(enabled?: boolean): Promise<{ enabled: boolean; available: boolean }>;
   takeBrowserControl(conversationId: string): Promise<void>;
   state(refreshConnection?: boolean): Promise<DesktopState>;
   accountUsage(): Promise<AccountUsage>;
