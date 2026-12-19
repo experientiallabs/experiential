@@ -101,6 +101,7 @@ export const shelluiKo: ShelluiPack = {
   "shellui.profile.moreSections": "다른 섹션",
   "shellui.profile.moreSectionsList": "다른 섹션: {sections}",
   "shellui.profile.letUseAccount": "{bot}이(가) {connector}({account})을(를) 사용하도록 허용",
+  "shellui.profile.customServer": "사용자 지정 서버",
   "shellui.editor.startFrom": "시작 템플릿",
   "shellui.editor.blankBot": "빈 봇",
   "shellui.editor.saved": "저장됨",

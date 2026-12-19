@@ -103,6 +103,7 @@ export const shelluiRu: ShelluiPack = {
   "shellui.profile.moreSections": "Другие разделы",
   "shellui.profile.moreSectionsList": "Другие разделы: {sections}",
   "shellui.profile.letUseAccount": "Разрешить {bot} использовать {connector} ({account})",
+  "shellui.profile.customServer": "Свой сервер",
   "shellui.editor.startFrom": "Начать с",
   "shellui.editor.blankBot": "Пустой бот",
   "shellui.editor.saved": "Сохранено",

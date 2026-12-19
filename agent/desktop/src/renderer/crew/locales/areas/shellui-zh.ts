@@ -101,6 +101,7 @@ export const shelluiZh: ShelluiPack = {
   "shellui.profile.moreSections": "更多分区",
   "shellui.profile.moreSectionsList": "更多分区：{sections}",
   "shellui.profile.letUseAccount": "允许 {bot} 使用 {connector}（{account}）",
+  "shellui.profile.customServer": "自定义服务器",
   "shellui.editor.startFrom": "起点",
   "shellui.editor.blankBot": "空白机器人",
   "shellui.editor.saved": "已保存",

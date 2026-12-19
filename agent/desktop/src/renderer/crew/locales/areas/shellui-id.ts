@@ -101,6 +101,7 @@ export const shelluiId: ShelluiPack = {
   "shellui.profile.moreSections": "Bagian lainnya",
   "shellui.profile.moreSectionsList": "Bagian lainnya: {sections}",
   "shellui.profile.letUseAccount": "Izinkan {bot} memakai {connector} ({account})",
+  "shellui.profile.customServer": "Server kustom",
   "shellui.editor.startFrom": "Mulai dari",
   "shellui.editor.blankBot": "Bot kosong",
   "shellui.editor.saved": "Tersimpan",

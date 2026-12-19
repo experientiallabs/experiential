@@ -101,6 +101,7 @@ export const shelluiTr: ShelluiPack = {
   "shellui.profile.moreSections": "Diğer bölümler",
   "shellui.profile.moreSectionsList": "Diğer bölümler: {sections}",
   "shellui.profile.letUseAccount": "{bot} botunun {connector} ({account}) kullanmasına izin ver",
+  "shellui.profile.customServer": "Özel sunucu",
   "shellui.editor.startFrom": "Başlangıç",
   "shellui.editor.blankBot": "Boş bot",
   "shellui.editor.saved": "Kaydedildi",

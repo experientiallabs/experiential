@@ -99,6 +99,7 @@ export const shelluiEn = {
   "shellui.profile.moreSections": "More sections",
   "shellui.profile.moreSectionsList": "More sections: {sections}",
   "shellui.profile.letUseAccount": "Let {bot} use {connector} ({account})",
+  "shellui.profile.customServer": "Custom server",
   "shellui.editor.startFrom": "Start from",
   "shellui.editor.blankBot": "Blank bot",
   "shellui.editor.saved": "Saved",

@@ -101,6 +101,7 @@ export const shelluiHi: ShelluiPack = {
   "shellui.profile.moreSections": "और सेक्शन",
   "shellui.profile.moreSectionsList": "और सेक्शन: {sections}",
   "shellui.profile.letUseAccount": "{bot} को {connector} ({account}) इस्तेमाल करने दें",
+  "shellui.profile.customServer": "कस्टम सर्वर",
   "shellui.editor.startFrom": "यहाँ से शुरू करें",
   "shellui.editor.blankBot": "खाली बॉट",
   "shellui.editor.saved": "सहेजा गया",

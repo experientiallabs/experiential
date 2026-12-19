@@ -103,6 +103,7 @@ export const shelluiPl: ShelluiPack = {
   "shellui.profile.moreSections": "Więcej sekcji",
   "shellui.profile.moreSectionsList": "Więcej sekcji: {sections}",
   "shellui.profile.letUseAccount": "Pozwól {bot} używać {connector} ({account})",
+  "shellui.profile.customServer": "Własny serwer",
   "shellui.editor.startFrom": "Zacznij od",
   "shellui.editor.blankBot": "Pusty bot",
   "shellui.editor.saved": "Zapisano",

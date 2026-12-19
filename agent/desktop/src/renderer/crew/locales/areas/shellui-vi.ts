@@ -101,6 +101,7 @@ export const shelluiVi: ShelluiPack = {
   "shellui.profile.moreSections": "Mục khác",
   "shellui.profile.moreSectionsList": "Mục khác: {sections}",
   "shellui.profile.letUseAccount": "Cho {bot} dùng {connector} ({account})",
+  "shellui.profile.customServer": "Máy chủ tùy chỉnh",
   "shellui.editor.startFrom": "Bắt đầu từ",
   "shellui.editor.blankBot": "Bot trống",
   "shellui.editor.saved": "Đã lưu",
