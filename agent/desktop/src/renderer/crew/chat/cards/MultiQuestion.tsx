@@ -1,6 +1,6 @@
 import { useId, useState } from "react";
 import { Check } from "lucide-react";
-import { Button, Kbd, tabPanelId, Tabs } from "../../../ui/index.js";
+import { Button, tabPanelId, Tabs } from "../../../ui/index.js";
 import { useT } from "../../locales/use-locale.js";
 
 /** One question of a multi-question ask (the `questions` of a `question` event). */
@@ -74,7 +74,7 @@ export function MultiQuestionCard({ questions, botName, running, answer }: {
           return <button type="button" key={`${index}-${option}`} className="crew-card-option" disabled={running}
             role={current.multiple ? "checkbox" : "radio"} aria-checked={on} onClick={() => pick(option)}>
             {current.multiple ? <span className="crew-card-check" aria-hidden="true">{on && <Check size={12} strokeWidth={3} />}</span>
-              : <span aria-hidden="true">{index < 9 ? <Kbd>{String(index + 1)}</Kbd> : <span className="crew-card-key-gap" />}</span>}
+              : <span className="crew-card-key" aria-hidden="true">{index < 9 ? String(index + 1) : ""}</span>}
             <span>{option}</span>
           </button>;
         })}

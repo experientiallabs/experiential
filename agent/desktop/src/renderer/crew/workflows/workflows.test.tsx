@@ -29,17 +29,22 @@ it("registers its entry points and offers to save a finished run worth saving", 
   const tools = messageRenderers.entries().flatMap((entry) => "tool" in entry ? [entry.tool] : []);
   expect(tools).toEqual(expect.arrayContaining(["run_workflow", "workflow_edit"]));
 
-  const { CaptureCard } = await import("./CaptureCard.js");
+  const { CaptureCard, captureOffered, openCapture } = await import("./CaptureCard.js");
   const worth = turnEvents("Build it", [{ name: "bash", args: { command: "npm run build" } }, { name: "write", args: { path: "notes.md", content: "x" } }]);
+  // Nothing under the turn until the message menu's "Save as workflow" asks for the card.
+  expect(captureOffered(turnOf(worth), false, true)).toBe(true);
+  expect(renderToStaticMarkup(<CaptureCard event={startOf(worth)} turn={turnOf(worth)} running={false} view={view} />)).toBe("");
+  openCapture("c", startOf(worth).runId);
   const html = renderToStaticMarkup(<CaptureCard event={startOf(worth)} turn={turnOf(worth)} running={false} view={view} />);
   expect(html).toContain("2 steps");
   expect(html).toContain("Save as workflow");
   const small = turnEvents("Look", [{ name: "bash", args: { command: "npm run build" } }]);
-  expect(renderToStaticMarkup(<CaptureCard event={startOf(small)} turn={turnOf(small)} running={false} view={view} />)).toBe("");
+  expect(captureOffered(turnOf(small), false, true)).toBe(false);
   const used = turnEvents("/ship", [{ name: "run_workflow", args: { name: "ship" } }, { name: "bash", args: { command: "a" } }, { name: "bash", args: { command: "b" } }]);
-  expect(renderToStaticMarkup(<CaptureCard event={startOf(used)} turn={turnOf(used)} running={false} view={view} />)).toBe("");
-  const live = worth.slice(0, 3);
-  expect(renderToStaticMarkup(<CaptureCard event={startOf(live)} turn={turnOf(live)} running view={view} />)).toContain("Working... 1");
+  expect(captureOffered(turnOf(used), false, true)).toBe(false);
+  // Never while the bot works: no pill, no menu entry.
+  expect(captureOffered(turnOf(worth), true, true)).toBe(false);
+  expect(renderToStaticMarkup(<CaptureCard event={startOf(worth)} turn={turnOf(worth)} running view={view} />)).toBe("");
 });
 
 it("keeps dependents with the step they need, and words the count", () => {

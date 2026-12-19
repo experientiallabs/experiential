@@ -78,7 +78,7 @@ export function ForkPanel({ fork, chat, speaker, close, report }: { fork: OpenFo
         empty={<p className="pt-8 text-center text-[13px] text-muted">{fork.side ? t("chatui.fork.sideEmpty") : t("chatui.fork.forkEmpty")}</p>} />}
     <div className="shrink-0 px-4 pb-5 pt-3">
       <CrewComposer ref={composer} draftKey={`fork:${id}`} conversationId={id} name={speaker?.name ?? t("chatui.fork.theBot")} mentionable={[]} skills={[]} models={view.state.models}
-        botModel={speaker?.model ?? ""} modelName={modelName} connected={view.state.connected} working={working} running={activeRunId !== null} blocked={null}
+        botModel={speaker?.model ?? ""} modelName={modelName} connected={view.state.connected} working={working} running={activeRunId !== null}
         queue={queue} context={{ percent: null, tokens: 0, window: null }} editLast={() => false} command={command}
         send={async (text, options) => { await chatApi.send(chat, text, { ...options, conversationId: id }); }}
         stop={() => void window.desktop.stop(id)} />

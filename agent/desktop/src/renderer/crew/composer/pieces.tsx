@@ -5,6 +5,21 @@ import { useT } from "../locales/use-locale.js";
 import { sizeLabel } from "./keys.js";
 import { Button, type Rect } from "../../ui/index.js";
 
+/** How much of the model's context the chat uses: a 16px ring beside the model chip; it opens Compact and Start fresh. */
+export function ContextRing({ percent, expanded, onClick }: { percent: number; expanded: boolean; onClick(event: React.MouseEvent<HTMLButtonElement>): void }) {
+  const t = useT();
+  // A small pie (an outlined disc filling clockwise), never a stroke arc that reads as a loading spinner.
+  const radius = 3, circumference = 2 * Math.PI * radius;
+  const shown = Math.min(100, Math.max(0, percent));
+  return <button type="button" className="crew-context-ring" data-context-button="" data-tone={percent >= 80 ? "warn" : undefined} aria-expanded={expanded}
+    aria-label={t("chatui.composer.context", { percent })} title={t("chatui.composer.contextUsed", { percent })} onClick={onClick}>
+    <svg width={16} height={16} viewBox="0 0 16 16" aria-hidden="true">
+      <circle cx={8} cy={8} r={6.25} className="crew-context-track" />
+      <circle cx={8} cy={8} r={radius} className="crew-context-value" strokeDasharray={`${(shown / 100) * circumference} ${circumference}`} transform="rotate(-90 8 8)" />
+    </svg>
+  </button>;
+}
+
 /** Staged files above the message field: a chip each, with remove. A long paste can go back into the field. */
 export function AttachmentTray({ attachments, remove, unpaste }: { attachments: AttachmentRef[]; remove(ref: AttachmentRef): void; unpaste(ref: AttachmentRef): void }) {
   const t = useT();

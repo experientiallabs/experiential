@@ -38,10 +38,10 @@ describe("folding", () => {
   });
 
   it("writes a tool as its name and main argument", () => {
-    expect(toolLine("read", { path: "src/a.ts", limit: 3 })).toBe("read src/a.ts");
-    expect(toolLine("bash", { command: "ls -la\n  dist" })).toBe("bash ls -la dist");
-    expect(toolLine("todo_write", { items: [] })).toBe("todo_write");
-    expect(toolLine("custom", { other: "value" })).toBe("custom value");
+    expect(toolLine("read", { path: "src/a.ts", limit: 3 })).toBe("src/a.ts");
+    expect(toolLine("bash", { command: "ls -la\n  dist" })).toBe("ls -la dist");
+    expect(toolLine("todo_write", { items: [] })).toBe("");
+    expect(toolLine("custom", { other: "value" })).toBe("value");
   });
 });
 
@@ -78,7 +78,7 @@ describe("CrewSearch", () => {
     const all = search.search("parser").hits;
     expect(all.map((hit) => [hit.kind, hit.snippet])).toEqual([
       ["bot", "The parser is fine."],
-      ["tool", "read src/parser.ts"],
+      ["tool", "src/parser.ts"],
       ["bot", "Looking at the parser now."],
       ["user", "Please check the parser"],
     ]);

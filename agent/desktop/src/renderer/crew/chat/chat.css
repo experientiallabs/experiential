@@ -15,9 +15,9 @@
 .crew-new-divider::after { content: ""; flex: 1; height: 1px; background: color-mix(in srgb, var(--color-accent) 45%, transparent); }
 .crew-fresh-divider { display: flex; align-items: center; gap: 8px; margin: 24px 0; font-size: var(--text-meta); color: var(--color-muted); }
 .crew-fresh-divider::before, .crew-fresh-divider::after { content: ""; flex: 1; height: 1px; background: var(--color-line); }
-.crew-jump { position: absolute; left: 50%; bottom: 16px; z-index: 5; translate: -50% 0; display: flex; align-items: center; gap: 4px;
-  padding: 6px 12px; border: 1px solid var(--color-line-strong); border-radius: var(--radius-control); background: var(--color-surface); font-size: var(--text-meta);
-  box-shadow: var(--shadow-popover); animation: crew-fade 160ms ease-out; }
+.crew-jump-row { display: flex; flex: none; justify-content: center; padding-top: 4px; }
+.crew-jump { display: flex; align-items: center; gap: 4px; height: 28px; padding: 0 12px; border: 1px solid var(--color-line-strong); border-radius: var(--radius-control);
+  background: var(--color-surface); font-size: var(--text-meta); animation: crew-fade 160ms ease-out; }
 .crew-jump:hover { background: var(--color-hover); }
 .crew-earlier { display: flex; justify-content: center; margin-bottom: 24px; }
 .crew-msg-in { animation: crew-msg-in 180ms cubic-bezier(.22, 1, .36, 1); }
@@ -45,6 +45,8 @@
 .crew-msg-head { display: flex; align-items: baseline; gap: 8px; margin-bottom: 4px; font-size: var(--text-body); }
 .crew-msg-head strong { font-weight: 600; }
 .crew-msg-head span { font-size: var(--text-meta); color: var(--color-muted); }
+.crew-msg-cost { opacity: 0; transition: opacity 120ms ease-out; }
+.crew-msg:hover .crew-msg-cost, .crew-msg:focus-within .crew-msg-cost { opacity: 1; }
 .crew-raw { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; font-family: var(--font-mono); font-size: var(--text-body); line-height: 20px; color: var(--color-ink-soft); }
 .crew-reactions { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 4px; }
 .crew-reactions button { display: inline-flex; align-items: center; gap: 4px; height: 24px; padding: 0 8px; border-radius: var(--radius-control); background: var(--color-surface-subtle); font-size: var(--text-meta); color: var(--color-ink-soft); }
@@ -67,11 +69,15 @@
 .crew-actions [data-done] { color: var(--color-accent); }
 .crew-reaction-picker { display: flex; gap: 2px; padding: 4px; }
 
-/* Find bar */
-.crew-find { display: flex; align-items: center; gap: 4px; margin: 8px 28px 0; padding-block: 3px; padding-inline: 12px 4px; border: 1px solid var(--color-line-strong); border-radius: var(--radius-surface); background: var(--color-surface); animation: crew-fade 120ms ease-out; }
+/* Find bar: a right-aligned field in the header row; other versions' hits drop below it. */
+.crew-find-wrap { position: relative; }
+/* Inside a panel (a channel's thread), find sits above that chat, aligned to its end. */
+.crew-chat-column > .crew-find-wrap { display: flex; justify-content: flex-end; margin: 8px 16px 0; }
+.crew-find { display: flex; align-items: center; gap: 2px; width: clamp(200px, 24vw, 280px); height: 32px; padding-inline: 10px 2px; border: 1px solid var(--color-line-focus); border-radius: var(--radius-control); background: var(--color-surface); animation: crew-fade 120ms ease-out; }
 .crew-find input { min-width: 0; flex: 1; height: 28px; background: transparent; font-size: var(--text-body); color: var(--color-ink); outline: none; }
-.crew-find-count { flex: none; padding: 0 8px; font-size: var(--text-meta); color: var(--color-muted); font-variant-numeric: tabular-nums; }
-.crew-find-results { margin: 4px 28px 0; max-height: 200px; overflow-y: auto; }
+.crew-find .ui-icon-button { width: 24px; height: 24px; }
+.crew-find-count { flex: none; padding: 0 4px; font-size: var(--text-meta); color: var(--color-muted); font-variant-numeric: tabular-nums; }
+.crew-find-results { position: absolute; top: calc(100% + 4px); inset-inline-end: 0; z-index: 40; width: 320px; max-height: 240px; overflow-y: auto; padding: 4px; border: 1px solid var(--color-line); border-radius: var(--radius-surface); background: var(--color-surface); box-shadow: var(--shadow-popover); }
 .crew-find-results button { display: block; width: 100%; padding: 6px 12px; border-radius: var(--radius-control); text-align: start; font-size: var(--text-meta); color: var(--color-ink-soft); }
 .crew-find-results button[aria-current="true"], .crew-find-results button:hover { background: var(--color-hover); color: var(--color-ink); }
 

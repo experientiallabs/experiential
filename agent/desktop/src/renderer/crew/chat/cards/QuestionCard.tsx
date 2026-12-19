@@ -1,7 +1,7 @@
 import { useId, useState, type KeyboardEvent, type ReactNode } from "react";
 import { Check } from "lucide-react";
 import { MultiQuestionCard, parseAnswers, SettledAnswers, type AskedQuestion } from "./MultiQuestion.js";
-import { Button, Kbd } from "../../../ui/index.js";
+import { Button } from "../../../ui/index.js";
 import { useT } from "../../locales/use-locale.js";
 
 const FOLD_AT = 280;
@@ -10,7 +10,7 @@ const FOLD_AT = 280;
  * A list of choices with keyboard shortcuts 1 to 9 and an optional free answer. Used by the
  * question card and by any card that offers choices that are not from a bot's question.
  */
-export function OptionCard({ label, title, options, disabled = false, allowOther = true, otherLabel, onPick, onDismiss }: {
+export function OptionCard({ label, title, options, disabled = false, allowOther = true, otherLabel, onPick, onDismiss, className }: {
   /** The card's accessible name. */
   label: string;
   title?: ReactNode;
@@ -20,6 +20,8 @@ export function OptionCard({ label, title, options, disabled = false, allowOther
   otherLabel?: string;
   onPick(text: string): void;
   onDismiss?(): void;
+  /** Extra classes of the card (a bot's question wears the transcript card style). */
+  className?: string;
 }) {
   const t = useT();
   const [other, setOther] = useState(false);
@@ -37,15 +39,15 @@ export function OptionCard({ label, title, options, disabled = false, allowOther
     const text = draft.trim();
     if (text && !disabled) onPick(text);
   }
-  return <section className="crew-card" aria-label={label} onKeyDown={pickByKey}>
+  return <section className={className ? `crew-card ${className}` : "crew-card"} aria-label={label} onKeyDown={pickByKey}>
     {title}
     <div className="crew-card-options" role="group" aria-label={t("chatui.question.choices")}>
       {options.map((option, index) => <button type="button" key={`${index}-${option}`} className="crew-card-option" disabled={disabled}
         aria-keyshortcuts={index < 9 ? String(index + 1) : undefined} onClick={() => onPick(option)}>
-        <span aria-hidden="true">{index < 9 ? <Kbd>{String(index + 1)}</Kbd> : <span className="crew-card-key-gap" />}</span><span>{option}</span>
+        <span className="crew-card-key" aria-hidden="true">{index < 9 ? String(index + 1) : ""}</span><span>{option}</span>
       </button>)}
       {allowOther && !other && <button type="button" className="crew-card-option text-muted" disabled={disabled} onClick={() => setOther(true)}>
-        <span className="crew-card-key-gap" aria-hidden="true" /><span>{otherLabel ?? t("chatui.question.somethingElse")}</span>
+        <span className="crew-card-key" aria-hidden="true" /><span>{otherLabel ?? t("chatui.question.somethingElse")}</span>
       </button>}
     </div>
     {allowOther && other && <form className="crew-card-other" onSubmit={(event) => { event.preventDefault(); submit(); }}>
@@ -95,16 +97,11 @@ export function QuestionCard({ question, answered, running, answer, botName, sto
     <p className={long && !open ? "crew-card-fold" : undefined}>{question.question}</p>
     {long && <button type="button" className="crew-card-link" aria-expanded={open} onClick={() => setOpen(!open)}>{open ? t("chatui.message.showLess") : t("chatui.question.showMore")}</button>}
   </div>;
-  if (answered !== null) {
-    const chose = question.options.includes(answered);
-    return <section className="crew-card crew-card-settled" aria-label={t("chatui.question.answered")}>
-      {body}
-      <p className="crew-card-result"><Check size={13} aria-hidden />{chose ? t("chatui.question.youChose") : t("chatui.question.youAnswered")}<span className="text-ink">{answered}</span></p>
-    </section>;
-  }
+  // Answered: the question stays and the answer is the person's own message right after it, said once.
+  if (answered !== null) return <section className="crew-card crew-card-settled" aria-label={t("chatui.question.answered")}>{body}</section>;
   if (stopped) return <section className="crew-card crew-card-settled" aria-label={t("chatui.question.unanswered")}>
     {body}
     <p className="crew-card-result">{t("chatui.question.stopped")}</p>
   </section>;
-  return <OptionCard label={t("chatui.question.label")} title={body} options={question.options} disabled={running} onPick={answer} />;
+  return <OptionCard label={t("chatui.question.label")} title={body} options={question.options} disabled={running} onPick={answer} className="crew-card-settled" />;
 }

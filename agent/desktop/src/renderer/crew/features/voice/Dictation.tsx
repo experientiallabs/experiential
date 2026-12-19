@@ -7,6 +7,7 @@ import { useComposerMenu } from "../../composer/accessory-menu.js";
 import { problemText, voiceApi } from "./api.js";
 import { callActive } from "./call-store.js";
 import { mark } from "./probe.js";
+import { requestChat } from "../../chat/commands-bus.js";
 import { microphoneProblem, Recorder } from "./recorder.js";
 import { t, useT } from "../../locales/use-locale.js";
 
@@ -30,7 +31,8 @@ class Dictation {
   snapshot = () => `${this.state}:${Math.round(this.level * 10)}`;
   private set(state: DictationState) { this.state = state; for (const listener of this.listeners) listener(); }
 
-  bind(view: CrewView) { this.insert = view.insert; this.report = view.report; }
+  // A dictation problem is one calm toast, never the window's error strip that pushes the chat down.
+  bind(view: CrewView) { this.insert = view.insert; this.report = (problem) => requestChat({ type: "toast", text: problem, key: "voice-dictation" }); }
 
   async start(): Promise<void> {
     if (this.state !== "idle" || callActive()) return;

@@ -1,39 +1,7 @@
-/** Small shared pieces: step marks, the state icon of a step row, text buttons. */
+/** Small shared pieces: the state icon of a step row, text buttons. */
 import type { ReactNode } from "react";
-import { Check, FileCode, FileText, Globe, LoaderCircle, Monitor, Sparkles, Split, SquareTerminal, Users, X } from "lucide-react";
-import type { StepKind } from "../../../main/crew/workflows/types.js";
-import { ConnectorMark } from "../../components/Connectors.js";
+import { Check, LoaderCircle, X } from "lucide-react";
 import { t, useT } from "../locales/use-locale.js";
-
-const KIND_ICONS = { shell: SquareTerminal, program: FileCode, browser: Globe, file: FileText, ai: Sparkles, decide: Split, delegate: Users, computer: Monitor } as const;
-export interface Mark { kind: StepKind; app?: string }
-
-/** One square mark (6px corners): an app's logo, or the step kind's icon. */
-function OneMark({ mark, size }: { mark: Mark; size: number }) {
-  if (mark.kind === "app" && mark.app) {
-    return <span className="grid shrink-0 place-items-center overflow-hidden rounded-control bg-surface" style={{ width: size, height: size }}>
-      <ConnectorMark id={mark.app.toLowerCase()} name={mark.app} className="size-full!" />
-    </span>;
-  }
-  const Icon = mark.kind === "app" ? Sparkles : KIND_ICONS[mark.kind];
-  return <span className="grid shrink-0 place-items-center rounded-control text-muted" style={{ width: size, height: size }}><Icon size={Math.round(size * 0.55)} /></span>;
-}
-
-/** Up to four marks side by side: each app or step kind once, newest last. */
-export function Marks({ marks, size = 20 }: { marks: readonly Mark[]; size?: number }) {
-  const unique: Mark[] = [];
-  for (const mark of marks) {
-    const key = mark.kind === "app" ? `app:${mark.app}` : mark.kind;
-    const at = unique.findIndex((item) => (item.kind === "app" ? `app:${item.app}` : item.kind) === key);
-    if (at >= 0) unique.splice(at, 1);
-    unique.push(mark);
-  }
-  const shown = unique.slice(-4);
-  if (!shown.length) return null;
-  return <span className="flex shrink-0 items-center gap-0.5" aria-hidden="true">
-    {shown.map((mark) => <OneMark key={`${mark.kind}-${mark.app ?? ""}`} mark={mark} size={size} />)}
-  </span>;
-}
 
 export type RowState = "running" | "done" | "failed" | "waiting" | "skipped" | "not-taken";
 /** The icon at the start of a step row. */

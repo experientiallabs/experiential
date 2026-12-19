@@ -290,8 +290,9 @@ export function WidgetCard({ tool, running }: { tool: ToolView; running: boolean
   if (!tool.done) return running ? <p className="crew-media-line text-muted" role="status"><LoaderCircle size={13} className="me-2 inline animate-spin" />{t("voice.media.buildingWidget")}</p> : null;
   if (tool.error || !id) return <FailedLine tool={tool} line={t("voice.media.widgetNotShown")} />;
   const title = meta?.title ?? (typeof tool.args.title === "string" ? tool.args.title : t("voice.media.widget"));
+  // One card: its title in the card's head, the widget under it (never a caption floating outside).
   return <figure className="crew-widget" aria-label={t("voice.media.widgetNamed", { title })}>
-    <iframe title={title} src={`exp-code://frame/voice/${id}`} sandbox="allow-scripts" referrerPolicy="no-referrer" style={{ height: meta?.height ?? 320 }} />
     <figcaption>{title}</figcaption>
+    <iframe title={title} src={`exp-code://frame/voice/${id}`} sandbox="allow-scripts" referrerPolicy="no-referrer" style={{ height: meta?.height ?? 320 }} />
   </figure>;
 }

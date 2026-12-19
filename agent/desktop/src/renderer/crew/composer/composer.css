@@ -3,7 +3,6 @@
 .crew-composer { position: relative; border: 1px solid var(--color-line-strong); border-radius: var(--radius-surface); background: var(--color-surface); transition: border-color 120ms ease-out; }
 .crew-composer:focus-within { border-color: var(--color-line-focus); }
 .crew-composer[data-dragging] { border-color: var(--color-accent); }
-.crew-composer[data-blocked] { background: var(--color-surface-subtle); }
 .crew-composer textarea { display: block; width: 100%; min-height: 40px; max-height: 280px; resize: none; overflow-y: auto; background: transparent;
   padding: 10px 12px 2px; font-size: var(--text-chat); line-height: var(--text-chat--line-height); color: var(--color-ink); outline: none; }
 .crew-composer textarea::placeholder { color: var(--color-muted-2); }
@@ -14,13 +13,20 @@
 .crew-mode-chip { display: inline-flex; flex: none; align-items: center; gap: 4px; height: 28px; padding-block: 0; padding-inline: 8px 4px; border-radius: var(--radius-control); background: var(--color-accent-soft); font-size: var(--text-meta); color: var(--color-ink); white-space: nowrap; }
 .crew-mode-chip button { display: grid; place-items: center; width: 20px; height: 20px; border-radius: var(--radius-control); color: var(--color-muted); }
 .crew-mode-chip button:hover { background: var(--color-hover); color: var(--color-ink); }
+/* The context pie beside the model chip: an outlined disc whose filled share is the context used (amber from 80%). */
+.crew-context-ring { display: grid; flex: none; place-items: center; width: 28px; height: 28px; border-radius: var(--radius-control); color: var(--color-muted); }
+.crew-context-ring:hover, .crew-context-ring[aria-expanded="true"] { background: var(--color-hover); color: var(--color-ink); }
+.crew-context-ring[data-tone="warn"] { color: var(--color-warning); }
+.crew-context-track { fill: none; stroke: currentColor; stroke-width: 1.5; }
+.crew-context-value { fill: none; stroke: currentColor; stroke-width: 6; }
 .crew-feature-chip { max-width: 220px; min-width: 0; background: var(--color-hover); }
 /* The one send button of every composer (crew, rooms, classic, map): a 32px square IconButton with the accent fill. */
 .ui-icon-button.composer-send, .ui-icon-button.composer-send:hover:not(:disabled) { background: var(--color-accent-fill); color: var(--color-on-accent); transition: opacity 120ms ease-out; }
 .ui-icon-button.composer-send:hover:not(:disabled) { opacity: .88; }
 .ui-icon-button.composer-send:disabled { opacity: .4; cursor: default; }
-.ui-icon-button.composer-stop, .ui-icon-button.composer-stop:hover:not(:disabled) { background: var(--color-ink); color: var(--color-on-ink); }
-.ui-icon-button.composer-stop:hover:not(:disabled) { opacity: .88; }
+/* Stop takes the send slot: the same square, a neutral fill, never a black square beside the green send. */
+.ui-icon-button.composer-stop { background: var(--color-hover); color: var(--color-ink); }
+.ui-icon-button.composer-stop:hover:not(:disabled) { background: var(--color-line); color: var(--color-ink); }
 .crew-send-group { display: inline-flex; flex: none; }
 .crew-send-group:has(.crew-send-more) .composer-send { border-start-end-radius: 0; border-end-end-radius: 0; }
 .crew-send-group .ui-icon-button.crew-send-more { width: 22px; border-start-start-radius: 0; border-end-start-radius: 0; margin-inline-start: 1px; }

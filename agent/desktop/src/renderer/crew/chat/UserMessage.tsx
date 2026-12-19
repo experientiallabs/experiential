@@ -89,7 +89,8 @@ export function UserMessage({ runId, text, attachments, ts, pinned, reactions, v
     {!editing && <div className="crew-msg-meta">
       {pinned && <Pin size={12} className="crew-pin-mark" aria-label={t("chatui.message.pinned")} />}
       {versions && <BranchNav {...versions} />}
-      <MessageActions copy={copy} react={react} menu={menu} />
+      {/* Your own message: copy and edit; reacting to yourself is noise, and the rest is on right click. */}
+      <MessageActions copy={copy} {...menu.some((entry) => entry.id === "edit") ? { edit: () => setEditing(true) } : {}} />
       {ts !== null && <span>{timeLabel(ts)}</span>}
     </div>}
     {menuAt && <MenuAtPointer at={menuAt} entries={menu} close={() => setMenuAt(null)} />}

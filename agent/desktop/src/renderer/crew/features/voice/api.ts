@@ -5,8 +5,8 @@ import { crewFeature, extensionOf } from "../../view.js";
 
 export const voiceApi = crewFeature<VoiceApi>(VOICE_FEATURE);
 
-/** Errors from the host arrive wrapped by Electron's invoke; keep only the message. */
-export const problemText = (error: unknown) => (error as Error).message.replace(/^Error invoking remote method '[^']+': (Error: )?/, "");
+/** Errors from the host arrive wrapped by Electron's invoke and named by their class ("MediaCallError: ..."); keep only the message. */
+export const problemText = (error: unknown) => (error as Error).message.replace(/^Error invoking remote method '[^']+': /, "").replace(/^(?:\w*Error:\s*)+/, "");
 
 /** A bot's voice settings, with defaults for anything it has not set. */
 export const botVoiceOf = (bot: CrewBot | undefined): BotVoice => checkedBotVoice(extensionOf<unknown>(bot, VOICE_FEATURE));

@@ -68,7 +68,7 @@ test("Crew assignments: hand-offs are recorded, a teammate's question reaches th
     ]);
     await input.fill("Research the market for our launch");
     await input.press("Enter");
-    await expect(review.getByRole("heading", { name: "Subagent", exact: true })).toBeVisible({ timeout: 30_000 });
+    await expect(review.getByRole("heading", { name: "Hand tasks to teammates", exact: true })).toBeVisible({ timeout: 30_000 });
     await review.getByRole("button", { name: "Allow for this chat" }).click();
     const card = page.getByRole("region", { name: "Handed to Orin" });
     await expect(card).toContainText("Waiting for you", { timeout: 30_000 });

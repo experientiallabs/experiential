@@ -140,7 +140,7 @@ export function ToolReview({ review, focusComposer }: { review: ToolApproval; fo
         <button type="button" className="tool-review-details" aria-expanded={expanded} aria-controls="tool-request-arguments" onClick={() => setExpanded(!expanded)}>
           Details <ChevronDown aria-hidden size={13} />
         </button>
-        <button type="button" className="button" disabled={deciding} onClick={() => void decide("deny")}>Deny</button>
+        <button type="button" className="button" disabled={deciding} onClick={() => void decide("deny")}>Decline</button>
         <AllowToolButton disabled={deciding} decide={decide} always={review.alwaysAllow} sensitive={review.sensitive} />
       </div>
     </div>

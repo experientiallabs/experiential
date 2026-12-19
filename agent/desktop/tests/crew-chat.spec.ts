@@ -19,7 +19,8 @@ test("Crew chat: Enter steers a working bot, ⌘Enter and Tab queue, and Stop ke
     await expect(page.getByRole("button", { name: "Stop", exact: true }).first()).toBeVisible({ timeout: 15_000 });
     await box(page).fill("Then a tweet");
     await box(page).press(process.platform === "darwin" ? "Meta+Enter" : "Control+Enter");
-    await expect(page.getByText("Next: your request", { exact: true })).toBeVisible();
+    // The queue shows once, in the message box; the transcript does not repeat it.
+    await expect(page.getByText(/^Next: your request/)).toHaveCount(0);
     await expect(page.getByRole("region", { name: "Queued messages" })).toContainText("Then a tweet");
     await expect(page.getByText("Queued answer.")).toBeVisible({ timeout: 30_000 });
     await idle(page);
@@ -49,8 +50,8 @@ test("Crew chat: edit makes a second version with 1/2 arrows, and Regenerate mak
     gateway.script([{ text: "Rome is the capital." }]);
     const mine = page.getByLabel("Your message").first();
     await mine.hover();
-    await mine.getByRole("button", { name: "More actions" }).click();
-    await page.getByRole("menuitem", { name: /Edit message/ }).click();
+    // Your own message's bar is Copy and Edit; the full menu is on right click.
+    await mine.getByRole("button", { name: "Edit message" }).click();
     const editor = page.getByRole("textbox", { name: "Edit message" });
     await editor.fill("What is the capital of Italy?");
     await editor.press("Enter");

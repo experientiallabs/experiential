@@ -158,7 +158,7 @@ test("Crew tools: per-bot groups, an excluded app tool and the tool-call limit s
     gateway.script([...loop, { text: "never" }]);
     await input.fill("Loop forever");
     await input.press("Enter");
-    await page.getByRole("region", { name: "Tool approval" }).getByRole("button", { name: "Allow for this chat" }).click({ timeout: 30_000 });
+    // Updating its own plan never asks for approval.
     await expect(page.getByText("Stopped after 10 tool calls", { exact: false })).toBeVisible({ timeout: 60_000 });
     await expect(page.getByRole("button", { name: "Stop", exact: true })).toHaveCount(0);
     expect(gateway.completions().length - before).toBeLessThanOrEqual(11);

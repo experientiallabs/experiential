@@ -1,3 +1,4 @@
+import { createPortal } from "react-dom";
 import { useEffect, useRef, useState, type RefObject } from "react";
 import { ChevronDown, ChevronUp, X } from "lucide-react";
 import type { FindHit } from "../../../crew-chat-types.js";
@@ -32,6 +33,13 @@ const HighlightClass = (globalThis as unknown as { Highlight?: new (...ranges: R
 /**
  * Find in this conversation (⌘F): highlights every hit on screen, Enter and Shift+Enter move between
  * them, and hits on other versions of a message are listed below, a click away.
+ */
+/** Where the find field sits: a slot in the window header's right cluster (CrewApp renders it). */
+export const FIND_SLOT_ID = "crew-header-find";
+
+/**
+ * Find in this chat: a right-aligned field in the header row (never an overlay on the transcript),
+ * other versions' hits in a list under it.
  */
 export function FindBar({ conversationId, root, close, onSearch, openBranch }: {
   conversationId: string;
@@ -76,7 +84,9 @@ export function FindBar({ conversationId, root, close, onSearch, openBranch }: {
 
   const step = (delta: number) => { if (ranges.length) setCurrent((index) => (index + delta + ranges.length) % ranges.length); };
   const count = query.trim() ? (ranges.length ? t("chatui.find.count", { current: current + 1, total: ranges.length }) : t("chatui.find.none")) : "";
-  return <div>
+  // The window's own chat docks find in the header; a chat inside a panel (a channel's thread) keeps it in the panel.
+  const slot = typeof document === "undefined" || root.current?.closest('section[aria-label], [role="region"]') ? null : document.getElementById(FIND_SLOT_ID);
+  const bar = <div className="crew-find-wrap">
     <div className="crew-find" role="search" aria-label={t("chatui.find.label")}>
       <input ref={field} value={query} aria-label={t("chatui.find.label")} placeholder={t("chatui.find.label")}
         onChange={(event) => setQuery(event.target.value)}
@@ -96,4 +106,5 @@ export function FindBar({ conversationId, root, close, onSearch, openBranch }: {
       </button>)}
     </div>}
   </div>;
+  return slot ? createPortal(bar, slot) : bar;
 }

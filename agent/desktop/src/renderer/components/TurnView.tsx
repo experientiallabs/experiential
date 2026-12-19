@@ -7,6 +7,7 @@ import { requestTarget } from "./Connectors.js";
 import { creditsFromUsd, creditsLabel as uiCreditsLabel } from "../ui/index.js";
 import { replySegments } from "../crew/chat/message-model.js";
 import { t } from "../crew/locales/use-locale.js";
+import { toolPhrase } from "../crew/tool-phrase.js";
 
 /** 1 credit = 1 cent, the unit the platform shows customers; never dollars. */
 export function creditsLabel(costUsd: number): string { return uiCreditsLabel(creditsFromUsd(costUsd)); }
@@ -17,7 +18,7 @@ export function TurnView({ turn, running, awaitingApproval = false, answer, mode
   const view = turnView(turn.events);
   // The reply split where the person steered the running turn, as Crew's transcript shows it.
   const segments = replySegments(turn.events);
-  return <article className="space-y-7" data-testid="turn">
+  return <article className="group space-y-7" data-testid="turn">
     {turn.loadError && <p role="alert" className="text-sm text-muted">{turn.loadError}</p>}
     {view.prompt && <div className="flex justify-end"><div className="max-w-[90%] whitespace-pre-wrap rounded-surface bg-surface-subtle px-4 py-2.5 text-chat">{view.prompt}</div></div>}
     <div className="space-y-4">
@@ -27,7 +28,7 @@ export function TurnView({ turn, running, awaitingApproval = false, answer, mode
       {view.tools.length > 0 && <details open={running} className="activity rounded-surface border border-line">
         <summary className="flex cursor-pointer items-center gap-2 px-4 py-3 text-sm text-muted"><Terminal size={15} />{awaitingApproval ? "Waiting for your approval" : running ? "Working" : "Work completed"}<span className="ms-auto text-xs">{view.tools.length} {view.tools.length === 1 ? "step" : "steps"}</span><ChevronDown size={14} /></summary>
         <div className="border-t border-line px-4 py-1">{view.tools.map(([id, tool]) => <details key={id} className="border-b border-line py-3 last:border-0">
-          <summary className="flex cursor-pointer items-center gap-2 text-sm">{tool.error ? <X size={14} className="text-danger" /> : tool.done ? <Check size={14} /> : <LoaderCircle size={14} className={running && !awaitingApproval ? "animate-spin" : ""} />}<span className="shrink-0">{tool.name}</span>{(() => { const target = requestTarget(tool.args); return target && <span className="tool-step-target" title={target}>{target}</span>; })()}</summary>
+          <summary className="flex cursor-pointer items-center gap-2 text-sm">{tool.error ? <X size={14} className="text-danger" /> : tool.done ? <Check size={14} /> : <LoaderCircle size={14} className={running && !awaitingApproval ? "animate-spin" : ""} />}<span className="shrink-0" title={tool.name}>{toolPhrase(t, tool.name, {}, tool.done || tool.error ? "past" : "now")}</span>{(() => { const target = requestTarget(tool.args); return target && <span className="tool-step-target" title={target}>{target}</span>; })()}</summary>
           <pre className="mt-2 max-h-48 overflow-auto whitespace-pre-wrap break-all rounded-control bg-surface-subtle p-3 text-xs">{JSON.stringify(tool.args, null, 2)}</pre>
           {tool.output && <pre className="mt-2 max-h-64 overflow-auto whitespace-pre-wrap break-all text-xs text-muted">{tool.output}</pre>}
         </details>)}</div>
@@ -42,7 +43,8 @@ export function TurnView({ turn, running, awaitingApproval = false, answer, mode
       {view.question && <div className="rounded-surface border border-line p-4"><p>{view.question.question}</p><div className="mt-3 flex flex-wrap gap-2">{view.question.options.map((option) => <button className="button" disabled={running} key={option} onClick={() => answer(option)}>{option}</button>)}</div></div>}
       {view.errors.map((error, index) => <p role="alert" className="text-sm text-danger" key={index}>{error}</p>)}
       {view.status && view.status !== "complete" && <p className="text-sm text-muted">{view.status === "aborted" ? "Stopped. Send a message to continue." : view.status === "interrupted" ? "This run was interrupted. Review its work before continuing." : view.status === "limit" ? "The run reached its limit. Send a message to continue." : "The run ended with an error."}</p>}
-      {!running && view.cost > 0 && <p className="text-xs text-muted">Used {creditsLabel(view.cost)}</p>}
+      {/* The turn's cost, the same words as Crew's, on hover only: the running total lives in Settings. */}
+      {!running && view.cost > 0 && <p className="text-xs text-muted opacity-0 transition-opacity group-hover:opacity-100">{creditsLabel(view.cost)}</p>}
     </div>
   </article>;
 }

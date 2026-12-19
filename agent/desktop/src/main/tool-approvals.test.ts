@@ -94,6 +94,18 @@ it("keeps one waiting request per conversation answerable while others wait in o
   expect(approvals.list()).toEqual([]);
 });
 
+it("never asks for a question to the person or the bot's own plan, at any level", async () => {
+  const approvals = new ToolApprovals(() => {});
+  expect(approvals.settings(chat.id).level).toBe("ask");
+  expect(await approvals.confirm(chat, { ...request, tool: "ask_user", arguments: { question: "Which quarter?" } }, signal)).toBe(true);
+  expect(await approvals.confirm(chat, { ...request, tool: "todo_write", arguments: { todos: [] } }, signal)).toBe(true);
+  expect(approvals.current()).toBeNull();
+  // A connector tool of the same name still asks.
+  void approvals.confirm(chat, { provider: "slack", account: "team", tool: "ask_user", arguments: {}, connectionId: "c" }, signal);
+  expect(approvals.current(chat.id)?.tool).toBe("ask_user");
+  approvals.clear();
+});
+
 it("auto-accepts edits, runs allowlisted commands and asks for the rest", async () => {
   const approvals = new ToolApprovals(() => {});
   expect(approvals.settings(chat.id)).toEqual({ level: "ask", allowlist: [], fullAccessConfirmed: false });

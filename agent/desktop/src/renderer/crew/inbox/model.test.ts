@@ -54,11 +54,11 @@ describe("inbox model", () => {
     expect(chatOfConversation(roster, "c3")).toEqual({ kind: "channel", id: "ch" });
     expect(chatOfConversation(roster, "zz")).toBeNull();
     const items = approvalItems([
-      { id: "r1", conversationId: "c3", conversationTitle: "ops", provider: "local", account: "", tool: "run_bash", arguments: { command: "ls" } },
+      { id: "r1", conversationId: "c3", conversationTitle: "ops", provider: "local", account: "", tool: "bash", arguments: { command: "ls" } },
       { id: "r2", conversationId: "zz", conversationTitle: "", provider: "local", account: "", tool: "x", arguments: {} },
     ], roster, 42);
     expect(items).toHaveLength(1);
-    expect(items[0]).toMatchObject({ id: "approval:r1", kind: "approval", reviewId: "r1", botId: "b1", headline: "Using run bash", at: 42 });
+    expect(items[0]).toMatchObject({ id: "approval:r1", kind: "approval", reviewId: "r1", botId: "b1", headline: "Wants to run a command", at: 42 });
   });
 
   it("lists open conversations, newest first", () => {

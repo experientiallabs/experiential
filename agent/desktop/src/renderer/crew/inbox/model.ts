@@ -1,4 +1,6 @@
-import { describeTool } from "../status.js";
+import { approvalPhrase } from "../tool-phrase.js";
+import { plainText } from "../plain-text.js";
+import { looksLikeWireError, plainError } from "../chat/ending/classify.js";
 import { t } from "../locales/use-locale.js";
 import type { Conversation, CrewChat, CrewInboxItem, CrewInboxKind, CrewRoster, ToolApproval } from "../../../shared.js";
 
@@ -47,11 +49,24 @@ export function approvalItems(reviews: readonly ToolApproval[], roster: CrewRost
       id: `approval:${review.id}`, kind: "approval", chat, conversationId: review.conversationId, botId, reviewId: review.id,
       request: { provider: review.provider, tool: review.tool, ...review.sensitive ? { sensitive: review.sensitive } : {} },
       // What the bot wants, in words: the app's name, or the tool described (never its raw id).
-      headline: review.providerName ? t("shellui.inbox.wantsTool", { tool: review.providerName }) : describeTool(review.tool, review.arguments),
+      headline: t("shellui.inbox.wantsTool", { action: approvalPhrase(t, review) }),
       text: JSON.stringify(review.arguments, null, 2).slice(0, 4000), at: firstSeen.get(review.id)!, read: false, done: false,
     });
   }
   return items;
+}
+
+/**
+ * An item in the words a person reads: Markdown as plain text, and a failure's wire error ("402
+ * (invalid_request_error): ...") as its plain headline and cause. The raw text stays in `details`.
+ */
+export function itemWords(item: Pick<CrewInboxItem, "kind" | "headline" | "text">): { headline: string; text: string; details: string | null } {
+  if (item.kind === "failed" && (looksLikeWireError(item.headline) || looksLikeWireError(item.text))) {
+    const plain = plainError(item.text || item.headline);
+    return { headline: plain.title, text: plain.cause.replaceAll("{name}", t("crew.app.theBot")).replaceAll("{model}", t("chatui.end.thisModel")), details: item.text || item.headline };
+  }
+  if (item.kind === "approval") return { headline: item.headline, text: item.text, details: null };
+  return { headline: plainText(item.headline), text: plainText(item.text), details: null };
 }
 
 /** Every word of the query appears in the sender, the conversation, the headline, the text or the choices. */

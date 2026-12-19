@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 import { join } from "node:path";
 import type { RunEndStatus, RunEvent } from "../../../../../src/runner/protocol.js";
 import { crewAgentName, type CrewBot, type CrewChannel, type CrewChat, type DesktopEvent, type SkillRef } from "../../../shared.js";
+import { approvalPhrase } from "../../../renderer/crew/tool-phrase.js";
 import { resolveLocale, translate, type LocaleCode, type MessageKey, type Vars } from "../../../renderer/crew/locales/index.js";
 import type { CrewFeatureContext, CrewRunPlan } from "../types.js";
 import { linkFor, parseCrewLink, resolveCrewLink } from "./deep-links.js";
@@ -425,7 +426,7 @@ export class CrewShell {
       if (this.seenApprovals.has(approval.id)) continue;
       this.seenApprovals.add(approval.id);
       const chat = this.ctx.chatFor(approval.conversationId);
-      if (chat) this.notifier.notify({ kind: "needs-you", chat, title: this.t("notice.approvalTitle", { name: this.speakerName(chat, approval.conversationId) }), body: this.t("notice.approvalBody", { tool: approval.providerName ? `${approval.providerName} ${approval.tool}` : approval.tool }) });
+      if (chat) this.notifier.notify({ kind: "needs-you", chat, title: this.t("notice.approvalTitle", { name: this.speakerName(chat, approval.conversationId) }), body: this.t("notice.approvalBody", { action: approvalPhrase((key, vars) => this.t(key, vars), approval) }) });
     }
     const live = new Set(approvals.map((approval) => approval.id));
     for (const id of this.seenApprovals) if (!live.has(id)) this.seenApprovals.delete(id);

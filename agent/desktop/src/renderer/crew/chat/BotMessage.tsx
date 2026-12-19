@@ -58,6 +58,8 @@ export function BotMessage({ runId, speaker, ts, running, segments, raw, activit
       <div className="crew-msg-head">
         <strong>{speaker?.name ?? t("crew.thread.bot")}</strong>
         {ts !== null && <span>{timeLabel(ts)}</span>}
+        {/* What the reply cost shows beside its time on hover only; the sidebar keeps the running total. */}
+        {!running && cost > 0 && <span className="crew-msg-cost"><Credits usd={cost} /></span>}
         {pinned && <Pin size={12} className="crew-pin-mark" aria-label={t("chatui.message.pinned")} />}
       </div>
       {activity}
@@ -70,9 +72,8 @@ export function BotMessage({ runId, speaker, ts, running, segments, raw, activit
       <Reactions reactions={reactions} toggle={react} />
       {forks.length > 0 && <div className="crew-forks">{forks.map((fork) => <button key={fork.conversationId} type="button" onClick={() => openFork(fork)}>
         <GitFork size={12} className="me-1 inline" aria-hidden="true" />{t("chatui.message.openFork", { title: fork.title })}</button>)}</div>}
-      {!running && (hasText || cost > 0 || versions) && <div className="crew-msg-meta">
+      {!running && (hasText || versions) && <div className="crew-msg-meta">
         {versions && <BranchNav {...versions} />}
-        {cost > 0 && <Credits usd={cost} />}
         {hasText && <MessageActions copy={copy} reply={reply} react={react} menu={menu} />}
       </div>}
     </div>

@@ -2,6 +2,7 @@ import { createHash, randomUUID } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 import type { CrewChat, CrewInboxItem, CrewInboxKind, RunEvent } from "../../shared.js";
+import { plainText } from "../../renderer/crew/plain-text.js";
 import { writeJson } from "../storage.js";
 
 /** The most items the inbox keeps; the oldest go first. */
@@ -40,10 +41,10 @@ function isItem(value: unknown): value is CrewInboxItem {
     && (item.options === undefined || (Array.isArray(item.options) && item.options.every((option) => typeof option === "string")));
 }
 
-/** The first line of text that says something, without Markdown heading or list marks. */
+/** The first line of text that says something, as plain words (no Markdown marks, a table row as its cells). */
 export function firstLine(text: string): string {
-  for (const raw of text.split("\n")) {
-    const line = raw.replace(/^\s*(?:#{1,6}\s+|[-*+]\s+|>\s*)/, "").replace(/\*\*|__|`/g, "").trim();
+  for (const raw of plainText(text).split("\n")) {
+    const line = raw.trim();
     if (line) return line.length > MAX_HEADLINE ? `${line.slice(0, MAX_HEADLINE - 3)}...` : line;
   }
   return "";

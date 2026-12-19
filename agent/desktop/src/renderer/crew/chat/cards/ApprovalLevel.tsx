@@ -1,6 +1,5 @@
 import { useContext, useEffect, useId, useRef, useState } from "react";
 import { Button, IconButton, Popover, type Anchor } from "../../../ui/index.js";
-import { useComposerMenu } from "../../composer/accessory-menu.js";
 import { composerAnchor } from "../../composer/pieces.js";
 import { ChevronDown, ShieldCheck, X } from "lucide-react";
 import { ALLOWLIST_ENTRY_LIMIT, ALLOWLIST_LIMIT, APPROVAL_LEVELS, type ApprovalLevel, type ApprovalSettings } from "../../../../crew-chat-cards-types.js";
@@ -119,23 +118,19 @@ export function ApprovalLevelChip({ conversationId, botName }: { conversationId:
   const closedAt = useRef(0);
   const view = useContext(CrewViewContext);
   const working = !!view?.selected && view.conversationId === conversationId && view.activity(view.selected).working;
-  const spot = useRef<HTMLSpanElement>(null);
   // In a channel the answering bot's level applies, so the chip names that bot.
   const name = settings?.owner?.name ?? botName;
   const openPanel = (from: Element | null) => { if (from) setOpen(composerAnchor(from)); };
-  // The level is a "+" menu row; the chip shows in the box only while the level is not the default.
-  const inMenu = useComposerMenu("approval-level", conversationId && settings ? [{ id: "approval-level", label: t("chatui.approvalLevel.before", { name }), hint: t(LABELS[settings.level]),
-    icon: <ShieldCheck size={15} />, run: () => openPanel(spot.current) }] : null, 110);
+  // The level is a chip in the message box's row, always shown: "+" holds actions only.
   if (!conversationId || !settings) return null;
   const level = settings.level;
   const close = () => { closedAt.current = performance.now(); setOpen(null); chip.current?.focus(); };
   return <>
-    <span ref={spot} aria-hidden="true" />
-    {(!inMenu || level !== "ask") && <button ref={chip} type="button" className="crew-chip crew-approval-chip" data-level={level} aria-haspopup="dialog" aria-expanded={!!open}
+    <button ref={chip} type="button" className="crew-chip crew-approval-chip" data-level={level} aria-haspopup="dialog" aria-expanded={!!open}
       aria-label={t("chatui.approvalLevel.chip", { name, level: t(LABELS[level]) })} title={t("chatui.approvalLevel.before", { name })}
       onClick={(event) => { if (open) close(); else if (performance.now() - closedAt.current > 300) openPanel(event.currentTarget); }}>
       <ShieldCheck size={13} aria-hidden />{t(LABELS[level])}<ChevronDown size={12} aria-hidden />
-    </button>}
+    </button>
     {open && <Popover anchor={open} side="above" width={340} label={t("chatui.approvalLevel.before", { name })} close={close} className="crew-approval-popover">
       <ApprovalLevelPanel settings={settings} botName={name} working={working} close={close}
         choose={async (next, confirmed) => { setSettings(await cardsApi.setApprovalLevel(conversationId, next, confirmed)); }}

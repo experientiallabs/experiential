@@ -2,7 +2,7 @@ import { useState } from "react";
 import type { RunEvent } from "../../../../shared.js";
 import { useT } from "../../locales/use-locale.js";
 import type { CrewView } from "../../slots/types.js";
-import { Button, formatCredits } from "../../../ui/index.js";
+import { Button } from "../../../ui/index.js";
 import { formatMoment, formatPercent } from "./format.js";
 import { classifyLimit, type LimitError } from "./limit.js";
 import { allowanceFor, refreshUsage, useAccountUsage } from "./usage.js";
@@ -28,9 +28,13 @@ function LimitCardBody({ limit, view }: { limit: LimitError; view: CrewView }) {
   const [checked, setChecked] = useState<"clear" | "still" | null>(null);
   const [problem, setProblem] = useState(false);
   const allowance = allowanceFor(usage?.daily, chatModels(view));
-  const figure = limit.kind === "credits"
-    ? usage?.balanceCredits != null ? t("insights.limit.balance", { credits: formatCredits(Math.max(0, usage.balanceCredits)) }) : null
-    : allowance ? t("insights.limit.allowance", { percent: formatPercent(allowance.percent) }) : null;
+  // The gateway said "credits" but the account still has some: a daily plan or a spending cap stopped
+  // this. Say which, and never put a positive balance beside "Out of credits".
+  const funded = limit.kind === "credits" && (usage?.balanceCredits ?? 0) > 0;
+  const kind = funded ? (allowance && allowance.percent >= 100 ? "plan" : "cap") : limit.kind;
+  const title = t(kind === "credits" ? "insights.limit.creditsTitle" : kind === "plan" ? "insights.limit.planTitle" : "insights.limit.capTitle");
+  const figure = kind === "plan" && allowance ? t("insights.limit.allowance", { percent: formatPercent(allowance.percent) }) : null;
+  const hint = t(kind === "credits" ? "insights.limit.creditsHint" : kind === "plan" ? "insights.limit.planHint" : "insights.limit.capHint");
   async function retry() {
     setChecking(true); setChecked(null);
     const next = await refreshUsage(true);
@@ -39,10 +43,10 @@ function LimitCardBody({ limit, view }: { limit: LimitError; view: CrewView }) {
     const still = limit.kind === "credits" ? (next.balanceCredits ?? 0) <= 0 : (allowanceFor(next.daily, chatModels(view))?.percent ?? 0) >= 100;
     setChecked(still ? "still" : "clear");
   }
-  return <section className="insights-limit" role="status" aria-label={t(limit.kind === "credits" ? "insights.limit.creditsTitle" : "insights.limit.planTitle")}>
+  return <section className="insights-limit" role="status" aria-label={title}>
     <div className="insights-limit-copy">
-      <strong>{t(limit.kind === "credits" ? "insights.limit.creditsTitle" : "insights.limit.planTitle")}</strong>
-      <p>{[figure, limit.resetAt ? t("insights.limit.resets", { time: formatMoment(limit.resetAt) }) : null].filter(Boolean).join(" · ") || t(limit.kind === "credits" ? "insights.limit.creditsHint" : "insights.limit.planHint")}</p>
+      <strong>{title}</strong>
+      <p>{[figure, limit.resetAt ? t("insights.limit.resets", { time: formatMoment(limit.resetAt) }) : null].filter(Boolean).join(" · ") || hint}</p>
       {checked && <p className="insights-limit-check">{t(checked === "clear" ? "insights.limit.clear" : "insights.limit.still")}</p>}
       {problem && <p role="alert" className="insights-danger">{t("insights.limit.openFailed")}</p>}
     </div>

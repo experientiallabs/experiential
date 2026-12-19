@@ -65,7 +65,7 @@ it("frames a pane with its title, actions, a resize handle and a close button", 
 
 it("draws feature chips beside the model chip, each with its take-out button", () => {
   const html = renderToStaticMarkup(<CrewComposer draftKey="test" conversationId="c" name="Nova" mentionable={[]} skills={[]} models={[]} botModel="m" modelName={(id) => id}
-    connected working={false} running={false} blocked={null} queue={{ items: [], paused: false }} context={{ percent: null, tokens: 0, window: null }}
+    connected working={false} running={false} queue={{ items: [], paused: false }} context={{ percent: null, tokens: 0, window: null }}
     send={async () => {}} stop={() => {}} editLast={() => false}
     command={{ startFresh: async () => {}, compact: async () => {}, fork: async () => {}, sideQuestion: async () => {}, openContext: () => {}, goal: async () => {}, prompt: async () => {}, busy: false, hasReply: false }}
     chips={[{ key: "k", label: "plan.md:4", text: "About plan.md, line 4: tighten this", remove: () => {} }]} />);

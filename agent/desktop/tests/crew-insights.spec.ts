@@ -65,13 +65,8 @@ test("Crew insights: a run's trace with a teammate lane, the Insights page, the 
     await expect(page.getByText("I'll draft the plan.", { exact: false })).toBeVisible({ timeout: 30_000 });
     await expect(page.getByRole("button", { name: "Stop", exact: true })).toHaveCount(0);
 
-    // The header chip: the channel's credits (all its threads) today and in total, split by model on focus.
-    const chip = page.getByRole("button", { name: /^Credits in this channel and its threads:/ });
-    await expect(chip).toBeVisible();
-    await chip.focus();
-    await expect(page.getByRole("tooltip")).toContainText("experiential-small");
-    await page.screenshot({ path: testInfo.outputPath("insights-chip-light.png") });
-    await chip.blur();
+    // Credits show in one place: no header chip (the sidebar keeps the total, a reply's cost is on hover).
+    await expect(page.getByRole("button", { name: /^Credits in this/ })).toHaveCount(0);
     // The ring beside the model name: 84% of today's allowance, amber.
     const ring = page.getByRole("meter", { name: "Daily plan usage: 84%" });
     await expect(ring).toHaveAttribute("data-state", "near");
@@ -115,10 +110,12 @@ test("Crew insights: a run's trace with a teammate lane, the Insights page, the 
     await card.getByRole("button", { name: "Try again" }).click();
     await expect(card).toContainText("You are under the limit now.");
     await page.screenshot({ path: testInfo.outputPath("insights-limit-light.png") });
-    // A credit refusal shows its own card.
+    // A credit refusal while the account still has credits names the cap, never "Out of credits" beside a balance.
     gateway.script([{ status: 402, error: "Insufficient credits." }]);
     await input.fill("And another"); await input.press("Enter");
-    await expect(page.getByRole("status", { name: "Out of credits" })).toBeVisible({ timeout: 30_000 });
+    const cap = page.getByRole("status", { name: "A spending limit was reached" });
+    await expect(cap).toBeVisible({ timeout: 30_000 });
+    await expect(cap).not.toContainText("Balance");
     expect(ids.ada).toBeTruthy();
     expect(errors).toEqual([]);
   } finally {

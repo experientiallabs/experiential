@@ -1,4 +1,5 @@
 import type { Conversation, CrewChat, CrewSearchHit, CrewSearchResult, RunEvent, Turn } from "../../shared.js";
+import { plainText } from "../../renderer/crew/plain-text.js";
 
 /** Index bounds: past either, the oldest conversations' messages are dropped. */
 export const SEARCH_MAX_MESSAGES = 50_000;
@@ -66,16 +67,21 @@ const tidy = (text: string) => text.replace(/\s+/g, " ").trim();
 const SKILL_PREFIX = /^\/skill:\S+(\s+|$)/;
 const ARGUMENT_KEYS = ["path", "file_path", "filePath", "command", "pattern", "query", "url", "agent", "task", "prompt"];
 
-/** A tool call as one line: its name and main argument (a path or a command, for example). */
+/**
+ * A tool call as one line: its main argument (a path, a command, a card's title). The tool's id is
+ * never indexed: a result shows it with the tool mark, and an id is not words a person searches for.
+ */
 export function toolLine(name: string, args: Record<string, unknown> | undefined): string {
   const values = args && typeof args === "object" ? args : {};
   let argument = ARGUMENT_KEYS.map((key) => values[key]).find((value): value is string => typeof value === "string" && value.trim() !== "");
   argument ??= Object.values(values).find((value): value is string => typeof value === "string" && value.trim() !== "");
-  return tidy(`${name} ${(argument ?? "").slice(0, MAX_TOOL_ARGUMENT)}`);
+  void name;
+  return tidy((argument ?? "").slice(0, MAX_TOOL_ARGUMENT));
 }
 
 function message(runId: string, kind: Message["kind"], raw: string, at: number): Message | null {
-  const text = tidy(raw);
+  // A reply is indexed (and its snippet shown) as plain words, never its Markdown marks or table pipes.
+  const text = tidy(kind === "bot" ? plainText(raw) : raw);
   return text ? { runId, kind, text, folded: fold(text), at } : null;
 }
 

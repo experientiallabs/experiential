@@ -1,6 +1,6 @@
 import { renderToStaticMarkup } from "react-dom/server";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import { codeCaption, codeFileName } from "./CodeCard.js";
+import { codeFileName } from "./CodeCard.js";
 import { Expandable, foldText, isLong } from "./Expandable.js";
 import { RichMarkdown } from "./RichMarkdown.js";
 import { isLargeTable, tableCsv, viewRows, type TableData } from "./RichTable.js";
@@ -30,14 +30,14 @@ it("gives a large table search, CSV, expand and a row count", () => {
   expect(out).toContain("12 of 12 rows \u00b7 2 columns");
 });
 
-it("renders code with a language, highlighting, actions and a caption", () => {
+it("renders code with a language, highlighting and actions", () => {
   const out = html("```ts\nconst a: number = 1;\nexport default a;\n```");
   expect(out).toContain('class="md-card-label">ts<');
   expect(out).toContain("hljs-keyword");
   for (const label of ["Copy", "Wrap", "Save as file"]) expect(out).toContain(`aria-label="${label}"`);
-  expect(out).toContain(">2 lines<");
+  // No line count under a block: the head names the language and holds Copy.
+  expect(out).not.toContain("md-caption");
   expect(codeFileName("python")).toBe("snippet.py");
-  expect(codeCaption("x")).toBe("1 line");
 });
 
 it("shows mermaid as a diagram source and a draft as an editable card", () => {

@@ -60,6 +60,9 @@
 .crew-inbox-readhead { margin-top: 12px; font-size: var(--text-heading); font-weight: 600; line-height: 22px; outline: none; }
 .crew-inbox-text { margin-top: 8px; font-size: var(--text-body); line-height: 20px; color: var(--color-ink-soft); white-space: pre-wrap; overflow-wrap: anywhere; }
 .crew-inbox-args { margin-top: 8px; max-height: 240px; overflow: auto; padding: 8px; border-radius: var(--radius-control); background: var(--color-surface-subtle); font-size: var(--text-meta); line-height: 18px; white-space: pre-wrap; overflow-wrap: anywhere; }
+.crew-inbox-details { margin-top: 8px; font-size: var(--text-meta); color: var(--color-muted); }
+.crew-inbox-details summary { cursor: pointer; width: fit-content; border-radius: var(--radius-control); }
+.crew-inbox-details summary:hover { color: var(--color-ink); }
 .crew-inbox-answer { margin-top: 16px; display: flex; flex-direction: column; gap: 8px; }
 .crew-inbox-options { display: flex; flex-direction: column; gap: 4px; }
 .crew-inbox-option { display: flex; align-items: center; gap: 10px; padding: 8px 10px; border: 1px solid var(--color-line); border-radius: var(--radius-control); font-size: var(--text-body); cursor: pointer; }

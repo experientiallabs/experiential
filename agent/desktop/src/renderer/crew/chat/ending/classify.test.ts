@@ -45,6 +45,10 @@ describe("turnEnding", () => {
     const info = ending(run(), tool("1", "bash", { command: "npm test" }), done("1", "bash", "exit 1\nmore", true), say("Here it is."), call("stop"), end("complete"));
     expect(info).toMatchObject({ kind: "partly_done", tone: "quiet", retryable: true, details: "bash npm test: exit 1" });
   });
+  it("never calls the person's own answer to a request a failed step", () => {
+    expect(ending(run(), tool("1", "request_hand_off", { reason: "Solve the check" }), done("1", "request_hand_off", "Computer use is off.", true), say("Thanks."), call("stop"), end("complete")).kind).toBe("none");
+    expect(ending(run(), tool("1", "request_credential", {}), done("1", "request_credential", "The user declined this tool request.", true), say("Thanks."), call("stop"), end("complete")).kind).toBe("none");
+  });
   it("declines a connector form quietly and keeps other notices", () => {
     expect(ending(run(), fail("Docs asked you to fill in 2 fields, which can't show here, so the request was declined."), say("ok"), end("complete")).kind).toBe("form_declined");
     expect(ending(run(), fail("Continuing without GitHub for this turn."), say("ok"), end("complete"))).toMatchObject({ kind: "notice", tone: "quiet" });

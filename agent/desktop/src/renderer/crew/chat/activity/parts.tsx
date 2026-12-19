@@ -63,7 +63,8 @@ export function StepRow({ step, running }: { step: Step; running: boolean }) {
       <span className="crew-step-label">{step.label}</span>
       {step.detail && <code className="crew-step-target" title={step.detail}>{step.detail}</code>}
       <span className="crew-act-meta" data-tone={step.status === "failed" ? "danger" : undefined}>
-        {t(STATUS_WORDS[step.status])}{step.durationMs !== null && step.durationMs >= 1000 ? ` · ${formatElapsed(step.durationMs)}` : ""}
+        {/* A running row is in the present tense with a spinner; the word "Running" beside it would say it twice. */}
+        {step.status === "running" ? "" : t(STATUS_WORDS[step.status])}{step.durationMs !== null && step.durationMs >= 1000 ? ` · ${formatElapsed(step.durationMs)}` : ""}
       </span>
     </summary>
     <div className="crew-step-body">
