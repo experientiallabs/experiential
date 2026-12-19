@@ -11,7 +11,7 @@ export const tokenEstimate = (bytes: number) => Math.round(bytes / 4);
 export const formatCount = (value: number) => value.toLocaleString("en-US");
 
 /** A step of "Setup ideas": jumps to a section, or to the bot panel's Library. */
-export interface SetupStep { label: string; target: SettingsSectionId | "library" }
+export interface SetupStep { label: string; target: SettingsSectionId }
 
 /** The setup steps a bot has not done yet. */
 export function setupSteps(bot: CrewBot, connectedApps: number): SetupStep[] {
@@ -19,7 +19,7 @@ export function setupSteps(bot: CrewBot, connectedApps: number): SetupStep[] {
   if (!bot.role.trim()) steps.push({ label: t("shellui.overview.stepRole"), target: "identity" });
   if (!bot.personality.trim()) steps.push({ label: t("shellui.overview.stepInstructions"), target: "instructions" });
   if (bot.settings.folder.kind === "private") steps.push({ label: t("shellui.overview.stepFolder"), target: "folder" });
-  if (!connectedApps) steps.push({ label: t("shellui.overview.stepApps"), target: "library" });
+  if (!connectedApps) steps.push({ label: t("shellui.overview.stepApps"), target: "apps" });
   return steps;
 }
 

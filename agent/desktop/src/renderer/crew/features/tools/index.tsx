@@ -31,5 +31,5 @@ function ToolCallsSetting() {
   </SettingsSection>;
 }
 
-profileTabs.register({ id: "tools", order: 20, get label() { return t("shellui.tools.title"); }, appliesTo: ["bot"], render: ({ bot, view }) => bot ? <ToolsTab key={bot.id} bot={bot} view={view} /> : null });
+profileTabs.register({ id: "tools", order: 20, get label() { return t("shellui.tools.title"); }, appliesTo: ["bot"], place: "settings", render: ({ bot, view }) => bot ? <ToolsTab key={bot.id} bot={bot} view={view} /> : null });
 settingsSections.register({ id: "tools", order: 40, get label() { return t("shellui.tools.callsSection"); }, render: () => <ToolCallsSetting /> });

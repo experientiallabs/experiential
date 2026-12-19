@@ -10,14 +10,17 @@ import { t } from "../locales/use-locale.js";
 import { WorkspacePage } from "./WorkspacePage.js";
 import { togglePlacesRail } from "../places/index.js";
 import { openWorkspace, useWorkspaceOpen } from "./store.js";
+import { openProfileTab, profileTabs } from "../slots/profile-tabs.js";
+import { openWorkFor, WorkView } from "./WorkView.js";
 
-export { closeWorkspace, openWorkspace, useWorkspaceOpen } from "./store.js";
+export { closeWorkspace, closeWorkView, openWorkspace, useWorkspaceOpen } from "./store.js";
 
 function WorkspaceOverlay({ view }: { view: CrewView }) {
   return useWorkspaceOpen() ? <WorkspacePage view={view} /> : null;
 }
 
 overlays.register({ id: "workspace", order: 5, render: (view) => <WorkspaceOverlay key="workspace" view={view} /> });
+overlays.register({ id: "work-view", order: 6, render: (view) => <WorkView key="work-view" view={view} /> });
 paletteCommands.register({ id: "workspace", order: 10, label: () => t("ui.workspace"), run: () => openWorkspace() });
 
 /** Every Workspace entry is also a palette command (the skill finder already has its own). */
@@ -28,6 +31,15 @@ export function registerWorkspaceCommands(): void {
   for (const entry of workspaceEntries.entries()) {
     if (entry.id === "skills") continue;
     paletteCommands.register({ id: `workspace-${entry.id}`, order: 30, label: () => entry.label(), run: (view) => entry.open(view) });
+  }
+  // The open bot's or channel's work views ("Open Board for Nova") and settings pages ("Nova settings: Voice").
+  const nameOf = (view: CrewView) => view.bot?.name ?? view.channel?.name ?? "";
+  const applies = (view: CrewView, kinds: readonly string[]) => !view.selected || !kinds.includes(view.selected.kind) || !nameOf(view);
+  for (const entry of profileTabs.entries()) {
+    if (entry.place === "work") paletteCommands.register({ id: `work-${entry.id}`, order: 35, label: (view) => t("shellui.work.command", { page: entry.label, name: nameOf(view) }),
+      hidden: (view) => applies(view, entry.appliesTo), run: (view) => openWorkFor(entry, { chat: view.selected!, bot: view.bot, channel: view.channel, view }) });
+    if (entry.place === "settings") paletteCommands.register({ id: `settings-page-${entry.id}`, order: 36, label: (view) => t("shellui.settings.command", { section: entry.label, name: nameOf(view) }),
+      hidden: (view) => applies(view, entry.appliesTo), run: () => openProfileTab(entry.id) });
   }
 }
 

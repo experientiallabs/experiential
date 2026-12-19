@@ -482,7 +482,6 @@ export const knowledgeZh: KnowledgePack = {
   "knowledge.files.sharedWithEvery": "与每个机器人共享",
   "knowledge.files.recent": "最近更改",
   "knowledge.files.recentHint": "谁更改了哪个文件",
-  "knowledge.files.libraryTab": "文件库",
   "knowledge.files.viewerFailed": "查看器未能加载。请关闭后重试。",
   "knowledge.files.firstLines": "显示 {total} 行中的前 {shown} 行。",
   "knowledge.files.commentLine": "评论第 {line} 行",

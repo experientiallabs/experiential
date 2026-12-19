@@ -482,7 +482,6 @@ export const knowledgeTr: KnowledgePack = {
   "knowledge.files.sharedWithEvery": "Her botla paylaşılır",
   "knowledge.files.recent": "Son değişiklikler",
   "knowledge.files.recentHint": "Hangi dosyayı kim değiştirdi",
-  "knowledge.files.libraryTab": "Kitaplık",
   "knowledge.files.viewerFailed": "Görüntüleyici yüklenmedi. Kapatıp yeniden deneyin.",
   "knowledge.files.firstLines": "{total} satırın ilk {shown} tanesi gösteriliyor.",
   "knowledge.files.commentLine": "{line}. satıra yorum yap",

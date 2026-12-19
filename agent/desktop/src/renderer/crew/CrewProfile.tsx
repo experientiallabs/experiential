@@ -1,57 +1,20 @@
-import { Fragment, useEffect, useState, type ReactNode } from "react";
-import { FileText, MoreHorizontal, Settings } from "lucide-react";
-import type { ConnectorId, ConnectorStatus, Conversation, CrewBot, CrewChannel, CrewChat, SkillRef } from "../../shared.js";
+import { Fragment, useEffect, useState } from "react";
+import { MoreHorizontal, Settings } from "lucide-react";
+import type { ConnectorStatus, Conversation, CrewBot, CrewChannel, SkillRef } from "../../shared.js";
 import { openSettings } from "../components/SettingsDialog.js";
 import { ConnectorMark } from "../components/Connectors.js";
 import { ToolGrantList, useToolGrants } from "../components/ConnectorAccounts.js";
 import { SkillsPanel } from "../components/SkillsPanel.js";
-import { BotAvatar, ChannelAvatar } from "./Avatar.js";
+import { BotAvatar, ChannelAvatar, avatarState } from "./Avatar.js";
 import { uniqueTabs } from "./TabRow.js";
-import { ChatMenu } from "./ChatMenu.js";
-import { IconButton, ModelName, Switch, tabPanelId, Tabs } from "../ui/index.js";
+import { IconButton, Menu, Switch, tabPanelId, Tabs, useMenu, type MenuEntry } from "../ui/index.js";
 import { tabId } from "../ui/Tabs.js";
-import { onOpenProfileTab, profileTabs } from "./slots/profile-tabs.js";
+import { profilePages } from "./slots/profile-tabs.js";
+import type { ProfileTabProps } from "./slots/types.js";
+import { useCrewShell, type CrewShell } from "./shell.js";
 import { useCrewView } from "./view.js";
-import { useT } from "./locales/use-locale.js";
-import { TurnLimit } from "./channel/TurnSettings.js";
-
-const responderText = { lead: "crew.profile.responder.lead", everyone: "crew.profile.responder.everyone", mentioned: "crew.profile.responder.mentioned", auto: "crew.profile.responder.auto" } as const;
-
-/** The profile panel: About, then the tabs Crew features add for this kind of chat. */
-function ProfileTabs({ chat, bot, channel, label, about }: { chat: CrewChat; bot?: CrewBot; channel?: CrewChannel; label: string; about: ReactNode }) {
-  const t = useT();
-  const view = useCrewView();
-  const tabs = profileTabs.entries().filter((tab) => tab.appliesTo.includes(chat.kind));
-  // The last tab opened for this bot or channel comes back with it.
-  const remembered = `crew-tab:${chat.kind}:${chat.id}`;
-  const [open, setOpenState] = useState(() => { try { return localStorage.getItem(remembered) ?? "about"; } catch { return "about"; } });
-  const setOpen = (id: string) => { setOpenState(id); try { localStorage.setItem(remembered, id); } catch { /* Not remembered. */ } };
-  useEffect(() => onOpenProfileTab((id) => {
-    if (id === "about" || tabs.some((tab) => tab.id === id)) setOpen(id);
-  }), [tabs]);
-  const current = tabs.find((tab) => tab.id === open);
-  const all = uniqueTabs([{ id: "about", label: t("crew.profile.about") }, ...tabs]);
-  const selectedId = current?.id ?? "about";
-  return <div className="workspace-pane crew-profile" aria-label={label}>
-    {tabs.length > 0 && <div className="crew-profile-tabs"><Tabs tabs={all} selected={selectedId} onSelect={setOpen} label={t("crew.profile.sections")} idBase="crew-profile" /></div>}
-    <div id={tabs.length ? tabPanelId("crew-profile", selectedId) : undefined} role={tabs.length ? "tabpanel" : undefined} aria-labelledby={tabs.length ? tabId("crew-profile", selectedId) : undefined} className="crew-profile">
-      {current ? <Fragment key={current.id}>{current.render({ chat, bot, channel, view })}</Fragment> : about}
-    </div>
-  </div>;
-}
-
-/** The profile's top-right pair: Edit (gear) and a menu holding Delete, never a bordered trash button. */
-function ProfileCorner({ name, edit, remove }: { name: string; edit(): void; remove(): void }) {
-  const t = useT();
-  const [menu, setMenu] = useState<{ left: number; top: number; right: number; bottom: number } | null>(null);
-  return <div className="crew-bp-corner">
-    <IconButton label={t("common.edit")} icon={<Settings size={15} />} onClick={edit} />
-    <IconButton label={t("shellui.profile.more")} icon={<MoreHorizontal size={15} />} aria-haspopup="menu" aria-expanded={!!menu}
-      onClick={(event) => { const box = event.currentTarget.getBoundingClientRect(); setMenu(menu ? null : { left: box.left, top: box.top, right: box.right, bottom: box.bottom }); }} />
-    {menu && <ChatMenu label={t("crew.sidebar.actions", { name })} at={menu} align="end" close={() => setMenu(null)}
-      actions={[{ id: "delete", label: t("crew.profile.removeNamed", { name }), danger: true, run: remove }]} />}
-  </div>;
-}
+import { openWorkFor } from "./workspace/WorkView.js";
+import { t, useT } from "./locales/use-locale.js";
 
 /** A chat's skills with Manage. */
 export function Skills({ conversationId, canRun, launch }: { conversationId: string; canRun: boolean; launch: (skill: SkillRef) => void }) {
@@ -60,15 +23,6 @@ export function Skills({ conversationId, canRun, launch }: { conversationId: str
   return <section aria-label={t("crew.profile.skills")}>
     <div className="flex items-center"><h3>{t("crew.profile.skills")}</h3><button className="skill-manage ms-auto" aria-haspopup="dialog" aria-label={t("crew.profile.manageSkills")} onClick={() => setManaging(true)}>{t("crew.profile.manage")}</button></div>
     <SkillsPanel key={conversationId} id={conversationId} canRun={canRun} launch={launch} managing={managing} closeManager={() => setManaging(false)} />
-  </section>;
-}
-
-function Files({ files, openFile }: { files: { path: string }[]; openFile: (path: string) => void }) {
-  const t = useT();
-  return <section aria-label={t("crew.profile.files")}>
-    <h3>{t("crew.profile.files")}</h3>
-    {files.length ? files.map((file) => <button className="file-item" key={file.path} title={file.path} onClick={() => openFile(file.path)}><FileText size={14} className="shrink-0 text-muted" /><span className="truncate">{file.path}</span></button>)
-      : <p className="text-xs leading-5 text-muted">{t("crew.profile.noFiles")}</p>}
   </section>;
 }
 
@@ -107,34 +61,66 @@ export function Connectors({ bot, conversation, rows, changed }: { bot: CrewBot;
   </section>;
 }
 
-export function ChannelProfile({ channel, bots, files, canRun, launch, openFile, edit, remove }: {
-  channel: CrewChannel; bots: CrewBot[]; files: { path: string }[]; canRun: boolean;
-  launch: (skill: SkillRef) => void; openFile: (path: string) => void; edit: () => void; remove: () => void;
-}) {
+/** The channel panel's "..." menu: its work views on the Workspace, then editing and removing it. */
+function channelMenuEntries(channel: CrewChannel, props: ProfileTabProps, shell: CrewShell): MenuEntry[] {
+  const work = profilePages("channel", "work");
+  return [
+    ...work.length ? [{ kind: "heading" as const, id: "work-heading", label: t("shellui.work.heading") },
+      ...work.map((entry): MenuEntry => ({ id: `work-${entry.id}`, label: entry.label, run: () => openWorkFor(entry, props) })),
+      { kind: "separator" as const, id: "work-separator" }] : [],
+    { id: "edit", label: t("shellui.channel.editMembers"), run: () => shell.edit(props.chat) },
+    { kind: "separator", id: "delete-separator" },
+    { id: "delete", label: t("crew.profile.removeNamed", { name: channel.name }), danger: true, run: () => shell.removeChannel(channel) },
+  ];
+}
+
+/**
+ * The right-hand panel for an open channel, about what it is doing: who is in it, its instructions on
+ * one line, then Activity and Threads. Its configuration is behind the gear; its work views in the menu.
+ */
+export function ChannelProfile({ channel, bots, tab, setTab }: { channel: CrewChannel; bots: CrewBot[]; tab: string; setTab(tab: string): void }) {
   const t = useT();
+  const view = useCrewView();
+  const shell = useCrewShell();
+  const menu = useMenu();
+  const chat = { kind: "channel" as const, id: channel.id };
+  const props: ProfileTabProps = { chat, channel, view };
+  const pages = profilePages("channel", "panel");
+  const tabs = uniqueTabs(pages.map((entry) => ({ id: entry.id, label: entry.label })));
+  const current = pages.find((entry) => entry.id === tab) ?? pages[0];
   const lead = bots.find((bot) => bot.id === channel.leadId);
-  const members = channel.memberIds.flatMap((id) => bots.filter((bot) => bot.id === id));
-  return <ProfileTabs chat={{ kind: "channel", id: channel.id }} channel={channel} label={t("crew.profile.channelLabel", { name: channel.name })} about={<>
-    <ProfileCorner name={channel.name} edit={edit} remove={remove} />
-    <div className="flex flex-col items-center gap-1 pt-2 text-center">
-      <ChannelAvatar size={64} />
-      <h2 className="mt-1 text-[17px] font-semibold tracking-[-0.02em]">{channel.name}</h2>
-      <p className="text-meta text-muted">{t("crew.profile.botCount", { count: members.length + 1 })}</p>
+  const members = [...(lead ? [lead] : []), ...channel.memberIds.flatMap((id) => bots.filter((bot) => bot.id === id))];
+  useEffect(() => { menu.close(); }, [channel.id]);
+  return <aside className="workspace-pane crew-bp" aria-label={t("crew.profile.channelLabel", { name: channel.name })}>
+    <div className="crew-bp-corner">
+      <IconButton label={t("shellui.panel.settings")} icon={<Settings size={15} />} onClick={() => shell.openChannelSettings(channel.id)} />
+      <IconButton label={t("shellui.profile.more")} icon={<MoreHorizontal size={15} />} aria-haspopup="menu" aria-expanded={!!menu.anchor}
+        onClick={(event) => menu.toggle(event.currentTarget)} />
     </div>
-    {channel.instructions && <section aria-label={t("crew.profile.channelInstructions")}><h3>{t("crew.profile.instructions")}</h3><p className="crew-profile-personality">{channel.instructions}</p></section>}
-    <section aria-label={t("crew.profile.members")}>
-      <h3>{t("crew.profile.members")}</h3>
-      {[...(lead ? [lead] : []), ...members].map((bot) => <div key={bot.id} className="flex items-center gap-2.5 py-1.5">
-        <BotAvatar bot={bot} size={32} />
-        <span className="min-w-0 flex-1"><span className="block truncate text-[13px] font-medium">{bot.name}</span><span className="block truncate text-meta text-muted">{bot.role || <ModelName id={bot.model} />}</span></span>
-        {bot.id === channel.leadId && <span className="text-meta text-muted">{t("crew.profile.lead")}</span>}
-      </div>)}
-      <p className="mt-2 text-meta text-muted">{t(responderText[channel.responder])}</p>
+    {menu.anchor && <Menu label={t("crew.sidebar.actions", { name: channel.name })} anchor={menu.anchor} align="end" close={menu.close} entries={channelMenuEntries(channel, props, shell)} />}
+    <header className="crew-bp-hero">
+      <ChannelAvatar size={64} />
+      <h2>{channel.name}</h2>
+      <p className="crew-bp-role">{t("crew.profile.botCount", { count: members.length })}</p>
+    </header>
+    <section aria-label={t("crew.profile.members")} className="crew-cp-members">
+      {members.map((bot) => <button key={bot.id} type="button" className="crew-bp-row" onClick={() => view.select({ kind: "bot", id: bot.id })}>
+        <BotAvatar bot={bot} size={24} state={avatarState(view.activity({ kind: "bot", id: bot.id }))} />
+        <span className="crew-bp-row-title">{bot.name}</span>
+        <span className="crew-bp-row-meta">{bot.id === channel.leadId ? t("crew.profile.lead") : bot.role}</span>
+      </button>)}
     </section>
-    <section aria-label={t("crew.profile.turnLimit")}><TurnLimit conversationId={channel.conversationId} /></section>
-    <section aria-label={t("crew.profile.folder")}><h3>{t("crew.profile.folder")}</h3><p className="truncate text-xs text-muted" title={channel.folder.kind === "project" ? channel.folder.path : undefined}>
-      {channel.folder.kind === "project" ? channel.folder.path : t("crew.privateFolder")}</p></section>
-    <Skills conversationId={channel.conversationId} canRun={canRun} launch={launch} />
-    <Files files={files} openFile={openFile} />
-  </>} />;
+    <section aria-label={t("crew.profile.channelInstructions")} className="crew-cp-instructions">
+      <p className="crew-cp-line" title={channel.instructions || undefined}>{channel.instructions.trim() ? channel.instructions.replace(/\s+/g, " ") : <span className="text-muted">{t("teams.room.instructionsEmpty")}</span>}</p>
+      <button type="button" className="crew-bp-link" aria-label={t("shellui.panel.editInstructions")} onClick={() => shell.openChannelSettings(channel.id, "instructions")}>{t("common.edit")}</button>
+    </section>
+    {current && <>
+      <div className="crew-bp-tabs">
+        <Tabs tabs={tabs} selected={current.id} onSelect={setTab} label={t("shellui.panel.sections", { name: channel.name })} idBase="crew-cp" />
+      </div>
+      <div id={tabPanelId("crew-cp", current.id)} role="tabpanel" aria-labelledby={tabId("crew-cp", current.id)} className="crew-bp-body">
+        <Fragment key={current.id}>{current.render(props)}</Fragment>
+      </div>
+    </>}
+  </aside>;
 }

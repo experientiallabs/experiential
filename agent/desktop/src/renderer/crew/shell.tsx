@@ -3,8 +3,8 @@ import type { CrewBot, CrewChat, CrewChannel, CrewFolder, CrewQueueItem, CrewSea
 import type { CrewActivity } from "./slots/types.js";
 import { t } from "./locales/use-locale.js";
 
-/** Pages of the right-hand panel for a bot. */
-export type CrewPanelTab = "activity" | "threads" | "library" | "about";
+/** The right-hand panel's own tabs for a bot; features add more (`profileTabs` with `place: "panel"`). */
+export type CrewPanelTab = "activity" | "threads" | "files";
 
 /** What a bot or channel row shows beside its activity. */
 export interface CrewChatStatus extends CrewActivity {
@@ -34,10 +34,12 @@ export interface CrewShell {
   openShortcuts(): void;
   openGallery(): void;
   openArchived(): void;
-  /** Opens a bot's settings in the right panel, at a section (`identity`, `instructions`, `model`, `permissions`, `folder`, `limits`). */
+  /** Opens a bot's settings in the right panel, at a section (`identity`, `instructions`, `model`, ... or a feature page's id). */
   openSettings(botId: string, section?: string): void;
-  /** Shows the right panel at a tab for the open bot. */
-  openPanel(tab: CrewPanelTab): void;
+  /** Opens a channel's settings in the right panel, at a section (`instructions`, `turn-limit`, `folder`, ... or a feature page's id). */
+  openChannelSettings(channelId: string, section?: string): void;
+  /** Shows the right panel at a tab for the open chat: a `CrewPanelTab` or a feature's panel tab id. */
+  openPanel(tab: string): void;
   /** The New bot dialog; `folder` preselects where the bot's threads work. */
   newBot(folder?: CrewFolder): void;
   newChannel(): void;

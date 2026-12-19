@@ -441,8 +441,6 @@ export const pack: TeamsPack = {
   "teams.room.holdNamed": "{name} 보류",
   "teams.room.resume": "재개",
   "teams.room.hold": "보류",
-  "teams.room.folder": "작업 폴더",
-  "teams.room.ownFolder": "전용 폴더",
   "teams.thread.titleLabel": "스레드 제목",
   "teams.thread.thread": "스레드",
   "teams.thread.label": "스레드: {name}",

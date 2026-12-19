@@ -27,8 +27,8 @@ function LimitMark({ botId, name }: { botId: string; name: string }) {
 }
 
 // Slot labels are read at render, so a getter follows the window's language.
-profileTabs.register({ id: "memory", get label() { return translate("knowledge.memory.tab"); }, order: 20, appliesTo: ["bot"], render: ({ bot }) => (bot ? <BotMemoryTab key={bot.id} bot={bot} /> : null) });
-profileTabs.register({ id: "team-memory", get label() { return translate("knowledge.memory.tab"); }, order: 20, appliesTo: ["channel"], render: ({ channel }) => (channel ? <TeamMemoryTab key={channel.id} channel={channel} /> : null) });
+profileTabs.register({ id: "memory", get label() { return translate("knowledge.memory.tab"); }, order: 20, appliesTo: ["bot"], place: "settings", render: ({ bot }) => (bot ? <BotMemoryTab key={bot.id} bot={bot} /> : null) });
+profileTabs.register({ id: "team-memory", get label() { return translate("knowledge.memory.tab"); }, order: 20, appliesTo: ["channel"], place: "settings", render: ({ channel }) => (channel ? <TeamMemoryTab key={channel.id} channel={channel} /> : null) });
 messageRenderers.register(toolRenderer({ id: "memory-update", tool: "memory_update", render: ({ tool, running }) => <MemoryCard tool={tool} running={running} /> }));
 messageRenderers.register(toolRenderer({ id: "memory-proposal", tool: "propose_team_memory", render: ({ tool, running }) => <ProposalCard tool={tool} running={running} /> }));
 headerActions.register({ id: "memory-limit", order: 20, render: (view: CrewView) => (view.bot ? <LimitMark key={view.bot.id} botId={view.bot.id} name={view.bot.name} /> : null) });

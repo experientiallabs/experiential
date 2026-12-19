@@ -482,7 +482,6 @@ export const knowledgeFa: KnowledgePack = {
   "knowledge.files.sharedWithEvery": "مشترک با همه بات‌ها",
   "knowledge.files.recent": "تغییرات اخیر",
   "knowledge.files.recentHint": "چه کسی کدام فایل را تغییر داد",
-  "knowledge.files.libraryTab": "کتابخانه",
   "knowledge.files.viewerFailed": "نمایشگر بارگذاری نشد. آن را ببندید و دوباره امتحان کنید.",
   "knowledge.files.firstLines": "نمایش {shown} خط اول از {total} خط.",
   "knowledge.files.commentLine": "نظر روی خط {line}",

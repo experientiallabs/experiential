@@ -482,7 +482,6 @@ export const knowledgeZhTw: KnowledgePack = {
   "knowledge.files.sharedWithEvery": "與每個機器人共享",
   "knowledge.files.recent": "最近變更",
   "knowledge.files.recentHint": "誰變更了哪個檔案",
-  "knowledge.files.libraryTab": "檔案庫",
   "knowledge.files.viewerFailed": "檢視器未能載入。請關閉後再試一次。",
   "knowledge.files.firstLines": "顯示 {total} 行中的前 {shown} 行。",
   "knowledge.files.commentLine": "對第 {line} 行留言",

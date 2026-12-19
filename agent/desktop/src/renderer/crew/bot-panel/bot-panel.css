@@ -54,9 +54,6 @@
 .crew-bp-toggle { align-self: flex-start; padding: 4px 0; font-size: 12px; color: var(--color-muted); }
 .crew-bp-toggle:hover { color: var(--color-ink); }
 
-.crew-bp-facts { display: grid; grid-template-columns: max-content 1fr; gap: 8px 16px; margin: 0; font-size: 12px; }
-.crew-bp-facts dt { color: var(--color-muted); }
-.crew-bp-facts dd { min-width: 0; margin: 0; overflow-wrap: anywhere; color: var(--color-ink-soft); }
 
 /* Waiting messages above the message box: one surface, hairline rows. */
 .crew-queue-strip { margin-bottom: 8px; border-radius: 10px; background: var(--color-surface-subtle); }
@@ -97,3 +94,9 @@
 .crew-bp-paused .crew-bp-link { margin-inline-start: 0; }
 .crew-bp-inline-link { font-size: inherit; color: var(--color-accent); }
 .crew-bp-inline-link:hover { text-decoration: underline; text-underline-offset: 2px; }
+/* The channel panel: its members as rows, its instructions on one line with Edit. */
+.crew-cp-members { display: flex; flex-direction: column; margin: 0 -8px; }
+.crew-cp-members .crew-bp-row { padding-block: 6px; }
+.crew-cp-instructions { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.crew-cp-line { min-width: 0; flex: 1; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; font-size: 12px; color: var(--color-ink-soft); }
+.crew-cp-instructions .crew-bp-link { flex: none; }

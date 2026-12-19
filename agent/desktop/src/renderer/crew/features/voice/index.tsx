@@ -1,5 +1,8 @@
 import { composerAccessories, composerBanners } from "../../slots/composer.js";
 import { headerActions } from "../../slots/header.js";
+import { chatHeadingItems } from "../../slots/chat-menu.js";
+import { Phone } from "lucide-react";
+import { call } from "./call-store.js";
 import { eventRenderer, messageFooters, messageRenderers, toolRenderer } from "../../slots/messages.js";
 import { overlays } from "../../slots/overlays.js";
 import { profileTabs } from "../../slots/profile-tabs.js";
@@ -45,8 +48,10 @@ composerAccessories.register({ id: "voice-dictation", order: 50, render: ({ view
 composerBanners.register({ id: "voice-call", order: 10, inside: true, render: ({ view }) => <CallBar view={view} /> });
 composerBanners.register({ id: "voice-attachments", order: 20, inside: true, render: ({ view }) => <AttachmentStrip view={view} /> });
 headerActions.register({ id: "voice-call", order: 20, render: (view) => <CallButton view={view} /> });
+chatHeadingItems.register({ id: "voice-call", appliesTo: ["channel"], label: (view) => t("voice.call.call", { name: view.channel?.name ?? "" }), icon: <Phone size={15} />,
+  disabled: () => call.get() !== null, run: (view) => { if (view.selected) void call.start(view, view.selected); } });
 
-profileTabs.register({ id: "voice", get label() { return t("voice.tab"); }, appliesTo: ["bot"], render: ({ bot, view }) => bot ? <BotVoiceTab bot={bot} view={view} /> : null });
+profileTabs.register({ id: "voice", get label() { return t("voice.tab"); }, appliesTo: ["bot"], place: "settings", render: ({ bot, view }) => bot ? <BotVoiceTab bot={bot} view={view} /> : null });
 settingsSections.register({ id: "voice", get label() { return t("voice.tab"); }, render: () => <VoiceSettings /> });
 settingsSections.register({ id: "media", get label() { return t("voice.mediaSection"); }, render: () => <MediaGenerationSettings /> });
 

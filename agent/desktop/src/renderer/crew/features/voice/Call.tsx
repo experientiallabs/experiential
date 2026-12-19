@@ -44,6 +44,8 @@ export function CallButton({ view }: { view: CrewView }) {
   // One quiet control in both states: while this chat is on a call it reads pressed and takes you to the call strip.
   if (call.on(view.conversationId)) return <IconButton label={t("voice.ui.onCall")} pressed icon={<Phone size={15} />}
     onClick={() => document.querySelector<HTMLElement>(".crew-call-hangup")?.focus()} />;
+  // A channel starts its call from the chat menu (the header keeps faces, Threads and the panel toggle); the pressed state still shows here.
+  if (view.channel) return null;
   const start = () => {
     if (view.bot && !(botVoiceOf(view.bot).voice ?? settings.defaultVoice)) { setSetup(true); return; }
     void call.start(view, chat);

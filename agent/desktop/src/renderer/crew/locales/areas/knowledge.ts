@@ -493,7 +493,6 @@ export const knowledgeEn = {
   "knowledge.files.sharedWithEvery": "Shared with every bot",
   "knowledge.files.recent": "Recent changes",
   "knowledge.files.recentHint": "Who changed which file",
-  "knowledge.files.libraryTab": "Library",
   "knowledge.files.viewerFailed": "The viewer didn't load. Close it and try again.",
   "knowledge.files.firstLines": "Showing the first {shown} of {total} lines.",
   "knowledge.files.commentLine": "Comment on line {line}",

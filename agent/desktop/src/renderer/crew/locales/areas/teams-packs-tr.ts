@@ -441,8 +441,6 @@ export const pack: TeamsPack = {
   "teams.room.holdNamed": "{name} botunu beklet",
   "teams.room.resume": "Sürdür",
   "teams.room.hold": "Beklet",
-  "teams.room.folder": "Çalışma klasörü",
-  "teams.room.ownFolder": "Kendi klasörü",
   "teams.thread.titleLabel": "İleti dizisi başlığı",
   "teams.thread.thread": "İleti dizisi",
   "teams.thread.label": "İleti dizisi: {name}",

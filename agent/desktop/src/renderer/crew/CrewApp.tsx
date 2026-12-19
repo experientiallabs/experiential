@@ -1,6 +1,6 @@
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { X } from "lucide-react";
-import type { CrewBot, CrewChannel, CrewChat, CrewFolder, CrewQueueItem, CrewRoster, CrewSendMode, CrewSettings, DesktopState, SkillRef, Turn } from "../../shared.js";
+import type { CrewBot, CrewChannel, CrewChat, CrewChatKind, CrewFolder, CrewQueueItem, CrewRoster, CrewSendMode, CrewSettings, DesktopState, SkillRef, Turn } from "../../shared.js";
 import { mergeTurns } from "../events.js";
 import { DesktopLayout } from "../components/DesktopLayout.js";
 import { BrandMark } from "../components/BrandMark.js";
@@ -22,9 +22,11 @@ import { CommandPalette } from "./palette/CommandPalette.js";
 import { ShortcutSheet } from "./palette/ShortcutSheet.js";
 import { CrewShortcuts } from "./palette/CrewShortcuts.js";
 import { BotSettingsPanel } from "./settings-panel/BotSettingsPanel.js";
+import { ChannelSettingsPanel } from "./settings-panel/ChannelSettingsPanel.js";
+import { openWorkFor } from "./workspace/WorkView.js";
 import { BotGallery } from "./gallery/BotGallery.js";
 import { BotPanel } from "./bot-panel/BotPanel.js";
-import { CrewShellContext, type CrewChatStatus, type CrewPanelTab, type CrewShell } from "./shell.js";
+import { CrewShellContext, type CrewChatStatus, type CrewShell } from "./shell.js";
 import { chatConversations, lastTurnFailed, openConversation, workingStep } from "./status.js";
 import { CrewPlaceProvider, PlacesRail } from "./places/index.js";
 import { InboxPanel } from "./inbox/InboxPanel.js";
@@ -33,7 +35,7 @@ import { ChiefBadge, ChiefLabel } from "./ChiefBadge.js";
 import { ChannelHolds } from "./channel/Holds.js";
 import "./channel/TurnSettings.js";
 import { CrewEmpty } from "./CrewEmpty.js";
-import { onOpenProfileTab } from "./slots/profile-tabs.js";
+import { onOpenProfileTab, profileRoute, profileTabs } from "./slots/profile-tabs.js";
 import { openFilePane } from "./chat/cards/index.js";
 import { ModelNames, modelNamer } from "../components/ModelPicker.js";
 import { CrewViewContext } from "./view.js";
@@ -88,8 +90,9 @@ function CrewWindow() {
   const [editing, setEditing] = useState<{ kind: "bot"; bot: CrewBot | null } | { kind: "channel"; channel: CrewChannel | null } | null>(null);
   const [queue, setQueue] = useState<CrewQueueItem[]>([]);
   const [dialog, setDialog] = useState<"palette" | "shortcuts" | "gallery" | "archived" | null>(null);
-  const [panelTab, setPanelTab] = useState<CrewPanelTab>("activity");
-  const [settingsPage, setSettingsPage] = useState<{ botId: string; section?: string } | null>(null);
+  const [panelTab, setPanelTab] = useState<string>("activity");
+  // The settings of a bot or channel shown in the right panel; `at` reopens a section asked for again.
+  const [settingsPage, setSettingsPage] = useState<{ kind: CrewChatKind; id: string; section?: string; at: number } | null>(null);
   const [renaming, setRenaming] = useState<string | null>(null);
   const [inboxOpen, setInboxOpen] = useState(false);
   const [crewSettings, setCrewSettings] = useState<CrewSettings | null>(null);
@@ -110,7 +113,8 @@ function CrewWindow() {
   const [completedRuns, setCompletedRuns] = useState(0);
   // A feature opened a profile tab: the layout shows the right-hand panel.
   const [reveal, setReveal] = useState(0);
-  useEffect(() => onOpenProfileTab(() => setReveal((count) => count + 1)), []);
+  const route = useRef<(id: string) => void>(() => {});
+  useEffect(() => onOpenProfileTab((id) => route.current(id)), []);
   const connectors = useConnectors();
   const composer = useRef<ComposerHandle>(null);
   const runCount = useRef(0);
@@ -181,8 +185,9 @@ function CrewWindow() {
   useEffect(() => {
     if (selected && openRecord?.unread && !running) void window.desktop.crew.markRead(selected).then(() => window.desktop.crew.roster()).then(setRoster).catch(() => {});
   }, [selected, openRecord?.unread, running]);
-  // Another bot's settings close when the open bot changes.
-  useEffect(() => { setSettingsPage((page) => page && page.botId !== bot?.id ? null : page); }, [bot?.id]);
+  // Another chat's settings close when the open bot or channel changes; its panel opens on Activity.
+  const openId = bot?.id ?? channel?.id;
+  useEffect(() => { setSettingsPage((page) => page && page.id !== openId ? null : page); }, [openId]);
   const report = useCallback((problem: string) => setError(problem), []);
   /** Runs one of the bot's skills from its profile. */
   async function send(skill: SkillRef) {
@@ -252,7 +257,8 @@ function CrewWindow() {
     queue, status, conversationOf: (chat) => openConversation(roster, chat), renaming, setRenaming,
     openPalette: () => setDialog("palette"), openShortcuts: () => setDialog("shortcuts"),
     openGallery: () => setDialog("gallery"), openArchived: () => setDialog("archived"),
-    openSettings: (botId, section) => { setSelected((current) => current?.kind === "bot" && current.id === botId ? current : { kind: "bot", id: botId }); setSettingsPage({ botId, ...(section ? { section } : {}) }); showPanel(); },
+    openSettings: (botId, section) => { setSelected((current) => current?.kind === "bot" && current.id === botId ? current : { kind: "bot", id: botId }); setSettingsPage({ kind: "bot", id: botId, ...(section ? { section } : {}), at: Date.now() }); showPanel(); },
+    openChannelSettings: (channelId, section) => { setSelected((current) => current?.kind === "channel" && current.id === channelId ? current : { kind: "channel", id: channelId }); setSettingsPage({ kind: "channel", id: channelId, ...(section ? { section } : {}), at: Date.now() }); showPanel(); },
     openPanel: (tab) => { setSettingsPage(null); setPanelTab(tab); showPanel(); },
     newBot: (folder) => { setNewBotFolder(folder); setEditing({ kind: "bot", bot: null }); },
     newChannel: () => roster.bots.filter((entry) => entry.archivedAt === null).length < 2 ? setError(t("crew.app.needTwoBots")) : setEditing({ kind: "channel", channel: null }),
@@ -281,6 +287,21 @@ function CrewWindow() {
     inboxOpen,
     crewSettings,
     refreshSettings: async () => setCrewSettings(await window.desktop.crew.settings()),
+  };
+  // `openProfileTab(id)`: a page of the open chat, wherever it lives (panel tab, settings section, work view).
+  route.current = (id) => {
+    const chat = selected;
+    if (!chat) return;
+    switch (profileRoute(id, chat.kind)) {
+      case "panel": shell.openPanel(id); setReveal((count) => count + 1); return;
+      case "settings": if (chat.kind === "bot") shell.openSettings(chat.id, id === "about" ? "overview" : id); else shell.openChannelSettings(chat.id, id); return;
+      case "work": {
+        const entry = profileTabs.entries().find((candidate) => candidate.id === id);
+        if (entry) openWorkFor(entry, { chat, bot, channel, view });
+        return;
+      }
+      case null: return;
+    }
   };
   const chiefId = crewSettings?.chiefId ?? null;
   const accountProps = { account: state.account, connected: state.connected, signingIn, switchDisabled: checking || state.active.length > 0 || sending.size > 0,
@@ -313,13 +334,14 @@ function CrewWindow() {
     {windowNotices.entries().map((notice) => <Fragment key={notice.id}>{notice.render(view)}</Fragment>)}
   </>;
   const launch = (skill: SkillRef) => void send(skill);
+  const settingsExtras = { conversation: bot ? state.conversations.find((entry) => entry.id === bot.conversationId) : undefined, connectors: connectors.rows,
+    canRun: canSend, launch, changed: (problem?: string) => problem ? setError(problem) : void refresh().catch(() => {}) };
   const profile = inboxOpen ? <InboxPanel close={() => setInboxOpen(false)} />
-    : bot && settingsPage?.botId === bot.id ? <BotSettingsPanel key={bot.id} bot={bot} section={settingsPage.section} close={() => setSettingsPage(null)} />
-    : bot ? <BotPanel bot={bot} conversation={state.conversations.find((entry) => entry.id === bot.conversationId)} connectors={connectors.rows} files={files}
-      canRun={canSend} launch={launch} openFile={openFile} edit={() => shell.openSettings(bot.id)} tab={panelTab} setTab={setPanelTab}
-      remove={() => shell.removeBot(bot)} changed={(problem) => problem ? setError(problem) : void refresh().catch(() => {})} />
-    : channel ? <ChannelProfile channel={channel} bots={roster.bots} files={files} canRun={canSend} launch={launch} openFile={openFile}
-      edit={() => setEditing({ kind: "channel", channel })} remove={() => shell.removeChannel(channel)} />
+    : bot && settingsPage?.kind === "bot" && settingsPage.id === bot.id ? <BotSettingsPanel key={`${bot.id}:${settingsPage.at}`} bot={bot} section={settingsPage.section} close={() => setSettingsPage(null)} extras={settingsExtras} />
+    : bot ? <BotPanel bot={bot} files={files} openFile={openFile} tab={panelTab} setTab={setPanelTab} />
+    : channel && settingsPage?.kind === "channel" && settingsPage.id === channel.id ? <ChannelSettingsPanel key={`${channel.id}:${settingsPage.at}`} channel={channel} section={settingsPage.section}
+      close={() => setSettingsPage(null)} canRun={canSend} launch={launch} />
+    : channel ? <ChannelProfile channel={channel} bots={roster.bots} tab={panelTab} setTab={setPanelTab} />
     : null;
   const signedOut = !state.connected && roster.bots.length === 0;
   const mainView = mainViews.entries().find((entry) => entry.applies(view));

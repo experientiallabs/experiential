@@ -3,14 +3,13 @@ import { useEffect } from "react";
 import type { CrewBot, CrewChannel, CrewResponder } from "../../../../shared.js";
 import { CONTEXT_WARNING_TOKENS } from "../../../../crew-rooms.js";
 import { BotAvatar } from "../../Avatar.js";
-import { IconButton, Menu, Select, useMenu, type MenuEntry, type SelectOption } from "../../../ui/index.js";
+import { IconButton, Menu, useMenu, type MenuEntry } from "../../../ui/index.js";
 import type { CrewView } from "../../slots/types.js";
 import { setFeed, useFeed } from "./feed-state.js";
-import { channelMembers, faces, isDm, responderOptions, threadName, tokensLabel } from "./model.js";
+import { channelMembers, faces, isDm, threadName, tokensLabel } from "./model.js";
 import { openThread, reloadThreads, roomsApi, useRoomState, useThreads } from "./store.js";
 import { threadActions, useTurnLimit } from "./thread-actions.js";
-import { FindToggle } from "./head-tools.js";
-import { currentLocale, t as translate, useT } from "../../locales/use-locale.js";
+import { currentLocale, useT } from "../../locales/use-locale.js";
 
 /** Saves who answers; choosing another lead makes the old lead a member. */
 export async function saveResponder(view: CrewView, channel: CrewChannel, responder: CrewResponder, leadId = channel.leadId): Promise<void> {
@@ -72,15 +71,10 @@ function ThreadPicker({ view, channel }: { view: CrewView; channel: CrewChannel 
   </>;
 }
 
-/** Who answers a message that tags no one: a lead (one choice per member), everyone, only who is mentioned, or picked automatically. */
-export function responderChoices(channel: CrewChannel, members: readonly CrewBot[]): SelectOption<string>[] {
-  return [
-    ...members.map((bot) => ({ value: `lead:${bot.id}`, label: translate("teams.rooms.responder.lead", { name: bot.name }) })),
-    ...responderOptions.filter((option) => option.value !== "lead").map((option) => ({ value: option.value, label: option.label("") })),
-  ];
-}
-
-/** The header of an open channel: its members' faces, its threads and who answers. */
+/**
+ * The header of an open channel: its members' faces and its threads. Find is Cmd/Ctrl+F (and the chat
+ * menu); the lead and who answers are in the channel's settings.
+ */
 export function RoomHeader({ view }: { view: CrewView }) {
   const t = useT();
   const channel = view.channel;
@@ -90,22 +84,15 @@ export function RoomHeader({ view }: { view: CrewView }) {
   useEffect(() => { if (channel && thread) void roomsApi.markRead(channel.id, thread).catch(() => {}); }, [channel?.id, thread, view.turns.length]);
   if (!channel) return null;
   const members = channelMembers(channel, view.roster.bots);
-  const value = channel.responder === "lead" ? `lead:${channel.leadId}` : channel.responder;
   const dm = isDm(channel);
   return <span className="flex min-w-0 items-center gap-1">
     <Faces members={members} channel={channel} view={view} />
-    <FindToggle conversationId={thread} />
     {dm ? <span className="truncate text-xs text-muted">{t("teams.rooms.talking", { names: new Intl.ListFormat(currentLocale(), { type: "conjunction" }).format(members.map((bot) => bot.name)) })}</span> : <>
       {!feed && <ThreadPicker view={view} channel={channel} />}
       <button type="button" className="ui-chip crew-room-picker" aria-pressed={feed} data-selected={feed ? "" : undefined} onClick={() => { setFeed(channel.id, !feed); void view.refresh().catch(() => {}); }}
         title={feed ? t("teams.rooms.backToConversation") : t("teams.rooms.showThreads")}>
         <span className="ui-chip-icon" aria-hidden="true">{feed ? <MessageSquare size={14} /> : <ListTree size={14} />}</span>{feed ? t("teams.rooms.conversation") : t("teams.rooms.threads")}
       </button>
-      <Select variant="chip" label={t("teams.rooms.whoResponds")} value={value} options={responderChoices(channel, members)} className="crew-room-responder"
-        onChange={(choice) => {
-          const [kind, id] = choice.split(":") as [CrewResponder | "lead", string | undefined];
-          void saveResponder(view, channel, kind, kind === "lead" ? id : undefined);
-        }} />
     </>}
   </span>;
 }

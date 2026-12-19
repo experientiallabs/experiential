@@ -128,7 +128,7 @@ feature's file. Every entry has a unique `id` and an optional `order` (default 1
 | `sidebarSections` (`sidebar.ts`) | `render(view)` | Sidebar, below Bots and Channels. `Section` from `CrewSidebar.tsx` gives the same heading. |
 | `messageRenderers` (`messages.ts`) | `toolRenderer({ tool, render })` or `eventRenderer({ event, render })` | Cards in the transcript. A tool with a renderer leaves the "Work completed" list. |
 | `promptRenderers` (`prompts.ts`) | `render({ turn, prompt, bubble, view })` | A turn's user message; return `bubble` for turns the feature does not own. |
-| `profileTabs` (`profile-tabs.ts`) | `label`, `appliesTo: ["bot" \| "channel"]`, `inLibrary?`, `render({ chat, bot, channel, view })` | Tabs beside About in the right panel; `openProfileTab(id)` from the same file shows the panel and opens a tab (or `"about"`). Tabs that do not fit go behind "More" (`TabRow.tsx`; e2e opens them with `tests/crew-profile-tabs.ts`). A panel never shows two tabs of one name: a bot tab with `inLibrary`, or labelled like the bot panel's own (Activity, Threads, Library, About), is drawn inside that tab (in Library, in place of its plain file list). |
+| `profileTabs` (`profile-tabs.ts`) | `label`, `appliesTo: ["bot" \| "channel"]`, `place: "panel" \| "settings" \| "work"`, `usePanel?`, `openWork?`, `keywords?`, `render({ chat, bot, channel, view })` | A page of a bot or channel, drawn where `place` says. `panel`: the right-hand panel, which is about what the bot or channel is doing (Activity, Threads, Files; a tab labelled like one of the panel's own is drawn inside it). `settings`: a section of its settings behind the panel's gear, in one searchable list with the built-in sections (`order` places it; a section with a built-in id folds into it); `usePanel` (a hook) makes it a live panel tab too while it returns true (Screen while the bot uses a computer). `work`: a work view, listed in the panel's "..." menu and in Cmd+K ("Open Board for Nova"); `openWork` opens the feature's own filtered page, else the Workspace draws `render` on a page of its own. `openProfileTab(id)` opens a page wherever it lives (`"about"` is the settings' overview). e2e: `tests/crew-profile-tabs.ts` (`openProfileTab`, `openBotSettings`, `openChannelSettings`, `openWorkView`). |
 | `inboxSections` (`inbox.ts`) | `render({ view, query, close })`, `useUnread?()` (a hook), `markAllRead?()` | Sections of the Inbox panel below what needs the person (the shell's notifications, for example). The Inbox is the window's one inbox and the sidebar's Inbox row its one entry point; `useUnread` counts on that row and Mark all as read reaches `markAllRead`. |
 | `activityCards` (`activity-cards.ts`) | `render({ bot, view })` | Cards in a bot's Activity tab under Now and Waiting (automations, waiting to happen, computer, try asking). A card returns null when it has nothing to show. |
 | `composerAccessories` (`composer.ts`) | `render({ chat, view })` | Beside the model name under the message box. |
@@ -138,6 +138,7 @@ feature's file. Every entry has a unique `id` and an optional `order` (default 1
 | `headerActions` (`header.ts`) | `render(view)` | Window header, right of the chat's name. |
 | `settingsSections` (`settings.ts`) | `label`, `render(view)` | Settings, after the app's own sections. |
 | `chatMenuItems` (`chat-menu.ts`) | `label`, `appliesTo` (default bots), `hidden?`, `run(record, view)` | A bot's or channel's context menu (right click or the row's "...") . |
+| `chatHeadingItems` (`chat-menu.ts`) | `label(view)`, `appliesTo`, `icon?`, `disabled?`, `run(view)` | The open chat's menu in the window header, after Find, Compact and the Inspector (a channel's call). |
 | `overlays` (`overlays.ts`) | `render(view)` | Over the whole window. |
 | `composerAddons` (`composer.ts`) | `placeholder({ chat, view })`, `render({ chat, view, input, value, setValue })` | Above the message box with access to the field (an @ menu, a send mode); the first placeholder returned wins. |
 | `composerGoals` (`composer.ts`) | `applies({ chat, view })`, `start(text, { chat, view })` | Runs "Work until done" and `/goal` for the chats it owns (automations' goals for bots); without one the goal is sent as a message. |
@@ -245,7 +246,7 @@ Renderer module (a real feature registers at the top level and is imported from
 ```tsx
 const api = crewFeature<HelloApi>("hello");
 sidebarSections.register({ id: "hello", render: () => <Section title="Hello">...</Section> });
-profileTabs.register({ id: "hello", label: "Hello", appliesTo: ["bot"],
+profileTabs.register({ id: "hello", label: "Hello", appliesTo: ["bot"], place: "panel",
   render: ({ bot }) => <p>{bot?.name} waved {extensionOf<{ waves: number }>(bot, "hello")?.waves ?? 0} times.</p> });
 messageRenderers.register(toolRenderer({ id: "hello-wave", tool: "hello_wave",
   render: ({ tool }) => <section className="crew-handoff">{tool.output}</section> }));

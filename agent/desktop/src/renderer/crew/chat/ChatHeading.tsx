@@ -5,6 +5,7 @@ import type { CrewBot, CrewChannel, Turn } from "../../../shared.js";
 import { BotAvatar, ChannelAvatar, avatarState } from "../Avatar.js";
 import { creditsFromUsd, creditsLabel, Menu, MOD, useMenu, useUiText, type MenuEntry } from "../../ui/index.js";
 import { useCrewView } from "../view.js";
+import { chatHeadingItems } from "../slots/chat-menu.js";
 import { delegations } from "../crew-events.js";
 import { Inspector } from "./Inspector.js";
 import { openActivityPanel } from "./activity/panel-model.js";
@@ -65,6 +66,10 @@ export function ChatHeading({ bot, channel, turns, editProfile }: {
     { id: "activity", label: t("chatui.heading.activity"), hint: t("chatui.heading.activityHint"), icon: <ListTree size={15} />, disabled: !turns.length, run: () => openActivityPanel(conversationId!) },
     { id: "inspect", label: t("chatui.inspector.title"), hint: t("chatui.heading.inspectorHint"), icon: <Braces size={15} />, disabled: !turns.length, run: () => setInspecting(true) },
   ];
+  // Features' items for this kind of chat (a channel's call), after the app's own.
+  const extra = chatHeadingItems.entries().filter((item) => item.appliesTo.includes(chat.kind));
+  if (extra.length) entries.push({ kind: "separator", id: "s4" },
+    ...extra.map((item): MenuEntry => ({ id: item.id, label: item.label(view), icon: item.icon, disabled: item.disabled?.(view) ?? false, run: () => item.run(view) })));
 
   return <>
     {renaming && bot ? <input className="crew-rename" aria-label={t("chatui.heading.renameBot")} autoFocus value={name} maxLength={40}

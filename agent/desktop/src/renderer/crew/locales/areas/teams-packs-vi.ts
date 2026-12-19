@@ -441,8 +441,6 @@ export const pack: TeamsPack = {
   "teams.room.holdNamed": "Giữ {name}",
   "teams.room.resume": "Tiếp tục",
   "teams.room.hold": "Giữ",
-  "teams.room.folder": "Thư mục làm việc",
-  "teams.room.ownFolder": "Thư mục riêng",
   "teams.thread.titleLabel": "Tiêu đề luồng",
   "teams.thread.thread": "Luồng",
   "teams.thread.label": "Luồng: {name}",

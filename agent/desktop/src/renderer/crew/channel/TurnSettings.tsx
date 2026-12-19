@@ -55,7 +55,8 @@ export function TurnLimit({ conversationId }: { conversationId: string }) {
   const current = shell.crewSettings?.turnLimits[conversationId] ?? null;
   const fallback = shell.crewSettings?.groupTurnMinutes ?? 5;
   const choices = [30, 60, 120, ...current !== null && ![30, 60, 120].includes(current) ? [current] : []];
-  return <div className="crew-field">{t("crew.profile.turnLimit")}
+  // Drawn as the Turn limit section of the channel's settings, which names it.
+  return <div className="crew-field">
     <Select label={t("crew.profile.turnLimit")} value={current === null ? "" : String(current)} onChange={(value) => void shell.run(async () => {
       await window.desktop.crew.setTurnLimit(conversationId, value ? Number(value) : null);
       await shell.refreshSettings();

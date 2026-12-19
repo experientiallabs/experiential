@@ -441,8 +441,6 @@ export const pack: TeamsPack = {
   "teams.room.holdNamed": "暂停 {name}",
   "teams.room.resume": "恢复",
   "teams.room.hold": "暂停",
-  "teams.room.folder": "工作文件夹",
-  "teams.room.ownFolder": "独立文件夹",
   "teams.thread.titleLabel": "话题标题",
   "teams.thread.thread": "话题",
   "teams.thread.label": "话题：{name}",

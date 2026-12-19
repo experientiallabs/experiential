@@ -7,3 +7,8 @@
 .crew-workspace-entry:hover { background: var(--color-hover); }
 .crew-workspace-entry:focus-visible { outline: var(--focus-ring-width) solid var(--color-accent); outline-offset: var(--focus-ring-offset); }
 .crew-workspace-icon { display: grid; place-items: center; width: 28px; height: 28px; flex: none; border-radius: var(--radius-control); background: var(--color-surface-subtle); color: var(--color-muted); }
+/* A work view for one bot or channel: the feature's page, read at a comfortable width. */
+.crew-work-for { display: inline-flex; align-items: center; gap: 6px; min-width: 0; font-size: 13px; color: var(--color-muted); }
+.crew-work-body { display: flex; flex: 1; flex-direction: column; gap: 16px; min-height: 0; overflow-y: auto; scrollbar-gutter: stable; padding: 20px 24px 32px; }
+.crew-work-body > * { width: 100%; max-width: 720px; margin-inline: auto; }
+.crew-work-body h3 { margin-bottom: 8px; font-size: 12px; font-weight: 600; color: var(--color-muted); }

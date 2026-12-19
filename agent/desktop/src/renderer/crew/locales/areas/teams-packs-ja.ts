@@ -441,8 +441,6 @@ export const pack: TeamsPack = {
   "teams.room.holdNamed": "{name} を保留",
   "teams.room.resume": "再開",
   "teams.room.hold": "保留",
-  "teams.room.folder": "作業フォルダ",
-  "teams.room.ownFolder": "専用のフォルダ",
   "teams.thread.titleLabel": "スレッドのタイトル",
   "teams.thread.thread": "スレッド",
   "teams.thread.label": "スレッド: {name}",

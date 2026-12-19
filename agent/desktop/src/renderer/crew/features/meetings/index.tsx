@@ -39,6 +39,6 @@ overlays.register({ id: "meetings", render: (view) => <MeetingsOverlay key="meet
 headerActions.register({ id: "meetings-recording", order: 10, render: () => <RecordingIndicator key="meetings-recording" /> });
 messageRenderers.register(toolRenderer({ id: "meetings-post", tool: "post_meeting_notes", render: ({ tool }) => <MeetingNotesCard tool={tool} /> }));
 messageRenderers.register(toolRenderer({ id: "meetings-read", tool: "meeting_notes_read", render: ({ tool }) => <MeetingReadCard tool={tool} /> }));
-profileTabs.register({ id: "meetings-plan", get label() { return t("voice.meetings.plan"); }, appliesTo: ["channel"], render: ({ channel }) => channel ? <PlanTab key={channel.id} channelId={channel.id} /> : null });
+profileTabs.register({ id: "meetings-plan", get label() { return t("voice.meetings.plan"); }, appliesTo: ["channel"], place: "settings", render: ({ channel }) => channel ? <PlanTab key={channel.id} channelId={channel.id} /> : null });
 settingsSections.register({ id: "meetings-calendar", order: 70, get label() { return t("notices.calendar.section"); },
   rows: () => [t("notices.calendar.enable"), t("notices.calendar.whose"), t("notices.calendar.source")], render: (view) => <CalendarSettings view={view} /> });

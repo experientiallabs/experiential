@@ -482,7 +482,6 @@ export const knowledgeId: KnowledgePack = {
   "knowledge.files.sharedWithEvery": "Dibagikan ke setiap bot",
   "knowledge.files.recent": "Perubahan terbaru",
   "knowledge.files.recentHint": "Siapa mengubah file apa",
-  "knowledge.files.libraryTab": "Pustaka",
   "knowledge.files.viewerFailed": "Penampil gagal dimuat. Tutup lalu coba lagi.",
   "knowledge.files.firstLines": "Menampilkan {shown} baris pertama dari {total}.",
   "knowledge.files.commentLine": "Komentari baris {line}",

@@ -441,8 +441,6 @@ export const pack: TeamsPack = {
   "teams.room.holdNamed": "نگه داشتن {name}",
   "teams.room.resume": "ادامه",
   "teams.room.hold": "نگه داشتن",
-  "teams.room.folder": "پوشه کاری",
-  "teams.room.ownFolder": "پوشه خودش",
   "teams.thread.titleLabel": "عنوان رشته",
   "teams.thread.thread": "رشته",
   "teams.thread.label": "رشته: {name}",
