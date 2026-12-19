@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { Redo2, RotateCcw, Undo2 } from "lucide-react";
 import type { ActivityApi, TurnChanges } from "../../../../crew-chat-activity-types.js";
 import type { ChatApi } from "../../../../crew-chat-types.js";
 import type { CrewChat, Turn } from "../../../../shared.js";
@@ -73,12 +74,15 @@ export function PutBack({ chat, conversationId, turn, working, report }: {
       </div>
       : putBack ? <div className="crew-end-actions">
         <span className="crew-end-note" role="status">{phase.kind === "done" ? phase.line : t("chatui.putback.done")}</span>
-        <Button variant="ghost" size="sm" disabled={working} title={working ? BUSY : undefined} onClick={() => void undo()}>{t("chatui.putback.undo")}</Button>
+        <Button variant="ghost" size="sm" className="crew-turn-action" icon={<Redo2 size={14} />} disabled={working} title={working ? BUSY : undefined} onClick={() => void undo()}>{t("chatui.putback.undo")}</Button>
       </div>
-      : <div className="crew-end-actions">
+      // Quiet per-turn actions: always shown on the latest turn, on hover or focus for earlier ones (see ending.css).
+      : <div className="crew-end-actions crew-turn-actions">
         {phase.kind === "done" && <span className="crew-end-note" role="status">{phase.line}</span>}
-        <Button variant="ghost" size="sm" disabled={working} title={working ? BUSY : t("chatui.putback.changed", { count })} onClick={() => setPhase({ kind: "confirm", redo: false })}>{t("chatui.putback.putFilesBack")}</Button>
-        <Button variant="ghost" size="sm" disabled={working} title={working ? BUSY : undefined} onClick={() => setPhase({ kind: "confirm", redo: true })}>{t("chatui.putback.redoStep")}</Button>
+        <Button variant="ghost" size="sm" className="crew-turn-action" icon={<Undo2 size={14} />} disabled={working} title={working ? BUSY : t("chatui.putback.changed", { count })}
+          onClick={() => setPhase({ kind: "confirm", redo: false })}>{t("chatui.putback.putFilesBack")}</Button>
+        <Button variant="ghost" size="sm" className="crew-turn-action" icon={<RotateCcw size={14} />} disabled={working} title={working ? BUSY : undefined}
+          onClick={() => setPhase({ kind: "confirm", redo: true })}>{t("chatui.putback.redoStep")}</Button>
       </div>}
   </div>;
 }

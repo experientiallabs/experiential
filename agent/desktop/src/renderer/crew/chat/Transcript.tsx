@@ -259,7 +259,7 @@ export function Transcript(props: TranscriptProps) {
           {fresh && <div className="crew-fresh-divider" role="separator" title={t("chatui.transcript.freshHint")}>
             {meta.summaries[runId] ? t("chatui.transcript.summarized") : t("chatui.transcript.fresh")}</div>}
           {unread && <div className="crew-new-divider" role="separator">{t("chatui.transcript.new")}</div>}
-          <MessageBoundary text={`${prompt.text}\n\n${reply}`}><article className="crew-row-gap space-y-4" data-testid="turn" aria-label={t("chatui.transcript.messageN", { n: position + 1 })}>
+          <MessageBoundary text={`${prompt.text}\n\n${reply}`}><article className="crew-row-gap crew-turn space-y-4" data-testid="turn" data-latest={latest || undefined} aria-label={t("chatui.transcript.messageN", { n: position + 1 })}>
             {turn.loadError && <p role="alert" className="text-sm text-muted">{turn.loadError}</p>}
             {marks.map((mark) => mark.above ? <Fragment key={`above-${mark.id}`}>{mark.above(markProps)}</Fragment> : null)}
             {/* Features may draw a prompt they own (an automation's request) instead of the usual message. */}
