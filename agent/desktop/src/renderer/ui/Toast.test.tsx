@@ -46,3 +46,12 @@ describe("Toast", () => {
     quiet.mockRestore();
   });
 });
+
+describe("keyed toasts", () => {
+  it("replace an earlier toast of the same key and leave the others", () => {
+    const first = addToast([], { id: 1, text: "Copied" });
+    const second = addToast(first, { id: 2, text: "No file chosen", key: "review" });
+    const third = addToast(second, { id: 3, text: "No file chosen again", key: "review" });
+    expect(third.map((toast) => toast.text)).toEqual(["Copied", "No file chosen again"]);
+  });
+});

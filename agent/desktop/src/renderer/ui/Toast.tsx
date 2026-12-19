@@ -8,15 +8,20 @@ export const TOAST_MS = 6000;
 /** At most this many at once; the oldest leaves first. */
 export const TOAST_LIMIT = 3;
 
-export interface ToastOptions { undo?(): void | Promise<unknown>; action?: { label: string; run(): void } }
+export interface ToastOptions {
+  undo?(): void | Promise<unknown>; action?: { label: string; run(): void };
+  /** A feature's own notice: a new toast with the same key replaces it, and `dismissKey` removes it. */
+  key?: string;
+}
 export interface ToastItem extends ToastOptions { id: number; text: string }
 type Push = (text: string, options?: ToastOptions) => number;
 
-const ToastContext = createContext<{ push: Push; dismiss(id: number): void } | null>(null);
+const ToastContext = createContext<{ push: Push; dismiss(id: number): void; dismissKey(key: string): void } | null>(null);
 
 /** Adds a toast to a list, keeping only the newest `TOAST_LIMIT`. */
 export function addToast(current: readonly ToastItem[], next: ToastItem): ToastItem[] {
-  return [...current.slice(-(TOAST_LIMIT - 1)), next];
+  const others = next.key === undefined ? current : current.filter((toast) => toast.key !== next.key);
+  return [...others.slice(-(TOAST_LIMIT - 1)), next];
 }
 
 /**
@@ -33,6 +38,10 @@ export function ToastProvider({ children }: { children: ReactNode }) {
     clearTimeout(timers.current.get(id));
     timers.current.delete(id);
     setToasts((current) => current.filter((toast) => toast.id !== id));
+  }, []);
+  /** Removes the toast of a key, leaving every other toast; its timer then finds nothing. */
+  const dismissKey = useCallback((key: string) => {
+    setToasts((current) => current.filter((toast) => toast.key !== key));
   }, []);
   const arm = useCallback((id: number) => {
     clearTimeout(timers.current.get(id));
@@ -57,7 +66,7 @@ export function ToastProvider({ children }: { children: ReactNode }) {
       if (toasts.length) element.showPopover();
     } catch { /* no top layer here: the fixed stack still shows */ }
   }, [toasts]);
-  return <ToastContext.Provider value={{ push, dismiss }}>
+  return <ToastContext.Provider value={{ push, dismiss, dismissKey }}>
     {children}
     <div ref={stack} className="ui-toasts" aria-live="polite" popover="manual">
       {toasts.map((toast) => <div key={toast.id} role="status" className="ui-toast"
@@ -72,7 +81,7 @@ export function ToastProvider({ children }: { children: ReactNode }) {
 }
 
 /** Shows a toast; returns its id for `dismiss`. Throws outside a ToastProvider so a missing provider fails loudly. */
-export function useToast(): { push: Push; dismiss(id: number): void } {
+export function useToast(): { push: Push; dismiss(id: number): void; dismissKey(key: string): void } {
   const context = useContext(ToastContext);
   if (!context) throw new Error("useToast needs a ToastProvider above it.");
   return context;

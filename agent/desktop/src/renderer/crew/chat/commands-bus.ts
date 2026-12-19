@@ -2,12 +2,14 @@ import { useEffect, useRef, useSyncExternalStore } from "react";
 
 /**
  * Requests the window header and menus make of the open chat. A "toast" goes to the window's one
- * toast stack (ui/Toast.tsx), not to a chat. `conversationId`, when set, names the
+ * toast stack (ui/Toast.tsx), not to a chat; one with a `key` replaces an earlier toast of that key,
+ * and "dismiss-toast" removes it, leaving every other toast. `conversationId`, when set, names the
  * chat meant; a chat showing another conversation ignores the request.
  */
 export type ChatRequest = ({ type: "find" | "close-find" | "start-fresh" | "compact" | "focus" }
   | { type: "reveal"; key: string }
-  | { type: "toast"; text: string; undo?: () => void }) & { conversationId?: string };
+  | { type: "toast"; text: string; undo?: () => void; key?: string }
+  | { type: "dismiss-toast"; key: string }) & { conversationId?: string };
 type Listener = (request: ChatRequest) => void;
 const listeners = new Set<Listener>();
 

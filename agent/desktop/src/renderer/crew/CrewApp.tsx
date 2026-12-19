@@ -97,7 +97,10 @@ function CrewWindow() {
   const toasts = useToast();
   const toast = useCallback((text: string, undo?: () => void | Promise<unknown>) => { toasts.push(text, undo ? { undo } : {}); }, [toasts]);
   // Chat toasts (requestChat "toast") go to the window's one toast stack, once however many chats are open.
-  useChatRequests((request) => { if (request.type === "toast") toast(request.text, request.undo); });
+  useChatRequests((request) => {
+    if (request.type === "toast") toasts.push(request.text, { ...request.undo ? { undo: request.undo } : {}, ...request.key ? { key: request.key } : {} });
+    if (request.type === "dismiss-toast") toasts.dismissKey(request.key);
+  });
   const [error, setError] = useState<string | null>(null);
   const [asking, setAsking] = useState<{ request: ConfirmRequest; answer: (confirmed: boolean) => void } | null>(null);
   /** Chats whose message is being handed to the host (it waits there while queued for a run slot). */

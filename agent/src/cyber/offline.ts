@@ -17,7 +17,7 @@ export interface ReviewScope {
   checks: string[];
   files: number;
   lines: number;
-  /** Only findings the reports mark high confidence count as new; others were not compared. */
+  /** Only high-confidence findings on changed lines in the head report count as new; matching uses all baseline confidence levels. */
   confidence: "high";
   /** The first 12 characters of the compared revisions, when the file names them. */
   base: string | null;

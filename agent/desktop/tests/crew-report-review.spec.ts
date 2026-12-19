@@ -2,7 +2,7 @@ import { expect, test, type ElectronApplication, type Locator, type Page } from 
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
-import { withCrew } from "./crew-chat-helpers.js";
+import { idle, say, withCrew } from "./crew-chat-helpers.js";
 
 const shotDir = process.env.CREW_SHOTS;
 async function shot(page: Page, name: string) {
@@ -179,3 +179,54 @@ test("Crew report review: mixed results with the longest scope stay readable in 
     await shot(page, "report-review-mixed-narrow-scope");
   });
 });
+
+/** Whether two boxes overlap. */
+const overlaps = (a: { x: number; y: number; width: number; height: number }, b: { x: number; y: number; width: number; height: number }) =>
+  a.x < b.x + b.width && b.x < a.x + a.width && a.y < b.y + b.height && b.y < a.y + a.height;
+
+test("Crew report review: a new result right after a cancel removes only the review's own toast, and no toast covers the pane", async () => {
+  await withCrew(async (page, gateway, app) => {
+    const folder = join(tmpdir(), `report-review-quick-${process.pid}-${Date.now()}`);
+    await mkdir(folder, { recursive: true });
+    const sarif = JSON.parse(await readFile(resolve("../examples/cyber-pr/sarif-input.json"), "utf8"));
+    const quiet = join(folder, "quiet.json");
+    await writeFile(quiet, JSON.stringify({ ...sarif, changes: [{ path: "atlas/key.txt", start: 1, end: 2 }] }));
+    const broken = join(folder, "broken.json");
+    await writeFile(broken, "not json");
+    const toasts = page.locator(".ui-toast");
+
+    // An unrelated notice from elsewhere in the app.
+    gateway.script([{ text: "Here is a reply." }]);
+    await say(page, "Say something.");
+    await expect(page.getByText("Here is a reply.")).toBeVisible({ timeout: 30_000 });
+    await idle(page);
+    await page.getByRole("button", { name: "Nova menu" }).click();
+    await page.getByRole("menuitem", { name: "Copy as Markdown" }).click();
+    await expect(toasts.filter({ hasText: "Copied as Markdown" })).toHaveCount(1);
+
+    // Cancel, then at once pick a file: the cancel notice goes, the unrelated one stays.
+    for (const [file, kind, headline] of [[quiet, "none", "No confirmed new findings in this scope"], [broken, "invalid", "Not reviewed"]] as const) {
+      await nextPick(app, null);
+      await reviewFrom(page);
+      await expect(toasts.filter({ hasText: /^No file chosen/ })).toHaveCount(1);
+      await nextPick(app, file);
+      await reviewFrom(page);
+      const pane = page.locator(".report-review");
+      await expect(pane).toHaveAttribute("data-kind", kind);
+      await expect(toasts.filter({ hasText: /^No file chosen/ })).toHaveCount(0);
+      await expect(toasts.filter({ hasText: "Copied as Markdown" })).toHaveCount(1);
+      await settled(page);
+      const heading = pane.getByRole("heading", { level: 2 });
+      const name = pane.locator(".report-review-file");
+      await expect(heading).toHaveText(headline);
+      await expect(name).toHaveText(file.split("/").at(-1)!);
+      for (const target of [heading, name, page.locator("aside[data-pane='report-review'] header")]) {
+        await expect(target).toBeInViewport({ ratio: 1 });
+        const box = (await target.boundingBox())!;
+        for (const toast of await toasts.all()) expect(overlaps(box, (await toast.boundingBox())!)).toBe(false);
+      }
+      await shot(page, `report-review-quick-${kind}`);
+    }
+  });
+});
+

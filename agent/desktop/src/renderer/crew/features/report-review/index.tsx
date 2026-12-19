@@ -15,21 +15,27 @@ const api = crewFeature<ReportReviewApi>("report-review");
 const PANE = "report-review";
 type Reviewed = Exclude<ReportReviewResult, { kind: "cancelled" }>;
 
+/** The key of this feature's own toasts: a new one replaces the last, and a new result removes it. */
+const TOAST = "report-review";
+const toast = (text: string) => requestChat({ type: "toast", text, key: TOAST });
+
 async function review(conversationId: string): Promise<void> {
   const result = await api.review();
   if (result.kind === "cancelled") {
     // Say whether the pane still shows an earlier file's result, so it is not mistaken for this one.
     const kept = sidePaneOf(conversationId)?.id === PANE;
-    requestChat({ type: "toast", text: t(kept ? "reportReview.cancelledKept" : "reportReview.cancelled") });
+    toast(t(kept ? "reportReview.cancelledKept" : "reportReview.cancelled"));
     return;
   }
+  // The cancel notice of an earlier pick no longer applies; other features' toasts stay.
+  requestChat({ type: "dismiss-toast", key: TOAST });
   openSidePane(conversationId, PANE, result);
 }
 
 function start(conversationId: string | null): void {
-  if (!conversationId) { requestChat({ type: "toast", text: t("reportReview.openChat") }); return; }
+  if (!conversationId) { toast(t("reportReview.openChat")); return; }
   // A failure's own text can quote a path or report contents: the window shows a fixed line, the main process logs the rest.
-  void review(conversationId).catch(() => requestChat({ type: "toast", text: t("reportReview.failed") }));
+  void review(conversationId).catch(() => toast(t("reportReview.failed")));
 }
 
 composerMenuItems.register({
