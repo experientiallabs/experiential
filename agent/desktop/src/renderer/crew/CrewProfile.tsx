@@ -66,9 +66,9 @@ function channelMenuEntries(channel: CrewChannel, props: ProfileTabProps, shell:
     ...work.length ? [{ kind: "heading" as const, id: "work-heading", label: t("shellui.work.heading") },
       ...work.map((entry): MenuEntry => ({ id: `work-${entry.id}`, label: entry.label, run: () => openWorkFor(entry, props) })),
       { kind: "separator" as const, id: "work-separator" }] : [],
-    { id: "edit", label: t("shellui.channel.editMembers"), run: () => shell.edit(props.chat) },
+    { id: "rename", label: t("shellui.menu.rename"), run: () => shell.edit(props.chat) },
     { kind: "separator", id: "delete-separator" },
-    { id: "delete", label: t("crew.profile.removeNamed", { name: channel.name }), danger: true, run: () => shell.removeChannel(channel) },
+    { id: "delete", label: t("shellui.menu.delete"), danger: true, run: () => shell.removeChannel(channel) },
   ];
 }
 
@@ -90,17 +90,20 @@ export function ChannelProfile({ channel, bots, tab, setTab }: { channel: CrewCh
   const members = [...(lead ? [lead] : []), ...channel.memberIds.flatMap((id) => bots.filter((bot) => bot.id === id))];
   useEffect(() => { menu.close(); }, [channel.id]);
   return <aside className="workspace-pane crew-bp" aria-label={t("crew.profile.channelLabel", { name: channel.name })}>
-    <div className="crew-bp-corner">
-      <IconButton label={t("shellui.panel.settings")} icon={<Settings size={15} />} onClick={() => shell.openChannelSettings(channel.id)} />
-      <IconButton label={t("shellui.profile.more")} icon={<MoreHorizontal size={15} />} aria-haspopup="menu" aria-expanded={!!menu.anchor}
-        onClick={(event) => menu.toggle(event.currentTarget)} />
-    </div>
-    {menu.anchor && <Menu label={t("crew.sidebar.actions", { name: channel.name })} anchor={menu.anchor} align="end" close={menu.close} entries={channelMenuEntries(channel, props, shell)} />}
+    {/* Who it is in one row (a 36px mark, name, member count), its gear and menu beside it; the tabs follow at once. */}
     <header className="crew-bp-hero">
-      <ChannelAvatar size={64} />
-      <h2>{channel.name}</h2>
-      <p className="crew-bp-role">{t("crew.profile.botCount", { count: members.length })}</p>
+      <ChannelAvatar size={36} />
+      <div className="crew-bp-ident">
+        <h2>{channel.name}</h2>
+        <p className="crew-bp-model">{t("crew.profile.botCount", { count: members.length })}</p>
+      </div>
+      <div className="crew-bp-corner">
+        <IconButton label={t("shellui.panel.settings")} icon={<Settings size={15} />} onClick={() => shell.openChannelSettings(channel.id)} />
+        <IconButton label={t("shellui.profile.more")} icon={<MoreHorizontal size={15} />} aria-haspopup="menu" aria-expanded={!!menu.anchor}
+          onClick={(event) => menu.toggle(event.currentTarget)} />
+      </div>
     </header>
+    {menu.anchor && <Menu label={t("crew.sidebar.actions", { name: channel.name })} anchor={menu.anchor} align="end" close={menu.close} entries={channelMenuEntries(channel, props, shell)} />}
     <section aria-label={t("crew.profile.members")} className="crew-cp-members">
       {members.map((bot) => <button key={bot.id} type="button" className="crew-bp-row" onClick={() => view.select({ kind: "bot", id: bot.id })}>
         <BotAvatar bot={bot} size={24} state={avatarState(view.activity({ kind: "bot", id: bot.id }))} />

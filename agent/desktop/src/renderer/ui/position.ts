@@ -37,6 +37,14 @@ export function place(anchor: Anchor, size: { width: number; height: number }, v
   let side = options.side ?? "below";
   if (rtl && (side === "right" || side === "left")) side = opposite[side];
   const needed = side === "below" || side === "above" ? size.height : size.width;
+  const point = rect.left === rect.right && rect.top === rect.bottom;
+  // A menu at a point (a right click) that fits the window shifts up or left to stay whole rather than
+  // scrolling or flipping: nothing under a point needs to stay visible.
+  if (point && (side === "below" || side === "above") && room[side] < size.height && size.height <= viewport.height - 2 * margin) {
+    const left = Math.max(margin, Math.min(rtl ? rect.left - size.width : rect.left, viewport.width - size.width - margin));
+    const top = Math.max(margin, Math.min(rect.bottom + gap, viewport.height - size.height - margin));
+    return { left: Math.round(left), top: Math.round(top), side, maxHeight: Math.round(viewport.height - 2 * margin) };
+  }
   if (room[side] < needed && room[opposite[side]] > room[side]) side = opposite[side];
   const clamp = (value: number, extent: number, limit: number) => Math.max(margin, Math.min(value, limit - extent - margin));
   let left: number, top: number;

@@ -96,16 +96,17 @@ export function BotEditor({ bot, folder, models, promotionStatus, defaultModel, 
       </div>
       {savedPreset && <span className="crew-field-hint">{savedPreset.skills.length ? t("shellui.editor.fillsWithSkills", { count: savedPreset.skills.length, skills: savedPreset.skills.join(", ") }) : t("shellui.editor.fills")}</span>}
     </div>}
-    <div className="flex items-center gap-4">
+    {/* The face on its own row, so every label shares one left edge; its initial follows the typed name. */}
+    <div className="crew-editor-face">
       <AvatarPicker bot={{ name: draft.name, color: draft.color }} value={draft.avatar ?? { kind: "initial" }}
         onChange={(avatar, color) => set(color ? { avatar, color } : { avatar })} />
-      <label className="crew-field flex-1">{t("crew.editor.name")}<input value={draft.name} maxLength={40} required autoFocus onChange={(event) => set({ name: event.target.value })} placeholder={t("crew.editor.name")} /></label>
     </div>
+    <label className="crew-field">{t("crew.editor.name")}<input value={draft.name} maxLength={40} required autoFocus onChange={(event) => set({ name: event.target.value })} placeholder={t("crew.editor.name")} /></label>
     <label className="crew-field">{t("crew.editor.role")}<input value={draft.role} maxLength={80} onChange={(event) => set({ role: event.target.value })} placeholder={t("crew.editor.rolePlaceholder")} /></label>
     <label className="crew-field">{t("crew.editor.personality")}
       <textarea value={draft.personality} maxLength={4000} onChange={(event) => set({ personality: event.target.value })} placeholder={t("crew.editor.personalityPlaceholder")} />
     </label>
-    <div className="crew-field">{t("crew.editor.model")}
+    <div className="crew-field crew-field-model">{t("crew.editor.model")}
       <ModelPicker models={models} promotionStatus={promotionStatus} value={draft.model} onChange={(model) => set({ model })} disabled={!models.length} />
     </div>
   </CrewDialog>;

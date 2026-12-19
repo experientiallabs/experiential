@@ -29,6 +29,13 @@ describe("Menu", () => {
     expect(run).toHaveBeenCalled();
   });
 
+  it("is at least as wide as asked (a Select field's width)", () => {
+    mount(<Menu entries={[{ id: "a", label: "Blank bot", run: () => {} }]} anchor={{ left: 10, top: 10, right: 618, bottom: 42 }} label="Start from" close={() => {}} width={608} />);
+    const menu = document.querySelector<HTMLElement>(".ui-menu")!;
+    expect(menu.style.minWidth).toContain("608px");
+    expect(menu.style.maxWidth).toContain("608px");
+  });
+
   it("renders inside the open modal dialog it was opened from, so it is not inert behind it", () => {
     const dialog = document.createElement("dialog");
     dialog.setAttribute("open", "");
