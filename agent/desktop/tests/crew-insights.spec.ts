@@ -96,11 +96,11 @@ test("Crew insights: a run's trace with a teammate lane, the Insights page, the 
 
     // Insights: the last 30 days' credits from the ledger.
     await settings.getByRole("tab", { name: "Usage", exact: true }).click();
-    const totals = settings.getByRole("group", { name: "Last 30 days" });
-    await expect(totals).toContainText("Credits, last 30 days");
-    await expect(totals).toContainText("5");
+    // One stat row (Spending's) and one table (Recent runs) on the Usage page.
+    await expect(settings.getByRole("group", { name: "Credits used by all bots" })).toContainText("5");
+    await expect(settings.getByRole("group", { name: "Last 30 days" })).toHaveCount(0);
     await expect(settings.getByRole("region", { name: "Insights" }).getByRole("region", { name: "By bot" })).toContainText("Ada");
-    await expect(settings.getByRole("region", { name: "Most expensive runs" })).toContainText("Ada");
+    await expect(settings.getByRole("region", { name: "Most expensive runs" })).toHaveCount(0);
     await page.screenshot({ path: testInfo.outputPath("insights-page-light.png") });
     await page.keyboard.press("Escape");
 

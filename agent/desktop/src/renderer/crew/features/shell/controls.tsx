@@ -2,6 +2,7 @@ import { useEffect, useId, useState, type ReactNode } from "react";
 import { Button, Select as UiSelect, SettingsRow, Switch } from "../../../ui/index.js";
 import type { CapPeriod, SpendCap } from "../../../../main/crew-features/shell/settings.js";
 import { useT } from "../../locales/use-locale.js";
+import { formatCredits } from "./api.js";
 
 /** A settings row with an on/off switch. */
 export function SwitchRow({ title, description, checked, disabled, onChange }: {
@@ -49,6 +50,21 @@ export function CapEditor({ label, cap, save }: { label: string; cap: SpendCap |
     </span>
     {problem && <span role="alert" className="crew-cap-problem">{problem}</span>}
   </form>;
+}
+
+/** A cap as words ("No cap", "500 credits per month") with an Edit action; Edit shows the editor in its place. */
+export function CapSummary({ label, cap, save }: { label: string; cap: SpendCap | null; save: (cap: SpendCap | null) => Promise<void> }) {
+  const t = useT();
+  const [editing, setEditing] = useState(false);
+  const period = { day: t("cap.perDay"), month: t("cap.perMonth"), total: t("cap.allTime") };
+  if (editing) return <span className="crew-cap-editing">
+    <CapEditor label={label} cap={cap} save={async (next) => { await save(next); setEditing(false); }} />
+    <Button variant="ghost" onClick={() => setEditing(false)}>{t("common.cancel")}</Button>
+  </span>;
+  return <span className="crew-cap-summary">
+    <span className="settings-value">{cap ? `${formatCredits(cap.credits)} ${period[cap.period]}` : t("cap.none")}</span>
+    <Button size="sm" variant="ghost" className="crew-cap-edit" aria-label={`${t("common.edit")}: ${label}`} onClick={() => setEditing(true)}>{t("common.edit")}</Button>
+  </span>;
 }
 
 /** A thin bar for a cap: filled to the share used, amber from 80%, red when reached. */

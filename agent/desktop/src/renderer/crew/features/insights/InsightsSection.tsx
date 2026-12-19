@@ -8,8 +8,7 @@ import type { CrewView } from "../../slots/types.js";
 import { useCrewFeatureEvent } from "../../view.js";
 import { formatCredits, SHELL, shell } from "../shell/api.js";
 import { aggregate, runFacts, type DayTotal, type Insights, type RunFacts, type ShareRow } from "./aggregate.js";
-import { formatDay, formatMoment, formatTokens } from "./format.js";
-import { TraceDialog } from "./TraceDialog.js";
+import { formatDay, formatTokens } from "./format.js";
 
 const DAYS = 30;
 /** At most this many conversations are read for tokens and tools; the ledger's credits cover the rest. */
@@ -95,21 +94,16 @@ export function InsightsSection({ view }: { view: CrewView }) {
   const t = useT();
   const modelName = useModelName();
   const { insights } = useInsights();
-  const [open, setOpen] = useState<RunRecord | null>(null);
   const botName = (id: string) => view.roster.bots.find((bot) => bot.id === id)?.name ?? t("shell.removedBot");
   if (!insights) return <p className="settings-empty">{t("insights.loading")}</p>;
   const { mix } = insights;
   const known = mix.tools.credits + mix.chat.credits;
   const toolShare = known > 0 ? (mix.tools.credits / known) * 100 : 0;
   return <div className="insights-page">
-    <section className="settings-group" aria-label={t("insights.last30")}>
-      <div className="crew-shell-totals" role="group" aria-label={t("insights.last30")}>
-        <div><small>{t("insights.credits30")}</small><strong>{formatCredits(insights.total.credits)}</strong></div>
-        <div><small>{t("insights.tokens30")}</small><strong>{formatTokens(insights.total.tokens)}</strong></div>
-        <div><small>{t("insights.runs30")}</small><strong>{formatTokens(insights.total.runs)}</strong></div>
-      </div>
+    {/* The Usage page's one stat row is Spending's; the chart waits until there are three days to compare. */}
+    {insights.days.filter((day) => day.credits > 0).length >= 3 && <section className="settings-group" aria-label={t("insights.last30")}>
       <DayChart days={insights.days} />
-    </section>
+    </section>}
     <section className="settings-group insights-shares">
       <ShareList title={t("insights.byBot")} rows={insights.byBot} name={botName} avatar={(id) => view.roster.bots.find((bot) => bot.id === id)} />
       <ShareList title={t("insights.byModel")} rows={insights.byModel} name={(id) => id ? modelName(id) : t("insights.unknownModel")} />
@@ -127,20 +121,5 @@ export function InsightsSection({ view }: { view: CrewView }) {
         </div>
       </>}
     </section>
-    <section className="settings-group" aria-label={t("insights.top")}>
-      <h4>{t("insights.top")}</h4>
-      {insights.top.length === 0 ? <p className="settings-empty">{t("insights.none")}</p>
-        : <table className="crew-shell-table insights-runs">
-          <thead><tr><th>{t("spend.colBot")}</th><th>{t("spend.colWhen")}</th><th>{t("spend.colModel")}</th><th className="num">{t("spend.colCredits")}</th></tr></thead>
-          <tbody>{insights.top.map((run) => <tr key={run.runId} onClick={() => setOpen(run)}>
-            <td><button type="button" className="insights-row-link" aria-label={t("insights.openTrace", { name: botName(run.botId), when: formatMoment(run.startedAt) })}
-              onClick={(event) => { event.stopPropagation(); setOpen(run); }}>{botName(run.botId)}</button></td>
-            <td>{formatMoment(run.startedAt)}</td>
-            <td className="crew-shell-model">{run.models[0] ? modelName(run.models[0]) : ""}</td>
-            <td className="num">{formatCredits(run.credits)}</td>
-          </tr>)}</tbody>
-        </table>}
-    </section>
-    {open && <TraceDialog run={open} bots={view.roster.bots} close={() => setOpen(null)} />}
   </div>;
 }

@@ -6,7 +6,7 @@ import { useT } from "../../locales/use-locale.js";
 import type { CrewView } from "../../slots/types.js";
 import { useCrewFeatureEvent } from "../../view.js";
 import { formatCredits, formatTime, problemOf, shell, SHELL, useShellStatus } from "./api.js";
-import { CapBar, CapEditor } from "./controls.js";
+import { CapBar, CapSummary } from "./controls.js";
 import { TraceDialog } from "../insights/TraceDialog.js";
 
 export function SpendingSettings({ view }: { view: CrewView }) {
@@ -35,7 +35,7 @@ export function SpendingSettings({ view }: { view: CrewView }) {
           <p>{status.appCap ? t(status.appCap.reached ? "spend.capReached" : "spend.capUsed", { used: formatCredits(status.appCap.spent), cap: formatCredits(status.appCap.cap.credits) }) : t("spend.appCapHint")}</p>
           {status.appCap && <CapBar ratio={status.appCap.ratio} label={t("spend.appCap")} />}
         </div>
-        <CapEditor label={t("spend.appCap")} cap={status.settings.appCap} save={async (cap) => { await shell.change({ appCap: cap }); }} />
+        <CapSummary label={t("spend.appCap")} cap={status.settings.appCap} save={async (cap) => { await shell.change({ appCap: cap }); }} />
       </div>
     </SettingsSection>
     {view.roster.bots.length > 0 && <SettingsSection title={t("spend.byBot")}>
@@ -50,7 +50,7 @@ export function SpendingSettings({ view }: { view: CrewView }) {
             <p>{t("spend.botLine", { today: formatCredits(entry.spend.today), month: formatCredits(entry.spend.month) })}{line && <span className="crew-shell-warn"> · {line}</span>}</p>
             {entry.cap && <CapBar ratio={entry.cap.ratio} label={t("spend.capOf", { name: bot.name })} />}
           </div>
-          <CapEditor label={t("spend.capOf", { name: bot.name })} cap={entry.cap?.cap ?? null} save={(cap) => shell.setCap(bot.id, cap)} />
+          <CapSummary label={t("spend.capOf", { name: bot.name })} cap={entry.cap?.cap ?? null} save={(cap) => shell.setCap(bot.id, cap)} />
         </div>;
       })}
     </SettingsSection>}

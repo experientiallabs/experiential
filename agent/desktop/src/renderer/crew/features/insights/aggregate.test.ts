@@ -36,7 +36,6 @@ describe("insights aggregation", () => {
     expect(insights.total).toEqual({ credits: 15.5, tokens: 165, runs: 4 });
     expect(insights.byBot.map((row) => [row.id, row.credits])).toEqual([["bo", 10.5], ["ada", 5]]);
     expect(insights.byModel.map((row) => [row.id, row.credits])).toEqual([["m-small", 10], ["m-large", 5.5]]);
-    expect(insights.top.map((entry) => entry.runId)).toEqual(["c", "a", "b", "d"]);
     expect(insights.mix).toEqual({ tools: { runs: 1, credits: 4 }, chat: { runs: 1, credits: 1 }, unknown: { runs: 2, credits: 10.5 } });
   });
 });
