@@ -65,11 +65,14 @@ test("local file work, isolated rendering, cancellation, errors, and restart", a
     const input = page.getByRole("textbox", { name: "Message" });
     await input.fill("Create a notes file in this folder");
     await input.press("Enter");
-    const review = page.getByTestId("conversation-composer").getByRole("region", { name: "Tool approval" });
-    await expect(review.getByRole("heading", { name: "Write file", exact: true })).toBeVisible();
-    await expect(review.locator("code")).toHaveText("Write");
-    await expect(review.locator("code")).toHaveAttribute("title", "write");
-    await expect(review.locator(".tool-review-target")).toHaveText("notes.md");
+    // The shared approval card, in the conversation under the turn (never docked on the message box): plain words, no tool id.
+    const review = page.getByRole("region", { name: "Tool approval" });
+    await expect(review.getByRole("heading", { name: "Write a file", exact: true })).toBeVisible();
+    await expect(page.getByTestId("conversation-composer").getByRole("region", { name: "Tool approval" })).toHaveCount(0);
+    await expect(review).toContainText("exp-code wants to write a file.");
+    await expect(review.locator("code")).toHaveCount(0);
+    await expect(review.getByText("notes.md", { exact: true })).toBeVisible();
+    await expect(review.getByRole("button", { name: "More ways to allow" })).toHaveCount(0);
     await expect(input).toBeFocused();
     await expect(page.getByRole("dialog")).toHaveCount(0);
     await input.fill("A draft for later");
@@ -83,14 +86,7 @@ test("local file work, isolated rendering, cancellation, errors, and restart", a
     await expect(input).toHaveValue("A draft for later");
     await expect(review.getByRole("button", { name: "Details" })).toHaveAttribute("aria-expanded", "false");
     await expect(readFile(join(workspace, "notes.md"))).rejects.toMatchObject({ code: "ENOENT" });
-    const options = review.getByRole("button", { name: "Approval options" });
-    const once = review.getByRole("menuitem", { name: "Allow once" });
-    await options.press("ArrowDown");
-    await expect(once).toBeFocused();
-    await once.press("Escape");
-    await expect(options).toBeFocused();
-    await options.click();
-    await once.click();
+    await review.getByRole("button", { name: "Allow once" }).click();
     await expect.poll(() => page.evaluate(async () => (await window.desktop.toolReviews())[0]?.arguments.path)).toBe("second.md");
     await review.getByRole("button", { name: "Decline" }).click();
     await expect(page.getByText("Created notes.md in your folder.", { exact: false })).toBeVisible({ timeout: 30_000 });
@@ -130,17 +126,30 @@ test("local file work, isolated rendering, cancellation, errors, and restart", a
     await page.getByRole("textbox", { name: "Message" }).fill("Wait for a while");
     await page.getByRole("button", { name: "Send", exact: true }).click();
     const shellReview = page.getByRole("region", { name: "Tool approval" });
-    await expect(shellReview.getByRole("heading", { name: "Run a shell command", exact: true })).toBeVisible();
+    await expect(shellReview.getByRole("heading", { name: "Run a command", exact: true })).toBeVisible();
     await shellReview.getByRole("button", { name: "Allow for this chat" }).click();
     await expect(page.getByTestId("turn").last().getByText(/^(Running|Ran) a command$/)).toBeVisible({ timeout: 30_000 });
     await page.getByRole("button", { name: "Stop", exact: true }).click();
-    await expect(page.getByText("Stopped. Send a message to continue.")).toBeVisible({ timeout: 15_000 });
+    await expect(page.getByTestId("turn").last()).toContainText("You stopped this.", { timeout: 15_000 });
     await expect(page.getByRole("button", { name: "Stop", exact: true })).toHaveCount(0);
-    gateway.script([{ status: 400, error: "The test gateway refused this request." }]);
+    // A server error: the agent's own retries (Pi's retry.maxRetries, 3) take the first four answers, so the
+    // turn fails once; the fifth answer is Retry's. Nothing is typed meanwhile, so no steer takes them.
+    gateway.script([...Array.from({ length: 4 }, () => ({ status: 500, error: "upstream exploded" })), { text: "Recovered on retry." }]);
     await page.getByRole("textbox", { name: "Message" }).fill("Show a failure");
     await page.getByRole("button", { name: "Send", exact: true }).click();
-    await expect(page.getByText("The run ended with an error.")).toBeVisible({ timeout: 30_000 });
+    const failure = page.getByTestId("turn").last();
+    await expect(failure).toContainText("did not answer (error 500)", { timeout: 60_000 });
     await expect(page.getByRole("button", { name: "Stop", exact: true })).toHaveCount(0);
+    const sent = gateway.completions().length;
+    const retryButton = failure.getByRole("button", { name: "Retry" });
+    // A double click starts one rerun.
+    await retryButton.dblclick();
+    await expect(page.getByText("Recovered on retry.", { exact: true })).toBeVisible({ timeout: 30_000 });
+    await expect(page.getByRole("button", { name: "Stop", exact: true })).toHaveCount(0);
+    expect(gateway.completions()).toHaveLength(sent + 1);
+    expect(JSON.stringify(gateway.completions().at(-1)).split("Show a failure").length - 1).toBe(1);
+    await expect(page.getByText("Show a failure", { exact: true })).toHaveCount(1);
+    await expect(page.getByRole("button", { name: "Retry" })).toHaveCount(0);
     gateway.script([{ calls: [{ name: "bash", arguments: { command: "sleep 30", timeout: 40 } }] }]);
     await page.getByRole("textbox", { name: "Message" }).fill("Wait while the app is interrupted");
     await page.getByRole("button", { name: "Send", exact: true }).click();
@@ -149,7 +158,7 @@ test("local file work, isolated rendering, cancellation, errors, and restart", a
     const exited = new Promise<void>((resolve) => appProcess.once("exit", () => resolve()));
     appProcess.kill("SIGKILL"); await exited; application = undefined;
     page = await launch();
-    await expect(page.getByText("This run was interrupted. Review its work before continuing.")).toBeVisible();
+    await expect(page.getByTestId("turn").last()).toContainText("This turn was interrupted when the app restarted.");
     gateway.script([{ text: "Recovered after the app interruption." }]);
     await page.getByRole("textbox", { name: "Message" }).fill("Continue safely");
     await page.getByRole("button", { name: "Send", exact: true }).click();

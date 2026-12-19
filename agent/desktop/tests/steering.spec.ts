@@ -49,6 +49,9 @@ test("classic: Enter steers the running turn into its next model request, Tab qu
     await expect(box(page)).toBeEditable();
     await expect(box(page)).toHaveAttribute("placeholder", /Enter steers, Tab queues/);
     await box(page).fill("Also cover risks");
+    // One button in the send slot, as in Crew: with text in the box it sends into the turn, Stop waits for an empty box.
+    await expect(stop(page)).toHaveCount(0);
+    await expect(page.getByRole("button", { name: "Send into the running turn" })).toBeVisible();
     await box(page).press("Enter");
     await expect(box(page)).toHaveValue("");
     await expect(page.getByTestId("steered-message")).toContainText("Also cover risks", { timeout: 15_000 });
@@ -65,7 +68,8 @@ test("classic: Enter steers the running turn into its next model request, Tab qu
     await expect(stop(page)).toBeVisible({ timeout: 15_000 });
     await box(page).fill("Then a tweet");
     await box(page).press("Tab");
-    const queue = page.getByRole("region", { name: "Queued messages" });
+    // The queue is the message box's own top strip, never a tray above it.
+    const queue = page.getByTestId("conversation-composer").getByRole("region", { name: "Queued messages" });
     await expect(queue).toContainText("Then a tweet");
     await expect(queue).toContainText("1 queued message");
     await expect(box(page)).toHaveValue("");

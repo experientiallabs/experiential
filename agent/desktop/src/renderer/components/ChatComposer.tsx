@@ -3,6 +3,7 @@ import { ArrowUp, Square } from "lucide-react";
 import type { ClipboardEvent, ReactNode, Ref } from "react";
 import { IconButton } from "../ui/index.js";
 import { queuesFollowUp } from "../steering.js";
+import { useT } from "../crew/locales/use-locale.js";
 
 /** A message field with send, stop, and host-supplied tools and status. */
 export function ChatComposer({
@@ -20,6 +21,7 @@ export function ChatComposer({
   formRef,
   rows = 3,
   above,
+  inside,
   attachments,
   tools,
   status,
@@ -52,6 +54,8 @@ export function ChatComposer({
   rows?: number;
   /** Above the box: gates, notices, an error the surface shows. */
   above?: ReactNode;
+  /** The box's top strip, above the field: waiting messages (the shared `QueueList`). */
+  inside?: ReactNode;
   /** Inside the box, above the field: attached files and uploads. */
   attachments?: ReactNode;
   /** The row's left side: attach, the model picker, toggles. */
@@ -59,7 +63,7 @@ export function ChatComposer({
   /** The row's status line (cost, "Reconnecting"). */
   status?: ReactNode;
   statusTestId?: string;
-  /** Beside Stop while running (a send action). */
+  /** The send slot while running once the box has text (a steer action); Stop holds the slot while it is empty. */
   runningAction?: ReactNode;
   onPaste?: (event: ClipboardEvent<HTMLTextAreaElement>) => void;
   onFocus?: () => void;
@@ -70,11 +74,13 @@ export function ChatComposer({
   /** "compact" is the narrower panel's reading size (13px instead of 15px). */
   size?: "default" | "compact";
 }) {
+  const t = useT();
   const compact = size === "compact";
   const content = (
     <>
       {above}
-      <div className="rounded-surface border border-line-strong bg-surface focus-within:border-line-focus">
+      <div className="composer-box rounded-surface border border-line-strong bg-surface focus-within:border-line-focus">
+        {inside}
         {attachments}
         <textarea
           aria-label={ariaLabel}
@@ -113,24 +119,25 @@ export function ChatComposer({
           <div className="min-w-0 flex-1 break-words px-1.5 text-meta text-muted" data-testid={statusTestId} role="status">
             {status}
           </div>
-          {running ? (
-            <>
-              {runningAction}
-              <IconButton
-                className="composer-stop"
-                disabled={stopDisabled || onStop === undefined}
-                icon={<Square aria-hidden className="fill-current" size={11} strokeWidth={0} />}
-                label="Stop"
-                onClick={onStop}
-                size={32}
-              />
-            </>
+          {/* One button in the send slot, as in Crew: Stop while it runs and the box is empty, Send once there is text. */}
+          {running && !value.trim() ? (
+            <IconButton
+              className="composer-stop"
+              disabled={stopDisabled || onStop === undefined}
+              icon={<Square aria-hidden className="fill-current" size={11} strokeWidth={0} />}
+              label={t("chatui.composer.stop")}
+              title={t("chatui.composer.stopHint")}
+              onClick={onStop}
+              size={32}
+            />
+          ) : running && runningAction ? (
+            runningAction
           ) : (
             <IconButton
               className="composer-send"
               disabled={sendDisabled}
               icon={<ArrowUp aria-hidden size={16} strokeWidth={2.2} />}
-              label="Send"
+              label={t("chatui.message.send")}
               size={32}
               type="submit"
             />

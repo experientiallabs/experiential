@@ -1,26 +1,29 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { ArrowUp, X } from "lucide-react";
 import type { Conversation, DesktopState, DropEdge, FilePreview, FollowUp, SkillRef, Turn } from "../shared.js";
 import { mergeTurns } from "./events.js";
 import { DesktopLayout } from "./components/DesktopLayout.js";
 import { ChatComposer } from "./components/ChatComposer.js";
-import { ModelPicker, modelNamer } from "./components/ModelPicker.js";
+import { ModelNames, ModelPicker, modelNamer } from "./components/ModelPicker.js";
 import { ChatStarters } from "./components/ChatStarters.js";
 import { TurnView } from "./components/TurnView.js";
 import { BrandMark } from "./components/BrandMark.js";
 import { ProjectList } from "./components/ProjectList.js";
 import { AccountMenu } from "./components/AccountMenu.js";
-import { AccountUsagePanel } from "./components/AccountUsagePanel.js";
+import { AccountUsageCard } from "./components/AccountUsagePanel.js";
 import { reconcileSelection, type View } from "./selection.js";
 import { chatsDraft, useComposerDrafts } from "./composer-drafts.js";
-import { useConnectors, ToolReview } from "./components/Connectors.js";
+import { useConnectors } from "./components/Connectors.js";
 import { WelcomeScreen } from "./components/WelcomeScreen.js";
 import { WorkspacePanel } from "./components/WorkspacePanel.js";
 import { useBackdropClose } from "./components/dialog-backdrop.js";
 import { SettingsHost } from "./components/SettingsDialog.js";
 import { QueueList } from "./crew/composer/pieces.js";
-import { IconButton } from "./ui/index.js";
-import { t } from "./crew/locales/use-locale.js";
+import { ApprovalCard, approvalTitle } from "./crew/chat/cards/ApprovalCard.js";
+import { accountWords } from "./crew/settings-words.js";
+import { useCrewUiWords } from "./crew/ui-words.js";
+import { IconButton, UiText } from "./ui/index.js";
+import { currentLocale, t } from "./crew/locales/use-locale.js";
 import { enterIntent } from "./steering.js";
 import { useHomeFacts } from "./home-facts.js";
 import { homeCopy, type Starter } from "../home.js";
@@ -51,6 +54,8 @@ export function App() {
   const draft = typeof selection === "object" ? selection : null;
   const target = selection ?? chatsDraft;
   const connectors = useConnectors();
+  // The shared ui layer and Crew's chat parts speak the window's language and name models as Crew does.
+  const uiWords = useCrewUiWords();
   const drafts = useComposerDrafts();
   const prompt = drafts.read(target).text;
   const [cache, setCache] = useState<Record<string, Turn[]>>({});
@@ -96,6 +101,7 @@ export function App() {
   const latestFiles = turns.flatMap((turn) => turn.index < firstWorkspaceTurn ? [] : turn.events).findLast((event) => event.type === "files");
   const files = latestFiles?.files ?? [];
   const changedFiles = changedPaths(turns, firstWorkspaceTurn, selected?.workspace);
+  const namer = useMemo(() => modelNamer(state.models), [state.models]);
   const showChat = state.connected || state.conversations.length > 0 || !!draft;
   const canSend = state.connected && !!model && !activeRun && !busy && !signingIn;
   // The empty screen speaks to this person and this folder, from local facts the host reads.
@@ -122,7 +128,8 @@ export function App() {
     const unsubscribe = window.desktop.onEvent((event) => {
       if (event.type === "browser-chats") setView((current) => ({ ...current, state: { ...current.state, browserChats: event.chats } }));
       if (event.type === "connection-changed") void refresh().catch((failure: Error) => setError(failure.message));
-      if (event.type === "events") setCache((current) => ({ ...current, [event.conversationId]: mergeTurns(current[event.conversationId] ?? [], [{ id: event.runId, index: event.index, events: event.events }]) }));
+      if (event.type === "events") setCache((current) => ({ ...current, [event.conversationId]: mergeTurns(current[event.conversationId] ?? [],
+        [{ id: event.runId, index: event.index, events: event.events, ...event.retryOf ? { retryOf: event.retryOf } : {} }]) }));
       if (event.type === "state") {
         const ended = runCount.current > event.active.length;
         runCount.current = event.active.length;
@@ -149,7 +156,7 @@ export function App() {
     }).catch((failure: Error) => { if (currentThread) setError(failure.message); });
     return () => { currentThread = false; };
   }, [selectedId]);
-  useEffect(() => { if (follows.current) bottom.current?.scrollIntoView({ block: "end" }); }, [turns]);
+  useEffect(() => { if (follows.current) bottom.current?.scrollIntoView({ block: "end" }); }, [turns, chatReview?.id]);
   useEffect(() => { if (previewPath) previewDialog.current?.showModal(); }, [previewPath]);
 
   function pickStarter(starter: Starter) {
@@ -231,6 +238,14 @@ export function App() {
       if (!drafts.read(target).text) drafts.write(target, prompt);
       setError((failure as Error).message);
     }
+  }
+  const retrying = useRef(false);
+  /** Retry on a failed latest turn: the host runs its message again (on `model` when one is chosen), at most once at a time. */
+  function retry(model?: string) {
+    if (!selectedId || retrying.current) return;
+    retrying.current = true;
+    setError(null); follows.current = true;
+    void window.desktop.retry(selectedId, model).catch((failure: Error) => setError(failure.message)).finally(() => { retrying.current = false; });
   }
   const followUpAction = (action: Promise<void>) => void action.catch((failure: Error) => setError(failure.message));
   async function send(skill?: SkillRef) {
@@ -318,15 +333,14 @@ export function App() {
   const accountProps = { account: state.account, connected: state.connected, signingIn, switchDisabled: checking || !!activeRun || busy,
     onLogin: () => void signIn(), onCancel: () => void window.desktop.cancelLogin(),
     onRefresh: () => void refresh(true).catch((failure: Error) => setError(failure.message)),
-    onOpenCredits: () => void window.desktop.openCredits().catch(() => setError("Could not open the Credits page in your browser.")) };
+    onOpenCredits: () => void window.desktop.openCredits().catch(() => setError("Could not open the Credits page in your browser.")), text: accountWords() };
   const sidebarContent = <>
     <div className="flex items-center gap-2 px-2 py-3"><BrandMark /><span className="text-[13px] font-semibold">exp-code</span></div>
     <ProjectList projects={state.projects} conversations={state.conversations} connectors={connectors.rows} selectedId={selectedId} draft={draft} runningId={activeRun?.conversationId}
       onOpen={openProject} onCreate={newConversation} onFocusDraft={() => composer.current?.focus()} onSelect={selectConversation} onAction={changeConversation} onMove={moveConversation} />
-    {!signingIn && (state.connected || state.account) &&
-      <AccountUsagePanel key={state.account?.label} completedRuns={completedRuns}
-        onOpen={() => void window.desktop.openCredits().catch(() => setError("Could not open the Credits page in your browser."))} />}
-    <AccountMenu {...accountProps} />
+    {/* One account row, as in Crew; credits and the daily plan show on its hover. */}
+    <AccountMenu {...accountProps} peek={!signingIn && (state.connected || state.account) ? (open) => <AccountUsageCard key={state.account?.label} open={open}
+      completedRuns={completedRuns} text={accountProps.text} locale={currentLocale()} onOpen={accountProps.onOpenCredits} /> : undefined} />
   </>;
   const heading = <>
     <span className="shrink-0 text-[13px] text-muted">exp-code</span>
@@ -342,11 +356,11 @@ export function App() {
   </>;
   const workspacePanel = <WorkspacePanel id={selectedId} files={files} changed={changedFiles} live={running}
     openFile={(path) => void openFile(path)} canRun={canSend} launch={(skill) => void send(skill)} />;
-  return <>
+  return <UiText.Provider value={uiWords}><ModelNames.Provider value={namer}>
     <DesktopLayout navigation={sidebarContent} heading={heading} notices={notices} workspace={workspacePanel}>
       {!showChat ? <WelcomeScreen checking={checking} signingIn={signingIn} problem={state.problem} signIn={() => void signIn()} cancel={() => void window.desktop.cancelLogin()} retry={() => { setChecking(true); void refresh(true).catch((failure: Error) => setError(failure.message)); }} /> : <>
           <div ref={scrolling} className="min-h-0 flex-1 overflow-y-auto px-7" onScroll={() => { const node = scrolling.current; if (node) follows.current = node.scrollHeight - node.scrollTop - node.clientHeight < 100; }}>
-            <div className={turns.length ? "mx-auto max-w-[760px] space-y-10 py-8" : "mx-auto flex min-h-full max-w-[760px] flex-col justify-end py-8"}>
+            <div className={turns.length ? "mx-auto max-w-[760px] py-8" : "mx-auto flex min-h-full max-w-[760px] flex-col justify-end py-8"}>
               {!turns.length ? <div className="w-full pb-6" data-testid="home" aria-busy={homeFacts === undefined}>
                 <BrandMark className="mb-4 h-8 w-8" />
                 {/* Held invisible for the moment the facts take, so the words do not change under the reader. */}
@@ -355,8 +369,13 @@ export function App() {
                   {home.subline && <p className="mt-1 truncate text-body text-muted" title={home.subline}>{home.subline}</p>}
                   {state.connected && <div className="mt-6"><ChatStarters starters={home.starters} onPick={pickStarter} /></div>}
                 </div>
-              </div> : turns.map((turn) => <TurnView key={turn.id} turn={turn} running={activeRun?.runId === turn.id} awaitingApproval={!!chatReview && activeRun?.runId === turn.id} answer={updatePrompt}
-                modelName={modelNamer(state.models)} />)}
+              </div> : <div className="space-y-10">{turns.map((turn, index) => <TurnView key={turn.id} turn={turn} running={activeRun?.runId === turn.id} awaitingApproval={!!chatReview && activeRun?.runId === turn.id} answer={updatePrompt}
+                modelName={namer} latest={index === turns.length - 1 && !working} models={state.models} retry={() => retry()}
+                switchModel={(id) => { setModel(id); retry(id); }} openCredits={accountProps.onOpenCredits} />)}</div>}
+              {/* A waiting approval sits in the conversation, under the turn that asked, as in Crew; the message box stays open (typing steers). */}
+              {chatReview && <div className="mt-4"><ApprovalCard key={chatReview.id} review={chatReview} botName="exp-code"
+                position={{ index: 1, count: connectors.reviews.filter((entry) => entry.conversationId === selectedId).length }}
+                focusComposer={() => composer.current?.focus({ preventScroll: true })} decide={(decision) => window.desktop.decideTool(chatReview.id, decision)} /></div>}
               <div ref={bottom} />
             </div>
           </div>
@@ -373,19 +392,16 @@ export function App() {
               placeholder={running ? t("chatui.composer.workingSteer", { name: "exp-code" }) : working ? t("chatui.composer.workingQueue", { name: "exp-code" }) : inProject ? "Ask exp-code to work in this folder..." : "Message exp-code..."}
               runningAction={<IconButton size={32} className="composer-send" label={t("chatui.composer.steerHint")} title={t("chatui.composer.sendsSteer")} disabled={!prompt.trim()} onClick={submit}
                 icon={<ArrowUp aria-hidden size={16} strokeWidth={2.2} />} />}
-              above={<>
-                {selectedId && queued.length > 0 && <div className="mb-2"><QueueList queue={{ items: queued.map((item) => ({ ...item, attachments: [] })), paused: queued.some((item) => item.reason === "stopped") }} running={running}
-                  edit={(id) => { const item = queued.find((entry) => entry.id === id); if (!item) return;
-                    followUpAction(window.desktop.followUps.remove(id).then(() => { updatePrompt(prompt ? `${prompt}\n${item.text}` : item.text); composer.current?.focus(); })); }}
-                  remove={(id) => followUpAction(window.desktop.followUps.remove(id))}
-                  steer={(id) => followUpAction(window.desktop.followUps.steer(id))}
-                  resume={() => followUpAction(window.desktop.followUps.resume(selectedId))}
-                  retry={() => followUpAction(window.desktop.followUps.resume(selectedId))}
-                  reason={(item) => item.reason === "failed" ? t("queue.failed", { problem: item.problem?.trim() || "?" }) : null} /></div>}
-                {chatReview && <ToolReview key={chatReview.id} review={chatReview} focusComposer={() => composer.current?.focus({ preventScroll: true })} />}
-              </>}
+              inside={selectedId && queued.length > 0 && <QueueList queue={{ items: queued.map((item) => ({ ...item, attachments: [] })), paused: queued.some((item) => item.reason === "stopped") }} running={running}
+                edit={(id) => { const item = queued.find((entry) => entry.id === id); if (!item) return;
+                  followUpAction(window.desktop.followUps.remove(id).then(() => { updatePrompt(prompt ? `${prompt}\n${item.text}` : item.text); composer.current?.focus(); })); }}
+                remove={(id) => followUpAction(window.desktop.followUps.remove(id))}
+                steer={(id) => followUpAction(window.desktop.followUps.steer(id))}
+                resume={() => followUpAction(window.desktop.followUps.resume(selectedId))}
+                retry={() => followUpAction(window.desktop.followUps.resume(selectedId))}
+                reason={(item) => item.reason === "failed" ? t("queue.failed", { problem: item.problem?.trim() || "?" }) : null} />}
               tools={<ModelPicker variant="chip" side="above" models={state.models} promotionStatus={state.promotionStatus} value={model} onChange={setModel} disabled={!state.connected || signingIn || !!activeRun || busy} />}
-              status={chatReview ? <span className="sr-only">Approval requested for {chatReview.tool}</span> : busy ? "Starting..." : steeringHere.length ? "Steering" : running ? "Working locally" : ""} />
+              status={chatReview ? <span className="sr-only">{t("chatui.approval.label")}: {approvalTitle(chatReview)}</span> : busy ? "Starting..." : steeringHere.length ? "Steering" : running ? "Working locally" : ""} />
           </div>
       </>}
     </DesktopLayout>
@@ -394,5 +410,5 @@ export function App() {
       <header className="flex items-center gap-3 border-b border-line p-4"><span className="min-w-0 flex-1 truncate text-sm font-medium">{previewPath}</span><button className="button" onClick={() => { if (selectedId) void window.desktop.reveal(selectedId, previewPath).catch((failure: Error) => setPreviewError(failure.message)); }}>Show in folder</button><button aria-label="Close preview" className="icon-button" onClick={() => { setPreviewPath(null); previewRequest.current += 1; }}><X size={18} /></button></header>
       <div className="min-h-0 flex-1 overflow-auto p-5">{previewError ? <p role="alert" className="text-sm text-muted">{previewError}</p> : preview?.image ? <img className="mx-auto max-h-full max-w-full" src={preview.image} alt={preview.path} /> : preview?.text !== undefined ? <pre className="whitespace-pre-wrap break-words text-xs leading-6">{preview.text}</pre> : <p className="text-sm text-muted">Loading preview...</p>}</div>
     </dialog>}
-  </>;
+  </ModelNames.Provider></UiText.Provider>;
 }

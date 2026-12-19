@@ -40,8 +40,9 @@
 .crew-reply-strip { display: flex; align-items: center; gap: 8px; margin: 8px 12px 0; padding-block: 6px; padding-inline: 8px 4px; border-radius: var(--radius-control); background: var(--color-surface-subtle); }
 /* Waiting messages: a tinted list on its own (classic), the top strip of the Crew message box. */
 .crew-queue { border-radius: var(--radius-surface); background: var(--color-surface-subtle); padding-bottom: 4px; }
-.crew-composer > .crew-queue { border-radius: calc(var(--radius-surface) - 1px) calc(var(--radius-surface) - 1px) 0 0; border-bottom: 1px solid var(--color-line); padding-bottom: 2px; }
-.crew-composer > .crew-queue:not(:first-child) { border-radius: 0; }
+/* The queue strip tops Crew's message box and the classic one (`composer-box`, components/ChatComposer.tsx) alike. */
+:is(.crew-composer, .composer-box) > .crew-queue { border-radius: calc(var(--radius-surface) - 1px) calc(var(--radius-surface) - 1px) 0 0; border-bottom: 1px solid var(--color-line); padding-bottom: 2px; }
+:is(.crew-composer, .composer-box) > .crew-queue:not(:first-child) { border-radius: 0; }
 .crew-queue-head { display: flex; align-items: center; gap: 4px; min-height: 34px; padding-block: 3px 0; padding-inline: 12px 6px; font-size: var(--text-meta); color: var(--color-muted); }
 .crew-queue-head svg[data-open] { rotate: 180deg; }
 .crew-queue ol { margin: 0; padding: 0 4px; }

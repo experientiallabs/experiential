@@ -1,28 +1,35 @@
 import { Check, ChevronDown, LoaderCircle, Terminal, X } from "lucide-react";
-import type { Turn } from "../../shared.js";
+import type { DesktopModel, Turn } from "../../shared.js";
 import { turnView } from "../events.js";
 import { Markdown } from "./Markdown.js";
 import { BrandMark } from "./BrandMark.js";
 import { requestTarget } from "./Connectors.js";
-import { creditsFromUsd, creditsLabel as uiCreditsLabel } from "../ui/index.js";
+import { Credits } from "../ui/index.js";
 import { replySegments } from "../crew/chat/message-model.js";
+import { TurnEnding } from "../crew/chat/ending/TurnEnding.js";
 import { t } from "../crew/locales/use-locale.js";
 import { toolPhrase } from "../crew/tool-phrase.js";
 
-/** 1 credit = 1 cent, the unit the platform shows customers; never dollars. */
-export function creditsLabel(costUsd: number): string { return uiCreditsLabel(creditsFromUsd(costUsd)); }
-
-export function TurnView({ turn, running, awaitingApproval = false, answer, modelName = (id) => id }: {
+/**
+ * One turn of the classic conversation. Its ending (stopped, failed with Retry, cut short) is Crew's
+ * `TurnEnding`, and what it cost shows beside the model's name on hover only, as in Crew.
+ */
+export function TurnView({ turn, running, awaitingApproval = false, answer, modelName = (id) => id, latest, models, retry, switchModel, openCredits }: {
   turn: Turn; running: boolean; awaitingApproval?: boolean; answer: (value: string) => void; modelName?: (id: string) => string;
+  /** The conversation's latest turn, with nothing running: its ending offers Retry. */
+  latest: boolean; models: DesktopModel[]; retry(): void; switchModel(model: string): void; openCredits(): void;
 }) {
   const view = turnView(turn.events);
   // The reply split where the person steered the running turn, as Crew's transcript shows it.
   const segments = replySegments(turn.events);
   return <article className="group space-y-7" data-testid="turn">
     {turn.loadError && <p role="alert" className="text-sm text-muted">{turn.loadError}</p>}
-    {view.prompt && <div className="flex justify-end"><div className="max-w-[90%] whitespace-pre-wrap rounded-surface bg-surface-subtle px-4 py-2.5 text-chat">{view.prompt}</div></div>}
+    {/* A retried turn answers the same message again: the failed turn above already shows it. */}
+    {view.prompt && !turn.retryOf && <div className="flex justify-end"><div className="max-w-[90%] whitespace-pre-wrap rounded-surface bg-surface-subtle px-4 py-2.5 text-chat">{view.prompt}</div></div>}
     <div className="space-y-4">
-      <div className="flex items-center gap-2 text-xs text-muted"><BrandMark className="h-4 w-4" /><span title={view.model}>{view.model ? modelName(view.model) : view.model}</span>{running && <LoaderCircle size={13} className="animate-spin" />}</div>
+      <div className="flex items-center gap-2 text-xs text-muted"><BrandMark className="h-4 w-4" /><span title={view.model}>{view.model ? modelName(view.model) : view.model}</span>{running && <LoaderCircle size={13} className="animate-spin" />}
+        {/* What the reply cost, beside the model's name on hover only; the account row's card keeps the running total. */}
+        {!running && view.cost > 0 && <span className="opacity-0 transition-opacity group-hover:opacity-100 group-focus-within:opacity-100"><Credits usd={view.cost} /></span>}</div>
       {view.todos.length > 0 && <div className="rounded-surface border border-line p-3 text-sm">{view.todos.map((todo, index) => <div className="flex items-center gap-2 py-1" key={index}>{todo.status === "completed" ? <Check size={14} /> : <span className="h-3.5 w-3.5 rounded-full border border-line-strong" />}<span className={todo.status === "completed" ? "text-muted" : ""}>{todo.content}</span></div>)}</div>}
       {view.thinking && <details className="text-sm text-muted"><summary>Reasoning</summary><div className="mt-2 whitespace-pre-wrap leading-6">{view.thinking}</div></details>}
       {view.tools.length > 0 && <details open={running} className="activity rounded-surface border border-line">
@@ -41,10 +48,7 @@ export function TurnView({ turn, running, awaitingApproval = false, answer, mode
         : <Markdown key={`text-${index}`} content={segment.text} />)}
       {!view.text && running && !view.tools.length && <p className="text-sm text-muted">Thinking about your request...</p>}
       {view.question && <div className="rounded-surface border border-line p-4"><p>{view.question.question}</p><div className="mt-3 flex flex-wrap gap-2">{view.question.options.map((option) => <button className="button" disabled={running} key={option} onClick={() => answer(option)}>{option}</button>)}</div></div>}
-      {view.errors.map((error, index) => <p role="alert" className="text-sm text-danger" key={index}>{error}</p>)}
-      {view.status && view.status !== "complete" && <p className="text-sm text-muted">{view.status === "aborted" ? "Stopped. Send a message to continue." : view.status === "interrupted" ? "This run was interrupted. Review its work before continuing." : view.status === "limit" ? "The run reached its limit. Send a message to continue." : "The run ended with an error."}</p>}
-      {/* The turn's cost, the same words as Crew's, on hover only: the running total lives in Settings. */}
-      {!running && view.cost > 0 && <p className="text-xs text-muted opacity-0 transition-opacity group-hover:opacity-100">{creditsLabel(view.cost)}</p>}
+      {!running && <TurnEnding turn={turn} latest={latest} laterMessages={false} speakerName="exp-code" models={models} retry={retry} switchModel={switchModel} openCredits={openCredits} />}
     </div>
   </article>;
 }
