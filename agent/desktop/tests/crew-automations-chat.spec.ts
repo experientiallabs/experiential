@@ -5,6 +5,7 @@ import { join, resolve } from "node:path";
 import { startFakeGateway, type FakeGateway } from "../../src/testing/fake-gateway.js";
 import type { AutomationsSnapshot } from "../src/main/crew/automations/types.js";
 import { encryptTestCredentials, holdTestCredentials, installTestEncryption } from "./credentials.js";
+import { openWorkspaceEntry } from "./crew-helpers.js";
 
 /** Automations in the chat: task bubbles (C-080/081), note rows (C-086), goals (C-147), holds (A-1124), app accounts (A-1082). */
 const MODELS = ["experiential-large", "experiential-small"].map((id) => ({ id, object: "model", created: 0, owned_by: "exp" }));
@@ -185,7 +186,7 @@ test("Crew automations in chat: a routine due while its bot is over its daily ca
     // Nothing was kept waiting behind the cap.
     expect(await page.evaluate(() => window.desktop.crew.invoke("shell", "status")).then((status) => (status as { held: unknown[] }).held)).toEqual([]);
 
-    await page.getByRole("navigation", { name: "Crew" }).getByRole("button", { name: /^Automations/ }).click();
+    await openWorkspaceEntry(page, "Automations");
     const automations = page.getByRole("region", { name: "Automations" });
     await automations.getByRole("button", { name: /^Morning brief, / }).click();
     const panel = automations.getByRole("complementary", { name: "Morning brief" });
@@ -211,7 +212,7 @@ test("Crew automations in chat: an app-event routine names the connector account
     const routine = await invoke<{ id: string }>(page, "save", null, { kind: "app", name: "Echo watch", instructions: "Say what changed.", chat: { kind: "bot", id: nova.id }, timeZone: "UTC",
       app: { connectorId: connector.id, tool: sources[0]!.tools.find((tool) => tool.name.endsWith("echo"))!.name, args: { text: "hi" }, connectionId: "gone-account", accountLabel: "Personal" } });
 
-    await page.getByRole("navigation", { name: "Crew" }).getByRole("button", { name: /^Automations/ }).click();
+    await openWorkspaceEntry(page, "Automations");
     const automations = page.getByRole("region", { name: "Automations" });
     await automations.getByRole("button", { name: /^Echo watch, / }).click();
     await automations.getByRole("complementary", { name: "Echo watch" }).getByRole("button", { name: "Edit", exact: true }).click();

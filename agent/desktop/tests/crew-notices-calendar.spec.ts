@@ -4,6 +4,7 @@ import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { startFakeGateway, type FakeGateway } from "../../src/testing/fake-gateway.js";
 import { encryptTestCredentials, holdTestCredentials, installTestEncryption } from "./credentials.js";
+import { openWorkspaceEntry } from "./crew-helpers.js";
 
 const MODELS = ["experiential-large", "experiential-small"].map((id) => ({ id, object: "model", created: 0, owned_by: "exp" }));
 
@@ -38,7 +39,7 @@ test("Crew board waits with automatic starts while the account has no credits; t
     const sidebar = page.getByRole("navigation", { name: "Crew" });
 
     // A card handed to Orin would start on its own; with no credits left it waits and the board says why.
-    await sidebar.getByRole("button", { name: /^Board/ }).click();
+    await openWorkspaceEntry(page, "Board");
     const board = page.getByRole("region", { name: "Board", exact: true });
     await board.getByRole("button", { name: "New card", exact: true }).click();
     const create = page.getByRole("dialog", { name: "New card" });
@@ -50,7 +51,6 @@ test("Crew board waits with automatic starts while the account has no credits; t
     await expect(board.getByRole("region", { name: "To do" }).getByRole("button", { name: "Summarize the market notes", exact: true })).toBeVisible();
     expect(gateway.completions()).toHaveLength(0);
     await page.keyboard.press("Escape");
-    await expect(sidebar.getByRole("button", { name: /^Board/ })).toContainText("Automatic starts wait");
 
     // The meeting calendar setting: off until a calendar is chosen; a bot without one says so.
     await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0]!.webContents.send("desktop:event", { type: "open-settings" }));

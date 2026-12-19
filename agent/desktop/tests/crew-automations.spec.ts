@@ -5,6 +5,7 @@ import { join, resolve } from "node:path";
 import { startFakeGateway, type FakeGateway } from "../../src/testing/fake-gateway.js";
 import type { AutomationsSnapshot } from "../src/main/crew/automations/types.js";
 import { encryptTestCredentials, holdTestCredentials, installTestEncryption } from "./credentials.js";
+import { openWorkspaceEntry } from "./crew-helpers.js";
 
 const MODELS = ["experiential-large", "experiential-small"].map((id) => ({ id, object: "model", created: 0, owned_by: "exp" }));
 type Message = { role: string; content: unknown };
@@ -166,7 +167,7 @@ test("Crew automations: the page pauses, runs, edits, deletes with undo, keeps i
     const nova = await makeBot(page, "Nova");
     await invoke(page, "save", null, { name: "Morning brief", instructions: "Summarize my day.", chat: { kind: "bot", id: nova.id }, schedule: { kind: "daily", time: "09:00" }, timeZone: "UTC" });
     await invoke(page, "save", null, { name: "Standup", instructions: "Post the standup.", chat: { kind: "bot", id: nova.id }, schedule: { kind: "weekdays", time: "10:00" }, timeZone: "UTC" });
-    await page.getByRole("navigation", { name: "Crew" }).getByRole("button", { name: /^Automations/ }).click();
+    await openWorkspaceEntry(page, "Automations");
     const automations = page.getByRole("region", { name: "Automations" });
     await expect(automations.getByRole("switch", { name: "Morning brief", exact: true })).toBeChecked();
 
@@ -199,7 +200,7 @@ test("Crew automations: the page pauses, runs, edits, deletes with undo, keeps i
     expect(state.automations.map((entry) => [entry.name, entry.enabled]).sort()).toEqual([["Daily brief", false], ["Standup", true]]);
     expect(state.runs.filter((run) => run.status === "done")).toHaveLength(1);
 
-    await page.getByRole("navigation", { name: "Crew" }).getByRole("button", { name: /^Automations/ }).click();
+    await openWorkspaceEntry(page, "Automations");
     const reopened = page.getByRole("region", { name: "Automations" });
     await reopened.getByRole("radio", { name: "Calendar" }).click();
     await reopened.getByRole("radio", { name: "Week", exact: true }).click();
@@ -291,7 +292,7 @@ test("Crew automations: start a goal from the message box, see it in the header,
     await page.getByRole("button", { name: "Stop" }).first().click();
     await expect.poll(async () => (await snapshot(page)).goals[0]?.status, { timeout: 30_000 }).toBe("stopped");
 
-    await page.getByRole("navigation", { name: "Crew" }).getByRole("button", { name: /^Automations/ }).click();
+    await openWorkspaceEntry(page, "Automations");
     await page.getByRole("region", { name: "Automations" }).locator("header").getByRole("button", { name: "More" }).click();
     await page.getByRole("menuitem", { name: "Health" }).click();
     await expect(page.getByRole("dialog", { name: "Health" })).toContainText("0 on, 0 paused");

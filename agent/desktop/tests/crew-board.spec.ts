@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { startFakeGateway, type FakeGateway } from "../../src/testing/fake-gateway.js";
 import { encryptTestCredentials, holdTestCredentials, installTestEncryption } from "./credentials.js";
-import {  } from "./crew-helpers.js";
+import { openWorkspaceEntry } from "./crew-helpers.js";
 
 const MODELS = ["experiential-large", "experiential-small"].map((id) => ({ id, object: "model", created: 0, owned_by: "exp" }));
 
@@ -79,7 +79,7 @@ test("Crew board: a bot adds a card, a drag to Done survives a restart, work and
 
     // A card the user adds and hands to Orin: its run's prompt carries the card, and its end moves it to Review.
     // A card the person assigns to Orin starts Orin's work without a click; the run's end moves it to Review.
-    await sidebar.getByRole("button", { name: /^Board/ }).click();
+    await openWorkspaceEntry(page, "Board");
     await board.getByRole("button", { name: "New card", exact: true }).click();
     const create = page.getByRole("dialog", { name: "New card" });
     await create.getByLabel("Title").fill("Summarize the market notes");
@@ -116,11 +116,11 @@ test("Crew board: a bot adds a card, a drag to Done survives a restart, work and
 
     // The board survives a restart: the dragged card is still in Done.
     await app.close(); app = undefined;
-    const reopened = await launchCrew(root, gateway, (next) => expect(next.getByRole("navigation", { name: "Crew" }).getByRole("button", { name: /^Board/ })).toBeVisible());
+    const reopened = await launchCrew(root, gateway, (next) => expect(next.getByRole("navigation", { name: "Crew" }).getByRole("button", { name: "Workspace", exact: true })).toBeVisible());
     app = reopened.app;
     await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0]!.setSize(1800, 900));
     await expect.poll(() => reopened.page.evaluate(() => window.innerWidth)).toBeGreaterThan(1700);
-    await reopened.page.getByRole("navigation", { name: "Crew" }).getByRole("button", { name: /^Board/ }).click();
+    await openWorkspaceEntry(reopened.page, "Board");
     await expect(reopened.page.getByRole("region", { name: "Board", exact: true }).getByRole("region", { name: "Done" })
       .getByRole("button", { name: "Write the launch post", exact: true })).toBeVisible();
   } finally {
