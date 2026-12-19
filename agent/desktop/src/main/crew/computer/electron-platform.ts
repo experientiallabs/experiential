@@ -9,7 +9,7 @@ import { memoryPlatform, stubDriverFor, UnsupportedDriver, type ComputerPlatform
 
 const BOX_PAGE = (title: string, placeholder: string, note: string) => `<!doctype html><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'">
 <style>
-:root{color-scheme:light dark;--ink:light-dark(#0a0a0a,#f2f2f2);--muted:light-dark(#6b6e6b,#b3b3b3);--surface:light-dark(#fff,#1a1a1a);--line:light-dark(#e0e0e0,rgb(255 255 255/.24));--accent:light-dark(#168a49,#b6f7c8);--hover:light-dark(#efefef,rgb(255 255 255/.07))}
+:root{color-scheme:light dark;--ink:light-dark(#0a0a0a,#f2f2f2);--muted:light-dark(#6b6e6b,#b3b3b3);--surface:light-dark(#fff,#1a1a1a);--line:light-dark(#e0e0e0,rgb(255 255 255/.24));--accent:light-dark(#148245,#4cc47a);--hover:light-dark(#efefef,rgb(255 255 255/.07))}
 html,body{margin:0;height:100%;background:transparent;font:13px -apple-system,system-ui,sans-serif;color:var(--ink)}
 main{box-sizing:border-box;height:100%;display:flex;flex-direction:column;gap:8px;padding:12px;border:1px solid var(--line);border-radius:10px;background:var(--surface)}
 header{display:flex;gap:8px;align-items:baseline}strong{font-weight:600;flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}small{color:var(--muted)}
@@ -120,7 +120,7 @@ export function electronPlatform(env: NodeJS.ProcessEnv): ComputerPlatform {
         pointer.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: true });
       }
       const name = label.replace(/[<>&"]/g, "").slice(0, 24);
-      void pointer.loadURL(`data:text/html;charset=utf-8,${encodeURIComponent(`<!doctype html><meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'"><style>html,body{margin:0;background:transparent;font:600 11px -apple-system,system-ui,sans-serif}div{display:flex;align-items:center;gap:6px}i{width:12px;height:12px;border-radius:50%;background:#168a49;box-shadow:0 0 0 3px #fff}span{padding:2px 6px;border-radius:6px;background:#0a0a0a;color:#fff}</style><div><i></i><span>${name}</span></div>`)}`);
+      void pointer.loadURL(`data:text/html;charset=utf-8,${encodeURIComponent(`<!doctype html><meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'"><style>html,body{margin:0;background:transparent;font:600 11px -apple-system,system-ui,sans-serif}div{display:flex;align-items:center;gap:6px}i{width:12px;height:12px;border-radius:50%;background:#148245;box-shadow:0 0 0 3px #fff}span{padding:2px 6px;border-radius:6px;background:#0a0a0a;color:#fff}</style><div><i></i><span>${name}</span></div>`)}`);
       pointer.setPosition(Math.round(at.x - 6), Math.round(at.y - 14));
       pointer.showInactive();
       if (pointerTimer) clearTimeout(pointerTimer);

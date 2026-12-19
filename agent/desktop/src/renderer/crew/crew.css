@@ -155,12 +155,12 @@
 /* departments */
 .crew-dept-dot { width: 8px; height: 8px; flex: none; border-radius: 999px; background: var(--color-line-strong); }
 .crew-dept-dot[data-color] { background: var(--avatar); }
-.crew-dept-dot[data-color="green"] { --avatar: light-dark(#168a49, #b6f7c8); }
-.crew-dept-dot[data-color="blue"] { --avatar: light-dark(#2563c9, #a9c8ff); }
-.crew-dept-dot[data-color="violet"] { --avatar: light-dark(#6d4bc4, #cbb8ff); }
+.crew-dept-dot[data-color="green"] { --avatar: var(--avatar-green); }
+.crew-dept-dot[data-color="blue"] { --avatar: var(--avatar-blue); }
+.crew-dept-dot[data-color="violet"] { --avatar: var(--avatar-violet); }
 .crew-dept-dot[data-color="amber"] { --avatar: var(--avatar-amber); }
-.crew-dept-dot[data-color="rose"] { --avatar: light-dark(#be3455, #ffb3c4); }
-.crew-dept-dot[data-color="slate"] { --avatar: light-dark(#4b5563, #cfd5dd); }
+.crew-dept-dot[data-color="rose"] { --avatar: var(--avatar-rose); }
+.crew-dept-dot[data-color="slate"] { --avatar: var(--avatar-slate); }
 .crew-dept-head { display: flex; align-items: center; gap: 8px; width: 100%; min-width: 0; padding-block: 6px; padding-inline: 8px 32px; border-radius: var(--radius-control); text-align: start; font-size: var(--text-body); font-weight: 600; color: var(--color-ink); }
 .crew-dept-head:hover { background: var(--color-hover); }
 .crew-dept-chevron { flex: none; color: var(--color-muted); transition: rotate .15s ease; }
