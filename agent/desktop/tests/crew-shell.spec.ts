@@ -223,13 +223,30 @@ test("Crew shell: settings search and Advanced mode, a bot's approval level and 
     await dialog.getByRole("searchbox", { name: "Search settings" }).fill("zzz");
     await expect(dialog.getByText('Nothing matches "zzz"')).toBeVisible();
     await dialog.getByRole("button", { name: "Clear search" }).click();
-    // Advanced mode off hides Diagnostics; search still finds it, marked.
+    // Every row title a page shows is something search finds (the sheet indexes what it draws, not a hand-kept list).
+    const search = dialog.getByRole("searchbox", { name: "Search settings" });
+    const tabs = await dialog.getByRole("tab").allTextContents();
+    const titles = new Set<string>();
+    for (const tab of tabs) {
+      await dialog.getByRole("tab", { name: tab, exact: true }).click();
+      await expect(dialog.getByRole("heading", { name: tab, level: 3 }).first()).toBeVisible();
+      for (const title of await dialog.getByRole("tabpanel").locator(".settings-row-title").allTextContents()) if (title.trim() && title.length <= 64 && !title.endsWith("...")) titles.add(title.trim()); // A "Checking..." row is a passing state, not a setting.
+    }
+    expect(titles.size).toBeGreaterThan(40);
+    for (const title of ["Theme", "Colors", "Custom theme", "Interface font", "Chat width", "Chat text size", ...titles]) {
+      await search.fill(title);
+      await expect(dialog.getByRole("list", { name: "Search settings" }).getByRole("button").filter({ hasText: title }).first(), title).toBeVisible();
+    }
+    await search.fill("");
+    await dialog.getByRole("tab", { name: "General", exact: true }).click();
+    // Advanced mode (a row of General) off hides Diagnostics; search still finds it, marked.
     await dialog.getByRole("switch", { name: "Advanced mode" }).uncheck();
     await expect(dialog.getByRole("tab", { name: "Diagnostics" })).toHaveCount(0);
     await dialog.getByRole("searchbox", { name: "Search settings" }).fill("diagnostics");
     await expect(dialog.getByRole("button", { name: /Diagnostics/ }).first()).toContainText("Advanced");
     await dialog.getByRole("button", { name: /Diagnostics/ }).first().click();
     await expect(dialog.getByRole("heading", { name: "Diagnostics", level: 3 })).toBeVisible();
+    await dialog.getByRole("tab", { name: "General", exact: true }).click();
     await dialog.getByRole("switch", { name: "Advanced mode" }).check();
     await page.keyboard.press("Escape");
 
@@ -252,7 +269,7 @@ test("Crew shell: settings search and Advanced mode, a bot's approval level and 
     // The bot settings panel edits the same value: Ask is back, and an allowed command (even one that chains) runs without asking.
     await openBotSettings(page);
     const settings = page.getByLabel("Ada settings");
-    await settings.getByRole("button", { name: /^Permissions/ }).first().click();
+    await openBotSettings(page, "Permissions");
     const approval = settings.getByRole("group", { name: "Before Ada acts" });
     await expect(approval.getByRole("radio", { name: /Full access/ })).toHaveAttribute("aria-checked", "true");
     await approval.getByRole("radio", { name: /Ask for approval/ }).click();

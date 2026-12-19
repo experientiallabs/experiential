@@ -112,7 +112,7 @@
   .custom-connector-fields { grid-template-columns: 1fr; }
 }
 @media (prefers-color-scheme: dark) { .connector-mark img.github { filter: none; } }
-.settings-search { display: flex; align-items: center; gap: 8px; height: 32px; margin: 0 4px; padding: 0 8px; border: 1px solid var(--color-line-strong); border-radius: 6px; background: var(--color-surface); color: var(--color-muted); }
+.settings-search { display: flex; flex: none; align-items: center; gap: 8px; height: 32px; margin: 0 4px; padding: 0 8px; border: 1px solid var(--color-line-strong); border-radius: 6px; background: var(--color-surface); color: var(--color-muted); }
 /* The ring follows the whole field (6px, magnifier included), never the bare input inside it. */
 .settings-search:focus-within { outline: var(--focus-ring-width) solid var(--color-accent); outline-offset: 1px; }
 .settings-search input, .settings-search input:focus-visible { flex: 1; min-width: 0; padding: 0; outline: none; background: transparent; color: var(--color-ink); font-size: 13px; }
@@ -123,8 +123,6 @@
 .settings-hits button:hover, .settings-hits button:focus-visible { background: var(--color-hover); outline: none; }
 .settings-hits small { color: var(--color-muted); font-size: 12px; }
 .settings-hits .settings-empty { padding: 8px; }
-.settings-advanced { display: flex; align-items: center; gap: 8px; margin-top: auto; padding: 8px; color: var(--color-muted); font-size: 12px; cursor: pointer; }
-.settings-advanced:hover { color: var(--color-ink); }
 .settings-found { background: var(--color-accent-soft); transition: background-color 1.2s ease-out; }
 @media (prefers-reduced-motion: reduce) { .settings-found { transition: none; } }
 /* A page that stacks several sections: a heading per section, separated by space and a hairline. */
