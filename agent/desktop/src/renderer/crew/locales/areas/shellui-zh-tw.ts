@@ -623,8 +623,6 @@ export const shelluiZhTw: ShelluiPack = {
   "shellui.tools.access.write": "讀取和寫入",
   "shellui.tools.chosen.one": "已選 {count} 個",
   "shellui.tools.chosen.other": "已選 {count} 個",
-  "shellui.tools.noApps": "還沒有 App。",
-  "shellui.tools.connectApp": "連接 App…",
   "shellui.tools.callsSection": "工具呼叫",
   "shellui.tools.showCalls": "顯示工具呼叫",
   "shellui.tools.showCallsHint": "在聊天中顯示機器人執行的每個工具。錯誤一律會顯示。",

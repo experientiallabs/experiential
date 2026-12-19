@@ -623,8 +623,6 @@ export const shelluiFa: ShelluiPack = {
   "shellui.tools.access.write": "خواندن و نوشتن",
   "shellui.tools.chosen.one": "{count} انتخاب شد",
   "shellui.tools.chosen.other": "{count} انتخاب شد",
-  "shellui.tools.noApps": "هنوز برنامه‌ای نیست.",
-  "shellui.tools.connectApp": "اتصال برنامه…",
   "shellui.tools.callsSection": "فراخوانی ابزارها",
   "shellui.tools.showCalls": "نمایش فراخوانی ابزارها",
   "shellui.tools.showCallsHint": "هر ابزاری که بات اجرا می‌کند در چت نمایش داده شود. خطاها همیشه نمایش داده می‌شوند.",

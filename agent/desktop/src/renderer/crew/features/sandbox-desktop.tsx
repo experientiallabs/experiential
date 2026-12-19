@@ -84,7 +84,6 @@ function DesktopSettings({ view }: { view: CrewView }) {
           options={running.map((row) => ({ value: botIdOf(row.key), label: row.owner ?? t("browser.screen.desktop.label") }))} />)}
         <button type="button" className="button sm" disabled={!pair[0] || !pair[1] || pair[0] === pair[1]} onClick={() => void desktopApi.openTwo(pair[0], pair[1]).catch((failure: Error) => setError(failure.message))}>{t("voice.common.open")}</button>
       </div>}
-      <p className="py-3 text-xs text-muted">{t("voice.desktops.filesKept")}</p>
     </SettingsGroup>
     {error && <p role="alert" className="text-xs text-danger">{error}</p>}
   </>;

@@ -623,8 +623,6 @@ export const shelluiZh: ShelluiPack = {
   "shellui.tools.access.write": "读写",
   "shellui.tools.chosen.one": "已选 {count} 个",
   "shellui.tools.chosen.other": "已选 {count} 个",
-  "shellui.tools.noApps": "还没有应用。",
-  "shellui.tools.connectApp": "连接应用…",
   "shellui.tools.callsSection": "工具调用",
   "shellui.tools.showCalls": "显示工具调用",
   "shellui.tools.showCallsHint": "在聊天中显示机器人运行的每个工具。错误始终会显示。",

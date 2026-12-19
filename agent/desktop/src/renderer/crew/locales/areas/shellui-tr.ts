@@ -623,8 +623,6 @@ export const shelluiTr: ShelluiPack = {
   "shellui.tools.access.write": "Okuma ve yazma",
   "shellui.tools.chosen.one": "{count} seçildi",
   "shellui.tools.chosen.other": "{count} seçildi",
-  "shellui.tools.noApps": "Henüz uygulama yok.",
-  "shellui.tools.connectApp": "Uygulama bağla…",
   "shellui.tools.callsSection": "Araç çağrıları",
   "shellui.tools.showCalls": "Araç çağrılarını göster",
   "shellui.tools.showCallsHint": "Bir botun çalıştırdığı her aracı sohbette göster. Hatalar her zaman görünür.",

@@ -667,8 +667,6 @@ export const shelluiPl: ShelluiPack = {
   "shellui.tools.chosen.other": "Wybrano: {count}",
   "shellui.tools.chosen.few": "Wybrano: {count}",
   "shellui.tools.chosen.many": "Wybrano: {count}",
-  "shellui.tools.noApps": "Brak aplikacji.",
-  "shellui.tools.connectApp": "Połącz aplikację…",
   "shellui.tools.callsSection": "Wywołania narzędzi",
   "shellui.tools.showCalls": "Pokazuj wywołania narzędzi",
   "shellui.tools.showCallsHint": "Pokazuje w czacie każde narzędzie uruchomione przez bota. Błędy są widoczne zawsze.",

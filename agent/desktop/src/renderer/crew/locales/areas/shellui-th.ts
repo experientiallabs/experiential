@@ -623,8 +623,6 @@ export const shelluiTh: ShelluiPack = {
   "shellui.tools.access.write": "อ่านและเขียน",
   "shellui.tools.chosen.one": "เลือกแล้ว {count}",
   "shellui.tools.chosen.other": "เลือกแล้ว {count}",
-  "shellui.tools.noApps": "ยังไม่มีแอป",
-  "shellui.tools.connectApp": "เชื่อมต่อแอป…",
   "shellui.tools.callsSection": "การเรียกใช้เครื่องมือ",
   "shellui.tools.showCalls": "แสดงการเรียกใช้เครื่องมือ",
   "shellui.tools.showCallsHint": "แสดงเครื่องมือทุกตัวที่บอทรันในแชท ข้อผิดพลาดจะแสดงเสมอ",

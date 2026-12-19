@@ -623,8 +623,6 @@ export const shelluiJa: ShelluiPack = {
   "shellui.tools.access.write": "読み取りと書き込み",
   "shellui.tools.chosen.one": "{count} 個を選択",
   "shellui.tools.chosen.other": "{count} 個を選択",
-  "shellui.tools.noApps": "アプリはまだありません。",
-  "shellui.tools.connectApp": "アプリを接続…",
   "shellui.tools.callsSection": "ツールの呼び出し",
   "shellui.tools.showCalls": "ツールの呼び出しを表示",
   "shellui.tools.showCallsHint": "ボットが実行する各ツールをチャットに表示します。エラーは常に表示されます。",

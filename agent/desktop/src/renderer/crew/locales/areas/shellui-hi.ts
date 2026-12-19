@@ -623,8 +623,6 @@ export const shelluiHi: ShelluiPack = {
   "shellui.tools.access.write": "पढ़ना और लिखना",
   "shellui.tools.chosen.one": "{count} चुना गया",
   "shellui.tools.chosen.other": "{count} चुने गए",
-  "shellui.tools.noApps": "अभी कोई ऐप नहीं।",
-  "shellui.tools.connectApp": "ऐप कनेक्ट करें…",
   "shellui.tools.callsSection": "टूल कॉल",
   "shellui.tools.showCalls": "टूल कॉल दिखाएँ",
   "shellui.tools.showCallsHint": "चैट में बॉट का चलाया हर टूल दिखाएँ। त्रुटियाँ हमेशा दिखती हैं।",

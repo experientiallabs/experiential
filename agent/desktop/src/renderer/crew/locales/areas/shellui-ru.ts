@@ -667,8 +667,6 @@ export const shelluiRu: ShelluiPack = {
   "shellui.tools.chosen.other": "Выбрано: {count}",
   "shellui.tools.chosen.few": "Выбрано: {count}",
   "shellui.tools.chosen.many": "Выбрано: {count}",
-  "shellui.tools.noApps": "Приложений пока нет.",
-  "shellui.tools.connectApp": "Подключить приложение…",
   "shellui.tools.callsSection": "Вызовы инструментов",
   "shellui.tools.showCalls": "Показывать вызовы инструментов",
   "shellui.tools.showCallsHint": "Показывать в чате каждый инструмент, который запускает бот. Ошибки видны всегда.",

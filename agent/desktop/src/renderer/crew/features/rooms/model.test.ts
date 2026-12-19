@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { CrewBot, CrewChannel } from "../../../../shared.js";
 import type { RoomState } from "../../../../crew-rooms.js";
-import { channelMembers, faces, passed, placeholder, relayed, relayLine, visibleText } from "./model.js";
+import { channelMembers, faces, passed, placeholder, relayed, relayLine, responderSummary, visibleText } from "./model.js";
 import { channelTargets } from "./composer.js";
 import { mentionMatches } from "../../../../crew-mentions.js";
 import { botFields } from "../../../../crew-bot.fixture.js";
@@ -63,5 +63,12 @@ describe("bot-to-bot channels and threads", () => {
     expect(threadName({ title: "", firstLine: "x".repeat(60) })).toHaveLength(48);
     expect(threadName({ title: " Launch " })).toBe("Launch");
     expect(tokensLabel(124_400)).toBe("124k");
+  });
+});
+
+describe("responder summary", () => {
+  it("names the lead when the lead answers, else the mode", () => {
+    expect(responderSummary(channel, [a, b])).toBe("Lead: Nova");
+    expect(responderSummary({ ...channel, responder: "everyone" }, [a, b])).not.toMatch(/Nova|^Set$/);
   });
 });

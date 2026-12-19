@@ -623,8 +623,6 @@ export const shelluiKo: ShelluiPack = {
   "shellui.tools.access.write": "읽기 및 쓰기",
   "shellui.tools.chosen.one": "{count}개 선택됨",
   "shellui.tools.chosen.other": "{count}개 선택됨",
-  "shellui.tools.noApps": "아직 앱이 없습니다.",
-  "shellui.tools.connectApp": "앱 연결...",
   "shellui.tools.callsSection": "도구 호출",
   "shellui.tools.showCalls": "도구 호출 보기",
   "shellui.tools.showCallsHint": "봇이 실행하는 각 도구를 채팅에 표시합니다. 오류는 항상 표시됩니다.",
