@@ -117,7 +117,7 @@ export function InboxReading({ item, index, total, back, go, settled }: {
       </div>}
     </div>
     {marked && <div className="crew-inbox-footer" role="status">
-      {t("shellui.inbox.markedRead")} · <button type="button" className="crew-inbox-link" onClick={() => { inboxActions.read(item.id, false); setMarked(false); }}>{t("shellui.toast.undo")}</button>
+      {t("shellui.inbox.markedRead")} · <button type="button" className="ui-link" onClick={() => { inboxActions.read(item.id, false); setMarked(false); }}>{t("shellui.toast.undo")}</button>
     </div>}
   </div>;
 }
