@@ -4,6 +4,7 @@ import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { startFakeGateway, type FakeGateway } from "../../src/testing/fake-gateway.js";
 import { encryptTestCredentials, holdTestCredentials, installTestEncryption } from "./credentials.js";
+import { runPaletteCommand } from "./crew-helpers.js";
 import { openProfileTab } from "./crew-profile-tabs.js";
 
 const MODELS = ["experiential-large", "experiential-small"].map((id) => ({ id, object: "model", created: 0, owned_by: "exp", supports_image_input: true }));
@@ -91,7 +92,7 @@ test("Computer across the app: starters, Bot's screen, routines, the Team map an
     await page.screenshot({ path: testInfo.outputPath("cross-library-changed-light.png") });
 
     // The Team map shows Nova's screen on its card; bots without a computer show none.
-    await page.getByRole("navigation", { name: "Crew" }).getByRole("region", { name: "Departments" }).getByRole("button", { name: "Open team map" }).click();
+    await runPaletteCommand(page, "Team map");
     const map = page.getByRole("dialog", { name: "Team map" });
     await expect(map.getByLabel("Nova's screen")).toBeVisible();
     await expect(map.getByLabel("Nova's screen")).toContainText("No picture yet");

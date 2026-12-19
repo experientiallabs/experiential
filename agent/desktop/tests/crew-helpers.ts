@@ -44,3 +44,23 @@ export async function rosterPath(root: string): Promise<string> {
   if (!found) throw new Error("No Crew roster under the data folder.");
   return found;
 }
+
+/** Opens a page of the Workspace (Board, Files, Meeting notes, Automations, ...) from the sidebar's Workspace row. */
+export async function openWorkspaceEntry(page: Page, name: string): Promise<void> {
+  await page.getByRole("navigation", { name: "Crew" }).getByRole("button", { name: "Workspace", exact: true }).click();
+  await page.getByRole("region", { name: "Workspace" }).getByRole("button", { name, exact: true }).click();
+}
+
+/** Chooses an item of the sidebar's one "+" menu (New bot, New channel, New department, Import...). */
+export async function newFromMenu(page: Page, item: string): Promise<void> {
+  await page.getByRole("navigation", { name: "Crew" }).getByRole("button", { name: "New", exact: true }).click();
+  await page.getByRole("menuitem", { name: item, exact: true }).click();
+}
+
+/** Runs a command palette (Cmd+K) command by its exact row text. */
+export async function runPaletteCommand(page: Page, label: string): Promise<void> {
+  await page.keyboard.press("ControlOrMeta+K");
+  const palette = page.getByRole("dialog", { name: "Command palette" });
+  await palette.getByRole("combobox").fill(label);
+  await palette.getByRole("option", { name: label, exact: true }).click();
+}

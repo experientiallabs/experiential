@@ -4,6 +4,7 @@ import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { startFakeGateway, type FakeGateway } from "../../src/testing/fake-gateway.js";
 import { encryptTestCredentials, holdTestCredentials, installTestEncryption } from "./credentials.js";
+import { openWorkspaceEntry } from "./crew-helpers.js";
 
 const MODELS = ["experiential-large", "experiential-small"].map((id) => ({ id, object: "model", created: 0, owned_by: "exp" }));
 const SHOTS = process.env.CREW_WORKFLOW_SHOTS;
@@ -128,7 +129,7 @@ test("Crew: save a finished run as a workflow, run it with /name, stop at a fail
     await page.emulateMedia({ colorScheme: "light" });
 
     // The page lists it; Delete offers Undo.
-    await sidebar.getByRole("button", { name: "Saved workflows" }).click();
+    await openWorkspaceEntry(page, "Saved workflows");
     const saved = page.getByRole("region", { name: "Saved workflows" });
     await expect(saved.getByText("Write the weekly notes")).toBeVisible();
     await shot(page, "page-light");

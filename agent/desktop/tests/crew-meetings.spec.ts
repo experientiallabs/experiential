@@ -4,6 +4,7 @@ import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { startFakeGateway, type FakeGateway } from "../../src/testing/fake-gateway.js";
 import { encryptTestCredentials, holdTestCredentials, installTestEncryption } from "./credentials.js";
+import { openWorkspaceEntry } from "./crew-helpers.js";
 import { openProfileTab } from "./crew-profile-tabs.js";
 
 const MODELS = ["experiential-large", "whisper-1", "deepgram-nova-3"].map((id) => ({ id, object: "model", created: 0, owned_by: "exp" }));
@@ -48,7 +49,7 @@ test("Crew meeting notes: import audio, transcribe through the gateway, have a b
     await writeFile(audio, new Uint8Array(64));
     await app.evaluate(({ dialog }, path) => { dialog.showOpenDialog = (async () => ({ canceled: false, filePaths: [path] })) as typeof dialog.showOpenDialog; }, audio);
 
-    await sidebar.getByRole("button", { name: "Record or import a meeting" }).click();
+    await openWorkspaceEntry(page, "Meeting notes");
     const notesPage = page.getByRole("region", { name: "Meeting notes" }).filter({ has: page.getByRole("button", { name: "Back to chat" }) });
     await expect(notesPage.getByText("Record a meeting, import a recording, or drop an audio file here.")).toBeVisible();
     await notesPage.getByRole("button", { name: "Import audio" }).click();

@@ -4,6 +4,7 @@ import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { startFakeGateway, type FakeGateway } from "../../src/testing/fake-gateway.js";
 import { encryptTestCredentials, holdTestCredentials, installTestEncryption } from "./credentials.js";
+import { newFromMenu, runPaletteCommand } from "./crew-helpers.js";
 
 const MODELS = ["experiential-large", "experiential-small"].map((id) => ({ id, object: "model", created: 0, owned_by: "exp" }));
 const systemOf = (body: Record<string, unknown>) => {
@@ -45,8 +46,8 @@ test("Crew departments: create, move bots, shared instructions, the team map and
     });
 
     // A department made with two existing bots, and an empty one.
-    const departments = sidebar.getByRole("region", { name: "Departments" });
-    await departments.getByRole("button", { name: "Create department" }).click();
+    const departments = sidebar.getByRole("group", { name: "Departments" });
+    await newFromMenu(page, "New department");
     let dialog = page.getByRole("dialog", { name: "Create department" });
     await dialog.getByRole("textbox", { name: "Department name" }).fill("Research");
     await dialog.getByRole("checkbox", { name: "Orin" }).check();
@@ -54,7 +55,7 @@ test("Crew departments: create, move bots, shared instructions, the team map and
     await page.screenshot({ path: testInfo.outputPath("departments-create-light.png") });
     await dialog.getByRole("button", { name: "Create department" }).click();
     await expect(departments.getByRole("button", { name: /^Research, 2 bots/ })).toBeVisible();
-    await departments.getByRole("button", { name: "Create department" }).click();
+    await newFromMenu(page, "New department");
     dialog = page.getByRole("dialog", { name: "Create department" });
     await dialog.getByRole("textbox", { name: "Department name" }).fill("research");
     await dialog.getByRole("button", { name: "Create department" }).click();
@@ -111,7 +112,7 @@ test("Crew departments: create, move bots, shared instructions, the team map and
     await page.getByRole("menuitem", { name: "Remove Chief of Staff", exact: true }).click();
 
     // The team map: tiles, cards, a drag that asks before moving a bot.
-    await departments.getByRole("button", { name: "Open team map" }).click();
+    await runPaletteCommand(page, "Team map");
     const map = page.getByRole("dialog", { name: "Team map" });
     await expect(map.getByRole("region", { name: "Research department" })).toBeVisible();
     await expect(map.getByRole("region", { name: "Design department" })).toBeVisible();
@@ -180,7 +181,7 @@ test("Crew departments: pause, coordination and hand-offs, group chats, settings
       const bots = (await window.desktop.crew.roster()).bots;
       await window.desktop.crew.invoke("departments", "create", "Research", bots.filter((bot) => bot.name !== "Nova").map((bot) => bot.id));
     });
-    const departments = sidebar.getByRole("region", { name: "Departments" });
+    const departments = sidebar.getByRole("group", { name: "Departments" });
     const menu = async (name: string) => {
       await departments.getByRole("button", { name: "Actions for Research" }).click();
       await page.getByRole("menuitem", { name }).click();
@@ -210,7 +211,7 @@ test("Crew departments: pause, coordination and hand-offs, group chats, settings
     expect(JSON.stringify(gateway.completions().at(-1)!.messages)).toContain("Couldn't reach Nova: each department works on its own.");
 
     // With every bot allowed to coordinate, the hand-off reaches Nova's own chat and the map draws it.
-    await departments.getByRole("button", { name: "Open team map" }).click();
+    await runPaletteCommand(page, "Team map");
     const map = page.getByRole("dialog", { name: "Team map" });
     await map.getByRole("button", { name: "Coordination" }).click();
     let dialog = page.getByRole("dialog", { name: "Coordination between departments" });
@@ -228,7 +229,7 @@ test("Crew departments: pause, coordination and hand-offs, group chats, settings
     await input.press("Enter");
     await expect.poll(() => gateway.completions().length, { timeout: 30_000 }).toBe(before + 3);
     expect(gateway.completions().slice(before).some((body) => JSON.stringify(body.messages).includes("Orin handed you this task:"))).toBe(true);
-    await departments.getByRole("button", { name: "Open team map" }).click();
+    await runPaletteCommand(page, "Team map");
     await expect(map.locator(".crew-map-line")).not.toHaveCount(0);
     await map.getByRole("button", { name: /Who hands work to whom · 1/ }).click();
     await expect(map.getByRole("region", { name: "Who hands work to whom" })).toContainText("Orin → Nova");

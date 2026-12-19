@@ -4,6 +4,7 @@ import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { startFakeGateway, type FakeGateway } from "../../src/testing/fake-gateway.js";
 import { encryptTestCredentials, holdTestCredentials, installTestEncryption } from "./credentials.js";
+import { newFromMenu } from "./crew-helpers.js";
 import { openProfileTab } from "./crew-profile-tabs.js";
 
 const MODELS = ["experiential-large", "experiential-small"].map((id) => ({ id, object: "model", created: 0, owned_by: "exp" }));
@@ -112,7 +113,7 @@ test("Crew: a starter crew, a direct message with one bot, and a channel that de
     await page.screenshot({ path: testInfo.outputPath("crew-team-dark.png") });
     await sidebar.getByRole("button", { name: "Nova", exact: true }).click();
     await page.screenshot({ path: testInfo.outputPath("crew-direct-dark.png") });
-    await page.getByRole("button", { name: "New channel" }).click();
+    await newFromMenu(page, "New channel");
     await expect(page.getByRole("dialog", { name: "New channel" })).toBeVisible();
     await page.screenshot({ path: testInfo.outputPath("crew-new-channel-dark.png") });
     await page.keyboard.press("Escape");

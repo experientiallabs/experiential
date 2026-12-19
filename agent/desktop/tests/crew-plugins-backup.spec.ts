@@ -4,6 +4,7 @@ import { homedir, tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { startFakeGateway, type FakeGateway } from "../../src/testing/fake-gateway.js";
 import { encryptTestCredentials, holdTestCredentials, installTestEncryption } from "./credentials.js";
+import { openWorkspaceEntry } from "./crew-helpers.js";
 
 const MODELS = ["experiential-large", "experiential-small"].map((id) => ({ id, object: "model", created: 0, owned_by: "exp" }));
 const SHOTS = join(homedir(), ".explabs-ops", "desktop-ui", "parity", "built", "p8");
@@ -87,7 +88,7 @@ test("Crew plugins, AI app import, backup with a password, and restore after a w
     expect(names.length).toBeGreaterThan(0);
 
     // Plugins: review shows what is added and what stays out; one skill on, the command off.
-    await sidebar.getByRole("button", { name: "Plugins", exact: true }).click();
+    await openWorkspaceEntry(page, "Plugins");
     const plugins = page.getByRole("dialog", { name: "Plugins" });
     await expect(plugins.getByText("No plugins yet.")).toBeVisible();
     await stubDialogs(app, { open: plugin });

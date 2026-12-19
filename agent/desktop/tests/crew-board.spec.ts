@@ -4,6 +4,7 @@ import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { startFakeGateway, type FakeGateway } from "../../src/testing/fake-gateway.js";
 import { encryptTestCredentials, holdTestCredentials, installTestEncryption } from "./credentials.js";
+import {  } from "./crew-helpers.js";
 
 const MODELS = ["experiential-large", "experiential-small"].map((id) => ({ id, object: "model", created: 0, owned_by: "exp" }));
 
@@ -101,8 +102,9 @@ test("Crew board: a bot adds a card, a drag to Done survives a restart, work and
     gateway.script([{ status: 400, error: "The model rejected this request." }]);
     await input.fill("Draft the plan");
     await input.press("Enter");
-    await expect(sidebar.getByRole("button", { name: "Problems to look at, 1 open" })).toBeVisible({ timeout: 30_000 });
-    await sidebar.getByRole("button", { name: "Problems to look at, 1 open" }).click();
+    await sidebar.getByRole("button", { name: "Workspace", exact: true }).click();
+    await expect(page.getByRole("region", { name: "Workspace" }).getByRole("button", { name: "Problems to look at" })).toHaveAttribute("aria-description", "1", { timeout: 30_000 });
+    await page.getByRole("region", { name: "Workspace" }).getByRole("button", { name: "Problems to look at" }).click();
     const problems = page.getByRole("region", { name: "Problems to look at" });
     const row = problems.getByRole("listitem", { name: /^Wren: The model rejected this request/ });
     await expect(row).toContainText("in its own chat");

@@ -26,10 +26,11 @@ function Entry({ entry, view }: { entry: WorkspaceEntry; view: CrewView }) {
   const hidden = entry.useHidden?.(view) ?? false;
   if (hidden) return null;
   return <li>
-    <button type="button" className="crew-workspace-entry" onClick={() => { closeWorkspace(); entry.open(view); }}>
+    <button type="button" className="crew-workspace-entry" aria-label={entry.label()} aria-description={count ? String(count) : undefined}
+      onClick={() => { closeWorkspace(); entry.open(view); }}>
       <span className="crew-workspace-icon" aria-hidden="true">{entry.icon}</span>
       <span className="min-w-0 flex-1 truncate">{entry.label()}</span>
-      <Badge count={count} tone="attention" />
+      <span aria-hidden="true"><Badge count={count} tone="attention" /></span>
     </button>
   </li>;
 }

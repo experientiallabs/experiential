@@ -7,6 +7,7 @@ import { join, resolve } from "node:path";
 import { McpClient, StdioTransport } from "@earendil-works/pi-mcp";
 import { startFakeGateway, type FakeGateway } from "../../src/testing/fake-gateway.js";
 import { encryptTestCredentials, holdTestCredentials, installTestEncryption } from "./credentials.js";
+import { newFromMenu, openWorkspaceEntry } from "./crew-helpers.js";
 import { openProfileTab } from "./crew-profile-tabs.js";
 
 const MODELS = ["experiential-large", "experiential-small"].map((id) => ({ id, object: "model", created: 0, owned_by: "exp" }));
@@ -127,7 +128,7 @@ test("Crew sharing: export a team, delete it, import it back with skills off; te
     await expect(sidebar.getByRole("button", { name: "Nova", exact: true })).toHaveCount(0);
 
     // Import it back from the sidebar's Library: review first, then add.
-    await sidebar.getByRole("button", { name: "Import a Crew file" }).click();
+    await newFromMenu(page, "Import…");
     await shots(page, testInfo, "share-import");
     await page.getByRole("dialog", { name: "Import" }).getByRole("button", { name: /Crew file…/ }).click();
     const review = page.getByRole("dialog", { name: "Review Launch crew" });
@@ -174,7 +175,7 @@ test("Crew sharing: export a team, delete it, import it back with skills off; te
     await expect(page.getByRole("heading", { name: "Say hi to Nova 2" })).toBeVisible();
 
     // A bundled team template.
-    await sidebar.getByRole("button", { name: "Templates", exact: true }).click();
+    await openWorkspaceEntry(page, "Templates");
     await page.getByRole("dialog", { name: "Templates" }).getByRole("button", { name: /^Research desk:/ }).click();
     await page.getByRole("dialog", { name: "Review Research desk" }).getByRole("button", { name: "Add to crew" }).click();
     await page.getByRole("dialog", { name: "Added to your crew" }).getByRole("button", { name: "Open Research desk" }).click();
@@ -284,7 +285,7 @@ test("Crew sharing: turning an app off for one bot removes its tools from that b
     await starterCrew(page);
     await page.evaluate((url) => window.desktop.addConnector("Tracker", url), tools.url);
     const sidebar = page.getByRole("navigation", { name: "Crew" });
-    await sidebar.getByRole("button", { name: "Apps", exact: true }).click();
+    await openWorkspaceEntry(page, "Apps");
     const apps = page.getByRole("dialog", { name: "Apps" });
     await expect(apps.getByRole("region", { name: "Connected apps" })).toContainText("Tracker");
     await apps.getByRole("button", { name: "Which bots can use Tracker" }).click();
@@ -328,7 +329,7 @@ test("Crew sharing: a bot asks for an app in chat, exports itself as a card, and
     const sidebar = page.getByRole("navigation", { name: "Crew" });
 
     // A new bot started from a bundled bot ("Start from": the gallery's bots, then saved templates) gets its profile.
-    await page.getByRole("button", { name: "New bot" }).click();
+    await newFromMenu(page, "New bot");
     const editor = page.getByRole("dialog", { name: "New bot" });
     await editor.getByLabel("Start from").selectOption({ label: "Quinn (Analyst)" });
     await expect(editor.getByRole("textbox", { name: "Name" })).toHaveValue("Quinn");

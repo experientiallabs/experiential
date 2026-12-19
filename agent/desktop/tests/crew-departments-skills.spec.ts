@@ -4,6 +4,7 @@ import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { startFakeGateway, type FakeGateway } from "../../src/testing/fake-gateway.js";
 import { encryptTestCredentials, holdTestCredentials, installTestEncryption } from "./credentials.js";
+import { openWorkspaceEntry } from "./crew-helpers.js";
 
 const MODELS = ["experiential-large", "experiential-small"].map((id) => ({ id, object: "model", created: 0, owned_by: "exp" }));
 const systemOf = (body: Record<string, unknown>) => {
@@ -48,7 +49,7 @@ test("Crew departments in skills and files: grant a skill by drag, move a bot wi
     });
 
     // The Finder lists departments; dropping the library skill on Research grants it.
-    await sidebar.getByRole("button", { name: /Skill Finder/ }).click();
+    await openWorkspaceEntry(page, "Skill Finder");
     const finder = page.getByRole("dialog", { name: "Skill Finder" });
     const places = finder.getByRole("navigation", { name: "Skill folders" });
     const research = places.getByRole("button", { name: "Research, skills: 0" });
@@ -108,7 +109,7 @@ test("Crew departments in skills and files: grant a skill by drag, move a bot wi
     await page.keyboard.press("Escape");
 
     // The Files page's scope: a department's own folder, empty at first.
-    await sidebar.getByRole("button", { name: "Team files" }).click();
+    await openWorkspaceEntry(page, "Files");
     const files = page.getByRole("region", { name: "Files page" });
     await files.getByRole("button", { name: /^Files scope:/ }).click();
     await page.getByRole("menuitemcheckbox", { name: "Research" }).click();

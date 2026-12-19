@@ -4,6 +4,7 @@ import { homedir, tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { startFakeGateway, type FakeGateway } from "../../src/testing/fake-gateway.js";
 import { encryptTestCredentials, holdTestCredentials, installTestEncryption } from "./credentials.js";
+import { openWorkspaceEntry } from "./crew-helpers.js";
 import { openProfileTab } from "./crew-profile-tabs.js";
 
 const MODELS = ["experiential-large", "experiential-small"].map((id) => ({ id, object: "model", created: 0, owned_by: "exp" }));
@@ -145,7 +146,7 @@ test("Crew local apps: save a page a bot wrote, open it sandboxed in its own win
     await expect.poll(ownTitle, { timeout: 15_000 }).toBe("Budget v2");
 
     // The Apps dialog lists it; its versions menu shows both, and keeping version 1 shows it again.
-    await sidebar.getByRole("button", { name: "Apps", exact: true }).click();
+    await openWorkspaceEntry(page, "Apps");
     const dialog = page.getByRole("dialog", { name: "Apps" });
     const saved = dialog.getByRole("region", { name: "Saved apps" });
     await expect(saved.getByRole("button", { name: "Open Budget board" })).toBeVisible();

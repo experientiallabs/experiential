@@ -6,6 +6,7 @@ import { homedir, tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { startFakeGateway, type FakeGateway } from "../../src/testing/fake-gateway.js";
 import { encryptTestCredentials, holdTestCredentials, installTestEncryption } from "./credentials.js";
+import { openWorkspaceEntry } from "./crew-helpers.js";
 import { openProfileTab } from "./crew-profile-tabs.js";
 
 const MODELS = ["experiential-large", "experiential-small"].map((id) => ({ id, object: "model", created: 0, owned_by: "exp", supports_image_input: true }));
@@ -93,7 +94,7 @@ test("Crew media: the talk key falls back without the key helper, and a connecto
     await page.keyboard.press("Escape");
 
     // A command MCP server whose `picture` tool returns an image.
-    await page.getByRole("navigation", { name: "Crew" }).getByRole("button", { name: "Apps", exact: true }).click();
+    await openWorkspaceEntry(page, "Apps");
     await page.getByRole("dialog", { name: "Apps" }).getByRole("button", { name: "Connect an app…" }).click();
     const panel = page.getByRole("tabpanel", { name: "Connectors" });
     await panel.getByRole("button", { name: "Add custom connector" }).click();

@@ -5,6 +5,7 @@ import { join, resolve } from "node:path";
 import { startFakeGateway, type FakeGateway } from "../../src/testing/fake-gateway.js";
 import { makePdf } from "../src/main/crew-features/files.fixture.js";
 import { encryptTestCredentials, holdTestCredentials, installTestEncryption } from "./credentials.js";
+import { openWorkspaceEntry, runPaletteCommand } from "./crew-helpers.js";
 import { openProfileTab } from "./crew-profile-tabs.js";
 
 const MODELS = ["experiential-large", "experiential-small"].map((id) => ({ id, object: "model", created: 0, owned_by: "exp" }));
@@ -63,7 +64,7 @@ test("Crew files: a bot's files across conversations, previews, team uploads a b
     await sendAndApprove(page, "Draft the launch plan", "The plan is in plan.md.");
 
     // Files lists both under the bot that wrote them, with who changed them.
-    await sidebar.getByRole("button", { name: "Team files" }).click();
+    await openWorkspaceEntry(page, "Files");
     const files = page.getByRole("region", { name: "Files page" });
     await expect(files.getByRole("button", { name: "Back to chat" })).toBeFocused();
     await files.getByRole("navigation", { name: "Folders" }).getByRole("button", { name: lead, exact: true }).click();
@@ -93,7 +94,7 @@ test("Crew files: a bot's files across conversations, previews, team uploads a b
     await page.getByRole("textbox", { name: "Message" }).press("Enter");
     await expect(page.getByText("I made it friendlier.")).toBeVisible({ timeout: 30_000 });
     await expect(page.getByRole("button", { name: "Stop", exact: true })).toHaveCount(0);
-    await sidebar.getByRole("button", { name: "Recent changes" }).click();
+    await runPaletteCommand(page, "Recent changes");
     await files.getByRole("navigation", { name: "Folders" }).getByRole("button", { name: lead, exact: true }).click();
     await files.getByRole("button", { name: /^hello\.md / }).click();
     await files.getByRole("button", { name: "View changes" }).click();
@@ -107,7 +108,7 @@ test("Crew files: a bot's files across conversations, previews, team uploads a b
     await writeFile(join(root, "report.pdf"), makePdf([["Quarterly report", "Revenue grew"], ["Second page"]]));
     await writeFile(join(root, "budget.csv"), "Item,Cost\nLaptop,1200\nDesk,300\n");
     await app.evaluate(({ dialog }, paths) => { dialog.showOpenDialog = async () => ({ canceled: false, filePaths: paths }); }, [join(root, "report.pdf"), join(root, "budget.csv")]);
-    await sidebar.getByRole("button", { name: "Team files" }).click();
+    await openWorkspaceEntry(page, "Files");
     await files.getByRole("button", { name: "Upload" }).click();
     await expect(files.getByRole("button", { name: /^report\.pdf (?!actions)/ })).toContainText("Uploaded by You");
     await page.evaluate(() => window.desktop.crew.invoke("files", "uploadBytes", "", "notes.txt", new TextEncoder().encode("dropped")));
@@ -173,7 +174,7 @@ test("Crew files: a bot's files across conversations, previews, team uploads a b
     if (await review.isVisible()) await review.getByRole("button", { name: "Allow for this chat" }).click();
     await expect(page.getByText("The page is ready.")).toBeVisible({ timeout: 30_000 });
     expect(await readFile(join(project, "index.html"), "utf8")).toBe("<h1>Site</h1>\n");
-    await sidebar.getByRole("button", { name: "Recent changes" }).click();
+    await runPaletteCommand(page, "Recent changes");
     await files.getByRole("navigation", { name: "Folders" }).getByRole("button", { name: lead, exact: true }).click();
     await expect(files.getByRole("region", { name: "Its folder" }).getByRole("button", { name: /^index\.html / })).toContainText(`Made by ${lead} · just now · Not shared`);
     await expect(files.getByRole("region", { name: "Its folder" }).getByRole("button", { name: /^hello\.md / })).toHaveCount(0);
