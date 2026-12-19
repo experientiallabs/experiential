@@ -73,12 +73,20 @@ function record(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
-/** Only read once reviewPr accepted the input, so the shape is known valid. */
-function scopeOf(input: Record<string, unknown>): ReviewScope {
+/**
+ * What was compared. Only read once reviewPr accepted the input, so the shape is known valid. Null
+ * when the changed lines add up past what a number counts exactly: a scope is never rounded.
+ */
+function scopeOf(input: Record<string, unknown>): ReviewScope | null {
   const changes = input.changes as { path: string; start: number; end: number }[];
   const checks = input.checks as { name: string }[];
   const byFile = new Map<string, { start: number; end: number }[]>();
-  for (const { path, start, end } of changes) byFile.set(path, [...(byFile.get(path) ?? []), { start, end }]);
+  for (const { path, start, end } of changes) {
+    const ranges = byFile.get(path);
+    // Appended in place: a report may list 50,000 ranges for one file.
+    if (ranges) ranges.push({ start, end });
+    else byFile.set(path, [{ start, end }]);
+  }
   let lines = 0;
   for (const ranges of byFile.values()) {
     ranges.sort((a, b) => a.start - b.start);
@@ -86,12 +94,15 @@ function scopeOf(input: Record<string, unknown>): ReviewScope {
     for (const { start, end } of ranges) {
       if (end <= covered) continue;
       lines += end - Math.max(start, covered + 1) + 1;
+      if (!Number.isSafeInteger(lines)) return null;
       covered = end;
     }
   }
   const short = (sha: unknown) => typeof sha === "string" ? sha.slice(0, 12) : null;
   return { checks: checks.map(({ name }) => label(name, 32)), files: byFile.size, lines, confidence: "high", base: short(input.baseSha), head: short(input.headSha) };
 }
+
+const TOO_LARGE = "The changed line ranges add up to more lines than can be counted exactly. Split the comparison into smaller reports.";
 
 /** The reason in a reviewPr summary, without its fixed prefix or Markdown code marks (labels are already sanitized). */
 function reasonOf(summary: string): string {
@@ -108,15 +119,14 @@ export function reviewReportText(text: string): OfflineReview {
     return { kind: "invalid", reason: "The SARIF reports could not be compared: each check needs one completed, successful run per side, with matching tool versions, revisions and repository, and rules that state a precision." };
   }
   const { report, shown, hidden } = reviewPrDetailed(input);
+  if (report.status === "incomplete" && !report.uncertain) return { kind: "incomplete", reason: reasonOf(report.summary) };
+  if (!record(input)) return { kind: "incomplete", reason: "Nothing was compared." };
+  const scope = scopeOf(input);
+  if (!scope) return { kind: "invalid", reason: TOO_LARGE };
   switch (report.status) {
-    case "incomplete":
-      return report.uncertain ? { kind: "uncertain", uncertain: report.uncertain, scope: scopeOf(input as Record<string, unknown>) }
-        : { kind: "incomplete", reason: reasonOf(report.summary) };
-    case "review":
-      return { kind: "findings", count: report.count ?? 0, uncertain: report.uncertain ?? 0, shown, hidden, scope: scopeOf(input as Record<string, unknown>) };
-    case "clear":
-      if (!record(input)) return { kind: "incomplete", reason: "Nothing was compared." };
-      return { kind: "none", scope: scopeOf(input) };
+    case "incomplete": return { kind: "uncertain", uncertain: report.uncertain ?? 0, scope };
+    case "review": return { kind: "findings", count: report.count ?? 0, uncertain: report.uncertain ?? 0, shown, hidden, scope };
+    case "clear": return { kind: "none", scope };
   }
 }
 

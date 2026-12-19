@@ -201,7 +201,8 @@ function summarize(matches: Match[], uncertain: number): DetailedReport {
       ? `in \`${file}\` (${ordinal}${occurrences} new, exact line${occurrences === 1 ? "" : "s"} ambiguous)`
       : `at \`${file}:${line}\`${occurrences > 1 ? ` (${occurrences} findings)` : ""}`;
     lines.push(`- \`${label(check, 32)} / ${label(rule, 48)}\` ${where}`);
-    rows.push({ check: label(check, 32), rule: label(rule, 48), path: file, line, group: ordinal ? groupNumber : null, count: occurrences });
+    // Exact lines are coalesced above, so only an ambiguous row carries its group number, as in the summary.
+    rows.push({ check: label(check, 32), rule: label(rule, 48), path: file, line, group: line === null && ordinal ? groupNumber : null, count: occurrences });
     hidden -= occurrences;
   }
   if (hidden) lines.push("", `${hidden} more in the original reports.`);

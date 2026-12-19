@@ -55,6 +55,24 @@ describe("reviewReportText", () => {
     expect(reviewReportText(text)).toEqual({ kind: "invalid", reason: expect.stringContaining("repeats a field name") });
   });
 
+  it("counts a 50,000-range single-file report in linear time", () => {
+    const changes = Array.from({ length: 50_000 }, (_, i) => ({ path: "big.ts", start: 2 * i + 1, end: 2 * i + 1 }));
+    const report = { complete: true, changes, checks: [{ name: "lint", base: { complete: true, findings: [] }, head: { complete: true, findings: [] } }] };
+    const text = JSON.stringify(report);
+    const started = performance.now();
+    const result = reviewReportText(text);
+    expect(performance.now() - started).toBeLessThan(2_000);
+    expect(result).toEqual({ kind: "none", scope: { checks: ["lint"], files: 1, lines: 50_000, confidence: "high", base: null, head: null } });
+  });
+
+  it("refuses changed lines that add up past an exact count instead of rounding", () => {
+    const check = { name: "lint", base: { complete: true, findings: [] }, head: { complete: true, findings: [] } };
+    const two = (first: number) => JSON.stringify({ complete: true, checks: [check],
+      changes: [{ path: "a.ts", start: 1, end: first }, { path: "b.ts", start: 1, end: 1 }] });
+    expect(reviewReportText(two(Number.MAX_SAFE_INTEGER - 1))).toMatchObject({ kind: "none", scope: { files: 2, lines: Number.MAX_SAFE_INTEGER } });
+    expect(reviewReportText(two(Number.MAX_SAFE_INTEGER))).toEqual({ kind: "invalid", reason: expect.stringContaining("more lines than can be counted exactly") });
+  });
+
   it("refuses a SARIF run that did not complete", () => {
     const failed = structuredClone(sarif);
     failed.checks[0].head.runs[0].invocations[0].executionSuccessful = false;

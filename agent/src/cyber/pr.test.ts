@@ -1,6 +1,6 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
-import { reviewPr } from "./pr.js";
+import { reviewPr, reviewPrDetailed } from "./pr.js";
 
 const path = "src/config.ts";
 const rename = { base: "src/settings.ts", head: path };
@@ -359,5 +359,18 @@ describe("reviewPr", () => {
       expect(result).toMatchObject({ status: "incomplete", count: null });
       expect(result.summary).not.toMatch(/private|::|src\/config/);
     }
+  });
+});
+
+describe("reviewPrDetailed", () => {
+  it("coalesces two new fingerprints at one exact line into one ungrouped row, as the summary does", () => {
+    const at = (fingerprint: string) => ({ rule: "config-label", path: "guide.txt", line: 8, fingerprint, confidence: "high" });
+    const detailed = reviewPrDetailed({ complete: true, changes: [{ path: "guide.txt", start: 8, end: 8 }],
+      checks: [{ name: "policy", base: { complete: true, findings: [] }, head: { complete: true, findings: [at("one"), at("two")] } }] });
+    expect(detailed.shown).toEqual([{ check: "policy", rule: "config-label", path: "guide.txt", line: 8, group: null, count: 2 }]);
+    expect(detailed.report.summary).toContain("at `guide.txt:8` (2 findings)");
+    expect(detailed.report.summary).not.toContain("group");
+    expect(detailed.report).toEqual(reviewPr({ complete: true, changes: [{ path: "guide.txt", start: 8, end: 8 }],
+      checks: [{ name: "policy", base: { complete: true, findings: [] }, head: { complete: true, findings: [at("one"), at("two")] } }] }));
   });
 });

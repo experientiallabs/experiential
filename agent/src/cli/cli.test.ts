@@ -97,9 +97,12 @@ describe("exp-code CLI", () => {
     const examples = join(packageDir, "examples", "cyber-pr");
     const sarif = await runCli(["review-reports", join(examples, "sarif-input.json")]);
     expect(sarif.code).toBe(1);
-    expect(sarif.stdout).toContain("1 new high-confidence finding on changed lines:");
+    expect(sarif.stdout).toContain("1 confirmed new high-confidence finding on changed lines:");
     expect(sarif.stdout).toContain("- atlas-policy / map-label at atlas/key.txt:10");
-    expect(sarif.stdout).toContain("Up to 1 more may be new.");
+    expect(sarif.stdout).toContain("Up to 1 additional finding may be new");
+    expect(sarif.stdout).toContain("Revisions: base aaaaaaaaaaaa, head bbbbbbbbbbbb, as the reports state (not verified).");
+    expect(sarif.stdout).toContain("Matching uses all baseline confidence levels.");
+    expect(sarif.stdout).not.toMatch(/lower-confidence findings were not compared/);
     expect(sarif.stdout).not.toMatch(/ridge symbol|atlas\.invalid|2222222222222222/);
     const json = await runCli(["review-reports", join(examples, "input.json"), "--json"]);
     expect(json.code).toBe(1);
@@ -110,7 +113,7 @@ describe("exp-code CLI", () => {
     const none = await runCli(["review-reports", quiet]);
     expect(none.code).toBe(0);
     expect(none.stdout).toContain("No confirmed new high-confidence findings within this scope.");
-    expect(none.stdout).toContain("Scope: policy on 2 changed lines in 1 file");
+    expect(none.stdout).toContain("Scope: policy on 2 changed lines in 1 file.");
     expect(none.stdout).not.toMatch(/\b(safe|clean)\b/i);
     const duplicate = join(home, "duplicate.json");
     await writeFile(duplicate, JSON.stringify(reports).replace('"complete":true', '"complete":false,"complete":true'));
