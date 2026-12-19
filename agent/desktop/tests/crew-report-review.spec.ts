@@ -200,12 +200,15 @@ test("Crew report review: a new result right after a cancel removes only the rev
     await say(page, "Say something.");
     await expect(page.getByText("Here is a reply.")).toBeVisible({ timeout: 30_000 });
     await idle(page);
-    await page.getByRole("button", { name: "Nova menu" }).click();
-    await page.getByRole("menuitem", { name: "Copy as Markdown" }).click();
-    await expect(toasts.filter({ hasText: "Copied as Markdown" })).toHaveCount(1);
 
     // Cancel, then at once pick a file: the cancel notice goes, the unrelated one stays.
     for (const [file, kind, headline] of [[quiet, "none", "No confirmed new findings in this scope"], [broken, "invalid", "Not reviewed"]] as const) {
+      // A fresh unrelated notice each round, so its own six seconds never decide the check.
+      const copied = toasts.filter({ hasText: "Copied as Markdown" });
+      const before = await copied.count();
+      await page.getByRole("button", { name: "Nova menu" }).click();
+      await page.getByRole("menuitem", { name: "Copy as Markdown" }).click();
+      await expect(copied).toHaveCount(before + 1);
       await nextPick(app, null);
       await reviewFrom(page);
       await expect(toasts.filter({ hasText: /^No file chosen/ })).toHaveCount(1);
@@ -214,7 +217,7 @@ test("Crew report review: a new result right after a cancel removes only the rev
       const pane = page.locator(".report-review");
       await expect(pane).toHaveAttribute("data-kind", kind);
       await expect(toasts.filter({ hasText: /^No file chosen/ })).toHaveCount(0);
-      await expect(toasts.filter({ hasText: "Copied as Markdown" })).toHaveCount(1);
+      await expect(toasts.filter({ hasText: "Copied as Markdown" }).last()).toBeVisible();
       await settled(page);
       const heading = pane.getByRole("heading", { level: 2 });
       const name = pane.locator(".report-review-file");

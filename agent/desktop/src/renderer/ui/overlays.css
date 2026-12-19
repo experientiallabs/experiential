@@ -41,9 +41,9 @@
 .ui-confirm-body { color: var(--color-muted); }
 @keyframes ui-dialog-in { from { opacity: 0; transform: translateY(4px) scale(.99); } }
 
-.ui-toasts { position: fixed; z-index: 80; inset: auto; inset-inline-start: var(--ui-toast-start, 16px); bottom: var(--ui-toast-bottom, 104px); margin: 0; border: 0; padding: 0; background: transparent; color: inherit; overflow: visible; display: flex; flex-direction: column; gap: 8px; width: min(340px, calc(100vw - 32px)); pointer-events: none; }
-/* While a side pane is open (crew/chat/SidePaneFrame publishes the chat column's center and room), the stack centers on the chat column so it never covers the pane. */
-:root[style*="--crew-toast-center"] .ui-toasts { inset-inline: auto; left: var(--crew-toast-center); translate: -50% 0; width: min(340px, var(--crew-toast-room)); }
+.ui-toasts { position: fixed; z-index: 60; inset: auto; inset-inline-start: var(--ui-toast-start, 16px); bottom: var(--ui-toast-bottom, 104px); margin: 0; border: 0; padding: 0; background: transparent; color: inherit; overflow: visible; display: flex; flex-direction: column; gap: 8px; width: min(340px, calc(100vw - 32px)); pointer-events: none; }
+/* While a side pane is open (crew/chat/SidePaneFrame publishes the chat column's center and room), the stack sits at the top of the chat column: clear of the pane and of the composer and its menus. */
+:root[style*="--crew-toast-center"] .ui-toasts { inset-inline: auto; left: var(--crew-toast-center); top: 68px; bottom: auto; translate: -50% 0; width: min(340px, var(--crew-toast-room)); }
 .ui-toast { display: flex; align-items: center; gap: 8px; min-height: 40px; padding: 4px 4px 4px 12px; border: 1px solid var(--color-line); border-radius: var(--radius-surface);
   background: var(--color-surface); color: var(--color-ink); font-size: var(--text-body); line-height: var(--text-body--line-height); box-shadow: var(--shadow-popover); pointer-events: auto; animation: ui-toast-in 160ms ease-out; }
 .ui-toast-text { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

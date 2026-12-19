@@ -55,15 +55,16 @@ export function ToastProvider({ children }: { children: ReactNode }) {
   }, [arm]);
   useEffect(() => () => { for (const timer of timers.current.values()) clearTimeout(timer); }, []);
   const hold = (id: number) => clearTimeout(timers.current.get(id));
-  // The stack lives in the top layer (a manual popover), raised again on each new toast, so a toast
-  // pushed from inside a modal dialog shows above it and its Undo can be clicked.
+  // Under a modal dialog the page is inert and below the top layer: the stack then joins the top layer
+  // (a manual popover, raised on each toast) so a toast pushed from the dialog shows and its Undo works.
+  // Otherwise it stays in the page, under open menus and popovers.
   const stack = useRef<HTMLDivElement>(null);
   useEffect(() => {
     const element = stack.current as (HTMLDivElement & { showPopover?(): void; hidePopover?(): void }) | null;
     if (!element?.showPopover || !element.hidePopover) return;
     try {
       if (element.matches(":popover-open")) element.hidePopover();
-      if (toasts.length) element.showPopover();
+      if (toasts.length && document.querySelector("dialog[open]")) element.showPopover();
     } catch { /* no top layer here: the fixed stack still shows */ }
   }, [toasts]);
   return <ToastContext.Provider value={{ push, dismiss, dismissKey }}>

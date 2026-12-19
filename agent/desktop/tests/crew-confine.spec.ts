@@ -12,11 +12,11 @@ test("Crew commands: with the setting on, a command cannot write outside the cha
   await rm(outside, { force: true });
   try {
     await withCrew(async (page, gateway, app) => {
-      // Settings > Commands, off by default.
+      // Settings > Computer and browser > Commands, off by default.
       expect(await page.evaluate(() => window.desktop.shellConfinement())).toMatchObject({ enabled: false, available: true });
       await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0]!.webContents.send("desktop:event", { type: "open-settings" }));
       const dialog = page.getByRole("dialog", { name: "Settings", exact: true });
-      await dialog.getByRole("tab", { name: "Commands", exact: true }).click();
+      await dialog.getByRole("tab", { name: "Computer and browser", exact: true }).click();
       const toggle = dialog.getByRole("switch", { name: "Keep commands in the chat's folder" });
       await expect(toggle).not.toBeChecked();
       await toggle.check();
