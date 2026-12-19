@@ -32,10 +32,9 @@ workspaceEntries.register({ id: "templates", order: 60, label: () => t("sharing.
 workspaceEntries.register({ id: "apps", order: 70, label: () => t("sharing.apps.title"), description: () => t("ui.wsApps"), icon: <Plug size={16} />, open: () => openShare({ kind: "apps" }) });
 newItems.register({ id: "import", order: 90, label: () => t("shellui.empty.import"), run: () => openShare({ kind: "import" }) });
 
-chatMenuItems.register({ id: "share-export", order: 50, get label() { return t("sharing.exportAction"); }, appliesTo: ["bot", "channel"], run: (record) => openShare({ kind: "export", target: targetOf(record) }) });
-chatMenuItems.register({ id: "share-template", order: 51, get label() { return t("sharing.saveTemplate"); }, appliesTo: ["bot", "channel"],
+chatMenuItems.register({ id: "share-template", order: 51, group: "share", get label() { return t("sharing.saveTemplate"); }, appliesTo: ["bot", "channel"],
   run: async (record) => { await api.saveTemplate(targetOf(record)); openShare({ kind: "gallery" }); } });
-chatMenuItems.register({ id: "share-transcript", order: 52, get label() { return t("sharing.menu.conversation"); }, appliesTo: ["bot", "channel"],
+chatMenuItems.register({ id: "share-transcript", order: 52, group: "share", get label() { return t("sharing.menu.conversation"); }, appliesTo: ["bot", "channel"],
   run: async (record) => { await api.exportConversation(targetOf(record)); } });
 
 profileTabs.register({ id: "share", order: 90, get label() { return t("sharing.tab.label"); }, appliesTo: ["bot", "channel"], place: "settings", render: ({ bot, channel, view }) => <SharingTab bot={bot} channel={channel} view={view} /> });

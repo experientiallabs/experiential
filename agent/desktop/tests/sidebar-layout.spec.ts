@@ -40,7 +40,7 @@ test("resizes, collapses, and restores both sidebars without losing the draft", 
     }, workspace);
     const page = await application.firstWindow();
     await page.getByRole("button", { name: "Refresh connection" }).click();
-    await expect(page.getByText("Remote gateway connected")).toBeVisible();
+    await expect(page.getByTitle("Remote gateway connected", { exact: true })).toBeVisible();
     await page.getByRole("button", { name: "Add project" }).click();
     const projectChats = page.getByRole("list", { name: "Conversations in Field notes", exact: true });
     await expect(projectChats.getByRole("button", { name: "New conversation", exact: true })).toHaveAttribute("aria-current", "page");

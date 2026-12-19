@@ -1,5 +1,5 @@
 import { useContext, useEffect, useId, useState } from "react";
-import { Button, ConfirmDialog, Dialog, IconButton, Menu, useMenu, type MenuEntry } from "../../../ui/index.js";
+import { Button, ConfirmDialog, Dialog, IconButton, Menu, RadioGroup, useMenu, type MenuEntry } from "../../../ui/index.js";
 import { ChevronDown, ShieldCheck, X } from "lucide-react";
 import { ALLOWLIST_ENTRY_LIMIT, ALLOWLIST_LIMIT, APPROVAL_LEVELS, type ApprovalLevel, type ApprovalSettings } from "../../../../crew-chat-cards-types.js";
 import { CrewViewContext, useCrewFeatureEvent } from "../../view.js";
@@ -104,13 +104,16 @@ export function ApprovalLevelPanel({ settings, botName, working, choose, saveAll
         <Button size="sm" variant="primary" disabled={busy} autoFocus onClick={() => void act(async () => { await choose("full", true); setConfirming(false); })}>{t("chatui.approvalLevel.turnOn")}</Button>
       </div>
     </div> : <>
-      <div role="radiogroup" aria-label={t("chatui.approvalLevel.label")} className="flex flex-col">
+      {/* In the bot's settings the levels are the settings' one radio style (S5). */}
+      {inline ? <RadioGroup<ApprovalLevel> label={t("chatui.approvalLevel.label")} value={settings.level} onChange={pick}
+        options={APPROVAL_LEVELS.map((level) => ({ value: level, label: t(LABELS[level]), description: t(HINTS[level]), disabled: busy }))} />
+      : <div role="radiogroup" aria-label={t("chatui.approvalLevel.label")} className="flex flex-col">
         {APPROVAL_LEVELS.map((level) => <button key={level} type="button" role="radio" aria-checked={settings.level === level} disabled={busy}
           className="crew-approval-option" onClick={() => pick(level)}>
           <span className="text-[14px] text-ink">{t(LABELS[level])}</span>
           <span className="crew-card-meta">{t(HINTS[level])}</span>
         </button>)}
-      </div>
+      </div>}
       {working && <p className="crew-card-meta">{t("chatui.approvalLevel.next")}</p>}
       <AllowlistEditor settings={settings} busy={busy} act={act} saveAllowlist={saveAllowlist} />
     </>}

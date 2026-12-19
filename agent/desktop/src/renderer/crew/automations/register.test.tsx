@@ -20,11 +20,12 @@ it("registers every entry point once and draws the cards it owns", async () => {
   const { profileTabs } = await import("../slots/profile-tabs.js");
   const { messageRenderers } = await import("../slots/messages.js");
   const { headerActions } = await import("../slots/header.js");
-  for (const slot of [workspaceEntries, overlays, chatMenuItems, profileTabs]) expect(slot.entries().some((entry) => entry.id === "automations")).toBe(true);
+  for (const slot of [workspaceEntries, overlays, profileTabs]) expect(slot.entries().some((entry) => entry.id === "automations")).toBe(true);
+  // Round 5 M9: a bot's row menu does not repeat the Automations tab.
+  expect(chatMenuItems.entries().some((entry) => entry.id === "automations")).toBe(false);
   // M16: no automation count in the window header; only the goal item and the Goals button live there.
   expect(headerActions.entries().map((entry) => entry.id).filter((id) => id.startsWith("automations"))).toEqual(["automations-goal", "automations-goals"]);
   expect(chatMenuItems.entries().find((entry) => entry.id === "automations-routine")?.label).toBe("Hide routine updates");
-  expect(chatMenuItems.entries().find((entry) => entry.id === "automations")?.appliesTo).toEqual(["bot", "channel"]);
   const tools = messageRenderers.entries().flatMap((entry) => "tool" in entry ? [entry.tool] : []);
   expect(tools).toEqual(expect.arrayContaining(["trigger", "delete_trigger", "check_back", "wait_until"]));
   expect(tools).not.toContain("trigger_info");

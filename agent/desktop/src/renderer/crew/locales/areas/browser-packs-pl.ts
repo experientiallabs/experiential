@@ -335,7 +335,7 @@ export const browserPack_pl: BrowserPack = {
   "browser.screen.settings.repeat": "Powtarzaj zadania na komputerze bez modelu",
   "browser.screen.settings.repeatLine": "Zapisuj kroki tury i uruchamiaj je ponownie; wyłączenie zatrzymuje zapisywanie i powtarzanie.",
   "browser.screen.settings.activity": "Aktywność",
-  "browser.screen.settings.activityEmpty": "Tu pojawia się każde działanie bota na komputerze.",
+  "browser.screen.settings.activityEmpty": "Brak jeszcze działań na komputerze.",
   "browser.screen.settings.clear": "Wyczyść",
   "browser.screen.settings.openFile": "Otwórz plik ustawień",
   "browser.screen.settings.place.off": "Bez komputera",

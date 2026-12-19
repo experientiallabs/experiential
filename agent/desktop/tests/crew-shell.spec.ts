@@ -270,14 +270,16 @@ test("Crew shell: settings search and Advanced mode, a bot's approval level and 
     const settings = page.getByLabel("Ada settings");
     await openBotSettings(page, "Permissions");
     const approval = settings.getByRole("group", { name: "Before Ada acts" });
-    await expect(approval.getByRole("radio", { name: /Full access/ })).toHaveAttribute("aria-checked", "true");
+    await expect(approval.getByRole("radio", { name: /Full access/ })).toBeChecked();
     await approval.getByRole("radio", { name: /Ask for approval/ }).click();
     // The message box's chip always names the level, the default included.
     await expect(page.getByRole("button", { name: "Before Ada acts: Ask for approval" })).toBeVisible();
     await approval.getByRole("textbox", { name: "Commands that run without asking" }).fill("echo allowed && echo twice");
     await approval.getByRole("button", { name: "Add", exact: true }).click();
     await expect(approval.getByRole("listitem")).toContainText("echo allowed && echo twice");
-    await settings.getByRole("button", { name: "Back" }).click();
+    // One back control, one level up: the page leads to the list, the list's "Ada settings" closes them.
+    await settings.locator(".crew-settings-page-back").click();
+    await settings.getByRole("button", { name: "Ada settings", exact: true }).click();
     gateway.script([{ calls: [{ name: "bash", arguments: { command: "echo allowed && echo twice" } }] }, { text: "Ran it." }]);
     await input.fill("Run the command"); await input.press("Enter");
     await expect(page.getByText("Ran it.")).toBeVisible({ timeout: 30_000 });

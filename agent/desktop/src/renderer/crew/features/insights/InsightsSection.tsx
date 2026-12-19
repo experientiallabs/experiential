@@ -1,8 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
 import type { RunRecord } from "../../../../main/crew-features/shell/ledger.js";
-import type { CrewBot } from "../../../../shared.js";
 import { useModelName } from "../../../components/ModelPicker.js";
-import { BotAvatar } from "../../Avatar.js";
 import { useT } from "../../locales/use-locale.js";
 import type { CrewView } from "../../slots/types.js";
 import { useCrewFeatureEvent } from "../../view.js";
@@ -70,16 +68,14 @@ function DayChart({ days }: { days: DayTotal[] }) {
   </div>;
 }
 
-function ShareList({ title, rows, name, avatar }: { title: string; rows: ShareRow[]; name: (id: string) => string; avatar?: (id: string) => CrewBot | undefined }) {
+function ShareList({ title, rows, name }: { title: string; rows: ShareRow[]; name: (id: string) => string }) {
   const t = useT();
   const total = rows.reduce((sum, row) => sum + row.credits, 0);
   return <section className="insights-share" aria-label={title}>
     <h4>{title}</h4>
     {rows.length === 0 ? <p className="insights-muted">{t("insights.none")}</p> : <ul>{rows.slice(0, 6).map((row) => {
-      const bot = avatar?.(row.id);
       return <li key={row.id}>
         <div className="insights-share-line">
-          {bot && <BotAvatar bot={bot} size={20} />}
           <span className="insights-share-name" title={name(row.id)}>{name(row.id)}</span>
           <span className="insights-share-figure">{formatCredits(row.credits)}</span>
         </div>
@@ -90,11 +86,10 @@ function ShareList({ title, rows, name, avatar }: { title: string; rows: ShareRo
 }
 
 /** Settings → Insights: where the credits of the last 30 days went. */
-export function InsightsSection({ view }: { view: CrewView }) {
+export function InsightsSection(_props: { view: CrewView }) {
   const t = useT();
   const modelName = useModelName();
   const { insights } = useInsights();
-  const botName = (id: string) => view.roster.bots.find((bot) => bot.id === id)?.name ?? t("shell.removedBot");
   if (!insights) return <p className="settings-empty">{t("insights.loading")}</p>;
   const { mix } = insights;
   const known = mix.tools.credits + mix.chat.credits;
@@ -104,8 +99,8 @@ export function InsightsSection({ view }: { view: CrewView }) {
     {insights.days.filter((day) => day.credits > 0).length >= 3 && <section className="settings-group" aria-label={t("insights.last30")}>
       <DayChart days={insights.days} />
     </section>}
-    <section className="settings-group insights-shares">
-      <ShareList title={t("insights.byBot")} rows={insights.byBot} name={botName} avatar={(id) => view.roster.bots.find((bot) => bot.id === id)} />
+    {/* Spending already lists each bot (S38): Insights adds what it does not, the split by model. */}
+    <section className="settings-group">
       <ShareList title={t("insights.byModel")} rows={insights.byModel} name={(id) => id ? modelName(id) : t("insights.unknownModel")} />
     </section>
     <section className="settings-group" aria-label={t("insights.mix")}>

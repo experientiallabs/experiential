@@ -335,7 +335,7 @@ export const browserPack_fa: BrowserPack = {
   "browser.screen.settings.repeat": "تکرار کارهای رایانه بدون مدل",
   "browser.screen.settings.repeatLine": "مراحل یک نوبت را ذخیره کنید و دوباره اجرا کنید؛ خاموش بودن، ذخیره و تکرار را متوقف می‌کند.",
   "browser.screen.settings.activity": "فعالیت",
-  "browser.screen.settings.activityEmpty": "هر کاری که یک بات روی رایانه انجام دهد اینجا فهرست می‌شود.",
+  "browser.screen.settings.activityEmpty": "هنوز کاری با رایانه انجام نشده است.",
   "browser.screen.settings.clear": "پاک کردن",
   "browser.screen.settings.openFile": "باز کردن فایل تنظیمات",
   "browser.screen.settings.place.off": "بدون رایانه",

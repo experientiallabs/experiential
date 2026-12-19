@@ -82,7 +82,7 @@ test("remote sign-in, cancellation, account switching, branding, and saved login
     expect(second.searchParams.get("state")).not.toBe(first.searchParams.get("state"));
     expect((await approve(second, "xpl_desktop_signed_in", "wrong-state")).status).toBe(400);
     expect((await approve(second, "xpl_desktop_signed_in")).status).toBe(200);
-    await expect(page.getByText("Remote gateway connected", { exact: true })).toBeVisible();
+    await expect(page.getByTitle("Remote gateway connected", { exact: true })).toBeVisible();
     // One account row, as in Crew: credits and the daily plan live in its hover card, never in rows of their own.
     await expect(page.getByRole("region", { name: "Account usage" })).toHaveCount(0);
     const accountRow = page.getByRole("button", { name: "jordan@example.test", exact: true });
@@ -165,7 +165,7 @@ test("remote sign-in, cancellation, account switching, branding, and saved login
     await page.getByRole("button", { name: "sam@example.test" }).hover();
     await expect(page.locator("#account-usage-card")).toContainText("Sample");
     await expect(page.locator("#account-usage-card")).not.toContainText("Daily plan usage");
-    await expect(page.getByText("Remote gateway connected", { exact: true })).toBeVisible();
+    await expect(page.getByTitle("Remote gateway connected", { exact: true })).toBeVisible();
     expect(await application!.evaluate(() => (globalThis as unknown as { approvalUrls: string[] }).approvalUrls)).toHaveLength(0);
   } finally { await application?.close(); await gateway.close(); await rm(root, { recursive: true, force: true }); }
 });

@@ -335,7 +335,7 @@ export const browserPack_ru: BrowserPack = {
   "browser.screen.settings.repeat": "Повторять задачи на компьютере без модели",
   "browser.screen.settings.repeatLine": "Сохраняйте шаги хода и запускайте их снова; если выключено, шаги не сохраняются и не повторяются.",
   "browser.screen.settings.activity": "Активность",
-  "browser.screen.settings.activityEmpty": "Здесь появится каждое действие бота на компьютере.",
+  "browser.screen.settings.activityEmpty": "Действий на компьютере пока нет.",
   "browser.screen.settings.clear": "Очистить",
   "browser.screen.settings.openFile": "Открыть файл настроек",
   "browser.screen.settings.place.off": "Без компьютера",

@@ -1,5 +1,5 @@
 /* The bot's built-in browser: the Browser tab, the live page, its cards and menus, and the full-window view. */
-.bb-head { display: flex; align-items: center; gap: 12px; }
+.bb-head { display: flex; flex-direction: column; }
 .bb-section { display: flex; flex-direction: column; gap: 8px; }
 .bb-note { font-size: var(--text-meta); line-height: 1.5; color: var(--color-muted); }
 .bb-problem { font-size: var(--text-meta); line-height: 1.5; color: var(--color-danger); }
@@ -7,10 +7,7 @@
 .bb-input:focus { border-color: var(--color-line-focus); outline: none; }
 textarea.bb-input { resize: vertical; font: inherit; font-size: var(--text-body); }
 
-.bb-profile { position: relative; min-width: 0; flex: 1; }
-.bb-profile-button { display: inline-flex; align-items: center; gap: 4px; max-width: 100%; padding: 4px 8px; margin-inline-start: -8px; border-radius: var(--radius-control); font-size: var(--text-body); font-weight: 600; color: var(--color-ink); }
-.bb-profile-button:hover, .bb-profile-button[aria-expanded="true"] { background: var(--color-hover); }
-.bb-profile-button:focus-visible { outline: 2px solid var(--color-accent); outline-offset: 1px; }
+.bb-profile { position: relative; min-width: 0; }
 
 /* The live browser */
 .bb-live { display: flex; flex-direction: column; gap: 8px; min-width: 0; }
@@ -73,7 +70,6 @@ textarea.bb-input { resize: vertical; font: inherit; font-size: var(--text-body)
 .bb-sites { display: flex; flex-direction: column; gap: 8px; }
 .bb-row-tools { display: inline-flex; gap: 2px; opacity: 0; }
 .bb-profiles li:hover .bb-row-tools, .bb-profiles li:focus-within .bb-row-tools { opacity: 1; }
-.bb-switch-row { display: flex; align-items: center; gap: 12px; font-size: var(--text-body); }
 .bb-form-row { display: grid; grid-template-columns: 56px minmax(0, 1fr); align-items: center; gap: 4px 8px; font-size: var(--text-meta); color: var(--color-muted); }
 .bb-form-row > .screen-link { grid-column: 2; justify-self: start; }
 .bb-row-action { flex: none; padding: 4px 8px; border-radius: var(--radius-control); font-size: var(--text-meta); color: var(--color-ink-soft); }

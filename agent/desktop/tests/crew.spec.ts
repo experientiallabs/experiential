@@ -56,8 +56,9 @@ test("Crew: a starter crew, a direct message with one bot, and a channel that de
     // A direct message: Nova answers in its own voice, on its own model, and asks before writing a file.
     await sidebar.getByRole("button", { name: "Nova", exact: true }).click();
     await expect(page.getByRole("heading", { name: "Say hi to Nova" })).toBeVisible();
-    await openBotSettings(page, "Overview");
-    await expect(page.getByRole("region", { name: "Overview", exact: true })).toContainText("You write, run and fix code.");
+    // What it does heads its settings list.
+    await openBotSettings(page);
+    await expect(page.locator("aside.crew-settings .crew-settings-intro")).toContainText("You write, run and fix code.");
     gateway.script([
       { calls: [{ name: "write", arguments: { path: "hello.md", content: "# Hello from Nova\n" } }] },
       { text: "Hi! I'm **Nova**. I wrote hello.md for you." },

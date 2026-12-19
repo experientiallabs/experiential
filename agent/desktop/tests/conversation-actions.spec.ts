@@ -48,7 +48,7 @@ test("forks and reorders project chats, archives by dragging, and deletes only t
     await app.evaluate(({ dialog }, path) => { dialog.showOpenDialog = async () => ({ canceled: false, filePaths: [path] }); }, folder);
     const page = await app.firstWindow();
     await page.getByRole("button", { name: "Refresh connection" }).click();
-    await expect(page.getByText("Remote gateway connected")).toBeVisible();
+    await expect(page.getByTitle("Remote gateway connected", { exact: true })).toBeVisible();
     await page.getByRole("button", { name: "Add project" }).click();
     await expect(page.getByRole("list", { name: "Conversations in project" }).getByRole("button", { name: "New conversation" })).toHaveAttribute("aria-current", "page");
     gateway.script([{ text: "Ready to archive." }]);

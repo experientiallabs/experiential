@@ -54,8 +54,10 @@ export function settingsPages(sections: readonly SettingsSpec[], groups: readonl
  * a short list of pages like the app's Settings. Choosing one shows its sections; its title leads
  * back to the list. `section` opens the page of one section from outside.
  */
-export function SectionedSettings({ title, sections, pages: groups, section, close }: {
+export function SectionedSettings({ title, sections, pages: groups, section, close, header }: {
   title: string; sections: readonly SettingsSpec[]; pages?: readonly SettingsPageSpec[]; section?: string; close(): void;
+  /** Drawn under the title on the list, above the search (a bot's two-line summary). */
+  header?: ReactNode;
 }) {
   const t = useT();
   const pages = settingsPages(sections, groups);
@@ -163,18 +165,20 @@ export function SectionedSettings({ title, sections, pages: groups, section, clo
   const activeIndex = Math.min(active, matches.length - 1);
   const pageLabel = (id: string) => pageOf(id)?.label;
   const summary = (entry: SettingsPage) => entry.sections.map((part) => part.summary).find(Boolean);
+  // One back control, one level up (N5): "← Nova settings" on the list closes them, "‹ Abilities" on a page leads to the list.
   return <aside ref={root} className="crew-settings" aria-labelledby={titleId} onKeyDown={panelKey}>
+    <h2 id={titleId} className="sr-only">{title}</h2>
     <header className="crew-settings-header">
-      <button type="button" className="crew-settings-back" onClick={close}><ArrowLeft size={15} aria-hidden="true" />{t("common.back")}</button>
-      <h2 id={titleId} title={title}>{title}</h2>
-    </header>
-    {page ? <>
-      <div className="crew-settings-page-head">
+      {page ? <>
         <button type="button" className="crew-settings-page-back" title={t("shellui.settings.allSettings")} onClick={backToList}>
           <ChevronLeft size={16} aria-hidden="true" className="rtl:-scale-x-100" /><span>{page.label}</span>
         </button>
         {page.sections.map((part) => <span key={part.id} className="crew-settings-page-status">{part.status}</span>)}
-      </div>
+      </> : <button type="button" className="crew-settings-back" title={t("common.back")} onClick={close}>
+        <ArrowLeft size={15} aria-hidden="true" className="rtl:-scale-x-100" /><span>{title}</span>
+      </button>}
+    </header>
+    {page ? <>
       <div className="crew-settings-body" data-page={page.id}>
         {page.sections.map((part) => {
           const titled = page.sections.length > 1 && part.label !== page.label;
@@ -185,6 +189,7 @@ export function SectionedSettings({ title, sections, pages: groups, section, clo
         })}
       </div>
     </> : <>
+      {header && <div className="crew-settings-intro">{header}</div>}
       <div className="crew-settings-search">
         <Search size={14} aria-hidden="true" />
         <input ref={search} type="search" role="combobox" aria-label={t("shellui.settings.search")} placeholder={t("shellui.settings.search")} value={query}

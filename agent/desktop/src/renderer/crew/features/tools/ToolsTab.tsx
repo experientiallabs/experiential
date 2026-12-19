@@ -119,7 +119,8 @@ export function ToolsTab({ bot, view }: { bot: CrewBot; view: CrewView }) {
         </label>)}
         <Limit settings={settings} disabled={saving} save={save} />
       </div>
-      <div className="mt-2"><Budget overview={overview} /></div>
+      {/* How many tools its last message listed, in tokens: technical detail, Advanced mode only (S16). */}
+      {advanced && <div className="mt-2"><Budget overview={overview} /></div>}
     </section>
     {!off.has("apps") && <AppsAccess name={bot.name} settings={settings} connectors={overview.connectors} sizes={overview.sizes} disabled={saving} save={save} />}
     <ToolSelection settings={settings} connectors={overview.connectors} disabled={saving} save={save} />

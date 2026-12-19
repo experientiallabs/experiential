@@ -335,7 +335,7 @@ export const browserPack_de: BrowserPack = {
   "browser.screen.settings.repeat": "Computeraufgaben ohne das Modell wiederholen",
   "browser.screen.settings.repeatLine": "Speichere die Schritte einer Runde und führe sie erneut aus; aus beendet Speichern und Wiederholen.",
   "browser.screen.settings.activity": "Aktivität",
-  "browser.screen.settings.activityEmpty": "Jede Computeraktion eines Bots wird hier aufgelistet.",
+  "browser.screen.settings.activityEmpty": "Noch keine Computeraktionen.",
   "browser.screen.settings.clear": "Leeren",
   "browser.screen.settings.openFile": "Einstellungsdatei öffnen",
   "browser.screen.settings.place.off": "Kein Computer",

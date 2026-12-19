@@ -47,5 +47,5 @@ composerAccessories.register({ id: "shell-held", order: 5, render: ({ chat, view
 
 const chatOf = (record: CrewBot | CrewChannel): CrewChat => ({ kind: "leadId" in record ? "channel" : "bot", id: record.id });
 // Pause bot and Pause every bot are the sidebar's own items (sidebar/menus.ts): one pause state, the roster's.
-chatMenuItems.register({ id: "shell-copy-link", order: 70, get label() { return t("link.copy"); }, appliesTo: ["bot", "channel"],
+chatMenuItems.register({ id: "shell-copy-link", order: 70, group: "share", get label() { return t("link.copy"); }, appliesTo: ["bot", "channel"],
   run: (record, view) => void shell.copyLink(chatOf(record)).catch((error) => view.report(problemOf(error))) });

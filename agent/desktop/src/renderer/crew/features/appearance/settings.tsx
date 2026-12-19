@@ -26,9 +26,9 @@ function SwitchSetting({ title, description, checked, onChange }: { title: strin
   </SettingsRow>;
 }
 
-/** A shortcut as one keycap per key. */
+/** A shortcut as one keycap group, like every shortcut in the app (P5). */
 function Keys({ accelerator, mac }: { accelerator: string; mac: boolean }) {
-  return <span className="crew-appearance-keycaps">{shortcutKeys(formatAccelerator(accelerator, mac)).map((key, index) => <Kbd key={index}>{key}</Kbd>)}</span>;
+  return <Kbd keys={shortcutKeys(formatAccelerator(accelerator, mac))} />;
 }
 
 function ShortcutRow({ status, report }: { status: AppearanceStatus; report: (problem: string) => void }) {

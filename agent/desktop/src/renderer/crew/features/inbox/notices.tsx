@@ -8,6 +8,7 @@ import type { CrewView } from "../../slots/types.js";
 import { useCrewFeatureEvent } from "../../view.js";
 import { formatTime, problemOf, shell, SHELL, useShellStatus } from "../shell/api.js";
 import { plainSnippet } from "../../search/hits.js";
+import { Button } from "../../../ui/index.js";
 
 const sameDay = (at: number, now: Date) => new Date(at).toDateString() === now.toDateString();
 const matches = (entry: FeedEntry, query: string) => query.toLowerCase().split(/\s+/).filter(Boolean)
@@ -49,7 +50,7 @@ export function Notices({ view, query, close }: { view: CrewView; query: string;
   </section>;
   return <section className="crew-inbox-section" aria-label={t("inbox.title")}>
     <h3 className="crew-inbox-label">{t("inbox.title")}
-      {feed && feed.length > 0 && <button type="button" className="crew-inbox-link ms-auto" onClick={() => act(() => shell.clearFeed())}>{t("inbox.clear")}</button>}
+      {feed && feed.length > 0 && <Button variant="ghost" size="sm" className="ms-auto" onClick={() => act(() => shell.clearFeed())}>{t("inbox.clear")}</Button>}
     </h3>
     {problem && <p role="alert" className="crew-inbox-empty">{problem}</p>}
     {group(t("inbox.today"), shown.filter((entry) => sameDay(entry.at, now)))}

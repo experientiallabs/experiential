@@ -44,7 +44,9 @@ export function AccountMenu({ account, connected, signingIn, switchDisabled, onL
   const settingsItem = useRef<HTMLButtonElement>(null);
   const label = account?.label ?? text.account;
   const hasAccount = connected || account !== null;
-  const status = connected ? text.connected : text.notConnected;
+  // The footer says one short word beside the dot; the full sentence is its tooltip and the menu's first line.
+  const status = connected ? text.connectedShort : text.notConnected;
+  const statusSentence = connected ? text.connected : text.notConnected;
 
   useEffect(() => {
     if (!open) return;
@@ -86,6 +88,7 @@ export function AccountMenu({ account, connected, signingIn, switchDisabled, onL
     {peek?.(peekOpen)}
     {open && <div className="account-menu" id="account-menu" role="menu" aria-label={text.account} onKeyDown={moveInMenu}
       onBlur={(event) => { if (event.relatedTarget && !root.current?.contains(event.relatedTarget)) setOpen(false); }}>
+      <p className="account-menu-status" role="none"><i className={connected ? "connected" : ""} aria-hidden="true" />{statusSentence}</p>
       <button role="menuitem" ref={settingsItem} onClick={openSettings}><Settings size={15} />{text.settings}</button>
       <button role="menuitem" onClick={() => { setOpen(false); onOpenCredits(); }}><CreditCoins size={15} />{text.creditsAndPlan}<ArrowUpRight size={13} className="ms-auto text-muted" aria-hidden /></button>
       <button role="menuitem" disabled={switchDisabled} onClick={() => { setOpen(false); onLogin(); }}><LogIn size={15} />{text.switchAccount}</button>
@@ -97,7 +100,7 @@ export function AccountMenu({ account, connected, signingIn, switchDisabled, onL
         onClick={() => { setPeeking(false); setOpen(!open); }}
         onKeyDown={(event) => { if (event.key === "ArrowDown") { event.preventDefault(); setOpen(true); } else if (event.key === "Escape" && peekOpen) setPeeking(false); }}>
         <UserRound size={17} aria-hidden /><span className="account-copy"><strong title={label}>{label}</strong>
-          <small><i className={connected ? "connected" : ""} />{status}</small></span><ChevronsUpDown size={13} aria-hidden />
+          <small title={statusSentence}><i className={connected ? "connected" : ""} aria-hidden="true" /><span>{status}</span></small></span><ChevronsUpDown size={13} aria-hidden />
       </button> : <div className="account-signed-out">
         <button className="button flex-1" disabled={switchDisabled} onClick={onLogin}><LogIn size={14} />{text.signIn}</button>
         <button className="icon-button" aria-label={text.refreshConnection} title={text.refreshConnection} onClick={onRefresh}><RefreshCw size={14} /></button>

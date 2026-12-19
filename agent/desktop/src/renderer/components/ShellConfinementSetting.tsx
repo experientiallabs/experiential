@@ -7,7 +7,7 @@ export interface ShellConfinementText { title: string; description: string; unav
 
 export const SHELL_CONFINEMENT_EN: ShellConfinementText = {
   title: "Keep commands in the chat's folder",
-  description: "Commands may write only in the chat's folder and temporary folders (macOS sandbox). Writes elsewhere, like a package cache in your home folder, fail. Off by default.",
+  description: "Writes outside the chat's folder and temporary folders fail.",
   unavailable: "Not available on this computer: it needs macOS. Commands are refused while it is on.",
   failed: "Could not change the setting. Try again.",
 };

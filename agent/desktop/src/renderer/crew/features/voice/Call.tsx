@@ -9,6 +9,8 @@ import { call, talkKey, useCall, useRecordVersion, type CallPhase } from "./call
 import { dictation } from "./Dictation.js";
 import { Section } from "../../CrewSidebar.js";
 import { useCrewFeatureEvent } from "../../view.js";
+import { sameChat } from "../../shell.js";
+import { closeWorkspace, useWorkspaceOpen, useWorkspacePageOpen } from "../../workspace/store.js";
 import { VoicePicker } from "./VoicePicker.js";
 import { useT } from "../../locales/use-locale.js";
 
@@ -30,8 +32,9 @@ function Meter({ phase, level }: { phase: CallPhase; level: number }) {
 }
 
 /**
- * The phone in the window's header: calls the open bot or channel. While this chat is on a call it is
- * the same button, pressed ("On call"); hanging up is the call strip's job, in the message box.
+ * The phone in the window's header: calls the open bot. While this chat is on a call it stays the same
+ * quiet button (never a pressed state: the call strip in the message box is the one place the call
+ * shows) and takes you to that strip's hang-up. A channel starts its call from the chat menu.
  */
 export function CallButton({ view }: { view: CrewView }) {
   const state = useCall();
@@ -41,11 +44,10 @@ export function CallButton({ view }: { view: CrewView }) {
   const chat = view.selected;
   if (!chat || !view.conversationId) return null;
   const name = view.bot?.name ?? view.channel?.name ?? "";
-  // One quiet control in both states: while this chat is on a call it reads pressed and takes you to the call strip.
-  if (call.on(view.conversationId)) return <IconButton label={t("voice.ui.onCall")} pressed icon={<Phone size={15} />}
-    onClick={() => document.querySelector<HTMLElement>(".crew-call-hangup")?.focus()} />;
-  // A channel starts its call from the chat menu (the header keeps faces, Threads and the panel toggle); the pressed state still shows here.
+  // A channel starts its call from the chat menu (the header keeps faces, Threads and the panel toggle).
   if (view.channel) return null;
+  if (call.on(view.conversationId)) return <IconButton label={t("voice.ui.onCall")} icon={<Phone size={15} />}
+    onClick={() => document.querySelector<HTMLElement>(".crew-call-hangup")?.focus()} />;
   const start = () => {
     if (view.bot && !(botVoiceOf(view.bot).voice ?? settings.defaultVoice)) { setSetup(true); return; }
     void call.start(view, chat);
@@ -159,15 +161,23 @@ function CallSheet({ record, close }: { record: CallRecord; close: () => void })
   </Dialog>;
 }
 
-/** The sidebar while a call is on: one plain row (dot, who, what and how long) back to the call's chat. */
+/**
+ * The sidebar while a call is on and its chat is out of sight (a Workspace page over it): one plain row
+ * (dot, who, what and how long) back to it. While its chat shows, the message box's call strip is the one
+ * place the call shows. (Opening another chat hangs up, `call.update`.)
+ */
 export function CallPresence({ view }: { view: CrewView }) {
   const state = useCall();
   const t = useT();
-  useTicker(!!state);
-  if (!state) return null;
+  // Both hooks run on every render (never short-circuited).
+  const workspace = useWorkspaceOpen(), page = useWorkspacePageOpen();
+  const covered = workspace || page;
+  const away = !!state && (covered || !sameChat(view.selected, state.chat));
+  useTicker(away);
+  if (!state || !away) return null;
   const phase = state.muted ? t("voice.call.muted") : t(PHASES[state.phase]);
   return <Section title={t("voice.call.onCall")}>
-    <button type="button" className="crew-row crew-call-presence" aria-label={t("voice.call.backTo", { name: state.name })} onClick={() => view.select(state.chat)}>
+    <button type="button" className="crew-row crew-call-presence" aria-label={t("voice.call.backTo", { name: state.name })} onClick={() => { closeWorkspace(); view.select(state.chat); }}>
       <StatusDot status={state.phase === "approval" ? "waiting" : "on"} />
       <span className="crew-row-copy"><strong>{state.name}</strong><span>{phase} · {clock((Date.now() - state.startedAt) / 1000)}</span></span>
     </button>

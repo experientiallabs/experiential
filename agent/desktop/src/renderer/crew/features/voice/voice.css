@@ -109,7 +109,6 @@ button.crew-media-frame:disabled { cursor: default; }
 .crew-setting-value { font-size: var(--text-meta); color: var(--color-muted); white-space: nowrap; }
 .crew-voice-link { font-size: var(--text-meta); color: var(--color-accent); }
 .crew-voice-link:hover { text-decoration: underline; }
-.crew-avatar-actions { display: flex; gap: 8px; }
 .crew-media-notice { margin: 6px 4px 0; font-size: var(--text-meta); color: var(--color-muted); }
 
 /* Working files a reply saved, small in one row. */

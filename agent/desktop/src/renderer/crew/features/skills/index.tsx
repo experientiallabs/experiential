@@ -48,7 +48,7 @@ profileTabs.register({ id: "skills", order: 18, get label() { return translate("
   <SkillsTab key={`${chat.kind}:${chat.id}`} chat={chat} name={bot?.name ?? channel?.name ?? translate("knowledge.skills.tab.thisBot")} /> });
 messageRenderers.register(toolRenderer({ id: "skills-propose", tool: "skill_propose", render: ({ tool }) => <ProposalCard tool={tool} /> }));
 messageRenderers.register(toolRenderer({ id: "skills-manage", tool: "skill_manage", render: ({ tool }) => <ProposalCard tool={tool} /> }));
-chatMenuItems.register({ id: "skills-save", get label() { return translate("knowledge.skills.menu.saveAsSkill"); }, appliesTo: ["bot", "channel"], run: async (record, view) => {
+chatMenuItems.register({ id: "skills-save", order: 60, group: "share", get label() { return translate("knowledge.skills.menu.saveAsSkill"); }, appliesTo: ["bot", "channel"], run: async (record, view) => {
   const chat = { kind: "leadId" in record ? "channel" as const : "bot" as const, id: record.id };
   view.select(chat);
   setTimeout(() => openProfileTab("skills"), 50);

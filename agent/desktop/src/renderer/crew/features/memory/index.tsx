@@ -1,6 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
 import { TriangleAlert } from "lucide-react";
-import { chatMenuItems } from "../../slots/chat-menu.js";
 import { headerActions } from "../../slots/header.js";
 import { messageRenderers, toolRenderer } from "../../slots/messages.js";
 import { profileTabs } from "../../slots/profile-tabs.js";
@@ -42,11 +41,3 @@ function InstructionWatcher({ roster }: { roster: CrewView["roster"] }) {
   return null;
 }
 headerActions.register({ id: "memory-history", order: 21, render: (view: CrewView) => <InstructionWatcher roster={view.roster} /> });
-chatMenuItems.register({
-  id: "memory", get label() { return translate("knowledge.memory.tab"); }, order: 20, appliesTo: ["bot", "channel"],
-  run: (record, view) => {
-    const channel = "leadId" in record;
-    view.select({ kind: channel ? "channel" : "bot", id: record.id });
-    openMemoryTab(channel ? "team-memory" : "memory");
-  },
-});

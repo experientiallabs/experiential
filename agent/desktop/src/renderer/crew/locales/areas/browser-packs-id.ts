@@ -335,7 +335,7 @@ export const browserPack_id: BrowserPack = {
   "browser.screen.settings.repeat": "Ulangi tugas komputer tanpa model",
   "browser.screen.settings.repeatLine": "Simpan langkah satu giliran dan jalankan lagi; jika mati, tidak ada yang disimpan atau diulang.",
   "browser.screen.settings.activity": "Aktivitas",
-  "browser.screen.settings.activityEmpty": "Setiap aksi komputer yang dilakukan bot tercantum di sini.",
+  "browser.screen.settings.activityEmpty": "Belum ada tindakan komputer.",
   "browser.screen.settings.clear": "Hapus",
   "browser.screen.settings.openFile": "Buka file pengaturan",
   "browser.screen.settings.place.off": "Tanpa komputer",

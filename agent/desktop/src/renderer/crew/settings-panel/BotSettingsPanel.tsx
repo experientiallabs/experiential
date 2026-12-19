@@ -1,4 +1,4 @@
-import { Fragment, useState, type ReactNode } from "react";
+import { Fragment, type ReactNode } from "react";
 import type { ConnectorStatus, Conversation, CrewBot, SkillRef } from "../../../shared.js";
 import { APPROVAL_LEVEL_LABELS } from "../../../crew-chat-cards-types.js";
 import { useModelName } from "../../components/ModelPicker.js";
@@ -6,9 +6,9 @@ import { SaverProvider, useSaver } from "./controls.js";
 import { CheckSection } from "./CheckAndChief.js";
 import { IdentitySection } from "./IdentityInstructions.js";
 import { InstructionsSection, replyStyleLabel } from "./Instructions.js";
-import { OverviewSection } from "./Overview.js";
+import { BotSummary } from "./Overview.js";
 import { ModelSection } from "./ModelSection.js";
-import { EveryBotSection, FolderSection, LimitsSection, ManageSection, PermissionsSection, useCrewSettings } from "./OtherSections.js";
+import { EveryBotSection, FolderSection, LimitsSection, PermissionsSection, useCrewSettings } from "./OtherSections.js";
 import { t, useT } from "../locales/use-locale.js";
 import { settingsSections, type SettingsSectionId } from "./sections.js";
 import { mergeSections, SectionedSettings, type SettingsPageSpec, type SettingsSpec } from "./Sectioned.js";
@@ -22,7 +22,6 @@ function useSummaries(bot: CrewBot, defaultLimit: number | null, rules: string |
   const name = useModelName();
   const folder = bot.settings.folder;
   return {
-    overview: "",
     identity: bot.role,
     instructions: replyStyleLabel(bot.settings.replyStyle),
     model: name(bot.model),
@@ -32,7 +31,6 @@ function useSummaries(bot: CrewBot, defaultLimit: number | null, rules: string |
     limits: bot.settings.threadLimit ? String(bot.settings.threadLimit) : defaultLimit ? t("shellui.settings.summary.defaultLimit", { count: defaultLimit }) : t("shellui.settings.summary.default"),
     "every-bot": rules === undefined ? "" : rules.trim() ? t("shellui.settings.summary.set") : t("shellui.settings.summary.none"),
     skills: "", apps: "",
-    manage: bot.paused ? t("shellui.app.paused") : bot.hidden ? t("shellui.settings.summary.hidden") : "",
   };
 }
 
@@ -43,21 +41,22 @@ function SectionStatus({ section }: { section: SettingsSectionId }) {
   return <span className="crew-settings-status" role="status">{text}</span>;
 }
 
-/** Where each built-in section sits among the feature pages (Voice 16, Skills 18, Tools 20, Memory 24, Screen 40, API 80, Usage 82, Sharing 90). */
+/** Where each built-in section sits among the feature pages (Voice 16, Skills 18, Tools 20, Media 23, Memory 24, Screen 40, API 80, Usage 82, Sharing 90). */
 const ORDER: Record<SettingsSectionId, number> = {
-  overview: 0, identity: 10, instructions: 12, model: 14, skills: 18, apps: 22, check: 50, permissions: 52, folder: 54, limits: 56, "every-bot": 95, manage: 999,
+  identity: 10, instructions: 12, model: 14, skills: 18, apps: 22, check: 50, permissions: 52, folder: 54, limits: 56, "every-bot": 95,
 };
 
 /**
  * A bot's settings in six pages instead of twenty sections: who it is, what it is told, the model,
- * what it can use, the rules it works under, and its usage and sharing.
+ * what it can use, the rules it works under, and its usage and sharing. What it does and reaches heads
+ * the list; pausing, hiding, duplicating, archiving and deleting it live in the panel's "..." menu.
  */
 export function botPages(): SettingsPageSpec[] {
   return [
-    { id: "page-profile", label: t("shellui.settings.page.profile"), sections: ["overview", "identity", "voice", "manage"] },
+    { id: "page-profile", label: t("shellui.settings.page.profile"), sections: ["identity", "voice"] },
     { id: "page-instructions", label: t("shellui.settings.section.instructions"), sections: ["instructions", "every-bot"] },
     { id: "page-model", label: t("shellui.settings.section.model"), sections: ["model"] },
-    { id: "page-abilities", label: t("shellui.settings.page.abilities"), sections: ["skills", "tools", "apps", "memory", "screen", "browser"] },
+    { id: "page-abilities", label: t("shellui.settings.page.abilities"), sections: ["skills", "tools", "apps", "media", "memory", "screen", "browser"] },
     { id: "page-rules", label: t("shellui.settings.page.rules"), sections: ["permissions", "check", "folder", "limits"] },
     { id: "page-usage", label: t("shellui.settings.page.usageSharing"), sections: ["shell-usage", "botapi", "share"] },
   ];
@@ -78,12 +77,9 @@ function Panel({ bot, section, close, extras }: { bot: CrewBot; section?: string
   const [settings, setSettings] = useCrewSettings();
   const defaultLimit = settings?.defaultThreadLimit ?? null;
   const summaries = useSummaries(bot, defaultLimit, settings?.rules);
-  const [asked, setAsked] = useState<{ id: string; at: number } | null>(null);
   async function chiefChanged() { setSettings(await window.desktop.crew.settings()); }
-  const openSection = (id: string) => setAsked({ id, at: Date.now() });
 
   const bodies: Record<SettingsSectionId, () => ReactNode> = {
-    overview: () => <OverviewSection open={(id) => openSection(id)} close={close} />,
     identity: () => <IdentitySection />,
     instructions: () => <InstructionsSection />,
     model: () => <ModelSection keepWarmDefault={settings?.keepWarm ?? null} />,
@@ -94,7 +90,6 @@ function Panel({ bot, section, close, extras }: { bot: CrewBot; section?: string
     folder: () => <FolderSection />,
     limits: () => <LimitsSection defaultLimit={defaultLimit} />,
     "every-bot": () => <EveryBotSection settings={settings} saved={setSettings} />,
-    manage: () => <ManageSection close={close} />,
   };
   const chat = { kind: "bot" as const, id: bot.id };
   const sections = mergeSections([
@@ -105,7 +100,7 @@ function Panel({ bot, section, close, extras }: { bot: CrewBot; section?: string
       render: () => <Fragment key={entry.id}>{entry.render({ chat, bot, view })}</Fragment> })),
   ]);
   return <SectionedSettings title={t("shellui.settings.title", { name: bot.name })} sections={sections} pages={botPages()} close={close}
-    section={asked?.id ?? section} key={asked?.at} />;
+    section={section} header={<BotSummary />} />;
 }
 
 /**

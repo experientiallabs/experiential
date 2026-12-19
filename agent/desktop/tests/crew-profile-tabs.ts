@@ -3,7 +3,8 @@ import type { Page } from "@playwright/test";
 /** Leaves an open bot's or channel's settings for its panel, if they are showing. */
 async function closeSettings(page: Page): Promise<void> {
   const settings = page.locator("aside.crew-settings");
-  if (await settings.count()) await settings.locator(".crew-settings-back").click();
+  // One back control, one level up: a page leads to the list, the list closes the settings.
+  for (let step = 0; step < 2 && await settings.count(); step++) await settings.locator(".crew-settings-back, .crew-settings-page-back").first().click();
 }
 
 /**

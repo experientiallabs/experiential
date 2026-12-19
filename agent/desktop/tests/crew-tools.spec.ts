@@ -79,6 +79,8 @@ test("Crew tools: per-bot groups, an excluded app tool and the tool-call limit s
     const page = launched.page;
     const errors: string[] = []; page.on("pageerror", (error) => errors.push(error.message));
     await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0]!.setSize(1220, 860));
+    // The tool budget line is Advanced mode's (off in a fresh profile): turn it on, as Settings > General does.
+    await page.evaluate(() => localStorage.setItem("exp-code.settings.advanced", "on"));
     await page.getByRole("button", { name: "Create this crew" }).click();
     const sidebar = page.getByRole("navigation", { name: "Crew" });
     await expect(sidebar.getByRole("button", { name: "Nova", exact: true })).toBeVisible();

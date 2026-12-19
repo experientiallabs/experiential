@@ -335,7 +335,7 @@ export const browserPack_th: BrowserPack = {
   "browser.screen.settings.repeat": "ทำงานบนคอมพิวเตอร์ซ้ำโดยไม่ใช้โมเดล",
   "browser.screen.settings.repeatLine": "บันทึกขั้นตอนของรอบแล้วเรียกใช้อีกครั้ง ถ้าปิดจะหยุดการบันทึกและการทำซ้ำ",
   "browser.screen.settings.activity": "กิจกรรม",
-  "browser.screen.settings.activityEmpty": "การกระทำบนคอมพิวเตอร์ทุกอย่างของบอทจะแสดงที่นี่",
+  "browser.screen.settings.activityEmpty": "ยังไม่มีการทำงานบนคอมพิวเตอร์",
   "browser.screen.settings.clear": "ล้าง",
   "browser.screen.settings.openFile": "เปิดไฟล์การตั้งค่า",
   "browser.screen.settings.place.off": "ไม่ใช้คอมพิวเตอร์",

@@ -132,9 +132,9 @@ test("Crew channel threads: the feed starts threads, a thread can be renamed, cl
     const approve = page.getByRole("region", { name: "Tool approval" });
     await expect.poll(async () => (await approve.count()) > 0 || await page.getByText("Asked Orin.").count() > 0, { timeout: 30_000 }).toBe(true);
     if (await approve.count()) await approve.getByRole("button", { name: "Allow for this chat" }).click();
-    await expect(sidebar.getByRole("button", { name: /^Nova and Orin(,.*)?$/ })).toBeVisible({ timeout: 30_000 });
+    await expect(sidebar.getByRole("button", { name: /^Nova, Orin(, .*)?$/ })).toBeVisible({ timeout: 30_000 });
     await idle(page);
-    await sidebar.getByRole("button", { name: /^Nova and Orin(,.*)?$/ }).click();
+    await sidebar.getByRole("button", { name: /^Nova, Orin(, .*)?$/ }).click();
     await expect(page.getByText("Nova and Orin are talking")).toBeVisible();
     await expect(input).toHaveAttribute("placeholder", "Reply here to continue the bot-to-bot conversation");
     await expect(page.getByRole("button", { name: "Finish together" })).toHaveCount(0);
