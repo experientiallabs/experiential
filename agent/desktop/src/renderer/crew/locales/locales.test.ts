@@ -6,8 +6,19 @@ import { en } from "./en.js";
 import { LANGUAGES, localeFor, messageKeys, packOf, resolveLocale, translate } from "./index.js";
 
 const CREW = join(__dirname, "..");
-/** Words that stay as they are in every language: product names and a sample bot name. */
-const ALLOWED = new Set(["Crew", "exp-code", "exp-code Crew", "Nova", "?", "GITHUB_TOKEN"]);
+const RENDERER = join(CREW, "..");
+/** The classic variant's screens, outside crew/: its window and the components both variants share. */
+async function classicSources(): Promise<string[]> {
+  const components = join(RENDERER, "components");
+  const files = (await readdir(components)).filter((name) => /\.tsx?$/.test(name) && !/\.test\.tsx?$/.test(name)).map((name) => join(components, name));
+  return [join(RENDERER, "App.tsx"), ...files];
+}
+/**
+ * Words that stay as they are in every language: product names, a sample bot name, and the classic
+ * window's sample values (a command, a skill's command name, example URLs in its server form).
+ */
+const ALLOWED = new Set(["Crew", "exp-code", "exp-code Crew", "Nova", "?", "GITHUB_TOKEN", "Experiential", "Electron", "Chromium", "Node.js",
+  "npx", "review-changes", "https://mcp.example.com/mcp", "http://127.0.0.1:33418/callback"]);
 const TEXT_ATTRIBUTES = new Set(["aria-label", "title", "placeholder", "alt", "label", "aria-description"]);
 
 async function sources(directory: string): Promise<string[]> {
@@ -35,7 +46,7 @@ function englishIn(file: string, text: string): string[] {
     ts.forEachChild(node, visit);
   };
   visit(source);
-  return found.map((entry) => `${relative(CREW, file)}: ${entry}`);
+  return found.map((entry) => `${relative(RENDERER, file)}: ${entry}`);
 }
 
 describe("Crew's text", () => {
@@ -44,12 +55,17 @@ describe("Crew's text", () => {
     for (const file of await sources(CREW)) problems.push(...englishIn(file, await readFile(file, "utf8")));
     expect(problems).toEqual([]);
   });
+  it("has no hard-coded English in the classic window and the shared components", async () => {
+    const problems: string[] = [];
+    for (const file of await classicSources()) problems.push(...englishIn(file, await readFile(file, "utf8")));
+    expect(problems).toEqual([]);
+  });
   it("uses only keys the English pack has", async () => {
     const missing: string[] = [];
-    for (const file of await sources(CREW)) {
+    for (const file of [...await sources(CREW), ...await classicSources()]) {
       for (const match of (await readFile(file, "utf8")).matchAll(/\bt\(\s*"([a-zA-Z][\w.]*)"/g)) {
         const key = match[1]!;
-        if (!Object.hasOwn(en, key) && !Object.hasOwn(en, `${key}.other`)) missing.push(`${relative(CREW, file)}: ${key}`);
+        if (!Object.hasOwn(en, key) && !Object.hasOwn(en, `${key}.other`)) missing.push(`${relative(RENDERER, file)}: ${key}`);
       }
     }
     expect(missing).toEqual([]);

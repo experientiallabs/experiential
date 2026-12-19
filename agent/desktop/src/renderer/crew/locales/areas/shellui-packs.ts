@@ -18,25 +18,27 @@ import { shelluiUk } from "./shellui-uk.js";
 import { shelluiVi } from "./shellui-vi.js";
 import { shelluiZh } from "./shellui-zh.js";
 import { shelluiZhTw } from "./shellui-zh-tw.js";
+import { classicPacks } from "./classic-packs.js";
+import type { ClassicPack } from "./classic-packs/types.js";
 
-/** The shell's text in each translated language, one file per language; every pack spreads its own. */
-export const shelluiPacks: Record<Exclude<LocaleCode, "en">, ShelluiPack> = {
-  "de": shelluiDe,
-  "es": shelluiEs,
-  "fa": shelluiFa,
-  "fr": shelluiFr,
-  "hi": shelluiHi,
-  "id": shelluiId,
-  "it": shelluiIt,
-  "ja": shelluiJa,
-  "ko": shelluiKo,
-  "pl": shelluiPl,
-  "pt-br": shelluiPtBr,
-  "ru": shelluiRu,
-  "th": shelluiTh,
-  "tr": shelluiTr,
-  "uk": shelluiUk,
-  "vi": shelluiVi,
-  "zh": shelluiZh,
-  "zh-tw": shelluiZhTw,
+/** The shell's text in each translated language, one file per language, with the classic variant's (`classic-packs`); every pack spreads its own. */
+export const shelluiPacks: Record<Exclude<LocaleCode, "en">, ShelluiPack & ClassicPack> = {
+  "de": { ...shelluiDe, ...classicPacks["de"] },
+  "es": { ...shelluiEs, ...classicPacks["es"] },
+  "fa": { ...shelluiFa, ...classicPacks["fa"] },
+  "fr": { ...shelluiFr, ...classicPacks["fr"] },
+  "hi": { ...shelluiHi, ...classicPacks["hi"] },
+  "id": { ...shelluiId, ...classicPacks["id"] },
+  "it": { ...shelluiIt, ...classicPacks["it"] },
+  "ja": { ...shelluiJa, ...classicPacks["ja"] },
+  "ko": { ...shelluiKo, ...classicPacks["ko"] },
+  "pl": { ...shelluiPl, ...classicPacks["pl"] },
+  "pt-br": { ...shelluiPtBr, ...classicPacks["pt-br"] },
+  "ru": { ...shelluiRu, ...classicPacks["ru"] },
+  "th": { ...shelluiTh, ...classicPacks["th"] },
+  "tr": { ...shelluiTr, ...classicPacks["tr"] },
+  "uk": { ...shelluiUk, ...classicPacks["uk"] },
+  "vi": { ...shelluiVi, ...classicPacks["vi"] },
+  "zh": { ...shelluiZh, ...classicPacks["zh"] },
+  "zh-tw": { ...shelluiZhTw, ...classicPacks["zh-tw"] },
 };
