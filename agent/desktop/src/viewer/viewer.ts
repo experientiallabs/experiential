@@ -37,7 +37,19 @@ function element<K extends keyof HTMLElementTagNameMap>(tag: K, props: Omit<Part
   return node;
 }
 const button = (label: string, onClick: () => void, extra: Omit<Partial<HTMLButtonElement>, "dataset"> = {}) =>
-  element("button", { type: "button", className: "viewer-button", textContent: label, onclick: onClick, ...extra });
+  element("button", { type: "button", className: "button sm", textContent: label, onclick: onClick, ...extra });
+
+/** A button that opens a small panel under it; Escape or a press outside closes it. */
+function popover(label: string, panel: HTMLElement): { root: HTMLElement; close: () => void } {
+  panel.classList.add("viewer-pop");
+  panel.hidden = true;
+  const toggle = button(`${label} \u25BE`, () => { panel.hidden = !panel.hidden; toggle.setAttribute("aria-expanded", String(!panel.hidden)); }, { ariaHasPopup: "true", ariaExpanded: "false" });
+  const close = () => { panel.hidden = true; toggle.setAttribute("aria-expanded", "false"); };
+  const root = element("span", { className: "viewer-anchor" }, toggle, panel);
+  document.addEventListener("pointerdown", (event) => { if (!root.contains(event.target as Node)) close(); }, true);
+  document.addEventListener("keydown", (event) => { if (event.key === "Escape" && !panel.hidden) { close(); toggle.focus(); } });
+  return { root, close };
+}
 
 const query = new URLSearchParams(location.search);
 const fragment = new URLSearchParams(location.hash.slice(1));
@@ -60,6 +72,7 @@ function render(pane: Pane): void {
   pane.take.textContent = pane.control ? "Hand control back" : "Take control";
   pane.take.disabled = pane.state !== "live";
   controls.dataset.live = String(panes.some((entry) => entry.state === "live"));
+  reconnect.hidden = panes.every((entry) => entry.state === "live" || entry.state === "connecting");
 }
 
 /** The pane keys and text go to: the one in control, else the only one. */
@@ -112,28 +125,28 @@ textInput.addEventListener("keydown", (event) => { if (event.key === "Enter") { 
 const key = (keysym: number) => () => { const pane = active(); if (pane?.rfb && pane.state === "live") { if (!pane.control) setControl(pane, true); pane.rfb.sendKey(keysym, null); pane.rfb.focus(); } };
 
 const clipboardArea = element("textarea", { className: "viewer-clipboard-text", readOnly: true, rows: 4, placeholder: "Text copied on the desktop appears here.", ariaLabel: "Desktop clipboard" });
-const clipboard = element("section", { className: "viewer-clipboard", hidden: true, ariaLabel: "Clipboard" },
+const clipboard = popover("Clipboard", element("div", { role: "dialog", ariaLabel: "Clipboard" },
   clipboardArea,
   element("div", { className: "viewer-row" },
     button("Copy to this Mac", () => void navigator.clipboard.writeText(clipboardArea.value).catch(() => {})),
-    button("Paste text field to desktop", () => { const pane = active(); if (pane?.rfb && textInput.value) { pane.rfb.clipboardPasteFrom(textInput.value); textInput.value = ""; } })));
-const clipboardToggle = button("Clipboard", () => { clipboard.hidden = !clipboard.hidden; clipboardToggle.setAttribute("aria-pressed", String(!clipboard.hidden)); }, { ariaPressed: "false" });
-const fullscreen = button("Fullscreen", () => void (document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen()).catch(() => {}));
-document.addEventListener("fullscreenchange", () => { fullscreen.textContent = document.fullscreenElement ? "Exit fullscreen" : "Fullscreen"; });
-const showControls = button("Show controls", () => { document.body.removeAttribute("data-bare"); }, { className: "viewer-button viewer-show" });
+    button("Paste typed text", () => { const pane = active(); if (pane?.rfb && textInput.value) { pane.rfb.clipboardPasteFrom(textInput.value); textInput.value = ""; } }))));
+const keyItem = (label: string, run: () => void) => button(label, () => { keys.close(); run(); }, { role: "menuitem", className: "viewer-item" });
+const keys = popover("Keys", element("div", { role: "menu", ariaLabel: "Keys" },
+  keyItem("Tab", key(XK.Tab)), keyItem("Escape", key(XK.Escape)), keyItem("Ctrl-Alt-Del", () => { const pane = active(); pane?.rfb?.sendCtrlAltDel(); })));
+const fullscreen = button("Full screen", () => void (document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen()).catch(() => {}));
+document.addEventListener("fullscreenchange", () => { fullscreen.textContent = document.fullscreenElement ? "Exit full screen" : "Full screen"; });
+const showControls = button("Show controls", () => { document.body.removeAttribute("data-bare"); }, { className: "button sm viewer-show" });
+const reconnect = button("Reconnect", () => { for (const pane of panes) if (pane.state !== "live") connect(pane); }, { className: "button sm viewer-reconnect" });
 
 const controls = element("header", { className: "viewer-bar", ariaLabel: "Viewer controls" },
   textInput,
   button("Send text", sendText),
-  element("span", { className: "viewer-sep" }),
-  button("Tab", key(XK.Tab), { ariaLabel: "Press Tab" }),
-  button("Esc", key(XK.Escape), { ariaLabel: "Press Escape" }),
-  button("Ctrl-Alt-Del", () => { const pane = active(); pane?.rfb?.sendCtrlAltDel(); }),
-  element("span", { className: "viewer-sep" }),
-  clipboardToggle,
-  button("Reconnect", () => { for (const pane of panes) if (pane.state !== "live") connect(pane); }),
+  keys.root,
+  clipboard.root,
+  element("span", { className: "viewer-grow" }),
+  reconnect,
   fullscreen,
-  button("Hide controls", () => document.body.setAttribute("data-bare", "")),
+  button("Hide controls", () => document.body.setAttribute("data-bare", ""), { className: "button sm ghost" }),
 );
 
 if (!tokens.length || tokens.length !== passwords.length || tokens.length > 2) {
@@ -146,13 +159,12 @@ if (!tokens.length || tokens.length !== passwords.length || tokens.length > 2) {
     const screen = element("div", { className: "viewer-screen" });
     const root = element("section", { className: "viewer-pane", ariaLabel: name });
     const pane: Pane = { name, token, password: passwords[index]!, rfb: null, state: "connecting", detail: "", control: tokens.length === 1 && viewOnly[index] !== "1", root, screen, status,
-      take: button("Take control", () => setControl(pane, !pane.control)) };
+      take: button("Take control", () => setControl(pane, !pane.control), { className: "button sm" }) };
     root.append(element("div", { className: "viewer-pane-head" }, element("strong", { textContent: name }), status, element("span", { className: "viewer-grow" }), pane.take), screen);
     grid.append(root);
     return pane;
   });
   document.title = panes.length > 1 ? "Two private desktops" : panes[0]!.name;
-  app.append(controls, clipboard, grid, showControls,
-    element("footer", { className: "viewer-notice", textContent: "Viewer: noVNC (MPL-2.0), source at github.com/novnc/noVNC" }));
+  app.append(controls, grid, showControls);
   for (const pane of panes) connect(pane);
 }

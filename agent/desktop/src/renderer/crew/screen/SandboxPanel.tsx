@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
-import { Check, FolderOpen, X } from "lucide-react";
+import { Check, Copy, MoreHorizontal, X } from "lucide-react";
+import { Button, ConfirmDialog, Dialog, IconButton, Menu, Select, StatusDot, useMenu, useToast, type MenuEntry } from "../../ui/index.js";
 import type { DesktopAction, DesktopOverview, DesktopProgress, DesktopState, DesktopStatus, SandboxDesktopApi } from "../../../main/crew/computer/desktop-api.js";
 import { t, useT } from "../locales/use-locale.js";
 import { crewFeature, useCrewFeatureEvent } from "../view.js";
@@ -35,15 +36,26 @@ export function useDesktopOverview(): { overview: DesktopOverview | null; proble
 function Progress({ progress }: { progress: DesktopProgress }) {
   const t = useT();
   const share = progress.of ? Math.max(4, Math.round(100 * (progress.step ?? 0) / progress.of)) : null;
-  return <div className="sandbox-progress" role="status">
-    <span className="min-w-0 flex-1 truncate">{progress.of ? t("browser.screen.desktop.progress", { step: progress.step ?? 0, of: progress.of, label: progress.label }) : progress.label}</span>
+  return <div className="sandbox-progress" role="status" title={progress.label}>
+    <span className="min-w-0 flex-1 truncate">{progress.of ? t("computer.desktop.preparingStep", { step: progress.step ?? 0, of: progress.of }) : t("computer.desktop.preparingNow")}</span>
     {share !== null && <span className="sandbox-progress-bar" aria-hidden="true"><span style={{ width: `${share}%` }} /></span>}
   </div>;
 }
 
+/** The command that builds the desktop image, for people who want to run it themselves: in a dialog, with Copy. */
+function CommandDialog({ command, close }: { command: string; close: () => void }) {
+  const t = useT();
+  const toast = useToast();
+  return <Dialog title={t("browser.screen.desktop.showCommand")} onClose={close} width="wide"
+    footer={<><Button onClick={close}>{t("browser.close")}</Button>
+      <Button variant="primary" icon={<Copy size={14} />} onClick={() => void navigator.clipboard.writeText(command).then(() => { toast.push(t("computer.copied")); close(); }, () => {})}>{t("computer.copy")}</Button></>}>
+    <pre className="sandbox-command">{command}</pre>
+  </Dialog>;
+}
+
 type Step = { id: string; title: string; done: boolean; line?: string; action?: ReactNode };
 /** The one-time setup as a checklist: runtime, image, desktop, running. One action per step. */
-export function SetupSteps({ overview, building, status, botName, onCreate, onStart, report }: {
+function SetupSteps({ overview, building, status, botName, onCreate, onStart, report }: {
   overview: DesktopOverview; building: DesktopProgress | null; status?: DesktopStatus | null; botName?: string;
   onCreate?: () => void; onStart?: () => void; report: (problem: string) => void;
 }) {
@@ -57,28 +69,28 @@ export function SetupSteps({ overview, building, status, botName, onCreate, onSt
   const steps: Step[] = [
     { id: "runtime", title: runtime ? t("browser.screen.desktop.runtimeRunning", { runtime: runtime.name === "podman" ? "Podman" : "Docker" }) : t("browser.screen.desktop.openApp"), done: !!runtime,
       line: runtime ? undefined : t("browser.screen.desktop.runtimeLine"),
-      action: runtime ? undefined : <button type="button" className="button" disabled={checking} onClick={() => { setChecking(true); void desktopApi.checkAgain().catch((error: Error) => report(error.message)).finally(() => setChecking(false)); }}>{checking ? t("browser.screen.desktop.checking") : t("browser.screen.desktop.checkAgain")}</button> },
+      action: runtime ? undefined : <button type="button" className="button sm" disabled={checking} onClick={() => { setChecking(true); void desktopApi.checkAgain().catch((error: Error) => report(error.message)).finally(() => setChecking(false)); }}>{checking ? t("browser.screen.desktop.checking") : t("browser.screen.desktop.checkAgain")}</button> },
     { id: "image", title: overview.imageBuilt ? t("browser.screen.desktop.imageReady") : t("browser.screen.desktop.prepareImage"), done: overview.imageBuilt,
       line: overview.imageBuilt ? undefined : t("browser.screen.desktop.imageLine"),
       action: !runtime || overview.imageBuilt ? undefined : <>
-        <button type="button" className="button" disabled={busy} onClick={() => void desktopApi.prepareImage().catch((error: Error) => report(error.message))}>{building ? t("browser.screen.desktop.preparing") : t("browser.screen.desktop.prepare")}</button>
-        <button type="button" className="screen-link" aria-expanded={command !== null} onClick={() => void desktopApi.buildCommand().then((text) => setCommand((current) => current ? null : text))}>{t("browser.screen.desktop.showCommand")}</button>
+        <button type="button" className="button sm primary" disabled={busy} onClick={() => void desktopApi.prepareImage().catch((error: Error) => report(error.message))}>{building ? t("browser.screen.desktop.preparing") : t("browser.screen.desktop.prepare")}</button>
+        <button type="button" className="screen-link" aria-haspopup="dialog" onClick={() => void desktopApi.buildCommand().then(setCommand, () => {})}>{t("browser.screen.desktop.showCommand")}</button>
       </> },
     { id: "create", title: botName ? t("browser.screen.desktop.createNamed", { name: botName }) : t("browser.screen.desktop.createAny"), done: created,
       line: botName || created ? undefined : t("browser.screen.desktop.createLine"),
-      action: onCreate && runtime && !created ? <button type="button" className="button primary" disabled={busy} onClick={onCreate}>{t("browser.screen.desktop.create")}</button> : undefined },
+      action: onCreate && runtime && !created ? <button type="button" className="button sm primary" disabled={busy} onClick={onCreate}>{t("browser.screen.desktop.create")}</button> : undefined },
     { id: "start", title: t("browser.screen.desktop.startDesktop"), done: running,
-      action: onStart && created && !running && status?.state === "stopped" ? <button type="button" className="button" disabled={busy} onClick={onStart}>{t("browser.screen.desktop.start")}</button> : undefined },
+      action: onStart && created && !running && status?.state === "stopped" ? <button type="button" className="button sm primary" disabled={busy} onClick={onStart}>{t("browser.screen.desktop.start")}</button> : undefined },
   ];
   const next = steps.findIndex((step) => !step.done);
   return <section className="sandbox-steps" aria-label={t("browser.screen.desktop.setup")}>
     <ol>{steps.map((step, index) => <li key={step.id} className="sandbox-step" data-done={step.done || undefined} data-next={index === next || undefined} aria-label={step.done ? t("browser.screen.desktop.stepDone", { title: step.title }) : step.title}>
-      <span className="sandbox-step-mark" aria-hidden="true">{step.done ? <Check size={12} strokeWidth={2.5} /> : index + 1}</span>
-      <span className="min-w-0 flex-1"><span className="block text-[13px]">{step.title}</span>{index === next && step.line && <span className="block text-[11px] leading-4 text-muted">{step.line}</span>}
+      <span className="sandbox-step-mark" aria-hidden="true">{step.done ? <Check size={14} strokeWidth={2.25} /> : index + 1}</span>
+      <span className="min-w-0 flex-1"><span className="sandbox-step-title block text-[13px]">{step.title}</span>{index === next && step.line && <span className="block text-[11px] leading-4 text-muted">{step.line}</span>}
         {index === next && step.action && <span className="sandbox-step-actions">{step.action}</span>}</span>
     </li>)}</ol>
     {building && <Progress progress={building} />}
-    {command && <code className="sandbox-command">{command}</code>}
+    {command && <CommandDialog command={command} close={() => setCommand(null)} />}
   </section>;
 }
 
@@ -115,6 +127,8 @@ export function SandboxPanel({ botId, botName }: { botId: string; botName: strin
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState("");
   const [confirming, setConfirming] = useState<Confirming>(null);
+  const menu = useMenu();
+  const toast = useToast();
   const load = useCallback(() => void desktopApi.status(botId).then(setStatus, (error: Error) => setProblem(error.message)), [botId]);
   useEffect(() => { setStatus(null); load(); }, [load]);
   useCrewFeatureEvent(SANDBOX_DESKTOP, "status", (payload) => { if (!status || (payload as { key: string }).key === status.key) load(); });
@@ -131,51 +145,63 @@ export function SandboxPanel({ botId, botName }: { botId: string; botName: strin
   const act = (action: DesktopAction) => run(async () => setStatus(await desktopApi.act(botId, action)));
   const open = (watchOnly = false) => run(() => desktopApi.openViewer(botId, watchOnly));
 
-  if (!status || !overview) return <p className="screen-note">{problem || overviewProblem || t("browser.screen.desktop.checkingRuntime")}</p>;
+  if (!status || !overview) return <p className="screen-note">{problem ? t("computer.desktop.failed") : overviewProblem ? t("computer.desktop.failed") : t("browser.screen.desktop.checkingRuntime")}</p>;
   const setupDone = !!status.runtime && status.imageBuilt && status.state !== "not-created";
   const transient = status.progress !== null || busy;
   const running = status.state === "running";
+  const canStart = status.state === "stopped" || status.state === "needs-attention";
+  const details = [`${status.runtime?.name ?? ""} ${status.runtime?.version ?? ""}`.trim(), status.image, status.baseImage, status.container].filter(Boolean).join("\n");
+  const openFolder = () => void desktopApi.openFolder(botId).catch((error: Error) => setProblem(error.message));
+  const entries: MenuEntry[] = [
+    ...(running ? [{ id: "stop", label: t("browser.screen.desktop.stop"), disabled: transient, run: () => void act("stop") }] : []),
+    { id: "replace", label: `${t("browser.screen.desktop.replace")}...`, disabled: transient, run: () => setConfirming("replace") },
+    { id: "folder", label: t("browser.screen.desktop.openFolder"), run: openFolder },
+    { id: "details", label: t("computer.copyDetails"), run: () => void navigator.clipboard.writeText(details).then(() => toast.push(t("computer.copied")), () => {}) },
+    { kind: "separator", id: "sep" },
+    { id: "delete", label: `${t("browser.screen.desktop.delete")}...`, danger: true, disabled: transient, run: () => setConfirming("remove") },
+  ];
   return <section aria-label={t("browser.screen.desktop.label")} className="sandbox-panel">
     {(!setupDone || !status.runtime) && <SetupSteps overview={overview} building={building} status={status} botName={botName}
       onCreate={() => void act("create")} onStart={() => void act("start")} report={setProblem} />}
     {status.progress && setupDone && <Progress progress={status.progress} />}
     {setupDone && <>
       <div className="sandbox-state">
-        <span className="sandbox-dot" data-state={status.state} aria-hidden="true" />
-        <strong>{stateWord(status.state, status.inUse)}</strong>
-        {status.isolation === "shared" && <span className="text-muted">{t("browser.screen.desktop.sharedByAll")}</span>}
-        <span className="flex-1" />
-        <button type="button" className="icon-button" aria-label={t("browser.screen.desktop.openFolder")} title={t("browser.screen.desktop.openFolder")} onClick={() => void desktopApi.openFolder(botId).catch((error: Error) => setProblem(error.message))}><FolderOpen size={14} /></button>
+        <StatusDot status={running ? "on" : status.state === "needs-attention" || status.state === "not-managed" ? "error" : "off"}>
+          <span className="text-ink">{stateWord(status.state, status.inUse)}</span>
+          {status.isolation === "shared" && <span>· {t("browser.screen.desktop.sharedByAll")}</span>}
+        </StatusDot>
       </div>
       {status.note && !running && <p className="screen-note">{status.note}</p>}
       {status.problems.map((line) => <p key={line} className="screen-problem" role="alert">{line}</p>)}
       <Thumbnail botId={botId} botName={botName} live={running && status.ready} open={() => void open()} />
-      {confirming ? <div className="sandbox-confirm" role="group" aria-label={confirming === "replace" ? t("browser.screen.desktop.confirmReplace") : t("browser.screen.desktop.confirmDelete")}>
-        <span className="min-w-0 flex-1 text-xs">{confirming === "replace" ? t("browser.screen.desktop.replaceLine") : t("browser.screen.desktop.deleteLine")}</span>
-        <button type="button" className="button" onClick={() => setConfirming(null)}>{t("common.cancel")}</button>
-        <button type="button" className="button" data-danger={confirming === "remove" || undefined} onClick={() => void act(confirming)}>{confirming === "replace" ? t("browser.screen.desktop.replace") : t("browser.screen.desktop.delete")}</button>
-      </div> : <div className="screen-actions">
-        {running && <button type="button" className="button primary" disabled={transient || !status.ready} aria-label={t("browser.screen.desktop.openLive", { name: botName })} onClick={() => void open()}>{t("browser.screen.desktop.openDesktop")}</button>}
-        {running && <button type="button" className="button" disabled={transient || !status.ready} onClick={() => void open(true)}>{t("browser.screen.desktop.watch")}</button>}
-        {(status.state === "stopped" || status.state === "needs-attention") && <button type="button" className="button primary" disabled={transient} onClick={() => void act("start")}>{t("browser.screen.desktop.startPrivate")}</button>}
-        {running && <button type="button" className="button" disabled={transient} onClick={() => void act("stop")}>{t("browser.screen.desktop.stop")}</button>}
-        <button type="button" className="button" disabled={transient} aria-label={status.key === "shared" ? t("browser.screen.desktop.replaceShared") : t("browser.screen.desktop.replaceOwn", { name: botName })} onClick={() => setConfirming("replace")}>{t("browser.screen.desktop.replace")}</button>
-        <button type="button" className="button" data-danger disabled={transient} aria-label={t("browser.screen.desktop.deleteOwn")} onClick={() => setConfirming("remove")}>{t("browser.screen.desktop.delete")}</button>
-      </div>}
+      <div className="screen-toolbar">
+        {running && <Button size="sm" variant="primary" disabled={transient || !status.ready} aria-label={t("browser.screen.desktop.openLive", { name: botName })} onClick={() => void open()}>{t("browser.screen.desktop.openDesktop")}</Button>}
+        {running && <Button size="sm" disabled={transient || !status.ready} onClick={() => void open(true)}>{t("browser.screen.desktop.watch")}</Button>}
+        {canStart && <Button size="sm" variant="primary" disabled={transient} onClick={() => void act("start")}>{t("browser.screen.desktop.startPrivate")}</Button>}
+        <span className="flex-1" />
+        <IconButton label={t("computer.desktop.more", { name: botName })} icon={<MoreHorizontal size={16} />} aria-haspopup="menu" aria-expanded={menu.anchor !== null} onClick={(event) => menu.toggle(event.currentTarget)} />
+        {menu.anchor && <Menu label={t("computer.desktop.more", { name: botName })} anchor={menu.anchor} close={menu.close} align="end" entries={entries} />}
+      </div>
+      {confirming && <ConfirmDialog answer={(yes) => { const action = confirming; setConfirming(null); if (yes) void act(action); }}
+        request={{ title: confirming === "replace" ? (status.key === "shared" ? t("browser.screen.desktop.replaceShared") : t("browser.screen.desktop.replaceOwn", { name: botName })) : t("browser.screen.desktop.deleteOwn"),
+          body: confirming === "replace" ? t("browser.screen.desktop.replaceLine") : t("browser.screen.desktop.deleteLine"),
+          action: confirming === "replace" ? t("browser.screen.desktop.replace") : t("browser.screen.desktop.delete"), danger: true }} />}
       <SharedFolders status={status} botId={botId} report={setProblem} />
       <p className="sandbox-safety">{(() => {
         // The sentence around the link comes whole from the pack; the link sits where {folder} is.
         const [before, after = ""] = t("browser.screen.desktop.safety").split("{folder}");
-        return <>{before}<button type="button" className="screen-link" title={status.folder} onClick={() => void desktopApi.openFolder(botId).catch((error: Error) => setProblem(error.message))}>{t("browser.screen.desktop.itsFolder")}</button>{after}</>;
+        return <>{before}<button type="button" className="screen-link" title={status.folder} onClick={openFolder}>{t("browser.screen.desktop.itsFolder")}</button>{after}</>;
       })()}</p>
-      <dl className="sandbox-facts">
-        <div className="screen-kv"><dt>{t("browser.screen.desktop.runtime")}</dt><dd>{status.runtime?.name} {status.runtime?.version}</dd></div>
-        <div className="screen-kv"><dt>{t("browser.screen.desktop.image")}</dt><dd className="font-mono">{status.image}</dd></div>
-        <div className="screen-kv"><dt>{t("browser.screen.desktop.base")}</dt><dd className="font-mono">{status.baseImage}</dd></div>
-      </dl>
     </>}
     {problem && <p role="alert" className="screen-problem">{problem}</p>}
   </section>;
+}
+
+/** A long path with its middle left out, so both the start and the folder's own name show. */
+export function middlePath(path: string, max = 36): string {
+  if (path.length <= max) return path;
+  const keep = max - 3;
+  return `${path.slice(0, Math.ceil(keep / 2))}...${path.slice(path.length - Math.floor(keep / 2))}`;
 }
 
 /** Folders of this Mac shared into the desktop at /shared/<name>, read only unless allowed. */
@@ -189,11 +215,10 @@ function SharedFolders({ status, botId, report }: { status: DesktopStatus; botId
     </div>
     {status.folders.length === 0 ? <p className="screen-note">{t("browser.screen.folders.none")}</p> : <ul>
       {status.folders.map((folder) => <li key={folder.path} className="sandbox-folder">
-        <span className="min-w-0 flex-1 truncate font-mono text-[11px]" title={folder.path}>{folder.path}</span>
-        <select className="sandbox-select" aria-label={t("browser.screen.folders.access", { path: folder.path })} value={folder.readOnly ? "ro" : "rw"} onChange={(event) => change(desktopApi.setFolderAccess(botId, folder.path, event.target.value === "ro"))}>
-          <option value="ro">{t("browser.screen.folders.readOnly")}</option><option value="rw">{t("browser.screen.folders.readWrite")}</option>
-        </select>
-        <button type="button" className="icon-button" aria-label={t("browser.screen.folders.stop", { path: folder.path })} onClick={() => change(desktopApi.removeFolder(botId, folder.path))}><X size={14} /></button>
+        <span className="min-w-0 flex-1 truncate" title={folder.path}>{middlePath(folder.path)}</span>
+        <Select variant="chip" label={t("browser.screen.folders.access", { path: folder.path })} value={folder.readOnly ? "ro" : "rw"} onChange={(value) => change(desktopApi.setFolderAccess(botId, folder.path, value === "ro"))}
+          options={[{ value: "ro" as const, label: t("browser.screen.folders.readOnly") }, { value: "rw" as const, label: t("browser.screen.folders.readWrite") }]} />
+        <IconButton size={24} label={t("browser.screen.folders.stop", { path: folder.path })} icon={<X size={14} />} onClick={() => change(desktopApi.removeFolder(botId, folder.path))} />
       </li>)}
     </ul>}
     {!status.foldersApplied && <p className="screen-note">{t("browser.screen.folders.apply")}</p>}
