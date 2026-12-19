@@ -91,14 +91,17 @@ function OnboardingDialog({ view, suggestedName, loginSupported, done }: { view:
   const title = step === "name" ? t("onboarding.welcome") : step === "bot" ? t("onboarding.botTitle") : step === "import" ? t("onboarding.importTitle") : t("onboarding.permissionsTitle");
   const lede = step === "name" ? t("onboarding.welcomeLine") : step === "bot" ? t("onboarding.botLine") : step === "import" ? t("onboarding.importLine") : t("onboarding.permissionsLine");
   return <Dialog title={title} closeLabel={t("shellui.onboarding.skip")} onClose={() => void skip()} onSubmit={(event) => void next(event)} dirty className="crew-onboarding"
-    footer={(step !== "import" || imported) ? <>
+    footer={<>
       <span className="crew-onboarding-step">{t("onboarding.step", { step: index + 1, total: steps.length })}</span>
       <span className="flex-1" />
-      {index > 0 && !created && <Button onClick={() => setStep(steps[index - 1]!)}>{t("common.back")}</Button>}
-      <Button type="submit" variant="primary" disabled={busy || (step === "bot" && !defaultModel)}>
-        {step === "permissions" ? t("onboarding.finish") : step === "bot" ? (mode === "crew" ? t("onboarding.createCrew") : t("onboarding.createBot")) : t("common.continue")}
-      </Button>
-    </> : undefined}>
+      {/* The import step has its own Skip and "Bring them in"; Continue follows once something came in. */}
+      {(step !== "import" || imported) && <>
+        {index > 0 && !created && <Button onClick={() => setStep(steps[index - 1]!)}>{t("common.back")}</Button>}
+        <Button type="submit" variant="primary" disabled={busy || (step === "bot" && !defaultModel)}>
+          {step === "permissions" ? t("onboarding.finish") : step === "bot" ? (mode === "crew" ? t("onboarding.createCrew") : t("onboarding.createBot")) : t("common.continue")}
+        </Button>
+      </>}
+    </>}>
     <div className="crew-onboarding-body">
       {step === "name" && <BrandMark className="crew-onboarding-mark" />}
       <p className="crew-onboarding-lede">{lede}</p>

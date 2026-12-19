@@ -121,14 +121,14 @@ test("Crew setup: offers skills and MCP servers from other AI apps, shows them, 
     await expect(step).toBeVisible();
     await expect(step.getByText("3 of 4", { exact: true })).toBeVisible();
     // What would come in is listed, each one chosen by a checkbox; nothing is added yet.
-    await expect(step.getByRole("checkbox", { name: "Bring in essay" })).toBeChecked();
-    await expect(step.getByRole("checkbox", { name: "Bring in tracker" })).toBeChecked();
+    await expect(step.getByRole("switch", { name: "Bring in essay" })).toBeChecked();
+    await expect(step.getByRole("switch", { name: "Bring in tracker" })).toBeChecked();
     await shots(app, page, "setup-import");
     const appSkills = () => page.evaluate(async () => (await window.desktop.crew.invoke("plugins", "aiApps") as Array<{ skills: Array<{ name: string; state: string }> }>)
       .flatMap((group) => group.skills).filter((skill) => skill.state === "present").map((skill) => skill.name));
     expect(await appSkills()).toEqual([]);
-    await step.getByRole("checkbox", { name: "Bring in haiku" }).uncheck();
-    await step.getByRole("checkbox", { name: "Bring in tracker" }).uncheck();
+    await step.getByRole("switch", { name: "Bring in haiku" }).uncheck();
+    await step.getByRole("switch", { name: "Bring in tracker" }).uncheck();
     await step.getByRole("button", { name: "Bring them in" }).click();
     await expect(step.getByRole("status")).toContainText("Brought in 1 skill.");
     await step.getByRole("button", { name: "Continue" }).click();
@@ -155,7 +155,7 @@ test("Crew setup: Skip leaves the other AI apps' skills where they are", async (
     await bot.getByRole("textbox", { name: "Name" }).fill("Kit");
     await bot.getByRole("button", { name: "Create bot" }).click();
     const step = page.getByRole("dialog", { name: "Bring in from your AI apps" });
-    await step.getByRole("button", { name: "Skip" }).click();
+    await step.getByRole("button", { name: "Skip", exact: true }).click();
     await page.getByRole("dialog", { name: "Stay in the loop" }).getByRole("button", { name: "Start chatting" }).click();
     const states = await page.evaluate(async () => (await window.desktop.crew.invoke("plugins", "aiApps") as Array<{ skills: Array<{ state: string }> }>).flatMap((group) => group.skills).map((skill) => skill.state));
     expect(states).toEqual(["new"]);
