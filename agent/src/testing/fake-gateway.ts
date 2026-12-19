@@ -29,7 +29,7 @@ export type FakeTurn =
       /** Stream the text (and reasoning), then drop the connection before the turn ends. */
       dropAfterContent?: boolean;
     }
-  | { calls: { name: string; arguments: Record<string, unknown> }[]; reasoning?: string; reasoningField?: ReasoningField; delayMs?: number; dropAfterContent?: boolean }
+  | { calls: { name: string; arguments: Record<string, unknown> }[]; reasoning?: string; reasoningField?: ReasoningField; delayMs?: number; dropAfterContent?: boolean; cost?: number }
   | { status: number; error: string; headers?: Record<string, string> };
 
 export interface RecordedRequest {
