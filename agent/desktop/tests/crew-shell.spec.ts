@@ -23,7 +23,8 @@ async function launch(root: string, gateway: FakeGateway, options: { args?: stri
   const app = await electron.launch({ chromiumSandbox: true, args: [resolve("."), "--use-mock-keychain", ...options.args ?? []], env: environment(root, gateway, options.env) });
   await installTestEncryption(app, root, saved ?? encryptTestCredentials({ hostedKey: "xpl_crew_test_only", baseUrl: gateway.baseUrl, savedAt: new Date().toISOString(), keyName: "test" }));
   const page = await app.firstWindow();
-  if (options.connect !== false) await page.getByRole("button", { name: "Refresh connection", exact: true }).click();
+  // The footer's refresh button, in whatever language the window opened in (a saved language survives a restart).
+  if (options.connect !== false) await page.locator(".account-signed-out > .icon-button").first().click();
   return { app, page };
 }
 const banners = (app: ElectronApplication) => app.evaluate(() => ((globalThis as Record<string, unknown>).__crewBanners as Banner[] | undefined ?? []).map(({ title, body, closed }) => ({ title, body, closed })));
