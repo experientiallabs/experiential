@@ -1,5 +1,5 @@
 import { useState, type ReactNode } from "react";
-import { Check, Copy, Ellipsis, Eye, Heart, Laugh, PartyPopper, Reply, SmilePlus, ThumbsDown, ThumbsUp } from "lucide-react";
+import { Check, Copy, Ellipsis, Eye, Heart, Laugh, PartyPopper, Reply, SmilePlus, SquarePen, ThumbsDown, ThumbsUp } from "lucide-react";
 import { Menu, useMenu, type MenuEntry } from "../../ui/index.js";
 import { useT } from "../locales/use-locale.js";
 
@@ -18,14 +18,16 @@ function IconButton({ label, onClick, children, expanded, done }: { label: strin
 }
 
 /**
- * The bar that appears beside a message on hover or focus: reply, copy, react and "more". The same
- * "more" menu opens on right click (the caller passes `menu` there too).
+ * The bar that appears beside a message on hover or focus: on a bot's reply, reply, copy, react and
+ * "more" (the same menu opens on right click); on the person's own message, copy and edit only.
  */
-export function MessageActions({ copy, reply, react, menu, hidden }: {
+export function MessageActions({ copy, reply, react, menu, edit, hidden }: {
   copy(): Promise<void>;
   reply?: () => void;
   react?: (reaction: string) => void;
-  menu: MenuEntry[];
+  /** The "more" menu; leave it out for a bar without one (it still opens on right click). */
+  menu?: MenuEntry[];
+  edit?: () => void;
   hidden?: boolean;
 }) {
   const t = useT();
@@ -38,9 +40,10 @@ export function MessageActions({ copy, reply, react, menu, hidden }: {
     <IconButton label={copied === "done" ? t("chatui.actions.copied") : copied === "failed" ? t("chatui.actions.copyFailed") : t("chatui.actions.copy")} done={copied === "done"} onClick={() => {
       void copy().then(() => setCopied("done"), () => setCopied("failed")).finally(() => setTimeout(() => setCopied(null), 1600));
     }}>{copied === "done" ? <Check size={15} /> : <Copy size={15} />}</IconButton>
+    {edit && <IconButton label={t("chatui.message.edit")} onClick={edit}><SquarePen size={15} /></IconButton>}
     {react && <IconButton label={t("chatui.actions.react")} expanded={!!reactions.anchor} onClick={(event) => reactions.toggle(event.currentTarget)}><SmilePlus size={15} /></IconButton>}
-    <IconButton label={t("chatui.actions.more")} expanded={!!more.anchor} onClick={(event) => more.toggle(event.currentTarget)}><Ellipsis size={15} /></IconButton>
-    {more.anchor && <Menu label={t("chatui.actions.label")} anchor={more.anchor} close={more.close} entries={menu} />}
+    {menu && <IconButton label={t("chatui.actions.more")} expanded={!!more.anchor} onClick={(event) => more.toggle(event.currentTarget)}><Ellipsis size={15} /></IconButton>}
+    {more.anchor && menu && <Menu label={t("chatui.actions.label")} anchor={more.anchor} close={more.close} entries={menu} />}
     {reactions.anchor && react && <Menu label={t("chatui.actions.react")} anchor={reactions.anchor} close={reactions.close}
       entries={Object.entries(REACTION_ICONS).map(([id, { icon: Icon, label }]) => ({ id, label: t(label), icon: <Icon size={15} />, run: () => react(id) }))} />}
   </div>;

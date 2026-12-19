@@ -49,8 +49,8 @@ test("Crew chat: edit makes a second version with 1/2 arrows, and Regenerate mak
     gateway.script([{ text: "Rome is the capital." }]);
     const mine = page.getByLabel("Your message").first();
     await mine.hover();
-    await mine.getByRole("button", { name: "More actions" }).click();
-    await page.getByRole("menuitem", { name: /Edit message/ }).click();
+    // Your own message's bar is Copy and Edit; the full menu is on right click.
+    await mine.getByRole("button", { name: "Edit message" }).click();
     const editor = page.getByRole("textbox", { name: "Edit message" });
     await editor.fill("What is the capital of Italy?");
     await editor.press("Enter");

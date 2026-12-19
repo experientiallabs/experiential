@@ -1,12 +1,13 @@
 /* Computer use across the app: chat starters, the header's screen button, page picks, hand-offs, map screens. */
 .chat-starters { margin: 24px auto 0; max-width: 560px; }
-.chat-starters h2 { margin: 0 0 8px; font-size: var(--text-meta); font-weight: 600; color: var(--color-muted); text-align: start; }
-.chat-starters-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
-.chat-starter { display: flex; flex-direction: column; gap: 2px; border: 1px solid var(--color-line); border-radius: 10px; background: var(--color-surface); padding: 10px 12px; text-align: start; color: var(--color-ink); cursor: pointer; }
+.chat-starters h2 { margin: 0 0 4px; padding-inline: 12px; font-size: var(--text-meta); font-weight: 600; color: var(--color-muted); text-align: start; }
+/* One column of suggestion rows (never a grid with an orphan card): the title, then its muted line. */
+.chat-starters-grid { display: flex; flex-direction: column; gap: 2px; }
+.chat-starter { display: flex; align-items: baseline; gap: 8px; min-width: 0; border-radius: 6px; padding: 8px 12px; text-align: start; color: var(--color-ink); cursor: pointer; }
 .chat-starter:hover { background: var(--color-hover); }
 .chat-starter:focus-visible { outline: 2px solid var(--color-accent); outline-offset: 1px; }
-.chat-starter strong { display: block; font-size: 13px; font-weight: 600; }
-.chat-starter span { font-size: 12px; line-height: 1.4; color: var(--color-muted); }
+.chat-starter strong { flex: none; font-size: 13px; font-weight: 500; }
+.chat-starter span { min-width: 0; overflow: hidden; font-size: 12px; line-height: 1.4; color: var(--color-muted); text-overflow: ellipsis; white-space: nowrap; }
 .screen-routine-open { min-width: 0; flex: 1; border: 0; border-radius: 6px; background: transparent; padding: 2px 4px; margin-inline-start: -4px; text-align: start; font: inherit; color: var(--color-ink); cursor: pointer; }
 .screen-routine-open:hover { background: var(--color-hover); }
 .screen-routine-open:focus-visible { outline: 2px solid var(--color-accent); outline-offset: 1px; }

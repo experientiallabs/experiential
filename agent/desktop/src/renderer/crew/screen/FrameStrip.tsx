@@ -14,7 +14,8 @@ function SaveSteps({ botId, tools, request }: { botId: string; tools: ToolView[]
   const [name, setName] = useState("");
   const [state, setState] = useState<{ saved?: string; problem?: string }>({});
   if (state.saved) return <SavedChip id={state.saved} kind="saved" />;
-  if (!naming) return <div className="screen-steps-foot"><button type="button" className="screen-link" onClick={() => setNaming(true)}>{t("browser.screen.frames.save")}</button></div>;
+  // A quiet action that shows on hover or focus of the card, not a green link under every run.
+  if (!naming) return <div className="screen-steps-foot screen-steps-save"><button type="button" className="button ghost sm" onClick={() => setNaming(true)}>{t("browser.screen.frames.save")}</button></div>;
   async function save() {
     try {
       const entry = await computerApi.saveSteps(botId, name, tools.map((tool) => ({ tool: tool.name, args: tool.args, failed: tool.error || !tool.done })), request);
@@ -88,8 +89,9 @@ function Step({ conversationId, tool, running, ids }: { conversationId: string; 
   const frameId = frameIdsIn(tool.output).at(-1) ?? null;
   const url = useFrameUrl(conversationId, frameId);
   const label = stepLabel(tool);
-  return <li className="screen-step" data-error={tool.error || undefined}>
-    <StepStatus tool={tool} running={running} />
+  return <li className="screen-step" data-error={(tool.error && tool.name !== "request_hand_off") || undefined}>
+    {/* Asking you to take over is a wait, never a failure: an unanswered or skipped hand-off shows no red mark. */}
+    <StepStatus tool={tool.name === "request_hand_off" && tool.error ? { done: false, error: false } : tool} running={running && !tool.done} />
     <span className="min-w-0 flex-1 truncate" title={label}>{label}</span>
     {frameId && url && <button type="button" className="screen-step-thumb" aria-label={t("browser.step.openPicture", { label })} onClick={() => screenOverlay.open({ kind: "frames", conversationId, frameId, ids })}>
       <img src={url} alt="" />

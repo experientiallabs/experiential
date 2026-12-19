@@ -18,13 +18,13 @@
 .crew-card-question p:not(.crew-card-meta) { font-size: 15px; color: var(--color-ink); white-space: pre-wrap; overflow-wrap: anywhere; }
 .crew-card-fold { display: -webkit-box; -webkit-line-clamp: 4; -webkit-box-orient: vertical; overflow: hidden; }
 .crew-card-options { display: flex; flex-direction: column; gap: 4px; }
-.crew-card-option { display: flex; align-items: center; gap: 8px; width: 100%; padding: 8px; border-radius: 6px; text-align: start; font-size: 14px; color: var(--color-ink); }
+.crew-card-option { display: flex; align-items: center; gap: 8px; width: 100%; min-height: 32px; padding: 4px 8px; border-radius: 6px; text-align: start; font-size: 14px; color: var(--color-ink); }
 .crew-card-option:hover:not(:disabled), .crew-card-option:focus-visible { background: var(--color-hover); }
 .crew-card-option:disabled { opacity: .5; }
-.crew-card-key-gap { display: block; width: 20px; height: 20px; }
+/* A choice's number: muted text in one fixed column, so every row (and "Something else") lines up. */
+.crew-card-key { flex: none; width: 16px; font-size: 12px; color: var(--color-muted); font-variant-numeric: tabular-nums; text-align: center; }
 .crew-card-check { display: grid; place-items: center; flex: none; width: 16px; height: 16px; margin: 2px; border: 1px solid var(--color-line-strong); border-radius: var(--radius-control); background: var(--color-surface); color: var(--color-on-accent); }
 .crew-card-option[aria-checked="true"] .crew-card-check { border-color: var(--color-accent); background: var(--color-accent); }
-.crew-card-option .ui-kbd { display: grid; }
 .crew-card-other { display: flex; gap: 8px; }
 .crew-card-other input, .crew-card-note { flex: 1; min-width: 0; padding: 8px 12px; border: 1px solid var(--color-line-strong); border-radius: 6px; background: var(--color-surface); font-size: 13px; color: var(--color-ink); }
 .crew-card-other input:focus, .crew-card-note:focus { outline: none; border-color: var(--color-line-focus); }
@@ -35,11 +35,13 @@
 .crew-card-pinned .crew-card { margin: 0; }
 
 .crew-turn-files ul { display: flex; flex-direction: column; }
-.crew-turn-file { display: flex; align-items: center; gap: 8px; min-height: 32px; border-bottom: 1px solid var(--color-line); }
+.crew-turn-file { position: relative; display: flex; align-items: center; gap: 8px; min-height: 32px; border-bottom: 1px solid var(--color-line); }
 .crew-turn-file:last-child { border-bottom: 0; }
 .crew-turn-file-name { min-width: 0; flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; text-align: start; font-size: 13px; color: var(--color-ink); border-radius: 6px; }
 .crew-turn-file-name:hover { text-decoration: underline; }
-.crew-turn-file-actions { display: flex; gap: 4px; opacity: 0; transition: opacity 160ms cubic-bezier(.22,1,.36,1); }
+/* "New · 47 B" sits at the row's end; Open and Show cover it on hover instead of holding empty space beside it. */
+.crew-turn-file-actions { position: absolute; inset-inline-end: 0; inset-block: 0; display: flex; align-items: center; gap: 4px; padding-inline-start: 8px; background: var(--color-surface); opacity: 0; pointer-events: none; transition: opacity 160ms cubic-bezier(.22,1,.36,1); }
+.crew-turn-file:hover .crew-turn-file-actions, .crew-turn-file:focus-within .crew-turn-file-actions { pointer-events: auto; }
 .crew-turn-file:hover .crew-turn-file-actions, .crew-turn-file:focus-within .crew-turn-file-actions { opacity: 1; }
 
 .crew-file-pane { position: relative; display: flex; flex: none; flex-direction: column; min-width: 280px; max-width: 70%; height: 100%; border-inline-start: 1px solid var(--color-line); background: var(--color-surface); }

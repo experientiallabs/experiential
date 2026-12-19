@@ -1,7 +1,7 @@
 import { Check, Copy, Download, PenLine, WrapText } from "lucide-react";
 import { memo, useState } from "react";
 import { copyText, flashedDone, saveText, useFlash } from "./api.js";
-import { t, useT } from "../../locales/use-locale.js";
+import { useT } from "../../locales/use-locale.js";
 import { highlightCode, HIGHLIGHT_LIMIT } from "./highlight.js";
 
 const EXTENSIONS: Record<string, string> = {
@@ -15,12 +15,6 @@ export function codeFileName(language: string): string {
   return `snippet.${EXTENSIONS[language.toLowerCase()] ?? "txt"}`;
 }
 
-/** The caption under a code block: "{lines} lines" (the language is in the card head already). */
-export function codeCaption(code: string): string {
-  const lines = code.replace(/\n$/, "").split("\n").length;
-  return t("chatui.code.caption", { count: lines });
-}
-
 function ActionButton({ label, flash, icon, onClick, pressed }: { label: string; flash?: string | null; icon: React.ReactNode; onClick(): void; pressed?: boolean }) {
   return <button type="button" className="md-action" aria-label={label} aria-pressed={pressed} title={label} onClick={onClick}>
     {flashedDone(flash ?? null) ? <Check size={13} aria-hidden /> : icon}
@@ -28,7 +22,7 @@ function ActionButton({ label, flash, icon, onClick, pressed }: { label: string;
   </button>;
 }
 
-/** A fenced code block: language, highlighting, Copy, Wrap / Unwrap, Save as file and a line caption. */
+/** A fenced code block: language, highlighting, Copy, Wrap / Unwrap and Save as file. */
 export const CodeCard = memo(function CodeCard({ code, language, title }: { code: string; language: string; title?: string }) {
   const t = useT();
   const [wrap, setWrap] = useState(false);
@@ -49,9 +43,8 @@ export const CodeCard = memo(function CodeCard({ code, language, title }: { code
         ? <code className="hljs" dangerouslySetInnerHTML={{ __html: html }} />
         : <code>{code}</code>}
     </pre>
-    <figcaption className="md-caption">
-      {codeCaption(code)}{code.length > HIGHLIGHT_LIMIT ? t("chatui.code.plain") : ""}
-    </figcaption>
+    {/* The head names the language and holds Copy; a caption shows only when a long block is not colored. */}
+    {code.length > HIGHLIGHT_LIMIT && <figcaption className="md-caption">{t("chatui.code.plain")}</figcaption>}
   </figure>;
 });
 

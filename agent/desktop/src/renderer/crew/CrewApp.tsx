@@ -14,6 +14,7 @@ import { BotEditor, ChannelEditor } from "./Editors.js";
 import { CrewSidebar, chatConversation } from "./CrewSidebar.js";
 import { CrewChat as ChatView } from "./chat/CrewChat.js";
 import { ChatHeading } from "./chat/ChatHeading.js";
+import { FIND_SLOT_ID } from "./chat/FindBar.js";
 import { useChatRequests } from "./chat/commands-bus.js";
 import type { ComposerHandle } from "./composer/CrewComposer.js";
 import { ChannelProfile } from "./CrewProfile.js";
@@ -327,7 +328,7 @@ function CrewWindow() {
         {bot && selected?.thread && selected.thread !== bot.conversationId && <><span aria-hidden="true" className="text-line-strong">/</span>
           <span className="truncate text-[13px]">{state.conversations.find((entry) => entry.id === selected.thread)?.title ?? t("shellui.app.thread")}</span></>}
         {bot && bot.id === chiefId && <ChiefLabel />}
-        <span className="order-last flex shrink-0 items-center gap-1">{headerActions.entries().map((action) => <Fragment key={action.id}>{action.render(view)}</Fragment>)}</span>
+        <span className="order-last flex shrink-0 items-center gap-1"><span id={FIND_SLOT_ID} className="contents" />{headerActions.entries().map((action) => <Fragment key={action.id}>{action.render(view)}</Fragment>)}</span>
       </span>
     </>}
   </>;

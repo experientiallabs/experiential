@@ -16,7 +16,9 @@ const reply = (page: Page) => page.locator("[data-message$=':bot']").last();
 async function messageMenu(page: Page, side: "bot" | "user") {
   const message = side === "bot" ? reply(page) : page.getByLabel("Your message").last();
   await message.hover();
-  await message.getByRole("button", { name: "More actions" }).click();
+  // A bot reply's bar has "More actions"; your own message's full menu opens on right click.
+  if (side === "bot") await message.getByRole("button", { name: "More actions" }).click();
+  else await message.locator(".crew-bubble").click({ button: "right" });
   return page.getByRole("menu", { name: "Message actions" });
 }
 

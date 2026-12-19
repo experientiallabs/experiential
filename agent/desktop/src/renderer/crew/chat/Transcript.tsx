@@ -292,6 +292,7 @@ export function Transcript(props: TranscriptProps) {
       {props.after}
     </div>
     </div>
-    {!atEnd && onScreen.length > 0 && <button type="button" className="crew-jump" onClick={scrollToEnd}><ArrowDown size={14} aria-hidden="true" />{t("chatui.transcript.jump")}</button>}
+    {/* Its own row under the conversation, just above the message box: it never covers a line of text. */}
+    {!atEnd && onScreen.length > 0 && <div className="crew-jump-row"><button type="button" className="crew-jump" onClick={scrollToEnd}><ArrowDown size={14} aria-hidden="true" />{t("chatui.transcript.jump")}</button></div>}
   </div>;
 }
