@@ -2,6 +2,7 @@ import { clsx } from "clsx";
 import { ArrowUp, Square } from "lucide-react";
 import type { ClipboardEvent, ReactNode, Ref } from "react";
 import { IconButton } from "../ui/index.js";
+import { queuesFollowUp } from "../steering.js";
 
 /** A message field with send, stop, and host-supplied tools and status. */
 export function ChatComposer({
@@ -10,6 +11,7 @@ export function ChatComposer({
   onSubmit,
   running,
   onStop,
+  onQueue,
   stopDisabled = false,
   sendDisabled = false,
   placeholder,
@@ -35,6 +37,12 @@ export function ChatComposer({
   onSubmit: () => void;
   running: boolean;
   onStop?: () => void;
+  /**
+   * Queues the text as a follow-up for after the running turn (Tab, Alt+Enter or Cmd/Ctrl+Enter, the
+   * shared steering keys). Without it those keys keep their usual meaning. Enter still calls `onSubmit`,
+   * which steers the running turn.
+   */
+  onQueue?: () => void;
   stopDisabled?: boolean;
   sendDisabled?: boolean;
   placeholder: string;
@@ -77,7 +85,19 @@ export function ChatComposer({
           onChange={(event) => onChange(event.target.value)}
           onFocus={onFocus}
           onKeyDown={(event) => {
-            if (event.key === "Enter" && !event.shiftKey && !event.nativeEvent.isComposing) {
+            if (event.nativeEvent.isComposing) return;
+            if (onQueue && value.trim() && queuesFollowUp(event, running)) {
+              event.preventDefault();
+              onQueue();
+              return;
+            }
+            // Esc with an empty box stops the running turn; with text it leaves the box.
+            if (event.key === "Escape" && running && onStop && !stopDisabled) {
+              event.preventDefault();
+              if (value) event.currentTarget.blur(); else onStop();
+              return;
+            }
+            if (event.key === "Enter" && !event.shiftKey) {
               event.preventDefault();
               onSubmit();
             }

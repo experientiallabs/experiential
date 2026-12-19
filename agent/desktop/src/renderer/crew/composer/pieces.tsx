@@ -1,6 +1,6 @@
 import { useEffect, useRef, type ReactNode } from "react";
 import { ArrowUpRight, ClipboardList, File, FileText, Image, Pencil, Trash2, X } from "lucide-react";
-import type { AttachmentRef, ConversationQueue, QueuedMessage } from "../../../crew-chat-types.js";
+import type { AttachmentRef, QueuedMessage } from "../../../crew-chat-types.js";
 import { useT } from "../locales/use-locale.js";
 import { sizeLabel } from "./keys.js";
 import { Button, type Rect } from "../../ui/index.js";
@@ -23,15 +23,18 @@ export function AttachmentTray({ attachments, remove, unpaste }: { attachments: 
   </div>;
 }
 
+/** What the queue list needs of a waiting message: Crew's queued messages and the classic app's follow-ups both fit. */
+export type QueueRow = Pick<QueuedMessage, "id" | "text" | "attachments" | "reason" | "problem">;
+
 /**
- * The conversation's waiting messages (the run scheduler's queue), each one editable, removable or sent
- * into the turn now, with why it waits when the heading does not say it (a paused or capped bot, a full
- * thread limit, a failed start with Retry).
+ * The conversation's waiting messages (the run scheduler's queue, or the classic app's follow-ups),
+ * each one editable, removable or sent into the turn now, with why it waits when the heading does not
+ * say it (a paused or capped bot, a full thread limit, a failed start with Retry).
  */
-export function QueueList({ queue, running, edit, remove, steer, resume, reason, retry }: {
-  queue: ConversationQueue; running: boolean;
+export function QueueList<Row extends QueueRow>({ queue, running, edit, remove, steer, resume, reason, retry }: {
+  queue: { items: Row[]; paused: boolean }; running: boolean;
   edit(id: string): void; remove(id: string): void; steer(id: string): void; resume(): void;
-  reason(item: QueuedMessage): string | null; retry(id: string): void;
+  reason(item: NoInfer<Row>): string | null; retry(id: string): void;
 }) {
   const t = useT();
   if (!queue.items.length) return null;
