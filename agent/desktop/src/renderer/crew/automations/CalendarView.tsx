@@ -92,10 +92,10 @@ export function CalendarView({ view, snapshot, entries, filter }: { view: CrewVi
   const { items, bands } = useMemo(() => project(snapshot, entries, days, now, (chat) => !filter || sameChat(chat, filter) || chats.has(chatKey(chat))), [snapshot, entries, days, now, filter, chats]);
   const byId = new Map(entries.map((entry) => [entry.id, entry]));
   const today = startOfDay(now, timeZone);
-  // Open at the first thing on the grid this week, or two hours before now.
+  // Open at the first thing on the grid this week, or 8 AM when it starts later, with that hour's label in full view.
   useEffect(() => {
     const hours = items.filter((item) => item.kind !== "run").map((item) => wallClock(item.at, timeZone).hour);
-    scroller.current?.scrollTo({ top: Math.max(0, (Math.min(wallClock(now, timeZone).hour, ...hours) - 1) * HOUR_PX) });
+    scroller.current?.scrollTo({ top: Math.max(0, Math.min(8, ...hours) * HOUR_PX - 16) });
   }, [mode, days[0]]);
   const defaultChat = filter ?? view.selected ?? chatChoices(view.roster)[0]?.chat;
 
@@ -158,7 +158,7 @@ export function CalendarView({ view, snapshot, entries, filter }: { view: CrewVi
           {days.map((day) => {
             const isToday = day === today;
             return <div key={day} className="flex min-w-0 flex-1 flex-col items-center border-s border-line py-1.5">
-              <span className={`text-meta font-medium uppercase tracking-wide ${isToday ? "text-accent" : "text-muted"}`}>{new Intl.DateTimeFormat(currentLocale(), { timeZone, weekday: "short" }).format(day)}</span>
+              <span className={`text-meta font-medium ${isToday ? "text-accent" : "text-muted"}`}>{new Intl.DateTimeFormat(currentLocale(), { timeZone, weekday: "short" }).format(day)}</span>
               <span className={`grid size-6 place-items-center rounded-[6px] text-[13px] tabular-nums ${isToday ? "bg-accent-soft font-semibold text-accent" : ""}`}>{wallClock(day, timeZone).day}</span>
             </div>;
           })}

@@ -3,10 +3,11 @@
  * Copy command, Delete), the "run with inputs" form, the sidebar row, the bot's profile tab and
  * the setting.
  */
-import { useEffect, useRef, useState, type FormEvent, type KeyboardEvent } from "react";
+import { useEffect, useState, type FormEvent, type KeyboardEvent } from "react";
 import { Button, EmptyState, IconButton, Select, type MenuEntry } from "../../ui/index.js";
 import { fieldClass, MoreMenu, Switch, ToolRow } from "../automations/ui.js";
-import { ArrowLeft, ChevronRight, Play, Workflow as WorkflowIcon } from "lucide-react";
+import { ChevronRight, Play, Workflow as WorkflowIcon } from "lucide-react";
+import { PageShell } from "../workspace/PageShell.js";
 import type { CrewBot } from "../../../shared.js";
 import { LIMITS, type WorkflowSummary } from "../../../main/crew/workflows/types.js";
 import { WORKFLOW_NAME } from "../../../main/crew/workflows/format.js";
@@ -112,27 +113,13 @@ export function SavedPage({ view }: { view: CrewView }) {
   const t = useT();
   const { list, error, reload } = useWorkflows();
   const state = usePage();
-  const back = useRef<HTMLButtonElement>(null);
-  useEffect(() => { back.current?.focus(); void reload(); }, [reload]);
-  useEffect(() => {
-    const key = (event: globalThis.KeyboardEvent) => { if (event.key === "Escape" && !event.defaultPrevented && !document.querySelector("dialog[open]")) closePage(); };
-    window.addEventListener("keydown", key);
-    return () => window.removeEventListener("keydown", key);
-  }, []);
-  return <div role="region" aria-label={t("automations.workflows.savedWorkflows")} className="fixed inset-0 z-40 flex flex-col bg-surface text-ink">
-    <header className="flex shrink-0 items-center gap-2 border-b border-line px-5 py-3">
-      <IconButton ref={back} className="-ms-1.5" label={t("common.back")} title={t("automations.page.backEsc")} icon={<ArrowLeft size={18}  />} onClick={closePage} />
-      <h1 className="min-w-0 truncate text-heading font-semibold tracking-[-0.02em]">{t("automations.workflows.savedWorkflows")}</h1>
-    </header>
-    <div className="min-h-0 flex-1 overflow-auto px-5 py-4">
-      <div className="mx-auto max-w-[45rem]">
-      {error && !list ? <div className="pt-[14vh]"><EmptyState layout="page" action={<Button size="sm" onClick={() => void reload()}>{t("automations.workflows.tryAgain")}</Button>}>{t("automations.workflows.loadFailed")}</EmptyState></div>
-        : !list ? <EmptyState layout="page">{t("autoChat.loading")}</EmptyState>
-        : !list.length ? <div className="pt-[14vh]"><EmptyState layout="page" icon={<WorkflowIcon size={20} />}>{t("automations.workflows.emptyTitle")}</EmptyState></div>
-        : <ul className="flex flex-col">{list.map((item) => <Row key={`${item.name}:${item.sha}`} item={item} view={view} runOpen={state.run === item.name} />)}</ul>}
-      </div>
-    </div>
-  </div>;
+  useEffect(() => { void reload(); }, [reload]);
+  return <PageShell title={t("automations.workflows.savedWorkflows")} close={closePage} chat={view.selected}>
+    {error && !list ? <EmptyState layout="page" action={<Button size="sm" onClick={() => void reload()}>{t("automations.workflows.tryAgain")}</Button>}>{t("automations.workflows.loadFailed")}</EmptyState>
+      : !list ? <EmptyState layout="page">{t("autoChat.loading")}</EmptyState>
+      : !list.length ? <EmptyState layout="page" icon={<WorkflowIcon size={20} />}>{t("automations.workflows.emptyTitle")}</EmptyState>
+      : <ul className="flex flex-col">{list.map((item) => <Row key={`${item.name}:${item.sha}`} item={item} view={view} runOpen={state.run === item.name} />)}</ul>}
+  </PageShell>;
 }
 
 export function Overlay({ view }: { view: CrewView }) {
