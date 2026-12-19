@@ -4,7 +4,8 @@ import type { CrewBot } from "../../../shared.js";
 import type { CrewView } from "../slots/types.js";
 import { BrowserGate, LiveView } from "./LiveView.js";
 import { useT } from "../locales/use-locale.js";
-import { ManageProfiles, ProfileChooser, SignedInSitesList } from "./Profiles.js";
+import { ProfileChooser, SignedInSitesList } from "./Profiles.js";
+import { EmptyState, Switch } from "../../ui/index.js";
 import { browserApi, useBrowserOverlay, useBrowserOverview, usePanelTarget } from "./state.js";
 
 /**
@@ -27,9 +28,9 @@ function YourChrome({ bot, view }: { bot: CrewBot; view: CrewView }) {
   return <section aria-label={t("browser.chrome.label")} className="bb-section">
     <div className="screen-kv"><span>{t("browser.chrome.extension")}</span><strong>{!enabled ? t("browser.chrome.off") : connected ? t("browser.chrome.working", { name: bot.name }) : t("browser.chrome.notConnected")}</strong></div>
     <div className="screen-actions">
-      {!enabled && <button type="button" className="button" onClick={() => void turn(true)}>{t("browser.chrome.turnOn")}</button>}
-      {enabled && connected && <button type="button" className="button" onClick={() => void window.desktop.takeBrowserControl(bot.conversationId).then(() => setChats((list) => list.filter((id) => id !== bot.conversationId)), (error: Error) => setProblem(error.message))}><Hand size={13} aria-hidden />{t("browser.takeControl")}</button>}
-      {enabled && <button type="button" className="button" onClick={() => void window.desktop.openBrowserExtension().catch(() => setProblem(t("browser.chrome.storeFailed")))}>{t("browser.chrome.getExtension")}<ArrowUpRight size={13} aria-hidden /></button>}
+      {!enabled && <button type="button" className="button sm" onClick={() => void turn(true)}>{t("browser.chrome.turnOn")}</button>}
+      {enabled && connected && <button type="button" className="button sm" onClick={() => void window.desktop.takeBrowserControl(bot.conversationId).then(() => setChats((list) => list.filter((id) => id !== bot.conversationId)), (error: Error) => setProblem(error.message))}><Hand size={13} aria-hidden />{t("browser.takeControl")}</button>}
+      {enabled && <button type="button" className="button sm" onClick={() => void window.desktop.openBrowserExtension().catch(() => setProblem(t("browser.chrome.storeFailed")))}>{t("browser.chrome.getExtension")}<ArrowUpRight size={13} aria-hidden /></button>}
     </div>
     <p className="screen-note">{connected ? t("browser.chrome.connectedNote") : t("browser.chrome.note", { name: bot.name })}</p>
     {problem && <p role="alert" className="bb-problem">{problem}</p>}
@@ -53,7 +54,7 @@ export function BrowserTab({ bot, view }: { bot: CrewBot; view: CrewView }) {
   return <>
     <section aria-label={t("browser.tab.setup")} className="bb-head">
       <ProfileChooser bot={bot} target={target} overview={overview} locked={working ? t("browser.tab.locked") : null} report={view.report} changed={() => void reload()} />
-      {builtIn && <input type="checkbox" role="switch" className="browser-access-switch" aria-label={t("browser.tab.give", { name: bot.name })} title={target.enabled ? t("browser.tab.can", { name: bot.name }) : t("browser.tab.give", { name: bot.name })}
+      {builtIn && <Switch label={t("browser.tab.give", { name: bot.name })} title={target.enabled ? t("browser.tab.can", { name: bot.name }) : t("browser.tab.give", { name: bot.name })}
         checked={chosen ?? target.enabled} disabled={!overview.settings.enabled} onChange={(event) => {
           const on = event.target.checked;
           setChosen(on);
@@ -61,22 +62,18 @@ export function BrowserTab({ bot, view }: { bot: CrewBot; view: CrewView }) {
         }} />}
     </section>
     {target.sharedWith.length > 0 && builtIn && <p className="bb-note">{t("browser.tab.sharedWith", { names: target.sharedWith.join(", ") })}</p>}
-    {builtIn && target.enabled && <label className="bb-note flex items-center justify-between gap-3">
-      <span>{target.sharedWith.length > 0 ? t("browser.tab.extensionsShared") : t("browser.tab.extensions")}</span>
-      <input type="checkbox" role="switch" className="browser-access-switch" checked={target.extensions}
+    {builtIn && target.enabled && <label className="bb-switch-row">
+      <span className="min-w-0 flex-1 truncate" title={target.sharedWith.length > 0 ? t("browser.tab.extensionsShared") : undefined}>{t("browser.tab.extensions")}</span>
+      <Switch checked={target.extensions}
         onChange={(event) => void browserApi.setBot(bot.id, { extensions: event.target.checked }).then(reload, (error: Error) => view.report(error.message))} />
     </label>}
     {!builtIn ? <YourChrome bot={bot} view={view} /> : <BrowserGate bot={bot} target={target} overview={overview} report={view.report}>
-      {elsewhere ? <div className="bb-empty"><strong>{t("browser.tab.elsewhere")}</strong></div>
+      {elsewhere ? <EmptyState>{t("browser.tab.elsewhere")}</EmptyState>
         : <LiveView bot={bot} target={target} state={state} mode="panel" native={overview.settings.nativePages} report={view.report} />}
     </BrowserGate>}
     {ready && <section aria-label={t("browser.tab.signedIn")} className="bb-section">
       <h3>{t("browser.tab.signedIn")}</h3>
       <SignedInSitesList key={target.key} botId={bot.id} refresh={state?.tabs.map((tab) => tab.url).join(" ")} />
     </section>}
-    {builtIn && <details className="bb-details bb-section">
-      <summary>{t("browser.tab.manageProfiles")}</summary>
-      <ManageProfiles overview={overview} report={view.report} />
-    </details>}
   </>;
 }

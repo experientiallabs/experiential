@@ -75,17 +75,17 @@ const PAGE = `<!doctype html><meta charset="utf-8"><meta http-equiv="Content-Sec
 <title>Browser</title>
 <style>
 :root{color-scheme:light dark;--ink:light-dark(#0a0a0a,#f2f2f2);--muted:light-dark(#6b6e6b,#b3b3b3);--surface:light-dark(#fff,#1a1a1a);--sunken:light-dark(#f4f4f4,#111);--line:light-dark(#e0e0e0,rgb(255 255 255/.16));--accent:light-dark(#168a49,#b6f7c8);--on-accent:light-dark(#fff,#0a0a0a)}
-*{box-sizing:border-box}html,body{margin:0;height:100%;overflow:hidden;background:var(--surface);color:var(--ink);font:12px -apple-system,system-ui,sans-serif}
+*{box-sizing:border-box}html,body{margin:0;height:100%;overflow:hidden;background:var(--surface);color:var(--ink);font:13px -apple-system,system-ui,sans-serif}
 body{display:flex;flex-direction:column}
-header{display:flex;align-items:center;gap:8px;height:32px;padding:0 4px 0 12px;border-bottom:1px solid var(--line);-webkit-app-region:drag;user-select:none}
-header strong{font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0}
-header span{color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;flex:1;min-width:0}
-button{-webkit-app-region:no-drag;font:inherit;color:inherit;background:transparent;border:1px solid var(--line);border-radius:6px;height:24px;padding:0 8px;cursor:default}
+header{display:flex;align-items:center;gap:8px;height:40px;padding:0 6px 0 12px;border-bottom:1px solid var(--line);-webkit-app-region:drag;user-select:none}
+header strong{font-weight:500;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0}
+header span{color:var(--muted);font-size:12px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;flex:1;min-width:0}
+button{-webkit-app-region:no-drag;font:inherit;color:inherit;background:transparent;border:1px solid var(--line);border-radius:6px;height:28px;padding:0 10px;font-weight:500;cursor:default}
 button:hover{background:var(--sunken)}button:focus-visible{outline:2px solid var(--accent);outline-offset:1px}
 button.primary{background:var(--accent);border-color:var(--accent);color:var(--on-accent)}
-button.close{border:0;width:24px;padding:0;font-size:16px;line-height:1}
+button.close{border:0;width:28px;padding:0;font-size:16px;font-weight:400;line-height:1}
 main{flex:1;min-height:0;display:flex;align-items:center;justify-content:center;background:var(--sunken);outline:none}
-main[data-holds]{box-shadow:inset 0 0 0 2px var(--accent)}
+main[data-holds]{box-shadow:inset 0 0 0 1px var(--accent)}
 img{max-width:100%;max-height:100%;object-fit:contain;display:block;user-select:none;-webkit-user-drag:none}
 p{color:var(--muted);margin:0}
 </style>

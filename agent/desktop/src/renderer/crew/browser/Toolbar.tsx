@@ -1,32 +1,20 @@
-import { useEffect, useRef, useState, type KeyboardEvent, type ReactNode, type RefObject } from "react";
+import { useEffect, useState, type ReactNode, type RefObject } from "react";
+import { IconButton, Select } from "../../ui/index.js";
 import { ArrowLeft, ArrowRight, Plus, RotateCw, X } from "lucide-react";
 import type { PanelState, TabView } from "../../../main/crew/browser/api.js";
 import { useT } from "../locales/use-locale.js";
 
-/** The browser's tabs: arrow keys move between them, Delete closes one, the last tab cannot close. */
+/** The browser's tabs as one dropdown, with New tab and Close tab beside it; the last tab cannot close. */
 export function TabStrip({ tabs, select, close, add, disabled }: { tabs: TabView[]; select: (id: string) => void; close: (id: string) => void; add: () => void; disabled: boolean }) {
   const t = useT();
-  const strip = useRef<HTMLDivElement>(null);
-  const keys = (event: KeyboardEvent, index: number) => {
-    const by = event.key === "ArrowRight" ? 1 : event.key === "ArrowLeft" ? -1 : 0;
-    if (by) {
-      event.preventDefault();
-      const next = tabs[(index + by + tabs.length) % tabs.length]!;
-      strip.current?.querySelector<HTMLElement>(`[data-tab="${next.id}"]`)?.focus();
-      select(next.id);
-    } else if ((event.key === "Delete" || event.key === "Backspace") && tabs.length > 1) { event.preventDefault(); close(tabs[index]!.id); }
-  };
+  const active = tabs.find((tab) => tab.active) ?? tabs[0];
+  const title = (tab: TabView) => tab.loading && !tab.title ? t("browser.loading") : tab.title || t("browser.newTab");
   return <div className="bb-tabs">
-    <div ref={strip} className="bb-tab-list" role="tablist" aria-label={t("browser.toolbar.tabs")}>
-      {tabs.map((tab, index) => <div key={tab.id} className="bb-tab" data-active={tab.active || undefined}>
-        <button type="button" role="tab" data-tab={tab.id} aria-selected={tab.active} tabIndex={tab.active ? 0 : -1} title={tab.url || tab.title}
-          disabled={disabled} onClick={() => select(tab.id)} onKeyDown={(event) => keys(event, index)}>
-          <span className="truncate">{tab.loading && !tab.title ? t("browser.loading") : tab.title || t("browser.newTab")}</span>
-        </button>
-        {tabs.length > 1 && <button type="button" className="bb-tab-close" aria-label={t("browser.toolbar.closeTab", { title: tab.title || t("browser.newTab") })} tabIndex={-1} disabled={disabled} onClick={() => close(tab.id)}><X size={11} /></button>}
-      </div>)}
-    </div>
-    <button type="button" className="icon-button bb-tool" aria-label={t("browser.newTab")} title={t("browser.newTab")} disabled={disabled} onClick={add}><Plus size={14} /></button>
+    <Select variant="chip" className="bb-tab-select" label={t("browser.toolbar.tabs")} value={active?.id ?? null} disabled={disabled || !tabs.length}
+      placeholder={t("browser.newTab")} onChange={select} options={tabs.map((tab) => ({ value: tab.id, label: title(tab) }))} />
+    <span className="flex-1" />
+    {tabs.length > 1 && active && <IconButton size={24} label={t("browser.toolbar.closeTab", { title: title(active) })} icon={<X size={13} />} disabled={disabled} onClick={() => close(active.id)} />}
+    <IconButton size={24} label={t("browser.newTab")} icon={<Plus size={14} />} disabled={disabled} onClick={add} />
   </div>;
 }
 
@@ -50,11 +38,9 @@ export function AddressRow({ state, inputRef, go, history, disabled, children }:
   }
   return <>
     <div className="bb-address-row">
-      <button type="button" className="icon-button bb-tool" aria-label={t("browser.toolbar.back")} title={t("browser.toolbar.back")} disabled={disabled} onClick={() => history("back")}><ArrowLeft size={14} /></button>
-      <button type="button" className="icon-button bb-tool" aria-label={t("browser.toolbar.forward")} title={t("browser.toolbar.forward")} disabled={disabled} onClick={() => history("forward")}><ArrowRight size={14} /></button>
-      <button type="button" className="icon-button bb-tool" aria-label={active?.loading ? t("browser.toolbar.reloading") : t("browser.toolbar.reloadPage")} title={t("browser.toolbar.reload")} disabled={disabled} onClick={() => history("reload")}>
-        <RotateCw size={13} className={active?.loading ? "bb-spin" : undefined} />
-      </button>
+      <IconButton label={t("browser.toolbar.back")} icon={<ArrowLeft size={14} />} disabled={disabled} onClick={() => history("back")} />
+      <IconButton label={t("browser.toolbar.forward")} icon={<ArrowRight size={14} />} disabled={disabled} onClick={() => history("forward")} />
+      <IconButton label={active?.loading ? t("browser.toolbar.reloading") : t("browser.toolbar.reloadPage")} title={t("browser.toolbar.reload")} icon={<RotateCw size={13} className={active?.loading ? "bb-spin" : undefined} />} disabled={disabled} onClick={() => history("reload")} />
       <form className="bb-address" onSubmit={(event) => { event.preventDefault(); void submit(); }}>
         <input ref={inputRef} aria-label={t("browser.toolbar.address")} placeholder={t("browser.toolbar.address")} spellCheck={false} disabled={disabled} value={editing ? text : shown(active?.url)}
           onFocus={() => { if (!editing) { setText(active?.url ?? ""); setEditing(true); } }} onBlur={() => setEditing(false)}
