@@ -4,6 +4,7 @@ import { MessageActions, Reactions } from "./MessageActions.js";
 import { Button, Menu, type MenuEntry } from "../../ui/index.js";
 import { attachmentName, isLong, quoteOf, timeLabel } from "./message-model.js";
 import { useT } from "../locales/use-locale.js";
+import { withMentions } from "../composer/mentions.js";
 
 /** "Previous version" / "Next version" with the index, under a message that has several versions. */
 export function BranchNav({ index, count, go, busy }: { index: number; count: number; go(index: number): void; busy: boolean }) {
@@ -42,7 +43,7 @@ function BubbleEditor({ initial, save, cancel }: { initial: string; save(text: s
 }
 
 /** The user's message of one run: bubble, attachments, versions, reactions and actions. */
-export function UserMessage({ runId, text, parts, attachments, ts, pinned, reactions, versions, editing, setEditing, edit, copy, menu, react, openFile, steeredNote, openQuote }: {
+export function UserMessage({ runId, text, parts, attachments, ts, pinned, reactions, versions, editing, setEditing, edit, copy, menu, react, openFile, steeredNote, openQuote, mentions = null }: {
   runId: string;
   text: string;
   /** Queued messages that started together as this turn: each is its own bubble, in the order sent. */
@@ -62,6 +63,8 @@ export function UserMessage({ runId, text, parts, attachments, ts, pinned, react
   steeredNote?: string;
   /** Jumps to where a quoted passage came from. */
   openQuote?(quote: string): void;
+  /** The chat's mentions ("@Nova"), drawn as the message box draws them. */
+  mentions?: RegExp | null;
 }) {
   const t = useT();
   const [expanded, setExpanded] = useState(false);
@@ -85,7 +88,7 @@ export function UserMessage({ runId, text, parts, attachments, ts, pinned, react
         return <div key={index} className="crew-bubble" data-clipped={isLong(body) && !expanded ? "" : undefined}>
           {quote && (openQuote ? <button type="button" className="crew-quote" title={t("chatui.message.goToSource")} onClick={() => openQuote(quote)}>{quote}</button>
             : <span className="crew-quote" title={quote}>{quote}</span>)}
-          {body}
+          {withMentions(body, mentions)}
         </div>;
       })}</div>}
     {!editing && long && <button type="button" className="mt-1 text-[12px] text-muted hover:text-ink" onClick={() => setExpanded(!expanded)}>{expanded ? t("chatui.message.showLess") : t("chatui.message.showFull")}</button>}

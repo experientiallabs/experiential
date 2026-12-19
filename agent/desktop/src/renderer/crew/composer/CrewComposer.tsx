@@ -1,4 +1,5 @@
 import { useEffect, useImperativeHandle, useMemo, useRef, useState, type ClipboardEvent, type DragEvent, type KeyboardEvent, type ReactNode, type Ref, type RefObject } from "react";
+import { mentionPattern as createMentionPattern } from "./mentions.js";
 import { ArrowUp, AtSign, ChevronDown, Clock, CornerDownRight, Paperclip, Plus, Square, Target, X } from "lucide-react";
 import type { AttachmentRef, ChatSendOptions, ConversationQueue, SendMode } from "../../../crew-chat-types.js";
 import type { DesktopModel, SkillSummary } from "../../../shared.js";
@@ -84,9 +85,7 @@ export function CrewComposer(props: CrewComposerProps) {
   const field = useRef<HTMLTextAreaElement>(null);
   const mirror = useRef<HTMLDivElement>(null);
   // Mentions of the chat's bots are drawn highlighted under the field's text.
-  const mentionPattern = props.mentionable.length
-    ? new RegExp(`(@(?:${[...props.mentionable.map((bot) => bot.handle), "all"].map((handle) => handle.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")).join("|")}))(?![\\w-])`)
-    : null;
+  const mentionPattern = createMentionPattern(props.mentionable.flatMap((bot) => [bot.name, bot.handle]));
   const lastQueued = useRef<{ id: string; at: number } | null>(null);
   const plus = useMenu(), follow = useMenu(), gauge = useMenu();
   // The accessories' rows of the "+" menu (attach pictures, dictation, where the bot works, ...).
@@ -369,7 +368,7 @@ export function CrewComposer(props: CrewComposerProps) {
         }, (error) => setProblem(problemText(error)))} />
       <div className="relative">
       {mentionPattern && mentionPattern.test(draft.text) && <div ref={mirror} className="crew-mirror" aria-hidden="true">
-        {draft.text.split(mentionPattern).map((part, at) => at % 2 ? <mark key={at}>{part}</mark> : <span key={at}>{part}</span>)}{"\n"}
+        {draft.text.split(mentionPattern).map((part, at) => at % 2 ? <mark key={at} className="crew-mention">{part}</mark> : <span key={at}>{part}</span>)}{"\n"}
       </div>}
       <textarea ref={field} aria-label={t("chatui.composer.field")} rows={1} onScroll={(event) => { if (mirror.current) mirror.current.scrollTop = event.currentTarget.scrollTop; }} value={draft.text} placeholder={placeholder}
         aria-autocomplete="list" aria-controls={trigger ? "crew-suggest" : undefined} aria-activedescendant={trigger && suggestions.length ? `crew-suggest-${index}` : undefined}

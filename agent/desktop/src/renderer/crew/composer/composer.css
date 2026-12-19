@@ -67,5 +67,7 @@
 /* Mentions highlighted under the field: a mirror with the same box and wrapping, its text invisible. */
 .crew-mirror { position: absolute; inset: 0; overflow: hidden; padding: 10px 12px 2px; font-size: var(--text-chat); line-height: var(--text-chat--line-height); white-space: pre-wrap; overflow-wrap: break-word;
   color: transparent; pointer-events: none; }
-.crew-mirror mark { border-radius: var(--radius-control); background: var(--color-accent-soft); color: transparent; box-shadow: 0 0 0 1px var(--color-accent-soft); }
+/* A mention, in the box and in a sent message: a soft accent mark around the accent name. */
+.crew-mention { border-radius: var(--radius-control); background: var(--color-accent-soft); color: var(--color-accent); box-shadow: 0 0 0 1px var(--color-accent-soft); }
+.crew-mirror .crew-mention { color: transparent; }
 .crew-composer textarea { position: relative; }
