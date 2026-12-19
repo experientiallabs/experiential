@@ -82,11 +82,12 @@ export function CrewSidebar(): JSX.Element {
     setMenu({ label, at, actions });
   };
 
-  function finishMove(move: CrewMove, ids: string[], name: string, before?: () => Promise<unknown>) {
+  /** `refocus`: a keyboard move keeps focus on the moved row; a drag leaves focus where the person put it. */
+  function finishMove(move: CrewMove, ids: string[], name: string, before?: () => Promise<unknown>, refocus = true) {
     void shell.run(async () => { await before?.(); await window.desktop.crew.move(move); }).then(() => {
       setAnnouncement(t("shellui.sidebar.moved", { name, position: positionAfter(ids, move), total: ids.length }));
       // The row's node may be moved in the DOM, which drops focus; find it again.
-      requestAnimationFrame(() => document.querySelector<HTMLElement>(`[data-crew-row="${move.kind}:${move.id}"]`)?.focus());
+      if (refocus) requestAnimationFrame(() => document.querySelector<HTMLElement>(`[data-crew-row="${move.kind}:${move.id}"]`)?.focus());
     });
   }
 
@@ -115,11 +116,11 @@ export function CrewSidebar(): JSX.Element {
         if (source.from === "tile") {
           const unpin = () => window.desktop.crew.setFlags({ kind: "bot", id: source.id }, { pinned: false });
           if (source.id === id) void shell.run(unpin);
-          else finishMove({ kind, id: source.id, target: id, edge }, ids.includes(source.id) ? ids : [...ids, source.id], moved, unpin);
+          else finishMove({ kind, id: source.id, target: id, edge }, ids.includes(source.id) ? ids : [...ids, source.id], moved, unpin, false);
           return;
         }
         const move = dropMove(kind, ids, source.id, id, edge);
-        if (move) finishMove(move, ids, moved);
+        if (move) finishMove(move, ids, moved, undefined, false);
       },
     };
   }
