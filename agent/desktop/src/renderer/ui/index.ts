@@ -2,6 +2,7 @@
 export { ApprovalCard, type ApprovalDecision } from "./ApprovalCard.js";
 export { Avatar, initialOf, type AvatarColor, type AvatarSize } from "./Avatar.js";
 export { Button, buttonClass, type ButtonSize, type ButtonVariant } from "./Button.js";
+export { Card, CardActions, type CardPadding } from "./Card.js";
 export { Checkbox } from "./Checkbox.js";
 export { Chip } from "./Chip.js";
 export { ConfirmDialog, type ConfirmRequest } from "./ConfirmDialog.js";

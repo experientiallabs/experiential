@@ -4,6 +4,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { ModelNames } from "../components/ModelPicker.js";
 import { ApprovalCard } from "./ApprovalCard.js";
+import { Card, CardActions } from "./Card.js";
 import { Avatar, initialOf } from "./Avatar.js";
 import { Credits, creditsLabel, formatCredits } from "./Credits.js";
 import { EmptyState } from "./EmptyState.js";
@@ -15,6 +16,17 @@ import { Badge, StatusDot } from "./StatusDot.js";
 import { click, mount, press } from "./test-helpers.js";
 
 afterEach(() => { document.body.innerHTML = ""; });
+
+describe("Card", () => {
+  it("is one grey card class, a section by default, with padding only when asked", () => {
+    expect(renderToStaticMarkup(<Card aria-label="Files">x</Card>)).toBe('<section class="ui-card" aria-label="Files">x</section>');
+    expect(renderToStaticMarkup(<Card as="figure" padding="flush" className="crew-widget">x</Card>)).toBe('<figure class="ui-card crew-widget" data-padding="flush">x</figure>');
+    expect(renderToStaticMarkup(<Card as="details" padding="compact" />)).toBe('<details class="ui-card" data-padding="compact"></details>');
+  });
+  it("holds its actions in one row", () => {
+    expect(renderToStaticMarkup(<CardActions><button type="button">Open</button></CardActions>)).toBe('<div class="ui-card-actions"><button type="button">Open</button></div>');
+  });
+});
 
 describe("Avatar", () => {
   it("is a circle with the initial and no shape option", () => {
