@@ -22,7 +22,7 @@ export interface BotThreadsProps {
   view: CrewView;
   shell: CrewShell;
   folders: FolderDeps;
-  openMenu(label: string, actions: MenuAction[]): (at: { x: number; y: number }) => void;
+  openMenu(label: string, actions: MenuAction[] | (() => MenuAction[])): (at: { x: number; y: number }) => void;
   saveName(chat: CrewChat): (name: string) => void;
   cancelRename(): void;
 }

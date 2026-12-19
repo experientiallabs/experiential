@@ -80,9 +80,10 @@ export function CrewSidebar(): JSX.Element {
     setMenu(null);
     if (opener.current instanceof HTMLElement && opener.current.isConnected) opener.current.focus();
   }, []);
-  const openMenu = (label: string, actions: MenuAction[]) => (at: { x: number; y: number }) => {
+  // A row's actions are built when its menu opens, so they read current state (Advanced mode, flags) and idle rows build nothing.
+  const openMenu = (label: string, actions: MenuAction[] | (() => MenuAction[])) => (at: { x: number; y: number }) => {
     opener.current = document.activeElement;
-    setMenu({ label, at, actions });
+    setMenu({ label, at, actions: typeof actions === "function" ? actions() : actions });
   };
 
   /** `refocus`: a keyboard move keeps focus on the moved row; a drag leaves focus where the person put it. */
@@ -146,7 +147,7 @@ export function CrewSidebar(): JSX.Element {
         avatar={<span className="relative flex"><BotAvatar bot={bot} size={24} state={status.paused ? undefined : avatarState(status)} />{bot.id === chiefId && <ChiefBadge size={12} />}</span>}
         selected={selected?.kind === "bot" && selected.id === bot.id && !open} dimmed={bot.hidden}
         renaming={shell.renaming === bot.id} rename={saveName({ kind: "bot", bot })} cancelRename={renameDone} startRename={() => shell.setRenaming(bot.id)}
-        open={() => go(chat)} menu={openMenu(t("crew.sidebar.actions", { name: bot.name }), botMenu(bot, status, deps))}
+        open={() => go(chat)} menu={openMenu(t("crew.sidebar.actions", { name: bot.name }), () => botMenu(bot, status, deps))}
         step={(delta) => { const move = stepMove("bot", botIds, bot.id, delta); if (move && !result) finishMove(move, botIds, bot.name); }}
         threads={nested ? { expanded: open, toggle: () => toggle(bot.id) } : undefined}
         drop={markOf("bot", bot.id)} drag={dragHandlers("bot", bot.id, bot.name, botIds)} />
@@ -163,7 +164,7 @@ export function CrewSidebar(): JSX.Element {
     return <ChatRow key={channel.id} rowKey={`channel:${channel.id}`} title={channel.name} fallback={members === channel.name ? "" : members} status={status}
       avatar={<ChannelAvatar size={24} state={avatarState(status)} />} selected={sameChat(selected, chat)}
       renaming={shell.renaming === channel.id} rename={saveName({ kind: "channel", channel })} cancelRename={renameDone} startRename={() => shell.setRenaming(channel.id)}
-      open={() => go(chat)} menu={openMenu(t("crew.sidebar.actions", { name: channel.name }), channelMenu(channel, deps))}
+      open={() => go(chat)} menu={openMenu(t("crew.sidebar.actions", { name: channel.name }), () => channelMenu(channel, deps))}
       step={(delta) => { const move = stepMove("channel", channelIds, channel.id, delta); if (move && !result) finishMove(move, channelIds, channel.name); }}
       drop={markOf("channel", channel.id)} drag={dragHandlers("channel", channel.id, channel.name, channelIds)} />;
   }
