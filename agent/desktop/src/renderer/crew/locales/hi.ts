@@ -547,6 +547,7 @@ export const hi: Messages = {
   "insights.limit.clear": "अब आप सीमा के अंदर हैं। अपना संदेश फिर से भेजें।",
   "insights.limit.still": "अब भी सीमा पर हैं।",
   "insights.limit.openCredits": "क्रेडिट खोलें",
+  "insights.limit.openUsage": "उपयोग खोलें",
   "insights.limit.openFailed": "क्रेडिट पेज नहीं खुल सका।",
   "insights.ring.label": "प्लान का दैनिक इस्तेमाल: {percent}",
   "insights.ring.detail": "आज {limit} में से {used} {unit} इस्तेमाल हुए",

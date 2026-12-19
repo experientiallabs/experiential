@@ -547,6 +547,7 @@ export const ko: Messages = {
   "insights.limit.clear": "이제 한도 미만입니다. 메시지를 다시 보내세요.",
   "insights.limit.still": "아직 한도에 도달한 상태입니다.",
   "insights.limit.openCredits": "크레딧 열기",
+  "insights.limit.openUsage": "사용량 열기",
   "insights.limit.openFailed": "크레딧 페이지를 열 수 없습니다.",
   "insights.ring.label": "플랜 일일 사용량: {percent}",
   "insights.ring.detail": "오늘 {limit} {unit} 중 {used} 사용",

@@ -547,6 +547,7 @@ export const id: Messages = {
   "insights.limit.clear": "Kamu sudah di bawah batas. Kirim pesanmu lagi.",
   "insights.limit.still": "Masih di batas.",
   "insights.limit.openCredits": "Buka kredit",
+  "insights.limit.openUsage": "Buka Penggunaan",
   "insights.limit.openFailed": "Halaman kredit tidak dapat dibuka.",
   "insights.ring.label": "Pemakaian paket harian: {percent}",
   "insights.ring.detail": "{used} dari {limit} {unit} terpakai hari ini",

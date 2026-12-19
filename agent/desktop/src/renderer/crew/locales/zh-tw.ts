@@ -548,6 +548,7 @@ export const zhTw: Messages = {
   "insights.limit.clear": "你已低於上限。請再傳送一次訊息。",
   "insights.limit.still": "仍在上限。",
   "insights.limit.openCredits": "開啟點數",
+  "insights.limit.openUsage": "開啟用量",
   "insights.limit.openFailed": "無法開啟點數頁面。",
   "insights.ring.label": "每日方案用量：{percent}",
   "insights.ring.detail": "今天已使用 {used} / {limit} {unit}",

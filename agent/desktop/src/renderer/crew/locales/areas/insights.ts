@@ -60,6 +60,7 @@ export const insightsEn = {
   "insights.limit.clear": "You are under the limit now. Send your message again.",
   "insights.limit.still": "Still at the limit.",
   "insights.limit.openCredits": "Open credits",
+  "insights.limit.openUsage": "Open Usage",
   "insights.limit.openFailed": "The credits page could not be opened.",
   "insights.ring.label": "Daily plan usage: {percent}",
   "insights.ring.detail": "{used} of {limit} {unit} used today",

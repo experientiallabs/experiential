@@ -548,6 +548,7 @@ export const tr: Messages = {
   "insights.limit.clear": "Artık sınırın altındasın. Mesajını yeniden gönder.",
   "insights.limit.still": "Hâlâ sınırdasın.",
   "insights.limit.openCredits": "Kredileri aç",
+  "insights.limit.openUsage": "Kullanım'ı aç",
   "insights.limit.openFailed": "Kredi sayfası açılamadı.",
   "insights.ring.label": "Günlük plan kullanımı: {percent}",
   "insights.ring.detail": "Bugün {used} / {limit} {unit} kullanıldı",
