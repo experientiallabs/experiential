@@ -117,7 +117,7 @@ function Thumb({ conversationId, path, remove }: { conversationId: string; path:
   return <span className="crew-attachment" title={name}>
     {clip ? <button type="button" className="crew-attachment-clip" aria-label={t("voice.attach.preview", { name })} onClick={() => openViewer(conversationId, [{ kind: "video", path, mimeType: "", bytes: 0, model: "" }], path)}><Play size={14} /></button>
       : url ? <img src={url} alt={name} /> : <span className="crew-attachment-empty" />}
-    <button type="button" aria-label={t("voice.attach.remove", { name })} onClick={remove}><X size={11} /></button>
+    <button type="button" className="crew-attachment-remove" aria-label={t("voice.attach.remove", { name })} title={t("voice.attach.remove", { name })} onClick={remove}><X size={12} /></button>
   </span>;
 }
 

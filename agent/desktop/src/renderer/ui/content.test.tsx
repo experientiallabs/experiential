@@ -96,6 +96,11 @@ describe("MediaViewer", () => {
     expect(go).toHaveBeenCalledWith(1);
     expect(document.querySelectorAll(".ui-media-strip [role=option]")).toHaveLength(2);
   });
+  it("puts the caller's own actions in the header", () => {
+    mount(<MediaViewer index={0} onIndex={() => {}} onClose={() => {}} items={[{ kind: "image", src: "a.png", title: "A red door" }]}
+      actions={<button type="button" className="ui-media-button" aria-label="Copy image" />} />);
+    expect(document.querySelector(".ui-media-header [aria-label='Copy image']")).not.toBeNull();
+  });
 });
 
 describe("small pieces", () => {

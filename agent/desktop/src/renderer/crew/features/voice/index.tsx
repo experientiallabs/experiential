@@ -30,20 +30,20 @@ messageRenderers.register(toolRenderer({ id: "voice-note", tool: "send_voice_not
 messageRenderers.register(eventRenderer({ id: "voice-tool-images", event: "tool_end",
   render: ({ event, view }) => event.type === "tool_end" && !messageRenderers.entries().some((entry) => "tool" in entry && entry.tool === event.name) ? <ToolImagesCard event={event} view={view} /> : null }));
 
-messageFooters.register({ id: "voice-read-aloud", render: ({ turn, text, running, speaker, view }) =>
+messageFooters.register({ id: "voice-read-aloud", render: ({ turn, running, speaker, view }) =>
   <>
     <WorkingFiles turn={turn} running={running} view={view} />
     <PictureModelNote turn={turn} speaker={speaker} />
     <div className="crew-message-footer">
-      {!running && <SpeakButton id={`read-${turn.id}`} text={text} bot={speaker} />}
+      {!running && <SpeakButton id={`read-${turn.id}`} />}
       <CallRecordRow turn={turn} view={view} />
     </div>
   </> });
 
 composerAccessories.register({ id: "voice-attach", order: 40, render: ({ view }) => <AttachButton view={view} /> });
 composerAccessories.register({ id: "voice-dictation", order: 50, render: ({ view }) => <DictationButton view={view} /> });
-composerBanners.register({ id: "voice-call", order: 10, render: ({ view }) => <CallBar view={view} /> });
-composerBanners.register({ id: "voice-attachments", order: 20, render: ({ view }) => <AttachmentStrip view={view} /> });
+composerBanners.register({ id: "voice-call", order: 10, inside: true, render: ({ view }) => <CallBar view={view} /> });
+composerBanners.register({ id: "voice-attachments", order: 20, inside: true, render: ({ view }) => <AttachmentStrip view={view} /> });
 headerActions.register({ id: "voice-call", order: 20, render: (view) => <CallButton view={view} /> });
 
 profileTabs.register({ id: "voice", get label() { return t("voice.tab"); }, appliesTo: ["bot"], render: ({ bot, view }) => bot ? <BotVoiceTab bot={bot} view={view} /> : null });

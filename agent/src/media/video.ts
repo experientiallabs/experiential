@@ -35,10 +35,13 @@ const MAX_RETRY_AFTER_MS = 120_000;
 /** The wait before the next read of a job that has been rendering for `elapsedMs`. */
 export const videoPollDelay = (elapsedMs: number) => (elapsedMs < 60_000 ? VIDEO_POLL_FIRST_MINUTE_MS : VIDEO_POLL_MS);
 
-/** Dollars for an answer line: cents, or two significant digits below a cent. */
-export function formatUsd(usd: number): string {
-  if (usd >= 0.01 || usd === 0) return `$${usd.toFixed(2)}`;
-  return `$${usd.toPrecision(2)}`;
+/**
+ * Credits for an answer line (1 credit = 1 US cent, the unit people see everywhere), rounded the way the
+ * clip card rounds them: whole credits, at least 1 for any cost above zero, grouped ("2,000 credits").
+ */
+export function formatCredits(usd: number): string {
+  const credits = usd > 0 ? Math.max(1, Math.round(usd * 100)) : 0;
+  return `${credits.toLocaleString("en-US")} ${credits === 1 ? "credit" : "credits"}`;
 }
 
 /** The cost a job reports (`usage.cost` or `cost`, USD), or undefined. */
@@ -145,13 +148,13 @@ export function createGenerateVideoTool(deps: MediaToolDeps, options: VideoToolO
         const budget = deps.defaults?.videoBudgetUsd;
         const settings = `a ${seconds} s ${size} clip on ${model}`;
         if (quote) {
-          const price = estimate === undefined ? `The price of ${settings} is not published, so it cannot be quoted.` : `About ${formatUsd(estimate)} for ${settings}.`;
-          const over = budget !== undefined && estimate !== undefined && estimate > budget ? ` That is more than the ${formatUsd(budget)} left in today's video budget.` : "";
+          const price = estimate === undefined ? `The price of ${settings} is not published, so it cannot be quoted.` : `About ${formatCredits(estimate)} for ${settings}.`;
+          const over = budget !== undefined && estimate !== undefined && estimate > budget ? ` That is more than the ${formatCredits(budget)} left in today's video budget.` : "";
           return { content: [{ type: "text", text: `${price}${over}${othersLine(chosen.others)}` }], details: { model, media: [] } as MediaToolDetails };
         }
         if (budget !== undefined) {
-          if (estimate === undefined) throw new MediaCallError(`${model}'s price is not published, so it cannot be checked against the ${formatUsd(budget)} left in today's video budget.`, 0);
-          if (estimate > budget) throw new MediaCallError(`This clip would cost about ${formatUsd(estimate)}, more than the ${formatUsd(budget)} left in today's video budget. Try a shorter or smaller clip, or a cheaper model.`, 0);
+          if (estimate === undefined) throw new MediaCallError(`${model}'s price is not published, so it cannot be checked against the ${formatCredits(budget)} left in today's video budget.`, 0);
+          if (estimate > budget) throw new MediaCallError(`This clip would cost about ${formatCredits(estimate)}, more than the ${formatCredits(budget)} left in today's video budget. Try a shorter or smaller clip, or a cheaper model.`, 0);
         }
         const report = (progress: ToolProgress) =>
           onUpdate?.({
@@ -217,7 +220,7 @@ export function createGenerateVideoTool(deps: MediaToolDeps, options: VideoToolO
             ...(saved.working ? { working: true } : {})
           }
         ];
-        const cost = costUsd === undefined ? "" : ` for ${charged === undefined ? "about " : ""}${formatUsd(costUsd)}`;
+        const cost = costUsd === undefined ? "" : ` for ${charged === undefined ? "about " : ""}${formatCredits(costUsd)}`;
         const where = saved.working ? `as a working file at ${saved.path}` : `to ${saved.path}`;
         const shown = saved.working ? "It is shown small in the chat as a step, not as the answer." : "The user sees it in the chat already; refer to the file by name rather than describing it again.";
         return {

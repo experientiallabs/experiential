@@ -118,10 +118,12 @@ test("Crew voice and media: image card and viewer on the bot's model, read aloud
     // Nova's Voice tab: its own voice and its own image model.
     await openProfileTab(page, "Voice");
     const tab = page.locator(".crew-voice-tab");
-    await tab.getByRole("searchbox", { name: "Search voices for Nova" }).fill("luna");
-    await tab.getByRole("button", { name: "Luna", exact: true }).click();
-    await expect(tab.getByText("Nova speaks in its own voice.")).toBeVisible();
-    await tab.getByRole("combobox", { name: "Image model for this bot" }).selectOption("flux-pro");
+    await tab.getByRole("button", { name: /^Nova's voice: / }).click();
+    await page.getByRole("searchbox", { name: "Search voices for Nova" }).fill("luna");
+    await page.getByRole("listbox", { name: "Nova's voice" }).getByRole("button", { name: "Luna", exact: true }).click();
+    await expect(tab.getByRole("button", { name: "Nova's voice: Luna" })).toBeVisible();
+    await tab.getByRole("button", { name: /^Image model for this bot: / }).click();
+    await page.getByRole("menu", { name: "Image model for this bot" }).getByRole("menuitemcheckbox", { name: "flux-pro" }).click();
     await expect.poll(() => page.evaluate(async () => (await window.desktop.crew.roster()).bots.find((bot) => bot.name === "Nova")?.extensions.voice)).toMatchObject({ voice: "luna", imageModel: "flux-pro" });
     await page.screenshot({ path: testInfo.outputPath("voice-tab-light.png") });
 
@@ -150,7 +152,8 @@ test("Crew voice and media: image card and viewer on the bot's model, read aloud
 
     // Open shows the viewer; Save writes the file.
     await card.getByRole("button", { name: /^Open / }).first().click();
-    const viewer = page.getByRole("dialog", { name: /^Viewer:/ });
+    // The viewer's title is the prompt, never the file name.
+    const viewer = page.getByRole("dialog", { name: "A lighthouse at dawn, watercolor" });
     await expect(viewer.locator("img")).toBeVisible();
     await page.screenshot({ path: testInfo.outputPath("viewer-light.png") });
     const target = join(root, "saved.png");
@@ -174,7 +177,9 @@ test("Crew voice and media: image card and viewer on the bot's model, read aloud
     await expect(viewer).toHaveCount(0);
 
     // Read aloud: the reply in Nova's voice through /v1/audio/speech, played from the response.
-    await page.getByRole("button", { name: "Read this aloud" }).last().click();
+    await page.locator(".crew-msg-bot").last().hover();
+    await page.locator(".crew-msg-bot").last().getByRole("button", { name: "More actions" }).click();
+    await page.getByRole("menuitem", { name: "Read this aloud" }).click();
     await expect.poll(() => bodies(gateway, "/v1/audio/speech").length, { timeout: 15_000 }).toBeGreaterThan(0);
     const speech = bodies(gateway, "/v1/audio/speech")[0]!;
     expect(speech).toMatchObject({ model: "aura-2", voice: "luna", response_format: "mp3" });
@@ -291,7 +296,7 @@ test("Crew voice: a voice note card, and an approval answered aloud on a call", 
     await expect(page.getByRole("region", { name: "Tool approval" })).toHaveCount(0);
     await page.getByRole("button", { name: "Hang up on Nova" }).first().click();
     await page.getByRole("button", { name: /^Call with Nova, / }).click();
-    await expect(page.getByRole("dialog", { name: "Call with Nova" })).toContainText("Allowed: Write file by voice");
+    await expect(page.getByRole("dialog", { name: "Call with Nova" })).toContainText("Allowed: Write file");
     await page.screenshot({ path: testInfo.outputPath("call-sheet-approval-light.png") });
     expect(errors).toEqual([]);
   } finally {
@@ -347,16 +352,15 @@ test("Crew media: working files, a widget, a clip with its cost and the first-cl
 
     // A quote makes nothing; a clip shows its estimated cost and, once, what clips cost.
     await send("How much is a clip?", [{ calls: [{ name: "generate_video", arguments: { prompt: "Waves at dusk", quote: true } }] }, { text: "That is the price." }], "That is the price.");
-    await expect(page.getByText(/^About \$0\.20 for /)).toBeVisible();
+    await expect(page.getByText("About 20 credits for a 4 s 1280×720 clip on veo-3.")).toBeVisible();
     expect(gateway.requests.filter((entry) => entry.path === "/v1/videos" && entry.method === "POST")).toHaveLength(0);
     await send("Make the clip", [{ calls: [{ name: "generate_video", arguments: { prompt: "Waves at dusk" } }] }, { text: "Here is the clip." }], "Here is the clip.");
     const card = page.getByRole("figure", { name: /Generated clip/ });
     await expect(card).toContainText("about 20 credits");
-    await expect(card).toContainText("Clips cost credits.");
+    await expect(card.getByText("about 20 credits")).toHaveAttribute("title", /Bots stop at 2,000 credits of clips a day/);
     // A clip is read only on request.
-    await expect(card.getByText("Plays on request")).toBeVisible();
     await card.getByRole("button", { name: "Load video" }).click();
-    await expect(card.getByText("Plays on request")).toHaveCount(0);
+    await expect(card.getByRole("button", { name: "Load video" })).toHaveCount(0);
     await expect.poll(() => page.evaluate(async () => (await window.desktop.crew.invoke("voice", "clipSpend") as { usd: number }).usd)).toBeCloseTo(0.2);
     await page.screenshot({ path: testInfo.outputPath("clip-and-widget-light.png") });
 
@@ -365,13 +369,13 @@ test("Crew media: working files, a widget, a clip with its cost and the first-cl
     await page.getByRole("tablist", { name: "Settings sections" }).getByRole("tab", { name: "Voice" }).click();
     const speechBefore = bodies(gateway, "/v1/audio/speech").length;
     await page.getByRole("button", { name: "Test" }).click();
-    await expect(page.getByText(/^Works: aura-2 said "Testing one two three\." and nova-3 heard "Testing one two three"\.$/)).toBeVisible();
+    await expect(page.getByText('Works. Heard: "Testing one two three"')).toBeVisible();
     expect(bodies(gateway, "/v1/audio/speech").length).toBe(speechBefore + 1);
     await page.getByRole("tablist", { name: "Settings sections" }).getByRole("tab", { name: "Images and video" }).click();
     await page.getByRole("button", { name: "Test" }).first().click();
-    await expect(page.getByText(/^Works: gpt-image-2 made a test picture/)).toBeVisible();
+    await expect(page.getByText("Works with gpt-image-2", { exact: true })).toBeVisible();
     await page.getByRole("button", { name: "Test" }).last().click();
-    await expect(page.getByText("Works: the clips service answered and veo-3 is available. No clip was made.")).toBeVisible();
+    await expect(page.getByText("Works with veo-3. No clip was made.")).toBeVisible();
     await page.keyboard.press("Escape");
 
     // An uploaded picture is cropped to a circle and drawn everywhere.
@@ -392,7 +396,9 @@ test("Crew media: working files, a widget, a clip with its cost and the first-cl
     await expect(presence).toContainText("Nova");
     await expect.poll(() => bodies(gateway, "/v1/audio/speech").map((body) => body.input), { timeout: 30_000 }).toContain("Hello from the call.");
     expect(await page.evaluate(() => (window as unknown as { __crewVoiceProbe: { between(a: string, b: string): number | null } }).__crewVoiceProbe.between("turn-ended", "sent"))).toBeGreaterThanOrEqual(0);
-    await presence.getByRole("button", { name: "Hang up on Nova" }).click();
+    // The sidebar row only goes back to the call; hanging up is the call strip's job.
+    await expect(presence.getByRole("button", { name: "Hang up on Nova" })).toHaveCount(0);
+    await page.getByRole("region", { name: "Call with Nova" }).getByRole("button", { name: "Hang up on Nova" }).click();
     await expect(presence).toHaveCount(0);
     expect(errors).toEqual([]);
   } finally {

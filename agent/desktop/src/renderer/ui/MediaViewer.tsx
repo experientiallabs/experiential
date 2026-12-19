@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useRef } from "react";
+import { useEffect, useLayoutEffect, useRef, type ReactNode } from "react";
 import { ChevronLeft, ChevronRight, Download, X } from "lucide-react";
 import { useUiText } from "./text.js";
 
@@ -13,9 +13,10 @@ export function stepIndex(index: number, step: number, count: number): number {
  * The one viewer for pictures, clips and screenshots: a dark scrim in both themes, the media fit to the
  * window, the title (a prompt or a step label, never a raw file name or URL) with one muted meta line,
  * prev/next as 36px square buttons, "2 of 5", and an optional filmstrip. Arrow keys step, Escape closes.
+ * `actions` are the caller's own header buttons for the shown item (give them the `ui-media-button` class).
  */
-export function MediaViewer({ items, index, onIndex, onClose, filmstrip = false, onDownload }: {
-  items: readonly MediaItem[]; index: number; onIndex(index: number): void; onClose(): void; filmstrip?: boolean; onDownload?(item: MediaItem): void;
+export function MediaViewer({ items, index, onIndex, onClose, filmstrip = false, onDownload, actions }: {
+  items: readonly MediaItem[]; index: number; onIndex(index: number): void; onClose(): void; filmstrip?: boolean; onDownload?(item: MediaItem): void; actions?: ReactNode;
 }) {
   const words = useUiText();
   const dialog = useRef<HTMLDialogElement>(null);
@@ -48,6 +49,7 @@ export function MediaViewer({ items, index, onIndex, onClose, filmstrip = false,
         {item.meta && <p>{item.meta}</p>}
       </div>
       {many && <span className="ui-media-count">{words.position(index + 1, items.length)}</span>}
+      {actions}
       {onDownload && <button type="button" className="ui-media-button" aria-label={words.download} title={words.download} onClick={() => onDownload(item)}><Download size={16} /></button>}
       <button type="button" className="ui-media-button" aria-label={words.close} title={words.close} onClick={onClose} autoFocus><X size={16} /></button>
     </header>

@@ -1,4 +1,6 @@
-import { useEffect, useSyncExternalStore } from "react";
+import { useEffect, useState, useSyncExternalStore } from "react";
+import { clock } from "../../../../crew-media.js";
+import { IconButton } from "../../../ui/index.js";
 import { LoaderCircle, Mic, Square } from "lucide-react";
 import type { CrewView } from "../../slots/types.js";
 import { problemText, voiceApi } from "./api.js";
@@ -16,6 +18,8 @@ type DictationState = "idle" | "starting" | "recording" | "transcribing";
 class Dictation {
   state: DictationState = "idle";
   level = 0;
+  /** When the current recording started (ms), for the timer beside the stop button. */
+  startedAt = 0;
   private recorder: Recorder | null = null;
   private session = 0;
   private listeners = new Set<() => void>();
@@ -36,6 +40,7 @@ class Dictation {
       await recorder.start();
       if (session !== this.session) { recorder.stop(); return; }
       this.recorder = recorder;
+      this.startedAt = Date.now();
       this.set("recording");
     } catch (error) {
       recorder.stop();
@@ -88,12 +93,20 @@ export function DictationButton({ view }: { view: CrewView }) {
   useEffect(() => () => { void dictation.stop(false); }, [view.conversationId]);
   const state = dictation.state;
   const recording = state === "recording";
+  const busy = state === "transcribing" || state === "starting";
   const shortcut = navigator.platform.startsWith("Mac") ? "⌘D" : "Ctrl+D";
-  return <button type="button" className="crew-mic" data-state={state} aria-pressed={recording}
-    aria-label={recording ? t("voice.dictation.stop") : state === "transcribing" ? t("voice.dictation.transcribing") : t("voice.dictation.start")}
-    title={recording ? t("voice.dictation.stopTitle", { shortcut }) : t("voice.dictation.startTitle", { shortcut })} disabled={state === "transcribing" || state === "starting"} onClick={() => dictation.toggle()}>
-    {state === "transcribing" || state === "starting" ? <LoaderCircle size={15} className="animate-spin" />
-      : recording ? <><Square size={11} className="fill-current" /><span className="crew-mic-level" style={{ transform: `scaleY(${0.25 + dictation.level * 0.75})` }} /></>
-        : <Mic size={15} />}
-  </button>;
+  return <span className="crew-dictation" data-state={state}>
+    <IconButton className="crew-mic" pressed={recording} disabled={busy} tone={recording ? "danger" : "default"}
+      label={recording ? t("voice.dictation.stop") : state === "transcribing" ? t("voice.dictation.transcribing") : t("voice.dictation.start")}
+      title={recording ? t("voice.dictation.stopTitle", { shortcut }) : t("voice.dictation.startTitle", { shortcut })} onClick={() => dictation.toggle()}
+      icon={busy ? <LoaderCircle size={15} className="animate-spin" /> : recording ? <Square size={12} className="fill-current" /> : <Mic size={15} />} />
+    {recording && <RecordingTime since={dictation.startedAt} />}
+  </span>;
+}
+
+/** How long dictation has been recording, ticking each second. */
+function RecordingTime({ since }: { since: number }) {
+  const [now, setNow] = useState(Date.now());
+  useEffect(() => { const timer = setInterval(() => setNow(Date.now()), 500); return () => clearInterval(timer); }, []);
+  return <span className="crew-dictation-time" aria-hidden="true">{clock(Math.max(0, (now - since) / 1000))}</span>;
 }

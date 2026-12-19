@@ -17,6 +17,8 @@ export interface MediaItem {
   costEstimated?: boolean;
   working?: boolean;
   frames?: number;
+  /** What the person or bot asked for (the tool's prompt): the viewer's title. Not stored by the runner. */
+  prompt?: string;
 }
 
 /** The media a tool call produced, from its `tool_end`. */
@@ -35,11 +37,13 @@ export function progressOf(turn: Turn, toolId: string): { status: string; percen
 export function chatMedia(turns: readonly Turn[]): MediaItem[] {
   return turns.flatMap((turn) => {
     const shown = new Map(turn.events.flatMap((event) => event.type === "tool_start" && event.name === "attach_file" && typeof event.args.path === "string" ? [[event.id, event.args.path.replace(/^\.\//, "")]] : []));
+    const prompts = new Map(turn.events.flatMap((event) => event.type === "tool_start" && typeof event.args.prompt === "string" ? [[event.id, event.args.prompt]] : []));
     return turn.events.flatMap((event): MediaItem[] => {
       if (event.type !== "tool_end" || event.isError) return [];
       const path = shown.get(event.id);
       if (path) return /\.(png|jpe?g|gif|webp)$/i.test(path) ? [{ kind: "image", path, mimeType: "", bytes: 0, model: "" }] : /\.(mp4|webm)$/i.test(path) ? [{ kind: "video", path, mimeType: "", bytes: 0, model: "" }] : [];
-      return (event.media ?? []) as MediaItem[];
+      const prompt = prompts.get(event.id);
+      return ((event.media ?? []) as MediaItem[]).map((item) => prompt ? { ...item, prompt } : item);
     });
   }).filter((item) => item.kind === "image" || item.kind === "video");
 }

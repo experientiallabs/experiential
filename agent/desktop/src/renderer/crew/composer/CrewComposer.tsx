@@ -45,6 +45,8 @@ export interface CrewComposerProps {
   editLast(): boolean;
   command: CommandContext;
   above?: ReactNode;
+  /** Inside the frame, above the field: a call in progress, attached pictures (composer banners marked `inside`). */
+  inside?: ReactNode;
   /** Feature controls over the box (a channel's @ menu, "Finish together"): they read and change the text. */
   addons?(field: { input: RefObject<HTMLTextAreaElement | null>; value: string; setValue(value: string): void }): ReactNode;
   /** The idle placeholder a feature gives this chat ("Mention a bot with @..."), instead of "Message <name>". */
@@ -326,6 +328,7 @@ export function CrewComposer(props: CrewComposerProps) {
       empty={trigger.kind === "mention" ? t("chatui.composer.noOne", { query: trigger.query }) : undefined} />}
     <div className="crew-composer" data-dragging={dragging || undefined} data-blocked={blocked ? "" : undefined}>
       {dragging && <div className="crew-drop" aria-hidden="true">{t("chatui.composer.drop")}</div>}
+      {props.inside}
       {draft.reply && <div className="crew-reply-strip">
         <CornerDownRight size={14} aria-hidden="true" className="flex-none text-muted" />
         <span className="min-w-0 flex-1"><span className="block text-[12px] text-muted">{t("chatui.composer.replyingTo", { name: props.name })}</span><span className="block truncate text-[13px]">{draft.reply}</span></span>

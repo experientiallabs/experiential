@@ -1,7 +1,8 @@
-import { useEffect, useRef, useState } from "react";
-import { ChevronDown, Mic, MicOff, Phone, PhoneOff, Square, X } from "lucide-react";
-import { clock, type CallRecord } from "../../../../crew-media.js";
+import { useEffect, useState } from "react";
+import { Mic, MicOff, Phone, PhoneOff, Square } from "lucide-react";
+import { clock, VOICE_OPTIONS, type CallRecord } from "../../../../crew-media.js";
 import type { CrewBot, Turn } from "../../../../shared.js";
+import { Button, Dialog, IconButton, StatusDot } from "../../../ui/index.js";
 import type { CrewView } from "../../slots/types.js";
 import { botVoiceOf, useMediaCatalog, useMediaSettings, voiceApi } from "./api.js";
 import { call, talkKey, useCall, useRecordVersion, type CallPhase } from "./call-store.js";
@@ -22,62 +23,57 @@ function useTicker(active: boolean) {
   useEffect(() => { if (!active) return; const timer = setInterval(() => setTick((tick) => tick + 1), 1000); return () => clearInterval(timer); }, [active]);
 }
 
-/** The phone in the window's header: call the open bot or channel, with the call mode beside it. */
+/** Three bars that follow the microphone while listening and pulse while the bot speaks. */
+function Meter({ phase, level }: { phase: CallPhase; level: number }) {
+  return <span className="crew-call-meter" aria-hidden="true">{[0.6, 1, 0.75].map((weight, index) => <span key={index}
+    style={{ transform: `scaleY(${phase === "listening" || phase === "hearing" ? 0.2 + Math.min(1, level * weight) * 0.8 : phase === "speaking" ? 0.7 : 0.2})` }} />)}</span>;
+}
+
+/**
+ * The phone in the window's header: calls the open bot or channel. While this chat is on a call it is
+ * the same button, pressed ("On call"); hanging up is the call strip's job, in the message box.
+ */
 export function CallButton({ view }: { view: CrewView }) {
   const state = useCall();
-  const [menu, setMenu] = useState(false);
   const [setup, setSetup] = useState(false);
   const t = useT();
   const settings = useMediaSettings();
   const chat = view.selected;
   if (!chat || !view.conversationId) return null;
   const name = view.bot?.name ?? view.channel?.name ?? "";
-  const onThisCall = call.on(view.conversationId);
+  // One quiet control in both states: while this chat is on a call it reads pressed and takes you to the call strip.
+  if (call.on(view.conversationId)) return <IconButton label={t("voice.ui.onCall")} pressed icon={<Phone size={15} />}
+    onClick={() => document.querySelector<HTMLElement>(".crew-call-hangup")?.focus()} />;
   const start = () => {
     if (view.bot && !(botVoiceOf(view.bot).voice ?? settings.defaultVoice)) { setSetup(true); return; }
     void call.start(view, chat);
   };
-  return <span className="crew-call-split">
-    <button type="button" className="crew-call-main" aria-label={onThisCall ? t("voice.call.hangUpOn", { name }) : t("voice.call.call", { name })} title={onThisCall ? t("voice.call.hangUpTitle") : t("voice.call.call", { name })}
-      data-active={onThisCall || undefined} disabled={!!state && !onThisCall} onClick={() => onThisCall ? void call.hangUp() : start()}>
-      {onThisCall ? <PhoneOff size={15} /> : <Phone size={15} />}
-    </button>
-    <button type="button" className="crew-call-mode" aria-label={t("voice.call.mode")} aria-haspopup="menu" aria-expanded={menu} onClick={() => setMenu(!menu)}><ChevronDown size={13} /></button>
-    {menu && <div role="menu" className="crew-menu crew-call-menu" onKeyDown={(event) => { if (event.key === "Escape") setMenu(false); }}>
-      <button type="button" role="menuitemradio" aria-checked="true" onClick={() => { setMenu(false); start(); }}>
-        <strong>{t("voice.call.takeTurns")}</strong><span>{t("voice.call.takeTurnsHint", { name })}</span>
-      </button>
-      <button type="button" role="menuitemradio" aria-checked="false" aria-disabled="true" disabled>
-        <strong>{t("voice.call.live")}</strong><span>{t("voice.call.liveHint")}</span>
-      </button>
-    </div>}
+  return <>
+    <IconButton label={t("voice.call.call", { name })} icon={<Phone size={15} />} disabled={!!state} onClick={start} />
     {setup && view.bot && <VoiceSetup bot={view.bot} close={() => setSetup(false)} startCall={() => { setSetup(false); void call.start(view, chat); }} />}
-  </span>;
+  </>;
 }
 
-/** "Give Nova a voice": shown when a call starts for a bot with no voice. */
+/** "Give Nova a voice": shown when a call starts for a bot with no voice. The first voice is chosen already. */
 function VoiceSetup({ bot, close, startCall }: { bot: CrewBot; close: () => void; startCall: () => void }) {
-  const dialog = useRef<HTMLDialogElement>(null);
   const t = useT();
   const { catalog, problem } = useMediaCatalog();
-  const [voice, setVoice] = useState<string | null>(botVoiceOf(bot).voice);
-  useEffect(() => { dialog.current?.showModal(); }, []);
+  const [voice, setVoice] = useState<string | null>(botVoiceOf(bot).voice ?? VOICE_OPTIONS[0]?.id ?? null);
   const ready = !!voice && !!catalog?.speech.length;
-  return <dialog ref={dialog} className="crew-dialog" aria-label={t("voice.call.giveVoice", { name: bot.name })} onClose={close}>
-    <form method="dialog" onSubmit={(event) => event.preventDefault()}>
-      <header><h2>{t("voice.call.giveVoice", { name: bot.name })}</h2><button type="button" className="icon-button ml-auto" aria-label={t("voice.call.closeSetup")} onClick={close}><X size={16} /></button></header>
-      <div className="crew-fields">
-        {!catalog && !problem ? <p className="text-sm text-muted">{t("voice.call.loadingSettings")}</p>
-          : problem || !catalog?.speech.length ? <p role="alert" className="text-sm text-muted">{problem ?? t("voice.settings.noModel")}</p>
-            : <VoicePicker value={voice} name={bot.name} onChange={(next) => { setVoice(next); void voiceApi.saveBotVoice(bot.id, { voice: next }); }} />}
-        {ready && <p className="text-sm">{t("voice.call.voiceReady", { name: bot.name })}</p>}
-      </div>
-      <footer><button type="button" className="button primary" disabled={!ready} onClick={startCall}>{t("voice.call.start")}</button></footer>
-    </form>
-  </dialog>;
+  useEffect(() => { if (problem) console.warn(`[voice] catalog: ${problem}`); }, [problem]);
+  const start = () => { if (!voice) return; void voiceApi.saveBotVoice(bot.id, { voice }).then(startCall, (error) => console.warn(`[voice] save voice: ${String(error)}`)); };
+  return <Dialog title={t("voice.call.giveVoice", { name: bot.name })} onClose={close} closeLabel={t("voice.call.closeSetup")}
+    footer={<><Button onClick={close}>{t("common.cancel")}</Button><Button variant="primary" disabled={!ready} onClick={start}>{t("voice.call.start")}</Button></>}>
+    {!catalog && !problem ? <p className="text-sm text-muted">{t("voice.call.loadingSettings")}</p>
+      : problem || !catalog?.speech.length ? <p role="alert" className="text-sm text-muted">{t("voice.settings.noModel")}</p>
+        : <VoicePicker value={voice} name={bot.name} onChange={(next) => setVoice(next)} />}
+  </Dialog>;
 }
 
-/** The strip above the message box while a call is on: who, what it hears or says, mute and hang up. */
+/**
+ * A call in progress, as the top strip of the message box: the meter, who, what it hears or says and
+ * for how long, then stop reading, mute and the one hang-up.
+ */
 export function CallBar({ view }: { view: CrewView }) {
   const state = useCall();
   const t = useT();
@@ -100,22 +96,20 @@ export function CallBar({ view }: { view: CrewView }) {
     window.addEventListener("keyup", up);
     return () => { window.removeEventListener("keydown", down); window.removeEventListener("keyup", up); };
   }, [!!state]);
+  useEffect(() => { if (state?.problem) console.warn(`[voice] call: ${state.problem}`); }, [state?.problem]);
   if (!state || state.conversationId !== view.conversationId) return null;
-  const words = state.problem ?? (state.caption || (state.phase === "listening" ? t("voice.call.saySomething") : ""));
+  const words = state.problem ? (state.micFailed ? state.problem : t("voice.ui.callProblem")) : state.caption || (state.phase === "listening" ? t("voice.call.saySomething") : "");
   const phase = state.muted ? t("voice.call.muted") : state.holding ? t("voice.call.release", { keys: holdKeys() }) : t(PHASES[state.phase]);
-  return <section className="crew-call-bar" aria-label={t("voice.call.with", { name: state.name })} data-phase={state.phase}
-    title={t("voice.call.keysHint", { keys: holdKeys() })}>
-    <span className="crew-call-meter" aria-hidden="true">{[0.6, 1, 0.75].map((weight, index) => <span key={index}
-      style={{ transform: `scaleY(${state.phase === "listening" || state.phase === "hearing" ? 0.2 + Math.min(1, state.level * weight) * 0.8 : state.phase === "speaking" ? 0.7 : 0.2})` }} />)}</span>
-    <div className="min-w-0 flex-1">
-      <div className="flex items-baseline gap-2 text-[13px]"><strong>{state.speakerName && state.phase === "speaking" ? state.speakerName : state.name}</strong>
-        <span className="text-xs text-muted" aria-live="polite">{phase}</span><span className="text-xs text-muted">{clock((Date.now() - state.startedAt) / 1000)}</span></div>
-      <p className={`truncate text-xs ${state.problem ? "text-danger" : "text-muted"}`} aria-live="polite">{words}</p>
-    </div>
-    {state.problem && state.micFailed && <button type="button" className="button" onClick={() => void call.retryMicrophone()}>{t("voice.call.retryMic")}</button>}
-    {state.phase === "speaking" && <button type="button" className="crew-footer-button" aria-label={t("voice.call.stopReading")} title={t("voice.call.stopReadingTitle")} onClick={() => call.interrupt()}><Square size={12} /></button>}
-    <button type="button" className="crew-footer-button" aria-label={state.muted ? t("voice.call.unmute") : t("voice.call.mute")} aria-pressed={state.muted} onClick={() => call.setMuted(!state.muted)}>{state.muted ? <MicOff size={15} /> : <Mic size={15} />}</button>
-    <button type="button" className="crew-call-hangup" aria-label={t("voice.call.hangUpOn", { name: state.name })} title={t("voice.call.hangUpTitle")} onClick={() => void call.hangUp()}><PhoneOff size={15} /></button>
+  return <section className="crew-call-bar" aria-label={t("voice.call.with", { name: state.name })} data-phase={state.phase} title={t("voice.call.keysHint", { keys: holdKeys() })}>
+    <Meter phase={state.phase} level={state.level} />
+    <strong className="crew-call-name">{state.speakerName && state.phase === "speaking" ? state.speakerName : state.name}</strong>
+    <span className="crew-call-phase" aria-live="polite">{phase}</span>
+    <span className="crew-call-time">{clock((Date.now() - state.startedAt) / 1000)}</span>
+    <span className="crew-call-words" aria-live="polite">{words}</span>
+    {state.problem && state.micFailed && <Button size="sm" onClick={() => void call.retryMicrophone()}>{t("voice.call.retryMic")}</Button>}
+    {state.phase === "speaking" && <IconButton label={t("voice.call.stopReading")} title={t("voice.call.stopReadingTitle")} icon={<Square size={12} className="fill-current" />} onClick={() => call.interrupt()} />}
+    <IconButton label={state.muted ? t("voice.call.unmute") : t("voice.call.mute")} pressed={state.muted} icon={state.muted ? <MicOff size={15} /> : <Mic size={15} />} onClick={() => call.setMuted(!state.muted)} />
+    <IconButton className="crew-call-hangup" tone="danger" label={t("voice.call.hangUpOn", { name: state.name })} title={t("voice.call.hangUpTitle")} icon={<PhoneOff size={15} />} onClick={() => void call.hangUp()} />
   </section>;
 }
 
@@ -142,35 +136,26 @@ export function CallRecordRow({ turn, view }: { turn: Turn; view: CrewView }) {
   const length = clock((record.endedAt - record.startedAt) / 1000);
   return <>
     <button type="button" className="crew-call-row" aria-label={t("voice.call.withLength", { name: record.chatName, length })} onClick={() => setOpen(true)}>
-      <Phone size={13} /><span>{t("voice.call.with", { name: record.chatName })}</span><span className="text-muted">{length}</span>
+      <Phone size={13} aria-hidden="true" /><span>{t("voice.call.with", { name: record.chatName })}</span><span className="text-muted tabular-nums">{length}</span>
     </button>
-    {open && <CallSheet record={record} earlier={view.turns.findIndex((entry) => entry.id === record.runIds[0]) === -1} close={() => setOpen(false)} />}
+    {open && <CallSheet record={record} close={() => setOpen(false)} />}
   </>;
 }
 
-function CallSheet({ record, earlier, close }: { record: CallRecord; earlier: boolean; close: () => void }) {
-  const dialog = useRef<HTMLDialogElement>(null);
+/** A call's record: who and when, what was asked, and the approvals given by voice. */
+function CallSheet({ record, close }: { record: CallRecord; close: () => void }) {
   const t = useT();
-  useEffect(() => { dialog.current?.showModal(); }, []);
   const started = new Intl.DateTimeFormat(undefined, { dateStyle: "medium", timeStyle: "short" }).format(record.startedAt);
-  return <dialog ref={dialog} className="crew-dialog" aria-label={t("voice.call.with", { name: record.chatName })} onClose={close}>
-    <form method="dialog">
-      <header><div><p className="text-xs text-muted">{t("voice.call.sheetFacts", { started, length: clock((record.endedAt - record.startedAt) / 1000) })}</p><h2>{t("voice.call.with", { name: record.chatName })}</h2></div>
-        <button type="button" className="icon-button ml-auto" aria-label={t("voice.common.close")} onClick={close}><X size={16} /></button></header>
-      <div className="crew-fields">
-        {earlier && <p className="text-xs text-muted">{t("voice.call.earlier")}</p>}
-        {record.requests.length === 0 ? <p className="text-sm text-muted">{t("voice.call.nothingAsked")}</p>
-          : <section><h3 className="crew-sheet-heading">{t("voice.call.asked")}</h3><ol className="crew-sheet-list">{record.requests.map((request, index) => <li key={index}>{request}</li>)}</ol></section>}
-        {record.approvals.length > 0 && <section><h3 className="crew-sheet-heading">{t("voice.call.approvals")}</h3><ul className="crew-sheet-list">{record.approvals.map((entry, index) =>
-          <li key={index}>{entry.outcome === "allowed" ? t("voice.call.allowed", { tool: entry.tool }) : t("voice.call.denied", { tool: entry.tool })} <span className="text-muted">{t("voice.call.byVoice")}</span></li>)}</ul></section>}
-        <p className="text-xs text-muted">{t("voice.call.kept", { name: record.chatName })}</p>
-      </div>
-    </form>
-  </dialog>;
+  return <Dialog title={t("voice.call.with", { name: record.chatName })} onClose={close} closeLabel={t("voice.common.close")}>
+    <p className="crew-sheet-meta">{t("voice.ui.callFacts", { started, length: clock((record.endedAt - record.startedAt) / 1000) })}</p>
+    {record.requests.length === 0 ? <p className="text-sm text-muted">{t("voice.call.nothingAsked")}</p>
+      : <section><h3 className="crew-sheet-heading">{t("voice.call.asked")}</h3><ul className="crew-sheet-list">{record.requests.map((request, index) => <li key={index}>{request}</li>)}</ul></section>}
+    {record.approvals.length > 0 && <section><h3 className="crew-sheet-heading">{t("voice.call.approvals")}</h3><ul className="crew-sheet-list">{record.approvals.map((entry, index) =>
+      <li key={index}>{entry.outcome === "allowed" ? t("voice.call.allowed", { tool: entry.tool }) : t("voice.call.denied", { tool: entry.tool })}</li>)}</ul></section>}
+  </Dialog>;
 }
 
-
-/** The sidebar while a call is on: who, how long, back to the chat, hang up. */
+/** The sidebar while a call is on: one plain row (dot, who, what and how long) back to the call's chat. */
 export function CallPresence({ view }: { view: CrewView }) {
   const state = useCall();
   const t = useT();
@@ -178,13 +163,10 @@ export function CallPresence({ view }: { view: CrewView }) {
   if (!state) return null;
   const phase = state.muted ? t("voice.call.muted") : t(PHASES[state.phase]);
   return <Section title={t("voice.call.onCall")}>
-    <div className="crew-row crew-call-presence">
-      <button type="button" className="flex min-w-0 flex-1 items-center gap-3 text-left" aria-label={t("voice.call.backTo", { name: state.name })} onClick={() => view.select(state.chat)}>
-        <span className="crew-call-meter" aria-hidden="true">{[0.5, 0.9, 0.7].map((weight, index) => <span key={index} style={{ transform: `scaleY(${state.phase === "speaking" ? 0.8 : 0.2 + Math.min(1, state.level * weight) * 0.8})` }} />)}</span>
-        <span className="crew-row-copy"><strong>{state.name}</strong><span>{phase} · {clock((Date.now() - state.startedAt) / 1000)}</span></span>
-      </button>
-      <button type="button" className="crew-call-hangup" aria-label={t("voice.call.hangUpOn", { name: state.name })} onClick={() => void call.hangUp()}><PhoneOff size={14} /></button>
-    </div>
+    <button type="button" className="crew-row crew-call-presence" aria-label={t("voice.call.backTo", { name: state.name })} onClick={() => view.select(state.chat)}>
+      <StatusDot status={state.phase === "approval" ? "waiting" : "on"} />
+      <span className="crew-row-copy"><strong>{state.name}</strong><span>{phase} · {clock((Date.now() - state.startedAt) / 1000)}</span></span>
+    </button>
   </Section>;
 }
 

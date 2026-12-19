@@ -105,7 +105,11 @@ export interface TimelineSource { id: string; order?: number; rows(view: CrewVie
  */
 export interface ComposerGoal { id: string; order?: number; applies(props: { chat: CrewChat; view: CrewView }): boolean; start(text: string, props: { chat: CrewChat; view: CrewView }): Promise<void> }
 /** A strip above the message box for the open chat (above any tool review); return null to show nothing. */
-export interface ComposerBanner { id: string; order?: number; render(props: { chat: CrewChat; view: CrewView }): ReactNode }
+export interface ComposerBanner {
+  id: string; order?: number; render(props: { chat: CrewChat; view: CrewView }): ReactNode;
+  /** Inside the message box's frame, above the field (a call in progress, attached pictures), not above the box. */
+  inside?: boolean;
+}
 /** Under one reply, after its text: `text` is the reply as written. */
 export interface MessageFooter { id: string; order?: number; render(props: { turn: Turn; text: string; running: boolean; speaker?: CrewBot; view: CrewView }): ReactNode }
 /** A control in the window's header, right of the chat's name. */
