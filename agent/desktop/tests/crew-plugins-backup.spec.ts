@@ -119,7 +119,7 @@ test("Crew plugins, AI app import, backup with a password, and restore after a w
     await page.getByRole("dialog", { name: "Plugins" }).getByRole("button", { name: "Close" }).click();
 
     // Other AI apps: found by app, brought in; skills copied, servers switched off.
-    let settings = await openSettings(app, page, "Connectors");
+    let settings = await openSettings(app, page, "Plugins and imports");
     await expect(settings.getByText("Writing kit")).toBeVisible();
     await settings.getByRole("button", { name: "Look…" }).click();
     await expect(settings.getByRole("region", { name: "Claude Code" }).getByText("essay")).toBeVisible();
