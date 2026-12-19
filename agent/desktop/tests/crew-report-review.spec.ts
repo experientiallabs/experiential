@@ -64,7 +64,7 @@ test("Crew report review: a picked before/after report pair is compared locally 
     const broken = join(folder, "broken.json");
     await writeFile(broken, JSON.stringify(sarif).replace('"complete":true', '"complete":true,"complete":true'));
     const completions = gateway.completions().length;
-    const toast = () => page.locator(".crew-toast").last();
+    const toast = () => page.locator(".ui-toast").last();
 
     // Cancelling the picker reads nothing and opens nothing.
     await nextPick(app, null);
