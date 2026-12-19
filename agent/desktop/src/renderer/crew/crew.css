@@ -111,10 +111,12 @@
 .crew-members .ui-check-box { margin: 0; }
 .crew-members .ui-check-copy { flex: 1; }
 .crew-member-line { display: flex; min-width: 0; align-items: center; gap: 8px; }
-.crew-starters { display: grid; grid-template-columns: repeat(auto-fit, minmax(168px, 1fr)); gap: 12px; }
-.crew-starter { display: flex; flex-direction: column; gap: 8px; border: 1px solid var(--color-line); border-radius: var(--radius-surface); background: var(--color-surface); padding: 16px; text-align: start; }
-.crew-starter strong { font-size: var(--text-body); }
-.crew-starter > span, .crew-starter-role { font-size: var(--text-meta); line-height: 1.5; color: var(--color-muted); }
+/* The starter crew as a plain list of who you get: no cards, one line each. */
+.crew-starters { display: flex; flex-direction: column; gap: 12px; }
+.crew-starter { display: flex; align-items: center; gap: 12px; }
+.crew-starter strong { font-size: var(--text-body); font-weight: 600; }
+.crew-starter-role { margin-inline-start: 6px; font-size: var(--text-body); color: var(--color-muted); }
+.crew-starter-line { display: block; font-size: var(--text-meta); line-height: var(--text-meta--line-height); color: var(--color-muted); }
 
 /* rooms: channel rounds, mentions and goal runs */
 .crew-room-faces { display: flex; align-items: center; }
