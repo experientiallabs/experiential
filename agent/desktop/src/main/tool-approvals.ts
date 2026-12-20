@@ -123,7 +123,7 @@ export class ToolApprovals {
     if (decision === "allow-always") {
       const { request } = first;
       if (!request.configHash || !request.connectionId || !this.grantsFile) throw new Error("This tool can only be allowed for this chat.");
-      this.always = this.always.filter(grant => !(grant.conversationId === chatId && grant.provider === request.provider && grant.tool === request.tool));
+      this.always = this.always.filter(grant => !(grant.conversationId === chatId && grant.provider === request.provider && grant.connectionId === request.connectionId && grant.tool === request.tool));
       this.always.push({ id: randomUUID(), conversationId: chatId, provider: request.provider, providerName: request.providerName ?? request.provider,
         account: request.account, connectionId: request.connectionId, tool: request.tool, configHash: request.configHash, createdAt: Date.now() });
       if (this.always.length > MAX_GRANTS) this.always.splice(0, this.always.length - MAX_GRANTS);

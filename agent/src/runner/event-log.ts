@@ -11,11 +11,11 @@ import { appendFileSync, existsSync, readFileSync } from "node:fs";
 import { parseRunEvent, type RunEvent, type RunEventBody } from "./protocol.js";
 import { scrubSecrets } from "./secret-scrub.js";
 
-/** A copy of a JSON value with every string scrubbed of credential-shaped text. */
+/** A copy of a JSON value with every string, object keys included, scrubbed of credential-shaped text. */
 function scrubbedValues(value: unknown): unknown {
   if (typeof value === "string") return scrubSecrets(value).text;
   if (Array.isArray(value)) return value.map(scrubbedValues);
-  if (value && typeof value === "object") return Object.fromEntries(Object.entries(value).map(([key, entry]) => [key, scrubbedValues(entry)]));
+  if (value && typeof value === "object") return Object.fromEntries(Object.entries(value).map(([key, entry]) => [scrubSecrets(key).text, scrubbedValues(entry)]));
   return value;
 }
 

@@ -1,4 +1,4 @@
-import { createHash } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import { mkdir, writeFile } from "node:fs/promises";
 import { untrustedData } from "../../../src/runner/untrusted.js";
 import { join } from "node:path";
@@ -92,8 +92,9 @@ export async function boundedText(text: string, limit: number, label: string, co
   if (context?.spillDir) {
     const folder = join(context.spillDir, "connector-results");
     await mkdir(folder, { recursive: true, mode: 0o700 });
-    const file = join(folder, `${label.replace(/[^\w-]+/g, "_").slice(0, 60)}-${Date.now().toString(36)}.txt`);
-    await writeFile(file, text, { mode: 0o600 });
+    // One file per call, created new: parallel calls of the same tool never share or overwrite one.
+    const file = join(folder, `${label.replace(/[^\w-]+/g, "_").slice(0, 60)}-${Date.now().toString(36)}-${randomUUID().slice(0, 8)}.txt`);
+    await writeFile(file, text, { mode: 0o600, flag: "wx" });
     return `${text.slice(0, limit)}\n\n[This result has ${text.length.toLocaleString("en-US")} characters. The first ${limit.toLocaleString("en-US")} are above; the whole result is saved at ${file}. Read that file in parts for the rest.]`;
   }
   return `${text.slice(0, limit)}\n[Result trimmed to ${limit.toLocaleString("en-US")} of ${text.length.toLocaleString("en-US")} characters]`;

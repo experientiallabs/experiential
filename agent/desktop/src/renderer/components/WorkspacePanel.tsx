@@ -12,11 +12,12 @@ export function WorkspacePanel({ id, files, changed, live, openFile, canRun, lau
 }) {
   const [tab, setTab] = useState<typeof tabs[number]>("skills");
   // Bring Files forward when a running agent changes a file in the open conversation, not when history loads.
-  const seen = useRef<{ id: string | null; changed: number }>({ id, changed: changed.size });
+  // The change can arrive in the same update as the run's end, so a run that was live a moment ago counts too.
+  const seen = useRef<{ id: string | null; changed: number; live: boolean }>({ id, changed: changed.size, live });
   useEffect(() => {
     const previous = seen.current;
-    seen.current = { id, changed: changed.size };
-    if (live && previous.id === id && changed.size > previous.changed) setTab("files");
+    seen.current = { id, changed: changed.size, live };
+    if ((live || previous.live) && previous.id === id && changed.size > previous.changed) setTab("files");
   }, [id, changed.size, live]);
   const ordered = [...files].sort((a, b) => Number(changed.has(b.path)) - Number(changed.has(a.path)));
   const [managing, setManaging] = useState(false);
