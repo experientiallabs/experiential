@@ -34,6 +34,7 @@ Two rules close that:
 from __future__ import annotations
 
 import math
+from collections.abc import Iterable
 
 from exp.runtime.gateway.contracts import AuthorizationSnapshot
 from exp.runtime.gateway.routing import GatewayRoute
@@ -152,6 +153,18 @@ def default_lane_bound(max_active_requests: int, share: float = DEFAULT_LANE_SHA
 LANE_SATURATED_MESSAGE = "This model is at capacity right now. Please retry in a few seconds."
 """The refusal every caller gets, before any tier-specific upsell."""
 
+LANE_SHARE_REFUSED_MESSAGE = (
+    "Your organization is using its full share of {model} on this server right now: "
+    "too many of its requests are in flight at once. Please retry in a few seconds, "
+    "or send fewer requests in parallel."
+)
+"""The refusal when strict lane share refused the caller's OWN over-share request.
+
+The model is not saturated for everyone: the caller's organization holds its
+whole share of every rung it could use, so the remedy is its own concurrency,
+and a priority upsell would be wrong. ``{model}`` is the public alias slug.
+"""
+
 LANE_SATURATED_UPSELL = {
     0: " Pro subscribers get priority access when models are busy.",
     1: " Pro orgs get even higher priority when models are busy.",
@@ -164,7 +177,9 @@ higher still, and a Pro caller (already at the top) gets no upsell.
 """
 
 
-def lane_saturated_failure(authorization: AuthorizationSnapshot) -> GatewayFailure:
+def lane_saturated_failure(
+    authorization: AuthorizationSnapshot, *, share_refused: bool = False
+) -> GatewayFailure:
     """The fail-fast refusal for a pool whose every rung is at its in-flight bound.
 
     Throttled, not provider-internal: nothing is down, the pool is full on
@@ -179,13 +194,32 @@ def lane_saturated_failure(authorization: AuthorizationSnapshot) -> GatewayFailu
         authorization: The refused caller; its ``priority_admission`` level
             (0 free, 1 paying, 2 Pro) picks the upsell sentence
             (``LANE_SATURATED_UPSELL``).
+        share_refused: Every rung the pool tried refused the caller's own
+            organization under strict lane share (``RungShed.share_refused``,
+            see :func:`shares_refused`): the copy names the model and the
+            organization's concurrency instead of general capacity. Same
+            class, status and ``Retry-After``.
     """
+    message = (
+        LANE_SHARE_REFUSED_MESSAGE.format(model=authorization.alias)
+        if share_refused
+        else LANE_SATURATED_MESSAGE + LANE_SATURATED_UPSELL[authorization.priority_admission]
+    )
     return GatewayFailure(
         failure_class=GatewayFailureClass.THROTTLED,
-        safe_message=LANE_SATURATED_MESSAGE
-        + LANE_SATURATED_UPSELL[authorization.priority_admission],
+        safe_message=message,
         retry_after_seconds=LANE_SATURATED_RETRY_AFTER_SECONDS,
     )
+
+
+def shares_refused(sheds: Iterable[RungShed]) -> bool:
+    """Whether every shed that ended the pass was a strict lane share refusal.
+
+    One rung shed for its own bound (true saturation) keeps the general copy:
+    the model is busy for everyone there, not only for this organization.
+    """
+    sheds = list(sheds)
+    return bool(sheds) and all(shed.share_refused for shed in sheds)
 
 
 def overflow_target(

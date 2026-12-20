@@ -50,7 +50,7 @@ from exp.runtime.gateway.health import (
     claim_route_from,
 )
 from exp.runtime.gateway.lane_ejection import DEAD_LANE_FAILURES
-from exp.runtime.gateway.lane_saturation import lane_saturated_failure
+from exp.runtime.gateway.lane_saturation import lane_saturated_failure, shares_refused
 from exp.runtime.gateway.native_content_filter import other_providers, route_providers
 from exp.runtime.gateway.native_context_window import route_context_windows, wider_windows
 from exp.runtime.gateway.native_execution import InflightRequest
@@ -255,7 +255,12 @@ def failover_refusal(
         or not any(depth in shed_records for depth in failover.untried)
     ):
         return None
-    return lane_saturated_failure(authorization)
+    return lane_saturated_failure(
+        authorization,
+        share_refused=shares_refused(
+            shed_records[depth] for depth in failover.untried if depth in shed_records
+        ),
+    )
 
 
 def forced_failover_target(

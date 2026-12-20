@@ -1916,6 +1916,32 @@ class TestLaneSaturation:
         assert ledger.started[1]["preferred_deployment_id"] == "deployment-a"
         assert registry.rung_admission_counters() == (1, 0, 0)
 
+    def test_a_strict_share_refusal_names_the_model_and_the_callers_concurrency(self) -> None:
+        """An organization over its strict share is told it is its own concurrency, on the model.
+
+        Bound 4: alone, the hot organization holds all 4; the neighbour then
+        borrows one slot (under its share of 2), and the hot organization's
+        next request is over its share while the neighbour is under its own.
+        """
+        ledger = _RecordingLedger()
+        registry = NativeAttemptAccounting(ledger, default_lane_bound=4, strict_lane_share=True)
+        only = (_deployment("deployment-a", connection_sha256="b" * 64),)
+        for index in range(5):
+            _admit(registry, only, request_id=f"hot-{index}", organization_id="hot")
+        _admit(registry, only, request_id="neighbour-1", organization_id="neighbour")
+        for index in range(4):
+            assert _start(registry, ordinal=0, request_id=f"hot-{index}")["route_depth"] == 0
+        assert _start(registry, ordinal=0, request_id="neighbour-1")["route_depth"] == 0
+        refused = _start(registry, ordinal=0, request_id="hot-4")
+        assert refused["exhausted"] is True
+        failure = cast("JsonObject", refused["failure"])
+        assert failure["failure_class"] == "throttled"
+        assert failure["retry_after_seconds"] == 5
+        message = str(failure["safe_message"])
+        assert message.startswith("Your organization is using its full share of ")
+        assert " on this server right now: too many of its requests are in flight" in message
+        assert "Pro" not in message
+
     def test_default_lane_bound_refuses_fast_instead_of_overflowing(self) -> None:
         """Every unauthored rung at its default share: a retryable 429, no dispatch."""
         ledger = _RecordingLedger()
