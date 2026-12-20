@@ -47,8 +47,8 @@ bundle to the Trash. Both use the same conversations and settings.
 
 Exp Desktop was named exp-code desktop before 0.2.0. The app keeps its bundle file name
 (`exp-code.app`), application ID, release file names and data folder, so installing 0.2.0 over
-an earlier release keeps your conversations, settings and sign-in. The command-line agent is still
-`exp-code`.
+an earlier release keeps your conversations, settings and sign-in. On macOS the menu bar and the
+Dock still read exp-code, the bundle's name. The command-line agent is still `exp-code`.
 
 The app speaks your computer's language: English, German, Spanish, French, Italian, Brazilian
 Portuguese, Polish, Turkish, Russian, Ukrainian, Persian (laid out right to left), Hindi, Thai,

@@ -8,6 +8,8 @@ import { writeJson } from "./storage.js";
 export const MAX_FOLLOW_UPS = 200;
 /** Waiting follow-ups of one conversation that start together as one turn. */
 export const MAX_COALESCED = 30;
+/** The longest message a turn takes (the service's limit). */
+const MAX_TURN_TEXT = 100_000;
 
 /** The parts of the app the follow-ups drive. Injected so they can be tested without Electron. */
 export interface FollowUpHost {
@@ -157,6 +159,8 @@ export class FollowUps {
       for (const next of this.items.slice(this.items.indexOf(item) + 1)) {
         if (group.length >= MAX_COALESCED || next.conversationId !== item.conversationId) break;
         if (next.reason !== "busy" || next.model !== item.model) break;
+        // Never more than one message may hold (the send limit): the rest start in the next turn.
+        if (group.reduce((length, entry) => length + entry.text.length + 2, next.text.length) > MAX_TURN_TEXT) break;
         group.push(next);
       }
       this.items = this.items.filter((entry) => !group.includes(entry));

@@ -395,10 +395,18 @@ export class DesktopService {
     const record = await readFile(join(directory, RERUN_FILE), "utf8").then((text) => rerunRecord(JSON.parse(text)), () => null);
     if (this.isWorking(id)) return conversation;
     // Back to the transcript before the failed turn, so the model never reads the message twice.
-    if (record && record.base !== undefined) await continueFrom(this.store.directory(id), record.base);
+    const transcript = this.store.directory(id);
+    const leaf = record && record.base !== undefined ? await sessionLeaf(transcript) : undefined;
+    if (record && record.base !== undefined) await continueFrom(transcript, record.base);
     const skill = record?.skill ?? undefined;
     const prompt = skill ? start.prompt.replace(/^\/skill:\S+\s?/, "") : start.prompt;
-    return this.send(id, prompt, model ?? start.model, skill, { rerunnable: true, retryOf: failed });
+    try {
+      return await this.send(id, prompt, model ?? start.model, skill, { rerunnable: true, retryOf: failed });
+    } catch (error) {
+      // The retry never started: the next message continues where the failed turn left off, as the window shows.
+      if (leaf !== undefined) await continueFrom(transcript, leaf).catch(() => {});
+      throw error;
+    }
   }
   private browserRequest(run: ActiveRun, value: unknown): void {
     if (!this.browser || this.active.get(run.conversationId) !== run || !value || typeof value !== "object"

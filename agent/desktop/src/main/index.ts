@@ -175,7 +175,8 @@ if (ownsLock) void app.whenReady().then(async () => {
     isWorking: (id) => service.isWorking(id), steer: (id, text) => service.steer(id, text),
     start: (id, text, model) => {
       if (loginController) throw new Error("Finish or cancel sign-in before sending a message.");
-      return service.send(id, text, model);
+      // Saved like a sent message, so Retry on a queued turn rewinds before sending it again.
+      return service.send(id, text, model, undefined, { rerunnable: true });
     },
     changed: (items) => emit({ type: "follow-ups", items }), report: (message) => emit({ type: "error", message }),
   });

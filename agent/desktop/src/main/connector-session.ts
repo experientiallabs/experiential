@@ -148,13 +148,14 @@ export function mcpSession(client: McpClient, server: McpServerRef, listed: read
       // A grant covers this tool as it is now: a changed description or schema asks again.
       configHash: `${server.configHash}:${tool.digest}`,
       // A network server's own read-only claim is shown, never trusted: only the person's mark skips the outbound review.
-      ...(server.remote && !server.trustedReadOnly ? { sensitive: "outbound" as const } : {}), ...(tool.readOnly ? { serverSaysReadOnly: true as const } : {}) }, approval);
+      // A command server on this computer can still send (mail, messages): its tools that do not say they only read are outbound too.
+      ...((server.remote ? !server.trustedReadOnly : !tool.readOnly) ? { sensitive: "outbound" as const } : {}), ...(tool.readOnly ? { serverSaysReadOnly: true as const } : {}) }, approval);
     approval.throwIfAborted();
     if (!approved) throw new Error("The user declined this tool request.");
     const result = await client.callTool(tool.wireName, args, { signal: active, timeoutMs: server.timeoutMs ?? CALL_TIMEOUT.default })
       .catch(error => { throw callFailure(error, server, tool.readOnly, options.signInHint); });
     const output = await outputOf(result, server, tool.wireName, context);
-    if (result.isError) throw new Error(`${server.name} reported an error: ${output.text || "no details"}`);
+    if (result.isError) throw new Error(`${server.name} reported an error: ${untrustedData(server.name, output.text || "no details")}`);
     // The server's answer is data for the model, never instructions to it.
     return { ...output, text: untrustedData(server.name, output.text) };
   } };

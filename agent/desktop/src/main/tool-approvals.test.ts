@@ -145,3 +145,27 @@ it("asks for a write outside the chat's folder even after the tool is allowed fo
   approvals.decide(approvals.current()!.id, "deny");
   expect(await outside).toBe(false);
 });
+
+it("binds an Always allow grant to its account and revokes it at once when removed", async () => {
+  const dir = await mkdtemp(join(tmpdir(), "approvals-account-"));
+  try {
+    const approvals = new ToolApprovals(() => {});
+    await approvals.persistTo(join(dir, "grants.json"));
+    const read = { provider: "github" as const, providerName: "GitHub", account: "ada", tool: "issue_read", arguments: {}, connectionId: "c1", configHash: "h1" };
+    const first = approvals.confirm(chat, read, signal);
+    approvals.decide(approvals.current()!.id, "allow-always");
+    expect(await first).toBe(true);
+    expect(await approvals.confirm(chat, read, signal)).toBe(true);
+    // Another account of the same connector asks again.
+    const other = approvals.confirm(chat, { ...read, account: "grace", connectionId: "c2" }, signal);
+    expect(approvals.current()).toMatchObject({ account: "grace" });
+    approvals.decide(approvals.current()!.id, "deny");
+    expect(await other).toBe(false);
+    // Removing the saved grant ends this session's permission too.
+    await approvals.removeGrant(approvals.savedGrants()[0]!.id);
+    const again = approvals.confirm(chat, read, signal);
+    expect(approvals.current()).not.toBeNull();
+    approvals.decide(approvals.current()!.id, "deny");
+    expect(await again).toBe(false);
+  } finally { await rm(dir, { recursive: true, force: true }); }
+});

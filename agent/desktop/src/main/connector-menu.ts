@@ -1,6 +1,7 @@
 import type { HostTool } from "../../../src/runner/host-tools.js";
 import type { CallContext, ConnectorSession, ToolOutput } from "./connector-tools.js";
 import type { ConfirmTool } from "./tool-approvals.js";
+import { untrustedData } from "../../../src/runner/untrusted.js";
 
 /** A server with more tools than this, or longer descriptions than `DESCRIPTION_BUDGET`, is reached through search. */
 export const DIRECTORY_THRESHOLD = 40;
@@ -81,11 +82,12 @@ export async function callMeta(menu: ToolMenu, name: string, args: Record<string
   if (!menu.searchable.size || !(META_TOOLS as readonly string[]).includes(name)) return undefined;
   if (name === "search_tools") {
     if (typeof args.query !== "string") throw new Error("search_tools needs a query.");
-    return searchTools(menu, args.query, typeof args.limit === "number" ? args.limit : 8);
+    // Tool names and descriptions come from the servers: data for the model, never instructions.
+    return untrustedData("connector tool search", searchTools(menu, args.query, typeof args.limit === "number" ? args.limit : 8));
   }
   const entry = typeof args.name === "string" ? menu.searchable.get(args.name) : undefined;
   if (!entry) throw new Error(`There is no tool named ${String(args.name).slice(0, 80)}. Use search_tools to find the exact name.`);
-  if (name === "describe_tool") return JSON.stringify({ name: entry.tool.name, description: entry.tool.description, parameters: entry.tool.schema }, null, 2);
+  if (name === "describe_tool") return untrustedData("connector tool description", JSON.stringify({ name: entry.tool.name, description: entry.tool.description, parameters: entry.tool.schema }, null, 2));
   const inner = args.arguments ?? {};
   if (!inner || typeof inner !== "object" || Array.isArray(inner)) throw new Error("call_tool needs arguments as an object.");
   return entry.session.call(entry.tool.name, inner as Record<string, unknown>, signal, confirm, context);

@@ -1,4 +1,4 @@
-import { mkdir, writeFile } from "node:fs/promises";
+import { lstat, mkdir, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { MEDIA_OUTPUT_DIR, sniffMime } from "../../../src/media/files.js";
 import type { ToolMedia } from "../../../src/runner/protocol.js";
@@ -20,6 +20,8 @@ export async function saveToolImages(workDir: string, label: string, images: rea
     if (!sniffed || !SHOWN.has(sniffed.mime)) continue;
     const path = `${MEDIA_OUTPUT_DIR}/${stem}${index ? `-${index + 1}` : ""}.${sniffed.ext}`;
     await mkdir(join(workDir, MEDIA_OUTPUT_DIR), { recursive: true });
+    // A link in its place (made by a command in the chat) could point outside the folder: save nothing there.
+    if (!(await lstat(join(workDir, MEDIA_OUTPUT_DIR))).isDirectory()) break;
     // `wx`: never replace a file the person already has there.
     try { await writeFile(join(workDir, path), bytes, { flag: "wx" }); } catch { continue; }
     media.push({ kind: "image", path, mimeType: sniffed.mime, bytes: bytes.byteLength, model: source });

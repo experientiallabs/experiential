@@ -94,7 +94,7 @@ export async function openConnectorSession(id: BuiltinConnectorId, grant: { labe
       const text = await boundedText(output, 40_000, name, context);
       if (result.isError) {
         const denied = id === "github" && !tool.readOnly && /\b403\b|resource not accessible by integration/i.test(text);
-        throw new Error("Provider reported an error: " + text + (denied ? "\n" + githubWriteAccessHelp : ""));
+        throw new Error("Provider reported an error: " + untrustedData(id === "github" ? "GitHub" : "Slack", text) + (denied ? "\n" + githubWriteAccessHelp : ""));
       }
       return untrustedData(id === "github" ? "GitHub" : "Slack", text);
     } };

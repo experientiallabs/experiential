@@ -193,7 +193,7 @@ export function createWebFetchTool(options: WebFetchOptions = {}) {
       if (result.truncated && success) parts.push(`[The response was larger than ${FETCH_LIMITS.maxBytes / (1024 * 1024)} MB; only its start was read.]`);
       if (!success) {
         const text = `Could not read ${url}: the server answered HTTP ${result.status}${result.statusText ? ` ${result.statusText}` : ""}.\n\n${parts.join("\n\n")}`;
-        return { content: [{ type: "text", text }], details: { url, status: result.status }, isError: true };
+        return { content: [{ type: "text", text: untrustedData(result.url, text) }], details: { url, status: result.status }, isError: true };
       }
       return { content: [{ type: "text", text: untrustedData(result.url, parts.join("\n\n")) }], details: { url, status: result.status } };
     }

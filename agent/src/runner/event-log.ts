@@ -11,6 +11,14 @@ import { appendFileSync, existsSync, readFileSync } from "node:fs";
 import { parseRunEvent, type RunEvent, type RunEventBody } from "./protocol.js";
 import { scrubSecrets } from "./secret-scrub.js";
 
+/** A copy of a JSON value with every string scrubbed of credential-shaped text. */
+function scrubbedValues(value: unknown): unknown {
+  if (typeof value === "string") return scrubSecrets(value).text;
+  if (Array.isArray(value)) return value.map(scrubbedValues);
+  if (value && typeof value === "object") return Object.fromEntries(Object.entries(value).map(([key, entry]) => [key, scrubbedValues(entry)]));
+  return value;
+}
+
 export const TEXT_FLUSH_MS = 100;
 
 /** Every parseable event already in a log file, in file order. */
@@ -88,9 +96,10 @@ export class EventLog {
 
   private write(body: RunEventBody): void {
     this.seqValue += 1;
-    // Credential-shaped text never lands in the log on disk or reaches the screen; the line stays valid JSON.
-    const line = scrubSecrets(JSON.stringify({ seq: this.seqValue, ts: this.now(), ...body })).text;
-    const event = JSON.parse(line) as RunEvent;
+    // Credential-shaped text never lands in the log on disk or reaches the screen. Each string is
+    // scrubbed before encoding, so a token at the start of a line is caught and the line stays valid JSON.
+    const event = scrubbedValues({ seq: this.seqValue, ts: this.now(), ...body }) as RunEvent;
+    const line = JSON.stringify(event);
     appendFileSync(this.path, `${line}\n`);
     for (const listener of this.listeners) {
       try {

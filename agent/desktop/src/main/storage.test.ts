@@ -357,3 +357,14 @@ it("rejects redirected temporary folders and finishes staged cleanup without fol
   await expect(access(thread.workspace)).rejects.toMatchObject({ code: "ENOENT" });
   expect(await readFile(join(project, "keep.txt"), "utf8")).toBe("keep");
 });
+
+it("reloads a chat that uses two accounts of the same connector", async () => {
+  const root = await directory();
+  const store = new ConversationStore(join(root, "state"), root);
+  await store.load();
+  const chat = await store.create();
+  await store.setConnectors(chat.id, [{ id: "github", connectionId: "11111111-1111-4111-8111-111111111111" }, { id: "github", connectionId: "22222222-2222-4222-8222-222222222222" }]);
+  const reopened = new ConversationStore(store.root, root);
+  await reopened.load();
+  expect(reopened.get(chat.id).connectors).toHaveLength(2);
+});

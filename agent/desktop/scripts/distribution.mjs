@@ -46,9 +46,9 @@ export function buildConfiguration({ root, manifest, installers, release, platfo
       category: "public.app-category.developer-tools",
       type: "distribution",
       hardenedRuntime: true,
-      // The app is named Exp Desktop in the Dock, the menu bar and Finder; the bundle keeps its file
-      // name (exp-code.app) and identifier, so installs, signing and saved data carry over.
-      extendInfo: { CFBundleName: "Exp Desktop", CFBundleDisplayName: "Exp Desktop" },
+      // Shown as Exp Desktop where macOS uses the display name. CFBundleName stays exp-code: Electron finds
+      // its helper apps by that name, and the bundle, identifier and saved data carry over unchanged.
+      extendInfo: { CFBundleDisplayName: "Exp Desktop" },
       notarize: release,
       ...(release ? {} : { identity: null }),
     },

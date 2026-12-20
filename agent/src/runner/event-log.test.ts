@@ -22,11 +22,14 @@ describe("EventLog", () => {
     log.onWritten((event) => seen.push(event));
     log.emit({ type: "tool_end", id: "t1", name: "bash", isError: false, output: `token ${token} and "${aws}"`, durationMs: 1 });
     log.emit({ type: "error", message: `failed with Bearer ${"x".repeat(30)}` });
+    // A token on a line of its own, and a private key, are caught inside multi-line output too.
+    log.emit({ type: "tool_end", id: "t2", name: "bash", isError: false, output: `token:\n${token}\n-----BEGIN RSA PRIVATE KEY-----\nabc\n-----END RSA PRIVATE KEY-----`, durationMs: 1 });
     const raw = readFileSync(path, "utf8");
     expect(raw).not.toContain(token);
     expect(raw).not.toContain(aws);
     expect(raw).not.toContain("x".repeat(30));
-    expect(readEventLog(path)).toHaveLength(2);
+    expect(readEventLog(path)).toHaveLength(3);
+    expect(raw).not.toContain("PRIVATE KEY");
     expect(JSON.stringify(seen)).not.toContain(token);
     expect(seen[0]).toMatchObject({ type: "tool_end", output: 'token [secret removed] and "[secret removed]"' });
   });

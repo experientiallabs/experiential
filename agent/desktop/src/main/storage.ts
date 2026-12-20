@@ -196,7 +196,7 @@ export class ConversationStore {
         item.runs.forEach(checkedId);
         if (item.connectors !== undefined && (!Array.isArray(item.connectors) || item.connectors.length > MAX_CHAT_CONNECTORS ||
           item.connectors.some(choice => !choice || typeof choice.id !== "string" || !CONNECTOR_ID.test(choice.id) || typeof choice.connectionId !== "string" || !ID.test(choice.connectionId)) ||
-          new Set(item.connectors.map(choice => choice.id)).size !== item.connectors.length)) throw new Error("Invalid conversation connectors.");
+          new Set(item.connectors.map(choice => `${choice.id}/${choice.connectionId}`)).size !== item.connectors.length)) throw new Error("Invalid conversation connectors.");
         if (item.sidebarPosition !== undefined && (!Number.isSafeInteger(item.sidebarPosition) || item.sidebarPosition < 0)) throw new Error("Invalid conversation position.");
         if (item.forkedFrom !== undefined) {
           checkedId(item.forkedFrom?.id);

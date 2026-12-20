@@ -73,3 +73,15 @@ it("leaves a finished turn alone and refuses a conversation with no turns", asyn
   expect(service.activeState()).toEqual([]);
   expect(service.store.get(conversation.id).runs).toHaveLength(1);
 });
+
+it("puts the transcript back when a retry cannot start, so the next message still follows the failed turn", async () => {
+  const { service, gateway, conversation } = await setup();
+  gateway.script([{ status: 400, error: "bad request" }]);
+  await service.send(conversation.id, "Summarize the repo", "fake-model", undefined, { rerunnable: true });
+  await idle(service);
+  await expect(service.retry(conversation.id, "no-such-model")).rejects.toThrow();
+  gateway.script([{ text: "Done." }]);
+  await service.send(conversation.id, "Now list the files", "fake-model");
+  await idle(service);
+  expect(userCopies(gateway.completions().at(-1), "Summarize the repo")).toBe(1);
+});

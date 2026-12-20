@@ -84,6 +84,8 @@ export interface ToolGrant {
   provider: ConnectorId;
   providerName: string;
   account: string;
+  /** The connected account the grant was given for: another account of the same connector asks again. */
+  connectionId: string;
   tool: string;
   configHash: string;
   createdAt: number;

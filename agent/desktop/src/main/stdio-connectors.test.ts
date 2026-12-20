@@ -40,7 +40,8 @@ it("checks arguments, passes images, spills long results to a file and passes th
     const file = /saved at (\S+)\. Read/.exec(big.text)?.[1];
     expect(big.text.startsWith("x".repeat(1_000))).toBe(true);
     expect((await readFile(file!, "utf8")).length).toBe(5_000);
-    await expect(call("fail", {})).rejects.toThrow("Fixture reported an error: the widget is jammed");
+    // The server's error text reaches the model fenced as data too.
+    await expect(call("fail", {})).rejects.toThrow(/Fixture reported an error: <untrusted-data[\s\S]*the widget is jammed/);
   } finally { await session.close(); }
 });
 

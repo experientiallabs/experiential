@@ -1,5 +1,6 @@
 import { expect, it } from "vitest";
 import type { HostTool } from "../../../src/runner/host-tools.js";
+import { untrustedText } from "../../../src/runner/untrusted-text.js";
 import { callMeta, toolMenu } from "./connector-menu.js";
 import { schemaProblem } from "./connector-schema.js";
 import type { ConnectorSession } from "./connector-tools.js";
@@ -17,7 +18,7 @@ it("lists small servers directly and wraps a big one behind search, describe and
   expect(menu.wrapped).toEqual(["tracker"]);
   expect(menu.listed.map(tool => tool.name)).toEqual([...small.tools.map(tool => tool.name), "mcp__tracker__send_message", "search_tools", "describe_tool", "call_tool"]);
   expect(await callMeta(menu, "search_tools", { query: "item 42" }, new AbortController().signal, async () => true)).toContain("mcp__tracker__item_42");
-  expect(JSON.parse(await callMeta(menu, "describe_tool", { name: "mcp__tracker__item_7" }, new AbortController().signal, async () => true) as string)).toMatchObject({ name: "mcp__tracker__item_7" });
+  expect(JSON.parse(untrustedText(await callMeta(menu, "describe_tool", { name: "mcp__tracker__item_7" }, new AbortController().signal, async () => true) as string))).toMatchObject({ name: "mcp__tracker__item_7" });
   await expect(callMeta(menu, "call_tool", { name: "mcp__tracker__item_7", arguments: {} }, new AbortController().signal, async () => true)).resolves.toBe("ran mcp__tracker__item_7");
   await expect(callMeta(menu, "call_tool", { name: "nope", arguments: {} }, new AbortController().signal, async () => true)).rejects.toThrow("search_tools");
   expect(await callMeta(menu, "echo", {}, new AbortController().signal, async () => true)).toBeUndefined();

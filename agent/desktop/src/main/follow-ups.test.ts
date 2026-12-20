@@ -48,6 +48,18 @@ describe("FollowUps", () => {
     expect(queue.list().map((item) => item.text)).toEqual(["two"]);
   });
 
+  it("never joins follow-ups past the longest message a turn takes", async () => {
+    const fake = host(new Set(["c1"]));
+    const queue = new FollowUps(join(root, "f.json"), fake.value);
+    await queue.add("c1", "a".repeat(60_000), "m");
+    await queue.add("c1", "b".repeat(60_000), "m");
+    fake.working.delete("c1");
+    queue.ended("c1", "complete");
+    await vi.waitFor(() => expect(fake.started).toHaveLength(1));
+    expect(fake.started[0]!.text).toBe("a".repeat(60_000));
+    expect(queue.list().map((item) => item.text.length)).toEqual([60_000]);
+  });
+
   it("holds the queue after Stop until the person lets it go on", async () => {
     const fake = host(new Set(["c1"]));
     const queue = new FollowUps(join(root, "f.json"), fake.value);
@@ -79,7 +91,7 @@ describe("FollowUps", () => {
     fake.working.delete("c1");
     queue.ended("c1", "complete");
     await vi.waitFor(() => expect(queue.list()).toMatchObject([{ text: "late", reason: "failed", problem: "The gateway is unavailable." }]));
-    expect(fake.problems).toEqual(["A queued message could not start: The gateway is unavailable."]);
+    await vi.waitFor(() => expect(fake.problems).toEqual(["A queued message could not start: The gateway is unavailable."]));
     const reloaded = new FollowUps(file, host().value);
     await reloaded.load();
     expect(reloaded.list()).toMatchObject([{ text: "late", reason: "failed" }]);
