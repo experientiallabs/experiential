@@ -151,8 +151,12 @@ export class FollowUps {
   /** Starts the follow-ups of every conversation that no longer works, oldest first. */
   private async drain(): Promise<void> {
     const starts: { conversationId: string; text: string; model: string }[] = [];
+    // A follow-up that failed or waits for the person holds the ones after it in its conversation: they run in order.
+    const held = new Set<string>();
     for (const item of [...this.items]) {
-      if (!this.items.includes(item) || item.reason !== "busy" || this.host.isWorking(item.conversationId)) continue;
+      if (!this.items.includes(item)) continue;
+      if (item.reason !== "busy") { held.add(item.conversationId); continue; }
+      if (held.has(item.conversationId) || this.host.isWorking(item.conversationId)) continue;
       if (starts.some((start) => start.conversationId === item.conversationId)) continue;
       // The next follow-ups of the same conversation and model start with it as one turn.
       const group = [item];

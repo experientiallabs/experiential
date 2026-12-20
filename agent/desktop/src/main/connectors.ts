@@ -475,9 +475,10 @@ export class DesktopConnectors {
     if (remote?.oauth) await revokeRemote(remote.oauth, this.options.fetch).catch(() => false);
     this.invalidate(checkedId);
     if (!file.slot && CUSTOM_CONNECTOR_ID.test(checkedId) && remote) {
-      // A custom server keeps its settings; only its sign-in goes.
-      const next: RemoteRecord = { ...remote, signedOut: true };
-      delete next.oauth;
+      // A custom server keeps its settings; its sign-in goes, and so does its identity: whoever signs in
+      // next is a new connection, so no chat, chat grant or Always allow given to this account carries over.
+      const next: RemoteRecord = { ...remote, signedOut: true, connectionId: randomUUID() };
+      delete next.oauth; delete next.readOnlyByUser;
       await this.files.write(account, checkedId, "", next);
     } else await this.files.remove(account, checkedId, file.slot);
     this.options.changed();

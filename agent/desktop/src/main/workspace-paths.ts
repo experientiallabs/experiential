@@ -1,14 +1,18 @@
-import { realpathSync } from "node:fs";
+import { lstatSync, readlinkSync, realpathSync } from "node:fs";
 import { homedir } from "node:os";
 import { dirname, isAbsolute, relative, resolve, sep } from "node:path";
 
 /** The nearest existing ancestor of `path`, with its links resolved, and the rest appended. */
-function realish(path: string): string {
+function realish(path: string, depth = 0): string {
   let current = path;
   const rest: string[] = [];
   for (;;) {
     try { return [realpathSync(current), ...rest].join(sep); }
     catch {
+      // A link whose target does not exist yet still leads there: follow it instead of reading its own name.
+      const link = (() => { try { return lstatSync(current).isSymbolicLink() ? readlinkSync(current) : null; } catch { return null; } })();
+      // A loop of links (or a very long chain) is judged by where it stops, never followed forever.
+      if (link !== null && depth < 40) return realish([resolve(dirname(current), link), ...rest].join(sep), depth + 1);
       const parent = dirname(current);
       if (parent === current) return path;
       rest.unshift(current.slice(parent.length + (parent.endsWith(sep) ? 0 : 1)));

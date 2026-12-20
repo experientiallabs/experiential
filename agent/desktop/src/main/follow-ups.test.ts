@@ -60,6 +60,21 @@ describe("FollowUps", () => {
     expect(queue.list().map((item) => item.text.length)).toEqual([60_000]);
   });
 
+  it("holds later follow-ups behind one that could not start", async () => {
+    const fake = host(new Set(["c1"]));
+    const queue = new FollowUps(join(root, "f.json"), fake.value);
+    await queue.add("c1", "First, create the draft", "m");
+    await queue.add("c1", "Then publish that draft", "other");
+    fake.failWith("The gateway is unavailable.");
+    fake.working.delete("c1");
+    queue.ended("c1", "complete");
+    await vi.waitFor(() => expect(queue.list().map((item) => item.reason)).toEqual(["failed", "busy"]));
+    fake.failWith(null);
+    queue.ended("c2", "complete");
+    await settle();
+    expect(fake.started).toEqual([]);
+  });
+
   it("holds the queue after Stop until the person lets it go on", async () => {
     const fake = host(new Set(["c1"]));
     const queue = new FollowUps(join(root, "f.json"), fake.value);

@@ -45,3 +45,15 @@ it("marks the host review of an outside write as sensitive", async () => {
   await vi.waitFor(() => expect(child.replies).toHaveLength(2));
   expect(confirm.mock.calls.map(([request]) => [request.arguments.path, request.sensitive])).toEqual([["../escape.txt", "outside-workspace"], ["inside.txt", undefined]]);
 });
+
+it("follows a link whose target does not exist yet", async () => {
+  await symlink(join(root, "outside-new.txt"), join(workspace, "notes.txt"));
+  expect(outsideWorkspace(workspace, "notes.txt")).toBe(true);
+  expect(localSensitivity(workspace, "write", { path: "notes.txt" })).toBe("outside-workspace");
+});
+
+it("stops on a loop of links", async () => {
+  await symlink(join(workspace, "b"), join(workspace, "a"));
+  await symlink(join(workspace, "a"), join(workspace, "b"));
+  expect(typeof outsideWorkspace(workspace, "a")).toBe("boolean");
+});
