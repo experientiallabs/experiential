@@ -59,3 +59,9 @@ it("counts a loop of links, or a chain too long to follow, as outside", async ()
   for (let index = 0; index < 45; index++) await symlink(index === 44 ? join(root, "outside.txt") : join(workspace, `link-${index + 1}`), join(workspace, `link-${index}`));
   expect(outsideWorkspace(workspace, "link-0")).toBe(true);
 });
+
+it("follows a dangling link through another link before any '..' in its target", async () => {
+  await symlink(join(root, "elsewhere"), join(workspace, "redirect"));
+  await symlink("redirect/../new.txt", join(workspace, "notes.txt"));
+  expect(outsideWorkspace(workspace, "notes.txt")).toBe(true);
+});

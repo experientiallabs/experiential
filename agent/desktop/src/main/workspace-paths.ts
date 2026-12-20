@@ -7,12 +7,17 @@ function realish(path: string, depth = 0): string {
   let current = path;
   const rest: string[] = [];
   for (;;) {
-    try { return [realpathSync(current), ...rest].join(sep); }
+    // The native realpath resolves `..` after the links before it, as a write would; the JS one collapses it first.
+    try { return [realpathSync.native(current), ...rest].join(sep); }
     catch {
       // A link whose target does not exist yet still leads there: follow it instead of reading its own name.
       const link = (() => { try { return lstatSync(current).isSymbolicLink() ? readlinkSync(current) : null; } catch { return null; } })();
-      // A loop of links, or a chain too long to follow, leads nowhere known: it counts as outside the folder.
-      if (link !== null) return depth < 40 ? realish([resolve(dirname(current), link), ...rest].join(sep), depth + 1) : resolve(sep, "..unresolved-link");
+      if (link !== null) {
+        // A loop of links, or a chain too long to follow, leads nowhere known: it counts as outside the folder.
+        if (depth >= 40) return resolve(sep, "..unresolved-link");
+        // The target is joined as written, never normalized: `a/../b` goes through the link `a` first, as the OS does.
+        return realish([isAbsolute(link) ? link : `${dirname(current)}${sep}${link}`, ...rest].join(sep), depth + 1);
+      }
       const parent = dirname(current);
       if (parent === current) return path;
       rest.unshift(current.slice(parent.length + (parent.endsWith(sep) ? 0 : 1)));

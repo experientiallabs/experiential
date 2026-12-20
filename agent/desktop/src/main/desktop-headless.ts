@@ -52,7 +52,8 @@ if (headless) {
   // On Linux (an X server such as xvfb) a window that is never mapped draws no frames, so page
   // screenshots would wait forever: there the window is mapped, without focus, far off every display.
   const showInactive = proto.showInactive as (this: BrowserWindow) => void;
-  const map = (window: BrowserWindow) => { if (process.platform === "linux") showInactive.call(window); };
+  // Wayland ignores window positions, so a Wayland session keeps the window unmapped (no screenshots there).
+  const map = (window: BrowserWindow) => { if (process.platform === "linux" && !process.env.WAYLAND_DISPLAY) showInactive.call(window); };
   proto.show = function (this: BrowserWindow) { shown.add(this); map(this); };
   proto.showInactive = function (this: BrowserWindow) { shown.add(this); map(this); };
   proto.hide = function (this: BrowserWindow) { shown.delete(this); hide.call(this); };
