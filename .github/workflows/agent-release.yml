@@ -1,43 +1,36 @@
 name: agent-release
 
-# Release exp-code: a tag `exp-code-vX.Y.Z` (matching agent/package.json) builds, tests and
-# bundles the agent, then attaches the self-contained sandbox runner to a GitHub release:
-#   exp-code-runner.mjs         the runner (node exp-code-runner.mjs <runId>), one file
-#   exp-code-runner.mjs.sha256  its digest
-#   exp-code-protocol.ts        the runner's file and push protocol (RunSpec, RunEvent, ...)
-# Consumers pin a version and verify the digest. When the NPM_TOKEN secret exists, the same
-# build is also published to npm as `@experiential-labs/exp-code`, and the short alias package
-# `exp-code` (agent/alias) at the same version, depending on that exact release line.
+# A tagged, read-only build prepares both the GitHub assets and npm packages.
+# Publication jobs consume those exact files without checking out or running source.
 on:
   push:
     tags: ["exp-code-v*"]
 
-permissions:
-  contents: write
+permissions: {}
 
 concurrency:
   group: agent-release-${{ github.ref }}
   cancel-in-progress: false
 
 jobs:
-  release:
+  build:
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
     defaults:
       run:
         working-directory: agent
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
           node-version: "22.19.0"
           cache: npm
           cache-dependency-path: agent/package-lock.json
-          registry-url: https://registry.npmjs.org
       - name: The tag names the package version
-        run: |
-          set -euo pipefail
-          version="$(node -p "require('./package.json').version")"
-          test "${GITHUB_REF_NAME}" = "exp-code-v${version}" || { echo "tag ${GITHUB_REF_NAME} does not match package version ${version}"; exit 1; }
+        run: test "$GITHUB_REF_NAME" = "exp-code-v$(node -p "require('./package.json').version")"
       - name: Install the locked dependencies
         run: npm ci
       - name: Typecheck and test
@@ -47,44 +40,62 @@ jobs:
         run: |
           npm run typecheck
           npm test
-      - name: Build and bundle
+      - name: Build and stage the release
         run: |
           npm run build
           npm run bundle
-      - name: Release assets
+          bash scripts/stage-release.sh "$RUNNER_TEMP/exp-code-release"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: exp-code-release
+          path: ${{ runner.temp }}/exp-code-release/
+          if-no-files-found: error
+          retention-days: 7
+
+  release:
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: exp-code-release
+          path: release
+      - name: Verify the bundle checksum and attach the release assets
+        working-directory: release
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          out="$(mktemp -d)"
-          cp dist/runner.mjs "$out/exp-code-runner.mjs"
-          cp src/runner/protocol.ts "$out/exp-code-protocol.ts"
-          (cd "$out" && sha256sum exp-code-runner.mjs > exp-code-runner.mjs.sha256)
-          # The bundle must load on its own (a usage error proves it does).
-          status=0
-          (cd "$out" && node exp-code-runner.mjs) || status=$?
-          test "$status" -eq 2
-          gh release create "${GITHUB_REF_NAME}" \
+          sha256sum --check --strict exp-code-runner.mjs.sha256
+          gh release create "$GITHUB_REF_NAME" --verify-tag --repo "$GITHUB_REPOSITORY" \
             --title "exp-code ${GITHUB_REF_NAME#exp-code-v}" \
             --notes "exp-code ${GITHUB_REF_NAME#exp-code-v}: the open-source coding and cowork agent (agent/). The sandbox runner is attached as one self-contained file with its sha256." \
-            "$out/exp-code-runner.mjs" "$out/exp-code-runner.mjs.sha256" "$out/exp-code-protocol.ts"
-      - name: Publish to npm (when configured)
-        env:
-          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
-        run: |
-          if [ -z "${NODE_AUTH_TOKEN}" ]; then echo "NPM_TOKEN is not configured; skipping npm."; exit 0; fi
-          npm publish --access public
-      - name: Publish the exp-code alias at the same version (when configured)
-        # exp-code's update notice reads the scoped package's version and tells alias installs to
-        # run `npm install -g exp-code@latest`, which only moves the scoped copy inside the alias
-        # when a newer alias depends on the new release. So the alias follows every release.
+            exp-code-runner.mjs exp-code-runner.mjs.sha256 exp-code-protocol.ts
+
+  npm:
+    needs: release
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: exp-code-release
+          path: release
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: "22.19.0"
+          registry-url: https://registry.npmjs.org
+      - name: Publish prebuilt tarballs without package lifecycle hooks (when configured)
         env:
           NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
         run: |
           set -euo pipefail
-          if [ -z "${NODE_AUTH_TOKEN}" ]; then echo "NPM_TOKEN is not configured; skipping the alias."; exit 0; fi
-          version="$(node -p "require('./package.json').version")"
-          if npm view "exp-code@${version}" version >/dev/null 2>&1; then echo "exp-code@${version} is already published."; exit 0; fi
-          out="$(mktemp -d)"
-          cp alias/package.json alias/cli.js alias/README.md "$out/"
-          (cd "$out" && npm pkg set "version=${version}" "dependencies.@experiential-labs/exp-code=^${version}" && npm publish --access public)
+          if [ -z "$NODE_AUTH_TOKEN" ]; then echo "NPM_TOKEN is not configured; skipping npm."; exit 0; fi
+          version="${GITHUB_REF_NAME#exp-code-v}"
+          npm publish ./release/scoped.tgz --ignore-scripts --access public
+          if npm view "exp-code@${version}" version >/dev/null 2>&1; then
+            echo "exp-code@${version} is already published; skipping the alias."
+            exit 0
+          fi
+          npm publish ./release/alias.tgz --ignore-scripts --access public
