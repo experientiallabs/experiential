@@ -1,5 +1,5 @@
 // First: EXP_CODE_DESKTOP_HEADLESS=1 (tests, screenshots) patches Electron before anything opens a window.
-import "./desktop-headless.js";
+import { headless } from "./desktop-headless.js";
 import { app, BrowserWindow, clipboard, dialog, ipcMain, Menu, nativeTheme, protocol, safeStorage, session, shell, type IpcMainInvokeEvent } from "electron";
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
@@ -21,6 +21,7 @@ import { firstNameFromEmail, type HomeFacts } from "../home.js";
 import { osEncryption } from "./os-encryption.js";
 
 const ORIGIN = "exp-code://app";
+const WINDOW_SIZE = { width: 1220, height: 840 };
 declare const __CONNECTOR_CLIENT_IDS__: Partial<Record<BuiltinConnectorId, string>>;
 protocol.registerSchemesAsPrivileged([{ scheme: "exp-code", privileges: { standard: true, secure: true, supportFetchAPI: true } }]);
 // Electron uses this name for the profile directory and the OS encryption key.
@@ -72,9 +73,12 @@ async function openWindow(): Promise<void> {
       "X-Content-Type-Options": "nosniff",
     } });
   });
-  window = new BrowserWindow({ width: 1220, height: 840, minWidth: 780, minHeight: 600, backgroundColor: windowBackground(), title: appTitle, show: false, icon: join(__dirname, "branding", "experiential.png"),
+  window = new BrowserWindow({ width: WINDOW_SIZE.width, height: WINDOW_SIZE.height, minWidth: 780, minHeight: 600, backgroundColor: windowBackground(), title: appTitle, show: false, icon: join(__dirname, "branding", "experiential.png"),
     webPreferences: { preload: join(__dirname, "preload.cjs"), session: isolated, contextIsolation: true, sandbox: true, nodeIntegration: false, webviewTag: false, spellcheck: false },
   });
+  // The OS fits a new window to the display; a headless (test) window takes its full size on any display,
+  // so the layout is the same on a small CI screen as on a desktop.
+  if (headless) window.setSize(WINDOW_SIZE.width, WINDOW_SIZE.height);
   window.webContents.on("will-navigate", (event) => event.preventDefault());
   window.webContents.setWindowOpenHandler(() => ({ action: "deny" }));
   window.webContents.on("will-attach-webview", (event) => event.preventDefault());

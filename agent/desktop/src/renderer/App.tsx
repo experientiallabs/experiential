@@ -397,7 +397,8 @@ export function App() {
                 resume={() => followUpAction(window.desktop.followUps.resume(selectedId))}
                 retry={() => followUpAction(window.desktop.followUps.resume(selectedId))} />}
               tools={<ModelPicker variant="chip" side="above" models={state.models} promotionStatus={state.promotionStatus} value={model} onChange={setModel} disabled={!state.connected || signingIn || !!activeRun || busy} />}
-              status={chatReview ? <span className="sr-only">{t("chatui.approval.label")}: {approvalTitle(chatReview)}</span> : busy ? t("classic.app.starting") : steeringHere.length ? t("classic.app.steering") : running ? t("classic.app.workingLocally") : ""} />
+              // The message box stays quiet: what the turn is doing shows in the transcript and the send slot; screen readers still hear it.
+              status={<span className="sr-only">{chatReview ? `${t("chatui.approval.label")}: ${approvalTitle(chatReview)}` : busy ? t("classic.app.starting") : steeringHere.length ? t("classic.app.steering") : running ? t("classic.app.workingLocally") : ""}</span>} />
           </div>
       </>}
     </DesktopLayout>
