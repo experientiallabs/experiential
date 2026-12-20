@@ -20,6 +20,7 @@ from exp.runtime.gateway.batch.contracts import BatchSubmitError
 from exp.runtime.gateway.batch.engine import BatchEngine
 from exp.runtime.gateway.interfaces import GatewayControlStore
 from exp.runtime.gateway.sqlite.store import InvalidVirtualKeyError
+from exp.runtime.openai_protocol.errors import OpenAIProtocolError
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -74,6 +75,17 @@ class BatchControlPlane:
             return self._control.authenticated_identity(raw_key=raw_key)
         except InvalidVirtualKeyError as exc:
             raise BatchSubmitError("invalid or revoked key", code="invalid_key") from exc
+        except OpenAIProtocolError as exc:
+            # The host refused this key on this surface with its own public
+            # error (a key limited to selected models may not use files or
+            # batches: 403): answer it as written, never as the store outage
+            # below (production 2026-12-20: those keys read 500 internal_error).
+            if exc.status_code < 500:
+                raise BatchSubmitError(
+                    exc.detail.message, code=exc.detail.code, status=exc.status_code
+                ) from exc
+            _LOGGER.exception("batch key lookup failed")
+            raise BatchSubmitError("the gateway request failed", code="internal_error") from exc
         except Exception as exc:
             _LOGGER.exception("batch key lookup failed")
             raise BatchSubmitError("the gateway request failed", code="internal_error") from exc
@@ -101,7 +113,7 @@ class BatchControlPlane:
     @staticmethod
     def _error(error: BatchSubmitError) -> str:
         """Render one OpenAI-envelope error for the data plane."""
-        status = _ERROR_STATUS.get(error.code, 400)
+        status = error.status if error.status is not None else _ERROR_STATUS.get(error.code, 400)
         if status == 401:
             error_type = "authentication_error"
         elif status < 500:
