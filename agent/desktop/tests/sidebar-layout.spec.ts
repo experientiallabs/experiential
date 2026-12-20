@@ -106,7 +106,9 @@ test("resizes, collapses, and restores both sidebars without losing the draft", 
     // Panels slide open (150ms) and the second one gives way once the first has its width; measure once both hold still.
     const widths = async () => `${await panelWidth(navigation)}/${await panelWidth(workspacePanel)}`;
     let previous = "";
-    await expect.poll(async () => { const now = await widths(); const steady = now === previous; previous = now; return steady; }, { intervals: [250] }).toBe(true);
+    // A panel still sliding carries data-sliding; a slow machine can sample the same early width twice.
+    const sliding = () => page.locator("aside[data-sliding]").count();
+    await expect.poll(async () => { const now = await widths(); const steady = now === previous && await sliding() === 0; previous = now; return steady; }, { intervals: [250] }).toBe(true);
     const otherWidth = await panelWidth(workspacePanel);
     await dragTo(page, left, 750);
     await expect.poll(() => panelWidth(workspacePanel)).toBe(otherWidth);
