@@ -1,8 +1,11 @@
+import { t } from "../locale/use-locale.js";
+
 /**
  * The words of the sidebar's account footer (the account row, its usage card and the account menu).
  * `{name}` placeholders are filled by `fill`.
  */
-export const accountText = {
+/** The English words, which name the keys (`shellui.account.<name>`) of every translation. */
+const englishAccountText = {
   account: "Account",
   creditBalance: "Credit balance",
   unavailable: "Unavailable",
@@ -22,3 +25,10 @@ export const accountText = {
   connectedShort: "Connected",
   notConnected: "Not connected",
 } as const;
+
+export type AccountText = Record<keyof typeof englishAccountText, string>;
+
+/** The footer's words in the window's language. */
+export function accountText(): AccountText {
+  return Object.fromEntries(Object.keys(englishAccountText).map((key) => [key, t(`shellui.account.${key}`)])) as AccountText;
+}

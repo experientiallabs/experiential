@@ -6,7 +6,8 @@ import { ConnectorAccounts, SignInWaiting, ToolGrantList, useToolGrants } from "
 import { ConnectorServers } from "./ConnectorServers.js";
 import { ConnectorMark } from "./Connectors.js";
 import { Menu, useMenu } from "../ui/index.js";
-import { fill, sheetText as text } from "./settings-text.js";
+import { fill, sheetText } from "./settings-text.js";
+import { t } from "../locale/use-locale.js";
 
 const message = (error: unknown) => (error as Error).message.replace(/^Error invoking remote method '[^']+': (Error: )?/, "");
 
@@ -38,34 +39,34 @@ function ConnectorCard({ row, signedIn, connected: listed }: { row: ConnectorSta
         <p>{row.description}</p>
         {row.label && !listed && <small className="connector-account"><Check size={12} aria-hidden />{row.label}</small>}
         {row.kind === "slack" && row.configured && !connected && !row.pending && signedIn && !setup &&
-          <details className="connector-options"><summary>Advanced</summary>
-            <button type="button" disabled={working} onClick={() => { setProblem(""); setSetup(true); }}>Use a different Slack client ID</button>
+          <details className="connector-options"><summary>{t("classic.settings.connectors.advanced")}</summary>
+            <button type="button" disabled={working} onClick={() => { setProblem(""); setSetup(true); }}>{t("classic.settings.connectors.otherSlackClient")}</button>
           </details>}
       </div>
       <div className="connector-actions">
-        {row.pending ? <button type="button" className="button" onClick={() => void window.desktop.cancelConnect(row.id).catch((e: Error) => setProblem(message(e)))}>Cancel</button> :
+        {row.pending ? <button type="button" className="button" onClick={() => void window.desktop.cancelConnect(row.id).catch((e: Error) => setProblem(message(e)))}>{t("classic.settings.common.cancel")}</button> :
           connected || row.problem ? <>
-            <button type="button" className="button" aria-label={"Manage " + row.name} aria-haspopup="menu" aria-expanded={menu.anchor !== null} onClick={event => menu.toggle(event.currentTarget)}>Manage</button>
-            {menu.anchor && <Menu label={"Manage " + row.name} anchor={menu.anchor} close={menu.close} align="end" entries={[
-              { id: "test", label: "Test", disabled: working || !signedIn || signedOut, run: () => void act(() => window.desktop.testConnector(row.id)) },
-              { id: "reconnect", label: "Reconnect", disabled: working || !signedIn, run: connect },
-              ...(row.kind === "remote" && connected ? [{ id: "read-only", label: "Treat as read-only", hint: "Its calls stop asking each time. Turn on only if none of its tools sends or changes anything; the server's own claim is not enough.", checked: row.readOnlyByUser === true,
+            <button type="button" className="button" aria-label={t("classic.settings.connectors.manageNamed", { name: row.name })} aria-haspopup="menu" aria-expanded={menu.anchor !== null} onClick={event => menu.toggle(event.currentTarget)}>{t("classic.settings.connectors.manage")}</button>
+            {menu.anchor && <Menu label={t("classic.settings.connectors.manageNamed", { name: row.name })} anchor={menu.anchor} close={menu.close} align="end" entries={[
+              { id: "test", label: t("classic.settings.common.test"), disabled: working || !signedIn || signedOut, run: () => void act(() => window.desktop.testConnector(row.id)) },
+              { id: "reconnect", label: t("classic.settings.common.reconnect"), disabled: working || !signedIn, run: connect },
+              ...(row.kind === "remote" && connected ? [{ id: "read-only", label: t("classic.settings.common.readOnly"), hint: t("classic.settings.common.readOnlyHint"), checked: row.readOnlyByUser === true,
               run: () => void act(() => window.desktop.setConnectorOptions(row.id, { readOnly: row.readOnlyByUser !== true })) }] : []),
               { kind: "separator" as const, id: "separator" },
-              { id: "disconnect", label: "Disconnect", danger: true, disabled: working, run: () => void act(() => window.desktop.disconnect(row.id)) },
+              { id: "disconnect", label: t("classic.settings.common.disconnect"), danger: true, disabled: working, run: () => void act(() => window.desktop.disconnect(row.id)) },
             ]} />}
           </> :
-          <button className="button" type="button" disabled={!signedIn || working || setup} aria-label={"Connect " + row.name} onClick={connect}>Connect</button>}
+          <button className="button" type="button" disabled={!signedIn || working || setup} aria-label={t("classic.settings.connectors.connectNamed", { name: row.name })} onClick={connect}>{t("classic.settings.connectors.connect")}</button>}
       </div>
     </div>
     <SignInWaiting row={row} />
     {setup && !row.pending && !connected && <form className="connector-setup" onSubmit={event => { event.preventDefault(); connect(); }}>
-      <label htmlFor={fieldId}>{row.name} app client ID</label>
+      <label htmlFor={fieldId}>{t("classic.settings.connectors.clientId", { name: row.name })}</label>
       <input id={fieldId} autoFocus required value={clientId} onChange={event => setClientId(event.target.value)} autoComplete="off" spellCheck={false} />
-      <div><button className="button" type="button" onClick={() => { setClientId(""); setSetup(false); }}>Cancel</button><button className="button primary" type="submit" disabled={!signedIn || !clientId.trim() || working}>Continue in browser</button></div>
+      <div><button className="button" type="button" onClick={() => { setClientId(""); setSetup(false); }}>{t("classic.settings.common.cancel")}</button><button className="button primary" type="submit" disabled={!signedIn || !clientId.trim() || working}>{t("classic.settings.common.continueInBrowser")}</button></div>
     </form>}
     {listed && <ConnectorAccounts row={row} signedIn={signedIn} canAdd={connected && !row.pending} />}
-    {listed && (row.toolCount ?? 0) > 40 && <p className="connector-note">It offers {row.toolCount} tools, more than some AIs take at once, so its tools are found through tool search.</p>}
+    {listed && (row.toolCount ?? 0) > 40 && <p className="connector-note">{t("classic.settings.connectors.toolSearch", { count: row.toolCount ?? 0 })}</p>}
     {listed && <ToolGrantList grants={grants} />}
     {(problem || row.problem) && <p role="alert" className="connector-note connector-problem">{problem || row.problem}</p>}
   </li>;
@@ -75,6 +76,7 @@ const categoryOf = (row: ConnectorStatus): ConnectorCategory =>
   row.kind === "github" ? "development" : row.kind === "slack" ? "productivity" : (row.category as ConnectorCategory | undefined) ?? "productivity";
 
 export function ConnectorSettings({ rows, signedIn, problem }: { rows: ConnectorStatus[]; signedIn: boolean; problem: string }) {
+  const text = sheetText();
   const [query, setQuery] = useState("");
   const [category, setCategory] = useState<ConnectorCategory | "all">("all");
   const needle = query.trim().toLowerCase();
@@ -82,12 +84,12 @@ export function ConnectorSettings({ rows, signedIn, problem }: { rows: Connector
   const directory = rows.filter(row => !row.custom);
   const active = directory.filter(row => row.label || row.accounts?.length || row.pending || row.problem);
   const available = directory.filter(row => !active.includes(row) && matches(row) && (category === "all" || categoryOf(row) === category));
-  return <section className="connector-panel" aria-label="Available connectors">
+  return <section className="connector-panel" aria-label={t("classic.settings.connectors.panel")}>
     {!signedIn && <p className="settings-lede">{text.connectorsSignIn}</p>}
     {problem && <p role="alert" className="connector-problem">{problem}</p>}
     {active.length > 0 && <section className="connector-group" aria-labelledby="connectors-connected">
       <h4 id="connectors-connected">{text.connectorsConnected}</h4>
-      <ul className="connector-list" aria-label="Connected connectors">{active.map(row => <ConnectorCard key={row.id} row={row} signedIn={signedIn} connected />)}</ul>
+      <ul className="connector-list" aria-label={t("classic.settings.connectors.connectedList")}>{active.map(row => <ConnectorCard key={row.id} row={row} signedIn={signedIn} connected />)}</ul>
     </section>}
     {/* Search first: the directory is a plain list under its search; your own servers come after it. */}
     <section className="connector-group" aria-labelledby="connectors-browse">
@@ -101,7 +103,7 @@ export function ConnectorSettings({ rows, signedIn, problem }: { rows: Connector
             onClick={() => setCategory(key as ConnectorCategory | "all")}>{key === "all" ? text.allCategories : connectorCategories[key as ConnectorCategory]}</button>)}
         </div>
       </div>
-      {available.length ? <ul className="connector-list" aria-label="Connectors">{available.map(row => <ConnectorCard key={row.id} row={row} signedIn={signedIn} />)}</ul>
+      {available.length ? <ul className="connector-list" aria-label={t("classic.settings.connectors.list")}>{available.map(row => <ConnectorCard key={row.id} row={row} signedIn={signedIn} />)}</ul>
         : <p className="settings-empty" role="status">{needle ? fill(text.noConnectorMatch, { query: query.trim() }) : text.allConnected}</p>}
     </section>
     <ConnectorServers rows={rows} signedIn={signedIn} />

@@ -46,6 +46,9 @@ export function buildConfiguration({ root, manifest, installers, release, platfo
       category: "public.app-category.developer-tools",
       type: "distribution",
       hardenedRuntime: true,
+      // The app is named Exp Desktop in the Dock, the menu bar and Finder; the bundle keeps its file
+      // name (exp-code.app) and identifier, so installs, signing and saved data carry over.
+      extendInfo: { CFBundleName: "Exp Desktop", CFBundleDisplayName: "Exp Desktop" },
       notarize: release,
       ...(release ? {} : { identity: null }),
     },
@@ -59,7 +62,7 @@ export function buildConfiguration({ root, manifest, installers, release, platfo
       icon: join(root, "dist/branding/experiential.png"),
       category: "Development",
       syncDesktopName: true,
-      desktop: { entry: { Name: "exp-code", Comment: "Work locally with exp-code" } },
+      desktop: { entry: { Name: "Exp Desktop", Comment: "Work locally with Exp Desktop" } },
     },
     deb: { depends: ["libgtk-3-0", "libnotify4", "libnss3", "libxss1", "libxtst6", "xdg-utils", "libatspi2.0-0", "libuuid1", "libsecret-1-0", "libasound2 | libasound2t64", "bash"] },
   };

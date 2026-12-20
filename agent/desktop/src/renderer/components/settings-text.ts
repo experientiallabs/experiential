@@ -1,8 +1,11 @@
+import { t } from "../locale/use-locale.js";
+
 /**
  * The words of the settings sheet's own sections (General, Account, Skills, About, the Connectors
  * chrome). `{name}` placeholders are filled by `fill`.
  */
-export const sheetText = {
+/** The English words, which name the keys (`shellui.sheet.<name>`) of every translation. */
+const englishSheetText = {
   close: "Close settings",
   sectionList: "Settings sections",
   appearance: "Appearance",
@@ -60,10 +63,10 @@ export const sheetText = {
   platform: "Platform",
   legal: "Legal",
   notices: "Open-source notices",
-  noticesHint: "exp-code is licensed under Apache 2.0 and includes open-source software under their own licenses.",
+  noticesHint: "Exp Desktop is licensed under Apache 2.0 and includes open-source software under their own licenses.",
   viewNotices: "View notices",
   connectorsLede: "New chats can use connected apps. Each chat asks before a tool's first use.",
-  connectorsSignIn: "Sign in to exp-code to connect your accounts.",
+  connectorsSignIn: "Sign in to Exp Desktop to connect your accounts.",
   connectorsConnected: "Connected",
   browseConnectors: "Browse connectors",
   searchConnectors: "Search connectors",
@@ -72,6 +75,13 @@ export const sheetText = {
   noConnectorMatch: "No connectors match \"{query}\". You can add any MCP server under Your MCP servers.",
   allConnected: "Every connector in this category is connected.",
 } as const;
+
+export type SheetText = Record<keyof typeof englishSheetText, string>;
+
+/** The sheet's words in the window's language. */
+export function sheetText(): SheetText {
+  return Object.fromEntries(Object.keys(englishSheetText).map((key) => [key, t(`shellui.sheet.${key}`)])) as SheetText;
+}
 
 /** Fills `{name}` placeholders. */
 export function fill(text: string, values: Record<string, string | number>): string {

@@ -1,5 +1,5 @@
 import type { RunEvent, Turn } from "../../shared.js";
-import { t } from "./words.js";
+import { t } from "../locale/use-locale.js";
 
 /**
  * How a turn ended, as one calm row: what happened in plain words, the raw message behind a

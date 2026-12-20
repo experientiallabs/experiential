@@ -18,7 +18,7 @@ export function formatCredits(credits: number, lang = locale()): string {
 
 /** "1 credit", "2,000 credits". */
 export function creditsLabel(credits: number, lang = locale()): string {
-  return uiWords.credits(formatCredits(credits, lang), credits);
+  return uiWords().credits(formatCredits(credits, lang), credits);
 }
 
 /**

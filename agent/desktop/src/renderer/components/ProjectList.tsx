@@ -2,6 +2,7 @@ import { useState, type DragEvent } from "react";
 import { Archive, ChevronDown, ChevronRight, Folder, FolderOpen, GitFork, MoreHorizontal, Plus, RefreshCw, SquarePen, Trash2 } from "lucide-react";
 import type { ChatDraft, ConnectorStatus, Conversation, DropEdge } from "../../shared.js";
 import { sidebarOrder } from "../../conversation-order.js";
+import { t } from "../locale/use-locale.js";
 
 export function folderName(path: string): string {
   return path.split("/").filter(Boolean).at(-1) ?? path;
@@ -41,12 +42,12 @@ function SectionToggle({ section, expanded, onToggle, children }: {
 
 const DRAG_FORMAT = "application/x-exp-code-conversation";
 const dropActions = [
-  { action: "archive", label: "Archive", Icon: Archive },
-  { action: "delete", label: "Delete", Icon: Trash2 },
+  { action: "archive", label: "classic.projects.archive", Icon: Archive },
+  { action: "delete", label: "classic.projects.delete", Icon: Trash2 },
 ] as const;
 const threadActions = [
-  { action: "fork", label: "Fork", Icon: GitFork },
-  { action: "refresh-connectors", label: "Refresh connectors", Icon: RefreshCw },
+  { action: "fork", label: "classic.projects.fork", Icon: GitFork },
+  { action: "refresh-connectors", label: "classic.projects.refreshConnectors", Icon: RefreshCw },
   ...dropActions,
 ] as const;
 
@@ -118,11 +119,11 @@ export function ProjectList({ projects, conversations, connectors, selectedId, d
           }}
           aria-current={thread.id === selectedId ? "page" : undefined} title={thread.title} onClick={() => onSelect(thread)}>
           <span className="truncate">{thread.title}</span>
-          {running && <span className="h-1.5 w-1.5 shrink-0 rounded-full bg-accent" aria-label="Running" />}
+          {running && <span className="h-1.5 w-1.5 shrink-0 rounded-full bg-accent" aria-label={t("classic.projects.running")} />}
         </button>
-      <button type="button" className="thread-more icon-button" aria-label={`Actions for ${thread.title}`}
+      <button type="button" className="thread-more icon-button" aria-label={t("classic.projects.actionsFor", { title: thread.title })}
         disabled={running} popoverTarget={actionsId}><MoreHorizontal size={14} /></button>
-      {!running && <div id={actionsId} popover="auto" role="group" aria-label={`Actions for ${thread.title}`} className="thread-action-popover"
+      {!running && <div id={actionsId} popover="auto" role="group" aria-label={t("classic.projects.actionsFor", { title: thread.title })} className="thread-action-popover"
         onPointerMove={(event) => { event.currentTarget.dataset.input = "pointer"; }}
         onKeyDownCapture={(event) => { event.currentTarget.dataset.input = "keyboard"; }}
         onToggle={(event) => {
@@ -131,10 +132,10 @@ export function ProjectList({ projects, conversations, connectors, selectedId, d
         }}>
         <span className="thread-action-pointer" aria-hidden="true" />
         {threadActions.filter(item => item.action !== "refresh-connectors" || hasNewConnectors).map(({ action, label, Icon }) => <button key={action} type="button" className={`icon-button ${action}`}
-          aria-label={label} onClick={event => {
+          aria-label={t(label)} onClick={event => {
             dismissThreadPopover(event.currentTarget.closest("nav"));
             void onAction(thread, action);
-          }}><Icon size={15} /><span role="tooltip" className="thread-action-label">{label}</span></button>)}
+          }}><Icon size={15} /><span role="tooltip" className="thread-action-label">{t(label)}</span></button>)}
       </div>}
     </li>;
   }
@@ -167,13 +168,13 @@ export function ProjectList({ projects, conversations, connectors, selectedId, d
   for (const thread of conversations) if (!thread.temporary && !thread.archived) threads.get(thread.workspace)?.push(thread);
   const names = projects.map(folderName);
   const draftRow = <li className="thread-row current"><button type="button" className="project-thread" aria-current="page"
-    onClick={onFocusDraft}>New conversation</button></li>;
+    onClick={onFocusDraft}>{t("classic.app.newConversation")}</button></li>;
   return <>
-    <nav aria-label="Conversations" className="sidebar-navigation">
+    <nav aria-label={t("classic.projects.conversations")} className="sidebar-navigation">
       <section className="sidebar-group" aria-labelledby="projects-heading">
         <div className="sidebar-group-heading">
-          <SectionToggle section="projects" expanded={expanded.projects} onToggle={toggleSection}>Projects</SectionToggle>
-          <button type="button" className="icon-button" aria-label="Add project" title="Add project" onClick={() => void openFolder()}><Plus size={16} /></button>
+          <SectionToggle section="projects" expanded={expanded.projects} onToggle={toggleSection}>{t("classic.projects.projects")}</SectionToggle>
+          <button type="button" className="icon-button" aria-label={t("classic.projects.addProject")} title={t("classic.projects.addProject")} onClick={() => void openFolder()}><Plus size={16} /></button>
         </div>
         <div id="projects-list" className="sidebar-group-list" hidden={!expanded.projects}>
           {projects.map((project, index) => {
@@ -187,12 +188,12 @@ export function ProjectList({ projects, conversations, connectors, selectedId, d
                   {closed ? <Folder size={15} /> : <FolderOpen size={15} />}
                   <span className="truncate">{label}</span>
                 </button>
-                <button className="project-add icon-button" aria-label={`New conversation in ${label}`} title="New conversation" onClick={() => {
+                <button className="project-add icon-button" aria-label={t("classic.projects.newConversationIn", { name: label })} title={t("classic.app.newConversation")} onClick={() => {
                   if (closed) toggleProject(project);
                   onCreate(project);
                 }}><Plus size={15} /></button>
               </div>
-              {!closed && <ul className="project-threads" aria-label={`Conversations in ${label}`}>
+              {!closed && <ul className="project-threads" aria-label={t("classic.projects.conversationsIn", { name: label })}>
                 {draft?.project === project && draftRow}
                 {sidebarOrder(threads.get(project) ?? []).map(threadRow)}
               </ul>}
@@ -202,20 +203,20 @@ export function ProjectList({ projects, conversations, connectors, selectedId, d
       </section>
       <section className="sidebar-group" aria-labelledby="chats-heading">
         <div className="sidebar-group-heading">
-          <SectionToggle section="chats" expanded={expanded.chats} onToggle={toggleSection}>Chats</SectionToggle>
-          <button type="button" className="icon-button" aria-label="New chat in a temporary folder" title="New chat in a temporary folder" onClick={() => {
+          <SectionToggle section="chats" expanded={expanded.chats} onToggle={toggleSection}>{t("classic.projects.chats")}</SectionToggle>
+          <button type="button" className="icon-button" aria-label={t("classic.projects.newChat")} title={t("classic.projects.newChat")} onClick={() => {
             setExpanded((current) => ({ ...current, chats: true }));
             onCreate();
           }}><SquarePen size={15} /></button>
         </div>
         <div id="chats-list" className="sidebar-group-list" hidden={!expanded.chats}>
-          {(chats.length > 0 || draft?.project === null) && <ul aria-label="Chats without a project">
+          {(chats.length > 0 || draft?.project === null) && <ul aria-label={t("classic.projects.chatsWithoutProject")}>
             {draft?.project === null && draftRow}{sidebarOrder(chats).map(threadRow)}
           </ul>}
         </div>
       </section>
     </nav>
-    {draggedThread && draggedThread.id !== runningId && <section className="thread-actions" aria-label={`Conversation actions for ${draggedThread.title}`}>
+    {draggedThread && draggedThread.id !== runningId && <section className="thread-actions" aria-label={t("classic.projects.conversationActionsFor", { title: draggedThread.title })}>
       <div className="thread-action-heading"><span>{draggedThread.title}</span></div>
       <div className="thread-action-options">{dropActions.map(({ action, label, Icon }) => (
         <button key={action} type="button"
@@ -224,7 +225,7 @@ export function ProjectList({ projects, conversations, connectors, selectedId, d
             if (!accepts(event)) return;
             event.preventDefault(); event.dataTransfer.dropEffect = "move"; setHover(action);
           }} onDragLeave={() => setHover(null)}>
-          <Icon size={17} />{label}
+          <Icon size={17} />{t(label)}
         </button>
       ))}</div>
     </section>}

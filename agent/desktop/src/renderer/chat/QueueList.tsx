@@ -2,7 +2,7 @@ import { useState } from "react";
 import { ArrowUpRight, ChevronDown, Pencil, Trash2 } from "lucide-react";
 import type { FollowUp } from "../../shared.js";
 import { Button } from "../ui/index.js";
-import { t } from "./words.js";
+import { t } from "../locale/use-locale.js";
 
 /** More waiting messages than this fold to the next one, with Show all. */
 const QUEUE_FOLD = 2;

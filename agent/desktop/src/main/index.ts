@@ -26,7 +26,7 @@ protocol.registerSchemesAsPrivileged([{ scheme: "exp-code", privileges: { standa
 // Electron uses this name for the profile directory and the OS encryption key.
 app.setName("EXP Code");
 if (process.env.EXP_CODE_DESKTOP_DATA) app.setPath("userData", process.env.EXP_CODE_DESKTOP_DATA);
-const appTitle = "exp-code";
+const appTitle = "Exp Desktop";
 const ownsLock = app.requestSingleInstanceLock();
 if (!ownsLock) app.quit();
 let window: BrowserWindow | null = null;
@@ -86,8 +86,8 @@ async function openWindow(): Promise<void> {
   await window.loadURL(`${ORIGIN}/index.html`);
 }
 if (ownsLock) void app.whenReady().then(async () => {
-  if (app.commandLine.hasSwitch("no-sandbox")) throw new Error("exp-code requires Chromium sandboxing. On Linux, enable unprivileged user namespaces or install the Debian package. Remove --no-sandbox from the launcher before trying again.");
-  if (!["darwin", "linux"].includes(process.platform)) throw new Error("exp-code desktop supports macOS and Linux. Use a supported operating system to run the app.");
+  if (app.commandLine.hasSwitch("no-sandbox")) throw new Error("Exp Desktop requires Chromium sandboxing. On Linux, enable unprivileged user namespaces or install the Debian package. Remove --no-sandbox from the launcher before trying again.");
+  if (!["darwin", "linux"].includes(process.platform)) throw new Error("Exp Desktop supports macOS and Linux. Use a supported operating system to run the app.");
   const icon = join(__dirname, "branding", "experiential.png");
   app.dock?.setIcon(icon);
   app.setAboutPanelOptions({ applicationName: appTitle, iconPath: icon });
@@ -108,21 +108,21 @@ if (ownsLock) void app.whenReady().then(async () => {
   });
   handle("desktop:connectors", () => connectors.statuses());
   handle("desktop:connector-connect", (id: ConnectorId, client?: string) => {
-    if (loginController) throw new Error("Finish signing in to exp-code first.");
+    if (loginController) throw new Error("Finish signing in to Exp Desktop first.");
     return connectors.connect(id, client);
   });
   handle("desktop:connector-add", (name: unknown, url: unknown) => {
-    if (loginController) throw new Error("Finish signing in to exp-code first.");
+    if (loginController) throw new Error("Finish signing in to Exp Desktop first.");
     return addUrlServer(connectors, name, url);
   });
   handle("desktop:connector-cancel", (id: ConnectorId) => connectors.cancel(id));
   handle("desktop:connector-disconnect", (id: ConnectorId) => {
-    if (loginController) throw new Error("Finish signing in to exp-code first.");
+    if (loginController) throw new Error("Finish signing in to Exp Desktop first.");
     return connectors.disconnect(id);
   });
   handle("desktop:tool-reviews", () => service.approvals.list());
   handle("desktop:tool-decide", (id: string, decision: ToolDecision) => service.approvals.decide(id, decision));
-  const signedInFirst = () => { if (loginController) throw new Error("Finish signing in to exp-code first."); };
+  const signedInFirst = () => { if (loginController) throw new Error("Finish signing in to Exp Desktop first."); };
   handle("desktop:connector-add-server", (spec: unknown, options: unknown) => {
     signedInFirst();
     const { enabled, test, preset } = (options ?? {}) as { enabled?: unknown; test?: unknown; preset?: unknown };
@@ -147,7 +147,7 @@ if (ownsLock) void app.whenReady().then(async () => {
     if (!window || window.isDestroyed() || signal.aborted || quitting) return false;
     const result = await dialog.showMessageBox(window, {
       type: "question", buttons: ["Cancel", "Allow for this chat"], defaultId: 0, cancelId: 0, signal,
-      message: "Allow exp-code to use your browser for this chat?",
+      message: "Allow Exp Desktop to use your browser for this chat?",
       detail: `Chat: ${title.replace(/[\p{Cc}\p{Cf}]/gu, " ").slice(0, 80)}\n\nIn Chrome, choose tabs to share with this chat. The Playwright Extension puts them in a colored group named for the chat. You can use the same pages and drag tabs into or out of the group. Shared tab titles, sites, and the pages the chat reads go to the selected model. Choose Take control to disconnect.`,
     });
     return result.response === 1;
@@ -271,7 +271,7 @@ if (ownsLock) void app.whenReady().then(async () => {
   });
   handle("desktop:fork-conversation", (id: string) => service.changeConversation(id, "fork"));
   handle("desktop:refresh-connectors", (id: string) => {
-    if (loginController) throw new Error("Finish signing in to exp-code first.");
+    if (loginController) throw new Error("Finish signing in to Exp Desktop first.");
     return service.changeConversation(id, "refresh-connectors");
   });
   handle("desktop:move-conversation", (id: string, targetId: string, edge: DropEdge) => service.store.moveConversation(id, targetId, edge));
@@ -316,7 +316,7 @@ if (ownsLock) void app.whenReady().then(async () => {
   ]));
   await openWindow();
 }).catch((error: Error) => {
-  dialog.showErrorBox("exp-code could not open", error.message); app.quit();
+  dialog.showErrorBox("Exp Desktop could not open", error.message); app.quit();
 });
 app.on("second-instance", () => {
   window?.show(); window?.focus();

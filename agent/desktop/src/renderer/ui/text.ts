@@ -1,3 +1,5 @@
+import { t } from "../locale/use-locale.js";
+
 /** Every word the ui layer shows by itself, in one place so no component hard-codes its own copy. */
 export interface UiWords {
   details: string; decline: string; allowOnce: string; allowForChat: string; moreWaysToAllow: string;
@@ -24,18 +26,20 @@ export interface ModelPickerWords {
   role: { small: string; medium: string; large: string };
 }
 
-export const uiWords: UiWords = {
-  details: "Details",
-  decline: "Decline", allowOnce: "Allow once", allowForChat: "Allow for this chat", moreWaysToAllow: "More ways to allow",
-  position: (index, count) => `${index} of ${count}`,
-  credits: (amount, value) => `${amount} ${value === 1 ? "credit" : "credits"}`,
-  models: {
-    choose: (name) => `Choose model, ${name}`, none: "No models available", dialog: "Choose a model", search: "Search models", list: "Available models",
-    promotional: "Promotional", current: "Current", all: "Models",
-    noMatches: "No matching models", noPromotions: "No matching promotional models", loadingPromotions: "Loading promotions", partialPromotions: "Some promotion details are unavailable.",
-    context: (amount) => `${amount} context`,
-    rates: (input, output, upTo) => `${upTo ? "Up to " : ""}${input} / ${output} credits per 1M tokens`,
-    ratesTitle: "Input / output",
-    role: { small: "Small default", medium: "Medium default", large: "Large default" },
-  },
-};
+/** The layer's words in the window's language. */
+export function uiWords(): UiWords {
+  return {
+    details: t("ui.details"), decline: t("ui.decline"), allowOnce: t("ui.allowOnce"), allowForChat: t("ui.allowForChat"), moreWaysToAllow: t("ui.moreWays"),
+    position: (index, count) => t("ui.position", { index, count }),
+    credits: (amount, value) => t("ui.credits", { amount, count: value }),
+    models: {
+      choose: (name) => t("ui.model.choose", { name }), none: t("ui.model.none"), dialog: t("ui.model.dialog"), search: t("ui.model.search"), list: t("ui.model.list"),
+      promotional: t("ui.model.promotional"), current: t("ui.model.current"), all: t("ui.model.all"),
+      noMatches: t("ui.model.noMatches"), noPromotions: t("ui.model.noPromotions"), loadingPromotions: t("ui.model.loadingPromotions"), partialPromotions: t("ui.model.partialPromotions"),
+      context: (amount) => t("ui.model.context", { amount }),
+      rates: (input, output, upTo) => t(upTo ? "ui.model.ratesUpTo" : "ui.model.rates", { input, output }),
+      ratesTitle: t("ui.model.ratesTitle"),
+      role: { small: t("ui.model.small"), medium: t("ui.model.medium"), large: t("ui.model.large") },
+    },
+  };
+}

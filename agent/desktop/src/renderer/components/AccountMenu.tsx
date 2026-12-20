@@ -3,7 +3,7 @@ import { CreditCoins } from "./CreditCoins.js";
 import { ArrowUpRight, ChevronsUpDown, LogIn, RefreshCw, Settings, UserRound } from "lucide-react";
 import type { DesktopState } from "../../shared.js";
 import { openSettings as showSettings } from "./SettingsDialog.js";
-import { accountText as text } from "./account-text.js";
+import { accountText } from "./account-text.js";
 
 interface Props {
   account: DesktopState["account"];
@@ -22,6 +22,7 @@ interface Props {
 }
 
 export function AccountMenu({ account, connected, signingIn, switchDisabled, onLogin, onCancel, onRefresh, onOpenCredits, peek }: Props) {
+  const text = accountText();
   const [open, setOpen] = useState(false);
   const [peeking, setPeeking] = useState(false);
   const leaving = useRef<number | undefined>(undefined);

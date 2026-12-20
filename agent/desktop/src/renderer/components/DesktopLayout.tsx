@@ -1,10 +1,12 @@
 import { PanelLeftClose, PanelLeftOpen, PanelRightClose, PanelRightOpen } from "lucide-react";
 import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, type CSSProperties, type PointerEvent, type ReactElement, type ReactNode } from "react";
+import { t } from "../locale/use-locale.js";
 
 type Side = "left" | "right";
 const panels = {
-  left: { id: "conversation-sidebar", name: "Conversations", Close: PanelLeftClose, Open: PanelLeftOpen },
-  right: { id: "workspace-panel", name: "Workspace", Close: PanelRightClose, Open: PanelRightOpen },
+  // `name` is a locale key: the panel's name in the window's language (`classic.layout.*`).
+  left: { id: "conversation-sidebar", name: "classic.layout.conversations", Close: PanelLeftClose, Open: PanelLeftOpen },
+  right: { id: "workspace-panel", name: "classic.layout.workspace", Close: PanelRightClose, Open: PanelRightOpen },
 };
 const MIN_SIDEBAR = 180;
 /** How long a panel takes to slide in or out when its toggle is pressed (never while dragging its divider). */
@@ -24,9 +26,9 @@ const viewportWidth = () => window.innerWidth;
 function SidebarToggle({ side, open, toggle }: {
   side: Side; open: boolean; toggle: () => void;
 }) {
-  const { id, name, Close, Open } = panels[side];
+  const { id, Close, Open } = panels[side];
   const Icon = open ? Close : Open;
-  const label = `${open ? "Hide" : "Show"} ${name.toLowerCase()}`;
+  const label = t(`classic.layout.${open ? "hide" : "show"}.${side}`);
   return <button type="button" className={side === "right" ? "icon-button ms-auto shrink-0" : "icon-button shrink-0"} id={`${id}-toggle`}
     title={label} aria-label={label} aria-expanded={open} aria-controls={id} onClick={toggle}>
     <Icon aria-hidden="true" size={18} />
@@ -52,8 +54,8 @@ function SidebarDivider({ side, width, max, resize, collapse }: {
       if (target !== width) resize(target);
     }
   }
-  return <div className="sidebar-divider" role="separator" tabIndex={0} aria-label={name} aria-controls={id}
-    aria-orientation="vertical" aria-valuemin={0} aria-valuemax={max} aria-valuenow={width} aria-valuetext={`${width} pixels`}
+  return <div className="sidebar-divider" role="separator" tabIndex={0} aria-label={t(name)} aria-controls={id}
+    aria-orientation="vertical" aria-valuemin={0} aria-valuemax={max} aria-valuenow={width} aria-valuetext={t("classic.layout.pixels", { width })}
     onPointerDown={(event) => {
       if (!event.isPrimary || event.button !== 0) return;
       event.currentTarget.setPointerCapture(event.pointerId);
@@ -153,7 +155,7 @@ export function DesktopLayout({ navigation, heading, notices, workspace, childre
   }
 
   return <div className="app-layout">
-    <aside ref={asides.left} id={panels.left.id} aria-label={panels.left.name} className="sidebar" hidden={!visible.left} style={{ width: leftWidth }}>
+    <aside ref={asides.left} id={panels.left.id} aria-label={t(panels.left.name)} className="sidebar" hidden={!visible.left} style={{ width: leftWidth }}>
       {navigation}
     </aside>
     {visible.left && <SidebarDivider side="left" width={leftWidth} max={budget - rightWidth}
@@ -169,7 +171,7 @@ export function DesktopLayout({ navigation, heading, notices, workspace, childre
         <div className="app-column flex min-w-0 flex-1 flex-col">{children}</div>
         {visible.right && <SidebarDivider side="right" width={rightWidth} max={budget - leftWidth}
           resize={(next) => resize("right", next)} collapse={(original) => collapse("right", original)} />}
-        <aside ref={asides.right} id={panels.right.id} aria-label={panels.right.name} className="workspace-panel" hidden={!visible.right}
+        <aside ref={asides.right} id={panels.right.id} aria-label={t(panels.right.name)} className="workspace-panel" hidden={!visible.right}
           style={{ "--workspace-width": `${rightWidth}px` } as CSSProperties}>
           {workspace}
         </aside>

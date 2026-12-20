@@ -1,13 +1,14 @@
 import { useEffect, useState } from "react";
 import { ArrowUpRight } from "lucide-react";
 import type { AccountUsage, DailyModelAllowance } from "../../shared.js";
-import { accountText } from "./account-text.js";
+import { accountText, type AccountText } from "./account-text.js";
 import { fill } from "./settings-text.js";
+import { currentLocale } from "../locale/use-locale.js";
 
 const refreshInterval = 60_000;
 
 /** The footer's figures. */
-function figures(locale = "en-US") {
+function figures(locale: string) {
   const counts = new Intl.NumberFormat(locale, { maximumFractionDigits: 2 });
   const percentages = new Intl.NumberFormat(locale, { style: "percent", maximumFractionDigits: 1 });
   const credits = (value: number) => {
@@ -23,12 +24,12 @@ function figures(locale = "en-US") {
 }
 type Figures = ReturnType<typeof figures>;
 
-function usedToday(allowance: DailyModelAllowance, text: typeof accountText, format: Figures) {
+function usedToday(allowance: DailyModelAllowance, text: AccountText, format: Figures) {
   return fill(allowance.unit === "credits" ? text.creditsUsedToday : text.tokensUsedToday, { used: format.counts(allowance.used), limit: format.counts(allowance.limit) });
 }
 
 /** The quick view on hover or focus: every figure in full, and one way out to the website. */
-function UsageCard({ balance, daily, onOpen, text, format }: { balance: number | null | undefined; daily: DailyModelAllowance[]; onOpen: () => void; text: typeof accountText; format: Figures }) {
+function UsageCard({ balance, daily, onOpen, text, format }: { balance: number | null | undefined; daily: DailyModelAllowance[]; onOpen: () => void; text: AccountText; format: Figures }) {
   return <div className="usage-card" role="tooltip" id="account-usage-card">
     <div className="usage-card-row"><span>{text.creditBalance}</span><strong>{balance != null ? format.credits(balance) : text.unavailable}</strong></div>
     {daily.map((allowance, index) => <div className="usage-card-allowance" key={allowance.model?.slug ?? `shared-${index}`}>
@@ -78,5 +79,5 @@ export function AccountUsageCard({ open, completedRuns, onOpen }: { open: boolea
   // Mounted with the row so the figures are read before the first hover.
   const usage = useAccountUsage(completedRuns);
   if (!open || usage === undefined) return null;
-  return <UsageCard balance={usage.balanceCredits} daily={usage.daily ?? []} text={accountText} format={figures()} onOpen={onOpen} />;
+  return <UsageCard balance={usage.balanceCredits} daily={usage.daily ?? []} text={accountText()} format={figures(currentLocale())} onOpen={onOpen} />;
 }

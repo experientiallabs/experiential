@@ -3,7 +3,7 @@ import { FilePen, FileText, Globe, PanelsTopLeft, Plug, Send, ShieldQuestionMark
 import { ApprovalCard as UiApprovalCard, ModelName } from "../ui/index.js";
 import type { ToolApproval, ToolDecision } from "../../shared.js";
 import { requestTarget } from "../components/Connectors.js";
-import { t } from "./words.js";
+import { t } from "../locale/use-locale.js";
 import { approvalKind, type ApprovalKind } from "./approval-kind.js";
 import { approvalPhrase, capitalized, toolPhrase } from "./tool-phrase.js";
 
@@ -18,7 +18,7 @@ export function ApprovalMark({ request }: { request: Pick<ToolApproval, "provide
   return <Mark size={16} aria-hidden="true" />;
 }
 
-/** What exp-code asks to do, in words that finish "exp-code wants to ...": a connector's action names its app. */
+/** What Exp Desktop asks to do, in words that finish "Exp Desktop wants to ...": a connector's action names its app. */
 export function approvalAction(review: Pick<ToolApproval, "provider" | "providerName" | "tool" | "arguments">): string {
   return approvalPhrase(t, review);
 }

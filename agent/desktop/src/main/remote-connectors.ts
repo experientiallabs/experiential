@@ -62,9 +62,9 @@ function settingsOf(server: RemoteServer): McpOAuthSettings {
 }
 
 function page(result: OAuthCallbackPage): string {
-  const message = result.ok ? "You are connected. Return to exp-code." : result.message;
+  const message = result.ok ? "You are connected. Return to Exp Desktop." : result.message;
   const escaped = message.replace(/[&<>"]/g, char => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[char]!);
-  return `<!doctype html><meta charset="utf-8"><title>exp-code</title><body style="font:15px system-ui;margin:15vh auto;max-width:28rem;text-align:center">${escaped}</body>`;
+  return `<!doctype html><meta charset="utf-8"><title>Exp Desktop</title><body style="font:15px system-ui;margin:15vh auto;max-width:28rem;text-align:center">${escaped}</body>`;
 }
 
 /**

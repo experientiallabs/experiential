@@ -1,19 +1,14 @@
 import { useEffect, useState } from "react";
 import { SettingsRow } from "./SettingsSections.js";
 import { Switch } from "../ui/index.js";
-
-const text = {
-  title: "Keep commands in the chat's folder",
-  description: "Writes outside the chat's folder and temporary folders fail.",
-  unavailable: "Not available on this computer: it needs macOS. Commands are refused while it is on.",
-  failed: "Could not change the setting. Try again.",
-};
+import { t } from "../locale/use-locale.js";
 
 /** "Keep commands in the chat's folder": one switch, saved at once. */
 export function ShellConfinementSetting() {
+  const text = { title: t("security.confine.title"), description: t("security.confine.description"), unavailable: t("security.confine.unavailable"), failed: t("security.confine.failed") };
   const [state, setState] = useState<{ enabled: boolean; available: boolean } | null>(null);
   const [problem, setProblem] = useState("");
-  useEffect(() => { void window.desktop.shellConfinement().then(setState, () => setProblem(text.failed)); }, [text.failed]);
+  useEffect(() => { void window.desktop.shellConfinement().then(setState, () => setProblem(text.failed)); }, []);
   async function change(enabled: boolean) {
     setProblem("");
     // Shown at once; a failed save reads back what is really saved.

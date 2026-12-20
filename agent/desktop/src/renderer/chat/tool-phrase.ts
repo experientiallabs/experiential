@@ -6,7 +6,7 @@
  * Pure: it takes the word lookup (`words.ts`), so tests can call it directly.
  */
 
-/** "now" for a step running ("Reading notes.md"), "past" for a finished one, "ask" to finish "exp-code wants to ...". */
+/** "now" for a step running ("Reading notes.md"), "past" for a finished one, "ask" to finish "Exp Desktop wants to ...". */
 export type ToolTense = "now" | "past" | "ask";
 type Translate = (key: string, vars?: Record<string, string | number>) => string;
 
@@ -106,7 +106,7 @@ export function capitalized(phrase: string): string {
   return phrase ? `${phrase.charAt(0).toLocaleUpperCase()}${phrase.slice(1)}` : phrase;
 }
 
-/** What exp-code asks to do in an approval, in words that finish "{name} wants to ...": a connector's action names its app. */
+/** What Exp Desktop asks to do in an approval, in words that finish "{name} wants to ...": a connector's action names its app. */
 export function approvalPhrase(tr: Translate, review: { provider: string; providerName?: string; tool: string; arguments: Record<string, unknown> }): string {
   const connector = review.provider !== "local";
   return toolPhrase(tr, review.tool, review.arguments, "ask", connector ? { app: review.providerName ?? review.provider, inApp: true } : {});

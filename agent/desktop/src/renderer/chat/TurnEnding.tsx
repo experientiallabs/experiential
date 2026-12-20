@@ -4,7 +4,7 @@ import type { DesktopModel, Turn } from "../../shared.js";
 import { turnView } from "../events.js";
 import { useModelName } from "../components/ModelPicker.js";
 import { turnEnding, type EndingInfo } from "./turn-ending.js";
-import { t } from "./words.js";
+import { t } from "../locale/use-locale.js";
 import { Button } from "../ui/index.js";
 
 const clock = new Intl.DateTimeFormat(undefined, { hour: "numeric", minute: "2-digit" });

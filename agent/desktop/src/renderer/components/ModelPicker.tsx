@@ -50,7 +50,7 @@ export function ModelPicker({ models, promotionStatus, value, onChange, disabled
   models: DesktopModel[]; promotionStatus: PromotionStatus; value: string; onChange: (id: string) => void; disabled: boolean;
   variant?: "field" | "chip"; side?: "above" | "below";
 }) {
-  const words = uiWords.models;
+  const words = uiWords().models;
   const [anchor, setAnchor] = useState<ReturnType<typeof rectOf> | null>(null);
   const [query, setQuery] = useState("");
   const [promotionalOnly, setPromotionalOnly] = useState(false);

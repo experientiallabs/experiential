@@ -2,10 +2,11 @@ import { Monitor, Moon, Sun } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import type { AppearancePreference } from "../../shared.js";
 import { Segmented, SettingsRow } from "../ui/index.js";
-import { sheetText as text } from "./settings-text.js";
+import { sheetText } from "./settings-text.js";
 
 /** Light, dark or the system's choice: one settings row with a segmented control. */
 export function AppearancePicker() {
+  const text = sheetText();
   const [preference, setPreference] = useState<AppearancePreference | null>(null);
   const [problem, setProblem] = useState("");
   const revision = useRef(0);

@@ -1,9 +1,10 @@
 import { useEffect, useId, useState } from "react";
 import { SettingsRow, Switch } from "../ui/index.js";
-import { sheetText as text } from "./settings-text.js";
+import { sheetText } from "./settings-text.js";
 
 /** Chrome tab-group access: a switch row, and once it is on, how to set up the extension. */
 export function BrowserAccessSetting() {
+  const text = sheetText();
   const id = useId();
   const [enabled, setEnabled] = useState<boolean | null>(null);
   const [saving, setSaving] = useState(false);

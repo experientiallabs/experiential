@@ -3,7 +3,7 @@ import { ChevronDown } from "lucide-react";
 import { BrandMark } from "../components/BrandMark.js";
 import { Button } from "./Button.js";
 import { Menu, useMenu } from "./Menu.js";
-import { uiWords as words } from "./text.js";
+import { uiWords } from "./text.js";
 
 export type ApprovalDecision = "deny" | "allow-once" | "allow-chat" | "allow-always";
 
@@ -25,6 +25,7 @@ export function ApprovalCard({ title, summary, notes, target, targetIsCode = fal
   target?: string; targetIsCode?: boolean; position?: { index: number; count: number };
   details?: ReactNode; alwaysLabel?: string; deciding?: boolean; problem?: string; mark?: ReactNode; onDecide(decision: ApprovalDecision): void;
 }) {
+  const words = uiWords();
   const [open, setOpen] = useState(false);
   const menu = useMenu();
   const detailsId = useId();

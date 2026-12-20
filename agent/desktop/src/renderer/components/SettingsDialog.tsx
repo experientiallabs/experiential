@@ -4,20 +4,23 @@ import type { ConnectorStatus, Conversation, DesktopState } from "../../shared.j
 import { AppearancePicker } from "./AppearancePicker.js";
 import { BrowserAccessSetting } from "./BrowserAccessSetting.js";
 import { ShellConfinementSetting } from "./ShellConfinementSetting.js";
+import { t } from "../locale/use-locale.js";
 import { useBackdropClose } from "./dialog-backdrop.js";
 import { ConnectorSettings } from "./SettingsConnectors.js";
 import { AboutSection, AccountSection, ArchiveSection, SettingsGroup, SettingsRow, SkillsSection } from "./SettingsSections.js";
 import { pageOf, settingsPages } from "./settings-pages.js";
-import { sheetText as text } from "./settings-text.js";
+import { sheetText } from "./settings-text.js";
 import { Kbd, shortcutKeys, Switch } from "../ui/index.js";
 
 export const settingsSections = ["general", "account", "connectors", "skills", "archived", "about"] as const;
 export type SettingsSection = typeof settingsSections[number];
-/** The sheet's own words. */
-const words = {
-  title: "Settings", search: "Search settings", noMatch: (query: string) => `Nothing matches "${query}"`, clear: "Clear search",
-  advanced: "Advanced mode", advancedHint: "Show every technical control on this computer.", advancedTag: "Advanced",
-};
+/** The sheet's own words, in the window's language. */
+function sheetWords() {
+  return {
+    title: t("settings.title"), search: t("settings.search"), noMatch: (query: string) => t("settings.noMatch", { query }), clear: t("settings.clear"),
+    advanced: t("settings.advanced"), advancedHint: t("settings.advancedHint"), advancedTag: t("settings.advancedTag"),
+  };
+}
 /** The rows search finds in the app's own sections. */
 const builtInRows: Record<SettingsSection, string[]> = {
   general: ["Appearance", "Light", "Dark"],
@@ -71,15 +74,6 @@ export function searchSettings<Id extends string>(query: string, sections: Array
   }
   return hits.sort((a, b) => a.score - b.score).slice(0, 30);
 }
-const sections: Record<SettingsSection, { label: string }> = {
-  general: { label: "General" },
-  account: { label: "Account" },
-  connectors: { label: "Connectors" },
-  skills: { label: "Skills" },
-  archived: { label: "Archived conversations" },
-  about: { label: "About" },
-};
-
 export interface SettingsProps {
   section: SettingsSection;
   onSection: (section: SettingsSection) => void;
@@ -127,11 +121,13 @@ export function SettingsHost(props: Omit<SettingsProps, "section" | "onSection" 
 
 /** The settings sheet: a section list on the left and the chosen section on the right. Esc, the close button, or a click outside closes it. */
 export function SettingsDialog(props: SettingsProps) {
+  const text = sheetText();
   const { section, onSection, onClosed, conversations } = props;
+  const words = sheetWords();
   const [advanced, setAdvanced] = useState(readAdvanced);
   const [query, setQuery] = useState("");
   const [anchor, setAnchor] = useState<string | null>(null);
-  const labelOf = (id: SettingsSection) => sections[id].label;
+  const labelOf = (id: SettingsSection) => t(`settings.${id}`);
   // Every section is drawn once, out of sight, the first time a search is typed: search then finds every
   // title the user can see, not only the rows a section declares (`rows` still covers what loads late).
   const [drawn, setDrawn] = useState<Record<string, string[]> | null>(null);
@@ -321,10 +317,11 @@ function SectionBody(props: SettingsProps & { advanced?: ReactNode }) {
 }
 
 function GeneralSection({ advanced }: { advanced?: ReactNode }) {
+  const text = sheetText();
   return <>
     <SettingsGroup><AppearancePicker />{advanced}</SettingsGroup>
     <SettingsGroup title={text.chrome}><BrowserAccessSetting /></SettingsGroup>
-    <SettingsGroup title="Commands"><ShellConfinementSetting /></SettingsGroup>
+    <SettingsGroup title={t("security.confine.group")}><ShellConfinementSetting /></SettingsGroup>
     <SettingsGroup title={text.keyboard}>
       <SettingsRow title={text.openSettings}>
         <span className="settings-keys"><Kbd keys={shortcutKeys(navigator.platform.startsWith("Mac") ? "⌘," : "Ctrl+,")} /></span>

@@ -1,5 +1,9 @@
 import { describe, expect, it } from "vitest";
-import { firstNameFromEmail, homeCopy, type HomeFacts, type ProjectFacts } from "./home.js";
+import { firstNameFromEmail, homeCopy as copyIn, type HomeFacts, type ProjectFacts } from "./home.js";
+import { translate, type LocaleCode } from "./renderer/locale/index.js";
+
+const words = (locale: LocaleCode) => (key: string, vars?: Record<string, string | number>) => translate(locale, key, vars);
+const homeCopy = (value: HomeFacts, now: Date, options?: { temporary?: boolean }) => copyIn(value, now, words("en"), options);
 
 const at = (hour: number) => new Date(2026, 11, 18, hour, 15);
 const project = (facts: Partial<ProjectFacts> = {}): ProjectFacts => ({ name: "acme-api", branch: "feat/login", changes: 4, tests: "npm test", code: true, readme: true, ...facts });
@@ -29,6 +33,10 @@ describe("homeCopy", () => {
     expect(copy.starters[1]).toMatchObject({ prompt: "Run the test suite (`npm test`) and fix what fails." });
     expect(copy.starters[2]).toEqual({ label: "Pick up \u201cRefactor the billing client\u201d", conversationId: "c1" });
   });
+  it("speaks the window's language", () => {
+    expect(copyIn(facts({ firstName: "Ada", project: project() }), at(9), words("de")).headline).not.toMatch(/What's next/);
+    expect(copyIn(facts({ project: project() }), at(9), words("de")).headline).toContain("acme-api");
+  });
   it("changes with the time of day and works without a name", () => {
     expect(homeCopy(facts({ project: project() }), at(14)).headline).toBe("Good afternoon. What's next for acme-api?");
     expect(homeCopy(facts({ firstName: "Ada" }), at(20)).headline).toBe("Evening, Ada. What are we working on?");
@@ -43,7 +51,7 @@ describe("homeCopy", () => {
   it("falls back to general starters when facts are missing", () => {
     const copy = homeCopy(facts({ project: project({ branch: null, changes: null, tests: null, code: false }) }), at(10));
     expect(labels(copy)).toEqual(["Explain how acme-api is organized", "Find and fix a bug", "Review recent changes for bugs", "Help me build something new"]);
-    expect(copy.subline).toBe("exp-code works directly in this folder.");
+    expect(copy.subline).toBe("Exp Desktop works directly in this folder.");
   });
   it("offers recent chats to pick up in a chat without a project", () => {
     const copy = homeCopy(facts({ recent: [{ id: "a", title: "Budget sheet" }, { id: "b", title: "Trip plan" }, { id: "c", title: "Older" }] }), at(10), { temporary: true });

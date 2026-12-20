@@ -3,7 +3,7 @@ import { ArrowUp, Square } from "lucide-react";
 import type { ClipboardEvent, ReactNode, Ref } from "react";
 import { IconButton } from "../ui/index.js";
 import { queuesFollowUp } from "../steering.js";
-import { t } from "../chat/words.js";
+import { t } from "../locale/use-locale.js";
 
 /** A message field with send, stop, and host-supplied tools and status. */
 export function ChatComposer({
@@ -16,7 +16,7 @@ export function ChatComposer({
   stopDisabled = false,
   sendDisabled = false,
   placeholder,
-  ariaLabel = "Message",
+  ariaLabel,
   inputRef,
   formRef,
   rows = 3,
@@ -82,7 +82,7 @@ export function ChatComposer({
         {inside}
         {attachments}
         <textarea
-          aria-label={ariaLabel}
+          aria-label={ariaLabel ?? t("chatui.composer.field")}
           className={clsx(
             "composer-field block w-full resize-none overflow-y-auto bg-transparent text-ink placeholder:text-muted-2",
             compact ? "min-h-[56px] px-3 pb-1 pt-3 text-body" : "min-h-[76px] px-4 pb-1 pt-3 text-chat"

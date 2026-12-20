@@ -4,7 +4,8 @@ import type { AboutInfo, AccountUsage, Conversation, DesktopState, SkillSummary 
 import { BrandMark } from "./BrandMark.js";
 import { folderName } from "./ProjectList.js";
 import { catalog, SkillManager } from "./SkillsPanel.js";
-import { fill, sheetText as text } from "./settings-text.js";
+import { fill, sheetText } from "./settings-text.js";
+import { t } from "../locale/use-locale.js";
 import { formatCredits } from "../ui/index.js";
 
 // The settings layout primitives live in the shared ui layer.
@@ -15,6 +16,7 @@ export function AccountSection({ account, connected, signingIn, switchDisabled, 
   account: DesktopState["account"]; connected: boolean; signingIn: boolean; switchDisabled: boolean;
   onLogin: () => void; onCancel: () => void; onRefresh: () => void; onOpenCredits: () => void;
 }) {
+  const text = sheetText();
   const [usage, setUsage] = useState<AccountUsage | null>(null);
   const hasAccount = connected || account !== null;
   useEffect(() => {
@@ -54,6 +56,7 @@ export function AccountSection({ account, connected, signingIn, switchDisabled, 
 }
 
 export function SkillsSection() {
+  const text = sheetText();
   const scopeLabels = { chat: text.scopeChat, app: text.scopeApp, builtin: text.scopeBuiltin };
   const [skills, setSkills] = useState<SkillSummary[] | null>(null);
   const [error, setError] = useState("");
@@ -83,19 +86,21 @@ export function SkillsSection() {
 }
 
 export function ArchiveSection({ conversations, onAction }: { conversations: Conversation[]; onAction: (thread: Conversation, action: "restore" | "delete") => Promise<void> }) {
+  const text = sheetText();
   const archived = conversations.filter(thread => thread.archived);
   return <>
-    <p className="settings-lede">Archived conversations are hidden from the sidebar. Restore one to continue it, or delete it permanently.</p>
-    {archived.length === 0 ? <p className="settings-empty" role="status">No archived conversations.</p> :
-      <SettingsGroup><ul className="settings-archive-list" aria-label="Archived conversations">{archived.map(thread => <li key={thread.id}>
-        <div className="settings-thread"><strong title={thread.title}>{thread.title}</strong><small title={thread.workspace}>{thread.temporary ? "Temporary folder" : folderName(thread.workspace)}</small></div>
-        <button type="button" className="button" aria-label={`Restore ${thread.title}`} onClick={() => void onAction(thread, "restore")}>Restore</button>
-        <button type="button" className="icon-button settings-delete" aria-label={`Delete ${thread.title}`} title="Delete conversation" onClick={() => void onAction(thread, "delete")}><Trash2 size={14} /></button>
+    <p className="settings-lede">{t("classic.archive.lede")}</p>
+    {archived.length === 0 ? <p className="settings-empty" role="status">{t("classic.archive.empty")}</p> :
+      <SettingsGroup><ul className="settings-archive-list" aria-label={t("classic.archive.list")}>{archived.map(thread => <li key={thread.id}>
+        <div className="settings-thread"><strong title={thread.title}>{thread.title}</strong><small title={thread.workspace}>{thread.temporary ? t("classic.archive.temporary") : folderName(thread.workspace)}</small></div>
+        <button type="button" className="button" aria-label={t("classic.archive.restoreNamed", { title: thread.title })} onClick={() => void onAction(thread, "restore")}>{t("classic.archive.restore")}</button>
+        <button type="button" className="icon-button settings-delete" aria-label={t("classic.archive.deleteNamed", { title: thread.title })} title={t("classic.archive.deleteConversation")} onClick={() => void onAction(thread, "delete")}><Trash2 size={14} /></button>
       </li>)}</ul></SettingsGroup>}
   </>;
 }
 
 export function AboutSection() {
+  const text = sheetText();
   const [about, setAbout] = useState<AboutInfo | null>(null);
   const [problem, setProblem] = useState("");
   useEffect(() => {
@@ -107,7 +112,7 @@ export function AboutSection() {
     <SettingsGroup>
       <div className="settings-identity">
         <BrandMark className="h-10 w-10" />
-        <div className="min-w-0 flex-1"><strong>exp-code</strong><small>{about ? fill(text.versionLine, { version: about.version }) : problem || text.readingVersion}</small></div>
+        <div className="min-w-0 flex-1"><strong>Exp Desktop</strong><small>{about ? fill(text.versionLine, { version: about.version }) : problem || text.readingVersion}</small></div>
       </div>
     </SettingsGroup>
     {about && <SettingsGroup title={text.details}>

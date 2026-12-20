@@ -69,7 +69,7 @@ test("local file work, isolated rendering, cancellation, errors, and restart", a
     const review = page.getByRole("region", { name: "Tool approval" });
     await expect(review.getByRole("heading", { name: "Write a file", exact: true })).toBeVisible();
     await expect(page.getByTestId("conversation-composer").getByRole("region", { name: "Tool approval" })).toHaveCount(0);
-    await expect(review).toContainText("exp-code wants to write a file.");
+    await expect(review).toContainText("Exp Desktop wants to write a file.");
     await expect(review.locator("code")).toHaveCount(0);
     await expect(review.getByText("notes.md", { exact: true })).toBeVisible();
     await expect(review.getByRole("button", { name: "More ways to allow" })).toHaveCount(0);

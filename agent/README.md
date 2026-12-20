@@ -21,7 +21,7 @@ Experiential platform.
 - **A headless runner.** A file-protocol runner that executes one agent run inside a sandbox,
   for products that host agent sessions.
 
-We recommend the CLI for everyday use. The [exp-code desktop app](../docs/reference/exp-code-desktop.md#download-and-install)
+We recommend the CLI for everyday use. The [Exp Desktop app](../docs/reference/exp-code-desktop.md#download-and-install)
 is **in beta** for Apple Silicon Macs and x64 Linux.
 
 ## Log in

@@ -63,7 +63,7 @@ export class DesktopConnectors {
   }
   private async signedIn(): Promise<string> {
     const account = await this.options.account();
-    if (!account) throw new Error("Sign in to exp-code first.");
+    if (!account) throw new Error("Sign in to Exp Desktop first.");
     return account;
   }
   /** The GitHub connector's access token (renewed when it is about to expire), or null when GitHub is not connected. */
@@ -309,7 +309,7 @@ export class DesktopConnectors {
       const { session, oauth } = await this.openSigningIn(this.remoteServer(id, record), record, RemoteOAuthStore.memory(record.oauth), entry, signal);
       const toolCount = session.tools.length;
       await session.close().catch(() => {});
-      if (await this.options.account() !== account) return { ok: false, reason: "Your exp-code account changed." };
+      if (await this.options.account() !== account) return { ok: false, reason: "Your Exp Desktop account changed." };
       return { ok: true, toolCount, oauth };
     } catch (error) {
       if (error instanceof KeysRefusedError) return { ok: false, reason: error.message, keysRefused: { status: error.status, names: error.names } };
@@ -390,7 +390,7 @@ export class DesktopConnectors {
     try {
       const account = await this.options.account();
       signal.throwIfAborted();
-      if (!account) throw new Error("Sign in to exp-code first.");
+      if (!account) throw new Error("Sign in to Exp Desktop first.");
       const previous = await this.files.read(account, id);
       if (!isBuiltin(id)) {
         const listed = directoryConnector(id)!;
@@ -413,7 +413,7 @@ export class DesktopConnectors {
     const connection: Connection = { ...grant, connectionId: randomUUID(), ...(slot ? { slot, label: label ?? grant.label } : {}) };
     const session = await openConnectorSession(id, connection, async () => connection.accessToken, signal, this.options.fetch);
     try {
-      if (await this.options.account() !== account) throw new Error("Your exp-code account changed. Connect again.");
+      if (await this.options.account() !== account) throw new Error("Your Exp Desktop account changed. Connect again.");
       await this.files.write(account, id, slot, connection, signal);
       this.invalidate(id);
       await this.noteTools(account, id, { toolCount: session.tools.length, toolDigests: toolDigests(session.tools) });
@@ -429,7 +429,7 @@ export class DesktopConnectors {
     if (!await this.options.encryption.available()) throw new Error("Unlock secure credential storage before connecting.");
     const { session, oauth } = await this.openSigningIn(this.remoteServer(id, config ?? record), record, RemoteOAuthStore.memory(), entry, signal);
     try {
-      if (await this.options.account() !== account) throw new Error("Your exp-code account changed. Connect again.");
+      if (await this.options.account() !== account) throw new Error("Your Exp Desktop account changed. Connect again.");
       await this.files.write(account, id, slot, { ...record, ...(oauth ? { oauth } : {}) }, signal);
       this.invalidate(id);
       await this.noteTools(account, id, { toolCount: session.tools.length, toolDigests: toolDigests(session.tools) });
@@ -582,7 +582,7 @@ export class DesktopConnectors {
     });
     if (!lifetimes.length) return [];
     const account = await this.options.account();
-    if (!account) throw new Error("Sign in to exp-code first.");
+    if (!account) throw new Error("Sign in to Exp Desktop first.");
     const sessions = await Promise.all(lifetimes.map(async ({ id, connectionId, lifetime }) => {
       const active = AbortSignal.any([signal, lifetime.session.signal]);
       const authorized = AbortSignal.any([active, lifetime.authorization.signal]);
