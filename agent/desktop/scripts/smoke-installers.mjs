@@ -49,7 +49,7 @@ try {
       resources = join(dirname(executable), "resources/app");
       const desktopFile = join(extracted, name.endsWith(".AppImage") ? "squashfs-root" : "usr/share/applications", "ai.experientiallabs.exp-code.desktop");
       const entry = await readFile(desktopFile, "utf8");
-      assert.match(entry, /^Name=exp-code$/m);
+      assert.match(entry, /^Name=Exp Desktop$/m);
       assert.match(entry, /^StartupWMClass=ai\.experientiallabs\.exp-code$/m);
       assert.match(entry, /^Icon=exp-code-desktop$/m);
       assert.ok(!entry.includes("--no-sandbox"));
