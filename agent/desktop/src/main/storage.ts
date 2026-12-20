@@ -437,7 +437,10 @@ export class ConversationStore {
         // Charge only retained turns, so an omitted large turn cannot hide smaller ones.
         bytesRemaining -= byteCount;
         eventsRemaining -= events.length;
-        turns.push({ id: runId, index, events });
+        // A retried turn names the failed one it answers again (written by the service, `rerun.json`).
+        const retryOf = await readFile(join(this.runDirectory(id, runId), "rerun.json"), "utf8")
+          .then((text) => (JSON.parse(text) as { retryOf?: unknown }).retryOf, () => null);
+        turns.push({ id: runId, index, events, ...typeof retryOf === "string" ? { retryOf } : {} });
       } catch (error) {
         turns.push({ id: runId, index, events: [], loadError: (error as NodeJS.ErrnoException).code === "ENOENT" ? undefined : (error as Error).message });
       }

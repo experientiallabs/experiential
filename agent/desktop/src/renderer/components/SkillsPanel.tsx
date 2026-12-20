@@ -3,6 +3,7 @@ import { ChevronRight } from "lucide-react";
 import { skillCategories, type SkillRef, type SkillSummary } from "../../shared.js";
 import { SkillEditor } from "./SkillEditor.js";
 import { useBackdropClose } from "./dialog-backdrop.js";
+import { skillWords } from "../../skill-title.js";
 
 const builtins: Record<string, { title: string; description: string }> = {
   charts: { title: "Charts", description: "Turn data into a chart you can save as an image." },
@@ -16,13 +17,18 @@ const builtins: Record<string, { title: string; description: string }> = {
 const scopeLabels = { chat: "This chat", app: "All chats", builtin: "Built-in" };
 type Item = SkillSummary & { title: string };
 
+/** A skill's display name: a built-in's own title, else its command name in sentence case ("release-notes" is "Release notes"). */
+export function skillTitle(name: string, builtin: boolean): string {
+  return (builtin ? builtins[name]?.title : undefined) ?? skillWords(name);
+}
+
 export function catalog(skills: SkillSummary[]) {
   const namesByTitle = new Map<string, Set<string>>();
   const copies = new Set<string>();
   const first = new Map<string, Item>();
   const all = skills.map((skill) => {
     const display = skill.scope === "builtin" ? builtins[skill.name] : undefined;
-    const title = display?.title ?? skill.name.replace(/-/g, " ").replace(/^./, (letter) => letter.toUpperCase());
+    const title = skillTitle(skill.name, skill.scope === "builtin");
     const names = namesByTitle.get(title) ?? new Set<string>();
     names.add(skill.name);
     namesByTitle.set(title, names);
@@ -94,7 +100,7 @@ export function SkillManager({ id, items, copies, changed, close }: {
   if (edit) return <SkillEditor id={id} existing={edit === "new" ? undefined : edit} close={() => setEdit(null)} changed={changed} />;
   return (
     <dialog ref={dialog} className="skill-dialog skill-manager" aria-labelledby="skill-manager-heading" onClose={close} {...backdrop}>
-      <header className="skill-dialog-header"><h2 id="skill-manager-heading">Manage skills</h2><button data-skill="new" className="button ml-auto" onClick={() => openEditor("new")}>Add skill</button></header>
+      <header className="skill-dialog-header"><h2 id="skill-manager-heading">Manage skills</h2><button data-skill="new" className="button ms-auto" onClick={() => openEditor("new")}>Add skill</button></header>
       <div className="skill-manage-groups">{groups(items).map(({ key, title, skills }) => <section key={key} aria-label={title}>
         <h3>{title}</h3>
         <ul className="skill-manage-list">{skills.map((skill) => {
@@ -138,7 +144,7 @@ export function SkillsPanel({ id, canRun, launch, managing, closeManager }: {
   }, [tip]);
 
   return <>
-    {error && <div role="alert" className="mb-2 text-xs text-danger">{error} <button className="underline" onClick={() => setRevision((value) => value + 1)}>Retry</button></div>}
+    {error && <div role="alert" className="mb-2 text-xs text-danger">{error} <button className="ui-link" onClick={() => setRevision((value) => value + 1)}>Retry</button></div>}
     <div className="skill-categories" role="group" aria-label="Run a skill">
       {categories.map(({ key, title, skills }) => <SkillCategory key={key} category={key} title={title}>
         {skills.map((skill) => {

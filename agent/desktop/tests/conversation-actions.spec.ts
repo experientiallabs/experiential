@@ -38,8 +38,8 @@ test("forks and reorders project chats, archives by dragging, and deletes only t
       await store.setArchived(thread.id, true);
     }
     app = await electron.launch({ chromiumSandbox: true,
-      ...(process.env.EXP_DESKTOP_EXECUTABLE ? { executablePath: process.env.EXP_DESKTOP_EXECUTABLE, args: [] } : { args: [resolve(".")] }),
-      env: { PATH: process.env.PATH ?? "/usr/bin:/bin", HOME: root, TMPDIR: tmpdir(),
+      ...(process.env.EXP_DESKTOP_EXECUTABLE ? { executablePath: process.env.EXP_DESKTOP_EXECUTABLE, args: ["--use-mock-keychain"] } : { args: [resolve("."), "--use-mock-keychain"] }),
+      env: { PATH: process.env.PATH ?? "/usr/bin:/bin", EXP_CODE_DESKTOP_HEADLESS: "1", HOME: root, TMPDIR: tmpdir(),
         ...(process.env.DISPLAY ? { DISPLAY: process.env.DISPLAY } : {}), ...(process.env.XAUTHORITY ? { XAUTHORITY: process.env.XAUTHORITY } : {}),
         EXP_CODE_HOME: join(root, "config"), EXP_CODE_DESKTOP_DATA: join(root, "app"), EXP_CODE_DESKTOP_GATEWAY_URL: gateway.baseUrl }
     });
@@ -48,7 +48,7 @@ test("forks and reorders project chats, archives by dragging, and deletes only t
     await app.evaluate(({ dialog }, path) => { dialog.showOpenDialog = async () => ({ canceled: false, filePaths: [path] }); }, folder);
     const page = await app.firstWindow();
     await page.getByRole("button", { name: "Refresh connection" }).click();
-    await expect(page.getByText("Remote gateway connected")).toBeVisible();
+    await expect(page.getByTitle("Remote gateway connected", { exact: true })).toBeVisible();
     await page.getByRole("button", { name: "Add project" }).click();
     await expect(page.getByRole("list", { name: "Conversations in project" }).getByRole("button", { name: "New conversation" })).toHaveAttribute("aria-current", "page");
     gateway.script([{ text: "Ready to archive." }]);
@@ -151,7 +151,8 @@ test("forks and reorders project chats, archives by dragging, and deletes only t
     for (const title of sampleTitles) await archiveList.getByRole("button", { name: `Delete ${title}`, exact: true }).click();
     await archiveList.getByRole("button", { name: "Restore Archive this thread" }).press("Enter");
     await expect(dialog.getByText("No archived conversations.")).toBeVisible();
-    await expect(openArchive).toHaveAccessibleDescription("0");
+    // A zero count is not shown on the nav row.
+    await expect(openArchive).toHaveAccessibleDescription("");
     await dialog.press("Escape");
     await expect(account).toBeFocused();
     await account.press("ArrowDown");

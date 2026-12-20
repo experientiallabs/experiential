@@ -4,20 +4,12 @@ import type { AboutInfo, AccountUsage, Conversation, DesktopState, SkillSummary 
 import { BrandMark } from "./BrandMark.js";
 import { folderName } from "./ProjectList.js";
 import { catalog, SkillManager } from "./SkillsPanel.js";
+import { fill, sheetText as text } from "./settings-text.js";
+import { formatCredits } from "../ui/index.js";
 
-/** One labeled row: what the setting is on the left, its value or control on the right. */
-export function SettingsRow({ title, description, children }: { title: ReactNode; description?: ReactNode; children?: ReactNode }) {
-  return <div className="settings-row">
-    <div className="settings-row-copy"><div className="settings-row-title">{title}</div>{description && <p>{description}</p>}</div>
-    {children && <div className="settings-row-control">{children}</div>}
-  </div>;
-}
-
-export function SettingsGroup({ title, children }: { title?: string; children: ReactNode }) {
-  return <section className="settings-group" aria-label={title}>{title && <h4>{title}</h4>}<div className="settings-card">{children}</div></section>;
-}
-
-const credits = new Intl.NumberFormat("en-US", { maximumFractionDigits: 2 });
+// The settings layout primitives live in the shared ui layer.
+export { SettingsRow, SettingsSection as SettingsGroup } from "../ui/Settings.js";
+import { SettingsRow, SettingsSection as SettingsGroup } from "../ui/Settings.js";
 
 export function AccountSection({ account, connected, signingIn, switchDisabled, onLogin, onCancel, onRefresh, onOpenCredits }: {
   account: DesktopState["account"]; connected: boolean; signingIn: boolean; switchDisabled: boolean;
@@ -31,39 +23,38 @@ export function AccountSection({ account, connected, signingIn, switchDisabled, 
     void window.desktop.accountUsage().then(value => { if (current) setUsage(value); }, () => { if (current) setUsage(null); });
     return () => { current = false; };
   }, [connected, account?.label]);
-  const kind = account?.kind === "workspace" ? "Workspace" : "Signed in as";
+  const kind = account?.kind === "workspace" ? text.workspace : text.signedInAs;
   return <>
     <SettingsGroup>
       <div className="settings-identity">
         <span className="settings-avatar" aria-hidden><UserRound size={20} /></span>
         <div className="min-w-0 flex-1">
-          <small>{hasAccount ? kind : "Account"}</small>
-          <strong title={account?.label}>{account?.label ?? (connected ? "Connected account" : "Not signed in")}</strong>
+          <small>{hasAccount ? kind : text.account}</small>
+          <strong title={account?.label}>{account?.label ?? (connected ? text.connectedAccount : text.notSignedIn)}</strong>
         </div>
-        {signingIn ? <button type="button" className="button" onClick={onCancel}>Cancel sign-in</button>
-          : <button type="button" className="button" disabled={switchDisabled} onClick={onLogin}><LogIn size={14} aria-hidden />{hasAccount ? "Switch account" : "Sign in"}</button>}
+        {signingIn ? <button type="button" className="button" onClick={onCancel}>{text.cancelSignIn}</button>
+          : <button type="button" className="button" disabled={switchDisabled} onClick={onLogin}><LogIn size={14} aria-hidden />{hasAccount ? text.switchAccount : text.signIn}</button>}
       </div>
     </SettingsGroup>
-    <SettingsGroup title="Connection">
-      <SettingsRow title="Remote gateway" description="Models run through the Experiential gateway. Local files and commands stay on this computer.">
-        <span className="settings-status" data-connected={connected || undefined}><i aria-hidden />{connected ? "Connected" : hasAccount ? "Offline" : "Sign in to connect"}</span>
-        <button type="button" className="icon-button" aria-label="Refresh connection" title="Refresh connection" onClick={onRefresh}><RefreshCw size={14} /></button>
+    <SettingsGroup title={text.connection}>
+      <SettingsRow title={text.remoteGateway} description={text.remoteGatewayHint}>
+        <span className="settings-status" data-connected={connected || undefined}><i aria-hidden />{connected ? text.connected : hasAccount ? text.offline : text.signInToConnect}</span>
+        <button type="button" className="icon-button" aria-label={text.refreshConnection} title={text.refreshConnection} onClick={onRefresh}><RefreshCw size={14} /></button>
       </SettingsRow>
     </SettingsGroup>
-    <SettingsGroup title="Plan and credits">
-      <SettingsRow title="Credit balance" description="Credits pay for model usage. Buy credits or change your plan on the Experiential website.">
-        <span className="settings-value">{usage?.balanceCredits != null ? `${credits.format(usage.balanceCredits)} credits` : connected ? "Unavailable" : "Sign in to view"}</span>
+    <SettingsGroup title={text.planAndCredits}>
+      <SettingsRow title={text.creditBalance} description={text.creditBalanceHint}>
+        <span className="settings-value">{usage?.balanceCredits != null ? fill(text.credits, { amount: formatCredits(usage.balanceCredits) }) : connected ? text.unavailable : text.signInToView}</span>
       </SettingsRow>
-      <SettingsRow title="Credits and plan">
-        <button type="button" className="button" onClick={onOpenCredits}>Open website<ArrowUpRight size={13} aria-hidden /></button>
+      <SettingsRow title={text.creditsAndPlan}>
+        <button type="button" className="button" onClick={onOpenCredits}>{text.openWebsite}<ArrowUpRight size={13} aria-hidden /></button>
       </SettingsRow>
     </SettingsGroup>
   </>;
 }
 
-const scopeLabels = { chat: "This chat", app: "All chats", builtin: "Built-in" };
-
 export function SkillsSection() {
+  const scopeLabels = { chat: text.scopeChat, app: text.scopeApp, builtin: text.scopeBuiltin };
   const [skills, setSkills] = useState<SkillSummary[] | null>(null);
   const [error, setError] = useState("");
   const [revision, setRevision] = useState(0);
@@ -76,13 +67,13 @@ export function SkillsSection() {
   }, [revision]);
   return <>
     <SettingsGroup>
-      <SettingsRow title="Skill library" description="Skills are reusable instructions you can run from the Skills tab beside any chat. Skills saved for all chats appear here with the built-in ones.">
-        <button type="button" className="button" onClick={() => setManaging(true)}>Manage skills</button>
+      <SettingsRow title={text.skillLibrary} description={text.skillLibraryHint}>
+        <button type="button" className="button" onClick={() => setManaging(true)}>{text.manageSkills}</button>
       </SettingsRow>
     </SettingsGroup>
     {error && <p role="alert" className="connector-problem">{error}</p>}
-    {skills && <SettingsGroup title={`${all.length} ${all.length === 1 ? "skill" : "skills"}`}>
-      <ul className="settings-skill-list" aria-label="Skills">{all.map(skill => <li key={`${skill.scope}/${skill.name}`}>
+    {skills && <SettingsGroup title={text.skills}>
+      <ul className="settings-skill-list" aria-label={text.skills}>{all.map(skill => <li key={`${skill.scope}/${skill.name}`}>
         <div className="min-w-0 flex-1"><strong>{skill.title}</strong>{skill.description && <p>{skill.description}</p>}</div>
         <small>{scopeLabels[skill.scope]}</small>
       </li>)}</ul>
@@ -109,26 +100,25 @@ export function AboutSection() {
   const [problem, setProblem] = useState("");
   useEffect(() => {
     let current = true;
-    void window.desktop.about().then(value => { if (current) setAbout(value); }, () => { if (current) setProblem("Could not read the app version."); });
+    void window.desktop.about().then(value => { if (current) setAbout(value); }, () => { if (current) setProblem(text.versionProblem); });
     return () => { current = false; };
   }, []);
   return <>
     <SettingsGroup>
       <div className="settings-identity">
         <BrandMark className="h-10 w-10" />
-        <div className="min-w-0 flex-1"><strong>exp-code</strong><small>{about ? `Version ${about.version}` : problem || "Reading version..."}</small></div>
+        <div className="min-w-0 flex-1"><strong>exp-code</strong><small>{about ? fill(text.versionLine, { version: about.version }) : problem || text.readingVersion}</small></div>
       </div>
     </SettingsGroup>
-    {about && <SettingsGroup title="Details">
-      <SettingsRow title="Version"><span className="settings-value">{about.version}</span></SettingsRow>
+    {about && <SettingsGroup title={text.details}>
       <SettingsRow title="Electron"><span className="settings-value">{about.electron}</span></SettingsRow>
       <SettingsRow title="Chromium"><span className="settings-value">{about.chrome}</span></SettingsRow>
       <SettingsRow title="Node.js"><span className="settings-value">{about.node}</span></SettingsRow>
-      <SettingsRow title="Platform"><span className="settings-value">{about.platform}</span></SettingsRow>
+      <SettingsRow title={text.platform}><span className="settings-value">{about.platform}</span></SettingsRow>
     </SettingsGroup>}
-    <SettingsGroup title="Legal">
-      <SettingsRow title="Open-source notices" description="exp-code is licensed under Apache 2.0 and includes open-source software under their own licenses.">
-        <button type="button" className="button" onClick={() => void window.desktop.openNotices().catch((error: Error) => setProblem(error.message))}><FileText size={13} aria-hidden />View notices</button>
+    <SettingsGroup title={text.legal}>
+      <SettingsRow title={text.notices} description={text.noticesHint}>
+        <button type="button" className="button" onClick={() => void window.desktop.openNotices().catch((error: Error) => setProblem(error.message))}><FileText size={13} aria-hidden />{text.viewNotices}</button>
       </SettingsRow>
     </SettingsGroup>
     {problem && about && <p role="alert" className="connector-problem">{problem}</p>}

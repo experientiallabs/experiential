@@ -24,9 +24,9 @@ test("resizes, collapses, and restores both sidebars without losing the draft", 
     await mkdir(workspace);
     application = await electron.launch({
       chromiumSandbox: true,
-      ...(process.env.EXP_DESKTOP_EXECUTABLE ? { executablePath: process.env.EXP_DESKTOP_EXECUTABLE, args: [] } : { args: [resolve(".")] }),
+      ...(process.env.EXP_DESKTOP_EXECUTABLE ? { executablePath: process.env.EXP_DESKTOP_EXECUTABLE, args: ["--use-mock-keychain"] } : { args: [resolve("."), "--use-mock-keychain"] }),
       env: {
-        PATH: process.env.PATH ?? "/usr/bin:/bin", HOME: root, TMPDIR: tmpdir(),
+        PATH: process.env.PATH ?? "/usr/bin:/bin", EXP_CODE_DESKTOP_HEADLESS: "1", HOME: root, TMPDIR: tmpdir(),
         ...(process.env.DISPLAY ? { DISPLAY: process.env.DISPLAY } : {}),
         ...(process.env.XAUTHORITY ? { XAUTHORITY: process.env.XAUTHORITY } : {}),
         EXP_CODE_HOME: join(root, "config"), EXP_CODE_DESKTOP_DATA: join(root, "app"), EXP_CODE_DESKTOP_GATEWAY_URL: gateway.baseUrl,
@@ -40,7 +40,7 @@ test("resizes, collapses, and restores both sidebars without losing the draft", 
     }, workspace);
     const page = await application.firstWindow();
     await page.getByRole("button", { name: "Refresh connection" }).click();
-    await expect(page.getByText("Remote gateway connected")).toBeVisible();
+    await expect(page.getByTitle("Remote gateway connected", { exact: true })).toBeVisible();
     await page.getByRole("button", { name: "Add project" }).click();
     const projectChats = page.getByRole("list", { name: "Conversations in Field notes", exact: true });
     await expect(projectChats.getByRole("button", { name: "New conversation", exact: true })).toHaveAttribute("aria-current", "page");
@@ -103,6 +103,10 @@ test("resizes, collapses, and restores both sidebars without losing the draft", 
     const panelWidth = (panel: Locator) => panel.evaluate((element) => element.getBoundingClientRect().width);
     const chatWidth = async () => 780 - await panelWidth(navigation) - await panelWidth(workspacePanel);
     await expect.poll(chatWidth).toBeGreaterThanOrEqual(360);
+    // Panels slide open (150ms) and the second one gives way once the first has its width; measure once both hold still.
+    const widths = async () => `${await panelWidth(navigation)}/${await panelWidth(workspacePanel)}`;
+    let previous = "";
+    await expect.poll(async () => { const now = await widths(); const steady = now === previous; previous = now; return steady; }, { intervals: [250] }).toBe(true);
     const otherWidth = await panelWidth(workspacePanel);
     await dragTo(page, left, 750);
     await expect.poll(() => panelWidth(workspacePanel)).toBe(otherWidth);

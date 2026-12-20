@@ -33,7 +33,7 @@ function SectionToggle({ section, expanded, onToggle, children }: {
   const Chevron = expanded ? ChevronDown : ChevronRight;
   return <h2 id={`${section}-heading`} className="min-w-0 flex-1">
     <button type="button" aria-expanded={expanded} aria-controls={`${section}-list`}
-      className="flex min-h-8 w-full items-center gap-1.5 rounded text-left hover:text-ink" onClick={() => onToggle(section)}>
+      className="flex min-h-8 w-full items-center gap-1.5 rounded-control text-start hover:text-ink" onClick={() => onToggle(section)}>
       <Chevron size={13} aria-hidden="true" />{children}
     </button>
   </h2>;

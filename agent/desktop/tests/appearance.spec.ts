@@ -12,9 +12,9 @@ test("navigates Settings tabs and restores the selected appearance on launch", a
       // Exercise Electron's native theme instead of Playwright's default light emulation.
       colorScheme: null,
       chromiumSandbox: true,
-      ...(process.env.EXP_DESKTOP_EXECUTABLE ? { executablePath: process.env.EXP_DESKTOP_EXECUTABLE, args: [] } : { args: [resolve(".")] }),
+      ...(process.env.EXP_DESKTOP_EXECUTABLE ? { executablePath: process.env.EXP_DESKTOP_EXECUTABLE, args: ["--use-mock-keychain"] } : { args: [resolve("."), "--use-mock-keychain"] }),
       env: {
-        PATH: process.env.PATH ?? "/usr/bin:/bin", HOME: root, TMPDIR: tmpdir(),
+        PATH: process.env.PATH ?? "/usr/bin:/bin", EXP_CODE_DESKTOP_HEADLESS: "1", HOME: root, TMPDIR: tmpdir(),
         ...(process.env.DISPLAY ? { DISPLAY: process.env.DISPLAY } : {}),
         ...(process.env.XAUTHORITY ? { XAUTHORITY: process.env.XAUTHORITY } : {}),
         EXP_CODE_HOME: join(root, "config"), EXP_CODE_DESKTOP_DATA: join(root, "app"),
@@ -61,7 +61,7 @@ test("navigates Settings tabs and restores the selected appearance on launch", a
     await page.getByRole("radio", { name: "Dark" }).check();
     await page.getByRole("button", { name: "Close settings" }).click();
     await expect(page.locator(".sidebar")).toHaveCSS("background-color", "rgb(15, 15, 15)");
-    await expect(page.getByRole("button", { name: "Sign in with Experiential" })).toHaveCSS("background-color", "rgb(182, 247, 200)");
+    await expect(page.getByRole("button", { name: "Sign in with Experiential" })).toHaveCSS("background-color", "rgb(29, 127, 71)");
     await application!.close();
 
     page = await launch();
@@ -76,7 +76,7 @@ test("navigates Settings tabs and restores the selected appearance on launch", a
     await expect(page.getByRole("radio", { name: "Light" })).toBeChecked();
     await expect(page.locator(".sidebar")).toHaveCSS("background-color", "rgb(250, 250, 250)");
     await page.getByRole("button", { name: "Close settings" }).click();
-    await expect(page.getByRole("button", { name: "Sign in with Experiential" })).toHaveCSS("background-color", "rgb(22, 138, 73)");
+    await expect(page.getByRole("button", { name: "Sign in with Experiential" })).toHaveCSS("background-color", "rgb(20, 130, 69)");
     await page.getByRole("button", { name: "Settings", exact: true }).click();
     await page.getByRole("radio", { name: "System" }).check();
     await expect.poll(() => application!.evaluate(({ nativeTheme }) => nativeTheme.themeSource)).toBe("system");

@@ -21,7 +21,11 @@ interface Lane {
   cache_write_input_nano_usd_per_million?: number | null;
 }
 interface Entry {
-  model: { slug: string; display_name?: string | null; owning_org_id?: string | null; context_window?: number | null };
+  model: {
+    slug: string; display_name?: string | null; owning_org_id?: string | null; context_window?: number | null;
+    /** What the model reads ("text", "image", "pdf"), and which request parameters it honors. */
+    input_modalities?: string[] | null; supported_params?: { tools?: boolean | null } | null;
+  };
   providers: Lane[];
   default_provider_ids?: string[];
 }
@@ -178,6 +182,11 @@ export function pickerModels(listed: ListedModel[], catalog?: Catalog, tier?: Ti
       id: model.id, contextWindow: model.contextWindow ?? entry?.model.context_window ?? undefined,
       prices: applyDiscount(prices, discount)
     };
+    // Whether the model sees pictures: the catalog's input modalities, else the gateway listing's flag.
+    const modalities = entry?.model.input_modalities;
+    const vision = Array.isArray(modalities) ? modalities.includes("image") : model.vision;
+    if (vision !== undefined) result.vision = vision;
+    if (typeof entry?.model.supported_params?.tools === "boolean") result.tools = entry.model.supported_params.tools;
     const name = displayName(entry);
     if (target && target !== model.id) result.resolvesTo = { id: target, ...(name ? { name } : {}) };
     else if (name && name !== model.id) result.name = name;

@@ -9,7 +9,7 @@ import { promisify } from "node:util";
 import { PLATFORM_TOOL_NAMES, TRACES_SKILL_NAME } from "../../../src/platform/index.js";
 import { startFakeGateway, type FakeGateway } from "../../../src/testing/fake-gateway.js";
 import type { DesktopEvent } from "../shared.js";
-import { DesktopService, runnerEnvironment } from "./service.js";
+import { DesktopService, runLimit, runnerEnvironment } from "./service.js";
 import { HostBrowserAccess } from "./host-browser-access.js";
 import { ConversationStore } from "./storage.js";
 import { runEnding, runnerAlive } from "./recovery.js";
@@ -18,11 +18,11 @@ let service: DesktopService | undefined;
 let gateway: FakeGateway | undefined;
 let root: string | undefined;
 afterEach(async () => { await service?.close(); await gateway?.close(); if (root) await rm(root, { recursive: true, force: true }); });
-async function setup(makeBrowser?: (root: string) => HostBrowserAccess) {
+async function setup(makeBrowser?: (root: string) => HostBrowserAccess, extraEnv: NodeJS.ProcessEnv = {}) {
   root = await mkdtemp(join(tmpdir(), "exp-desktop-service-"));
   gateway = await startFakeGateway();
   const events: DesktopEvent[] = [];
-  const env: NodeJS.ProcessEnv = { PATH: process.env.PATH, HOME: root, EXP_CODE_HOME: join(root, "config"), EXP_CODE_DESKTOP_GATEWAY_URL: gateway.baseUrl };
+  const env: NodeJS.ProcessEnv = { PATH: process.env.PATH, HOME: root, EXP_CODE_HOME: join(root, "config"), EXP_CODE_DESKTOP_GATEWAY_URL: gateway.baseUrl, ...extraEnv };
   const credentials = { hostedKey: "xpl_desktop_test_only", baseUrl: gateway.baseUrl, savedAt: new Date().toISOString(), keyName: "test" };
   const browser = makeBrowser?.(root);
   service = new DesktopService(new ConversationStore(join(root, "conversations"), root), resolve("dist/runtime/desktop-runner.mjs"), env, (event) => events.push(event), async () => credentials, process.execPath, browser);
@@ -51,7 +51,7 @@ it("offers the CLI's platform tools and waits for approval before reading with t
   expect(review.provider).toBe("local");
   expect(gateway.requests.some((request) => request.path === detail)).toBe(false);
   service.approvals.decide(review.id, "allow-once");
-  await expect.poll(() => service.activeState(), { timeout: 20_000 }).toBeNull();
+  await expect.poll(() => service.activeState(), { timeout: 20_000 }).toEqual([]);
 
   const [first, reply] = gateway.completions();
   expect(advertisedPlatformTools(first!)).toEqual([...PLATFORM_TOOL_NAMES].sort());
@@ -69,7 +69,7 @@ it("omits the platform tools and traces skill when desktop starts with the CLI o
   env.EXP_CODE_PLATFORM_TOOLS = "0";
   gateway.script([{ text: "Hello." }]);
   await service.send(conversation.id, "Hello", "fake-model");
-  await expect.poll(() => service.activeState(), { timeout: 20_000 }).toBeNull();
+  await expect.poll(() => service.activeState(), { timeout: 20_000 }).toEqual([]);
   const [first] = gateway.completions();
   expect(advertisedPlatformTools(first!)).toEqual([]);
   expect(JSON.stringify(first?.messages)).not.toContain(TRACES_SKILL_NAME);
@@ -86,19 +86,19 @@ it("routes the bundled agent's browser requests through desktop consent and hide
   expect(approve).not.toHaveBeenCalled();
   expect(act).not.toHaveBeenCalled();
   context.service.approvals.decide(first.id, "allow-once");
-  await expect.poll(() => context.service.activeState(), { timeout: 20_000 }).toBeNull();
+  await expect.poll(() => context.service.activeState(), { timeout: 20_000 }).toEqual([]);
   expect(approve).toHaveBeenCalledTimes(1);
   expect(act).toHaveBeenCalledTimes(1);
   expect(JSON.stringify(context.gateway.completions().at(-1))).toContain("Fixture page from the shared browser");
   context.gateway.script([{ calls: [{ name: "host_browser", arguments: { action: "list_tabs" } }] }, { text: "Done" }]);
   await context.service.send(context.conversation.id, "List the tabs", "fake-model");
   context.service.approvals.decide((await pendingTool(context.service, "host_browser")).id, "deny");
-  await expect.poll(() => context.service.activeState(), { timeout: 20_000 }).toBeNull();
+  await expect.poll(() => context.service.activeState(), { timeout: 20_000 }).toEqual([]);
   expect(act).toHaveBeenCalledTimes(1);
   await context.browser!.setting(false);
   context.gateway.script([{ text: "Done" }]);
   await context.service.send(context.conversation.id, "Continue", "fake-model");
-  await expect.poll(() => context.service.activeState(), { timeout: 20_000 }).toBeNull();
+  await expect.poll(() => context.service.activeState(), { timeout: 20_000 }).toEqual([]);
   expect(JSON.stringify(context.gateway.completions().at(-1)?.tools)).not.toContain("host_browser");
 });
 it("completes a single local message past 60 tool turns", async () => {
@@ -112,7 +112,7 @@ it("completes a single local message past 60 tool turns", async () => {
   expect(spec).not.toHaveProperty("deadline");
   expect(spec).not.toHaveProperty("maxTurns");
   service.approvals.decide((await pendingTool(service, "read")).id, "allow-chat");
-  await expect.poll(() => service.activeState(), { timeout: 20_000 }).toBeNull();
+  await expect.poll(() => service.activeState(), { timeout: 20_000 }).toEqual([]);
   const [run] = await service.store.history(chat.id);
   expect(run?.events.at(-1)).toMatchObject({ type: "run_end", status: "complete", turns: 61 });
 });
@@ -124,14 +124,14 @@ it("runs the real bundled agent, writes a local file, and resumes its saved cont
   expect(review).toMatchObject({ provider: "local", account: context.conversation.workspace, arguments: { path: "result.txt", content: "desktop works" } });
   await expect(readFile(join(context.root, "result.txt"))).rejects.toMatchObject({ code: "ENOENT" });
   context.service.approvals.decide(review.id, "allow-chat");
-  await expect.poll(() => context.service.activeState(), { timeout: 20_000 }).toBeNull();
+  await expect.poll(() => context.service.activeState(), { timeout: 20_000 }).toEqual([]);
   expect(await readFile(join(context.root, "result.txt"), "utf8")).toBe("desktop works");
   expect(context.events.some((event) => event.type === "events" && event.events.some((item) => item.type === "tool_end"))).toBe(true);
   const history = await context.service.store.history(context.conversation.id);
   expect(history[0]?.events.some((event) => event.type === "run_end" && event.status === "complete")).toBe(true);
   context.gateway.script([{ calls: [{ name: "write", arguments: { path: "second.txt", content: "updated" } }] }, { text: "I remember the file." }]);
   await context.service.send(context.conversation.id, "What did you create?", "fake-model");
-  await expect.poll(() => context.service.activeState(), { timeout: 20_000 }).toBeNull();
+  await expect.poll(() => context.service.activeState(), { timeout: 20_000 }).toEqual([]);
   expect(JSON.stringify(context.gateway.completions().at(-1))).toContain("Write a result file");
   expect(await readFile(join(context.root, "second.txt"), "utf8")).toBe("updated");
   await context.service.close();
@@ -141,7 +141,7 @@ it("runs the real bundled agent, writes a local file, and resumes its saved cont
   context.gateway.script([{ calls: [{ name: "write", arguments: { path: "second.txt", content: "after restart" } }] }, { text: "Done" }]);
   await service.send(context.conversation.id, "Update result after restart", "fake-model");
   service.approvals.decide((await pendingTool(service, "write")).id, "deny");
-  await expect.poll(() => service!.activeState(), { timeout: 12_000 }).toBeNull();
+  await expect.poll(() => service!.activeState(), { timeout: 12_000 }).toEqual([]);
   expect(await readFile(join(context.root, "second.txt"), "utf8")).toBe("updated");
 });
 it("blocks a denied local read, asks again on retry, and starts fresh in a fork or new chat in the same folder", async () => {
@@ -154,7 +154,7 @@ it("blocks a denied local read, asks again on retry, and starts fresh in a fork 
     const review = await pendingTool(service, "read");
     expect(review.arguments).toEqual(args);
     service.approvals.decide(review.id, allow ? "allow-chat" : "deny");
-    await expect.poll(() => service.activeState(), { timeout: 12_000 }).toBeNull();
+    await expect.poll(() => service.activeState(), { timeout: 12_000 }).toEqual([]);
     const messages = gateway.completions().at(-1)?.messages as { role: string; content: unknown }[];
     const response = JSON.stringify(messages.findLast(message => message.role === "tool")?.content);
     expect(response).toContain(allow ? "local-read-receipt" : "declined");
@@ -175,10 +175,10 @@ it("launches the selected native skill in the existing session and keeps its sco
   await service.skills.save(id, "app", { ...draft, instructions: "Use the application-wide heading Ship log." }, true);
   fake.script([{ text: "The agreed milestone is Tuesday." }]);
   await service.send(id, "The milestone is Tuesday.", "fake-model");
-  await expect.poll(() => service.activeState(), { timeout: 20_000 }).toBeNull();
+  await expect.poll(() => service.activeState(), { timeout: 20_000 }).toEqual([]);
   fake.script([{ text: "Ship log for Tuesday." }]);
   await service.send(id, "Include the milestone", "fake-model", { scope: "app", name });
-  await expect.poll(() => service.activeState(), { timeout: 20_000 }).toBeNull();
+  await expect.poll(() => service.activeState(), { timeout: 20_000 }).toEqual([]);
   const sent = JSON.stringify(fake.completions().at(-1));
   expect(sent).toContain("The milestone is Tuesday.");
   expect(sent).toContain("Use the application-wide heading Ship log.");
@@ -192,13 +192,13 @@ it("launches the selected native skill in the existing session and keeps its sco
   await service.store.openProject(conversation.workspace);
   fake.script([{ text: "A fresh project handoff." }]);
   const projectChat = await service.send({ project: conversation.workspace }, "", "fake-model", { scope: "app", name });
-  await expect.poll(() => service.activeState(), { timeout: 20_000 }).toBeNull();
+  await expect.poll(() => service.activeState(), { timeout: 20_000 }).toEqual([]);
   expect(projectChat.workspace).toBe(conversation.workspace);
   expect(projectChat.id).not.toBe(id);
   expect(JSON.stringify(fake.completions().at(-1))).toContain("Use the application-wide heading Ship log.");
   expect(JSON.stringify(fake.completions().at(-1))).not.toContain("The milestone is Tuesday.");
 });
-it("creates a conversation only on its first accepted prompt and rejects overlapping first sends", async () => {
+it("creates a conversation only on its first accepted prompt, one per new chat even when they start together", async () => {
   const context = await setup();
   const target = { project: context.conversation.workspace };
   const baseline = await readdir(context.service.store.root);
@@ -207,13 +207,14 @@ it("creates a conversation only on its first accepted prompt and rejects overlap
   await expect(context.service.send({ project: join(context.root, "unknown") }, "Try this", "fake-model")).rejects.toThrow("Open this project");
   expect(await readdir(context.service.store.root)).toEqual(baseline);
   expect(context.service.store.savedConversations).toEqual([]);
-  const accepted = context.service.send(target, "My first message", "fake-model");
-  await expect(context.service.send(target, "My first message", "fake-model")).rejects.toThrow("current run");
-  const thread = await accepted;
+  context.gateway.script([{ text: "One." }, { text: "Two." }]);
+  const [thread, other] = await Promise.all([context.service.send(target, "My first message", "fake-model"), context.service.send(target, "Another chat", "fake-model")]);
   expect(thread.title).toBe("My first message");
   expect(thread.workspace).toBe(target.project);
   expect(thread.runs).toHaveLength(1);
-  expect(context.service.store.savedConversations.map((item) => item.id)).toEqual([thread.id]);
+  expect(other.id).not.toBe(thread.id);
+  expect(context.service.store.savedConversations.map((item) => item.id).sort()).toEqual([thread.id, other.id].sort());
+  await expect.poll(() => context.service.activeState(), { timeout: 20_000 }).toEqual([]);
 });
 it("cleans up a new chat when its first turn cannot start", async () => {
   const context = await setup();
@@ -235,12 +236,12 @@ it("refuses overlapping sends and cancels a real running tool", async () => {
   context.gateway.script([{ calls: [{ name: "bash", arguments: { command: "sleep 30", timeout: 40 } }] }]);
   const first = context.service.send(context.conversation.id, "Wait", "fake-model");
   await expect(context.service.changeConversation(context.conversation.id, "fork")).rejects.toThrow("current action");
-  await expect(context.service.send(context.conversation.id, "Overlap", "fake-model")).rejects.toThrow("current run");
+  await expect(context.service.send(context.conversation.id, "Overlap", "fake-model")).rejects.toThrow("already working");
   await first;
   context.service.approvals.decide((await pendingTool(context.service, "bash")).id, "allow-chat");
   await expect.poll(() => context.events.some((event) => event.type === "events" && event.events.some((item) => item.type === "tool_start")), { timeout: 15_000 }).toBe(true);
   await context.service.stop();
-  await expect.poll(() => context.service.activeState(), { timeout: 15_000 }).toBeNull();
+  await expect.poll(() => context.service.activeState(), { timeout: 15_000 }).toEqual([]);
   expect((await context.service.store.history(context.conversation.id))[0]?.events.some((event) => event.type === "run_end" && event.status === "aborted")).toBe(true);
 });
 it("dismisses a pending local command on Stop and requires a new approval next turn", async () => {
@@ -250,13 +251,13 @@ it("dismisses a pending local command on Stop and requires a new approval next t
   await service.send(conversation.id, "Write a marker", "fake-model");
   const first = await pendingTool(service, "bash");
   await service.stop();
-  await expect.poll(() => service.activeState(), { timeout: 12_000 }).toBeNull();
+  await expect.poll(() => service.activeState(), { timeout: 12_000 }).toEqual([]);
   expect(() => service.approvals.decide(first.id, "allow-chat")).toThrow("no longer active");
   await expect(readFile(join(root, "after-approval.txt"))).rejects.toMatchObject({ code: "ENOENT" });
   gateway.script([{ calls: [write] }, { text: "Done" }]);
   await service.send(conversation.id, "Try again", "fake-model");
   service.approvals.decide((await pendingTool(service, "bash")).id, "allow-chat");
-  await expect.poll(() => service.activeState(), { timeout: 12_000 }).toBeNull();
+  await expect.poll(() => service.activeState(), { timeout: 12_000 }).toEqual([]);
   expect(await readFile(join(root, "after-approval.txt"), "utf8")).toBe("");
 });
 it("continues from the forked model transcript and keeps subsequent turns private to each branch", async () => {
@@ -264,7 +265,7 @@ it("continues from the forked model transcript and keeps subsequent turns privat
   async function turn(id: string, prompt: string, reply: string) {
     gateway.script([{ text: reply }]);
     await service.send(id, prompt, "fake-model");
-    await expect.poll(() => service.activeState(), { timeout: 20_000 }).toBeNull();
+    await expect.poll(() => service.activeState(), { timeout: 20_000 }).toEqual([]);
     return JSON.stringify(gateway.completions().at(-1));
   }
   await turn(conversation.id, "Remember the cedar notebook", "The notebook is cedar.");
@@ -296,7 +297,7 @@ it("does not launch a runner when the app closes during startup", async () => {
   const closed = context.service.close();
   release();
   await Promise.all([closed, rejected]);
-  expect(context.service.activeState()).toBeNull();
+  expect(context.service.activeState()).toEqual([]);
   expect(context.gateway.completions()).toHaveLength(0);
   expect(context.conversation.runs).toEqual([]);
   expect(context.conversation.title).toBe("New conversation");
@@ -352,7 +353,7 @@ it("stops the runner and its shell tools after its host is forcibly killed", asy
     context.gateway.script([{ calls: [{ name: "bash", arguments: { command: "echo $$ > shell.pid; sleep 30 & echo $! > sleep.pid; wait; echo unexpected > escaped.txt", timeout: 40 } }] }]);
     host.send({ store: context.service.store.root, runner: resolve("dist/runtime/desktop-runner.mjs"), env: context.env, id: context.conversation.id, credentials: context.credentials });
     await expect.poll(async () => readFile(join(context.root, "sleep.pid"), "utf8").catch(() => ""), { timeout: 15_000 }).not.toBe("");
-    const runId = messages.flatMap((event) => event.type === "state" && event.active ? [event.active.runId] : [])[0]!;
+    const runId = messages.flatMap((event) => event.type === "state" ? event.active.map((run) => run.runId) : [])[0]!;
     const directory = context.service.store.runDirectory(context.conversation.id, runId);
     expect(await runnerAlive(directory, runId)).toBe(true);
     const pids = await Promise.all(["shell.pid", "sleep.pid"].map(async (name) => (await readFile(join(context.root, name), "utf8")).trim()));
@@ -367,7 +368,47 @@ it("stops the runner and its shell tools after its host is forcibly killed", asy
     expect(await readFile(join(context.root, "escaped.txt"), "utf8").catch(() => null)).toBeNull();
     context.gateway.script([{ text: "Resumed safely." }]);
     await context.service.send(context.conversation.id, "Continue after the interruption", "fake-model");
-    await expect.poll(() => context.service.activeState(), { timeout: 15_000 }).toBeNull();
+    await expect.poll(() => context.service.activeState(), { timeout: 15_000 }).toEqual([]);
     expect(JSON.stringify(context.gateway.completions().at(-1))).toContain("Wait for a while");
   } finally { host.kill("SIGKILL"); await stopped; }
+});
+it("runs two conversations at once, each waiting on its own approval, and stops one without the other", async () => {
+  const { service, gateway, conversation, events } = await setup();
+  const second = await service.store.create();
+  const write = (content: string) => ({ calls: [{ name: "write", arguments: { path: "note.txt", content } }] });
+  gateway.script([write("same"), write("same"), { text: "Done." }, { text: "Done." }]);
+  await Promise.all([service.send(conversation.id, "Write a note", "fake-model"), service.send(second.id, "Write a note", "fake-model")]);
+  await expect(service.send(second.id, "Again", "fake-model")).rejects.toThrow("already working");
+  await expect.poll(() => service.approvals.list().map((review) => review.conversationId).sort(), { timeout: 15_000 }).toEqual([conversation.id, second.id].sort());
+  expect(service.activeState().map((run) => run.conversationId).sort()).toEqual([conversation.id, second.id].sort());
+  expect(events.some((event) => event.type === "state" && event.active.length === 2)).toBe(true);
+  // Deciding the second conversation's request first leaves the first one waiting.
+  service.approvals.decide(service.approvals.current(second.id)!.id, "allow-once");
+  await expect.poll(() => service.activeState().map((run) => run.conversationId), { timeout: 20_000 }).toEqual([conversation.id]);
+  expect(service.approvals.current(conversation.id)?.tool).toBe("write");
+  await service.stop(conversation.id);
+  await expect.poll(() => service.activeState(), { timeout: 15_000 }).toEqual([]);
+  expect((await service.store.history(second.id))[0]?.events.at(-1)).toMatchObject({ type: "run_end", status: "complete" });
+  expect((await service.store.history(conversation.id))[0]?.events.at(-1)).toMatchObject({ type: "run_end", status: "aborted" });
+});
+it("queues a start past the run limit, reports it, and starts it when a slot frees", async () => {
+  const { service, gateway, conversation, events } = await setup(undefined, { EXP_CODE_DESKTOP_MAX_RUNS: "1" });
+  const second = await service.store.create(), third = await service.store.create();
+  gateway.script([{ calls: [{ name: "write", arguments: { path: "a.txt", content: "a" } }] }, { text: "First done." }, { text: "Second done." }]);
+  await service.send(conversation.id, "Write a", "fake-model");
+  const queued = service.send(second.id, "Then this", "fake-model");
+  const withdrawn = service.send(third.id, "And this", "fake-model");
+  await expect.poll(() => service.slots().queued.map((entry) => entry.conversationId)).toEqual([second.id, third.id]);
+  expect(service.isWorking(second.id)).toBe(true);
+  expect(events.some((event) => event.type === "state" && event.queued.length === 2 && event.limit === 1)).toBe(true);
+  await service.stop(third.id);
+  await expect(withdrawn).rejects.toThrow("Stopped before it started.");
+  service.approvals.decide((await pendingTool(service, "write")).id, "allow-once");
+  await queued;
+  await expect.poll(() => service.activeState(), { timeout: 20_000 }).toEqual([]);
+  expect(service.slots().queued).toEqual([]);
+  expect((await service.store.history(second.id))[0]?.events.some((event) => event.type === "text" && event.delta.includes("Second done."))).toBe(true);
+  expect(third.runs).toEqual([]);
+  expect(() => runLimit({ EXP_CODE_DESKTOP_MAX_RUNS: "0" })).toThrow(/1 to 32/);
+  expect(runLimit({})).toBe(6);
 });

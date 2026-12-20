@@ -1,5 +1,5 @@
 import { PanelLeftClose, PanelLeftOpen, PanelRightClose, PanelRightOpen } from "lucide-react";
-import { useRef, useState, useSyncExternalStore, type CSSProperties, type PointerEvent, type ReactElement, type ReactNode } from "react";
+import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, type CSSProperties, type PointerEvent, type ReactElement, type ReactNode } from "react";
 
 type Side = "left" | "right";
 const panels = {
@@ -7,6 +7,9 @@ const panels = {
   right: { id: "workspace-panel", name: "Workspace", Close: PanelRightClose, Open: PanelRightOpen },
 };
 const MIN_SIDEBAR = 180;
+/** How long a panel takes to slide in or out when its toggle is pressed (never while dragging its divider). */
+const SLIDE_MS = 150;
+const reducedMotion = () => typeof window.matchMedia === "function" && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
 const MIN_CHAT = 360;
 const COLLAPSE_AT = 48;
 // Below these window widths a panel starts hidden so the conversation keeps its room.
@@ -24,7 +27,7 @@ function SidebarToggle({ side, open, toggle }: {
   const { id, name, Close, Open } = panels[side];
   const Icon = open ? Close : Open;
   const label = `${open ? "Hide" : "Show"} ${name.toLowerCase()}`;
-  return <button type="button" className={side === "right" ? "icon-button ml-auto shrink-0" : "icon-button shrink-0"} id={`${id}-toggle`}
+  return <button type="button" className={side === "right" ? "icon-button ms-auto shrink-0" : "icon-button shrink-0"} id={`${id}-toggle`}
     title={label} aria-label={label} aria-expanded={open} aria-controls={id} onClick={toggle}>
     <Icon aria-hidden="true" size={18} />
   </button>;
@@ -34,7 +37,8 @@ function SidebarDivider({ side, width, max, resize, collapse }: {
   side: Side; width: number; max: number; resize: (width: number) => void; collapse: (restoreWidth: number) => void;
 }) {
   const drag = useRef<{ pointer: number; x: number; width: number } | null>(null);
-  const direction = side === "left" ? 1 : -1;
+  // A right-to-left window puts the "left" sidebar on the right, so dragging away from it grows it the other way.
+  const direction = (side === "left" ? 1 : -1) * (document.documentElement.dir === "rtl" ? -1 : 1);
   const { id, name } = panels[side];
   const clamp = (value: number) => Math.min(max, Math.max(MIN_SIDEBAR, value));
   function move(event: PointerEvent<HTMLDivElement>, finished: boolean) {
@@ -74,8 +78,12 @@ function SidebarDivider({ side, width, max, resize, collapse }: {
     }} />;
 }
 
-export function DesktopLayout({ navigation, heading, notices, workspace, children }: {
-  navigation: ReactNode; heading: ReactNode; notices: ReactNode; workspace: ReactElement; children: ReactNode;
+export function DesktopLayout({ navigation, heading, notices, workspace, children, revealWorkspace }: {
+  navigation: ReactNode; heading: ReactNode; notices: ReactNode;
+  /** The right panel; null leaves it (and its toggle) out, such as when nothing is open to describe. */
+  workspace: ReactElement | null; children: ReactNode;
+  /** Bumping this number shows the right panel (a feature opened one of its tabs). */
+  revealWorkspace?: number;
 }) {
   const [open, setOpen] = useState({ left: true, right: true });
   // A panel the person reopens in a narrow window stays open until they hide it again.
@@ -84,7 +92,7 @@ export function DesktopLayout({ navigation, heading, notices, workspace, childre
   const viewport = useSyncExternalStore(subscribeToResize, viewportWidth);
   const budget = Math.max(0, viewport - Math.min(MIN_CHAT, Math.floor(viewport / 2)));
   const shown = (side: Side) => open[side] && (viewport >= AUTO_HIDE_BELOW[side] || pinned[side]);
-  const visible = { left: shown("left"), right: shown("right") };
+  const visible = { left: shown("left"), right: workspace !== null && shown("right") };
   const left = visible.left ? widths.left : 0;
   const right = visible.right ? widths.right : 0;
   // When both panels outgrow the window, share the space each can actually use.
@@ -105,14 +113,47 @@ export function DesktopLayout({ navigation, heading, notices, workspace, childre
     setPinned((current) => ({ ...current, [side]: false }));
     document.getElementById(`${panels[side].id}-toggle`)?.focus();
   }
+  useEffect(() => {
+    if (!revealWorkspace) return;
+    setOpen((current) => current.right ? current : { ...current, right: true });
+    setPinned((current) => ({ ...current, right: current.right || viewport < AUTO_HIDE_BELOW.right }));
+    // Only a new request reveals; a resize must not reopen a panel the person closed.
+  }, [revealWorkspace]);
+  // A toggled panel slides its width over SLIDE_MS (ease-out) with its content laid out at full width,
+  // so nothing inside reflows; the chat column beside it just narrows or widens.
+  const asides = { left: useRef<HTMLElement>(null), right: useRef<HTMLElement>(null) };
+  const sliding = useRef<{ side: Side; width: number } | null>(null);
+  function slide(element: HTMLElement, from: number, to: number, done?: () => void) {
+    element.dataset.sliding = "";
+    element.style.setProperty("--slide-width", `${Math.max(from, to)}px`);
+    // Held at its end until React has hidden the panel, so a closing panel never flashes back to full width.
+    const animation = element.animate([{ width: `${from}px` }, { width: `${to}px` }], { duration: SLIDE_MS, easing: "ease-out", fill: "forwards" });
+    animation.onfinish = () => {
+      done?.();
+      requestAnimationFrame(() => { delete element.dataset.sliding; animation.cancel(); });
+    };
+  }
+  useLayoutEffect(() => {
+    const pending = sliding.current;
+    sliding.current = null;
+    const element = pending && asides[pending.side].current;
+    if (element && !element.hidden) slide(element, 0, pending.width);
+  });
   function toggle(side: Side) {
     const next = !visible[side];
-    setOpen((current) => ({ ...current, [side]: next }));
-    setPinned((current) => ({ ...current, [side]: next && viewport < AUTO_HIDE_BELOW[side] }));
+    const apply = () => {
+      setOpen((current) => ({ ...current, [side]: next }));
+      setPinned((current) => ({ ...current, [side]: next && viewport < AUTO_HIDE_BELOW[side] }));
+    };
+    const element = asides[side].current;
+    const width = side === "left" ? leftWidth : rightWidth;
+    if (!element || reducedMotion() || typeof element.animate !== "function") return apply();
+    if (next) { sliding.current = { side, width: side === "left" ? widths.left : widths.right }; apply(); }
+    else slide(element, width, 0, apply);
   }
 
   return <div className="app-layout">
-    <aside id={panels.left.id} aria-label={panels.left.name} className="sidebar" hidden={!visible.left} style={{ width: leftWidth }}>
+    <aside ref={asides.left} id={panels.left.id} aria-label={panels.left.name} className="sidebar" hidden={!visible.left} style={{ width: leftWidth }}>
       {navigation}
     </aside>
     {visible.left && <SidebarDivider side="left" width={leftWidth} max={budget - rightWidth}
@@ -121,14 +162,14 @@ export function DesktopLayout({ navigation, heading, notices, workspace, childre
       <header className="flex h-14 shrink-0 items-center gap-3 border-b border-line px-7">
         <SidebarToggle side="left" open={visible.left} toggle={() => toggle("left")} />
         {heading}
-        <SidebarToggle side="right" open={visible.right} toggle={() => toggle("right")} />
+        {workspace !== null && <SidebarToggle side="right" open={visible.right} toggle={() => toggle("right")} />}
       </header>
       {notices}
       <div className="flex min-h-0 flex-1">
-        <div className="flex min-w-0 flex-1 flex-col">{children}</div>
+        <div className="app-column flex min-w-0 flex-1 flex-col">{children}</div>
         {visible.right && <SidebarDivider side="right" width={rightWidth} max={budget - leftWidth}
           resize={(next) => resize("right", next)} collapse={(original) => collapse("right", original)} />}
-        <aside id={panels.right.id} aria-label={panels.right.name} className="workspace-panel" hidden={!visible.right}
+        <aside ref={asides.right} id={panels.right.id} aria-label={panels.right.name} className="workspace-panel" hidden={!visible.right}
           style={{ "--workspace-width": `${rightWidth}px` } as CSSProperties}>
           {workspace}
         </aside>

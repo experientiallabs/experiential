@@ -1,13 +1,13 @@
-import { useEffect, useId, useRef, useState, type KeyboardEvent } from "react";
-import { ChevronDown } from "lucide-react";
-import { toolDisplayName, toolRequestAction } from "../../connector-writes.js";
-import type { ToolApproval, ToolDecision, ConnectorStatus } from "../../shared.js";
+import { useEffect, useState } from "react";
+import type { ToolApproval, ConnectorStatus } from "../../shared.js";
 import githubMark from "../assets/github.svg";
 import slackMark from "../assets/slack.svg";
 import { connectorLogos } from "../assets/connectors/index.js";
-import { BrandMark } from "./BrandMark.js";
 
 const marks: Record<string, string> = { ...connectorLogos, github: githubMark, slack: slackMark };
+
+/** Whether a connector ships its own logo; rows without one show no tile at all. */
+export function hasConnectorMark(id: string): boolean { return id in marks; }
 
 /** A connector's bundled logo. Custom connectors, which have none, get a neutral monogram tile. */
 export function ConnectorMark({ id, name, className = "" }: { id: string; name: string; className?: string }) {
@@ -20,7 +20,7 @@ export function ConnectorMark({ id, name, className = "" }: { id: string; name: 
 export function useConnectors() {
   const [rows, setRows] = useState<ConnectorStatus[]>([]);
   const [problem, setProblem] = useState("");
-  const [review, setReview] = useState<ToolApproval | null>(null);
+  const [reviews, setReviews] = useState<ToolApproval[]>([]);
   useEffect(() => {
     let statusVersion = 0, reviewVersion = 0;
     function readStatus() {
@@ -30,7 +30,7 @@ export function useConnectors() {
     }
     function readReview() {
       const v = ++reviewVersion;
-      void window.desktop.toolReview().then(result => { if (v === reviewVersion) setReview(result); },
+      void window.desktop.toolReviews().then(result => { if (v === reviewVersion) setReviews(result); },
         (error: Error) => { if (v === reviewVersion) setProblem(error.message); });
     }
     const stop = window.desktop.onEvent(event => {
@@ -40,108 +40,17 @@ export function useConnectors() {
     readStatus(); readReview();
     return () => { statusVersion++; reviewVersion++; stop(); };
   }, []);
-  return { rows, problem, review };
-}
-
-function AllowToolButton({ disabled, decide }: { disabled: boolean; decide: (decision: ToolDecision) => void }) {
-  const menuId = useId();
-  const toggle = useRef<HTMLButtonElement>(null);
-  const menu = useRef<HTMLDivElement>(null);
-
-  function navigate(event: KeyboardEvent<HTMLDivElement>) {
-    const popup = menu.current;
-    if (!popup) return;
-    const open = popup.matches(":popover-open");
-    if (event.key === "Escape" && open) {
-      event.preventDefault();
-      event.stopPropagation();
-      popup.hidePopover();
-      toggle.current?.focus();
-      return;
-    }
-    if (!open && (event.target !== toggle.current || !["ArrowDown", "ArrowUp"].includes(event.key))) return;
-    const items = Array.from(popup.querySelectorAll("button"));
-    const current = items.indexOf(document.activeElement as HTMLButtonElement);
-    let next: number;
-    switch (event.key) {
-      case "ArrowDown": next = (current + 1) % items.length; break;
-      case "ArrowUp": next = current <= 0 ? items.length - 1 : current - 1; break;
-      case "Home": next = 0; break;
-      case "End": next = items.length - 1; break;
-      default: return;
-    }
-    event.preventDefault();
-    if (!open) toggle.current?.click();
-    items[next]?.focus();
-  }
-
-  return <div className="tool-allow-split" onKeyDown={navigate} onBlur={event => {
-    if (!event.currentTarget.contains(event.relatedTarget) && menu.current?.matches(":popover-open")) menu.current.hidePopover();
-  }}>
-    <button type="button" className="button primary" disabled={disabled} onClick={() => decide("allow-chat")}>Allow for this chat</button>
-    <button type="button" className="button primary tool-allow-toggle" ref={toggle} disabled={disabled}
-      aria-label="Approval options" title="Approval options" aria-haspopup="menu" popoverTarget={menuId}><ChevronDown aria-hidden size={13} /></button>
-    <div ref={menu} id={menuId} popover="auto" className="tool-allow-menu" role="menu" aria-label="Approval options"
-      onToggle={event => {
-        const popup = event.currentTarget;
-        if (event.newState === "open" && !popup.contains(document.activeElement)) popup.querySelector("button")?.focus({ preventScroll: true });
-      }}>
-      <button type="button" role="menuitem" tabIndex={-1} disabled={disabled} onClick={() => decide("allow-once")}>Allow once</button>
-      <button type="button" role="menuitem" tabIndex={-1} disabled={disabled} onClick={() => decide("allow-chat")}>Allow for this chat</button>
-    </div>
-  </div>;
+  // Each conversation answers its own requests in order, so its first waiting request is the one to show.
+  const reviewFor = (conversationId: string | null | undefined) => reviews.find(entry => entry.conversationId === conversationId) ?? null;
+  return { rows, problem, reviews, review: reviews[0] ?? null, reviewFor };
 }
 
 /** The one argument a person needs to judge a local request: the command, file, address or query. */
 export function requestTarget(args: Record<string, unknown> | undefined): string | null {
-  for (const key of ["command", "path", "file_path", "url", "query", "pattern"]) {
+  for (const key of ["command", "path", "file_path", "url", "query", "pattern", "target"]) {
     const value = args?.[key];
     if (typeof value === "string" && value.trim()) return value.trim();
   }
   return null;
 }
 
-export function ToolReview({ review, focusComposer }: { review: ToolApproval; focusComposer: () => void }) {
-  const [expanded, setExpanded] = useState(false);
-  const [deciding, setDeciding] = useState(false);
-  const [problem, setProblem] = useState("");
-  const providerName = review.provider === "local" ? null : review.providerName ?? review.provider;
-  const target = review.provider === "local" ? requestTarget(review.arguments) : null;
-  async function decide(decision: ToolDecision) {
-    if (deciding) return;
-    setDeciding(true);
-    setProblem("");
-    focusComposer();
-    try { await window.desktop.decideTool(review.id, decision); }
-    catch (error) { setProblem((error as Error).message); setDeciding(false); }
-  }
-  return <section className="tool-review" aria-label="Tool approval" aria-describedby="tool-scope"
-    onKeyDown={event => { if (event.key === "Escape") { event.preventDefault(); event.stopPropagation(); void decide("deny"); } }}>
-    <div className="tool-review-bar">
-      <div className="tool-review-heading">
-        {providerName ? <span className="tool-review-mark" role="img" aria-label={providerName}><ConnectorMark id={review.provider} name={providerName} /></span>
-          : <span className="tool-review-mark"><BrandMark /></span>}
-        <div>
-          <h2>{toolRequestAction(review)}</h2>
-          <p id="tool-scope">exp-code wants to use <code title={review.tool}>{toolDisplayName(review.tool)}</code>. Allow it once or for the rest of this chat.</p>
-        </div>
-      </div>
-      <div className="tool-review-actions">
-        <button type="button" className="tool-review-details" aria-expanded={expanded} aria-controls="tool-request-arguments" onClick={() => setExpanded(!expanded)}>
-          Details <ChevronDown aria-hidden size={13} />
-        </button>
-        <button type="button" className="button" disabled={deciding} onClick={() => void decide("deny")}>Deny</button>
-        <AllowToolButton disabled={deciding} decide={decide} />
-      </div>
-    </div>
-    {target && <div className="tool-review-target" title={target}>{review.tool === "bash" && <span aria-hidden>$ </span>}{target}</div>}
-    <div id="tool-request-arguments" hidden={!expanded}>
-      {expanded && <>
-        <p>{providerName ?? "exp-code"} · {review.account} · <code>{review.tool}</code></p>
-        {review.provider === "local" && review.tool === "bash" && <p>Shell commands run with your user permissions.</p>}
-        <pre>{JSON.stringify(review.arguments, null, 2)}</pre>
-      </>}
-    </div>
-    {problem && <p role="alert">{problem}</p>}
-  </section>;
-}

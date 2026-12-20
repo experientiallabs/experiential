@@ -1,6 +1,11 @@
 import { writeFileSync, unlinkSync } from "node:fs";
 import { join } from "node:path";
 
+const MOCK_KEYCHAIN = "--use-mock-keychain";
+
+// A headless (test) host marks every Electron it starts with Chromium's mock-keychain switch
+// (desktop-headless.ts); it means nothing to the runner.
+process.argv = process.argv.filter((arg) => arg !== MOCK_KEYCHAIN);
 // Keep the runner tied to its host even if the host is killed without running quit handlers.
 if (!process.connected) throw new Error("The desktop runner requires its host IPC channel.");
 const runId = process.argv[2];

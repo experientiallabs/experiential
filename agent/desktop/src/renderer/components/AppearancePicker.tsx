@@ -1,13 +1,10 @@
 import { Monitor, Moon, Sun } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import type { AppearancePreference } from "../../shared.js";
+import { Segmented, SettingsRow } from "../ui/index.js";
+import { sheetText as text } from "./settings-text.js";
 
-const choices = [
-  { value: "system", label: "System", Icon: Monitor },
-  { value: "light", label: "Light", Icon: Sun },
-  { value: "dark", label: "Dark", Icon: Moon },
-] as const;
-
+/** Light, dark or the system's choice: one settings row with a segmented control. */
 export function AppearancePicker() {
   const [preference, setPreference] = useState<AppearancePreference | null>(null);
   const [problem, setProblem] = useState("");
@@ -17,7 +14,7 @@ export function AppearancePicker() {
     let mounted = true;
     void window.desktop.appearance().then(
       (saved) => { if (mounted) setPreference(saved); },
-      () => { if (mounted) setProblem("Could not read the saved appearance."); },
+      () => { if (mounted) setProblem(text.appearanceReadProblem); },
     );
     return () => { mounted = false; };
   }, []);
@@ -32,23 +29,18 @@ export function AppearancePicker() {
       const saved = await window.desktop.appearance().catch(() => null);
       if (revision.current === request) {
         setPreference(saved);
-        setProblem("Could not save the appearance. Try again.");
+        setProblem(text.appearanceSaveProblem);
       }
     }
   }
 
-  return <fieldset className="settings-appearance" disabled={preference === null && !problem}>
-    <legend className="sr-only">Appearance</legend>
-    <div className="settings-row-copy" aria-hidden="true">
-      <div className="settings-row-title">Appearance</div>
-      <p>Follow your system, or always use light or dark.</p>
-    </div>
-    <div className="appearance-options">
-      {choices.map(({ value, label, Icon }) => <label key={value} className="appearance-choice">
-        <input type="radio" name="appearance" value={value} checked={preference === value} onChange={() => void choose(value)} />
-        <span><Icon aria-hidden="true" size={13} />{label}</span>
-      </label>)}
-    </div>
-    {problem && <p role="alert" className="settings-appearance-problem text-xs text-danger">{problem}</p>}
-  </fieldset>;
+  const loading = preference === null && !problem;
+  return <SettingsRow title={text.appearance} description={<>{text.appearanceHint}{problem && <span role="alert" className="settings-appearance-problem">{problem}</span>}</>}>
+    {/* No choice is marked until the saved one is read, so a click on any of them is never a no-op. */}
+    <Segmented<AppearancePreference | ""> label={text.appearance} value={preference ?? ""} onChange={(next) => { if (next) void choose(next); }} options={[
+      { value: "system", label: text.appearanceSystem, icon: <Monitor size={13} />, disabled: loading },
+      { value: "light", label: text.appearanceLight, icon: <Sun size={13} />, disabled: loading },
+      { value: "dark", label: text.appearanceDark, icon: <Moon size={13} />, disabled: loading },
+    ]} />
+  </SettingsRow>;
 }
