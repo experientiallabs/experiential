@@ -282,7 +282,8 @@ export class DesktopConnectors {
     try { result = await this.runTest(account, checkedId, record, entry); }
     finally { this.end(checkedId, entry); }
     const latest = (await this.files.read(account, checkedId).catch(() => null))?.remote;
-    if (!latest || latest.connectionId !== record.connectionId) return this.statusOf(checkedId);
+    // A result speaks only for the settings it tested: an edit while it ran keeps the edit's own state.
+    if (!latest || latest.connectionId !== record.connectionId || JSON.stringify(specOf(latest)) !== JSON.stringify(specOf(record))) return this.statusOf(checkedId);
     const next: RemoteRecord = { ...latest };
     delete next.offReason; delete next.keysRefused; delete next.signedOut;
     if (result.ok) {
