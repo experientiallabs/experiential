@@ -38,8 +38,8 @@ test("forks and reorders project chats, archives by dragging, and deletes only t
       await store.setArchived(thread.id, true);
     }
     app = await electron.launch({ chromiumSandbox: true,
-      ...(process.env.EXP_DESKTOP_EXECUTABLE ? { executablePath: process.env.EXP_DESKTOP_EXECUTABLE, args: [] } : { args: [resolve(".")] }),
-      env: { PATH: process.env.PATH ?? "/usr/bin:/bin", HOME: root, TMPDIR: tmpdir(),
+      ...(process.env.EXP_DESKTOP_EXECUTABLE ? { executablePath: process.env.EXP_DESKTOP_EXECUTABLE, args: ["--use-mock-keychain"] } : { args: [resolve("."), "--use-mock-keychain"] }),
+      env: { PATH: process.env.PATH ?? "/usr/bin:/bin", EXP_CODE_DESKTOP_HEADLESS: "1", HOME: root, TMPDIR: tmpdir(),
         ...(process.env.DISPLAY ? { DISPLAY: process.env.DISPLAY } : {}), ...(process.env.XAUTHORITY ? { XAUTHORITY: process.env.XAUTHORITY } : {}),
         EXP_CODE_HOME: join(root, "config"), EXP_CODE_DESKTOP_DATA: join(root, "app"), EXP_CODE_DESKTOP_GATEWAY_URL: gateway.baseUrl }
     });
@@ -48,7 +48,7 @@ test("forks and reorders project chats, archives by dragging, and deletes only t
     await app.evaluate(({ dialog }, path) => { dialog.showOpenDialog = async () => ({ canceled: false, filePaths: [path] }); }, folder);
     const page = await app.firstWindow();
     await page.getByRole("button", { name: "Refresh connection" }).click();
-    await expect(page.getByText("Remote gateway connected")).toBeVisible();
+    await expect(page.getByTitle("Remote gateway connected", { exact: true })).toBeVisible();
     await page.getByRole("button", { name: "Add project" }).click();
     await expect(page.getByRole("list", { name: "Conversations in project" }).getByRole("button", { name: "New conversation" })).toHaveAttribute("aria-current", "page");
     gateway.script([{ text: "Ready to archive." }]);
@@ -134,27 +134,26 @@ test("forks and reorders project chats, archives by dragging, and deletes only t
     await expect(settings).toBeFocused();
     await settings.press("Enter");
     const dialog = page.getByRole("dialog", { name: "Settings", exact: true });
-    const openArchive = dialog.getByRole("button", { name: "Archived conversations", exact: true });
+    const openArchive = dialog.getByRole("tab", { name: "Archived conversations", exact: true });
+    await expect(dialog.getByRole("tab", { name: "General" })).toBeFocused();
     await expect(openArchive).toHaveAccessibleDescription(String(sampleTitles.length + 1));
     await expect(dialog.getByRole("list", { name: "Archived conversations" })).toHaveCount(0);
-    await openArchive.press("Enter");
-    const archiveDialog = page.getByRole("dialog", { name: "Archived conversations", exact: true });
-    const back = archiveDialog.getByRole("button", { name: "Back to settings" });
-    await expect(back).toBeFocused();
-    await back.press("Enter");
+    await page.keyboard.press("End");
+    await page.keyboard.press("ArrowUp");
     await expect(openArchive).toBeFocused();
-    await openArchive.press("Enter");
-    const archiveList = archiveDialog.getByRole("list", { name: "Archived conversations" });
+    const archiveList = dialog.getByRole("list", { name: "Archived conversations" });
     const last = archiveList.getByRole("listitem").last();
     await last.scrollIntoViewIfNeeded();
     await expect(last).toBeInViewport();
-    expect(await archiveList.evaluate((list) => list.scrollTop)).toBeGreaterThan(0);
-    await expect(back).toBeInViewport();
+    expect(await dialog.getByRole("tabpanel").evaluate((panel) => panel.scrollTop)).toBeGreaterThan(0);
+    await expect(dialog.getByRole("button", { name: "Close settings" })).toBeInViewport();
     await app.evaluate(({ dialog }) => { dialog.showMessageBox = async () => ({ response: 1, checkboxChecked: false }); });
     for (const title of sampleTitles) await archiveList.getByRole("button", { name: `Delete ${title}`, exact: true }).click();
     await archiveList.getByRole("button", { name: "Restore Archive this thread" }).press("Enter");
-    await expect(archiveDialog.getByText("No archived conversations.")).toBeVisible();
-    await archiveDialog.press("Escape");
+    await expect(dialog.getByText("No archived conversations.")).toBeVisible();
+    // A zero count is not shown on the nav row.
+    await expect(openArchive).toHaveAccessibleDescription("");
+    await dialog.press("Escape");
     await expect(account).toBeFocused();
     await account.press("ArrowDown");
     await settings.press("Enter");

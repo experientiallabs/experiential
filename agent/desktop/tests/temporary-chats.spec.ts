@@ -12,8 +12,8 @@ test("starts project-free chats from the composer and the Chats heading in separ
   const launch = async () => {
     const saved = await holdTestCredentials(root);
     app = await electron.launch({ chromiumSandbox: true,
-      ...(process.env.EXP_DESKTOP_EXECUTABLE ? { executablePath: process.env.EXP_DESKTOP_EXECUTABLE, args: [] } : { args: [resolve(".")] }),
-      env: { PATH: process.env.PATH ?? "/usr/bin:/bin", HOME: root, TMPDIR: root,
+      ...(process.env.EXP_DESKTOP_EXECUTABLE ? { executablePath: process.env.EXP_DESKTOP_EXECUTABLE, args: ["--use-mock-keychain"] } : { args: [resolve("."), "--use-mock-keychain"] }),
+      env: { PATH: process.env.PATH ?? "/usr/bin:/bin", EXP_CODE_DESKTOP_HEADLESS: "1", HOME: root, TMPDIR: root,
         ...(process.env.DISPLAY ? { DISPLAY: process.env.DISPLAY } : {}), ...(process.env.XAUTHORITY ? { XAUTHORITY: process.env.XAUTHORITY } : {}),
         EXP_CODE_HOME: join(root, "config"), EXP_CODE_DESKTOP_DATA: join(root, "app"), EXP_CODE_DESKTOP_GATEWAY_URL: gateway.baseUrl }
     });
@@ -23,7 +23,7 @@ test("starts project-free chats from the composer and the Chats heading in separ
     const storage = await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0]!.webContents.session.getStoragePath());
     expect(storage && (await realpath(storage)).startsWith(await realpath(join(root, "app")) + sep)).toBe(true);
     await page.getByRole("button", { name: "Refresh connection" }).click();
-    await expect(page.getByText("Remote gateway connected")).toBeVisible();
+    await expect(page.getByTitle("Remote gateway connected", { exact: true })).toBeVisible();
     return page;
   };
   try {

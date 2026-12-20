@@ -5,7 +5,7 @@ import { tmpdir } from "node:os";
 import { isAbsolute, join, relative, sep } from "node:path";
 import { parseRunEvent, SESSION_FILE } from "../../../src/runner/protocol.js";
 import { sidebarOrder } from "../conversation-order.js";
-import { connectorIds, type ConnectorSelection, type Conversation, type DropEdge, type FilePreview, type OpenedProject, type Turn } from "../shared.js";
+import { CONNECTOR_ID, MAX_CHAT_CONNECTORS, type ConnectorSelection, type Conversation, type DropEdge, type FilePreview, type OpenedProject, type Turn } from "../shared.js";
 
 const ID = /^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/;
 const HISTORY_BYTES = 32 * 1024 * 1024;
@@ -194,9 +194,9 @@ export class ConversationStore {
         checkedText(item.title, TITLE_LIMIT, "Title");
         if (!isAbsolute(item.workspace) || !Number.isFinite(item.updatedAt) || !Array.isArray(item.runs)) throw new Error("Invalid conversation index.");
         item.runs.forEach(checkedId);
-        if (item.connectors !== undefined && (!Array.isArray(item.connectors) || item.connectors.length > connectorIds.length ||
-          item.connectors.some(choice => !choice || !connectorIds.includes(choice.id) || typeof choice.connectionId !== "string" || !ID.test(choice.connectionId)) ||
-          new Set(item.connectors.map(choice => choice.id)).size !== item.connectors.length)) throw new Error("Invalid conversation connectors.");
+        if (item.connectors !== undefined && (!Array.isArray(item.connectors) || item.connectors.length > MAX_CHAT_CONNECTORS ||
+          item.connectors.some(choice => !choice || typeof choice.id !== "string" || !CONNECTOR_ID.test(choice.id) || typeof choice.connectionId !== "string" || !ID.test(choice.connectionId)) ||
+          new Set(item.connectors.map(choice => `${choice.id}/${choice.connectionId}`)).size !== item.connectors.length)) throw new Error("Invalid conversation connectors.");
         if (item.sidebarPosition !== undefined && (!Number.isSafeInteger(item.sidebarPosition) || item.sidebarPosition < 0)) throw new Error("Invalid conversation position.");
         if (item.forkedFrom !== undefined) {
           checkedId(item.forkedFrom?.id);
@@ -338,6 +338,8 @@ export class ConversationStore {
       const destinationRun = this.runDirectory(fork.id, run);
       await mkdir(destinationRun, { mode: 0o700 });
       await copyHistoryFile(join(sourceRun, "events.jsonl"), join(destinationRun, "events.jsonl"));
+      // A retried turn keeps naming the turn it answered again (`rerun.json`), so the fork shows no second copy of its message.
+      await copyHistoryFile(join(sourceRun, "rerun.json"), join(destinationRun, "rerun.json")).catch((error: NodeJS.ErrnoException) => { if (error.code !== "ENOENT") throw error; });
     }
   }
   private async createInDirectory(workspace?: string, connectors: ConnectorSelection[] = [], source?: Conversation): Promise<Conversation> {
@@ -401,7 +403,7 @@ export class ConversationStore {
       throw error;
     }
     try { await this.removeData(staged, id); }
-    catch { throw new Error("Conversation removed from the list. Reopen exp-code to finish deleting its local files."); }
+    catch { throw new Error("Conversation removed from the list. Reopen Exp Desktop to finish deleting its local files."); }
   }
   async history(id: string): Promise<Turn[]> {
     const runs = [...this.get(id).runs];
@@ -437,7 +439,10 @@ export class ConversationStore {
         // Charge only retained turns, so an omitted large turn cannot hide smaller ones.
         bytesRemaining -= byteCount;
         eventsRemaining -= events.length;
-        turns.push({ id: runId, index, events });
+        // A retried turn names the failed one it answers again (written by the service, `rerun.json`).
+        const retryOf = await readFile(join(this.runDirectory(id, runId), "rerun.json"), "utf8")
+          .then((text) => (JSON.parse(text) as { retryOf?: unknown }).retryOf, () => null);
+        turns.push({ id: runId, index, events, ...typeof retryOf === "string" ? { retryOf } : {} });
       } catch (error) {
         turns.push({ id: runId, index, events: [], loadError: (error as NodeJS.ErrnoException).code === "ENOENT" ? undefined : (error as Error).message });
       }

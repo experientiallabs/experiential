@@ -24,8 +24,8 @@ test("shows gateway failures before any conversation and retries without another
   try {
     application = await electron.launch({
       chromiumSandbox: true,
-      ...(process.env.EXP_DESKTOP_EXECUTABLE ? { executablePath: process.env.EXP_DESKTOP_EXECUTABLE, args: [] } : { args: [resolve(".")] }),
-      env: { PATH: process.env.PATH ?? "/usr/bin:/bin", HOME: root, TMPDIR: tmpdir(), ...(process.env.DISPLAY ? { DISPLAY: process.env.DISPLAY } : {}), ...(process.env.XAUTHORITY ? { XAUTHORITY: process.env.XAUTHORITY } : {}), EXP_CODE_HOME: join(root, "config"), EXP_CODE_DESKTOP_DATA: join(root, "app"), EXP_CODE_DESKTOP_GATEWAY_URL: baseUrl },
+      ...(process.env.EXP_DESKTOP_EXECUTABLE ? { executablePath: process.env.EXP_DESKTOP_EXECUTABLE, args: ["--use-mock-keychain"] } : { args: [resolve("."), "--use-mock-keychain"] }),
+      env: { PATH: process.env.PATH ?? "/usr/bin:/bin", EXP_CODE_DESKTOP_HEADLESS: "1", HOME: root, TMPDIR: tmpdir(), ...(process.env.DISPLAY ? { DISPLAY: process.env.DISPLAY } : {}), ...(process.env.XAUTHORITY ? { XAUTHORITY: process.env.XAUTHORITY } : {}), EXP_CODE_HOME: join(root, "config"), EXP_CODE_DESKTOP_DATA: join(root, "app"), EXP_CODE_DESKTOP_GATEWAY_URL: baseUrl },
     });
     await installTestEncryption(application, root, encryptTestCredentials({ hostedKey: "xpl_test_saved_account", baseUrl, savedAt: new Date().toISOString(), keyName: "test" }));
     const page = await application.firstWindow();
@@ -39,7 +39,7 @@ test("shows gateway failures before any conversation and retries without another
     await expect(page.getByRole("alert")).toContainText("Sign in with Experiential again.");
     status = 200;
     await page.getByRole("button", { name: "Retry connection", exact: true }).click();
-    await expect(page.getByText("Remote gateway connected", { exact: true })).toBeVisible();
+    await expect(page.getByTitle("Remote gateway connected", { exact: true })).toBeVisible();
     await expect(page.getByRole("alert")).toHaveCount(0);
     await expect(page.getByRole("textbox", { name: "Message", exact: true })).toBeVisible();
   } finally {
@@ -84,23 +84,24 @@ test("keeps a successful refresh when an older connection check fails later", as
   let application: ElectronApplication | undefined;
   try {
     application = await electron.launch({
-      ...(process.env.EXP_DESKTOP_EXECUTABLE ? { executablePath: process.env.EXP_DESKTOP_EXECUTABLE, args: [] } : { args: [resolve(".")] }),
+      ...(process.env.EXP_DESKTOP_EXECUTABLE ? { executablePath: process.env.EXP_DESKTOP_EXECUTABLE, args: ["--use-mock-keychain"] } : { args: [resolve("."), "--use-mock-keychain"] }),
       chromiumSandbox: true,
-      env: { PATH: process.env.PATH ?? "/usr/bin:/bin", HOME: root, TMPDIR: tmpdir(), ...(process.env.DISPLAY ? { DISPLAY: process.env.DISPLAY } : {}), ...(process.env.XAUTHORITY ? { XAUTHORITY: process.env.XAUTHORITY } : {}), EXP_CODE_HOME: join(root, "config"), EXP_CODE_DESKTOP_DATA: join(root, "app"), EXP_CODE_DESKTOP_GATEWAY_URL: baseUrl },
+      env: { PATH: process.env.PATH ?? "/usr/bin:/bin", EXP_CODE_DESKTOP_HEADLESS: "1", HOME: root, TMPDIR: tmpdir(), ...(process.env.DISPLAY ? { DISPLAY: process.env.DISPLAY } : {}), ...(process.env.XAUTHORITY ? { XAUTHORITY: process.env.XAUTHORITY } : {}), EXP_CODE_HOME: join(root, "config"), EXP_CODE_DESKTOP_DATA: join(root, "app"), EXP_CODE_DESKTOP_GATEWAY_URL: baseUrl },
     });
     await installTestEncryption(application, root, encryptTestCredentials({ hostedKey: "xpl_test_saved_account", baseUrl, savedAt: new Date().toISOString(), keyName: "test" }));
     const page = await application.firstWindow();
     await page.getByRole("button", { name: "Refresh connection", exact: true }).click();
     await expect.poll(() => requests).toBe(1);
     await page.getByRole("button", { name: "Refresh connection", exact: true }).click();
-    await expect(page.getByText("Remote gateway connected", { exact: true })).toBeVisible();
+    await expect(page.getByTitle("Remote gateway connected", { exact: true })).toBeVisible();
     await releaseFailure();
     // Give the older IPC reply time to reach the renderer after its response was flushed.
     await page.waitForTimeout(300);
-    await expect(page.getByText("Remote gateway connected", { exact: true })).toBeVisible();
+    await expect(page.getByTitle("Remote gateway connected", { exact: true })).toBeVisible();
     await expect(page.getByRole("alert")).toHaveCount(0);
     await page.getByRole("button", { name: "Sample workspace" }).click();
     await page.getByRole("menuitem", { name: "Settings" }).click();
+    await page.getByRole("tab", { name: "Account" }).click();
     await page.getByRole("button", { name: "Refresh connection", exact: true }).click();
     await page.getByRole("button", { name: "Close settings" }).click();
     await expect.poll(() => requests).toBe(3);
@@ -111,7 +112,7 @@ test("keeps a successful refresh when an older connection check fails later", as
     await releaseSuccess();
     await page.waitForTimeout(300);
     await expect(conversation).toBeVisible();
-    await expect(page.getByText("Remote gateway connected", { exact: true })).toBeVisible();
+    await expect(page.getByTitle("Remote gateway connected", { exact: true })).toBeVisible();
   } finally {
     await application?.close();
     gateway.closeAllConnections(); await new Promise<void>((resolve) => gateway.close(() => resolve()));

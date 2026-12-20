@@ -1,6 +1,6 @@
-# exp-code desktop
+# Exp Desktop
 
-The exp-code desktop app runs the open-source coding agent locally. Start a chat in a
+Exp Desktop runs the open-source coding agent locally. Start a chat in a
 temporary folder or open a project, select a model, and ask the agent to read files, edit code, run commands, or create
 documents. The app streams responses and tool activity, previews workspace files, and saves
 conversations for continuation after restarting.
@@ -26,7 +26,7 @@ Download the installer and its matching `.sha256` file. Desktop releases are tag
 From the download directory, verify it with `shasum -a 256 -c <file>.sha256` on macOS or
 `sha256sum -c <file>.sha256` on Linux.
 
-- On Apple Silicon macOS, open the DMG and drag **exp-code** into Applications. The ZIP
+- On Apple Silicon macOS, open the DMG and drag **Exp Desktop** (`exp-code.app`) into Applications. The ZIP
   contains the same app for users who prefer an archive.
 - On Debian or Ubuntu x64, install the `.deb` with `sudo apt install ./<file>.deb`.
   This installs the desktop launcher and resolves declared system dependencies. CI tests
@@ -45,13 +45,37 @@ encrypted login are stored outside the app bundle. On macOS, if Applications con
 `EXP Code.app` and `exp-code.app` after an update, keep `exp-code.app` and move the older
 bundle to the Trash. Both use the same conversations and settings.
 
+Exp Desktop was named exp-code desktop before 0.2.0. The app keeps its bundle file name
+(`exp-code.app`), application ID, release file names and data folder, so installing 0.2.0 over
+an earlier release keeps your conversations, settings and sign-in. On macOS the menu bar and the
+Dock still read exp-code, the bundle's name. The command-line agent is still `exp-code`.
+
+The app speaks your computer's language: English, German, Spanish, French, Italian, Brazilian
+Portuguese, Polish, Turkish, Russian, Ukrainian, Persian (laid out right to left), Hindi, Thai,
+Vietnamese, Indonesian, Japanese, Korean, and Simplified and Traditional Chinese. Other languages
+show English.
+
 ## Sign in and start working
 
-Open **Settings** from your account menu, or use the settings icon when signed out.
-Under **Appearance**, choose **System**, **Light**, or **Dark**. System follows your
+Open **Settings** from your account menu, with the settings icon when signed out, or with
+**Cmd+,** (**Ctrl+,** on Linux). Settings lists its sections on the left: **General**
+(appearance and browser access), **Account** (who is signed in, the gateway connection,
+your credit balance, and **Switch account**), **Connectors**, **Skills**, **Archived
+conversations**, and **About** (version and open-source notices). **Search settings** at the
+top of the list finds any setting by name; while you type, the page of the first match opens
+beside the results with that setting marked, and **Enter** goes to it. **Advanced mode** under
+**General** shows technical details such as where a custom server runs. Press Esc, choose the
+close button, or click outside the sheet to close it.
+
+**General → Commands → Keep commands in the chat's folder** (off by default) runs the agent's
+shell commands under macOS `sandbox-exec`, so a command that writes outside the chat's folder and
+the temporary folders fails. Reads, the network and everything else are unchanged. Where
+`sandbox-exec` is not available, commands are refused while the setting is on, never run
+unconfined.
+Under **General → Appearance**, choose **System**, **Light**, or **Dark**. System follows your
 computer's appearance. The app remembers your choice after a restart.
 
-1. Open **exp-code** from Applications on macOS or your application launcher on Linux.
+1. Open **Exp Desktop** from Applications on macOS or your application launcher on Linux.
 2. Choose **Sign in with Experiential** and approve access in your browser.
 3. Send your first message, or click **+** beside **Projects** to work in an existing folder.
 
@@ -62,6 +86,42 @@ row. Click **+** again to resume typing, even after restarting the app. Each pro
 keeps its own unsent prompt, and **Chats** has a separate draft. Sending the first
 message saves the conversation in the sidebar. Choose the **Files** tab in the right panel to see files from a run.
 
+A new conversation opens on a screen that greets you by first name when the signed-in account
+carries one (an address like `ada.lovelace@`, never a guess from initials or a role mailbox) and
+suggests work from facts read locally, with no network or model call: in a project, its git branch
+and uncommitted changes, its test command (`package.json` scripts, `pyproject.toml`, a `Makefile`
+test target, Cargo, Go), whether it has a README, and the latest conversation there to pick up; in
+**Chats**, recent chats. The app runs one short `git status` (at most 1.5 seconds) and only with a
+git that does not need installing.
+
+While a turn runs the message box stays open, as in the exp-code CLI. **Enter** sends your message
+into the running turn: the agent reads it at its next step, and the transcript shows it as
+**Sent mid-turn**. **Tab**, **Alt+Enter** or **⌘/Ctrl+Enter** queues it to start after the turn;
+queued messages show at the top of the message box, where you can edit, delete or send one into
+the turn now. Several queued messages start together as one turn. **Esc** in an empty box stops
+the turn, and a stopped turn keeps its queue until you send again or choose **Send next**. The
+send button becomes **Stop** only while the box is empty.
+
+A turn that ends early says how in one line under the reply: stopped, cut short at the length
+limit, out of credits (with **Open Credits**), refused, or failed with a plain cause and the raw
+error behind **Details**. The latest failed turn offers **Retry**, which runs the same message
+again on the transcript as it stood before that turn, so the model never reads it twice; when the
+model is unavailable or the request is too large, **Switch model** offers the others. What a reply
+cost shows in credits beside the model's name when you hover over it.
+
+A tool request that needs your approval appears in the conversation, under the turn that asked,
+with the command, file or page it touches on its own line. The message box stays open while it
+waits; typing steers the turn. A request that sends something out of this computer (a connector
+write that posts or sends) or writes outside the chat's folder is asked every time and answered
+only with **Allow once** or **Decline**; no chat or saved grant covers it. Other tools offer
+**Allow for this chat**, and a connector's tools also **Always allow in this conversation**, which is saved
+and holds until the server's address, command, arguments, or the names of its headers or variables
+change. Saved choices are listed under each connector in Settings with **Remove**. What a connector, an MCP
+server or `web_fetch` returns reaches the model wrapped as untrusted data, with a line telling the
+model not to follow instructions inside it; the transcript shows the plain result. Credential-shaped
+text (API keys, tokens, private keys) is removed from the run's event log before it is saved or
+shown.
+
 ### Skills
 
 The right panel opens on **Skills**, including before sign-in. **Coding** appears first. Its
@@ -70,7 +130,7 @@ to self-hosted AWS runners. **Document processing** contains Charts, Data analys
 Presentations, Spreadsheets, and Word documents. [Read the bundled skills](../../agent/skills).
 
 Click a category heading to collapse or expand its skill buttons. Categories start expanded.
-exp-code remembers each choice on this device.
+Exp Desktop remembers each choice on this device.
 
 Sign in with Experiential to run a skill. Hover over a skill button or focus it with the
 keyboard to read its description. Click the button or press Enter to run the skill
@@ -102,7 +162,7 @@ selected, to work without opening a project. Sending the first message creates a
 private working folder in the system temporary directory for that chat. These
 conversations appear under **Chats**. Their
 transcripts survive app restarts and system temp cleanup. If the system clears a
-working folder, exp-code creates an empty one for the next turn. Copy files you
+working folder, Exp Desktop creates an empty one for the next turn. Copy files you
 want to keep to a permanent location. Archiving keeps this folder. Confirming
 deletion removes the chat and its temporary files.
 
@@ -164,12 +224,13 @@ verified against another gateway is not reused. For development, explicit
 gateway and approval service; these are also used with isolated test fixtures.
 
 Open the model picker in the composer to search the models your key can call.
-exp-code loads the catalog at startup and saves it locally for the current login.
+Exp Desktop loads the catalog at startup and saves it locally for the current login.
 On later launches your saved list opens immediately. New models, prices, and
 offers appear in place as the gateway responds. The app checks again every five
 minutes while it is open. **Refresh connection** checks immediately.
-The picker uses the signed-in workspace’s catalog prices. Featured offers appear
-first. **Promotional** shows all callable models covered by a discount or free
+The picker uses the signed-in workspace’s catalog prices. The model in use opens the list in
+its own **Current** row, with the model an alias serves now, and the highlight starts on it.
+Featured offers follow. **Promotional** shows all callable models covered by a discount or free
 allowance for that workspace, including offers outside the featured list. Beside the context window, three slash-separated prices show
 input, output, and cache reads in USD per million tokens, rounded to the nearest
 cent. These prices include applicable discounts. Hover over them for exact amounts
@@ -181,11 +242,11 @@ agent reads are sent to the remote gateway. Local tool execution does not mean o
 
 ### Use a browser from chat
 
-Open the account menu in exp-code, turn on **Settings → Browser access**, and choose **Get the Chrome extension**.
+Open the account menu in Exp Desktop, turn on **Settings → General → Browser access**, and choose **Get the Chrome extension**.
 Install Microsoft's [Playwright Extension](https://chromewebstore.google.com/detail/playwright-extension/mmlmfjhmonkocbjadbfplnigmagldckm)
 in the Chrome profile you want to share. If you use several profiles, use that profile most recently before connecting.
 
-Ask a chat to use Chrome. Choose **Allow for this chat** in exp-code, then pick tabs on the extension's approval page in Chrome and click **Allow**.
+Ask a chat to use Chrome. Choose **Allow for this chat** in Exp Desktop, then pick tabs on the extension's approval page in Chrome and click **Allow**.
 You can also start with an empty selection. Chrome creates a colored group named for the chat. A second chat gets its own group.
 
 Drag an existing tab into the chat's group to share it, or drag it out to withdraw it. The agent can open background tabs in its group.
@@ -193,15 +254,31 @@ You can type, click, navigate, or sign in directly on those same pages. The sele
 Use **Take control** in the chat to disconnect and keep your tabs open. Turning off **Browser access** disconnects every chat.
 Each new chat or app restart requires fresh approval. Browser access starts off.
 
-## GitHub and Slack connectors
+## Connectors
 
-Open your account menu and choose **Settings → Connectors**. Choose **Connect** next to GitHub or Slack and authorize the EXP Code integration in your browser. GitHub shows a short device code in Settings. When you return, the row shows your GitHub login or Slack workspace and user.
+Open your account menu and choose **Settings → Connectors**. The directory lists GitHub, Slack, and the hosted MCP servers of services such as Linear, Notion, Sentry, Atlassian, Stripe, Supabase, Cloudflare, and GitLab. Search by name or filter by category, then choose **Connect** and authorize Exp Desktop in your browser. GitHub shows a short device code in Settings. When you return, the connector moves to **Connected** and shows your GitHub login, your Slack workspace and user, or the server it signed in to. A few documentation servers, such as DeepWiki and Microsoft Learn, need no sign-in and connect at once.
+
+### Your MCP servers
+
+Under **Your MCP servers**, choose **Add custom connector** and paste what the server's guide gives you: its URL, a `claude mcp add` or `add-json` line, an `npx`, `uvx`, `docker run` or `node` command, or an `mcpServers` (or VS Code `servers`) block, including several servers at once. **Edit details** shows every field: a name, **Run a command** (command, arguments one per line, environment variables) or **Connect to a URL** (Streamable HTTP or the older SSE, plus headers), a call time limit of 1 to 60 minutes (one minute unless set), a result size limit (40,000 characters unless set; 0 never trims), and an optional sign-in app (client ID, secret, scopes, redirect URI) for servers that do not allow dynamic registration.
+
+- A command server starts with only the variables you give it plus a minimal `PATH` and `HOME`; the app's own settings and gateway key never reach it, and names starting with `EXP_`, `AGENT_` or `ELECTRON_` are refused. Its error output is never shown.
+- Header and variable values are stored encrypted and never shown again; a saved one left blank on **Edit** is kept. `$VARIABLE`, `<token>` and `YOUR_API_KEY` placeholders are never saved as written.
+- A new server is tested (started or connected, tools listed) and turns on once it answers, showing its tool count. If the test fails it stays **saved but off** with the reason and **Try again**; a 401 or 403 to its keys offers **Fix the keys**. The switch on each row turns a server off (it is never started) or on (tested first). Command servers that are on are checked again in the background (failed ones every 30 minutes, all every 6 hours).
+- A server that signs you in through the browser shows **Open sign-in page** while it waits and accepts a pasted redirect address when the browser runs on another computer. **Disconnect** revokes its tokens where the server offers revocation.
+- **On this computer** lists presets for local mail (`imap-mcp`, IMAP and SMTP), calendars (`caldav-mcp`, CalDAV) and passwords (`@bitwarden/mcp-server`); each opens the form with the command filled in and empty rows for your account details. Gmail works through the IMAP preset with an app password; Google offers no hosted Gmail or Calendar MCP server that any client may use.
+
+A connector that signs in (GitHub, Slack, a directory server, or a custom server with a sign-in) can hold several accounts: **Add account** asks for a label unique for that connector. An added account's tools carry its label in their names (`mcp__linear_work__...`, `github_...__work`), so a chat can tell them apart. Tool calls are checked against each tool's schema before they leave the app; a long result is saved to a file in the run's folder and the model reads its start and the file's path. Images in results reach models that accept images. The app's own requests honor `HTTPS_PROXY`, `HTTP_PROXY` and `NO_PROXY`; loopback addresses always go direct.
+
+When a server offers more than 40 tools (or very long descriptions), or the connected tools would pass the model's limit of 128, its tools are reached through three tools instead: `search_tools`, `describe_tool` and `call_tool`. Tools that send something (messages, mail, posts) stay listed.
+
+Every tool of a remote MCP connector goes through the same per-chat approval as GitHub and Slack, and the approval strip names the connector. Tools marked read-only by the server are offered as reads; Exp Desktop still asks before the first use of each one.
 
 New chats and forks automatically use the accounts connected in Settings. Adding a connector keeps existing chats’ tool lists stable for prompt caching. To add it to an existing chat, open the **…** beside its name in the sidebar and choose **Refresh connectors**. Disconnecting an account removes access immediately. If a service is unavailable, the chat continues with the other tools and retries the connection on the next turn.
 
-For example, ask exp-code to “Read issue #42, implement the fix on a new branch, and open a draft pull request.” The GitHub connector can read repository files, create branches, commit file changes, open and edit pull requests, inspect checks, and respond to reviews. You can also ask it to update an issue or merge a pull request. GitHub enforces the signed-in user's access and the repository's branch protections.
+For example, ask Exp Desktop to “Read issue #42, implement the fix on a new branch, and open a draft pull request.” The GitHub connector can read repository files, create branches, commit file changes, open and edit pull requests, inspect checks, and respond to reviews. You can also ask it to update an issue or merge a pull request. GitHub enforces the signed-in user's access and the repository's branch protections.
 
-Slack starts disconnected on a fresh install. Choose **Settings → Connectors → Slack → Connect**, then select a workspace you belong to and authorize your own Slack account. The desktop verifies your account and workspace with Slack and saves the connection for your current exp-code sign-in on this computer. If you connected in 0.1.7, choose **Manage → Reconnect** once. This reuses your saved Slack client ID.
+Slack starts disconnected on a fresh install. Choose **Settings → Connectors → Slack → Connect**, then select a workspace you belong to and authorize your own Slack account. The desktop verifies your account and workspace with Slack and saves the connection for your current Exp Desktop sign-in on this computer. If you connected in 0.1.7, choose **Manage → Reconnect** once. This reuses your saved Slack client ID.
 
 From the desktop chat, you can search and read public channels, private channels, direct messages, and group DMs that your Slack account can access and you have authorized. You can send messages to those conversations as yourself. For example, ask “Find the decision in my group DM about the release and draft a reply here.” Slack may also ask you to enable private search within Slack. Your workspace’s app policy applies. [Slack user consent for private search](https://docs.slack.dev/apis/web-api/real-time-search-api/)
 
@@ -211,7 +288,7 @@ Each chat asks before its first use of each tool, including reads. For example, 
 - To approve just the displayed call, open the arrow next to **Allow for this chat** and choose **Allow once**. The next call to that tool asks again, even if it is already waiting.
 - **Deny** skips the pending calls to that tool in this chat. A later request can ask again.
 
-Each new or forked chat asks again, including when you start a new project. Restarting exp-code also starts a fresh approval session, even when you reopen a saved chat. Switching your exp-code account clears approvals. Reconnecting GitHub or Slack requires fresh approval for that connection.
+Each new or forked chat asks again, including when you start a new project. Restarting Exp Desktop also starts a fresh approval session, even when you reopen a saved chat. Switching your Exp Desktop account clears approvals. Reconnecting a connector requires fresh approval for that connection.
 
 The desktop host stores credentials using the operating system's secure storage and calls the providers' hosted MCP servers. Retrieved content goes to the selected model through the Experiential gateway and can appear in local conversation history. **Manage → Disconnect** removes the saved grant from this desktop sign-in. You can also revoke the grant in the provider's app settings.
 
@@ -361,8 +438,14 @@ npm --prefix agent/desktop test
 npm --prefix agent/desktop run test:e2e
 ```
 
-Linux GUI tests need a display, for example `xvfb-run --auto-servernum npm --prefix
-agent/desktop run test:e2e`. CI exercises both development and packaged apps on macOS and
+Every Playwright run is headless: `EXP_CODE_DESKTOP_HEADLESS=1` (set by `playwright.config.ts` and
+in every spec's launch environment; use it in screenshot scripts too) creates windows off screen and
+never shows or focuses them, hides the Dock icon and keeps the app from becoming active on macOS, and
+sends nothing outside the app (no system notifications, browser or Finder window, or permission
+prompt; `src/main/desktop-headless.ts`). It also keeps the app and its runners away from the
+computer's keychain: Chromium runs with a mock keychain and the OS secret store is replaced by an
+in-memory cipher. Page screenshots still paint. Specs run one at a time. Linux GUI tests need a
+display, for example `xvfb-run --auto-servernum npm --prefix agent/desktop run test:e2e`. CI exercises both development and packaged apps on macOS and
 Linux. Tests use an isolated temporary home and a local fake gateway with the real bundled
 agent: no customer credentials or paid model requests are needed. They cover file writes,
 saved context, restart, cancellation, forced host termination, large-log recovery, error

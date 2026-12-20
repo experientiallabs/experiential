@@ -33,6 +33,8 @@ import type { AskUserDetails } from "../extension/ask-user.js";
 import { createExpCodeExtension, createIdentityExtension } from "../extension/index.js";
 import { addConversationSection } from "../extension/prompt.js";
 import { resolveSkillsDir } from "../extension/skills.js";
+import { untrustedText } from "./untrusted-text.js";
+import { confinedSpawnHook, confinementAvailable, confinementProfile, refusedShell } from "./confine.js";
 import { normalizeTodos } from "../extension/todo.js";
 import { createWebFetchTool } from "../extension/web-fetch.js";
 import { createWebSearchTool } from "../extension/web-search.js";
@@ -103,6 +105,8 @@ export interface RunnerOptions {
   confirmLocalTool?: (name: string, args: Record<string, unknown>, signal?: AbortSignal) => Promise<void>;
   /** Advertise the approval-gated browser tool when launched by its desktop host. */
   hostBrowser?: boolean;
+  /** Run the agent's shell commands under macOS sandbox-exec, writing only inside the working folder (confine.ts). */
+  confineShell?: { sandboxExec: string };
   /** fetch for the callback, push, web search and the platform tools (model calls use Pi's own HTTP client). */
   fetch?: typeof globalThis.fetch;
   /** Clock, for tests. */
@@ -132,7 +136,8 @@ function tail(text: string, limit: number): string {
 
 function toolOutputText(result: unknown): string {
   const content = (result as { content?: { type: string; text?: string }[] } | undefined)?.content ?? [];
-  return content.map((part) => (part.type === "text" ? (part.text ?? "") : `[${part.type}]`)).join("\n");
+  // Screens show what the tool returned; only the model sees the untrusted-data fence around it.
+  return content.map((part) => (part.type === "text" ? untrustedText(part.text ?? "") : `[${part.type}]`)).join("\n");
 }
 
 /** A media job's progress from a tool's partial result (`details.progress`), when it reports one. */
@@ -166,6 +171,14 @@ export function mediaOf(result: unknown, isError: boolean): { media?: ToolMedia[
 function writeAtomic(path: string, value: unknown): void {
   writeFileSync(`${path}.tmp`, JSON.stringify(value));
   renameSync(`${path}.tmp`, path);
+}
+
+/** The desktop's local bash tool, confined to the working folder (confine.ts); refused when confinement is unavailable. */
+export function localBashTool(options: Pick<RunnerOptions, "workDir"> & { confineShell: { sandboxExec: string } }): ToolDefinition {
+  const { sandboxExec } = options.confineShell;
+  if (!confinementAvailable(sandboxExec)) return createBashToolDefinition(options.workDir, { operations: refusedShell }) as ToolDefinition;
+  const profile = confinementProfile({ workDir: options.workDir, writableFiles: [] });
+  return createBashToolDefinition(options.workDir, { spawnHook: confinedSpawnHook(profile, sandboxExec) }) as ToolDefinition;
 }
 
 /** The runner's own tool set: built-ins on sandbox operations plus the exp-code tools. */
@@ -306,6 +319,7 @@ export async function runOnce(options: RunnerOptions): Promise<RunEndStatus> {
     if (options.hostBrowser) pi.registerTool(createHostBrowserTool());
     // Pi's own file tools run with the runner's privileges; replace every one with the account's.
     if (options.account) for (const name of ["read", "bash", "write", "edit"]) pi.registerTool(tools.get(name)!);
+    else if (options.confineShell) pi.registerTool(localBashTool({ workDir: options.workDir, confineShell: options.confineShell }));
   };
   const runnerExtension: ExtensionFactory = async (pi) => {
     await runnerToolsExtension(pi);
@@ -550,6 +564,11 @@ export async function runOnce(options: RunnerOptions): Promise<RunEndStatus> {
     }
   }, HEARTBEAT_MS);
   const inbox = setInterval(pollInbox, INBOX_POLL_MS);
+  // The desktop host nudges after writing a command, so a stop lands before any tool answer it sends next.
+  const onNudge = (message: unknown) => {
+    if (message && typeof message === "object" && (message as { kind?: unknown }).kind === "inbox-nudge") pollInbox();
+  };
+  process.on("message", onNudge);
   const deadline = deadlineAt === undefined ? undefined : setTimeout(() => stop("limit"), Math.max(1_000, deadlineAt - now()));
   const onSignal = () => stop("interrupted");
   process.once("SIGTERM", onSignal);
@@ -581,6 +600,7 @@ export async function runOnce(options: RunnerOptions): Promise<RunEndStatus> {
   } finally {
     clearInterval(heartbeat);
     clearInterval(inbox);
+    process.removeListener("message", onNudge);
     clearTimeout(deadline);
     process.removeListener("SIGTERM", onSignal);
     process.removeListener("SIGINT", onSignal);

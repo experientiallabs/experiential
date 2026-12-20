@@ -23,8 +23,8 @@ test("shows the account's promotions and token prices first and sends the select
   let app: ElectronApplication | undefined;
   try {
     app = await electron.launch({ chromiumSandbox: true,
-      ...(process.env.EXP_DESKTOP_EXECUTABLE ? { executablePath: process.env.EXP_DESKTOP_EXECUTABLE, args: [] } : { args: [resolve(".")] }),
-      env: { PATH: process.env.PATH ?? "/usr/bin:/bin", HOME: root, TMPDIR: tmpdir(),
+      ...(process.env.EXP_DESKTOP_EXECUTABLE ? { executablePath: process.env.EXP_DESKTOP_EXECUTABLE, args: ["--use-mock-keychain"] } : { args: [resolve("."), "--use-mock-keychain"] }),
+      env: { PATH: process.env.PATH ?? "/usr/bin:/bin", EXP_CODE_DESKTOP_HEADLESS: "1", HOME: root, TMPDIR: tmpdir(),
         ...(process.env.DISPLAY ? { DISPLAY: process.env.DISPLAY } : {}), ...(process.env.XAUTHORITY ? { XAUTHORITY: process.env.XAUTHORITY } : {}),
         EXP_CODE_HOME: join(root, "config"), EXP_CODE_DESKTOP_DATA: join(root, "app"), EXP_CODE_DESKTOP_GATEWAY_URL: gateway.baseUrl }
     });
@@ -32,28 +32,34 @@ test("shows the account's promotions and token prices first and sends the select
     await app.evaluate(({ dialog }, path) => { dialog.showOpenDialog = async () => ({ canceled: false, filePaths: [path] }); }, root);
     const page = await app.firstWindow();
     await page.getByRole("button", { name: "Refresh connection" }).click();
-    await expect(page.getByText("Remote gateway connected")).toBeVisible();
+    await expect(page.getByTitle("Remote gateway connected", { exact: true })).toBeVisible();
     await expect.poll(() => gateway.requests.some((request) => request.path === "/api/models")).toBe(true);
     await page.getByRole("button", { name: "Add project" }).click();
     const trigger = page.getByRole("button", { name: /^Choose model/ });
     const search = page.getByRole("combobox", { name: "Search models" });
     const draft = page.getByRole("textbox", { name: "Message" });
-    await expect(draft).toHaveAttribute("placeholder", "Ask exp-code to work in this folder...");
+    await expect(draft).toHaveAttribute("placeholder", "Ask Exp Desktop to work in this folder...");
     await draft.fill("Keep this draft while choosing a model");
     await trigger.click();
     await expect(search).toBeFocused();
     const list = page.getByRole("listbox", { name: "Available models" });
     const promo = list.getByRole("group", { name: "Promotional", exact: true });
-    await expect(list.getByRole("group").first()).toHaveAccessibleName("Promotional");
-    await expect(promo.getByRole("option")).toHaveCount(2);
-    await expect(promo.getByRole("option").first()).toHaveAccessibleName("sample-coder:free");
+    // The model in use is the first row, in its own group, highlighted, and not repeated below.
+    const current = list.getByRole("group", { name: "Current", exact: true });
+    await expect(list.getByRole("group").first()).toHaveAccessibleName("Current");
+    await expect(list.getByRole("option").first()).toHaveAccessibleName("sample-coder:free");
+    await expect(current.getByRole("option")).toHaveAttribute("aria-selected", "true");
+    await expect(list.getByRole("option", { name: "sample-coder:free", exact: true })).toHaveCount(1);
+    expect(await page.evaluate((id) => document.getElementById(id!)?.getAttribute("aria-label"), await search.getAttribute("aria-activedescendant"))).toBe("sample-coder:free");
+    await expect(list.getByRole("group").nth(1)).toHaveAccessibleName("Promotional");
+    await expect(promo.getByRole("option")).toHaveCount(1);
     const discounted = promo.getByRole("option", { name: "sample-plan" });
-    await expect(discounted.locator(".model-rates")).toHaveText("$0.25/1.50/0.03");
-    await expect(discounted).toHaveAccessibleDescription(/1M context.*input \$0\.25, output \$1\.5, cache read \$0\.025/);
+    await expect(discounted.locator(".model-rates")).toHaveText("25 / 150 credits per 1M tokens");
+    await expect(discounted).toHaveAccessibleDescription(/1M context.*25 \/ 150 credits per 1M tokens/);
     await expect(list.locator("s, del")).toHaveCount(0);
     const regular = list.getByRole("group", { name: "Models", exact: true }).getByRole("option");
     await expect(regular).toHaveAccessibleName("sample-coder");
-    await expect(regular.locator(".model-rates")).toHaveText("$0.50/3.00/0.05");
+    await expect(regular.locator(".model-rates")).toHaveText("50 / 300 credits per 1M tokens");
     const filter = page.getByRole("button", { name: "Promotional", exact: true });
     await expect(page.getByRole("dialog").getByRole("button")).toHaveCount(1);
     await filter.click();
@@ -77,7 +83,7 @@ test("shows the account's promotions and token prices first and sends the select
     await trigger.press("Enter");
     await search.fill("sample coder");
     await expect(page.getByRole("option")).toHaveCount(2);
-    await expect(promo.getByRole("option")).toHaveAccessibleDescription(/128K context/);
+    await expect(current.getByRole("option")).toHaveAccessibleDescription(/128K context/);
     await search.press("ArrowDown");
     gateway.setModels([{ id: "sample-coder-published" }, ...initialModels]);
     await page.evaluate(() => window.desktop.state(true));

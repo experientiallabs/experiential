@@ -1,31 +1,48 @@
 import { useEffect, useState } from "react";
-import { ArrowUpRight, Gauge } from "lucide-react";
-import { PLATFORM_CREDITS_URL, type AccountUsage, type DailyModelAllowance } from "../../shared.js";
-import { CreditCoins } from "./CreditCoins.js";
+import { ArrowUpRight } from "lucide-react";
+import type { AccountUsage, DailyModelAllowance } from "../../shared.js";
+import { accountText, type AccountText } from "./account-text.js";
+import { fill } from "./settings-text.js";
+import { currentLocale } from "../locale/use-locale.js";
 
 const refreshInterval = 60_000;
-const counts = new Intl.NumberFormat("en-US", { maximumFractionDigits: 2 });
-const percentages = new Intl.NumberFormat("en-US", { maximumFractionDigits: 1 });
 
-function formatCredits(value: number) {
-  const size = Math.abs(value);
-  return value.toLocaleString("en-US", { maximumFractionDigits: size === 0 || size >= 100 ? 0 : size < 1 ? 2 : 1 });
+/** The footer's figures. */
+function figures(locale: string) {
+  const counts = new Intl.NumberFormat(locale, { maximumFractionDigits: 2 });
+  const percentages = new Intl.NumberFormat(locale, { style: "percent", maximumFractionDigits: 1 });
+  const credits = (value: number) => {
+    const size = Math.abs(value);
+    return value.toLocaleString(locale, { maximumFractionDigits: size === 0 || size >= 100 ? 0 : size < 1 ? 2 : 1 });
+  };
+  return {
+    counts: (value: number) => counts.format(value),
+    credits,
+    percent: (percent: number) => percent > 0 && percent < 1 ? `<${percentages.format(0.01)}`
+      : percent > 99.9 && percent < 100 ? `>${percentages.format(0.999)}` : percentages.format(percent / 100),
+  };
+}
+type Figures = ReturnType<typeof figures>;
+
+function usedToday(allowance: DailyModelAllowance, text: AccountText, format: Figures) {
+  return fill(allowance.unit === "credits" ? text.creditsUsedToday : text.tokensUsedToday, { used: format.counts(allowance.used), limit: format.counts(allowance.limit) });
 }
 
-function AllowanceMeter({ allowance }: { allowance: DailyModelAllowance }) {
-  const { percent, used, limit, unit } = allowance;
-  const figure = percent > 0 && percent < 1 ? "<1%" : percent > 99.9 && percent < 100 ? ">99.9%" : `${percentages.format(percent)}%`;
-  const detail = `${counts.format(used)} of ${counts.format(limit)} ${unit} used today`;
-  return <div className="account-usage-meter" title={detail}>
-    <div className="account-usage-row">
-      <span className="account-usage-label"><Gauge size={15} strokeWidth={1.8} aria-hidden />Daily plan usage</span>
-      <span className="account-usage-figure">{figure}</span>
-    </div>
-    <progress aria-label="Daily plan usage" aria-valuetext={`${figure} used. ${detail}`} value={percent} max={100} />
+/** The quick view on hover or focus: every figure in full, and one way out to the website. */
+function UsageCard({ balance, daily, onOpen, text, format }: { balance: number | null | undefined; daily: DailyModelAllowance[]; onOpen: () => void; text: AccountText; format: Figures }) {
+  return <div className="usage-card" role="tooltip" id="account-usage-card">
+    <div className="usage-card-row"><span>{text.creditBalance}</span><strong>{balance != null ? format.credits(balance) : text.unavailable}</strong></div>
+    {daily.map((allowance, index) => <div className="usage-card-allowance" key={allowance.model?.slug ?? `shared-${index}`}>
+      <div className="usage-card-row"><span>{allowance.model ? allowance.model.name : text.dailyPlanUsage}</span><strong>{format.percent(allowance.percent)}</strong></div>
+      <div className="usage-card-bar" aria-hidden><i style={{ width: `${Math.min(100, allowance.percent)}%` }} /></div>
+      <small>{usedToday(allowance, text, format)}</small>
+    </div>)}
+    <button type="button" className="usage-card-more" tabIndex={-1} onMouseDown={(event) => event.preventDefault()} onClick={onOpen}>{text.moreInfo}<ArrowUpRight size={12} aria-hidden /></button>
   </div>;
 }
 
-export function AccountUsagePanel({ completedRuns, onOpen }: { completedRuns: number; onOpen: () => void }) {
+/** The account's credits and daily allowances, read now and every minute while the window is in view; undefined until the first read. */
+function useAccountUsage(completedRuns: number): AccountUsage | undefined {
   const [usage, setUsage] = useState<AccountUsage>();
   useEffect(() => {
     let current = true;
@@ -51,28 +68,16 @@ export function AccountUsagePanel({ completedRuns, onOpen }: { completedRuns: nu
       document.removeEventListener("visibilitychange", refresh);
     };
   }, [completedRuns]);
+  return usage;
+}
 
-  const pending = usage === undefined;
-  const balance = usage?.balanceCredits;
-  const daily = usage?.daily ?? [];
-  const shared = daily.find((allowance) => !allowance.model);
-  const dailyStatus = pending ? "Loading…" : usage?.daily ? "No shared daily limit" : "View on Credits";
-  return <section className="account-usage" aria-label="Account usage" aria-busy={pending}>
-    <a className="account-usage-link" href={PLATFORM_CREDITS_URL} title="Open the platform Credits page in your browser"
-      onClick={(event) => { event.preventDefault(); onOpen(); }}>
-      <div className="account-usage-row">
-        <span className="account-usage-label"><CreditCoins size={15} strokeWidth={1.8} aria-hidden />Credits</span>
-        <span className="account-usage-figure" title="General-purpose credit balance">{balance != null ? formatCredits(balance) : pending ? "…" : "Unavailable"}</span>
-      </div>
-      {shared ? <AllowanceMeter allowance={shared} /> :
-        <div className="account-usage-row">
-          <span className="account-usage-label"><Gauge size={15} strokeWidth={1.8} aria-hidden />Daily plan usage</span>
-          <span className="account-usage-figure">{dailyStatus}</span>
-        </div>}
-      {daily.length > (shared ? 1 : 0) && <span className="account-usage-more">
-        {daily.length === 1 ? "View model limit" : `View all ${daily.length} daily limits`}<ArrowUpRight size={12} aria-hidden />
-      </span>}
-      <span className="sr-only">Opens the platform Credits page in your browser</span>
-    </a>
-  </section>;
+/**
+ * The usage card alone, for the footer's one account row: the row shows it on hover or focus, so
+ * credits and the daily plan live in one place without taking rows of the sidebar.
+ */
+export function AccountUsageCard({ open, completedRuns, onOpen }: { open: boolean; completedRuns: number; onOpen: () => void }) {
+  // Mounted with the row so the figures are read before the first hover.
+  const usage = useAccountUsage(completedRuns);
+  if (!open || usage === undefined) return null;
+  return <UsageCard balance={usage.balanceCredits} daily={usage.daily ?? []} text={accountText()} format={figures(currentLocale())} onOpen={onOpen} />;
 }

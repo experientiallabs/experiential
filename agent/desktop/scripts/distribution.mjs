@@ -46,6 +46,9 @@ export function buildConfiguration({ root, manifest, installers, release, platfo
       category: "public.app-category.developer-tools",
       type: "distribution",
       hardenedRuntime: true,
+      // Shown as Exp Desktop where macOS uses the display name. CFBundleName stays exp-code: Electron finds
+      // its helper apps by that name, and the bundle, identifier and saved data carry over unchanged.
+      extendInfo: { CFBundleDisplayName: "Exp Desktop" },
       notarize: release,
       ...(release ? {} : { identity: null }),
     },
@@ -59,7 +62,7 @@ export function buildConfiguration({ root, manifest, installers, release, platfo
       icon: join(root, "dist/branding/experiential.png"),
       category: "Development",
       syncDesktopName: true,
-      desktop: { entry: { Name: "exp-code", Comment: "Work locally with exp-code" } },
+      desktop: { entry: { Name: "Exp Desktop", Comment: "Work locally with Exp Desktop" } },
     },
     deb: { depends: ["libgtk-3-0", "libnotify4", "libnss3", "libxss1", "libxtst6", "xdg-utils", "libatspi2.0-0", "libuuid1", "libsecret-1-0", "libasound2 | libasound2t64", "bash"] },
   };

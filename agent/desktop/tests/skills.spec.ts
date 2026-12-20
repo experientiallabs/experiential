@@ -9,8 +9,8 @@ test("creates, imports, edits, launches and removes skills in their selected sco
   const root = await mkdtemp(join(tmpdir(), "exp-desktop-skills-"));
   const gateway = await startFakeGateway();
   const app = await electron.launch({ chromiumSandbox: true,
-    ...(process.env.EXP_DESKTOP_EXECUTABLE ? { executablePath: process.env.EXP_DESKTOP_EXECUTABLE, args: [] } : { args: [resolve(".")] }),
-    env: { PATH: process.env.PATH ?? "/usr/bin:/bin", HOME: root, TMPDIR: root,
+    ...(process.env.EXP_DESKTOP_EXECUTABLE ? { executablePath: process.env.EXP_DESKTOP_EXECUTABLE, args: ["--use-mock-keychain"] } : { args: [resolve("."), "--use-mock-keychain"] }),
+    env: { PATH: process.env.PATH ?? "/usr/bin:/bin", EXP_CODE_DESKTOP_HEADLESS: "1", HOME: root, TMPDIR: root,
       ...(process.env.DISPLAY ? { DISPLAY: process.env.DISPLAY } : {}), ...(process.env.XAUTHORITY ? { XAUTHORITY: process.env.XAUTHORITY } : {}),
       EXP_CODE_HOME: join(root, "config"), EXP_CODE_DESKTOP_DATA: join(root, "app"), EXP_CODE_DESKTOP_GATEWAY_URL: gateway.baseUrl }
   });
@@ -70,8 +70,9 @@ test("creates, imports, edits, launches and removes skills in their selected sco
     const positions = await tiles.getByRole("button", { name: /^Run / }).evaluateAll((buttons) => buttons.map((button) => {
       const { x, y } = button.getBoundingClientRect(); return { x, y };
     }));
-    expect(new Set(positions.map((box) => box.x)).size).toBeGreaterThan(1);
-    expect(new Set(positions.map((box) => box.y)).size).toBeGreaterThan(1);
+    // One plain row per skill: a single column, every row on its own line.
+    expect(new Set(positions.map((box) => box.x)).size).toBe(1);
+    expect(new Set(positions.map((box) => box.y)).size).toBe(positions.length);
     const manage = page.getByRole("button", { name: "Manage skills" });
     const manager = page.getByRole("dialog", { name: "Manage skills" });
     const editor = page.getByRole("dialog", { name: /^(Add skill|Edit skill)$/ });

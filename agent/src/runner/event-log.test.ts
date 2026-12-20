@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -12,6 +13,28 @@ beforeEach(async () => {
 afterEach(() => rm(dir, { recursive: true, force: true }));
 
 describe("EventLog", () => {
+  it("keeps credential-shaped text out of the file and the listeners, as valid JSON", () => {
+    const path = join(dir, "events.jsonl");
+    const token = `ghp_${"a".repeat(36)}`;
+    const aws = "AKIAABCDEFGHIJKLMNOP";
+    const seen: RunEvent[] = [];
+    const log = new EventLog(path);
+    log.onWritten((event) => seen.push(event));
+    log.emit({ type: "tool_end", id: "t1", name: "bash", isError: false, output: `token ${token} and "${aws}"`, durationMs: 1 });
+    log.emit({ type: "error", message: `failed with Bearer ${"x".repeat(30)}` });
+    // A token on a line of its own, and a private key, are caught inside multi-line output too.
+    log.emit({ type: "tool_end", id: "t2", name: "bash", isError: false, output: `token:\n${token}\n-----BEGIN RSA PRIVATE KEY-----\nabc\n-----END RSA PRIVATE KEY-----`, durationMs: 1 });
+    const raw = readFileSync(path, "utf8");
+    expect(raw).not.toContain(token);
+    expect(raw).not.toContain(aws);
+    expect(raw).not.toContain("x".repeat(30));
+    expect(readEventLog(path)).toHaveLength(3);
+    expect(raw).not.toContain("PRIVATE KEY");
+    expect(JSON.stringify(seen)).not.toContain(token);
+    expect(seen[0]).toMatchObject({ type: "tool_end", output: 'token [secret removed] and "[secret removed]"' });
+  });
+
+
   it("writes to the file before listeners see an event and continues seqs across instances", () => {
     const path = join(dir, "events.jsonl");
     const seen: number[] = [];

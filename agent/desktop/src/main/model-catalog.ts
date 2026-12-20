@@ -21,7 +21,11 @@ interface Lane {
   cache_write_input_nano_usd_per_million?: number | null;
 }
 interface Entry {
-  model: { slug: string; owning_org_id?: string | null; context_window?: number | null };
+  model: {
+    slug: string; display_name?: string | null; owning_org_id?: string | null; context_window?: number | null;
+    /** What the model reads ("text", "image", "pdf"), and which request parameters it honors. */
+    input_modalities?: string[] | null; supported_params?: { tools?: boolean | null } | null;
+  };
   providers: Lane[];
   default_provider_ids?: string[];
 }
@@ -86,6 +90,24 @@ async function readCatalog(client: PlatformClient): Promise<Catalog> {
   }
 }
 
+interface AliasListing { aliases?: { name?: unknown; target_model_slug?: unknown; active?: unknown }[] }
+
+/** What each of the organization's aliases (experiential-small, -medium, -large and named ones) points at right now. */
+async function readAliasTargets(client: PlatformClient): Promise<Map<string, string>> {
+  const listing = await client.get<AliasListing>("/api/aliases");
+  const targets = new Map<string, string>();
+  for (const alias of listing?.aliases ?? []) {
+    if (alias.active === false || typeof alias.name !== "string" || typeof alias.target_model_slug !== "string") continue;
+    targets.set(alias.name, alias.target_model_slug);
+  }
+  return targets;
+}
+
+function displayName(entry: Entry | undefined): string | undefined {
+  const name = entry?.model.display_name?.trim();
+  return name || undefined;
+}
+
 function servingLane(lane: Lane): boolean {
   return lane.billing_source !== "customer_managed" && lane.routable !== false
     && (lane.status === undefined || lane.status === "active");
@@ -110,7 +132,7 @@ function applyDiscount(prices: TokenPrices | undefined, discount: number): Token
 }
 
 /** Join the account's display catalog to the exact aliases its local runner can use. */
-export function pickerModels(listed: ListedModel[], catalog?: Catalog, tier?: Tier): DesktopModel[] {
+export function pickerModels(listed: ListedModel[], catalog?: Catalog, tier?: Tier, aliasTargets: ReadonlyMap<string, string> = new Map()): DesktopModel[] {
   const campaigns = new Map<string, Offer[]>();
   const placement = new Map<string, number>();
   for (const offer of catalog?.offers ?? []) {
@@ -127,7 +149,10 @@ export function pickerModels(listed: ListedModel[], catalog?: Catalog, tier?: Ti
   }
   return listed.map((model) => {
     const freeAlias = model.id.endsWith(":free");
-    const entry = catalog?.entries.get(model.id) ?? (freeAlias ? catalog?.entries.get(model.id.slice(0, -5)) : undefined);
+    // An alias (experiential-large) is a request-time name for another model: describe and price that model.
+    const target = aliasTargets.get(model.id);
+    const entry = catalog?.entries.get(model.id) ?? (target ? catalog?.entries.get(target) : undefined)
+      ?? (freeAlias ? catalog?.entries.get(model.id.slice(0, -5)) : undefined);
     const lane = entry && leadLane(entry);
     const published = tokenPrices(lane?.input_nano_usd_per_million, lane?.output_nano_usd_per_million,
       lane?.cached_input_nano_usd_per_million, lane?.cache_write_input_nano_usd_per_million);
@@ -157,6 +182,14 @@ export function pickerModels(listed: ListedModel[], catalog?: Catalog, tier?: Ti
       id: model.id, contextWindow: model.contextWindow ?? entry?.model.context_window ?? undefined,
       prices: applyDiscount(prices, discount)
     };
+    // Whether the model sees pictures: the catalog's input modalities, else the gateway listing's flag.
+    const modalities = entry?.model.input_modalities;
+    const vision = Array.isArray(modalities) ? modalities.includes("image") : model.vision;
+    if (vision !== undefined) result.vision = vision;
+    if (typeof entry?.model.supported_params?.tools === "boolean") result.tools = entry.model.supported_params.tools;
+    const name = displayName(entry);
+    if (target && target !== model.id) result.resolvesTo = { id: target, ...(name ? { name } : {}) };
+    else if (name && name !== model.id) result.name = name;
     if (entry || freeAlias) result.discountPercent = discount;
     if (variableRate) result.priceIsUpperBound = true;
     if (band !== 4) {
@@ -197,14 +230,15 @@ export async function fetchPickerModels(gateway: GatewayConfig, listing = fetchG
   const origin = platformOrigin(gateway);
   if (!origin) return { models: pickerModels(await listing), status: "ready" };
   const client = new PlatformClient({ origin, apiKey: gateway.apiKey });
-  const [listed, catalog] = await Promise.all([listing, readCatalog(client).catch(() => undefined)]);
+  const [listed, catalog, aliasTargets] = await Promise.all([listing, readCatalog(client).catch(() => undefined),
+    readAliasTargets(client).catch(() => new Map<string, string>())]);
   // Older gateways publish the account tier only in the credits response.
   let tier = catalog?.tier;
   if (catalog && !tier) {
     const data = await credits.get(gateway);
     tier = accountTier(data?.plan?.tier);
   }
-  const models = pickerModels(listed, catalog, tier);
+  const models = pickerModels(listed, catalog, tier, aliasTargets);
   const hasUnknownOffer = listed.some((row) => catalog?.unconfirmedModels?.has(row.id));
   return {
     models: catalog ? models : retainPickerDetails(previous, models),

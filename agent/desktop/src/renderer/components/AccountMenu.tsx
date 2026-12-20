@@ -1,39 +1,50 @@
-import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent } from "react";
-import { Archive, ArchiveRestore, Check, ChevronLeft, ChevronRight, ChevronsUpDown, Folder, LogIn, RefreshCw, Settings, Trash2, UserRound, X } from "lucide-react";
-import type { ConnectorStatus, Conversation, DesktopState } from "../../shared.js";
-import { ConnectorSettings } from "./Connectors.js";
-import { folderName } from "./ProjectList.js";
-import { AppearancePicker } from "./AppearancePicker.js";
-import { BrowserAccessSetting } from "./BrowserAccessSetting.js";
+import { useEffect, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
+import { CreditCoins } from "./CreditCoins.js";
+import { ArrowUpRight, ChevronsUpDown, LogIn, RefreshCw, Settings, UserRound } from "lucide-react";
+import type { DesktopState } from "../../shared.js";
+import { openSettings as showSettings } from "./SettingsDialog.js";
+import { accountText } from "./account-text.js";
 
 interface Props {
-  connectors: ConnectorStatus[];
-  connectorProblem: string;
   account: DesktopState["account"];
   connected: boolean;
   signingIn: boolean;
   switchDisabled: boolean;
-  conversations: Conversation[];
   onLogin: () => void;
   onCancel: () => void;
   onRefresh: () => void;
-  onAction: (thread: Conversation, action: "restore" | "delete") => Promise<void>;
+  onOpenCredits: () => void;
+  /**
+   * A card the account row shows on hover or focus while its menu is closed (credits and the
+   * daily plan, `AccountUsageCard`); its element carries `id="account-usage-card"`.
+   */
+  peek?: (open: boolean) => ReactNode;
 }
 
-export function AccountMenu({ account, connected, signingIn, switchDisabled, conversations, connectors, connectorProblem, onLogin, onCancel, onRefresh, onAction }: Props) {
+export function AccountMenu({ account, connected, signingIn, switchDisabled, onLogin, onCancel, onRefresh, onOpenCredits, peek }: Props) {
+  const text = accountText();
   const [open, setOpen] = useState(false);
-  const [showArchive, setShowArchive] = useState(false);
-  const [tab, setTab] = useState<"general" | "connectors">("general");
+  const [peeking, setPeeking] = useState(false);
+  const leaving = useRef<number | undefined>(undefined);
+  const showPeek = () => { window.clearTimeout(leaving.current); setPeeking(true); };
+  const hidePeek = () => { window.clearTimeout(leaving.current); leaving.current = window.setTimeout(() => setPeeking(false), 120); };
+  useEffect(() => () => window.clearTimeout(leaving.current), []);
+  // A press anywhere else (a click, the start of a drag) puts the card away: it opened from focus and would cover the sidebar.
+  useEffect(() => {
+    if (!peeking) return;
+    const away = (event: PointerEvent) => { if (event.target instanceof Node && !root.current?.contains(event.target)) setPeeking(false); };
+    document.addEventListener("pointerdown", away, true);
+    return () => document.removeEventListener("pointerdown", away, true);
+  }, [peeking]);
+  const peekOpen = !!peek && peeking && !open;
   const root = useRef<HTMLDivElement>(null);
   const trigger = useRef<HTMLButtonElement>(null);
   const settingsItem = useRef<HTMLButtonElement>(null);
-  const settings = useRef<HTMLDialogElement>(null);
-  const archiveLink = useRef<HTMLButtonElement>(null);
-  const back = useRef<HTMLButtonElement>(null);
-  const archived = conversations.filter((thread) => thread.archived);
-  const label = account?.label ?? "Account";
+  const label = account?.label ?? text.account;
   const hasAccount = connected || account !== null;
-  const status = connected ? "Remote gateway connected" : "Not connected";
+  // The footer says one short word beside the dot; the full sentence is its tooltip and the menu's first line.
+  const status = connected ? text.connectedShort : text.notConnected;
+  const statusSentence = connected ? text.connected : text.notConnected;
 
   useEffect(() => {
     if (!open) return;
@@ -45,16 +56,9 @@ export function AccountMenu({ account, connected, signingIn, switchDisabled, con
     return () => document.removeEventListener("pointerdown", dismiss);
   }, [open]);
 
-  useLayoutEffect(() => {
-    const dialog = settings.current;
-    if (dialog?.open && (dialog === document.activeElement || !dialog.contains(document.activeElement))) {
-      (showArchive ? back : archiveLink).current?.focus();
-    }
-  }, [showArchive, archived.length]);
-
   function openSettings() {
     setOpen(false);
-    settings.current?.showModal();
+    showSettings("general", trigger.current);
   }
   function moveInMenu(event: KeyboardEvent<HTMLDivElement>) {
     if (event.key === "Escape") {
@@ -76,63 +80,29 @@ export function AccountMenu({ account, connected, signingIn, switchDisabled, con
     event.preventDefault();
     items[next]?.focus();
   }
-  return <div className="account-footer" ref={root}>
-    {open && <div className="account-menu" id="account-menu" role="menu" aria-label="Account" onKeyDown={moveInMenu}
+  return <div className="account-footer" ref={root} data-peek={peek ? "" : undefined}
+    // Never while a button is held: a dragged conversation crosses the row on its way to the drop targets above it.
+    onPointerEnter={(event) => { if (peek && event.pointerType !== "touch" && event.buttons === 0) showPeek(); }} onPointerLeave={hidePeek}>
+    {peek?.(peekOpen)}
+    {open && <div className="account-menu" id="account-menu" role="menu" aria-label={text.account} onKeyDown={moveInMenu}
       onBlur={(event) => { if (event.relatedTarget && !root.current?.contains(event.relatedTarget)) setOpen(false); }}>
-      <button role="menuitem" ref={settingsItem} onClick={openSettings}><Settings size={15} />Settings</button>
-      <button role="menuitem" disabled={switchDisabled} onClick={() => { setOpen(false); onLogin(); }}><LogIn size={15} />Switch account</button>
+      <p className="account-menu-status" role="none"><i className={connected ? "connected" : ""} aria-hidden="true" />{statusSentence}</p>
+      <button role="menuitem" ref={settingsItem} onClick={openSettings}><Settings size={15} />{text.settings}</button>
+      <button role="menuitem" onClick={() => { setOpen(false); onOpenCredits(); }}><CreditCoins size={15} />{text.creditsAndPlan}<ArrowUpRight size={13} className="ms-auto text-muted" aria-hidden /></button>
+      <button role="menuitem" disabled={switchDisabled} onClick={() => { setOpen(false); onLogin(); }}><LogIn size={15} />{text.switchAccount}</button>
     </div>}
-    {signingIn ? <button className="button w-full" onClick={onCancel}>Cancel sign-in</button> : hasAccount ?
+    {signingIn ? <button className="button w-full" onClick={onCancel}>{text.cancelSignIn}</button> : hasAccount ?
       <button ref={trigger} className="account-trigger" aria-label={label} aria-haspopup="menu" aria-expanded={open} aria-controls={open ? "account-menu" : undefined}
-        onClick={() => setOpen(!open)} onKeyDown={(event) => { if (event.key === "ArrowDown") { event.preventDefault(); setOpen(true); } }}>
+        aria-describedby={peekOpen ? "account-usage-card" : undefined}
+        onFocus={() => { if (peek && trigger.current?.matches(":focus-visible")) showPeek(); }} onBlur={hidePeek}
+        onClick={() => { setPeeking(false); setOpen(!open); }}
+        onKeyDown={(event) => { if (event.key === "ArrowDown") { event.preventDefault(); setOpen(true); } else if (event.key === "Escape" && peekOpen) setPeeking(false); }}>
         <UserRound size={17} aria-hidden /><span className="account-copy"><strong title={label}>{label}</strong>
-          <small><i className={connected ? "connected" : ""} />{status}</small></span><ChevronsUpDown size={13} aria-hidden />
+          <small title={statusSentence}><i className={connected ? "connected" : ""} aria-hidden="true" /><span>{status}</span></small></span><ChevronsUpDown size={13} aria-hidden />
       </button> : <div className="account-signed-out">
-        <button className="button flex-1" disabled={switchDisabled} onClick={onLogin}><LogIn size={14} />Sign in</button>
-        <button className="icon-button" aria-label="Refresh connection" title="Refresh connection" onClick={onRefresh}><RefreshCw size={14} /></button>
-        <button ref={trigger} className="icon-button" aria-label="Settings" title="Settings" onClick={openSettings}><Settings size={15} /></button>
+        <button className="button flex-1" disabled={switchDisabled} onClick={onLogin}><LogIn size={14} />{text.signIn}</button>
+        <button className="icon-button" aria-label={text.refreshConnection} title={text.refreshConnection} onClick={onRefresh}><RefreshCw size={14} /></button>
+        <button ref={trigger} className="icon-button" aria-label={text.settings} title={text.settings} onClick={openSettings}><Settings size={15} /></button>
       </div>}
-    <dialog ref={settings} className="settings-dialog" aria-labelledby="settings-title" onClose={() => {
-      setShowArchive(false);
-      setTab("general");
-      trigger.current?.focus();
-    }}>
-      <header>
-        {showArchive && <button ref={back} className="icon-button" aria-label="Back to settings" onClick={() => setShowArchive(false)}><ChevronLeft size={17} /></button>}
-        <h2 id="settings-title" className="flex-1">{showArchive ? "Archived conversations" : "Settings"}</h2>
-        <button className="icon-button" aria-label="Close settings" onClick={() => settings.current?.close()}><X size={18} /></button>
-      </header>
-      {!showArchive && <div role="tablist" aria-label="Settings sections" className="settings-tabs" onKeyDown={event => {
-        if (!["ArrowRight", "ArrowLeft", "Home", "End"].includes(event.key)) return;
-        event.preventDefault();
-        const next = event.key === "Home" ? "general" : event.key === "End" ? "connectors" : tab === "general" ? "connectors" : "general";
-        setTab(next); event.currentTarget.querySelector<HTMLButtonElement>("#settings-tab-" + next)?.focus();
-      }}>
-        {(["general", "connectors"] as const).map(id => <button role="tab" id={"settings-tab-" + id} aria-controls={"settings-panel-" + id}
-          aria-selected={tab === id} tabIndex={tab === id ? 0 : -1} key={id} onClick={() => setTab(id)}>{id === "general" ? "General" : "Connectors"}</button>)}
-      </div>}
-      {showArchive ? <section className="settings-section">
-        {archived.length === 0 ? <p className="settings-empty" role="status">No archived conversations.</p> :
-        <ul className="settings-archive-list" aria-label="Archived conversations" tabIndex={0}>{archived.map((thread) => <li key={thread.id}>
-          <div className="settings-thread"><strong title={thread.title}>{thread.title}</strong><small title={thread.workspace}><Folder size={12} />{thread.temporary ? "Temporary folder" : folderName(thread.workspace)}</small></div>
-          <button className="restore-button" aria-label={`Restore ${thread.title}`} onClick={() => void onAction(thread, "restore")}><ArchiveRestore size={13} />Restore</button>
-          <button className="icon-button settings-delete" aria-label={`Delete ${thread.title}`} title="Delete conversation" onClick={() => void onAction(thread, "delete")}><Trash2 size={14} /></button>
-        </li>)}</ul>}
-      </section> : tab === "connectors" ? <div role="tabpanel" id="settings-panel-connectors" aria-labelledby="settings-tab-connectors">
-        <ConnectorSettings rows={connectors} signedIn={connected && !signingIn} problem={connectorProblem} />
-      </div> : <div role="tabpanel" id="settings-panel-general" aria-labelledby="settings-tab-general">
-        <section className="settings-section"><h3>Account</h3>
-          <dl><div><dt>{account?.kind === "workspace" ? "Workspace" : "Signed in as"}</dt><dd>{account?.label ?? (connected ? "Connected account" : "Signed out")}</dd></div>
-            <div><dt>Remote gateway</dt><dd><span className="settings-connection">{connected && <Check size={13} />}{connected ? "Connected" : "Offline"}</span>
-            <button className="icon-button" aria-label="Refresh connection" title="Refresh connection" onClick={onRefresh}><RefreshCw size={13} /></button></dd></div></dl>
-        </section>
-        <div className="settings-section"><AppearancePicker /></div>
-        <section className="settings-section"><BrowserAccessSetting /></section>
-        <button ref={archiveLink} className="settings-section settings-archive-link" aria-describedby="settings-archive-count" onClick={() => setShowArchive(true)}>
-          <Archive size={15} aria-hidden />Archived conversations
-          <span id="settings-archive-count" aria-hidden>{archived.length}</span><ChevronRight size={15} aria-hidden />
-        </button>
-      </div>}
-    </dialog>
   </div>;
 }

@@ -2,6 +2,7 @@ import { Children, isValidElement, memo, useState, type ReactElement, type React
 import ReactMarkdown, { type Components } from "react-markdown";
 import remarkGfm from "remark-gfm";
 import { CodeBlock } from "./CodeBlock.js";
+import { t } from "../locale/use-locale.js";
 
 /** Render model output without raw HTML, remote images, or renderer navigation. */
 function nodeText(node: ReactNode): string {
@@ -33,7 +34,7 @@ const COMPONENTS: Components = {
   },
   code({ children }) {
     return (
-      <code className="rounded-sm border border-line bg-surface-subtle px-1 py-0.5 font-mono text-[0.92em] text-ink">
+      <code className="rounded-control border border-line bg-surface-subtle px-1 py-0.5 font-mono text-[0.92em] text-ink">
         {children}
       </code>
     );
@@ -45,9 +46,9 @@ const COMPONENTS: Components = {
       <>
       <button
         type="button"
-        className="text-accent underline underline-offset-2 hover:no-underline"
-        title={`Copy link: ${href}`}
-        onClick={() => { void window.desktop.copyText(href).then(() => setMessage("Link copied. Paste it into your browser."), () => setMessage("Could not copy this link.")); }}
+        className="ui-link"
+        title={t("classic.markdown.copyLink", { url: href })}
+        onClick={() => { void window.desktop.copyText(href).then(() => setMessage(t("classic.markdown.linkCopied")), () => setMessage(t("classic.markdown.linkCopyFailed"))); }}
       >
         {children}
       </button>
@@ -59,31 +60,31 @@ const COMPONENTS: Components = {
     return <p className="my-2 first:mt-0 last:mb-0">{children}</p>;
   },
   ul({ children }) {
-    return <ul className="my-2 list-disc pl-5 first:mt-0 last:mb-0 marker:text-muted-2">{children}</ul>;
+    return <ul className="my-2 list-disc ps-5 first:mt-0 last:mb-0 marker:text-muted-2">{children}</ul>;
   },
   ol({ children }) {
     return (
-      <ol className="my-2 list-decimal pl-5 first:mt-0 last:mb-0 marker:text-muted-2">{children}</ol>
+      <ol className="my-2 list-decimal ps-5 first:mt-0 last:mb-0 marker:text-muted-2">{children}</ol>
     );
   },
   li({ children }) {
     return <li className="my-0.5">{children}</li>;
   },
   h1({ children }) {
-    return <h1 className="mb-1.5 mt-3 text-[15px] font-semibold first:mt-0">{children}</h1>;
+    return <h1 className="mb-1.5 mt-3 text-title font-semibold first:mt-0">{children}</h1>;
   },
   h2({ children }) {
-    return <h2 className="mb-1.5 mt-3 text-[14px] font-semibold first:mt-0">{children}</h2>;
+    return <h2 className="mb-1.5 mt-3 text-heading font-semibold first:mt-0">{children}</h2>;
   },
   h3({ children }) {
-    return <h3 className="mb-1 mt-2.5 text-[13px] font-semibold first:mt-0">{children}</h3>;
+    return <h3 className="mb-1 mt-2.5 text-chat font-semibold first:mt-0">{children}</h3>;
   },
   h4({ children }) {
     return <h4 className="mb-1 mt-2.5 text-[13px] font-semibold text-ink-soft first:mt-0">{children}</h4>;
   },
   blockquote({ children }) {
     return (
-      <blockquote className="my-2 border-l-2 border-line-strong pl-3 text-ink-soft first:mt-0 last:mb-0">
+      <blockquote className="my-2 border-s-2 border-line-strong ps-3 text-ink-soft first:mt-0 last:mb-0">
         {children}
       </blockquote>
     );
@@ -101,7 +102,7 @@ const COMPONENTS: Components = {
   },
   th({ children }) {
     return (
-      <th className="border border-line bg-surface-subtle px-2 py-1 text-left font-semibold">
+      <th className="border border-line bg-surface-subtle px-2 py-1 text-start font-semibold">
         {children}
       </th>
     );
@@ -116,8 +117,8 @@ const INERT_IMAGE_COMPONENTS: Components = {
   ...COMPONENTS,
   img({ alt, src }) {
     return (
-      <span className="rounded-sm border border-line bg-surface-subtle px-1 py-0.5 font-mono text-[0.92em] text-muted">
-        [image{alt ? `: ${alt}` : ""}{typeof src === "string" ? ` (${src})` : ""}]
+      <span className="rounded-control border border-line bg-surface-subtle px-1 py-0.5 font-mono text-[0.92em] text-muted">
+        [{t("classic.markdown.image")}{alt ? `: ${alt}` : ""}{typeof src === "string" ? ` (${src})` : ""}]
       </span>
     );
   }
@@ -126,7 +127,7 @@ const INERT_IMAGE_COMPONENTS: Components = {
 
 const REMARK_PLUGINS = [remarkGfm];
 export const Markdown = memo(function Markdown({ content }: { content: string }) {
-  return <div className="break-words text-[15px] leading-[1.7] text-ink" data-testid="markdown">
+  return <div className="break-words text-chat text-ink" data-testid="markdown">
     <ReactMarkdown components={INERT_IMAGE_COMPONENTS} remarkPlugins={REMARK_PLUGINS}>{content}</ReactMarkdown>
   </div>;
 });

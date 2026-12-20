@@ -12,6 +12,7 @@
  */
 
 import { applyCliEnvironment } from "../cli/environment.js";
+import { SANDBOX_EXEC } from "./confine.js";
 import { SESSION_DIR, WORK_DIR } from "./protocol.js";
 import { confirmLocalTool, loadHostTools } from "./host-tools.js";
 
@@ -86,6 +87,7 @@ export async function main(): Promise<void> {
   const status = await runOnce({
     sessionDir: parsed.sessionDir, workDir: parsed.workDir, runId: parsed.runId, apiKey, callbackToken,
     account, skillsRoot, skillPaths: parsed.skillPaths, platformTools: parsed.platformTools, hostBrowser, ...desktop,
+    ...(parsed.desktopHost && process.env.EXP_CODE_CONFINE_SHELL === "1" ? { confineShell: { sandboxExec: process.env.EXP_CODE_SANDBOX_EXEC || SANDBOX_EXEC } } : {}),
   });
   process.exit(status === "error" ? 1 : 0);
 }

@@ -35,9 +35,9 @@ async function main() {
   const [dmg, zip] = assetNames(version, "darwin");
   const [appImage, deb] = assetNames(version, "linux");
   await writeFile(notes, [
-    `exp-code desktop ${version}`,
+    `Exp Desktop ${version}`,
     "",
-    "Choose an installer for your computer. The app includes the exp-code agent and its runtime.",
+    "Choose an installer for your computer. Exp Desktop includes the exp-code agent and its runtime.",
     "",
     "| Platform | Download |",
     "| --- | --- |",
@@ -45,9 +45,9 @@ async function main() {
     `| Linux, Debian/Ubuntu x64 | ${download("Debian package", deb)} |`,
     `| Linux, x64 | ${download("AppImage", appImage)} |`,
     "",
-    "- On macOS, open the DMG and drag the signed and notarized exp-code app to Applications.",
+    "- On macOS, open the DMG and drag the signed and notarized Exp Desktop app to Applications.",
     "- On Linux, install the Debian package or make the AppImage executable and open it. A desktop session, Bash, and an unlocked system secret store are required.",
-    "- Open exp-code, sign in with Experiential, choose a folder, and select a model. Files and commands run locally; model requests use the remote gateway.",
+    "- Open Exp Desktop, sign in with Experiential, choose a folder, and select a model. Files and commands run locally; model requests use the remote gateway.",
     "- Updates are manual. Download and install a newer release to update.",
     "",
     `[Installation guide](${repository}/blob/main/docs/reference/exp-code-desktop.md#download-and-install)`,
@@ -58,7 +58,7 @@ async function main() {
   ].join("\n"));
   // Explicit asset paths avoid uploading build configuration, logs, or temporary credentials.
   execFileSync("gh", ["release", "create", tag, "--repo", process.env.GITHUB_REPOSITORY,
-    "--draft", "--verify-tag", "--latest=false", "--title", `exp-code desktop ${version}`,
+    "--draft", "--verify-tag", "--latest=false", "--title", `Exp Desktop ${version}`,
     "--notes-file", notes, ...(version.includes("-") ? ["--prerelease"] : []), ...assets], { stdio: "inherit" });
 }
 

@@ -2,7 +2,7 @@ import { randomBytes } from "node:crypto";
 import { setTimeout as delay } from "node:timers/promises";
 import { OAuthCallbackServer, startAuthorization } from "@earendil-works/pi-mcp/oauth";
 import slackApp from "../../slack-app-manifest.json";
-import type { ConnectorId } from "../shared.js";
+import type { BuiltinConnectorId as ConnectorId } from "../shared.js";
 
 const slackScopes = slackApp.oauth_config.scopes;
 const slackRequiredScopes = slackScopes.user.filter(scope => !slackScopes.user_optional.includes(scope));

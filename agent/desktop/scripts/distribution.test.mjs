@@ -15,6 +15,11 @@ test("release signing fails closed before building, and previews never select an
   assert.throws(() => buildConfiguration(options), /APPLE_API_ISSUER/);
   const preview = buildConfiguration({ ...options, release: false });
   assert.equal(preview.mac.identity, null);
+  // Shown as Exp Desktop; the bundle keeps its identifier and file name so installs and data carry over.
+  assert.equal(preview.mac.extendInfo.CFBundleDisplayName, "Exp Desktop");
+  assert.equal(preview.mac.extendInfo.CFBundleName, undefined);
+  assert.equal(preview.appId, "ai.experientiallabs.exp-code");
+  assert.equal(preview.productName, "exp-code");
   assert.equal(preview.mac.notarize, false);
   const signed = buildConfiguration({ ...options, env: { ...options.env, APPLE_API_ISSUER: "issuer" } });
   assert.equal(signed.forceCodeSigning, true);
