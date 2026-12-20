@@ -52,8 +52,10 @@ it("follows a link whose target does not exist yet", async () => {
   expect(localSensitivity(workspace, "write", { path: "notes.txt" })).toBe("outside-workspace");
 });
 
-it("stops on a loop of links", async () => {
+it("counts a loop of links, or a chain too long to follow, as outside", async () => {
   await symlink(join(workspace, "b"), join(workspace, "a"));
   await symlink(join(workspace, "a"), join(workspace, "b"));
-  expect(typeof outsideWorkspace(workspace, "a")).toBe("boolean");
+  expect(outsideWorkspace(workspace, "a")).toBe(true);
+  for (let index = 0; index < 45; index++) await symlink(index === 44 ? join(root, "outside.txt") : join(workspace, `link-${index + 1}`), join(workspace, `link-${index}`));
+  expect(outsideWorkspace(workspace, "link-0")).toBe(true);
 });

@@ -11,8 +11,8 @@ function realish(path: string, depth = 0): string {
     catch {
       // A link whose target does not exist yet still leads there: follow it instead of reading its own name.
       const link = (() => { try { return lstatSync(current).isSymbolicLink() ? readlinkSync(current) : null; } catch { return null; } })();
-      // A loop of links (or a very long chain) is judged by where it stops, never followed forever.
-      if (link !== null && depth < 40) return realish([resolve(dirname(current), link), ...rest].join(sep), depth + 1);
+      // A loop of links, or a chain too long to follow, leads nowhere known: it counts as outside the folder.
+      if (link !== null) return depth < 40 ? realish([resolve(dirname(current), link), ...rest].join(sep), depth + 1) : resolve(sep, "..unresolved-link");
       const parent = dirname(current);
       if (parent === current) return path;
       rest.unshift(current.slice(parent.length + (parent.endsWith(sep) ? 0 : 1)));

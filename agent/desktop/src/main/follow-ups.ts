@@ -87,6 +87,8 @@ export class FollowUps {
     const item = this.item(id);
     this.items = this.items.filter((entry) => entry !== item);
     await this.save();
+    // The removed one may have held the ones after it.
+    this.wake();
   }
 
   /** Sends a waiting message now: into the running turn when one runs, else first in line as a new turn. */

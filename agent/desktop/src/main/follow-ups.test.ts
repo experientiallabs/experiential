@@ -73,6 +73,9 @@ describe("FollowUps", () => {
     queue.ended("c2", "complete");
     await settle();
     expect(fake.started).toEqual([]);
+    // Removing the failed one lets the next go.
+    await queue.remove(queue.list()[0]!.id);
+    await vi.waitFor(() => expect(fake.started).toEqual([{ id: "c1", text: "Then publish that draft", model: "other" }]));
   });
 
   it("holds the queue after Stop until the person lets it go on", async () => {
