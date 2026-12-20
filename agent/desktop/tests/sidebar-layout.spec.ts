@@ -39,6 +39,8 @@ test("resizes, collapses, and restores both sidebars without losing the draft", 
       dialog.showOpenDialog = async () => ({ canceled: false, filePaths: [folder] });
     }, workspace);
     const page = await application.firstWindow();
+    // Panels toggle without their slide: an off-screen test window may not run animation frames, so a slide never ends there.
+    await page.emulateMedia({ reducedMotion: "reduce" });
     await page.getByRole("button", { name: "Refresh connection" }).click();
     await expect(page.getByTitle("Remote gateway connected", { exact: true })).toBeVisible();
     await page.getByRole("button", { name: "Add project" }).click();
@@ -103,12 +105,10 @@ test("resizes, collapses, and restores both sidebars without losing the draft", 
     const panelWidth = (panel: Locator) => panel.evaluate((element) => element.getBoundingClientRect().width);
     const chatWidth = async () => 780 - await panelWidth(navigation) - await panelWidth(workspacePanel);
     await expect.poll(chatWidth).toBeGreaterThanOrEqual(360);
-    // Panels slide open (150ms) and the second one gives way once the first has its width; measure once both hold still.
+    // The second panel gives way once the first has its width; measure once both hold still.
     const widths = async () => `${await panelWidth(navigation)}/${await panelWidth(workspacePanel)}`;
     let previous = "";
-    // A panel still sliding carries data-sliding; a slow machine can sample the same early width twice.
-    const sliding = () => page.locator("aside[data-sliding]").count();
-    await expect.poll(async () => { const now = await widths(); const steady = now === previous && await sliding() === 0; previous = now; return steady; }, { intervals: [250] }).toBe(true);
+    await expect.poll(async () => { const now = await widths(); const steady = now === previous; previous = now; return steady; }, { intervals: [250] }).toBe(true);
     const otherWidth = await panelWidth(workspacePanel);
     await dragTo(page, left, 750);
     await expect.poll(() => panelWidth(workspacePanel)).toBe(otherWidth);
