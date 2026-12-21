@@ -249,6 +249,23 @@ describe("runner", () => {
     expect(gateway.completions()).toHaveLength(1);
   });
 
+  it("does not acknowledge a message the run ends without sending, so the host keeps it", async () => {
+    writeSpec();
+    // Read before the agent starts working, so it waits for the end of the turn; a question then ends the run.
+    appendFileSync(join(runDir(), "inbox.jsonl"), `${JSON.stringify({ type: "steer", text: "Use metric units.", requestId: "late" })}\n`);
+    await run([{ calls: [{ name: "ask_user", arguments: { question: "Which quarter?", options: ["Q1", "Q2"] } }] }]);
+    expect(events().filter((event) => event.type === "user_message")).toEqual([]);
+    expect(JSON.stringify(gateway.completions())).not.toContain("Use metric units.");
+  });
+
+  it("acknowledges a late message when it is sent to the model", async () => {
+    writeSpec();
+    appendFileSync(join(runDir(), "inbox.jsonl"), `${JSON.stringify({ type: "steer", text: "Use metric units.", requestId: "late" })}\n`);
+    expect(await run([{ text: "First." }, { text: "Metric it is." }])).toBe("complete");
+    expect(events().filter((event) => event.type === "user_message")).toEqual([expect.objectContaining({ text: "Use metric units.", requestId: "late" })]);
+    expect(JSON.stringify(gateway.completions().at(-1))).toContain("Use metric units.");
+  });
+
   it("reports a gateway refusal with a code", async () => {
     writeSpec();
     const status = await run([{ status: 402, error: "Insufficient credits" }]);
