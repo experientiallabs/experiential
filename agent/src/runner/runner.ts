@@ -546,7 +546,7 @@ export async function runOnce(options: RunnerOptions): Promise<RunEndStatus> {
       if (command.type === "stop") {
         stop("aborted");
       } else if (command.text.trim() !== "") {
-        emit({ type: "user_message", text: command.text });
+        emit(command.requestId === undefined ? { type: "user_message", text: command.text } : { type: "user_message", text: command.text, requestId: command.requestId });
         if (running && session.isStreaming) {
           void session.steer(command.text).catch(() => lateMessages.push(command.text));
         } else {

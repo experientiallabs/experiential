@@ -96,7 +96,8 @@ git that does not need installing.
 
 While a turn runs the message box stays open, as in the exp-code CLI. **Enter** sends your message
 into the running turn: the agent reads it at its next step, and the transcript shows it as
-**Sent mid-turn**. **Tab**, **Alt+Enter** or **⌘/Ctrl+Enter** queues it to start after the turn;
+**Sent mid-turn**. A message that arrives as the turn is finishing, too late for it to read, is
+queued to start after the turn instead. **Tab**, **Alt+Enter** or **⌘/Ctrl+Enter** queues it to start after the turn;
 queued messages show at the top of the message box, where you can edit, delete or send one into
 the turn now. Several queued messages start together as one turn. **Esc** in an empty box stops
 the turn, and a stopped turn keeps its queue until you send again or choose **Send next**. The
@@ -105,7 +106,8 @@ send button becomes **Stop** only while the box is empty.
 A turn that ends early says how in one line under the reply: stopped, cut short at the length
 limit, out of credits (with **Open Credits**), refused, or failed with a plain cause and the raw
 error behind **Details**. The latest failed turn offers **Retry**, which runs the same message
-again on the transcript as it stood before that turn, so the model never reads it twice; when the
+again on the transcript as it stood before that turn, followed by any messages you sent into the
+turn, so the model reads each once; when the
 model is unavailable or the request is too large, **Switch model** offers the others. What a reply
 cost shows in credits beside the model's name when you hover over it.
 
