@@ -74,4 +74,14 @@ describe("SseTransport", () => {
     expect(messages).toHaveLength(2);
     await transport.close();
   });
+
+  it("rejects a single line longer than the limit, whatever its field", async () => {
+    const transport = new SseTransport({ url: URL_BASE, maxMessageBytes: 100, fetch: streamFetch([
+      "event: endpoint\ndata: /messages\n\n", `: ${"x".repeat(200)}\n`,
+    ]) });
+    const { errors } = collect(transport);
+    await transport.start();
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(errors.map((error) => error.message)).toEqual(["The server sent a message larger than the size limit."]);
+  });
 });

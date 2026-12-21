@@ -121,6 +121,40 @@ describe("FollowUps", () => {
     expect(queue.list()).toEqual([]);
   });
 
+  it("never starts a message removed while it was being sent into the turn", async () => {
+    const fake = host(new Set(["c1"]));
+    let answer!: (delivered: boolean) => void;
+    fake.value.steer = () => new Promise<boolean>((resolve) => { answer = resolve; });
+    const queue = new FollowUps(join(root, "f.json"), fake.value);
+    const item = await queue.add("c1", "Only src, please", "m");
+    const sending = queue.steer(item.id);
+    await settle();
+    await queue.remove(item.id);
+    fake.working.delete("c1");
+    answer(false);
+    await sending;
+    await settle();
+    expect(fake.started).toEqual([]);
+    expect(queue.list()).toEqual([]);
+  });
+
+  it("keeps the queue stopped when the person stops the turn while a message is being sent into it", async () => {
+    const fake = host(new Set(["c1"]));
+    let answer!: (delivered: boolean) => void;
+    fake.value.steer = () => new Promise<boolean>((resolve) => { answer = resolve; });
+    const queue = new FollowUps(join(root, "f.json"), fake.value);
+    const item = await queue.add("c1", "Only src, please", "m");
+    const sending = queue.steer(item.id);
+    await settle();
+    fake.working.delete("c1");
+    answer(false);
+    queue.ended("c1", "aborted");
+    await sending;
+    await settle();
+    expect(fake.started).toEqual([]);
+    expect(queue.list().map((entry) => entry.reason)).toEqual(["stopped"]);
+  });
+
   it("keeps a follow-up that could not start, with its problem, and survives a restart", async () => {
     const fake = host(new Set(["c1"]));
     const file = join(root, "f.json");

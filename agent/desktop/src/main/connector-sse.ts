@@ -88,6 +88,7 @@ export class SseTransport implements McpTransport {
       let newline: number;
       while ((newline = buffer.search(/\r\n|\r|\n/)) >= 0) {
         const line = buffer.slice(0, newline);
+        if (line.length > limit) throw new Error("The server sent a message larger than the size limit.");
         const crlf = buffer.startsWith("\r\n", newline);
         afterCr = !crlf && buffer[newline] === "\r" && newline === buffer.length - 1;
         buffer = buffer.slice(newline + (crlf ? 2 : 1));

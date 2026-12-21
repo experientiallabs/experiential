@@ -98,7 +98,8 @@ export class FollowUps {
     const item = this.item(id);
     if (this.steering.has(item)) return;
     let delivered = false;
-    if (this.host.isWorking(item.conversationId)) {
+    const attempted = this.host.isWorking(item.conversationId);
+    if (attempted) {
       this.steering.add(item);
       try { delivered = await this.host.steer(item.conversationId, item.text); } finally { this.steering.delete(item); }
     }
@@ -107,6 +108,10 @@ export class FollowUps {
       await this.save();
       return;
     }
+    // Removed (or its conversation deleted) while the send was unanswered: it stays gone.
+    if (!this.items.includes(item)) return;
+    // The person stopped the turn while the send was unanswered: the queue stays stopped behind it.
+    if (attempted && item.reason === "stopped") return;
     // Not delivered: a drain that ran meanwhile skipped it, so it is still here to start first.
     this.items = [item, ...this.items.filter((entry) => entry !== item)];
     this.release(item.conversationId);
