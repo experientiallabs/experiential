@@ -216,7 +216,7 @@ describe("runner", () => {
     appendFileSync(inbox, `${JSON.stringify({ type: "stop", requestId: "r2" })}\n`);
     expect(await done).toBe("aborted");
     const log = events();
-    expect(log.filter((event) => event.type === "user_message")).toEqual([expect.objectContaining({ text: "Also mention the date." })]);
+    expect(log.filter((event) => event.type === "user_message")).toEqual([expect.objectContaining({ text: "Also mention the date.", requestId: "r1" })]);
     expect(JSON.stringify(gateway.completions()[1])).toContain("Also mention the date.");
     expect(log.at(-1)).toMatchObject({ type: "run_end", status: "aborted" });
   });

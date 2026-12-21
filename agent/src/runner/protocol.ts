@@ -110,8 +110,11 @@ export type RunEvent = { seq: number; ts: number } & RunEventBody;
 
 export type RunEventBody =
   | { type: "run_start"; runId: string; model: string; prompt: string; attachments: string[]; restored: boolean }
-  /** A message the user sent while the run was working (steering). */
-  | { type: "user_message"; text: string }
+  /**
+   * A message the user sent while the run was working (steering). requestId echoes the inbox
+   * command's, so the host knows the run took it (its acknowledgement).
+   */
+  | { type: "user_message"; text: string; requestId?: string }
   /** Coalesced assistant text (the runner flushes at most every 100 ms). */
   // endTs: set by a host that archives a compacted log, on an event that merged several
   // consecutive deltas (the last one's time); the runner never writes it.

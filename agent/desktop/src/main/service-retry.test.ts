@@ -85,3 +85,26 @@ it("puts the transcript back when a retry cannot start, so the next message stil
   await idle(service);
   expect(userCopies(gateway.completions().at(-1), "Summarize the repo")).toBe(1);
 });
+
+it("replays the messages sent into a failed turn when it runs again, once each", async () => {
+  const { service, gateway, events, conversation } = await setup();
+  // The model runs a command, the person steers, and the next request is refused: the turn fails.
+  gateway.script([{ calls: [{ name: "bash", arguments: { command: "true" } }] }, { status: 400, error: "bad request" }]);
+  await service.send(conversation.id, "Summarize the repo", "fake-model", undefined, { rerunnable: true });
+  // The command waits for approval: the turn is working when the person steers.
+  await expect.poll(() => service.approvals.current()?.tool, { timeout: 20_000 }).toBe("bash");
+  const steered = service.steer(conversation.id, "Only the src folder, please.");
+  await expect.poll(() => events.some((event) => event.type === "events" && event.events.some((item) => item.type === "user_message")), { timeout: 20_000 }).toBe(true);
+  service.approvals.decide(service.approvals.current()!.id, "allow-once");
+  expect(await steered).toBe(true);
+  await idle(service);
+  expect(JSON.stringify(gateway.completions().at(-1))).toContain("Only the src folder, please.");
+
+  gateway.script([{ text: "Here is the summary of src." }]);
+  await service.retry(conversation.id);
+  await idle(service);
+  const rerun = gateway.completions().at(-1);
+  expect(userCopies(rerun, "Summarize the repo")).toBe(1);
+  expect(userCopies(rerun, "Only the src folder, please.")).toBe(1);
+  expect(JSON.stringify(rerun).split("Only the src folder, please.").length - 1).toBe(1);
+});
