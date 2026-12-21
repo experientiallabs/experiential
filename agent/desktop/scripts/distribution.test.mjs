@@ -66,6 +66,8 @@ test("release preparation checks main ancestry and version, then creates only a 
   git("config", "user.email", "release-test@example.invalid");
   await mkdir(join(cwd, "agent/desktop"), { recursive: true });
   await writeFile(join(cwd, "agent/desktop/package.json"), '{"version":"0.1.0"}');
+  await mkdir(join(cwd, "agent/desktop/release-notes"));
+  await writeFile(join(cwd, "agent/desktop/release-notes/0.1.0.md"), "- Fixture change one.\n");
   git("add", "."); git("commit", "-m", "Release fixture");
   const sha = git("rev-parse", "HEAD");
   git("update-ref", "refs/remotes/origin/main", sha);
@@ -92,6 +94,7 @@ test("release preparation checks main ancestry and version, then creates only a 
   const downloads = [...notes.matchAll(/https:\/\/github\.com\/example\/fixture\/releases\/download\/exp-code-desktop-v0\.1\.0\/([^\s)]+)/g)].map((match) => match[1]);
   assert.deepEqual(downloads.sort(), args.slice(-8).map((file) => basename(file)).sort());
   assert.match(notes, /You can delete the old exp-code app from Applications\./);
+  assert.match(notes, /## What's new\n\n- Fixture change one\.\n\n## Download/);
   await rm(recorded);
   assert.throws(() => draft("0".repeat(40)));
   assert.throws(() => draft(sha, { ...env, GITHUB_REF: "refs/heads/topic" }));

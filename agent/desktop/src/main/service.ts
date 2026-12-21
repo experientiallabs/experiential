@@ -47,6 +47,8 @@ export function runnerEnvironment(env: NodeJS.ProcessEnv, key: string): NodeJS.P
 }
 const BROWSER_INSTRUCTIONS = "Use only the host_browser tool for this chat's Chrome tab group. List and select shared tabs, or open a background tab in the group. If a relevant tab is missing, the user can drag it into this chat's group. If the tool is absent, the user can enable Browser access in Settings and send another message. Honor a declined or ended browser session, including when using shell commands.";
 /** What a send adds to one run: what Retry needs to run it again. */
+/** The longest text a retry sends: the turn's message plus the messages steered into it. */
+const MAX_RETRY_TEXT = 1_000_000;
 export interface RunAdditions {
   /** Saves what Retry needs (RERUN_FILE): turns sent from the message box, which Retry can run again. */
   rerunnable?: boolean;
@@ -83,6 +85,8 @@ interface ActiveRun {
   done: Promise<void>;
   /** The failed run this one answers again (Retry). */
   retryOf?: string;
+  /** Steering messages written to the inbox that the runner has not acknowledged yet, by request id. */
+  steers: Map<string, (delivered: boolean) => void>;
 }
 export class DesktopService {
   readonly skills: DesktopSkills;
@@ -262,7 +266,8 @@ export class DesktopService {
       await this.acquire(known);
       if (typeof message !== "string") throw new Error("Invalid message.");
       const prompt = skill === undefined ? message : `/skill:${skill?.name}${message.trim() ? ` ${message.trim()}` : ""}`;
-      checkedText(prompt, 100_000, "Message");
+      // A retry carries the failed turn's message and what was sent into it, each within the message limit.
+      checkedText(prompt, additions?.retryOf ? MAX_RETRY_TEXT : 100_000, "Message");
       checkedText(model, 512, "Model");
       if (typeof target !== "string" && (!target || (target.project !== null && typeof target.project !== "string"))) {
         throw new Error("Choose a project or start a chat.");
@@ -340,7 +345,7 @@ export class DesktopService {
         throw error;
       }
       let done!: () => void;
-      const run: ActiveRun = { ...additions?.retryOf ? { retryOf: additions.retryOf } : {}, toolsAbort, conversationId: id, runId, index: conversation.runs.length - 1, child, directory, tail: new EventTail(join(directory, "events.jsonl")), poll: Promise.resolve(), timer: setInterval(() => this.poll(run), 100), done: new Promise((resolve) => { done = resolve; }) };
+      const run: ActiveRun = { ...additions?.retryOf ? { retryOf: additions.retryOf } : {}, toolsAbort, conversationId: id, runId, index: conversation.runs.length - 1, steers: new Map(), child, directory, tail: new EventTail(join(directory, "events.jsonl")), poll: Promise.resolve(), timer: setInterval(() => this.poll(run), 100), done: new Promise((resolve) => { done = resolve; }) };
       serveDesktopTools(child, sessions, workspace, (request, signal) => this.approvals.confirm(conversation, request, signal), toolsAbort.signal, { spillDir: directory });
       this.active.set(id, run);
       launched = true;
@@ -399,7 +404,13 @@ export class DesktopService {
     const leaf = record && record.base !== undefined ? await sessionLeaf(transcript) : undefined;
     if (record && record.base !== undefined) await continueFrom(transcript, record.base);
     const skill = record?.skill ?? undefined;
-    const prompt = skill ? start.prompt.replace(/^\/skill:\S+\s?/, "") : start.prompt;
+    const message = skill ? start.prompt.replace(/^\/skill:\S+\s?/, "") : start.prompt;
+    // The rewind also took back what the person sent into the turn (steering): the rerun carries
+    // it after the message, once, as the window still shows it. Without a rewind the transcript
+    // already holds it.
+    const steering = record && record.base !== undefined
+      ? events.flatMap((event) => event?.type === "user_message" && event.text.trim() ? [event.text] : []) : [];
+    const prompt = [message, ...steering].join("\n\n");
     try {
       return await this.send(id, prompt, model ?? start.model, skill, { rerunnable: true, retryOf: failed });
     } catch (error) {
@@ -422,13 +433,29 @@ export class DesktopService {
   private poll(run: ActiveRun): Promise<void> {
     run.poll = run.poll.then(async () => {
       const events = await run.tail.read();
-      for (const event of events) if (event.type === "run_end") run.status = event.status;
+      for (const event of events) {
+        // The runner names the inbox request it took (its acknowledgement); after its end it reads nothing more.
+        if (event.type === "user_message" && event.requestId !== undefined) this.settleSteer(run, event.requestId, true);
+        if (event.type === "run_end") {
+          run.status = event.status;
+          this.settleSteers(run);
+        }
+      }
       if (events.length) this.emit({ type: "events", conversationId: run.conversationId, runId: run.runId, index: run.index, events, ...run.retryOf ? { retryOf: run.retryOf } : {} });
     }).catch((error: Error) => {
       this.emit({ type: "error", message: error.message });
       this.kill(run, "SIGTERM");
     });
     return run.poll;
+  }
+  private settleSteer(run: ActiveRun, requestId: string, delivered: boolean): void {
+    const settle = run.steers.get(requestId);
+    run.steers.delete(requestId);
+    settle?.(delivered);
+  }
+  /** The run will read no more steering: every message it did not acknowledge was not delivered. */
+  private settleSteers(run: ActiveRun): void {
+    for (const requestId of [...run.steers.keys()]) this.settleSteer(run, requestId, false);
   }
   private kill(run: ActiveRun, signal: NodeJS.Signals): void {
     if (!run.child.pid) return;
@@ -460,6 +487,7 @@ export class DesktopService {
         this.emit({ type: "events", conversationId: run.conversationId, runId: run.runId, index: run.index, events, ...run.retryOf ? { retryOf: run.retryOf } : {} });
       }
     } finally {
+      this.settleSteers(run);
       if (this.active.get(run.conversationId) === run) this.active.delete(run.conversationId);
       this.credits.clear();
       this.pump();
@@ -469,14 +497,26 @@ export class DesktopService {
   }
   /**
    * Sends a message into a conversation's running turn (the runner reads it from the run's inbox and
-   * hands it to the model mid-turn). False when the conversation has no run to steer.
+   * hands it to the model mid-turn). Resolves true once the runner acknowledges it (its user_message
+   * event names the request), and false when the conversation has no run to steer or the run ends
+   * without taking it: a finishing runner no longer reads its inbox, so the caller queues the
+   * message as a follow-up instead.
    */
   async steer(conversationId: string, text: string): Promise<boolean> {
     checkedText(text, 100_000, "Message");
     const run = this.active.get(conversationId);
     if (!run || run.stopTimer || run.status) return false;
-    await appendFile(join(run.directory, "inbox.jsonl"), `${JSON.stringify({ type: "steer", text, requestId: randomUUID() })}\n`, { mode: 0o600 });
-    return true;
+    const requestId = randomUUID();
+    const delivered = new Promise<boolean>((resolve) => run.steers.set(requestId, resolve));
+    try {
+      await appendFile(join(run.directory, "inbox.jsonl"), `${JSON.stringify({ type: "steer", text, requestId })}\n`, { mode: 0o600 });
+    } catch (error) {
+      run.steers.delete(requestId);
+      throw error;
+    }
+    // The runner reads it now rather than at its next poll. A run that ended meanwhile settles it as not delivered.
+    if (run.child.connected) run.child.send({ kind: "inbox-nudge" }, () => {});
+    return delivered;
   }
   /** Stops a conversation's run, or withdraws its start while it waits for a slot. Without an id, stops every run. */
   async stop(conversationId?: string): Promise<void> {

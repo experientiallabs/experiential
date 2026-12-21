@@ -248,6 +248,8 @@ export interface DesktopApi {
   setConnectorOptions(id: ConnectorId, options: { readOnly?: boolean; timeoutMs?: number; resultLimit?: number }): Promise<void>;
   /** Signs in another account of a connector, under a label unique for it. */
   addAccount(id: ConnectorId, label: string): Promise<void>;
+  /** Signs the chosen account in again, in its own slot, leaving the connector's other accounts as they are. */
+  reconnectAccount(id: ConnectorId, connectionId: string): Promise<void>;
   /** Signs one account out (revoking its tokens where the server offers it) and forgets it. */
   disconnectAccount(id: ConnectorId, connectionId: string): Promise<void>;
   /** Opens the waiting sign-in page again. */

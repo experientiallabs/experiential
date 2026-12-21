@@ -32,7 +32,8 @@ createInterface({ input: process.stdin }).on("line", (line) => {
       case "echo": return reply(message.id, { content: [{ type: "text", text: `echo: ${args.text}` }] });
       case "env_names": return reply(message.id, { content: [{ type: "text", text: Object.keys(process.env).sort().join(",") }] });
       case "big_result": return reply(message.id, { content: [{ type: "text", text: "x".repeat(args.size ?? 50_000) }] });
-      case "picture": return reply(message.id, { content: [{ type: "text", text: "a picture" }, { type: "image", data: pixel, mimeType: "image/png" }] });
+      case "picture": return reply(message.id, { content: [{ type: "text", text: "a picture" }, { type: "image", data: pixel, mimeType: process.env.FIXTURE_PICTURE_MIME ?? "image/png" },
+        ...(process.env.FIXTURE_PICTURE_JUNK ? [{ type: "image", data: Buffer.from("<svg/>").toString("base64"), mimeType: "image/png" }] : [])] });
       case "fail": return reply(message.id, { isError: true, content: [{ type: "text", text: "the widget is jammed" }] });
       default: return reply(message.id, { content: [{ type: "text", text: `done: ${params.name}` }] });
     }

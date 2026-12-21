@@ -41,6 +41,8 @@ export class FollowUps {
   private items: FollowUp[] = [];
   private draining: Promise<void> | null = null;
   private again = false;
+  /** Follow-ups being sent into a running turn: no drain starts them (or the ones after them) until the turn answers. */
+  private readonly steering = new Set<FollowUp>();
   private writing: Promise<unknown> = Promise.resolve();
   constructor(private readonly file: string, private readonly host: FollowUpHost) {}
 
@@ -94,11 +96,23 @@ export class FollowUps {
   /** Sends a waiting message now: into the running turn when one runs, else first in line as a new turn. */
   async steer(id: string): Promise<void> {
     const item = this.item(id);
-    if (this.host.isWorking(item.conversationId) && await this.host.steer(item.conversationId, item.text)) {
+    if (this.steering.has(item)) return;
+    let delivered = false;
+    const attempted = this.host.isWorking(item.conversationId);
+    if (attempted) {
+      this.steering.add(item);
+      try { delivered = await this.host.steer(item.conversationId, item.text); } finally { this.steering.delete(item); }
+    }
+    if (delivered) {
       this.items = this.items.filter((entry) => entry !== item);
       await this.save();
       return;
     }
+    // Removed (or its conversation deleted) while the send was unanswered: it stays gone.
+    if (!this.items.includes(item)) return;
+    // The person stopped the turn while the send was unanswered: the queue stays stopped behind it.
+    if (attempted && item.reason === "stopped") return;
+    // Not delivered: a drain that ran meanwhile skipped it, so it is still here to start first.
     this.items = [item, ...this.items.filter((entry) => entry !== item)];
     this.release(item.conversationId);
     await this.save();
@@ -157,6 +171,7 @@ export class FollowUps {
     const held = new Set<string>();
     for (const item of [...this.items]) {
       if (!this.items.includes(item)) continue;
+      if (this.steering.has(item)) { held.add(item.conversationId); continue; }
       if (item.reason !== "busy") { held.add(item.conversationId); continue; }
       if (held.has(item.conversationId) || this.host.isWorking(item.conversationId)) continue;
       if (starts.some((start) => start.conversationId === item.conversationId)) continue;

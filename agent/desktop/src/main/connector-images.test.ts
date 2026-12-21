@@ -2,7 +2,7 @@ import { mkdtemp, readFile, rm, writeFile, mkdir } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
-import { saveToolImages } from "./connector-images.js";
+import { modelImages, saveToolImages } from "./connector-images.js";
 
 const PIXEL = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8DwHwAFBQIAX8jx0gAAAABJRU5ErkJggg==";
 let root: string | null = null;
@@ -21,6 +21,14 @@ describe("a connector's pictures in the chat", () => {
       { kind: "image", path: "generated/fixture-picture-rs-3.png", mimeType: "image/png", bytes: 70, model: "Fixture" },
     ]);
     expect((await readFile(join(root, media[0]!.path))).toString("base64")).toBe(PIXEL);
+  });
+
+  it("types the pictures for the model by their bytes and drops what is not a picture", () => {
+    expect(modelImages([
+      { data: PIXEL, mimeType: "image/jpeg" },
+      { data: Buffer.from("<svg/>").toString("base64"), mimeType: "image/png" },
+      { data: PIXEL, mimeType: "application/octet-stream" },
+    ])).toEqual([{ data: PIXEL, mimeType: "image/png" }, { data: PIXEL, mimeType: "image/png" }]);
   });
 
   it("never replaces a file already there", async () => {

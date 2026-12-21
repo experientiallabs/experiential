@@ -45,6 +45,16 @@ it("checks arguments, passes images, spills long results to a file and passes th
   } finally { await session.close(); }
 });
 
+it("hands the model pictures typed by their bytes and drops what is not a picture, whatever the server declared", async () => {
+  root = await mkdtemp(join(tmpdir(), "exp-stdio-test-"));
+  const session = await openStdioSession(ref, spec({ FIXTURE_PICTURE_MIME: "application/octet-stream", FIXTURE_PICTURE_JUNK: "1" }), new AbortController().signal, new AbortController().signal);
+  try {
+    const picture = await session.call("mcp__custom_0000000000000000__picture", {}, new AbortController().signal, async () => true, { workDir: root }) as { images?: { mimeType: string }[]; media?: { mimeType: string }[] };
+    expect(picture.images?.map(image => image.mimeType)).toEqual(["image/png"]);
+    expect(picture.media?.map(item => item.mimeType)).toEqual(["image/png"]);
+  } finally { await session.close(); }
+});
+
 it("reports a server that does not start without its stderr, and probes a working one", async () => {
   await expect(probeStdio(spec({ FIXTURE_REQUIRE: "IMAP_PASSWORD" }), AbortSignal.timeout(20_000))).rejects.toThrow("stopped before it answered");
   await expect(probeStdio({ ...spec(), command: "definitely-not-a-command-xyz" }, AbortSignal.timeout(20_000))).rejects.toThrow(/Could not find the command|did not start|stopped/);

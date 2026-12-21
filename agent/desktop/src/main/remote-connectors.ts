@@ -7,6 +7,7 @@ import type { ConnectorSession } from "./connector-tools.js";
 import type { OpenSignIn } from "./connector-auth.js";
 import { mcpSession, redact, type McpServerRef } from "./connector-session.js";
 import { SseTransport } from "./connector-sse.js";
+import { CALL_TIMEOUT } from "../connector-spec.js";
 
 /** The `client_name` remote servers show on their consent screen when exp-code registers itself. */
 const CLIENT_NAME = "exp-code";
@@ -115,16 +116,34 @@ export async function revokeRemote(state: McpOAuthState | undefined, fetcher: ty
   return revoked;
 }
 
-function transportFor(server: RemoteServer, auth: ReturnType<typeof createMcpAuthProvider> | undefined, fetcher: typeof fetch, signal: AbortSignal): McpTransport {
+/**
+ * How long one HTTP request to a remote server may take. Setup, listing and cleanup requests get the
+ * short `setupMs` bound; a tool call gets the server's configured call limit plus `callSlackMs`, so the
+ * transport never stops a call (or the stream that carries its answer) before the client's own deadline.
+ */
+export const remoteBounds = { setupMs: 30_000, callSlackMs: 15_000 };
+
+/** True when a POST body carries a `tools/call` request, the one request the call limit governs. */
+function isToolCall(init: RequestInit | undefined): boolean {
+  if (init?.method !== "POST" || typeof init.body !== "string") return false;
+  try {
+    const message = JSON.parse(init.body) as { method?: unknown };
+    return message?.method === "tools/call";
+  } catch { return false; }
+}
+
+function transportFor(server: RemoteServer, auth: ReturnType<typeof createMcpAuthProvider> | undefined, fetcher: typeof fetch, signal: AbortSignal, callTimeoutMs: number): McpTransport {
   const guarded: typeof fetch = (url, init) => {
     // The transport uses DELETE with its own short timeout to close a cancelled session.
-    const signals = [AbortSignal.timeout(30_000)];
+    const bound = isToolCall(init) ? callTimeoutMs + remoteBounds.callSlackMs : remoteBounds.setupMs;
+    const signals = [AbortSignal.timeout(bound)];
     if (init?.method !== "DELETE") signals.push(signal);
     if (init?.signal) signals.push(init.signal);
     return fetcher(url, { ...init, redirect: "error", signal: AbortSignal.any(signals) });
   };
   if (server.transport === "sse") {
     // The event stream stays open for the whole session, so it gets the session's signal, not a timeout.
+    // A call's answer arrives on that stream, which the client's own call deadline bounds.
     const streaming: typeof fetch = (url, init) => init?.method === "GET"
       ? fetcher(url, { ...init, redirect: "error", signal: AbortSignal.any([signal, ...(init.signal ? [init.signal] : [])]) })
       : guarded(url, init);
@@ -133,18 +152,27 @@ function transportFor(server: RemoteServer, auth: ReturnType<typeof createMcpAut
   return new StreamableHttpTransport({ url: server.url, headers: server.headers, authProvider: auth, fetch: guarded, openGetStream: false, maxMessageBytes: 32 * 1024 * 1024 });
 }
 
+/**
+ * True for a header that carries a credential (Authorization, an API key, a token, a cookie and the
+ * like) rather than routing information such as a tenant or workspace id.
+ */
+export function isCredentialHeader(name: string): boolean {
+  return /auth|api-?key|token|secret|passw|credential|cookie|session|(^|-)key$|signature/.test(name.toLowerCase().replaceAll("_", "-"));
+}
+
 /** Opens a remote MCP server and exposes each of its tools as a host tool that asks before every first use. */
 export async function openRemoteSession(server: RemoteServer, ref: Omit<McpServerRef, "id" | "name" | "secrets">, store: RemoteOAuthStore, signal: AbortSignal,
   fetcher: typeof fetch = fetch, authorization: AbortSignal = signal, onChallenge: (challenge: OAuthChallenge) => void = () => {}): Promise<ConnectorSession> {
-  // A server given its own headers authenticates with them; a 401 then means a key is wrong, not a sign-in.
-  const keyed = Object.keys(server.headers ?? {}).length > 0 && !server.oauthClient;
+  // A server given its own credential header authenticates with it; a 401 then means a key is wrong, not a sign-in.
+  // Other headers (a tenant or routing id) leave the server's own sign-in in place.
+  const keyed = Object.keys(server.headers ?? {}).some(isCredentialHeader) && !server.oauthClient;
   const auth = keyed ? undefined : createMcpAuthProvider({ serverUrl: server.url, store, settings: () => settingsOf(server), clientName: CLIENT_NAME, onChallenge });
-  const client = new McpClient({ name: "exp-code", version: "1", requestTimeoutMs: 30_000 });
+  const client = new McpClient({ name: "exp-code", version: "1", requestTimeoutMs: remoteBounds.setupMs });
   const close = async () => { await client.close().catch(() => {}); await auth?.settled(); };
   const secrets = [server.url, ...Object.values(server.headers ?? {})];
   const full: McpServerRef = { ...ref, id: server.id, name: server.name, secrets, remote: true };
   try {
-    await client.connect(transportFor(server, auth, fetcher, signal));
+    await client.connect(transportFor(server, auth, fetcher, signal, ref.timeoutMs ?? CALL_TIMEOUT.default));
     const listed = await client.listTools({ signal });
     return mcpSession(client, full, listed, { signal, authorization, close,
       signInHint: error => needsSignIn(error) ? `Sign in to ${server.name} again in Settings → Connectors to keep using it.` : null });
