@@ -943,11 +943,16 @@ class AuthorizationSnapshot(ClientAttribution):
         output_pace_saturation: Pace only at or above this rung load fraction; None = always.
         self_hosted_class_concurrency: Per-worker in-flight cap for the class on a self-hosted rung.
         fast: The ``:fast`` spelling: priority tier, above every class (class_throttles.py).
-        descendant_start_authorized: False unless the host proves root funding
-            and policy gates before allowing a request to start at a child.
+        descendant_start_authorized: Child starts require host funding and policy approval.
+        app_referer: Caller HTTP-Referer for content-free app attribution, never a credential.
+        app_title: Caller X-Title for content-free app attribution, never a credential.
+        attribution_label: Local caller safety_identifier or user value.
+        client_ip: Trusted X-Real-IP or rightmost X-Forwarded-For for key access rules.
+            Missing IP fails allowlists closed and denylists open. Never trust the leftmost hop.
         zdr_requested: Caller demand for stricter ZDR filtering, default False.
         prompt_caching_disabled: The org turned prompt caching off (prompt_caching.py).
         openai_safety_identifier: Optional trusted override for direct OpenAI attempts.
+        anthropic_safety_identifier: Optional opaque host override for direct Messages.
         gemini_safety_identifier: Optional pseudonymous host label for direct Gemini generation.
         requested_route_id: Optional public selector, excluded from durable serialization.
         image_input_notice: In-process host notice for a degraded image on a text-only route.
@@ -959,6 +964,9 @@ class AuthorizationSnapshot(ClientAttribution):
     virtual_key_id: VirtualKeyId
     openai_safety_identifier: str | None = Field(
         default=None, min_length=1, max_length=128, exclude=True, repr=False
+    )
+    anthropic_safety_identifier: str | None = Field(
+        default=None, pattern=r"^[a-f0-9]{63}$", exclude=True, repr=False
     )
     gemini_safety_identifier: str | None = Field(
         default=None, pattern=r"^[a-z0-9_-]{1,63}$", exclude=True, repr=False
@@ -975,17 +983,9 @@ class AuthorizationSnapshot(ClientAttribution):
     refusal_failover: bool = False
     deadline_monotonic: float = Field(gt=0)
     app_referer: str | None = Field(default=None, max_length=2_048)
-    """Caller-supplied ``HTTP-Referer`` app identity, content-free and never a credential."""
     app_title: str | None = Field(default=None, max_length=256)
-    """Caller-supplied ``X-Title`` app label used only for content-free app attribution."""
     attribution_label: str | None = Field(default=None, max_length=1024)
-    """Local end-user attribution from the caller's safety_identifier or user field."""
     client_ip: str | None = Field(default=None, max_length=45)
-    """Caller IP from the TRUSTED proxy hop (``X-Real-IP``, else the RIGHTMOST
-    ``X-Forwarded-For`` entry; never the leftmost, which is client-forgeable),
-    for per-key IP allow/deny enforcement by the hosted authority. Content-free
-    and never a credential; ``None`` when no trusted hop yields an address (an
-    allowlist then fails closed, a denylist open). 45 chars fits any IPv6 form."""
     fair_share_weight: int = Field(default=1, ge=1, le=1_000_000)
     priority_admission: int = Field(default=0, ge=0, le=2)
     priority_class: int | None = Field(default=None, ge=0, le=8)
