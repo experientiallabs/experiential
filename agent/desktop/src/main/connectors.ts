@@ -50,7 +50,8 @@ function checkedLabel(value: unknown): string {
 
 export class DesktopConnectors {
   private pending = new Map<ConnectorId, Pending>();
-  private lifetimes = new Map<ConnectorId, ConnectorLifetime>();
+  /** Session lifetimes per account (connector id, then connection id), so signing one account out ends only its sessions. */
+  private lifetimes = new Map<ConnectorId, Map<string, ConnectorLifetime>>();
   private disconnecting = new Map<ConnectorId, Promise<void>>();
   private refreshing = new Map<string, Promise<Connection>>();
   /** One store per remote connection, so its refresh queue is shared by every chat using it. */
@@ -74,9 +75,7 @@ export class DesktopConnectors {
     const grant = (await this.files.read(account, "github").catch(() => null))?.connection;
     if (!grant) return null;
     if (!expiresSoon(grant)) return grant.accessToken;
-    const lifetime = this.lifetimes.get("github") ?? { session: new AbortController(), authorization: new AbortController() };
-    this.lifetimes.set("github", lifetime);
-    try { return (await this.refresh(account, "github", "", grant.connectionId, lifetime)).accessToken; } catch { return null; }
+    try { return (await this.refresh(account, "github", "", grant.connectionId, this.lifetimeOf("github", grant.connectionId))).accessToken; } catch { return null; }
   }
   private async customRecord(account: string, id: ConnectorId): Promise<RemoteRecord> {
     const record = CUSTOM_CONNECTOR_ID.test(id) ? (await this.files.read(account, id))?.remote : undefined;
@@ -415,8 +414,9 @@ export class DesktopConnectors {
     const session = await openConnectorSession(id, connection, async () => connection.accessToken, signal, this.options.fetch);
     try {
       if (await this.options.account() !== account) throw new Error("Your Exp Desktop account changed. Connect again.");
+      const replaced = await this.connectionIdOf(account, id, slot);
       await this.files.write(account, id, slot, connection, signal);
-      this.invalidate(id);
+      if (replaced) this.invalidate(id, replaced);
       await this.noteTools(account, id, { toolCount: session.tools.length, toolDigests: toolDigests(session.tools) });
     } finally { await session.close().catch(() => {}); }
   }
@@ -431,8 +431,9 @@ export class DesktopConnectors {
     const { session, oauth } = await this.openSigningIn(this.remoteServer(id, config ?? record), record, RemoteOAuthStore.memory(), entry, signal);
     try {
       if (await this.options.account() !== account) throw new Error("Your Exp Desktop account changed. Connect again.");
+      const replaced = await this.connectionIdOf(account, id, slot);
       await this.files.write(account, id, slot, { ...record, ...(oauth ? { oauth } : {}) }, signal);
-      this.invalidate(id);
+      if (replaced) this.invalidate(id, replaced);
       await this.noteTools(account, id, { toolCount: session.tools.length, toolDigests: toolDigests(session.tools) });
     } finally { await session.close().catch(() => {}); }
   }
@@ -473,7 +474,7 @@ export class DesktopConnectors {
     if (!file) throw new Error("This account was already signed out.");
     const remote = file.saved.remote;
     if (remote?.oauth) await revokeRemote(remote.oauth, this.options.fetch).catch(() => false);
-    this.invalidate(checkedId);
+    this.invalidate(checkedId, (file.saved.connection ?? file.saved.remote)!.connectionId);
     if (!file.slot && CUSTOM_CONNECTOR_ID.test(checkedId) && remote) {
       // A custom server keeps its settings; its sign-in goes, and so does its identity: whoever signs in
       // next is a new connection, so no chat, chat grant or Always allow given to this account carries over.
@@ -495,9 +496,28 @@ export class DesktopConnectors {
     entry.paste(redirectUrl.trim());
   }
   cancel(id: ConnectorId) { this.pending.get(checkedConnector(id))?.controller.abort(); }
-  private invalidate(id: ConnectorId) {
-    this.lifetimes.get(id)?.session.abort();
-    this.lifetimes.delete(id);
+  /** Ends the sessions of one account of a connector, or of every account when no connection is named. */
+  private invalidate(id: ConnectorId, connectionId?: string) {
+    const accounts = this.lifetimes.get(id);
+    if (!accounts) return;
+    for (const [key, lifetime] of [...accounts]) {
+      if (connectionId !== undefined && key !== connectionId) continue;
+      lifetime.session.abort();
+      accounts.delete(key);
+    }
+    if (!accounts.size) this.lifetimes.delete(id);
+  }
+  private lifetimeOf(id: ConnectorId, connectionId: string): ConnectorLifetime {
+    const accounts = this.lifetimes.get(id) ?? new Map<string, ConnectorLifetime>();
+    this.lifetimes.set(id, accounts);
+    const lifetime = accounts.get(connectionId) ?? { session: new AbortController(), authorization: new AbortController() };
+    accounts.set(connectionId, lifetime);
+    return lifetime;
+  }
+  /** The connection saved in one account slot, if any: replacing it ends that account's sessions. */
+  private async connectionIdOf(account: string, id: ConnectorId, slot: string): Promise<string | undefined> {
+    const saved = await this.files.read(account, id, slot).catch(() => null);
+    return (saved?.connection ?? saved?.remote)?.connectionId;
   }
   async reset() {
     for (const entry of this.pending.values()) entry.controller.abort();
@@ -577,11 +597,7 @@ export class DesktopConnectors {
     });
     if (new Set(choices.map(c => c.id + "/" + c.connectionId)).size !== choices.length) throw new Error("Duplicate chat connector selection.");
     // Capture the lifetime before looking up the account so disconnect and account switches can cancel a starting run.
-    const lifetimes = choices.filter(({ id }) => !this.disconnecting.has(id)).map(({ id, connectionId }) => {
-      const lifetime = this.lifetimes.get(id) ?? { session: new AbortController(), authorization: new AbortController() };
-      this.lifetimes.set(id, lifetime);
-      return { id, connectionId, lifetime };
-    });
+    const lifetimes = choices.filter(({ id }) => !this.disconnecting.has(id)).map(({ id, connectionId }) => ({ id, connectionId, lifetime: this.lifetimeOf(id, connectionId) }));
     if (!lifetimes.length) return [];
     const account = await this.options.account();
     if (!account) throw new Error("Sign in to Exp Desktop first.");

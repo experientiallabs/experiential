@@ -221,3 +221,20 @@ it("keeps every connector's cached facts when several are recorded at once", asy
   const cache = JSON.parse(await readFile(join(root, "first", "connector-cache.json"), "utf8")) as Record<string, { toolCount?: number }>;
   expect(ids.map(id => cache[id]?.toolCount)).toEqual(ids.map((_, n) => n + 1));
 });
+
+it("signing one account out ends that account's chat sessions and keeps the others running", async () => {
+  const { connectors } = await fixture();
+  const server = await startServer(true);
+  const first = await connectors.addCustomServer({ name: "Tracker", transport: "http", url: server.base + "/mcp" }, { enabled: true, test: true });
+  await connectors.addAccount(first.id, "Work");
+  const work = (await connectors.statuses()).find(item => item.id === first.id)!.accounts![1]!;
+  const sessions = await connectors.sessions(await connectors.connectedAccounts(), new AbortController().signal);
+  const tool = (namespace: string) => `mcp__${namespace.replaceAll("-", "_")}__search_issues`;
+  const primary = sessions.find(session => session.tools.some(item => item.name === tool(first.id)))!;
+  const added = sessions.find(session => session.tools.some(item => item.name === tool(`${first.id}-work`)))!;
+  await connectors.disconnectAccount(first.id, work.connectionId);
+  const allow = async () => true;
+  await expect(primary.call(tool(first.id), { query: "x" }, new AbortController().signal, allow)).resolves.toBeTruthy();
+  await expect(added.call(tool(`${first.id}-work`), { query: "x" }, new AbortController().signal, allow)).rejects.toThrow();
+  await Promise.all(sessions.map(session => session.close()));
+});
