@@ -93,9 +93,23 @@ jobs:
           set -euo pipefail
           if [ -z "$NODE_AUTH_TOKEN" ]; then echo "NPM_TOKEN is not configured; skipping npm."; exit 0; fi
           version="${GITHUB_REF_NAME#exp-code-v}"
-          npm publish ./release/scoped.tgz --ignore-scripts --access public
-          if npm view "exp-code@${version}" version >/dev/null 2>&1; then
-            echo "exp-code@${version} is already published; skipping the alias."
-            exit 0
-          fi
-          npm publish ./release/alias.tgz --ignore-scripts --access public
+          publish_if_missing() {
+            local package="$1" tarball="$2" spec result
+            spec="${package}@${version}"
+            if result="$(npm view "$spec" version --json 2>/dev/null)"; then
+              if [[ "$result" != "\"$version\"" ]]; then
+                echo "Unexpected npm version response for $spec." >&2
+                return 1
+              fi
+              echo "$spec is already published; skipping."
+              return 0
+            fi
+            # Only a definitive missing-version response permits an attempted publish.
+            if ! node -e 'try { process.exit(JSON.parse(process.argv[1])?.error?.code === "E404" ? 0 : 1) } catch { process.exit(1) }' -- "$result"; then
+              echo "Could not confirm that $spec is unpublished." >&2
+              return 1
+            fi
+            npm publish "$tarball" --ignore-scripts --access public
+          }
+          publish_if_missing '@experiential-labs/exp-code' ./release/scoped.tgz
+          publish_if_missing 'exp-code' ./release/alias.tgz
