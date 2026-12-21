@@ -63,3 +63,13 @@ it("never saves a variable or a placeholder as a secret, and refuses the app's o
   expect(() => checkedServerSpec({ ...base, timeoutMs: 30_000 })).toThrow("time limit");
   expect(checkedServerSpec({ ...base, timeoutMs: 600_000, resultLimit: 0 })).toMatchObject({ timeoutMs: 600_000, resultLimit: 0 });
 });
+
+it("keeps pasted arguments exactly: empty ones, spaces, a multiline script and a placeholder to fill in", () => {
+  const args = ["-e", "const a = 1;\nconsole.log(a)", "", "  padded  ", "<api key>"];
+  const [server] = ok(JSON.stringify({ mcpServers: { script: { command: "node", args } } }));
+  expect(server!.spec.args).toEqual(args);
+  expect(server!.missing).toEqual(["<api key>"]);
+  expect(ok("node -e 'const a = 1;\nconsole.log(a)' --name \"\"\nnpx -y other-mcp").map(entry => entry.spec.args))
+    .toEqual([["-e", "const a = 1;\nconsole.log(a)", "--name", ""], ["-y", "other-mcp"]]);
+  expect(ok("# don't run twice\nnpx -y \\\n  imap-mcp")[0]!.spec.args).toEqual(["-y", "imap-mcp"]);
+});
