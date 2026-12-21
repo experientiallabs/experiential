@@ -19,7 +19,7 @@ import { FollowUps } from "./follow-ups.js";
 import { projectFacts } from "./home-facts.js";
 import { firstNameFromEmail, type HomeFacts } from "../home.js";
 import { osEncryption } from "./os-encryption.js";
-import { bundleOf, legacyBundleToMention } from "./legacy-bundle.js";
+import { bundleOf, legacyBundleToMention, markLegacyHintShown } from "./legacy-bundle.js";
 
 const ORIGIN = "exp-code://app";
 const WINDOW_SIZE = { width: 1220, height: 840 };
@@ -100,6 +100,7 @@ async function mentionLegacyBundle(): Promise<void> {
     const old = await legacyBundleToMention({ applicationFolders: ["/Applications", join(app.getPath("home"), "Applications")],
       currentBundle: bundleOf(process.execPath), dataDirectory: app.getPath("userData") });
     if (!old || !window || window.isDestroyed()) return;
+    await markLegacyHintShown(app.getPath("userData"), old);
     const name = basename(old, ".app");
     const { response } = await dialog.showMessageBox(window, { type: "info", buttons: ["OK", "Show in Finder"], defaultId: 0, cancelId: 0,
       message: `You can delete the old ${name} app`,

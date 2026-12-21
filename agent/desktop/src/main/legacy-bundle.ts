@@ -37,8 +37,9 @@ export function bundleOf(executable: string): string {
 }
 
 /**
- * Returns an earlier release's bundle to mention, or null. The first time one is found the hint
- * is recorded in the profile, so a later launch returns null even if the old bundle remains.
+ * Returns an earlier release's bundle to mention, or null once the hint was shown in this profile
+ * (`markLegacyHintShown`). The running bundle is skipped case-insensitively, as macOS disks
+ * usually compare names that way.
  */
 export async function legacyBundleToMention(search: LegacyBundleSearch): Promise<string | null> {
   const marker = join(search.dataDirectory, LEGACY_HINT_MARKER);
@@ -46,10 +47,14 @@ export async function legacyBundleToMention(search: LegacyBundleSearch): Promise
   for (const folder of search.applicationFolders) {
     for (const name of LEGACY_BUNDLE_NAMES) {
       const bundle = join(folder, name);
-      if (resolve(bundle) === resolve(search.currentBundle) || !await isOurBundle(bundle)) continue;
-      await writeFile(marker, `${JSON.stringify({ bundle, shownAt: new Date().toISOString() })}\n`, { mode: 0o600 });
+      if (resolve(bundle).toLowerCase() === resolve(search.currentBundle).toLowerCase() || !await isOurBundle(bundle)) continue;
       return bundle;
     }
   }
   return null;
+}
+
+/** Records in the profile that the hint about `bundle` was shown, so it is not shown again. */
+export async function markLegacyHintShown(dataDirectory: string, bundle: string): Promise<void> {
+  await writeFile(join(dataDirectory, LEGACY_HINT_MARKER), `${JSON.stringify({ bundle, shownAt: new Date().toISOString() })}\n`, { mode: 0o600 });
 }
