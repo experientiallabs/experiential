@@ -100,6 +100,27 @@ describe("FollowUps", () => {
     expect(queue.list()).toEqual([]);
   });
 
+  it("starts a message once when its turn ends while it is being sent into that turn", async () => {
+    const fake = host(new Set(["c1"]));
+    let answer!: (delivered: boolean) => void;
+    fake.value.steer = () => new Promise<boolean>((resolve) => { answer = resolve; });
+    const queue = new FollowUps(join(root, "f.json"), fake.value);
+    const item = await queue.add("c1", "Only src, please", "m");
+    const sending = queue.steer(item.id);
+    await settle();
+    // The turn ends without reading it: the drain must not start it while the send is unanswered.
+    fake.working.delete("c1");
+    queue.ended("c1", "complete");
+    await settle();
+    expect(fake.started).toEqual([]);
+    answer(false);
+    await sending;
+    await vi.waitFor(() => expect(fake.started).toEqual([{ id: "c1", text: "Only src, please", model: "m" }]));
+    await settle();
+    expect(fake.started).toHaveLength(1);
+    expect(queue.list()).toEqual([]);
+  });
+
   it("keeps a follow-up that could not start, with its problem, and survives a restart", async () => {
     const fake = host(new Set(["c1"]));
     const file = join(root, "f.json");
