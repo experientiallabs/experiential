@@ -216,7 +216,7 @@ describe("runner", () => {
     appendFileSync(inbox, `${JSON.stringify({ type: "stop", requestId: "r2" })}\n`);
     expect(await done).toBe("aborted");
     const log = events();
-    expect(log.filter((event) => event.type === "user_message")).toEqual([expect.objectContaining({ text: "Also mention the date." })]);
+    expect(log.filter((event) => event.type === "user_message")).toEqual([expect.objectContaining({ text: "Also mention the date.", requestId: "r1" })]);
     expect(JSON.stringify(gateway.completions()[1])).toContain("Also mention the date.");
     expect(log.at(-1)).toMatchObject({ type: "run_end", status: "aborted" });
   });
@@ -247,6 +247,23 @@ describe("runner", () => {
     expect(log.find((event) => event.type === "question")).toMatchObject({ question: "Which quarter?", options: ["Q1", "Q2"] });
     expect(log.at(-1)).toMatchObject({ type: "run_end", status: "complete", turns: 1 });
     expect(gateway.completions()).toHaveLength(1);
+  });
+
+  it("does not acknowledge a message the run ends without sending, so the host keeps it", async () => {
+    writeSpec();
+    // Read before the agent starts working, so it waits for the end of the turn; a question then ends the run.
+    appendFileSync(join(runDir(), "inbox.jsonl"), `${JSON.stringify({ type: "steer", text: "Use metric units.", requestId: "late" })}\n`);
+    await run([{ calls: [{ name: "ask_user", arguments: { question: "Which quarter?", options: ["Q1", "Q2"] } }] }]);
+    expect(events().filter((event) => event.type === "user_message")).toEqual([]);
+    expect(JSON.stringify(gateway.completions())).not.toContain("Use metric units.");
+  });
+
+  it("acknowledges a late message when it is sent to the model", async () => {
+    writeSpec();
+    appendFileSync(join(runDir(), "inbox.jsonl"), `${JSON.stringify({ type: "steer", text: "Use metric units.", requestId: "late" })}\n`);
+    expect(await run([{ text: "First." }, { text: "Metric it is." }])).toBe("complete");
+    expect(events().filter((event) => event.type === "user_message")).toEqual([expect.objectContaining({ text: "Use metric units.", requestId: "late" })]);
+    expect(JSON.stringify(gateway.completions().at(-1))).toContain("Use metric units.");
   });
 
   it("reports a gateway refusal with a code", async () => {

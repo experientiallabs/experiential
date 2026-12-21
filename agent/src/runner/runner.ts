@@ -418,7 +418,9 @@ export async function runOnce(options: RunnerOptions): Promise<RunEndStatus> {
   let pendingError: { message: string; code?: string } | undefined;
   let questionAsked = false;
   let running = false;
-  const lateMessages: string[] = [];
+  // Messages read after the agent stopped working. Each is acknowledged (its user_message event)
+  // only when it is sent to the model, so one the run ends without sending is queued by the host.
+  const lateMessages: Array<{ text: string; requestId?: string; acknowledged: boolean }> = [];
   const lastToolUpdate = new Map<string, number>();
   let turnStartedAt = now();
   let filesUpdate: Promise<void> = Promise.resolve();
@@ -539,6 +541,9 @@ export async function runOnce(options: RunnerOptions): Promise<RunEndStatus> {
   };
   const unsubscribe = session.subscribe(onEvent);
 
+  const acknowledge = (text: string, requestId: string | undefined) =>
+    emit(requestId === undefined ? { type: "user_message", text } : { type: "user_message", text, requestId });
+
   const pollInbox = () => {
     const { commands, changed } = readInbox(join(runDir, "inbox.jsonl"), state);
     if (changed) saveState(statePath, state);
@@ -546,11 +551,11 @@ export async function runOnce(options: RunnerOptions): Promise<RunEndStatus> {
       if (command.type === "stop") {
         stop("aborted");
       } else if (command.text.trim() !== "") {
-        emit({ type: "user_message", text: command.text });
         if (running && session.isStreaming) {
-          void session.steer(command.text).catch(() => lateMessages.push(command.text));
+          acknowledge(command.text, command.requestId);
+          void session.steer(command.text).catch(() => lateMessages.push({ text: command.text, acknowledged: true }));
         } else {
-          lateMessages.push(command.text);
+          lateMessages.push({ text: command.text, requestId: command.requestId, acknowledged: false });
         }
       }
     }
@@ -591,7 +596,9 @@ export async function runOnce(options: RunnerOptions): Promise<RunEndStatus> {
     // Messages that arrived after the agent stopped working become one more prompt.
     pollInbox();
     while (lateMessages.length > 0 && endStatus === "complete" && !questionAsked && pendingError === undefined) {
-      await prompt(lateMessages.splice(0, lateMessages.length).join("\n\n"));
+      const batch = lateMessages.splice(0, lateMessages.length);
+      for (const message of batch) if (!message.acknowledged) acknowledge(message.text, message.requestId);
+      await prompt(batch.map((message) => message.text).join("\n\n"));
       pollInbox();
     }
   } catch (error) {
