@@ -9,6 +9,7 @@ import { checkedConnectorUrl, connectorDirectory } from "../connector-directory.
 import { ToolApprovals, type ConfirmTool } from "./tool-approvals.js";
 import { DesktopConnectors } from "./connectors.js";
 import { closeServers, startServer } from "./connector-fake-server.js";
+import { openRemoteSession, remoteBounds, RemoteOAuthStore } from "./remote-connectors.js";
 
 let root = "";
 afterEach(async () => {
@@ -159,4 +160,17 @@ it("asks for every call of a network server, even one it claims only reads, unti
   await expect(session!.call(search.name, { query: "bug" }, new AbortController().signal, withoutOutbound)).resolves.toBeTruthy();
   await session!.close();
   await expect(connectors.setOptions(row.id, { readOnly: "yes" })).rejects.toThrow("Choose on or off.");
+});
+
+it("lets a remote tool call run to its configured limit, past the short bound for setup requests", async () => {
+  const saved = { ...remoteBounds };
+  remoteBounds.setupMs = 300;
+  try {
+    const server = await startServer(false, { callDelayMs: 900 });
+    const session = await openRemoteSession({ id: "slow", name: "Slow", url: server.base + "/mcp" },
+      { namespace: "slow", label: "Work", connectionId: "conn-1", configHash: "hash-1", timeoutMs: 5_000, trustedReadOnly: true }, RemoteOAuthStore.memory(), new AbortController().signal);
+    const result = await session.call("mcp__slow__search_issues", {}, new AbortController().signal, async () => true) as { text: string };
+    expect(untrustedText(result.text)).toBe("Done: search_issues");
+    await session.close();
+  } finally { Object.assign(remoteBounds, saved); }
 });

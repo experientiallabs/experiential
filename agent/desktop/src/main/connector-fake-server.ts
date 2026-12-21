@@ -24,7 +24,7 @@ async function body(request: IncomingMessage): Promise<string> {
   return text;
 }
 
-export async function startServer(requiresAuth: boolean, options: { apiKey?: string; tools?: number } = {}): Promise<FakeServer> {
+export async function startServer(requiresAuth: boolean, options: { apiKey?: string; tools?: number; sendTools?: number; callDelayMs?: number } = {}): Promise<FakeServer> {
   const state: Omit<FakeServer, "base" | "close"> = { accepted: new Set(), calls: [], registrations: [], refreshes: 0, expiresIn: 3600, revoked: [] };
   const challenges = new Map<string, string>();
   let issued = 0;
@@ -81,9 +81,12 @@ export async function startServer(requiresAuth: boolean, options: { apiKey?: str
       { name: "search_issues", description: "Search issues", inputSchema: { type: "object", properties: { query: { type: "string" } } }, annotations: { readOnlyHint: true } },
       { name: "create-issue", title: "Create issue", description: "Create an issue", inputSchema: { properties: { title: { type: "string" } } } },
       ...Array.from({ length: options.tools ?? 0 }, (_, n) => ({ name: `extra_${n}`, description: `Extra tool ${n}`, inputSchema: { type: "object" } })),
+      ...Array.from({ length: options.sendTools ?? 0 }, (_, n) => ({ name: `send_item_${n}`, description: `Send item ${n}`, inputSchema: { type: "object" } })),
     ] };
     else if (rpc.method === "tools/call") {
       state.calls.push({ name: rpc.params.name!, args: rpc.params.arguments, token });
+      // A slow tool: the answer comes after the delay, as a long-running call's would.
+      if (options.callDelayMs) await new Promise(resolve => setTimeout(resolve, options.callDelayMs));
       result = { content: [{ type: "text", text: "Done: " + rpc.params.name }] };
     } else return json(200, { jsonrpc: "2.0", id: rpc.id, error: { code: -32601, message: "Unknown method" } });
     return json(200, { jsonrpc: "2.0", id: rpc.id, result });
