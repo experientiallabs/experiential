@@ -3,6 +3,8 @@
  * a model's mistake comes back at once naming the first problem instead of reaching the server.
  * Covers the keywords tool schemas use in practice; unknown keywords are not enforced.
  */
+import { createContext, Script } from "node:vm";
+
 type Schema = Record<string, unknown>;
 
 function typeOf(value: unknown): string {
@@ -29,9 +31,22 @@ function compilePattern(pattern: string): RegExp | null {
   }
   return compiled.get(pattern) ?? null;
 }
-function patternEntries(patternProperties: unknown): { regex: RegExp | null; schema: unknown }[] {
+/** How long one server pattern may run against one key: a pattern can backtrack for hours on a short key. */
+const PATTERN_TEST_MS = 50;
+const patternScript = new Script("pattern.test(name)");
+let patternContext: Record<string, unknown> | undefined;
+/** Whether `name` matches, or null when the pattern ran out of time (it is not tried again). */
+function patternMatches(source: string, regex: RegExp, name: string): boolean | null {
+  patternContext ??= createContext(Object.create(null) as Record<string, unknown>);
+  patternContext.pattern = regex;
+  patternContext.name = name;
+  try { return patternScript.runInContext(patternContext, { timeout: PATTERN_TEST_MS }) === true; }
+  catch { compiled.set(source, null); return null; }
+  finally { patternContext.pattern = undefined; patternContext.name = undefined; }
+}
+function patternEntries(patternProperties: unknown): { pattern: string; schema: unknown }[] {
   if (!patternProperties || typeof patternProperties !== "object" || Array.isArray(patternProperties)) return [];
-  return Object.entries(patternProperties as Record<string, unknown>).map(([pattern, schema]) => ({ regex: compilePattern(pattern), schema }));
+  return Object.entries(patternProperties as Record<string, unknown>).map(([pattern, schema]) => ({ pattern, schema }));
 }
 
 /** The first way `value` does not fit `schema`, or null. `depth` bounds self-referencing schemas. */
@@ -74,11 +89,13 @@ export function schemaProblem(value: unknown, schema: unknown, path = "", depth 
       const child = `${path ? path + "." : ""}${name}`;
       let matched = Object.hasOwn(properties, name);
       if (matched) { const problem = schemaProblem(item, properties[name], child, depth + 1); if (problem) return problem; }
-      for (const { regex, schema: patternSchema } of patterns) {
-        // A pattern the app cannot compile is unknown, so it counts as matching rather than rejecting the key.
-        if (regex && !regex.test(name)) continue;
+      for (const { pattern, schema: patternSchema } of patterns) {
+        // A pattern the app cannot compile or run in time is unknown, so it counts as matching rather than rejecting the key.
+        const regex = compilePattern(pattern);
+        const matches = regex ? patternMatches(pattern, regex, name) : null;
+        if (matches === false) continue;
         matched = true;
-        if (regex) { const problem = schemaProblem(item, patternSchema, child, depth + 1); if (problem) return problem; }
+        if (matches) { const problem = schemaProblem(item, patternSchema, child, depth + 1); if (problem) return problem; }
       }
       if (matched) continue;
       if (s.additionalProperties === false) return `${child} is not a parameter of this tool`;

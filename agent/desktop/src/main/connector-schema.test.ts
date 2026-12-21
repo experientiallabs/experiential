@@ -26,3 +26,15 @@ test("an invalid pattern in a server schema neither throws nor rejects the call"
   expect(() => schemaProblem({ anything: 1 }, schema)).not.toThrow();
   expect(schemaProblem({ anything: 1 }, schema)).toBeNull();
 });
+
+test("a server pattern that backtracks without end never stalls the app: it counts as matching", () => {
+  const schema = { type: "object", patternProperties: { "^(a+)+$": { type: "string" } }, additionalProperties: false };
+  const key = `${"a".repeat(31)}!`;
+  const started = performance.now();
+  expect(schemaProblem({ [key]: 1 }, schema)).toBeNull();
+  expect(performance.now() - started).toBeLessThan(1_000);
+  // The pattern is not tried again: a second call answers at once.
+  const again = performance.now();
+  expect(schemaProblem({ [key]: 1 }, schema)).toBeNull();
+  expect(performance.now() - again).toBeLessThan(20);
+});
