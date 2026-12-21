@@ -24,7 +24,7 @@ export function scrubSecrets(text: string): { text: string; count: number } {
 
 
 /** Characters a token-shaped credential is made of; a run of them at the end of a delta may still grow. */
-const TRAILING_TOKEN_RUN = /[A-Za-z0-9_.~+/=-]+$/;
+const TOKEN_CHAR = /[A-Za-z0-9_.~+/=-]/;
 /** The most text a stream holds back; a longer unfinished run is written so nothing waits without bound. */
 export const MAX_HELD_STREAM_CHARS = 8192;
 
@@ -35,9 +35,10 @@ export const MAX_HELD_STREAM_CHARS = 8192;
  * until the stream ends.
  */
 export function streamSafeLength(text: string): number {
+  // Walk back over the trailing token run (an anchored regex would rescan from every start: quadratic on long text).
+  const floor = Math.max(0, text.length - MAX_HELD_STREAM_CHARS);
   let cut = text.length;
-  const run = TRAILING_TOKEN_RUN.exec(text);
-  if (run) cut = run.index;
+  while (cut > floor && TOKEN_CHAR.test(text[cut - 1] ?? "")) cut -= 1;
   const bearer = /\bBearer\s+$/.exec(text.slice(0, cut));
   if (bearer) cut = bearer.index;
   const begin = text.lastIndexOf("-----BEGIN");

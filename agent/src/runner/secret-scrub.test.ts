@@ -23,4 +23,11 @@ describe("streamSafeLength", () => {
     const cut = streamSafeLength(text);
     expect(scrubSecrets(text.slice(0, cut)).text).toBe("token [secret removed] then ");
   });
+
+  it("stays linear on a long delta of token characters that ends in a space", () => {
+    const text = `${"a".repeat(2_000_000)} `;
+    const started = performance.now();
+    expect(streamSafeLength(text)).toBe(text.length);
+    expect(performance.now() - started).toBeLessThan(500);
+  });
 });
