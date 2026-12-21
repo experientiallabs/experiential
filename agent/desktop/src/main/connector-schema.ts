@@ -18,6 +18,22 @@ function matchesType(value: unknown, type: unknown): boolean {
 }
 const at = (path: string) => path || "the arguments";
 
+const compiled = new Map<string, RegExp | null>();
+/** The pattern as a regular expression, or null when this engine cannot compile it. */
+function compilePattern(pattern: string): RegExp | null {
+  if (!compiled.has(pattern)) {
+    let regex: RegExp | null = null;
+    try { regex = new RegExp(pattern, "u"); } catch { try { regex = new RegExp(pattern); } catch { regex = null; } }
+    if (compiled.size > 500) compiled.clear();
+    compiled.set(pattern, regex);
+  }
+  return compiled.get(pattern) ?? null;
+}
+function patternEntries(patternProperties: unknown): { regex: RegExp | null; schema: unknown }[] {
+  if (!patternProperties || typeof patternProperties !== "object" || Array.isArray(patternProperties)) return [];
+  return Object.entries(patternProperties as Record<string, unknown>).map(([pattern, schema]) => ({ regex: compilePattern(pattern), schema }));
+}
+
 /** The first way `value` does not fit `schema`, or null. `depth` bounds self-referencing schemas. */
 export function schemaProblem(value: unknown, schema: unknown, path = "", depth = 0): string | null {
   if (!schema || typeof schema !== "object" || depth > 32) return null;
@@ -53,10 +69,19 @@ export function schemaProblem(value: unknown, schema: unknown, path = "", depth 
     if (Array.isArray(s.required)) for (const name of s.required) {
       if (typeof name === "string" && object[name] === undefined) return `${path ? path + "." : ""}${name} is required`;
     }
+    const patterns = patternEntries(s.patternProperties);
     for (const [name, item] of Object.entries(object)) {
       const child = `${path ? path + "." : ""}${name}`;
-      if (Object.hasOwn(properties, name)) { const problem = schemaProblem(item, properties[name], child, depth + 1); if (problem) return problem; }
-      else if (s.additionalProperties === false) return `${child} is not a parameter of this tool`;
+      let matched = Object.hasOwn(properties, name);
+      if (matched) { const problem = schemaProblem(item, properties[name], child, depth + 1); if (problem) return problem; }
+      for (const { regex, schema: patternSchema } of patterns) {
+        // A pattern the app cannot compile is unknown, so it counts as matching rather than rejecting the key.
+        if (regex && !regex.test(name)) continue;
+        matched = true;
+        if (regex) { const problem = schemaProblem(item, patternSchema, child, depth + 1); if (problem) return problem; }
+      }
+      if (matched) continue;
+      if (s.additionalProperties === false) return `${child} is not a parameter of this tool`;
       else if (s.additionalProperties && typeof s.additionalProperties === "object") { const problem = schemaProblem(item, s.additionalProperties, child, depth + 1); if (problem) return problem; }
     }
   }

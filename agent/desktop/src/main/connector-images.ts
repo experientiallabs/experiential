@@ -7,6 +7,19 @@ import type { ToolMedia } from "../../../src/runner/protocol.js";
 const SHOWN = new Set(["image/png", "image/jpeg", "image/gif", "image/webp"]);
 
 /**
+ * The pictures a connector returned as the model receives them: each labeled with the type its bytes
+ * show, not the type the server named, and one whose bytes are not a supported picture dropped. The
+ * runner passes on only supported types, so a mislabeled picture would otherwise reach the chat but
+ * not the model.
+ */
+export function modelImages(images: readonly { data: string; mimeType: string }[]): { data: string; mimeType: string }[] {
+  return images.flatMap(image => {
+    const sniffed = sniffMime(Buffer.from(image.data, "base64"));
+    return sniffed && SHOWN.has(sniffed.mime) ? [{ data: image.data, mimeType: sniffed.mime }] : [];
+  });
+}
+
+/**
  * Saves the pictures a connector returned into the chat's working folder (`generated/`), so the chat
  * shows them like a generated image. Each is checked by its bytes, not by the type the server named;
  * one that is not a picture is skipped. Returns the media entries for the tool's result.

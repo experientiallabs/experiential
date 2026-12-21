@@ -34,6 +34,28 @@ export function shellWords(line: string): string[] {
   return words;
 }
 
+/**
+ * Splits pasted text into its command lines at line breaks outside quotes, so a quoted argument that
+ * spans lines (a `node -e` script) stays one argument. A backslash line continuation is left for
+ * `shellWords`.
+ */
+export function commandLines(text: string): string[] {
+  const lines: string[] = [];
+  let start = 0, quote: "'" | '"' | null = null;
+  for (let i = 0; i < text.length; i++) {
+    const char = text[i]!;
+    if (quote) {
+      if (char === quote) quote = null;
+      else if (char === "\\" && quote === '"') i++;
+    } else if (char === "'" || char === '"') quote = char;
+    else if (char === "\\") i++;
+    else if (char === "#" && (i === start || /\s/.test(text[i - 1]!))) { const end = text.indexOf("\n", i); i = end < 0 ? text.length : end - 1; }
+    else if (char === "\n") { lines.push(text.slice(start, i)); start = i + 1; }
+  }
+  lines.push(text.slice(start));
+  return lines;
+}
+
 /** A server name from a package, image or host: `@scope/imap-mcp@1` becomes "imap-mcp". */
 function nameFrom(text: string): string {
   const base = text.replace(/^@[^/]+\//, "").replace(/@[^@/]*$/, "").replace(/:[^/]*$/, "").split("/").filter(Boolean).at(-1) ?? text;
@@ -62,8 +84,9 @@ function pair(text: string, separator: "=" | ":"): [string, string] {
 function finish(spec: CustomServerSpec, missing: string[] = []): PastedServer {
   const headers = blankPlaceholders(spec.headers, missing);
   const env = blankPlaceholders(spec.env, missing);
-  const args = spec.args?.map(arg => placeholderReason(arg) ? "" : arg);
-  return { spec: { ...spec, ...(headers ? { headers } : {}), ...(env ? { env } : {}), ...(args ? { args } : {}) }, missing };
+  // Arguments stay exactly as pasted: a placeholder one is named to fill in, and saving refuses it until it is.
+  for (const arg of spec.args ?? []) if (placeholderReason(arg) && !missing.includes(arg)) missing.push(arg);
+  return { spec: { ...spec, ...(headers ? { headers } : {}), ...(env ? { env } : {}) }, missing };
 }
 
 /** One JSON server entry: `{command, args, env}` or `{type, url, headers}`. */
@@ -192,7 +215,7 @@ export function parsePaste(input: string): PasteResult {
       catch { return { error: "This looks like JSON but it isn't valid. Check for a missing comma or brace." }; }
       servers = fromJson(parsed);
     } else {
-      const lines = text.replace(/\\\n/g, " ").split("\n").map(line => line.trim()).filter(line => line && !line.startsWith("#"));
+      const lines = commandLines(text).map(line => line.trim()).filter(line => line && !line.startsWith("#"));
       servers = lines.map(fromLine);
     }
     if (!servers.length) return { error: NOT_RECOGNIZED };

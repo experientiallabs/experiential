@@ -5,7 +5,7 @@ import { join } from "node:path";
 import { createMcpToolName, McpError, McpHttpError, McpTimeoutError, normalizeMcpInputSchema, toLlmContent, type McpClient, type Tool } from "@earendil-works/pi-mcp";
 import type { HostTool } from "../../../src/runner/host-tools.js";
 import { CALL_TIMEOUT, RESULT_LIMIT } from "../connector-spec.js";
-import { saveToolImages } from "./connector-images.js";
+import { modelImages, saveToolImages } from "./connector-images.js";
 import { schemaProblem } from "./connector-schema.js";
 import type { CallContext, ConnectorSession, ToolOutput } from "./connector-tools.js";
 import type { ConfirmTool } from "./tool-approvals.js";
@@ -106,7 +106,8 @@ async function outputOf(result: Awaited<ReturnType<McpClient["callTool"]>>, serv
   const text = content.flatMap(item => item.type === "text" ? [item.text] : []).join("\n") || (content.some(item => item.type === "image") ? "" : JSON.stringify(result.structuredContent ?? {}));
   const limit = server.resultLimit ?? RESULT_LIMIT.default;
   const bounded = await boundedText(redact(text, server.secrets), limit, `${server.namespace}-${tool}`, context);
-  const images = content.flatMap(item => item.type === "image" && item.data.length * 0.75 <= MAX_IMAGE_BYTES ? [{ data: item.data, mimeType: item.mimeType }] : []).slice(0, MAX_IMAGES);
+  // Typed by their bytes, as the chat saves them: the server's declared type is not trusted.
+  const images = modelImages(content.flatMap(item => item.type === "image" && item.data.length * 0.75 <= MAX_IMAGE_BYTES ? [{ data: item.data, mimeType: item.mimeType }] : [])).slice(0, MAX_IMAGES);
   if (!images.length) return { text: bounded };
   // The chat shows the pictures too; failing to save one never fails the call.
   const media = context?.workDir ? await saveToolImages(context.workDir, `${server.name}-${tool}`, images, server.name).catch(() => []) : [];
