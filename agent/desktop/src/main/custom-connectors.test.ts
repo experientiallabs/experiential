@@ -261,3 +261,15 @@ it("reconnects the signed-out account the person chose and leaves the first acco
   expect(after[0]!.connectionId).toBe(before[0]!.connectionId);
   await expect(connectors.reconnectAccount(first.id, "gone")).rejects.toThrow("already signed out");
 });
+
+it("signs in to an OAuth server that also takes a routing header, and treats a key header as the server's sign-in", async () => {
+  const { connectors } = await fixture();
+  const server = await startServer(true);
+  const routed = await connectors.addCustomServer({ name: "Tenant", transport: "http", url: server.base + "/mcp", headers: { "X-Tenant-ID": "acme" } }, { enabled: true, test: true });
+  expect(routed).toMatchObject({ enabled: true, toolCount: 2, server: { signsIn: true } });
+  expect(routed.keysRefused).toBeUndefined();
+  expect(server.registrations).toHaveLength(1);
+  const keyed = await connectors.addCustomServer({ name: "Keyed", transport: "http", url: server.base + "/mcp?keyed", headers: { Authorization: "Bearer wrong-key-1" } }, { enabled: true, test: true });
+  expect(keyed).toMatchObject({ enabled: false, keysRefused: { status: 401, names: ["Authorization"] } });
+  expect(server.registrations).toHaveLength(1);
+});

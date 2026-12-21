@@ -152,11 +152,20 @@ function transportFor(server: RemoteServer, auth: ReturnType<typeof createMcpAut
   return new StreamableHttpTransport({ url: server.url, headers: server.headers, authProvider: auth, fetch: guarded, openGetStream: false, maxMessageBytes: 32 * 1024 * 1024 });
 }
 
+/**
+ * True for a header that carries a credential (Authorization, an API key, a token, a cookie and the
+ * like) rather than routing information such as a tenant or workspace id.
+ */
+export function isCredentialHeader(name: string): boolean {
+  return /auth|api-?key|token|secret|passw|credential|cookie|session|(^|-)key$|signature/.test(name.toLowerCase().replaceAll("_", "-"));
+}
+
 /** Opens a remote MCP server and exposes each of its tools as a host tool that asks before every first use. */
 export async function openRemoteSession(server: RemoteServer, ref: Omit<McpServerRef, "id" | "name" | "secrets">, store: RemoteOAuthStore, signal: AbortSignal,
   fetcher: typeof fetch = fetch, authorization: AbortSignal = signal, onChallenge: (challenge: OAuthChallenge) => void = () => {}): Promise<ConnectorSession> {
-  // A server given its own headers authenticates with them; a 401 then means a key is wrong, not a sign-in.
-  const keyed = Object.keys(server.headers ?? {}).length > 0 && !server.oauthClient;
+  // A server given its own credential header authenticates with it; a 401 then means a key is wrong, not a sign-in.
+  // Other headers (a tenant or routing id) leave the server's own sign-in in place.
+  const keyed = Object.keys(server.headers ?? {}).some(isCredentialHeader) && !server.oauthClient;
   const auth = keyed ? undefined : createMcpAuthProvider({ serverUrl: server.url, store, settings: () => settingsOf(server), clientName: CLIENT_NAME, onChallenge });
   const client = new McpClient({ name: "exp-code", version: "1", requestTimeoutMs: remoteBounds.setupMs });
   const close = async () => { await client.close().catch(() => {}); await auth?.settled(); };

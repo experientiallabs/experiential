@@ -9,7 +9,7 @@ import { checkedConnectorUrl, connectorDirectory } from "../connector-directory.
 import { ToolApprovals, type ConfirmTool } from "./tool-approvals.js";
 import { DesktopConnectors } from "./connectors.js";
 import { closeServers, startServer } from "./connector-fake-server.js";
-import { openRemoteSession, remoteBounds, RemoteOAuthStore } from "./remote-connectors.js";
+import { isCredentialHeader, openRemoteSession, remoteBounds, RemoteOAuthStore } from "./remote-connectors.js";
 
 let root = "";
 afterEach(async () => {
@@ -209,4 +209,9 @@ it("lets a remote tool call run to its configured limit, past the short bound fo
     expect(untrustedText(result.text)).toBe("Done: search_issues");
     await session.close();
   } finally { Object.assign(remoteBounds, saved); }
+});
+
+it("tells credential headers from routing headers", () => {
+  for (const name of ["Authorization", "Proxy-Authorization", "X-Api-Key", "api_key", "Ocp-Apim-Subscription-Key", "X-Auth-Token", "Cookie", "X-Client-Secret"]) expect(isCredentialHeader(name), name).toBe(true);
+  for (const name of ["X-Tenant-ID", "X-Workspace", "Accept-Language", "X-Region", "X-Org-Id"]) expect(isCredentialHeader(name), name).toBe(false);
 });
