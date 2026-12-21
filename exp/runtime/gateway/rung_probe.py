@@ -36,6 +36,7 @@ from exp.runtime.gateway.native_reasoning import rung_provider_request
 from exp.runtime.gateway.routing import GatewayRoute
 from exp.runtime.gateway.surfaces import GatewayApiSurface, prompt_parameter
 from exp.runtime.models.providers import emulated_gateway_capabilities, preflight_gateway_request
+from exp.runtime.models.providers.anthropic import ANTHROPIC_BASE_URL
 from exp.runtime.models.providers.base import GatewayWireProfile
 from exp.runtime.models.providers.errors import (
     ProviderCapabilityError,
@@ -48,6 +49,17 @@ from exp.runtime.models.providers.openai_payloads import with_openai_safety_iden
 from exp.runtime.models.providers.protocol import NativeWireClient
 
 _ResolvedWires = tuple[tuple[GatewayWireProfile, NativeWireClient], ...]
+
+
+def _with_anthropic_identifier(
+    payload: JsonObject, url: str, identifier: str | None
+) -> JsonObject:
+    """Override only direct Messages metadata without mutating a shared body."""
+    if identifier is None or url != f"{ANTHROPIC_BASE_URL}/messages":
+        return payload
+    metadata = payload.get("metadata")
+    fields = metadata if isinstance(metadata, dict) else {}
+    return {**payload, "metadata": {**fields, "user_id": identifier}}
 
 
 def wire_semantics(profile: GatewayWireProfile) -> GatewayWireProfile:
@@ -221,6 +233,7 @@ class AdmissionMemo:
         *,
         openai_identifier: str | None,
         gemini_identifier: str | None,
+        anthropic_identifier: str | None = None,
     ) -> JsonObject:
         """Share a labeled copy across credentials without changing the preflight payload.
 
@@ -231,6 +244,8 @@ class AdmissionMemo:
             return payload
         if profile.dialect == "gemini_generate_content":
             identifier, attach = gemini_identifier, with_gemini_safety_identifier
+        elif profile.dialect == "anthropic_messages":
+            identifier, attach = anthropic_identifier, _with_anthropic_identifier
         else:
             identifier, attach = openai_identifier, with_openai_safety_identifier
         if identifier is None:
