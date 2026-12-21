@@ -81,6 +81,7 @@ export function slotFor(label: string): string {
 }
 
 export class ConnectorFiles {
+  private cacheQueues = new Map<string, Promise<void>>();
   constructor(private directory: string, private encryption: CredentialEncryption) {}
   path(account: string, id: ConnectorId, slot = "") { return join(this.directory, account, slot ? `${id}@${slot}.enc` : `${id}.enc`); }
 
@@ -142,8 +143,21 @@ export class ConnectorFiles {
     try { return JSON.parse(await readFile(join(this.directory, account, "connector-cache.json"), "utf8")) as Record<string, CacheEntry>; }
     catch { return {}; }
   }
-  async writeCache(account: string, cache: Record<string, CacheEntry>) {
-    await writeJson(join(this.directory, account, "connector-cache.json"), cache).catch(() => {});
+  /**
+   * Changes the cache under one in-process queue per sign-in: every writer reads the file, changes
+   * its entry and writes it back (atomically, through a temporary file) before the next one reads,
+   * so concurrent health checks and sessions never drop each other's entries.
+   */
+  updateCache(account: string, change: (cache: Record<string, CacheEntry>) => void): Promise<void> {
+    const run = (this.cacheQueues.get(account) ?? Promise.resolve()).then(async () => {
+      const cache = await this.readCache(account);
+      change(cache);
+      await writeJson(join(this.directory, account, "connector-cache.json"), cache).catch(() => {});
+    });
+    const tail = run.catch(() => {});
+    this.cacheQueues.set(account, tail);
+    void tail.then(() => { if (this.cacheQueues.get(account) === tail) this.cacheQueues.delete(account); });
+    return run;
   }
 }
 export interface CacheEntry {

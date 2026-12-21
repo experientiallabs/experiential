@@ -169,14 +169,14 @@ export class DesktopConnectors {
   async connectedAccounts(): Promise<ConnectorSelection[]> {
     return (await this.statuses()).flatMap(({ id, accounts }) => (accounts ?? []).filter(entry => !entry.signedOut).map(entry => ({ id, connectionId: entry.connectionId })));
   }
-  private async noteTools(account: string, id: ConnectorId, update: CacheEntry) {
-    const cache = await this.files.readCache(account);
-    const previous = cache[id]?.toolDigests;
-    // A changed tool list is kept until the next change, so Settings can say what changed; grants include each tool's digest and lapse on their own.
-    const changes = update.toolDigests && previous ? toolChanges(previous, update.toolDigests, Date.now()) : null;
-    cache[id] = { ...cache[id], ...update, ...(changes ? { toolChanges: changes } : {}), checkedAt: Date.now() };
-    if (update.health === undefined) delete cache[id]!.health;
-    await this.files.writeCache(account, cache);
+  private noteTools(account: string, id: ConnectorId, update: CacheEntry): Promise<void> {
+    return this.files.updateCache(account, cache => {
+      const previous = cache[id]?.toolDigests;
+      // A changed tool list is kept until the next change, so Settings can say what changed; grants include each tool's digest and lapse on their own.
+      const changes = update.toolDigests && previous ? toolChanges(previous, update.toolDigests, Date.now()) : null;
+      cache[id] = { ...cache[id], ...update, ...(changes ? { toolChanges: changes } : {}), checkedAt: Date.now() };
+      if (update.health === undefined) delete cache[id]!.health;
+    });
   }
 
   // Custom servers -----------------------------------------------------------------------------

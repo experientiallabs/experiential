@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { mkdir, mkdtemp, readdir, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readdir, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, expect, it } from "vitest";
@@ -209,4 +209,15 @@ it("keeps an edited server off, without running it, when the edit changes what i
   const restored = await connectors.updateCustomServer(added.id, stdio("Notes"));
   expect(restored.capabilityChange).toBeUndefined();
   expect(restored.enabled).toBe(true);
+});
+
+it("keeps every connector's cached facts when several are recorded at once", async () => {
+  const { connectors } = await fixture();
+  await mkdir(join(root, "first"), { recursive: true });
+  // Health checks and opening sessions record tool counts concurrently through this one writer.
+  const note = (connectors as unknown as { noteTools(account: string, id: string, update: { toolCount: number }): Promise<void> }).noteTools.bind(connectors);
+  const ids = Array.from({ length: 8 }, (_, n) => `custom-${String(n).padStart(16, "0")}`);
+  await Promise.all(ids.map((id, n) => note("first", id, { toolCount: n + 1 })));
+  const cache = JSON.parse(await readFile(join(root, "first", "connector-cache.json"), "utf8")) as Record<string, { toolCount?: number }>;
+  expect(ids.map(id => cache[id]?.toolCount)).toEqual(ids.map((_, n) => n + 1));
 });
