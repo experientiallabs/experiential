@@ -14,6 +14,8 @@
     "build": "npm --prefix .. run build && node scripts/build.mjs",
     "start": "electron .",
     "dev": "npm run build && npm start",
+    "start:crew": "node scripts/start-crew.mjs",
+    "dev:crew": "npm run build && npm run start:crew",
     "typecheck": "tsc --noEmit",
     "test": "vitest run && node --test scripts/*.test.mjs",
     "pretest:e2e": "playwright install --no-shell chromium",

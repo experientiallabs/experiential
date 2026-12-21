@@ -784,6 +784,40 @@ npm --prefix agent/desktop run dev
 
 Add `EXP_CODE_DESKTOP_VARIANT=crew` before the last command to open Crew.
 
+### Run the Crew preview from source
+
+The Crew preview builds and runs on macOS (Apple Silicon or Intel) or Linux from a checkout; there is
+no installer for it. You need git, Node.js 22.19 or newer and npm 11 or newer (`node -v`, `npm -v`;
+`npm install -g npm@11` updates npm). On macOS, the Xcode command line tools (`xcode-select --install`)
+provide git and the compiler for Crew's computer-use helper; without it the app still runs, minus that
+helper. From a folder of your choice:
+
+```sh
+git clone https://github.com/experientiallabs/experiential.git
+cd experiential
+git checkout exp-desktop-crew-preview
+npm --prefix agent ci
+npm --prefix agent/desktop ci
+node agent/desktop/node_modules/electron/install.js
+npm --prefix agent/desktop run dev:crew
+```
+
+`dev:crew` builds the CLI and the app, then opens Exp Desktop Crew. Later, `npm --prefix agent/desktop
+run start:crew` opens it again without rebuilding. Quitting the app (Cmd+Q, or closing the terminal
+command with Ctrl+C) stops it.
+
+- **Sign in.** Choose **Sign in with Experiential**: your browser opens, you approve access with your
+  Experiential account, and the app is signed in. Models, credits and connectors are your account's.
+- **Data.** The preview keeps its conversations, bots, settings and saved sign-in in its own folder,
+  `~/Library/Application Support/Exp Desktop Crew Preview` on macOS and
+  `~/.config/Exp Desktop Crew Preview` on Linux (`EXP_CODE_DESKTOP_DATA` chooses another), so it never
+  shares data with an installed Exp Desktop and both can run at once.
+- **Update.** From the checkout: `git pull`, then `npm --prefix agent ci`, `npm --prefix agent/desktop ci`
+  and `npm --prefix agent/desktop run dev:crew` again.
+- **Remove.** Quit the app, delete the checkout folder and the data folder above. On macOS the saved
+  sign-in is encrypted with a key Electron keeps in the login keychain as "EXP Code Safe Storage" (shared
+  with an installed Exp Desktop; leave it if you use one).
+
 ## Build an application
 
 ```sh

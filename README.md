@@ -60,6 +60,9 @@ We recommend the [exp-code CLI](#exp-code-cli) for everyday use.
 Enable **Browser access** in Settings to work alongside a chat in your regular Chrome window. Either of you can open a tab.
 [Use your Chrome tabs from chat](./docs/reference/exp-code-desktop.md#use-a-browser-from-chat)
 
+To try Crew (a team of bots in the same app) from source, follow
+[Run the Crew preview from source](./docs/reference/exp-code-desktop.md#run-the-crew-preview-from-source).
+
 ## Setup / get started with the hosted gateway
 
 Prefer a managed gateway to running one locally? The hosted platform at
