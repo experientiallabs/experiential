@@ -22,6 +22,8 @@ export function shellWords(line: string): string[] {
     const char = line[i]!;
     if (quote) {
       if (char === quote) quote = null;
+      // In double quotes a backslash-newline is a line continuation (removed), as in the shell.
+      else if (char === "\\" && quote === '"' && line[i + 1] === "\n") i++;
       else if (char === "\\" && quote === '"' && i + 1 < line.length && /["\\$`]/.test(line[i + 1]!)) word += line[++i];
       else word += char;
     } else if (char === "'" || char === '"') { quote = char; started = true; }

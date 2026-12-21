@@ -73,3 +73,9 @@ it("keeps pasted arguments exactly: empty ones, spaces, a multiline script and a
     .toEqual([["-e", "const a = 1;\nconsole.log(a)", "--name", ""], ["-y", "other-mcp"]]);
   expect(ok("# don't run twice\nnpx -y \\\n  imap-mcp")[0]!.spec.args).toEqual(["-y", "imap-mcp"]);
 });
+
+it("removes a backslash-newline continuation inside double quotes, as the shell does", () => {
+  expect(shellWords(`node -e "console.log(1); \\\nconsole.log(2)"`)).toEqual(["node", "-e", "console.log(1); console.log(2)"]);
+  const [server] = ok(`node -e "console.log(1); \\\nconsole.log(2)"`);
+  expect(server!.spec.args).toEqual(["-e", "console.log(1); console.log(2)"]);
+});
