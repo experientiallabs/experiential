@@ -49,6 +49,7 @@ async function main() {
     "- On Linux, install the Debian package or make the AppImage executable and open it. A desktop session, Bash, and an unlocked system secret store are required.",
     "- Open Exp Desktop, sign in with Experiential, choose a folder, and select a model. Files and commands run locally; model requests use the remote gateway.",
     "- Updates are manual. Download and install a newer release to update.",
+    "- Upgrading on macOS from 0.2.0 or earlier: the app is now Exp Desktop.app, so it lands beside the old exp-code app instead of replacing it. Your conversations, settings and sign-in carry over. You can delete the old exp-code app from Applications.",
     "",
     `[Installation guide](${repository}/blob/main/docs/reference/exp-code-desktop.md#download-and-install)`,
     "",
