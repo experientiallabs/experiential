@@ -9,7 +9,7 @@ import { checkedConnectorUrl, connectorDirectory } from "../connector-directory.
 import { ToolApprovals, type ConfirmTool } from "./tool-approvals.js";
 import { DesktopConnectors } from "./connectors.js";
 import { closeServers, startServer } from "./connector-fake-server.js";
-import { openRemoteSession, remoteBounds, RemoteOAuthStore } from "./remote-connectors.js";
+import { isCredentialHeader, openRemoteSession, remoteBounds, RemoteOAuthStore } from "./remote-connectors.js";
 
 let root = "";
 afterEach(async () => {
@@ -24,14 +24,14 @@ async function addUrl(connectors: DesktopConnectors, name: string, url: string) 
   return status;
 }
 
-async function fixture() {
+async function fixture(fetcher?: typeof fetch) {
   root = await mkdtemp(join(tmpdir(), "exp-remote-connector-test-"));
   const secrets = new Map<string, string>();
   const opened: string[] = [];
   const approvals = new ToolApprovals(() => {});
   const confirm: ConfirmTool = (request, signal) => approvals.confirm({ id: "chat", title: "Chat" }, request, signal);
   const connectors = new DesktopConnectors({
-    directory: root, account: async () => "first", clientIds: {}, changed: () => {},
+    directory: root, account: async () => "first", clientIds: {}, changed: () => {}, ...(fetcher ? { fetch: fetcher } : {}),
     encryption: { available: async () => true, encrypt: async value => { const key = randomUUID(); secrets.set(key, value); return Buffer.from(key); }, decrypt: async value => secrets.get(value.toString())! },
     // The browser stand-in: approve at the authorization server, then follow its redirect to the loopback callback.
     open: async href => {
@@ -162,6 +162,42 @@ it("asks for every call of a network server, even one it claims only reads, unti
   await expect(connectors.setOptions(row.id, { readOnly: "yes" })).rejects.toThrow("Choose on or off.");
 });
 
+it("keeps tokens a chat rotated while the same server was being tested", async () => {
+  const server = await startServer(true);
+  // Holds the next request to the MCP endpoint until released, so a test can be caught mid-flight.
+  let hold: { reached: () => void; release: Promise<void> } | null = null;
+  const fetcher: typeof fetch = async (url, init) => {
+    const gate = hold;
+    if (gate && new URL(String(url)).pathname === "/mcp") { hold = null; gate.reached(); await gate.release; }
+    return fetch(url, init);
+  };
+  const { connectors, confirm, approvals } = await fixture(fetcher);
+  const added = await addUrl(connectors, "Tracker", server.base + "/mcp");
+  const selected = await connectors.connectedAccounts();
+  let release = () => {};
+  const reached = new Promise<void>(resolve => { hold = { reached: resolve, release: new Promise<void>(done => { release = done; }) }; });
+  const testing = connectors.test(added.id);
+  await reached;
+  // While the test waits, a chat's token is rejected and the chat rotates the refresh token.
+  server.accepted.delete("access-1");
+  const [chat] = await connectors.sessions(selected, new AbortController().signal);
+  expect(server.refreshes).toBe(1);
+  await chat!.close();
+  server.accepted.add("access-1");
+  release();
+  expect(await testing).toMatchObject({ enabled: true });
+  // The rotated refresh token is still the saved one: the next refresh succeeds.
+  server.accepted.clear();
+  const [session] = await connectors.sessions(selected, new AbortController().signal);
+  expect(session).toBeDefined();
+  const call = session!.call(session!.tools[0]!.name, { query: "x" }, new AbortController().signal, confirm);
+  await expect.poll(() => approvals.current()).not.toBeNull();
+  approvals.decide(approvals.current()!.id, "allow-once");
+  await call;
+  expect(server.refreshes).toBe(2);
+  await session!.close();
+});
+
 it("lets a remote tool call run to its configured limit, past the short bound for setup requests", async () => {
   const saved = { ...remoteBounds };
   remoteBounds.setupMs = 300;
@@ -173,4 +209,9 @@ it("lets a remote tool call run to its configured limit, past the short bound fo
     expect(untrustedText(result.text)).toBe("Done: search_issues");
     await session.close();
   } finally { Object.assign(remoteBounds, saved); }
+});
+
+it("tells credential headers from routing headers", () => {
+  for (const name of ["Authorization", "Proxy-Authorization", "X-Api-Key", "api_key", "Ocp-Apim-Subscription-Key", "X-Auth-Token", "Cookie", "X-Client-Secret"]) expect(isCredentialHeader(name), name).toBe(true);
+  for (const name of ["X-Tenant-ID", "X-Workspace", "Accept-Language", "X-Region", "X-Org-Id"]) expect(isCredentialHeader(name), name).toBe(false);
 });
