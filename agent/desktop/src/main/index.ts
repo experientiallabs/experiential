@@ -2,7 +2,7 @@
 import { headless } from "./desktop-headless.js";
 import { app, BrowserWindow, clipboard, dialog, ipcMain, Menu, nativeTheme, protocol, safeStorage, session, shell, type IpcMainInvokeEvent } from "electron";
 import { readFile } from "node:fs/promises";
-import { join } from "node:path";
+import { basename, join } from "node:path";
 import { login } from "../../../src/auth/login.js";
 import { PLAYWRIGHT_EXTENSION_URL, PLATFORM_CREDITS_URL, type AppearancePreference, type BuiltinConnectorId, type ConnectorId, type ConversationTarget, type CustomServerSpec, type DesktopEvent, type DropEdge, type SkillDraft, type SkillRef, type SkillScope, type ToolDecision } from "../shared.js";
 import { desktopEnvironment, desktopGateway } from "./connection.js";
@@ -19,14 +19,19 @@ import { FollowUps } from "./follow-ups.js";
 import { projectFacts } from "./home-facts.js";
 import { firstNameFromEmail, type HomeFacts } from "../home.js";
 import { osEncryption } from "./os-encryption.js";
+import { bundleOf, legacyBundleToMention, markLegacyHintShown } from "./legacy-bundle.js";
 
 const ORIGIN = "exp-code://app";
 const WINDOW_SIZE = { width: 1220, height: 840 };
 declare const __CONNECTOR_CLIENT_IDS__: Partial<Record<BuiltinConnectorId, string>>;
 protocol.registerSchemesAsPrivileged([{ scheme: "exp-code", privileges: { standard: true, secure: true, supportFetchAPI: true } }]);
-// Electron uses this name for the profile directory and the OS encryption key.
-app.setName("EXP Code");
-if (process.env.EXP_CODE_DESKTOP_DATA) app.setPath("userData", process.env.EXP_CODE_DESKTOP_DATA);
+// The profile keeps the name it had before the app was called Exp Desktop. Electron derives the OS
+// encryption key from this name, and the data folder is pinned to it explicitly, so neither moves
+// with the bundle name. The folder also holds the single-instance lock, so older and newer bundles
+// never run at once.
+const PROFILE_NAME = "EXP Code";
+app.setName(PROFILE_NAME);
+app.setPath("userData", process.env.EXP_CODE_DESKTOP_DATA || join(app.getPath("appData"), PROFILE_NAME));
 const appTitle = "Exp Desktop";
 const ownsLock = app.requestSingleInstanceLock();
 if (!ownsLock) app.quit();
@@ -88,6 +93,20 @@ async function openWindow(): Promise<void> {
   });
   window.once("ready-to-show", () => window?.show());
   await window.loadURL(`${ORIGIN}/index.html`);
+}
+/** Once per profile, says an earlier release's bundle can be deleted. Never touches that bundle. */
+async function mentionLegacyBundle(): Promise<void> {
+  try {
+    const old = await legacyBundleToMention({ applicationFolders: ["/Applications", join(app.getPath("home"), "Applications")],
+      currentBundle: bundleOf(process.execPath), dataDirectory: app.getPath("userData") });
+    if (!old || !window || window.isDestroyed()) return;
+    await markLegacyHintShown(app.getPath("userData"), old);
+    const name = basename(old, ".app");
+    const { response } = await dialog.showMessageBox(window, { type: "info", buttons: ["OK", "Show in Finder"], defaultId: 0, cancelId: 0,
+      message: `You can delete the old ${name} app`,
+      detail: `Exp Desktop replaces ${name}. Your chats, settings and sign-in are already here. Exp Desktop does not remove the old app; move it to the Trash when you like.` });
+    if (response === 1) shell.showItemInFolder(old);
+  } catch { /* A hint only: never block startup. */ }
 }
 if (ownsLock) void app.whenReady().then(async () => {
   if (app.commandLine.hasSwitch("no-sandbox")) throw new Error("Exp Desktop requires Chromium sandboxing. On Linux, enable unprivileged user namespaces or install the Debian package. Remove --no-sandbox from the launcher before trying again.");
@@ -321,6 +340,7 @@ if (ownsLock) void app.whenReady().then(async () => {
     { label: "View", submenu: [{ role: "resetZoom" }, { role: "zoomIn" }, { role: "zoomOut" }, { role: "togglefullscreen" }] },
   ]));
   await openWindow();
+  if (process.platform === "darwin" && app.isPackaged && !headless) void mentionLegacyBundle();
 }).catch((error: Error) => {
   dialog.showErrorBox("Exp Desktop could not open", error.message); app.quit();
 });

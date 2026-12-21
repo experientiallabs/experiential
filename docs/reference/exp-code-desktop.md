@@ -26,7 +26,7 @@ Download the installer and its matching `.sha256` file. Desktop releases are tag
 From the download directory, verify it with `shasum -a 256 -c <file>.sha256` on macOS or
 `sha256sum -c <file>.sha256` on Linux.
 
-- On Apple Silicon macOS, open the DMG and drag **Exp Desktop** (`exp-code.app`) into Applications. The ZIP
+- On Apple Silicon macOS, open the DMG and drag **Exp Desktop** (`Exp Desktop.app`) into Applications. The ZIP
   contains the same app for users who prefer an archive.
 - On Debian or Ubuntu x64, install the `.deb` with `sudo apt install ./<file>.deb`.
   This installs the desktop launcher and resolves declared system dependencies. CI tests
@@ -41,14 +41,20 @@ From the download directory, verify it with `shasum -a 256 -c <file>.sha256` on 
   remain the user's responsibility on either OS.
 
 Updates are manual: quit the app and install the newer release. The application data and
-encrypted login are stored outside the app bundle. On macOS, if Applications contains both
-`EXP Code.app` and `exp-code.app` after an update, keep `exp-code.app` and move the older
-bundle to the Trash. Both use the same conversations and settings.
+encrypted login are stored outside the app bundle, so every release reads the same
+conversations, settings and sign-in.
 
-Exp Desktop was named exp-code desktop before 0.2.0. The app keeps its bundle file name
-(`exp-code.app`), application ID, release file names and data folder, so installing 0.2.0 over
-an earlier release keeps your conversations, settings and sign-in. On macOS the menu bar and the
-Dock still read exp-code, the bundle's name. The command-line agent is still `exp-code`.
+Exp Desktop was named exp-code desktop before 0.2.0. From 0.2.1 the macOS bundle is
+`Exp Desktop.app`, so the menu bar ("About Exp Desktop", "Quit Exp Desktop") and the Dock read
+Exp Desktop. Earlier releases installed `exp-code.app` (or `EXP Code.app` before that), and the new
+bundle lands beside it instead of replacing it. Upgrading keeps your conversations, settings and
+sign-in: the application ID, release file names and data folder are unchanged. Once Exp Desktop
+opens, you can delete the old `exp-code.app` (or `EXP Code.app`) from Applications; the first time
+Exp Desktop finds one there it says so once, and it never removes it for you. If you kept the old
+app in the Dock, remove that icon and add Exp Desktop. Old and new bundles share one profile and
+never run at the same time: opening one while the other runs brings the running window forward.
+On Linux the package name (`exp-code-desktop`), install folder and launcher are unchanged. The
+command-line agent is still `exp-code`.
 
 The app speaks your computer's language: English, German, Spanish, French, Italian, Brazilian
 Portuguese, Polish, Turkish, Russian, Ukrainian, Persian (laid out right to left), Hindi, Thai,
@@ -351,7 +357,7 @@ npm --prefix agent/desktop run package
 ```
 
 Build natively on Apple Silicon macOS or Linux x64. The unpacked application is written to
-`agent/desktop/out/mac-arm64/exp-code.app` or `agent/desktop/out/linux-unpacked/`.
+`agent/desktop/out/mac-arm64/Exp Desktop.app` or `agent/desktop/out/linux-unpacked/`.
 Only the built app, runner, and license notices are staged. No source checkout, environment
 files, credentials, or development dependencies are packaged. This command makes an unsigned
 preview without consulting signing identities in the developer's Keychain.
