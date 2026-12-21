@@ -408,7 +408,9 @@ PR builds receive none of these credentials. Protect the `exp-code-desktop-v*` t
 against unauthorized creation, updates, and deletion through a repository ruleset.
 
 1. Merge the reviewed release changes, including the intended version in both desktop
-   `package.json` and `package-lock.json`, and confirm main's CI passes.
+   `package.json` and `package-lock.json` and that version's notes in
+   `agent/desktop/release-notes/<version>.md` (shown under **What's new** in the draft), and
+   confirm main's CI passes.
 2. Create the matching `exp-code-desktop-v<version>` tag on that reviewed main commit.
 3. Dispatch **desktop-release** on `main` with that tag and approve the protected environment.
 4. Review the resulting **draft** GitHub release. It contains four installers, four checksums,
