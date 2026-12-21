@@ -34,11 +34,16 @@ Two rules close that:
 from __future__ import annotations
 
 import math
+from collections.abc import Iterable
 
 from exp.runtime.gateway.contracts import AuthorizationSnapshot
 from exp.runtime.gateway.routing import GatewayRoute
 from exp.runtime.gateway.rung_admission import RungShed
-from exp.runtime.gateway.stream_contracts import GatewayFailure, GatewayFailureClass
+from exp.runtime.gateway.stream_contracts import (
+    GatewayCapacityReason,
+    GatewayFailure,
+    GatewayFailureClass,
+)
 from exp.runtime.openai_protocol.errors import THROTTLED_RETRY_AFTER_SECONDS
 
 # The share of a worker's admission permits one unauthored lane may hold.
@@ -164,7 +169,33 @@ higher still, and a Pro caller (already at the top) gets no upsell.
 """
 
 
-def lane_saturated_failure(authorization: AuthorizationSnapshot) -> GatewayFailure:
+def capacity_reason(sheds: Iterable[RungShed]) -> GatewayCapacityReason:
+    """The limit a refusal names: the most binding one among the rungs' sheds.
+
+    A fleet-wide cap explains a refusal before any one worker's bound, and a
+    bound before a rate window; ``UNSPECIFIED`` when nothing shed (a refusal
+    raised without shed records).
+    """
+    order = (
+        (GatewayCapacityReason.FLEET_CONCURRENCY, lambda s: s.fleet and s.reason == "queue_bound"),
+        (GatewayCapacityReason.FLEET_RATE, lambda s: s.fleet),
+        (GatewayCapacityReason.LANE_SHARE, lambda s: s.share_refused),
+        (GatewayCapacityReason.PRIORITY_CEILING, lambda s: s.overflow_ceiling),
+        (GatewayCapacityReason.DEFAULT_BOUND, lambda s: s.default_bound),
+        (GatewayCapacityReason.WORKER_BOUND, lambda s: s.reason == "queue_bound"),
+        (GatewayCapacityReason.RATE_WINDOW, lambda s: s.reason == "rate_limit"),
+        (GatewayCapacityReason.FAIR_SHARE, lambda s: s.reason == "fair_share_shed"),
+    )
+    seen = tuple(sheds)
+    for reason, matches in order:
+        if any(matches(shed) for shed in seen):
+            return reason
+    return GatewayCapacityReason.UNSPECIFIED
+
+
+def lane_saturated_failure(
+    authorization: AuthorizationSnapshot, sheds: Iterable[RungShed] = ()
+) -> GatewayFailure:
     """The fail-fast refusal for a pool whose every rung is at its in-flight bound.
 
     Throttled, not provider-internal: nothing is down, the pool is full on
@@ -179,12 +210,15 @@ def lane_saturated_failure(authorization: AuthorizationSnapshot) -> GatewayFailu
         authorization: The refused caller; its ``priority_admission`` level
             (0 free, 1 paying, 2 Pro) picks the upsell sentence
             (``LANE_SATURATED_UPSELL``).
+        sheds: The refused rungs' sheds, which name the limit on the ledger
+            (``capacity_reason``); the caller's answer never depends on them.
     """
     return GatewayFailure(
         failure_class=GatewayFailureClass.THROTTLED,
         safe_message=LANE_SATURATED_MESSAGE
         + LANE_SATURATED_UPSELL[authorization.priority_admission],
         retry_after_seconds=LANE_SATURATED_RETRY_AFTER_SECONDS,
+        capacity_reason=capacity_reason(sheds),
     )
 
 
