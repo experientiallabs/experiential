@@ -13,11 +13,11 @@ let root: string | undefined;
 afterEach(async () => { await service?.close(); await gateway?.close(); if (root) await rm(root, { recursive: true, force: true }); });
 
 /**
- * A runner that is already finishing: it never reads its inbox again, then reports its end. The real
+ * A runner that is already finishing: it never reads its inbox again, and reports its end once a message lands there. The real
  * runner stops reading its inbox before its last file listing, so a message sent then lands here.
  */
 const FINISHING_RUNNER = `
-import { appendFileSync, mkdirSync } from "node:fs";
+import { appendFileSync, existsSync, mkdirSync } from "node:fs";
 import { join } from "node:path";
 const [runId, , sessionDir] = process.argv.slice(2);
 const directory = join(sessionDir, "runs", runId);
@@ -25,7 +25,13 @@ mkdirSync(directory, { recursive: true });
 const events = join(directory, "events.jsonl");
 const write = (seq, body) => appendFileSync(events, JSON.stringify({ seq, ts: Date.now(), ...body }) + "\\n");
 write(1, { type: "run_start", runId, model: "fake-model", prompt: "Summarize the repo", attachments: [], restored: false });
-setTimeout(() => { write(2, { type: "run_end", status: "complete", turns: 1, costUsd: 0, durationMs: 1 }); process.exit(0); }, 1500);
+// It ends once a message has been written to its inbox, without reading it (no fixed delay, so a slow machine cannot end it first).
+const wait = setInterval(() => {
+  if (!existsSync(join(directory, "inbox.jsonl"))) return;
+  clearInterval(wait);
+  write(2, { type: "run_end", status: "complete", turns: 1, costUsd: 0, durationMs: 1 });
+  process.exit(0);
+}, 50);
 `;
 
 it("reports a message the finishing turn never read as not delivered, so it is queued instead of lost", async () => {
