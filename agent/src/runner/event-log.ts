@@ -4,12 +4,14 @@
  * Every event is appended to the file synchronously before any listener (the HTTP push) sees it,
  * so the file is always the complete record. Seqs continue from the highest seq already in the
  * file, so a restarted runner or a later run of the same id never reuses one. Assistant text and
- * thinking deltas are coalesced and flushed at most every 100 ms.
+ * thinking deltas are coalesced and flushed at most every 100 ms. A flush holds back a short tail that
+ * could be the start of a credential (per stream, text and thinking apart) until the next delta or the
+ * end of the stream, so a credential split across two flushes is still redacted as a whole.
  */
 
 import { appendFileSync, existsSync, readFileSync } from "node:fs";
 import { parseRunEvent, type RunEvent, type RunEventBody } from "./protocol.js";
-import { scrubSecrets } from "./secret-scrub.js";
+import { scrubSecrets, streamSafeLength } from "./secret-scrub.js";
 
 /** A copy of a JSON value with every string, object keys included, scrubbed of credential-shaped text. */
 function scrubbedValues(value: unknown): unknown {
@@ -51,6 +53,8 @@ export class EventLog {
   private seqValue: number;
   private pendingText: { type: "text" | "thinking"; delta: string } | null = null;
   private flushTimer: ReturnType<typeof setTimeout> | null = null;
+  /** Streamed text held back from the last flush of each stream, not yet written. */
+  private readonly held: Record<"text" | "thinking", string> = { text: "", thinking: "" };
   private readonly listeners: ((event: RunEvent) => void)[] = [];
 
   constructor(
@@ -74,24 +78,38 @@ export class EventLog {
   /** Emit one event; text and thinking deltas are coalesced, everything else is written now. */
   emit(body: RunEventBody): void {
     if (body.type === "text" || body.type === "thinking") {
-      if (this.pendingText !== null && this.pendingText.type !== body.type) this.flushText();
+      if (this.pendingText !== null && this.pendingText.type !== body.type) this.flushPending(false);
       this.pendingText = this.pendingText === null ? { type: body.type, delta: body.delta } : { type: body.type, delta: this.pendingText.delta + body.delta };
-      if (this.flushTimer === null) this.flushTimer = setTimeout(() => this.flushText(), TEXT_FLUSH_MS);
+      if (this.flushTimer === null) this.flushTimer = setTimeout(() => this.flushPending(false), TEXT_FLUSH_MS);
       return;
     }
     this.flushText();
     this.write(body);
   }
 
-  /** Write any coalesced text now. */
+  /** Write all coalesced and held text now: the streams have ended (another event follows, or the run is over). */
   flushText(): void {
+    const ending = this.pendingText?.type;
+    for (const type of ["text", "thinking"] as const) if (type !== ending) this.flushStream(type, "", true);
+    this.flushPending(true);
+  }
+
+  /** Write the coalesced delta; unless the stream ended, hold back a tail that could start a credential. */
+  private flushPending(final: boolean): void {
     if (this.flushTimer !== null) {
       clearTimeout(this.flushTimer);
       this.flushTimer = null;
     }
     const pending = this.pendingText;
     this.pendingText = null;
-    if (pending !== null && pending.delta.length > 0) this.write(pending);
+    if (pending !== null) this.flushStream(pending.type, pending.delta, final);
+  }
+
+  private flushStream(type: "text" | "thinking", delta: string, final: boolean): void {
+    const text = this.held[type] + delta;
+    const cut = final ? text.length : streamSafeLength(text);
+    this.held[type] = text.slice(cut);
+    if (cut > 0) this.write({ type, delta: text.slice(0, cut) });
   }
 
   private write(body: RunEventBody): void {

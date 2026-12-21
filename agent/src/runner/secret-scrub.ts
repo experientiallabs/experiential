@@ -22,3 +22,30 @@ export function scrubSecrets(text: string): { text: string; count: number } {
   return { text: result, count };
 }
 
+
+/** Characters a token-shaped credential is made of; a run of them at the end of a delta may still grow. */
+const TRAILING_TOKEN_RUN = /[A-Za-z0-9_.~+/=-]+$/;
+/** The most text a stream holds back; a longer unfinished run is written so nothing waits without bound. */
+export const MAX_HELD_STREAM_CHARS = 8192;
+
+/**
+ * How much of streamed text can be written now without cutting a credential in two. The rest (a
+ * trailing token-shaped run, a `Bearer ` waiting for its token, or an unfinished private key block)
+ * could still become a credential when the next delta arrives, so the stream holds it until then or
+ * until the stream ends.
+ */
+export function streamSafeLength(text: string): number {
+  let cut = text.length;
+  const run = TRAILING_TOKEN_RUN.exec(text);
+  if (run) cut = run.index;
+  const bearer = /\bBearer\s+$/.exec(text.slice(0, cut));
+  if (bearer) cut = bearer.index;
+  const begin = text.lastIndexOf("-----BEGIN");
+  if (begin >= 0 && begin < cut) {
+    const block = text.slice(begin);
+    const headerSoFar = /^-----BEGIN(?: [A-Z ]*)?$/.test(block);
+    const unfinishedKey = /^-----BEGIN [A-Z ]*PRIVATE KEY-----/.test(block) && !/-----END [A-Z ]*PRIVATE KEY-----/.test(block);
+    if (headerSoFar || unfinishedKey) cut = begin;
+  }
+  return Math.max(cut, text.length - MAX_HELD_STREAM_CHARS);
+}
