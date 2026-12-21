@@ -61,4 +61,17 @@ describe("SseTransport", () => {
     expect(messages).toHaveLength(4);
     await transport.close();
   });
+
+  it("charges a chunk's bytes only to the event they belong to", async () => {
+    const message = JSON.stringify({ jsonrpc: "2.0", method: `n${"x".repeat(20)}` });
+    const transport = new SseTransport({ url: URL_BASE, maxMessageBytes: 100, fetch: streamFetch([
+      "event: endpoint\ndata: /messages\n\n", `data: ${message}\n`, `\ndata: ${message}\n\n`,
+    ]) });
+    const { messages, errors } = collect(transport);
+    await transport.start();
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(errors).toEqual([]);
+    expect(messages).toHaveLength(2);
+    await transport.close();
+  });
 });

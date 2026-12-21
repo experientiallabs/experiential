@@ -85,7 +85,6 @@ export class SseTransport implements McpTransport {
     for await (const chunk of body as unknown as AsyncIterable<Uint8Array>) {
       buffer += decoder.decode(chunk, { stream: true });
       if (afterCr && buffer.length > 0) { if (buffer.startsWith("\n")) buffer = buffer.slice(1); afterCr = false; }
-      if (eventSize + buffer.length > limit) throw new Error("The server sent a message larger than the size limit.");
       let newline: number;
       while ((newline = buffer.search(/\r\n|\r|\n/)) >= 0) {
         const line = buffer.slice(0, newline);
@@ -100,10 +99,12 @@ export class SseTransport implements McpTransport {
         if (field === "event") event = value;
         else if (field === "data") {
           eventSize += value.length + 1;
-          if (eventSize + buffer.length > limit) throw new Error("The server sent a message larger than the size limit.");
+          if (eventSize > limit) throw new Error("The server sent a message larger than the size limit.");
           data.push(value);
         }
       }
+      // Complete lines are handled; what is left is the unfinished line of the current event.
+      if (eventSize + buffer.length > limit) throw new Error("The server sent a message larger than the size limit.");
     }
   }
 
