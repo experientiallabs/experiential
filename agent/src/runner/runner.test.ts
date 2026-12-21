@@ -4,6 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { type FakeGateway, type FakeTurn, startFakeGateway } from "../testing/fake-gateway.js";
+import { AgentSession } from "@earendil-works/pi-coding-agent";
 import { readEventLog } from "./event-log.js";
 import type { EventPushBody, RunEvent, RunSpec, RunStatus } from "./protocol.js";
 import { INTERRUPTED_TOOL_TEXT, RESUME_NOTE } from "./recovery.js";
@@ -256,6 +257,24 @@ describe("runner", () => {
     await run([{ calls: [{ name: "ask_user", arguments: { question: "Which quarter?", options: ["Q1", "Q2"] } }] }]);
     expect(events().filter((event) => event.type === "user_message")).toEqual([]);
     expect(JSON.stringify(gateway.completions())).not.toContain("Use metric units.");
+  });
+
+  it("does not acknowledge a steer the session refused when the run then ends without sending it", async () => {
+    const refuse = vi.spyOn(AgentSession.prototype, "steer").mockRejectedValue(new Error("refused"));
+    try {
+      writeSpec();
+      const done = run([
+        { calls: [{ name: "bash", arguments: { command: "sleep 1; echo first" } }] },
+        { calls: [{ name: "ask_user", arguments: { question: "Which quarter?", options: ["Q1", "Q2"] } }] },
+      ]);
+      await waitFor((log) => log.some((event) => event.type === "tool_start"));
+      appendFileSync(join(runDir(), "inbox.jsonl"), `${JSON.stringify({ type: "steer", text: "Use metric units.", requestId: "refused" })}\n`);
+      expect(await done).toBe("complete");
+      expect(refuse).toHaveBeenCalled();
+      expect(events().filter((event) => event.type === "user_message")).toEqual([]);
+    } finally {
+      refuse.mockRestore();
+    }
   });
 
   it("acknowledges a late message when it is sent to the model", async () => {

@@ -420,7 +420,10 @@ export async function runOnce(options: RunnerOptions): Promise<RunEndStatus> {
   let running = false;
   // Messages read after the agent stopped working. Each is acknowledged (its user_message event)
   // only when it is sent to the model, so one the run ends without sending is queued by the host.
-  const lateMessages: Array<{ text: string; requestId?: string; acknowledged: boolean }> = [];
+  const lateMessages: Array<{ text: string; requestId?: string }> = [];
+  /** Steers handed to the session and not yet settled: the run reads none of their outcomes late. */
+  const steering: Promise<void>[] = [];
+  const settleSteering = async () => { while (steering.length > 0) await Promise.all(steering.splice(0, steering.length)); };
   const lastToolUpdate = new Map<string, number>();
   let turnStartedAt = now();
   let filesUpdate: Promise<void> = Promise.resolve();
@@ -552,10 +555,14 @@ export async function runOnce(options: RunnerOptions): Promise<RunEndStatus> {
         stop("aborted");
       } else if (command.text.trim() !== "") {
         if (running && session.isStreaming) {
-          acknowledge(command.text, command.requestId);
-          void session.steer(command.text).catch(() => lateMessages.push({ text: command.text, acknowledged: true }));
+          // Acknowledged once the session took it; a refused steer waits for the follow-up prompt, unacknowledged.
+          const { text, requestId } = command;
+          steering.push(session.steer(text).then(
+            () => acknowledge(text, requestId),
+            () => { lateMessages.push({ text, requestId }); },
+          ));
         } else {
-          lateMessages.push({ text: command.text, requestId: command.requestId, acknowledged: false });
+          lateMessages.push({ text: command.text, requestId: command.requestId });
         }
       }
     }
@@ -593,13 +600,15 @@ export async function runOnce(options: RunnerOptions): Promise<RunEndStatus> {
       const attachmentNote = spec.attachments.length > 0 ? `\n\n(Attached files, in the working directory: ${spec.attachments.join(", ")})` : "";
       await prompt(state.promptDelivered ? RESUME_NOTE : spec.prompt + attachmentNote);
     }
-    // Messages that arrived after the agent stopped working become one more prompt.
+    // Messages that arrived after the agent stopped working (or the session refused) become one more prompt.
     pollInbox();
+    await settleSteering();
     while (lateMessages.length > 0 && endStatus === "complete" && !questionAsked && pendingError === undefined) {
       const batch = lateMessages.splice(0, lateMessages.length);
-      for (const message of batch) if (!message.acknowledged) acknowledge(message.text, message.requestId);
+      for (const message of batch) acknowledge(message.text, message.requestId);
       await prompt(batch.map((message) => message.text).join("\n\n"));
       pollInbox();
+      await settleSteering();
     }
   } catch (error) {
     if (endStatus === "complete") endStatus = "error";
@@ -607,6 +616,7 @@ export async function runOnce(options: RunnerOptions): Promise<RunEndStatus> {
   } finally {
     clearInterval(heartbeat);
     clearInterval(inbox);
+    await settleSteering();
     process.removeListener("message", onNudge);
     clearTimeout(deadline);
     process.removeListener("SIGTERM", onSignal);
