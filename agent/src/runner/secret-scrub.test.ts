@@ -48,4 +48,12 @@ describe("streamSafeLength", () => {
     expect(streamSafeLength(text)).toBe(text.length);
     expect(performance.now() - started).toBeLessThan(500);
   });
+
+  it("never cuts inside a complete private key block, with or without a trailing newline", () => {
+    const key = "-----BEGIN RSA PRIVATE KEY-----\nMIIBOgIBAAJBAKj34GkxFhD90vcNLYLInFEX6Ppy1tPf9Cnzj4p4WGeKLs1Pt8Qu\n-----END RSA PRIVATE KEY-----";
+    for (const text of [`here ${key}`, `here ${key} `, `here ${key}\nmore`]) {
+      const cut = streamSafeLength(text);
+      expect(scrubSecrets(text.slice(0, cut)).text + scrubSecrets(text.slice(cut)).text).toBe(scrubSecrets(text).text);
+    }
+  });
 });

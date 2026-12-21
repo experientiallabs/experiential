@@ -50,5 +50,15 @@ export function streamSafeLength(text: string): number {
     const unfinishedKey = /^-----BEGIN [A-Z ]*PRIVATE KEY-----/.test(block) && !/-----END [A-Z ]*PRIVATE KEY-----/.test(block);
     if (headerSoFar || unfinishedKey) cut = begin;
   }
-  return Math.max(cut, text.length - MAX_HELD_STREAM_CHARS);
+  cut = Math.max(cut, text.length - MAX_HELD_STREAM_CHARS);
+  // Never divide a credential already complete in the text: the cut moves to the start of any match it falls inside.
+  for (let moved = true; moved;) {
+    moved = false;
+    for (const pattern of SECRET_PATTERNS) {
+      for (const match of text.matchAll(pattern)) {
+        if (match.index < cut && match.index + match[0].length > cut) { cut = match.index; moved = true; }
+      }
+    }
+  }
+  return cut;
 }
