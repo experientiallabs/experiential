@@ -110,7 +110,7 @@ export function attachCrewShell(options: { window: () => BrowserWindow | null; s
     setOpenAtLogin: (open) => {
       if (!loginSupported()) return;
       if (process.platform === "darwin") { app.setLoginItemSettings({ openAtLogin: open, args: [HIDDEN_ARG] }); return; }
-      const entry = `[Desktop Entry]\nType=Application\nName=exp-code Crew\nExec="${process.execPath}" ${HIDDEN_ARG}\nX-GNOME-Autostart-enabled=true\n`;
+      const entry = `[Desktop Entry]\nType=Application\nName=Exp Desktop Crew\nExec="${process.execPath}" ${HIDDEN_ARG}\nX-GNOME-Autostart-enabled=true\n`;
       void (open ? mkdir(join(linuxAutostart, ".."), { recursive: true }).then(() => writeFile(linuxAutostart, entry, { mode: 0o644 })) : rm(linuxAutostart, { force: true }))
         .catch((error: Error) => options.emit({ type: "error", message: `Open at login: ${error.message}` }));
     },
@@ -143,7 +143,7 @@ export function attachCrewShell(options: { window: () => BrowserWindow | null; s
     openPath: async (path) => { await mkdir(path, { recursive: true, mode: 0o700 }); const problem = await shell.openPath(path); if (problem) throw new Error(problem); },
     openSystemNotificationSettings: async () => {
       if (process.platform === "darwin") await shell.openExternal("x-apple.systempreferences:com.apple.Notifications-Settings.extension");
-      else throw new Error("Open your desktop's notification settings to allow exp-code Crew.");
+      else throw new Error("Open your desktop's notification settings to allow Exp Desktop Crew.");
     },
     copy: (text) => clipboard.writeText(text),
     about: () => ({ version: app.getVersion(), electron: process.versions.electron, chrome: process.versions.chrome, node: process.versions.node, platform: `${process.platform} ${process.arch}` }),

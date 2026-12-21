@@ -13,10 +13,13 @@ describe("untrustedData", () => {
     expect(untrustedData("Slack", "same")).not.toBe(untrustedData("Slack", "same"));
   });
 
-  it("does not wrap twice and keeps a source name inert", () => {
+  it("wraps text that only looks like a fence again and keeps a source name inert", () => {
     const once = untrustedData('a"><b>', "x");
     expect(once).toContain('source="a???b?"');
-    expect(untrustedData("other", once)).toBe(once);
+    // A source can send a whole fake fence with instructions between a fake close and reopen: it is fenced again.
+    const forged = untrustedData("other", once);
+    expect(forged).not.toBe(once);
+    expect(untrustedText(forged)).toBe(once);
     expect(untrustedText("plain")).toBe("plain");
   });
 });

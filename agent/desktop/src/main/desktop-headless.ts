@@ -50,8 +50,13 @@ if (headless) {
   // show() only records that the window would be visible, so code and tests that ask isVisible() still follow the app's logic.
   const shown = new WeakSet<object>();
   const hide = proto.hide as (this: BrowserWindow) => void;
-  proto.show = function (this: BrowserWindow) { shown.add(this); };
-  proto.showInactive = function (this: BrowserWindow) { shown.add(this); };
+  // On Linux (an X server such as xvfb) a window that is never mapped draws no frames, so page
+  // screenshots would wait forever: there the window is mapped, without focus, far off every display.
+  const showInactive = proto.showInactive as (this: BrowserWindow) => void;
+  // Wayland ignores window positions, so a Wayland session keeps the window unmapped (no screenshots there).
+  const map = (window: BrowserWindow) => { if (process.platform === "linux" && !process.env.WAYLAND_DISPLAY) showInactive.call(window); };
+  proto.show = function (this: BrowserWindow) { shown.add(this); map(this); };
+  proto.showInactive = function (this: BrowserWindow) { shown.add(this); map(this); };
   proto.hide = function (this: BrowserWindow) { shown.delete(this); hide.call(this); };
   proto.isVisible = function (this: BrowserWindow) { return shown.has(this); };
   app.on("browser-window-created", (_event, window) => {

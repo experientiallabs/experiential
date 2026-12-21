@@ -48,7 +48,7 @@ export function TurnView({ turn, running, awaitingApproval = false, answer, mode
         : <Markdown key={`text-${index}`} content={segment.text} />)}
       {!view.text && running && !view.tools.length && <p className="text-sm text-muted">{t("classic.turn.thinking")}</p>}
       {view.question && <Card><p>{view.question.question}</p><CardActions>{view.question.options.map((option) => <Button variant="ghost" size="sm" disabled={running} key={option} onClick={() => answer(option)}>{option}</Button>)}</CardActions></Card>}
-      {!running && <TurnEnding turn={turn} latest={latest} laterMessages={false} speakerName="exp-code" models={models} retry={retry} switchModel={switchModel} openCredits={openCredits} />}
+      {!running && <TurnEnding turn={turn} latest={latest} laterMessages={false} speakerName="Exp Desktop" models={models} retry={retry} switchModel={switchModel} openCredits={openCredits} />}
     </div>
   </article>;
 }

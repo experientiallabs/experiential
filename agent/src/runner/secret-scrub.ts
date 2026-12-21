@@ -22,3 +22,43 @@ export function scrubSecrets(text: string): { text: string; count: number } {
   return { text: result, count };
 }
 
+
+/** Characters a token-shaped credential is made of; a run of them at the end of a delta may still grow. */
+const TOKEN_CHAR = /[A-Za-z0-9_.~+/=-]/;
+/** The most text a stream holds back; a longer unfinished run is written so nothing waits without bound. */
+export const MAX_HELD_STREAM_CHARS = 8192;
+
+/**
+ * How much of streamed text can be written now without cutting a credential in two. The rest (a
+ * trailing token-shaped run, a `Bearer ` waiting for its token, or an unfinished private key block)
+ * could still become a credential when the next delta arrives, so the stream holds it until then or
+ * until the stream ends.
+ */
+export function streamSafeLength(text: string): number {
+  // Walk back over the trailing token run (an anchored regex would rescan from every start: quadratic on long text).
+  const floor = Math.max(0, text.length - MAX_HELD_STREAM_CHARS);
+  let cut = text.length;
+  while (cut > floor && TOKEN_CHAR.test(text[cut - 1] ?? "")) cut -= 1;
+  const bearer = /\bBearer\s+$/.exec(text.slice(0, cut));
+  if (bearer) cut = bearer.index;
+  const begin = text.lastIndexOf("-----BEGIN");
+  if (begin >= 0 && begin < cut) {
+    // Judged by what would be written: an END line the cut splits leaves the key unfinished there.
+    const block = text.slice(begin, cut);
+    // A header still being written, up to and including its closing dashes.
+    const headerSoFar = /^-----BEGIN(?: [A-Z ]*-{0,4})?$/.test(block);
+    const unfinishedKey = /^-----BEGIN [A-Z ]*PRIVATE KEY-----/.test(block) && !/-----END [A-Z ]*PRIVATE KEY-----/.test(block);
+    if (headerSoFar || unfinishedKey) cut = begin;
+  }
+  cut = Math.max(cut, text.length - MAX_HELD_STREAM_CHARS);
+  // Never divide a credential already complete in the text: the cut moves to the start of any match it falls inside.
+  for (let moved = true; moved;) {
+    moved = false;
+    for (const pattern of SECRET_PATTERNS) {
+      for (const match of text.matchAll(pattern)) {
+        if (match.index < cut && match.index + match[0].length > cut) { cut = match.index; moved = true; }
+      }
+    }
+  }
+  return cut;
+}

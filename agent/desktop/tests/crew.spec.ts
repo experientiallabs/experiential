@@ -40,7 +40,7 @@ test("Crew: a starter crew, a direct message with one bot, and a channel that de
     app = launched.app;
     const page = launched.page;
     const errors: string[] = []; page.on("pageerror", (error) => errors.push(error.message));
-    expect(await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0]!.getTitle())).toBe("exp-code Crew");
+    expect(await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0]!.getTitle())).toBe("Exp Desktop Crew");
     await page.screenshot({ path: testInfo.outputPath("crew-empty-light.png") });
 
     await page.getByRole("button", { name: "Create this crew" }).click();

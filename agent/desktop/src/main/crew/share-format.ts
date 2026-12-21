@@ -146,7 +146,7 @@ export function checkCrewFile(value: unknown, notes = ""): CrewFile {
   onlyKeys(value, ["format", "version", "kind", "name", "description", "bots", "channels"], "The file");
   if (value.format !== CREW_FILE_FORMAT) fail(`This is not a Crew file: its format should be "${CREW_FILE_FORMAT}".`);
   if (typeof value.version !== "number" || !Number.isInteger(value.version) || value.version < 1) fail("This Crew file has no valid version.");
-  if ((value.version as number) > CREW_FILE_VERSION) fail("This Crew file was made by a newer version of exp-code. Update the app to open it.");
+  if ((value.version as number) > CREW_FILE_VERSION) fail("This Crew file was made by a newer version of Exp Desktop. Update the app to open it.");
   if (!crewFileKinds.includes(value.kind as CrewFileKind)) fail(`The file's kind must be one of ${crewFileKinds.join(", ")}.`);
   const kind = value.kind as CrewFileKind;
   const bots = list(value.bots, MAX_BOTS, "Bots").map(checkBot);
@@ -207,7 +207,7 @@ export function defaultNotes(file: Pick<CrewFile, "kind" | "name" | "description
   if (file.description) lines.push(file.description, "");
   lines.push(...file.bots.map((bot) => `- **${bot.name}**${bot.role ? `, ${bot.role}` : ""}`));
   for (const channel of file.channels) lines.push("", `${channel.name}: ${channel.lead} leads ${channel.members.join(", ")}.`);
-  lines.push("", "Open it in exp-code Crew with Import, or run `exp-code crew apply <file>`.");
+  lines.push("", "Open it in Exp Desktop Crew with Import, or run `exp-code crew apply <file>`.");
   return lines.join("\n");
 }
 

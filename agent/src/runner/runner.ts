@@ -519,7 +519,12 @@ export async function runOnce(options: RunnerOptions): Promise<RunEndStatus> {
   let pendingError: { message: string; code?: string } | undefined;
   let questionAsked = false;
   let running = false;
-  const lateMessages: string[] = [];
+  // Messages read after the agent stopped working. Each is acknowledged (its user_message event)
+  // only when it is sent to the model, so one the run ends without sending is queued by the host.
+  const lateMessages: Array<{ text: string; requestId?: string }> = [];
+  /** Steers handed to the session and not yet settled: the run reads none of their outcomes late. */
+  const steering: Promise<void>[] = [];
+  const settleSteering = async () => { while (steering.length > 0) await Promise.all(steering.splice(0, steering.length)); };
   const lastToolUpdate = new Map<string, number>();
   let turnStartedAt = now();
   let filesUpdate: Promise<void> = Promise.resolve();
@@ -647,6 +652,9 @@ export async function runOnce(options: RunnerOptions): Promise<RunEndStatus> {
   };
   const unsubscribe = session.subscribe(onEvent);
 
+  const acknowledge = (text: string, requestId: string | undefined) =>
+    emit(requestId === undefined ? { type: "user_message", text } : { type: "user_message", text, requestId });
+
   const pollInbox = () => {
     const { commands, changed } = readInbox(join(runDir, "inbox.jsonl"), state);
     if (changed) saveState(statePath, state);
@@ -654,11 +662,15 @@ export async function runOnce(options: RunnerOptions): Promise<RunEndStatus> {
       if (command.type === "stop") {
         stop("aborted");
       } else if (command.text.trim() !== "") {
-        emit({ type: "user_message", text: command.text });
         if (running && session.isStreaming) {
-          void session.steer(command.text).catch(() => lateMessages.push(command.text));
+          // Acknowledged once the session took it; a refused steer waits for the follow-up prompt, unacknowledged.
+          const { text, requestId } = command;
+          steering.push(session.steer(text).then(
+            () => acknowledge(text, requestId),
+            () => { lateMessages.push({ text, requestId }); },
+          ));
         } else {
-          lateMessages.push(command.text);
+          lateMessages.push({ text: command.text, requestId: command.requestId });
         }
       }
     }
@@ -697,11 +709,15 @@ export async function runOnce(options: RunnerOptions): Promise<RunEndStatus> {
       const recalled = spec.context?.trim() ? `<context>\n${spec.context.trim()}\n</context>\n\n` : "";
       await prompt(state.promptDelivered ? RESUME_NOTE : recalled + spec.prompt + attachmentNote);
     }
-    // Messages that arrived after the agent stopped working become one more prompt.
+    // Messages that arrived after the agent stopped working (or the session refused) become one more prompt.
     pollInbox();
+    await settleSteering();
     while (lateMessages.length > 0 && endStatus === "complete" && !questionAsked && pendingError === undefined) {
-      await prompt(lateMessages.splice(0, lateMessages.length).join("\n\n"));
+      const batch = lateMessages.splice(0, lateMessages.length);
+      for (const message of batch) acknowledge(message.text, message.requestId);
+      await prompt(batch.map((message) => message.text).join("\n\n"));
       pollInbox();
+      await settleSteering();
     }
   } catch (error) {
     if (endStatus === "complete") endStatus = "error";
@@ -709,6 +725,7 @@ export async function runOnce(options: RunnerOptions): Promise<RunEndStatus> {
   } finally {
     clearInterval(heartbeat);
     clearInterval(inbox);
+    await settleSteering();
     process.removeListener("message", onNudge);
     clearTimeout(deadline);
     process.removeListener("SIGTERM", onSignal);

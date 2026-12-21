@@ -196,7 +196,7 @@ export class ConversationStore {
         item.runs.forEach(checkedId);
         if (item.connectors !== undefined && (!Array.isArray(item.connectors) || item.connectors.length > MAX_CHAT_CONNECTORS ||
           item.connectors.some(choice => !choice || typeof choice.id !== "string" || !CONNECTOR_ID.test(choice.id) || typeof choice.connectionId !== "string" || !ID.test(choice.connectionId)) ||
-          new Set(item.connectors.map(choice => choice.id)).size !== item.connectors.length)) throw new Error("Invalid conversation connectors.");
+          new Set(item.connectors.map(choice => `${choice.id}/${choice.connectionId}`)).size !== item.connectors.length)) throw new Error("Invalid conversation connectors.");
         if (item.sidebarPosition !== undefined && (!Number.isSafeInteger(item.sidebarPosition) || item.sidebarPosition < 0)) throw new Error("Invalid conversation position.");
         if (item.forkedFrom !== undefined) {
           checkedId(item.forkedFrom?.id);
@@ -362,6 +362,8 @@ export class ConversationStore {
       const destinationRun = this.runDirectory(fork.id, run);
       await mkdir(destinationRun, { mode: 0o700 });
       await copyHistoryFile(join(sourceRun, "events.jsonl"), join(destinationRun, "events.jsonl"));
+      // A retried turn keeps naming the turn it answered again (`rerun.json`), so the fork shows no second copy of its message.
+      await copyHistoryFile(join(sourceRun, "rerun.json"), join(destinationRun, "rerun.json")).catch((error: NodeJS.ErrnoException) => { if (error.code !== "ENOENT") throw error; });
     }
   }
   private async createInDirectory(workspace?: string, connectors: ConnectorSelection[] = [], source?: Conversation): Promise<Conversation> {
@@ -425,7 +427,7 @@ export class ConversationStore {
       throw error;
     }
     try { await this.removeData(staged, id); }
-    catch { throw new Error("Conversation removed from the list. Reopen exp-code to finish deleting its local files."); }
+    catch { throw new Error("Conversation removed from the list. Reopen Exp Desktop to finish deleting its local files."); }
   }
   async history(id: string): Promise<Turn[]> {
     const runs = [...this.get(id).runs];

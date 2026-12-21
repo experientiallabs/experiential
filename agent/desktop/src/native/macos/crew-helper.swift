@@ -1,4 +1,4 @@
-// exp-code Crew native helper for macOS. Built from this file by scripts/build.mjs with the
+// Exp Desktop Crew native helper for macOS. Built from this file by scripts/build.mjs with the
 // system's swiftc; links only Apple frameworks. It speaks JSON lines on stdin and stdout:
 //   out: {"type":"ready","version":1}            once, at start
 //   out: {"type":"flags","flags":["control",...]} whenever the held modifier keys change

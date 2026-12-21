@@ -255,7 +255,9 @@ def failover_refusal(
         or not any(depth in shed_records for depth in failover.untried)
     ):
         return None
-    return lane_saturated_failure(authorization)
+    return lane_saturated_failure(
+        authorization, (shed_records[depth] for depth in failover.untried if depth in shed_records)
+    )
 
 
 def forced_failover_target(

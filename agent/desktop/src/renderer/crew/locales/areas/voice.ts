@@ -113,7 +113,7 @@ export const voiceEn = {
   "voice.dictation.start": "Start dictation",
   "voice.dictation.stopTitle": "Stop dictation (Esc or {shortcut})",
   "voice.dictation.startTitle": "Dictate ({shortcut})",
-  "voice.mic.needsAccess": "exp-code needs Microphone access. Turn it on in System Settings > Privacy & Security > Microphone.",
+  "voice.mic.needsAccess": "Exp Desktop needs Microphone access. Turn it on in System Settings > Privacy & Security > Microphone.",
   "voice.mic.allow": "The microphone couldn't start. Allow microphone access and try again.",
   "voice.mic.none": "No microphone was found. Connect one and try again.",
   "voice.mic.failed": "The microphone couldn't start: {problem}",

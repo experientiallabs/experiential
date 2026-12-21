@@ -98,7 +98,7 @@ export function migrateRoster(saved: unknown): SavedRoster {
   let raw = saved as Raw;
   let version = raw.version === undefined ? 1 : raw.version;
   if (typeof version !== "number" || !Number.isInteger(version) || version < 1) throw new Error("The Crew roster file is damaged. Move it aside to start a new roster.");
-  if (version > ROSTER_VERSION) throw new Error("The Crew roster was saved by a newer version of exp-code. Update the app to open it.");
+  if (version > ROSTER_VERSION) throw new Error("The Crew roster was saved by a newer version of Exp Desktop. Update the app to open it.");
   try {
     while (version < ROSTER_VERSION) { raw = rosterMigrations[version]!(raw); version += 1; }
   } catch { throw new Error("The Crew roster file is damaged. Move it aside to start a new roster."); }

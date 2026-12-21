@@ -27,15 +27,17 @@ export interface SettingsWords {
   /** The words inside the built-in sections; any left out stay English. */
   text?: Partial<SheetText>;
 }
-/** The rows search finds in the app's own sections. */
-const builtInRows: Record<SettingsSection, string[]> = {
-  general: ["Appearance", "Light", "Dark"],
-  account: ["Switch account", "Sign in", "Remote gateway", "Credit balance", "Credits and plan"],
-  connectors: ["Connectors", "GitHub", "Slack", "Add a connector"],
-  skills: ["Skill library", "Manage skills"],
-  archived: ["Archived conversations", "Restore", "Delete"],
-  about: ["Version", "Open-source notices"],
-};
+/** The rows search finds in the app's own sections, in the window's language (it also reads every drawn title). */
+function builtInRows(text: SheetText): Record<SettingsSection, string[]> {
+  return {
+    general: [text.appearance, text.appearanceLight, text.appearanceDark],
+    account: [text.switchAccount, text.signIn, text.remoteGateway, text.creditBalance, text.creditsAndPlan],
+    connectors: ["GitHub", "Slack", text.browseConnectors],
+    skills: [text.skillLibrary, text.manageSkills],
+    archived: [t("classic.archive.restore"), t("classic.archive.deleteConversation")],
+    about: [text.version, text.notices],
+  };
+}
 const ADVANCED_KEY = "exp-code.settings.advanced";
 /** Whether Advanced mode is on: the settings sheet's switch, which also shows technical detail elsewhere. Off until turned on. */
 export function readAdvanced(): boolean {
@@ -156,7 +158,8 @@ export function SettingsDialog(props: SettingsProps) {
   const [drawn, setDrawn] = useState<Record<string, string[]> | null>(null);
   const indexing = drawn === null && query.trim().length > 0;
   const index = useRef<HTMLDivElement>(null);
-  const declared = [...settingsSections.filter((id) => !props.hiddenSections?.includes(id)).map((id) => ({ id: id as SettingsSectionId, label: labelOf(id), rows: builtInRows[id], advanced: false })),
+  const rows = builtInRows(text);
+  const declared = [...settingsSections.filter((id) => !props.hiddenSections?.includes(id)).map((id) => ({ id: id as SettingsSectionId, label: labelOf(id), rows: rows[id], advanced: false })),
     ...(props.extraSections ?? []).map((extra) => ({ id: extra.id as SettingsSectionId, label: extra.label, rows: extra.rows ?? [], advanced: extra.advanced === true }))];
   const all = declared.map((entry) => ({ ...entry, rows: [...new Set([...entry.rows, ...drawn?.[entry.id] ?? []])] }));
   useEffect(() => {

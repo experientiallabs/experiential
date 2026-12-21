@@ -1,9 +1,10 @@
 import { randomUUID } from "node:crypto";
-import { mkdir, mkdtemp, readdir, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readdir, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, expect, it } from "vitest";
 import { closeServers, startServer } from "./connector-fake-server.js";
+import { ConnectorFiles } from "./connector-store.js";
 import { DesktopConnectors } from "./connectors.js";
 import { ToolApprovals } from "./tool-approvals.js";
 
@@ -14,6 +15,8 @@ afterEach(async () => {
   await closeServers();
   if (root) await rm(root, { recursive: true, force: true });
 });
+
+const encryptionOf = (secrets: Map<string, string>) => ({ available: async () => true, encrypt: async (value: string) => { const key = randomUUID(); secrets.set(key, value); return Buffer.from(key); }, decrypt: async (value: Buffer) => secrets.get(value.toString())! });
 
 async function fixture(callTimeoutMs?: () => number | undefined) {
   root = await mkdtemp(join(tmpdir(), "exp-custom-connector-test-"));
@@ -209,4 +212,64 @@ it("keeps an edited server off, without running it, when the edit changes what i
   const restored = await connectors.updateCustomServer(added.id, stdio("Notes"));
   expect(restored.capabilityChange).toBeUndefined();
   expect(restored.enabled).toBe(true);
+});
+
+it("keeps every connector's cached facts when several are recorded at once", async () => {
+  const { connectors } = await fixture();
+  await mkdir(join(root, "first"), { recursive: true });
+  // Health checks and opening sessions record tool counts concurrently through this one writer.
+  const note = (connectors as unknown as { noteTools(account: string, id: string, update: { toolCount: number }): Promise<void> }).noteTools.bind(connectors);
+  const ids = Array.from({ length: 8 }, (_, n) => `custom-${String(n).padStart(16, "0")}`);
+  await Promise.all(ids.map((id, n) => note("first", id, { toolCount: n + 1 })));
+  const cache = JSON.parse(await readFile(join(root, "first", "connector-cache.json"), "utf8")) as Record<string, { toolCount?: number }>;
+  expect(ids.map(id => cache[id]?.toolCount)).toEqual(ids.map((_, n) => n + 1));
+});
+
+it("signing one account out ends that account's chat sessions and keeps the others running", async () => {
+  const { connectors } = await fixture();
+  const server = await startServer(true);
+  const first = await connectors.addCustomServer({ name: "Tracker", transport: "http", url: server.base + "/mcp" }, { enabled: true, test: true });
+  await connectors.addAccount(first.id, "Work");
+  const work = (await connectors.statuses()).find(item => item.id === first.id)!.accounts![1]!;
+  const sessions = await connectors.sessions(await connectors.connectedAccounts(), new AbortController().signal);
+  const tool = (namespace: string) => `mcp__${namespace.replaceAll("-", "_")}__search_issues`;
+  const primary = sessions.find(session => session.tools.some(item => item.name === tool(first.id)))!;
+  const added = sessions.find(session => session.tools.some(item => item.name === tool(`${first.id}-work`)))!;
+  await connectors.disconnectAccount(first.id, work.connectionId);
+  const allow = async () => true;
+  await expect(primary.call(tool(first.id), { query: "x" }, new AbortController().signal, allow)).resolves.toBeTruthy();
+  await expect(added.call(tool(`${first.id}-work`), { query: "x" }, new AbortController().signal, allow)).rejects.toThrow();
+  await Promise.all(sessions.map(session => session.close()));
+});
+
+it("reconnects the signed-out account the person chose and leaves the first account as it was", async () => {
+  const { connectors, secrets } = await fixture();
+  const server = await startServer(true);
+  const first = await connectors.addCustomServer({ name: "Tracker", transport: "http", url: server.base + "/mcp" }, { enabled: true, test: true });
+  await connectors.addAccount(first.id, "Work");
+  // The added account's server asked it to sign in again.
+  const files = new ConnectorFiles(root, encryptionOf(secrets));
+  const saved = (await files.read("first", first.id, "work"))!.remote!;
+  await files.write("first", first.id, "work", { ...saved, signedOut: true });
+  const before = (await connectors.statuses()).find(item => item.id === first.id)!.accounts!;
+  expect(before.map(account => [account.label, Boolean(account.signedOut)])).toEqual([[first.label, false], ["Work", true]]);
+  const registrations = server.registrations.length;
+  await connectors.reconnectAccount(first.id, before[1]!.connectionId);
+  expect(server.registrations.length).toBe(registrations + 1);
+  const after = (await connectors.statuses()).find(item => item.id === first.id)!.accounts!;
+  expect(after.map(account => [account.label, account.slot, Boolean(account.signedOut)])).toEqual([[first.label, "", false], ["Work", "work", false]]);
+  expect(after[0]!.connectionId).toBe(before[0]!.connectionId);
+  await expect(connectors.reconnectAccount(first.id, "gone")).rejects.toThrow("already signed out");
+});
+
+it("signs in to an OAuth server that also takes a routing header, and treats a key header as the server's sign-in", async () => {
+  const { connectors } = await fixture();
+  const server = await startServer(true);
+  const routed = await connectors.addCustomServer({ name: "Tenant", transport: "http", url: server.base + "/mcp", headers: { "X-Tenant-ID": "acme" } }, { enabled: true, test: true });
+  expect(routed).toMatchObject({ enabled: true, toolCount: 2, server: { signsIn: true } });
+  expect(routed.keysRefused).toBeUndefined();
+  expect(server.registrations).toHaveLength(1);
+  const keyed = await connectors.addCustomServer({ name: "Keyed", transport: "http", url: server.base + "/mcp?keyed", headers: { Authorization: "Bearer wrong-key-1" } }, { enabled: true, test: true });
+  expect(keyed).toMatchObject({ enabled: false, keysRefused: { status: 401, names: ["Authorization"] } });
+  expect(server.registrations).toHaveLength(1);
 });

@@ -1,14 +1,23 @@
-import { realpathSync } from "node:fs";
+import { lstatSync, readlinkSync, realpathSync } from "node:fs";
 import { homedir } from "node:os";
 import { dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 
 /** The nearest existing ancestor of `path`, with its links resolved, and the rest appended. */
-function realish(path: string): string {
+function realish(path: string, depth = 0): string {
   let current = path;
   const rest: string[] = [];
   for (;;) {
-    try { return [realpathSync(current), ...rest].join(sep); }
+    // The native realpath resolves `..` after the links before it, as a write would; the JS one collapses it first.
+    try { return [realpathSync.native(current), ...rest].join(sep); }
     catch {
+      // A link whose target does not exist yet still leads there: follow it instead of reading its own name.
+      const link = (() => { try { return lstatSync(current).isSymbolicLink() ? readlinkSync(current) : null; } catch { return null; } })();
+      if (link !== null) {
+        // A loop of links, or a chain too long to follow, leads nowhere known: it counts as outside the folder.
+        if (depth >= 40) return resolve(sep, "..unresolved-link");
+        // The target is joined as written, never normalized: `a/../b` goes through the link `a` first, as the OS does.
+        return realish([isAbsolute(link) ? link : `${dirname(current)}${sep}${link}`, ...rest].join(sep), depth + 1);
+      }
       const parent = dirname(current);
       if (parent === current) return path;
       rest.unshift(current.slice(parent.length + (parent.endsWith(sep) ? 0 : 1)));

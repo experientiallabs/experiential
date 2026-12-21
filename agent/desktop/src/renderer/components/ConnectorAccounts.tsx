@@ -74,7 +74,7 @@ export function ConnectorAccounts({ row, signedIn, canAdd }: { row: ConnectorSta
           {account.signedOut && <span className="account-state">{t("classic.settings.accounts.signedOut")}</span>}</span>
         <CopyButton text={account.label} label={t("classic.settings.accounts.copyNamed", { name: account.label })} />
         {account.signedOut
-          ? <button type="button" className="link-button" disabled={!signedIn || working} onClick={() => void act(() => window.desktop.connect(row.id))}>{t("classic.settings.common.reconnect")}</button>
+          ? <button type="button" className="link-button" disabled={!signedIn || working} onClick={() => void act(() => window.desktop.reconnectAccount(row.id, account.connectionId))}>{t("classic.settings.common.reconnect")}</button>
           : <button type="button" className="link-button" disabled={working} aria-label={t("classic.settings.accounts.disconnectFrom", { account: account.label, name: row.name })}
             onClick={() => void act(() => window.desktop.disconnectAccount(row.id, account.connectionId))}>{t("classic.settings.common.disconnect")}</button>}
       </li>)}

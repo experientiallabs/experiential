@@ -512,7 +512,7 @@ it("requires approval to merge and surfaces a GitHub installation permission den
       expect(review.arguments).toEqual(args);
       expect(calls).toHaveLength(0);
       approvals.decide(review.id, approve ? "allow-once" : "deny");
-      await expect(pending).rejects.toThrow(approve ? /403.*\n.*installation owner/ : /declined/);
+      await expect(pending).rejects.toThrow(approve ? /403[\s\S]*installation owner/ : /declined/);
     }
     expect(calls).toEqual([{ id: "github", name: "merge_pull_request", args }]);
   } finally { await session!.close(); }

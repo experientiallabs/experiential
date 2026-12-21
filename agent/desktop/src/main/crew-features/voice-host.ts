@@ -69,6 +69,6 @@ export function avatarDataUrl(bytes: Uint8Array): string {
 /** The signed-in gateway for a voice or picture call; signed out, the call says so. */
 export async function signedInGateway(ctx: CrewFeatureContext): Promise<NonNullable<Awaited<ReturnType<CrewFeatureContext["gateway"]>>>> {
   const gateway = await ctx.gateway();
-  if (!gateway) throw new Error("Sign in to exp-code first.");
+  if (!gateway) throw new Error("Sign in to Exp Desktop first.");
   return gateway;
 }

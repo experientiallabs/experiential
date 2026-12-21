@@ -30,7 +30,10 @@ export function buildConfiguration({ root, manifest, installers, release, platfo
   return {
     extends: null,
     appId: "ai.experientiallabs.exp-code",
-    productName: "exp-code",
+    // macOS shows the bundle name in the menu bar and the Dock. Builder names the bundle, its executable
+    // and the helper apps Electron looks up from this one value. Linux keeps exp-code, so the Debian
+    // package installs to /opt/exp-code as before; its launcher already reads Exp Desktop.
+    productName: platform === "darwin" ? "Exp Desktop" : "exp-code",
     electronVersion: manifest.devDependencies.electron,
     directories: { app: join(root, "out/stage"), output: join(root, "out"), buildResources: join(root, "dist/branding") },
     files: ["dist/**/*", "LICENSE", "package.json", "!node_modules/**/*"],
@@ -39,7 +42,7 @@ export function buildConfiguration({ root, manifest, installers, release, platfo
     beforeBuild: async () => false,
     publish: null,
     // Crew's links (exp-crew://bot/<id>) open the app; they never send or change anything.
-    protocols: [{ name: "exp-code Crew link", schemes: ["exp-crew"] }],
+    protocols: [{ name: "Exp Desktop Crew link", schemes: ["exp-crew"] }],
     forceCodeSigning: release && platform === "darwin",
     mac: {
       target: installers ? [{ target: "dmg", arch: ["arm64"] }, { target: "zip", arch: ["arm64"] }] : ["dir"],
@@ -56,8 +59,8 @@ export function buildConfiguration({ root, manifest, installers, release, platfo
       extendInfo: {
         NSScreenCaptureUsageDescription: "Bots you allow can see your screen to work in your apps.",
         NSAccessibilityUsageDescription: "Bots you allow can click and type in your apps, one approved action at a time.",
-        NSAppleEventsUsageDescription: "exp-code uses macOS scripting to send the input bots are allowed to make.",
-        NSMicrophoneUsageDescription: "exp-code records your voice for dictation, calls and show-and-tell, then sends the clip to the Experiential gateway to be transcribed.",
+        NSAppleEventsUsageDescription: "Exp Desktop uses macOS scripting to send the input bots are allowed to make.",
+        NSMicrophoneUsageDescription: "Exp Desktop records your voice for dictation, calls and show-and-tell, then sends the clip to the Experiential gateway to be transcribed.",
       },
       notarize: release,
       ...(release ? {} : { identity: null }),
@@ -72,7 +75,7 @@ export function buildConfiguration({ root, manifest, installers, release, platfo
       icon: join(root, "dist/branding/experiential.png"),
       category: "Development",
       syncDesktopName: true,
-      desktop: { entry: { Name: "exp-code", Comment: "Work locally with exp-code" } },
+      desktop: { entry: { Name: "Exp Desktop", Comment: "Work locally with Exp Desktop" } },
     },
     deb: { depends: ["libgtk-3-0", "libnotify4", "libnss3", "libxss1", "libxtst6", "xdg-utils", "libatspi2.0-0", "libuuid1", "libsecret-1-0", "libasound2 | libasound2t64", "bash"] },
   };

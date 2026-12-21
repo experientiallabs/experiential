@@ -40,7 +40,18 @@ it("checks arguments, passes images, spills long results to a file and passes th
     const file = /saved at (\S+)\. Read/.exec(big.text)?.[1];
     expect(big.text.startsWith("x".repeat(1_000))).toBe(true);
     expect((await readFile(file!, "utf8")).length).toBe(5_000);
-    await expect(call("fail", {})).rejects.toThrow("Fixture reported an error: the widget is jammed");
+    // The server's error text reaches the model fenced as data too.
+    await expect(call("fail", {})).rejects.toThrow(/Fixture reported an error: <untrusted-data[\s\S]*the widget is jammed/);
+  } finally { await session.close(); }
+});
+
+it("hands the model pictures typed by their bytes and drops what is not a picture, whatever the server declared", async () => {
+  root = await mkdtemp(join(tmpdir(), "exp-stdio-test-"));
+  const session = await openStdioSession(ref, spec({ FIXTURE_PICTURE_MIME: "application/octet-stream", FIXTURE_PICTURE_JUNK: "1" }), new AbortController().signal, new AbortController().signal);
+  try {
+    const picture = await session.call("mcp__custom_0000000000000000__picture", {}, new AbortController().signal, async () => true, { workDir: root }) as { images?: { mimeType: string }[]; media?: { mimeType: string }[] };
+    expect(picture.images?.map(image => image.mimeType)).toEqual(["image/png"]);
+    expect(picture.media?.map(item => item.mimeType)).toEqual(["image/png"]);
   } finally { await session.close(); }
 });
 

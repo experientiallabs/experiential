@@ -54,7 +54,7 @@ test("remote sign-in, cancellation, account switching, branding, and saved login
   try {
     let page = await launch();
     await expect(page).toHaveTitle("exp-code");
-    await expect(page.getByRole("heading", { name: "Sign in to exp-code" })).toBeVisible();
+    await expect(page.getByRole("heading", { name: "Sign in to Exp Desktop" })).toBeVisible();
     await expect(page.locator("#account-usage-card")).toHaveCount(0);
     await page.evaluate(() => document.fonts.ready);
     expect(await page.evaluate(() => [...document.fonts].some((font) => font.family === "Geist" && font.status === "loaded"))).toBe(true);
@@ -67,7 +67,7 @@ test("remote sign-in, cancellation, account switching, branding, and saved login
     expect((await readFile(join(appPath, "dist/branding/experiential.png"))).subarray(1, 4).toString()).toBe("PNG");
     if (packaged && process.platform === "darwin") {
       const plist = await readFile(resolve(appPath, "../../Info.plist"), "utf8");
-      expect(plist).toMatch(/<key>CFBundleDisplayName<\/key>\s*<string>exp-code<\/string>/);
+      for (const key of ["CFBundleName", "CFBundleDisplayName", "CFBundleExecutable"]) expect(plist).toMatch(new RegExp(`<key>${key}</key>\\s*<string>Exp Desktop</string>`));
       expect(plist).toMatch(/<key>CFBundleIdentifier<\/key>\s*<string>ai\.experientiallabs\.exp-code<\/string>/);
       const icon = plist.match(/<key>CFBundleIconFile<\/key>\s*<string>([^<]+)<\/string>/)?.[1];
       expect(icon).toBeTruthy();

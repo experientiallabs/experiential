@@ -1,8 +1,8 @@
 // First: EXP_CODE_DESKTOP_HEADLESS=1 (tests, screenshots) patches Electron before anything opens a window.
-import "./desktop-headless.js";
+import { headless as testWindows } from "./desktop-headless.js";
 import { app, BrowserWindow, clipboard, dialog, ipcMain, Menu, nativeTheme, protocol, safeStorage, session, shell, type IpcMainInvokeEvent } from "electron";
 import { readFile } from "node:fs/promises";
-import { join } from "node:path";
+import { basename, join } from "node:path";
 import { login } from "../../../src/auth/login.js";
 import { PLAYWRIGHT_EXTENSION_URL, PLATFORM_CREDITS_URL, type AppearancePreference, type BuiltinConnectorId, type ConnectorId, type ConversationTarget, type CrewChat, type CustomServerSpec, type CrewFlags, type CrewSendOptions, type DesktopEvent, type DropEdge, type SkillDraft, type SkillRef, type SkillScope, type ToolDecision } from "../shared.js";
 import { desktopEnvironment, desktopGateway } from "./connection.js";
@@ -39,20 +39,26 @@ import { localAppSchemePrivileges, serveLocalAppFrames } from "./crew/local-apps
 import { configureChatApps } from "./crew/local-apps-mcp.js";
 import { transcribe } from "./transcription.js";
 import { osEncryption } from "./os-encryption.js";
+import { bundleOf, legacyBundleToMention, markLegacyHintShown } from "./legacy-bundle.js";
 
 const ORIGIN = "exp-code://app";
+const WINDOW_SIZE = { width: 1220, height: 840 };
 declare const __CONNECTOR_CLIENT_IDS__: Partial<Record<BuiltinConnectorId, string>>;
 protocol.registerSchemesAsPrivileged([{ scheme: "exp-code", privileges: { standard: true, secure: true, supportFetchAPI: true } }, localAppSchemePrivileges]);
-// Electron uses this name for the profile directory and the OS encryption key.
-app.setName("EXP Code");
+// The profile keeps the name it had before the app was called Exp Desktop. Electron derives the OS
+// encryption key from this name, and the data folder is pinned to it explicitly, so neither moves
+// with the bundle name. The folder also holds the single-instance lock, so older and newer bundles
+// never run at once.
+const PROFILE_NAME = "EXP Code";
+app.setName(PROFILE_NAME);
 // An invalid variant falls back to the classic app; the error is shown once the app is ready.
 let variantProblem: Error | null = null;
 // A Crew link (exp-crew://...) opens Crew.
 const variant = (() => { try { return desktopVariant(crewLinkIn(process.argv) ? { ...process.env, EXP_CODE_DESKTOP_VARIANT: "crew" } : process.env); } catch (error) { variantProblem = error as Error; return "classic"; } })();
+// Crew keeps its own data folder, so it never shares conversations or the single-instance lock with the classic app.
 const variantProfile = variantProfileName(variant);
-if (process.env.EXP_CODE_DESKTOP_DATA) app.setPath("userData", process.env.EXP_CODE_DESKTOP_DATA);
-else if (variantProfile) app.setPath("userData", join(app.getPath("appData"), variantProfile));
-const appTitle = variant === "crew" ? "exp-code Crew" : "exp-code";
+app.setPath("userData", process.env.EXP_CODE_DESKTOP_DATA || join(app.getPath("appData"), variantProfile ?? PROFILE_NAME));
+const appTitle = variant === "crew" ? "Exp Desktop Crew" : "Exp Desktop";
 const ownsLock = app.requestSingleInstanceLock();
 if (variant === "crew") listenForCrewLinks();
 /** A login launch (or `--hidden`) keeps Crew in the tray without showing its window. */
@@ -128,9 +134,12 @@ async function openWindow(): Promise<void> {
   // Crew reopens where it was left, on a display that still exists.
   const bounds = variant === "crew" ? await savedWindowBounds() : {};
   const frame = variant === "crew" ? await savedWindowFrame() : {};
-  window = new BrowserWindow({ width: 1220, height: 840, ...bounds, ...frame, minWidth: 780, minHeight: 600, backgroundColor: windowBackground(), title: appTitle, show: false, icon: join(__dirname, "branding", "experiential.png"),
+  window = new BrowserWindow({ width: WINDOW_SIZE.width, height: WINDOW_SIZE.height, ...bounds, ...frame, minWidth: 780, minHeight: 600, backgroundColor: windowBackground(), title: appTitle, show: false, icon: join(__dirname, "branding", "experiential.png"),
     webPreferences: { preload: join(__dirname, "preload.cjs"), session: isolated, contextIsolation: true, sandbox: true, nodeIntegration: false, webviewTag: false, spellcheck: variant === "crew" },
   });
+  // The OS fits a new window to the display; a headless (test) window takes its full size on any display,
+  // so the layout is the same on a small CI screen as on a desktop.
+  if (testWindows) window.setSize(WINDOW_SIZE.width, WINDOW_SIZE.height);
   window.webContents.on("will-navigate", (event) => event.preventDefault());
   window.webContents.setWindowOpenHandler(() => ({ action: "deny" }));
   window.webContents.on("will-attach-webview", (event) => event.preventDefault());
@@ -144,12 +153,26 @@ async function openWindow(): Promise<void> {
   window.once("ready-to-show", () => { if (!startHidden) window?.show(); });
   await window.loadURL(`${ORIGIN}/index.html`);
 }
+/** Once per profile, says an earlier release's bundle can be deleted. Never touches that bundle. */
+async function mentionLegacyBundle(): Promise<void> {
+  try {
+    const old = await legacyBundleToMention({ applicationFolders: ["/Applications", join(app.getPath("home"), "Applications")],
+      currentBundle: bundleOf(process.execPath), dataDirectory: app.getPath("userData") });
+    if (!old || !window || window.isDestroyed()) return;
+    await markLegacyHintShown(app.getPath("userData"), old);
+    const name = basename(old, ".app");
+    const { response } = await dialog.showMessageBox(window, { type: "info", buttons: ["OK", "Show in Finder"], defaultId: 0, cancelId: 0,
+      message: `You can delete the old ${name} app`,
+      detail: `Exp Desktop replaces ${name}. Your chats, settings and sign-in are already here. Exp Desktop does not remove the old app; move it to the Trash when you like.` });
+    if (response === 1) shell.showItemInFolder(old);
+  } catch { /* A hint only: never block startup. */ }
+}
 if (ownsLock) void app.whenReady().then(async () => {
   if (variantProblem) throw variantProblem;
   headless = crewHeadless(app.commandLine, variant);
   if (headless) { app.dock?.hide(); quitOnSignals(() => app.quit()); }
-  if (app.commandLine.hasSwitch("no-sandbox")) throw new Error("exp-code requires Chromium sandboxing. On Linux, enable unprivileged user namespaces or install the Debian package. Remove --no-sandbox from the launcher before trying again.");
-  if (!["darwin", "linux"].includes(process.platform)) throw new Error("exp-code desktop supports macOS and Linux. Use a supported operating system to run the app.");
+  if (app.commandLine.hasSwitch("no-sandbox")) throw new Error("Exp Desktop requires Chromium sandboxing. On Linux, enable unprivileged user namespaces or install the Debian package. Remove --no-sandbox from the launcher before trying again.");
+  if (!["darwin", "linux"].includes(process.platform)) throw new Error("Exp Desktop supports macOS and Linux. Use a supported operating system to run the app.");
   const icon = join(__dirname, "branding", "experiential.png");
   app.dock?.setIcon(icon);
   app.setAboutPanelOptions({ applicationName: appTitle, iconPath: icon });
@@ -173,21 +196,21 @@ if (ownsLock) void app.whenReady().then(async () => {
   });
   handle("desktop:connectors", () => connectors.statuses());
   handle("desktop:connector-connect", (id: ConnectorId, client?: string) => {
-    if (loginController) throw new Error("Finish signing in to exp-code first.");
+    if (loginController) throw new Error("Finish signing in to Exp Desktop first.");
     return connectors.connect(id, client);
   });
   handle("desktop:connector-add", (name: unknown, url: unknown) => {
-    if (loginController) throw new Error("Finish signing in to exp-code first.");
+    if (loginController) throw new Error("Finish signing in to Exp Desktop first.");
     return addUrlServer(connectors, name, url);
   });
   handle("desktop:connector-cancel", (id: ConnectorId) => connectors.cancel(id));
   handle("desktop:connector-disconnect", (id: ConnectorId) => {
-    if (loginController) throw new Error("Finish signing in to exp-code first.");
+    if (loginController) throw new Error("Finish signing in to Exp Desktop first.");
     return connectors.disconnect(id);
   });
   handle("desktop:tool-reviews", () => service.approvals.list());
   handle("desktop:tool-decide", (id: string, decision: ToolDecision) => service.approvals.decide(id, decision));
-  const signedInFirst = () => { if (loginController) throw new Error("Finish signing in to exp-code first."); };
+  const signedInFirst = () => { if (loginController) throw new Error("Finish signing in to Exp Desktop first."); };
   handle("desktop:connector-add-server", (spec: unknown, options: unknown) => {
     signedInFirst();
     const { enabled, test, preset } = (options ?? {}) as { enabled?: unknown; test?: unknown; preset?: unknown };
@@ -199,6 +222,7 @@ if (ownsLock) void app.whenReady().then(async () => {
   handle("desktop:connector-enabled", (id: unknown, enabled: unknown) => { signedInFirst(); return connectors.setEnabled(id, enabled); });
   handle("desktop:connector-options", (id: unknown, options: unknown) => connectors.setOptions(id, (options ?? {}) as object));
   handle("desktop:connector-add-account", (id: unknown, label: unknown) => { signedInFirst(); return connectors.addAccount(id, label); });
+  handle("desktop:connector-reconnect-account", (id: unknown, connectionId: unknown) => { signedInFirst(); return connectors.reconnectAccount(id, connectionId); });
   handle("desktop:connector-disconnect-account", (id: unknown, connectionId: unknown) => connectors.disconnectAccount(id, connectionId));
   handle("desktop:connector-reopen-sign-in", (id: unknown) => connectors.reopenSignIn(id));
   handle("desktop:connector-complete-sign-in", (id: unknown, url: unknown) => connectors.completeSignIn(id, url));
@@ -212,7 +236,7 @@ if (ownsLock) void app.whenReady().then(async () => {
     if (!window || window.isDestroyed() || signal.aborted || quitting) return false;
     const result = await dialog.showMessageBox(window, {
       type: "question", buttons: ["Cancel", "Allow for this chat"], defaultId: 0, cancelId: 0, signal,
-      message: "Allow exp-code to use your browser for this chat?",
+      message: "Allow Exp Desktop to use your browser for this chat?",
       detail: `Chat: ${title.replace(/[\p{Cc}\p{Cf}]/gu, " ").slice(0, 80)}\n\nIn Chrome, choose tabs to share with this chat. The Playwright Extension puts them in a colored group named for the chat. You can use the same pages and drag tabs into or out of the group. Shared tab titles, sites, and the pages the chat reads go to the selected model. Choose Take control to disconnect.`,
     });
     return result.response === 1;
@@ -240,7 +264,8 @@ if (ownsLock) void app.whenReady().then(async () => {
       isWorking: (id) => service.isWorking(id), steer: (id, text) => service.steer(id, text),
       start: (id, text, model) => {
         if (loginController) throw new Error("Finish or cancel sign-in before sending a message.");
-        return service.send(id, text, model);
+        // Saved like a sent message, so Retry on a queued turn rewinds before sending it again.
+        return service.send(id, text, model, undefined, { rerunnable: true });
       },
       changed: (items) => emit({ type: "follow-ups", items }), report: (message) => emit({ type: "error", message }),
     });
@@ -612,7 +637,7 @@ if (ownsLock) void app.whenReady().then(async () => {
   });
   handle("desktop:fork-conversation", (id: string) => service.changeConversation(id, "fork"));
   handle("desktop:refresh-connectors", (id: string) => {
-    if (loginController) throw new Error("Finish signing in to exp-code first.");
+    if (loginController) throw new Error("Finish signing in to Exp Desktop first.");
     return service.changeConversation(id, "refresh-connectors");
   });
   handle("desktop:move-conversation", (id: string, targetId: string, edge: DropEdge) => service.store.moveConversation(id, targetId, edge));
@@ -658,9 +683,10 @@ if (ownsLock) void app.whenReady().then(async () => {
     { label: "View", submenu: [...crewMenu?.view ?? [], { role: "resetZoom" }, { role: "zoomIn" }, { role: "zoomOut" }, { role: "togglefullscreen" }] },
   ]));
   if (!headless) await openWindow();
+  if (process.platform === "darwin" && app.isPackaged && !headless && !testWindows) void mentionLegacyBundle();
 }).catch((error: Error) => {
-  if (headless) { process.stderr.write(`exp-code Crew could not start: ${error.message}\n`); app.exit(1); return; }
-  dialog.showErrorBox("exp-code could not open", error.message); app.quit();
+  if (headless) { process.stderr.write(`Exp Desktop Crew could not start: ${error.message}\n`); app.exit(1); return; }
+  dialog.showErrorBox("Exp Desktop could not open", error.message); app.quit();
 });
 app.on("second-instance", (_event, argv) => {
   if (crewShell?.secondInstance(argv)) return;

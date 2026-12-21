@@ -809,7 +809,7 @@ def _tool_call(call: _AssistantToolCall) -> ToolCall:
 def _chat_tool(tool: _ChatTool) -> GatewayToolDefinition:
     """Convert one Chat function tool without weakening strictness."""
     assert tool.function is not None  # the wire validator pairs type and body
-    return GatewayToolDefinition(
+    return GatewayToolDefinition.from_checked_parameters(
         name=tool.function.name,
         description=tool.function.description,
         parameters=tool.function.parameters,
@@ -820,7 +820,7 @@ def _chat_tool(tool: _ChatTool) -> GatewayToolDefinition:
 
 def _response_tool(tool: _ResponseTool) -> GatewayToolDefinition:
     """Convert one Responses function tool without weakening strictness."""
-    return GatewayToolDefinition(
+    return GatewayToolDefinition.from_checked_parameters(
         name=tool.name,
         description=tool.description,
         parameters=tool.parameters,

@@ -111,9 +111,9 @@ export async function sealBackup(zip: Buffer, password: string | null): Promise<
 
 /** Whether a backup file needs a password; throws when it is not a backup file at all. */
 export function backupEncrypted(file: Buffer): boolean {
-  if (file.length < MAGIC.length + 1 || !file.subarray(0, MAGIC.length).equals(MAGIC)) throw new Error("This is not an exp-code Crew backup file.");
+  if (file.length < MAGIC.length + 1 || !file.subarray(0, MAGIC.length).equals(MAGIC)) throw new Error("This is not an Exp Desktop Crew backup file.");
   const mode = file[MAGIC.length];
-  if (mode !== 0 && mode !== 1) throw new Error("This backup was made by a newer version of exp-code. Update the app to restore it.");
+  if (mode !== 0 && mode !== 1) throw new Error("This backup was made by a newer version of Exp Desktop. Update the app to restore it.");
   return mode === 1;
 }
 

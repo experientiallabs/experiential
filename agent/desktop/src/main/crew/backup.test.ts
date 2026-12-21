@@ -36,7 +36,7 @@ describe("backup archive", () => {
     const zip = writeZip([{ path: "a.txt", data: Buffer.from("hello hello hello hello") }]);
     const damaged = Buffer.from(zip); damaged[36]! ^= 0xff;
     expect(() => readZip(damaged)).toThrow("damaged");
-    expect(() => backupEncrypted(Buffer.from("PK\x03\x04"))).toThrow("not an exp-code Crew backup");
+    expect(() => backupEncrypted(Buffer.from("PK\x03\x04"))).toThrow("not an Exp Desktop Crew backup");
   });
 });
 

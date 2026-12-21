@@ -376,3 +376,14 @@ it("points a private chat at a project folder and back, keeping it across a relo
   expect(await reopened.workingDirectory(chat.id)).toBe(scratch);
   await expect(reopened.setWorkspace(chat.id, join(root, "missing"))).rejects.toThrow();
 });
+
+it("reloads a chat that uses two accounts of the same connector", async () => {
+  const root = await directory();
+  const store = new ConversationStore(join(root, "state"), root);
+  await store.load();
+  const chat = await store.create();
+  await store.setConnectors(chat.id, [{ id: "github", connectionId: "11111111-1111-4111-8111-111111111111" }, { id: "github", connectionId: "22222222-2222-4222-8222-222222222222" }]);
+  const reopened = new ConversationStore(store.root, root);
+  await reopened.load();
+  expect(reopened.get(chat.id).connectors).toHaveLength(2);
+});

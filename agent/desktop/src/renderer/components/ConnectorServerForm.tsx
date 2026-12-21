@@ -6,6 +6,7 @@ import { parsePaste, pasteSummary, type PastedServer } from "../../connector-pas
 import { CALL_TIMEOUT, MAX_ENV, MAX_HEADERS, RESULT_LIMIT, type ConnectorTransport, type CustomServerSpec } from "../../connector-spec.js";
 import type { ConnectorStatus } from "../../shared.js";
 import { useT } from "../crew/locales/use-locale.js";
+import { argsFromText, argsText } from "./server-args.js";
 
 /** One header or variable row. `saved` rows hold a value the host keeps; their field starts blank. */
 export interface SecretRow { key: number; name: string; value: string; saved?: boolean }
@@ -28,13 +29,13 @@ let nextKey = 1;
 const row = (name = "", value = "", saved = false): SecretRow => ({ key: nextKey++, name, value, ...(saved ? { saved } : {}) });
 const empty = (): Draft => ({ name: "", transport: "stdio", url: "", command: "", args: "", headers: [], env: [], timeoutMinutes: "", resultLimit: "", clientId: "", clientSecret: "", scopes: "", redirectUrl: "" });
 const fromSpec = (spec: CustomServerSpec): Draft => ({
-  ...empty(), name: spec.name, transport: spec.transport, url: spec.url ?? "", command: spec.command ?? "", args: (spec.args ?? []).join("\n"),
+  ...empty(), name: spec.name, transport: spec.transport, url: spec.url ?? "", command: spec.command ?? "", args: argsText(spec.args ?? []),
   headers: Object.entries(spec.headers ?? {}).map(([name, value]) => row(name, value)), env: Object.entries(spec.env ?? {}).map(([name, value]) => row(name, value)),
   timeoutMinutes: spec.timeoutMs ? String(spec.timeoutMs / 60_000) : "", resultLimit: spec.resultLimit !== undefined ? String(spec.resultLimit) : "",
 });
 function fromStatus(status: ConnectorStatus): Draft {
   const server = status.server!;
-  return { ...empty(), name: status.name, transport: server.transport, url: server.url ?? "", command: server.command ?? "", args: (server.args ?? []).join("\n"),
+  return { ...empty(), name: status.name, transport: server.transport, url: server.url ?? "", command: server.command ?? "", args: argsText(server.args ?? []),
     headers: server.headerNames.map(name => row(name, "", true)), env: server.envNames.map(name => row(name, "", true)),
     timeoutMinutes: server.timeoutMs !== CALL_TIMEOUT.default ? String(server.timeoutMs / 60_000) : "", resultLimit: server.resultLimit !== RESULT_LIMIT.default ? String(server.resultLimit) : "",
     clientId: server.oauthClient?.clientId ?? "", scopes: server.oauthClient?.scopes ?? "", redirectUrl: server.oauthClient?.redirectUrl ?? "" };
@@ -51,7 +52,7 @@ function toSpec(draft: Draft, editing: boolean): CustomServerSpec {
   const limits = { ...(minutes ? { timeoutMs: Math.round(Number(minutes) * 60_000) } : {}), ...(limit ? { resultLimit: Number(limit) } : {}) };
   if (draft.transport === "stdio") {
     const env = pairs(draft.env);
-    return { name: draft.name, transport: "stdio", command: draft.command, args: draft.args.split("\n").map(arg => arg.trim()).filter(Boolean), ...(env ? { env } : {}), ...limits };
+    return { name: draft.name, transport: "stdio", command: draft.command, args: argsFromText(draft.args), ...(env ? { env } : {}), ...limits };
   }
   const headers = pairs(draft.headers);
   return { name: draft.name, transport: draft.transport, url: draft.url.trim(), ...(headers ? { headers } : {}), ...limits };
@@ -82,7 +83,7 @@ export function SecretRows({ label, rows, max, kind, onChange, hint }: { label: 
  */
 export function ConnectorServerForm({ editing, preset, signedIn, close }: { editing?: ConnectorStatus; preset?: LocalPreset; signedIn: boolean; close: () => void }) {
   const [draft, setDraft] = useState<Draft>(() => editing ? fromStatus(editing)
-    : preset ? { ...empty(), name: preset.name, command: preset.command, args: preset.args.join("\n"), env: preset.env.map(name => row(name)) } : empty());
+    : preset ? { ...empty(), name: preset.name, command: preset.command, args: argsText(preset.args), env: preset.env.map(name => row(name)) } : empty());
   const [paste, setPaste] = useState("");
   const [details, setDetails] = useState(Boolean(editing || preset));
   const [working, setWorking] = useState(false);

@@ -85,7 +85,9 @@ describe("web_fetch", () => {
   it("reports HTTP errors, network errors and bad URLs as errors", async () => {
     const missing = await run(`${origin}/missing`);
     expect(missing.isError).toBe(true);
-    expect(missing.text).toMatch(/^Could not read .*: the server answered HTTP 404 Not Found\./);
+    // An error page is the server's text too: fenced as data like a page that loaded.
+    expect(missing.text).toMatch(/^<untrusted-data id="[0-9a-f]{12}"/);
+    expect(untrustedText(missing.text)).toMatch(/^Could not read .*: the server answered HTTP 404 Not Found\./);
     expect(missing.text).toContain("# Not found");
     const dns = await run("http://does-not-exist.invalid/");
     expect(dns).toEqual({ isError: true, text: expect.stringContaining("The host was not found") });

@@ -39,7 +39,7 @@ export function AppFrame({ src, title, bridge, height, scripts = true, className
     async function answer(rpc: Rpc): Promise<unknown> {
       const params = rpc.params ?? {};
       switch (rpc.method) {
-        case "ui/initialize": return { protocolVersion: PROTOCOL_VERSION, hostInfo: { name: "exp-code Crew", version: "1" },
+        case "ui/initialize": return { protocolVersion: PROTOCOL_VERSION, hostInfo: { name: "Exp Desktop Crew", version: "1" },
           hostCapabilities: { openLinks: {}, ...(current.current?.callTool ? { serverTools: {} } : {}) },
           hostContext: { theme: theme(), displayMode: "inline", availableDisplayModes: ["inline"] } };
         case "ping": return {};

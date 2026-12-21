@@ -59,7 +59,7 @@ export async function publishToGitHub(markdown: string, request: PublishRequest,
   });
   const fileUrl = field(written, "html_url") ?? `https://github.com/${owner}/${repo}/blob/${branch}/${request.path}`;
   if (!request.pullRequest) return { fileUrl, branch };
-  const opened = await call("github_create_pull_request", { owner, repo, head: branch, base: request.base, title: `Add the Crew file ${name}`, body: "A Crew file exported from exp-code Crew. Import it with Import, or `exp-code crew apply`." });
+  const opened = await call("github_create_pull_request", { owner, repo, head: branch, base: request.base, title: `Add the Crew file ${name}`, body: "A Crew file exported from Exp Desktop Crew. Import it with Import, or `exp-code crew apply`." });
   const pullRequestUrl = (() => { try { const value = JSON.parse(opened) as { html_url?: unknown }; return typeof value.html_url === "string" ? value.html_url : undefined; } catch { return undefined; } })() ?? field(opened, "html_url");
   return { fileUrl, branch, ...(pullRequestUrl ? { pullRequestUrl } : {}) };
 }

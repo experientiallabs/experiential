@@ -60,7 +60,7 @@ describe("homeCopy", () => {
   it("falls back to general starters when facts are missing", () => {
     const copy = homeCopy(facts({ project: project({ branch: null, changes: null, tests: null, code: false }) }), at(10));
     expect(labels(copy)).toEqual(["Explain how acme-api is organized", "Find and fix a bug", "Review recent changes for bugs", "Help me build something new"]);
-    expect(copy.subline).toBe("exp-code works directly in this folder.");
+    expect(copy.subline).toBe("Exp Desktop works directly in this folder.");
   });
   it("offers recent chats to pick up in a chat without a project", () => {
     const copy = homeCopy(facts({ recent: [{ id: "a", title: "Budget sheet" }, { id: "b", title: "Trip plan" }, { id: "c", title: "Older" }] }), at(10), { temporary: true });

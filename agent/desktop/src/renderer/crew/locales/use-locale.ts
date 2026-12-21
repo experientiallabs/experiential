@@ -15,6 +15,11 @@ export function setLocale(locale: LocaleCode): void {
   }
   for (const listener of listeners) listener();
 }
+/** Marks the document with the window's language and direction (right to left for Persian) before the first paint. */
+export function applyLocale(root: HTMLElement = document.documentElement): void {
+  root.lang = current;
+  root.dir = directionOf(current);
+}
 /** Translates in the window's current language. Components re-render on a change through `useT`. */
 export function t(key: string, vars?: Vars): string { return translate(current, key, vars); }
 

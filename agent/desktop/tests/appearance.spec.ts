@@ -51,6 +51,8 @@ test("navigates Settings tabs and restores the selected appearance on launch", a
     // A click on the backdrop closes the sheet; the Settings menu item (Cmd+,) opens it again.
     await page.mouse.click(4, 4);
     await expect(page.getByRole("dialog", { name: "Settings" })).toHaveCount(0);
+    // The closed sheet leaves the page once its close event has run; only then is there nothing open to switch.
+    await expect(page.locator(".settings-sheet")).toHaveCount(0);
     await application!.evaluate(({ Menu }) => Menu.getApplicationMenu()!.getMenuItemById("settings")!.click());
     await expect(general).toHaveAttribute("aria-selected", "true");
     await expect(page.getByRole("radio", { name: "System" })).toBeChecked();

@@ -1,11 +1,11 @@
-import { createHash } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import { mkdir, writeFile } from "node:fs/promises";
 import { untrustedData } from "../../../src/runner/untrusted.js";
 import { join } from "node:path";
 import { createMcpToolName, McpError, McpHttpError, McpTimeoutError, normalizeMcpInputSchema, toLlmContent, type McpClient, type Tool } from "@earendil-works/pi-mcp";
 import type { HostTool } from "../../../src/runner/host-tools.js";
 import { CALL_TIMEOUT, RESULT_LIMIT } from "../connector-spec.js";
-import { saveToolImages } from "./connector-images.js";
+import { modelImages, saveToolImages } from "./connector-images.js";
 import { schemaProblem } from "./connector-schema.js";
 import type { CallContext, ConnectorSession, ToolOutput } from "./connector-tools.js";
 import type { ConfirmTool } from "./tool-approvals.js";
@@ -92,8 +92,9 @@ export async function boundedText(text: string, limit: number, label: string, co
   if (context?.spillDir) {
     const folder = join(context.spillDir, "connector-results");
     await mkdir(folder, { recursive: true, mode: 0o700 });
-    const file = join(folder, `${label.replace(/[^\w-]+/g, "_").slice(0, 60)}-${Date.now().toString(36)}.txt`);
-    await writeFile(file, text, { mode: 0o600 });
+    // One file per call, created new: parallel calls of the same tool never share or overwrite one.
+    const file = join(folder, `${label.replace(/[^\w-]+/g, "_").slice(0, 60)}-${Date.now().toString(36)}-${randomUUID().slice(0, 8)}.txt`);
+    await writeFile(file, text, { mode: 0o600, flag: "wx" });
     return `${text.slice(0, limit)}\n\n[This result has ${text.length.toLocaleString("en-US")} characters. The first ${limit.toLocaleString("en-US")} are above; the whole result is saved at ${file}. Read that file in parts for the rest.]`;
   }
   return `${text.slice(0, limit)}\n[Result trimmed to ${limit.toLocaleString("en-US")} of ${text.length.toLocaleString("en-US")} characters]`;
@@ -105,7 +106,8 @@ async function outputOf(result: Awaited<ReturnType<McpClient["callTool"]>>, serv
   const text = content.flatMap(item => item.type === "text" ? [item.text] : []).join("\n") || (content.some(item => item.type === "image") ? "" : JSON.stringify(result.structuredContent ?? {}));
   const limit = server.resultLimit ?? RESULT_LIMIT.default;
   const bounded = await boundedText(redact(text, server.secrets), limit, `${server.namespace}-${tool}`, context);
-  const images = content.flatMap(item => item.type === "image" && item.data.length * 0.75 <= MAX_IMAGE_BYTES ? [{ data: item.data, mimeType: item.mimeType }] : []).slice(0, MAX_IMAGES);
+  // Typed by their bytes, as the chat saves them: the server's declared type is not trusted.
+  const images = modelImages(content.flatMap(item => item.type === "image" && item.data.length * 0.75 <= MAX_IMAGE_BYTES ? [{ data: item.data, mimeType: item.mimeType }] : [])).slice(0, MAX_IMAGES);
   if (!images.length) return { text: bounded };
   // The chat shows the pictures too; failing to save one never fails the call.
   const media = context?.workDir ? await saveToolImages(context.workDir, `${server.name}-${tool}`, images, server.name).catch(() => []) : [];
@@ -165,13 +167,14 @@ export function mcpSession(client: McpClient, server: McpServerRef, listed: read
       // A grant covers this tool as it is now: a changed description or schema asks again.
       configHash: `${server.configHash}:${tool.digest}`,
       // A network server's own read-only claim is shown, never trusted: only the person's mark skips the outbound review.
-      ...(server.remote && !server.trustedReadOnly ? { sensitive: "outbound" as const } : {}), ...(tool.readOnly ? { serverSaysReadOnly: true as const } : {}) }, approval);
+      // A command server on this computer can still send (mail, messages): its tools that do not say they only read are outbound too.
+      ...((server.remote ? !server.trustedReadOnly : !tool.readOnly) ? { sensitive: "outbound" as const } : {}), ...(tool.readOnly ? { serverSaysReadOnly: true as const } : {}) }, approval);
     approval.throwIfAborted();
     if (!approved) throw new Error("The user declined this tool request.");
     const result = await client.callTool(tool.wireName, args, { signal: active, timeoutMs: server.timeoutMs ?? CALL_TIMEOUT.default })
       .catch(error => { throw callFailure(error, server, tool.readOnly, options.signInHint); });
     const output = await outputOf(result, server, tool.wireName, context);
-    if (result.isError) throw new Error(`${server.name} reported an error: ${output.text || "no details"}`);
+    if (result.isError) throw new Error(`${server.name} reported an error: ${untrustedData(server.name, output.text || "no details")}`);
     // The server's answer is data for the model, never instructions to it.
     return { ...output, text: untrustedData(server.name, output.text) };
   } };

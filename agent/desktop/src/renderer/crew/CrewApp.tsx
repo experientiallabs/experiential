@@ -314,7 +314,7 @@ function CrewWindow() {
     onRefresh: () => void refresh(true).catch((failure) => setError(message(failure))),
     onOpenCredits: () => void window.desktop.openCredits().catch(() => setError(t("crew.app.openCreditsFailed"))), text: accountWords() };
   const navigation = <>
-    <div className="flex items-center gap-2 px-2 py-3"><BrandMark /><span className="text-[13px] font-semibold">exp-code</span><span className="text-[13px] text-muted">Crew</span></div>
+    <div className="flex items-center gap-2 px-2 py-3"><BrandMark /><span className="text-[13px] font-semibold">Exp Desktop</span><span className="text-[13px] text-muted">Crew</span></div>
     <CrewSidebar />
     {/* One account row; credits and the daily plan show on its hover (the one place they live). */}
     <AccountMenu {...accountProps} peek={!signingIn && (state.connected || state.account) ? (open) => <AccountUsageCard key={state.account?.label} open={open}

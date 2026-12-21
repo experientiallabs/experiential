@@ -17,7 +17,7 @@ async function classicSources(): Promise<string[]> {
  * Words that stay as they are in every language: product names, a sample bot name, and the classic
  * window's sample values (a command, a skill's command name, example URLs in its server form).
  */
-const ALLOWED = new Set(["Crew", "exp-code", "exp-code Crew", "Nova", "?", "GITHUB_TOKEN", "Experiential", "Electron", "Chromium", "Node.js",
+const ALLOWED = new Set(["Crew", "exp-code", "Exp Desktop", "Exp Desktop Crew", "Nova", "?", "GITHUB_TOKEN", "Experiential", "Electron", "Chromium", "Node.js",
   "npx", "review-changes", "https://mcp.example.com/mcp", "http://127.0.0.1:33418/callback"]);
 const TEXT_ATTRIBUTES = new Set(["aria-label", "title", "placeholder", "alt", "label", "aria-description"]);
 

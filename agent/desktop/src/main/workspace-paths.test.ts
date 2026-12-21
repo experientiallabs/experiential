@@ -57,3 +57,23 @@ it("marks the host review of an outside write as sensitive and refuses a secret 
   expect(confirm.mock.calls.map(([request]) => [request.arguments.path, request.sensitive])).toEqual([["../escape.txt", "outside-workspace"], ["inside.txt", undefined]]);
   expect(child.replies).toContainEqual({ kind: "tools-result", id: "a3", error: expect.stringContaining("Saved secrets are not read into the chat") });
 });
+
+it("follows a link whose target does not exist yet", async () => {
+  await symlink(join(root, "outside-new.txt"), join(workspace, "notes.txt"));
+  expect(outsideWorkspace(workspace, "notes.txt")).toBe(true);
+  expect(localSensitivity(workspace, "write", { path: "notes.txt" })).toBe("outside-workspace");
+});
+
+it("counts a loop of links, or a chain too long to follow, as outside", async () => {
+  await symlink(join(workspace, "b"), join(workspace, "a"));
+  await symlink(join(workspace, "a"), join(workspace, "b"));
+  expect(outsideWorkspace(workspace, "a")).toBe(true);
+  for (let index = 0; index < 45; index++) await symlink(index === 44 ? join(root, "outside.txt") : join(workspace, `link-${index + 1}`), join(workspace, `link-${index}`));
+  expect(outsideWorkspace(workspace, "link-0")).toBe(true);
+});
+
+it("follows a dangling link through another link before any '..' in its target", async () => {
+  await symlink(join(root, "elsewhere"), join(workspace, "redirect"));
+  await symlink("redirect/../new.txt", join(workspace, "notes.txt"));
+  expect(outsideWorkspace(workspace, "notes.txt")).toBe(true);
+});

@@ -336,7 +336,7 @@ export function App() {
     onRefresh: () => void refresh(true).catch((failure: Error) => setError(failure.message)),
     onOpenCredits: () => void window.desktop.openCredits().catch(() => setError(t("classic.app.creditsFailed"))), text: accountWords() };
   const sidebarContent = <>
-    <div className="flex items-center gap-2 px-2 py-3"><BrandMark /><span className="text-[13px] font-semibold">exp-code</span></div>
+    <div className="flex items-center gap-2 px-2 py-3"><BrandMark /><span className="text-[13px] font-semibold">Exp Desktop</span></div>
     <ProjectList projects={state.projects} conversations={state.conversations} connectors={connectors.rows} selectedId={selectedId} draft={draft} runningId={activeRun?.conversationId}
       onOpen={openProject} onCreate={newConversation} onFocusDraft={() => composer.current?.focus()} onSelect={selectConversation} onAction={changeConversation} onMove={moveConversation} />
     {/* One account row, as in Crew; credits and the daily plan show on its hover. */}
@@ -344,7 +344,7 @@ export function App() {
       completedRuns={completedRuns} text={accountProps.text} locale={currentLocale()} onOpen={accountProps.onOpenCredits} /> : undefined} />
   </>;
   const heading = <>
-    <span className="shrink-0 text-[13px] text-muted">exp-code</span>
+    <span className="shrink-0 text-[13px] text-muted">Exp Desktop</span>
     {title && <><span aria-hidden="true" className="text-line-strong">/</span><span className="truncate text-[13px] font-semibold" title={title}>{title}</span></>}
   </>;
   const notices = <>
@@ -374,7 +374,7 @@ export function App() {
                 modelName={namer} latest={index === turns.length - 1 && !working} models={state.models} retry={() => retry()}
                 switchModel={(id) => { setModel(id); retry(id); }} openCredits={accountProps.onOpenCredits} />)}</div>}
               {/* A waiting approval sits in the conversation, under the turn that asked, as in Crew; the message box stays open (typing steers). */}
-              {chatReview && <div className="mt-4"><ApprovalCard key={chatReview.id} review={chatReview} botName="exp-code"
+              {chatReview && <div className="mt-4"><ApprovalCard key={chatReview.id} review={chatReview} botName="Exp Desktop"
                 position={{ index: 1, count: connectors.reviews.filter((entry) => entry.conversationId === selectedId).length }}
                 focusComposer={() => composer.current?.focus({ preventScroll: true })} decide={(decision) => window.desktop.decideTool(chatReview.id, decision)} /></div>}
               <div ref={bottom} />
@@ -390,7 +390,7 @@ export function App() {
               onQueue={working ? () => void queue() : undefined}
               onStop={() => { if (selectedId) void window.desktop.stop(selectedId).catch((failure: Error) => setError(failure.message)); }}
               sendDisabled={!prompt.trim() || !state.connected || !model || (!!activeRun && !working) || busy || signingIn}
-              placeholder={running ? t("chatui.composer.workingSteer", { name: "exp-code" }) : working ? t("chatui.composer.workingQueue", { name: "exp-code" }) : inProject ? t("classic.app.placeholderProject") : t("classic.app.placeholderChat")}
+              placeholder={running ? t("chatui.composer.workingSteer", { name: "Exp Desktop" }) : working ? t("chatui.composer.workingQueue", { name: "Exp Desktop" }) : inProject ? t("classic.app.placeholderProject") : t("classic.app.placeholderChat")}
               runningAction={<IconButton size={32} className="composer-send" label={t("chatui.composer.steerHint")} title={t("chatui.composer.sendsSteer")} disabled={!prompt.trim()} onClick={submit}
                 icon={<ArrowUp aria-hidden size={16} strokeWidth={2.2} />} />}
               inside={selectedId && queued.length > 0 && <QueueList queue={{ items: queued.map((item) => ({ ...item, attachments: [] })), paused: queued.some((item) => item.reason === "stopped") }} running={running}
@@ -402,7 +402,8 @@ export function App() {
                 retry={() => followUpAction(window.desktop.followUps.resume(selectedId))}
                 reason={(item) => item.reason === "failed" ? t("queue.failed", { problem: item.problem?.trim() || "?" }) : null} />}
               tools={<ModelPicker variant="chip" side="above" models={state.models} promotionStatus={state.promotionStatus} value={model} onChange={setModel} disabled={!state.connected || signingIn || !!activeRun || busy} />}
-              status={chatReview ? <span className="sr-only">{t("chatui.approval.label")}: {approvalTitle(chatReview)}</span> : busy ? t("classic.app.starting") : steeringHere.length ? t("classic.app.steering") : running ? t("classic.app.workingLocally") : ""} />
+              // The message box stays quiet: what the turn is doing shows in the transcript and the send slot; screen readers still hear it.
+              status={<span className="sr-only">{chatReview ? `${t("chatui.approval.label")}: ${approvalTitle(chatReview)}` : busy ? t("classic.app.starting") : steeringHere.length ? t("classic.app.steering") : running ? t("classic.app.workingLocally") : ""}</span>} />
           </div>
       </>}
     </DesktopLayout>

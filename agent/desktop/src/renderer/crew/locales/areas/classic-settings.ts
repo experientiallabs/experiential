@@ -175,7 +175,7 @@ export const classicSettingsEn = {
   "classic.settings.skills.thisChat": "This chat",
   "classic.settings.skills.allChats": "All chats",
   "classic.settings.skills.instructions": "Instructions",
-  "classic.settings.skills.instructionsPlaceholder": "Write the steps exp-code should follow…",
+  "classic.settings.skills.instructionsPlaceholder": "Write the steps Exp Desktop should follow…",
   "classic.settings.skills.delete": "Delete skill",
   "classic.settings.skills.done": "Done",
   "classic.settings.skills.save": "Save skill",

@@ -694,6 +694,21 @@ def test_exact_effort_support_covers_each_reasoning_wire_family() -> None:
         "high",
         "xhigh",
     )
+    for model_id in ("gemini-helium", "models/gemini-helium", "google/gemini-helium"):
+        assert supported_reasoning_efforts(model_id, "gemini_thinking") == (
+            "minimal",
+            "low",
+            "medium",
+            "high",
+            "xhigh",
+        )
+    assert supported_reasoning_efforts("google/gemini-helium", "reasoning") == (
+        "minimal",
+        "low",
+        "medium",
+        "high",
+        "xhigh",
+    )
     assert supported_reasoning_efforts("gemini-4-carbon", "gemini_thinking") == (
         "low",
         "medium",
@@ -736,6 +751,9 @@ def test_default_effort_is_always_valid_for_the_exact_model() -> None:
     assert default_reasoning_effort("models/gemini-4-hydrogen", "gemini_thinking") == "high"
     assert default_reasoning_effort("google/gemini-4-neon", "reasoning") == "high"
     assert default_reasoning_effort("gemini-4-carbon", "gemini_thinking") == "medium"
+    # Helium accepts MEDIUM but thinks at HIGH unconfigured.
+    assert default_reasoning_effort("gemini-helium", "gemini_thinking") == "high"
+    assert default_reasoning_effort("google/gemini-helium", "reasoning") == "high"
     assert default_reasoning_effort("vendor/reasoner", "reasoning") == "medium"
 
 

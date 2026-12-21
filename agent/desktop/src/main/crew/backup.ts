@@ -152,7 +152,7 @@ export async function checkBackup(file: Buffer, password: string | null): Promis
   let raw: unknown;
   try { raw = JSON.parse(manifestEntry.data.toString("utf8")); } catch { throw invalid("its manifest is damaged."); }
   if (!isRecord(raw) || raw.format !== BACKUP_FORMAT) throw invalid("it is not a Crew backup.");
-  if (typeof raw.version !== "number" || raw.version > BACKUP_VERSION) throw new Error("This backup was made by a newer version of exp-code. Update the app to restore it.");
+  if (typeof raw.version !== "number" || raw.version > BACKUP_VERSION) throw new Error("This backup was made by a newer version of Exp Desktop. Update the app to restore it.");
   if (raw.version !== BACKUP_VERSION || !Array.isArray(raw.conversations) || typeof raw.createdAt !== "number" || typeof raw.appVersion !== "string") throw invalid("its manifest is damaged.");
   const conversations = raw.conversations.map(checkedConversation);
   const ids = new Set(conversations.map((row) => row.id));

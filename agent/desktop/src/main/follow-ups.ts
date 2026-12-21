@@ -8,6 +8,8 @@ import { writeJson } from "./storage.js";
 export const MAX_FOLLOW_UPS = 200;
 /** Waiting follow-ups of one conversation that start together as one turn (as in Crew's queue). */
 export const MAX_COALESCED = 30;
+/** The longest message a turn takes (the service's limit). */
+const MAX_TURN_TEXT = 100_000;
 
 /** The parts of the app the follow-ups drive. Injected so they can be tested without Electron. */
 export interface FollowUpHost {
@@ -39,6 +41,8 @@ export class FollowUps {
   private items: FollowUp[] = [];
   private draining: Promise<void> | null = null;
   private again = false;
+  /** Follow-ups being sent into a running turn: no drain starts them (or the ones after them) until the turn answers. */
+  private readonly steering = new Set<FollowUp>();
   private writing: Promise<unknown> = Promise.resolve();
   constructor(private readonly file: string, private readonly host: FollowUpHost) {}
 
@@ -85,16 +89,30 @@ export class FollowUps {
     const item = this.item(id);
     this.items = this.items.filter((entry) => entry !== item);
     await this.save();
+    // The removed one may have held the ones after it.
+    this.wake();
   }
 
   /** Sends a waiting message now: into the running turn when one runs, else first in line as a new turn. */
   async steer(id: string): Promise<void> {
     const item = this.item(id);
-    if (this.host.isWorking(item.conversationId) && await this.host.steer(item.conversationId, item.text)) {
+    if (this.steering.has(item)) return;
+    let delivered = false;
+    const attempted = this.host.isWorking(item.conversationId);
+    if (attempted) {
+      this.steering.add(item);
+      try { delivered = await this.host.steer(item.conversationId, item.text); } finally { this.steering.delete(item); }
+    }
+    if (delivered) {
       this.items = this.items.filter((entry) => entry !== item);
       await this.save();
       return;
     }
+    // Removed (or its conversation deleted) while the send was unanswered: it stays gone.
+    if (!this.items.includes(item)) return;
+    // The person stopped the turn while the send was unanswered: the queue stays stopped behind it.
+    if (attempted && item.reason === "stopped") return;
+    // Not delivered: a drain that ran meanwhile skipped it, so it is still here to start first.
     this.items = [item, ...this.items.filter((entry) => entry !== item)];
     this.release(item.conversationId);
     await this.save();
@@ -149,14 +167,21 @@ export class FollowUps {
   /** Starts the follow-ups of every conversation that no longer works, oldest first. */
   private async drain(): Promise<void> {
     const starts: { conversationId: string; text: string; model: string }[] = [];
+    // A follow-up that failed or waits for the person holds the ones after it in its conversation: they run in order.
+    const held = new Set<string>();
     for (const item of [...this.items]) {
-      if (!this.items.includes(item) || item.reason !== "busy" || this.host.isWorking(item.conversationId)) continue;
+      if (!this.items.includes(item)) continue;
+      if (this.steering.has(item)) { held.add(item.conversationId); continue; }
+      if (item.reason !== "busy") { held.add(item.conversationId); continue; }
+      if (held.has(item.conversationId) || this.host.isWorking(item.conversationId)) continue;
       if (starts.some((start) => start.conversationId === item.conversationId)) continue;
       // The next follow-ups of the same conversation and model start with it as one turn.
       const group = [item];
       for (const next of this.items.slice(this.items.indexOf(item) + 1)) {
         if (group.length >= MAX_COALESCED || next.conversationId !== item.conversationId) break;
         if (next.reason !== "busy" || next.model !== item.model) break;
+        // Never more than one message may hold (the send limit): the rest start in the next turn.
+        if (group.reduce((length, entry) => length + entry.text.length + 2, next.text.length) > MAX_TURN_TEXT) break;
         group.push(next);
       }
       this.items = this.items.filter((entry) => !group.includes(entry));

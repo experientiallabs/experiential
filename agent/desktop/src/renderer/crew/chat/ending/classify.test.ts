@@ -43,7 +43,7 @@ describe("turnEnding", () => {
   });
   it("is partly done when the reply came back but a step failed", () => {
     const info = ending(run(), tool("1", "bash", { command: "npm test" }), done("1", "bash", "exit 1\nmore", true), say("Here it is."), call("stop"), end("complete"));
-    expect(info).toMatchObject({ kind: "partly_done", tone: "quiet", retryable: true, details: "bash npm test: exit 1" });
+    expect(info).toMatchObject({ kind: "partly_done", tone: "quiet", retryable: false, details: "bash npm test: exit 1" });
   });
   it("never calls the person's own answer to a request a failed step", () => {
     expect(ending(run(), tool("1", "request_hand_off", { reason: "Solve the check" }), done("1", "request_hand_off", "Computer use is off.", true), say("Thanks."), call("stop"), end("complete")).kind).toBe("none");

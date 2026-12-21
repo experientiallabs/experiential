@@ -59,10 +59,13 @@ export class SseTransport implements McpTransport {
     const decoder = new TextDecoder();
     const limit = this.options.maxMessageBytes ?? 2_000_000;
     let buffer = "", event = "", data: string[] = [];
+    // eventSize bounds the data lines of the event being read; afterCr marks a line that ended in a
+    // CR at the very end of a chunk, so an LF opening the next chunk completes that CRLF.
+    let eventSize = 0, afterCr = false;
     const dispatch = () => {
       const text = data.join("\n");
       const kind = event || "message";
-      event = ""; data = [];
+      event = ""; data = []; eventSize = 0;
       if (!text) return;
       if (kind === "endpoint") {
         const target = new URL(text, this.options.url);
@@ -81,19 +84,28 @@ export class SseTransport implements McpTransport {
     };
     for await (const chunk of body as unknown as AsyncIterable<Uint8Array>) {
       buffer += decoder.decode(chunk, { stream: true });
-      if (buffer.length > limit) throw new Error("The server sent a message larger than the size limit.");
+      if (afterCr && buffer.length > 0) { if (buffer.startsWith("\n")) buffer = buffer.slice(1); afterCr = false; }
       let newline: number;
       while ((newline = buffer.search(/\r\n|\r|\n/)) >= 0) {
         const line = buffer.slice(0, newline);
-        buffer = buffer.slice(newline + (buffer.startsWith("\r\n", newline) ? 2 : 1));
+        if (line.length > limit) throw new Error("The server sent a message larger than the size limit.");
+        const crlf = buffer.startsWith("\r\n", newline);
+        afterCr = !crlf && buffer[newline] === "\r" && newline === buffer.length - 1;
+        buffer = buffer.slice(newline + (crlf ? 2 : 1));
         if (line === "") { dispatch(); continue; }
         if (line.startsWith(":")) continue;
         const colon = line.indexOf(":");
         const field = colon < 0 ? line : line.slice(0, colon);
         const value = colon < 0 ? "" : line.slice(colon + 1).replace(/^ /, "");
         if (field === "event") event = value;
-        else if (field === "data") data.push(value);
+        else if (field === "data") {
+          eventSize += value.length + 1;
+          if (eventSize > limit) throw new Error("The server sent a message larger than the size limit.");
+          data.push(value);
+        }
       }
+      // Complete lines are handled; what is left is the unfinished line of the current event.
+      if (eventSize + buffer.length > limit) throw new Error("The server sent a message larger than the size limit.");
     }
   }
 

@@ -48,6 +48,36 @@ describe("FollowUps", () => {
     expect(queue.list().map((item) => item.text)).toEqual(["two"]);
   });
 
+  it("never joins follow-ups past the longest message a turn takes", async () => {
+    const fake = host(new Set(["c1"]));
+    const queue = new FollowUps(join(root, "f.json"), fake.value);
+    await queue.add("c1", "a".repeat(60_000), "m");
+    await queue.add("c1", "b".repeat(60_000), "m");
+    fake.working.delete("c1");
+    queue.ended("c1", "complete");
+    await vi.waitFor(() => expect(fake.started).toHaveLength(1));
+    expect(fake.started[0]!.text).toBe("a".repeat(60_000));
+    expect(queue.list().map((item) => item.text.length)).toEqual([60_000]);
+  });
+
+  it("holds later follow-ups behind one that could not start", async () => {
+    const fake = host(new Set(["c1"]));
+    const queue = new FollowUps(join(root, "f.json"), fake.value);
+    await queue.add("c1", "First, create the draft", "m");
+    await queue.add("c1", "Then publish that draft", "other");
+    fake.failWith("The gateway is unavailable.");
+    fake.working.delete("c1");
+    queue.ended("c1", "complete");
+    await vi.waitFor(() => expect(queue.list().map((item) => item.reason)).toEqual(["failed", "busy"]));
+    fake.failWith(null);
+    queue.ended("c2", "complete");
+    await settle();
+    expect(fake.started).toEqual([]);
+    // Removing the failed one lets the next go.
+    await queue.remove(queue.list()[0]!.id);
+    await vi.waitFor(() => expect(fake.started).toEqual([{ id: "c1", text: "Then publish that draft", model: "other" }]));
+  });
+
   it("holds the queue after Stop until the person lets it go on", async () => {
     const fake = host(new Set(["c1"]));
     const queue = new FollowUps(join(root, "f.json"), fake.value);
@@ -70,6 +100,61 @@ describe("FollowUps", () => {
     expect(queue.list()).toEqual([]);
   });
 
+  it("starts a message once when its turn ends while it is being sent into that turn", async () => {
+    const fake = host(new Set(["c1"]));
+    let answer!: (delivered: boolean) => void;
+    fake.value.steer = () => new Promise<boolean>((resolve) => { answer = resolve; });
+    const queue = new FollowUps(join(root, "f.json"), fake.value);
+    const item = await queue.add("c1", "Only src, please", "m");
+    const sending = queue.steer(item.id);
+    await settle();
+    // The turn ends without reading it: the drain must not start it while the send is unanswered.
+    fake.working.delete("c1");
+    queue.ended("c1", "complete");
+    await settle();
+    expect(fake.started).toEqual([]);
+    answer(false);
+    await sending;
+    await vi.waitFor(() => expect(fake.started).toEqual([{ id: "c1", text: "Only src, please", model: "m" }]));
+    await settle();
+    expect(fake.started).toHaveLength(1);
+    expect(queue.list()).toEqual([]);
+  });
+
+  it("never starts a message removed while it was being sent into the turn", async () => {
+    const fake = host(new Set(["c1"]));
+    let answer!: (delivered: boolean) => void;
+    fake.value.steer = () => new Promise<boolean>((resolve) => { answer = resolve; });
+    const queue = new FollowUps(join(root, "f.json"), fake.value);
+    const item = await queue.add("c1", "Only src, please", "m");
+    const sending = queue.steer(item.id);
+    await settle();
+    await queue.remove(item.id);
+    fake.working.delete("c1");
+    answer(false);
+    await sending;
+    await settle();
+    expect(fake.started).toEqual([]);
+    expect(queue.list()).toEqual([]);
+  });
+
+  it("keeps the queue stopped when the person stops the turn while a message is being sent into it", async () => {
+    const fake = host(new Set(["c1"]));
+    let answer!: (delivered: boolean) => void;
+    fake.value.steer = () => new Promise<boolean>((resolve) => { answer = resolve; });
+    const queue = new FollowUps(join(root, "f.json"), fake.value);
+    const item = await queue.add("c1", "Only src, please", "m");
+    const sending = queue.steer(item.id);
+    await settle();
+    fake.working.delete("c1");
+    answer(false);
+    queue.ended("c1", "aborted");
+    await sending;
+    await settle();
+    expect(fake.started).toEqual([]);
+    expect(queue.list().map((entry) => entry.reason)).toEqual(["stopped"]);
+  });
+
   it("keeps a follow-up that could not start, with its problem, and survives a restart", async () => {
     const fake = host(new Set(["c1"]));
     const file = join(root, "f.json");
@@ -79,7 +164,7 @@ describe("FollowUps", () => {
     fake.working.delete("c1");
     queue.ended("c1", "complete");
     await vi.waitFor(() => expect(queue.list()).toMatchObject([{ text: "late", reason: "failed", problem: "The gateway is unavailable." }]));
-    expect(fake.problems).toEqual(["A queued message could not start: The gateway is unavailable."]);
+    await vi.waitFor(() => expect(fake.problems).toEqual(["A queued message could not start: The gateway is unavailable."]));
     const reloaded = new FollowUps(file, host().value);
     await reloaded.load();
     expect(reloaded.list()).toMatchObject([{ text: "late", reason: "failed" }]);

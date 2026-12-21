@@ -59,6 +59,7 @@ from exp.runtime.gateway.video.contracts import (
 from exp.runtime.gateway.video.engine import DISPATCH_GRACE_SECONDS, VideoEngine
 from exp.runtime.gateway.video.output import InMemoryVideoOutputStore, VideoUploadTarget
 from exp.runtime.gateway.video.providers import VeoVideoClient, XaiVideoClient
+from exp.runtime.openai_protocol.errors import OpenAIProtocolError
 
 _KEY = "provider-secret-canary"
 _VEO_RATE = 100_000_000
@@ -446,6 +447,55 @@ def test_a_request_rejection_is_the_callers_and_never_fails_over(setup: _Setup) 
     (attempt,) = _attempts(setup)
     assert attempt["budget_settled_nano_usd"] == 0
     assert len(setup.provider.posts) == 1
+
+
+def test_a_team_budget_refusal_is_the_hosts_quota_answer_not_a_500(setup: _Setup) -> None:
+    """A money limit that refuses the reservation answers like chat, never the boundary 500.
+
+    Production 2026-12-19: one caller over its budget got fifty 500 internal_error
+    in ten minutes ("unclassified BudgetReservationRejected"). Without a host
+    mapping the engine's own quota error answers; nothing reaches the provider.
+    """
+    budgets = SQLiteBudgetStore(setup.database)
+    budgets.set_limit(
+        organization_id=setup.components.organization_id,
+        period=datetime.now(UTC).strftime("%Y-%m"),
+        scope=BudgetScope(kind=BudgetScopeKind.TEAM),
+        limit_nano_usd=1,
+    )
+    with pytest.raises(NativeBridgeError) as refused:
+        _create(setup)
+    assert _status_of(refused.value) in {402, 429}
+    assert "internal_error" not in refused.value.public_error_json
+    assert setup.provider.posts == []
+
+    mapped = NativeBridgeError(
+        OpenAIProtocolError(status_code=402, code="insufficient_credits", message="Add credits.")
+    )
+    keys: list[str] = []
+
+    def factory(raw_key: str) -> NativeBridgeError:
+        keys.append(raw_key)
+        return mapped
+
+    assert setup.components.video_jobs is not None
+    hosted = VideoEngine(
+        components=setup.components,
+        ledger=setup.components.ledger,
+        jobs=setup.components.video_jobs,
+        clients=setup.engine._clients,  # noqa: SLF001 - the fixture's scripted clients
+        clock=setup.clock,
+        poll_interval_seconds=0,
+        budget_error_factory=factory,
+    )
+    try:
+        with pytest.raises(NativeBridgeError) as refused:
+            _create_on(hosted, setup, "veo", 8)
+    finally:
+        assert hosted.close(5)
+    assert refused.value is mapped
+    assert keys == [setup.raw_key]
+    assert setup.provider.posts == []
 
 
 def test_an_ambiguous_submit_settles_conservatively_and_is_never_resent(setup: _Setup) -> None:

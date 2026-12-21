@@ -112,7 +112,7 @@ export function AboutSection() {
     <SettingsGroup>
       <div className="settings-identity">
         <BrandMark className="h-10 w-10" />
-        <div className="min-w-0 flex-1"><strong>exp-code</strong><small>{about ? fill(text.versionLine, { version: about.version }) : problem || text.readingVersion}</small></div>
+        <div className="min-w-0 flex-1"><strong>Exp Desktop</strong><small>{about ? fill(text.versionLine, { version: about.version }) : problem || text.readingVersion}</small></div>
       </div>
     </SettingsGroup>
     {about && <SettingsGroup title={text.details}>

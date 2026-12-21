@@ -211,9 +211,11 @@ export class ToolApprovals {
   }
   async removeGrant(id: unknown): Promise<void> {
     if (typeof id !== "string") throw new Error("Unknown permission.");
-    const before = this.always.length;
+    const removed = this.always.find(grant => grant.id === id);
+    if (!removed) throw new Error("This permission was already removed.");
     this.always = this.always.filter(grant => grant.id !== id);
-    if (before === this.always.length) throw new Error("This permission was already removed.");
+    // The grant also allowed this session's calls: removing it asks again from the next call.
+    this.grants.get(removed.conversationId)?.delete(JSON.stringify([removed.provider, removed.connectionId, removed.tool, removed.configHash]));
     await this.saveGrants();
     this.changed();
   }
@@ -225,7 +227,7 @@ export class ToolApprovals {
   }
   private alwaysAllowed(conversationId: string, request: ScopedRequest): boolean {
     return !request.sensitive && Boolean(request.configHash) && this.always.some(grant => grant.conversationId === conversationId && grant.provider === request.provider
-      && grant.tool === request.tool && grant.configHash === request.configHash);
+      && grant.connectionId === request.connectionId && grant.tool === request.tool && grant.configHash === request.configHash);
   }
 
   /** The first waiting request, of one conversation when given. */
@@ -276,10 +278,10 @@ export class ToolApprovals {
     const chatId = first.review.conversationId;
     if (decision === "allow-always") {
       const { request } = first;
-      if (!request.configHash || !this.grantsFile) throw new Error("This tool can only be allowed for this chat.");
-      this.always = this.always.filter(grant => !(grant.conversationId === chatId && grant.provider === request.provider && grant.tool === request.tool));
+      if (!request.configHash || !request.connectionId || !this.grantsFile) throw new Error("This tool can only be allowed for this chat.");
+      this.always = this.always.filter(grant => !(grant.conversationId === chatId && grant.provider === request.provider && grant.connectionId === request.connectionId && grant.tool === request.tool));
       this.always.push({ id: randomUUID(), conversationId: chatId, provider: request.provider, providerName: request.providerName ?? request.provider,
-        account: request.account, tool: request.tool, configHash: request.configHash, createdAt: Date.now() });
+        account: request.account, connectionId: request.connectionId, tool: request.tool, configHash: request.configHash, createdAt: Date.now() });
       if (this.always.length > MAX_GRANTS) this.always.splice(0, this.always.length - MAX_GRANTS);
       void this.saveGrants().catch(() => {});
     }
@@ -312,6 +314,6 @@ export class ToolApprovals {
 
 function isGrant(value: unknown): value is ToolGrant {
   const grant = value as Partial<ToolGrant> | null;
-  return Boolean(grant) && ["id", "conversationId", "provider", "providerName", "account", "tool", "configHash"].every(key => typeof (grant as Record<string, unknown>)[key] === "string")
+  return Boolean(grant) && ["id", "conversationId", "provider", "providerName", "account", "connectionId", "tool", "configHash"].every(key => typeof (grant as Record<string, unknown>)[key] === "string")
     && typeof grant!.createdAt === "number";
 }

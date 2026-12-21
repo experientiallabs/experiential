@@ -152,15 +152,16 @@ export function turnEnding(turn: Pick<Turn, "events">, now = Date.now()): Ending
       if (!primary) return info("failed", t("chatui.end.failed"), t("chatui.end.couldNotFinish"));
       return classifyError(primary, raw ?? primary.message, now);
     }
+    // A turn that completed is not run again (the host's Retry takes only a turn that did not finish).
     case "complete": {
       if (stopReason === "length") return info("max_length", t("chatui.end.cutShort"), t("chatui.end.maxLengthCause"), { tone: "quiet", retryable: false });
       if (stopReason === "content_filter" || stopReason === "refusal" || stopReason === "sensitive") {
-        return info("refused", t("chatui.end.refused"), t("chatui.end.refusedCause"), { fix: "switch_model", details: raw });
+        return info("refused", t("chatui.end.refused"), t("chatui.end.refusedCause"), { tone: "quiet", retryable: false, details: raw });
       }
       const failedTools = failedToolNames(events);
       const replied = events.some((event) => event.type === "text" && event.delta.trim() !== "");
       if (replied && failedTools.length > 0) {
-        return info("partly_done", t("chatui.end.partlyDone"), t("chatui.end.partlyDoneCause"), { tone: "quiet", details: failedTools.join("\n") });
+        return info("partly_done", t("chatui.end.partlyDone"), t("chatui.end.partlyDoneCause"), { tone: "quiet", retryable: false, details: failedTools.join("\n") });
       }
       const elicitation = errors.find((error) => /asked you to fill in|elicitation/i.test(error.message));
       if (elicitation) return info("form_declined", t("chatui.end.formDeclined"), elicitation.message, { tone: "quiet", retryable: false });

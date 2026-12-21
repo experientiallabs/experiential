@@ -56,7 +56,7 @@ const endings: Partial<Record<TurnSummary["status"], string>> = {
  * cannot break the page), each reply as written, and the tools each turn used.
  */
 export function renderTranscript(title: string, turns: readonly Turn[], speakerOf: (runId: string) => string, exportedAt = new Date()): string {
-  const lines = [`# ${title}`, "", `Exported from exp-code Crew on ${exportedAt.toISOString().slice(0, 10)}.`];
+  const lines = [`# ${title}`, "", `Exported from Exp Desktop Crew on ${exportedAt.toISOString().slice(0, 10)}.`];
   for (const turn of turns) {
     const summary = summarizeTurn(turn);
     lines.push("", "## You", "");

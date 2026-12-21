@@ -20,17 +20,25 @@ try {
     let launcher;
     let resources;
     if (process.platform === "darwin") {
-      const app = join(extracted, "exp-code.app");
+      const app = join(extracted, "Exp Desktop.app");
       if (name.endsWith(".dmg")) {
         const mount = join(temporary, "mount");
         await mkdir(mount);
         run("hdiutil", ["attach", "-readonly", "-nobrowse", "-mountpoint", mount, asset]);
-        try { run("ditto", [join(mount, "exp-code.app"), app]); }
+        assert.ok((await readdir(mount)).includes("Exp Desktop.app"));
+        try { run("ditto", [join(mount, "Exp Desktop.app"), app]); }
         finally { run("hdiutil", ["detach", mount]); }
       } else {
         run("ditto", ["-x", "-k", asset, extracted]);
       }
-      executable = join(app, "Contents/MacOS/exp-code");
+      assert.deepEqual((await readdir(extracted)).filter((entry) => entry.endsWith(".app")), ["Exp Desktop.app"]);
+      executable = join(app, "Contents/MacOS/Exp Desktop");
+      // Electron finds its helpers by the bundle name, so they must be renamed with it.
+      const helpers = (await readdir(join(app, "Contents/Frameworks"))).filter((entry) => entry.includes(" Helper"));
+      assert.deepEqual(helpers.sort(), ["Exp Desktop Helper (GPU).app", "Exp Desktop Helper (Plugin).app", "Exp Desktop Helper (Renderer).app", "Exp Desktop Helper.app"]);
+      const plist = await readFile(join(app, "Contents/Info.plist"), "utf8");
+      for (const key of ["CFBundleName", "CFBundleDisplayName", "CFBundleExecutable"]) assert.match(plist, new RegExp(`<key>${key}</key>\\s*<string>Exp Desktop</string>`));
+      assert.match(plist, /<key>CFBundleIdentifier<\/key>\s*<string>ai\.experientiallabs\.exp-code<\/string>/);
       resources = join(app, "Contents/Resources/app");
       if (process.env.EXP_DESKTOP_VERIFY_SIGNATURE === "1") {
         run("codesign", ["--verify", "--deep", "--strict", app]);
@@ -49,7 +57,7 @@ try {
       resources = join(dirname(executable), "resources/app");
       const desktopFile = join(extracted, name.endsWith(".AppImage") ? "squashfs-root" : "usr/share/applications", "ai.experientiallabs.exp-code.desktop");
       const entry = await readFile(desktopFile, "utf8");
-      assert.match(entry, /^Name=exp-code$/m);
+      assert.match(entry, /^Name=Exp Desktop$/m);
       assert.match(entry, /^StartupWMClass=ai\.experientiallabs\.exp-code$/m);
       assert.match(entry, /^Icon=exp-code-desktop$/m);
       assert.ok(!entry.includes("--no-sandbox"));

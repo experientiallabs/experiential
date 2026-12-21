@@ -17,6 +17,7 @@ from pydantic import (
 from pydantic.types import JsonValue
 
 from exp.common.core.artifacts import JsonObject
+from exp.common.core.decoded_json import DecodedJsonObject
 from exp.common.models.content import (
     MAXIMUM_AUDIO_BASE64_BYTES,
     MAXIMUM_DOCUMENT_BASE64_BYTES,
@@ -460,7 +461,7 @@ class _FunctionDefinition(_WireModel):
 
     name: str = Field(min_length=1, max_length=256)
     description: str | None = None
-    parameters: JsonObject = Field(default_factory=dict)
+    parameters: DecodedJsonObject = Field(default_factory=dict)
     strict: bool = False
 
 
@@ -687,7 +688,7 @@ class _ResponseTool(_WireModel):
     type: Literal["function"] = "function"
     name: str = Field(min_length=1, max_length=256)
     description: str | None = None
-    parameters: JsonObject = Field(default_factory=dict)
+    parameters: DecodedJsonObject = Field(default_factory=dict)
     strict: bool | None = None
     defer_loading: bool | None = None
 

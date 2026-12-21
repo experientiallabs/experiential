@@ -34,7 +34,7 @@ export const en = {
   "notifications.sound": "Play a sound",
   "notifications.test": "Send a test notification",
   "notifications.sendTest": "Send",
-  "notifications.testSent": "Sent. If nothing appeared, allow notifications for exp-code in your system settings.",
+  "notifications.testSent": "Sent. If nothing appeared, allow notifications for Exp Desktop in your system settings.",
   "notifications.testNone": "This system shows no notifications.",
   "notifications.system": "System settings",
   "notifications.when": "Notify me when",
@@ -63,7 +63,7 @@ export const en = {
   "notice.capBody.month": "{credits} credits this month. New messages wait until next month or until you raise the cap.",
   "notice.capBody.total": "{credits} credits in total. New messages wait until you raise the cap.",
   "notice.testTitle": "Notifications work",
-  "notice.testBody": "This is how exp-code Crew tells you a bot needs you.",
+  "notice.testBody": "This is how Exp Desktop Crew tells you a bot needs you.",
 
   "cap.none": "No cap",
   "cap.credits": "Credits",
@@ -210,7 +210,7 @@ export const en = {
   "appearance.frame.unavailable": "Crew cannot restart from this window.",
 
   "tray.open": "Open Crew",
-  "tray.tooltip": "exp-code Crew",
+  "tray.tooltip": "Exp Desktop Crew",
   "tray.quiet": "No bot is working",
   "tray.working.one": "{count} bot working",
   "tray.working.other": "{count} bots working",

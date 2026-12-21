@@ -178,6 +178,14 @@ const ACCOUNT_QUOTA_PHRASES: &[&str] = &[
     "exceeded your current quota",
 ];
 
+/// Anthropic reports an empty account as invalid_request_error. Match the
+/// leading sentence so a validation error quoting a field stays terminal.
+pub(crate) fn anthropic_low_balance(lowered: &str) -> bool {
+    lowered
+        .trim_start()
+        .starts_with("your credit balance is too low to access the anthropic api")
+}
+
 /// Whether a 4xx body's error SENTENCE says the provider ACCOUNT cannot pay
 /// (see [`ACCOUNT_QUOTA_PHRASES`]). Only the dialect's message field is read.
 pub fn rejected_by_account_quota(dialect: Dialect, body: &str) -> bool {
@@ -186,9 +194,10 @@ pub fn rejected_by_account_quota(dialect: Dialect, body: &str) -> bool {
     };
     error_message_field(dialect, &value).is_some_and(|message| {
         let lowered = message.to_ascii_lowercase();
-        ACCOUNT_QUOTA_PHRASES
-            .iter()
-            .any(|phrase| lowered.contains(phrase))
+        anthropic_low_balance(&lowered)
+            || ACCOUNT_QUOTA_PHRASES
+                .iter()
+                .any(|phrase| lowered.contains(phrase))
     })
 }
 

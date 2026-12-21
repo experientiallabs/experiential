@@ -26,7 +26,7 @@ Download the installer and its matching `.sha256` file. Desktop releases are tag
 From the download directory, verify it with `shasum -a 256 -c <file>.sha256` on macOS or
 `sha256sum -c <file>.sha256` on Linux.
 
-- On Apple Silicon macOS, open the DMG and drag **exp-code** into Applications. The ZIP
+- On Apple Silicon macOS, open the DMG and drag **Exp Desktop** (`Exp Desktop.app`) into Applications. The ZIP
   contains the same app for users who prefer an archive.
 - On Debian or Ubuntu x64, install the `.deb` with `sudo apt install ./<file>.deb`.
   This installs the desktop launcher and resolves declared system dependencies. CI tests
@@ -41,9 +41,25 @@ From the download directory, verify it with `shasum -a 256 -c <file>.sha256` on 
   remain the user's responsibility on either OS.
 
 Updates are manual: quit the app and install the newer release. The application data and
-encrypted login are stored outside the app bundle. On macOS, if Applications contains both
-`EXP Code.app` and `exp-code.app` after an update, keep `exp-code.app` and move the older
-bundle to the Trash. Both use the same conversations and settings.
+encrypted login are stored outside the app bundle, so every release reads the same
+conversations, settings and sign-in.
+
+Exp Desktop was named exp-code desktop before 0.2.0. From 0.2.1 the macOS bundle is
+`Exp Desktop.app`, so the menu bar ("About Exp Desktop", "Quit Exp Desktop") and the Dock read
+Exp Desktop. Earlier releases installed `exp-code.app` (or `EXP Code.app` before that), and the new
+bundle lands beside it instead of replacing it. Upgrading keeps your conversations, settings and
+sign-in: the application ID, release file names and data folder are unchanged. Once Exp Desktop
+opens, you can delete the old `exp-code.app` (or `EXP Code.app`) from Applications; the first time
+Exp Desktop finds one there it says so once, and it never removes it for you. If you kept the old
+app in the Dock, remove that icon and add Exp Desktop. Old and new bundles share one profile and
+never run at the same time: opening one while the other runs brings the running window forward.
+On Linux the package name (`exp-code-desktop`), install folder and launcher are unchanged. The
+command-line agent is still `exp-code`.
+
+The app speaks your computer's language: English, German, Spanish, French, Italian, Brazilian
+Portuguese, Polish, Turkish, Russian, Ukrainian, Persian (laid out right to left), Hindi, Thai,
+Vietnamese, Indonesian, Japanese, Korean, and Simplified and Traditional Chinese. Other languages
+show English.
 
 ## Sign in and start working
 
@@ -77,11 +93,33 @@ short `git status` (at most 1.5 seconds) and only with a git that does not need 
 
 While a turn runs the message box stays open, as in the exp-code CLI. **Enter** sends your message
 into the running turn: the agent reads it at its next step, and the transcript shows it as
-**Sent mid-turn**. **Tab**, **Alt+Enter** or **⌘/Ctrl+Enter** queues it to start after the turn;
-queued messages show above the box, where you can edit, delete or send one into the turn now.
-Several queued messages start together as one turn. **Esc** in an empty box stops the turn, and a
-stopped turn keeps its queue until you send again or choose **Send next**. Crew's chat uses the
-same keys.
+**Sent mid-turn**. A message that arrives as the turn is finishing, too late for it to read, is
+queued to start after the turn instead. **Tab**, **Alt+Enter** or **⌘/Ctrl+Enter** queues it to start after the turn;
+queued messages show at the top of the message box, where you can edit, delete or send one into
+the turn now. Several queued messages start together as one turn. **Esc** in an empty box stops
+the turn, and a stopped turn keeps its queue until you send again or choose **Send next**. The
+send button becomes **Stop** only while the box is empty. Crew's chat uses the same keys.
+
+A turn that ends early says how in one line under the reply: stopped, cut short at the length
+limit, out of credits (with **Open Credits**), refused, or failed with a plain cause and the raw
+error behind **Details**. The latest failed turn offers **Retry**, which runs the same message
+again on the transcript as it stood before that turn, followed by any messages you sent into the
+turn, so the model reads each once; when the
+model is unavailable or the request is too large, **Switch model** offers the others. What a reply
+cost shows in credits beside the model's name when you hover over it.
+
+A tool request that needs your approval appears in the conversation, under the turn that asked,
+with the command, file or page it touches on its own line. The message box stays open while it
+waits; typing steers the turn. A request that sends something out of this computer (a connector
+write that posts or sends) or writes outside the chat's folder is asked every time and answered
+only with **Allow once** or **Decline**; no chat or saved grant covers it. Other tools offer
+**Allow for this chat**, and a connector's tools also **Always allow in this conversation**, which is saved
+and holds until the server's address, command, arguments, or the names of its headers or variables
+change. Saved choices are listed under each connector in Settings with **Remove**. What a connector, an MCP
+server or `web_fetch` returns reaches the model wrapped as untrusted data, with a line telling the
+model not to follow instructions inside it; the transcript shows the plain result. Credential-shaped
+text (API keys, tokens, private keys) is removed from the run's event log before it is saved or
+shown.
 
 ### Skills
 
@@ -661,7 +699,7 @@ Open your account menu and choose **Settings → Connectors**. The directory lis
 
 ### Your MCP servers
 
-Under **Your MCP servers**, choose **Add custom connector** and paste what the server's guide gives you: its URL, a `claude mcp add` or `add-json` line, an `npx`, `uvx`, `docker run` or `node` command, or an `mcpServers` (or VS Code `servers`) block, including several servers at once. **Edit details** shows every field: a name, **Run a command** (command, arguments one per line, environment variables) or **Connect to a URL** (Streamable HTTP or the older SSE, plus headers), a call time limit of 1 to 60 minutes (one minute unless set), a result size limit (40,000 characters unless set; 0 never trims), and an optional sign-in app (client ID, secret, scopes, redirect URI) for servers that do not allow dynamic registration.
+Under **Your MCP servers**, choose **Add custom connector** and paste what the server's guide gives you: its URL, a `claude mcp add` or `add-json` line, an `npx`, `uvx`, `docker run` or `node` command, or an `mcpServers` (or VS Code `servers`) block, including several servers at once. **Edit details** shows every field: a name, **Run a command** (command, arguments one per line, or a JSON list when an argument is empty, has surrounding spaces or spans lines, so pasted arguments are kept exactly; environment variables) or **Connect to a URL** (Streamable HTTP or the older SSE, plus headers), a call time limit of 1 to 60 minutes (one minute unless set), a result size limit (40,000 characters unless set; 0 never trims), and an optional sign-in app (client ID, secret, scopes, redirect URI) for servers that do not allow dynamic registration. A header that carries a credential (Authorization, an API key, a token, a cookie) means the server authenticates with your headers; other headers, such as a tenant or routing id, are sent alongside the server's own browser sign-in.
 
 - A command server starts with only the variables you give it plus a minimal `PATH` and `HOME`; the app's own settings and gateway key never reach it, and names starting with `EXP_`, `AGENT_` or `ELECTRON_` are refused. Its error output is never shown.
 - Header and variable values are stored encrypted and never shown again; a saved one left blank on **Edit** is kept. `$VARIABLE`, `<token>` and `YOUR_API_KEY` placeholders are never saved as written.
@@ -669,9 +707,9 @@ Under **Your MCP servers**, choose **Add custom connector** and paste what the s
 - A server that signs you in through the browser shows **Open sign-in page** while it waits and accepts a pasted redirect address when the browser runs on another computer. **Disconnect** revokes its tokens where the server offers revocation.
 - **On this computer** lists presets for local mail (`imap-mcp`, IMAP and SMTP), calendars (`caldav-mcp`, CalDAV) and passwords (`@bitwarden/mcp-server`); each opens the form with the command filled in and empty rows for your account details. Gmail works through the IMAP preset with an app password; Google offers no hosted Gmail or Calendar MCP server that any client may use.
 
-A connector that signs in (GitHub, Slack, a directory server, or a custom server with a sign-in) can hold several accounts: **Add account** asks for a label unique for that connector. An added account's tools carry its label in their names (`mcp__linear_work__...`, `github_...__work`), so a bot can use one account and not another. Tool calls are checked against each tool's schema before they leave the app; a long result is saved to a file in the run's folder and the model reads its start and the file's path. Images in results reach models that accept images. The app's own requests honor `HTTPS_PROXY`, `HTTP_PROXY` and `NO_PROXY`; loopback addresses always go direct.
+A connector that signs in (GitHub, Slack, a directory server, or a custom server with a sign-in) can hold several accounts: **Add account** asks for a label unique for that connector. An added account's tools carry its label in their names (`mcp__linear_work__...`, `github_...__work`), so a chat can tell them apart and a bot can use one account and not another. Signing one account out ends only that account's sessions, and **Reconnect** beside a signed-out account signs that account in again under its label. Tool calls are checked against each tool's schema before they leave the app; a long result is saved to a file in the run's folder and the model reads its start and the file's path. Images in results reach models that accept images. The app's own requests honor `HTTPS_PROXY`, `HTTP_PROXY` and `NO_PROXY`; loopback addresses always go direct.
 
-When a server offers more than 40 tools (or very long descriptions), or the connected tools would pass the model's limit of 128, its tools are reached through three tools instead: `search_tools`, `describe_tool` and `call_tool`. Tools that send something (messages, mail, posts) stay listed. This is off for a bot that chose its tools by name.
+When a server offers more than 40 tools (or very long descriptions), or the connected tools would pass the model's limit of 128, its tools are reached through three tools instead: `search_tools`, `describe_tool` and `call_tool`. Up to 20 tools that send something (messages, mail, posts) stay listed; the rest are found through search. A send through `call_tool` asks for approval exactly like a listed one, and `call_tool` waits as long as the longest call limit of the tools it reaches. This is off for a bot that chose its tools by name.
 
 
 Every tool of a remote MCP connector goes through the same per-chat approval as GitHub and Slack, and the approval strip names the connector. Tools marked read-only by the server are offered as reads; exp-code still asks before the first use of each one. The approval menu also offers **Always allow in this conversation** (in Crew, **Always allow for this bot**): the choice is saved and holds until the server's address, command, arguments, or the names of its headers or variables change. Saved choices are listed under each connector in Settings, and in Crew in each bot's profile, with **Remove**.
@@ -753,7 +791,7 @@ npm --prefix agent/desktop run package
 ```
 
 Build natively on Apple Silicon macOS or Linux x64. The unpacked application is written to
-`agent/desktop/out/mac-arm64/exp-code.app` or `agent/desktop/out/linux-unpacked/`.
+`agent/desktop/out/mac-arm64/Exp Desktop.app` or `agent/desktop/out/linux-unpacked/`.
 Only the built app, runner, and license notices are staged. No source checkout, environment
 files, credentials, or development dependencies are packaged. This command makes an unsigned
 preview without consulting signing identities in the developer's Keychain.
@@ -804,7 +842,9 @@ PR builds receive none of these credentials. Protect the `exp-code-desktop-v*` t
 against unauthorized creation, updates, and deletion through a repository ruleset.
 
 1. Merge the reviewed release changes, including the intended version in both desktop
-   `package.json` and `package-lock.json`, and confirm main's CI passes.
+   `package.json` and `package-lock.json` and that version's notes in
+   `agent/desktop/release-notes/<version>.md` (shown under **What's new** in the draft), and
+   confirm main's CI passes.
 2. Create the matching `exp-code-desktop-v<version>` tag on that reviewed main commit.
 3. Dispatch **desktop-release** on `main` with that tag and approve the protected environment.
 4. Review the resulting **draft** GitHub release. It contains four installers, four checksums,

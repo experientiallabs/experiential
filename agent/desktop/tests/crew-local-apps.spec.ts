@@ -31,7 +31,7 @@ async function shots(app: ElectronApplication, page: Page, name: string) {
   if (process.env.CREW_SHOTS !== "1") return;
   await mkdir(SHOTS, { recursive: true });
   for (const width of [1220, 780]) {
-    await app.evaluate(({ BrowserWindow }, w) => BrowserWindow.getAllWindows().find((window) => window.getTitle() === "exp-code Crew")!.setSize(w, 840), width);
+    await app.evaluate(({ BrowserWindow }, w) => BrowserWindow.getAllWindows().find((window) => window.getTitle() === "Exp Desktop Crew")!.setSize(w, 840), width);
     await page.waitForTimeout(300);
     const suffix = width === 780 ? "-780" : "";
     await page.screenshot({ path: join(SHOTS, `H-${name}-light${suffix}.png`) });
@@ -40,7 +40,7 @@ async function shots(app: ElectronApplication, page: Page, name: string) {
     await page.screenshot({ path: join(SHOTS, `H-${name}-dark${suffix}.png`) });
     await page.emulateMedia({ colorScheme: "light" });
   }
-  await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().find((window) => window.getTitle() === "exp-code Crew")!.setSize(1220, 840));
+  await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().find((window) => window.getTitle() === "Exp Desktop Crew")!.setSize(1220, 840));
 }
 
 const pageV1 = `<!doctype html><html><head><title>Budget board</title><link rel="stylesheet" href="style.css"></head>
@@ -132,7 +132,7 @@ test("Crew local apps: save a page a bot wrote, open it sandboxed in its own win
     expect(await own.evaluate(() => location.href)).toBe(before);
     const ownTitle = () => own.evaluate(() => document.getElementById("title")?.textContent).catch(() => null);
     expect(await ownTitle()).toBe("Budget v1");
-    expect(await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().map((window) => window.getTitle()).sort())).toEqual(["Budget board", "exp-code Crew"]);
+    expect(await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().map((window) => window.getTitle()).sort())).toEqual(["Budget board", "Exp Desktop Crew"]);
 
     // The bot rewrites the page: the app gets a version, and the open window shows it.
     await viewer.getByRole("button", { name: "Close" }).click();

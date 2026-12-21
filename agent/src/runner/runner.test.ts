@@ -4,6 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { type FakeGateway, type FakeTurn, startFakeGateway } from "../testing/fake-gateway.js";
+import { AgentSession } from "@earendil-works/pi-coding-agent";
 import { readEventLog } from "./event-log.js";
 import type { EventPushBody, RunEvent, RunSpec, RunStatus } from "./protocol.js";
 import { INTERRUPTED_TOOL_TEXT, RESUME_NOTE } from "./recovery.js";
@@ -226,7 +227,7 @@ describe("runner", () => {
     appendFileSync(inbox, `${JSON.stringify({ type: "stop", requestId: "r2" })}\n`);
     expect(await done).toBe("aborted");
     const log = events();
-    expect(log.filter((event) => event.type === "user_message")).toEqual([expect.objectContaining({ text: "Also mention the date." })]);
+    expect(log.filter((event) => event.type === "user_message")).toEqual([expect.objectContaining({ text: "Also mention the date.", requestId: "r1" })]);
     expect(JSON.stringify(gateway.completions()[1])).toContain("Also mention the date.");
     expect(log.at(-1)).toMatchObject({ type: "run_end", status: "aborted" });
   });
@@ -267,6 +268,41 @@ describe("runner", () => {
     expect(asked).toMatchObject({ question: "Which quarter?", options: ["Q1", "Q2"], questions });
     const single = events().filter((event) => event.type === "question");
     expect(single).toHaveLength(1);
+  });
+
+  it("does not acknowledge a message the run ends without sending, so the host keeps it", async () => {
+    writeSpec();
+    // Read before the agent starts working, so it waits for the end of the turn; a question then ends the run.
+    appendFileSync(join(runDir(), "inbox.jsonl"), `${JSON.stringify({ type: "steer", text: "Use metric units.", requestId: "late" })}\n`);
+    await run([{ calls: [{ name: "ask_user", arguments: { question: "Which quarter?", options: ["Q1", "Q2"] } }] }]);
+    expect(events().filter((event) => event.type === "user_message")).toEqual([]);
+    expect(JSON.stringify(gateway.completions())).not.toContain("Use metric units.");
+  });
+
+  it("does not acknowledge a steer the session refused when the run then ends without sending it", async () => {
+    const refuse = vi.spyOn(AgentSession.prototype, "steer").mockRejectedValue(new Error("refused"));
+    try {
+      writeSpec();
+      const done = run([
+        { calls: [{ name: "bash", arguments: { command: "sleep 1; echo first" } }] },
+        { calls: [{ name: "ask_user", arguments: { question: "Which quarter?", options: ["Q1", "Q2"] } }] },
+      ]);
+      await waitFor((log) => log.some((event) => event.type === "tool_start"));
+      appendFileSync(join(runDir(), "inbox.jsonl"), `${JSON.stringify({ type: "steer", text: "Use metric units.", requestId: "refused" })}\n`);
+      expect(await done).toBe("complete");
+      expect(refuse).toHaveBeenCalled();
+      expect(events().filter((event) => event.type === "user_message")).toEqual([]);
+    } finally {
+      refuse.mockRestore();
+    }
+  });
+
+  it("acknowledges a late message when it is sent to the model", async () => {
+    writeSpec();
+    appendFileSync(join(runDir(), "inbox.jsonl"), `${JSON.stringify({ type: "steer", text: "Use metric units.", requestId: "late" })}\n`);
+    expect(await run([{ text: "First." }, { text: "Metric it is." }])).toBe("complete");
+    expect(events().filter((event) => event.type === "user_message")).toEqual([expect.objectContaining({ text: "Use metric units.", requestId: "late" })]);
+    expect(JSON.stringify(gateway.completions().at(-1))).toContain("Use metric units.");
   });
 
   it("reports a gateway refusal with a code", async () => {

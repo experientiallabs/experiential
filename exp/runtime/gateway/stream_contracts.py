@@ -516,6 +516,26 @@ class GatewayRefusalReason(StrEnum):
     UNSPECIFIED = "unspecified"
 
 
+class GatewayCapacityReason(StrEnum):
+    """Which limit refused a ``lane_saturated`` 429, as a closed vocabulary.
+
+    The caller's answer is the same "at capacity" sentence whatever bound
+    refused it; this category rides the failure to the host ledger so an
+    operator reads which limit was hit (a fleet-wide lane cap, a worker bound,
+    a rate window) without reconstructing it from counters. Never public.
+    """
+
+    FLEET_CONCURRENCY = "fleet_concurrency"
+    FLEET_RATE = "fleet_rate"
+    LANE_SHARE = "lane_share"
+    PRIORITY_CEILING = "priority_ceiling"
+    DEFAULT_BOUND = "default_bound"
+    WORKER_BOUND = "worker_bound"
+    RATE_WINDOW = "rate_window"
+    FAIR_SHARE = "fair_share"
+    UNSPECIFIED = "unspecified"
+
+
 class GatewayHeaderTimeout(StrEnum):
     """Which bound ended a dial waiting for response headers, mirroring the
     native ``HeaderTimeout``.
@@ -591,6 +611,8 @@ class GatewayFailure(ContractModel):
     Set from the provider's own code and sentence and carried on the public
     error and the settlement argument, so the caller reads the category and
     the control plane counts refusals by reason without parsing detail."""
+    capacity_reason: GatewayCapacityReason | None = None
+    """Which limit refused a ``lane_saturated`` 429 (``lane_saturation``); host ledger only."""
     header_timeout: GatewayHeaderTimeout | None = None
     """Set only on a header-phase timeout: which bound expired (lane ejection
     counts only ``allowance``)."""
