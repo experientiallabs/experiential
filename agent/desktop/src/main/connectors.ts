@@ -306,11 +306,15 @@ export class DesktopConnectors {
     const signal = AbortSignal.any([entry.controller.signal, AbortSignal.timeout(15 * 60_000)]);
     try {
       if (record.transport === "stdio") return { ok: true, toolCount: (await probeStdio(specOf(record), signal)).length };
-      const { session, oauth } = await this.openSigningIn(this.remoteServer(id, record), record, RemoteOAuthStore.memory(record.oauth), entry, signal);
+      const server = this.remoteServer(id, record);
+      // A saved sign-in is tested through the store chats use, so a refresh here and one in a chat take
+      // turns and both land on disk; only a first sign-in is held in memory and saved with the result.
+      const shared = record.oauth ? this.remoteStore(account, id, "", record.connectionId, server.url) : null;
+      const { session, oauth } = await this.openSigningIn(server, record, shared ?? RemoteOAuthStore.memory(), entry, signal);
       const toolCount = session.tools.length;
       await session.close().catch(() => {});
       if (await this.options.account() !== account) return { ok: false, reason: "Your Exp Desktop account changed." };
-      return { ok: true, toolCount, oauth };
+      return { ok: true, toolCount, ...(shared ? {} : { oauth }) };
     } catch (error) {
       if (error instanceof KeysRefusedError) return { ok: false, reason: error.message, keysRefused: { status: error.status, names: error.names } };
       if (entry.controller.signal.aborted) return { ok: false, reason: "Sign-in didn't finish. Try again." };
@@ -548,16 +552,20 @@ export class DesktopConnectors {
 
   // Sessions ----------------------------------------------------------------------------------
 
-  /** Remote OAuth state saved with the connection. A refresh never brings back a disconnected or replaced connection. */
-  private remoteStore(account: string, id: ConnectorId, slot: string, connectionId: string): RemoteOAuthStore {
-    const shared = this.remoteLocks.get(connectionId);
+  /**
+   * Remote OAuth state saved with the connection, shared by its chats and its tests. A refresh never
+   * brings back a disconnected or replaced connection, or saves tokens for an address it moved from.
+   */
+  private remoteStore(account: string, id: ConnectorId, slot: string, connectionId: string, url: string): RemoteOAuthStore {
+    const key = `${connectionId}\n${url}`;
+    const shared = this.remoteLocks.get(key);
     if (shared) return shared;
     const store = new RemoteOAuthStore(async () => (await this.files.read(account, id, slot))?.remote?.oauth, async state => {
       const saved = (await this.files.read(account, id, slot))?.remote;
-      if (saved?.connectionId !== connectionId) throw new Error("This connection changed. Refresh connectors in the conversation menu.");
+      if (saved?.connectionId !== connectionId || this.remoteServer(id, saved).url !== url) throw new Error("This connection changed. Refresh connectors in the conversation menu.");
       await this.files.write(account, id, slot, { ...saved, oauth: state });
     });
-    this.remoteLocks.set(connectionId, store);
+    this.remoteLocks.set(key, store);
     return store;
   }
   private refresh(account: string, id: BuiltinConnectorId, slot: string, connectionId: string, lifetime: ConnectorLifetime): Promise<Connection> {
@@ -636,7 +644,8 @@ export class DesktopConnectors {
     const ref = { namespace: slot ? `${id}-${slot}` : id, label: stored.label, connectionId: stored.connectionId, configHash: configHash(id, slot, custom ? config : undefined),
       timeoutMs: config.timeoutMs, resultLimit: config.resultLimit, ...(config.readOnlyByUser ? { trustedReadOnly: true } : {}) };
     if (config.transport === "stdio") return openStdioSession({ ...ref, id, name: config.name, secrets: Object.values(config.env ?? {}) }, specOf(config), active, lifetime.authorization.signal);
-    return openRemoteSession(this.remoteServer(id, config), ref, this.remoteStore(account, id, slot, stored.connectionId), active, this.options.fetch, lifetime.authorization.signal);
+    const server = this.remoteServer(id, config);
+    return openRemoteSession(server, ref, this.remoteStore(account, id, slot, stored.connectionId, server.url), active, this.options.fetch, lifetime.authorization.signal);
   }
   private async openBuiltin(account: string, id: ConnectorId, slot: string, saved: SavedConnector, active: AbortSignal, lifetime: ConnectorLifetime, authorized: AbortSignal): Promise<ConnectorSession | null> {
     const grant = saved.connection;
