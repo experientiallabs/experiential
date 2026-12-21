@@ -18,6 +18,7 @@ from exp.runtime.gateway.lane_saturation import (
     DEFAULT_LANE_SHARE,
     LANE_SATURATED_RETRY_AFTER_SECONDS,
     PRIORITY_OVERFLOW_FACTORS,
+    capacity_reason,
     default_lane_bound,
     failover_overflow_cap,
     lane_saturated_failure,
@@ -26,7 +27,7 @@ from exp.runtime.gateway.lane_saturation import (
 )
 from exp.runtime.gateway.routing import GatewayRoute
 from exp.runtime.gateway.rung_admission import RungLoadRegistry, RungShed
-from exp.runtime.gateway.stream_contracts import GatewayFailureClass
+from exp.runtime.gateway.stream_contracts import GatewayCapacityReason, GatewayFailureClass
 
 
 def _deployment(
@@ -123,6 +124,38 @@ def test_lane_saturated_failure_is_a_retryable_throttle_with_the_wait_it_states(
     assert failure.retry_after_seconds == LANE_SATURATED_RETRY_AFTER_SECONDS
     assert failure.safe_message == message
     assert failure.failover_eligible is False
+
+
+@pytest.mark.parametrize(
+    ("sheds", "expected"),
+    [
+        ((), GatewayCapacityReason.UNSPECIFIED),
+        ((RungShed("queue_bound", fleet=True),), GatewayCapacityReason.FLEET_CONCURRENCY),
+        ((RungShed("rate_limit", fleet=True),), GatewayCapacityReason.FLEET_RATE),
+        ((RungShed("queue_bound", share_refused=True),), GatewayCapacityReason.LANE_SHARE),
+        ((RungShed("queue_bound", overflow_ceiling=True),), GatewayCapacityReason.PRIORITY_CEILING),
+        ((RungShed("queue_bound", default_bound=True),), GatewayCapacityReason.DEFAULT_BOUND),
+        ((RungShed("queue_bound"),), GatewayCapacityReason.WORKER_BOUND),
+        ((RungShed("rate_limit"),), GatewayCapacityReason.RATE_WINDOW),
+        ((RungShed("fair_share_shed"),), GatewayCapacityReason.FAIR_SHARE),
+        ((RungShed("fresh_session_spill"),), GatewayCapacityReason.UNSPECIFIED),
+        # The most binding limit names a refusal several rungs shed for.
+        (
+            (RungShed("rate_limit"), RungShed("queue_bound", fleet=True), RungShed("queue_bound")),
+            GatewayCapacityReason.FLEET_CONCURRENCY,
+        ),
+        ((RungShed("rate_limit"), RungShed("queue_bound")), GatewayCapacityReason.WORKER_BOUND),
+    ],
+)
+def test_capacity_reason_names_the_most_binding_limit(
+    sheds: tuple[RungShed, ...], expected: GatewayCapacityReason
+) -> None:
+    """The ledger reads which limit refused the caller; the 429 itself never varies."""
+    assert capacity_reason(sheds) is expected
+    route = _route(_deployment("a", None), priority_admission=0)
+    failure = lane_saturated_failure(route.snapshot.authorization, sheds)
+    assert failure.capacity_reason is expected
+    assert failure.safe_message == lane_saturated_failure(route.snapshot.authorization).safe_message
 
 
 def test_overflow_target_keeps_the_historical_overflow_for_an_authored_bound() -> None:
