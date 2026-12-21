@@ -11,6 +11,7 @@ const api: DesktopApi = {
   setConnectorEnabled: (id, enabled) => ipcRenderer.invoke("desktop:connector-enabled", id, enabled),
   setConnectorOptions: (id, options) => ipcRenderer.invoke("desktop:connector-options", id, options),
   addAccount: (id, label) => ipcRenderer.invoke("desktop:connector-add-account", id, label),
+  reconnectAccount: (id, connectionId) => ipcRenderer.invoke("desktop:connector-reconnect-account", id, connectionId),
   disconnectAccount: (id, connectionId) => ipcRenderer.invoke("desktop:connector-disconnect-account", id, connectionId),
   reopenSignIn: (id) => ipcRenderer.invoke("desktop:connector-reopen-sign-in", id),
   completeSignIn: (id, url) => ipcRenderer.invoke("desktop:connector-complete-sign-in", id, url),

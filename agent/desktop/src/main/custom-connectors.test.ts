@@ -4,6 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, expect, it } from "vitest";
 import { closeServers, startServer } from "./connector-fake-server.js";
+import { ConnectorFiles } from "./connector-store.js";
 import { DesktopConnectors } from "./connectors.js";
 import { ToolApprovals } from "./tool-approvals.js";
 
@@ -14,6 +15,8 @@ afterEach(async () => {
   await closeServers();
   if (root) await rm(root, { recursive: true, force: true });
 });
+
+const encryptionOf = (secrets: Map<string, string>) => ({ available: async () => true, encrypt: async (value: string) => { const key = randomUUID(); secrets.set(key, value); return Buffer.from(key); }, decrypt: async (value: Buffer) => secrets.get(value.toString())! });
 
 async function fixture() {
   root = await mkdtemp(join(tmpdir(), "exp-custom-connector-test-"));
@@ -237,4 +240,24 @@ it("signing one account out ends that account's chat sessions and keeps the othe
   await expect(primary.call(tool(first.id), { query: "x" }, new AbortController().signal, allow)).resolves.toBeTruthy();
   await expect(added.call(tool(`${first.id}-work`), { query: "x" }, new AbortController().signal, allow)).rejects.toThrow();
   await Promise.all(sessions.map(session => session.close()));
+});
+
+it("reconnects the signed-out account the person chose and leaves the first account as it was", async () => {
+  const { connectors, secrets } = await fixture();
+  const server = await startServer(true);
+  const first = await connectors.addCustomServer({ name: "Tracker", transport: "http", url: server.base + "/mcp" }, { enabled: true, test: true });
+  await connectors.addAccount(first.id, "Work");
+  // The added account's server asked it to sign in again.
+  const files = new ConnectorFiles(root, encryptionOf(secrets));
+  const saved = (await files.read("first", first.id, "work"))!.remote!;
+  await files.write("first", first.id, "work", { ...saved, signedOut: true });
+  const before = (await connectors.statuses()).find(item => item.id === first.id)!.accounts!;
+  expect(before.map(account => [account.label, Boolean(account.signedOut)])).toEqual([[first.label, false], ["Work", true]]);
+  const registrations = server.registrations.length;
+  await connectors.reconnectAccount(first.id, before[1]!.connectionId);
+  expect(server.registrations.length).toBe(registrations + 1);
+  const after = (await connectors.statuses()).find(item => item.id === first.id)!.accounts!;
+  expect(after.map(account => [account.label, account.slot, Boolean(account.signedOut)])).toEqual([[first.label, "", false], ["Work", "work", false]]);
+  expect(after[0]!.connectionId).toBe(before[0]!.connectionId);
+  await expect(connectors.reconnectAccount(first.id, "gone")).rejects.toThrow("already signed out");
 });

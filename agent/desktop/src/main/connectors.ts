@@ -470,6 +470,36 @@ export class DesktopConnectors {
       throw error;
     } finally { this.end(checkedId, entry); }
   }
+  /**
+   * Signs the chosen account in again: the first account as Connect does, an added one in its own
+   * slot under its label, so the other accounts stay as they are.
+   */
+  async reconnectAccount(id: unknown, connectionId: unknown): Promise<void> {
+    const checkedId = checkedConnector(id);
+    const account = await this.signedIn();
+    const existing = await this.files.accounts(account, checkedId);
+    const file = existing.find(entry => (entry.saved.connection ?? entry.saved.remote)?.connectionId === connectionId);
+    if (!file) throw new Error("This account was already signed out.");
+    if (!file.slot) return this.connect(checkedId);
+    const first = existing.find(entry => !entry.slot)?.saved;
+    const entry = this.begin(checkedId);
+    const signal = AbortSignal.any([entry.controller.signal, AbortSignal.timeout(15 * 60_000)]);
+    try {
+      if (isBuiltin(checkedId)) {
+        const label = file.saved.connection?.label;
+        await this.connectBuiltin(account, checkedId, file.slot, file.saved.connection?.clientId ?? first?.connection?.clientId ?? first?.clientId ?? this.options.clientIds[checkedId], label, entry, signal);
+      } else {
+        const saved = file.saved.remote!;
+        const config = CUSTOM_CONNECTOR_ID.test(checkedId) ? first?.remote : undefined;
+        if (CUSTOM_CONNECTOR_ID.test(checkedId) && !config) throw new Error("This server was removed. Add it again.");
+        const url = directoryConnector(checkedId)?.url ?? config!.url!;
+        await this.connectRemote(account, checkedId, file.slot, { kind: "remote", name: connectorName(checkedId, config), url, label: saved.label, connectionId: randomUUID(), slot: file.slot }, entry, signal, config);
+      }
+    } catch (error) {
+      if (entry.controller.signal.aborted) return;
+      throw error;
+    } finally { this.end(checkedId, entry); }
+  }
   /** Signs one account out: revokes its tokens where the server offers that, then forgets them. */
   async disconnectAccount(id: unknown, connectionId: unknown): Promise<void> {
     const checkedId = checkedConnector(id);

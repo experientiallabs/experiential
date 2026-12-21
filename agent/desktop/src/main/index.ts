@@ -138,6 +138,7 @@ if (ownsLock) void app.whenReady().then(async () => {
   handle("desktop:connector-enabled", (id: unknown, enabled: unknown) => { signedInFirst(); return connectors.setEnabled(id, enabled); });
   handle("desktop:connector-options", (id: unknown, options: unknown) => connectors.setOptions(id, (options ?? {}) as object));
   handle("desktop:connector-add-account", (id: unknown, label: unknown) => { signedInFirst(); return connectors.addAccount(id, label); });
+  handle("desktop:connector-reconnect-account", (id: unknown, connectionId: unknown) => { signedInFirst(); return connectors.reconnectAccount(id, connectionId); });
   handle("desktop:connector-disconnect-account", (id: unknown, connectionId: unknown) => connectors.disconnectAccount(id, connectionId));
   handle("desktop:connector-reopen-sign-in", (id: unknown) => connectors.reopenSignIn(id));
   handle("desktop:connector-complete-sign-in", (id: unknown, url: unknown) => connectors.completeSignIn(id, url));
