@@ -43,8 +43,10 @@ export function streamSafeLength(text: string): number {
   if (bearer) cut = bearer.index;
   const begin = text.lastIndexOf("-----BEGIN");
   if (begin >= 0 && begin < cut) {
-    const block = text.slice(begin);
-    const headerSoFar = /^-----BEGIN(?: [A-Z ]*)?$/.test(block);
+    // Judged by what would be written: an END line the cut splits leaves the key unfinished there.
+    const block = text.slice(begin, cut);
+    // A header still being written, up to and including its closing dashes.
+    const headerSoFar = /^-----BEGIN(?: [A-Z ]*-{0,4})?$/.test(block);
     const unfinishedKey = /^-----BEGIN [A-Z ]*PRIVATE KEY-----/.test(block) && !/-----END [A-Z ]*PRIVATE KEY-----/.test(block);
     if (headerSoFar || unfinishedKey) cut = begin;
   }

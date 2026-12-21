@@ -13,6 +13,24 @@ describe("streamSafeLength", () => {
     expect(streamSafeLength(done)).toBe(done.length);
   });
 
+  it("keeps every credential whole wherever a flush cuts it, a private key header's closing dashes included", () => {
+    const secrets = [
+      "-----BEGIN RSA PRIVATE KEY-----\nMIIEpAIBAAKCAQEAsecretbody\nqrstuvwx\n-----END RSA PRIVATE KEY-----",
+      `sk-${"A1b2".repeat(6)}`,
+      `Bearer ${"q".repeat(30)}`,
+      `xox${"b"}-${"7".repeat(12)}`,
+    ];
+    for (const secret of secrets) {
+      const text = `see: ${secret} done`;
+      for (let at = 1; at < text.length; at++) {
+        const first = text.slice(0, at);
+        const cut = streamSafeLength(first);
+        const written = scrubSecrets(first.slice(0, cut)).text + scrubSecrets(first.slice(cut) + text.slice(at)).text;
+        expect(written, `cut at ${at}`).toBe("see: [secret removed] done");
+      }
+    }
+  });
+
   it("never holds more than the bound", () => {
     const text = `a ${"b".repeat(MAX_HELD_STREAM_CHARS + 10)}`;
     expect(streamSafeLength(text)).toBe(text.length - MAX_HELD_STREAM_CHARS);
