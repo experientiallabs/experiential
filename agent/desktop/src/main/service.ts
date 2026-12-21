@@ -47,6 +47,8 @@ export function runnerEnvironment(env: NodeJS.ProcessEnv, key: string): NodeJS.P
 }
 const BROWSER_INSTRUCTIONS = "Use only the host_browser tool for this chat's Chrome tab group. List and select shared tabs, or open a background tab in the group. If a relevant tab is missing, the user can drag it into this chat's group. If the tool is absent, the user can enable Browser access in Settings and send another message. Honor a declined or ended browser session, including when using shell commands.";
 /** What a send adds to one run: what Retry needs to run it again. */
+/** The longest text a retry sends: the turn's message plus the messages steered into it. */
+const MAX_RETRY_TEXT = 1_000_000;
 export interface RunAdditions {
   /** Saves what Retry needs (RERUN_FILE): turns sent from the message box, which Retry can run again. */
   rerunnable?: boolean;
@@ -264,7 +266,8 @@ export class DesktopService {
       await this.acquire(known);
       if (typeof message !== "string") throw new Error("Invalid message.");
       const prompt = skill === undefined ? message : `/skill:${skill?.name}${message.trim() ? ` ${message.trim()}` : ""}`;
-      checkedText(prompt, 100_000, "Message");
+      // A retry carries the failed turn's message and what was sent into it, each within the message limit.
+      checkedText(prompt, additions?.retryOf ? MAX_RETRY_TEXT : 100_000, "Message");
       checkedText(model, 512, "Model");
       if (typeof target !== "string" && (!target || (target.project !== null && typeof target.project !== "string"))) {
         throw new Error("Choose a project or start a chat.");

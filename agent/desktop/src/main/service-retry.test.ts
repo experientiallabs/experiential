@@ -108,3 +108,23 @@ it("replays the messages sent into a failed turn when it runs again, once each",
   expect(userCopies(rerun, "Only the src folder, please.")).toBe(1);
   expect(JSON.stringify(rerun).split("Only the src folder, please.").length - 1).toBe(1);
 });
+
+it("runs a failed turn again even when its message and a steered message together pass the one-message limit", async () => {
+  const { service, gateway, events, conversation } = await setup();
+  const first = `Summarize the repo ${"a".repeat(60_000)}`;
+  const steer = `Only the src folder ${"b".repeat(60_000)}`;
+  gateway.script([{ calls: [{ name: "bash", arguments: { command: "true" } }] }, { status: 400, error: "bad request" }]);
+  await service.send(conversation.id, first, "fake-model", undefined, { rerunnable: true });
+  await expect.poll(() => service.approvals.current()?.tool, { timeout: 20_000 }).toBe("bash");
+  const steered = service.steer(conversation.id, steer);
+  await expect.poll(() => events.some((event) => event.type === "events" && event.events.some((item) => item.type === "user_message")), { timeout: 20_000 }).toBe(true);
+  service.approvals.decide(service.approvals.current()!.id, "allow-once");
+  expect(await steered).toBe(true);
+  await idle(service);
+
+  gateway.script([{ text: "Done." }]);
+  await service.retry(conversation.id);
+  await idle(service);
+  const rerun = JSON.stringify(gateway.completions().at(-1));
+  expect(rerun).toContain("Only the src folder");
+});
