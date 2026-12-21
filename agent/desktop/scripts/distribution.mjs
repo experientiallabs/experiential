@@ -30,7 +30,10 @@ export function buildConfiguration({ root, manifest, installers, release, platfo
   return {
     extends: null,
     appId: "ai.experientiallabs.exp-code",
-    productName: "exp-code",
+    // macOS shows the bundle name in the menu bar and the Dock. Builder names the bundle, its executable
+    // and the helper apps Electron looks up from this one value. Linux keeps exp-code, so the Debian
+    // package installs to /opt/exp-code as before; its launcher already reads Exp Desktop.
+    productName: platform === "darwin" ? "Exp Desktop" : "exp-code",
     electronVersion: manifest.devDependencies.electron,
     directories: { app: join(root, "out/stage"), output: join(root, "out"), buildResources: join(root, "dist/branding") },
     files: ["dist/**/*", "LICENSE", "package.json", "!node_modules/**/*"],
@@ -46,9 +49,6 @@ export function buildConfiguration({ root, manifest, installers, release, platfo
       category: "public.app-category.developer-tools",
       type: "distribution",
       hardenedRuntime: true,
-      // Shown as Exp Desktop where macOS uses the display name. CFBundleName stays exp-code: Electron finds
-      // its helper apps by that name, and the bundle, identifier and saved data carry over unchanged.
-      extendInfo: { CFBundleDisplayName: "Exp Desktop" },
       notarize: release,
       ...(release ? {} : { identity: null }),
     },
