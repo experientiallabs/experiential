@@ -1543,3 +1543,66 @@ def test_an_antigravity_rung_freezes_its_gemini_body_in_the_code_assist_envelope
     assert "safetySettings" not in body["request"]
     assert dispatch.signer is not None
     assert dispatch.binding is not None
+
+
+@pytest.mark.parametrize("stream", [False, True])
+@pytest.mark.parametrize(
+    "surface",
+    [GatewayApiSurface.MESSAGES, GatewayApiSurface.CHAT_COMPLETIONS, GatewayApiSurface.RESPONSES],
+)
+def test_anthropic_identifier_is_scoped_to_direct_host_dispatch(
+    stream: bool, surface: GatewayApiSurface
+) -> None:
+    """Retries share the authorized copy while other attempts keep their original wire."""
+    direct = _deployment("direct", "anthropic").model_copy(
+        update={"billing_source": BillingSource.HOST_MANAGED}
+    )
+    byok = _deployment("customer", "anthropic")
+    route = _route((direct, byok))
+    request = GatewayRequest(
+        surface=surface,
+        stream=stream,
+        messages=(GatewayMessage(role="user", content="test"),),
+        metadata={"user_id": "caller"},
+    )
+    profile = GatewayWireProfile(
+        dialect="anthropic_messages",
+        url="https://api.anthropic.com/v1/messages",
+        model_id="claude-sonnet-4-5",
+    )
+    trusted = "f" * 63
+    authorization = AuthorizationSnapshot(
+        **_AUTHORIZATION.model_dump(), anthropic_safety_identifier=trusted
+    )
+    assert "anthropic_safety_identifier" not in authorization.model_dump()
+    assert trusted not in repr(authorization)
+    memo = AdmissionMemo()
+
+    def dispatch(
+        rung: ExactModelDeployment,
+        target: GatewayWireProfile,
+        auth: AuthorizationSnapshot = authorization,
+    ) -> JsonObject:
+        entry = build_rung_dispatch(
+            route,
+            rung,
+            target,
+            _NoSigningClient(),
+            provider_request=request,
+            public_request=request,
+            authorization=auth,
+            memo=memo,
+        ).wire_entry
+        body = entry["upstream_payload"]
+        assert isinstance(body, dict)
+        return body
+
+    first = dispatch(direct, profile)
+    assert first["metadata"] == {"user_id": trusted}
+    original = {"user_id": "caller"} if surface == GatewayApiSurface.MESSAGES else None
+    assert dispatch(byok, profile).get("metadata") == original
+    proxy = replace(profile, url="https://api.anthropic.com.example/v1/messages")
+    assert dispatch(direct, proxy).get("metadata") == original
+    assert dispatch(direct, profile, _AUTHORIZATION).get("metadata") == original
+    assert dispatch(direct, profile) is first
+    assert request.metadata == {"user_id": "caller"}
