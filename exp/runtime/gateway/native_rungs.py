@@ -46,6 +46,7 @@ from dataclasses import dataclass
 from urllib.parse import urlsplit
 
 from exp.common.core.artifacts import JsonObject, sha256_bytes
+from exp.common.models.catalog import BillingSource
 from exp.common.models.gateway_catalog import ExactModelDeployment
 from exp.runtime.gateway.automatic_prompt_caching import (
     automatic_prompt_caching_applies,
@@ -324,6 +325,13 @@ def build_rung_dispatch(
         openai_identifier=authorization.openai_safety_identifier
         or public_request.safety_identifier,
         gemini_identifier=authorization.gemini_safety_identifier,
+        anthropic_identifier=(
+            authorization.anthropic_safety_identifier
+            if deployment.provider == "anthropic"
+            and deployment.billing_source is BillingSource.HOST_MANAGED
+            and not profile.prepends_claude_code_billing_header
+            else None
+        ),
     )
     upstream_body, signer = frozen_dispatch(profile, client, upstream_payload)
     wire_entry = deployment_wire_entry(
