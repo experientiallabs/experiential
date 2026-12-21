@@ -201,6 +201,19 @@ pub(crate) fn names_provider_refusal(message: &str) -> bool {
         || (contains_any(message, MODERATION_TERMS) && contains_any(message, VERDICT_WORDS))
 }
 
+/// Whether an in-stream error frame whose code is a credential STATUS (`401`
+/// or `403`) is really a worded moderation verdict. OpenRouter relays
+/// Alibaba's output inspection as `{"code": 403, "message": "Output data may
+/// contain inappropriate content."}`; read by its number alone it was filed
+/// `provider_authentication` (994 such settles for one tenant on 2026-12-20),
+/// which named a healthy house key as revoked and counted toward the lane
+/// failure demotion. The sentence guards of [`names_provider_refusal`]
+/// (credential, quota, throttle and request-shape words) keep a real
+/// credential verdict in its class.
+pub(crate) fn relayed_status_refusal(code: &str, lowercased_message: &str) -> bool {
+    matches!(code, "401" | "403") && names_provider_refusal(lowercased_message)
+}
+
 /// Whether an upstream code alone rules out a worded refusal: a code naming
 /// the request's shape or another class, or a typed refusal code (decided by
 /// its own rules).

@@ -178,3 +178,37 @@ fn an_aggregators_plain_text_raw_never_routes() {
         "metadata":{"raw":"the request was rejected by the model","provider_name":"Relay"}}}"#;
     assert!(rejected_by_provider_refusal(Dialect::OpenAiCompatible, None, body).is_none());
 }
+
+#[test]
+fn a_moderation_sentence_under_a_numeric_403_frame_is_a_refusal() {
+    use crate::errors::RefusalReason;
+    use crate::stream_errors::{classify_stream_error, StreamErrorKind};
+    // OpenRouter relaying Alibaba's output inspection (live 2026-12-20).
+    let message = "Output data may contain inappropriate content.";
+    assert_eq!(
+        classify_stream_error(Some("403"), Some(message)),
+        StreamErrorKind::Refusal(RefusalReason::ContentPolicy)
+    );
+    assert!(relayed_status_refusal("403", &message.to_ascii_lowercase()));
+    // A real credential verdict under the same status keeps its class.
+    for message in [
+        "Invalid API key provided",
+        "Your account is not authorized to access this model",
+        "Key blocked by the administrator: authentication failed",
+    ] {
+        assert_eq!(
+            classify_stream_error(Some("403"), Some(message)),
+            StreamErrorKind::ProviderAuthentication,
+            "{message}"
+        );
+    }
+    assert_eq!(
+        classify_stream_error(Some("403"), None),
+        StreamErrorKind::ProviderAuthentication
+    );
+    // Only a credential status is re-read; a throttle keeps its class.
+    assert!(!relayed_status_refusal(
+        "429",
+        "blocked by our content filter"
+    ));
+}
