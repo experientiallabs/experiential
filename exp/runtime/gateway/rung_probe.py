@@ -51,9 +51,7 @@ from exp.runtime.models.providers.protocol import NativeWireClient
 _ResolvedWires = tuple[tuple[GatewayWireProfile, NativeWireClient], ...]
 
 
-def _with_anthropic_identifier(
-    payload: JsonObject, url: str, identifier: str | None
-) -> JsonObject:
+def _with_anthropic_identifier(payload: JsonObject, url: str, identifier: str | None) -> JsonObject:
     """Override only direct Messages metadata without mutating a shared body."""
     if identifier is None or url != f"{ANTHROPIC_BASE_URL}/messages":
         return payload

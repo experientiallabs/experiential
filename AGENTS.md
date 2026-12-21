@@ -393,6 +393,7 @@ uv run pytest -q
     | --- | --- | --- |
     | OpenAI safety identifiers | `exp/runtime/models/providers/openai_payloads.py` | Forward the explicit caller or authority-supplied value to direct OpenAI inference endpoints. |
     | Gemini safety identifiers | `exp/runtime/models/providers/gemini_requests.py` | Attach the host-authorized label only to direct Gemini API and Vertex AI generation requests. |
+    | Anthropic safety identifiers | `exp/runtime/gateway/rung_probe.py` (`_with_anthropic_identifier`) | Set the host-authorized `metadata.user_id` only on host-managed direct Anthropic Messages attempts. |
     | Inline PDF text in gateway requests | `exp/runtime/gateway/pdf_text.py`, `exp/runtime/gateway/pdf_text_worker.py` | Use `expand_inline_pdfs` before search and prompt sizing. It checks native route eligibility and delegates bounded local extraction to the isolated reader. |
     | Progress of a long-running command | `exp/cli/shared/progress.py` | `progress_display` for one phase, `progress_phases` for several; services report through `exp/common/progress.py` `report` |
     | Executable evaluation cost inventory | `exp/optimize/evaluation/executable/costs.py`, `exp/optimize/evaluation/executable/model_costs.py` (runtime-free per-role pricing and fidelity runs) | Credential-free estimates for actors, simulator dependencies and review stages; unknown components remain explicit |

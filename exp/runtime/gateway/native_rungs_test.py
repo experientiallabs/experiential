@@ -1583,6 +1583,7 @@ def test_anthropic_identifier_is_scoped_to_direct_host_dispatch(
         target: GatewayWireProfile,
         auth: AuthorizationSnapshot = authorization,
     ) -> JsonObject:
+        """Freeze one attempt with the shared memo and return its upstream payload."""
         entry = build_rung_dispatch(
             route,
             rung,
