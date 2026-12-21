@@ -948,6 +948,7 @@ class AuthorizationSnapshot(ClientAttribution):
         zdr_requested: Caller demand for stricter ZDR filtering, default False.
         prompt_caching_disabled: The org turned prompt caching off (prompt_caching.py).
         openai_safety_identifier: Optional trusted override for direct OpenAI attempts.
+        anthropic_safety_identifier: Optional opaque host override for direct Messages.
         gemini_safety_identifier: Optional pseudonymous host label for direct Gemini generation.
         requested_route_id: Optional public selector, excluded from durable serialization.
         image_input_notice: In-process host notice for a degraded image on a text-only route.
@@ -959,6 +960,9 @@ class AuthorizationSnapshot(ClientAttribution):
     virtual_key_id: VirtualKeyId
     openai_safety_identifier: str | None = Field(
         default=None, min_length=1, max_length=128, exclude=True, repr=False
+    )
+    anthropic_safety_identifier: str | None = Field(
+        default=None, pattern=r"^[a-f0-9]{63}$", exclude=True, repr=False
     )
     gemini_safety_identifier: str | None = Field(
         default=None, pattern=r"^[a-z0-9_-]{1,63}$", exclude=True, repr=False
