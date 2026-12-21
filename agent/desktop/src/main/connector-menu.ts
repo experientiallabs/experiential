@@ -10,7 +10,12 @@ export const DESCRIPTION_BUDGET = 100_000;
 export const MODEL_TOOL_CAP = 128;
 const RUNNER_RESERVE = 24;
 export const META_TOOLS = ["search_tools", "describe_tool", "call_tool"] as const;
-/** Tools that send something outward stay listed even when their server is searched, so a send is never hidden. */
+/**
+ * Tools that send something outward stay listed even when their server is searched, so a send is easy to see.
+ * At most this many stay listed in all, and never more than the model's cap leaves room for: the rest are found
+ * through search and run through `call_tool`, which asks for every send exactly as a listed tool does.
+ */
+export const MAX_LISTED_OUTWARD = 20;
 const OUTWARD = /(^|_|-)(send|post|reply|forward|publish|email|message|messages)($|_|-)/i;
 
 interface Entry { session: ConnectorSession; tool: HostTool }
@@ -34,25 +39,31 @@ export function toolMenu(sessions: readonly ConnectorSession[]): ToolMenu {
   const all = sessions.flatMap(session => session.tools);
   const wrapped = new Set(sessions.filter(session => session.wrappable && big(session)));
   const budget = MODEL_TOOL_CAP - RUNNER_RESERVE - META_TOOLS.length;
-  const count = () => sessions.reduce((sum, session) => sum + (wrapped.has(session) ? session.tools.filter(keepListed).length : session.tools.length), 0);
+  const direct = () => sessions.reduce((sum, session) => sum + (wrapped.has(session) ? 0 : session.tools.length), 0);
+  const outward = () => [...wrapped].flatMap(session => session.tools.filter(keepListed));
+  // The outward tools of searched servers that stay listed: bounded, and only in the room the direct tools leave.
+  const retained = () => outward().slice(0, Math.max(0, Math.min(MAX_LISTED_OUTWARD, budget - direct())));
   // Still over the model's cap: wrap the largest remaining servers until the rest fit.
   for (const session of [...sessions].filter(item => item.wrappable && !wrapped.has(item)).sort((a, b) => b.tools.length - a.tools.length)) {
-    if (count() <= budget) break;
+    if (direct() + retained().length <= budget) break;
     wrapped.add(session);
   }
   if (!wrapped.size) return { listed: all, searchable: new Map(), wrapped: [] };
+  const kept = new Set(retained());
   const searchable = new Map<string, Entry>();
   const listed: HostTool[] = [];
   for (const session of sessions) for (const tool of session.tools) {
     if (wrapped.has(session)) searchable.set(tool.name, { session, tool });
-    if (!wrapped.has(session) || keepListed(tool)) listed.push(tool);
+    if (!wrapped.has(session) || kept.has(tool)) listed.push(tool);
   }
   const names = [...wrapped].map(serverName);
-  return { listed: [...listed, ...metaTools(names)], searchable, wrapped: names };
+  // call_tool waits as long as the slowest tool it can reach; the runner adds time for the person's approval.
+  const limits = [...wrapped].flatMap(session => session.tools.flatMap(tool => tool.timeoutMs ? [tool.timeoutMs] : []));
+  return { listed: [...listed, ...metaTools(names, limits.length ? Math.max(...limits) : undefined)], searchable, wrapped: names };
 }
 function keepListed(tool: HostTool): boolean { return !tool.readOnly && OUTWARD.test(tool.name); }
 
-function metaTools(servers: string[]): HostTool[] {
+function metaTools(servers: string[], timeoutMs: number | undefined): HostTool[] {
   const where = servers.join(", ");
   return [
     { name: "search_tools", readOnly: true, description: `Find tools of ${where} by what they do. Returns matching tool names with a short description; use describe_tool for one tool's parameters.`,
@@ -60,7 +71,7 @@ function metaTools(servers: string[]): HostTool[] {
     { name: "describe_tool", readOnly: true, description: "Show one tool's full description and parameter schema, by the exact name search_tools returned.",
       schema: { type: "object", properties: { name: { type: "string" } }, required: ["name"] } },
     { name: "call_tool", readOnly: false, description: `Run one tool of ${where} by its exact name, with arguments that fit its schema from describe_tool.`,
-      schema: { type: "object", properties: { name: { type: "string" }, arguments: { type: "object" } }, required: ["name", "arguments"] } },
+      schema: { type: "object", properties: { name: { type: "string" }, arguments: { type: "object" } }, required: ["name", "arguments"] }, ...(timeoutMs ? { timeoutMs } : {}) },
   ];
 }
 
