@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it } from "vitest";
 import type { RunEvent } from "../../../../src/runner/protocol.js";
 import type { CrewBot, CrewRoster } from "../../shared.js";
 import { unusedContext } from "./context.fixture.js";
-import { discovery, discoveryMode, discoveryOf, emptyDiscovery, resetDiscoveryForTests, unlocksFromEvents, unlocksFromRoster, withUnlocked, type DiscoveryView } from "./discovery.js";
+import { discovery, discoveryMode, unlockKinds, discoveryOf, emptyDiscovery, resetDiscoveryForTests, unlocksFromEvents, unlocksFromRoster, withUnlocked, type DiscoveryView } from "./discovery.js";
 import type { CrewFeatureContext } from "./types.js";
 
 const at = (n: number) => ({ seq: n, ts: n });
@@ -62,6 +62,13 @@ describe("discovery state", () => {
     expect(unlocksFromRoster({ bots: ["a", "b", "c", "d", "e"].map((id) => bot(id)), channels: [] })).toEqual(["channels", "departments"]);
   });
 
+  it("reads setup's and import's kinds", () => {
+    expect(unlockKinds(["bots"])).toEqual([]);
+    expect(unlockKinds(["bots", "channels", "automations", "memory", "skills", "connectors"])).toEqual(["channels", "automations", "memory", "skills", "connectors"]);
+    expect(unlockKinds("board")).toEqual(["board"]);
+    expect(() => unlockKinds(["teams"])).toThrow("Unknown feature.");
+  });
+
   it("keeps the first time a surface was reached", () => {
     const first = withUnlocked(emptyDiscovery(false), ["files"], "2026-12-01T00:00:00.000Z");
     expect(first.changed).toBe(true);
@@ -84,6 +91,12 @@ describe("discovery feature", () => {
     const { call, files, emitted } = harness();
     expect((await call("unlock", "board")).unlocked.board).toBeTruthy();
     await expect(call("unlock", "nope")).rejects.toThrow();
+    // Setup and import pass what they created; "bots" always shows and opens nothing by itself.
+    const seam = await call("unlock", ["bots", "channels"]);
+    expect(seam.unlocked.channels).toBeTruthy();
+    expect(Object.keys(seam.unlocked)).not.toContain("bots");
+    await expect(call("unlock", ["bots", "nope"])).rejects.toThrow();
+    await expect(call("unlock", [])).rejects.toThrow();
     const shown = await call("nudge", "call", "shown");
     const again = await call("nudge", "call", "shown");
     expect(again.nudges.call!.shown).toBe(shown.nudges.call!.shown);

@@ -14,7 +14,7 @@ export const FEATURE_IDS = ["files", "board", "problems", "automations", "workfl
 export type FeatureId = typeof FEATURE_IDS[number];
 
 /** One-time hints, each shown once at its moment. */
-export const NUDGE_IDS = ["call", "queue", "panel"] as const;
+export const NUDGE_IDS = ["call", "queue"] as const;
 export type NudgeId = typeof NUDGE_IDS[number];
 
 /** Home's Next suggestions, in the order they are offered. */
@@ -128,9 +128,25 @@ export function withUnlocked(state: DiscoveryState, ids: readonly FeatureId[], a
   return { state: { ...state, unlocked: { ...state.unlocked, ...Object.fromEntries(fresh.map((id) => [id, at])) } }, changed: true };
 }
 
+/** What setup and import may name: a surface, or "bots" (always shown). */
+export type UnlockKind = FeatureId | "bots";
+
+/** The surfaces named kinds open; throws on a kind that is neither a surface nor "bots". */
+export function unlockKinds(ids: unknown): FeatureId[] {
+  const list = Array.isArray(ids) ? ids : [ids];
+  if (!list.length || list.length > FEATURE_IDS.length + 1) throw new Error("Unknown feature.");
+  for (const id of list) if (id !== "bots" && !isFeature(id)) throw new Error("Unknown feature.");
+  return list.filter(isFeature);
+}
+
 export interface DiscoveryApi {
   state(): Promise<DiscoveryView>;
-  unlock(id: FeatureId): Promise<DiscoveryView>;
+  /**
+   * The person reached these surfaces another way: Cmd+K, a link, or setup and import (which pass what
+   * they created: `["bots"]` after one bot, `["bots", "channels"]` after the starter crew, an import's
+   * kinds). Bots always show, so "bots" unlocks nothing; anything unknown is refused.
+   */
+  unlock(ids: FeatureId | readonly UnlockKind[]): Promise<DiscoveryView>;
   setShowAll(on: boolean): Promise<DiscoveryView>;
   nudge(id: NudgeId, mark: "shown" | "closed" | "acted"): Promise<DiscoveryView>;
   dismissNext(id: NextId): Promise<DiscoveryView>;
@@ -171,10 +187,7 @@ export const discovery = defineCrewFeature<DiscoveryApi>({
       await unlockAll(ctx, unlocksFromRoster(ctx.roster()));
       return viewOf(await load(ctx));
     },
-    unlock: async (ctx, id) => {
-      if (!isFeature(id)) throw new Error("Unknown feature.");
-      return unlockAll(ctx, [id]);
-    },
+    unlock: async (ctx, ids) => unlockAll(ctx, unlockKinds(ids)),
     setShowAll: async (ctx, on) => {
       if (typeof on !== "boolean") throw new Error("Choose on or off.");
       return commit(ctx, (state) => state.showAll === on ? null : { ...state, showAll: on });
