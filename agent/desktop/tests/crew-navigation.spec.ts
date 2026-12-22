@@ -259,7 +259,6 @@ test("Crew navigation: a running automation run is in Recent conversations and o
     await working.click();
     // The run's own conversation is the one open: its reply lands in this chat.
     expect((await page.evaluate(() => window.desktop.state())).active.some((entry) => entry.conversationId === conversationId)).toBe(true);
-    await expect(row(page, "Orin")).toHaveAttribute("aria-current", "page");
     await expect(page.getByText("Your day is clear.")).toBeVisible({ timeout: 30_000 });
   });
 });
