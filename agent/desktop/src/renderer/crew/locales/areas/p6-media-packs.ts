@@ -4,7 +4,6 @@ import type { P6MediaPack } from "./p6-media.js";
 export const p6MediaPacksLate: Record<"pl" | "pt-br" | "ru" | "th" | "tr" | "uk" | "vi" | "zh" | "zh-tw", P6MediaPack> = {
   "pl": {
     "voice.talkAnywhere.title": "Mów z dowolnej aplikacji",
-    "voice.talkAnywhere.description": "Przytrzymaj Control i Shift w dowolnej aplikacji, aby mówić podczas rozmowy lub dyktować do otwartego czatu. Puść, aby wysłać.",
     "voice.talkAnywhere.unavailable": "Ten komputer nie ma pomocnika klawiszy, więc inne aplikacje nie mogą wysłać klawisza mówienia. W oknie aplikacji dyktuj przyciskiem mikrofonu i używaj klawiszy mówienia rozmowy.",
     "voice.toolImage": "Obraz z {source}: {name}",
     "logins.title": "Loginy",
@@ -57,7 +56,6 @@ export const p6MediaPacksLate: Record<"pl" | "pt-br" | "ru" | "th" | "tr" | "uk"
   },
   "pt-br": {
     "voice.talkAnywhere.title": "Falar de qualquer app",
-    "voice.talkAnywhere.description": "Segure Control e Shift em qualquer app para falar em uma chamada ou ditar no chat aberto. Solte para enviar.",
     "voice.talkAnywhere.unavailable": "Este computador não tem o assistente de teclas, então outros apps não podem enviar a tecla de falar. Na janela do app, dite com o botão do microfone e use as teclas de falar da chamada.",
     "voice.toolImage": "Imagem de {source}: {name}",
     "logins.title": "Logins",
@@ -110,7 +108,6 @@ export const p6MediaPacksLate: Record<"pl" | "pt-br" | "ru" | "th" | "tr" | "uk"
   },
   "ru": {
     "voice.talkAnywhere.title": "Говорить из любого приложения",
-    "voice.talkAnywhere.description": "Удерживайте Control и Shift в любом приложении, чтобы говорить в звонке или диктовать в открытый чат. Отпустите, чтобы отправить.",
     "voice.talkAnywhere.unavailable": "На этом компьютере нет помощника клавиш, поэтому другие приложения не могут передать клавишу разговора. В окне приложения диктуйте кнопкой микрофона и используйте клавиши разговора в звонке.",
     "voice.toolImage": "Изображение из {source}: {name}",
     "logins.title": "Логины",
@@ -163,7 +160,6 @@ export const p6MediaPacksLate: Record<"pl" | "pt-br" | "ru" | "th" | "tr" | "uk"
   },
   "th": {
     "voice.talkAnywhere.title": "พูดจากแอปใดก็ได้",
-    "voice.talkAnywhere.description": "กด Control และ Shift ค้างไว้ในแอปใดก็ได้เพื่อพูดในการโทร หรือพูดเพื่อพิมพ์ลงในแชตที่เปิดอยู่ ปล่อยเพื่อส่ง",
     "voice.talkAnywhere.unavailable": "คอมพิวเตอร์เครื่องนี้ไม่มีตัวช่วยปุ่ม แอปอื่นจึงส่งปุ่มพูดไม่ได้ ในหน้าต่างแอป ให้พูดเพื่อพิมพ์ด้วยปุ่มไมโครโฟนและใช้ปุ่มพูดของการโทร",
     "voice.toolImage": "รูปภาพจาก {source}: {name}",
     "logins.title": "การเข้าสู่ระบบ",
@@ -216,7 +212,6 @@ export const p6MediaPacksLate: Record<"pl" | "pt-br" | "ru" | "th" | "tr" | "uk"
   },
   "tr": {
     "voice.talkAnywhere.title": "Her uygulamadan konuş",
-    "voice.talkAnywhere.description": "Bir aramada konuşmak ya da açık sohbete dikte etmek için herhangi bir uygulamada Control ve Shift tuşlarını basılı tut. Göndermek için bırak.",
     "voice.talkAnywhere.unavailable": "Bu bilgisayarda tuş yardımcısı yok, bu yüzden diğer uygulamalar konuşma tuşunu gönderemez. Uygulama penceresinde mikrofon düğmesiyle dikte et ve aramanın kendi konuşma tuşlarını kullan.",
     "voice.toolImage": "{source} kaynağından görsel: {name}",
     "logins.title": "Girişler",
@@ -269,7 +264,6 @@ export const p6MediaPacksLate: Record<"pl" | "pt-br" | "ru" | "th" | "tr" | "uk"
   },
   "uk": {
     "voice.talkAnywhere.title": "Говорити з будь-якого застосунку",
-    "voice.talkAnywhere.description": "Утримуйте Control і Shift у будь-якому застосунку, щоб говорити під час дзвінка або диктувати у відкритий чат. Відпустіть, щоб надіслати.",
     "voice.talkAnywhere.unavailable": "На цьому комп'ютері немає помічника клавіш, тож інші застосунки не можуть передати клавішу розмови. У вікні застосунку диктуйте кнопкою мікрофона й використовуйте клавіші розмови у дзвінку.",
     "voice.toolImage": "Зображення з {source}: {name}",
     "logins.title": "Логіни",
@@ -322,7 +316,6 @@ export const p6MediaPacksLate: Record<"pl" | "pt-br" | "ru" | "th" | "tr" | "uk"
   },
   "vi": {
     "voice.talkAnywhere.title": "Nói từ mọi ứng dụng",
-    "voice.talkAnywhere.description": "Giữ Control và Shift trong bất kỳ ứng dụng nào để nói trong cuộc gọi hoặc đọc chính tả vào cuộc trò chuyện đang mở. Thả ra để gửi.",
     "voice.talkAnywhere.unavailable": "Máy tính này không có trình hỗ trợ phím, nên các ứng dụng khác không thể gửi phím nói. Trong cửa sổ ứng dụng, hãy đọc chính tả bằng nút micrô và dùng phím nói của cuộc gọi.",
     "voice.toolImage": "Hình ảnh từ {source}: {name}",
     "logins.title": "Thông tin đăng nhập",
@@ -375,7 +368,6 @@ export const p6MediaPacksLate: Record<"pl" | "pt-br" | "ru" | "th" | "tr" | "uk"
   },
   "zh": {
     "voice.talkAnywhere.title": "在任意应用中说话",
-    "voice.talkAnywhere.description": "在任意应用中按住 Control 和 Shift，即可在通话中说话或向打开的聊天口述。松开即发送。",
     "voice.talkAnywhere.unavailable": "这台电脑没有按键助手，其他应用无法发送说话键。请在应用窗口中用麦克风按钮口述，并使用通话自带的说话键。",
     "voice.toolImage": "来自 {source} 的图片: {name}",
     "logins.title": "登录信息",
@@ -428,7 +420,6 @@ export const p6MediaPacksLate: Record<"pl" | "pt-br" | "ru" | "th" | "tr" | "uk"
   },
   "zh-tw": {
     "voice.talkAnywhere.title": "在任何 App 中說話",
-    "voice.talkAnywhere.description": "在任何 App 中按住 Control 和 Shift，即可在通話中說話或向開啟的聊天口述。放開即傳送。",
     "voice.talkAnywhere.unavailable": "這台電腦沒有按鍵助手，其他 App 無法傳送說話鍵。請在 App 視窗中用麥克風按鈕口述，並使用通話本身的說話鍵。",
     "voice.toolImage": "來自 {source} 的圖片: {name}",
     "logins.title": "登入資訊",

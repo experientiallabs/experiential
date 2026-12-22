@@ -231,3 +231,20 @@ describe("transcribe", () => {
     expect(await readFile(join(cwd, "generated/memo-transcript.txt"), "utf8")).toBe("Buy milk.\n");
   });
 });
+
+describe("per-reply limits", () => {
+  it("refuses a picture past the reply's limit before any call, counting edits too", async () => {
+    const gateway = fakeGateway(() => b64(PNG));
+    const shared = { ...deps(gateway.fetch, { imagesPerReply: 2 }), made: { images: 0, clips: 0 } };
+    const generate = createGenerateImageTool(shared), edit = createEditImageTool(shared);
+    expect((await generate.execute("1", { prompt: "a red ball" }, undefined, undefined, undefined as never)).isError).toBeUndefined();
+    const two = await generate.execute("2", { prompt: "two more", n: 2 }, undefined, undefined, undefined as never);
+    expect(two.isError).toBe(true);
+    expect(text(two)).toContain("at most 2 pictures");
+    await writeFile(join(cwd, "ball.png"), PNG);
+    expect((await edit.execute("3", { path: "ball.png", prompt: "make it blue" }, undefined, undefined, undefined as never)).isError).toBeUndefined();
+    const third = await generate.execute("4", { prompt: "one more" }, undefined, undefined, undefined as never);
+    expect(text(third)).toContain("2 are made already");
+    expect(gateway.calls).toHaveLength(2);
+  });
+});

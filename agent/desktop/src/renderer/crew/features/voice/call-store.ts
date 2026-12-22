@@ -419,12 +419,12 @@ export function endNotice(record: Pick<CallRecord, "ended" | "idleMinutes">): st
 
 /**
  * The global talk key (a native helper reports the hold and release of a key held in any app).
- * Holding talks on the call in progress, else dictates into the open chat; releasing sends.
- * The helper is wired in the integration pass: it emits the voice feature's `talk-key` event.
+ * Holding talks on the call in progress, else it is a push-to-talk turn to the open chat (`talk`,
+ * with its panel at the bottom of the screen); releasing sends.
  */
-export function talkKey(state: "down" | "up", dictate: { start(): void; stop(): void }): void {
+export function talkKey(state: "down" | "up", talk: { down(): void; up(): void }): void {
   if (call.active()) { call.hold(state === "down"); return; }
-  if (state === "down") dictate.start(); else dictate.stop();
+  if (state === "down") talk.down(); else talk.up();
 }
 export const callActive = () => call.active();
 export function useCall(): CallSnapshot | null { return useSyncExternalStore(call.subscribe, call.get); }

@@ -36,8 +36,11 @@ class Dictation {
 
   // A dictation problem is one calm toast, never the window's error strip that pushes the chat down.
   // A failed transcription names its remedy: the speech recognition model is chosen in Voice settings.
+  /** Signed in: dictation needs the gateway to transcribe. */
+  private connected = true;
   bind(view: CrewView) {
     this.insert = view.insert;
+    this.connected = view.state.connected;
     this.report = (problem, remedy) => requestChat({ type: "toast", text: problem, key: TOAST,
       ...(remedy ? { action: { label: t("voice.dictation.openSettings"), run: () => openSettings("crew-voice") } } : {}) });
   }
@@ -55,7 +58,7 @@ class Dictation {
   }
 
   async start(): Promise<void> {
-    if (this.state !== "idle" || callActive()) return;
+    if (this.state !== "idle" || callActive() || !this.connected) return;
     const session = ++this.session;
     requestChat({ type: "dismiss-toast", key: TOAST });
     this.set("starting");
@@ -131,9 +134,11 @@ export function DictationButton({ view }: { view: CrewView }) {
   const recording = state === "recording";
   const busy = state === "transcribing" || state === "starting";
   const shortcut = navigator.platform.startsWith("Mac") ? "⌘D" : "Ctrl+D";
-  const inMenu = useComposerMenu("voice-dictation", [{ id: "voice-dictation", label: t("voice.dictation.start"), icon: <Mic size={15} />, shortcut, disabled: state !== "idle", run: () => dictation.toggle() }], 50);
+  // Signed out, there is no gateway to transcribe: dictation is not offered.
+  const connected = view.state.connected;
+  const inMenu = useComposerMenu("voice-dictation", connected ? [{ id: "voice-dictation", label: t("voice.dictation.start"), icon: <Mic size={15} />, shortcut, disabled: state !== "idle", run: () => dictation.toggle() }] : null, 50);
   // In a composer, the "+" menu starts dictation; the control shows only while it records or transcribes.
-  if (inMenu && state === "idle") return null;
+  if ((inMenu || !connected) && state === "idle") return null;
   return <span className="crew-dictation" data-state={state}>
     <IconButton className="crew-mic" pressed={recording} disabled={busy} tone={recording ? "danger" : "default"}
       label={recording ? t("voice.dictation.stop") : state === "transcribing" ? t("voice.dictation.transcribing") : t("voice.dictation.start")}
