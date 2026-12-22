@@ -119,6 +119,8 @@ export function threadMenu(bot: CrewBot, entry: ThreadEntry, { view, shell, fold
     ...(entry.main ? [] : [
       { id: "rename", label: t("shellui.threads.rename"), run: () => shell.setRenaming(entry.id) },
       { id: "main", label: t("shellui.threads.setMain"), run: () => void shell.run(() => crew().setMainThread(chat)) },
+      { id: "pin", label: meta.pinned ? t("chatActions.unpin") : t("chatActions.pin"), run: () => void shell.run(() => crew().setThreadMeta(chat, { pinned: !meta.pinned })) },
+      { id: "done", label: meta.done ? t("chatActions.notDone") : t("chatActions.markDone"), run: () => void shell.run(async () => { await crew().setThreadMeta(chat, { done: !meta.done }); if (!meta.done) leave(); }) },
       { id: "archive", label: t("shellui.settings.row.archive"), run: () => void shell.run(async () => { await crew().archiveThread(chat, true); leave(); }) },
     ]),
     ...filing,

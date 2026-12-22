@@ -65,6 +65,7 @@
 .crew-sb-thread-button[aria-current="page"] { background: var(--color-selected); color: var(--color-ink); font-weight: 500; }
 .crew-sb-thread-title { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .crew-sb-thread-title[data-main] { font-weight: 600; }
+.crew-sb-thread-pin { display: inline-block; margin-inline-end: 4px; vertical-align: -1px; color: var(--color-muted); }
 .crew-sb-thread .crew-row-more { inset-inline-end: 4px; padding: 4px; }
 
 /* Thread folders: a header row, its threads indented under it. */

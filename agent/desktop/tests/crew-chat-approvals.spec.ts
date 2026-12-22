@@ -14,7 +14,7 @@ async function setLevel(page: Page, name: string, level: "ask" | "full") {
   await page.evaluate(async ([botName, value]) => {
     const roster = await window.desktop.crew.roster();
     const bot = roster.bots.find((entry) => entry.name === botName)!;
-    await window.desktop.crew.patchBot(bot.id, { settings: { approval: { level: value as "ask" | "full" } } });
+    await window.desktop.crew.patchBot(bot.id, { settings: { approval: { level: value as "ask" | "full", allowlist: [] } } });
   }, [name, level] as const);
 }
 

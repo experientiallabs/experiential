@@ -15,6 +15,12 @@ import { requestChat } from "./commands-bus.js";
 import { chatApi, problemText, useConversation } from "./useConversation.js";
 import { useT } from "../locales/use-locale.js";
 import { technicalNow } from "../discovery/gates.js";
+import { botThreads } from "../bot-panel/model.js";
+import { metaOf } from "../sidebar/folders.js";
+import { openThread, threadActions } from "./thread-actions.js";
+
+/** The most threads the header menu lists; the rest are in the panel's Threads tab. */
+const MENU_THREADS = 8;
 
 /**
  * The chat's part of the window header: the bot or channel (click for its menu, double-click a bot
@@ -51,7 +57,7 @@ export function ChatHeading({ bot, channel, turns }: { bot?: CrewBot; channel?: 
   // Only what can run now, one line each, no icons (the row menus have none): an action that cannot
   // run is left out rather than shown disabled, and usage lives in the panel, not in a menu.
   const has = turns.length > 0;
-  const entries: MenuEntry[] = [
+  const entries: MenuEntry[] = [...bot ? botThreadEntries(bot) : [],
     { id: "find", label: t("chatui.heading.find"), shortcut: `${MOD}F`, run: () => requestChat({ type: "find", conversationId: conversationId ?? undefined }) },
     ...(!working ? [{ id: "fresh", label: t("chatui.heading.fresh"), shortcut: `${MOD}⇧K`, run: () => requestChat({ type: "start-fresh" }) }] : []),
     ...(!working && has && technicalNow() ? [{ id: "compact", label: t("chatui.heading.compact"), run: () => requestChat({ type: "compact" }) }] : []),
@@ -70,6 +76,27 @@ export function ChatHeading({ bot, channel, turns }: { bot?: CrewBot; channel?: 
   const extra = chatHeadingItems.entries().filter((item) => item.appliesTo.includes(chat.kind));
   if (extra.length) entries.push({ kind: "separator", id: "s4" },
     ...extra.filter((item) => !item.disabled?.(view)).map((item): MenuEntry => ({ id: item.id, label: item.label(view), run: () => item.run(view) })));
+
+  /** The bot's open threads (the one open checked), New thread, what can be done to the open thread, and About. */
+  function botThreadEntries(bot: CrewBot): MenuEntry[] {
+    const current = view.conversationId;
+    const listed = botThreads(bot, view.state.conversations).open.filter((row) => row.main || !metaOf(bot, row.conversationId).done || row.conversationId === current).slice(0, MENU_THREADS);
+    const thread = openThread(view);
+    const actions = thread ? threadActions(bot, thread.conversationId, view, shell) : null;
+    return [
+      { kind: "heading", id: "threads", label: t("chatActions.threads") },
+      ...listed.map((row): MenuEntry => ({ id: `thread-${row.conversationId}`, label: row.title, checked: row.conversationId === current,
+        ...view.state.active.some((run) => run.conversationId === row.conversationId) ? { hint: t("shellui.status.working") } : {},
+        run: () => view.select(row.chat) })),
+      { id: "new-thread", label: t("shellui.threads.new"), run: () => void shell.newThread(bot.id) },
+      ...actions ? [{ kind: "separator" as const, id: "thread-s" },
+        { id: "pin-thread", label: actions.pinned ? t("chatActions.unpin") : t("chatActions.pin"), run: () => void actions.pin(!actions.pinned) },
+        { id: "done-thread", label: t("chatActions.markDone"), run: () => void actions.markDone(true) },
+        { id: "archive-thread", label: t("shellui.settings.row.archive"), run: () => void actions.archive() }] : [],
+      { id: "about", label: t("chatActions.about", { name: bot.name }), run: () => shell.openPanel("activity") },
+      { kind: "separator", id: "threads-end" },
+    ];
+  }
 
   return <>
     {renaming && bot ? <input className="crew-rename" aria-label={t("chatui.heading.renameBot")} autoFocus value={name} maxLength={40}
