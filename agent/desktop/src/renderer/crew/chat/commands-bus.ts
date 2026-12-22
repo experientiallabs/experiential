@@ -41,3 +41,17 @@ export function useFindState(conversationId: string | null | undefined): { shown
   useSyncExternalStore((listener) => { findListeners.add(listener); return () => { findListeners.delete(listener); }; }, () => findVersion);
   return { shown: !!conversationId && finding.has(conversationId), open: !!conversationId && finding.get(conversationId) === true };
 }
+
+/** Reveals waiting for their chat to open: a message shown from elsewhere (a Library page's Show in chat). */
+const pendingReveals = new Map<string, string>();
+/** Flashes the message `key` of a conversation: now when that chat is in the window, else once it opens. */
+export function revealWhenShown(conversationId: string, key: string): void {
+  if (finding.has(conversationId)) requestChat({ type: "reveal", key, conversationId });
+  else pendingReveals.set(conversationId, key);
+}
+/** The reveal waiting for this conversation, taken once. */
+export function takePendingReveal(conversationId: string): string | null {
+  const key = pendingReveals.get(conversationId) ?? null;
+  pendingReveals.delete(conversationId);
+  return key;
+}

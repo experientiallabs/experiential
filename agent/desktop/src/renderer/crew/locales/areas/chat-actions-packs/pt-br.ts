@@ -123,4 +123,11 @@ export const ptbr: ChatActionsPack = {
   "files.everyBot": "Todos os bots",
   "files.showLibraryOf": "Mostrar a Biblioteca de",
   "files.teamUsed": "{used} de {limit} usados",
+  "files.library.pages": "Páginas",
+  "files.library.apps": "Apps",
+  "files.library.showInChat": "Mostrar no chat",
+  "files.library.openApp": "Abrir app",
+  "voice.media.widgetReplaced": "{title}: há uma versão mais nova abaixo.",
+  "chat.storage.attachments": "Anexos em mensagens: {size} ({count} arquivos). Limpe-os em Configurações, Chat.",
+  "chat.storage.attachmentsLabel": "Anexos",
 };

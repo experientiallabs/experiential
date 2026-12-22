@@ -1,12 +1,12 @@
 import { randomUUID } from "node:crypto";
-import { mkdir, mkdtemp, readFile, realpath, rm, stat, symlink, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readdir, readFile, realpath, rm, stat, symlink, utimes, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import type { Conversation, DesktopEvent } from "../../shared.js";
 import { CrewRosterStore, type CrewHost } from "../crew.js";
 import type { RunListener } from "../service.js";
-import { cleanName, cleanRelative, confined, diffSnapshots } from "./files-paths.js";
+import { cleanName, cleanRelative, confined, diffSnapshots, snapshot, unsettledPaths } from "./files-paths.js";
 import { files } from "./files.js";
 import { makePdf } from "./files.fixture.js";
 import { CrewFeatureHost } from "./host.js";
@@ -87,6 +87,25 @@ it("keeps relative paths inside the folder and refuses links out of it", async (
   await symlink(tmpdir(), join(folder, "out"));
   await expect(confined(folder, "out/secret")).rejects.toThrow(/Links/);
   expect(diffSnapshots(new Map([["a", "1:1"], ["b", "1:1"]]), new Map([["a", "2:1"], ["c", "1:1"]]))).toEqual({ created: ["c"], changed: ["a"], deleted: ["b"] });
+});
+
+it("never trusts a file written in the last two seconds as unchanged: same mtime and size, other content, counts as changed", async () => {
+  const dir = join(root, "settle");
+  await mkdir(dir, { recursive: true });
+  await writeFile(join(dir, "a.txt"), "aaaa");
+  await writeFile(join(dir, "b.txt"), "bbbb");
+  const info = await stat(join(dir, "a.txt"));
+  const before = await snapshot(dir, info.mtimeMs + 500);
+  expect([...unsettledPaths(before)].sort()).toEqual(["a.txt", "b.txt"]);
+  // A second write within the same coarse clock tick: same size, same mtime, new content.
+  await writeFile(join(dir, "a.txt"), "AAAA");
+  await utimes(join(dir, "a.txt"), info.atime, info.mtime);
+  const after = await snapshot(dir, info.mtimeMs + 10_000, unsettledPaths(before));
+  expect(diffSnapshots(before, after)).toEqual({ created: [], changed: ["a.txt"], deleted: [] });
+  // Settled on both sides: the plain stamp is trusted.
+  const settledBefore = await snapshot(dir, info.mtimeMs + 10_000);
+  expect(unsettledPaths(settledBefore).size).toBe(0);
+  expect(diffSnapshots(settledBefore, await snapshot(dir, info.mtimeMs + 20_000)).changed).toEqual([]);
 });
 
 it("credits a run's file changes to the bot that answered, in its own folder and in a channel's", async () => {
@@ -260,6 +279,10 @@ it("keeps an attachment's text as sent outside the pruned copies, compares it wi
   // A second run does not replace the original with the edited text.
   await turn(app, plan, () => writeFile(join(dir, "attachments", "draft.txt"), "again\n"));
   await vi.waitFor(async () => expect(await call("original", `bot:${nova.id}`, "attachments/draft.txt")).toEqual({ before: "sent\n", after: "again\n" }));
+  // Removing the bot drops its kept originals.
+  await new Promise((resolve) => setTimeout(resolve, 100));
+  await roster.removeBot(nova.id, true);
+  await vi.waitFor(async () => expect(await readdir(join(root, "crew", "files", "originals"))).toEqual([]));
 });
 
 it("names a bot's working folder, asks before moving it and remembers chosen folders", async () => {

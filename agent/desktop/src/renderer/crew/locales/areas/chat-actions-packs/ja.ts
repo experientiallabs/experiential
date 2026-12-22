@@ -123,4 +123,11 @@ export const ja: ChatActionsPack = {
   "files.everyBot": "すべてのボット",
   "files.showLibraryOf": "ライブラリを表示",
   "files.teamUsed": "{limit} 中 {used} 使用",
+  "files.library.pages": "ページ",
+  "files.library.apps": "アプリ",
+  "files.library.showInChat": "チャットで表示",
+  "files.library.openApp": "アプリを開く",
+  "voice.media.widgetReplaced": "{title}: 新しいバージョンが下にあります。",
+  "chat.storage.attachments": "メッセージの添付: {size} ({count} ファイル)。設定のチャットで消去できます。",
+  "chat.storage.attachmentsLabel": "添付ファイル",
 };

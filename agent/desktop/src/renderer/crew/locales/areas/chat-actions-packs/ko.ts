@@ -123,4 +123,11 @@ export const ko: ChatActionsPack = {
   "files.everyBot": "모든 봇",
   "files.showLibraryOf": "라이브러리 보기",
   "files.teamUsed": "{limit} 중 {used} 사용",
+  "files.library.pages": "페이지",
+  "files.library.apps": "앱",
+  "files.library.showInChat": "채팅에서 보기",
+  "files.library.openApp": "앱 열기",
+  "voice.media.widgetReplaced": "{title}: 아래에 새 버전이 있습니다.",
+  "chat.storage.attachments": "메시지 첨부 파일: {size} (파일 {count}개). 설정의 채팅에서 지울 수 있습니다.",
+  "chat.storage.attachmentsLabel": "첨부 파일",
 };

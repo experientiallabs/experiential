@@ -123,4 +123,11 @@ export const tr: ChatActionsPack = {
   "files.everyBot": "Tüm botlar",
   "files.showLibraryOf": "Kütüphanesini göster",
   "files.teamUsed": "{limit} alanın {used} kadarı kullanıldı",
+  "files.library.pages": "Sayfalar",
+  "files.library.apps": "Uygulamalar",
+  "files.library.showInChat": "Sohbette göster",
+  "files.library.openApp": "Uygulamayı aç",
+  "voice.media.widgetReplaced": "{title}: daha yeni bir sürüm aşağıda.",
+  "chat.storage.attachments": "Mesajlardaki ekler: {size} ({count} dosya). Ayarlar, Sohbet bölümünden temizleyin.",
+  "chat.storage.attachmentsLabel": "Ekler",
 };

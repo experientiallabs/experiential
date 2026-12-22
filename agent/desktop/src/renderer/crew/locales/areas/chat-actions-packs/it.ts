@@ -123,4 +123,11 @@ export const it: ChatActionsPack = {
   "files.everyBot": "Tutti i bot",
   "files.showLibraryOf": "Mostra la Libreria di",
   "files.teamUsed": "{used} di {limit} usati",
+  "files.library.pages": "Pagine",
+  "files.library.apps": "App",
+  "files.library.showInChat": "Mostra nella chat",
+  "files.library.openApp": "Apri app",
+  "voice.media.widgetReplaced": "{title}: una versione più recente è più in basso.",
+  "chat.storage.attachments": "Allegati nei messaggi: {size} ({count} file). Cancellali in Impostazioni, Chat.",
+  "chat.storage.attachmentsLabel": "Allegati",
 };

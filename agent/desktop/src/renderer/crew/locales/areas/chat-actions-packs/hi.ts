@@ -123,4 +123,11 @@ export const hi: ChatActionsPack = {
   "files.everyBot": "हर बॉट",
   "files.showLibraryOf": "इसकी लाइब्रेरी दिखाएं",
   "files.teamUsed": "{limit} में से {used} उपयोग",
+  "files.library.pages": "पेज",
+  "files.library.apps": "ऐप्स",
+  "files.library.showInChat": "चैट में दिखाएं",
+  "files.library.openApp": "ऐप खोलें",
+  "voice.media.widgetReplaced": "{title}: नया संस्करण नीचे है.",
+  "chat.storage.attachments": "संदेशों में अटैचमेंट: {size} ({count} फ़ाइलें). उन्हें सेटिंग्स, चैट में साफ़ करें.",
+  "chat.storage.attachmentsLabel": "अटैचमेंट",
 };

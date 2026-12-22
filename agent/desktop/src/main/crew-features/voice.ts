@@ -146,7 +146,7 @@ export function createVoiceFeature(host = new VoiceHost()) {
         await ctx.writeJson(file, [...await ctx.readJson<CallRecord[]>(file, []), clean].slice(-MAX_CALLS));
       },
     },
-    tools: (plan, ctx) => [widgetTool(ctx), {
+    tools: (plan, ctx) => [widgetTool(ctx, plan), {
       name: "attach_file",
       description: "Show the user a finished file from your folder in the chat: a picture, clip or audio file plays at full size (PNG, JPEG, GIF, WebP, MP4, WebM, MP3, WAV); any other file (a PDF, a document, a sheet) shows as a file card the user opens. Use it for a file you made or changed yourself, once it is written; media you generate with generate_image or generate_video is shown already.",
       parameters: { type: "object", properties: { path: { type: "string", description: "The file, relative to your folder." } }, required: ["path"], additionalProperties: false },

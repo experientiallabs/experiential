@@ -35,7 +35,7 @@ import { createExpCodeExtension, createIdentityExtension } from "../extension/in
 import { addConversationSection } from "../extension/prompt.js";
 import { resolveSkillsDir } from "../extension/skills.js";
 import { untrustedText } from "./untrusted-text.js";
-import { fenceAttachmentRead } from "./attachment-fence.js";
+import { fenceAttachmentRead, inlineAttachments } from "./attachment-fence.js";
 import { confinedSpawnHook, confinementAvailable, confinementProfile, refusedShell } from "./confine.js";
 import { normalizeTodos } from "../extension/todo.js";
 import { createWebFetchTool } from "../extension/web-fetch.js";
@@ -713,7 +713,7 @@ export async function runOnce(options: RunnerOptions): Promise<RunEndStatus> {
   try {
     pollInbox();
     if (endStatus === "complete" && !answered) {
-      const attachmentNote = spec.attachments.length > 0 ? `\n\n(Attached files, in the working directory: ${spec.attachments.join(", ")})` : "";
+      const attachmentNote = spec.attachments.length > 0 ? `\n\n(Attached files, in the working directory: ${spec.attachments.join(", ")})${inlineAttachments(options.workDir, spec.attachments)}` : "";
       const recalled = spec.context?.trim() ? `<context>\n${spec.context.trim()}\n</context>\n\n` : "";
       await prompt(state.promptDelivered ? RESUME_NOTE : recalled + spec.prompt + attachmentNote);
     }

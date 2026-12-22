@@ -123,4 +123,11 @@ export const id: ChatActionsPack = {
   "files.everyBot": "Semua bot",
   "files.showLibraryOf": "Tampilkan Pustaka milik",
   "files.teamUsed": "{used} dari {limit} terpakai",
+  "files.library.pages": "Halaman",
+  "files.library.apps": "Aplikasi",
+  "files.library.showInChat": "Tampilkan di chat",
+  "files.library.openApp": "Buka aplikasi",
+  "voice.media.widgetReplaced": "{title}: versi yang lebih baru ada di bawah.",
+  "chat.storage.attachments": "Lampiran di pesan: {size} ({count} file). Hapus di Pengaturan, Chat.",
+  "chat.storage.attachmentsLabel": "Lampiran",
 };

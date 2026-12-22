@@ -123,4 +123,11 @@ export const uk: ChatActionsPack = {
   "files.everyBot": "Усі боти",
   "files.showLibraryOf": "Показати бібліотеку",
   "files.teamUsed": "Використано {used} з {limit}",
+  "files.library.pages": "Сторінки",
+  "files.library.apps": "Застосунки",
+  "files.library.showInChat": "Показати в чаті",
+  "files.library.openApp": "Відкрити застосунок",
+  "voice.media.widgetReplaced": "{title}: новіша версія нижче.",
+  "chat.storage.attachments": "Вкладення в повідомленнях: {size} ({count} файлів). Очистьте їх у Налаштуваннях, Чат.",
+  "chat.storage.attachmentsLabel": "Вкладення",
 };

@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
-import { mkdir, readFile, writeFile } from "node:fs/promises";
+import { mkdir, readdir, readFile, writeFile } from "node:fs/promises";
+import { workspaceFile } from "../storage.js";
 import { basename, extname, join } from "node:path";
 import { fetchGatewayModels } from "../../../../src/gateway/models.js";
 import { sniffMime } from "../../../../src/media/files.js";
@@ -95,33 +96,75 @@ export function themedWidget(html: string): string {
   return doctype ? doctype[0] + WIDGET_THEME + html.slice(doctype[0].length) : WIDGET_THEME + html;
 }
 
+/** What is kept of a widget: its card, where it was shown, and for a page in the folder the file it reloads from. */
+export interface WidgetMeta {
+  title: string;
+  height: number;
+  conversationId?: string;
+  botId?: string;
+  at?: number;
+  /** A page of the chat's folder (`path`): the card reads it again when the folder changes. */
+  path?: string;
+  /** The widget's app id: a later widget with the same id replaces it. */
+  appId?: string;
+  /** The widget that replaced this one (same `app_id`). */
+  replacedBy?: string;
+}
+
+/** A page path of the chat's folder: a folder means its index.html. */
+const widgetPage = (path: string) => /\.html?$/i.test(path) ? path : `${path.replace(/\/+$/, "")}/index.html`;
+
 /** The interactive widget tool: a small sandboxed page shown in the chat. */
-export function widgetTool(ctx: CrewFeatureContext): CrewTool {
+export function widgetTool(ctx: CrewFeatureContext, plan?: Pick<CrewRunPlan, "conversationId" | "speaker">): CrewTool {
   return {
     name: "show_widget",
-    description: "Show the user a small interactive widget in the chat: a self-contained HTML page (inline CSS and JavaScript, no network, no external files) such as a chart, calculator, timer or form preview. It runs in a sandbox with no access to the app, files or the network. The page follows the app's light and dark theme: leave the page background transparent and use the system colors Canvas, CanvasText, ButtonFace and ButtonText (or light-dark()) rather than fixed light colors.",
-    parameters: { type: "object", additionalProperties: false, required: ["title", "html"], properties: {
+    description: "Show the user a small interactive widget in the chat: a self-contained HTML page (inline CSS and JavaScript, no network, no external files) such as a chart, calculator, timer or form preview. Give the page as html, or as path: an .html file (or a folder with index.html) in your folder, which the card shows again whenever you change the file. It runs in a sandbox with no access to the app, files or the network. Give app_id to update a widget you showed earlier: the new one replaces it. The page follows the app's light and dark theme: leave the page background transparent and use the system colors Canvas, CanvasText, ButtonFace and ButtonText (or light-dark()) rather than fixed light colors.",
+    parameters: { type: "object", additionalProperties: false, required: ["title"], properties: {
       title: { type: "string", description: "A short name for the widget." },
       html: { type: "string", description: "The complete HTML document, at most 200 KB." },
+      path: { type: "string", description: "Instead of html: an .html file or a folder with index.html in your folder, shown live." },
+      app_id: { type: "string", description: "A short id of your choosing; showing a widget with the same id again replaces the earlier one." },
       height: { type: "number", description: "Height in pixels, 120 to 720 (default 320)." },
     } },
     approval: "never",
     run: async (args) => {
       const title = text(args.title, "The title", 80);
-      const html = typeof args.html === "string" ? args.html : "";
-      if (!html.trim()) throw new Error("show_widget needs html: the widget's page.");
+      const path = typeof args.path === "string" && args.path.trim() ? widgetPage(args.path.trim().replace(/^\.\//, "")) : undefined;
+      let html = typeof args.html === "string" ? args.html : "";
+      if (path) {
+        if (!plan) throw new Error("show_widget path needs a chat.");
+        const file = await workspaceFile(await ctx.workingDirectory(plan.conversationId), path);
+        html = await readFile(file, "utf8");
+      }
+      if (!html.trim()) throw new Error("show_widget needs html (the widget's page) or path (an .html file in your folder).");
       if (Buffer.byteLength(html) > MAX_WIDGET_BYTES) throw new Error("Widgets are limited to 200 KB. Make it smaller.");
+      const appId = typeof args.app_id === "string" && args.app_id.trim() ? args.app_id.trim().slice(0, 80) : undefined;
       const height = typeof args.height === "number" && Number.isFinite(args.height) ? Math.min(720, Math.max(120, Math.round(args.height))) : 320;
       const id = randomUUID();
       await mkdir(join(ctx.dataDir, "frames"), { recursive: true, mode: 0o700 });
       await writeFile(join(ctx.dataDir, "frames", `${id}.html`), themedWidget(html), { mode: 0o600 });
-      await ctx.writeJson(`widget-${id}.json`, { title, height });
-      return `Widget ${id} shown in the chat.`;
+      const meta: WidgetMeta = { title, height, at: Date.now(), ...(plan ? { conversationId: plan.conversationId, botId: plan.speaker.id } : {}), ...(path ? { path } : {}), ...(appId ? { appId } : {}) };
+      if (appId && plan) for (const earlier of await widgets(ctx)) {
+        if (earlier.meta.appId === appId && earlier.meta.conversationId === plan.conversationId && !earlier.meta.replacedBy) await ctx.writeJson(`widget-${earlier.id}.json`, { ...earlier.meta, replacedBy: id });
+      }
+      await ctx.writeJson(`widget-${id}.json`, meta);
+      return appId ? `Widget ${id} shown in the chat; it replaces the earlier ${appId}.` : `Widget ${id} shown in the chat.`;
     },
   };
 }
 
-type Handlers = Pick<CrewHandlers<VoiceApi>, "attachImage" | "attachFrames" | "testVoice" | "testImages" | "testVideo" | "clipSpend" | "widget">;
+/** Every kept widget with its id. */
+export async function widgets(ctx: CrewFeatureContext): Promise<{ id: string; meta: WidgetMeta }[]> {
+  const names = (await readdir(ctx.dataDir).catch(() => [] as string[])).filter((name) => /^widget-[0-9a-f-]{36}\.json$/.test(name));
+  const found: { id: string; meta: WidgetMeta }[] = [];
+  for (const name of names) {
+    const meta = await ctx.readJson<WidgetMeta | null>(name, null);
+    if (meta) found.push({ id: name.slice(7, -5), meta });
+  }
+  return found;
+}
+
+type Handlers = Pick<CrewHandlers<VoiceApi>, "attachImage" | "attachFrames" | "testVoice" | "testImages" | "testVideo" | "clipSpend" | "widget" | "pages">;
 
 /** Handlers for attachments, the settings' tests, clip spending and widgets. */
 export function mediaHandlers(host: VoiceHost): Handlers {
@@ -189,9 +232,21 @@ export function mediaHandlers(host: VoiceHost): Handlers {
     clipSpend: (ctx) => clipSpend(ctx),
     widget: async (ctx, id) => {
       if (typeof id !== "string" || !WIDGET_ID.test(id)) throw new Error("That widget no longer exists.");
-      const meta = await ctx.readJson<{ title: string; height: number } | null>(`widget-${id}.json`, null);
+      const meta = await ctx.readJson<WidgetMeta | null>(`widget-${id}.json`, null);
       if (!meta) throw new Error("That widget no longer exists.");
-      return { ...meta, html: await readFile(join(ctx.dataDir, "frames", `${id}.html`), "utf8") };
+      // A page of the folder is read again, so the card shows the file as it is now (live).
+      const live = meta.path && meta.conversationId && ctx.chatFor(meta.conversationId)
+        ? await workspaceFile(await ctx.workingDirectory(meta.conversationId), meta.path).then((file) => readFile(file, "utf8")).then((page) => Buffer.byteLength(page) <= MAX_WIDGET_BYTES ? themedWidget(page) : null, () => null)
+        : null;
+      if (live) await writeFile(join(ctx.dataDir, "frames", `${id}.html`), live, { mode: 0o600 });
+      return { title: meta.title, height: meta.height, html: live ?? await readFile(join(ctx.dataDir, "frames", `${id}.html`), "utf8"),
+        ...(meta.replacedBy ? { replacedBy: meta.replacedBy } : {}), ...(meta.path ? { path: meta.path } : {}) };
+    },
+    pages: async (ctx, botId) => {
+      if (typeof botId !== "string") throw new Error("Choose a bot.");
+      return (await widgets(ctx)).filter(({ meta }) => meta.botId === botId && !meta.replacedBy && meta.conversationId)
+        .sort((a, b) => (b.meta.at ?? 0) - (a.meta.at ?? 0))
+        .map(({ id, meta }) => ({ id, title: meta.title, conversationId: meta.conversationId!, at: meta.at ?? 0, ...(meta.path ? { path: meta.path } : {}) }));
     },
   };
 }

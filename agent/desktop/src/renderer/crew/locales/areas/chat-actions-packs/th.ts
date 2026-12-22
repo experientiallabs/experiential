@@ -123,4 +123,11 @@ export const th: ChatActionsPack = {
   "files.everyBot": "บอตทั้งหมด",
   "files.showLibraryOf": "แสดงคลังของ",
   "files.teamUsed": "ใช้ไป {used} จาก {limit}",
+  "files.library.pages": "หน้า",
+  "files.library.apps": "แอป",
+  "files.library.showInChat": "แสดงในแชต",
+  "files.library.openApp": "เปิดแอป",
+  "voice.media.widgetReplaced": "{title}: มีเวอร์ชันใหม่กว่าอยู่ด้านล่าง",
+  "chat.storage.attachments": "ไฟล์แนบในข้อความ: {size} ({count} ไฟล์) ล้างได้ในการตั้งค่า แชต",
+  "chat.storage.attachmentsLabel": "ไฟล์แนบ",
 };

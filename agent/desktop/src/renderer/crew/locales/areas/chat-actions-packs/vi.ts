@@ -123,4 +123,11 @@ export const vi: ChatActionsPack = {
   "files.everyBot": "Mọi bot",
   "files.showLibraryOf": "Hiển thị Thư viện của",
   "files.teamUsed": "Đã dùng {used} / {limit}",
+  "files.library.pages": "Trang",
+  "files.library.apps": "Ứng dụng",
+  "files.library.showInChat": "Hiển thị trong trò chuyện",
+  "files.library.openApp": "Mở ứng dụng",
+  "voice.media.widgetReplaced": "{title}: phiên bản mới hơn ở bên dưới.",
+  "chat.storage.attachments": "Tệp đính kèm trong tin nhắn: {size} ({count} tệp). Xóa trong Cài đặt, Trò chuyện.",
+  "chat.storage.attachmentsLabel": "Tệp đính kèm",
 };

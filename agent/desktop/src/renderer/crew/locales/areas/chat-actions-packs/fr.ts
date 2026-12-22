@@ -123,4 +123,11 @@ export const fr: ChatActionsPack = {
   "files.everyBot": "Tous les bots",
   "files.showLibraryOf": "Afficher la bibliothèque de",
   "files.teamUsed": "{used} sur {limit} utilisés",
+  "files.library.pages": "Pages",
+  "files.library.apps": "Apps",
+  "files.library.showInChat": "Afficher dans le chat",
+  "files.library.openApp": "Ouvrir l'app",
+  "voice.media.widgetReplaced": "{title} : une version plus récente se trouve plus bas.",
+  "chat.storage.attachments": "Pièces jointes des messages : {size} ({count} fichiers). Effacez-les dans Réglages, Chat.",
+  "chat.storage.attachmentsLabel": "Pièces jointes",
 };

@@ -361,10 +361,14 @@ function WorkingThumb({ item, open, conversationId }: { item: MediaItem; open: (
  */
 export function WidgetCard({ tool, running }: { tool: ToolView; running: boolean }) {
   const id = /Widget ([0-9a-f-]{36}) shown/.exec(tool.output)?.[1];
-  const [meta, setMeta] = useState<{ title: string; height: number } | null>(null);
+  const [meta, setMeta] = useState<{ title: string; height: number; replacedBy?: string; path?: string } | null>(null);
   const [fitted, setFitted] = useState<number | null>(null);
+  // A page of the folder (show_widget path) reloads when the folder changes: the host reads the file again.
+  const [version, setVersion] = useState(0);
   const frame = useRef<HTMLIFrameElement>(null);
-  useEffect(() => { if (id) void voiceApi.widget(id).then(({ title, height }) => setMeta({ title, height }), () => setMeta(null)); }, [id]);
+  const read = (reload: boolean) => { if (id) void voiceApi.widget(id).then(({ title, height, replacedBy, path }) => { setMeta({ title, height, replacedBy, path }); if (reload) setVersion((value) => value + 1); }, () => setMeta(null)); };
+  useEffect(() => read(false), [id]);
+  useCrewFeatureEvent("files", "changed", () => { if (meta?.path || meta === null) read(true); });
   useEffect(() => {
     const listen = (event: MessageEvent) => { const height = widgetHeight(event, frame.current?.contentWindow); if (height !== null) setFitted(height); };
     window.addEventListener("message", listen);
@@ -373,10 +377,12 @@ export function WidgetCard({ tool, running }: { tool: ToolView; running: boolean
   if (!tool.done) return running ? <p className="crew-media-line text-muted" role="status"><LoaderCircle size={13} className="me-2 inline animate-spin" />{t("voice.media.buildingWidget")}</p> : null;
   if (tool.error || !id) return <FailedLine tool={tool} line={t("voice.media.widgetNotShown")} />;
   const title = meta?.title ?? (typeof tool.args.title === "string" ? tool.args.title : t("voice.media.widget"));
+  // A widget a newer one replaced (the same app_id): one line, the newer card shows the page.
+  if (meta?.replacedBy) return <p className="crew-media-line text-muted">{t("voice.media.widgetReplaced", { title })}</p>;
   // One card: its title in the card's head, the widget under it (never a caption floating outside).
   return <Card as="figure" padding="flush" className="crew-widget" aria-label={t("voice.media.widgetNamed", { title })}>
     <figcaption>{title}</figcaption>
-    <iframe ref={frame} title={title} src={`exp-code://frame/voice/${id}`} sandbox="allow-scripts" referrerPolicy="no-referrer"
+    <iframe key={version} ref={frame} title={title} src={`exp-code://frame/voice/${id}`} sandbox="allow-scripts" referrerPolicy="no-referrer"
       style={{ height: fitted ?? Math.min(meta?.height ?? 320, WIDGET_MAX_HEIGHT) }} />
   </Card>;
 }

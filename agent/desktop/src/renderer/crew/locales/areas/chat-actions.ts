@@ -123,6 +123,13 @@ export const chatActionsEn = {
   "files.everyBot": "Every bot",
   "files.showLibraryOf": "Show the Library of",
   "files.teamUsed": "{used} of {limit} used",
+  "files.library.pages": "Pages",
+  "files.library.apps": "Apps",
+  "files.library.showInChat": "Show in chat",
+  "files.library.openApp": "Open app",
+  "voice.media.widgetReplaced": "{title}: a newer version is below.",
+  "chat.storage.attachments": "Attachments in messages: {size} ({count} files). Clear them in Settings, Chat.",
+  "chat.storage.attachmentsLabel": "Attachments",
 } as const;
 
 /** The same keys in every other language Crew ships. */

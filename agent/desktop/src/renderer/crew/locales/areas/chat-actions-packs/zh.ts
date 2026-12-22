@@ -123,4 +123,11 @@ export const zh: ChatActionsPack = {
   "files.everyBot": "所有机器人",
   "files.showLibraryOf": "显示资料库",
   "files.teamUsed": "已用 {used}，共 {limit}",
+  "files.library.pages": "页面",
+  "files.library.apps": "应用",
+  "files.library.showInChat": "在聊天中显示",
+  "files.library.openApp": "打开应用",
+  "voice.media.widgetReplaced": "{title}：更新的版本在下方。",
+  "chat.storage.attachments": "消息中的附件：{size}（{count} 个文件）。可在设置的聊天中清除。",
+  "chat.storage.attachmentsLabel": "附件",
 };

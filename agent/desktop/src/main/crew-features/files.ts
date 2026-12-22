@@ -2,7 +2,7 @@ import { copyFile, lstat, mkdir, rename as move, rm, stat } from "node:fs/promis
 import { basename, dirname, extname } from "node:path";
 import { chatRecord, folderChoice, folderInfo, namedIn, rememberFolder, replyText } from "./files-folders.js";
 import { captureTexts, dropOriginals, keepCopy, keepOriginal, readCopy, readOriginal, readSmallText } from "./files-history.js";
-import { cleanName, cleanRelative, confined, diffSnapshots, snapshot, walk } from "./files-paths.js";
+import { cleanName, cleanRelative, confined, diffSnapshots, snapshot, unsettledPaths, walk } from "./files-paths.js";
 import { readDepartmentsFile } from "./departments.js";
 import { departmentFolderPath } from "../../crew-departments.js";
 import { previewFile } from "./files-preview.js";
@@ -349,7 +349,8 @@ export const files = defineCrewFeature<FilesApi>({
     const by = { kind: "bot" as const, id: watch.speaker.id, name: watch.speaker.name };
     const changes: Omit<FilesActivity, "id" | "at">[] = [];
     for (const folder of watch.folders) {
-      const diff = diffSnapshots(folder.before, await snapshot(folder.dir));
+      // A file written just before the run started is compared by content too (the settled-file stamp).
+      const diff = diffSnapshots(folder.before, await snapshot(folder.dir, Date.now(), unsettledPaths(folder.before)));
       const skip = (path: string) => folder.root === "team" && watch.recorded.has(path);
       for (const [action, paths] of [["created", diff.created], ["changed", diff.changed], ["deleted", diff.deleted]] as const) {
         for (const path of paths) {

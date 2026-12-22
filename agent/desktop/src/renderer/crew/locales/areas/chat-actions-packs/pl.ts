@@ -123,4 +123,11 @@ export const pl: ChatActionsPack = {
   "files.everyBot": "Każdy bot",
   "files.showLibraryOf": "Pokaż Bibliotekę",
   "files.teamUsed": "Użyto {used} z {limit}",
+  "files.library.pages": "Strony",
+  "files.library.apps": "Aplikacje",
+  "files.library.showInChat": "Pokaż na czacie",
+  "files.library.openApp": "Otwórz aplikację",
+  "voice.media.widgetReplaced": "{title}: nowsza wersja jest niżej.",
+  "chat.storage.attachments": "Załączniki w wiadomościach: {size} ({count} plików). Wyczyść je w Ustawieniach, Czat.",
+  "chat.storage.attachmentsLabel": "Załączniki",
 };

@@ -123,4 +123,11 @@ export const ru: ChatActionsPack = {
   "files.everyBot": "Все боты",
   "files.showLibraryOf": "Показать библиотеку",
   "files.teamUsed": "Использовано {used} из {limit}",
+  "files.library.pages": "Страницы",
+  "files.library.apps": "Приложения",
+  "files.library.showInChat": "Показать в чате",
+  "files.library.openApp": "Открыть приложение",
+  "voice.media.widgetReplaced": "{title}: более новая версия ниже.",
+  "chat.storage.attachments": "Вложения в сообщениях: {size} ({count} файлов). Очистите их в Настройках, Чат.",
+  "chat.storage.attachmentsLabel": "Вложения",
 };

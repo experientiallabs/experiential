@@ -123,4 +123,11 @@ export const fa: ChatActionsPack = {
   "files.everyBot": "همه ربات‌ها",
   "files.showLibraryOf": "نمایش کتابخانه",
   "files.teamUsed": "{used} از {limit} استفاده شده",
+  "files.library.pages": "صفحه‌ها",
+  "files.library.apps": "برنامه‌ها",
+  "files.library.showInChat": "نمایش در گفتگو",
+  "files.library.openApp": "باز کردن برنامه",
+  "voice.media.widgetReplaced": "{title}: نسخه جدیدتر پایین‌تر است.",
+  "chat.storage.attachments": "پیوست‌های پیام‌ها: {size} ({count} فایل). در تنظیمات، گفتگو پاکشان کنید.",
+  "chat.storage.attachmentsLabel": "پیوست‌ها",
 };
