@@ -56,7 +56,12 @@ export class WebhookListener {
   private server: Server | null = null;
   problem: string | null = null;
 
-  constructor(private readonly store: AutomationStore, private readonly engine: AutomationEngine, private readonly now: () => number, private readonly changed: () => void) {}
+  /**
+   * `answers` says whether the automation's bot or channel is in the roster now: a bot in its
+   * delete-undo window is out of it, so its webhooks answer as gone until Undo brings it back (B14).
+   */
+  constructor(private readonly store: AutomationStore, private readonly engine: AutomationEngine, private readonly now: () => number, private readonly changed: () => void,
+    private readonly answers: (automation: Automation) => boolean = () => true) {}
 
   get base(): string | null {
     const address = this.server?.address() as AddressInfo | null | undefined;
@@ -124,7 +129,7 @@ export class WebhookListener {
     // Browsers on this machine must not be able to post into a bot from a web page.
     if (header(request, "origin") || header(request, "sec-fetch-site")) return this.answer(response, 403, { error: "Webhooks do not accept calls from web pages." });
     const automation = match ? this.store.automations.find((entry) => entry.kind === "webhook" && entry.webhook?.token === match[1]) : undefined;
-    if (!automation?.webhook) return this.answer(response, 404, { error: "No webhook has this address." });
+    if (!automation?.webhook || !this.answers(automation)) return this.answer(response, 404, { error: "No webhook has this address." });
     if (request.method !== "POST") return this.answer(response, 405, { error: "Send a POST request." });
     const raw = await this.read(request);
     if (!raw) { await this.log(automation, { outcome: "too-large", status: 413 }); return this.answer(response, 413, { error: "The body is larger than 256 KB." }); }
