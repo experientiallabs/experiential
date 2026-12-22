@@ -5,8 +5,9 @@
  * still gets its own entry at the end, so nothing a feature registers is ever unreachable.
  * `continues` lists parts drawn as more rows of the part before them, under no heading of their own.
  */
-export interface SettingsPageSpec { id: string; label: string; group?: string; parts: readonly string[]; continues?: readonly string[] }
-export interface SettingsPage { id: string; label: string; group?: string; parts: string[]; continues: string[]; advanced: boolean }
+/** `scope`: one short line under the page's title saying where its settings apply ("Saved on this computer"). */
+export interface SettingsPageSpec { id: string; label: string; group?: string; scope?: string; parts: readonly string[]; continues?: readonly string[] }
+export interface SettingsPage { id: string; label: string; group?: string; scope?: string; parts: string[]; continues: string[]; advanced: boolean }
 export interface SettingsSectionInfo { id: string; label: string; advanced: boolean }
 
 export function settingsPages(sections: readonly SettingsSectionInfo[], specs?: readonly SettingsPageSpec[]): SettingsPage[] {
@@ -18,7 +19,7 @@ export function settingsPages(sections: readonly SettingsSectionInfo[], specs?: 
     const parts = spec.parts.filter((part) => byId.has(part) && !placed.has(part));
     if (!parts.length) continue;
     for (const part of parts) placed.add(part);
-    pages.push({ id: spec.id, label: spec.label, ...(spec.group ? { group: spec.group } : {}), parts, continues: (spec.continues ?? []).filter((part) => parts.includes(part)),
+    pages.push({ id: spec.id, label: spec.label, ...(spec.group ? { group: spec.group } : {}), ...(spec.scope ? { scope: spec.scope } : {}), parts, continues: (spec.continues ?? []).filter((part) => parts.includes(part)),
       advanced: parts.every((part) => byId.get(part)!.advanced) });
   }
   for (const section of sections) {

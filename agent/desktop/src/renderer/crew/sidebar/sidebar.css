@@ -116,3 +116,7 @@
 .crew-sb-home-row[aria-current="page"] { background: var(--color-selected); color: var(--color-ink); font-weight: 500; }
 .crew-sb-home-row svg { color: var(--color-muted); }
 .crew-section .ui-empty { padding: 4px 8px; font-size: var(--text-meta); line-height: 16px; }
+.crew-icons { display: flex; flex-direction: column; align-items: center; gap: 4px; padding: 12px 0; overflow-y: auto; height: 100%; }
+.crew-icons-button { display: grid; place-items: center; width: 40px; height: 40px; flex: none; border-radius: var(--radius-control); color: var(--color-muted); }
+.crew-icons-button:hover, .crew-icons-button[aria-current=page] { background: var(--color-hover); color: var(--color-ink); }
+.crew-icons-rule { width: 24px; height: 1px; flex: none; margin-block: 4px; background: var(--color-line); }
