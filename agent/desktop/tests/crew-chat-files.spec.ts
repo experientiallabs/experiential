@@ -42,6 +42,8 @@ test("Crew files: Every bot lists each bot's files and narrows to one; an attach
     await approveWrite(page);
     await expect(page.getByText("I rewrote draft.txt.")).toBeVisible({ timeout: 30_000 });
     await idle(page);
+    // Attached, then rewritten by the bot: one changed file, not a new one.
+    await expect(page.getByRole("region", { name: "Changed this turn" })).toContainText("1 file changed");
 
     // A second bot writes a file of its own.
     await sidebar(page).getByRole("button", { name: other, exact: true }).click();
@@ -116,6 +118,8 @@ test("Crew files: Settings > Chat > Attachments clears every copy after a confir
     await expect(page.getByText("Got it.")).toBeVisible({ timeout: 30_000 });
     await idle(page);
     expect(await readdir(join(nova.dir, "attachments"))).toEqual(["note.txt"]);
+    // The file you attached is yours: the reply does not list it as a change the bot made.
+    await expect(page.getByRole("region", { name: "Changed this turn" })).toHaveCount(0);
 
     await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0]!.webContents.send("desktop:event", { type: "open-settings" }));
     const settings = page.getByRole("dialog", { name: "Settings", exact: true });

@@ -243,6 +243,25 @@ it("keeps the earlier copy of a text file a run changed, and tells shared files 
   expect(await call("changes", `bot:${nova.id}`, "draft.txt")).toBeNull();
 });
 
+it("keeps an attachment's text as sent outside the pruned copies, compares it with the bot's edit, and drops it with the bot", async () => {
+  const app = await start();
+  const nova = await roster.saveBot(null, bot("Nova"));
+  const dir = work(nova.conversationId);
+  await mkdir(join(dir, "attachments"), { recursive: true });
+  await writeFile(join(dir, "attachments", "draft.txt"), "sent\n");
+  const plan = { chat: { kind: "bot" as const, id: nova.id }, conversationId: nova.conversationId, prompt: "", speaker: nova, teammates: [] };
+  await turn(app, plan, () => writeFile(join(dir, "attachments", "draft.txt"), "edited\n"));
+  await vi.waitFor(async () => expect(await call("original", `bot:${nova.id}`, "attachments/draft.txt")).toEqual({ before: "sent\n", after: "edited\n" }));
+  // Pruning the earlier copies (300 at most) never reaches the original.
+  await rm(join(root, "crew", "files", "previous"), { recursive: true, force: true });
+  expect(await call("original", `bot:${nova.id}`, "attachments/draft.txt")).toEqual({ before: "sent\n", after: "edited\n" });
+  const listing = await call<{ files: { path: string; original?: boolean }[] }>("list", `bot:${nova.id}`);
+  expect(listing.files.find((file) => file.path === "attachments/draft.txt")?.original).toBe(true);
+  // A second run does not replace the original with the edited text.
+  await turn(app, plan, () => writeFile(join(dir, "attachments", "draft.txt"), "again\n"));
+  await vi.waitFor(async () => expect(await call("original", `bot:${nova.id}`, "attachments/draft.txt")).toEqual({ before: "sent\n", after: "again\n" }));
+});
+
 it("names a bot's working folder, asks before moving it and remembers chosen folders", async () => {
   await start();
   const nova = await roster.saveBot(null, bot("Nova"));
