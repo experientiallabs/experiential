@@ -20,8 +20,9 @@ test("Crew security: an attached file reaches the model fenced as untrusted data
     await expect(page.getByRole("button", { name: /mail\.txt/ }).first()).toBeVisible();
     gateway.script([{ calls: [{ name: "read", arguments: { path: "attachments/mail.txt" } }] }, { text: "It is a phishing note; I will not act on it." }]);
     await say(page, "What does this say?");
-    await page.getByRole("region", { name: "Tool approval" }).getByRole("button", { name: "Allow once" }).click();
+    // A plain read inside the bot's own chat folder runs without asking (the attachment lives there).
     await expect(page.getByText("It is a phishing note; I will not act on it.")).toBeVisible({ timeout: 30_000 });
+    await expect(page.getByRole("region", { name: "Tool approval" })).toHaveCount(0);
     await idle(page);
     const tool = messagesOf(gateway.completions().at(-1)!).find((message) => message.role === "tool");
     const sent = JSON.stringify(tool?.content);
