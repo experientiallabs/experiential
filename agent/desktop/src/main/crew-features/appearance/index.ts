@@ -100,7 +100,7 @@ function registerShortcut(): void {
   shortcutProblem = ok || !accelerator ? null : text("appearance.shortcut.taken", { shortcut: accelerator });
 }
 
-/** The preferences now, for a bot's app_settings tool. */
+/** The preferences now, for a bot's app_settings tool and the window's downloads (read as each one starts). */
 export function appearancePrefs(): AppearancePrefs { return prefs; }
 /**
  * A change from outside the window (a bot's app_settings, after the person allowed it): saved like

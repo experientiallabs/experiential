@@ -124,6 +124,12 @@
 .crew-onboarding .crew-onboarding-fields { padding: 0; }
 .crew-onboarding-swatch { display: block; width: 20px; height: 20px; border-radius: 50%; }
 
+/* The Vault: one search and an All / Logins / Keys filter above the secrets and logins; the 1Password reference picker. */
+.crew-vault-search { display: flex; align-items: center; gap: 12px; margin-block: 8px 4px; }
+.crew-vault-search input[type="search"] { flex: 1; min-width: 0; height: 32px; padding-inline: 10px; border: 1px solid var(--color-line-strong); border-radius: var(--radius-control); background: var(--color-surface); color: var(--color-ink); }
+.crew-op-picker { display: flex; flex-wrap: wrap; gap: 8px; }
+.crew-op-picker > .connector-problem { flex-basis: 100%; }
+
 /* GP-30: a bot's History and Vault rows, and the Usage page's period shares. */
 .crew-history-rows { display: flex; flex-direction: column; gap: 2px; margin: 0; padding: 0; list-style: none; }
 .crew-history-rows > li { display: flex; align-items: center; gap: 12px; min-height: 32px; font-size: var(--text-body); }

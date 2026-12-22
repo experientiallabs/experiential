@@ -62,6 +62,8 @@ export interface ShellApi {
   /** 1Password and Bitwarden: installed, signed in, unlocked. */
   passwordManagers(): Promise<import("./password-managers.js").ManagerStatus[]>;
   unlockBitwarden(password: string): Promise<import("./password-managers.js").ManagerStatus>;
+  /** 1Password's vaults, a vault's items or an item's fields, by name (no values). */
+  listOnePassword(vault?: string, item?: string): Promise<string[]>;
   lockBitwarden(): Promise<void>;
   /** Saved website logins, without passwords or 2FA keys. */
   logins(): Promise<LoginInfo[]>;
@@ -174,6 +176,7 @@ export const shellFeature = defineCrewFeature<ShellApi>({
     passwordManagers: () => shell().vault.managers.status(),
     unlockBitwarden: async (_ctx, password) => { const state = await shell().vault.managers.unlockBitwarden(password); shell().log.add("info", "vault", "Unlocked Bitwarden for 30 minutes."); return state; },
     lockBitwarden: () => { shell().vault.managers.lockBitwarden(); },
+    listOnePassword: (_ctx, vault, item) => shell().vault.managers.listOnePassword(vault ?? undefined, item ?? undefined),
     logins: () => shell().logins.list(),
     saveLogin: async (_ctx, draft) => { const info = await shell().logins.save(draft); shell().log.add("info", "vault", `Saved a login for ${info.host}.`); return info; },
     removeLogin: async (_ctx, id) => { await shell().logins.remove(id); shell().log.add("info", "vault", "Deleted a login."); },

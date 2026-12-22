@@ -48,7 +48,7 @@ export function serveLocalAppFrames(ses: Session, contents: WebContents): void {
 }
 
 /** Opens a saved app in its own window, or brings its window forward and shows `url`. */
-export async function openLocalAppWindow(id: string, title: string, url: string): Promise<void> {
+export async function openLocalAppWindow(id: string, title: string, url: string, size?: { width: number; height: number } | null, resized?: (size: { width: number; height: number }) => void): Promise<void> {
   const open = windows.get(id);
   if (open && !open.isDestroyed()) {
     open.setTitle(title);
@@ -63,11 +63,13 @@ export async function openLocalAppWindow(id: string, title: string, url: string)
     denyNetwork(ses, allowed);
     ses.protocol.handle(LOCAL_APP_SCHEME, (request) => request.method === "GET" ? localAppServer.respond(request.url, allowed) : Promise.resolve(new Response("", { status: 405 })));
   }
-  const window = new BrowserWindow({ width: 1040, height: 760, minWidth: 360, minHeight: 280, title, show: false, backgroundColor: nativeTheme.shouldUseDarkColors ? "#1a1a1a" : "#ffffff",
+  // Each app opens at the size it was last left at (local-app-launchers.ts keeps the newest 20).
+  const window = new BrowserWindow({ width: size?.width ?? 1040, height: size?.height ?? 760, minWidth: 360, minHeight: 280, title, show: false, backgroundColor: nativeTheme.shouldUseDarkColors ? "#1a1a1a" : "#ffffff",
     webPreferences: { session: ses, sandbox: true, contextIsolation: true, nodeIntegration: false, nodeIntegrationInSubFrames: false, webviewTag: false, spellcheck: false, navigateOnDragDrop: false },
   });
   windows.set(id, window);
   window.on("closed", () => { if (windows.get(id) === window) windows.delete(id); });
+  window.on("close", () => { if (!window.isMinimized() && !window.isFullScreen()) resized?.(window.getNormalBounds()); });
   // The window keeps the app's name in its title bar, whatever the page calls itself.
   window.on("page-title-updated", (event) => event.preventDefault());
   const stay = (event: { preventDefault(): void; url: string }) => {

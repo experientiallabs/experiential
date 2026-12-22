@@ -8,6 +8,8 @@ import { newItems } from "../slots/workspace.js";
 import { shortcutKeys } from "../palette/shortcuts.js";
 import { exposed, useDiscovery } from "../discovery/store.js";
 import { newItemShows } from "../discovery/gates.js";
+import { rectOf, type Rect } from "../../ui/position.js";
+import { NewChatPicker } from "./NewChat.js";
 
 /** Feature items ordered this high are ways to bring things in (Import…): they sit with Templates, after the creates. */
 const BRING_IN_ORDER = 80;
@@ -23,6 +25,7 @@ export function NewMenu({ archived }: { archived: number }) {
   const shell = useCrewShell();
   const button = useRef<HTMLButtonElement>(null);
   const [at, setAt] = useState<{ x: number; y: number } | null>(null);
+  const [picking, setPicking] = useState<Rect | null>(null);
   // The menu closes on a press outside it; a press on this button then must not open it again.
   const closing = useRef(false);
   const close = useCallback(() => { setAt(null); button.current?.focus(); }, []);
@@ -32,6 +35,8 @@ export function NewMenu({ archived }: { archived: number }) {
   const features = newItems.entries().filter((item) => newItemShows(discovery, item.id)).map((item) => ({ order: item.order ?? 50, action: { id: item.id, label: item.label(), run: () => item.run(view) } }));
   const bringIn = features.filter((item) => item.order >= BRING_IN_ORDER).map((item) => item.action);
   const actions: MenuAction[] = [
+    // New chat finds a bot or channel by name: there is something to find once there are two.
+    ...(view.roster.bots.length + view.roster.channels.length > 1 ? [{ id: "chat", label: t("shell2.newChat.menu"), run: () => setPicking(rectOf(button.current!)) }] : []),
     { id: "bot", label: t("crew.sidebar.newBot"), shortcut: keysOf("new-bot"), run: shell.newBot },
     ...(exposed(discovery, "channels") ? [{ id: "channel", label: t("crew.sidebar.newChannel"), run: shell.newChannel }] : []),
     ...(bot ? [{ id: "thread", label: t("shellui.new.threadWith", { name: bot.name }), shortcut: keysOf("new-thread"), run: () => void shell.newThread(bot.id) }] : []),
@@ -47,5 +52,6 @@ export function NewMenu({ archived }: { archived: number }) {
       <Plus size={16} />
     </button>
     {at && <ChatMenu label={t("shellui.new.label")} at={at} actions={actions} close={close} />}
+    {picking && <NewChatPicker anchor={picking} close={() => { setPicking(null); }} />}
   </>;
 }

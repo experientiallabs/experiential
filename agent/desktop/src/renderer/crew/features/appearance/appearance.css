@@ -95,3 +95,19 @@ main .crew-chat-column > .crew-dock { max-width: calc(var(--crew-chat-width) + 5
 .crew-window-bar-title { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; text-align: center; font-size: var(--text-meta); color: var(--color-muted); -webkit-app-region: drag; }
 :root[data-crew-top-bar] .crew-window-bar { padding-inline-start: 84px; }
 :root[data-crew-frame="compact"] .crew-window { padding-top: 40px; }
+
+/* The theme browser: one picture per palette, chosen by a ring (no card borders inside the dialog). */
+.crew-palette-grid { display: flex; flex-wrap: wrap; align-items: flex-start; gap: 16px 12px; }
+.crew-palette-grid .crew-palette { display: flex; flex: 0 0 152px; margin: 0; box-shadow: none; height: auto; flex-direction: column; gap: 8px; padding: 4px; border: 0; border-radius: var(--radius-control); background: transparent; color: var(--color-ink); text-align: start; cursor: pointer; }
+.crew-palette-grid .crew-palette:hover { background: var(--color-hover); }
+.crew-palette:focus-visible { outline: 2px solid var(--color-line-focus); outline-offset: 1px; }
+.crew-palette[aria-pressed="true"] .crew-palette-preview { outline: 2px solid var(--color-accent); outline-offset: 2px; }
+.crew-palette-preview { position: relative; display: block; height: 72px; padding: 10px; border-radius: var(--radius-control); }
+.crew-palette-surface { display: flex; flex-direction: column; gap: 6px; box-sizing: border-box; height: 52px; padding: 10px; border: 1px solid; border-radius: var(--radius-control); }
+.crew-palette-text { display: block; width: 70%; height: 5px; }
+.crew-palette-text-short { width: 45%; }
+.crew-palette-dot { position: absolute; inset-inline-end: 18px; bottom: 18px; width: 14px; height: 14px; border-radius: 50%; }
+.crew-palette-name { padding-inline: 2px; font-size: var(--text-meta); }
+
+/* Settings, Models: the model families the pickers list. */
+.crew-model-families { display: flex; flex-wrap: wrap; gap: 8px 16px; max-width: 420px; margin: 0; padding: 0; border: 0; }

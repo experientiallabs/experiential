@@ -1,4 +1,5 @@
 import { createHash } from "node:crypto";
+import { folderBytes, registerCacheKind } from "../crew/caches.js";
 import { join } from "node:path";
 import type { CrewBot, CrewChat } from "../../shared.js";
 import type { ComputerApi, ComputerExtension, ComputerOverview, ComputerSettings, PointRegion } from "../crew/computer/api.js";
@@ -184,6 +185,8 @@ export function createComputerFeature(options: ComputerFeatureOptions = {}): Cre
     if (!pointer) return;
     pointer.setPointing(settings.enabled && settings.pointAnywhere);
     pointer.setShowAndTell(settings.enabled && settings.showAndTell);
+    const shown = pointer;
+    setPointAtSomething(settings.enabled && settings.pointAnywhere && platform?.helper ? () => void shown.pointAt() : null);
   }
   const need = () => {
     if (!platform || !frames || !context) throw new Error("Computer use is still starting.");
@@ -234,6 +237,11 @@ export function createComputerFeature(options: ComputerFeatureOptions = {}): Cre
     async onReady(ctx) {
       context = ctx;
       frames = new FrameStore(join(ctx.dataDir, "frames"));
+      // Diagnostics, Caches: a bot's screenshots, cleared through the store so its index forgets them too.
+      const store = frames;
+      registerCacheKind({ id: "screenshots",
+        size: async (ids) => (await Promise.all(ids.map((id) => folderBytes(join(ctx.dataDir, "frames", id.replace(/[^A-Za-z0-9-]/g, "")))))).reduce((a, b) => a + b, 0),
+        clear: async (ids) => { for (const id of ids) await store.remove(id); } });
       settings = { ...DEFAULT_SETTINGS, ...await ctx.readJson<Partial<ComputerSettings>>("settings.json", {}) };
       control.restoreActivity(await ctx.readJson<ActivityEntry[]>("activity.json", []));
       pins.load(await ctx.readJson<Record<string, Pin>>("pins.json", {}));
@@ -569,5 +577,17 @@ export function createComputerFeature(options: ComputerFeatureOptions = {}): Cre
     },
   });
 }
+
+let pointAction: (() => void) | null = null;
+let pointListener: (() => void) | null = null;
+function setPointAtSomething(action: (() => void) | null): void {
+  const changed = (pointAction === null) !== (action === null);
+  pointAction = action;
+  if (changed) pointListener?.();
+}
+/** The app menu's "Point at something", while the native helper's pointing is on; null otherwise. */
+export function pointAtSomething(): (() => void) | null { return pointAction; }
+/** Called when "Point at something" appears or goes (the app menu is built again). */
+export function onPointAtSomethingChanged(listener: () => void): void { pointListener = listener; }
 
 export const computer = createComputerFeature();

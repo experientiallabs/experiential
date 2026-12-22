@@ -10,6 +10,8 @@ export interface AppMenuInput {
   crew?: { crew: MenuItemConstructorOptions; view: MenuItemConstructorOptions[] };
   /** Open at Login, when this install can be opened at login (Crew, packaged builds). */
   openAtLogin?: { checked: boolean; set(on: boolean): void };
+  /** "Point at something", while the native helper's pointing is on (Crew). */
+  pointAtSomething?: () => void;
   /** Reload and the developer tools are for development builds only. */
   development: boolean;
   settings(): void;
@@ -63,5 +65,8 @@ export function appMenuTemplate(input: AppMenuInput): MenuItemConstructorOptions
     { role: "minimize", label: text("appmenu.minimize") }, { role: "zoom", label: text("appmenu.zoom") },
     ...mac ? [{ type: "separator" }, { role: "front", label: text("appmenu.front") }] as MenuItemConstructorOptions[] : [{ role: "close", label: text("appmenu.closeWindow") }] as MenuItemConstructorOptions[],
   ] };
-  return [...app, file, edit, ...input.crew ? [input.crew.crew] : [], view, windowMenu];
+  const crew = input.crew && input.pointAtSomething && Array.isArray(input.crew.crew.submenu)
+    ? { ...input.crew.crew, submenu: [...input.crew.crew.submenu, { type: "separator" }, { id: "point-at-something", label: text("shell2.point.menu"), click: input.pointAtSomething }] as MenuItemConstructorOptions[] }
+    : input.crew?.crew;
+  return [...app, file, edit, ...crew ? [crew] : [], view, windowMenu];
 }

@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto";
+import { recordDecision } from "../../crew/decisions.js";
 import { join } from "node:path";
 import type { RunEndStatus, RunEvent } from "../../../../../src/runner/protocol.js";
 import { CREW_STOP_ALL_GRACE_MS, crewAgentName, type CrewBot, type CrewChannel, type CrewChat, type DesktopEvent, type SkillRef } from "../../../shared.js";
@@ -270,6 +271,7 @@ export class CrewShell {
     const stopped = paused ? await this.stopBot(botId) : 0;
     await this.ctx.app.pause.bot(botId, paused);
     this.log.add("info", "pause", `${paused ? "Paused" : "Resumed"} ${this.botName(botId)}.`);
+    recordDecision({ kind: paused ? "pause" : "resume", botId });
     this.changed();
     return stopped;
   }
@@ -294,6 +296,7 @@ export class CrewShell {
     }
     await this.ctx.app.pause.all(paused);
     this.log.add("info", "pause", paused ? "Paused every bot." : "Resumed every bot.");
+    recordDecision({ kind: paused ? "pause" : "resume" });
     this.changed();
     return stopped;
   }
@@ -347,6 +350,7 @@ export class CrewShell {
       this.announced.add(key);
       this.save("caps.json", () => [...this.announced].slice(-500));
       this.log.add("warn", "cap", line);
+      recordDecision({ kind: "cap", ...key.startsWith("bot:") ? { botId } : {}, ...key.startsWith("channel:") && channelId ? { channelId } : {} });
       this.notifier.notify(notice);
     };
     const cap = this.extension({ kind: "bot", id: botId }).cap;

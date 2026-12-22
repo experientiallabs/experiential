@@ -6,6 +6,7 @@ import { useT } from "../../locales/use-locale.js";
 import type { CrewView } from "../../slots/types.js";
 import { formatTime, problemOf, shell } from "./api.js";
 import { LoginsSettings } from "./settings-logins.js";
+import { OnePasswordPicker, vaultMatches, VaultSearch, type VaultFilter } from "./settings-vault.js";
 
 const NAME = /^[A-Z][A-Z0-9_]{0,63}$/;
 const OP_REF = /^op:\/\/[^/\u0000-\u001f]+\/[^/\u0000-\u001f]+(\/[^/\u0000-\u001f]+){1,2}(\?attribute=[a-z]+)?$/;
@@ -104,6 +105,7 @@ function SecretForm({ view, editing, managers, done }: { view: CrewView; editing
       <input value={ref} spellCheck={false} maxLength={500} placeholder={t("pm.referencePlaceholder")} onChange={(event) => setRef(event.target.value)} />
       <span className="crew-field-hint">{t("pm.referenceHint")} {t("pm.readAtUse")}</span>
     </label>}
+    {kind === "1password" && managers?.find((status) => status.id === "op")?.state === "ready" && <OnePasswordPicker onPick={setRef} />}
     {kind === "bitwarden" && <div className="flex flex-col gap-1.5">
       <div className="grid grid-cols-[2fr_1fr] gap-3">
         <label className="crew-field">{t("pm.item")}
@@ -135,6 +137,7 @@ function SecretForm({ view, editing, managers, done }: { view: CrewView; editing
 export function SecretsSettings({ view }: { view: CrewView }) {
   const t = useT();
   const [secrets, setSecrets] = useState<SecretInfo[] | null>(null);
+  const [filter, setFilter] = useState<VaultFilter>({ query: "", show: "all" });
   const [editing, setEditing] = useState<SecretInfo | "new" | null>(null);
   const [problem, setProblem] = useState("");
   const [note, setNote] = useState("");
@@ -154,8 +157,9 @@ export function SecretsSettings({ view }: { view: CrewView }) {
     {problem && <p role="alert" className="connector-problem">{problem}</p>}
     {note && <p role="status" className="settings-lede">{note}</p>}
     {editing && <SecretForm view={view} managers={managers} editing={editing === "new" ? null : editing} done={() => { setEditing(null); load(); }} />}
-    {secrets && !(secrets.length === 0 && editing) && <SettingsGroup title={t("shellui.secrets.saved")}>{secrets.length === 0 ? <EmptyState>{t("secrets.none")}</EmptyState>
-      : <ul className="crew-shell-list" aria-label={t("secrets.title")}>{secrets.map((secret) => <li key={secret.name} className="crew-shell-secret">
+    <VaultSearch value={filter} onChange={setFilter} />
+    {secrets && filter.show !== "logins" && !(secrets.length === 0 && editing) && <SettingsGroup title={t("shellui.secrets.saved")}>{secrets.length === 0 ? <EmptyState>{t("secrets.none")}</EmptyState>
+      : <ul className="crew-shell-list" aria-label={t("secrets.title")}>{secrets.filter((secret) => vaultMatches(filter.query, secret.name, secret.description)).map((secret) => <li key={secret.name} className="crew-shell-secret">
         <div className="min-w-0 flex-1">
           <strong>{secret.name}</strong>
           <p>{[secret.description, sourceOf(secret), who(secret), secret.usedAt ? t("secrets.lastUsed", { when: formatTime(secret.usedAt) }) : t("secrets.unused")].filter(Boolean).join(" · ")}</p>
@@ -163,7 +167,7 @@ export function SecretsSettings({ view }: { view: CrewView }) {
         <Button onClick={() => setEditing(secret)}>{t("common.edit")}</Button>
         <Button className="settings-delete" onClick={() => void shell.removeSecret(secret.name).then(load, (error) => setProblem(problemOf(error)))}>{t("common.remove")}</Button>
       </li>)}</ul>}</SettingsGroup>}
-    <LoginsSettings />
+    {filter.show !== "keys" && <LoginsSettings view={view} query={filter.query} />}
     <SettingsGroup title={t("pm.title")}>
       {managers === null ? <SettingsRow title={t("pm.checking")} /> : managers.map((status) => <ManagerRow key={status.id} status={status} reload={reloadManagers} />)}
     </SettingsGroup>

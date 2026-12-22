@@ -33,6 +33,7 @@ import { discovery } from "./discovery.js";
 import { rows } from "./rows.js";
 import { help } from "./help.js";
 import { appModels } from "./app-models.js";
+import { health } from "./health.js";
 
 /**
  * Every Crew feature's host module, in the order their tools, instructions and hooks apply.
@@ -77,4 +78,5 @@ export const crewFeatures: readonly CrewFeature[] = [
   rows,
   help,
   appModels,
+  health,
 ];

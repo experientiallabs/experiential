@@ -1,0 +1,56 @@
+/** English text of the Vault (search, filter, bot access, the 1Password picker), apps on the desktop, New chat and the new channel checklist. Per-language packs below (Dutch in nl/late.ts). */
+import type { PackLocale } from "../index.js";
+
+export const shell2CEn = {
+  "shell2.vault.search": "Search the vault",
+  "shell2.vault.show": "Show",
+  "shell2.vault.all": "All",
+  "shell2.vault.logins": "Logins",
+  "shell2.vault.keys": "Keys",
+  "shell2.vault.who": "Bots that may use it",
+  "shell2.vault.noBots": "No bots",
+  "shell2.vault.limits": "Bots never see the password, but a screenshot of the page can show it while it is filled.",
+  "shell2.op.pick": "Pick from 1Password",
+  "shell2.op.vault": "Vault",
+  "shell2.op.item": "Item",
+  "shell2.op.field": "Field",
+  "shell2.op.loading": "Loading…",
+  "logins.error.bots": "Choose the bots from the list.",
+  "shell2.apps.addDesktop": "Add to desktop",
+  "shell2.apps.removeDesktop": "Remove from desktop",
+  "shell2.apps.addedDesktop": "{name} is on the desktop.",
+  "shell2.apps.removedDesktop": "Took {name} off the desktop.",
+  "shell2.channel.who": "Bots in this channel",
+  "shell2.channel.pickOne": "Tick at least one bot.",
+  "shell2.newChat.menu": "New chat",
+  "shell2.newChat.title": "New chat",
+  "shell2.newChat.to": "To",
+  "shell2.newChat.placeholder": "A bot or channel",
+  "shell2.newChat.channel": "Channel",
+  "shell2.newChat.none": "No bot or channel by that name.",
+} as const;
+
+type Pack = Record<keyof typeof shell2CEn, string>;
+const pack = (values: readonly string[]): Pack => Object.fromEntries(Object.keys(shell2CEn).map((key, index) => [key, values[index]!])) as Pack;
+
+/** The same keys in every other language Crew ships, in the order of `shell2CEn`. */
+export const shell2CPacks: Record<PackLocale, Pack> = {
+  "de": pack(["Tresor durchsuchen", "Anzeigen", "Alle", "Anmeldungen", "Schlüssel", "Bots, die sie nutzen dürfen", "Keine Bots", "Bots sehen das Passwort nie, aber ein Bildschirmfoto der Seite kann es beim Ausfüllen zeigen.", "Aus 1Password wählen", "Tresor", "Eintrag", "Feld", "Wird geladen…", "Wähle die Bots aus der Liste.", "Zum Schreibtisch hinzufügen", "Vom Schreibtisch entfernen", "{name} liegt auf dem Schreibtisch.", "{name} vom Schreibtisch entfernt.", "Bots in diesem Kanal", "Hake mindestens einen Bot an.", "Neuer Chat", "Neuer Chat", "An", "Ein Bot oder Kanal", "Kanal", "Kein Bot oder Kanal mit diesem Namen."]),
+  "es": pack(["Buscar en la bóveda", "Mostrar", "Todo", "Inicios de sesión", "Claves", "Bots que pueden usarlo", "Ningún bot", "Los bots nunca ven la contraseña, pero una captura de la página puede mostrarla mientras se rellena.", "Elegir de 1Password", "Bóveda", "Elemento", "Campo", "Cargando…", "Elige los bots de la lista.", "Añadir al escritorio", "Quitar del escritorio", "{name} está en el escritorio.", "{name} se quitó del escritorio.", "Bots de este canal", "Marca al menos un bot.", "Nuevo chat", "Nuevo chat", "Para", "Un bot o canal", "Canal", "No hay ningún bot ni canal con ese nombre."]),
+  "fa": pack(["جستجو در گاوصندوق", "نمایش", "همه", "ورودها", "کلیدها", "بات‌هایی که می‌توانند از آن استفاده کنند", "هیچ باتی", "بات‌ها هرگز گذرواژه را نمی‌بینند، اما عکس صفحه هنگام پر کردن ممکن است آن را نشان دهد.", "انتخاب از 1Password", "گاوصندوق", "مورد", "فیلد", "در حال بارگذاری…", "بات‌ها را از فهرست انتخاب کنید.", "افزودن به میزکار", "حذف از میزکار", "{name} روی میزکار است.", "{name} از میزکار برداشته شد.", "بات‌های این کانال", "دست‌کم یک بات را علامت بزنید.", "گفتگوی تازه", "گفتگوی تازه", "به", "یک بات یا کانال", "کانال", "هیچ بات یا کانالی با این نام نیست."]),
+  "fr": pack(["Chercher dans le coffre", "Afficher", "Tout", "Identifiants", "Clés", "Bots qui peuvent l'utiliser", "Aucun bot", "Les bots ne voient jamais le mot de passe, mais une capture de la page peut le montrer pendant qu'il est saisi.", "Choisir dans 1Password", "Coffre", "Élément", "Champ", "Chargement…", "Choisissez les bots dans la liste.", "Ajouter au bureau", "Retirer du bureau", "{name} est sur le bureau.", "{name} a été retiré du bureau.", "Bots de ce canal", "Cochez au moins un bot.", "Nouveau chat", "Nouveau chat", "À", "Un bot ou un canal", "Canal", "Aucun bot ni canal de ce nom."]),
+  "hi": pack(["वॉल्ट में खोजें", "दिखाएँ", "सभी", "लॉगिन", "कुंजियाँ", "कौन से बॉट इसे इस्तेमाल कर सकते हैं", "कोई बॉट नहीं", "बॉट पासवर्ड कभी नहीं देखते, पर भरते समय पेज का स्क्रीनशॉट उसे दिखा सकता है।", "1Password से चुनें", "वॉल्ट", "आइटम", "फ़ील्ड", "लोड हो रहा है…", "सूची से बॉट चुनें।", "डेस्कटॉप पर जोड़ें", "डेस्कटॉप से हटाएँ", "{name} डेस्कटॉप पर है।", "{name} को डेस्कटॉप से हटाया।", "इस चैनल के बॉट", "कम से कम एक बॉट चुनें।", "नई चैट", "नई चैट", "को", "कोई बॉट या चैनल", "चैनल", "इस नाम का कोई बॉट या चैनल नहीं।"]),
+  "id": pack(["Cari di brankas", "Tampilkan", "Semua", "Info masuk", "Kunci", "Bot yang boleh memakainya", "Tanpa bot", "Bot tidak pernah melihat kata sandi, tetapi tangkapan layar halaman dapat menampilkannya saat diisi.", "Pilih dari 1Password", "Brankas", "Item", "Bidang", "Memuat…", "Pilih bot dari daftar.", "Tambahkan ke desktop", "Hapus dari desktop", "{name} ada di desktop.", "{name} dihapus dari desktop.", "Bot di kanal ini", "Centang setidaknya satu bot.", "Obrolan baru", "Obrolan baru", "Ke", "Bot atau kanal", "Kanal", "Tidak ada bot atau kanal dengan nama itu."]),
+  "it": pack(["Cerca nella cassaforte", "Mostra", "Tutto", "Accessi", "Chiavi", "Bot che possono usarlo", "Nessun bot", "I bot non vedono mai la password, ma uno screenshot della pagina può mostrarla mentre viene inserita.", "Scegli da 1Password", "Cassaforte", "Elemento", "Campo", "Caricamento…", "Scegli i bot dall'elenco.", "Aggiungi alla scrivania", "Togli dalla scrivania", "{name} è sulla scrivania.", "{name} tolto dalla scrivania.", "Bot di questo canale", "Spunta almeno un bot.", "Nuova chat", "Nuova chat", "A", "Un bot o un canale", "Canale", "Nessun bot o canale con quel nome."]),
+  "ja": pack(["保管庫を検索", "表示", "すべて", "ログイン", "キー", "使えるボット", "ボットなし", "ボットがパスワードを見ることはありませんが、入力中のページのスクリーンショットには写ることがあります。", "1Password から選ぶ", "保管庫", "アイテム", "フィールド", "読み込み中…", "一覧からボットを選んでください。", "デスクトップに追加", "デスクトップから削除", "{name} をデスクトップに置きました。", "{name} をデスクトップから外しました。", "このチャンネルのボット", "ボットを 1 つ以上選んでください。", "新しいチャット", "新しいチャット", "宛先", "ボットまたはチャンネル", "チャンネル", "その名前のボットやチャンネルはありません。"]),
+  "ko": pack(["보관함 검색", "표시", "전체", "로그인", "키", "사용할 수 있는 봇", "봇 없음", "봇은 비밀번호를 보지 못하지만, 입력하는 동안 페이지 스크린샷에는 보일 수 있습니다.", "1Password에서 고르기", "보관함", "항목", "필드", "불러오는 중…", "목록에서 봇을 고르세요.", "데스크톱에 추가", "데스크톱에서 제거", "{name}이(가) 데스크톱에 있습니다.", "{name}을(를) 데스크톱에서 뺐습니다.", "이 채널의 봇", "봇을 하나 이상 선택하세요.", "새 채팅", "새 채팅", "받는 대상", "봇 또는 채널", "채널", "그 이름의 봇이나 채널이 없습니다."]),
+  "pl": pack(["Szukaj w sejfie", "Pokaż", "Wszystko", "Loginy", "Klucze", "Boty, które mogą go użyć", "Żaden bot", "Boty nigdy nie widzą hasła, ale zrzut ekranu strony może je pokazać podczas wpisywania.", "Wybierz z 1Password", "Sejf", "Element", "Pole", "Wczytywanie…", "Wybierz boty z listy.", "Dodaj do pulpitu", "Usuń z pulpitu", "{name} jest na pulpicie.", "Usunięto z pulpitu: {name}.", "Boty w tym kanale", "Zaznacz co najmniej jednego bota.", "Nowy czat", "Nowy czat", "Do", "Bot lub kanał", "Kanał", "Brak bota lub kanału o tej nazwie."]),
+  "pt-br": pack(["Pesquisar no cofre", "Mostrar", "Tudo", "Logins", "Chaves", "Bots que podem usá-lo", "Nenhum bot", "Os bots nunca veem a senha, mas uma captura da página pode mostrá-la enquanto é preenchida.", "Escolher do 1Password", "Cofre", "Item", "Campo", "Carregando…", "Escolha os bots da lista.", "Adicionar à área de trabalho", "Remover da área de trabalho", "{name} está na área de trabalho.", "{name} saiu da área de trabalho.", "Bots deste canal", "Marque pelo menos um bot.", "Novo chat", "Novo chat", "Para", "Um bot ou canal", "Canal", "Nenhum bot ou canal com esse nome."]),
+  "ru": pack(["Поиск в хранилище", "Показать", "Все", "Логины", "Ключи", "Боты, которым можно его использовать", "Никакие боты", "Боты никогда не видят пароль, но снимок страницы может показать его во время ввода.", "Выбрать из 1Password", "Хранилище", "Элемент", "Поле", "Загрузка…", "Выберите ботов из списка.", "Добавить на рабочий стол", "Убрать с рабочего стола", "{name} на рабочем столе.", "{name}: убрано с рабочего стола.", "Боты в этом канале", "Отметьте хотя бы одного бота.", "Новый чат", "Новый чат", "Кому", "Бот или канал", "Канал", "Нет бота или канала с таким именем."]),
+  "th": pack(["ค้นหาในตู้นิรภัย", "แสดง", "ทั้งหมด", "การเข้าสู่ระบบ", "คีย์", "บอทที่ใช้ได้", "ไม่มีบอท", "บอทไม่เคยเห็นรหัสผ่าน แต่ภาพหน้าจอของหน้าอาจแสดงขณะกรอก", "เลือกจาก 1Password", "ตู้นิรภัย", "รายการ", "ฟิลด์", "กำลังโหลด…", "เลือกบอทจากรายการ", "เพิ่มลงเดสก์ท็อป", "นำออกจากเดสก์ท็อป", "{name} อยู่บนเดสก์ท็อปแล้ว", "นำ {name} ออกจากเดสก์ท็อปแล้ว", "บอทในช่องนี้", "เลือกบอทอย่างน้อยหนึ่งตัว", "แชตใหม่", "แชตใหม่", "ถึง", "บอทหรือช่อง", "ช่อง", "ไม่มีบอทหรือช่องชื่อนี้"]),
+  "tr": pack(["Kasada ara", "Göster", "Tümü", "Girişler", "Anahtarlar", "Kullanabilecek botlar", "Hiçbir bot", "Botlar parolayı asla görmez, ancak doldurulurken sayfanın ekran görüntüsü onu gösterebilir.", "1Password'den seç", "Kasa", "Öğe", "Alan", "Yükleniyor…", "Botları listeden seçin.", "Masaüstüne ekle", "Masaüstünden kaldır", "{name} masaüstünde.", "{name} masaüstünden kaldırıldı.", "Bu kanaldaki botlar", "En az bir bot işaretleyin.", "Yeni sohbet", "Yeni sohbet", "Kime", "Bir bot veya kanal", "Kanal", "Bu adda bot veya kanal yok."]),
+  "uk": pack(["Пошук у сховищі", "Показати", "Усе", "Входи", "Ключі", "Боти, яким можна його використовувати", "Жодних ботів", "Боти ніколи не бачать пароль, але знімок сторінки може показати його під час введення.", "Вибрати з 1Password", "Сховище", "Елемент", "Поле", "Завантаження…", "Виберіть ботів зі списку.", "Додати на робочий стіл", "Прибрати з робочого стола", "{name} на робочому столі.", "{name}: прибрано з робочого стола.", "Боти в цьому каналі", "Позначте хоча б одного бота.", "Новий чат", "Новий чат", "Кому", "Бот або канал", "Канал", "Немає бота чи каналу з такою назвою."]),
+  "vi": pack(["Tìm trong kho", "Hiện", "Tất cả", "Đăng nhập", "Khóa", "Bot được dùng", "Không bot nào", "Bot không bao giờ thấy mật khẩu, nhưng ảnh chụp trang có thể hiện nó khi đang điền.", "Chọn từ 1Password", "Kho", "Mục", "Trường", "Đang tải…", "Hãy chọn bot trong danh sách.", "Thêm vào màn hình nền", "Gỡ khỏi màn hình nền", "{name} đã ở trên màn hình nền.", "Đã gỡ {name} khỏi màn hình nền.", "Bot trong kênh này", "Hãy chọn ít nhất một bot.", "Trò chuyện mới", "Trò chuyện mới", "Đến", "Một bot hoặc kênh", "Kênh", "Không có bot hay kênh nào tên như vậy."]),
+  "zh": pack(["搜索保管库", "显示", "全部", "登录信息", "密钥", "可以使用的机器人", "不允许机器人", "机器人永远看不到密码，但填写时页面截图可能会显示它。", "从 1Password 选择", "保管库", "条目", "字段", "正在加载…", "请从列表中选择机器人。", "添加到桌面", "从桌面移除", "{name} 已在桌面上。", "已将 {name} 从桌面移除。", "此频道的机器人", "请至少勾选一个机器人。", "新聊天", "新聊天", "发给", "机器人或频道", "频道", "没有这个名字的机器人或频道。"]),
+  "zh-tw": pack(["搜尋保管庫", "顯示", "全部", "登入資訊", "金鑰", "可以使用的機器人", "不允許機器人", "機器人永遠看不到密碼，但填寫時頁面截圖可能會顯示它。", "從 1Password 選擇", "保管庫", "項目", "欄位", "正在載入…", "請從清單中選擇機器人。", "加入桌面", "從桌面移除", "{name} 已在桌面上。", "已將 {name} 從桌面移除。", "此頻道的機器人", "請至少勾選一個機器人。", "新聊天", "新聊天", "傳給", "機器人或頻道", "頻道", "沒有這個名稱的機器人或頻道。"]),
+};

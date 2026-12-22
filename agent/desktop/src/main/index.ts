@@ -2,7 +2,8 @@
 import { headless as testWindows } from "./desktop-headless.js";
 import { app, BrowserWindow, clipboard, ClipboardItem, dialog, ipcMain, Menu, nativeImage, nativeTheme, protocol, safeStorage, session, shell, type IpcMainInvokeEvent } from "electron";
 import { readFile } from "node:fs/promises";
-import { basename, join } from "node:path";
+import { basename, dirname, join } from "node:path";
+import { localeFor } from "../renderer/crew/locales/index.js";
 import { login } from "../../../src/auth/login.js";
 import { CREW_STOP_ALL_GRACE_MS, PLAYWRIGHT_EXTENSION_URL, PLATFORM_CREDITS_URL, type AppearancePreference, type BuiltinConnectorId, type ConnectorId, type ConversationTarget, type CrewChat, type CustomServerSpec, type CrewFlags, type CrewSendOptions, type DesktopEvent, type DropEdge, type SkillDraft, type SkillRef, type SkillScope, type ToolDecision } from "../shared.js";
 import { desktopEnvironment, desktopGateway } from "./connection.js";
@@ -30,6 +31,7 @@ import { AttachmentStaging } from "./crew/chat/attachments.js";
 import { audioOnly, microphoneStatus, requestMicrophone } from "./crew-features/microphone.js";
 import { desktopVariant, variantProfileName } from "./variant.js";
 import { attachCrewShell, crewLinkIn, launchedHidden, listenForCrewLinks, type CrewShellWiring } from "./crew-features/shell/electron.js";
+import { onPointAtSomethingChanged, pointAtSomething } from "./crew-features/computer.js";
 import { attachCrewAppearance, savedWindowBounds, savedWindowFrame, type CrewAppearanceWiring } from "./crew-features/appearance/electron.js";
 import { closeShareControl } from "./crew-features/share.js";
 import { closeBotApi } from "./crew-features/botapi.js";
@@ -43,6 +45,8 @@ import { osEncryption } from "./os-encryption.js";
 import { bundleOf, legacyBundleToMention, markLegacyHintShown } from "./legacy-bundle.js";
 import { appMenuTemplate } from "./app-menu.js";
 import { rendererRecovery } from "./renderer-recovery.js";
+import { recordStartupFailure, startupFailureDialog } from "./startup-failure.js";
+import { markWindowReady } from "./startup-timing.js";
 import { mergePath, readLoginPath } from "./login-path.js";
 import { runningShell } from "./crew-features/shell/index.js";
 
@@ -159,7 +163,7 @@ async function openWindow(): Promise<void> {
   });
   crewShell?.window(window);
   crewAppearance?.window(window);
-  window.once("ready-to-show", () => { if (!startHidden) window?.show(); });
+  window.once("ready-to-show", () => { markWindowReady(); if (!startHidden) window?.show(); });
   // A page process that dies reloads the window; one that keeps dying is left with a message (renderer-recovery.ts).
   const shown = window;
   const recover = rendererRecovery({
@@ -726,12 +730,14 @@ if (ownsLock) void app.whenReady().then(async () => {
     const shellNow = runningShell();
     const locale = shellNow?.locale ?? "en";
     const login = shellNow && app.isPackaged && (process.platform === "darwin" || process.platform === "linux") ? shellNow.settings.startup.openAtLogin : null;
-    const key = `${locale}:${login}`;
+    const point = variant === "crew" ? pointAtSomething() : null;
+    const key = `${locale}:${login}:${point !== null}`;
     if (key === menuKey) return;
     menuKey = key;
     Menu.setApplicationMenu(Menu.buildFromTemplate(appMenuTemplate({
       platform: process.platform, locale, appTitle, development: !app.isPackaged && !headless,
       ...(crewAppearance ? { crew: crewAppearance.menu() } : {}),
+      ...(point ? { pointAtSomething: point } : {}),
       ...(login !== null ? { openAtLogin: { checked: login, set: (on: boolean) => void runningShell()?.changeSettings({ startup: { openAtLogin: on } }) } } : {}),
       settings: () => emit({ type: "open-settings" }),
       importSetup: () => emit({ type: "open-setup", action: "import" }),
@@ -740,11 +746,21 @@ if (ownsLock) void app.whenReady().then(async () => {
   };
   buildMenu();
   rebuildMenu = buildMenu;
+  if (variant === "crew") onPointAtSomethingChanged(() => buildMenu());
   if (!headless) await openWindow();
   if (process.platform === "darwin" && app.isPackaged && !headless && !testWindows) void mentionLegacyBundle();
-}).catch((error: Error) => {
-  if (headless) { process.stderr.write(`Exp Desktop Crew could not start: ${error.message}\n`); app.exit(1); return; }
-  dialog.showErrorBox("Exp Desktop could not open", error.message); app.quit();
+}).catch(async (error: Error) => {
+  // A failed start is written to <data>/logs/startup.log; the dialog offers Try again, Open logs and Quit.
+  const log = await recordStartupFailure(app.getPath("userData"), error.message);
+  // A server (--crew-headless) or a test run never shows a dialog: the reason goes to stderr.
+  if (headless || testWindows) { process.stderr.write(`Exp Desktop Crew could not start: ${error.message}\n`); app.exit(1); return; }
+  const failure = startupFailureDialog(localeFor(app.getLocale()), appTitle, error.message);
+  for (;;) {
+    const choice = failure.choice((await dialog.showMessageBox(failure.options)).response);
+    if (choice === "logs") { await shell.openPath(dirname(log)); continue; }
+    if (choice === "retry") { app.relaunch(); app.exit(0); return; }
+    app.quit(); return;
+  }
 });
 app.on("second-instance", (_event, argv) => {
   if (crewShell?.secondInstance(argv)) return;

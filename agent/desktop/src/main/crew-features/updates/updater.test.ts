@@ -41,14 +41,14 @@ function memoryStore(): UpdaterStore & { data: Map<string, unknown> } {
 }
 
 describe("Updater", () => {
-  let fake: Fake, dir: string, store: ReturnType<typeof memoryStore>, platform: UpdatesPlatform & { opened: string[]; relaunched: string[] }, statuses: UpdateStatus[], notices: string[];
+  let fake: Fake, dir: string, store: ReturnType<typeof memoryStore>, platform: UpdatesPlatform & { opened: string[]; relaunched: string[]; awake: boolean[] }, statuses: UpdateStatus[], notices: string[];
   let updater: Updater | null = null;
   beforeEach(async () => {
     fake = await serve();
     dir = await mkdtemp(join(tmpdir(), "crew-updater-"));
     store = memoryStore(); statuses = []; notices = [];
     platform = { version: () => "0.1.9", platform: "darwin", arch: "arm64", appImage: null, idleSeconds: () => 0, awaySince: () => null,
-      onResume: () => {}, opened: [], relaunched: [], openPath: async (path) => { platform.opened.push(path); }, relaunch: (path) => { platform.relaunched.push(path); } };
+      onResume: () => {}, opened: [], relaunched: [], awake: [], holdAwake: (on) => { platform.awake.push(on); }, openPath: async (path) => { platform.opened.push(path); }, relaunch: (path) => { platform.relaunched.push(path); } };
   });
   afterEach(async () => { updater?.stop(); updater = null; await new Promise((done) => fake.server.close(done)); await rm(dir, { recursive: true, force: true }); });
   const make = () => updater = new Updater({ store, dir: join(dir, "downloads"), platform, fetch, feedUrl: `${fake.base}/releases`, activeRuns: () => 0,
@@ -63,6 +63,8 @@ describe("Updater", () => {
     expect(updates.status().past.map((entry) => entry.version)).toEqual(["0.1.5"]);
     const ready = await updates.download();
     expect(ready.phase).toBe("ready");
+    // A wake lock for the download only.
+    expect(platform.awake).toEqual([true, false]);
     expect(statuses.some((status) => status.phase === "downloading" && status.progress !== null)).toBe(true);
     // The checksum is read before the installer.
     expect(fake.hits.indexOf(`/d/${name}.sha256`)).toBeLessThan(fake.hits.indexOf(`/d/${name}`));

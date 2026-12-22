@@ -44,6 +44,7 @@ import "./help/index.js";
 import "./places/index.js";
 import "./navigation/index.js";
 import "./app-models/index.js";
+import "./health/index.js";
 import "./swarm/index.js";
 import "./refine/index.js";
 import "./drafts.js";

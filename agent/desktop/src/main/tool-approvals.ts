@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto";
+import { recordDecision } from "./crew/decisions.js";
 import { readFileSync } from "node:fs";
 import { mkdir, readFile } from "node:fs/promises";
 import { dirname } from "node:path";
@@ -354,6 +355,8 @@ export class ToolApprovals {
     const target = [...this.pending.values()].find(entry => entry.review.id === id);
     const first = target && this.current(target.review.conversationId) === target.review ? target : undefined;
     if (!first) throw new Error("This review is no longer active.");
+    // Crew's decisions log (Diagnostics); nothing is recorded in the classic app.
+    recordDecision({ kind: "approval", outcome: decision });
     if (decision === "allow-once") {
       first.finish(true, "allow-once");
       this.changed();

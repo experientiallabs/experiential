@@ -4,8 +4,8 @@ import { step, type BrowserToolsDeps } from "./tool-kit.js";
 
 /** The saved logins a fill reads: the shell's login vault, injected so the browser never imports it. */
 export interface LoginSource {
-  matching(pageHost: string, username?: string): Promise<{ id: string; host: string; username: string | null; hasTotp: boolean }[]>;
-  secretsFor(id: string, pageHost: string): Promise<{ username: string | null; password: string; totp: string | null }>;
+  matching(pageHost: string, username?: string, botId?: string): Promise<{ id: string; host: string; username: string | null; hasTotp: boolean }[]>;
+  secretsFor(id: string, pageHost: string, botId?: string): Promise<{ username: string | null; password: string; totp: string | null }>;
 }
 export interface FillLoginDeps extends BrowserToolsDeps {
   logins: LoginSource;
@@ -45,12 +45,16 @@ export function fillLoginTool(plan: CrewRunPlan, deps: FillLoginDeps): CrewTool 
       const local = url.hostname === "localhost" || url.hostname === "127.0.0.1";
       if (url.protocol !== "https:" && !(url.protocol === "http:" && local)) return "This page is not a secure (https) address, so no saved login is filled here.";
       const wanted = typeof args.username === "string" && args.username.trim() ? args.username.trim() : undefined;
-      const logins = await deps.logins.matching(url.host, wanted);
-      if (!logins.length) return `No login is saved for ${url.host}${wanted ? ` with ${wanted}` : ""}. Call request_login so the user can save one.`;
+      const logins = await deps.logins.matching(url.host, wanted, plan.speaker.id);
+      if (!logins.length) {
+        // A login the user limited to other bots: say so, so the bot does not ask for a second one.
+        if ((await deps.logins.matching(url.host, wanted)).length) return `A login is saved for ${url.host}, but the user has not allowed you to use it. Ask the user to allow you in Settings, Privacy and data, Logins.`;
+        return `No login is saved for ${url.host}${wanted ? ` with ${wanted}` : ""}. Call request_login so the user can save one.`;
+      }
       if (logins.length > 1) return `More than one login is saved for ${url.host}: ${logins.map((login) => login.username ?? "(no username)").join(", ")}. Call again with username.`;
       const [username, password, code] = [await first(page, USERNAME), await first(page, PASSWORD), await first(page, CODE)];
       if (!username && !password && !code) return "This page has no sign-in field to fill. Open the sign-in page or click its Sign in button first.";
-      const secrets = await deps.logins.secretsFor(logins[0]!.id, url.host);
+      const secrets = await deps.logins.secretsFor(logins[0]!.id, url.host, plan.speaker.id);
       // The page's address is checked again just before typing: a redirect since must not receive the login.
       if (new URL(page.url()).host !== url.host) return "The page moved to another address before filling, so nothing was filled. Take a new snapshot.";
       const filled: string[] = [];
