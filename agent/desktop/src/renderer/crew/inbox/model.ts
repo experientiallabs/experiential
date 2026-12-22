@@ -22,6 +22,9 @@ export function reasonWord(kind: CrewInboxKind): string {
 }
 
 export const waitingItems = (items: readonly CrewInboxItem[]) => items.filter((item) => !item.done && needsYou(item.kind));
+/** What needs the person and is not already in front of them: an approval in the open chat is answered there. */
+export const waitingElsewhere = (items: readonly CrewInboxItem[], openConversationId: string | null) =>
+  waitingItems(items).filter((item) => item.conversationId !== openConversationId);
 export const unreadItems = (items: readonly CrewInboxItem[]) => items.filter((item) => !item.done && !item.read);
 
 /** The bot or channel a conversation belongs to. */

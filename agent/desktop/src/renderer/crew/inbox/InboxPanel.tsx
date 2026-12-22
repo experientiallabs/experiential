@@ -35,8 +35,8 @@ export function InboxPanel({ close }: { close: () => void }) {
   const sections = inboxSections.entries();
   // Each section's unread hook runs on every render, in registration order.
   const sectionUnread = sections.map((section) => section.useUnread?.() ?? 0);
-  // The title stays "Inbox"; what waits on the person (else what is unread) is its muted count.
-  const count = waiting || sectionUnread.reduce((sum, value) => sum + value, 0);
+  // The title stays "Inbox"; its count is the sidebar row's: only what waits on the person, never unread replies.
+  const count = waiting;
   const anyUnread = groups.forYou.some((item) => !item.read && !item.reviewId) || sectionUnread.some((count) => count > 0);
   const current = opened ? items.find((item) => item.id === opened) : undefined;
   const order = current?.done ? groups.done : groups.forYou;
@@ -64,7 +64,7 @@ export function InboxPanel({ close }: { close: () => void }) {
   return <aside className="crew-inbox" aria-label={t("shellui.inbox.title")} onKeyDown={keys}>
     {/* One header: the stable title with the sidebar row's count (one count, one cap), Mark all as read, Close. State is said by the sections, never by the title. */}
     <header className="crew-inbox-header">
-      <h2>{t("shellui.inbox.title")}<Badge count={count} tone={waiting ? "attention" : "quiet"} /></h2>
+      <h2>{t("shellui.inbox.title")}<Badge count={count} tone="attention" /></h2>
       {anyUnread && <IconButton label={t("shellui.inbox.markAllRead")} icon={<CheckCheck size={15} />}
         onClick={() => { inboxActions.readAll(); for (const section of sections) section.markAllRead?.(); }} />}
       <IconButton label={t("crew.editor.close")} icon={<X size={15} />} onClick={close} />

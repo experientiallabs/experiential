@@ -29,7 +29,7 @@ test("the window's layout fills its content area through every resize, maximize 
     await installTestEncryption(app, root, encryptTestCredentials({ hostedKey: "xpl_test_resize", baseUrl: gateway.baseUrl, savedAt: new Date().toISOString(), keyName: "test" }));
     const page = await app.firstWindow();
     await page.getByRole("button", { name: "Refresh connection", exact: true }).click();
-    await expect(page.getByTitle("Remote gateway connected", { exact: true })).toBeVisible();
+    await expect(page.getByTitle("Connected to Experiential", { exact: true })).toBeVisible();
     const steps: ({ size: [number, number] } | { action: "maximize" | "unmaximize" | "fullscreen" | "unfullscreen" })[] = [
       { size: [1500, 1000] }, { size: [820, 640] }, { size: [1700, 1100] }, { size: [1000, 720] },
       { action: "maximize" }, { action: "unmaximize" }, { action: "fullscreen" }, { action: "unfullscreen" }, { size: [1220, 840] },

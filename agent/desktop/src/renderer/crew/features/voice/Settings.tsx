@@ -9,6 +9,7 @@ import type { CrewView } from "../../slots/types.js";
 import { botVoiceOf } from "./api.js";
 import { useMicrophones } from "./microphone.js";
 import { useT } from "../../locales/use-locale.js";
+import { technicalNow } from "../../discovery/gates.js";
 
 export const rateLabel = (rate: number) => `${rate}×`;
 
@@ -50,13 +51,15 @@ export function VoiceSettings({ view }: { view?: CrewView }) {
   const [save, saveProblem] = useSave();
   const t = useT();
   useEffect(() => { if (problem) console.warn(`[voice] catalog: ${problem}`); }, [problem]);
+  const technical = technicalNow();
   const status = !catalog ? problem ? t("voice.ui.unavailable") : t("voice.mediaSettings.checking") : !catalog.speech.length ? t("voice.ui.notSetUp") : t("voice.ui.ready");
   return <div className="space-y-6">
     <SettingsGroup title={t("voice.bot.speaking")}>
       <StatusRow title={t("voice.ui.status")} value={status} />
-      <SettingsRow title={t("voice.settings.voiceModel")} description={t("voice.settings.voiceModelHint")}>
+      {/* Which models speak and hear is an expert choice (Advanced mode); Automatic is right for most people. */}
+      {technical && <SettingsRow title={t("voice.settings.voiceModel")} description={t("voice.settings.voiceModelHint")}>
         <ModelChoice label={t("voice.settings.voiceModel")} value={settings.speechModel} models={catalog?.speech} automatic={t("voice.common.automatic")} onChange={(speechModel) => save({ speechModel })} />
-      </SettingsRow>
+      </SettingsRow>}
       <SettingsRow title={t("voice.picker.default")} description={defaultVoiceLine(settings, view, t)}>
         <VoicePicker value={settings.defaultVoice} allowNone onChange={(defaultVoice) => save({ defaultVoice })} />
       </SettingsRow>
@@ -68,16 +71,16 @@ export function VoiceSettings({ view }: { view?: CrewView }) {
       </SettingsRow>
     </SettingsGroup>
     <SettingsGroup title={t("voice.settings.hearing")}>
-      <SettingsRow title={t("voice.settings.recognition")} description={t("voice.settings.recognitionHint")}>
+      {technical && <SettingsRow title={t("voice.settings.recognition")} description={t("voice.settings.recognitionHint")}>
         <ModelChoice label={t("voice.settings.recognition")} value={settings.transcriptionModel} models={catalog?.transcription} automatic={t("voice.common.automatic")} onChange={(transcriptionModel) => save({ transcriptionModel })} />
-      </SettingsRow>
+      </SettingsRow>}
       <SettingsRow title={t("voice.settings.language")}>
         <Choice label={t("voice.settings.language")} value={settings.language ?? ""} options={[{ value: "", label: t("voice.settings.languageDefault") }, ...Object.entries(VOICE_LANGUAGES).map(([value, label]) => ({ value, label }))]}
           onChange={(language) => save({ language: (language || null) as VoiceLanguage | null })} />
       </SettingsRow>
-      <SettingsRow title={t("voice.settings.pause")} description={t("voice.settings.pauseHint")}>
+      {technical && <SettingsRow title={t("voice.settings.pause")} description={t("voice.settings.pauseHint")}>
         <Choice label={t("voice.settings.pause")} value={settings.turnPause} options={TURN_PAUSES.map((pause) => ({ value: pause, label: t("voice.common.seconds", { seconds: pause }) }))} onChange={(turnPause) => save({ turnPause })} />
-      </SettingsRow>
+      </SettingsRow>}
       <SettingsRow title={t("voice.settings.callIdle")} description={t("voice.settings.callIdleHint")}>
         <Choice label={t("voice.settings.callIdle")} value={settings.callIdleMinutes}
           options={CALL_IDLE_MINUTES.map((minutes) => ({ value: minutes, label: minutes ? t("voice.settings.minutes", { minutes }) : t("voice.settings.never") }))} onChange={(callIdleMinutes) => save({ callIdleMinutes })} />

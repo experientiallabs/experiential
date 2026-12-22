@@ -605,9 +605,14 @@ another folder. Sign-in, credentials, connectors, skills, tool approvals and the
   right panel opens on Files after a bot's first real work; the call button, New automation and Work
   until done after a first reply; New channel at two bots; departments at five; a Workspace page once
   you reach it or once something is in it (the hub's **Show all** lists the rest). Home suggests one next
-  step at a time. Cmd/Ctrl+K reaches every page and keeps it from then on, and **Settings → General →
-  Show all features** shows everything at once. Expert rows (security reports, the command allowlist,
-  the inspector, compact context) need Advanced mode. The state is one local file per profile
+  step at a time. Under the latest reply, one line points at what just became possible: "Make it an
+  automation" for a repeating request (read in every language Crew ships), "Ada will remember this"
+  after a first save to memory, "Connect Slack" when the talk names a connector. Cmd/Ctrl+K reaches every
+  page and keeps it from then on, and **Settings → General → Show all features** shows everything at
+  once. Expert controls need Advanced mode: security reports, the command allowlist, the inspector,
+  compact context, the voice and speech models and the turn pause, the memory upkeep model, the native
+  helper, and scripts, the command line and their keys. The Inbox row counts only what needs you and is
+  not on screen (an approval in the open chat is answered there), the same set Home's line reads. The state is one local file per profile
   (`discovery.json`, `main/crew-features/discovery.ts`); profiles from before keep every surface.
   `EXP_CODE_DESKTOP_ONBOARDING=off` shows everything with no tips; `EXP_CODE_DESKTOP_DISCOVERY=on`
   keeps the staged model on such an install (tests) and `=all` shows everything. **Settings → Diagnostics** copies or saves a bug-report

@@ -42,7 +42,7 @@ test("resizes, collapses, and restores both sidebars without losing the draft", 
     // Panels toggle without their slide: an off-screen test window may not run animation frames, so a slide never ends there.
     await page.emulateMedia({ reducedMotion: "reduce" });
     await page.getByRole("button", { name: "Refresh connection" }).click();
-    await expect(page.getByTitle("Remote gateway connected", { exact: true })).toBeVisible();
+    await expect(page.getByTitle("Connected to Experiential", { exact: true })).toBeVisible();
     await page.getByRole("button", { name: "Add project" }).click();
     const projectChats = page.getByRole("list", { name: "Conversations in Field notes", exact: true });
     await expect(projectChats.getByRole("button", { name: "New conversation", exact: true })).toHaveAttribute("aria-current", "page");
