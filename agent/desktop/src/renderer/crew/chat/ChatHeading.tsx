@@ -18,6 +18,8 @@ import { technicalNow } from "../discovery/gates.js";
 import { botThreads } from "../bot-panel/model.js";
 import { metaOf } from "../sidebar/folders.js";
 import { openThread, threadActions } from "./thread-actions.js";
+import { useCrewPlace } from "../places/context.js";
+import { placeOfWorkspace } from "../places/model.js";
 
 /** The most threads the header menu lists; the rest are in the panel's Threads tab. */
 const MENU_THREADS = 8;
@@ -37,6 +39,9 @@ export function ChatHeading({ bot, channel, turns }: { bot?: CrewBot; channel?: 
   const [inspecting, setInspecting] = useState(false);
   const [name, setName] = useState("");
   const pill = useMenu(), pin = useMenu();
+  const { places } = useCrewPlace();
+  // Where this conversation works: the bot's own private folder, or a project folder of the person's.
+  const place = placeOfWorkspace(view.state.conversations.find((entry) => entry.id === conversationId)?.workspace, places);
   const chat = view.selected!;
   const activity = view.activity(chat);
   const running = view.state.active.find((run) => run.conversationId === conversationId);
@@ -107,6 +112,7 @@ export function ChatHeading({ bot, channel, turns }: { bot?: CrewBot; channel?: 
         {bot ? <BotAvatar bot={bot} size={24} state={bot.paused ? undefined : avatarState(activity)} /> : <ChannelAvatar size={24} state={avatarState(activity)} />}
         <span className="truncate text-[13px] font-semibold">{bot?.name ?? channel?.name}</span>
         {bot?.role && <span className="hidden truncate text-meta text-muted min-[980px]:inline"><span aria-hidden="true">· </span>{bot.role}</span>}
+        {bot && <span className="crew-head-tag" title={place.kind === "private" ? t("chatActions.privateTip") : place.path ?? place.name}>{place.name}</span>}
         <ChevronDown size={13} className="flex-none text-muted" aria-hidden="true" />
       </button>}
     {teammates > 0 && <span className="crew-head-status"><Users size={13} className="me-1 inline" aria-hidden="true" />{t("chatui.heading.teammates")}</span>}

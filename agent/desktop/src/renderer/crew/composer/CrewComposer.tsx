@@ -265,6 +265,12 @@ export function CrewComposer(props: CrewComposerProps) {
     const mod = event.metaKey || event.ctrlKey;
     // While the turn works, a follow-up key queues the message for after it (the shared steering keys);
     // Tab on a list item still indents.
+    // "Queue" while working (Settings, Chat) swaps the two: the send key queues and the follow-up key steers.
+    const queueFirst = running && chatPreferences().whileWorking === "queue" && (draft.text.trim() || draft.attachments.length) && event.key === "Enter" && !event.shiftKey && !event.altKey;
+    if (queueFirst) {
+      const sendKey = chatPreferences().sendKey === "mod-enter" ? mod : !mod;
+      event.preventDefault(); void submit(sendKey ? "queue" : "steer"); return;
+    }
     if (working && (draft.text.trim() || draft.attachments.length) && queuesFollowUp(event, working, chatPreferences().sendKey === "mod-enter")
       && !(event.key === "Tab" && indentList(draft.text, element.selectionStart, false))) {
       event.preventDefault(); void submit("queue"); return;

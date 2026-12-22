@@ -14,6 +14,8 @@
 /* The one "New" divider: centered, in the accent, at the first unread reply. */
 .crew-new-divider { display: flex; align-items: center; gap: 12px; font-size: var(--text-meta); font-weight: 600; color: var(--color-accent); }
 .crew-new-divider::before, .crew-new-divider::after { content: ""; flex: 1; height: 1px; background: color-mix(in srgb, var(--color-accent) 45%, transparent); }
+/* GP-06: one centered line under "New" naming how many replies came while the person was away. */
+.crew-missed-note { margin: -8px 0 0; text-align: center; font-size: var(--text-meta); color: var(--color-muted); }
 .crew-fresh-divider { display: flex; align-items: center; gap: 8px; margin: 24px 0; font-size: var(--text-meta); color: var(--color-muted); }
 .crew-fresh-divider::before, .crew-fresh-divider::after { content: ""; flex: 1; height: 1px; background: var(--color-line); }
 .crew-jump-row { display: flex; flex: none; justify-content: center; padding-top: 4px; }
@@ -137,3 +139,13 @@ button.crew-quote:hover { color: var(--color-ink); }
 .crew-unread-card { position: absolute; top: 12px; inset-inline: 28px; z-index: 4; display: flex; align-items: center; gap: 8px; margin: 0 auto; max-width: var(--crew-chat-width, 760px); padding-block: 8px; padding-inline: 14px 8px;
   border: 1px solid var(--color-line); border-radius: var(--radius-surface); background: var(--color-surface); box-shadow: var(--shadow-popover); animation: crew-msg-in 180ms cubic-bezier(.22, 1, .36, 1); }
 @media (prefers-reduced-motion: reduce) { .crew-unread-card { animation: none; } }
+/* Thread tabs (Settings, Chat): one quiet strip over the chat, the open thread on the surface tint. */
+.crew-thread-tabs { display: flex; align-items: center; gap: 4px; min-width: 0; overflow: hidden; padding: 8px 28px 0; }
+.crew-thread-tab { display: flex; min-width: 0; max-width: 200px; align-items: center; border-radius: var(--radius-control); color: var(--color-muted); }
+.crew-thread-tab:hover { background: var(--color-hover); color: var(--color-ink); }
+.crew-thread-tab[data-selected] { background: var(--color-hover); color: var(--color-ink); }
+.crew-thread-tab > [role="tab"] { display: flex; min-width: 0; align-items: center; gap: 4px; height: 28px; padding: 0 8px; font-size: var(--text-meta); }
+.crew-thread-tab-hide { display: none; height: 28px; padding: 0 6px 0 0; color: var(--color-muted); }
+.crew-thread-tab:hover .crew-thread-tab-hide, .crew-thread-tab:focus-within .crew-thread-tab-hide { display: inline-flex; align-items: center; }
+.crew-thread-tab-new { flex: none; }
+.crew-head-tag { flex: none; max-width: 140px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; padding: 0 6px; border-radius: var(--radius-control); background: var(--color-hover); font-size: var(--text-meta); line-height: 20px; color: var(--color-muted); }

@@ -190,6 +190,10 @@ export function CommandPalette({ close }: { close(): void }) {
         })}
       </div>)}
     </div>
-    {!rows.length && <p className="crew-palette-empty" role="status">{query.trim() ? t("shellui.palette.noResults", { query: query.trim() }) : t("shellui.palette.empty")}</p>}
+    {/* Message search runs beside the list: say while it looks, and when it did not work, with one Try again. */}
+    {messages.loading && query.trim().length > 1 && <p className="crew-palette-empty" role="status">{t("nav.searching")}</p>}
+    {messages.failed && !messages.loading && <p className="crew-palette-empty" role="alert">{t("nav.searchFailed")}{" "}
+      <button type="button" className="crew-search-retry" onMouseDown={(event) => event.preventDefault()} onClick={messages.retry}>{t("shellui.search.retry")}</button></p>}
+    {!rows.length && !messages.loading && !messages.failed && <p className="crew-palette-empty" role="status">{query.trim() ? t("shellui.palette.noResults", { query: query.trim() }) : t("shellui.palette.empty")}</p>}
   </dialog>;
 }

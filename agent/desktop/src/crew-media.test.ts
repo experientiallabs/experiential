@@ -91,3 +91,9 @@ describe("widgetHeight", () => {
     expect(from(Object.assign(Object.create({ evil: true }), { [WIDGET_HEIGHT_FIELD]: 100 }))).toBeNull();
   });
 });
+
+it("keeps a chosen microphone's id and name, and drops a name without an id", () => {
+  expect(checkedSettings({ microphone: "abc123==", microphoneLabel: "Desk microphone" })).toMatchObject({ microphone: "abc123==", microphoneLabel: "Desk microphone" });
+  expect(checkedSettings({ microphone: "bad id with spaces", microphoneLabel: "x" })).toMatchObject({ microphone: null, microphoneLabel: null });
+  expect(checkedSettings({ microphoneLabel: "Orphan" })).toMatchObject({ microphone: null, microphoneLabel: null });
+});

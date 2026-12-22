@@ -14,6 +14,7 @@ import { openProfileTab, profileTabs } from "../slots/profile-tabs.js";
 import { openWorkFor, WorkView } from "./WorkView.js";
 import { unlock } from "../discovery/store.js";
 import { WORKSPACE_GATES } from "../discovery/gates.js";
+import { willOpenPage } from "../features/navigation/history.js";
 
 export { closeWorkspace, closeWorkView, openWorkspace, useWorkspaceOpen, useWorkspacePageOpen } from "./store.js";
 export { PageShell, useChatArea, type ChatArea } from "./PageShell.js";
@@ -35,7 +36,7 @@ export function registerWorkspaceCommands(): void {
     // The skill finder and the team map have their own commands.
     if (entry.id === "skills" || entry.id === "team-map") continue;
     // Cmd+K reaches every page; opening one the person had not reached keeps it in the Workspace from now on.
-    paletteCommands.register({ id: `workspace-${entry.id}`, order: 30, label: () => entry.label(), run: (view) => { const gate = WORKSPACE_GATES[entry.id]; if (gate) unlock(gate); entry.open(view); } });
+    paletteCommands.register({ id: `workspace-${entry.id}`, order: 30, label: () => entry.label(), run: (view) => { const gate = WORKSPACE_GATES[entry.id]; if (gate) unlock(gate); willOpenPage(() => entry.open(view)); entry.open(view); } });
   }
   // The open bot's or channel's work views ("Open Board for Nova") and settings pages ("Nova settings: Voice").
   const nameOf = (view: CrewView) => view.bot?.name ?? view.channel?.name ?? "";

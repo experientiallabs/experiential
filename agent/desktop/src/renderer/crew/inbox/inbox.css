@@ -21,6 +21,8 @@
 .crew-inbox-search input::-webkit-search-cancel-button { display: none; }
 .crew-inbox-section { margin-top: 16px; }
 .crew-inbox-label { display: flex; align-items: center; gap: 6px; padding: 0 0 4px; font-size: var(--text-meta); font-weight: 600; color: var(--color-muted); }
+/* GP-06: the Notifications filters (from whom, unread), one quiet row of chips. */
+.crew-inbox-filters { display: flex; flex-wrap: wrap; gap: 4px; padding: 0 0 4px; }
 .crew-inbox-toggle { width: 100%; text-align: start; }
 .crew-inbox-toggle svg { transition: transform .15s; }
 .crew-inbox-toggle svg[data-open] { transform: rotate(90deg); }

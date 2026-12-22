@@ -8,6 +8,7 @@ import { rosterRowsPacks } from "./areas/roster-rows.js";
 import { chatActionsPacks } from "./areas/chat-actions.js";
 import { progressivePacks } from "./areas/progressive.js";
 import { helpShellPacks } from "./areas/help-shell.js";
+import { navigationPacks } from "./areas/navigation.js";
 import { p6MediaPacks } from "./areas/p6-media.js";
 import { browserPacks } from "./areas/browser.js";
 import { voicePacks } from "./areas/voice-packs.js";
@@ -36,6 +37,7 @@ export const uk: Messages = {
   ...chatActionsPacks["uk"],
   ...progressivePacks["uk"],
   ...helpShellPacks["uk"],
+  ...navigationPacks["uk"],
   ...p6MediaPacks["uk"],
   ...browserPacks["uk"],
   ...voicePacks["uk"],

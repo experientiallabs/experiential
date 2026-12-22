@@ -1,10 +1,11 @@
 import { useEffect, useState } from "react";
-import { PLAYBACK_RATES, TURN_PAUSES, VOICE_LANGUAGES, type MediaSettings, type VoiceLanguage } from "../../../../crew-media.js";
+import { CALL_IDLE_MINUTES, PLAYBACK_RATES, TURN_PAUSES, VOICE_LANGUAGES, type MediaSettings, type VoiceLanguage } from "../../../../crew-media.js";
 import { SettingsGroup, SettingsRow } from "../../../components/SettingsSections.js";
 import { useModelName } from "../../../components/ModelPicker.js";
 import { Button, creditsLabel, Select, Switch as UiSwitch, useUiText } from "../../../ui/index.js";
 import { problemText, saveSettings, useMediaCatalog, useMediaSettings, voiceApi } from "./api.js";
 import { VoicePicker } from "./VoicePicker.js";
+import { useMicrophones } from "./microphone.js";
 import { useT } from "../../locales/use-locale.js";
 
 export const rateLabel = (rate: number) => `${rate}×`;
@@ -73,16 +74,38 @@ export function VoiceSettings() {
       <SettingsRow title={t("voice.settings.pause")} description={t("voice.settings.pauseHint")}>
         <Choice label={t("voice.settings.pause")} value={settings.turnPause} options={TURN_PAUSES.map((pause) => ({ value: pause, label: t("voice.common.seconds", { seconds: pause }) }))} onChange={(turnPause) => save({ turnPause })} />
       </SettingsRow>
+      <SettingsRow title={t("voice.settings.callIdle")} description={t("voice.settings.callIdleHint")}>
+        <Choice label={t("voice.settings.callIdle")} value={settings.callIdleMinutes}
+          options={CALL_IDLE_MINUTES.map((minutes) => ({ value: minutes, label: minutes ? t("voice.settings.minutes", { minutes }) : t("voice.settings.never") }))} onChange={(callIdleMinutes) => save({ callIdleMinutes })} />
+      </SettingsRow>
+      <SettingsRow title={t("voice.settings.readTyped")} description={t("voice.settings.readTypedHint")}>
+        <Switch label={t("voice.settings.readTyped")} checked={settings.readTypedOnCall} onChange={(readTypedOnCall) => save({ readTypedOnCall })} />
+      </SettingsRow>
       <SettingsRow title={t("voice.settings.check")} description={t("voice.settings.checkHint")}>
         <TestButton run={() => voiceApi.testVoice().then((result) => t("voice.ui.voiceWorks", { heard: result.heard || t("voice.ui.nothing") }))} />
       </SettingsRow>
       <SettingsRow title={t("voice.settings.microphone")} description={t("voice.settings.microphoneHint")}>
-        <Button size="sm" onClick={() => void voiceApi.openMicrophoneSettings()}>{t("voice.settings.openSystem")}</Button>
+        <span className="flex flex-wrap items-center justify-end gap-2">
+          <MicrophoneChoice settings={settings} save={save} />
+          <Button size="sm" onClick={() => void voiceApi.openMicrophoneSettings()}>{t("voice.settings.openSystem")}</Button>
+        </span>
       </SettingsRow>
       <TalkAnywhereRow on={settings.talkAnywhere} save={save} />
     </SettingsGroup>
     {saveProblem && <p role="alert" className="text-xs text-danger">{t("voice.ui.saveFailed")}</p>}
   </div>;
+}
+
+/** Which microphone records: System default first, then this computer's microphones; a chosen one that is unplugged stays listed as not connected. */
+function MicrophoneChoice({ settings, save }: { settings: MediaSettings; save: (patch: Partial<MediaSettings>) => void }) {
+  const t = useT();
+  const devices = useMicrophones();
+  const options = [{ value: "", label: t("voice.settings.systemDefault") },
+    ...(devices ?? []).map((device, index) => ({ value: device.deviceId, label: device.label || t("voice.settings.micNumber", { number: index + 1 }) })),
+    ...(devices && settings.microphone && !devices.some((device) => device.deviceId === settings.microphone)
+      ? [{ value: settings.microphone, label: t("voice.settings.micDisconnected", { name: settings.microphoneLabel || t("voice.settings.microphone") }) }] : [])];
+  return <Choice label={t("voice.settings.microphone")} value={settings.microphone ?? ""} options={options}
+    onChange={(id) => save(id ? { microphone: id, microphoneLabel: devices?.find((device) => device.deviceId === id)?.label || null } : { microphone: null, microphoneLabel: null })} />;
 }
 
 /** The talk key from any app, heard by the native key helper; without it, the app window's own keys say what still works. */

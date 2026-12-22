@@ -90,6 +90,8 @@ export interface PageState {
   view: PageView;
   /** A bot or channel (a channel keeps its members' automations too). */
   filter: CrewChat | null;
+  /** GP-19: only the automations of this department's bots. */
+  department: string | null;
   query: string;
   grouped: boolean;
   /** The automation in the side panel. */
@@ -100,7 +102,7 @@ export interface PageState {
   /** Ids "Pause all" turned off, so "Resume all" turns back on only those. */
   pausedByAll: string[];
 }
-const closed: PageState = { open: false, view: "list", filter: null, query: "", grouped: false, panel: null, editing: null, runsOf: null, pausedByAll: [] };
+const closed: PageState = { open: false, view: "list", filter: null, department: null, query: "", grouped: false, panel: null, editing: null, runsOf: null, pausedByAll: [] };
 export const page = observable<PageState>(closed);
 export function usePage(): PageState { return useSyncExternalStore(page.subscribe, page.get, page.get); }
 export function openPage(change: Partial<PageState> = {}) { page.set((current) => ({ ...current, open: true, ...change })); }

@@ -69,10 +69,12 @@ export function draftFromArgs(args: Record<string, unknown>, now: number): Autom
     draft.schedule = schedule as unknown as Schedule;
   }
   if (Array.isArray(args.webhook_event_types) || args.webhook_payload_filter !== undefined || args.kind === "webhook") {
-    const filter = args.webhook_payload_filter as { path?: unknown; equals?: unknown } | null | undefined;
+    // One field or a list of them; a body must match every one.
+    const filter = args.webhook_payload_filter as { path?: unknown; equals?: unknown } | { path?: unknown; equals?: unknown }[] | null | undefined;
+    const fields = filter === null || filter === undefined ? filter : (Array.isArray(filter) ? filter : [filter]).map((field) => ({ path: String(field?.path ?? ""), equals: String(field?.equals ?? "") }));
     draft.webhook = {
       ...(Array.isArray(args.webhook_event_types) ? { eventTypes: args.webhook_event_types as string[] } : {}),
-      ...(filter === null ? { payloadFilter: null } : filter ? { payloadFilter: { path: String(filter.path ?? ""), equals: String(filter.equals ?? "") } } : {}),
+      ...(fields === null ? { payloadFilters: null } : fields ? { payloadFilters: fields } : {}),
     };
   }
   const app = args.app as Record<string, unknown> | undefined;
@@ -163,7 +165,7 @@ export function automationTools(plan: CrewRunPlan, store: AutomationStore, host:
         goal: { type: "object", description: "Run each time as a goal: keep working, turn after turn, until done or this budget runs out. null removes it.", properties: { max_turns: { type: "number" }, max_credits: { type: "number" }, max_minutes: { type: "number" } } },
         script: { type: "object", description: "A program that runs first (JavaScript async function body with args, shell(cmd), fetchText(url), log(...)); it returns false to skip the model, or text for you. The user must approve it before it runs. null removes it.", properties: { source: { type: "string" }, tools: { type: "array", items: { type: "string", enum: ["shell", "fetch"] } }, args: { type: "object" } } },
         webhook_event_types: { type: "array", items: { type: "string" } },
-        webhook_payload_filter: { type: "object", properties: { path: { type: "string" }, equals: { type: "string" } } },
+        webhook_payload_filter: { type: "array", maxItems: 10, description: "Fields the body must carry, all of them: a dotted path and the text it must equal.", items: { type: "object", properties: { path: { type: "string" }, equals: { type: "string" } }, required: ["path", "equals"] } },
         app: { type: "object", description: "For kind app: a connector id, one of its read-only tools, its arguments, and minutes between checks (at least 15).", properties: { connector: { type: "string" }, tool: { type: "string" }, args: { type: "object" }, every_minutes: { type: "number" } } },
         for_bot_id: { type: "string", description: "In a channel: the teammate who runs it." },
       }, required: ["action"] },

@@ -11,7 +11,7 @@ import { AppsAccess } from "./AppsAccess.js";
 import { ToolSelection } from "./ToolSelection.js";
 import { useT } from "../../locales/use-locale.js";
 import { readAdvanced } from "../../../components/SettingsDialog.js";
-import { Button, Switch } from "../../../ui/index.js";
+import { Button, Segmented, Switch } from "../../../ui/index.js";
 
 const api = crewFeature<ToolsApi>(TOOLS_FEATURE_ID);
 const messageOf = (error: unknown) => (error instanceof Error ? error.message : String(error)).replace(/^Error invoking remote method '[^']+': (Error: )?/, "");
@@ -118,11 +118,12 @@ export function ToolsTab({ bot, view }: { bot: CrewBot; view: CrewView }) {
             onChange={(event) => setGroup(group.id, event.target.checked)} />
         </label>)}
         <Limit settings={settings} disabled={saving} save={save} />
-        <label className="tools-row">
+        <div className="tools-row">
           <span className="tools-row-copy"><strong>{t("approvals.sendBehalf")}</strong><span>{settings.sendWithoutAsking ? t("approvals.sendBehalf.auto") : t("approvals.sendBehalf.ask")}</span></span>
-          <Switch label={t("approvals.sendBehalf.switch")} checked={settings.sendWithoutAsking === true} disabled={saving}
-            onChange={(event) => { const { sendWithoutAsking: _, ...rest } = settings; void save(event.target.checked ? { ...rest, sendWithoutAsking: true } : rest); }} />
-        </label>
+          <Segmented<"ask" | "auto"> label={t("approvals.sendBehalf")} size="sm" value={settings.sendWithoutAsking ? "auto" : "ask"}
+            options={[{ value: "ask", label: t("approvals.sendBehalf.askChoice"), disabled: saving }, { value: "auto", label: t("approvals.sendBehalf.switch"), disabled: saving }]}
+            onChange={(choice) => { const { sendWithoutAsking: _, ...rest } = settings; void save(choice === "auto" ? { ...rest, sendWithoutAsking: true } : rest); }} />
+        </div>
       </div>
       {/* How many tools its last message listed, in tokens: technical detail, Advanced mode only (S16). */}
       {advanced && <div className="mt-2"><Budget overview={overview} /></div>}
