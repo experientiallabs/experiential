@@ -95,7 +95,10 @@ export interface CrewBotSettings {
   checkWork: CrewCheckWork;
   /** Keep the model's prompt cache warm on idle threads with a big context: the app default, on or off. */
   keepWarm: "default" | "on" | "off";
+  /** One line about the bot (at most `MAX_BLURB` characters), shown with it in rosters and to other bots. */
+  blurb?: string;
 }
+export const MAX_BLURB = 140;
 /** Check before done: up to `CHECK_WORK_ROUNDS` checks and `CHECK_WORK_FIXES` fixes per answer. */
 export interface CrewCheckWork {
   enabled: boolean;
@@ -133,6 +136,18 @@ export interface CrewSettings {
   turnLimits: Record<string, number>;
   /** N-614: how long one connector tool call may run, in minutes (1 to 60; default 10), unless a custom server sets its own. */
   connectorCallMinutes: number;
+  /** What a new bot starts with when its maker does not say (null: the app's own default). */
+  botDefaults: CrewBotDefaults;
+}
+/**
+ * Settings > New bot defaults: the model, effort, color and approval (level and command allowlist) a
+ * new bot takes for each field the editor, a starter, a template or a caller leaves unset.
+ */
+export interface CrewBotDefaults {
+  model: string | null;
+  reasoningEffort: CrewEffort | null;
+  color: CrewColor | null;
+  approval: { level: ApprovalLevel; allowlist: string[] } | null;
 }
 export const MAX_SOUL_BYTES = 24_000;
 /** A bot's standing instructions as a file: `SOUL.md`, mirrored both ways. */
@@ -143,7 +158,7 @@ export interface CrewSoul {
   /** Changes when the saved instructions change; undo and file choices name the revision they apply to. */
   revision: string;
 }
-/** One change to a bot, newest first in `botHistory`. Instruction changes can be undone. */
+/** One change to a bot, newest first in `botHistory`. Instruction and model changes can be undone. */
 export interface CrewBotChange { id: string; at: number; summary: string; field: "instructions" | "profile" | "model" | "settings"; undoable: boolean }
 /** One section of what a bot reads before each message. */
 export interface CrewPromptSection { label: string; text: string }
@@ -283,6 +298,8 @@ export function crewAgentName(bot: Pick<CrewBot, "name">): string {
 }
 /** How long a removed bot can be brought back. */
 export const CREW_UNDO_MS = 6000;
+/** Stop all work signals each runner this soon after asking it to stop (a single Stop waits 8 s for the runner to finish its step). */
+export const CREW_STOP_ALL_GRACE_MS = 1500;
 /** A Crew feature id, which also names its IPC channels (`desktop:crew-<feature>:<name>`) and data folder. */
 export const CREW_FEATURE_ID = /^[a-z][a-z0-9]{0,23}(?:-[a-z0-9]{1,23}){0,2}$/;
 /** The name of one handler of a Crew feature. */
@@ -362,7 +379,7 @@ export interface CrewApi {
   holds(channelId: string): Promise<CrewHold[]>;
   /** Stops one member of a channel (its turn there ends) or lets it answer again. */
   hold(channelId: string, botId: string, held: boolean): Promise<void>;
-  saveCrewSettings(change: Partial<Pick<CrewSettings, "groupTurnMinutes" | "stallMinutes" | "keepWarm">>): Promise<CrewSettings>;
+  saveCrewSettings(change: Partial<Pick<CrewSettings, "groupTurnMinutes" | "stallMinutes" | "keepWarm" | "botDefaults">>): Promise<CrewSettings>;
   /** A conversation's own turn limit in minutes; null returns it to the group default. */
   setTurnLimit(conversationId: string, minutes: number | null): Promise<void>;
   setChief(botId: string | null): Promise<void>;
@@ -376,6 +393,8 @@ export interface CrewApi {
   promptPreview(botId: string): Promise<CrewPromptSection[]>;
   /** Stops a bot's work: every running turn of its threads and its turns in channels. Waiting messages stay. */
   stopBot(id: string): Promise<void>;
+  /** Stops every bot's work now (turns and channel rounds); no bot is paused and waiting messages stay. Resolves to how many runs stopped. */
+  stopAll(): Promise<number>;
   /** Calls the handler a Crew feature's host module registered (`desktop:crew-<feature>:<name>`). */
   invoke(feature: string, name: string, ...args: unknown[]): Promise<unknown>;
 }

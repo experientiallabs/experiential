@@ -140,7 +140,7 @@ export function attachCrewShell(options: { window: () => BrowserWindow | null; s
     showWindow,
     windowFocused: () => { const window = options.window(); return !!window && !window.isDestroyed() && window.isVisible() && window.isFocused(); },
     onWindowFocus: (listener) => { focusListeners.push(listener); },
-    stop: (id) => service.stop(id),
+    stop: (id, graceMs) => service.stop(id, graceMs),
     working: () => { const slots = service.slots(); return [...slots.active.map((run) => run.conversationId), ...slots.queued.flatMap((entry) => entry.conversationId ?? [])]; },
     slots: () => { const slots = service.slots(); return { active: slots.active.length, queued: slots.queued.length, limit: slots.limit }; },
     workingDirectory: (id) => service.store.workingDirectory(id),

@@ -26,8 +26,23 @@ export function ArchivedBots({ close }: { close(): void }) {
       });
     } finally { setBusy(false); }
   }
+  // Delete all: one confirmation for every archived bot; each keeps the usual undo window, and one Undo brings them all back.
+  async function removeAll(list: CrewBot[]) {
+    if (!await view.confirm({ title: t("roster.archived.deleteAllTitle", { count: list.length }), body: t("roster.archived.deleteAllBody"), action: t("roster.archived.deleteAll"), danger: true })) return;
+    setBusy(true);
+    try {
+      await shell.run(async () => {
+        const removed: CrewBot[] = [];
+        for (const bot of list) if (await window.desktop.crew.removeBot(bot.id)) removed.push(bot);
+        if (removed.length) shell.toast(t("roster.archived.deleted", { count: removed.length }), () => shell.run(async () => { for (const bot of removed) await window.desktop.crew.restoreBot(bot.id); }));
+      });
+    } finally { setBusy(false); }
+  }
   return <Dialog title={t("shellui.archived.title")} onClose={() => { if (!busy) close(); }} initialFocus={first} closeLabel={t("crew.editor.close")}
-    footer={bots.length > 1 ? <Button variant="primary" disabled={busy} onClick={() => void restore(bots)}>{t("shellui.archived.restoreAll")}</Button> : undefined}>
+    footer={bots.length > 1 ? <>
+      <Button variant="ghost" className="crew-sb-danger" disabled={busy} onClick={() => void removeAll(bots)}>{t("roster.archived.deleteAll")}</Button>
+      <Button variant="primary" disabled={busy} onClick={() => void restore(bots)}>{t("shellui.archived.restoreAll")}</Button>
+    </> : undefined}>
     {bots.length ? <ul className="crew-sb-archived-list">
       {bots.map((bot, index) => <li key={bot.id}>
         <BotAvatar bot={bot} size={32} />

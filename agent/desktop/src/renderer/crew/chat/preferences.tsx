@@ -89,7 +89,17 @@ function ChatSettings() {
     </SettingsRow>
     <ShowSteps />
     <AttachmentStorage />
+    <StopAllRow />
   </SettingsSection>;
 }
 
-settingsSections.register({ id: "chat", order: 10, get label() { return t("chatui.settings.section"); }, rows: () => [t("chatui.settings.sendWith"), t("nav.whileWorking"), t("chatui.settings.suggest"), t("chatActions.threadTabs"), t("appearance.chat.showSteps"), t("chatui.settings.attachments")], render: () => <ChatSettings /> });
+/** Stop all work: every bot's turn and channel round stops now; no bot is paused and waiting messages stay. */
+function StopAllRow() {
+  const t = useT();
+  const [said, setSaid] = useState("");
+  return <SettingsRow title={t("roster.stopAll")} description={said || t("roster.stopAllHint")}>
+    <Button size="sm" onClick={() => void window.desktop.crew.stopAll().then((count) => setSaid(t("roster.stopped", { count })), (error: Error) => setSaid(error.message))}>{t("roster.stopAll")}</Button>
+  </SettingsRow>;
+}
+
+settingsSections.register({ id: "chat", order: 10, get label() { return t("chatui.settings.section"); }, rows: () => [t("chatui.settings.sendWith"), t("nav.whileWorking"), t("chatui.settings.suggest"), t("chatActions.threadTabs"), t("appearance.chat.showSteps"), t("chatui.settings.attachments"), t("roster.stopAll")], render: () => <ChatSettings /> });

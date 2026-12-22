@@ -30,6 +30,7 @@ import { sandboxDesktop } from "./sandbox-desktop.js";
 import { attachments } from "./attachments.js";
 import { reportReview } from "./report-review.js";
 import { discovery } from "./discovery.js";
+import { rows } from "./rows.js";
 import { help } from "./help.js";
 import { appModels } from "./app-models.js";
 
@@ -73,6 +74,7 @@ export const crewFeatures: readonly CrewFeature[] = [
   starters,
   reportReview,
   discovery,
+  rows,
   help,
   appModels,
 ];

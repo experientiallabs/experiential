@@ -15,6 +15,7 @@ export type TrayAction =
   | { kind: "open" }
   | { kind: "chat"; chat: CrewChat }
   | { kind: "pause-all"; paused: boolean }
+  | { kind: "stop-all" }
   | { kind: "keep-awake"; on: boolean }
   | { kind: "open-at-login"; on: boolean }
   | { kind: "settings" }
@@ -41,6 +42,8 @@ export function trayMenu(model: TrayModel, t: (key: string, vars?: Record<string
     items.push({ type: "normal", label: t(key, { name: entry.name }), action: { kind: "chat", chat: entry.chat } });
   }
   items.push({ type: "separator" },
+    // Stop all work while anything runs: every turn stops, nothing is paused.
+    ...model.working.length ? [{ type: "normal" as const, label: t("roster.stopAll"), action: { kind: "stop-all" as const } }] : [],
     { type: "normal", label: model.pausedAll ? t("tray.resumeAll") : t("tray.pauseAll"), action: { kind: "pause-all", paused: !model.pausedAll } },
     { type: "checkbox", label: t("tray.keepAwake"), checked: model.keepAwake, action: { kind: "keep-awake", on: !model.keepAwake } });
   if (model.loginSupported) items.push({ type: "checkbox", label: t("tray.openAtLogin"), checked: model.openAtLogin, action: { kind: "open-at-login", on: !model.openAtLogin } });

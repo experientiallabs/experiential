@@ -232,7 +232,8 @@ test("Crew roster guards: a channel waiting for its busy lead reads Queued, apar
     await queueMessage(page, "Second task");
     const both = row(page, "Wren, working, queued");
     await expect(both).toBeVisible({ timeout: 10_000 });
-    await expect(both).toContainText("· Queued");
+    // The line keeps the work; the queue is counted at the row's end.
+    await expect(both.locator(".crew-sb-time[data-tone='queued']")).toHaveText("1 queued");
     await expect(page.getByText("Second done.")).toBeVisible({ timeout: 60_000 });
     expect(errors).toEqual([]);
   });

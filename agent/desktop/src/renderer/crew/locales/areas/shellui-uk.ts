@@ -197,7 +197,6 @@ export const shelluiUk: ShelluiPack = {
   "shellui.gallery.categories": "Категорії",
   "shellui.gallery.tabLabel": "Готові боти: {category}",
   "shellui.gallery.addNamed": "Додати {name}",
-  "shellui.gallery.adding": "Додавання...",
   "shellui.gallery.add": "Додати",
   "shellui.gallery.noMatch": "Відповідних готових ботів немає",
   "shellui.settings.section.overview": "Огляд",

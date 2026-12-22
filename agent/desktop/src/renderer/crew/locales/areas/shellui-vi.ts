@@ -193,7 +193,6 @@ export const shelluiVi: ShelluiPack = {
   "shellui.gallery.categories": "Danh mục",
   "shellui.gallery.tabLabel": "Bot dựng sẵn: {category}",
   "shellui.gallery.addNamed": "Thêm {name}",
-  "shellui.gallery.adding": "Đang thêm...",
   "shellui.gallery.add": "Thêm",
   "shellui.gallery.noMatch": "Không có bot dựng sẵn nào phù hợp",
   "shellui.settings.section.overview": "Tổng quan",

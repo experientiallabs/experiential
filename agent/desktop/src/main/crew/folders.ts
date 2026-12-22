@@ -78,6 +78,10 @@ export class CrewFolders {
         else if (typeof change.folder === "string" && record.folders.some((folder) => folder.id === change.folder)) meta.folder = change.folder;
         else throw new Error("This folder no longer exists.");
       }
+      if (change.pinned !== undefined) {
+        if (typeof change.pinned !== "boolean") throw new Error("Invalid thread setting.");
+        if (change.pinned) meta.pinned = true; else delete meta.pinned;
+      }
       if (change.snooze !== undefined) {
         if (change.snooze === null) delete meta.snooze;
         else meta.snooze = change.snooze as CrewSnooze;
