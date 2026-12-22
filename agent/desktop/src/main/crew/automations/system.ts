@@ -6,6 +6,10 @@ export interface AutomationSystem {
   box: SecretBox | null;
   /** Keeps the computer from sleeping while `on`. */
   keepAwake(on: boolean): void;
+  /** GP-19: whether the computer runs on battery now. */
+  onBattery(): boolean;
+  /** GP-19: calls `listener` when the computer moves between battery and mains power. */
+  onPower(listener: () => void): void;
   /** Calls `listener` when the computer wakes from sleep or the screen unlocks. */
   onWake(listener: () => void): void;
   /** A system notification, unless the app window has focus. Clicking it calls `opened`. */
@@ -16,7 +20,7 @@ export interface AutomationSystem {
   chooseFiles(title: string): Promise<string[]>;
 }
 
-const none: AutomationSystem = { box: null, keepAwake: () => {}, onWake: () => {}, onFocus: () => {}, notify: () => {}, chooseFiles: async () => [] };
+const none: AutomationSystem = { box: null, keepAwake: () => {}, onBattery: () => false, onPower: () => {}, onWake: () => {}, onFocus: () => {}, notify: () => {}, chooseFiles: async () => [] };
 
 /** Electron's power, notification and encryption APIs, loaded only inside the app. */
 export async function loadSystem(): Promise<AutomationSystem> {
@@ -37,6 +41,11 @@ export async function loadSystem(): Promise<AutomationSystem> {
     keepAwake(on) {
       if (on && blocker === null) blocker = powerSaveBlocker.start("prevent-app-suspension");
       else if (!on && blocker !== null) { powerSaveBlocker.stop(blocker); blocker = null; }
+    },
+    onBattery: () => powerMonitor.isOnBatteryPower(),
+    onPower(listener) {
+      powerMonitor.on("on-battery", listener);
+      powerMonitor.on("on-ac", listener);
     },
     onWake(listener) {
       powerMonitor.on("resume", listener);
