@@ -1,11 +1,12 @@
 import { useEffect, useState } from "react";
 import { ChevronLeft, ChevronRight } from "lucide-react";
 import type { CrewChat, Turn } from "../../../../shared.js";
-import { IconButton } from "../../../ui/index.js";
+import { IconButton, Segmented, SettingsRow, SettingsSection } from "../../../ui/index.js";
+import { useSidebarIcons } from "../../../components/sidebar-layout.js";
 import { mergeTurns } from "../../../events.js";
 import { Section } from "../../sidebar/Section.js";
 import { RowAvatar, useConversationRows } from "../../inbox/InboxThreads.js";
-import { shortTime, useCrewShell } from "../../shell.js";
+import { isMac, shortTime, useCrewShell } from "../../shell.js";
 import { useCrewView } from "../../view.js";
 import { useT } from "../../locales/use-locale.js";
 import type { CrewView } from "../../slots/types.js";
@@ -117,4 +118,16 @@ export function UnfinishedJobs({ bot }: { bot: CrewBot }) {
       </span>
     </li>)}</ul>
   </section>;
+}
+
+/** Settings, General: the full sidebar or its icon column (the same switch as Mod+\\). */
+export function SidebarSetting() {
+  const t = useT();
+  const [icons, setIcons] = useSidebarIcons();
+  return <SettingsSection>
+    <SettingsRow title={t("nav.sidebar")} description={t("nav.sidebarHint", { mod: isMac ? "⌘" : "Ctrl" })}>
+      <Segmented<"full" | "icons"> label={t("nav.sidebar")} value={icons ? "icons" : "full"} onChange={(value) => setIcons(value === "icons")}
+        options={[{ value: "full", label: t("nav.sidebarFull") }, { value: "icons", label: t("nav.sidebarIcons") }]} />
+    </SettingsRow>
+  </SettingsSection>;
 }

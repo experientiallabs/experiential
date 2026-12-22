@@ -10,8 +10,8 @@ export function crewSettingsPages(): SettingsPageSpec[] {
   const app = t("shellui.nav.app"), bots = t("shellui.nav.bots"), connections = t("shellui.nav.connections"), usage = t("shellui.nav.usageGroup"), help = t("shellui.nav.helpGroup");
   return [
     // One page in one voice: the basics first (appearance, language, your name), then theme, chats, keyboard, startup and power.
-    { id: "page-general", label: t("settings.general"), group: app, parts: ["general", "crew-discovery", "crew-language", "crew-name", "crew-appearance", "crew-system"],
-      continues: ["crew-discovery", "crew-language", "crew-name", "crew-appearance", "crew-system"] },
+    { id: "page-general", label: t("settings.general"), group: app, parts: ["general", "crew-discovery", "crew-language", "crew-name", "crew-appearance", "crew-sidebar", "crew-system"],
+      continues: ["crew-discovery", "crew-language", "crew-name", "crew-appearance", "crew-sidebar", "crew-system"] },
     { id: "page-account", label: t("settings.account"), group: app, parts: ["account"] },
     { id: "page-notifications", label: t("section.notifications"), group: app, parts: ["crew-notifications"] },
     { id: "page-chat", label: t("chatui.settings.section"), group: bots, parts: ["crew-chat", "crew-turns", "crew-rooms", "crew-board", "crew-workflows", "crew-pause"] },

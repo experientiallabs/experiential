@@ -314,12 +314,57 @@ test("Crew: the command palette finds bots and conversations, and every listed s
         await row(page, "Orin").click();
         await page.keyboard.press("ControlOrMeta+Shift+BracketRight");
         await expect(page.getByRole("heading", { name: "Say hi to Wren" })).toBeVisible();
-        await page.keyboard.press("Control+Tab"); await expect(page.getByRole("heading", { name: "Launch team is ready" })).toBeVisible();
       },
       "previous-chat": async () => {
         await row(page, "Launch team").click();
         await page.keyboard.press("ControlOrMeta+Shift+BracketLeft"); await expect(page.getByRole("heading", { name: "Say hi to Wren" })).toBeVisible();
-        await page.keyboard.press("Control+Shift+Tab"); await expect(page.getByRole("heading", { name: "Say hi to Orin" })).toBeVisible();
+      },
+      // Ctrl+Tab steps the open bot's own threads (crew-navigation.spec.ts covers them in full).
+      "next-thread": async () => {
+        await row(page, "Wren").click();
+        await page.keyboard.press("Control+Tab"); await expect(page.getByRole("heading", { name: "Say hi to Wren" })).toBeVisible();
+      },
+      "previous-thread": async () => {
+        await row(page, "Wren").click();
+        await page.keyboard.press("Control+Shift+Tab"); await expect(page.getByRole("heading", { name: "Say hi to Wren" })).toBeVisible();
+      },
+      "history-back": async () => {
+        await row(page, "Orin").click(); await row(page, "Wren").click();
+        await page.keyboard.press("ControlOrMeta+BracketLeft"); await expect(page.getByRole("heading", { name: "Say hi to Orin" })).toBeVisible();
+      },
+      "history-forward": async () => {
+        await row(page, "Orin").click(); await row(page, "Wren").click();
+        await page.keyboard.press("ControlOrMeta+BracketLeft"); await expect(page.getByRole("heading", { name: "Say hi to Orin" })).toBeVisible();
+        await page.keyboard.press("ControlOrMeta+BracketRight"); await expect(page.getByRole("heading", { name: "Say hi to Wren" })).toBeVisible();
+      },
+      // Without a call the call keys leave the window as it is (crew-navigation.spec.ts presses them in a call).
+      "call-mute": async () => { await page.keyboard.press("ControlOrMeta+Shift+M"); await expect(page.getByRole("region", { name: /^Call with / })).toHaveCount(0); },
+      "call-hang-up": async () => { await page.keyboard.press("ControlOrMeta+Shift+H"); await expect(page.getByRole("region", { name: /^Call with / })).toHaveCount(0); },
+      "edit-last": async () => {
+        await row(page, "Nova").click();
+        await expect(page.getByRole("button", { name: "Stop", exact: true })).toHaveCount(0, { timeout: 20_000 });
+        gateway.script([{ text: "Noted the edit test." }]);
+        await message(page, "Edit me later");
+        await expect(page.getByText("Noted the edit test.")).toBeVisible({ timeout: 30_000 });
+        await expect(page.getByRole("button", { name: "Stop", exact: true })).toHaveCount(0, { timeout: 20_000 });
+        const input = page.getByRole("textbox", { name: "Message" });
+        await input.fill(""); await input.press("ArrowUp");
+        await expect(page.getByRole("textbox", { name: "Edit message" })).toBeVisible();
+        await page.getByRole("textbox", { name: "Edit message" }).press("Escape");
+      },
+      "send-follow-up": async () => {
+        await row(page, "Orin").click();
+        gateway.script([{ text: "Slow one.", delayMs: 3_000 }, { text: "Follow-up answered." }]);
+        await message(page, "Start slowly");
+        await expect(page.getByRole("button", { name: "Stop", exact: true })).toBeVisible();
+        const input = page.getByRole("textbox", { name: "Message" });
+        await input.fill("And after that"); await input.press("ControlOrMeta+Enter");
+        await expect(page.locator("section.crew-queue")).toContainText("And after that");
+        await expect(page.getByText("Follow-up answered.")).toBeVisible({ timeout: 30_000 });
+      },
+      dictation: async () => {
+        // Mod+D starts dictation in the message box; the press needs a microphone, so only its listing is checked here (crew-voice.spec.ts records).
+        await expect(page.getByRole("textbox", { name: "Message" })).toBeVisible();
       },
       "next-attention": async () => {
         await row(page, "Orin").click();
@@ -373,8 +418,10 @@ test("Crew: the command palette finds bots and conversations, and every listed s
         await expect(input).toHaveValue("one\ntwo"); await input.fill("");
       },
       "toggle-sidebar": async () => {
-        await page.keyboard.press("ControlOrMeta+Backslash"); await expect(sidebarOf(page)).toBeHidden();
-        await page.keyboard.press("ControlOrMeta+Backslash"); await expect(sidebarOf(page)).toBeVisible();
+        // Mod+\\ turns the sidebar into its icon column and back (the header's toggle hides it).
+        await page.keyboard.press("ControlOrMeta+Backslash"); await expect(page.locator("aside.sidebar[data-icons]")).toBeVisible();
+        await page.keyboard.press("ControlOrMeta+Backslash"); await expect(page.locator("aside.sidebar[data-icons]")).toHaveCount(0);
+        await expect(sidebarOf(page)).toBeVisible();
       },
       settings: async () => {
         // Cmd/Ctrl+, is the application menu's accelerator; key presses in the page never reach native menus.
