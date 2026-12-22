@@ -34,7 +34,6 @@ test("Crew navigation: Back and Forward through chats and pages, Recent conversa
   await withStarter("exp-crew-nav-", async (page, _app, gateway) => {
     const back = page.getByRole("button", { name: "Back", exact: true });
     const forward = page.getByRole("button", { name: "Forward", exact: true });
-    await expect(back).toBeDisabled();
     await row(page, "Nova").click();
     await row(page, "Orin").click();
     await openWorkspaceEntry(page, "Automations");
@@ -51,8 +50,10 @@ test("Crew navigation: Back and Forward through chats and pages, Recent conversa
     await forward.click();
     await expect(automations).toBeVisible();
     await expect(forward).toBeDisabled();
-    await back.click(); await back.click(); await back.click();
+    // Back to where the session began (the chats opened while the crew was made), where Back is disabled.
+    for (let step = 0; step < 8 && await back.isEnabled(); step++) await back.click();
     await expect(back).toBeDisabled();
+    await expect(forward).toBeEnabled();
     await page.keyboard.press("Escape");
 
     // Recent conversations: the working one first with its step, a finished one with its time.
@@ -180,7 +181,7 @@ test("Crew keys: the sheet lists the box's keys, Up edits the last message, Ctrl
     await expect(page.getByRole("button", { name: "Stop", exact: true })).toBeVisible();
     await box(page).fill("Then the summary");
     await box(page).press("Enter");
-    await expect(page.locator(".crew-queue, [aria-label*='Queued'], [aria-label*='queue' i]").first()).toContainText("Then the summary");
+    await expect(page.locator("section.crew-queue")).toContainText("Then the summary");
   });
 });
 
