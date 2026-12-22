@@ -101,6 +101,7 @@ test("Crew approvals: Allow for this request covers one turn, Cancel turn ends i
     gateway.script([{ calls: [{ name: send, arguments: { to: "Sam" } }] }, { text: "Note held." }]);
     await say(page, "Send Sam a note");
     await expect(review(page)).toBeVisible({ timeout: 30_000 });
+    await expect(review(page).getByRole("heading", { name: "Send on your behalf?" })).toBeVisible();
     await expect(review(page).getByRole("button", { name: "More ways to allow" })).toHaveCount(0);
     await expect(review(page).getByRole("button", { name: "Allow for this chat" })).toHaveCount(0);
     await review(page).getByRole("button", { name: "Decline" }).click();
@@ -109,9 +110,10 @@ test("Crew approvals: Allow for this request covers one turn, Cancel turn ends i
 
     // Send without asking, set on Nova's Tools tab: Nova's note goes out with no card; Orin still asks.
     await openBotSettings(page, "Tools");
-    const sending = page.getByRole("switch", { name: "Send without asking" });
-    await sending.click();
-    await expect(sending).toBeChecked();
+    const sending = page.getByRole("radiogroup", { name: "Sending on your behalf" });
+    await expect(sending.getByRole("radio", { name: "Ask every time" })).toHaveAttribute("aria-checked", "true");
+    await sending.getByRole("radio", { name: "Send without asking" }).click();
+    await expect(sending.getByRole("radio", { name: "Send without asking" })).toHaveAttribute("aria-checked", "true");
     await expect(page.getByText("Messages, issues and posts go out without asking")).toBeVisible();
     gateway.script([{ calls: [{ name: send, arguments: { to: "Sam" } }] }, { text: "Note sent." }]);
     await box(page).click();

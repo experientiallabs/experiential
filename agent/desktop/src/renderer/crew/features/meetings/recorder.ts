@@ -1,6 +1,7 @@
 import type { EndReason } from "../../../../main/crew-features/meetings-store.js";
 import { meetingsApi, meetingsPage, message } from "./state.js";
 import { t } from "../../locales/use-locale.js";
+import { openMicrophone } from "../voice/microphone.js";
 
 /**
  * Records this Mac's microphone for a meeting. The audio is cut into standalone pieces at natural
@@ -84,7 +85,7 @@ class MeetingRecorder {
     this.failed = null;
     this.set({ ...IDLE, phase: "starting" });
     try {
-      const asking = navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true } });
+      const asking = openMicrophone({ echoCancellation: true, noiseSuppression: true });
       // A permission request that never settles counts as denied; a late grant is released at once.
       let settled = false;
       let timer: ReturnType<typeof setTimeout> | undefined;

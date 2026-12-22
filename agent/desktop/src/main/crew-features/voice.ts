@@ -5,7 +5,7 @@ import { BrowserWindow, clipboard, ClipboardItem, dialog, nativeImage, Notificat
 import { sniffMime } from "../../../../src/media/files.js";
 import {
   checkedBotVoice, checkedSettings, DEFAULT_MEDIA_SETTINGS, effectiveVoice, MAX_ATTACHED_IMAGE_BYTES, MAX_ATTACHED_IMAGES, MAX_VOICE_NOTE_CHARS, redactSecrets, VOICE_FEATURE,
-  type BotVoice, type CallRecord, type MediaSettings, type VoiceApi, type VoiceNote,
+  type BotVoice, CALL_ENDS, type CallRecord, type MediaSettings, type VoiceApi, type VoiceNote,
 } from "../../crew-media.js";
 import { microphoneStatus, openMicrophoneSettings, requestMicrophone } from "./microphone.js";
 import { defineCrewFeature, type CrewFeatureContext, type CrewRunPlan, type CrewTool } from "./types.js";
@@ -120,8 +120,9 @@ export function createVoiceFeature(host = new VoiceHost()) {
       recordCall: async (ctx, value) => {
         const record = value as CallRecord;
         if (!record || typeof record.conversationId !== "string" || !ID.test(record.conversationId) || !ctx.chatFor(record.conversationId)) throw new Error("That chat no longer exists.");
-        // A call that never connected leaves no record.
-        if (!Array.isArray(record.runIds) || record.runIds.length === 0) return;
+        // A call that never connected leaves no record; one that ended by itself (silence, a lost microphone) does.
+        const ended = CALL_ENDS.find((reason) => reason === record.ended);
+        if (!Array.isArray(record.runIds) || (record.runIds.length === 0 && (ended === undefined || ended === "you"))) return;
         const clean: CallRecord = {
           id: randomUUID(), conversationId: record.conversationId, chatName: String(record.chatName ?? "").slice(0, 80),
           startedAt: Number(record.startedAt) || Date.now(), endedAt: Number(record.endedAt) || Date.now(),
@@ -129,6 +130,8 @@ export function createVoiceFeature(host = new VoiceHost()) {
           requests: (Array.isArray(record.requests) ? record.requests : []).filter((entry): entry is string => typeof entry === "string").map((entry) => entry.slice(0, 2_000)).slice(0, 200),
           approvals: (Array.isArray(record.approvals) ? record.approvals : []).flatMap((entry: { tool?: unknown; outcome?: unknown }) =>
             typeof entry?.tool === "string" && (entry.outcome === "allowed" || entry.outcome === "denied") ? [{ tool: entry.tool.slice(0, 120), outcome: entry.outcome as "allowed" | "denied" }] : []).slice(0, 100),
+          ...(ended && ended !== "you" ? { ended } : {}),
+          ...(ended === "idle" && typeof record.idleMinutes === "number" && Number.isInteger(record.idleMinutes) && record.idleMinutes > 0 && record.idleMinutes <= 60 ? { idleMinutes: record.idleMinutes } : {}),
         };
         const file = `calls-${record.conversationId}.json`;
         await ctx.writeJson(file, [...await ctx.readJson<CallRecord[]>(file, []), clean].slice(-MAX_CALLS));

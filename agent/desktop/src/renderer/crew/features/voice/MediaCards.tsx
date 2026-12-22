@@ -12,6 +12,7 @@ import { t, useT } from "../../locales/use-locale.js";
 import { openMediaBeside } from "../knowledge-slots/panes.js";
 import { chatMedia, mediaOf, openViewer, progressOf, useMediaUrl, type MediaItem } from "./media-store.js";
 import { parseClipQuote, sizeLabel } from "./quote.js";
+import { callActive } from "./call-store.js";
 
 const fileName = (path: string) => path.split("/").at(-1) ?? path;
 /** Before a player knows its length: a placeholder in the shape of "0:00". */
@@ -26,16 +27,25 @@ export function AudioPlayer({ src, label, seconds }: { src: string | null; label
   const [time, setTime] = useState(0);
   const [length, setLength] = useState(seconds ?? 0);
   const [failed, setFailed] = useState(false);
+  // One sound at a time: during a call a voice note stays paused and says why.
+  const [refused, setRefused] = useState(false);
+  useEffect(() => { if (!refused) return; const timer = setTimeout(() => setRefused(false), 4000); return () => clearTimeout(timer); }, [refused]);
   const t = useT();
   const fill = length ? `${Math.min(100, (time / length) * 100)}%` : "0%";
   return <div className="crew-audio">
     <IconButton className="crew-audio-play" disabled={!src || failed} label={playing ? t("voice.media.pause", { label }) : t("voice.media.play", { label })}
       icon={!src ? <LoaderCircle size={14} className="animate-spin" /> : playing ? <Pause size={14} className="fill-current" /> : <Play size={14} className="fill-current" />}
-      onClick={() => { const element = audio.current; if (!element) return; if (element.paused) void element.play().catch(() => setFailed(true)); else element.pause(); }} />
+      onClick={() => {
+        const element = audio.current;
+        if (!element) return;
+        if (!element.paused) { element.pause(); return; }
+        if (callActive()) { setRefused(true); return; }
+        void element.play().catch(() => setFailed(true));
+      }} />
     <input type="range" className="crew-audio-seek" style={{ "--crew-seek-fill": fill } as React.CSSProperties} aria-label={t("voice.media.seek", { label })}
       min={0} max={length || 1} step={0.1} value={time} disabled={!src || !length}
       onChange={(event) => { if (audio.current) audio.current.currentTime = Number(event.target.value); setTime(Number(event.target.value)); }} />
-    <span className="crew-audio-time">{failed ? t("voice.media.cannotPlay") : length ? `${clock(time)} / ${clock(length)}` : UNKNOWN_TIME}</span>
+    <span className="crew-audio-time" role={refused ? "status" : undefined}>{refused ? t("voice.media.noteDuringCall") : failed ? t("voice.media.cannotPlay") : length ? `${clock(time)} / ${clock(length)}` : UNKNOWN_TIME}</span>
     {src && <audio ref={audio} src={src} preload="metadata" onPlay={() => setPlaying(true)} onPause={() => setPlaying(false)} onEnded={() => { setPlaying(false); setTime(0); }}
       onTimeUpdate={(event) => setTime(event.currentTarget.currentTime)} onError={() => setFailed(true)}
       onLoadedMetadata={(event) => { if (Number.isFinite(event.currentTarget.duration)) setLength(event.currentTarget.duration); }} />}
