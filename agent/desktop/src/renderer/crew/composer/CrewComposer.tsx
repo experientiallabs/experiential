@@ -21,8 +21,14 @@ import { composerMenuItems } from "../slots/composer.js";
 import { exposed, useDiscovery } from "../discovery/store.js";
 import { Nudge } from "../discovery/Nudge.js";
 import { useChatEffort } from "./chat-effort.js";
+import { CitationChips } from "./Citations.js";
+import { withCitations, type Citation } from "../chat/message-model.js";
 
-export interface ComposerHandle { focus(): void; insert(text: string): void; setText(text: string): void; reply(quote: string): void }
+export interface ComposerHandle {
+  focus(): void; insert(text: string): void; setText(text: string): void; reply(quote: string): void;
+  /** Adds a cited passage (with an optional comment); `send` sends the message right away. */
+  cite(quote: string, comment: string, send: boolean): void;
+}
 
 export interface CrewComposerProps {
   ref?: Ref<ComposerHandle>;
@@ -36,6 +42,8 @@ export interface CrewComposerProps {
   /** The bot's own model; the message box can pick another for this chat. */
   botModel: string;
   modelName(id: string): string;
+  /** Scrolls to where a quoted passage came from (the reply strip's Jump to original message). */
+  jumpToQuote?(quote: string): void;
   connected: boolean;
   /** Running, starting, or waiting for a run slot. */
   working: boolean;
@@ -82,6 +90,9 @@ export function CrewComposer(props: CrewComposerProps) {
   const extraCommands = props.extraCommands ?? [];
   const chipText = chips.flatMap((chip) => chip.text?.trim() ? [chip.text.trim()] : []);
   const [draft, setDraftState] = useState<Draft>(() => readDraft(draftKey));
+  // Citations travel first in the message, beside the features' chip text.
+  const sendText = [...draft.citations?.length ? [withCitations(draft.citations, "")] : [], ...chipText];
+  const [sendCited, setSendCited] = useState(0);
   const [trigger, setTrigger] = useState<Trigger | null>(null);
   const [index, setIndex] = useState(0);
   const [attaching, setAttaching] = useState(0);
@@ -129,7 +140,14 @@ export function CrewComposer(props: CrewComposerProps) {
     insert: (text) => { setDraft((current) => ({ ...current, text: current.text ? `${current.text}${/\s$/.test(current.text) ? "" : " "}${text}` : text })); field.current?.focus(); },
     setText: (text) => { setText(text); field.current?.focus(); },
     reply: (quote) => { setDraft((current) => ({ ...current, reply: quote })); field.current?.focus(); },
+    cite: (quote, comment, send) => {
+      const added: Citation = { quote, ...comment.trim() ? { comment: comment.trim() } : {} };
+      setDraft((current) => ({ ...current, citations: [...current.citations ?? [], added] }));
+      if (send) setSendCited((count) => count + 1); else field.current?.focus();
+    },
   }));
+  // "Add and send" from a citation: sends once the citation is in the draft.
+  useEffect(() => { if (sendCited) void submit("auto"); }, [sendCited]);
 
   const chosenModel = model && props.models.some((entry) => entry.id === model) ? model : null;
   const chatEffort = useChatEffort(draftKey, props.models.find((entry) => entry.id === (chosenModel ?? props.botModel)), working);
@@ -155,7 +173,7 @@ export function CrewComposer(props: CrewComposerProps) {
   async function submit(mode: SendMode = "auto") {
     const text = draft.text.trim();
     if (attaching || !props.connected) return;
-    if (!text && !draft.attachments.length && !chipText.length) {
+    if (!text && !draft.attachments.length && !sendText.length) {
       // The send key again right after queueing a message sends it into the running turn.
       const recent = lastQueued.current;
       if (recent && Date.now() - recent.at < 1500 && running) { lastQueued.current = null; void chatApi.steerQueued(conversationId!, recent.id).catch((error) => setProblem(problemText(error))); }
@@ -189,7 +207,7 @@ export function CrewComposer(props: CrewComposerProps) {
   async function dispatch(text: string, mode: SendMode, skill?: { scope: SkillSummary["scope"]; name: string }) {
     const sent: Draft = draft;
     const sentChips = chips.filter((chip) => chip.text?.trim());
-    const withChips = [...chipText, text].filter(Boolean).join("\n\n");
+    const withChips = [...sendText, text].filter(Boolean).join("\n\n");
     const body = sent.reply ? `${sent.reply.trim().split("\n").slice(0, 6).map((line) => `> ${line}`).join("\n")}\n\n${withChips}` : withChips;
     if (sent.goal && props.startGoal) {
       // A goal a feature runs starts from the text alone; attached files go in a message first.
@@ -340,7 +358,7 @@ export function CrewComposer(props: CrewComposerProps) {
     // Rows other features add (Review security reports...), after the composer's own.
     ...composerMenuItems.entries().filter((item) => !item.hidden?.()).map((item): MenuEntry => ({ id: `slot-${item.id}`, label: item.label(), ...item.icon ? { icon: item.icon } : {}, run: () => item.run({ conversationId }) })),
   ] satisfies MenuEntry[]).map(oneLine);
-  const hasContent = !!(draft.text.trim() || draft.attachments.length || chipText.length);
+  const hasContent = !!(draft.text.trim() || draft.attachments.length || sendText.length);
   const sendable = hasContent && !attaching && props.connected;
 
   return <div className="crew-composer-wrap" onDragEnter={(event: DragEvent) => { if (event.dataTransfer.types.includes("Files")) { event.preventDefault(); setDragging(true); } }}
@@ -372,9 +390,11 @@ export function CrewComposer(props: CrewComposerProps) {
         steer={(id) => void chatApi.steerQueued(conversationId, id).catch((error) => setProblem(problemText(error)))}
         resume={() => void chatApi.resumeQueue(conversationId).catch((error) => setProblem(problemText(error)))}
         reason={waitingReason} retry={(id) => void window.desktop.crew.retryQueued(id).catch((error) => setProblem(problemText(error)))} />}
+      <CitationChips citations={draft.citations ?? []} change={(citations) => setDraft((current) => ({ ...current, citations }))} />
       {draft.reply && <div className="crew-reply-strip">
         <CornerDownRight size={14} aria-hidden="true" className="flex-none text-muted" />
         <span className="min-w-0 flex-1"><span className="block text-[12px] text-muted">{t("chatui.composer.replyingTo", { name: props.name })}</span><span className="block truncate text-[13px]">{draft.reply}</span></span>
+        {props.jumpToQuote && <button type="button" className="crew-card-link flex-none" onClick={() => props.jumpToQuote!(draft.reply!)}>{t("chatActions.jumpOriginal")}</button>}
         <IconButton size={24} label={t("chatui.composer.cancelReply")} icon={<X size={14} />} onClick={() => setDraft((current) => ({ ...current, reply: null }))} />
       </div>}
       <AttachmentTray attachments={draft.attachments}

@@ -263,11 +263,12 @@ export function CrewChat(props: CrewChatProps) {
             position={{ index: reviews.indexOf(review) + 1, count: reviews.length }} focusComposer={() => props.composerRef.current?.focus()}
             decide={(decision) => window.desktop.decideTool(review.id, decision)}
             cancelTurn={() => act(() => window.desktop.stop(conversationId))} perRequest /></div>}</>} />
-      <SelectionQuote root={column} quote={(text) => props.composerRef.current?.reply(text)} />
+      <SelectionQuote root={column} quote={(text) => props.composerRef.current?.reply(text)} cite={(text, comment, send) => props.composerRef.current?.cite(text, comment, send)} />
       <p className="sr-only" aria-live="polite" role="status">{spoken}</p>
       <div className="crew-dock mx-auto w-full max-w-[816px] shrink-0 px-7 pb-5 pt-3">
         {props.notice}
         <CrewComposer ref={props.composerRef} draftKey={conversationId} conversationId={conversationId} name={view.bot?.name ?? view.channel?.name ?? t("crew.app.theChannel")}
+          jumpToQuote={(quote) => transcript.current?.revealQuote(quote)}
           mentionable={mentionable} skills={skills} models={view.state.models} botModel={lead?.model ?? ""} modelName={modelName}
           connected={view.state.connected && !props.signingIn} working={working} running={running}
           queue={queue} context={{ percent, tokens: context.tokens, window: contextWindow }}

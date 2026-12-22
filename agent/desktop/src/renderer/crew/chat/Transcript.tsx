@@ -7,7 +7,7 @@ import { mentionPattern } from "../composer/mentions.js";
 import { BotMessage } from "./BotMessage.js";
 import { MessageBoundary } from "./MessageBoundary.js";
 import { narration } from "./activity/steps.js";
-import { dayLabel, promptOf, replySegments, replyText, sameDay, turnTime, type ReplySegment } from "./message-model.js";
+import { citationsOf, dayLabel, promptOf, replySegments, replyText, sameDay, turnTime, type ReplySegment } from "./message-model.js";
 import { UserMessage } from "./UserMessage.js";
 import { chatApi, problemText } from "./useConversation.js";
 import { requestChat } from "./commands-bus.js";
@@ -32,6 +32,8 @@ export interface TranscriptHandle {
   scrollToEnd(): void;
   /** Scrolls to a message and flashes it. */
   reveal(key: string): void;
+  /** Scrolls to the message a quoted passage came from and flashes it. */
+  revealQuote(quote: string): void;
 }
 
 export interface TranscriptProps {
@@ -109,7 +111,15 @@ export function Transcript(props: TranscriptProps) {
     },
     scrollToEnd,
     reveal: (key) => reveal(key),
+    revealQuote: (quote) => revealQuote(quote),
   }));
+  /** The newest message (other than `except`'s turn) holding the passage's first line, flashed; else a note. */
+  function revealQuote(quote: string, except?: string) {
+    const line = quote.split("\n")[0]!.slice(0, 80);
+    const source = [...shown].reverse().find((entry) => entry.id !== except && (replyText(entry.events).includes(line) || citationsOf(promptOf(entry).text).body.includes(line)));
+    if (source) reveal(messageKey(source.id, replyText(source.events).includes(line) ? "bot" : "user"));
+    else report(t("chatui.transcript.sourceGone"));
+  }
   function reveal(key: string) {
     const [runId] = key.split(":");
     if (runId && !shown.some((turn) => turn.id === runId)) setLimit(Infinity);
@@ -282,12 +292,7 @@ export function Transcript(props: TranscriptProps) {
               pinned={pinnedKey === userKey} reactions={meta.reactions[userKey] ?? []} versions={versionsOf(runId, "user")}
               editing={editing === runId} setEditing={(value) => setEditing(value ? runId : null)}
               edit={(text) => act(() => chatApi.edit(chat, runId, text))} copy={() => copy(prompt.text)} menu={userMenu}
-              react={react(userKey, runId)} openFile={props.openFile} mentions={mentions} openQuote={(quote) => {
-                const line = quote.split("\n")[0]!.slice(0, 80);
-                const source = [...shown].reverse().find((entry) => entry.id !== runId && (replyText(entry.events).includes(line) || promptOf(entry).text.includes(line)));
-                if (source) reveal(messageKey(source.id, replyText(source.events).includes(line) ? "bot" : "user"));
-                else report(t("chatui.transcript.sourceGone"));
-              }} />)}
+              react={react(userKey, runId)} openFile={props.openFile} mentions={mentions} openQuote={(quote) => revealQuote(quote, runId)} />)}
             {/* "New" sits at the first reply that came while the person was away (their own message above it is not news). */}
             {unread && !hideReply && <div className="crew-new-divider" role="separator" aria-label={t("inbox.newReplies")}><span>{t("chatui.transcript.new")}</span></div>}
             {!hideReply && <BotMessage runId={runId} speaker={props.speakerOf(runId)} model={answeredOn(turn, props.speakerOf(runId))} ts={turn.events.find((event) => event.type === "text" || event.type === "tool_start")?.ts ?? time}
