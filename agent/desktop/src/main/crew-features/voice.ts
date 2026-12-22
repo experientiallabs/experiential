@@ -279,3 +279,17 @@ const talkPanel = new TalkPanel(() => ({
 /** The native helper's held Control+Shift drives the talk key while Settings > Voice says so. */
 const talkListener = new TalkKeyListener(talkKeyChanged);
 export { mediaInstructions, VoiceHost };
+
+/**
+ * A bot's own voice settings changed from outside the voice feature (an allowed `propose_profile`):
+ * written through the running voice feature, as its Voice tab would. Null while it is not ready.
+ */
+export async function saveBotVoiceFromApp(botId: string, patch: Partial<BotVoice>): Promise<BotVoice | null> {
+  const ctx = talkTarget;
+  if (!ctx) return null;
+  const bot = ctx.roster().bots.find((entry) => entry.id === botId);
+  if (!bot) throw new Error("That bot no longer exists.");
+  const next = checkedBotVoice({ ...checkedBotVoice(bot.extensions[VOICE_FEATURE]), ...patch });
+  await ctx.setExtension({ kind: "bot", id: bot.id }, next);
+  return next;
+}

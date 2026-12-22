@@ -2,7 +2,7 @@ import { useState, type ReactNode } from "react";
 import { problemText, proposalWords, skillsApi, type SkillItem } from "./api.js";
 import { NewSkillDialog, PluginDialog, PromptDialog, ReviewDialog } from "./SkillDialogs.js";
 import { ConfirmDialog } from "../../../ui/index.js";
-import type { ImportOutcome } from "../../../../main/crew-features/skills-importer.js";
+import type { ImportOutcome, StagedPlugin } from "../../../../main/crew-features/skills-importer.js";
 import type { ChangeResult } from "../../../../main/crew-features/skills-service.js";
 import { t } from "../../locales/use-locale.js";
 import { titleOf } from "./SkillName.js";
@@ -18,12 +18,17 @@ export function useSkillDialogs(notice: (text: string) => void) {
   /** The app's one confirm dialog; a confirmed action runs after it closes and reports its error as a notice. */
   const ask = (key: string, title: string, detail: string, action: string, danger: boolean, run: () => Promise<void>) =>
     <ConfirmDialog key={key} request={{ title, body: detail, action, danger }} answer={(confirmed) => { close(); if (confirmed) void run().catch(report); }} />;
+  // Plugin reviews wait in line: a second plugin imported while one is under review opens after it.
+  const [reviews, setReviews] = useState<StagedPlugin[]>([]);
+  const nextReview = () => setReviews((queue) => queue.slice(1));
   function imported(outcome: ImportOutcome) {
-    if (outcome.staged) {
-      const staged = outcome.staged;
-      setTimeout(() => setDialog(<PluginDialog key={staged.id} review={staged} close={close} add={async (names) => notice((await skillsApi.commitPlugin(staged.id, names)).notice)} />));
-    } else if (outcome.notice) notice(outcome.notice);
+    const staged = [...outcome.staged ? [outcome.staged] : [], ...outcome.more ?? []];
+    if (staged.length) setReviews((queue) => [...queue, ...staged.filter((entry) => !queue.some((waiting) => waiting.id === entry.id))]);
+    if (outcome.notice) notice(outcome.notice);
   }
+  const review = reviews[0];
+  const reviewing = review && <PluginDialog key={review.id} review={review} waiting={reviews.length - 1} close={nextReview}
+    add={async (names) => notice((await skillsApi.commitPlugin(review.id, names)).notice)} />;
 
   /** A learned skill was enabled: report it, and when the setting asks first, offer to share it with the bot's department. */
   function enabled(result: ChangeResult) {
@@ -37,7 +42,7 @@ export function useSkillDialogs(notice: (text: string) => void) {
   }
 
   return {
-    dialog,
+    dialog: dialog ?? reviewing ?? null,
     /** Shows a skill; an unreviewed one asks to be reviewed and enabled, `forLocation` switches a library skill for one bot. */
     async view(item: Pick<SkillItem, "key" | "name" | "origin" | "reviewed" | "on" | "readOnly" | "source">, review = false, forLocation?: string) {
       try {

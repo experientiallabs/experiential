@@ -129,19 +129,22 @@ export function NewSkillDialog({ where, create, close }: { where: string; create
 export interface PluginReview {
   id: string;
   plugin: { name: string; version?: string; description?: string };
-  skills: { name: string; description: string; warnings: string[]; files: string[] }[];
+  skills: { name: string; description: string; warnings: string[]; files: string[]; command?: true }[];
   leftOut: { path: string; reason: string }[];
   problems: string[];
+  /** Plugin parts never added (agents, hooks, MCP servers), by kind. */
+  notAdded?: { agents: string[]; hooks: string[]; mcp: string[] };
 }
 
 /** A plugin bundles several skills: each is listed with its warnings and can be left out. They all start off. */
-export function PluginDialog({ review, add, close }: { review: PluginReview; add: (names: string[]) => Promise<void>; close: () => void }) {
+export function PluginDialog({ review, add, close, waiting = 0 }: { review: PluginReview; add: (names: string[]) => Promise<void>; close: () => void; waiting?: number }) {
   const t = useT();
   const cancel = useRef<HTMLButtonElement>(null);
   const [chosen, setChosen] = useState(() => new Set(review.skills.map((skill) => skill.name)));
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState("");
   const label = [review.plugin.name, review.plugin.version].filter(Boolean).join(" ");
+  const notAdded = (["agents", "hooks", "mcp"] as const).map((kind) => [kind, review.notAdded?.[kind] ?? []] as const).filter(([, paths]) => paths.length);
   async function submit() {
     setBusy(true); setProblem("");
     try { await add([...chosen]); close(); } catch (error) { setProblem(problemText(error)); setBusy(false); }
@@ -152,13 +155,21 @@ export function PluginDialog({ review, add, close }: { review: PluginReview; add
   </>}>
     {review.plugin.description && <p className="text-[13px] leading-5">{review.plugin.description}</p>}
     <p className="text-xs text-muted">{t("knowledge.skills.plugin.startsOff")}</p>
-    <div className="skills-plugin-list" role="group" aria-label={t("knowledge.skills.plugin.skills")}>
-      {review.skills.map((skill) => <Checkbox key={skill.name} className="skills-plugin-row" checked={chosen.has(skill.name)} label={skill.name}
-        onChange={(event) => { const next = new Set(chosen); if (event.target.checked) next.add(skill.name); else next.delete(skill.name); setChosen(next); }}
-        description={<>{skill.description}
-          {skill.files.length > 1 && <span className="block">{t("knowledge.skills.plugin.uses", { count: skill.files.length - 1 })}</span>}
-          {skill.warnings.length > 0 && <span className="skills-plugin-warning">{skill.warnings.join(". ")}.</span>}</>} />)}
-    </div>
+    {[{ label: t("knowledge.skills.plugin.skills"), items: review.skills.filter((skill) => !skill.command) },
+      { label: t("knowledge.skills.plugin.commands"), items: review.skills.filter((skill) => skill.command) }].filter((group) => group.items.length).map((group) =>
+      <div key={group.label} className="skills-plugin-list" role="group" aria-label={group.label}>
+        <h3 className="text-xs font-semibold text-muted">{group.label}</h3>
+        {group.items.map((skill) => <Checkbox key={skill.name} className="skills-plugin-row" checked={chosen.has(skill.name)} label={skill.command ? `/${skill.name}` : skill.name}
+          onChange={(event) => { const next = new Set(chosen); if (event.target.checked) next.add(skill.name); else next.delete(skill.name); setChosen(next); }}
+          description={<>{skill.description}
+            {skill.files.length > 1 && <span className="block">{t("knowledge.skills.plugin.uses", { count: skill.files.length - 1 })}</span>}
+            {skill.warnings.length > 0 && <span className="skills-plugin-warning">{skill.warnings.join(". ")}.</span>}</>} />)}
+      </div>)}
+    {notAdded.length > 0 && <div className="skills-plugin-list" role="group" aria-label={t("knowledge.skills.plugin.notAdded")}>
+      <h3 className="text-xs font-semibold text-muted">{t("knowledge.skills.plugin.notAdded")}</h3>
+      {notAdded.map(([kind, paths]) => <p key={kind} className="text-xs text-muted">{t(`knowledge.skills.plugin.notAdded.${kind}`, { list: paths.slice(0, 4).join(", ") })}</p>)}
+    </div>}
+    {waiting > 0 && <p className="text-xs text-muted">{t("knowledge.skills.plugin.waiting", { count: waiting })}</p>}
     {review.leftOut.length > 0 && <p className="text-xs text-muted">{t(review.leftOut.length > 5 ? "knowledge.skills.plugin.leftOutMore" : "knowledge.skills.plugin.leftOut",
       { list: review.leftOut.slice(0, 5).map((item) => `${item.path} (${item.reason})`).join(", "), count: review.leftOut.length - 5 })}</p>}
     {review.problems.length > 0 && <p className="text-xs text-danger">{t("knowledge.skills.plugin.unreadable", { list: review.problems.slice(0, 3).join("; ") })}</p>}

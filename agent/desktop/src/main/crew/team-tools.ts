@@ -5,7 +5,7 @@ import type { RoomRunMeta } from "../../crew-rooms.js";
 import type { RoomEngine } from "./rooms.js";
 import { starterBots } from "../../renderer/crew/starters.js";
 import { builtinTemplates } from "./templates.js";
-import { PROFILE_FIELDS, hasProfileField, proposedProfile } from "./profile-proposal.js";
+import { PROFILE_FIELDS, applyProfileSettings, hasProfileField, profileSettings, proposedProfile } from "./profile-proposal.js";
 
 const clip = (value: string, limit: number) => value.length > limit ? `${value.slice(0, limit - 1)}…` : value;
 const describe = (bot: CrewBot) => `${bot.name} (id ${bot.id}, @${crewAgentName(bot)})${bot.role.trim() ? `: ${bot.role.trim()}` : ""}${bot.settings.blurb ? ` (${bot.settings.blurb})` : ""}, model ${bot.model}`;
@@ -79,7 +79,7 @@ export function teamTools(plan: CrewRunPlan, ctx: CrewFeatureContext, engine: Ro
     // list_models (ids, names, what an alias serves now) is the threads feature's, offered on every run.
     {
       name: "propose_profile",
-      description: "Proposes a new name, title, picture, working folder, role or personality for yourself or another bot. The user reviews the proposal; it applies when they allow it.",
+      description: "Proposes a new name, title, picture, working folder, notifications, spoken replies, role or personality for yourself or another bot. The user reviews the proposal; it applies when they allow it.",
       parameters: { type: "object", required: ["reason"], properties: {
         for_bot_id: { type: "string", description: "The bot's id or name; yourself when absent." },
         role: { type: "string" }, personality: { type: "string" }, ...PROFILE_FIELDS, reason: { type: "string" },
@@ -87,9 +87,11 @@ export function teamTools(plan: CrewRunPlan, ctx: CrewFeatureContext, engine: Ro
       run: async (args, call) => {
         const bot = args.for_bot_id === undefined ? speaker : botByName(ctx.roster().bots, args.for_bot_id);
         if (!bot) throw new Error("There is no bot by that name.");
-        if (args.role === undefined && args.personality === undefined && !hasProfileField(args)) throw new Error("Propose a name, title, picture, folder, role or personality.");
+        if (args.role === undefined && args.personality === undefined && !hasProfileField(args)) throw new Error("Propose a name, title, picture, folder, notifications, spoken replies, role or personality.");
         const before = bot.name;
+        const settings = profileSettings(args);
         await ctx.saveBot(bot.id, await proposedProfile(ctx, call.plan, bot, args), { by: speaker.id, via: "tool" });
+        await applyProfileSettings(bot, settings);
         return `${before}'s profile was updated.`;
       },
     },

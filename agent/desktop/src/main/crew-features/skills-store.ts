@@ -172,6 +172,12 @@ export class SkillsStore {
     }
     return result;
   }
+  /** Where a stored skill's file is: the app's skill file while on, its copy in the off folder while off. */
+  async pathOf(place: Writable, name: string): Promise<string> {
+    const { id, scope } = this.scope(place);
+    const on = (await this.ctx.app.skillLibrary.list(id)).some((entry) => entry.scope === scope && entry.name === name);
+    return on ? this.ctx.app.skillLibrary.pathOf(id, { scope, name }) : join(this.offDir(place), `${checkName(name)}.md`);
+  }
   async get(place: Writable, name: string): Promise<Stored> {
     const found = (await this.entries(place)).get(checkName(name));
     if (!found) throw new Error("This skill no longer exists.");

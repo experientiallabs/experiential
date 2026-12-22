@@ -53,7 +53,7 @@ export interface SkillsApi {
   importPicked(location: string): Promise<ImportOutcome | null>;
   importFiles(location: string, files: { path: string; text: string | null; executable?: boolean; base64?: string }[]): Promise<ImportOutcome>;
   commitPlugin(id: string, names: string[]): Promise<ChangeResult>;
-  setPlugin(location: string, plugin: string, on: boolean): Promise<ChangeResult>;
+  setPlugin(location: string, plugin: string, on: boolean, forLocation?: string): Promise<ChangeResult>;
   removePlugin(location: string, plugin: string): Promise<ChangeResult>;
   link(path?: string): Promise<ChangeResult | null>;
   unlink(location: string): Promise<ChangeResult>;
@@ -205,7 +205,7 @@ export const skills = defineCrewFeature<SkillsApi>({
     importPicked: (ctx, location) => changed(ctx, serviceFor(ctx).importer.importPicked(location)),
     importFiles: (ctx, location, files) => changed(ctx, serviceFor(ctx).importer.importFiles(location, files)),
     commitPlugin: (ctx, id, names) => changed(ctx, serviceFor(ctx).importer.commitPlugin(id, names)),
-    setPlugin: (ctx, location, plugin, on) => changed(ctx, serviceFor(ctx).importer.setPlugin(location, plugin, on)),
+    setPlugin: (ctx, location, plugin, on, forLocation) => changed(ctx, serviceFor(ctx).importer.setPlugin(location, plugin, on, forLocation)),
     removePlugin: (ctx, location, plugin) => changed(ctx, serviceFor(ctx).importer.removePlugin(location, plugin)),
     link: (ctx, path) => changed(ctx, serviceFor(ctx).link(path)),
     unlink: (ctx, location) => changed(ctx, serviceFor(ctx).unlink(location)),
@@ -214,7 +214,10 @@ export const skills = defineCrewFeature<SkillsApi>({
       const item = snapshot.items.find((entry) => entry.key === key);
       if (!item) throw new Error("This skill no longer exists.");
       if (item.source && snapshot.folders.find((entry) => entry.location === item.location)?.readOnly) return ctx.app.reveal(item.source);
-      throw new Error("Only skills found on this computer have a folder to show.");
+      // A library or bot skill is shown where the app keeps it; built-in skills ship inside the app.
+      if (item.location !== "library" && !item.location.startsWith("bot:") && !item.location.startsWith("channel:")) throw new Error("Built-in skills have no folder of their own to show.");
+      const store = serviceFor(ctx).store;
+      return ctx.app.reveal(await store.pathOf(store.writable(item.location), item.name));
     },
     undo: (ctx) => changed(ctx, serviceFor(ctx).undo()),
     proposal: async (ctx, id) => { const found = (await readProposals(ctx)).find((entry) => entry.id === id); return found ? viewOf(found) : null; },
