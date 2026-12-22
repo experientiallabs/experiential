@@ -36,7 +36,7 @@ than a model-generation race.
 Local report:
 
 ```bash
-uv sync --extra dev
+uv sync --python 3.13 --extra dev
 uv run python -m exp.runtime.gateway.latency_report \
   --output-json gateway-latency.json \
   --output-badge shields/gateway-latency.json
