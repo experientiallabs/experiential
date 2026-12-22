@@ -214,6 +214,31 @@ export const fleetVerbs: Record<string, VerbAction> = {
     return CREW_EXIT.ok;
   },
 
+  async "threads archive"(ctx) { return threadArchive(ctx, true); },
+  async "threads unarchive"(ctx) { return threadArchive(ctx, false); },
+  async "threads clear"(ctx) {
+    const dryRun = ctx.parsed.bools.has("--dry-run");
+    if (!dryRun && !ctx.parsed.bools.has("--yes")) {
+      const preview = (await call(ctx, "threads.clear", { target: ctx.parsed.args[0], dryRun: true })) as { wouldDelete: { id: string; title: string }[] };
+      if (preview.wouldDelete.length) throw new UsageError(`clearing deletes ${plural(preview.wouldDelete.length, "archived thread")} (${preview.wouldDelete.map((entry) => entry.title).join(", ")}): add --yes to confirm.`);
+    }
+    const result = (await call(ctx, "threads.clear", { target: ctx.parsed.args[0], ...(dryRun ? { dryRun: true } : {}) })) as { bot: Ref; deleted?: { title: string }[]; wouldDelete?: { title: string }[] };
+    const gone = result.deleted ?? result.wouldDelete ?? [];
+    if (ctx.json) printJson(ctx, result);
+    else if (!ctx.quiet) ctx.io.stdout.write(gone.length ? `${dryRun ? "Would delete" : "Deleted"} ${gone.map((entry) => entry.title).join(", ")}.\n` : `${result.bot.name} has no archived threads.\n`);
+    return CREW_EXIT.ok;
+  },
+  async job(ctx) {
+    const job = (await call(ctx, "job", { runId: ctx.parsed.args[0] })) as { target: Ref; conversationId: string; runId: string; status: string; prompt: string; reply: string; error?: string; teammates: { agent: string; status: string }[] };
+    if (ctx.json) printJson(ctx, job);
+    else {
+      const lines = [`${job.target.name}: ${job.status}`, ...(job.teammates.length ? [`Teammates: ${job.teammates.map((part) => `${part.agent} (${part.status})`).join(", ")}`] : []),
+        ...(ctx.quiet ? [] : ["", job.reply || job.error || "(no reply yet)"])];
+      ctx.io.stdout.write(`${lines.join("\n")}\n`);
+    }
+    return CREW_EXIT.ok;
+  },
+
   async threads(ctx) {
     const result = (await call(ctx, "threads", targetParams(ctx, ctx.parsed.args[0]!))) as { target: Ref; threads: { id: string; title: string; runs: number; updatedAt: number; working: boolean; current: boolean }[] };
     if (ctx.json) printJson(ctx, result);
@@ -256,6 +281,9 @@ export const fleetVerbs: Record<string, VerbAction> = {
   },
 
   async events(ctx) {
+    const thread = ctx.parsed.values.get("--thread");
+    const job = ctx.parsed.values.get("--job");
+    const narrow = { ...(thread !== undefined ? { thread } : {}), ...(job !== undefined ? { job } : {}) };
     const kinds = ctx.parsed.values.get("--kind")?.split(",").map((kind) => kind.trim()).filter((kind) => kind !== "");
     if (kinds !== undefined && kinds.some((kind) => !EVENT_KINDS.includes(kind))) throw new UsageError(`--kind takes ${EVENT_KINDS.join(", ")}.`);
     const since = sinceFlag(ctx);
@@ -264,7 +292,7 @@ export const fleetVerbs: Record<string, VerbAction> = {
     let after: number | undefined;
     let first = true;
     while (!ctx.signal.aborted) {
-      const page = (await call(ctx, "events.next", { ...(after !== undefined ? { after } : since !== undefined ? { since } : {}), ...(kinds !== undefined ? { kinds } : {}), waitMs: EVENT_WAIT_MS }, EVENT_WAIT_MS)) as {
+      const page = (await call(ctx, "events.next", { ...(after !== undefined ? { after } : since !== undefined ? { since } : {}), ...(kinds !== undefined ? { kinds } : {}), ...narrow, waitMs: EVENT_WAIT_MS }, EVENT_WAIT_MS)) as {
         events: { seq: number; at: number; kind: string; target?: Ref; runId?: string; status?: string; reply?: string; clipped?: boolean; tool?: string; question?: string }[];
         last: number; missed: boolean; settled: boolean;
       };
@@ -289,3 +317,11 @@ export const fleetVerbs: Record<string, VerbAction> = {
     return ctx.signal.aborted ? CREW_EXIT.interrupted : CREW_EXIT.ok;
   }
 };
+
+/** threads archive|unarchive BOT THREAD. */
+async function threadArchive(ctx: Context, archived: boolean): Promise<number> {
+  const result = (await call(ctx, "threads.archive", { target: ctx.parsed.args[0], thread: ctx.parsed.args[1], archived })) as { bot: Ref; thread: string };
+  if (ctx.json) printJson(ctx, result);
+  else if (!ctx.quiet) ctx.io.stdout.write(`${archived ? "Archived" : "Restored"} ${result.thread} of ${result.bot.name}.\n`);
+  return CREW_EXIT.ok;
+}

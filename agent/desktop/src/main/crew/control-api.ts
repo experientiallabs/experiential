@@ -3,6 +3,7 @@ import { ControlError, CONTROL_PROTOCOL, type ControlAuth, type ControlHandler }
 import { adminMethods } from "./control-admin.js";
 import { fleetMethods } from "./control-fleet.js";
 import { resultsMethods } from "./control-results.js";
+import { jobMethods } from "./control-jobs.js";
 import { isPaused } from "./control-holds.js";
 import { SendLedger } from "./control-send-ids.js";
 import {
@@ -125,8 +126,14 @@ function coreMethods(deps: ControlDeps, sends: SendLedger): ControlMethods {
       const record = resolveTarget(ctx.roster(), params.target, kind);
       return deps.exportFile(record.kind === "bot" ? { kind: "bot", id: record.bot.id } : { kind: "channel", id: record.channel.id });
     } },
-    apply: { access: "control", async run(params) {
+    apply: { access: "control", async run(params, signal) {
       if (typeof params.markdown !== "string" || !params.markdown.trim()) throw new ControlError("invalid", "Send the Crew file's text.");
+      // GP-41: --wait-idle holds the change until nothing runs (at most the wait limit), then applies it.
+      const waitIdleMs = number(params.waitIdleMs, 0, MAX_WAIT_MS, "The wait");
+      for (const until = Date.now() + waitIdleMs; waitIdleMs && app.activeRuns().length;) {
+        if (Date.now() >= until || signal.aborted) throw new ControlError("busy", "Bots were still working when the wait ended. Nothing was applied.");
+        await new Promise((resolve) => setTimeout(resolve, 250));
+      }
       return deps.applyFile(params.markdown, { dryRun: flag(params.dryRun, "dryRun"), enableSkills: flag(params.enableSkills, "enableSkills"), prune: flag(params.prune, "prune") });
     } },
     transcript: { access: "read", async run(params) {
@@ -141,7 +148,7 @@ function coreMethods(deps: ControlDeps, sends: SendLedger): ControlMethods {
  */
 export function controlApi(deps: ControlDeps): { auth: ControlAuth; handle: ControlHandler } {
   const sends = new SendLedger(deps.ctx);
-  const methods: ControlMethods = { ...coreMethods(deps, sends), ...fleetMethods(deps), ...adminMethods(deps), ...resultsMethods(deps) };
+  const methods: ControlMethods = { ...coreMethods(deps, sends), ...fleetMethods(deps), ...adminMethods(deps), ...resultsMethods(deps), ...jobMethods(deps) };
   return {
     auth: { access: (method) => Object.hasOwn(methods, method) ? methods[method]!.access : undefined, verify: (token) => deps.tokens.verify(token) },
     handle: async (method, params, signal, caller) => {
