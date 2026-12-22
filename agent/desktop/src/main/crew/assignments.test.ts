@@ -105,7 +105,10 @@ describe("assignments", () => {
     expect(elsewhere).toMatchObject({ ok: false, reason: expect.stringContaining("for another chat") });
     expect(await book.review(run("run-9", "conv-2"), "subagent", call(["orin", "Short task"]))).toEqual({ ok: true });
     expect(await book.review(run(), "subagent", call(["ada", "Research the market for our launch next month"]))).toEqual({ ok: true });
-    expect(await book.review(run(), "subagent", call(["ada", "Same"], ["ada", "same"]))).toMatchObject({ ok: false, reason: expect.stringContaining("twice") });
+    // The same task twice for one teammate in one call is one hand-off: the runner runs it once.
+    const before = book.all().length;
+    expect(await book.review(run("run-2"), "subagent", call(["ada", "Same"], ["ada", "same!"]))).toEqual({ ok: true });
+    expect(book.all().slice(before).map((record) => record.task)).toEqual(["Same"]);
     expect(await book.review(run(), "subagent", call(["nova", "x"]))).toMatchObject({ ok: false, reason: expect.stringContaining("not a teammate") });
   });
 
@@ -122,6 +125,20 @@ describe("assignments", () => {
     const [first, second] = book.all();
     expect(first).toMatchObject({ status: "done", outcome: expect.stringContaining(`continued as ${second!.id}`) });
     expect(second).toMatchObject({ parentId: first!.id, status: "working" });
+  });
+
+  it("a lead that answers a teammate's question itself, in the same run, continues it and leaves nothing waiting for the user", async () => {
+    const { book } = harness();
+    await started(book, call(["orin", "Name the launch"]));
+    await book.events(run(), "conv-1", "run-1", [event({ type: "tool_end", id: "call-1", name: "subagent", isError: false,
+      output: section(1, "orin", "needs_input", "Two names.\nNEEDS INPUT: Which name?\nDefault: Comet", "Question: Which name?\nDefault: Comet"), durationMs: 1 })]);
+    // The same task restated with the lead's answer is a continuation, not a second copy of the open task.
+    await started(book, { tasks: [{ agent: "orin", task: "Name the launch", answer: "Comet" }] }, "call-2");
+    const [first, second] = book.all();
+    expect(first).toMatchObject({ status: "done", outcome: `answered by Nova; continued as ${second!.id}` });
+    expect(second).toMatchObject({ parentId: first!.id, status: "working" });
+    await book.runEnded("conv-1", "run-1", "complete");
+    expect(book.all().some((record) => record.status === "waiting")).toBe(false);
   });
 
   it("I6: on restart nothing re-runs: working fails as interrupted, a waiting question keeps waiting", async () => {

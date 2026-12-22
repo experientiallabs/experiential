@@ -3,6 +3,8 @@ import { reportReviewPacks } from "./areas/report-review.js";
 import { securityPacks } from "./areas/security.js";
 import { autoChatPacks } from "./areas/auto-chat.js";
 import { queuePacks } from "./areas/queue.js";
+import { rosterGuardsPacks } from "./areas/roster-guards.js";
+import { chatActionsPacks } from "./areas/chat-actions.js";
 import { progressivePacks } from "./areas/progressive.js";
 import { helpShellPacks } from "./areas/help-shell.js";
 import { navigationPacks } from "./areas/navigation.js";
@@ -29,6 +31,8 @@ export const uk: Messages = {
   ...securityPacks["uk"],
   ...autoChatPacks["uk"],
   ...queuePacks["uk"],
+  ...rosterGuardsPacks["uk"],
+  ...chatActionsPacks["uk"],
   ...progressivePacks["uk"],
   ...helpShellPacks["uk"],
   ...navigationPacks["uk"],
@@ -426,7 +430,6 @@ export const uk: Messages = {
   "crew.editor.whoAnswers": "Хто відповідає",
   "crew.editor.sharedInstructions": "Спільні інструкції",
   "crew.editor.instructionsPlaceholder": "У березні ми запускаємо застосунок для нотаток. Відповідайте коротко.",
-  "crew.editor.folderKept": "{folder}. Канал зберігає теку, з якою його створено.",
   "crew.editor.usePrivateFolder": "Використати приватну теку",
   "crew.editor.chooseProjectFolder": "Вибрати теку проєкту",
 

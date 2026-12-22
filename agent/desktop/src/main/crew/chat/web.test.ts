@@ -74,6 +74,16 @@ it("saves text through the save dialog with a safe name", async () => {
   await expect(webPart({ openExternal: async () => {} }).handlers.saveText!(ctx, "a.txt", "x")).rejects.toThrow(/not available/);
 });
 
+it("copies only a bounded PNG data URL through the host clipboard", async () => {
+  const copyImage = vi.fn(async () => {});
+  const { handlers } = webPart({ openExternal: async () => {}, copyImage });
+  await handlers.copyImage!(ctx, `data:image/png;base64,${Buffer.from("png").toString("base64")}`);
+  expect(copyImage).toHaveBeenCalledWith(Buffer.from("png"));
+  await expect(handlers.copyImage!(ctx, "data:image/gif;base64,AAAA")).rejects.toThrow(/PNG/);
+  await expect(handlers.copyImage!(ctx, "https://example.com/a.png")).rejects.toThrow(/PNG/);
+  await expect(webPart({ openExternal: async () => {} }).handlers.copyImage!(ctx, "data:image/png;base64,AAAA")).rejects.toThrow(/not available/);
+});
+
 const issue = (extra: Record<string, unknown> = {}) => new Response(JSON.stringify({ title: "Crash\u0007 on start", state: "open", ...extra }), { status: 200, headers: { "content-type": "application/json" } });
 
 it("reads issues and pull requests from GitHub's issue shape", () => {

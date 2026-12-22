@@ -74,7 +74,8 @@ export function BrowserTab({ bot, view }: { bot: CrewBot; view: CrewView }) {
       {elsewhere ? <EmptyState>{t("browser.tab.elsewhere")}</EmptyState>
         : <LiveView bot={bot} target={target} state={state} mode="panel" native={overview.settings.nativePages} report={view.report} />}
     </BrowserGate>}
-    {ready && <section aria-label={t("browser.tab.signedIn")} className="bb-section">
+    {/* Reading sign-ins needs the browser running: an asleep one stays asleep until "Open it again". */}
+    {ready && state?.status === "running" && <section aria-label={t("browser.tab.signedIn")} className="bb-section">
       <h3>{t("browser.tab.signedIn")}</h3>
       <SignedInSitesList key={target.key} botId={bot.id} refresh={state?.tabs.map((tab) => tab.url).join(" ")} />
     </section>}

@@ -3,6 +3,8 @@ import { reportReviewPacks } from "./areas/report-review.js";
 import { securityPacks } from "./areas/security.js";
 import { autoChatPacks } from "./areas/auto-chat.js";
 import { queuePacks } from "./areas/queue.js";
+import { rosterGuardsPacks } from "./areas/roster-guards.js";
+import { chatActionsPacks } from "./areas/chat-actions.js";
 import { progressivePacks } from "./areas/progressive.js";
 import { helpShellPacks } from "./areas/help-shell.js";
 import { navigationPacks } from "./areas/navigation.js";
@@ -29,6 +31,8 @@ export const id: Messages = {
   ...securityPacks["id"],
   ...autoChatPacks["id"],
   ...queuePacks["id"],
+  ...rosterGuardsPacks["id"],
+  ...chatActionsPacks["id"],
   ...progressivePacks["id"],
   ...helpShellPacks["id"],
   ...navigationPacks["id"],
@@ -410,7 +414,6 @@ export const id: Messages = {
   "crew.editor.whoAnswers": "Siapa yang menjawab",
   "crew.editor.sharedInstructions": "Instruksi bersama",
   "crew.editor.instructionsPlaceholder": "Kami meluncurkan aplikasi catatan pada bulan Maret. Jawab dengan singkat.",
-  "crew.editor.folderKept": "{folder}. Kanal tetap memakai folder tempat ia dibuat.",
   "crew.editor.usePrivateFolder": "Pakai folder pribadi",
   "crew.editor.chooseProjectFolder": "Pilih folder proyek",
 

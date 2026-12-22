@@ -9,6 +9,8 @@ import { slashCommands } from "../slots/slash.js";
 import type { ComposerChipItem, SlashCommandItem } from "../slots/types.js";
 import { SidePaneFrame } from "./SidePaneFrame.js";
 import { useCrewView } from "../view.js";
+import { useCrewShell } from "../shell.js";
+import { openThread, threadActions } from "./thread-actions.js";
 import { CrewComposer, type ComposerHandle } from "../composer/CrewComposer.js";
 import { preparedPrompt, type CommandContext } from "../composer/commands.js";
 import { TurnActivity } from "./activity/TurnActivity.js";
@@ -20,6 +22,7 @@ import { turnWroteFiles } from "./ending/put-back.js";
 import { TurnEnding, announcement } from "./ending/TurnEnding.js";
 import { RichMarkdown } from "./markdown/RichMarkdown.js";
 import { ApprovalCard, ApprovalLevelChip, PendingCards, QuestionCard, openFilePane } from "./cards/index.js";
+import { SettledApprovals } from "./cards/ApprovalCard.js";
 import { FindBar } from "./FindBar.js";
 import { SelectionQuote } from "./SelectionQuote.js";
 import { ForkPanel, type OpenFork } from "./ForkPanel.js";
@@ -53,6 +56,7 @@ export interface CrewChatProps {
 export function CrewChat(props: CrewChatProps) {
   const t = useT();
   const view = useCrewView();
+  const shell = useCrewShell();
   const { chat, conversationId, turns, lead } = props;
   const modelName = useModelName();
   const runs = useMemo(() => turns.map((turn) => turn.id), [turns]);
@@ -146,7 +150,7 @@ export function CrewChat(props: CrewChatProps) {
     return () => window.removeEventListener("keydown", keys);
   });
 
-  // One goal concept: a feature that runs goals for this chat (automations, for a bot) takes them.
+  // One goal concept: a feature that runs goals for this chat (automations for a bot, the team goal run for a channel) takes them.
   const goalOwner = composerGoals.entries().find((entry) => entry.applies({ chat, view }));
   const startGoal = goalOwner ? (text: string) => goalOwner.start(text, { chat, view }) : undefined;
   const latestReply = [...path].reverse().find((id) => turns.find((turn) => turn.id === id)?.events.some((event) => event.type === "text"));
@@ -167,12 +171,16 @@ export function CrewChat(props: CrewChatProps) {
     openContext: () => document.querySelector<HTMLButtonElement>("[data-context-button]")?.click(),
     goal: async (text) => {
       if (!text.trim()) throw new Error(t("chatui.chat.goalNeedsText"));
-      // A channel's members finish a goal together: its rounds read the /goal message themselves.
-      if (chat.kind === "channel") { await send(`/goal ${text}`, {}); return; }
       if (startGoal) { await startGoal(text.trim()); return; }
       await send(`${text}\n\n(Work until this goal is complete. Keep going without asking me unless you are blocked, and say "Goal complete" when it is done.)`, {});
     },
     prompt: async (kind, text) => { await send(preparedPrompt(kind, text, name), {}); },
+    ...(() => {
+      const open = openThread(view);
+      if (!open || open.conversationId !== conversationId) return {};
+      const actions = threadActions(open.bot, open.conversationId, view, shell);
+      return { thread: { archive: actions.archive, remove: async () => { await actions.remove(); } } };
+    })(),
   };
 
   const hiddenTools = useMemo(() => new Set(messageRenderers.entries().flatMap((entry) => "tool" in entry ? [entry.tool] : [])), []);
@@ -196,6 +204,7 @@ export function CrewChat(props: CrewChatProps) {
     const ended = turn.events.findLast((event) => event.type === "run_end");
     return <>
       {cards}
+      <SettledApprovals records={turn.approvals} />
       {question?.type === "question" && <QuestionCard question={question} botName={props.speakerOf(turn.id)?.name ?? name} running={working}
         answered={next ? promptOf(next).text || null : null} stopped={ended?.type === "run_end" && ended.status === "aborted"}
         answer={(text) => act(() => send(text, {}))} />}
@@ -250,7 +259,8 @@ export function CrewChat(props: CrewChatProps) {
           {/* A waiting approval sits in the conversation, under the turn that asked; the message box stays open (typing steers). */}
           {review && <div className="crew-msg-column mt-4"><ApprovalCard key={review.id} review={review} botName={props.speakerOf(activeRunId ?? "")?.name ?? name}
             position={{ index: reviews.indexOf(review) + 1, count: reviews.length }} focusComposer={() => props.composerRef.current?.focus()}
-            decide={(decision) => window.desktop.decideTool(review.id, decision)} /></div>}</>} />
+            decide={(decision) => window.desktop.decideTool(review.id, decision)}
+            cancelTurn={() => act(() => window.desktop.stop(conversationId))} perRequest /></div>}</>} />
       <SelectionQuote root={column} quote={(text) => props.composerRef.current?.reply(text)} />
       <p className="sr-only" aria-live="polite" role="status">{spoken}</p>
       <div className="crew-dock mx-auto w-full max-w-[816px] shrink-0 px-7 pb-5 pt-3">

@@ -242,7 +242,9 @@ export function formatInstant(epoch: number, timeZone: string, now = Date.now())
   if (offset === 1) return `tomorrow ${time}`;
   if (offset === -1) return `yesterday ${time}`;
   if (offset > 1 && offset < 7) return `${new Intl.DateTimeFormat("en-US", { timeZone, weekday: "short" }).format(epoch)} ${time}`;
-  return `${new Intl.DateTimeFormat("en-US", { timeZone, month: "short", day: "numeric" }).format(epoch)}, ${time}`;
+  // Another calendar year says its year, so yearly dates never read as the same day.
+  const year = wallClock(epoch, timeZone).year !== wallClock(now, timeZone).year;
+  return `${new Intl.DateTimeFormat("en-US", { timeZone, month: "short", day: "numeric", ...(year ? { year: "numeric" } : {}) }).format(epoch)}, ${time}`;
 }
 
 /** Checks a schedule from a tool or an editor, or throws a readable error. */

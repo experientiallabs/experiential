@@ -3,6 +3,8 @@ import { reportReviewPacks } from "./areas/report-review.js";
 import { securityPacks } from "./areas/security.js";
 import { autoChatPacks } from "./areas/auto-chat.js";
 import { queuePacks } from "./areas/queue.js";
+import { rosterGuardsPacks } from "./areas/roster-guards.js";
+import { chatActionsPacks } from "./areas/chat-actions.js";
 import { progressivePacks } from "./areas/progressive.js";
 import { helpShellPacks } from "./areas/help-shell.js";
 import { navigationPacks } from "./areas/navigation.js";
@@ -29,6 +31,8 @@ export const it: Messages = {
   ...securityPacks["it"],
   ...autoChatPacks["it"],
   ...queuePacks["it"],
+  ...rosterGuardsPacks["it"],
+  ...chatActionsPacks["it"],
   ...progressivePacks["it"],
   ...helpShellPacks["it"],
   ...navigationPacks["it"],
@@ -410,7 +414,6 @@ export const it: Messages = {
   "crew.editor.whoAnswers": "Chi risponde",
   "crew.editor.sharedInstructions": "Istruzioni condivise",
   "crew.editor.instructionsPlaceholder": "A marzo lanciamo un'app per prendere appunti. Risposte brevi.",
-  "crew.editor.folderKept": "{folder}. Un canale mantiene la cartella con cui è stato creato.",
   "crew.editor.usePrivateFolder": "Usa una cartella privata",
   "crew.editor.chooseProjectFolder": "Scegli cartella del progetto",
 

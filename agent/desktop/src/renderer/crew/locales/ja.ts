@@ -3,6 +3,8 @@ import { reportReviewPacks } from "./areas/report-review.js";
 import { securityPacks } from "./areas/security.js";
 import { autoChatPacks } from "./areas/auto-chat.js";
 import { queuePacks } from "./areas/queue.js";
+import { rosterGuardsPacks } from "./areas/roster-guards.js";
+import { chatActionsPacks } from "./areas/chat-actions.js";
 import { progressivePacks } from "./areas/progressive.js";
 import { helpShellPacks } from "./areas/help-shell.js";
 import { navigationPacks } from "./areas/navigation.js";
@@ -29,6 +31,8 @@ export const ja: Messages = {
   ...securityPacks["ja"],
   ...autoChatPacks["ja"],
   ...queuePacks["ja"],
+  ...rosterGuardsPacks["ja"],
+  ...chatActionsPacks["ja"],
   ...progressivePacks["ja"],
   ...helpShellPacks["ja"],
   ...navigationPacks["ja"],
@@ -410,7 +414,6 @@ export const ja: Messages = {
   "crew.editor.whoAnswers": "応答するメンバー",
   "crew.editor.sharedInstructions": "共通の指示",
   "crew.editor.instructionsPlaceholder": "3 月にメモアプリをローンチします。回答は短くしてください。",
-  "crew.editor.folderKept": "{folder}。チャンネルは作成時のフォルダを使い続けます。",
   "crew.editor.usePrivateFolder": "プライベートフォルダを使う",
   "crew.editor.chooseProjectFolder": "プロジェクトフォルダを選択",
 

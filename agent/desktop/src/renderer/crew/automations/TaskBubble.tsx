@@ -9,7 +9,7 @@ import { useT } from "../locales/use-locale.js";
 import { messageKey } from "../../../crew-chat-branches.js";
 import { runPromptView } from "./chat-model.js";
 import { useGoalExpanded } from "./Goals.js";
-import { goalOfTurn } from "./logic.js";
+import { goalOfTurn, withoutFence } from "./logic.js";
 import { api, useAutomations } from "./store.js";
 import { CardLink } from "../chat/cards/CardLink.js";
 
@@ -30,7 +30,7 @@ function PayloadDisclosure({ runId }: { runId: string }) {
   return <>
     <CardLink onClick={toggle}><span aria-expanded={open}>{open ? t("autoChat.hidePayload") : t("autoChat.viewPayload")}</span></CardLink>
     {open && <pre aria-label={t("autoChat.eventPayload")} className={`${quietBlock} order-last w-full max-h-[320px] overflow-auto font-mono text-meta`}>
-      {payload === undefined ? t("autoChat.loading") : payload ?? t("autoChat.noPayload")}</pre>}
+      {payload === undefined ? t("autoChat.loading") : (payload === null ? t("autoChat.noPayload") : withoutFence(payload))}</pre>}
   </>;
 }
 

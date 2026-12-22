@@ -3,6 +3,8 @@ import { reportReviewPacks } from "./areas/report-review.js";
 import { securityPacks } from "./areas/security.js";
 import { autoChatPacks } from "./areas/auto-chat.js";
 import { queuePacks } from "./areas/queue.js";
+import { rosterGuardsPacks } from "./areas/roster-guards.js";
+import { chatActionsPacks } from "./areas/chat-actions.js";
 import { progressivePacks } from "./areas/progressive.js";
 import { helpShellPacks } from "./areas/help-shell.js";
 import { navigationPacks } from "./areas/navigation.js";
@@ -29,6 +31,8 @@ export const tr: Messages = {
   ...securityPacks["tr"],
   ...autoChatPacks["tr"],
   ...queuePacks["tr"],
+  ...rosterGuardsPacks["tr"],
+  ...chatActionsPacks["tr"],
   ...progressivePacks["tr"],
   ...helpShellPacks["tr"],
   ...navigationPacks["tr"],
@@ -410,7 +414,6 @@ export const tr: Messages = {
   "crew.editor.whoAnswers": "Kim yanıtlar",
   "crew.editor.sharedInstructions": "Ortak talimatlar",
   "crew.editor.instructionsPlaceholder": "Martta bir not alma uygulaması çıkarıyoruz. Yanıtları kısa tut.",
-  "crew.editor.folderKept": "{folder}. Kanal, oluşturulduğu klasörü korur.",
   "crew.editor.usePrivateFolder": "Özel klasör kullan",
   "crew.editor.chooseProjectFolder": "Proje klasörü seç",
 

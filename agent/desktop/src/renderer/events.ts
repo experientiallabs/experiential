@@ -1,4 +1,4 @@
-import type { RunEvent, Turn } from "../shared.js";
+import type { ApprovalRecord, RunEvent, Turn } from "../shared.js";
 
 /** Replay and live delivery share sequence IDs, so an in-flight history read cannot duplicate text. */
 export function mergeTurns(current: Turn[], incoming: Turn[]): Turn[] {
@@ -9,6 +9,11 @@ export function mergeTurns(current: Turn[], incoming: Turn[]): Turn[] {
     result.set(turn.id, { ...result.get(turn.id), ...turn, events: [...events.values()].sort((a, b) => a.seq - b.seq) });
   }
   return [...result.values()].sort((a, b) => a.index - b.index);
+}
+/** Adds an answered approval to its turn, once (history and the live event can both carry it). */
+export function withApproval(turns: Turn[], runId: string, record: ApprovalRecord): Turn[] {
+  return turns.map((turn) => turn.id !== runId || turn.approvals?.some((entry) => entry.id === record.id) ? turn
+    : { ...turn, approvals: [...turn.approvals ?? [], record] });
 }
 /** One tool call of a turn, as it stands. */
 export interface ToolView { name: string; args: Record<string, unknown>; output: string; done: boolean; error: boolean }

@@ -161,6 +161,13 @@ test("Private desktop: setup checklist, create, a viewer window with the desktop
     await expect(folders.getByText("Replace to apply")).toHaveCount(0, { timeout: 15_000 });
     await expect(panel.getByText("Running", { exact: true })).toBeVisible({ timeout: 15_000 });
 
+    // Copy details puts the desktop's runtime, images and container on the clipboard (B1).
+    await app.evaluate(({ clipboard }) => clipboard.clear());
+    await more.click();
+    await page.getByRole("menuitem", { name: "Copy details" }).click();
+    await expect.poll(() => app!.evaluate(({ clipboard }) => clipboard.readText())).toMatch(/\S/);
+    await expect(page.getByRole("status").filter({ hasText: "Copied" })).toBeVisible();
+
     await more.click();
     await page.getByRole("menuitem", { name: "Stop", exact: true }).click();
     await expect(panel.getByText("Stopped", { exact: true })).toBeVisible({ timeout: 15_000 });

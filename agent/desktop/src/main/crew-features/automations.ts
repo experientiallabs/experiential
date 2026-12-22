@@ -14,7 +14,7 @@ import { WaitWatcher } from "../crew/automations/waits.js";
 import { WebhookListener } from "../crew/automations/webhooks.js";
 import type { CrewChat } from "../../crew-types.js";
 import { defineCrewFeature, type CrewFeatureContext } from "./types.js";
-import { crewHoldFor, notifyCrew, runningShell } from "./shell/index.js";
+import { claimRunNotice, crewHoldFor, notifyCrew, runningShell } from "./shell/index.js";
 
 /**
  * Test builds move the automations clock forward instead of waiting (`EXP_CODE_CREW_TEST_CLOCK=1`;
@@ -56,6 +56,7 @@ async function start(ctx: CrewFeatureContext): Promise<Running> {
     now, roster, changed, report, send: (chat, prompt) => ctx.send(chat, prompt),
     lastRun: (id) => { try { return ctx.app.conversation(id).runs.at(-1); } catch { return undefined; } }, stop: (id) => ctx.stop(id), working: (id) => ctx.working(id),
     notify: (title, body, chat, kind) => notifyRun(title, body, chat, kind),
+    claimNotice: (runId) => { if (runningShell()) claimRunNotice(runId); },
     keepAwake: (on) => system.keepAwake(on),
     // A-1124: a bot the Crew shell pauses or caps skips its due runs instead of piling them up.
     hold: (chat) => {
@@ -79,7 +80,7 @@ async function start(ctx: CrewFeatureContext): Promise<Running> {
   const goals = new GoalManager(store, engine, { now, roster, changed, stop: (id) => ctx.stop(id),
     notify: (title, body, chat, kind) => notifyRun(title, body, chat, kind) });
   const reclaimer = new Reclaimer(store, { now, roster, changed, workspace: (id) => ctx.workspace(id), working: (id) => ctx.working(id) });
-  const webhooks = new WebhookListener(store, engine, now, changed);
+  const webhooks = new WebhookListener(store, engine, now, changed, (automation) => conversationOf(roster(), automation.chat) !== null);
   const waits = new WaitWatcher(store, engine, { now, roster, working: (id) => ctx.working(id), changed, report });
   const apps = new AppEventPoller(store, engine, { now, roster, changed, connectorSessions: (id, signal) => ctx.connectorSessions(id, signal) });
   const afterChange = async () => { changed(); await engine.tick(); };

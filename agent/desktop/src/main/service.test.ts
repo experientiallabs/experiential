@@ -450,3 +450,12 @@ it("shows each local tool request to beforeTool listeners before its approval, e
   expect(await readFile(join(root, "two.txt"), "utf8")).toBe("2");
   expect(events.filter((event) => event.type === "error" && event.message === "Snapshot failed.")).toHaveLength(2);
 });
+it("ends a turn the app quits during as interrupted, never as stopped by the person", async () => {
+  const context = await setup();
+  context.gateway.script([{ text: "Never finishes.", delayMs: 60_000 }]);
+  await context.service.send(context.conversation.id, "A long job", "fake-model");
+  await expect.poll(() => context.gateway.completions().length, { timeout: 20_000 }).toBe(1);
+  await context.service.close();
+  const history = await context.service.store.history(context.conversation.id);
+  expect(history[0]?.events.findLast((event) => event.type === "run_end")).toMatchObject({ status: "interrupted" });
+});

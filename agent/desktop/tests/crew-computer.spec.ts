@@ -142,6 +142,55 @@ test("Computer use: a screenshot shows in the Screen tab and the transcript; eac
   }
 });
 
+test("Computer use: with Repeat computer tasks without AI off, a reply offers no Save these steps and the Screen tab lists no saved steps", async () => {
+  const root = await mkdtemp(join(tmpdir(), "exp-desktop-computer-"));
+  const gateway = await startFakeGateway([], MODELS);
+  let app: ElectronApplication | undefined;
+  try {
+    const launched = await launch(root, gateway);
+    app = launched.app;
+    const page = launched.page;
+    const errors: string[] = []; page.on("pageerror", (error) => errors.push(error.message));
+    await letNovaUseTheMac(page);
+    const toggle = async (on: boolean) => {
+      await app!.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0]!.webContents.send("desktop:event", { type: "open-settings" }));
+      const dialog = page.getByRole("dialog", { name: "Settings", exact: true });
+      await dialog.getByRole("tab", { name: "Computer and browser", exact: true }).click();
+      const setting = dialog.getByRole("switch", { name: "Repeat computer tasks without AI" });
+      if (await setting.isChecked() !== on) await setting.click();
+      await expect(setting).toBeChecked({ checked: on, timeout: 10_000 });
+      await page.keyboard.press("Escape");
+    };
+    await toggle(false);
+
+    gateway.script([{ calls: [{ name: "computer_screenshot", arguments: {} }] }, { calls: [{ name: "computer_click", arguments: { x: 100, y: 50, target: "Send button in Mail" } }] }, { text: "Clicked Send." }]);
+    await send(page, "Click Send in Mail");
+    const review = page.getByRole("region", { name: "Tool approval" });
+    await expect(review.getByRole("heading", { name: "Look at your screen", exact: true })).toBeVisible({ timeout: 30_000 });
+    await review.getByRole("button", { name: "Allow for this chat" }).click();
+    await expect(review.getByRole("heading", { name: "Click on your screen", exact: true })).toBeVisible({ timeout: 30_000 });
+    await review.getByRole("button", { name: "Allow for this chat" }).click();
+    await expect(page.getByText("Clicked Send.")).toBeVisible({ timeout: 30_000 });
+    const reply = page.getByRole("region", { name: "Computer steps" }).locator("xpath=ancestor::*[@data-message][1]");
+    const menuOf = async () => { await reply.hover(); await reply.getByRole("button", { name: "More actions" }).click(); };
+    await menuOf();
+    await expect(page.getByRole("menuitem", { name: "Copy" }).or(page.getByRole("menu")).first()).toBeVisible();
+    await expect(page.getByRole("menuitem", { name: "Save these steps" })).toHaveCount(0);
+    await page.keyboard.press("Escape");
+    await openBotSettings(page, "Screen");
+    await expect(page.getByRole("region", { name: "Saved steps" })).toHaveCount(0);
+
+    // Back on, the same reply offers it again.
+    await toggle(true);
+    await menuOf();
+    await expect(page.getByRole("menuitem", { name: "Save these steps" })).toBeVisible();
+    await page.keyboard.press("Escape");
+    expect(errors).toEqual([]);
+  } finally {
+    await app?.close(); await gateway.close(); await rm(root, { recursive: true, force: true });
+  }
+});
+
 test("Computer use: Take control pauses the bot until Hand back", async ({}, testInfo) => {
   const root = await mkdtemp(join(tmpdir(), "exp-desktop-computer-"));
   const gateway = await startFakeGateway([], MODELS);

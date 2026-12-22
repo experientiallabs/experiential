@@ -1,7 +1,7 @@
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { X } from "lucide-react";
 import type { CrewBot, CrewChannel, CrewChat, CrewChatKind, CrewFolder, CrewQueueItem, CrewRoster, CrewSendMode, CrewSettings, DesktopState, SkillRef, Turn } from "../../shared.js";
-import { mergeTurns } from "../events.js";
+import { mergeTurns, withApproval } from "../events.js";
 import { DesktopLayout } from "../components/DesktopLayout.js";
 import { BrandMark } from "../components/BrandMark.js";
 import { SettingsHost } from "../components/SettingsDialog.js";
@@ -36,6 +36,7 @@ import { ChannelHolds } from "./channel/Holds.js";
 import "./channel/TurnSettings.js";
 import { CrewEmpty } from "./CrewEmpty.js";
 import { useOnboardingShown } from "./features/shell/onboarding.js";
+import { useWaitingTurns } from "./features/rooms/waiting.js";
 import { onOpenProfileTab, profileRoute, profileTabs } from "./slots/profile-tabs.js";
 import { openFilePane } from "./chat/cards/index.js";
 import { ModelNames, modelNamer } from "../components/ModelPicker.js";
@@ -168,6 +169,7 @@ function CrewWindow() {
       if (event.type === "crew-roster") void refresh().catch((failure) => setError(message(failure)));
       if (event.type === "crew-queue") setQueue(event.items);
       if (event.type === "events") setCache((current) => ({ ...current, [event.conversationId]: mergeTurns(current[event.conversationId] ?? [], [{ id: event.runId, index: event.index, events: event.events }]) }));
+      if (event.type === "approval-settled") setCache((current) => ({ ...current, [event.conversationId]: withApproval(current[event.conversationId] ?? [], event.runId, event.record) }));
       if (event.type === "state") {
         const ended = runCount.current > event.active.length;
         runCount.current = event.active.length;
@@ -222,15 +224,18 @@ function CrewWindow() {
   }
   const select = useCallback((chat: CrewChat | null) => { setSelected(chat); setError(null); if (!chat) setInboxOpen(false); }, []);
 
+  // A channel message waiting inside its round (a member busy elsewhere) is queued too, not idle.
+  const waitingTurns = useWaitingTurns();
   const activity = useCallback((chat: CrewChat): CrewActivity => {
     const ids = chatConversations(roster, chat);
     return {
       working: state.active.some((run) => ids.includes(run.conversationId)),
-      queued: state.queued.some((entry) => !!entry.conversationId && ids.includes(entry.conversationId)) || queue.some((item) => ids.includes(item.conversationId) && item.reason !== "failed" && item.reason !== "stopped"),
+      queued: state.queued.some((entry) => !!entry.conversationId && ids.includes(entry.conversationId)) || queue.some((item) => ids.includes(item.conversationId) && item.reason !== "failed" && item.reason !== "stopped")
+        || ids.some((id) => waitingTurns.has(id)),
       awaitingApproval: connectors.reviews.some((entry) => ids.includes(entry.conversationId)),
       unread: !chat.thread && recordOf(roster, chat)?.unread === true,
     };
-  }, [roster, state.active, state.queued, queue, connectors.reviews]);
+  }, [roster, state.active, state.queued, queue, connectors.reviews, waitingTurns]);
   const status = useCallback((chat: CrewChat): CrewChatStatus => {
     const ids = chatConversations(roster, chat);
     const record = recordOf(roster, chat);
@@ -334,7 +339,8 @@ function CrewWindow() {
       <span className="flex min-w-0 flex-1 items-center gap-2">
         <ChatHeading bot={bot} channel={channel} turns={turns} />
         {bot && selected?.thread && selected.thread !== bot.conversationId && <><span aria-hidden="true" className="text-line-strong">/</span>
-          <span className="truncate text-[13px]">{state.conversations.find((entry) => entry.id === selected.thread)?.title ?? t("shellui.app.thread")}</span></>}
+          <span className="truncate text-[13px]">{state.conversations.find((entry) => entry.id === selected.thread)?.title ?? t("shellui.app.thread")}</span>
+          <button type="button" className="crew-head-back" onClick={() => select({ kind: "bot", id: bot.id })}>{t("chatActions.backToMain")}</button></>}
         {bot && bot.id === chiefId && <ChiefLabel />}
         <span className="order-last flex shrink-0 items-center gap-1"><span id={FIND_SLOT_ID} className="contents" />{headerActions.entries().map((action) => <Fragment key={action.id}>{action.render(view)}</Fragment>)}</span>
       </span>

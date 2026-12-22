@@ -9,6 +9,7 @@ import type { CrewView } from "../../slots/types.js";
 import { crewFeature } from "../../view.js";
 import { chatKey, FilesPage } from "./FilesPage.js";
 import { Library } from "./Library.js";
+import { WorkingFolder } from "./WorkingFolder.js";
 import { filesPage, useFilesPage } from "./state.js";
 import { addCommentChip } from "../knowledge-slots/chips.js";
 import { t as translate, useT } from "../../locales/use-locale.js";
@@ -44,6 +45,15 @@ workspaceEntries.register({ id: "files", order: 30, label: () => translate("know
 paletteCommands.register({ id: "files-recent", order: 31, label: () => translate("knowledge.files.recent"), run: () => filesPage.open("activity") });
 overlays.register({ id: "files", render: (view) => <FilesOverlay key="files" view={view} /> });
 // Slot labels are read at render, so a getter follows the window's language.
-profileTabs.register({ id: "files", get label() { return translate("crew.profile.files"); }, appliesTo: ["bot"], place: "panel", render: ({ bot, view }) => <Library key={bot?.id} bot={bot} view={view} /> });
+profileTabs.register({ id: "files", get label() { return translate("crew.profile.files"); }, appliesTo: ["bot"], place: "panel", render: ({ bot, view }) => bot ? <Library key={bot.id} bot={bot} view={view} /> : null });
+// A channel's files open on the Files page (`openWork`); nothing draws in the panel.
 profileTabs.register({ id: "files-channel", order: 35, get label() { return translate("crew.profile.files"); }, appliesTo: ["channel"], place: "work",
-  openWork: ({ channel }) => { if (channel) filesPage.open(`channel:${channel.id}`); }, render: ({ channel, view }) => <Library key={channel?.id} channel={channel} view={view} /> });
+  openWork: ({ channel }) => { if (channel) filesPage.open(`channel:${channel.id}`); }, render: () => null });
+// A channel's folder on its Room settings page: where it works, Change and Show in folder.
+profileTabs.register({ id: "folder", order: 30, get label() { return translate("crew.profile.folder"); }, appliesTo: ["channel"], place: "settings",
+  keywords: () => ["project", "directory", "files"],
+  summary: ({ channel }) => channel ? channel.folder.kind === "project" ? channel.folder.path.split(/[\\/]/).filter(Boolean).at(-1) : translate("shellui.settings.summary.private") : undefined,
+  render: ({ channel, view }) => channel ? <ChannelFolder key={channel.id} chat={{ kind: "channel", id: channel.id }} view={view} /> : null });
+function ChannelFolder({ chat, view }: { chat: { kind: "channel"; id: string }; view: CrewView }) {
+  return <WorkingFolder chat={chat} view={view} working={view.activity(chat).working} />;
+}

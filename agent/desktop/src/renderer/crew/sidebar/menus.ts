@@ -5,6 +5,7 @@ import { shortcutKeys } from "../palette/shortcuts.js";
 import { readAdvanced } from "../../components/SettingsDialog.js";
 import { chatMenuItems } from "../slots/chat-menu.js";
 import { t } from "../locales/use-locale.js";
+import { archiveItemState } from "../archive-item.js";
 import type { CrewView } from "../slots/types.js";
 import { foldersOf, isSnoozed, metaOf, snoozeChoices, snoozeFor, snoozeLabel } from "./folders.js";
 import type { ThreadEntry } from "./model.js";
@@ -67,7 +68,7 @@ export function botMenu(bot: CrewBot, status: CrewChatStatus, deps: Deps): MenuA
         run: () => void shell.run(async () => { await crew().setChief(chief ? null : bot.id); await shell.refreshSettings(); }) },
       ...(status.working ? [{ id: "stop", label: t("shellui.menu.stopWork"), run: () => void shell.run(() => crew().stopBot(bot.id)) }] : []),
       { id: "hide", label: bot.hidden ? t("crew.sidebar.show") : t("crew.sidebar.hide"), separated: true, run: () => void shell.run(() => crew().setFlags(chat, { hidden: !bot.hidden })) },
-      { id: "archive", label: t("shellui.settings.row.archive"), run: () => void shell.run(async () => {
+      { id: "archive", label: t("shellui.settings.row.archive"), ...archiveItemState(view.roster, bot.id), run: () => void shell.run(async () => {
         await crew().archiveBot(bot.id, true);
         shell.toast(t("shellui.menu.archivedBot", { name: bot.name }), () => shell.run(() => crew().archiveBot(bot.id, false)));
       }) },
@@ -119,6 +120,8 @@ export function threadMenu(bot: CrewBot, entry: ThreadEntry, { view, shell, fold
     ...(entry.main ? [] : [
       { id: "rename", label: t("shellui.threads.rename"), run: () => shell.setRenaming(entry.id) },
       { id: "main", label: t("shellui.threads.setMain"), run: () => void shell.run(() => crew().setMainThread(chat)) },
+      { id: "pin", label: meta.pinned ? t("chatActions.unpin") : t("chatActions.pin"), run: () => void shell.run(() => crew().setThreadMeta(chat, { pinned: !meta.pinned })) },
+      { id: "done", label: meta.done ? t("chatActions.notDone") : t("chatActions.markDone"), run: () => void shell.run(async () => { await crew().setThreadMeta(chat, { done: !meta.done }); if (!meta.done) leave(); }) },
       { id: "archive", label: t("shellui.settings.row.archive"), run: () => void shell.run(async () => { await crew().archiveThread(chat, true); leave(); }) },
     ]),
     ...filing,
