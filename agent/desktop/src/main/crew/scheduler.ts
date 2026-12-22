@@ -179,7 +179,9 @@ export class CrewRuns implements CrewScheduler {
       told({ delivered: "queued", id: item.id });
       return this.host.conversation(plan.conversationId);
     }
-    const reason = this.hold(plan, this.items.filter((item) => item.reason !== "failed"));
+    // An automation's message never takes a slot a person's message for the same bot waits for: it goes behind it.
+    const personWaits = plan.origin === "feature" && this.items.some((item) => item.botId === plan.speaker.id && item.origin !== "feature" && item.reason === "limit");
+    const reason = this.hold(plan, this.items.filter((item) => item.reason !== "failed")) ?? (personWaits ? "limit" : null);
     if (reason === null) {
       const conversation = await this.launch(plan, skill, extras);
       told({ delivered: "started" });
