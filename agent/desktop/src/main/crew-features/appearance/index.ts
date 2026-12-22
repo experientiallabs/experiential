@@ -100,6 +100,24 @@ function registerShortcut(): void {
   shortcutProblem = ok || !accelerator ? null : text("appearance.shortcut.taken", { shortcut: accelerator });
 }
 
+/** The preferences now, for a bot's app_settings tool. */
+export function appearancePrefs(): AppearancePrefs { return prefs; }
+/**
+ * A change from outside the window (a bot's app_settings, after the person allowed it): saved like
+ * the window's own, and sent to the window, which applies it at once.
+ */
+export async function changeAppearance(change: Partial<Omit<AppearancePrefs, "globalShortcut">>): Promise<AppearancePrefs> {
+  const ctx = context;
+  if (!ctx) throw new Error("Crew's appearance is not available yet.");
+  await guarded(async () => {
+    const next = applyPrefsChange(prefs, change);
+    if (next.theme === "custom" && !theme) throw new Error("appearance.error.noTheme");
+    await save(ctx, next);
+  });
+  ctx.emit("changed", status());
+  return prefs;
+}
+
 export const appearanceFeature = defineCrewFeature<AppearanceApi>({
   id: "appearance",
   title: "Crew",

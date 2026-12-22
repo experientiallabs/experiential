@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useState } from "react";
 import { ChevronDown, Download, LayoutGrid, Plus, Users } from "lucide-react";
 import type { CrewChat, DesktopModel } from "../../shared.js";
 import { BrandMark } from "../components/BrandMark.js";
@@ -19,9 +19,6 @@ export function CrewEmpty({ models, defaultModel, hasBots, created, failed, newB
   const t = useT();
   const [working, setWorking] = useState(false);
   const other = useMenu();
-  // The crew is made in the background: a person who opens another page meanwhile stays there.
-  const shown = useRef(true);
-  useEffect(() => () => { shown.current = false; }, []);
   async function starterCrew() {
     if (!defaultModel) { failed(t("crew.empty.signInForModels")); return; }
     setWorking(true);
@@ -30,7 +27,8 @@ export function CrewEmpty({ models, defaultModel, hasBots, created, failed, newB
       for (const bot of starterBots) bots.push(await window.desktop.crew.saveBot(null, { ...bot, model: defaultModel }));
       const lead = bots.find((bot) => bot.name === starterChannel.lead)!;
       const channel = await window.desktop.crew.saveChannel(null, { name: starterChannel.name, instructions: starterChannel.instructions, leadId: lead.id, memberIds: bots.filter((bot) => bot.id !== lead.id).map((bot) => bot.id) });
-      if (shown.current) created({ kind: "channel", id: channel.id });
+      // The crew is made in the background: `created` keeps a page the person opened meanwhile (CrewApp).
+      created({ kind: "channel", id: channel.id });
     } catch (error) { failed((error as Error).message.replace(/^Error invoking remote method '[^']+': (Error: )?/, "")); }
     finally { setWorking(false); }
   }

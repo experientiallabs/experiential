@@ -6,7 +6,8 @@ import { incidentNotifier } from "./board-incidents.js";
 import { BOARD_INSTRUCTIONS, boardTools } from "./board-tools.js";
 import { Dispatcher, settle } from "./board-dispatch.js";
 import { PROBLEM_LIMITS, ProblemDesk, isOpen, runFacts, type Problem } from "./board-problems.js";
-import { catchUp, changeLines } from "./board-catchup.js";
+import { catchUp, changeLines, teamCatchUpRequest } from "./board-catchup.js";
+import { turnText } from "./memory-sessions.js";
 import {
   BoardError, addCard, addComment, assign, cardDetail, cardResult, cardTitle, deliver, dueTime, findCard, isStatus, moveCard,
   type BoardActor, type BoardCard, type BoardStatus,
@@ -30,6 +31,8 @@ export interface BoardApi {
   dismissProblem(id: string): Promise<Problem>;
   /** A short summary of what changed since the person last caught up; marks the board seen. */
   catchUp(): Promise<{ summary: string; changes: number; since: number }>;
+  /** A request to catch a channel's lead up on the last day or week, for the person to edit and send. */
+  catchUpRequest(channelId: string, span: "day" | "week"): Promise<string>;
 }
 
 const USER: BoardActor = { kind: "user" };
@@ -194,6 +197,16 @@ export const board = defineCrewFeature<BoardApi>({
       const now = Date.now();
       await desk.settings.change((value) => { value.lastSeenAt = now; });
       return { summary, changes: lines.length, since: settings.lastSeenAt };
+    },
+    catchUpRequest: async (ctx, channelId, span) => {
+      const channel = ctx.roster().channels.find((entry) => entry.id === channelId);
+      if (!channel) throw new Error("This channel no longer exists.");
+      if (span !== "day" && span !== "week") throw new Error("Choose the last day or the last week.");
+      const since = Date.now() - (span === "day" ? 1 : 7) * 24 * 60 * 60_000;
+      const desk = deskOf(ctx);
+      const [board, problems] = await Promise.all([desk.board.read(), desk.problems.store.read()]);
+      const turns = (await ctx.history(channel.conversationId).catch(() => [])).map(turnText);
+      return teamCatchUpRequest(channel, changeLines(ctx.roster(), board.cards, problems.problems, since), turns, since, span);
     },
   },
   instructions: () => BOARD_INSTRUCTIONS,

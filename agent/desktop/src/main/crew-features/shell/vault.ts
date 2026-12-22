@@ -198,6 +198,11 @@ export class SecretVault {
     });
     return values;
   }
+  /** `text` with every kept secret value hidden (a password manager's values are never kept, so never in a report either). */
+  async hide(text: string): Promise<string> {
+    await this.list();
+    return redact(text, this.entries.filter((entry) => entry.source.kind === "stored").map((entry) => ({ name: entry.name, value: entry.value })));
+  }
   /** A bot was removed: secrets limited to it lose it. */
   forgetBot(botId: string): Promise<void> {
     return this.change(async () => {

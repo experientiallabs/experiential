@@ -79,6 +79,14 @@ function resolve(value: Value, run: RunRecord): string {
   return found === undefined ? `(the output of ${value.$step})` : typeof found === "string" ? found : JSON.stringify(found);
 }
 
+/** GP-21: most rounds a delegate step asks for before its doneWhen is met; then it fails. */
+export const DELEGATE_ROUNDS = 3;
+/** Whether a reply meets a teammate's doneWhen: "contains X" looks for X; other words are the bot's to judge. */
+export function doneWhenMet(doneWhen: string, output: string): boolean {
+  const contains = /^\s*contains\s+["']?(.+?)["']?\s*$/i.exec(doneWhen);
+  return !contains || output.toLowerCase().includes(contains[1]!.toLowerCase());
+}
+
 /** The step with its values filled in when the host can replay it exactly; null when it goes to the bot. */
 function replayOf(step: Step, run: RunRecord): ReplayStep | null {
   if (step.judgement) return null;
@@ -331,6 +339,18 @@ export class WorkflowRunner {
    */
   private async settle(run: RunRecord, step: Step, state: RunStep, result: StepResult, now: number, limit: number | undefined, budget: number): Promise<string | null> {
     const wasFailed = state.state === "failed";
+    // GP-21: a delegate step whose replies miss a doneWhen is asked again, up to three rounds.
+    if (step.kind === "delegate" && result.ok) {
+      const missed = step.tasks.filter((task) => task.doneWhen && !doneWhenMet(task.doneWhen, result.output ?? ""));
+      state.rounds = (state.rounds ?? 0) + 1;
+      if (missed.length && state.rounds < DELEGATE_ROUNDS) {
+        record(run, state, result.output);
+        Object.assign(state, { state: "handed", handedAt: now });
+        await this.save(run);
+        return `${this.header(run)}: round ${state.rounds} of ${step.id} (${step.label}) is not done yet: ${missed.map((task) => `${task.bot} (done when ${task.doneWhen})`).join(", ")}. Send ${missed.length === 1 ? "that teammate" : "those teammates"} the task again with what is still missing, then call ${RUN_TOOL} with resume "${run.token}" and the result of ${step.id}.`;
+      }
+      if (missed.length) result = { ...result, ok: false, error: `Not done after ${state.rounds} rounds: ${missed.map((task) => task.bot).join(", ")}` };
+    }
     record(run, state, result.output);
     if (step.kind === "computer") state.progress = computerProgress(step.actions.length, result);
     let failure = result.ok ? undefined : trimError(result.error ?? result.output ?? "The step failed.");
@@ -369,6 +389,7 @@ export class WorkflowRunner {
       Object.assign(state, { state: "handed", handedAt: this.deps.now() });
       this.deps.changed(run);
       const outcome = await replay(exact, { conversationId: run.conversationId, botId: run.botId }).catch((error: Error) => ({ ok: false, error: error.message }) as ReplayResult);
+      state.replayed = true;
       const stopped = await this.settle(run, step, state, { id: step.id, ...outcome }, this.deps.now(), timeoutOf(step), timeoutOf(step) ?? Infinity);
       if (stopped) return stopped;
     }

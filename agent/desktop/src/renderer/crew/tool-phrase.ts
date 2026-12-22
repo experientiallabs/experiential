@@ -56,7 +56,7 @@ const FAMILY_BY_TOOL: Readonly<Record<string, string>> = {
   rename_thread: "team", set_main_thread: "team", request_credential: "request", request_secret: "request", request_hand_off: "request",
   request_connector: "request", suggest_connector: "request", request_sign_in: "request", request_login: "request", browser_request_sign_in: "request",
   skills_list: "skills", skill_manage: "skills", skill_propose: "skills", session_search: "history", session_read: "history", what_changed: "history",
-  list_threads: "history", trigger: "automation", propose_bot_deletion: "deleteBot", propose_team_memory: "memory", propose_department_memory: "memory",
+  list_threads: "history", trigger: "automation", propose_bot_deletion: "deleteBot", app_settings: "appSettings", report_bug: "bugReport", chat_folders: "team", propose_team_memory: "memory", propose_department_memory: "memory",
 };
 const FAMILY_BY_PREFIX: readonly [string, string][] = [
   ["computer_", "computer"], ["browser_", "browser"], ["board_", "board"], ["memory_", "memory"], ["data_", "data"], ["team_files_", "files"],
