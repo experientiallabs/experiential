@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import type { AboutInfo } from "../../../../shared.js";
 import type { LogEntry } from "../../../../main/crew-features/shell/index.js";
+import type { BugReport } from "../../../../main/crew-features/shell/reports.js";
 import { Button, EmptyState, SettingsRow, SettingsSection as SettingsGroup } from "../../../ui/index.js";
 import { useT } from "../../locales/use-locale.js";
 import { useCrewFeatureEvent } from "../../view.js";
@@ -13,7 +14,8 @@ export function DiagnosticsSettings() {
   const [log, setLog] = useState<LogEntry[]>([]);
   const [problem, setProblem] = useState("");
   const [note, setNote] = useState("");
-  const load = () => void shell.log().then(setLog, () => {});
+  const [reports, setReports] = useState<BugReport[]>([]);
+  const load = () => { void shell.log().then(setLog, () => {}); void shell.bugReports().then(setReports, () => {}); };
   useEffect(() => { void window.desktop.about().then(setAbout, () => {}); load(); }, []);
   useCrewFeatureEvent(SHELL, "changed", load);
   const act = (action: () => Promise<unknown>, done: (value: unknown) => string) => { setProblem(""); setNote(""); void action().then((value) => setNote(done(value)), (error) => setProblem(problemOf(error))); };
@@ -30,6 +32,16 @@ export function DiagnosticsSettings() {
     </SettingsGroup>
     {problem && <p role="alert" className="connector-problem">{problem}</p>}
     {note && <p role="status" className="settings-lede">{note}</p>}
+    {/* Reports a bot saved (report_bug): kept here, sent nowhere. */}
+    {reports.length > 0 && <section className="settings-group" aria-label={t("roster.reports.title")}>
+      <h4>{t("roster.reports.title")}</h4>
+      <p className="crew-shell-hint">{t("roster.reports.hint")}</p>
+      <ul className="crew-history-rows">{reports.map((report) => <li key={report.name}>
+        <span className="min-w-0 flex-1 truncate">{report.name}</span>
+        <span className="crew-shell-hint">{formatTime(report.at)}</span>
+        <Button size="sm" variant="ghost" aria-label={t("roster.reports.show", { name: report.name })} onClick={() => act(() => shell.revealBugReport(report.name), () => "")}>{t("roster.reports.showShort")}</Button>
+      </li>)}</ul>
+    </section>}
     <section className="settings-group" aria-label={t("diagnostics.log")}>
       <div className="crew-shell-heading"><h4>{t("diagnostics.log")}</h4>
         {log.length > 0 && <Button size="sm" variant="ghost" onClick={() => void shell.clearLog()}>{t("notifications.clear")}</Button>}

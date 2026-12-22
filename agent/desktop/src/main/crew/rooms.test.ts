@@ -12,7 +12,7 @@ const bot = (n: number, name: string, role = ""): CrewBot => ({ id: id(n), name,
 
 /** A fake app: each started turn answers with the next scripted reply (or "ok"), right after it starts. */
 function setup(responder: CrewChannel["responder"], settings: Partial<RoomSettings> = {}, route?: (message: string) => RouteVerdict,
-  script: { replies?: string[]; tools?: boolean[]; tokens?: number[]; busy?: () => boolean; turnLimit?: (conversationId: string) => number | undefined } = {}) {
+  script: { replies?: string[]; tools?: boolean[]; tokens?: number[]; busy?: () => boolean; turnLimit?: (conversationId: string) => number | undefined; fail?: string[] } = {}) {
   const ada = bot(1, "Ada", "Lead"), ben = bot(2, "Ben", "Writer"), cy = bot(3, "Cy", "Checker"), out = bot(4, "Kai");
   const channel: CrewChannel = { id: id(10), name: "Room", leadId: ada.id, memberIds: [ben.id, cy.id], instructions: "", folder: { kind: "private" },
     responder, pinned: false, unread: false, conversationId: id(20), createdAt: 0, ...botFields(), extensions: { rooms: { ...DEFAULT_ROOM_SETTINGS, ...settings } } };
@@ -31,16 +31,18 @@ function setup(responder: CrewChannel["responder"], settings: Partial<RoomSettin
       const runId = id(1000 + ++runs);
       const text = replies.shift() ?? "ok";
       const tool = script.tools?.shift() ?? false, tokens = script.tokens?.shift() ?? 1000;
+      // A scripted failure: this turn ends with that error instead of a reply.
+      const failure = roster.bots.find((entry) => entry.id === request.speakerId) && script.fail?.includes(request.speakerId) ? "400: The model rejected the request" : null;
       const events = [
         { seq: 1, ts: clock++, type: "run_start", runId, model: "m", prompt: request.prompt, attachments: [], restored: false },
         ...(tool ? [{ seq: 2, ts: clock++, type: "tool_start", id: "t", name: "bash", args: {} }] : []),
         { seq: 3, ts: clock++, type: "turn", model: "m", inputTokens: tokens, cachedInputTokens: 0, outputTokens: 1, costUsd: 0, durationMs: 1, stopReason: "stop" },
-        { seq: 4, ts: clock++, type: "text", delta: text },
-        { seq: 5, ts: clock++, type: "run_end", status: "complete", turns: 1, costUsd: 0, durationMs: 1 },
+        ...(failure ? [{ seq: 4, ts: clock++, type: "error", message: failure }] : [{ seq: 4, ts: clock++, type: "text", delta: text }]),
+        { seq: 5, ts: clock++, type: "run_end", status: failure ? "error" : "complete", turns: 1, costUsd: 0, durationMs: 1 },
       ] as RunEvent[];
       const conversationId = request.conversationId ?? channel.conversationId;
       (turns[conversationId] ??= []).push({ id: runId, index: turns[conversationId].length, events });
-      setTimeout(() => engine.ended(runId, "complete"), 25);
+      setTimeout(() => engine.ended(runId, failure ? "error" : "complete"), 25);
       return { conversationId, runId };
     },
     history: async (conversationId) => turns[conversationId] ?? [],
@@ -69,7 +71,7 @@ function setup(responder: CrewChannel["responder"], settings: Partial<RoomSettin
   const idle = async () => { for (let i = 0; i < 2000; i += 1) { await new Promise((resolve) => setTimeout(resolve, 2)); const states = await Promise.all((await engine.threads.list(channel)).map((thread) => engine.state(channel.id, thread.conversationId)));
     if (!states.some((state) => state.working)) return; } throw new Error("still working"); };
   if (script.replies) replies.push(...script.replies);
-  return { engine, channel, ada, ben, cy, out, requests, replies, idle, all, speakers: () => requests.map((request) => roster.bots.find((entry) => entry.id === request.speakerId)!.name) };
+  return { logs, engine, channel, ada, ben, cy, out, requests, replies, idle, all, speakers: () => requests.map((request) => roster.bots.find((entry) => entry.id === request.speakerId)!.name) };
 }
 
 describe("channel rounds", () => {
@@ -255,6 +257,17 @@ describe("channel rounds", () => {
     await room.idle();
     expect(room.speakers()).toEqual(["Ben"]);
   }, 10_000);
+
+  it("tells the bot that handed work over why it failed, in the lines its next turn reads", async () => {
+    const room = setup("lead", {}, undefined, { fail: [id(2)] });
+    await room.engine.wake(room.channel.id, [id(2)], id(1), "research pricing", room.channel.conversationId, { [id(2)]: "research pricing" });
+    await room.idle();
+    const rows = Object.values(room.logs).flatMap((log) => log.rows);
+    expect(rows.find((row) => row.kind === "handoff_failed")?.text).toBe("Ben couldn't finish what Ada handed over: 400: The model rejected the request");
+    await room.engine.post(room.channel, "how is it going?");
+    await room.idle();
+    expect(room.requests.at(-1)!.instructions).toContain("Ben couldn't finish what Ada handed over");
+  });
 
   it("in a bot-to-bot channel the last speaker answers a plain message", async () => {
     const room = setup("mentioned", { dm: true });

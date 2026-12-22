@@ -1,6 +1,6 @@
 import { BookOpen } from "lucide-react";
 import { useState } from "react";
-import { SettingsRow, SettingsSection, Switch } from "../../../ui/index.js";
+import { Select, SettingsRow, SettingsSection, Switch } from "../../../ui/index.js";
 import { chatMenuItems } from "../../slots/chat-menu.js";
 import { messageRenderers, toolRenderer } from "../../slots/messages.js";
 import { overlays } from "../../slots/overlays.js";
@@ -37,6 +37,11 @@ function SkillsSettings() {
           onBlur={() => { if (steps !== null) { save({ reviewSteps: Number(steps) }); setSteps(null); } }} />
       </SettingsRow>
       <ShareLearnedSetting value={data?.shareLearned ?? "off"} disabled={!data || data.proposalsAllowed === false} save={(shareLearned) => save({ shareLearned })} />
+      <SettingsRow title={t("roster.skills.teammates")} description={t("roster.skills.teammatesHint")} controlId="skills-teammates">
+        <Select id="skills-teammates" label={t("roster.skills.teammates")} value={data?.teammateSkills ?? "ask"} disabled={!data || data.proposalsAllowed === false}
+          options={[{ value: "yes", label: t("roster.skills.teammates.yes") }, { value: "ask", label: t("roster.skills.teammates.ask") }, { value: "no", label: t("roster.skills.teammates.no") }]}
+          onChange={(teammateSkills) => save({ teammateSkills })} />
+      </SettingsRow>
     </SettingsSection>
     {problem && <p role="alert" className="text-xs text-danger">{problem}</p>}
   </div>;
@@ -55,6 +60,7 @@ chatMenuItems.register({ id: "skills-save", order: 60, group: "share", get label
   const result = await skillsApi.learnNow(chat);
   if (!result.proposalId) view.report(result.notice);
 } });
-settingsSections.register({ id: "skills", get label() { return translate("knowledge.skills.settings.section"); }, render: () => <SkillsSettings /> });
+settingsSections.register({ id: "skills", get label() { return translate("knowledge.skills.settings.section"); },
+  rows: () => [translate("knowledge.skills.settings.propose"), translate("knowledge.skills.settings.learn"), translate("roster.skills.teammates")], render: () => <SkillsSettings /> });
 overlays.register({ id: "skill-finder", render: () => <SkillFinder /> });
 paletteCommands.register({ id: "skills", order: 20, label: () => t("palette.skills"), keywords: () => [t("palette.skillsKeyword")], run: () => openFinder() });

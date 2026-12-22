@@ -1,4 +1,4 @@
-import type { AccountUsage, ActiveRun, ConnectorStatus, Conversation, CrewChat, CrewInboxItem, CrewQueueItem, CrewSearchResult, DesktopModel, RunSlots, SkillDraft, SkillRef, SkillSummary, ToolApproval, Turn } from "../../shared.js";
+import type { AccountUsage, ActiveRun, ConnectorStatus, Conversation, CrewChat, CrewInboxItem, CrewQueueItem, CrewThreadFolder, CrewSearchResult, DesktopModel, RunSlots, SkillDraft, SkillRef, SkillSummary, ToolApproval, Turn } from "../../shared.js";
 import type { CrewGateway } from "./types.js";
 import type { CrewRosterStore } from "../crew.js";
 import type { RunListener } from "../service.js";
@@ -56,6 +56,8 @@ export interface CrewAppServices extends CrewRosterServices {
    * user's behalf, for an action the user started in the window. Throws when it is not connected.
    */
   callConnectorTool(connector: string, tool: string, args: Record<string, unknown>, signal?: AbortSignal): Promise<string>;
+  /** D-014: copies one conversation's "Always allow" grants of a connector to another; returns how many were added. Absent in tests that do not need it. */
+  copyToolGrants?(from: string, to: string, provider: string): Promise<number>;
   /** Opens an https://github.com/ page in the user's browser. */
   openGitHub(url: string): Promise<void>;
   /** The app's own skill library (every bot and channel uses it). Absent in hosts built without it (tests). */
@@ -102,6 +104,8 @@ export interface CrewAppServices extends CrewRosterServices {
   isWorking?(conversationId: string): boolean;
   /** A conversation's own turn limit in minutes (the roster's `setTurnLimit`), or null for the default. */
   turnLimit?(conversationId: string): number | null;
+  /** The crew's Chief of Staff (Settings), who gets problem reports when the person chose no one; null when none is set. */
+  chiefOfStaff?(): string | null;
   /** Local transcript search over one bot's conversations, for memory recall (an adapter over `searchMessages`). */
   search?(query: string, options: { botId?: string; limit?: number }): Promise<{ conversationId: string; turnIndex: number; snippet: string }[]>;
 }
@@ -116,6 +120,11 @@ export interface CrewRosterServices {
   setMainThread(chat: CrewChat): Promise<void>;
   /** A new thread with a bot, in its working folder. */
   newThread(botId: string): Promise<CrewChat>;
+  /** A bot's thread folders (the sidebar's), and a thread's folder or done mark: what bots' chat_folders and close_thread change. */
+  threadFolders: {
+    save(botId: string, folder: { name: string; icon: string }): Promise<CrewThreadFolder>;
+    setMeta(chat: CrewChat, meta: { folder?: string | null; done?: boolean }): Promise<void>;
+  };
   /** Waits for the conversation's current run (or the next one to start) to end; its final answer text. */
   waitForRun(conversationId: string, signal?: AbortSignal): Promise<{ status: string; text: string }>;
   /** Puts an item in the user's inbox. */

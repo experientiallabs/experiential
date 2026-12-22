@@ -1,7 +1,7 @@
-import { expect, it } from "vitest";
+import { describe, expect, it } from "vitest";
 import type { CrewBot, CrewChannel, CrewRoster } from "../../../shared.js";
 import type { AutomationRun, AutomationsSnapshot } from "../../../main/crew/automations/types.js";
-import { callText, dueSoon, durationText, filterAutomations, goalProgress, groupByChat, parseArgs, parseResult, sentence, statusLine, statusOf, triggerAction, weekHealth, withoutFence, type Entry } from "./logic.js";
+import { callText, dueSoon, durationText, failedRoutineNote, filterAutomations, goalProgress, groupByChat, parseArgs, parseResult, sentence, statusLine, statusOf, triggerAction, weekHealth, withoutFence, type Entry } from "./logic.js";
 import { botFields } from "../../../crew-bot.fixture.js";
 
 const bot = (id: string, name: string): CrewBot => ({ id, name, role: "", personality: "", model: "m", color: "green", avatar: { kind: "initial" }, pinned: false, hidden: false,
@@ -79,4 +79,16 @@ it("shows an app's answer without the untrusted-data fence the model gets (B13)"
   // A preview cut at 400 characters has no closing tag.
   expect(withoutFence(fenced.slice(0, fenced.indexOf("second") + 3))).toBe("item: sec");
   expect(withoutFence("plain text")).toBe("plain text");
+});
+
+describe("failedRoutineNote (GP-19)", () => {
+  const bot = { kind: "bot" as const, id: "b1" };
+  const run = (status: AutomationRun["status"], endedAt: number, name = "Morning brief") => ({ id: `r${endedAt}`, automationId: "a", name, chat: bot, cause: "schedule", dueAt: endedAt, status, endedAt }) as AutomationRun;
+  it("names the routine whose newest run did not finish, until a newer line comes in", () => {
+    expect(failedRoutineNote([run("done", 1), run("failed", 2)], bot, null)).toBe("\"Morning brief\" didn't finish");
+    expect(failedRoutineNote([run("failed", 1), run("done", 2)], bot, null)).toBeNull();
+    expect(failedRoutineNote([run("limit", 2, "Digest")], bot, 1)).toBe("\"Digest\" didn't finish");
+    expect(failedRoutineNote([run("failed", 2)], bot, 3)).toBeNull();
+    expect(failedRoutineNote([run("failed", 2)], { kind: "bot", id: "other" }, null)).toBeNull();
+  });
 });

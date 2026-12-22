@@ -114,3 +114,9 @@
 
 .crew-inbox-approval { margin-top: 12px; }
 .crew-home-next { display: flex; align-items: center; gap: 8px; padding-block: 8px; font-size: var(--text-body); }
+
+/* The headline under the title, the All / My work switch and the filter bar. */
+.crew-inbox-headline { margin: 0 16px 8px; font-size: var(--text-meta); color: var(--color-muted); }
+.crew-inbox-filters { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-bottom: 8px; }
+.crew-inbox-login { display: flex; flex-direction: column; gap: 6px; padding: 8px 4px; }
+.crew-inbox-login-title { font-size: var(--text-body); font-weight: 500; color: var(--color-ink); }

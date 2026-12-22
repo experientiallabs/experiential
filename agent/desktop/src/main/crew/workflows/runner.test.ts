@@ -143,4 +143,14 @@ describe("workflow runner", () => {
     expect(stopped).toContain("stopped at s1 (Plan): disk full");
     now += 1;
   });
+
+  it("asks a delegate step again until its doneWhen is met, and counts the rounds (GP-21)", async () => {
+    const { runner, store, ready } = setup([{ id: "s1", label: "Ask Orin", kind: "delegate", tasks: [{ bot: "Orin", task: "Draft it", doneWhen: "contains DONE" }] }]);
+    await ready;
+    const token = tokenOf(await runner.start("triage", undefined, call));
+    const again = await runner.resume(token, '{"steps":[{"id":"s1","ok":true,"output":"partial"}]}');
+    expect(again).toContain("round 1 of s1");
+    expect(await runner.resume(token, '{"steps":[{"id":"s1","ok":true,"output":"All DONE"}]}')).toContain("finished");
+    expect((await store.run(token))!.steps[0]).toMatchObject({ state: "done", rounds: 2 });
+  });
 });

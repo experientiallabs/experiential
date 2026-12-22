@@ -195,6 +195,20 @@ describe("AutomationEngine", () => {
     engine.close();
   });
 
+  it("on battery, a check-back due soon does not hold the computer awake; back on mains it does (GP-19)", async () => {
+    const { store, host, engine } = await setup();
+    let battery = true;
+    (host as { onBattery?: () => boolean }).onBattery = () => battery;
+    store.settings.keepAwake = true;
+    store.waits.push({ id: "w", chat, botId: nova.id, label: "Look again", condition: { kind: "time", at: host.now() + 30 * 60_000 }, followUp: "", createdAt: host.now(), endsAt: host.now() + 30 * 60_000, checks: 0 });
+    await engine.tick();
+    expect(host.keepAwake).toHaveBeenLastCalledWith(false);
+    battery = false;
+    await engine.tick();
+    expect(host.keepAwake).toHaveBeenLastCalledWith(true);
+    engine.close();
+  });
+
   it("needs the person when a run runs out of its own time: no retry, Run now clears it (GP-19)", async () => {
     const { store, host, engine } = await setup();
     const { automation } = await store.create({ name: "Long", instructions: "x", chat, schedule: { kind: "daily", time: "23:00" }, timeZone: "UTC", timeoutMinutes: 5 }, roster, "user", host.now());

@@ -75,6 +75,8 @@ async function start(ctx: CrewFeatureContext): Promise<Running> {
       await ctx.app.postInbox({ kind: "messaged", chat: automation.chat, conversationId: run.conversationId, botId, headline: `${automation.name}: ${reply.split("\n").find((line) => line.trim())!.trim()}`.slice(0, 200), text: reply });
     },
     keepAwake: (on) => system.keepAwake(on),
+    // A test build can say it runs on battery (`EXP_CODE_CREW_TEST_BATTERY=1` with the test clock).
+    onBattery: () => (process.env.EXP_CODE_CREW_TEST_CLOCK === "1" && process.env.EXP_CODE_CREW_TEST_BATTERY === "1") || system.onBattery(),
     // A-1124: a bot the Crew shell pauses or caps skips its due runs instead of piling them up.
     hold: (chat) => {
       const hold = crewHoldFor(chat);
@@ -128,6 +130,7 @@ async function start(ctx: CrewFeatureContext): Promise<Running> {
     waits.start();
     apps.start();
     system.onWake(() => { void engine.tick(); void waits.tick(); void apps.tick(); });
+    system.onPower(() => { void engine.tick(); });
     system.onFocus((focused) => { if (focused) void arrival.arrived().then((count) => { if (count) changed(); }, (error: Error) => report(`Automations: ${error.message}`)); else arrival.left(); });
   };
   self.recheck = async () => {

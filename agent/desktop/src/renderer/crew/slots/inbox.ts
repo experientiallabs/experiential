@@ -16,6 +16,8 @@ export interface InboxSection {
   useUnread?(): number;
   /** Marks the section's entries read when the person marks the whole Inbox read. */
   markAllRead?(): void;
+  /** What it lists waits on the person (sign-ins): it stays under My work too. */
+  waitsOnYou?: boolean;
 }
 
 /** The Inbox panel's sections. A feature calls `inboxSections.register(...)` from its own file. */

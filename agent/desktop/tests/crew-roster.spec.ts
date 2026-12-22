@@ -306,7 +306,9 @@ test("Crew: the command palette finds bots and conversations, and every listed s
       palette: async () => { await page.keyboard.press("ControlOrMeta+K"); await expect(palette).toBeVisible(); await page.keyboard.press("Escape"); await expect(palette).toHaveCount(0); },
       shortcuts: async () => {
         await page.keyboard.press("ControlOrMeta+/"); await expect(sheet).toBeVisible(); await page.keyboard.press("Escape");
-        await page.getByRole("heading", { name: /Wren|Nova|Orin|Launch/ }).first().click().catch(() => {});
+        // "?" opens the sheet when nothing takes typing: leave whatever field has focus first (a heading
+        // click can land on the bot panel's in-place name editor, where "?" is a character).
+        await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
         await page.locator("body").press("?"); await expect(sheet).toBeVisible(); await page.keyboard.press("Escape");
       },
       jump: async () => { await row(page, "Wren").click(); await page.keyboard.press("ControlOrMeta+2"); await expect(page.getByRole("heading", { name: "Say hi to Orin" })).toBeVisible(); },

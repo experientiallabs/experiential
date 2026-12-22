@@ -1,4 +1,4 @@
-import type { CrewChat, SkillDraft } from "../../shared.js";
+import { crewAgentName, type CrewBot, type CrewChat, type SkillDraft } from "../../shared.js";
 import { provideCrewSetup } from "../setup/crew-sinks.js";
 import { setupSkills } from "./skills-setup.js";
 import { localDay } from "./knowledge-io.js";
@@ -10,6 +10,7 @@ import { checkName, normalizeName, parseSkillText } from "./skills-text.js";
 import type { CrewFeatureContext, CrewRunPlan, CrewTool } from "./types.js";
 import { SHARE_LEARNED, botOfConversation, departmentsOf, excludedWithGrants, readGrants, setGrant, type ShareLearned } from "./skills-departments.js";
 import { departmentForKey, shareWithDepartment, takeShareNote } from "./skills-share.js";
+import { TEAMMATE_SKILLS, type TeammateSkills } from "./skills-store.js";
 
 /** Bundled skills Crew does not offer by default: developer and test tools of the CLI (owner decision, 2026-12-22). */
 export const CREW_HIDDEN_BUILTINS: ReadonlySet<string> = new Set(["ci-runners-migration"]);
@@ -24,7 +25,7 @@ import { defineCrewFeature } from "./types.js";
  */
 
 export type { SkillProposal, ProposalView };
-export interface SkillsSettings { proposalsAllowed: boolean; learnAutomatically: boolean; reviewSteps: number; shareLearned: ShareLearned }
+export interface SkillsSettings { proposalsAllowed: boolean; learnAutomatically: boolean; reviewSteps: number; shareLearned: ShareLearned; teammateSkills: TeammateSkills }
 
 export interface SkillsApi {
   bot(chat: CrewChat): Promise<BotSkills & { proposals: SkillProposal[]; proposalsAllowed: boolean }>;
@@ -83,8 +84,9 @@ const text = (value: unknown, label: string, max: number) => {
   if (value.length > max) throw new Error(`The skill's ${label} is longer than ${max} characters.`);
   return value.trim();
 };
-const staged = (proposal: SkillProposal, what: string) => `Staged: ${what}. Nothing changes until the person reviews it; until then the skill is not loaded. (proposal ${proposal.id})`;
-const settingsOf = (state: SkillsSettings): SkillsSettings => ({ proposalsAllowed: state.proposalsAllowed, learnAutomatically: state.learnAutomatically, reviewSteps: state.reviewSteps, shareLearned: state.shareLearned ?? "off" });
+const stagedLine = (proposal: SkillProposal, what: string) => `Staged: ${what}. Nothing changes until the person reviews it; until then the skill is not loaded. (proposal ${proposal.id})`;
+const settingsOf = (state: SkillsSettings): SkillsSettings => ({ proposalsAllowed: state.proposalsAllowed, learnAutomatically: state.learnAutomatically, reviewSteps: state.reviewSteps, shareLearned: state.shareLearned ?? "off",
+  teammateSkills: TEAMMATE_SKILLS.includes(state.teammateSkills) ? state.teammateSkills : "ask" });
 
 /** After a learned skill of a bot is enabled: share it, offer to, or nothing, by the setting. */
 async function afterEnabled(ctx: CrewFeatureContext, proposalId: unknown, notice: string): Promise<ChangeResult> {
@@ -125,10 +127,25 @@ function proposeTool(plan: CrewRunPlan, ctx: CrewFeatureContext): CrewTool {
   };
 }
 
+/** The teammate a lead names in skill_manage's `bot`, or null for the speaker itself. Only a channel's lead reaches its members. */
+function teammateTarget(plan: CrewRunPlan, ctx: CrewFeatureContext, value: unknown): CrewBot | null {
+  if (value === undefined || value === null || value === "") return null;
+  if (typeof value !== "string") throw new Error("bot must be a teammate's name or id.");
+  const roster = ctx.roster();
+  const wanted = value.replace(/^@/, "").trim();
+  const bot = roster.bots.find((entry) => entry.id === wanted || crewAgentName(entry) === crewAgentName({ name: wanted }));
+  if (!bot) throw new Error("There is no bot by that name.");
+  if (bot.id === plan.speaker.id) return null;
+  if (!roster.channels.some((channel) => channel.leadId === plan.speaker.id && channel.memberIds.includes(bot.id))) {
+    throw new Error(`You can change only the skills of bots in a channel you lead, and ${bot.name} is not one of them.`);
+  }
+  return bot;
+}
+
 function manageTool(plan: CrewRunPlan, ctx: CrewFeatureContext): CrewTool {
   return {
     name: "skill_manage",
-    description: "Change one of your own skills: update (full new SKILL.md text), patch (replace one exact, unique piece of its text), rename, enable, disable or delete. Every change is staged for the person to review; nothing changes until they approve it. Use skills_list to see your skills.",
+    description: "Change one of your own skills (or, as a channel's lead, a teammate's with `bot`): update (full new SKILL.md text), patch (replace one exact, unique piece of its text), rename, enable, disable or delete. A change to your own skills is staged for the person to review; a teammate's follows the person's setting (at once, staged, or not allowed). Use skills_list to see your skills.",
     approval: "never",
     parameters: { type: "object", properties: {
       action: { type: "string", enum: ["update", "patch", "rename", "enable", "disable", "delete"] },
@@ -137,14 +154,25 @@ function manageTool(plan: CrewRunPlan, ctx: CrewFeatureContext): CrewTool {
       old_string: { type: "string", description: "For patch: text that appears exactly once in the skill." },
       new_string: { type: "string", description: "For patch: its replacement." },
       new_name: { type: "string", description: "For rename." },
+      bot: { type: "string", description: "A teammate's name or id, for a channel's lead changing that teammate's skill; yourself when absent." },
     }, required: ["action", "skill_name"] },
     run: async (args) => {
       const service = await allowed(ctx);
-      const location = `bot:${plan.speaker.id}`;
+      const target = teammateTarget(plan, ctx, args.bot);
+      const rule = target ? settingsOf(await service.store.load()).teammateSkills : "ask";
+      if (target && rule === "no") throw new Error(`The person does not let a lead change its teammates' skills. Ask ${target.name} or the person instead.`);
+      const location = `bot:${(target ?? plan.speaker).id}`;
       const name = checkName(String(args.skill_name ?? ""));
-      const base = { location, conversationId: plan.conversationId, botName: plan.speaker.name, by: "bot" as const };
+      const base = { location, conversationId: target ? target.conversationId : plan.conversationId, botName: (target ?? plan.speaker).name, by: "bot" as const,
+        ...(target ? { reason: `${plan.speaker.name} changed this as ${target.name}'s lead.` } : {}) };
       const current = (await service.store.entries(service.store.writable(location))).get(name);
-      if (!current) throw new Error(`You have no skill named ${name}. Use skill_propose for a new one.`);
+      if (!current) throw new Error(target ? `${target.name} has no skill named ${name}.` : `You have no skill named ${name}. Use skill_propose for a new one.`);
+      // A teammate's change under "yes" applies at once; the person can still undo it from the skill's card.
+      const staged = async (proposal: SkillProposal, what: string) => {
+        if (!target || rule !== "yes") return stagedLine(proposal, what);
+        await applyProposal(ctx, service, proposal.id);
+        return `Done: ${what} for ${target.name}. (proposal ${proposal.id})`;
+      };
       switch (args.action) {
         case "update": {
           const draft = parseSkillText(text(args.skill_md, "SKILL.md text", 40_000));
@@ -289,6 +317,7 @@ export const skills = defineCrewFeature<SkillsApi>({
         if (typeof input.learnAutomatically === "boolean") state.learnAutomatically = input.learnAutomatically;
         if (steps !== undefined) state.reviewSteps = steps;
         if (SHARE_LEARNED.includes(input.shareLearned as ShareLearned)) state.shareLearned = input.shareLearned as ShareLearned;
+        if (TEAMMATE_SKILLS.includes(input.teammateSkills as TeammateSkills)) state.teammateSkills = input.teammateSkills as TeammateSkills;
       });
       return settingsOf(store.state);
     },

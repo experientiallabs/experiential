@@ -1,5 +1,5 @@
 import { expect, it } from "vitest";
-import { CELL_BREAK, compareCells, escapeCurrency, localPath, repairTables, splitBlocks, githubRefOf, resolveSettingsSection, settingsLinkSection, summarizeLink, textDirection, tokenizeInline, toCsv } from "./text.js";
+import { bareFileName, CELL_BREAK, compareCells, escapeCurrency, localPath, repairTables, splitBlocks, githubRefOf, resolveSettingsSection, settingsLinkSection, summarizeLink, textDirection, tokenizeInline, toCsv } from "./text.js";
 
 it("adds a missing separator row and fits ragged rows to the header", () => {
   const fixed = repairTables("Intro\n| a | b | c |\n| 1 | 2 |\n| 3 | 4 | 5 | 6 |");
@@ -90,4 +90,11 @@ it("reads app-settings links and resolves their section", () => {
   expect(resolveSettingsSection("schedules", builtIn, ["crew-schedules"])).toBe("crew-schedules");
   expect(resolveSettingsSection("crew-schedules", builtIn, ["crew-schedules"])).toBe("crew-schedules");
   expect(resolveSettingsSection("nope", builtIn, ["crew-schedules"])).toBeNull();
+});
+
+it("links a bare file name in inline code, but not versions, domains or plain words", () => {
+  expect(bareFileName("notes.md")).toBe("notes.md");
+  expect(bareFileName("run.sh")).toBe("run.sh");
+  expect(bareFileName(".env")).toBeNull();
+  for (const text of ["example.com", "v1.2.3", "1.5", "hello", "a b.md"]) expect(bareFileName(text)).toBeNull();
 });

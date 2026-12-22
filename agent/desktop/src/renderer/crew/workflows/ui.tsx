@@ -29,3 +29,11 @@ export function JudgementTag() {
 
 /** "1 step", "4 steps" in the window's language. */
 export const stepsText = (count: number) => t("automations.workflows.steps", { count });
+
+/** GP-21: what a saved workflow is made of ("· Command, File, AI"), once per kind in step order. */
+export function StepMarks({ kinds }: { kinds: readonly string[] }) {
+  const t = useT();
+  const unique = [...new Set(kinds)];
+  if (!unique.length) return null;
+  return <span data-step-marks aria-label={t("automations.workflows.stepKinds")}> · {unique.map((kind) => t(`automations.workflows.kind.${kind}`)).join(", ")}</span>;
+}

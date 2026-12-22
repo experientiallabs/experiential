@@ -35,6 +35,8 @@ export interface RecorderSnapshot {
   canRetry: boolean;
   /** How the last recording ended. */
   ended: { reason: StopReason; noteId: string } | null;
+  /** The chat the recording was started from (its card shows there), or null from Meeting notes. */
+  origin: string | null;
 }
 
 /** What the recorder does after a tick. Pure, so the cutting rules are testable. */
@@ -53,7 +55,7 @@ export const END_TEXT: Record<StopReason, string> = {
 };
 
 const MIME_TYPES = ["audio/webm;codecs=opus", "audio/ogg;codecs=opus", "audio/mp4"];
-const IDLE: RecorderSnapshot = { phase: "idle", startedAt: null, elapsedMs: 0, level: 0, problem: null, canRetry: false, ended: null };
+const IDLE: RecorderSnapshot = { phase: "idle", startedAt: null, elapsedMs: 0, level: 0, problem: null, canRetry: false, ended: null, origin: null };
 
 interface Piece { bytes: Uint8Array; offsetMs: number; mimeType: string }
 
@@ -78,12 +80,13 @@ class MeetingRecorder {
     this.listeners.forEach((listener) => listener());
   }
 
-  dismiss() { this.set({ problem: null, ended: null }); }
+  dismiss() { this.set({ problem: null, ended: null, canRetry: false, origin: null }); this.failed = null; }
 
-  async start(): Promise<void> {
+  /** Starts recording; `origin` is the chat it was started from, where its card shows its states. */
+  async start(origin: string | null = null): Promise<void> {
     if (this.snap.phase !== "idle") return;
     this.failed = null;
-    this.set({ ...IDLE, phase: "starting" });
+    this.set({ ...IDLE, phase: "starting", origin });
     try {
       const asking = openMicrophone({ echoCancellation: true, noiseSuppression: true });
       // A permission request that never settles counts as denied; a late grant is released at once.
@@ -96,7 +99,7 @@ class MeetingRecorder {
       }, MIC_WAIT_MS); });
       try { this.stream = await Promise.race([asking, timeout]); } finally { settled = true; clearTimeout(timer); }
     } catch {
-      this.set({ ...IDLE, problem: t("voice.meetings.micDenied") });
+      this.set({ ...IDLE, problem: t("voice.meetings.micDenied"), origin });
       return;
     }
     this.mimeType = MIME_TYPES.find((type) => MediaRecorder.isTypeSupported(type)) ?? "";
@@ -182,18 +185,20 @@ class MeetingRecorder {
   }
 
   private async save(pieces: Piece[], reason: StopReason, startedAt: number) {
+    const origin = this.snap.origin;
     if (!pieces.length) {
-      this.set({ ...IDLE, problem: t("voice.meetings.nothingRecorded") });
+      this.set({ ...IDLE, problem: t("voice.meetings.nothingRecorded"), origin });
       return;
     }
     try {
       const noteId = await meetingsApi.importRecording({ pieces, endReason: reason, startedAt });
       this.failed = null;
-      this.set({ ...IDLE, ended: { reason, noteId } });
-      meetingsPage.open(noteId);
+      this.set({ ...IDLE, ended: { reason, noteId }, origin });
+      // From a chat, the chat's card offers the note; from Meeting notes, the note opens.
+      if (!origin) meetingsPage.open(noteId);
     } catch (error) {
       this.failed = { pieces, reason, startedAt };
-      this.set({ ...IDLE, problem: message(error), canRetry: true });
+      this.set({ ...IDLE, problem: message(error), canRetry: true, origin });
     }
   }
 }

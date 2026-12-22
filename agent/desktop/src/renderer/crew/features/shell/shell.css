@@ -123,3 +123,16 @@
 .crew-shell-card-form { display: flex; flex-direction: column; gap: 12px; margin-top: 12px; }
 .crew-onboarding .crew-onboarding-fields { padding: 0; }
 .crew-onboarding-swatch { display: block; width: 20px; height: 20px; border-radius: 50%; }
+
+/* GP-30: a bot's History and Vault rows, and the Usage page's period shares. */
+.crew-history-rows { display: flex; flex-direction: column; gap: 2px; margin: 0; padding: 0; list-style: none; }
+.crew-history-rows > li { display: flex; align-items: center; gap: 12px; min-height: 32px; font-size: var(--text-body); }
+.crew-history-rows code { font-size: var(--text-meta); }
+.crew-usage-period { display: flex; flex-direction: column; gap: 12px; }
+.crew-usage-period h4 { margin: 0; color: var(--color-muted); font-size: var(--text-meta); font-weight: 600; }
+.crew-usage-shares ul { display: flex; flex-direction: column; gap: 6px; margin: 8px 0 0; padding: 0; list-style: none; }
+.crew-usage-shares li { display: grid; grid-template-columns: minmax(96px, 1fr) minmax(64px, 2fr) auto; align-items: center; gap: 12px; font-size: var(--text-body); }
+.crew-usage-share-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.crew-usage-share-bar { display: block; height: 4px; overflow: hidden; background: var(--color-surface-subtle); }
+.crew-usage-share-bar > i { display: block; height: 100%; background: var(--color-accent); }
+.crew-usage-share-figure { font-variant-numeric: tabular-nums; }
