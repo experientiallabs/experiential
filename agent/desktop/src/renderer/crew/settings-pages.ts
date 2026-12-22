@@ -15,6 +15,8 @@ export function crewSettingsPages(): SettingsPageSpec[] {
     { id: "page-account", label: t("settings.account"), group: app, parts: ["account"] },
     { id: "page-notifications", label: t("section.notifications"), group: app, parts: ["crew-notifications"] },
     { id: "page-chat", label: t("chatui.settings.section"), group: bots, parts: ["crew-chat", "crew-turns", "crew-rooms", "crew-board", "crew-workflows", "crew-pause"] },
+    // What every new bot starts with, beside the bots' chat settings.
+    { id: "page-new-bots", label: t("roster.defaults.section"), group: bots, parts: ["crew-bot-defaults"] },
     { id: "page-memory", label: t("shellui.nav.memorySkills"), group: bots, parts: ["crew-about-you", "crew-memory", "skills", "crew-skills"],
       // Skill learning's rows belong to the Skills section: one concept, one place.
       continues: ["crew-skills"] },
