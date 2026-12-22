@@ -606,7 +606,17 @@ another folder. Sign-in, credentials, connectors, skills, tool approvals and the
   `EXP_CODE_DESKTOP_ONBOARDING=off` shows everything with no tips; `EXP_CODE_DESKTOP_DISCOVERY=on`
   keeps the staged model on such an install (tests) and `=all` shows everything. **Settings → Diagnostics** copies or saves a bug-report
   file (versions, settings, recent runs and the log; no messages, files, names or secrets) and opens
-  Crew's data folder. `EXP_CODE_DESKTOP_NOTIFICATIONS=record` keeps banners in the app for tests.
+  Crew's data folder. **Settings → Help → Health check** lists what the health scan found in the
+  last half hour of bot work (`main/crew/health-scan.ts`: the same failing call three times in a run,
+  a failure repeated across runs of one chat, runs that stopped early, costly runs; tool names and
+  counts only, never text), each with Open chat; `exp-code crew health [--json]` prints the same list.
+  **Health details** (Advanced, beside Diagnostics) holds the decisions log (routing with the routing
+  model's certainty, pauses, caps, approvals; ids and numbers only, the newest 2000, per-bot filter and
+  CSV export), the start time and each process (runners named by their bot), and per-bot caches with
+  Clear (refused while that bot works). A failed start writes `<data>/logs/startup.log` and offers Try
+  again, Open logs and Quit; a bot's process that dies mid-turn ends the turn as "Stopped unexpectedly"
+  with Retry. Bot pictures live as files in `crew/avatars/` (the roster keeps their names).
+  `EXP_CODE_DESKTOP_NOTIFICATIONS=record` keeps banners in the app for tests.
 - **Sharing and templates.** A bot, a channel or the whole team travels as one *Crew file*: Markdown
   with YAML frontmatter (`format: exp-crew`, `version: 1`, `kind: bot | channel | team`) holding names,
   roles, personalities, colors, models, skills, the connector ids each bot uses, and channel structure
