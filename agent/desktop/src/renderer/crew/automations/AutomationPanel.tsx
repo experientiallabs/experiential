@@ -1,13 +1,13 @@
 /** The automation side panel: what it is, its webhook or app source, its recent runs, and its actions. */
 import { useState } from "react";
-import { Check, Copy, Pause, Pencil, Play, X } from "lucide-react";
+import { Check, Copy, Eye, EyeOff, Pause, Pencil, Play, X } from "lucide-react";
 import { Button, IconButton, ModelName, type MenuEntry } from "../../ui/index.js";
 import type { AutomationRun, AutomationsSnapshot, WebhookCall } from "../../../main/crew/automations/types.js";
 import { heldSummary } from "../../../main/crew/automations/holds.js";
 import { formatInstant } from "../../../main/crew/automations/schedule.js";
 import { useT } from "../locales/use-locale.js";
 import type { CrewView } from "../slots/types.js";
-import { byCause, callText, chatName, creditsText, durationText, recordOf, problemText, runFailed, runOk, runText, runnerOf, statusLine, statusOf, localTriggerPhrase, weekHealth, type Entry } from "./logic.js";
+import { byCause, callText, chatName, creditsText, durationText, recordOf, problemText, runFailed, runOk, runText, runnerOf, statusLine, statusOf, localTriggerPhrase, weekHealth, withoutFence, type Entry } from "./logic.js";
 import { act, api, closePage, removeWithUndo, setPage, useOnChanged } from "./store.js";
 import { LinkButton, MoreMenu, StatusDot, useCopied } from "./ui.js";
 import { Attachments, ScriptSection } from "./Extras.js";
@@ -46,11 +46,14 @@ function WebhookCard({ entry, snapshot, report }: { entry: Entry; snapshot: Auto
   const [shown, setShown] = useState(10);
   const [confirm, setConfirm] = useState(false);
   const [note, setNote] = useState("");
+  // B1: the secret is shown masked, with Show and Copy; Replace swaps in the new one.
+  const [secret, setSecret] = useState<string | null>(null);
+  const [reveal, setReveal] = useState(false);
   useOnChanged(() => { void api.calls(entry.id).then(setCalls, () => setCalls([])); }, [entry.id, hook.token]);
+  useOnChanged(() => { void api.secret(entry.id).then(setSecret, () => setSecret(null)); }, [entry.id, hook.token]);
   const address = snapshot.webhookBase ? `${snapshot.webhookBase}/hooks/${hook.token}` : null;
   const run = (work: () => Promise<void>) => void work().catch((error) => report(problemText(error)));
   const hookMenu: MenuEntry[] = [
-    { id: "secret", label: t("automations.panel.copySecret"), run: () => run(async () => { await copy("secret", api.secret(entry.id)); setNote(t("automations.copied")); }) },
     { id: "test", label: t("automations.panel.sendTest"), run: () => run(async () => { const call = await act(() => api.testWebhook(entry.id)); setNote(t("automations.panel.testNote", { result: callText(call) })); }) },
     { id: "replace", label: t("automations.panel.replaceAddress"), danger: true, run: () => setConfirm(true) },
   ];
@@ -63,8 +66,15 @@ function WebhookCard({ entry, snapshot, report }: { entry: Entry; snapshot: Auto
       <MoreMenu label={t("automations.more")} entries={hookMenu} />
     </div>
       : <p className="text-xs text-danger">{snapshot.webhookProblem ?? t("automations.panel.listenerStarting")}</p>}
+    {address && secret !== null && <h3 className="mt-1 text-xs font-semibold text-muted">{t("automations.panel.secret")}</h3>}
+    {address && secret !== null && <div className="flex items-center gap-1">
+      <input readOnly type={reveal ? "text" : "password"} value={secret} aria-label={t("automations.panel.secret")} onFocus={(event) => event.currentTarget.select()}
+        className="h-8 min-w-0 flex-1 truncate rounded-control border border-line bg-surface-subtle px-2 font-mono text-[12px] text-ink-soft outline-none focus-visible:border-line-focus" />
+      <IconButton label={reveal ? t("automations.panel.hideSecret") : t("automations.panel.showSecret")} icon={reveal ? <EyeOff size={15} /> : <Eye size={15} />} onClick={() => setReveal(!reveal)} />
+      <IconButton label={copied === "secret" ? t("automations.copied") : t("automations.panel.copySecret")} icon={copied === "secret" ? <Check size={15} /> : <Copy size={15} />} onClick={() => run(() => copy("secret", secret))} />
+    </div>}
     {confirm && <p className="flex flex-wrap items-center gap-2 text-xs">{t("automations.panel.replaceWarning")}
-      <LinkButton tone="danger" onClick={() => run(async () => { const secret = await act(() => api.rotateSecret(entry.id)); setConfirm(false); await copy("secret", secret); setNote(t("automations.panel.replaced")); })}>{t("automations.panel.replace")}</LinkButton>
+      <LinkButton tone="danger" onClick={() => run(async () => { const next = await act(() => api.rotateSecret(entry.id)); setConfirm(false); setSecret(next); await copy("secret", next); setNote(t("automations.panel.replaced")); })}>{t("automations.panel.replace")}</LinkButton>
       <LinkButton onClick={() => setConfirm(false)}>{t("common.cancel")}</LinkButton></p>}
     {note && <p role="status" className="text-xs text-muted">{note}</p>}
     {(hook.eventTypes.length > 0 || hook.payloadFilter) && <p className="text-xs text-muted">{[hook.eventTypes.length > 0 ? t("automations.panel.onlyAccepts", { types: hook.eventTypes.join(", ") }) : "",
@@ -96,7 +106,7 @@ function AppEvents({ entry, snapshot }: { entry: Entry; snapshot: AutomationsSna
     <h3 className="mb-1 font-semibold text-muted">{t("automations.panel.recentEvents")}</h3>
     {events.length ? events.slice(0, shown).map((event) => <div key={event.id} className="flex gap-2 px-1.5 py-1">
       <span className="w-28 shrink-0 text-muted">{formatInstant(event.at, snapshot.timeZone, snapshot.now)}</span>
-      <span className="min-w-0 flex-1 truncate" title={event.preview}>{event.preview}</span>
+      <span className="min-w-0 flex-1 truncate" title={withoutFence(event.preview)}>{withoutFence(event.preview)}</span>
       <span className="shrink-0 text-muted">{event.batched ? t("automations.panel.addedToRun") : event.runId ? t("automations.panel.startedRun") : t("automations.run.skipped")}</span>
     </div>) : <p className="text-muted">{t(entry.app?.lastDigest ? "automations.panel.nothingNew" : "automations.panel.waitingFirst")}</p>}
     {events.length > shown && <LinkButton onClick={() => setShown(shown + 10)}>{t("automations.more")}</LinkButton>}

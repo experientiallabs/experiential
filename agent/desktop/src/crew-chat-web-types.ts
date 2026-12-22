@@ -6,6 +6,8 @@ export interface WebApi {
   loadImage(url: string): Promise<string>;
   /** Asks where to save `text` (code, CSV) and writes it. Returns the saved path, or null when cancelled. */
   saveText(defaultName: string, text: string): Promise<string | null>;
+  /** Puts a PNG picture (a `data:image/png;base64,` URL, at most 10 MB) on the clipboard. */
+  copyImage(pngDataUrl: string): Promise<void>;
   /**
    * Keeps an HTML page for a preview frame and returns its URL (`exp-code://preview/<token>`), served
    * with a policy that allows no scripts and no network.

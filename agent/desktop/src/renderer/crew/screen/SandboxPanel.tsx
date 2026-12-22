@@ -48,7 +48,7 @@ function CommandDialog({ command, close }: { command: string; close: () => void 
   const toast = useToast();
   return <Dialog title={t("browser.screen.desktop.showCommand")} onClose={close} width="wide"
     footer={<><Button onClick={close}>{t("browser.close")}</Button>
-      <Button variant="primary" icon={<Copy size={14} />} onClick={() => void navigator.clipboard.writeText(command).then(() => { toast.push(t("computer.copied")); close(); }, () => {})}>{t("computer.copy")}</Button></>}>
+      <Button variant="primary" icon={<Copy size={14} />} onClick={() => void window.desktop.copyText(command).then(() => { toast.push(t("computer.copied")); close(); }, () => {})}>{t("computer.copy")}</Button></>}>
     <pre className="sandbox-command">{command}</pre>
   </Dialog>;
 }
@@ -156,7 +156,7 @@ export function SandboxPanel({ botId, botName }: { botId: string; botName: strin
     ...(running ? [{ id: "stop", label: t("browser.screen.desktop.stop"), disabled: transient, run: () => void act("stop") }] : []),
     { id: "replace", label: `${t("browser.screen.desktop.replace")}...`, disabled: transient, run: () => setConfirming("replace") },
     { id: "folder", label: t("browser.screen.desktop.openFolder"), run: openFolder },
-    { id: "details", label: t("computer.copyDetails"), run: () => void navigator.clipboard.writeText(details).then(() => toast.push(t("computer.copied")), () => {}) },
+    { id: "details", label: t("computer.copyDetails"), run: () => void window.desktop.copyText(details).then(() => toast.push(t("computer.copied")), () => {}) },
     { kind: "separator", id: "sep" },
     { id: "delete", label: `${t("browser.screen.desktop.delete")}...`, danger: true, disabled: transient, run: () => setConfirming("remove") },
   ];
