@@ -1,5 +1,6 @@
 import type { RunEndStatus, RunEvent } from "../../../../src/runner/protocol.js";
 import type { CrewChat } from "../../shared.js";
+import type { ApprovalLevel } from "../../crew-chat-cards-types.js";
 import {
   admit, advance, type Admission, type Assignment, type AssignmentLimits, type AssignmentStatus, DEFAULT_LIMITS,
   describe, handOffTasks, isTerminal, normalizeTask, replay, sameTasks,
@@ -15,6 +16,11 @@ export interface HandOffRun {
   requester: { botId: string; name: string };
   /** Teammates by agent name, when the run is a channel's. */
   teammates: { botId: string; name: string; agent: string }[] | null;
+  /**
+   * The requester's approval level, which its teammates work under. Only at `full` may it answer a
+   * teammate's question itself; below that the question goes to the person.
+   */
+  requesterLevel?: ApprovalLevel;
 }
 
 /** What the book needs from the app. Injected so the invariants run without Electron. */
@@ -130,6 +136,13 @@ export class AssignmentBook {
       const bot = task.agent ? byAgent.get(task.agent.toLowerCase()) : undefined;
       return { task: task.task, answer: task.answer, assignee: { botId: bot?.botId ?? null, name: bot?.name ?? task.agent ?? task.name ?? "Helper", agent: task.agent } };
     });
+    // A lead answering its teammate's question in the run where it was asked decides for the person: only at Full access.
+    const level = run.requesterLevel ?? "full";
+    if (level !== "full") {
+      const decided = assignees.find(({ answer, assignee }) => answer && this.records.some((record) => record.conversationId === run.conversationId && record.runId === run.runId
+        && record.status === "needs_input" && (record.assignee.botId ?? record.assignee.name) === (assignee.botId ?? assignee.name)));
+      if (decided) return { ok: false, reason: questionGoesToPerson(run.requester.name, decided.assignee.name, level) };
+    }
     const runCount = this.records.filter((record) => record.runId === run.runId).length;
     const verdict = admit({ chat: run.chat, conversationId: run.conversationId, runId: run.runId, requester: run.requester, depth: 0, tasks: assignees,
       teammates: run.teammates ? run.teammates.map((bot) => bot.agent) : null }, this.records, runCount, this.limits);
@@ -321,6 +334,21 @@ export class AssignmentBook {
     await this.touch([record.conversationId]);
     return record;
   }
+}
+
+/** Why a lead below Full access may not answer its teammate's question itself. */
+export function questionGoesToPerson(lead: string, teammate: string, level: ApprovalLevel): string {
+  return `${lead} works at the "${level}" approval level, so ${teammate}'s question goes to the person. Do not answer it yourself: end your turn; they answer it on the question card.`;
+}
+
+/**
+ * What a lead with teammates reads about their questions, by its approval level: at Full access it
+ * decides them itself (never sign-ins, payments or secrets); below that it leaves them to the person.
+ */
+export function teammateQuestionRule(level: ApprovalLevel): string {
+  return level === "full"
+    ? "Teammate questions: you work at Full access, so when a teammate stops to ask (needs_input), decide it yourself and hand the task back with the answer. Ask the person only for sign-ins, payments or secrets."
+    : "Teammate questions: when a teammate stops to ask (needs_input), do not answer it yourself and do not ask with ask_user. End your turn; the person answers it on the question card, and you hand the task back with their answer.";
 }
 
 function sectionStatus(value: string, finished: boolean): AssignmentStatus {

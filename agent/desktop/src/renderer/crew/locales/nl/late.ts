@@ -754,4 +754,6 @@ export const nlLate: Record<string, string> = {
   "chatui.threadRef.open": "#{title} openen",
   "chatui.threadRef.gone": "Die thread is gearchiveerd of verwijderd.",
   "chatui.step.loadFull": "Volledig resultaat laden",
+  "chatui.end.continue": "Doorgaan",
+  "chatui.end.continuePrompt": "Ga verder waar je gebleven was.",
 };

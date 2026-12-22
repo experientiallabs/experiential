@@ -661,4 +661,6 @@ export const ptbr: ChatuiPack = {
   "chatui.threadRef.open": "Abrir #{title}",
   "chatui.threadRef.gone": "Essa conversa foi arquivada ou excluída.",
   "chatui.step.loadFull": "Carregar o resultado completo",
+  "chatui.end.continue": "Continuar",
+  "chatui.end.continuePrompt": "Continue de onde parou.",
 };

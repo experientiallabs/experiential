@@ -687,4 +687,6 @@ export const ru: ChatuiPack = {
   "chatui.threadRef.open": "Открыть #{title}",
   "chatui.threadRef.gone": "Эта ветка архивирована или удалена.",
   "chatui.step.loadFull": "Загрузить весь результат",
+  "chatui.end.continue": "Продолжить",
+  "chatui.end.continuePrompt": "Продолжи с того места, где остановился.",
 };

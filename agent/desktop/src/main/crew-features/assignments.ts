@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { crewAgentName } from "../../shared.js";
-import { AssignmentBook, type Assignment, type HandOffRun } from "../crew/assignments.js";
+import { AssignmentBook, teammateQuestionRule, type Assignment, type HandOffRun } from "../crew/assignments.js";
 import { assignmentTools, type AddCustomServer } from "../crew/assignments-tools.js";
 import { CredentialVault, type CredentialRequest } from "../crew/credential-vault.js";
 import { defineCrewFeature, type CrewFeatureContext, type CrewRunPlan } from "./types.js";
@@ -45,6 +45,7 @@ function handOffRun(plan: CrewRunPlan, runId: string): HandOffRun {
     chat: plan.chat, conversationId: plan.conversationId, runId,
     requester: { botId: plan.speaker.id, name: plan.speaker.name },
     teammates: plan.channel ? plan.teammates.map((bot) => ({ botId: bot.id, name: bot.name, agent: crewAgentName(bot) })) : null,
+    requesterLevel: plan.speaker.settings.approval.level,
   };
 }
 
@@ -101,7 +102,8 @@ export const assignments = defineCrewFeature<AssignmentsApi>({
     state.plans.set(plan.conversationId, plan);
     return assignmentTools(plan, { app: ctx.app, book: state.book, vault: state.vault, addCustomServer: customServers(ctx) });
   },
-  instructions: (plan, ctx) => stateFor(ctx).book.reportsFor(plan.conversationId),
+  instructions: (plan, ctx) => [plan.teammates.length ? teammateQuestionRule(plan.speaker.settings.approval.level) : undefined,
+    stateFor(ctx).book.reportsFor(plan.conversationId)].filter(Boolean).join("\n\n") || undefined,
   async onReady(ctx) {
     const state = stateFor(ctx);
     state.ready = state.book.load();

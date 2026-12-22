@@ -661,4 +661,6 @@ export const id: ChatuiPack = {
   "chatui.threadRef.open": "Buka #{title}",
   "chatui.threadRef.gone": "Utas itu sudah diarsipkan atau dihapus.",
   "chatui.step.loadFull": "Muat hasil lengkap",
+  "chatui.end.continue": "Lanjutkan",
+  "chatui.end.continuePrompt": "Lanjutkan dari bagian terakhir.",
 };

@@ -661,4 +661,6 @@ export const es: ChatuiPack = {
   "chatui.threadRef.open": "Abrir #{title}",
   "chatui.threadRef.gone": "Ese hilo se archivó o se eliminó.",
   "chatui.step.loadFull": "Cargar el resultado completo",
+  "chatui.end.continue": "Continuar",
+  "chatui.end.continuePrompt": "Continúa donde lo dejaste.",
 };

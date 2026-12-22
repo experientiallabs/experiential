@@ -661,4 +661,6 @@ export const hi: ChatuiPack = {
   "chatui.threadRef.open": "#{title} खोलें",
   "chatui.threadRef.gone": "वह थ्रेड संग्रहीत या हटाया जा चुका है।",
   "chatui.step.loadFull": "पूरा परिणाम लोड करें",
+  "chatui.end.continue": "जारी रखें",
+  "chatui.end.continuePrompt": "जहाँ रुके थे वहीं से जारी रखो।",
 };

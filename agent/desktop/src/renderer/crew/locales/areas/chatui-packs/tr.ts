@@ -661,4 +661,6 @@ export const tr: ChatuiPack = {
   "chatui.threadRef.open": "#{title} aç",
   "chatui.threadRef.gone": "Bu konu arşivlendi veya silindi.",
   "chatui.step.loadFull": "Sonucun tamamını yükle",
+  "chatui.end.continue": "Devam et",
+  "chatui.end.continuePrompt": "Kaldığın yerden devam et.",
 };

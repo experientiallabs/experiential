@@ -661,4 +661,6 @@ export const zh: ChatuiPack = {
   "chatui.threadRef.open": "打开 #{title}",
   "chatui.threadRef.gone": "这个话题已归档或删除。",
   "chatui.step.loadFull": "加载完整结果",
+  "chatui.end.continue": "继续",
+  "chatui.end.continuePrompt": "从你停下的地方继续。",
 };

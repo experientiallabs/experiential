@@ -687,4 +687,6 @@ export const uk: ChatuiPack = {
   "chatui.threadRef.open": "Відкрити #{title}",
   "chatui.threadRef.gone": "Цю гілку архівовано або видалено.",
   "chatui.step.loadFull": "Завантажити весь результат",
+  "chatui.end.continue": "Продовжити",
+  "chatui.end.continuePrompt": "Продовж з того місця, де зупинився.",
 };

@@ -661,4 +661,6 @@ export const fa: ChatuiPack = {
   "chatui.threadRef.open": "باز کردن #{title}",
   "chatui.threadRef.gone": "آن رشته بایگانی یا حذف شده است.",
   "chatui.step.loadFull": "بارگیری نتیجه کامل",
+  "chatui.end.continue": "ادامه",
+  "chatui.end.continuePrompt": "از همان جایی که ماندی ادامه بده.",
 };

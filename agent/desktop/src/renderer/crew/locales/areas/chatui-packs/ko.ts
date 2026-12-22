@@ -661,4 +661,6 @@ export const ko: ChatuiPack = {
   "chatui.threadRef.open": "#{title} 열기",
   "chatui.threadRef.gone": "그 스레드는 보관되었거나 삭제되었습니다.",
   "chatui.step.loadFull": "전체 결과 불러오기",
+  "chatui.end.continue": "계속",
+  "chatui.end.continuePrompt": "멈춘 곳에서 이어서 해 주세요.",
 };

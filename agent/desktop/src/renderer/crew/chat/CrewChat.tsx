@@ -275,7 +275,8 @@ export function CrewChat(props: CrewChatProps) {
           return <>{!replaced && <TurnEnding turn={turn} latest={latest && !working} laterMessages={later} speakerName={props.speakerOf(turn.id)?.name ?? name}
             models={view.state.models} openCredits={() => act(() => window.desktop.openCredits())}
             retry={() => act(async () => { try { await chatApi.regenerate(chat, turn.id); } catch { await send(prompt.text, {}); } })}
-            switchModel={(model) => act(() => send(prompt.text, { model }))} />}</>;
+            switchModel={(model) => act(() => send(prompt.text, { model }))}
+            continueRun={() => act(() => send(t("chatui.end.continuePrompt"), {}))} />}</>;
         }}
         renderTurnActions={(turn) => turnWroteFiles(turn)
           ? <PutBack chat={chat} conversationId={conversationId} turn={turn} working={working} pinned={turn.id === latestFilesTurn} report={report} /> : null}

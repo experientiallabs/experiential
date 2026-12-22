@@ -661,4 +661,6 @@ export const ja: ChatuiPack = {
   "chatui.threadRef.open": "#{title} を開く",
   "chatui.threadRef.gone": "そのスレッドはアーカイブまたは削除されました。",
   "chatui.step.loadFull": "結果をすべて読み込む",
+  "chatui.end.continue": "続ける",
+  "chatui.end.continuePrompt": "中断したところから続けてください。",
 };

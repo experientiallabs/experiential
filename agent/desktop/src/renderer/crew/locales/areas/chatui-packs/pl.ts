@@ -687,4 +687,6 @@ export const pl: ChatuiPack = {
   "chatui.threadRef.open": "Otwórz #{title}",
   "chatui.threadRef.gone": "Ten wątek został zarchiwizowany lub usunięty.",
   "chatui.step.loadFull": "Wczytaj pełny wynik",
+  "chatui.end.continue": "Kontynuuj",
+  "chatui.end.continuePrompt": "Kontynuuj od miejsca, w którym skończyłeś.",
 };

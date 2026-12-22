@@ -661,4 +661,6 @@ export const th: ChatuiPack = {
   "chatui.threadRef.open": "เปิด #{title}",
   "chatui.threadRef.gone": "เธรดนั้นถูกเก็บถาวรหรือลบแล้ว",
   "chatui.step.loadFull": "โหลดผลลัพธ์ทั้งหมด",
+  "chatui.end.continue": "ทำต่อ",
+  "chatui.end.continuePrompt": "ทำต่อจากจุดที่หยุดไว้",
 };
