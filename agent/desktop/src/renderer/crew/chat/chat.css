@@ -159,10 +159,20 @@ button.crew-quote:hover { color: var(--color-ink); }
 .crew-cite-actions { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
 .crew-citations { display: flex; flex-wrap: wrap; gap: 4px; }
 .crew-composer > .crew-citations { padding: 8px 12px 0; }
-.crew-bubble .crew-citations { margin-bottom: 6px; }
+.crew-bubble .crew-citations-below { margin-top: 6px; }
 .crew-citation-chip { display: inline-flex; max-width: 240px; min-width: 0; align-items: center; gap: 4px; height: 24px; padding: 0 8px; border-radius: var(--radius-control); background: var(--color-hover); font-size: var(--text-meta); color: var(--color-ink-soft); }
 .crew-citation-chip:hover { color: var(--color-ink); }
 .crew-citation-quote { margin: 0 0 12px; padding: 8px 12px; border-radius: var(--radius-control); background: var(--color-hover); font-size: var(--text-meta); color: var(--color-ink-soft); white-space: pre-wrap; }
 .crew-fresh-offer { display: flex; justify-content: center; gap: 8px; margin: -16px 0 24px; font-size: var(--text-meta); color: var(--color-muted); }
 .crew-mode-chip.crew-citation-draft > button:first-child { display: inline-flex; width: auto; align-items: center; gap: 4px; padding: 0 2px; white-space: nowrap; color: var(--color-ink); }
 .crew-citation-draft > button:first-child > span { display: block; max-width: 240px; overflow: hidden; text-overflow: ellipsis; }
+.crew-refine { display: flex; align-items: center; gap: 6px; margin: 4px 0 0; font-size: var(--text-meta); color: var(--color-muted); }
+.crew-status-row { display: flex; align-items: center; gap: 12px; margin-bottom: 12px; font-size: var(--text-meta); color: var(--color-muted); }
+/* A reply joined to the same bot's reply before it: one avatar and head for the run of replies. */
+.crew-msg-bot[data-continued] > :first-child { visibility: hidden; }
+.crew-msg-bot[data-continued] .crew-msg-head { display: none; }
+@keyframes crew-reply-pop { 0% { transform: scale(0.985); opacity: 0.6; } 60% { transform: scale(1.005); opacity: 1; } 100% { transform: scale(1); } }
+.crew-msg-bot[data-pop] .crew-msg-bot-body { animation: crew-reply-pop 520ms ease-out; transform-origin: left top; }
+@media (prefers-reduced-motion: reduce) { .crew-msg-bot[data-pop] .crew-msg-bot-body { animation: none; } }
+.crew-user-picture { display: grid; place-items: center; width: 96px; height: 96px; overflow: hidden; border-radius: var(--radius-control); background: var(--color-surface-subtle); color: var(--color-muted); }
+.crew-user-picture img { width: 100%; height: 100%; object-fit: cover; }

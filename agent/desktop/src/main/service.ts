@@ -646,9 +646,11 @@ export class DesktopService {
   /** Stops a conversation's run, or withdraws its start while it waits for a slot. Without an id, stops every run. */
   /**
    * Stops a run: the runner is asked first, then signalled after `graceMs` (8 s by default; Crew's
-   * Stop all work asks for less, as the person wants everything to stop now).
+   * Stop all work asks for less, as the person wants everything to stop now). `stalled` names the
+   * minutes without progress when the watchdog stops a turn.
    */
-  async stop(conversationId?: string, graceMs = 8000): Promise<void> {
+  async stop(conversationId?: string, options: { stalled?: number; graceMs?: number } | number = {}): Promise<void> {
+    const { stalled, graceMs = 8000 } = typeof options === "number" ? { stalled: undefined, graceMs: options } : options;
     if (conversationId === undefined) {
       await Promise.all([...this.active.keys(), ...this.waiting.flatMap((waiter) => waiter.entry.conversationId ?? [])].map((id) => this.stop(id, graceMs)));
       return;
@@ -667,7 +669,7 @@ export class DesktopService {
       run.stopTimer = setTimeout(() => this.kill(run, "SIGKILL"), 1500);
     }, graceMs);
     try {
-      await appendFile(join(run.directory, "inbox.jsonl"), `${JSON.stringify({ type: "stop", requestId: randomUUID() })}\n`, { mode: 0o600 });
+      await appendFile(join(run.directory, "inbox.jsonl"), `${JSON.stringify({ type: "stop", requestId: randomUUID(), ...stalled ? { stalled } : {} })}\n`, { mode: 0o600 });
       // The runner reads the stop now, before the cancelled tools answer on the same pipe.
       if (run.child.connected) run.child.send({ kind: "inbox-nudge" }, () => {});
     } catch {

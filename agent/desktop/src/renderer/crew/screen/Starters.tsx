@@ -4,6 +4,9 @@ import type { CrewView } from "../slots/types.js";
 import { placeOf } from "./ScreenTab.js";
 import { factStarters } from "../../../home.js";
 import { useHomeFacts } from "../../home-facts.js";
+import { useState } from "react";
+import { OptionCard } from "../chat/cards/index.js";
+import { chatApi, problemText } from "../chat/useConversation.js";
 
 interface Starter { id: string; title: string; line?: string; text: string }
 
@@ -15,6 +18,7 @@ interface Starter { id: string; title: string; line?: string; text: string }
  */
 export function ChatStarters({ bot, view }: { bot: CrewBot; view: CrewView }) {
   const t = useT();
+  const [offerShown, setOfferShown] = useState(true);
   const facts = useHomeFacts(view.conversationId ? { conversationId: view.conversationId } : null);
   const where = facts?.project ? [facts.project.name, facts.project.branch].filter(Boolean).join(" \u00b7 ") : undefined;
   const fromFacts = (facts ? factStarters(facts, t) : []).flatMap((starter): Starter[] => "prompt" in starter ? [{ id: "", title: starter.label, line: where, text: starter.prompt }] : [])
@@ -36,5 +40,8 @@ export function ChatStarters({ bot, view }: { bot: CrewBot; view: CrewView }) {
         <strong>{starter.title}</strong>{starter.line && <span>{starter.line}</span>}
       </button>)}
     </div>
+    {/* None of these: the person's own words start the conversation (the offer can be dismissed). */}
+    {offerShown && view.selected && <OptionCard className="chat-starter-other" label={t("chatActions.startOffer")} options={[]} otherLabel={t("chatActions.somethingElse")}
+      onPick={(text) => void chatApi.send(view.selected!, text, {}).catch((error) => view.report(problemText(error)))} onDismiss={() => setOfferShown(false)} />}
   </section>;
 }

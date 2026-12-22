@@ -51,16 +51,19 @@ export function builtinCommands(context: CommandContext, name: string): BuiltinC
   ];
 }
 
+/** How a skill review's message starts: the transcript finds the review's turns by it. */
+export const REFINE_START = "Review this conversation and improve your skills";
+
 /** The messages behind the prepared requests. */
 export function preparedPrompt(kind: "setup" | "refine" | "swarm", text: string, name: string): string {
   switch (kind) {
     case "setup":
       return `Interview me to set yourself up. Ask one short question at a time with ask_user (what I want you for, how I like answers, what you should never do), at most six. Then write your personality and standing instructions as one block I can paste into your profile.${text ? `\n\nStart from this: ${text}` : ""}`;
     case "refine":
-      return `Review this conversation and improve your skills: where a skill was missing, wrong or slow, write or update a skill file with what you learned. Tell me in one list what changed, or say "Nothing to change".${text ? `\n\nFocus on: ${text}` : ""}`;
+      return `${REFINE_START}: where a skill was missing, wrong or slow, write or update a skill file with what you learned. Tell me in one list what changed, or say "Nothing to change".${text ? `\n\nFocus on: ${text}` : ""}`;
     case "swarm":
       if (!text.trim()) throw new Error(t("chatui.command.swarmNeedsText"));
-      return `Split this job into independent parts and run them at once with the subagent tool (one task per part, each self-contained), then merge the results into one answer for me:\n\n${text}`;
+      return `Split this job into 2 to 8 independent parts and run them at once with the swarm tool (one part per item, each self-contained, with the instructions every part needs), then merge the results into one answer for me:\n\n${text}`;
     default:
       return name;
   }

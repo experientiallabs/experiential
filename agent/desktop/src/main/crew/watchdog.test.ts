@@ -44,7 +44,7 @@ describe("Crew watchdog", () => {
     expect(host.stop).not.toHaveBeenCalled();
     advance(2);
     await watchdog.check();
-    expect(host.stop).toHaveBeenCalledWith("a");
+    expect(host.stop).toHaveBeenCalledWith("a", 5);
   });
 
   it("forgets a turn that ended", async () => {

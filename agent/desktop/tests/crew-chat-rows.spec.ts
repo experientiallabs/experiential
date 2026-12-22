@@ -67,3 +67,30 @@ test("Crew message rows: a gateway that refuses connections ends the turn with o
     await app?.close(); await rm(root, { recursive: true, force: true });
   }
 });
+
+test("Crew message rows: a goal's next turn joins the reply before it, with one avatar and head for the run", async () => {
+  test.setTimeout(150_000);
+  const root = await mkdtemp(join(tmpdir(), "exp-desktop-crew-join-"));
+  const gateway = await startFakeGateway([], WINDOWED);
+  let app: ElectronApplication | undefined;
+  try {
+    const launched = await launchCrew(root, gateway);
+    app = launched.app;
+    const page = launched.page;
+    // Work until done: the first turn does not finish the goal, so the next goal turn follows it with no message of yours.
+    gateway.script([{ text: "Started on the notes." }, { calls: [{ name: "goal_done", arguments: { summary: "Notes tidied." } }] }, { text: "All tidy now." }]);
+    await page.getByRole("button", { name: "Add", exact: true }).click();
+    await page.getByRole("menuitemcheckbox", { name: /Work until done/ }).click();
+    await say(page, "Tidy the notes folder");
+    await expect(page.getByText("All tidy now.")).toBeVisible({ timeout: 60_000 });
+    await idle(page);
+    const bots = page.locator("[data-message$=':bot']");
+    await expect(bots).toHaveCount(2);
+    await expect(bots.first()).not.toHaveAttribute("data-continued");
+    await expect(bots.last()).toHaveAttribute("data-continued", "");
+    await expect(bots.last().locator(".crew-msg-head")).toBeHidden();
+    await expect(bots.first().locator(".crew-msg-head")).toBeVisible();
+  } finally {
+    await app?.close(); await gateway.close(); await rm(root, { recursive: true, force: true });
+  }
+});
