@@ -2,6 +2,7 @@ import { copyFile } from "node:fs/promises";
 import { join } from "node:path";
 import { AppEventPoller } from "../crew/automations/app-events.js";
 import { ArrivalWatcher } from "../crew/automations/arrival.js";
+import { EventBus } from "../crew/automations/events.js";
 import { provideCrewSetup } from "../setup/crew-sinks.js";
 import { AutomationEngine, conversationOf } from "../crew/automations/engine.js";
 import { GoalManager } from "../crew/automations/goals.js";
@@ -96,14 +97,15 @@ async function start(ctx: CrewFeatureContext): Promise<Running> {
   const goals = new GoalManager(store, engine, { now, roster, changed, stop: (id) => ctx.stop(id),
     notify: (title, body, chat, kind) => notifyRun(title, body, chat, kind) });
   const reclaimer = new Reclaimer(store, { now, roster, changed, workspace: (id) => ctx.workspace(id), working: (id) => ctx.working(id) });
-  const webhooks = new WebhookListener(store, engine, now, changed, (automation) => conversationOf(roster(), automation.chat) !== null);
+  const events = new EventBus(store, engine, now, changed);
+  const webhooks = new WebhookListener(store, engine, now, changed, (automation) => conversationOf(roster(), automation.chat) !== null, events);
   const waits = new WaitWatcher(store, engine, { now, roster, working: (id) => ctx.working(id), changed, report, notify: (title, body, chat, kind) => notifyRun(title, body, chat, kind) });
   // GP-58: "When I arrive" routines run on the first return to the window after their hours away.
   const arrival = new ArrivalWatcher(store, engine, now);
   const apps = new AppEventPoller(store, engine, { now, roster, changed, connectorSessions: (id, signal) => ctx.connectorSessions(id, signal) });
   const afterChange = async () => { changed(); await engine.tick(); };
   const tools: ToolHost = {
-    goals, now, roster, engine, waits, webhookBase: () => webhooks.base,
+    goals, now, roster, engine, waits, events, webhookBase: () => webhooks.base,
     changed: afterChange,
     remove: async (id) => {
       await engine.dropPending(id, "Removed when the automation was deleted.");
@@ -206,6 +208,12 @@ export const automations = defineCrewFeature<AutomationsApi & AutomationsTestApi
       if (automation.needs) { delete automation.needs; automation.failures = 0; await store.saveAutomations(); }
       return engine.fire(automation, "manual", tools.now());
     },
+    markSeen: async (_ctx, ids) => {
+      const { store } = state();
+      let changed = false;
+      for (const id of checkedIds(ids)) { const run = store.runs.find((entry) => entry.id === id); if (run && !run.seen) { run.seen = true; changed = true; } }
+      if (changed) { await store.saveRuns(); state().tools.changed(); }
+    },
     syncNow: (_ctx, id) => {
       const { store, apps } = state();
       const automation = store.get(String(id));
@@ -216,6 +224,7 @@ export const automations = defineCrewFeature<AutomationsApi & AutomationsTestApi
     undo: async (_ctx, token) => { await state().store.undo(token); await state().tools.changed(); },
     rotateSecret: async (_ctx, id) => { const secret = await state().store.rotateSecret(String(id)); state().tools.changed(); return secret; },
     secret: (_ctx, id) => state().store.secret(String(id)),
+    eventsSecret: () => state().store.eventsSecret(),
     testWebhook: (_ctx, id) => { const { store, webhooks } = state(); return webhooks.test(store.get(id)); },
     calls: (_ctx, id) => state().store.calls.filter((call) => call.automationId === id).reverse(),
     stopRun: (_ctx, id) => state().engine.stopRun(String(id)),

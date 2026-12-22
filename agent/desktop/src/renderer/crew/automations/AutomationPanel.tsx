@@ -25,8 +25,10 @@ export function RunLine({ run, view, timeZone, now }: { run: AutomationRun; view
     run.retriedAfter ? t(run.retriedAfter === "rate-limit" ? "automations.run.retriedRate" : "automations.run.retriedStall") : "", run.cause === "late" ? t("automations.run.late", { time: formatInstant(run.dueAt, timeZone, now) }) : "",
     run.events && run.events > 1 ? t("automations.run.appEvents", { count: run.events }) : "", run.startedAt && run.endedAt ? durationText(run.endedAt - run.startedAt) : "",
     run.credits ? creditsText(run.credits) : ""].filter(Boolean).join(" · ");
+  // GP-20: a run that finished in the last day and was not read in its chat yet.
+  const unseen = !run.seen && !!run.endedAt && run.conversationId && now - run.endedAt < 86_400_000 && run.status !== "skipped" && run.status !== "missed";
   const body = <>
-    <span className="w-28 shrink-0 text-muted">{when}</span>
+    <span className="flex w-28 shrink-0 items-center gap-1 text-muted">{unseen && <i className="size-1.5 shrink-0 rounded-full bg-accent" role="img" aria-label={t("automations.run.unseen")} />}{when}</span>
     <span className={`min-w-0 flex-1 ${tone}`}><span className="line-clamp-2">{runText(run)}</span>{extra && <span className="block text-meta text-muted">{extra}</span>}
       {run.scriptOutput && <span className="block truncate font-mono text-meta text-muted" title={run.scriptOutput}>{run.scriptOutput}</span>}</span>
   </>;
@@ -99,6 +101,32 @@ function WebhookCard({ entry, snapshot, report }: { entry: Entry; snapshot: Auto
   </section>;
 }
 
+/** GP-20: where an event routine's event can be sent from outside: its loopback address and the events secret. */
+function EventCard({ entry, snapshot, report }: { entry: Entry; snapshot: AutomationsSnapshot; report: (problem: string) => void }) {
+  const t = useT();
+  const [copied, copy] = useCopied();
+  const [secret, setSecret] = useState<string | null>(null);
+  const [reveal, setReveal] = useState(false);
+  useOnChanged(() => { void api.eventsSecret().then(setSecret, () => setSecret(null)); }, [entry.id]);
+  const address = snapshot.webhookBase && entry.eventName ? `${snapshot.webhookBase}/events/${entry.eventName}` : null;
+  const run = (work: () => Promise<void>) => void work().catch((error) => report(problemText(error)));
+  if (!address) return null;
+  const field = "h-8 min-w-0 flex-1 truncate rounded-control border border-line bg-surface-subtle px-2 font-mono text-[12px] text-ink-soft outline-none focus-visible:border-line-focus";
+  return <section aria-label={t("automations.panel.eventAddress")} className="flex flex-col gap-2">
+    <h3 className="text-xs font-semibold text-muted">{t("automations.panel.eventAddress")}</h3>
+    <div className="flex items-center gap-1">
+      <input readOnly value={address} aria-label={t("automations.panel.eventAddress")} onFocus={(event) => event.currentTarget.select()} className={field} />
+      <IconButton label={copied === "address" ? t("automations.copied") : t("automations.copyAddress")} icon={copied === "address" ? <Check size={15} /> : <Copy size={15} />} onClick={() => run(() => copy("address", address))} />
+    </div>
+    {secret !== null && <div className="flex items-center gap-1">
+      <input readOnly type={reveal ? "text" : "password"} value={secret} aria-label={t("automations.panel.secret")} className={field} />
+      <IconButton label={reveal ? t("automations.panel.hideSecret") : t("automations.panel.showSecret")} icon={reveal ? <EyeOff size={15} /> : <Eye size={15} />} onClick={() => setReveal(!reveal)} />
+      <IconButton label={copied === "secret" ? t("automations.copied") : t("automations.panel.copySecret")} icon={copied === "secret" ? <Check size={15} /> : <Copy size={15} />} onClick={() => run(() => copy("secret", secret))} />
+    </div>}
+    <p className="text-meta text-muted">{t("automations.panel.eventHelp")}</p>
+  </section>;
+}
+
 /** A-1049: the changes the last polls found; batched ones rode along with another run. */
 function AppEvents({ entry, snapshot }: { entry: Entry; snapshot: AutomationsSnapshot }) {
   const t = useT();
@@ -161,6 +189,7 @@ export function AutomationPanel({ entry, snapshot, view, readOnly }: { entry: En
       {entry.script && <ScriptSection entry={entry} readOnly={readOnly} />}
       {entry.kind === "app" && <AppEvents entry={entry} snapshot={snapshot} />}
       <Attachments entry={entry} disabled={readOnly} />
+      {entry.kind === "event" && <EventCard entry={entry} snapshot={snapshot} report={(problem) => view.report(problem)} />}
       {entry.kind === "webhook" && entry.webhook && <WebhookCard entry={entry} snapshot={snapshot} report={(problem) => view.report(problem)} />}
       <section aria-label={t("automations.panel.recentRuns")} className="flex flex-col">
         <div className="mb-1 flex items-baseline gap-2"><h3 className="text-xs font-semibold text-muted">{t("automations.panel.recentRuns")}</h3>

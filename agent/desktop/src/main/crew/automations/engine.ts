@@ -4,7 +4,7 @@ import type { Conversation, CrewChat, CrewRoster } from "../../../shared.js";
 import { holdText, sentenceOf } from "./holds.js";
 import { formatInstant, nextOccurrence, occurrences } from "./schedule.js";
 import type { AutomationStore } from "./store.js";
-import { CATCH_UP_WINDOW_MS, type Automation, type AutomationRun, type AutomationsSnapshot, type NeedsReason, type RunCause, type RunHold } from "./types.js";
+import { CATCH_UP_WINDOW_MS, EVENT_LIMITS, type Automation, type AutomationRun, type AutomationsSnapshot, type NeedsReason, type RunCause, type RunHold } from "./types.js";
 import { LOST_TURN_MS, UNATTENDED_LIMITS, countEvent, countStop, emptyTally, lostStop, outOfTime, type UnattendedTally } from "./unattended.js";
 
 /** What the engine drives. Injected so it can be tested with a fake clock and no Electron. */
@@ -94,7 +94,7 @@ export function chatName(roster: CrewRoster, chat: CrewChat): string {
 }
 const causeText: Record<RunCause, string> = {
   schedule: "on schedule", late: "late", webhook: "by a webhook call", app: "by an app event", manual: "run now by the user",
-  startup: "at app start", arrival: "when the user came back to the app", retry: "retrying after a failure", "check-back": "checking back as planned", wait: "a wait ended", goal: "working toward a goal",
+  startup: "at app start", event: "by an event", arrival: "when the user came back to the app", retry: "retrying after a failure", "check-back": "checking back as planned", wait: "a wait ended", goal: "working toward a goal",
 };
 /** Maps a failed start to the reason the user must act, if it is one. */
 export function needsFor(message: string): NeedsReason | null {
@@ -224,7 +224,7 @@ export class AutomationEngine {
   /** Who sent a webhook or app-event run, and the event itself, for its task bubble in the chat. */
   private describe(automation: Automation, run: AutomationRun, event?: string): void {
     if (automation.kind === "app" && automation.app) run.source = automation.app.connectorName;
-    if (event && (run.cause === "webhook" || run.cause === "app")) run.payload = event.slice(0, PAYLOAD_TEXT);
+    if (event && (run.cause === "webhook" || run.cause === "app" || run.cause === "event")) run.payload = event.slice(0, PAYLOAD_TEXT);
   }
 
   /** A-1124: records a due run as skipped when the app would hold its bot (paused or over a cap). */
@@ -271,7 +271,7 @@ export class AutomationEngine {
     if (held) { await this.store.saveRuns(); this.host.changed(); return held; }
     const own = queue.filter((entry) => entry.run.automationId === automation.id).length;
     const busy = this.host.working(conversationId) || queue.length > 0;
-    if (busy && automation.overlap === "skip" && cause !== "manual" && cause !== "webhook" && cause !== "app") {
+    if (busy && automation.overlap === "skip" && cause !== "manual" && cause !== "webhook" && cause !== "app" && cause !== "event") {
       // GP-20: skips in a row are one counted row; a bot busy past an hour turns it into Missed.
       const last = this.store.runs.findLast((entry) => entry.automationId === automation.id);
       if (last?.skippedCount && (last.status === "skipped" || last.status === "missed")) {
@@ -289,7 +289,7 @@ export class AutomationEngine {
       this.host.changed();
       return run;
     }
-    const limit = automation.kind === "webhook" ? automation.webhook?.maxPending ?? 3 : MAX_PENDING;
+    const limit = automation.kind === "webhook" ? automation.webhook?.maxPending ?? 3 : automation.kind === "event" ? EVENT_LIMITS.queue : MAX_PENDING;
     if (busy && own >= limit) throw Object.assign(new Error("Too many runs are waiting for this bot."), { code: "too-many" });
     const previous = cause === "retry" ? this.store.runs.findLast((entry) => entry.automationId === automation.id && entry.status !== "missed") : undefined;
     const run = this.record({ automation, cause, dueAt, status: "queued", ...(busy ? { detail: "Waiting for the bot to finish its current work." } : {}) });

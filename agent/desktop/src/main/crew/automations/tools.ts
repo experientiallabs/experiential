@@ -6,6 +6,7 @@ import type { GoalManager } from "./goals.js";
 import { describeSchedule, formatInstant, WEEKDAY_NAMES } from "./schedule.js";
 import type { AutomationStore } from "./store.js";
 import { AUTOMATION_TOOLS, CHECK_BACK_LIMITS, RESULT_KEYS, WAIT_LIMITS, type Automation, type AutomationDraft, type Schedule } from "./types.js";
+import type { EventBus } from "./events.js";
 import { checkedCondition, describeCondition, type WaitWatcher } from "./waits.js";
 
 /** What the tools reach, beyond the store. */
@@ -15,6 +16,8 @@ export interface ToolHost {
   roster(): CrewRoster;
   engine: AutomationEngine;
   waits: WaitWatcher;
+  /** GP-20: named events (automation_event). */
+  events?: EventBus;
   webhookBase(): string | null;
   /** Saves and reschedules after a tool's change. */
   changed(automation?: Automation): Promise<void>;
@@ -86,6 +89,7 @@ export function draftFromArgs(args: Record<string, unknown>, now: number): Autom
 export function sentence(automation: Automation, roster: CrewRoster): string {
   const who = (automation.chat.kind === "bot" ? roster.bots.find((bot) => bot.id === automation.chat.id)?.name : roster.channels.find((channel) => channel.id === automation.chat.id)?.name) ?? "A deleted bot";
   const when = automation.kind === "schedule" && automation.schedule ? describeSchedule(automation.schedule, automation.timeZone)
+    : automation.kind === "event" ? `When the event ${automation.eventName} is sent`
     : automation.kind === "arrival" ? `When the user comes back after ${automation.arrival?.idleHours ?? 4} hours away`
     : automation.kind === "webhook" ? `When its webhook is called${automation.webhook?.eventTypes.length ? ` (${automation.webhook.eventTypes.join(", ")})` : ""}`
     : automation.app ? appEventSentence(automation.app) : "When an app changes";
@@ -228,6 +232,7 @@ export function automationTools(plan: CrewRunPlan, store: AutomationStore, host:
         if (plan.chat.kind === "channel") throw new Error("Check-backs are for a bot's own chat. In a channel, tell the person when to ask again.");
         const cause = host.engine.causeOf(plan.conversationId);
         if (cause && cause !== "check-back" && cause !== "wait") throw new Error("This turn was started by an automation, so it cannot set a check-back. Say what should happen later instead.");
+        if (plan.origin === "hand-off") throw new Error("This task was handed to you by a teammate, so you cannot set a check-back for it. Report back to them instead.");
         const now = host.now();
         const at = typeof args.at === "string" ? Date.parse(args.at) : typeof args.in_minutes === "number" ? now + Math.round(args.in_minutes * MINUTE) : Number.NaN;
         if (!Number.isFinite(at)) throw new Error("Say when: in_minutes or at.");
@@ -241,9 +246,10 @@ export function automationTools(plan: CrewRunPlan, store: AutomationStore, host:
     {
       // A wait on a URL fetches it from this computer, and the URL can carry data out: asked each time.
       name: AUTOMATION_TOOLS.waitUntil, approval: (args) => args.kind === "url" ? "outbound" : "never",
-      description: "Tell the user in this chat when a condition holds, without spending model turns while waiting: a URL answers (optionally containing text), a file exists, a process ends, a teammate finishes its current work, or the requests in threads you started end (kind request: threads, until succeeded or settled, mode all or any). You get one follow-up turn when it holds or when the wait times out; a request that must succeed and fails ends the wait with no turn. Never poll.",
+      description: "Tell the user in this chat when a condition holds, without spending model turns while waiting: a URL answers (optionally containing text), a file exists, a process ends, a URL stops answering, a file goes or changes, a process starts, a teammate or a thread finishes its current work, or the requests in threads you started end (kind request: threads, until succeeded or settled, mode all or any). You get one follow-up turn when it holds or when the wait times out; a request that must succeed and fails ends the wait with no turn. Never poll.",
       parameters: { type: "object", properties: {
-        label: { type: "string" }, kind: { type: "string", enum: ["url", "file", "process", "conversation", "request"] },
+        label: { type: "string" }, kind: { type: "string", enum: ["url", "url-missing", "file", "file-missing", "file-changed", "process", "process-running", "conversation", "thread-idle", "request"] },
+        thread: { type: "string", description: "For thread-idle: the thread id." },
         threads: { type: "array", items: { type: "string" }, maxItems: 10, description: "For request: thread ids (from start_thread)." },
         run_id: { type: "string", description: "For request with one thread: the run to wait for, instead of its next one." },
         until: { type: "string", enum: ["succeeded", "settled"] }, mode: { type: "string", enum: ["all", "any"] },
@@ -259,6 +265,16 @@ export function automationTools(plan: CrewRunPlan, store: AutomationStore, host:
         return `Waiting until ${describeCondition(condition, roster)}; gives up ${formatInstant(wait.endsAt, zone(), host.now())}.\n${RESULT_KEYS.wait}: ${wait.id}`;
       },
     },
+    ...(host.events ? [{
+      name: AUTOMATION_TOOLS.event, approval: "never" as const,
+      description: "Send a named event (like deploy.done) to the user's event automations: each one that answers that name runs. Give an id to send it once; the same id again within seven days is ignored.",
+      parameters: { type: "object", properties: { name: { type: "string" }, id: { type: "string" }, data: { type: "object", description: "What happened, for the automations to read." } }, required: ["name"] },
+      run: async (args: Record<string, unknown>) => {
+        const result = await host.events!.emit(args.name, { id: args.id, data: args.data });
+        if (result.duplicate) return "This event was already sent; nothing ran again.";
+        return result.started ? `Sent. ${result.started} automation${result.started === 1 ? "" : "s"} started.${result.full ? ` ${result.full} had too many runs waiting.` : ""}` : result.full ? "Every automation for this event has too many runs waiting." : "Sent. No automation answers this event yet.";
+      },
+    }] : []),
     {
       name: AUTOMATION_TOOLS.listWaits, readOnly: true, approval: "never",
       description: "List this chat's open waits and check-backs: id, label, what it watches, when it was made and when it ends.",

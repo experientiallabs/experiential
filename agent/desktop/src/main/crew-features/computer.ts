@@ -251,7 +251,7 @@ export function createComputerFeature(options: ComputerFeatureOptions = {}): Cre
     },
     // The same request as saved steps: repeat them (computer_run_steps) instead of working the task out again.
     async context(plan) {
-      if (!settings.savedSteps || plan.origin === "feature") return undefined;
+      if (!settings.savedSteps || (plan.origin && plan.origin !== "person")) return undefined;
       const { surface, auto } = surfaceOf(plan);
       if (!surface && !auto) return undefined;
       const match = await steps.match(plan.speaker.id, plan.prompt);

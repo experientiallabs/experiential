@@ -16,7 +16,7 @@ import { webhookDraft, WebhookFields, webhookForm, type WebhookForm } from "./We
 import { areaClass, ChatSelect, Dialog, Field, fieldClass, Segmented, Switch } from "./ui.js";
 import { DateTimeField, Select } from "../../ui/index.js";
 
-const KINDS = ["schedule", "webhook", "app", "arrival"] as const;
+const KINDS = ["schedule", "webhook", "app", "event", "arrival"] as const;
 /** A weekday's short name in the window's language (0 = Sunday; 2024-01-07 was a Sunday). */
 const weekdayShort = (day: number) => new Intl.DateTimeFormat(currentLocale(), { weekday: "short", timeZone: "UTC" }).format(Date.UTC(2024, 0, 7 + day));
 const DAY_ORDER = [1, 2, 3, 4, 5, 6, 0];
@@ -147,6 +147,7 @@ export function AutomationEditor({ automation, preset, roster, viewerZone, now, 
   const [model, setModel] = useState(automation?.model ?? "");
   const [computer, setComputer] = useState<"" | "mac" | "sandbox">(automation?.computer ?? "");
   const [deliver, setDeliver] = useState<"chat" | "inbox">(automation?.deliver ?? "chat");
+  const [eventName, setEventName] = useState(automation?.eventName ?? "");
   const [idleHours, setIdleHours] = useState(automation?.arrival?.idleHours ?? 4);
   const [busy, setBusy] = useState(false);
   const runner = chat ? runnerOf(roster, chat) : undefined;
@@ -159,6 +160,7 @@ export function AutomationEditor({ automation, preset, roster, viewerZone, now, 
     if (script.on && !script.source.trim()) throw new Error(t("automations.editor.writeProgram"));
     if (kind === "schedule") draft.schedule = scheduleOf(form, timeZone, Date.now());
     if (kind === "webhook") draft.webhook = webhookDraft(hook);
+    if (kind === "event") draft.eventName = eventName.trim();
     if (kind === "arrival") draft.arrival = { idleHours: Math.max(1, Math.min(24, Math.round(idleHours))) };
     if (kind === "app") {
       let args: Record<string, unknown>;
@@ -180,6 +182,8 @@ export function AutomationEditor({ automation, preset, roster, viewerZone, now, 
     <Field label={t("automations.editor.name")}><input className={fieldClass} value={name} maxLength={80} required autoFocus onChange={(event) => setName(event.target.value)} placeholder={t("automations.editor.namePlaceholder")} /></Field>
     {kind === "schedule" && <ScheduleFields form={form} set={(change) => setForm((current) => ({ ...current, ...change }))} timeZone={timeZone} setTimeZone={setTimeZone} now={now} />}
     {kind === "webhook" && <WebhookFields value={hook} onChange={setHook} />}
+    {kind === "event" && <Field className="max-w-[320px]" label={t("automations.editor.eventName")}><input className={`${fieldClass} font-mono text-[12px]`} value={eventName} maxLength={64}
+      onChange={(event) => setEventName(event.target.value)} /></Field>}
     {kind === "arrival" && <Field className="max-w-[220px]" label={t("automations.editor.awayHours")}><input type="number" className={fieldClass} min={1} max={24} value={idleHours} onChange={(event) => setIdleHours(Number(event.target.value))} /></Field>}
     {kind === "app" && <AppFields chat={chat} source={app} set={(change) => setApp((current) => ({ ...current, ...change }))} />}
     <Field label={t("automations.editor.does")}><textarea className={`${areaClass()} min-h-[96px]`} required maxLength={4000} value={instructions} onChange={(event) => setInstructions(event.target.value)} placeholder={t("automations.editor.doesPlaceholder")} /></Field>

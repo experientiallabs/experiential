@@ -29,8 +29,8 @@ export interface CrewRunPlan {
   chiefTeam?: ChiefTeamRoles;
   /** The skill the message runs, when the person chose one. */
   skill?: SkillRef;
-  /** Who started the run: a person in the app, or a feature (a trigger or schedule). */
-  origin?: "person" | "feature";
+  /** Who started the run: a person in the app, a feature (a trigger or schedule), or a teammate's hand-off (GP-20). */
+  origin?: "person" | "feature" | "hand-off";
 }
 
 /** Per-message choices of a Crew send: P2's send mode and retry id, and the message's own files, model and fork. */
@@ -41,8 +41,8 @@ export interface CrewSendOptions extends CrewSendMode {
   model?: string;
   /** A fork of the chat's conversation to send in, instead of the conversation itself. */
   conversationId?: string;
-  /** Who started the run: a person in the app (the default), or a feature (a trigger or schedule). */
-  origin?: "person" | "feature";
+  /** Who started the run: a person in the app (the default), a feature (a trigger or schedule), or a teammate's hand-off. */
+  origin?: "person" | "feature" | "hand-off";
   /** Files still in the chat's staging folder: copied into the conversation's folder when the message starts. */
   staged?: CrewStagedFile[];
   /** Hears what the scheduler did with the message (main only; not sent over IPC). */

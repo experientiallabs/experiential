@@ -4,6 +4,9 @@ import { checkedSchedule, isTimeZone } from "./schedule.js";
 import { DEFAULT_GOAL_BUDGET, GOAL_LIMITS, MAX_PAYLOAD_FILTERS, type AppEventRecord, type PayloadFilter, type WebhookSettings, type Automation, type AutomationDraft, type AutomationRun, type AutomationSettings, type GoalBudget, type GoalRun, type ReclaimReport, type ScriptSettings, type Wait, type WebhookCall } from "./types.js";
 
 /** The feature context's file access, so the store can be tested without the feature host. */
+/** An event's name: what automation_event and /events/<name> carry. */
+export const EVENT_NAME = /^[a-z0-9][a-z0-9._-]{0,63}$/i;
+
 export interface JsonFiles {
   readJson<T>(file: string, fallback: T): Promise<T>;
   writeJson(file: string, value: unknown): Promise<void>;
@@ -57,6 +60,8 @@ export class AutomationStore {
   missed = 0;
   /** Delivery ids seen by webhooks, newest last, so a retried delivery starts one run. */
   deliveries: string[] = [];
+  /** GP-20: event ids already received, with when, kept seven days. */
+  eventIds: { id: string; at: number }[] = [];
   /** Set when a file could not be read: the store refuses writes until the app restarts. */
   problem: string | null = null;
   private secrets: Record<string, string> = {};
@@ -85,7 +90,8 @@ export class AutomationStore {
       this.settings = { ...DEFAULT_SETTINGS, ...saved.settings };
       this.missed = typeof saved.missed === "number" ? saved.missed : 0;
       this.runs = (await reader.readJson<{ runs?: AutomationRun[] }>("runs.json", {})).runs ?? [];
-      const calls = await reader.readJson<{ calls?: WebhookCall[]; deliveries?: string[] }>("calls.json", {});
+      const calls = await reader.readJson<{ calls?: WebhookCall[]; deliveries?: string[]; eventIds?: { id: string; at: number }[] }>("calls.json", {});
+      this.eventIds = calls.eventIds ?? [];
       this.calls = calls.calls ?? [];
       this.deliveries = calls.deliveries ?? [];
       this.waits = (await reader.readJson<{ waits?: Wait[] }>("waits.json", {})).waits ?? [];
@@ -137,7 +143,7 @@ export class AutomationStore {
       return count < CALLS_PER_WEBHOOK;
     }).reverse();
     this.deliveries = this.deliveries.slice(-500);
-    return this.queue(() => this.files.writeJson("calls.json", { calls: this.calls, deliveries: this.deliveries }));
+    return this.queue(() => this.files.writeJson("calls.json", { calls: this.calls, deliveries: this.deliveries, eventIds: this.eventIds }));
   }
   saveWaits(): Promise<void> {
     return this.queue(() => this.files.writeJson("waits.json", { waits: this.waits }));
@@ -168,6 +174,11 @@ export class AutomationStore {
     return automation;
   }
 
+  /** GP-20: the one secret a loopback POST to /events/<name> carries; made on first use. */
+  async eventsSecret(): Promise<string> {
+    if (!this.secrets.__events) { this.secrets.__events = this.box.seal(randomBytes(24).toString("hex")); await this.saveSecrets(); }
+    return this.box.open(this.secrets.__events);
+  }
   secret(id: string): string {
     const sealed = this.secrets[id];
     if (!sealed) throw new Error("This automation has no webhook secret.");
@@ -189,7 +200,7 @@ export class AutomationStore {
   checkedDraft(draft: AutomationDraft, roster: CrewRoster, now: number, current?: Automation): Omit<Automation, "id" | "createdAt" | "updatedAt" | "createdBy" | "failures" | "checkedAt"> {
     if (!draft || typeof draft !== "object") throw new Error("Describe the automation.");
     const kind = draft.kind ?? current?.kind ?? "schedule";
-    if (!["schedule", "webhook", "app", "arrival"].includes(kind)) throw new Error("Choose a schedule, a webhook, an app event or your arrival.");
+    if (!["schedule", "webhook", "app", "arrival", "event"].includes(kind)) throw new Error("Choose a schedule, a webhook, an app event, an event or your arrival.");
     if (current && kind !== current.kind) throw new Error("An automation keeps its kind. Create a new one instead.");
     const chat = draft.chat ?? current?.chat;
     if (!chat || (chat.kind !== "bot" && chat.kind !== "channel")) throw new Error("Choose the bot or channel that runs it.");
@@ -228,6 +239,11 @@ export class AutomationStore {
     if (kind === "schedule") {
       const unchanged = draft.schedule === undefined && current?.schedule;
       result.schedule = unchanged ? current.schedule : checkedSchedule(draft.schedule, now);
+    }
+    if (kind === "event") {
+      const name = draft.eventName ?? current?.eventName;
+      if (typeof name !== "string" || !EVENT_NAME.test(name)) throw new Error("Name the event with letters, digits, dots, dashes or underscores, like deploy.done.");
+      result.eventName = name.toLowerCase();
     }
     if (kind === "arrival") {
       const idleHours = integer(draft.arrival?.idleHours ?? current?.arrival?.idleHours ?? 4, 1, 24, "Hours away");

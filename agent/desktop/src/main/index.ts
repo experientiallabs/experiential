@@ -520,7 +520,7 @@ if (ownsLock) void app.whenReady().then(async () => {
       handle: (channel, action) => handle(channel, action),
       send: (chat, prompt, skill, options) => {
         if (loginController) throw new Error("Finish or cancel sign-in before sending a message.");
-        return crew.send(chat, prompt, skill, { origin: "feature", ...(options?.model ? { model: options.model } : {}) });
+        return crew.send(chat, prompt, skill, { origin: options?.handOff ? "hand-off" : "feature", ...(options?.model ? { model: options.model } : {}) });
       },
       history: (id) => service.store.history(id),
       newConversation: (project) => service.store.newConversation(project, []),
