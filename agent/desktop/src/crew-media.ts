@@ -296,6 +296,8 @@ export interface MediaCatalogView {
   video: string[];
   /** Chat models that read pictures, for messages with pictures. */
   seeing: string[];
+  /** A video model's published price for a 720p clip, in credits a second (models without a price are left out). */
+  videoCreditsPerSecond?: Record<string, number>;
   /** Why the media listing could not be read, if it could not. */
   problem: string | null;
 }

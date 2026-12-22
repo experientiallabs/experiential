@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { PLAYBACK_RATES, type BotVoice } from "../../../../crew-media.js";
+import { PLAYBACK_RATES, voiceLabel, type BotVoice } from "../../../../crew-media.js";
 import type { CrewBot } from "../../../../shared.js";
 import { useModelName } from "../../../components/ModelPicker.js";
 import { SettingsRow } from "../../../ui/index.js";
@@ -19,7 +19,8 @@ export function BotVoiceTab({ bot, view }: { bot: CrewBot; view: CrewView }) {
   const followNote = own.everyReplyNote === null;
   return <div className="crew-profile crew-voice-tab">
     <section aria-label={t("voice.bot.speaking")}>
-      <SettingsRow title={t("voice.ui.voice")}>
+      <SettingsRow title={t("voice.ui.voice")} description={own.voice ? t("voice.bot.ownVoice", { name: bot.name })
+        : settings.defaultVoice ? t("voice.bot.defaultVoice", { name: bot.name, voice: voiceLabel(settings.defaultVoice) }) : undefined}>
         <VoicePicker value={own.voice} name={bot.name} allowDefault defaultVoice={settings.defaultVoice} onChange={(voice) => save({ voice })} />
       </SettingsRow>
       <SettingsRow title={t("voice.bot.readAloud")} description={t("voice.bot.readAloudHint")}><Switch label={t("voice.bot.readAloud")} checked={own.readAloud} onChange={(readAloud) => save({ readAloud })} /></SettingsRow>

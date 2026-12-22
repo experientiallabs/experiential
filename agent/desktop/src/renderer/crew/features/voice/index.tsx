@@ -57,7 +57,7 @@ chatHeadingItems.register({ id: "voice-call", appliesTo: ["channel"], label: (vi
 
 profileTabs.register({ id: "media", order: 23, get label() { return t("voice.bot.media"); }, keywords: () => [t("voice.bot.imageModel"), t("voice.bot.videoModel"), "image", "video", "picture"], appliesTo: ["bot"], place: "settings", render: ({ bot, view }) => bot ? <BotMediaModels bot={bot} view={view} /> : null });
 profileTabs.register({ id: "voice", order: 16, get label() { return t("voice.tab"); }, appliesTo: ["bot"], place: "settings", render: ({ bot, view }) => bot ? <BotVoiceTab bot={bot} view={view} /> : null });
-settingsSections.register({ id: "voice", get label() { return t("voice.tab"); }, render: () => <VoiceSettings /> });
+settingsSections.register({ id: "voice", get label() { return t("voice.tab"); }, render: (view) => <VoiceSettings view={view} /> });
 settingsSections.register({ id: "media", get label() { return t("voice.mediaSection"); }, render: () => <MediaGenerationSettings /> });
 
 overlays.register({ id: "voice-viewer", render: (view) => <MediaViewer view={view} /> });
