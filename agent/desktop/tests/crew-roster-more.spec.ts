@@ -38,8 +38,11 @@ test("Crew: message search, the inbox answers a question, and a follow-up steers
     gateway.script([{ calls: [{ name: "ask_user", arguments: { question: "Which quarter should the report cover?", options: ["Q1", "Q2"] } }] }]);
     await row(page, "Nova").click();
     await message(page, "Write the quarterly report");
-    await expect(sidebarOf(page).getByRole("button", { name: /^Inbox, 1 waiting/ })).toBeVisible({ timeout: 30_000 });
+    // The question is asked in the open chat, so the Inbox does not count it there; it does once the chat is left.
+    await expect(page.getByText("Which quarter should the report cover?").first()).toBeVisible({ timeout: 30_000 });
+    await expect(sidebarOf(page).getByRole("button", { name: /^Inbox, 1 waiting/ })).toHaveCount(0);
     await row(page, "Orin").click();
+    await expect(sidebarOf(page).getByRole("button", { name: /^Inbox, 1 waiting/ })).toBeVisible({ timeout: 30_000 });
     await sidebarOf(page).getByRole("button", { name: /^Inbox/ }).click();
     const inbox = page.getByRole("complementary", { name: "Inbox" });
     // Asking a question never waits for an approval: the question itself is what lands in the inbox.

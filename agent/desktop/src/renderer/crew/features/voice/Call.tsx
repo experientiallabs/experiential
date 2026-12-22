@@ -72,7 +72,8 @@ export function CallButton({ view }: { view: CrewView }) {
     onClick={() => document.querySelector<HTMLElement>(".crew-call-hangup")?.focus()} />;
   return <>
     <IconButton ref={setButton} label={t("voice.call.call", { name })} icon={<Phone size={15} />} disabled={!!state} onClick={start} />
-    <Nudge id="call" target={button} when={!!view.bot && view.turns.length > 0} text={t("discovery.nudgeCall", { name })} />
+    <Nudge id="call" target={button} when={!!view.bot && view.turns.length > 0} text={t("discovery.nudgeCall", { name })}
+      avoid={() => [...document.querySelectorAll("#workspace-panel:not([hidden])")]} />
     {setup}
   </>;
 }

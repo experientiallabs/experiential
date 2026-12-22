@@ -41,6 +41,9 @@ export function Nudge({ id, target, when, text, action, avoid }: {
     measure();
     const observer = new ResizeObserver(measure);
     observer.observe(target);
+    // A panel opening beside the target moves what the hint must not cover: measure again when the window's main area changes.
+    const main = document.querySelector("main");
+    if (main) observer.observe(main);
     window.addEventListener("resize", measure);
     return () => { observer.disconnect(); window.removeEventListener("resize", measure); };
   }, [open, target]);
