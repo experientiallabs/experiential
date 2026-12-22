@@ -289,10 +289,14 @@ export const memory = defineCrewFeature<MemoryApi>({
       changed(ctx, owner);
       return true;
     },
-    journal: async (ctx, owner) => (await storeOf(ctx).journal(ownerOf(ctx, owner))).map(({ before, after, ...row }) => {
+    journal: async (ctx, ownerValue) => {
+      const owner = ownerOf(ctx, ownerValue);
+      await noticeOutside(ctx, owner).catch(() => {});
+      return (await storeOf(ctx).journal(owner)).map(({ before, after, ...row }) => {
       const a = linesOf(before ?? ""), b = linesOf(after ?? "");
       return { ...row, change: !row.undoable ? "edited" as const : before === null ? "created" as const : after === null ? "deleted" as const : "edited" as const, addedLines: extra(b, a).slice(0, 20).map((entry) => entry.line), removedLines: extra(a, b).slice(0, 20).map((entry) => entry.line) };
-    }),
+      });
+    },
     undo: async (ctx, ownerValue, id) => {
       const owner = ownerOf(ctx, ownerValue);
       const result = await storeOf(ctx).undo(owner, text(id, "The change"), "You");
