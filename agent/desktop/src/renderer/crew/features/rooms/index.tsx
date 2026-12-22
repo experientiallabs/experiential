@@ -4,12 +4,14 @@ import { BotDeletedToast } from "./deleted-toast.js";
 import "./plan-card.js";
 import "./reactions.js";
 import { profileTabs } from "../../slots/profile-tabs.js";
-import { composerAddons, composerGoals } from "../../slots/composer.js";
+import { composerAddons, composerBanners, composerGoals } from "../../slots/composer.js";
 import { timelineSources, turnDecorations } from "../../slots/turns.js";
 import { settingsSections } from "../../slots/settings.js";
 import { mainViews } from "../../slots/main-views.js";
 import { messageRenderers, toolRenderer } from "../../slots/messages.js";
 import { HandoffResult, SubagentCards } from "./handoffs.js";
+import { TeamActivity } from "./live.js";
+import { SentRow } from "./sent.js";
 import { RoomFeed } from "./feed.js";
 import { feedOn } from "./feed-state.js";
 import { RoomHeader } from "./header.js";
@@ -55,3 +57,6 @@ messageRenderers.register(toolRenderer({ id: "rooms-subagent", tool: "subagent",
 // A bot a lead deleted on the user's Delete gets the menu's Undo toast.
 overlays.register({ id: "rooms-bot-deleted", render: (view) => <BotDeletedToast view={view} /> });
 messageRenderers.register(toolRenderer({ id: "rooms-hand-off", tool: "hand_off", render: ({ tool, view }) => <HandoffResult args={tool.args} output={tool.output} done={tool.done} error={tool.error} view={view} /> }));
+// The team's live line above the message box (who is asking whom, an approval waiting in another chat), and where talk_to_bot / post_to_room sent words.
+composerBanners.register({ id: "rooms-live", order: 4, render: ({ view }) => <TeamActivity view={view} /> });
+for (const tool of ["talk_to_bot", "post_to_room"]) messageRenderers.register(toolRenderer({ id: `rooms-sent-${tool.replaceAll("_", "-")}`, tool, render: ({ tool: call, view }) => <SentRow tool={call} view={view} /> }));
