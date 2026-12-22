@@ -12,3 +12,11 @@ export const sidebarSections = defineSlot<SidebarSection>("sidebar section");
  */
 export interface RowNote { id: string; order?: number; useNote(chat: CrewChat, lastAt: number | null): string | null }
 export const rowNotes = defineSlot<RowNote>("sidebar row note");
+
+/**
+ * A short status beside a thread row from a feature (the board's card status on a card's thread),
+ * on the sidebar's thread rows and the channel's thread list. `useChip` is a hook, called on every
+ * thread row; the first feature that answers wins.
+ */
+export interface ThreadChip { id: string; order?: number; useChip(conversationId: string): { label: string; title: string; tone?: "working" | "problem" | "done" } | null }
+export const threadChips = defineSlot<ThreadChip>("thread row chip");

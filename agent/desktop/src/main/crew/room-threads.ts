@@ -46,6 +46,10 @@ export class RoomThreads {
   }
   /** The channel a thread conversation belongs to (not its main conversation, which the roster knows). */
   owner(conversationId: string): string | null { return this.owners.get(conversationId) ?? null; }
+  /** A loaded thread's title, without waiting (null when the list is not loaded or it has none). */
+  cachedTitle(channelId: string, conversationId: string): string | null {
+    return this.lists.get(channelId)?.find((thread) => thread.conversationId === conversationId)?.title || null;
+  }
 
   private change<T>(channelId: string, action: (list: RoomThread[]) => T | Promise<T>): Promise<T> {
     const result = this.writing.then(async () => {

@@ -119,6 +119,8 @@ test("Crew problems: the Chief of Staff gets the report by default and the row o
     const problems = page.getByRole("region", { name: "Problems to look at" });
     const problem = problems.getByRole("listitem", { name: /^Wren: The model rejected this request/ });
     await expect(problem).toContainText("Nova: Wren's model refused it.", { timeout: 30_000 });
+    // With no choice made, the page says problems go to the Chief of Staff.
+    await expect(problems.getByRole("button", { name: "Report problems to" })).toContainText("Chief of Staff (Nova)");
     await problem.getByRole("button", { name: "Open report" }).click();
     await expect(problems).toHaveCount(0);
     await expect(page.getByRole("heading", { name: "Nova", exact: false }).first()).toBeVisible();
@@ -148,5 +150,58 @@ test("Crew problems: the Chief of Staff gets the report by default and the row o
     await say(page, "How is the pricing going?");
     await expect(page.getByText("I'll take the pricing research myself.")).toBeVisible({ timeout: 30_000 });
     expect(requestTexts(gateway).at(-1)).toContain("Orin couldn't finish what Nova handed over");
+  });
+});
+
+test("Crew board: a channel card runs in its own thread with the card's status on the thread row, takes a team file as its result, and a problem there names the thread", async () => {
+  test.setTimeout(150_000);
+  await withCrew(async (page, gateway) => {
+    await page.evaluate(() => window.desktop.crew.invoke("files", "uploadBytes", "", "brief.md", new TextEncoder().encode("# Pricing brief\n")));
+    await openWorkspaceEntry(page, "Board");
+    const board = page.getByRole("region", { name: "Board", exact: true });
+    await board.getByRole("button", { name: "New card", exact: true }).click();
+    const create = page.getByRole("dialog", { name: "New card" });
+    await create.getByLabel("Title").fill("Pricing page");
+    await create.getByRole("button", { name: /^Owner:/ }).click();
+    await page.getByRole("menu", { name: "Owner" }).getByRole("menuitemcheckbox", { name: "Orin" }).click();
+    await create.getByRole("button", { name: /^Channel:/ }).click();
+    await page.getByRole("menu", { name: "Channel" }).getByRole("menuitemcheckbox", { name: "#Launch team" }).click();
+    gateway.script([{ text: "Pricing drafted." }]);
+    await create.getByRole("button", { name: "Add card" }).click();
+    await expect(board.getByRole("region", { name: "Review" }).getByRole("button", { name: "Pricing page", exact: true })).toBeVisible({ timeout: 30_000 });
+    // The work went to Orin in a thread of its own, not in the channel's main thread or Orin's chat.
+    expect(userTexts(gateway).at(-1)).toContain("@Orin Please work on this card");
+    const thread = await page.evaluate(async () => {
+      const roster = await window.desktop.crew.roster();
+      const cards = await window.desktop.crew.invoke("board", "list") as { title: string; threadId: string | null }[];
+      return { id: cards.find((card) => card.title === "Pricing page")!.threadId, main: roster.channels[0]!.conversationId };
+    });
+    expect(thread.id).toBeTruthy();
+    expect(thread.id).not.toBe(thread.main);
+
+    // A team file as the card's result opens on the Files page.
+    await board.getByRole("button", { name: "Pricing page", exact: true }).click();
+    const dialog = page.getByRole("dialog", { name: "Pricing page" });
+    await dialog.getByRole("button", { name: /^Result file:/ }).click();
+    await page.getByRole("menu", { name: "Result file" }).getByRole("menuitemcheckbox", { name: "brief.md" }).click();
+    await dialog.getByRole("button", { name: "Open brief.md" }).click();
+    await expect(page.getByRole("region", { name: "Preview of brief.md" })).toBeVisible();
+    await page.keyboard.press("Escape");
+
+    // The channel's thread list shows the card's column on its thread.
+    await row(page, "Launch team").click();
+    const threadRow = page.locator(".crew-bp-row", { hasText: "Pricing page" }).first();
+    await expect(threadRow.locator(".crew-thread-chip")).toHaveText("Review");
+    await expect(threadRow.locator(".crew-thread-chip")).toHaveAttribute("title", "Board card \"Pricing page\": Review");
+
+    // A run that fails in that thread is a problem located in it.
+    await threadRow.click();
+    gateway.script([{ status: 400, error: "The model rejected this request." }]);
+    await say(page, "@Orin add a FAQ");
+    await sidebar(page).getByRole("button", { name: "Workspace", exact: true }).click();
+    const workspace = page.getByRole("region", { name: "Workspace" });
+    await expect(workspace.getByRole("button", { name: "Problems to look at" })).toHaveAttribute("aria-description", "1", { timeout: 30_000 });
+    await workspace.getByRole("button", { name: "Problems to look at" }).click();
+    await expect(page.getByRole("region", { name: "Problems to look at" }).getByRole("listitem").first()).toContainText("Failed in its thread #Pricing page");
   });
 });

@@ -1,11 +1,12 @@
 import type { RunEndStatus } from "../../../../src/runner/protocol.js";
-import type { CrewBot, RunEvent } from "../../shared.js";
+import type { CrewBot, CrewChat, RunEvent } from "../../shared.js";
 import type { CrewFeatureContext } from "./types.js";
 import type { BoardStore, SettingsStore } from "./board-store.js";
 import { BOARD_LIMITS, addComment, column, holdOf, moveCard, type BoardActor, type BoardCard, type BoardFile, type BoardStatus } from "./board-model.js";
 import { shortId } from "./board-tools.js";
 import { pauseFor, type CapsReader } from "./board-caps.js";
 import { unattendedStop } from "../crew/automations/unattended.js";
+import { cardThreadExists, startCardThread } from "./rooms.js";
 
 export const DISPATCH = {
   /** No automatic start (or lease check) in the first two minutes after launch, except for cards assigned since. */
@@ -103,7 +104,20 @@ export class Dispatcher {
   }
 
   private busy(cards: BoardCard[], bot: CrewBot): boolean {
-    return (this.ctx.app.isWorking?.(bot.conversationId) ?? false) || cards.some((card) => card.run?.conversationId === bot.conversationId);
+    // A channel card runs in its own thread, so a bot's card work is counted by owner as well as by its chat.
+    return (this.ctx.app.isWorking?.(bot.conversationId) ?? false) || cards.some((card) => card.run && (card.run.conversationId === bot.conversationId || card.ownerId === bot.id));
+  }
+
+  /**
+   * Where a card's work runs: a channel card whose owner is in that channel gets a thread of its
+   * own there (made on its first start, kept for later starts); any other card runs in its owner's chat.
+   */
+  private async placeFor(card: BoardCard, bot: CrewBot): Promise<{ chat: CrewChat; conversationId: string; mention: boolean }> {
+    const own = { chat: { kind: "bot" as const, id: bot.id }, conversationId: bot.conversationId, mention: false };
+    const channel = card.channelId ? this.ctx.roster().channels.find((entry) => entry.id === card.channelId) : undefined;
+    if (!channel || (channel.leadId !== bot.id && !channel.memberIds.includes(bot.id))) return own;
+    const thread = card.threadId && await cardThreadExists(channel.id, card.threadId) ? card.threadId : await startCardThread(channel.id, card.title).catch(() => null);
+    return thread ? { chat: { kind: "channel", id: channel.id, thread }, conversationId: thread, mention: true } : own;
   }
 
   private async pass(): Promise<void> {
@@ -162,17 +176,22 @@ export class Dispatcher {
   async launch(cardId: string, bot: CrewBot, auto: boolean): Promise<BoardCard> {
     const now = this.now();
     let all: BoardCard[] = [];
+    const before = (await this.board.read()).cards.find((entry) => entry.id === cardId);
+    if (!before) throw new Error("No card has that id.");
+    const place = await this.placeFor(before, bot);
     const card = await this.board.change((data) => {
       all = data.cards;
       const target = data.cards.find((entry) => entry.id === cardId);
       if (!target) throw new Error("No card has that id.");
       if (target.run) throw new Error(`${bot.name} is already working on this card.`);
       moveCard(data, target, "doing", auto ? APP : { kind: "user" }, 0, now);
-      target.run = { conversationId: bot.conversationId, startedAt: now, auto };
+      target.run = { conversationId: place.conversationId, startedAt: now, auto };
+      if (place.chat.kind === "channel") target.threadId = place.conversationId;
       if (!auto) { target.attempts = 0; target.retryAt = null; }
       return target;
     });
-    void this.ctx.send({ kind: "bot", id: bot.id }, workPrompt(card, all)).catch((error: Error) => this.refused(card.id, error.message.replace(/^Error: /, "")));
+    // In a channel thread the owner is named, so it is the one who answers there.
+    void this.ctx.send(place.chat, `${place.mention ? `@${bot.name} ` : ""}${workPrompt(card, all)}`).catch((error: Error) => this.refused(card.id, error.message.replace(/^Error: /, "")));
     return card;
   }
 

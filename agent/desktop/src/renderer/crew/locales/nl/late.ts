@@ -1,5 +1,15 @@
 /** Dutch text of keys added after the Dutch pack was first written (an area file's `PackLocale` packs leave Dutch out). */
 export const nlLate: Record<string, string> = {
+  "teams.board.threadChip": "Bordkaart \"{title}\": {status}",
+  "teams.board.resultFile": "Resultaatbestand",
+  "teams.board.openResultFile": "{name} openen",
+  "teams.board.removeResultFile": "{name} uit het resultaat halen",
+  "teams.board.chooseTeamFile": "Kies een teambestand",
+  "teams.board.noTeamFiles": "De teammap is leeg",
+  "teams.problems.failedThread": "Mislukt in zijn thread #{title}",
+  "teams.problems.stalledThread": "Vastgelopen in zijn thread #{title}",
+  "teams.problems.startThread": "Kon niet starten in zijn thread #{title}",
+  "teams.problems.chiefDefault": "Stafchef ({name})",
   "teams.board.waitingFor": "Wacht op {title}",
   "teams.board.blockedBy": "Geblokkeerd door {title}",
   "teams.board.waitFor": "Wachten op",
