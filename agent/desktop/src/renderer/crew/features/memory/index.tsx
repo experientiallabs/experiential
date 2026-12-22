@@ -58,7 +58,7 @@ messageRenderers.register(toolRenderer({ id: "memory-proposal", tool: "propose_t
 headerActions.register({ id: "memory-limit", order: 20, render: (view: CrewView) => (view.bot ? <LimitMark key={view.bot.id} botId={view.bot.id} name={view.bot.name} /> : null) });
 activityCards.register({ id: "memory", order: 25, render: ({ bot }) => <RemembersCard key={bot.id} bot={bot} /> });
 // A chat's own memory from the chat: a bot opens on this conversation's notes, a channel on its team memory.
-chatMenuItems.register({ id: "memory", order: 45, get label() { return translate("knowledge.memory.tab"); }, hidden: () => !exposed(discoveryNow(), "memory"),
+chatMenuItems.register({ id: "memory", order: 45, appliesTo: ["bot", "channel"], get label() { return translate("knowledge.memory.tab"); }, hidden: () => !exposed(discoveryNow(), "memory"),
   run: (record, view) => {
     if ("leadId" in record) { view.select({ kind: "channel", id: record.id }); openMemoryTab("team-memory"); return; }
     const here = view.selected?.kind === "bot" && view.selected.id === record.id && view.conversationId ? view.conversationId : record.conversationId;

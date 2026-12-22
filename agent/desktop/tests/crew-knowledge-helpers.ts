@@ -1,19 +1,35 @@
-import { expect, type ElectronApplication, type Page } from "@playwright/test";
+import { _electron as electron, expect, type ElectronApplication, type Page } from "@playwright/test";
 import { mkdtemp, readFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { join, resolve } from "node:path";
 import { startFakeGateway, type FakeGateway } from "../../src/testing/fake-gateway.js";
+import { encryptTestCredentials, holdTestCredentials, installTestEncryption } from "./credentials.js";
 import { MODELS, launchCrew, starterCrew } from "./crew-helpers.js";
 
 /** One throwaway Crew with the starter crew (Nova, Orin, Wren, Launch team); native confirms answer the second button. */
 export interface Ctx { app: ElectronApplication; page: Page; gateway: FakeGateway; root: string; mem: string }
 
-export async function withCrew(run: (ctx: Ctx) => Promise<void>, options: { routingOff?: boolean } = {}): Promise<void> {
+/** Crew as a new person meets it: the staged model on (`EXP_CODE_DESKTOP_DISCOVERY=on`), no tips. */
+async function launchStaged(root: string, gateway: FakeGateway): Promise<{ app: ElectronApplication; page: Page }> {
+  const saved = await holdTestCredentials(root);
+  const app = await electron.launch({ chromiumSandbox: true, args: [resolve("."), "--use-mock-keychain"], env: {
+    PATH: process.env.PATH ?? "/usr/bin:/bin", EXP_CODE_DESKTOP_HEADLESS: "1", HOME: root, TMPDIR: tmpdir(),
+    ...(process.env.DISPLAY ? { DISPLAY: process.env.DISPLAY } : {}), ...(process.env.XAUTHORITY ? { XAUTHORITY: process.env.XAUTHORITY } : {}),
+    EXP_CODE_HOME: join(root, "config"), EXP_CODE_DESKTOP_DATA: join(root, "app"), EXP_CODE_DESKTOP_GATEWAY_URL: gateway.baseUrl,
+    EXP_CODE_DESKTOP_VARIANT: "crew", EXP_CODE_DESKTOP_ONBOARDING: "off", EXP_CODE_DESKTOP_DISCOVERY: "on" } });
+  await installTestEncryption(app, root, saved ?? encryptTestCredentials({ hostedKey: "xpl_crew_test_only", baseUrl: gateway.baseUrl, savedAt: new Date().toISOString(), keyName: "test" }));
+  const page = await app.firstWindow();
+  await page.getByRole("button", { name: "Refresh connection", exact: true }).click();
+  await expect(page.getByRole("heading", { name: "Build your crew" })).toBeVisible();
+  return { app, page };
+}
+
+export async function withCrew(run: (ctx: Ctx) => Promise<void>, options: { routingOff?: boolean; staged?: boolean } = {}): Promise<void> {
   const root = await mkdtemp(join(tmpdir(), "exp-desktop-crew-knowledge-"));
   const gateway = await startFakeGateway([], MODELS);
   let app: ElectronApplication | undefined;
   try {
-    const launched = await launchCrew(root, gateway, (p) => expect(p.getByRole("heading", { name: "Build your crew" })).toBeVisible());
+    const launched = options.staged ? await launchStaged(root, gateway) : await launchCrew(root, gateway, (p) => expect(p.getByRole("heading", { name: "Build your crew" })).toBeVisible());
     app = launched.app;
     await starterCrew(launched.page);
     await app.evaluate(({ BrowserWindow, dialog }) => {
