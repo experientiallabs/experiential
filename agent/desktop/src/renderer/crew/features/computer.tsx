@@ -20,6 +20,8 @@ import { useCrewFeatureEvent } from "../view.js";
 import { t as translate, useT } from "../locales/use-locale.js";
 import { chatMenuItems } from "../slots/chat-menu.js";
 import { composerAccessories, composerBanners } from "../slots/composer.js";
+import { PointChips } from "../screen/PointChips.js";
+import { DesktopSettingUp } from "../screen/SandboxPanel.js";
 import { useComposerMenu } from "../composer/accessory-menu.js";
 import { headerActions } from "../slots/header.js";
 import { messageRenderers, toolRenderer } from "../slots/messages.js";
@@ -54,6 +56,11 @@ function FocusReport({ view }: { view: CrewView }) {
 overlays.register({ id: "computer", render: (view) => <><FocusReport view={view} /><ScreenOverlayHost /></> });
 // A hand-off request, or the screen held by the person, docks above the message box with the approvals.
 composerBanners.register({ id: "computer-dock", order: 5, render: () => <ScreenDock /> });
+// While a bot's private desktop is being made or started, its chat says so above the message box.
+composerBanners.register({ id: "computer-desktop-setup", order: 6, render: ({ view }) => view.bot && !view.channel && (placeOf(view.bot) === "sandbox" || placeOf(view.bot) === "auto")
+  ? <DesktopSettingUp key={view.bot.id} botId={view.bot.id} botName={view.bot.name} /> : null });
+// Screen pictures added to the next message: chips inside the message box, beside attached pictures.
+composerBanners.register({ id: "computer-points", order: 25, inside: true, render: ({ view }) => <PointChips view={view} /> });
 settingsSections.register({ id: "computer", get label() { return translate("voice.features.computerUse"); }, render: () => <ComputerSettings /> });
 
 function PointButton({ view }: { view: CrewView }) {

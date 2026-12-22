@@ -287,7 +287,7 @@ test("Computer use: missing permissions show as not granted, with a way to grant
     const permissions = page.getByRole("group", { name: "Permissions" });
     await expect(permissions).toContainText("Screen Recording");
     await expect(permissions).toContainText("Accessibility");
-    await expect(permissions.getByText("Not granted")).toHaveCount(2);
+    await expect(permissions.getByText("Not granted", { exact: true })).toHaveCount(2);
     await expect(permissions.getByRole("button", { name: "Open System Settings" })).toHaveCount(2);
     await expect(page.getByRole("button", { name: "Watch", exact: true })).toBeDisabled();
     const note = page.getByRole("note").filter({ hasText: "can't see pictures" });

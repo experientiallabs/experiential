@@ -8,6 +8,7 @@ import { NO_HELPER, PointAnywhere, type FocusedChat } from "../crew/computer/poi
 import { mkdir, readdir, writeFile } from "node:fs/promises";
 import { StepsStore, type SavedSteps } from "../crew/computer/steps.js";
 import { Pins, surfaceFor, type Pin, type Surface } from "../crew/computer/places.js";
+import { PendingPoints, type PointKind } from "../crew/computer/points.js";
 import type { CrewRunPlan, CrewTool } from "./types.js";
 import type { ComputerPlatform, IndicatorMenu, PointerBox } from "../crew/computer/platform.js";
 import { LocalSandboxes } from "../crew/computer/sandbox.js";
@@ -59,6 +60,8 @@ export function createComputerFeature(options: ComputerFeatureOptions = {}): Cre
   const pins = new Pins(async (saved) => { await context?.writeJson("pins.json", saved); context?.emit("pins", null); });
   // Chats where the user lets a model without picture input use the screen anyway.
   let visionOverrides = new Set<string>();
+  /** Screen pictures waiting to go with each chat's next message. */
+  const points = new PendingPoints();
   /** A model the catalog says takes no pictures gets no screen tools, unless the user allows it for the chat. */
   const blind = (ctx: CrewFeatureContext, plan: CrewRunPlan) => ctx.model(plan.speaker.model)?.vision === false && !visionOverrides.has(plan.conversationId);
   /** Where a run works: the user's pin for the chat, else the bot's Works on. */
@@ -117,7 +120,17 @@ export function createComputerFeature(options: ComputerFeatureOptions = {}): Cre
     ] };
   }
   /** Sends a question about a frame (and an area of it, cut out as its own picture) to a chat. */
-  async function askAbout(ctx: CrewFeatureContext, chat: CrewChat, frame: FrameRecord, area: PointRegion | null, question: string, details: string): Promise<void> {
+  /** How the bot works on its computer, for its instructions. */
+  function surfaceInstructions(plan: CrewRunPlan, ctx: CrewFeatureContext): string | undefined {
+    const { surface, auto } = surfaceOf(plan);
+    if ((surface || auto) && blind(ctx, plan)) return `Your model can't see pictures, so you have no screen tools here.${surface === "sandbox" || auto ? " You can still run commands in your sandbox with sandbox_exec." : ""} If the task needs the screen, tell the user to choose a model that sees pictures, or to allow it for this chat in your Screen tab.`;
+    if (auto) return AUTO_INSTRUCTIONS;
+    if (surface === "mac" && settings.enabled) return MAC_INSTRUCTIONS;
+    if (surface === "sandbox") return sandboxInstructions(sandboxFolder(ctx, plan.speaker.id));
+    return undefined;
+  }
+  /** What a pointing names, for the bot: the spot or area of a picture, with a crop of the area as its own picture. */
+  async function pointLine(ctx: CrewFeatureContext, frame: FrameRecord, area: PointRegion | null): Promise<{ kind: PointKind; text: string }> {
     const store = need().frames;
     const valid = area && [area.x, area.y, area.width, area.height].every((value) => typeof value === "number" && Number.isFinite(value) && value >= 0);
     const spot = valid && area.width < 4 && area.height < 4;
@@ -130,7 +143,22 @@ export function createComputerFeature(options: ComputerFeatureOptions = {}): Cre
       ctx.emit("frame", piece);
       part = ` Picture ${piece.id} is that area alone.`;
     }
-    await ctx.send(chat, `${question}\n\n(I pointed at ${where} of picture ${frame.id}, ${frame.width}×${frame.height} pixels.${part}${details} See them with computer_view_frame.)`);
+    return { kind: !valid ? "screen" : spot ? "spot" : "area", text: `${where} of picture ${frame.id}, ${frame.width}×${frame.height} pixels.${part}` };
+  }
+  async function askAbout(ctx: CrewFeatureContext, chat: CrewChat, frame: FrameRecord, area: PointRegion | null, question: string, details: string): Promise<void> {
+    const { text } = await pointLine(ctx, frame, area);
+    await ctx.send(chat, `${question}\n\n(I pointed at ${text}${details} See them with computer_view_frame.)`);
+  }
+  /** The chat and picture a pointing names, checked. */
+  async function pointedFrame(ctx: CrewFeatureContext, chat: unknown, frameId: unknown): Promise<{ conversationId: string; frame: FrameRecord }> {
+    if (!chat || typeof chat !== "object") throw new Error("Choose a chat.");
+    const target = chat as { kind?: unknown; id?: unknown };
+    const roster = ctx.roster();
+    const record = target.kind === "bot" ? roster.bots.find((bot) => bot.id === target.id) : target.kind === "channel" ? roster.channels.find((channel) => channel.id === target.id) : undefined;
+    if (!record) throw new Error("This chat no longer exists.");
+    const frame = isFrameId(frameId) ? await need().frames.find(record.conversationId, frameId) : null;
+    if (!frame) throw new Error("Capture the screen again, then point.");
+    return { conversationId: record.conversationId, frame };
   }
   /** The chat open in the app, for captures made from other apps. */
   function focused(): FocusedChat | null {
@@ -242,13 +270,11 @@ export function createComputerFeature(options: ComputerFeatureOptions = {}): Cre
       }
     },
     instructions(plan, ctx) {
-      const { surface, auto } = surfaceOf(plan);
-      if ((surface || auto) && blind(ctx, plan)) return `Your model can't see pictures, so you have no screen tools here.${surface === "sandbox" || auto ? " You can still run commands in your sandbox with sandbox_exec." : ""} If the task needs the screen, tell the user to choose a model that sees pictures, or to allow it for this chat in your Screen tab.`;
-      if (auto) return AUTO_INSTRUCTIONS;
-      if (surface === "mac" && settings.enabled) return MAC_INSTRUCTIONS;
-      if (surface === "sandbox") return sandboxInstructions(sandboxFolder(ctx, plan.speaker.id));
-      return undefined;
+      const base = surfaceInstructions(plan, ctx);
+      const pointed = points.note(plan.conversationId);
+      return base && pointed ? `${base}\n\n${pointed}` : base ?? pointed;
     },
+    onRunStart(run, ctx) { if (points.sent(run.conversationId)) ctx.emit("points", { conversationId: run.conversationId }); },
     // The same request as saved steps: repeat them (computer_run_steps) instead of working the task out again.
     async context(plan) {
       if (!settings.savedSteps || plan.origin === "feature") return undefined;
@@ -457,6 +483,19 @@ export function createComputerFeature(options: ComputerFeatureOptions = {}): Cre
         const frame = await os.driver.capture(1280, "jpeg", AbortSignal.timeout(10_000), typeof displayId === "string" ? displayId : undefined);
         const { record } = await store.add(conversation, null, frame, "The part of the screen you pointed at");
         return { ...record, dataUrl: await store.dataUrl(record) };
+      },
+      async addPoint(ctx, chat, frameId, region) {
+        const pointed = await pointedFrame(ctx, chat, frameId);
+        const { kind, text } = await pointLine(ctx, pointed.frame, region && typeof region === "object" ? region as PointRegion : null);
+        const list = points.add(pointed.conversationId, { kind, frameId: pointed.frame.id, line: text });
+        ctx.emit("points", { conversationId: pointed.conversationId });
+        return list;
+      },
+      points: async (ctx, conversationId) => points.list(conversationOf(ctx, conversationId)),
+      async removePoint(ctx, conversationId, id) {
+        const list = points.remove(conversationOf(ctx, conversationId), typeof id === "string" ? id : "");
+        ctx.emit("points", { conversationId });
+        return list;
       },
       async ask(ctx, chat, frameId, region, question) {
         const { frames: store } = need();
