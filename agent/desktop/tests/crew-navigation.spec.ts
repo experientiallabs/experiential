@@ -233,3 +233,33 @@ function wav(seconds: number, rate = 16_000): Buffer {
   out.writeUInt16LE(2, 32); out.writeUInt16LE(16, 34); out.write("data", 36); out.writeUInt32LE(count * 2, 40);
   return out;
 }
+
+test("Crew navigation: a running automation run is in Recent conversations and opens its thread", async () => {
+  await withStarter("exp-crew-nav-auto-", async (page, _app, gateway) => {
+    const automations = (name: string, ...args: unknown[]) => page.evaluate(([name, args]) => window.desktop.crew.invoke("automations", name as string, ...(args as unknown[])), [name, args] as const);
+    // One finished conversation, so the section has something beside the run.
+    await row(page, "Nova").click();
+    gateway.script([{ text: "Hello back." }]);
+    await say(page, "Hello");
+    await expect(page.getByText("Hello back.")).toBeVisible({ timeout: 30_000 });
+    const orin = await botOf(page, "Orin");
+    await automations("save", null, { name: "Morning brief", instructions: "Summarize my day.", chat: { kind: "bot", id: orin.id }, schedule: { kind: "daily", time: "09:00" }, timeZone: "UTC" });
+    await openWorkspaceEntry(page, "Automations");
+    const list = page.getByRole("region", { name: "Automations" });
+    await list.getByRole("button", { name: /^Morning brief, / }).click();
+    gateway.script([{ text: "Your day is clear.", delayMs: 6_000 }]);
+    await list.getByRole("complementary", { name: "Morning brief" }).getByRole("button", { name: "Run now" }).click();
+    const run = async () => ((await automations("snapshot")) as { runs: { status: string; conversationId?: string }[] }).runs.at(-1);
+    await expect.poll(async () => (await run())?.conversationId, { timeout: 20_000 }).toBeTruthy();
+    const conversationId = (await run())!.conversationId!;
+    await page.keyboard.press("Escape");
+    const recent = sidebar(page).getByRole("region", { name: "Recent conversations" });
+    const working = recent.locator(".crew-recent-row").filter({ has: page.locator("[data-working]") }).first();
+    await expect(working).toBeVisible({ timeout: 20_000 });
+    await working.click();
+    // The run's own conversation is the one open: its reply lands in this chat.
+    expect((await page.evaluate(() => window.desktop.state())).active.some((entry) => entry.conversationId === conversationId)).toBe(true);
+    await expect(row(page, "Orin")).toHaveAttribute("aria-current", "page");
+    await expect(page.getByText("Your day is clear.")).toBeVisible({ timeout: 30_000 });
+  });
+});
