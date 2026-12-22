@@ -26,7 +26,7 @@ import { ChannelSettingsPanel } from "./settings-panel/ChannelSettingsPanel.js";
 import { openWorkFor } from "./workspace/WorkView.js";
 import { BotGallery } from "./gallery/BotGallery.js";
 import { BotPanel } from "./bot-panel/BotPanel.js";
-import { CrewShellContext, type CrewChatStatus, type CrewShell } from "./shell.js";
+import { CrewShellContext, type CrewChatStatus, type CrewShell, type NewBotPreset } from "./shell.js";
 import { chatConversations, lastTurnFailed, openConversation, workingStep } from "./status.js";
 import { CrewPlaceProvider, PlacesRail } from "./places/index.js";
 import { InboxPanel } from "./inbox/InboxPanel.js";
@@ -104,6 +104,7 @@ function CrewWindow() {
   const [inboxOpen, setInboxOpen] = useState(false);
   const [crewSettings, setCrewSettings] = useState<CrewSettings | null>(null);
   const [newBotFolder, setNewBotFolder] = useState<CrewFolder | undefined>(undefined);
+  const [newBotPreset, setNewBotPreset] = useState<NewBotPreset | undefined>(undefined);
   const toasts = useToast();
   const toast = useCallback((text: string, undo?: () => void | Promise<unknown>) => { toasts.push(text, undo ? { undo } : {}); }, [toasts]);
   // Chat toasts (requestChat "toast") go to the window's one toast stack, once however many chats are open.
@@ -280,7 +281,7 @@ function CrewWindow() {
     openSettings: (botId, section) => { setSelected((current) => current?.kind === "bot" && current.id === botId ? current : { kind: "bot", id: botId }); setSettingsPage({ kind: "bot", id: botId, ...(section ? { section } : {}), at: Date.now() }); showPanel(); },
     openChannelSettings: (channelId, section) => { setSelected((current) => current?.kind === "channel" && current.id === channelId ? current : { kind: "channel", id: channelId }); setSettingsPage({ kind: "channel", id: channelId, ...(section ? { section } : {}), at: Date.now() }); showPanel(); },
     openPanel: (tab) => { setSettingsPage(null); setPanelTab(tab); showPanel(); },
-    newBot: (folder) => { setNewBotFolder(folder); setEditing({ kind: "bot", bot: null }); },
+    newBot: (folder, preset) => { setNewBotFolder(folder); setNewBotPreset(preset); setEditing({ kind: "bot", bot: null }); },
     newChannel: () => roster.bots.filter((entry) => entry.archivedAt === null).length < 2 ? setError(t("crew.app.needTwoBots")) : setEditing({ kind: "channel", channel: null }),
     newThread: (botId) => run(async () => { const chat = await window.desktop.crew.newThread(botId); setSelected(chat); composer.current?.focus(); }),
     edit: (chat) => chat.kind === "bot" ? shell.openSettings(chat.id) : setEditing({ kind: "channel", channel: roster.channels.find((entry) => entry.id === chat.id) ?? null }),
@@ -401,7 +402,8 @@ function CrewWindow() {
       </div>
       <SettingsHost {...accountProps} connectors={connectors.rows} connectorProblem={connectors.problem} conversations={[]} onAction={async () => {}}
         extraSections={settingsSections.entries().map((entry) => ({ id: `crew-${entry.id}`, label: entry.label, render: () => entry.render(view), rows: entry.rows?.(), advanced: entry.advanced }))} words={settingsWords()} hiddenSections={["archived"]} pages={crewSettingsPages()} />
-      {editing?.kind === "bot" && <BotEditor bot={editing.bot} folder={editing.bot ? undefined : newBotFolder} models={state.models} promotionStatus={state.promotionStatus} defaultModel={defaultModel}
+      {editing?.kind === "bot" && <BotEditor bot={editing.bot} folder={editing.bot ? undefined : newBotFolder} preset={editing.bot ? undefined : newBotPreset} models={state.models} promotionStatus={state.promotionStatus}
+        defaultModel={crewSettings?.botDefaults?.model ?? defaultModel}
         close={() => setEditing(null)} saved={(next) => saved({ kind: "bot", id: next.id })} />}
       {editing?.kind === "channel" && <ChannelEditor channel={editing.channel} bots={roster.bots} close={() => setEditing(null)} saved={(next) => saved({ kind: "channel", id: next.id })} />}
       {asking && <ConfirmDialog request={asking.request} answer={asking.answer} />}

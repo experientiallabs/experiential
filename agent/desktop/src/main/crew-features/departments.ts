@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { crewColors, type CrewColor } from "../../shared.js";
+import { APPROVAL_LEVELS } from "../../crew-chat-cards-types.js";
 import { byteLength, pausedBotIds, DEPARTMENTS_FEATURE, MAX_DEPARTMENT_INSTRUCTIONS, MAX_DEPARTMENT_NAME, MAX_DEPARTMENTS, type Department, type DepartmentDefaults, type DepartmentsApi } from "../../crew-departments.js";
 import { defineCrewFeature, type CrewFeatureContext } from "./types.js";
 import { handOffTool, readCoordination, readHandOffs, settleHandOff, writeCoordination } from "./departments-coordination.js";
@@ -147,7 +148,11 @@ export const departments = defineCrewFeature<DepartmentsApi>({
       const model = typeof defaults.model === "string" && defaults.model.trim() ? defaults.model.trim().slice(0, 512) : undefined;
       if (defaults.instructions !== undefined && (typeof defaults.instructions !== "string" || defaults.instructions.length > 4000)) throw new Error("Default instructions are at most 4,000 characters.");
       const instructions = defaults.instructions?.trim() || undefined;
-      return { ...entry, defaults: { ...(model ? { model } : {}), ...(instructions ? { instructions } : {}) } };
+      if (defaults.approval !== undefined && !APPROVAL_LEVELS.includes(defaults.approval)) throw new Error("Choose when new bots ask before acting.");
+      const connectors = defaults.connectors;
+      if (connectors !== undefined && (!Array.isArray(connectors) || connectors.length > 50 || !connectors.every((key) => typeof key === "string" && /^[\w.-]{1,80}(\/[\w.-]{1,120})?$/.test(key)))) throw new Error("Unknown connector.");
+      return { ...entry, defaults: { ...(model ? { model } : {}), ...(instructions ? { instructions } : {}), ...(defaults.approval ? { approval: defaults.approval } : {}),
+        ...(connectors?.length ? { connectors: [...new Set(connectors)] } : {}) } };
     }),
     reorder: (ctx, ids) => of(ctx).change((list) => {
       if (!Array.isArray(ids) || ids.length !== list.length || !list.every((entry) => ids.includes(entry.id))) throw new Error("The departments changed. Try again.");

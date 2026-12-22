@@ -193,7 +193,6 @@ export const shelluiZhTw: ShelluiPack = {
   "shellui.gallery.categories": "類別",
   "shellui.gallery.tabLabel": "{category}類現成機器人",
   "shellui.gallery.addNamed": "新增 {name}",
-  "shellui.gallery.adding": "正在新增…",
   "shellui.gallery.add": "新增",
   "shellui.gallery.noMatch": "沒有符合的現成機器人",
   "shellui.settings.section.overview": "總覽",

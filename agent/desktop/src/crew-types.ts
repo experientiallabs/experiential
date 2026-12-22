@@ -133,6 +133,18 @@ export interface CrewSettings {
   turnLimits: Record<string, number>;
   /** N-614: how long one connector tool call may run, in minutes (1 to 60; default 10), unless a custom server sets its own. */
   connectorCallMinutes: number;
+  /** What a new bot starts with when its maker does not say (null: the app's own default). */
+  botDefaults: CrewBotDefaults;
+}
+/**
+ * Settings > New bot defaults: the model, effort, color and approval (level and command allowlist) a
+ * new bot takes for each field the editor, a starter, a template or a caller leaves unset.
+ */
+export interface CrewBotDefaults {
+  model: string | null;
+  reasoningEffort: CrewEffort | null;
+  color: CrewColor | null;
+  approval: { level: ApprovalLevel; allowlist: string[] } | null;
 }
 export const MAX_SOUL_BYTES = 24_000;
 /** A bot's standing instructions as a file: `SOUL.md`, mirrored both ways. */
@@ -362,7 +374,7 @@ export interface CrewApi {
   holds(channelId: string): Promise<CrewHold[]>;
   /** Stops one member of a channel (its turn there ends) or lets it answer again. */
   hold(channelId: string, botId: string, held: boolean): Promise<void>;
-  saveCrewSettings(change: Partial<Pick<CrewSettings, "groupTurnMinutes" | "stallMinutes" | "keepWarm">>): Promise<CrewSettings>;
+  saveCrewSettings(change: Partial<Pick<CrewSettings, "groupTurnMinutes" | "stallMinutes" | "keepWarm" | "botDefaults">>): Promise<CrewSettings>;
   /** A conversation's own turn limit in minutes; null returns it to the group default. */
   setTurnLimit(conversationId: string, minutes: number | null): Promise<void>;
   setChief(botId: string | null): Promise<void>;

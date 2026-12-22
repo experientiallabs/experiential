@@ -1,11 +1,15 @@
 import { createContext, useContext } from "react";
-import type { CrewBot, CrewChat, CrewChannel, CrewFolder, CrewQueueItem, CrewSearchHit, CrewSettings } from "../../shared.js";
+import type { CrewBot, CrewChat, CrewChannel, CrewFolder, CrewQueueItem, CrewSearchHit, CrewSettings, CrewColor, CrewReplyStyle } from "../../shared.js";
+import type { StarterSet } from "../../crew-starters.js";
 import type { CrewActivity } from "./slots/types.js";
 import type { RowLine } from "../../crew-rows.js";
 import { t } from "./locales/use-locale.js";
 
 /** The right-hand panel's own tabs for a bot; features add more (`profileTabs` with `place: "panel"`). */
 export type CrewPanelTab = "activity" | "threads" | "files";
+
+/** A ready-made bot the New bot editor opens prefilled with; nothing is made until Create. */
+export interface NewBotPreset { name: string; role: string; personality: string; color: CrewColor; replyStyle: CrewReplyStyle; asks?: StarterSet }
 
 /** What a bot or channel row shows beside its activity. */
 export interface CrewChatStatus extends CrewActivity {
@@ -44,7 +48,8 @@ export interface CrewShell {
   /** Shows the right panel at a tab for the open chat: a `CrewPanelTab` or a feature's panel tab id. */
   openPanel(tab: string): void;
   /** The New bot dialog; `folder` preselects where the bot's threads work. */
-  newBot(folder?: CrewFolder): void;
+  /** Opens the New bot editor, in a place's folder and prefilled from a ready-made bot when given. */
+  newBot(folder?: CrewFolder, preset?: NewBotPreset): void;
   newChannel(): void;
   /** Creates a thread with a bot and opens it. */
   newThread(botId: string): Promise<void>;

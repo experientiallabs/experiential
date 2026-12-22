@@ -5,7 +5,7 @@ import { totalmem } from "node:os";
 import { CONNECTOR_ID, CREW_FEATURE_ID, CREW_UNDO_MS, crewResponders, MAX_THREAD_LIMIT, type ConnectorId, type ConnectorSelection, type Conversation, type CrewBot, type CrewBotSettings, type CrewChannel, type CrewChat, type CrewChatKind, type CrewFlags, type CrewFolder, type CrewMove, type CrewRoster, type CrewSendOptions as CrewSendMode, type CrewSettings, type CrewStagedFile, type SkillRef } from "../shared.js";
 import { agentName, botInstructions, channelAgents, channelInstructions, channelSpeaker, chiefInstructions, everyBotRules } from "./crew-prompts.js";
 import { archiveRefusal } from "../crew-archive.js";
-import { checkedBot, checkedFolder, checkedSettings, checkedShared, defaultBotSettings, defaultShared, ID, isExtensions, MAX_CHANNEL_MEMBERS, MAX_THREADS, migrateRoster, ROSTER_VERSION, text, type SharedSettings } from "./crew-roster.js";
+import { checkedBot, checkedFolder, checkedSettings, checkedShared, newBotSettings, defaultBotSettings, defaultShared, ID, isExtensions, MAX_CHANNEL_MEMBERS, MAX_THREADS, migrateRoster, ROSTER_VERSION, text, type SharedSettings } from "./crew-roster.js";
 import type { RunAdditions } from "./service.js";
 import { checkedId, writeJson } from "./storage.js";
 
@@ -285,9 +285,12 @@ export class CrewRosterStore {
   /** Creates (`id` null) or edits a bot. Every caller's change reaches the window (the CLI, MCP and bots' tools too). */
   saveBot(id: string | null, value: unknown): Promise<CrewBot> {
     return this.change(async () => {
-      const draft = checkedBot(value);
-      const settings = (value as { settings?: unknown }).settings;
-      if (id === null) return this.createBot(draft, {}, undefined, checkedSettings(settings));
+      // A new bot takes the new bot defaults for whatever its maker left out (model, color, effort, approval).
+      const defaults = this.shared.botDefaults;
+      const given = (value ?? {}) as { model?: unknown; color?: unknown; settings?: unknown };
+      const draft = checkedBot(id === null ? { ...given, model: given.model || defaults.model || given.model, color: given.color ?? defaults.color ?? given.color } : value);
+      const settings = given.settings;
+      if (id === null) return this.createBot(draft, {}, undefined, newBotSettings(settings, defaults));
       const current = this.bot(checkedId(id));
       const clash = this.bots.find((bot) => bot.id !== current.id && agentName(bot) === agentName(draft));
       if (clash) throw new Error(`${clash.name} already uses this name. Choose another name.`);
@@ -511,8 +514,8 @@ export class CrewRosterStore {
   /** Saves rules for every bot, turn limits and cache warming; `turnLimits` and `chiefId` have their own calls. */
   saveSettings(value: unknown): Promise<CrewSettings> {
     return this.change(async () => {
-      const { rules, groupTurnMinutes, stallMinutes, keepWarm, connectorCallMinutes } = (value ?? {}) as Partial<CrewSettings>;
-      await this.persist(this.bots, this.channels, checkedShared({ rules, groupTurnMinutes, stallMinutes, keepWarm, connectorCallMinutes }, this.bots, this.shared));
+      const { rules, groupTurnMinutes, stallMinutes, keepWarm, connectorCallMinutes, botDefaults } = (value ?? {}) as Partial<CrewSettings>;
+      await this.persist(this.bots, this.channels, checkedShared({ rules, groupTurnMinutes, stallMinutes, keepWarm, connectorCallMinutes, botDefaults }, this.bots, this.shared));
       return this.settings();
     });
   }
