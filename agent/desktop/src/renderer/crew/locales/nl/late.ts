@@ -791,4 +791,5 @@ export const nlLate: Record<string, string> = {
   "teams.feed.filterPinned": "Vastgezet",
   "teams.feed.noPinned": "Geen vastgezette gesprekken.",
   "teams.rooms.faceElsewhere": "{name} werkt in een ander gesprek",
+  "chatui.composer.openingThread": "Nieuwe thread openen",
 };

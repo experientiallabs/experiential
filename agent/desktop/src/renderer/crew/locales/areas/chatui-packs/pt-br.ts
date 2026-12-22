@@ -618,6 +618,7 @@ export const ptbr: ChatuiPack = {
   "chatui.composer.workingSteer": "{name} está trabalhando. Enter envia isto para o turno em andamento",
   "chatui.composer.workingQueue": "{name} está trabalhando. Enter coloca isto na fila",
   "chatui.composer.message": "Mensagem para {name}",
+  "chatui.composer.openingThread": "Abrindo uma nova conversa",
   "chatui.composer.everyone": "Todos",
   "chatui.composer.allBots": "Todos os {count} bots",
   "chatui.composer.skillTag": "skill",

@@ -19,6 +19,8 @@ export type FakeTurn =
       reasoning?: string;
       reasoningField?: ReasoningField;
       delayMs?: number;
+      /** The answer waits until this settles: a test decides when the turn ends instead of a timer. */
+      until?: Promise<unknown>;
       cost?: number;
       byokListUsd?: number;
       listUsd?: number;
@@ -153,6 +155,7 @@ export async function startFakeGateway(initial: FakeTurn[] = [], initialModels: 
     if (recorded.method === "POST" && path === "/v1/chat/completions") {
       served += 1;
       const turn = turns.shift() ?? { text: "Done." };
+      if ("until" in turn && turn.until) await turn.until;
       if ("delayMs" in turn && turn.delayMs) {
         const closed = await new Promise<boolean>((resolve) => {
           const timer = setTimeout(() => resolve(false), turn.delayMs);

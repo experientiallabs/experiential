@@ -618,6 +618,7 @@ export const zh: ChatuiPack = {
   "chatui.composer.workingSteer": "{name} 正在工作。按 Enter 会将此发送到正在运行的轮次中",
   "chatui.composer.workingQueue": "{name} 正在工作。按 Enter 会将此加入队列",
   "chatui.composer.message": "给 {name} 发消息",
+  "chatui.composer.openingThread": "正在打开新话题",
   "chatui.composer.everyone": "所有人",
   "chatui.composer.allBots": "全部 {count} 个机器人",
   "chatui.composer.skillTag": "技能",

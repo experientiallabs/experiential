@@ -644,6 +644,7 @@ export const ru: ChatuiPack = {
   "chatui.composer.workingSteer": "{name} работает. Enter отправит это в текущий ход",
   "chatui.composer.workingQueue": "{name} работает. Enter поставит это в очередь",
   "chatui.composer.message": "Сообщение для {name}",
+  "chatui.composer.openingThread": "Открывается новая ветка",
   "chatui.composer.everyone": "Все",
   "chatui.composer.allBots": "Все боты ({count})",
   "chatui.composer.skillTag": "навык",

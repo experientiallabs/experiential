@@ -618,6 +618,7 @@ export const hi: ChatuiPack = {
   "chatui.composer.workingSteer": "{name} काम कर रहा है। Enter इसे चल रही बारी में भेजता है",
   "chatui.composer.workingQueue": "{name} काम कर रहा है। Enter इसे कतार में डालता है",
   "chatui.composer.message": "{name} को संदेश भेजें",
+  "chatui.composer.openingThread": "नया थ्रेड खुल रहा है",
   "chatui.composer.everyone": "सभी",
   "chatui.composer.allBots": "सभी {count} बॉट",
   "chatui.composer.skillTag": "स्किल",

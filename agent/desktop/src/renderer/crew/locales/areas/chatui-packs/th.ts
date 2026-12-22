@@ -618,6 +618,7 @@ export const th: ChatuiPack = {
   "chatui.composer.workingSteer": "{name} กำลังทำงาน กด Enter เพื่อส่งเข้าไปในรอบที่กำลังทำงาน",
   "chatui.composer.workingQueue": "{name} กำลังทำงาน กด Enter เพื่อเข้าคิว",
   "chatui.composer.message": "ส่งข้อความถึง {name}",
+  "chatui.composer.openingThread": "กำลังเปิดเธรดใหม่",
   "chatui.composer.everyone": "ทุกคน",
   "chatui.composer.allBots": "บอททั้ง {count} ตัว",
   "chatui.composer.skillTag": "ทักษะ",

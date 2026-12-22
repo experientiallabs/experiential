@@ -618,6 +618,7 @@ export const tr: ChatuiPack = {
   "chatui.composer.workingSteer": "{name} çalışıyor. Enter bunu süren tura gönderir",
   "chatui.composer.workingQueue": "{name} çalışıyor. Enter bunu sıraya ekler",
   "chatui.composer.message": "{name} için mesaj",
+  "chatui.composer.openingThread": "Yeni konu açılıyor",
   "chatui.composer.everyone": "Herkes",
   "chatui.composer.allBots": "{count} botun tümü",
   "chatui.composer.skillTag": "beceri",

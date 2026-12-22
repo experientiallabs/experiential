@@ -644,6 +644,7 @@ export const pl: ChatuiPack = {
   "chatui.composer.workingSteer": "{name} pracuje. Enter wyśle to do trwającej tury",
   "chatui.composer.workingQueue": "{name} pracuje. Enter doda to do kolejki",
   "chatui.composer.message": "Wiadomość do {name}",
+  "chatui.composer.openingThread": "Otwieranie nowego wątku",
   "chatui.composer.everyone": "Wszyscy",
   "chatui.composer.allBots": "Wszystkie boty ({count})",
   "chatui.composer.skillTag": "umiejętność",
