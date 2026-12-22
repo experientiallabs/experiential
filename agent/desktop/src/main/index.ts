@@ -138,8 +138,8 @@ async function openWindow(): Promise<void> {
     webPreferences: { preload: join(__dirname, "preload.cjs"), session: isolated, contextIsolation: true, sandbox: true, nodeIntegration: false, webviewTag: false, spellcheck: variant === "crew" },
   });
   // The OS fits a new window to the display; a headless (test) window takes its full size on any display,
-  // so the layout is the same on a small CI screen as on a desktop.
-  if (testWindows) window.setSize(WINDOW_SIZE.width, WINDOW_SIZE.height);
+  // so the layout is the same on a small CI screen as on a desktop. A size Crew saved is kept.
+  if (testWindows && bounds.width === undefined) window.setSize(WINDOW_SIZE.width, WINDOW_SIZE.height);
   window.webContents.on("will-navigate", (event) => event.preventDefault());
   window.webContents.setWindowOpenHandler(() => ({ action: "deny" }));
   window.webContents.on("will-attach-webview", (event) => event.preventDefault());
