@@ -15,7 +15,7 @@ import { timelineSources, turnDecorations } from "../slots/turns.js";
 import { promptRenderers } from "../slots/prompts.js";
 import { messageFooters } from "../slots/messages.js";
 import { emptyStates } from "../slots/empty.js";
-import { messageMenuEntries } from "../slots/message-menu.js";
+import { messageMenuEntries, useMessageMenusVersion } from "../slots/message-menu.js";
 import type { MessageMenuProps } from "../slots/types.js";
 import { useCrewView } from "../view.js";
 import { useT } from "../locales/use-locale.js";
@@ -77,6 +77,7 @@ export function Transcript(props: TranscriptProps) {
   const { chat, conversationId, turns, path, meta, busy, report } = props;
   const t = useT();
   const crew = useCrewView();
+  useMessageMenusVersion();
   const scroller = useRef<HTMLDivElement>(null);
   const follow = useRef(true);
   const [atEnd, setAtEnd] = useState(true);
