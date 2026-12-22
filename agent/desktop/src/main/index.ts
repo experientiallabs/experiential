@@ -1,4 +1,5 @@
 // First: EXP_CODE_DESKTOP_HEADLESS=1 (tests, screenshots) patches Electron before anything opens a window.
+import { recoverDamagedRoster, restoreRosterCopy } from "./crew/roster-recovery.js";
 import { headless as testWindows } from "./desktop-headless.js";
 import { app, BrowserWindow, clipboard, ClipboardItem, dialog, ipcMain, Menu, nativeImage, nativeTheme, protocol, safeStorage, session, shell, type IpcMainInvokeEvent } from "electron";
 import { readFile } from "node:fs/promises";
@@ -321,6 +322,9 @@ if (ownsLock) void app.whenReady().then(async () => {
     });
     connectorCallMinutes = () => crew.settings().connectorCallMinutes;
     setupCrew = crew;
+    // A roster file that does not read is moved aside; the newest readable dated copy is offered in the window.
+    const crewRoot = join(app.getPath("userData"), "crew");
+    let rosterRecovery = await recoverDamagedRoster(crewRoot);
     await crew.load();
     // The chat's staged attachments: a waiting message keeps its files there until it starts.
     const staging = new AttachmentStaging(join(app.getPath("userData"), "crew", "chat", "staging"));
@@ -338,6 +342,13 @@ if (ownsLock) void app.whenReady().then(async () => {
     service.listed = (conversation) => crew.chatFor(conversation.id) !== null;
     app.on("before-quit", () => { void crew.flushRemovals(); });
     handle("desktop:crew-roster", () => crew.roster());
+    handle("desktop:crew-roster-recovery", () => rosterRecovery && { copy: rosterRecovery.copy });
+    handle("desktop:crew-roster-recovery-answer", async (name: unknown) => {
+      const offered = rosterRecovery?.copy?.name;
+      rosterRecovery = null;
+      if (typeof name === "string" && name === offered) { await restoreRosterCopy(crewRoot, name); await crew.load(); emit({ type: "crew-roster" }); }
+      return crew.roster();
+    });
     handle("desktop:crew-save-bot", (id: string | null, draft: unknown) => crew.saveBot(id, draft));
     handle("desktop:crew-duplicate-bot", (id: string) => crew.duplicateBot(id));
     handle("desktop:crew-remove-bot", (id: string) => crew.removeBot(id));

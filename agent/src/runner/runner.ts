@@ -612,8 +612,15 @@ export async function runOnce(options: RunnerOptions): Promise<RunEndStatus> {
       case "turn_end":
         refreshFiles();
         break;
+      case "compaction_end": {
+        if (event.aborted && !event.errorMessage) break;
+        const before = event.result?.tokensBefore;
+        emit({ type: "compacted", reason: event.reason, ...(typeof before === "number" ? { tokensBefore: before } : {}), ...(event.errorMessage || !event.result ? { failed: true } : {}) });
+        break;
+      }
       case "auto_retry_start": {
         pendingError = undefined;
+        emit({ type: "retrying", attempt: event.attempt, maxAttempts: event.maxAttempts, delayMs: event.delayMs, reason: tail(event.errorMessage ?? "", 300) });
         const next = fallbacks[fallbacks.indexOf(servingModel) + 1];
         if (next !== undefined) servingModel = next;
         break;

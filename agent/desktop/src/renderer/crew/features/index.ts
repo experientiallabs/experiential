@@ -46,3 +46,4 @@ import "./navigation/index.js";
 import "./app-models/index.js";
 import "./swarm/index.js";
 import "./refine/index.js";
+import "./roster-recovery.js";

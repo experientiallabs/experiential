@@ -1,5 +1,6 @@
 import { mkdir, readFile } from "node:fs/promises";
 import { join } from "node:path";
+import { boundedText } from "../connector-session.js";
 import type { HostTool } from "../../../../src/runner/host-tools.js";
 import type { RunMediaDefaults } from "../../../../src/runner/protocol.js";
 import type { GatewayConfig } from "../../../../src/gateway/config.js";
@@ -280,7 +281,7 @@ export function toolSession(feature: CrewFeature, tools: readonly CrewTool[], pl
   return {
     tools: tools.map((tool): HostTool => ({ name: tool.name, description: tool.description, schema: tool.parameters, readOnly: tool.readOnly === true })),
     close: async () => {},
-    async call(name, args, signal, confirm) {
+    async call(name, args, signal, confirm, context) {
       const tool = byName.get(name);
       if (!tool) throw new Error("This tool is unavailable.");
       const approval = typeof tool.approval === "function" ? tool.approval(args) : tool.approval ?? "first-use";
@@ -294,7 +295,8 @@ export function toolSession(feature: CrewFeature, tools: readonly CrewTool[], pl
       const result = await tool.run(args, { plan, signal });
       const text = typeof result === "string" ? result : result && typeof result === "object" && typeof result.text === "string" ? result.text : null;
       if (text === null) throw new Error(`${feature.title}: the tool "${name}" returned no text.`);
-      const clipped = text.length > 40_000 ? `${text.slice(0, 40_000)}\n[Output truncated]` : text;
+      // A long answer is kept for tool_result_read; the model gets the start and how to read on.
+      const clipped = await boundedText(text, 40_000, `${feature.id}-${name}`, context);
       return typeof result === "string" ? clipped : { text: clipped, ...(result.images?.length ? { images: result.images } : {}) };
     },
   };

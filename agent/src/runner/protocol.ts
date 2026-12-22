@@ -221,6 +221,14 @@ export type RunEventBody =
   | { type: "tool_end"; id: string; name: string; isError: boolean; output: string; durationMs: number; media?: ToolMedia[]; spend?: SubagentSpend[] }
   /** The agent's task list, replaced whole on every todo_write. */
   | { type: "todo"; items: TodoItem[] }
+  /** A model request failed and is tried again after `delayMs` (attempt of maxAttempts); `reason` is the error. */
+  | { type: "retrying"; attempt: number; maxAttempts: number; delayMs: number; reason: string }
+  /**
+   * The conversation was summarized to make room (compaction). reason: asked for (`manual`), the
+   * context neared its window (`threshold`), or a request overflowed it (`overflow`). tokensBefore:
+   * the context's size before, when known. `failed` when it did not finish.
+   */
+  | { type: "compacted"; reason: "manual" | "threshold" | "overflow"; tokensBefore?: number; failed?: boolean }
   /**
    * The agent asked the user something and ended its turn. questions: every question when it
    * asked several at once (question and options then repeat the first); absent for one question.
