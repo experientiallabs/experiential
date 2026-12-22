@@ -1,5 +1,7 @@
-import { useState } from "react";
-import type { ConnectCardData } from "../../../../main/crew-features/connect.js";
+import { useCallback, useEffect, useState } from "react";
+import type { ConnectApi, ConnectCardData, ConnectRequest } from "../../../../main/crew-features/connect.js";
+import { inboxSections } from "../../slots/inbox.js";
+import { crewFeature, useCrewFeatureEvent } from "../../view.js";
 import { ConnectorMark, useConnectors } from "../../../components/Connectors.js";
 import { openSettings } from "../../../components/SettingsDialog.js";
 import { messageRenderers, toolRenderer } from "../../slots/messages.js";
@@ -17,7 +19,7 @@ function parse(output: string): ConnectCardData | null {
 }
 
 /** A bot asked for an app: connect it with the app's usual flow, give the bot access, and continue. */
-function ConnectCard({ data, view }: { data: ConnectCardData; view: CrewView }) {
+function ConnectCard({ data, view, continued: done }: { data: ConnectCardData; view: CrewView; continued?: () => void }) {
   const t = useT();
   const { rows } = useConnectors();
   const [busy, setBusy] = useState(false);
@@ -37,6 +39,7 @@ function ConnectCard({ data, view }: { data: ConnectCardData; view: CrewView }) 
   const resume = () => act(async () => {
     await window.desktop.crew.send(data.chat, t("sharing.connect.resume", { connector: data.connector.name, bot: data.botName }));
     setContinued(true);
+    done?.();
   });
   const step = continued ? t("sharing.connect.continued") : granted ? t("sharing.connect.ready") : connected ? t("sharing.connect.needsAccessShort", { bot: data.botName }) : pending ? t("sharing.connect.browser") : t("sharing.connect.notConnected");
   // The related apps sit inside the sentence wherever the language puts them.
@@ -65,3 +68,28 @@ messageRenderers.register(toolRenderer({ id: "connect-card", tool: "request_conn
   const data = tool.done && !tool.error ? parse(tool.output) : null;
   return data ? <ConnectCard data={data} view={view} /> : <Card className="crew-handoff"><p className="text-xs text-muted">{tool.done ? tool.output.split("\n")[0] : t("sharing.connect.looking")}</p></Card>;
 } }));
+
+const connectApi = crewFeature<ConnectApi>("connect");
+
+/** The Inbox's "Apps to connect": a bot's request for an app, answered with the chat card's own steps, or put away. */
+function InboxConnect({ view, query }: { view: CrewView; query: string }) {
+  const t = useT();
+  const [requests, setRequests] = useState<ConnectRequest[]>([]);
+  const reload = useCallback(() => void connectApi.requests().then(setRequests, () => setRequests([])), []);
+  useEffect(reload, [reload]);
+  useCrewFeatureEvent("connect", "requests", reload);
+  const words = query.trim().toLowerCase();
+  const shown = requests.filter((entry) => !words || `${entry.card.connector.name} ${entry.card.botName} ${entry.card.reason}`.toLowerCase().includes(words));
+  if (!shown.length) return null;
+  const settle = (id: string) => void connectApi.settle(id).then(reload, () => {});
+  return <section className="crew-inbox-section" aria-label={t("roster.inbox.connect")}>
+    <h3 className="crew-inbox-label">{t("roster.inbox.connect")}</h3>
+    <ul className="crew-inbox-list">{shown.map((entry) => <li key={entry.id} className="crew-inbox-login">
+      <p className="crew-inbox-login-title">{t("roster.inbox.connectAsks", { name: entry.card.botName, app: entry.card.connector.name })}</p>
+      <ConnectCard data={entry.card} view={view} continued={() => settle(entry.id)} />
+      <div className="crew-card-actions"><span className="flex-1" /><Button size="sm" variant="ghost" onClick={() => settle(entry.id)}>{t("logins.card.notNow")}</Button></div>
+    </li>)}</ul>
+  </section>;
+}
+
+inboxSections.register({ id: "connect-apps", order: 5, waitsOnYou: true, render: ({ view, query }) => <InboxConnect view={view} query={query} /> });

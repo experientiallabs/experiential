@@ -1,6 +1,7 @@
 import { connectorDirectory, directoryConnector } from "../../connector-directory.js";
 import type { ConnectorStatus, CrewChat } from "../../shared.js";
-import { defineCrewFeature } from "./types.js";
+import { randomUUID } from "node:crypto";
+import { defineCrewFeature, type CrewFeatureContext } from "./types.js";
 
 /** The first line of a request_connector result: the card the transcript draws. */
 export const CONNECT_CARD_MARKER = "crew-connect-card ";
@@ -16,6 +17,19 @@ export interface ConnectCardData {
 }
 
 const MAX_RELATED = 3;
+/** The requests still waiting in the Inbox's "Apps to connect", newest last. */
+export const MAX_REQUESTS = 20;
+export interface ConnectRequest { id: string; at: number; card: ConnectCardData }
+/** What the window calls: the waiting requests, and one answered or put away. */
+export interface ConnectApi {
+  requests(): Promise<ConnectRequest[]>;
+  settle(id: string): Promise<void>;
+}
+const REQUESTS = "requests.json";
+async function readRequests(ctx: CrewFeatureContext): Promise<ConnectRequest[]> {
+  const saved = await ctx.readJson<unknown>(REQUESTS, []);
+  return Array.isArray(saved) ? saved.filter((entry): entry is ConnectRequest => !!entry && typeof entry.id === "string" && typeof entry.at === "number" && !!entry.card?.connector) : [];
+}
 
 /** The connector a request names: an exact id or name, else the best match in names and descriptions. */
 export function findConnector(rows: readonly ConnectorStatus[], query: string): ConnectorStatus | undefined {
@@ -37,9 +51,19 @@ export function findConnector(rows: readonly ConnectorStatus[], query: string): 
  * Lets a bot ask for an app it needs: a card in the chat runs the app's usual connect flow, gives
  * the bot access, and continues the conversation. The bot never sees a sign-in or a key.
  */
-export const connect = defineCrewFeature({
+export const connect = defineCrewFeature<ConnectApi>({
   id: "connect",
   title: "Connect apps",
+  handlers: {
+    // A request whose bot is gone, or whose app the bot already has, is not waiting on anyone.
+    requests: async (ctx) => (await readRequests(ctx)).filter((entry) => ctx.roster().bots.some((bot) => bot.id === entry.card.botId)
+      && !(ctx.app.conversation(ctx.roster().bots.find((bot) => bot.id === entry.card.botId)!.conversationId).connectors ?? []).some((granted) => granted.id === entry.card.connector.id)),
+    settle: async (ctx, id) => {
+      const before = await readRequests(ctx);
+      const after = before.filter((entry) => entry.id !== id);
+      if (after.length !== before.length) { await ctx.writeJson(REQUESTS, after); ctx.emit("requests"); }
+    },
+  },
   tools: (plan, ctx) => [{
     name: "request_connector",
     description: "Ask the user to connect an app (GitHub, Slack, Linear, Notion, a mail or calendar server, and others in the app's connector directory) "
@@ -67,6 +91,10 @@ export const connect = defineCrewFeature({
         connector: { id: found.id, name: found.name, description: found.description, ...(category ? { category } : {}) },
         reason, botId: plan.speaker.id, botName: plan.speaker.name, chat: plan.chat, related,
       };
+      // The Inbox's "Apps to connect" answers it too, until it is answered or put away (one per bot and app).
+      const kept = (await readRequests(ctx)).filter((entry) => !(entry.card.botId === card.botId && entry.card.connector.id === card.connector.id));
+      await ctx.writeJson(REQUESTS, [...kept, { id: randomUUID(), at: Date.now(), card }].slice(-MAX_REQUESTS));
+      ctx.emit("requests");
       return `${CONNECT_CARD_MARKER}${JSON.stringify(card)}\nShowed the user a card to connect ${found.name}${found.connectionId ? ` (connected, but not given to ${plan.speaker.name})` : ""}. `
         + "End your turn now; the conversation continues when they have connected it.";
     },

@@ -120,3 +120,4 @@
 .crew-inbox-filters { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-bottom: 8px; }
 .crew-inbox-login { display: flex; flex-direction: column; gap: 6px; padding: 8px 4px; }
 .crew-inbox-login-title { font-size: var(--text-body); font-weight: 500; color: var(--color-ink); }
+.crew-inbox-context { margin: 8px 0 4px; padding: 8px 12px; border-radius: var(--radius-control); background: var(--color-surface-subtle); color: var(--color-ink-soft); font-size: var(--text-body); line-height: 20px; white-space: pre-wrap; overflow-wrap: anywhere; max-height: 240px; overflow-y: auto; }
