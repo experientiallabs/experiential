@@ -7,7 +7,13 @@ from exp.runtime.capture.policy import DEFAULT_CAPTURE_DOMAINS, validate_domains
 
 def test_default_provider_hosts_are_valid() -> None:
     """The default covers supported OpenAI, Codex, and Anthropic endpoints."""
-    assert DEFAULT_CAPTURE_DOMAINS == ("api.openai.com", "chatgpt.com", "api.anthropic.com")
+    assert DEFAULT_CAPTURE_DOMAINS == (
+        "api.openai.com",
+        "chatgpt.com",
+        "api.anthropic.com",
+        "generativelanguage.googleapis.com",
+        "cloudcode-pa.googleapis.com",
+    )
     assert validate_domains(DEFAULT_CAPTURE_DOMAINS) == tuple(sorted(DEFAULT_CAPTURE_DOMAINS))
 
 
