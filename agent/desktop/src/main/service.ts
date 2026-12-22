@@ -427,6 +427,9 @@ export class DesktopService {
       const served = applyToolPolicy(sessions, additions?.toolPolicy);
       serveDesktopTools(child, explicitToolSelection ? capHostTools(served) : served, workspace, async (request, signal) => {
         if (request.provider === "local") {
+          // Listeners judge a tool call against everything the run did before it (an earlier hand-off's
+          // result): the run's log is read up to now first, instead of waiting for the next 100 ms poll.
+          await this.poll(run);
           await this.beforeTool(id, runId, request);
           for (const listener of this.listeners) await listener.review?.({ conversationId: id, runId }, { tool: request.tool, arguments: request.arguments });
         }

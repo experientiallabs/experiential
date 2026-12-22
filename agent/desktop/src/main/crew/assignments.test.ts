@@ -138,6 +138,17 @@ describe("assignments", () => {
     expect(book.all().some((record) => record.status === "waiting")).toBe(false);
   });
 
+  it("a call whose start is read before its review is admitted once, not refused as its own twin", async () => {
+    const { book } = harness();
+    const args = call(["orin", "Name the launch"]);
+    await book.events(run(), "conv-1", "run-1", [event({ type: "tool_start", id: "call-1", name: "subagent", args })]);
+    expect(await book.review(run(), "subagent", args)).toEqual({ ok: true });
+    expect(book.all()).toHaveLength(1);
+    expect(book.all()[0]).toMatchObject({ status: "working", callId: "call-1" });
+    // A second identical call in the same run is still refused.
+    expect(await book.review(run(), "subagent", args)).toMatchObject({ ok: false });
+  });
+
   it("I6: on restart nothing re-runs: working fails as interrupted, a waiting question keeps waiting", async () => {
     const first = harness();
     await started(first.book, call(["orin", "Task A"]));

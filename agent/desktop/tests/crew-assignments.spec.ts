@@ -170,8 +170,8 @@ test("Crew assignments: a teammate's question the lead answers itself shows as P
     gateway.script([
       { calls: [{ name: "subagent", arguments: { tasks: [{ task: "Name the launch.", agent: "orin" }] } }] },
       { text: "I drafted two names.\nNEEDS INPUT: Which name should we use?\nDefault: Comet" },
-      // The app reads the run log every 100 ms; a real model call takes longer than that, so the question is on record first.
-      { calls: [{ name: "subagent", arguments: { tasks: [{ task: "Name the launch.", agent: "orin", answer: "Comet" }] } }], delayMs: 600 },
+      // Handed back at once: the question is on record before the hand-back is judged, however fast the model answers.
+      { calls: [{ name: "subagent", arguments: { tasks: [{ task: "Name the launch.", agent: "orin", answer: "Comet" }] } }] },
       { text: "The launch is called Comet." },
       { text: "Orin named the launch Comet." },
     ]);
