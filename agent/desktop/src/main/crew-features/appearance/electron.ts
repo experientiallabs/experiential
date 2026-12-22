@@ -67,6 +67,12 @@ export function attachCrewAppearance(options: { window: () => BrowserWindow | nu
       const result = window ? await dialog.showOpenDialog(window, settings) : await dialog.showOpenDialog(settings);
       return result.canceled ? null : result.filePaths[0] ?? null;
     },
+    chooseThemeSavePath: async (name) => {
+      const window = options.window();
+      const settings = { title: text("appearance.theme.exportTitle"), defaultPath: `${name.replace(/[^\p{L}\p{N} _-]/gu, "").trim() || "theme"}.json`, filters: [{ name: text("appearance.theme.fileType"), extensions: ["json"] }] };
+      const result = window ? await dialog.showSaveDialog(window, settings) : await dialog.showSaveDialog(settings);
+      return result.canceled || !result.filePath ? null : result.filePath;
+    },
     setSpellcheck: (on) => { spellcheck = on; session()?.setSpellCheckerEnabled(on); },
     setGlobalShortcut: (accelerator) => {
       if (accelerator === registered) return true;
