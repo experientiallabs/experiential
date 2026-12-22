@@ -23,10 +23,10 @@ from exp.runtime.gateway.execution_snapshot import ExecutionSnapshot
 class GatewayControlStore(Protocol):
     """Authority for identities, grants, aliases, and immutable revisions.
 
-    Every key lookup, including identity and grant reads, uses the shared failures in
-    ``exp.runtime.gateway.store_errors``. Raise ``InvalidVirtualKeyError`` only for an
-    unknown, expired, revoked or disabled credential. Propagate storage failures separately
-    so callers can distinguish an unavailable lookup from a rejected credential.
+    Use the shared failures in ``exp.runtime.gateway.store_errors`` for storage and
+    credential failures. Reserve ``InvalidVirtualKeyError`` for an unknown, expired,
+    revoked or disabled credential. A host can refuse a valid key on a particular
+    route with a caller-safe ``GatewayProtocolError`` from ``exp.runtime.gateway.contracts``.
     """
 
     def authenticate_key(self, *, raw_key: str) -> None:
@@ -34,6 +34,7 @@ class GatewayControlStore(Protocol):
 
         Raises:
             InvalidVirtualKeyError: The key or its owning authority is invalid.
+            GatewayProtocolError: The host explicitly refused the request for this key.
         """
         ...
 
@@ -42,6 +43,7 @@ class GatewayControlStore(Protocol):
 
         Raises:
             InvalidVirtualKeyError: The key is invalid, including revocation since validation.
+            GatewayProtocolError: The host explicitly refused the request for this key.
         """
         ...
 

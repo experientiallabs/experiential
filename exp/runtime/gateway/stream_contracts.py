@@ -506,6 +506,26 @@ class GatewayRefusalReason(StrEnum):
     UNSPECIFIED = "unspecified"
 
 
+class GatewayCapacityReason(StrEnum):
+    """Which limit refused a ``lane_saturated`` 429, as a closed vocabulary.
+
+    The caller's answer is the same "at capacity" sentence whatever bound
+    refused it; this category rides the failure to the host ledger so an
+    operator reads which limit was hit (a fleet-wide lane cap, a worker bound,
+    a rate window) without reconstructing it from counters. Never public.
+    """
+
+    FLEET_CONCURRENCY = "fleet_concurrency"
+    FLEET_RATE = "fleet_rate"
+    LANE_SHARE = "lane_share"
+    PRIORITY_CEILING = "priority_ceiling"
+    DEFAULT_BOUND = "default_bound"
+    WORKER_BOUND = "worker_bound"
+    RATE_WINDOW = "rate_window"
+    FAIR_SHARE = "fair_share"
+    UNSPECIFIED = "unspecified"
+
+
 class GatewayHeaderTimeout(StrEnum):
     """Deadline responsible for ending the response header wait.
 
@@ -563,18 +583,14 @@ class GatewayFailure(ContractModel):
         safe_details: Sanitized context for the public error. Empty by default.
         rejected_parameter: Validated provider-named parameter path; never provider prose.
         provider_detail: Provider explanation of a client error, relayed only for that class.
-        retry_after_seconds: The failure is the caller's own provider configuration: a rejected
-            credential or exhausted account on their customer-managed (BYOK) rung. The class keeps
-            its ladder semantics; the ledger files it as the caller's invalid request and the
-            terminal answer is their 400.
-        customer_owned: Known wait before a retry can dispatch (a throttle window's remainder).
-            When present on a throttled failure, the public mapping advertises this value as
-            ``Retry-After`` instead of its fixed default, so the header and the message never tell
-            the caller two different waits.
+        retry_after_seconds: Known wait before a retry, returned as ``Retry-After`` on throttling.
+        customer_owned: The caller's provider credential was rejected or its account exhausted.
+            The gateway preserves failover behavior and reports a terminal failure as a 400.
         refusal_reason: The bounded refusal category, present only on a ``REFUSAL`` failure. Set
             from the provider's own code and sentence and carried on the public error and the
             settlement argument, so the caller reads the category and the control plane counts
             refusals by reason without parsing detail.
+        capacity_reason: Limit behind a ``lane_saturated`` 429, recorded only in the host ledger.
         header_timeout: Set only on a header-phase timeout: which bound expired (lane ejection
             counts only ``allowance``).
     """
@@ -589,6 +605,7 @@ class GatewayFailure(ContractModel):
     retry_after_seconds: int | None = Field(default=None, ge=1)
     customer_owned: bool = False
     refusal_reason: GatewayRefusalReason | None = None
+    capacity_reason: GatewayCapacityReason | None = None
     header_timeout: GatewayHeaderTimeout | None = None
     tenant_origin: bool = False
     context_window_rejected: bool = False

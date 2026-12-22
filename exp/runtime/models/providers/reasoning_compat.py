@@ -84,10 +84,12 @@ def _gemini_defaults_to_high(model_id: str) -> bool:
 
     Gemini 4 Neon and Hydrogen default to HIGH (Google's thinking docs and
     the Neon launch notes), so a MEDIUM catalog default would quietly think
-    less than the model does unconfigured.
+    less than the model does unconfigured. Gemini Helium defaults to HIGH too.
     """
     family = _gemini_family(model_id.rsplit("/", 1)[-1])
-    return family.startswith(("gemini-4-neon", "gemini-4-hydrogen"))
+    return family.startswith(
+        ("gemini-4-neon", "gemini-4-hydrogen", "gemini-helium", "gemini-4-helium")
+    )
 
 
 def efforts_by_nearness(
@@ -440,12 +442,16 @@ def _gemini_family(model_id: str) -> str:
 def _gemini_supported_efforts(model_id: str) -> Collection[str]:
     """Return documented native thinking levels for one Gemini family."""
     normalized = _gemini_family(model_id)
-    if "gemini-4-neon" in normalized or "gemini-4-hydrogen" in normalized:
+    if "gemini-helium" in normalized or "gemini-4-helium" in normalized:
+        # Probed directly against Google 2026-12-18: MINIMAL, LOW, MEDIUM, HIGH
+        # and XHIGH are all accepted, default HIGH. No "none".
+        supported: Collection[str] = ("minimal", "low", "medium", "high", "xhigh")
+    elif "gemini-4-neon" in normalized or "gemini-4-hydrogen" in normalized:
         # Google's thinking docs (AI Studio and Vertex, 2026-11-20): LOW,
         # MEDIUM, HIGH and XHIGH, default HIGH; MINIMAL answers an error and
         # a thinkingBudget on a Gemini 4 model is 400 INVALID_ARGUMENT, so
         # there is no "none" (it would ride a zero budget).
-        supported: Collection[str] = ("low", "medium", "high", "xhigh")
+        supported = ("low", "medium", "high", "xhigh")
     elif "gemini-4-carbon" in normalized:
         # Same docs: LOW, MEDIUM and HIGH, default MEDIUM; no MINIMAL, no
         # XHIGH and no thinkingBudget.

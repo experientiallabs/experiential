@@ -10,10 +10,12 @@ export function mergeTurns(current: Turn[], incoming: Turn[]): Turn[] {
   }
   return [...result.values()].sort((a, b) => a.index - b.index);
 }
+/** One tool call of a turn, as it stands. */
+export interface ToolView { name: string; args: Record<string, unknown>; output: string; done: boolean; error: boolean }
 export function turnView(events: RunEvent[]) {
   const start = events.find((event) => event.type === "run_start");
   const end = events.findLast((event) => event.type === "run_end");
-  const tools = new Map<string, { name: string; args: Record<string, unknown>; output: string; done: boolean; error: boolean }>();
+  const tools = new Map<string, ToolView>();
   for (const event of events) {
     if (event.type === "tool_start") tools.set(event.id, { name: event.name, args: event.args, output: "", done: false, error: false });
     if (event.type === "tool_update") { const tool = tools.get(event.id); if (tool) tool.output = event.output; }

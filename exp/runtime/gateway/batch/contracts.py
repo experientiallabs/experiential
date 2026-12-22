@@ -429,11 +429,20 @@ class BatchDeployment(ContractModel):
 class BatchSubmitError(Exception):
     """A whole-job submit rejection with an OpenAI-envelope error message."""
 
-    def __init__(self, message: str, *, code: str = "invalid_request_error") -> None:
-        """Bind the public message and stable error code."""
+    def __init__(
+        self, message: str, *, code: str = "invalid_request_error", status: int | None = None
+    ) -> None:
+        """Describe a batch rejection for the public error response.
+
+        Args:
+            message: Text safe to return to the caller.
+            code: Stable error code used to select the default HTTP status.
+            status: Explicit HTTP status for a host refusal. Defaults to the code's mapping.
+        """
         super().__init__(message)
         self.code = code
         self.message = message
+        self.status = status
 
 
 def parse_input_jsonl(payload: bytes) -> list[tuple[int, JsonObject]]:

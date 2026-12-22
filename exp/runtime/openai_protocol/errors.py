@@ -12,6 +12,7 @@ from exp.common.core.artifacts import ContractModel, JsonObject
 from exp.runtime.gateway.contracts import (
     GatewayFailure,
     GatewayFailureClass,
+    GatewayProtocolError,
     GatewayRefusalReason,
 )
 from exp.runtime.openai_protocol.caller_copy import caller_copy
@@ -68,7 +69,7 @@ class OpenAIErrorEnvelope(ContractModel):
     error: OpenAIErrorDetail
 
 
-class OpenAIProtocolError(ValueError):
+class OpenAIProtocolError(GatewayProtocolError):
     """Field-specific public protocol error carrying its HTTP representation."""
 
     def __init__(
@@ -95,8 +96,7 @@ class OpenAIProtocolError(ValueError):
         """
         if retry_after_seconds is not None and retry_after_seconds <= 0:
             raise ValueError("retry_after_seconds must be positive")
-        super().__init__(message)
-        self.status_code = status_code
+        super().__init__(status_code=status_code, code=code, message=message)
         self.retry_after_seconds = retry_after_seconds
         self.detail = OpenAIErrorDetail(
             message=message,
@@ -262,6 +262,20 @@ def public_failure_error(
     # The caller wording of the durable sentence; a relayed provider detail
     # rebuilds the message from the durable head below instead.
     message = caller_copy(failure.failure_class, failure.safe_message)
+    if failure.failure_class is GatewayFailureClass.PROVIDER_QUOTA:
+        # Match the native boundary. Custom origins stay opaque even for BYOK.
+        if failure.tenant_origin:
+            return OpenAIProtocolError(
+                status_code=502,
+                code="custom_endpoint_failed",
+                message="your custom endpoint could not be reached or returned an invalid response",
+                error_type="api_error",
+            )
+        if failure.customer_owned:
+            return OpenAIProtocolError(
+                status_code=400, code="provider_account_quota", message=failure.safe_message
+            )
+        message = "The model is temporarily unavailable. Please retry shortly."
     if (
         failure.failure_class is GatewayFailureClass.MALFORMED_RESPONSE
         and failure.malformed_tool_call

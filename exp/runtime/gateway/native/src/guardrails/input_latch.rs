@@ -10,7 +10,7 @@ use serde_json::json;
 use tokio::sync::Notify;
 
 use super::input::{InputDecision, InputFailure};
-use crate::capture::collector::Collector;
+use crate::capture::collector::{CheckpointFailure, Collector};
 use crate::capture::python::CaptureCollector;
 use crate::errors::FailureClass;
 
@@ -166,6 +166,15 @@ impl InputLatch {
                     if registered {
                         began = Some(capture.collector);
                         Ok(InputDecision::Allowed)
+                    } else if capture.collector.config.checkpoint_failure
+                        == CheckpointFailure::Discard
+                    {
+                        // A host whose capture pressure never fails a request
+                        // serves this one uncaptured; begin_bytes counted the
+                        // refusal as a skip. Production 2026-12-16: a full
+                        // pending budget refused ~0.2% of inspected requests
+                        // with 503 capture_unavailable here.
+                        Ok(InputDecision::Allowed)
                     } else {
                         Err(super::input::capture_unavailable())
                     }
@@ -306,6 +315,10 @@ mod tests {
     }
 
     fn captured_latch() -> InputLatch {
+        captured_latch_with("fail", true)
+    }
+
+    fn captured_latch_with(checkpoint_failure: &str, valid: bool) -> InputLatch {
         use crate::capture::delivery::Sink;
         use crate::capture::record::Record;
 
@@ -326,18 +339,26 @@ mod tests {
             "delivery": {"maximum_records":8,"maximum_bytes":65536,"maximum_record_bytes":8192},
             "maximum_pending_records":4,"maximum_pending_bytes":65536,
             "maximum_request_bytes":4096,"maximum_response_bytes":4096,
-            "ttl_seconds":30,"settlement_required":true
+            "ttl_seconds":30,"settlement_required":true,
+            "checkpoint_failure": checkpoint_failure
         }))
         .unwrap();
         let input = latch();
         *input.capture.lock().unwrap() = Some(DeferredCapture {
             collector: Arc::new(Collector::new(config, DiscardSink).unwrap()),
-            bytes: serde_json::to_vec(&json!({
-                "request_id":"owned-request",
-                "scope":{"organization_id":"org","identity_id":"identity","application_id":"app"},
-                "protocol":"chat_completions","model_id":"model",
-                "context":{"schema_version":1,"request":{"messages":[{"role":"user","content":"task"}]}}
-            })).unwrap(),
+            bytes: if valid {
+                serde_json::to_vec(&json!({
+                    "request_id":"owned-request",
+                    "scope":{"organization_id":"org","identity_id":"identity","application_id":"app"},
+                    "protocol":"chat_completions","model_id":"model",
+                    "context":{"schema_version":1,"request":{"messages":[{"role":"user","content":"task"}]}}
+                }))
+                .unwrap()
+            } else {
+                // The collector refuses it (begin_bytes skips an unreadable record),
+                // standing in for a full pending budget.
+                b"not a capture record".to_vec()
+            },
         });
         input
     }
@@ -368,6 +389,28 @@ mod tests {
             assert!(input.capture.lock().unwrap().is_none());
             collector.settle("owned-request", false, false);
             assert!(collector.close_until(Instant::now() + Duration::from_secs(1)));
+        }
+    }
+
+    #[tokio::test]
+    async fn a_refused_registration_fails_or_serves_by_checkpoint_policy() {
+        for (policy, served) in [("fail", false), ("discard", true)] {
+            let input = captured_latch_with(policy, false);
+            input.publish(Inspection::Allowed);
+            let decision = input.wait(Instant::now()).await;
+            if served {
+                assert!(matches!(decision, Ok(InputDecision::Allowed)), "{policy}");
+            } else {
+                let Err(failure) = decision else {
+                    panic!("{policy}: a refused registration must fail the request");
+                };
+                assert_eq!(failure.failure.failure_class, FailureClass::Unavailable);
+                assert!(failure
+                    .failure
+                    .safe_message
+                    .starts_with("Traffic capture is unavailable"));
+            }
+            assert!(input.capture.lock().unwrap().is_none());
         }
     }
 

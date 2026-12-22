@@ -60,6 +60,7 @@ from exp.runtime.gateway.prompt_caching import (
 from exp.runtime.gateway.recovery_binding import bind_recovery_profiles
 from exp.runtime.gateway.routing import GatewayRoute, GatewayRoutingError
 from exp.runtime.gateway.rung_probe import AdmissionMemo, protocol_compatible_indexes
+from exp.runtime.gateway.safeguards_affinity import order as order_for_safeguards
 from exp.runtime.gateway.signature_affinity import lead as lead_with_issuer
 from exp.runtime.gateway.sticky_affinity import AffinityPlacement, sticky_first_order
 from exp.runtime.gateway.tool_search.plan import plan_tool_search
@@ -231,6 +232,9 @@ def select_single_route_before_search(
         continuation=continuation,
     )
     route, resolved_wires, placement = lead_with_issuer(route, resolved_wires, request, placement)
+    route, resolved_wires, placement = order_for_safeguards(
+        route, resolved_wires, request, placement
+    )
     require_unrestricted_rung(route)
     restricted = restrict_fallbacks(request, route)
     index = route.deployments.index(restricted.deployment)

@@ -33,6 +33,7 @@ from exp.runtime.gateway.native_accounting import (
 from exp.runtime.gateway.native_accounting_recovery import recovery_drained
 from exp.runtime.gateway.native_components import LedgerCallbackCleanup, NativeGatewayComponents
 from exp.runtime.gateway.native_metrics_text import render_metrics_text
+from exp.runtime.gateway.reservation_segment_memo import SEGMENT_MEMO
 from exp.runtime.gateway.usage import (
     GatewayUsageReport,
     UsageSnapshotSource,
@@ -209,6 +210,7 @@ class NativeObservabilityMixin:
             self._accounting.throttle_cache_counters()
         )
         share_rungs = self._accounting.loads.share_counters(per_rung=True)
+        memo_hits, memo_misses = SEGMENT_MEMO.counters()
         control_plane: JsonObject = {
             "sweep_retained_settlements_replayed": retained_replayed,
             "sweep_abandoned_attempts_cancelled": abandoned_cancelled,
@@ -243,6 +245,9 @@ class NativeObservabilityMixin:
             # facts shed and the accounting force-admitted there anyway; the
             # attempt row stays throttle_backoff, so this is its only trace.
             "throttle_backoff_forced_admissions": throttle_backoffs_forced,
+            # Reservation segment memo (process-wide; zero while its switch is off).
+            "reservation_segment_memo_hits": memo_hits,
+            "reservation_segment_memo_misses": memo_misses,
             "sticky_spill_bindings": self._accounting.sticky.size(),
             # Live learned request ceilings keyed by rung (JSON snapshot only;
             # the Prometheus rendering stays worker-global counters so no

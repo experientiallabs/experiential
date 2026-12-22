@@ -8,7 +8,7 @@ metadata:
 
 # PowerPoint presentations
 
-1. Check the library: `python3 -c "import pptx"`. If it fails, run `pip install python-pptx`.
+1. Check the library: `python3 -c "import pptx"`. If it fails, run `pip install python-pptx`. If `python3` itself is missing, tell the user to install Python 3 (python.org or their package manager) and stop. If pip refuses with `externally-managed-environment`, use a virtual environment instead: `python3 -m venv "${TMPDIR:-/tmp}/exp-code-venv"`, then its `bin/pip install ...` and `bin/python`.
 2. Plan the deck first: a title slide, one idea per slide, a closing slide with the takeaway or next steps. Put the plan in your task list.
 3. Write a Python script in the working directory and run it. Keep the script.
 4. Slides:

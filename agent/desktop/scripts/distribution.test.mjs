@@ -15,6 +15,18 @@ test("release signing fails closed before building, and previews never select an
   assert.throws(() => buildConfiguration(options), /APPLE_API_ISSUER/);
   const preview = buildConfiguration({ ...options, release: false });
   assert.equal(preview.mac.identity, null);
+  // The macOS bundle, its helpers and the menu bar read Exp Desktop through Builder's product name, never
+  // hand-patched Info.plist keys. The identifier and release file names carry over unchanged.
+  assert.equal(preview.productName, "Exp Desktop");
+  assert.equal(preview.mac.extendInfo, undefined);
+  assert.equal(preview.appId, "ai.experientiallabs.exp-code");
+  assert.equal(preview.mac.artifactName, "exp-code-${version}-macos-${arch}.${ext}");
+  // Linux keeps its package layout (/opt/exp-code, the exp-code-desktop binary); the launcher reads Exp Desktop.
+  const linux = buildConfiguration({ ...options, release: false, platform: "linux", arch: "x64" });
+  assert.equal(linux.productName, "exp-code");
+  assert.equal(linux.linux.executableName, "exp-code-desktop");
+  assert.equal(linux.linux.desktop.entry.Name, "Exp Desktop");
+  assert.equal(linux.linux.artifactName, "exp-code-${version}-linux-x64.${ext}");
   assert.equal(preview.mac.notarize, false);
   const signed = buildConfiguration({ ...options, env: { ...options.env, APPLE_API_ISSUER: "issuer" } });
   assert.equal(signed.forceCodeSigning, true);
@@ -54,6 +66,8 @@ test("release preparation checks main ancestry and version, then creates only a 
   git("config", "user.email", "release-test@example.invalid");
   await mkdir(join(cwd, "agent/desktop"), { recursive: true });
   await writeFile(join(cwd, "agent/desktop/package.json"), '{"version":"0.1.0"}');
+  await mkdir(join(cwd, "agent/desktop/release-notes"));
+  await writeFile(join(cwd, "agent/desktop/release-notes/0.1.0.md"), "- Fixture change one.\n");
   git("add", "."); git("commit", "-m", "Release fixture");
   const sha = git("rev-parse", "HEAD");
   git("update-ref", "refs/remotes/origin/main", sha);
@@ -79,6 +93,8 @@ test("release preparation checks main ancestry and version, then creates only a 
   const notes = await readFile(join(assets, "RELEASE_NOTES.md"), "utf8");
   const downloads = [...notes.matchAll(/https:\/\/github\.com\/example\/fixture\/releases\/download\/exp-code-desktop-v0\.1\.0\/([^\s)]+)/g)].map((match) => match[1]);
   assert.deepEqual(downloads.sort(), args.slice(-8).map((file) => basename(file)).sort());
+  assert.match(notes, /You can delete the old exp-code app from Applications\./);
+  assert.match(notes, /## What's new\n\n- Fixture change one\.\n\n## Download/);
   await rm(recorded);
   assert.throws(() => draft("0".repeat(40)));
   assert.throws(() => draft(sha, { ...env, GITHUB_REF: "refs/heads/topic" }));

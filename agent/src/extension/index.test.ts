@@ -3,6 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import type { GatewayConfig } from "../gateway/config.js";
+import { missingCommandsNote } from "./environment.js";
 import { createExpCodeExtension, createIdentityExtension } from "./index.js";
 import { COWORK_SECTION, COWORK_SECTION_NAME, EXP_CODE_PREAMBLE, UPSTREAM_PREAMBLE } from "./prompt.js";
 
@@ -33,7 +34,9 @@ describe("exp-code extension", () => {
     expect(pi.providers.map((provider) => [provider.name, provider.config.models?.map((model) => model.id)])).toEqual([["experiential", ["m1", "m2"]]]);
     const options = { sections: {} as Record<string, string> };
     for (const handler of pi.handlers.get("before_agent_start") ?? []) await handler({ systemPromptOptions: options }, {});
-    expect(options.sections[COWORK_SECTION_NAME]).toBe(COWORK_SECTION);
+    // A local session also names the commands this machine lacks (CI has no rg).
+    const note = missingCommandsNote();
+    expect(options.sections[COWORK_SECTION_NAME]).toBe(note === undefined ? COWORK_SECTION : `${COWORK_SECTION}\n${note}`);
     expect(options.sections.docs).toContain("exp-code README");
     const discovered = (await pi.handlers.get("resources_discover")?.[0]?.({}, {})) as { skillPaths: string[] };
     expect(discovered.skillPaths[0]).toMatch(/skills$/);

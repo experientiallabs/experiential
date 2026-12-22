@@ -18,6 +18,7 @@ from pathlib import Path
 from exp.common.core.artifacts import JsonObject
 from exp.runtime.gateway.batch.contracts import BatchSubmitError
 from exp.runtime.gateway.batch.engine import BatchEngine
+from exp.runtime.gateway.contracts import GatewayProtocolError
 from exp.runtime.gateway.interfaces import GatewayControlStore
 from exp.runtime.gateway.store_errors import InvalidVirtualKeyError
 
@@ -55,16 +56,12 @@ class BatchControlPlane:
     def _identity(self, argument: JsonObject) -> tuple[str, str]:
         """Authenticate the carried bearer key into an owning identity.
 
-        An absent, invalid, expired, or revoked key answers the same 401
-        ``invalid_key`` envelope the synchronous routes use, so one key
-        failure reads identically on every surface of the gateway and the
-        batch routes leak nothing a synchronous route would not. Any other
-        failure of the lookup itself (a store outage) is an internal error,
-        never a verdict on the key.
+        Missing or revoked keys receive the same 401 as synchronous routes.
+        A host can also refuse a key for files or batches with a public 4xx
+        error. Store outages receive a generic 500.
 
         Raises:
-            BatchSubmitError: When the key is absent or invalid, or the
-                lookup failed.
+            BatchSubmitError: The key is missing, invalid or refused, or the lookup failed.
         """
         raw_key = argument.get("bearer_key")
         if not isinstance(raw_key, str) or not raw_key:
@@ -74,6 +71,11 @@ class BatchControlPlane:
             return self._control.authenticated_identity(raw_key=raw_key)
         except InvalidVirtualKeyError as exc:
             raise BatchSubmitError("invalid or revoked key", code="invalid_key") from exc
+        except GatewayProtocolError as exc:
+            if 400 <= exc.status_code < 500:
+                raise BatchSubmitError(exc.message, code=exc.code, status=exc.status_code) from exc
+            _LOGGER.exception("batch key lookup failed")
+            raise BatchSubmitError("the gateway request failed", code="internal_error") from exc
         except Exception as exc:
             _LOGGER.exception("batch key lookup failed")
             raise BatchSubmitError("the gateway request failed", code="internal_error") from exc
@@ -101,7 +103,7 @@ class BatchControlPlane:
     @staticmethod
     def _error(error: BatchSubmitError) -> str:
         """Render one OpenAI-envelope error for the data plane."""
-        status = _ERROR_STATUS.get(error.code, 400)
+        status = error.status if error.status is not None else _ERROR_STATUS.get(error.code, 400)
         if status == 401:
             error_type = "authentication_error"
         elif status < 500:

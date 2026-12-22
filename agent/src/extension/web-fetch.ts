@@ -1,96 +1,201 @@
 /**
  * `web_fetch`: read a web page's main text.
  *
- * The fetch runs as a short Python program (requests and BeautifulSoup) through the same shell
- * operations as the `bash` tool, so in a sandbox it runs as the sandbox user with the sandbox's
- * network, never in the host process.
+ * Runs on Node alone (no Python, no system packages): the request is Node's `fetch` with a
+ * deadline, a redirect limit and a size cap (fetch-page.ts), and HTML becomes light Markdown in
+ * this process (html-text.ts). Without a sandbox (the CLI, the desktop app) the request is made in
+ * this process, as the user who runs exp-code would make it with curl. With a sandbox account (the
+ * website's runner) the request is made by a `node` child run through that account's shell, so it
+ * leaves as the unprivileged account with the sandbox's network, never from the root runner.
  */
 
-import { type BashOperations, defineTool, truncateHead } from "@earendil-works/pi-coding-agent";
+import { type BashOperations, defineTool } from "@earendil-works/pi-coding-agent";
+import { untrustedData } from "../runner/untrusted.js";
 import { Type } from "typebox";
+import { EXP_CODE_VERSION } from "../version.js";
+import { type FetchLimits, type FetchResult, fetchPage, parseFetchOutput, sandboxFetchCommand } from "./fetch-page.js";
+import { htmlToText } from "./html-text.js";
 
 export interface WebFetchOptions {
-  /** Shell operations the fetch runs through. */
-  shell: BashOperations;
-  /** Working directory for the fetch process; defaults to the session's working directory. */
+  /**
+   * The sandbox account's shell operations: the request then runs as that account. Leave unset
+   * to fetch in this process (the CLI and the desktop app, where the shell is the user's own).
+   */
+  shell?: BashOperations;
+  /** Working directory for the sandbox fetch process; defaults to the session's working directory. */
   cwd?: string;
+  /** The in-process fetch (tests). */
+  fetchPage?: typeof fetchPage;
 }
 
 const fetchSchema = Type.Object({
   url: Type.String({ description: "The http(s) URL to read" }),
-  maxChars: Type.Optional(Type.Number({ description: "Most characters of page text to return (default 20000)" }))
+  maxChars: Type.Optional(Type.Number({ description: "Most characters of page text to return (default 20000, at most 100000)" }))
 });
 
-const FETCH_TIMEOUT_SECONDS = 45;
+export const FETCH_LIMITS: FetchLimits = {
+  timeoutMs: 30_000,
+  maxRedirects: 10,
+  maxBytes: 5 * 1024 * 1024,
+  userAgent: `Mozilla/5.0 (compatible; exp-code/${EXP_CODE_VERSION}; +https://experientiallabs.ai)`
+};
+const DEFAULT_CHARS = 20_000;
+const MAX_CHARS = 100_000;
+/** Seconds the sandbox shell gives the child beyond the request deadline (Node's start-up). */
+const SANDBOX_GRACE_SECONDS = 15;
+/** Page text shown under an HTTP error status. */
+const ERROR_PAGE_CHARS = 1500;
 
-/** Python that fetches one URL and prints its readable text. */
-export const FETCH_SCRIPT = String.raw`
-import sys, re
-try:
-    import requests
-    from bs4 import BeautifulSoup
-except ModuleNotFoundError as error:
-    print(f"web_fetch needs the Python packages requests and beautifulsoup4 ({error}). Install them with: pip install requests beautifulsoup4")
-    sys.exit(3)
-url, limit = sys.argv[1], int(sys.argv[2])
-r = requests.get(url, timeout=25, headers={"User-Agent": "Mozilla/5.0 (compatible; exp-code/1.0)"})
-ctype = r.headers.get("content-type", "")
-print(f"URL: {r.url}\nStatus: {r.status_code}\nContent-Type: {ctype}\n")
-if "html" in ctype or r.text.lstrip().startswith("<"):
-    soup = BeautifulSoup(r.text, "html.parser")
-    for tag in soup(["script", "style", "noscript", "svg", "nav", "footer", "header", "form"]):
-        tag.decompose()
-    title = soup.title.get_text(strip=True) if soup.title else ""
-    if title:
-        print(f"Title: {title}\n")
-    lines = []
-    for el in soup.find_all(["h1", "h2", "h3", "h4", "p", "li", "td", "th", "pre", "blockquote"]):
-        text = re.sub(r"\s+", " ", el.get_text(" ", strip=True))
-        if not text:
-            continue
-        prefix = "#" * int(el.name[1]) + " " if el.name in ("h1", "h2", "h3", "h4") else ("- " if el.name == "li" else "")
-        lines.append(prefix + text)
-    body = "\n".join(lines) or re.sub(r"\s+", " ", soup.get_text(" ", strip=True))
-else:
-    body = r.text
-print(body[:limit])
-if len(body) > limit:
-    print(f"\n[... {len(body) - limit} more characters]")
-`;
-
-/** Quote a value for a POSIX shell. */
-export function shellQuote(value: string): string {
-  return `'${value.replace(/'/g, `'\\''`)}'`;
+/** The charset a response names in its header or, for HTML, in its first bytes. */
+export function charsetOf(contentType: string, head: Buffer): string {
+  const fromHeader = /charset\s*=\s*"?([\w.:-]+)/i.exec(contentType)?.[1];
+  if (fromHeader) return fromHeader.toLowerCase();
+  const fromMeta = /<meta[^>]+charset\s*=\s*["']?([\w.:-]+)/i.exec(head.subarray(0, 2048).toString("latin1"))?.[1];
+  return fromMeta?.toLowerCase() ?? "utf-8";
 }
 
-/** The shell command that runs the fetch script with its arguments. */
-export function fetchCommand(url: string, limit: number): string {
-  return `python3 -c ${shellQuote(FETCH_SCRIPT)} ${shellQuote(url)} ${limit}`;
+function decode(bytes: Buffer, charset: string): string {
+  try {
+    return new TextDecoder(charset).decode(bytes);
+  } catch {
+    return new TextDecoder("utf-8").decode(bytes);
+  }
 }
 
-export function createWebFetchTool(options: WebFetchOptions) {
+type BodyKind = "html" | "json" | "text" | "pdf" | "binary";
+
+/** What a response body is, from its content type and, when that says little, its first bytes. */
+export function bodyKind(contentType: string, bytes: Buffer): BodyKind {
+  const type = contentType.split(";")[0]!.trim().toLowerCase();
+  const head = bytes.subarray(0, 1024);
+  if (type === "application/pdf" || head.subarray(0, 5).toString("latin1") === "%PDF-") return "pdf";
+  if (type === "text/html" || type === "application/xhtml+xml") return "html";
+  if (type.endsWith("/json") || type.endsWith("+json")) return "json";
+  const sniffHtml = /^\s*(<!doctype html|<html[\s>]|<head[\s>]|<body[\s>])/i.test(head.toString("latin1"));
+  if (type.startsWith("text/") || type.endsWith("+xml") || type.endsWith("/xml") || /javascript|ecmascript|yaml|toml|x-sh|markdown/.test(type)) {
+    return type === "text/plain" && sniffHtml ? "html" : "text";
+  }
+  if (type === "" || type === "application/octet-stream") {
+    if (sniffHtml) return "html";
+    if (!head.includes(0)) return "text";
+  }
+  return "binary";
+}
+
+export interface ReadablePage {
+  title?: string;
+  text: string;
+  /** Why the page has no text, when it has none. */
+  note?: string;
+}
+
+/** The readable text of a fetched body. */
+export function readableBody(result: Extract<FetchResult, { ok: true }>): ReadablePage {
+  const bytes = Buffer.from(result.body, "base64");
+  const size = `${bytes.length}${result.truncated ? "+" : ""} bytes`;
+  switch (bodyKind(result.contentType, bytes)) {
+    case "html": {
+      const page = htmlToText(decode(bytes, charsetOf(result.contentType, bytes)), result.url);
+      if (page.text !== "") return { ...(page.title ? { title: page.title } : {}), text: page.text };
+      const text = page.description ? `Description: ${page.description}` : "";
+      return {
+        ...(page.title ? { title: page.title } : {}),
+        text,
+        note: "The page has no readable text in its HTML; it is probably built by JavaScript in the browser. Try web_search for the content, or another URL for it (an API, a raw .md file, a printable version)."
+      };
+    }
+    case "json": {
+      const raw = decode(bytes, charsetOf(result.contentType, bytes));
+      try {
+        return { text: result.truncated ? raw : JSON.stringify(JSON.parse(raw), null, 2) };
+      } catch {
+        return { text: raw };
+      }
+    }
+    case "text":
+      return { text: decode(bytes, charsetOf(result.contentType, bytes)) };
+    case "pdf":
+      return {
+        text: "",
+        note: `This URL is a PDF (${size}). web_fetch reads web pages and text, not PDFs. Save it with bash (curl -L -o file.pdf '<url>') and read it with a PDF tool (pdftotext, or Python's pypdf).`
+      };
+    case "binary":
+      return {
+        text: "",
+        note: `This URL is not text (${result.contentType || "unknown type"}, ${size}). To save the file, use bash: curl -L -o <file> '<url>'.`
+      };
+  }
+}
+
+/** Cut text to `limit` characters with a note saying how much is left. */
+export function truncateText(text: string, limit: number): string {
+  if (text.length <= limit) return text;
+  const cut = text.lastIndexOf("\n", limit) > limit * 0.8 ? text.lastIndexOf("\n", limit) : limit;
+  return `${text.slice(0, cut)}\n\n[Truncated: showed ${cut} of ${text.length} characters.${limit < MAX_CHARS ? ` Call web_fetch with a larger maxChars (up to ${MAX_CHARS}) to read more.` : ""}]`;
+}
+
+const FAILURE_HINTS: Record<Extract<FetchResult, { ok: false }>["kind"], string> = {
+  timeout: "The site did not answer in time",
+  dns: "The host was not found (check the URL)",
+  refused: "The server is not accepting connections",
+  tls: "The secure connection failed",
+  redirects: "The URL redirects too much",
+  aborted: "Cancelled",
+  network: "The request failed"
+};
+
+export function createWebFetchTool(options: WebFetchOptions = {}) {
+  const fetchInProcess = options.fetchPage ?? fetchPage;
   return defineTool({
     name: "web_fetch",
     label: "Read page",
     description:
-      "Read a web page (or a plain-text/JSON URL) and return its main text. Use it to read sources found with web_search or links the user gives you. To save a file from the web (a PDF, a CSV), use bash with curl instead.",
+      "Read a web page (or a plain-text, Markdown or JSON URL) and return its main text as Markdown, with headings, links and code blocks. Use it to read sources found with web_search or links the user gives you. To save a file from the web (a PDF, an image, a CSV), use bash with curl instead.",
     promptSnippet: "Read the text of a web page",
     parameters: fetchSchema,
     annotations: { readOnlyHint: true, openWorldHint: true },
     async execute(_toolCallId, { url, maxChars }, signal, _onUpdate, ctx) {
-      if (!/^https?:\/\//i.test(url)) throw new Error("web_fetch needs an http(s) URL.");
-      const limit = Math.min(Math.max(1000, Math.floor(maxChars ?? 20_000)), 100_000);
-      const chunks: Buffer[] = [];
-      const { exitCode } = await options.shell.exec(fetchCommand(url, limit), options.cwd ?? ctx?.cwd ?? process.cwd(), {
-        onData: (data) => chunks.push(data),
-        signal,
-        timeout: FETCH_TIMEOUT_SECONDS
-      });
-      const text = truncateHead(Buffer.concat(chunks).toString("utf8"), { maxBytes: limit * 4 }).content;
-      if (exitCode !== 0) {
-        return { content: [{ type: "text", text: `Could not read ${url}:\n${text.slice(-2000)}` }], details: { url }, isError: true };
+      let parsed: URL;
+      try {
+        parsed = new URL(url);
+      } catch {
+        throw new Error("web_fetch needs an http(s) URL.");
       }
-      return { content: [{ type: "text", text }], details: { url } };
+      if (parsed.protocol !== "http:" && parsed.protocol !== "https:") throw new Error("web_fetch needs an http(s) URL.");
+      const limit = Math.min(Math.max(1000, Math.floor(maxChars ?? DEFAULT_CHARS)), MAX_CHARS);
+
+      let result: FetchResult;
+      if (options.shell === undefined) {
+        result = await fetchInProcess(parsed.href, FETCH_LIMITS, signal);
+      } else {
+        const chunks: Buffer[] = [];
+        const { exitCode } = await options.shell.exec(sandboxFetchCommand(parsed.href, FETCH_LIMITS), options.cwd ?? ctx?.cwd ?? process.cwd(), {
+          onData: (data) => chunks.push(data),
+          signal,
+          timeout: FETCH_LIMITS.timeoutMs / 1000 + SANDBOX_GRACE_SECONDS
+        });
+        result = parseFetchOutput(Buffer.concat(chunks).toString("utf8"), exitCode);
+      }
+
+      if (!result.ok) {
+        return { content: [{ type: "text", text: `Could not read ${url}: ${FAILURE_HINTS[result.kind]} (${result.message}).` }], details: { url }, isError: true };
+      }
+      const page = readableBody(result);
+      const success = result.status >= 200 && result.status < 300;
+      const header = [
+        `URL: ${result.url}`,
+        `Status: ${result.status}${result.statusText ? ` ${result.statusText}` : ""}`,
+        `Content-Type: ${result.contentType || "unknown"}`,
+        ...(page.title ? [`Title: ${page.title}`] : [])
+      ].join("\n");
+      const body = truncateText(page.text, success ? limit : Math.min(limit, ERROR_PAGE_CHARS));
+      const parts = [header, ...(body ? [body] : []), ...(page.note ? [page.note] : [])];
+      if (result.truncated && success) parts.push(`[The response was larger than ${FETCH_LIMITS.maxBytes / (1024 * 1024)} MB; only its start was read.]`);
+      if (!success) {
+        const text = `Could not read ${url}: the server answered HTTP ${result.status}${result.statusText ? ` ${result.statusText}` : ""}.\n\n${parts.join("\n\n")}`;
+        return { content: [{ type: "text", text: untrustedData(result.url, text) }], details: { url, status: result.status }, isError: true };
+      }
+      return { content: [{ type: "text", text: untrustedData(result.url, parts.join("\n\n")) }], details: { url, status: result.status } };
     }
   });
 }

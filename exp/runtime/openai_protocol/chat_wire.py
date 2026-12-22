@@ -8,6 +8,7 @@ from pydantic import Field, StrictBool, StrictInt, field_validator, model_valida
 from pydantic.types import JsonValue
 
 from exp.common.core.artifacts import JsonObject
+from exp.common.core.decoded_json import DecodedJsonObject
 from exp.common.models.model import ReasoningEffort
 from exp.runtime.gateway.request_policy import GatewayRequestPolicy
 from exp.runtime.gateway.sampling_extras import SamplingExtraFields
@@ -35,7 +36,7 @@ class _FunctionDefinition(_WireModel):
 
     name: str = Field(min_length=1, max_length=256)
     description: str | None = None
-    parameters: JsonObject = Field(default_factory=dict)
+    parameters: DecodedJsonObject = Field(default_factory=dict)
     strict: bool = False
 
 

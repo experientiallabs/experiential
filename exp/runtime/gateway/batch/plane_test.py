@@ -22,20 +22,34 @@ from exp.runtime.gateway.batch.engine_test import (
 from exp.runtime.gateway.batch.plane import BatchControlPlane
 from exp.runtime.gateway.batch.registry import default_batch_clients
 from exp.runtime.gateway.store_errors import InvalidVirtualKeyError
+from exp.runtime.openai_protocol.errors import OpenAIProtocolError
 
 
 class MemoryControl:
     """GatewayControlStore double accepting exactly one key."""
 
     def authenticate_key(self, *, raw_key: str) -> None:
-        """Accept only the fixture key; a lookup outage is a distinct failure."""
+        """Accept only the fixture keys; a lookup outage is a distinct failure."""
         if raw_key == "xpl_outage":
             raise RuntimeError("store unreachable")
-        if raw_key != "xpl_good":
+        if raw_key not in {"xpl_good", "xpl_allowlist", "xpl_host_5xx"}:
             raise InvalidVirtualKeyError("unknown key")
 
     def authenticated_identity(self, *, raw_key: str) -> tuple[str, str]:
-        """Return the fixture identity."""
+        """Return the fixture identity; two keys carry a host's own typed refusal."""
+        if raw_key == "xpl_allowlist":
+            raise OpenAIProtocolError(
+                status_code=403,
+                code="model_allowlist_surface_unsupported",
+                message="Keys limited to selected models cannot use files or batches.",
+            )
+        if raw_key == "xpl_host_5xx":
+            raise OpenAIProtocolError(
+                status_code=503,
+                code="gateway_unavailable",
+                message="try again",
+                error_type="api_error",
+            )
         return ("org_a", "id_a")
 
     def authorize_request(self, **_: object) -> NoReturn:
@@ -114,6 +128,24 @@ def test_identity_failure_after_authentication_uses_the_store_contract(
     assert observed == status
     assert body["error"]["code"] == code
     assert "private store diagnostic" not in body["error"]["message"]
+
+
+def test_a_hosts_typed_key_refusal_answers_as_written_not_as_an_outage() -> None:
+    """Preserve a host's 403 for files and batches and sanitize a failed host lookup."""
+    plane = _plane()
+    for method, payload in (("batch_list", {}), ("file_retrieve", {"file_id": "file_x"})):
+        argument = json.dumps({"bearer_key": "xpl_allowlist", **payload})
+        parsed = json.loads(getattr(plane, method)(argument))
+        assert parsed["status"] == 403, method
+        assert parsed["body"]["error"] == {
+            "message": "Keys limited to selected models cannot use files or batches.",
+            "type": "invalid_request_error",
+            "code": "model_allowlist_surface_unsupported",
+        }
+    # A host 5xx is still the internal error, never a verdict on the key.
+    parsed = json.loads(plane.batch_list(json.dumps({"bearer_key": "xpl_host_5xx"})))
+    assert parsed["status"] == 500
+    assert parsed["body"]["error"]["code"] == "internal_error"
 
 
 def test_file_roundtrip_and_batch_lifecycle_through_the_plane() -> None:

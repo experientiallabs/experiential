@@ -11,14 +11,14 @@ test("only saves submitted conversations and restores an independent draft for e
   let application: ElectronApplication | undefined;
   try {
     application = await electron.launch({
-      ...(process.env.EXP_DESKTOP_EXECUTABLE ? { executablePath: process.env.EXP_DESKTOP_EXECUTABLE, args: [] } : { args: [resolve(".")] }),
+      ...(process.env.EXP_DESKTOP_EXECUTABLE ? { executablePath: process.env.EXP_DESKTOP_EXECUTABLE, args: ["--use-mock-keychain"] } : { args: [resolve("."), "--use-mock-keychain"] }),
       chromiumSandbox: true,
-      env: { PATH: process.env.PATH ?? "/usr/bin:/bin", HOME: root, TMPDIR: tmpdir(), ...(process.env.DISPLAY ? { DISPLAY: process.env.DISPLAY } : {}), ...(process.env.XAUTHORITY ? { XAUTHORITY: process.env.XAUTHORITY } : {}), EXP_CODE_HOME: join(root, "config"), EXP_CODE_DESKTOP_DATA: join(root, "app"), EXP_CODE_DESKTOP_GATEWAY_URL: gateway.baseUrl },
+      env: { PATH: process.env.PATH ?? "/usr/bin:/bin", EXP_CODE_DESKTOP_HEADLESS: "1", HOME: root, TMPDIR: tmpdir(), ...(process.env.DISPLAY ? { DISPLAY: process.env.DISPLAY } : {}), ...(process.env.XAUTHORITY ? { XAUTHORITY: process.env.XAUTHORITY } : {}), EXP_CODE_HOME: join(root, "config"), EXP_CODE_DESKTOP_DATA: join(root, "app"), EXP_CODE_DESKTOP_GATEWAY_URL: gateway.baseUrl },
     });
     await installTestEncryption(application, root, encryptTestCredentials({ hostedKey: "xpl_test_composer", baseUrl: gateway.baseUrl, savedAt: new Date().toISOString(), keyName: "test" }));
     const page = await application.firstWindow();
     await page.getByRole("button", { name: "Refresh connection", exact: true }).click();
-    await expect(page.getByText("Remote gateway connected", { exact: true })).toBeVisible();
+    await expect(page.getByTitle("Remote gateway connected", { exact: true })).toBeVisible();
     const alpha = join(root, "Alpha"), beta = join(root, "Beta");
     await Promise.all([mkdir(alpha), mkdir(beta)]);
     await application.evaluate(({ dialog }, folders) => {
@@ -50,7 +50,7 @@ test("only saves submitted conversations and restores an independent draft for e
     expect((await page.evaluate(() => window.desktop.state())).conversations).toEqual([]);
     expect(await readdir(join(root, "app", "conversations"))).toEqual(["projects.json"]);
     await page.reload();
-    await expect(page.getByText("Remote gateway connected", { exact: true })).toBeVisible();
+    await expect(page.getByTitle("Remote gateway connected", { exact: true })).toBeVisible();
     await betaPlus.click();
     await expect(composer).toHaveValue("Beta prompt");
     await alphaPlus.click();

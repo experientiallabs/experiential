@@ -109,6 +109,17 @@ RequestId = ArtifactId
 AttemptId = ArtifactId
 
 
+class GatewayProtocolError(ValueError):
+    """A public gateway error that callers can handle independently of the wire format."""
+
+    def __init__(self, *, status_code: int, code: str, message: str) -> None:
+        """Carry only the HTTP status, stable code and caller-safe message."""
+        super().__init__(message)
+        self.status_code = status_code
+        self.code = code
+        self.message = message
+
+
 class DirectTarget(ContractModel):
     """An alias target that resolves directly to one exact-model pool.
 
@@ -763,11 +774,11 @@ class AuthorizationSnapshot(ClientAttribution):
         output_pace_saturation: Pace only at or above this rung load fraction; None = always.
         self_hosted_class_concurrency: Per-worker in-flight cap for the class on a self-hosted rung.
         fast: The ``:fast`` spelling: priority tier, above every class (class_throttles.py).
-        descendant_start_authorized: False unless the host proves root funding
-            and policy gates before allowing a request to start at a child.
+        descendant_start_authorized: Child starts require host funding and policy approval.
         zdr_requested: Caller demand for stricter ZDR filtering, default False.
         prompt_caching_disabled: The org turned prompt caching off (prompt_caching.py).
         openai_safety_identifier: Optional trusted override for direct OpenAI attempts.
+        anthropic_safety_identifier: Optional opaque host override for direct Messages.
         gemini_safety_identifier: Optional pseudonymous host label for direct Gemini generation.
         requested_route_id: Optional public selector, excluded from durable serialization.
         image_input_notice: In-process host notice for a degraded image on a text-only route.
@@ -805,6 +816,9 @@ class AuthorizationSnapshot(ClientAttribution):
     virtual_key_id: VirtualKeyId
     openai_safety_identifier: str | None = Field(
         default=None, min_length=1, max_length=128, exclude=True, repr=False
+    )
+    anthropic_safety_identifier: str | None = Field(
+        default=None, pattern=r"^[a-f0-9]{63}$", exclude=True, repr=False
     )
     gemini_safety_identifier: str | None = Field(
         default=None, pattern=r"^[a-z0-9_-]{1,63}$", exclude=True, repr=False

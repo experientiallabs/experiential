@@ -24,6 +24,7 @@ from exp.runtime.gateway.native_accounting_test import (
 )
 from exp.runtime.gateway.native_rung_policy import settled_usage
 from exp.runtime.gateway.rung_admission import RungLoadRegistry, RungShed
+from exp.runtime.gateway.stream_contracts import GatewayCapacityReason, GatewayFailureClass
 
 _FLEET = GatewayFleetLanePolicy(requests_per_minute=100)
 _LANE = FleetLane("deployment-a", "b" * 64, _FLEET)
@@ -230,6 +231,30 @@ def test_a_single_capped_lane_refuses_rather_than_exceeding_its_cap() -> None:
     assert isinstance(failure, dict)
     assert failure["failure_class"] == "throttled"
     assert ledger.started == []
+    # The ledger names the limit the caller's generic 429 does not.
+    assert ledger.finished_requests[-1].capacity_reason is GatewayCapacityReason.FLEET_RATE
+
+
+def test_a_lane_at_its_fleet_inflight_cap_is_recorded_as_fleet_concurrency() -> None:
+    """2026-12-21: a burst over a lane's fleet in-flight cap read as a bare 429 everywhere."""
+    ledger = _RecordingLedger()
+    registry = NativeAttemptAccounting(ledger, background_recovery=False)
+    registry.loads.attach_fleet_gate(_Gate(FleetLaneShed("concurrency")))
+    capped = _deployment(
+        "deployment-a",
+        connection_sha256="b" * 64,
+        dispatch=GatewayRungDispatchPolicy(fleet=_FLEET),
+    )
+    _admit(registry, (capped,), request_id="request-one")
+    refused = _start(registry, ordinal=0)
+    assert refused["exhausted"] is True
+    failure = refused["failure"]
+    assert isinstance(failure, dict)
+    # The caller's answer is unchanged: the reason never leaves the host ledger.
+    assert "capacity_reason" not in failure
+    [recorded] = ledger.finished_requests
+    assert recorded.failure_class is GatewayFailureClass.THROTTLED
+    assert recorded.capacity_reason is GatewayCapacityReason.FLEET_CONCURRENCY
 
 
 @pytest.mark.parametrize("throttled", [False, True])

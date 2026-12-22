@@ -54,6 +54,8 @@ def _control_plane() -> JsonObject:
         "throttle_failover_cold": 5,
         "throttle_backoff_redials": 7,
         "throttle_backoff_forced_admissions": 6,
+        "reservation_segment_memo_hits": 41,
+        "reservation_segment_memo_misses": 9,
         "sticky_spill_bindings": 4,
         # JSON-snapshot-only: per-rung learned ceilings never render as text,
         # so the exposition carries no per-rung label cardinality.
@@ -162,6 +164,12 @@ exp_gateway_throttle_backoff_redials_total 7
 # HELP exp_gateway_throttle_backoff_forced_admissions_total Redials forced past a rung shed.
 # TYPE exp_gateway_throttle_backoff_forced_admissions_total counter
 exp_gateway_throttle_backoff_forced_admissions_total 6
+# HELP exp_gateway_reservation_segment_memo_hits_total Reservation segment counts reused.
+# TYPE exp_gateway_reservation_segment_memo_hits_total counter
+exp_gateway_reservation_segment_memo_hits_total 41
+# HELP exp_gateway_reservation_segment_memo_misses_total Reservation segments encoded.
+# TYPE exp_gateway_reservation_segment_memo_misses_total counter
+exp_gateway_reservation_segment_memo_misses_total 9
 # HELP exp_gateway_reconciled_expired_requests_total Crashed requests reconciled at startup.
 # TYPE exp_gateway_reconciled_expired_requests_total counter
 exp_gateway_reconciled_expired_requests_total 0

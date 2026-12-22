@@ -389,3 +389,21 @@ def test_a_repeatedly_broken_tool_call_is_a_400_no_sdk_retries() -> None:
         )
     )
     assert (garbled.status_code, garbled.detail.code) == (502, "all_routes_failed")
+
+
+def test_provider_quota_message_respects_credential_ownership_and_custom_origins() -> None:
+    """Only callers paying with their own provider account get account guidance."""
+    owned = GatewayFailure(
+        failure_class=GatewayFailureClass.PROVIDER_QUOTA,
+        customer_owned=True,
+        safe_message="your connected account has exhausted its quota",
+    )
+    error = public_failure_error(owned)
+    assert (error.status_code, error.detail.code) == (400, "provider_account_quota")
+    assert error.detail.message == owned.safe_message
+    opaque = public_failure_error(owned.model_copy(update={"tenant_origin": True}))
+    assert (opaque.status_code, opaque.detail.code) == (502, "custom_endpoint_failed")
+    assert owned.safe_message not in opaque.detail.message
+    house = public_failure_error(owned.model_copy(update={"customer_owned": False}))
+    assert (house.status_code, house.detail.code) == (502, "all_routes_failed")
+    assert house.detail.message == "The model is temporarily unavailable. Please retry shortly."

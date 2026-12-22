@@ -1,6 +1,6 @@
 {
   "name": "@experiential-labs/exp-code-desktop",
-  "version": "0.1.9",
+  "version": "0.2.1",
   "private": true,
   "description": "A local desktop interface for exp-code.",
   "license": "Apache-2.0",
@@ -45,6 +45,7 @@
     "electron": "45.5.0",
     "electron-builder": "26.18.0",
     "esbuild": "0.28.2",
+    "happy-dom": "21.0.4",
     "tailwindcss": "4.3.5",
     "typescript": "5.9.3",
     "vitest": "4.1.12"

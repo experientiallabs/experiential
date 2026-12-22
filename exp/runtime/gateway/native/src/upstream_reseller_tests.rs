@@ -431,3 +431,41 @@ async fn an_unknown_parameter_the_gateway_sent_stays_the_callers() {
     assert!(!failure.failover_eligible);
     assert_eq!(failure.rejected_parameter.as_deref(), Some("messages"));
 }
+
+#[tokio::test]
+async fn anthropic_low_balance_advances_without_exposing_billing_details() {
+    use crate::stream_errors::{classify_stream_error, StreamErrorKind};
+    let message = "Your credit balance is too low to access the Anthropic API. Please go to Plans & Billing to upgrade or purchase credits.";
+    let code = "invalid_request_error";
+    let body = serde_json::json!({"type":"error","error":{"type":code,"message":message}});
+    for dialect in [Dialect::AnthropicMessages, Dialect::OpenAiCompatible] {
+        let failure = super::tests::open_dialect_against_body(
+            "400 Bad Request",
+            &body.to_string(),
+            "m",
+            dialect,
+        )
+        .await;
+        assert_eq!(failure.failure_class, FailureClass::ProviderQuota);
+        assert!(failure.failover_eligible && !failure.retryable_same_deployment);
+        let public = failure.public_error();
+        assert_eq!(public.code, "all_routes_failed");
+        assert_eq!(
+            public.message,
+            "The model is temporarily unavailable. Please retry shortly."
+        );
+    }
+    assert_eq!(
+        classify_stream_error(Some(code), Some(message)),
+        StreamErrorKind::ProviderQuota
+    );
+    let invalid = super::tests::open_dialect_against_body(
+        "400 Bad Request",
+        r#"{"type":"error","error":{"type":"invalid_request_error","message":"Invalid field: Your credit balance is too low to access the Anthropic API."}}"#,
+        "m",
+        Dialect::AnthropicMessages,
+    )
+    .await;
+    assert_eq!(invalid.failure_class, FailureClass::InvalidRequest);
+    assert!(!invalid.failover_eligible);
+}

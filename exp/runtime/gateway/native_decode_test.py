@@ -2,8 +2,11 @@
 
 from __future__ import annotations
 
+import json
+
 import pytest
 
+from exp.common.core.decoded_json import TRUST_DECODED_JSON_ENV
 from exp.runtime.gateway.contracts import GatewayApiSurface
 from exp.runtime.gateway.native_decode import (
     NativeDecodeError,
@@ -11,6 +14,7 @@ from exp.runtime.gateway.native_decode import (
     decode_native_count_tokens_body,
     decode_native_embeddings_body,
 )
+from exp.runtime.gateway.replay_identity import canonical_request_sha256
 
 
 def test_decode_native_body_accepts_chat_and_responses() -> None:
@@ -152,3 +156,49 @@ def test_an_escaped_backslash_spelling_a_nested_escape_is_still_repaired() -> No
     assert decoded.request.ignored_parameters == (
         "messages.tool_calls.function.arguments->replaced(lone_surrogate)",
     )
+
+
+def _deep_schema(depth: int) -> dict[str, object]:
+    """Build a nested tool schema with numeric and Unicode edge cases."""
+    if depth == 0:
+        return {"type": "number", "maximum": 1e308, "multipleOf": 0.5, "big": 10**30, "x": None}
+    return {
+        "type": "object",
+        "properties": {f"p{index}": _deep_schema(depth - 1) for index in range(3)},
+        "required": ["p0"],
+        "enum": [True, False, "é", " "],
+    }
+
+
+@pytest.mark.parametrize("surface", ["chat", "responses", "messages"])
+def test_trusted_decode_is_identical_to_the_validated_decode(
+    surface: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The switched-on fast path decodes to the same request and the same digest."""
+    schema = _deep_schema(3)
+    match surface:
+        case "chat":
+            tools: list[object] = [
+                {"type": "function", "function": {"name": "f", "parameters": schema}}
+            ]
+            body = {"model": "m", "messages": [{"role": "user", "content": "hi"}], "tools": tools}
+        case "responses":
+            body = {
+                "model": "m",
+                "input": "hi",
+                "tools": [{"type": "function", "name": "f", "parameters": schema}],
+            }
+        case _:
+            body = {
+                "model": "m",
+                "max_tokens": 16,
+                "messages": [{"role": "user", "content": "hi"}],
+                "tools": [{"name": "f", "input_schema": schema}],
+            }
+    raw = json.dumps(body)
+    monkeypatch.setenv(TRUST_DECODED_JSON_ENV, "0")
+    validated = decode_native_body(raw, surface=surface).request
+    monkeypatch.setenv(TRUST_DECODED_JSON_ENV, "1")
+    trusted = decode_native_body(raw, surface=surface).request
+    assert trusted.model_dump(mode="json") == validated.model_dump(mode="json")
+    assert canonical_request_sha256(trusted) == canonical_request_sha256(validated)

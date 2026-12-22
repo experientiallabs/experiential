@@ -71,6 +71,7 @@ it.each(["omitted", "null", "unrecognized", "unavailable"])("shows verified offe
   const promotions = [{ slugs: ["campaign", "hidden"], listed_slugs: ["campaign"], percent_off: 40, display_order: 0 }];
   vi.stubGlobal("fetch", vi.fn(async (url) => {
     const path = new URL(String(url)).pathname;
+    if (path === "/api/aliases") return new Response("", { status: 404 });
     if (path === "/api/models") return Response.json({ models: rows, total: rows.length, promotions });
     if (path === "/v1/models") return Response.json({ data: ids.map((id) => ({ id })) });
     if (reply === "unavailable") return new Response("", { status: 503 });
@@ -97,6 +98,7 @@ it("uses the catalog's account tier and every covered callable model even with a
   const paths: string[] = [];
   vi.stubGlobal("fetch", vi.fn(async (url) => {
     const path = new URL(String(url)).pathname;
+    if (path === "/api/aliases") return new Response("", { status: 404 });
     paths.push(path);
     if (path === "/api/models") {
       expect(new URL(String(url)).searchParams.get("include_viewer_plan")).toBe("true");
@@ -116,6 +118,7 @@ it("uses the catalog's account tier and every covered callable model even with a
 it.each([true, false])("keeps callable free aliases in Promotional when catalog detail is available: %s", async (available) => {
   vi.stubGlobal("fetch", vi.fn(async (url) => {
     const path = new URL(String(url)).pathname;
+    if (path === "/api/aliases") return new Response("", { status: 404 });
     if (path === "/v1/models") return Response.json({ data: [{ id: "base" }, { id: "base:free" }] });
     if (!available) return new Response("", { status: 503 });
     return Response.json({ viewer_plan: "pro", models: [row("base")], total: 1, promotions: [
@@ -176,4 +179,39 @@ it("keeps chat pricing complete when only a non-chat offer has unknown payment e
   const result = await fetchPickerModels(gateway);
   expect(result.status).toBe("ready");
   expect(result.models.map((model) => model.id)).toEqual(["chat"]);
+});
+
+it("describes and prices a default alias as the model it serves right now", async () => {
+  vi.stubGlobal("fetch", vi.fn(async (url) => {
+    const path = new URL(String(url)).pathname;
+    if (path === "/v1/models") return Response.json({ data: [{ id: "experiential-large" }, { id: "real-model" }] });
+    if (path === "/api/aliases") return Response.json({ aliases: [
+      { name: "experiential-large", target_model_slug: "real-model", active: true, default_role: "large" },
+      { name: "retired-alias", target_model_slug: "real-model", active: false }
+    ] });
+    if (path === "/api/models") return Response.json({ models: [{ ...row("real-model"), model: { slug: "real-model", display_name: "Real Model 2", context_window: 400000 } }], total: 1, viewer_plan: "pro" });
+    return new Response("", { status: 503 });
+  }));
+  const { models } = await fetchPickerModels(gateway);
+  const byId = new Map(models.map((model) => [model.id, model]));
+  expect(byId.get("experiential-large")).toMatchObject({ resolvesTo: { id: "real-model", name: "Real Model 2" }, contextWindow: 400000, prices: { input: 2000000000 } });
+  expect(byId.get("experiential-large")?.name).toBeUndefined();
+  expect(byId.get("real-model")).toMatchObject({ name: "Real Model 2" });
+  expect(byId.get("real-model")?.resolvesTo).toBeUndefined();
+});
+
+it("carries whether a model sees pictures and calls tools, from the catalog or else the listing", async () => {
+  vi.stubGlobal("fetch", vi.fn(async (url) => {
+    const path = new URL(String(url)).pathname;
+    if (path === "/v1/models") return Response.json({ data: [{ id: "sees" }, { id: "blind" }, { id: "listed", supports_image_input: true }] });
+    if (path === "/api/models") return Response.json({ models: [
+      { ...row("sees"), model: { slug: "sees", input_modalities: ["text", "image"], supported_params: { tools: true } } },
+      { ...row("blind"), model: { slug: "blind", input_modalities: ["text"], supported_params: { tools: false } } },
+    ], total: 2 });
+    return new Response("", { status: 503 });
+  }));
+  const byId = new Map((await fetchPickerModels(gateway)).models.map((model) => [model.id, model]));
+  expect(byId.get("sees")).toMatchObject({ vision: true, tools: true });
+  expect(byId.get("blind")).toMatchObject({ vision: false, tools: false });
+  expect(byId.get("listed")?.vision).toBe(true);
 });

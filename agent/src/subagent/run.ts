@@ -60,7 +60,7 @@ export interface SubagentHost {
   /** Force one wire API, as the parent does (EXP_CODE_WIRE, or the runner's Chat Completions). */
   wire?: GatewayWireApi;
   fetch?: typeof globalThis.fetch;
-  /** Shell operations for `web_fetch` (the sandbox account's in the runner). */
+  /** The sandbox account's shell, which `web_fetch` requests run through in the runner; unset fetches in this process. */
   shell?: BashOperations;
   /** File operations of the media tools (the sandbox account's in the runner), as the parent's. */
   mediaFiles?: MediaFileOperations;

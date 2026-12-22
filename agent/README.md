@@ -21,7 +21,8 @@ Experiential platform.
 - **A headless runner.** A file-protocol runner that executes one agent run inside a sandbox,
   for products that host agent sessions.
 
-Prefer a desktop app? See [exp-code desktop for macOS and Linux](../docs/reference/exp-code-desktop.md#download-and-install).
+We recommend the CLI for everyday use. The [Exp Desktop app](../docs/reference/exp-code-desktop.md#download-and-install)
+is **in beta** for Apple Silicon Macs and x64 Linux.
 
 ## Log in
 
@@ -381,7 +382,7 @@ Without a key, `/stash` does the same:
 | `todo_write` | A visible task list. The whole list is sent on each call. |
 | `ask_user` | Asks one question. In the terminal UI, and in RPC mode through `extension_ui_request`, it shows a choice with a free-text option and returns the answer. Without a UI (print, JSON, the runner) it ends the turn and the next message is the answer. |
 | `web_search` | One Chat Completions call with `web_search_options` through the gateway, returning ranked results with source URLs. |
-| `web_fetch` | Reads a page's main text with Python `requests` and BeautifulSoup, run through the same shell as `bash`. |
+| `web_fetch` | Reads a page's main text as Markdown (headings, links, code blocks) with Node alone, no Python or other installs: 30 s deadline, 10 redirects, 5 MB read. Text, Markdown and JSON pass through; a PDF or binary file gets a message saying how to save it with `curl`. In the headless runner the request runs as the sandbox account, like `bash`. |
 | `generate_image`, `edit_image`, `speak`, `transcribe`, `generate_video` | The media tools (hosted gateway only): one `/v1/images/generations`, `/v1/images/edits`, `/v1/audio/speech`, `/v1/audio/transcriptions` or `/v1/videos` call with the session's key, the result saved under `generated/`. The model comes from the catalog: what the key can call, classified by its listed input and output modalities (`GET /api/v1/models`), the agent's own choice when it names one. A video is polled until it renders, with its progress reported. |
 | Cowork prompt | A `<cowork>` section: produce deliverables as files, verify them, explain results plainly. |
 | Skills | `docx`, `xlsx` (with live formulas), `pptx`, `pdf`, `charts`, and `data-analysis`, in the [Agent Skills](https://agentskills.io) format under `skills/`. The model loads one when a task matches. |

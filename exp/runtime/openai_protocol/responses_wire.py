@@ -8,6 +8,7 @@ from pydantic import Field, StrictInt, field_validator, model_validator
 from pydantic.types import JsonValue
 
 from exp.common.core.artifacts import JsonObject
+from exp.common.core.decoded_json import DecodedJsonObject
 from exp.common.models.model import MAXIMUM_TOOL_CALL_ID_CHARACTERS, ReasoningEffort
 from exp.runtime.gateway.request_policy import GatewayRequestPolicy
 from exp.runtime.gateway.service_tiers import ServiceTier
@@ -44,7 +45,7 @@ class _ResponseTool(_WireModel):
     type: Literal["function"] = "function"
     name: str = Field(min_length=1, max_length=256)
     description: str | None = None
-    parameters: JsonObject = Field(default_factory=dict)
+    parameters: DecodedJsonObject = Field(default_factory=dict)
     strict: bool | None = None
     defer_loading: bool | None = None
 

@@ -33,6 +33,8 @@ import type { AskUserDetails } from "../extension/ask-user.js";
 import { createExpCodeExtension, createIdentityExtension } from "../extension/index.js";
 import { addConversationSection } from "../extension/prompt.js";
 import { resolveSkillsDir } from "../extension/skills.js";
+import { untrustedText } from "./untrusted-text.js";
+import { confinedSpawnHook, confinementAvailable, confinementProfile, refusedShell } from "./confine.js";
 import { normalizeTodos } from "../extension/todo.js";
 import { createWebFetchTool } from "../extension/web-fetch.js";
 import { createWebSearchTool } from "../extension/web-search.js";
@@ -103,6 +105,8 @@ export interface RunnerOptions {
   confirmLocalTool?: (name: string, args: Record<string, unknown>, signal?: AbortSignal) => Promise<void>;
   /** Advertise the approval-gated browser tool when launched by its desktop host. */
   hostBrowser?: boolean;
+  /** Run the agent's shell commands under macOS sandbox-exec, writing only inside the working folder (confine.ts). */
+  confineShell?: { sandboxExec: string };
   /** fetch for the callback, push, web search and the platform tools (model calls use Pi's own HTTP client). */
   fetch?: typeof globalThis.fetch;
   /** Clock, for tests. */
@@ -132,7 +136,8 @@ function tail(text: string, limit: number): string {
 
 function toolOutputText(result: unknown): string {
   const content = (result as { content?: { type: string; text?: string }[] } | undefined)?.content ?? [];
-  return content.map((part) => (part.type === "text" ? (part.text ?? "") : `[${part.type}]`)).join("\n");
+  // Screens show what the tool returned; only the model sees the untrusted-data fence around it.
+  return content.map((part) => (part.type === "text" ? untrustedText(part.text ?? "") : `[${part.type}]`)).join("\n");
 }
 
 /** A media job's progress from a tool's partial result (`details.progress`), when it reports one. */
@@ -168,13 +173,21 @@ function writeAtomic(path: string, value: unknown): void {
   renameSync(`${path}.tmp`, path);
 }
 
+/** The desktop's local bash tool, confined to the working folder (confine.ts); refused when confinement is unavailable. */
+export function localBashTool(options: Pick<RunnerOptions, "workDir"> & { confineShell: { sandboxExec: string } }): ToolDefinition {
+  const { sandboxExec } = options.confineShell;
+  if (!confinementAvailable(sandboxExec)) return createBashToolDefinition(options.workDir, { operations: refusedShell }) as ToolDefinition;
+  const profile = confinementProfile({ workDir: options.workDir, writableFiles: [] });
+  return createBashToolDefinition(options.workDir, { spawnHook: confinedSpawnHook(profile, sandboxExec) }) as ToolDefinition;
+}
+
 /** The runner's own tool set: built-ins on sandbox operations plus the exp-code tools. */
 function runnerTools(spec: RunInput, options: RunnerOptions, gateway: GatewayConfig): Map<string, ToolDefinition> {
   const account = options.account;
   const shell = account ? sandboxBashOperations(account) : createLocalBashOperations();
   const tools: ToolDefinition[] = [
     createReadToolDefinition(options.workDir, account ? { operations: sandboxReadOperations(account, options.sessionDir) } : {}) as ToolDefinition,
-    createWebFetchTool({ shell, cwd: options.workDir }) as ToolDefinition,
+    createWebFetchTool({ shell: account ? shell : undefined, cwd: options.workDir }) as ToolDefinition,
     createWebSearchTool({ gateway, model: spec.model, fetch: options.fetch }) as ToolDefinition
   ];
   if (account) {
@@ -306,6 +319,7 @@ export async function runOnce(options: RunnerOptions): Promise<RunEndStatus> {
     if (options.hostBrowser) pi.registerTool(createHostBrowserTool());
     // Pi's own file tools run with the runner's privileges; replace every one with the account's.
     if (options.account) for (const name of ["read", "bash", "write", "edit"]) pi.registerTool(tools.get(name)!);
+    else if (options.confineShell) pi.registerTool(localBashTool({ workDir: options.workDir, confineShell: options.confineShell }));
   };
   const runnerExtension: ExtensionFactory = async (pi) => {
     await runnerToolsExtension(pi);
@@ -404,7 +418,12 @@ export async function runOnce(options: RunnerOptions): Promise<RunEndStatus> {
   let pendingError: { message: string; code?: string } | undefined;
   let questionAsked = false;
   let running = false;
-  const lateMessages: string[] = [];
+  // Messages read after the agent stopped working. Each is acknowledged (its user_message event)
+  // only when it is sent to the model, so one the run ends without sending is queued by the host.
+  const lateMessages: Array<{ text: string; requestId?: string }> = [];
+  /** Steers handed to the session and not yet settled: the run reads none of their outcomes late. */
+  const steering: Promise<void>[] = [];
+  const settleSteering = async () => { while (steering.length > 0) await Promise.all(steering.splice(0, steering.length)); };
   const lastToolUpdate = new Map<string, number>();
   let turnStartedAt = now();
   let filesUpdate: Promise<void> = Promise.resolve();
@@ -525,6 +544,9 @@ export async function runOnce(options: RunnerOptions): Promise<RunEndStatus> {
   };
   const unsubscribe = session.subscribe(onEvent);
 
+  const acknowledge = (text: string, requestId: string | undefined) =>
+    emit(requestId === undefined ? { type: "user_message", text } : { type: "user_message", text, requestId });
+
   const pollInbox = () => {
     const { commands, changed } = readInbox(join(runDir, "inbox.jsonl"), state);
     if (changed) saveState(statePath, state);
@@ -532,11 +554,15 @@ export async function runOnce(options: RunnerOptions): Promise<RunEndStatus> {
       if (command.type === "stop") {
         stop("aborted");
       } else if (command.text.trim() !== "") {
-        emit({ type: "user_message", text: command.text });
         if (running && session.isStreaming) {
-          void session.steer(command.text).catch(() => lateMessages.push(command.text));
+          // Acknowledged once the session took it; a refused steer waits for the follow-up prompt, unacknowledged.
+          const { text, requestId } = command;
+          steering.push(session.steer(text).then(
+            () => acknowledge(text, requestId),
+            () => { lateMessages.push({ text, requestId }); },
+          ));
         } else {
-          lateMessages.push(command.text);
+          lateMessages.push({ text: command.text, requestId: command.requestId });
         }
       }
     }
@@ -550,6 +576,11 @@ export async function runOnce(options: RunnerOptions): Promise<RunEndStatus> {
     }
   }, HEARTBEAT_MS);
   const inbox = setInterval(pollInbox, INBOX_POLL_MS);
+  // The desktop host nudges after writing a command, so a stop lands before any tool answer it sends next.
+  const onNudge = (message: unknown) => {
+    if (message && typeof message === "object" && (message as { kind?: unknown }).kind === "inbox-nudge") pollInbox();
+  };
+  process.on("message", onNudge);
   const deadline = deadlineAt === undefined ? undefined : setTimeout(() => stop("limit"), Math.max(1_000, deadlineAt - now()));
   const onSignal = () => stop("interrupted");
   process.once("SIGTERM", onSignal);
@@ -569,11 +600,15 @@ export async function runOnce(options: RunnerOptions): Promise<RunEndStatus> {
       const attachmentNote = spec.attachments.length > 0 ? `\n\n(Attached files, in the working directory: ${spec.attachments.join(", ")})` : "";
       await prompt(state.promptDelivered ? RESUME_NOTE : spec.prompt + attachmentNote);
     }
-    // Messages that arrived after the agent stopped working become one more prompt.
+    // Messages that arrived after the agent stopped working (or the session refused) become one more prompt.
     pollInbox();
+    await settleSteering();
     while (lateMessages.length > 0 && endStatus === "complete" && !questionAsked && pendingError === undefined) {
-      await prompt(lateMessages.splice(0, lateMessages.length).join("\n\n"));
+      const batch = lateMessages.splice(0, lateMessages.length);
+      for (const message of batch) acknowledge(message.text, message.requestId);
+      await prompt(batch.map((message) => message.text).join("\n\n"));
       pollInbox();
+      await settleSteering();
     }
   } catch (error) {
     if (endStatus === "complete") endStatus = "error";
@@ -581,6 +616,8 @@ export async function runOnce(options: RunnerOptions): Promise<RunEndStatus> {
   } finally {
     clearInterval(heartbeat);
     clearInterval(inbox);
+    await settleSteering();
+    process.removeListener("message", onNudge);
     clearTimeout(deadline);
     process.removeListener("SIGTERM", onSignal);
     process.removeListener("SIGINT", onSignal);

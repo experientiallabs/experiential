@@ -7,8 +7,8 @@ results, and plans do not live here.
 
 | File | Purpose |
 |---|---|
-| [exp-code desktop](reference/exp-code-desktop.md) | macOS and Linux downloads, installation, sign-in, local execution, updates, and release preparation. |
-| `usage.md` | CLI map for build, run, config, login, code, and foreground macOS capture. |
+| [Exp Desktop](reference/exp-code-desktop.md) | macOS and Linux downloads, installation, sign-in, local execution, updates, and release preparation. |
+| `usage.md` | CLI map for build, eval, run, config, login, code, and foreground macOS capture. |
 | `reference/gateway-capture-segments.md` | Gateway capture written to S3-compatible object storage: the segment format, the writer's budget and retry rules, and the upload settings. |
 | `reference/providers.md` | Catalog providers, provider setup `--provider` flags, environment variables, Azure endpoint and deployment rules, the Bedrock credential chain, OpenAI-compatible listing metadata plus identity-only operator declaration, and host-wide provider admission, backoff and idempotency keys. |
 | `reference/gateway-architecture.md` | Operational local gateway contracts, certified exact-model routing, ownership boundaries, and compatibility locks. |

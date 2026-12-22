@@ -6,7 +6,7 @@
  * shell commands run, whether the model list comes from the gateway or the run spec).
  */
 
-import { type BashOperations, createLocalBashOperations, type ExtensionFactory } from "@earendil-works/pi-coding-agent";
+import type { BashOperations, ExtensionFactory } from "@earendil-works/pi-coding-agent";
 import type { GatewayConfig } from "../gateway/config.js";
 import { type GatewayProviderOptions, registerGatewayProvider } from "../gateway/provider.js";
 import { createMediaTools, type MediaFileOperations } from "../media/index.js";
@@ -15,6 +15,7 @@ import { registerSubagentModelCommand } from "../subagent/command.js";
 import { createSubagentTool, type SubagentToolOptions } from "../subagent/tool.js";
 import { fetchGatewayModels } from "../gateway/models.js";
 import { createAskUserTool } from "./ask-user.js";
+import { missingCommandsNote } from "./environment.js";
 import { addCoworkSection, addDocsSection, withExpCodePreamble } from "./prompt.js";
 import { registerUsageCommand } from "../usage/command.js";
 import { resolveSkillsDir } from "./skills.js";
@@ -29,7 +30,7 @@ export interface ExpCodeExtensionOptions {
   gatewayProblem?: string;
   /** Provider registration options (listing cache, wire override, fixed model list). */
   provider?: GatewayProviderOptions;
-  /** Shell operations for `web_fetch`; defaults to Pi's local bash backend. */
+  /** The sandbox account's shell, which `web_fetch` requests then run through; unset fetches in this process. */
   shell?: BashOperations;
   /** Alias `web_search` uses when the session model is not a gateway model. */
   searchModel?: string;
@@ -68,7 +69,7 @@ export function createExpCodeExtension(options: ExpCodeExtensionOptions): Extens
   return async (pi) => {
     pi.registerTool(createTodoTool());
     pi.registerTool(createAskUserTool());
-    pi.registerTool(createWebFetchTool({ shell: options.shell ?? createLocalBashOperations() }));
+    pi.registerTool(createWebFetchTool({ shell: options.shell }));
     if (options.gateway !== null) {
       pi.registerTool(createWebSearchTool({ gateway: options.gateway, model: options.searchModel, fetch: options.provider?.fetch }));
       await registerGatewayProvider(pi, options.gateway, options.provider);
@@ -96,8 +97,10 @@ export function createExpCodeExtension(options: ExpCodeExtensionOptions): Extens
     }
     const platformTools = options.platformTools === true && options.gateway !== null ? createPlatformTools(options.gateway, { fetch: options.provider?.fetch }) : [];
     for (const tool of platformTools) pi.registerTool(tool);
+    // Local sessions only: a sandbox account's commands have their own PATH.
+    const environmentNote = options.shell === undefined ? missingCommandsNote() : undefined;
     pi.on("before_agent_start", (event) => {
-      addCoworkSection(event.systemPromptOptions);
+      addCoworkSection(event.systemPromptOptions, environmentNote);
       addDocsSection(event.systemPromptOptions);
     });
     pi.on("resources_discover", (_event, ctx) => {

@@ -112,6 +112,14 @@ _CONTROL_PLANE_COUNTERS: tuple[tuple[str, str], ...] = (
         "Redials forced past a rung shed.",
     ),
     (
+        "reservation_segment_memo_hits",
+        "Reservation segment counts reused.",
+    ),
+    (
+        "reservation_segment_memo_misses",
+        "Reservation segments encoded.",
+    ),
+    (
         "reconciled_expired_requests",
         "Crashed requests reconciled at startup.",
     ),

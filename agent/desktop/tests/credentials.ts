@@ -44,6 +44,7 @@ export async function installTestEncryption(application: ElectronApplication, ro
     safeStorage.decryptStringAsync = async (value) => ({ result: safeStorage.decryptString(value), shouldReEncrypt: false });
   }, key.toString("hex"));
   const page = await application.firstWindow();
-  await expect(page.getByRole("button", { name: "Sign in", exact: true })).toBeEnabled();
+  // The footer's sign-in button, in whatever language the window opened in (a saved choice survives a restart).
+  await expect(page.locator(".account-signed-out > .button").first()).toBeEnabled();
   if (saved) await writeFile(join(root, "app/login.enc"), saved, { mode: 0o600 });
 }
