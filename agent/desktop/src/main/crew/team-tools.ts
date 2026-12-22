@@ -1,4 +1,4 @@
-import { crewAgentName, crewColors, type CrewBot, type CrewChannel } from "../../shared.js";
+import { crewAgentName, crewColors, type CrewBot, type CrewChannel, type DesktopModel } from "../../shared.js";
 import { parseMentions } from "../../crew-mentions.js";
 import type { CrewFeatureContext, CrewRunPlan, CrewTool } from "../crew-features/types.js";
 import type { RoomEngine } from "./rooms.js";
@@ -14,6 +14,13 @@ function botByName(bots: readonly CrewBot[], value: unknown): CrewBot | undefine
   if (typeof value !== "string") return undefined;
   const wanted = value.replace(/^@/, "").trim();
   return bots.find((bot) => bot.id === wanted || crewAgentName(bot) === crewAgentName({ name: wanted }));
+}
+/** What a model change takes away, as the catalog says: pictures as input and tool calls. Unknown is never a loss. */
+export function capabilitiesLost(before: DesktopModel | undefined, after: DesktopModel | undefined): string[] {
+  const lost: string[] = [];
+  if (before?.vision === true && after?.vision === false) lost.push("cannot see pictures");
+  if (before?.tools === true && after?.tools === false) lost.push("cannot use tools");
+  return lost;
 }
 const members = (channel: CrewChannel, bots: readonly CrewBot[]) => [channel.leadId, ...channel.memberIds].flatMap((id) => bots.filter((bot) => bot.id === id));
 
@@ -71,8 +78,9 @@ export function teamTools(plan: CrewRunPlan, ctx: CrewFeatureContext, engine: Ro
         const bot = args.for_bot_id === undefined ? speaker : botByName(ctx.roster().bots, args.for_bot_id);
         if (!bot) throw new Error("There is no bot by that name.");
         const model = text(args.model_selection, "The model", 512);
+        const lost = capabilitiesLost(ctx.model(bot.model), ctx.model(model));
         await ctx.saveBot(bot.id, { name: bot.name, role: bot.role, personality: bot.personality, model, color: bot.color }, { by: speaker.id, via: "tool" });
-        return `${bot.name} now runs on ${model}.`;
+        return `${bot.name} now runs on ${model}.${lost.length ? ` Note: ${model} ${lost.join(" and ")}, which ${bot.model} could. Tell the person.` : ""}`;
       },
     },
   ];

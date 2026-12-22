@@ -140,3 +140,37 @@ test("Crew team tools: a lead's create_bot copies another bot and the toast's Un
     expect(errors).toEqual([]);
   });
 });
+
+test("Crew team tools: a draft is edited in its card and moved to the message box, and a lead's team plan lists every change before it applies", async () => {
+  await withCrew(async ({ page, gateway, errors }) => {
+    await anyRow(page, "Wren").click();
+    gateway.script([{ calls: [{ name: "show_draft", arguments: { title: "Reply to Dana", text: "Hi Dana, Thursday works." } }] }, { text: "Here is the draft." }]);
+    await say(page, "Draft a reply to Dana", "Here is the draft.");
+    const draft = page.getByRole("main").getByLabel("Reply to Dana", { exact: true });
+    const box = draft.getByRole("textbox", { name: "Edit Reply to Dana" });
+    await expect(box).toHaveValue("Hi Dana, Thursday works.");
+    await box.fill("Hi Dana, Thursday at 3 works.");
+    await draft.getByRole("button", { name: "Copy" }).click();
+    await expect(draft.getByRole("button", { name: "Copied" })).toBeVisible();
+    await draft.getByRole("button", { name: "Move to message box" }).click();
+    await expect(page.getByRole("textbox", { name: "Message" })).toHaveValue(/Thursday at 3 works\./);
+    await page.getByRole("textbox", { name: "Message" }).fill("");
+
+    // The lead's plan: read before it applies, Applied after.
+    await anyRow(page, "Launch team").click();
+    gateway.script([{ calls: [{ name: "propose_team_setup", arguments: { reason: "You asked for an editor.", operations: [
+      { op: "create", name: "Ivy", role: "Editor" }, { op: "update", bot: "Wren", role: "Senior writer" },
+    ] } }] }, { text: "The team is set." }]);
+    const input = page.getByRole("textbox", { name: "Message" });
+    await input.fill("Add an editor and make Wren senior");
+    await input.press("Enter");
+    const plan = page.getByRole("main").getByLabel("Team plan", { exact: true });
+    await expect(plan).toContainText("Waiting for you", { timeout: 30_000 });
+    await expect(plan.getByRole("listitem")).toHaveText(["Make Ivy: role Editor", "Change Wren: role Senior writer"]);
+    await page.getByRole("region", { name: "Tool approval" }).getByRole("button", { name: "Allow once" }).click();
+    await expect(page.getByRole("main").getByText("The team is set.")).toBeVisible({ timeout: 30_000 });
+    await expect(plan).toContainText("Applied");
+    expect((await roster(page)).bots.find((bot) => bot.name === "Wren")!.role).toBe("Senior writer");
+    expect(errors).toEqual([]);
+  });
+});

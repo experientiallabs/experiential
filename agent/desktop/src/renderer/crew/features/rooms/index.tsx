@@ -1,6 +1,7 @@
 import { headerActions } from "../../slots/header.js";
 import { overlays } from "../../slots/overlays.js";
 import { BotDeletedToast } from "./deleted-toast.js";
+import "./plan-card.js";
 import { profileTabs } from "../../slots/profile-tabs.js";
 import { composerAddons, composerGoals } from "../../slots/composer.js";
 import { timelineSources, turnDecorations } from "../../slots/turns.js";
