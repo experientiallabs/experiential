@@ -38,6 +38,7 @@ export const progressiveEn = {
   "discovery.seeMemory": "See memory",
   "discovery.connectApp": "Connect {app}",
   "discovery.repeatWords": "every day|every morning|every evening|every night|every week|every weekday|every month|every hour|every monday|every tuesday|every wednesday|every thursday|every friday|every saturday|every sunday|each day|each morning|each week|each month|daily|weekly|monthly|hourly|remind me",
+  "knowledge.memory.undoCard": "Undo: {label}",
 } as const;
 
 /** The same keys in every other language Crew ships. */
@@ -79,6 +80,7 @@ export const progressivePacks: Record<PackLocale, Record<keyof typeof progressiv
     "discovery.seeMemory": "Gedächtnis ansehen",
     "discovery.connectApp": "{app} verbinden",
     "discovery.repeatWords": "jeden tag|jeden morgen|jeden abend|jede woche|jeden monat|jede stunde|jeden montag|täglich|wöchentlich|monatlich|stündlich|erinnere mich",
+    "knowledge.memory.undoCard": "Rückgängig: {label}",
   },
   "es": {
     "discovery.showAllPages": "Mostrar todo",
@@ -117,6 +119,7 @@ export const progressivePacks: Record<PackLocale, Record<keyof typeof progressiv
     "discovery.seeMemory": "Ver la memoria",
     "discovery.connectApp": "Conectar {app}",
     "discovery.repeatWords": "cada día|cada mañana|cada noche|cada semana|cada mes|cada hora|todos los días|todas las mañanas|todas las semanas|diariamente|semanalmente|mensualmente|recuérdame",
+    "knowledge.memory.undoCard": "Deshacer: {label}",
   },
   "fa": {
     "discovery.showAllPages": "نمایش همه",
@@ -155,6 +158,7 @@ export const progressivePacks: Record<PackLocale, Record<keyof typeof progressiv
     "discovery.seeMemory": "دیدن حافظه",
     "discovery.connectApp": "اتصال {app}",
     "discovery.repeatWords": "هر روز|هر صبح|هر شب|هر هفته|هر ماه|هر ساعت|روزانه|هفتگی|ماهانه|یادم بینداز|به من یادآوری کن",
+    "knowledge.memory.undoCard": "واگرد: {label}",
   },
   "fr": {
     "discovery.showAllPages": "Tout afficher",
@@ -193,6 +197,7 @@ export const progressivePacks: Record<PackLocale, Record<keyof typeof progressiv
     "discovery.seeMemory": "Voir la mémoire",
     "discovery.connectApp": "Connecter {app}",
     "discovery.repeatWords": "chaque jour|chaque matin|chaque soir|chaque semaine|chaque mois|chaque heure|tous les jours|tous les matins|toutes les semaines|quotidiennement|hebdomadaire|mensuel|rappelle-moi",
+    "knowledge.memory.undoCard": "Annuler : {label}",
   },
   "hi": {
     "discovery.showAllPages": "सब दिखाएं",
@@ -231,6 +236,7 @@ export const progressivePacks: Record<PackLocale, Record<keyof typeof progressiv
     "discovery.seeMemory": "मेमोरी देखें",
     "discovery.connectApp": "{app} जोड़ें",
     "discovery.repeatWords": "हर दिन|हर सुबह|हर शाम|हर रात|हर हफ्ते|हर हफ़्ते|हर महीने|हर घंटे|रोज़|रोज|रोजाना|रोज़ाना|याद दिलाना|मुझे याद दिला",
+    "knowledge.memory.undoCard": "पूर्ववत करें: {label}",
   },
   "id": {
     "discovery.showAllPages": "Tampilkan semua",
@@ -269,6 +275,7 @@ export const progressivePacks: Record<PackLocale, Record<keyof typeof progressiv
     "discovery.seeMemory": "Lihat memori",
     "discovery.connectApp": "Hubungkan {app}",
     "discovery.repeatWords": "setiap hari|setiap pagi|setiap malam|setiap minggu|setiap bulan|setiap jam|tiap hari|tiap minggu|harian|mingguan|bulanan|ingatkan saya|ingatkan aku",
+    "knowledge.memory.undoCard": "Urungkan: {label}",
   },
   "it": {
     "discovery.showAllPages": "Mostra tutto",
@@ -307,6 +314,7 @@ export const progressivePacks: Record<PackLocale, Record<keyof typeof progressiv
     "discovery.seeMemory": "Vedi la memoria",
     "discovery.connectApp": "Collega {app}",
     "discovery.repeatWords": "ogni giorno|ogni mattina|ogni sera|ogni settimana|ogni mese|ogni ora|tutti i giorni|tutte le mattine|quotidianamente|settimanalmente|mensilmente|ricordami",
+    "knowledge.memory.undoCard": "Annulla: {label}",
   },
   "ja": {
     "discovery.showAllPages": "すべて表示",
@@ -345,6 +353,7 @@ export const progressivePacks: Record<PackLocale, Record<keyof typeof progressiv
     "discovery.seeMemory": "メモリーを見る",
     "discovery.connectApp": "{app} を接続",
     "discovery.repeatWords": "毎日|毎朝|毎晩|毎週|毎月|毎時|リマインド|思い出させて",
+    "knowledge.memory.undoCard": "元に戻す: {label}",
   },
   "ko": {
     "discovery.showAllPages": "모두 보기",
@@ -383,6 +392,7 @@ export const progressivePacks: Record<PackLocale, Record<keyof typeof progressiv
     "discovery.seeMemory": "메모리 보기",
     "discovery.connectApp": "{app} 연결",
     "discovery.repeatWords": "매일|매주|매달|매월|매시간|아침마다|저녁마다|알려줘|리마인드",
+    "knowledge.memory.undoCard": "실행 취소: {label}",
   },
   "pl": {
     "discovery.showAllPages": "Pokaż wszystko",
@@ -421,6 +431,7 @@ export const progressivePacks: Record<PackLocale, Record<keyof typeof progressiv
     "discovery.seeMemory": "Zobacz pamięć",
     "discovery.connectApp": "Połącz {app}",
     "discovery.repeatWords": "codziennie|każdego dnia|każdego ranka|każdego wieczoru|co tydzień|co miesiąc|co godzinę|co rano|przypomnij mi",
+    "knowledge.memory.undoCard": "Cofnij: {label}",
   },
   "pt-br": {
     "discovery.showAllPages": "Mostrar tudo",
@@ -459,6 +470,7 @@ export const progressivePacks: Record<PackLocale, Record<keyof typeof progressiv
     "discovery.seeMemory": "Ver memória",
     "discovery.connectApp": "Conectar {app}",
     "discovery.repeatWords": "todo dia|todos os dias|toda manhã|todas as manhãs|toda semana|todo mês|toda hora|diariamente|semanalmente|mensalmente|me lembre|me lembra",
+    "knowledge.memory.undoCard": "Desfazer: {label}",
   },
   "ru": {
     "discovery.showAllPages": "Показать всё",
@@ -497,6 +509,7 @@ export const progressivePacks: Record<PackLocale, Record<keyof typeof progressiv
     "discovery.seeMemory": "Открыть память",
     "discovery.connectApp": "Подключить {app}",
     "discovery.repeatWords": "каждый день|каждое утро|каждый вечер|каждую неделю|каждый месяц|каждый час|ежедневно|еженедельно|ежемесячно|напомни мне|напомни",
+    "knowledge.memory.undoCard": "Отменить: {label}",
   },
   "th": {
     "discovery.showAllPages": "แสดงทั้งหมด",
@@ -535,6 +548,7 @@ export const progressivePacks: Record<PackLocale, Record<keyof typeof progressiv
     "discovery.seeMemory": "ดูความจำ",
     "discovery.connectApp": "เชื่อมต่อ {app}",
     "discovery.repeatWords": "ทุกวัน|ทุกเช้า|ทุกเย็น|ทุกสัปดาห์|ทุกเดือน|ทุกชั่วโมง|เตือนฉัน|เตือนผม",
+    "knowledge.memory.undoCard": "เลิกทำ: {label}",
   },
   "tr": {
     "discovery.showAllPages": "Tümünü göster",
@@ -573,6 +587,7 @@ export const progressivePacks: Record<PackLocale, Record<keyof typeof progressiv
     "discovery.seeMemory": "Belleği gör",
     "discovery.connectApp": "{app} bağla",
     "discovery.repeatWords": "her gün|her sabah|her akşam|her hafta|her ay|her saat|günlük|haftalık|aylık|bana hatırlat|hatırlat",
+    "knowledge.memory.undoCard": "Geri al: {label}",
   },
   "uk": {
     "discovery.showAllPages": "Показати все",
@@ -611,6 +626,7 @@ export const progressivePacks: Record<PackLocale, Record<keyof typeof progressiv
     "discovery.seeMemory": "Відкрити пам'ять",
     "discovery.connectApp": "Підключити {app}",
     "discovery.repeatWords": "щодня|щоранку|щовечора|щотижня|щомісяця|щогодини|кожного дня|кожного ранку|нагадай мені|нагадай",
+    "knowledge.memory.undoCard": "Скасувати: {label}",
   },
   "vi": {
     "discovery.showAllPages": "Hiện tất cả",
@@ -649,6 +665,7 @@ export const progressivePacks: Record<PackLocale, Record<keyof typeof progressiv
     "discovery.seeMemory": "Xem bộ nhớ",
     "discovery.connectApp": "Kết nối {app}",
     "discovery.repeatWords": "mỗi ngày|hằng ngày|hàng ngày|mỗi sáng|mỗi tối|mỗi tuần|hàng tuần|mỗi tháng|hàng tháng|mỗi giờ|nhắc tôi|nhắc mình",
+    "knowledge.memory.undoCard": "Hoàn tác: {label}",
   },
   "zh": {
     "discovery.showAllPages": "显示全部",
@@ -687,6 +704,7 @@ export const progressivePacks: Record<PackLocale, Record<keyof typeof progressiv
     "discovery.seeMemory": "查看记忆",
     "discovery.connectApp": "连接 {app}",
     "discovery.repeatWords": "每天|每日|每早|每晚|每周|每星期|每月|每小时|提醒我",
+    "knowledge.memory.undoCard": "撤销：{label}",
   },
   "zh-tw": {
     "discovery.showAllPages": "顯示全部",
@@ -725,5 +743,6 @@ export const progressivePacks: Record<PackLocale, Record<keyof typeof progressiv
     "discovery.seeMemory": "查看記憶",
     "discovery.connectApp": "連結 {app}",
     "discovery.repeatWords": "每天|每日|每早|每晚|每週|每星期|每月|每小時|提醒我",
+    "knowledge.memory.undoCard": "復原：{label}",
   },
 };
