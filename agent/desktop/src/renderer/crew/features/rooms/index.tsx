@@ -1,6 +1,6 @@
 import { headerActions } from "../../slots/header.js";
 import { profileTabs } from "../../slots/profile-tabs.js";
-import { composerAddons } from "../../slots/composer.js";
+import { composerAddons, composerGoals } from "../../slots/composer.js";
 import { timelineSources, turnDecorations } from "../../slots/turns.js";
 import { settingsSections } from "../../slots/settings.js";
 import { mainViews } from "../../slots/main-views.js";
@@ -31,6 +31,9 @@ composerAddons.register({
   placeholder: ({ view }) => view.channel ? placeholder(view.channel, channelMembers(view.channel, view.roster.bots).find((bot) => bot.id === view.channel!.leadId)) : undefined,
   render: (props) => props.chat.kind === "channel" ? <MentionMenu {...props} /> : null,
 });
+// "Work until done" and /goal in a channel start the team goal run ("Finish together"): the room engine reads the /goal message.
+composerGoals.register({ id: "rooms-goal", applies: ({ chat }) => chat.kind === "channel",
+  start: async (text, { chat, view }) => { await window.desktop.crew.send(chat, `/goal ${text}`); void view.refresh(); } });
 turnDecorations.register({
   id: "rooms",
   hidePrompt: (props) => relayed(runMeta(props)),
