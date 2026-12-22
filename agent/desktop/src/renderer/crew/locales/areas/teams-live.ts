@@ -37,6 +37,7 @@ export const teamsLiveEn = {
   "teams.feed.filterAll": "All",
   "teams.feed.filterPinned": "Pinned",
   "teams.feed.noPinned": "No pinned threads.",
+  "teams.rooms.faceElsewhere": "{name} is working in another chat",
 } as const;
 
 /** One language's text for every key of `teamsLiveEn`. */

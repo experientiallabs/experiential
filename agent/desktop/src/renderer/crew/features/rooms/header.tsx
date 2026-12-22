@@ -23,7 +23,9 @@ export async function saveResponder(view: CrewView, channel: CrewChannel, respon
 function Faces({ members, channel, view }: { members: CrewBot[]; channel: CrewChannel; view: CrewView }) {
   const t = useT();
   const room = useRoomState(channel.id, openThread(view));
-  const list = faces(members, room);
+  // A member busy in another chat shows so here: its answer in this channel waits until it is free.
+  const elsewhere = new Set(members.filter((bot) => view.activity({ kind: "bot", id: bot.id }).working).map((bot) => bot.id));
+  const list = faces(members, room, elsewhere);
   const shown = list.slice(0, 3), more = list.length - shown.length;
   return <span className="crew-room-faces" role="group" aria-label={t("teams.rooms.botsIn", { count: list.length, name: channel.name })}>
     {shown.map((face) => {

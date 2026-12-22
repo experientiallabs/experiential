@@ -7,11 +7,12 @@ export function channelMembers(channel: CrewChannel, bots: readonly CrewBot[]): 
   return [channel.leadId, ...channel.memberIds].flatMap((id) => bots.filter((bot) => bot.id === id));
 }
 
-export type FaceState = "working" | "queued" | "held" | undefined;
+export type FaceState = "working" | "queued" | "held" | "elsewhere" | undefined;
 export interface Face { bot: CrewBot; state: FaceState; title: string }
 
 /** Members as header faces: the one answering first, then those queued in this round, then held, then the rest. */
-export function faces(members: readonly CrewBot[], room: RoomState | null): Face[] {
+/** `elsewhere`: members working in another chat now (their own, or another channel). */
+export function faces(members: readonly CrewBot[], room: RoomState | null, elsewhere: ReadonlySet<string> = new Set()): Face[] {
   const held = new Set(room?.settings.holds ?? []);
   const waiting = room?.waiting ?? [];
   const rank = (bot: CrewBot) => bot.id === room?.current ? 0 : waiting.includes(bot.id) ? 1 + waiting.indexOf(bot.id) / 100 : held.has(bot.id) ? 2 : 3;
@@ -19,6 +20,7 @@ export function faces(members: readonly CrewBot[], room: RoomState | null): Face
     if (bot.id === room?.current) return { bot, state: "working", title: t("teams.rooms.faceWorking", { name: bot.name }) };
     if (waiting.includes(bot.id)) return { bot, state: "queued", title: t("teams.rooms.faceQueued", { name: bot.name, position: waiting.indexOf(bot.id) + 1, total: waiting.length }) };
     if (held.has(bot.id)) return { bot, state: "held", title: t("teams.rooms.faceHeld", { name: bot.name }) };
+    if (elsewhere.has(bot.id)) return { bot, state: "elsewhere", title: t("teams.rooms.faceElsewhere", { name: bot.name }) };
     return { bot, state: undefined, title: bot.name };
   });
 }

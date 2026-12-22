@@ -237,3 +237,20 @@ test("Crew channels: a new person (discovery on) reaches a channel's description
     await app?.close(); await gateway.close(); await rm(root, { recursive: true, force: true });
   }
 });
+
+test("Crew channels: a member busy in its own chat shows as working elsewhere in the channel's faces", async () => {
+  test.setTimeout(150_000);
+  await withCrew("elsewhere-face", async (app, page, gateway) => {
+    await sidebar(page).getByRole("button", { name: "Nova", exact: true }).click();
+    // Nova works in its own chat; the channel's faces say so.
+    gateway.script([{ text: "slow", delayMs: 60_000 }]);
+    await send(page, "Take your time");
+    await expect.poll(() => page.evaluate(async () => (await window.desktop.state()).active.length), { timeout: 30_000 }).toBe(1);
+    await sidebar(page).getByRole("button", { name: "Launch team", exact: true }).click();
+    const face = page.locator('.crew-room-face[data-state="elsewhere"]');
+    await expect(face).toHaveAttribute("title", "Nova is working in another chat", { timeout: 30_000 });
+    await shots(app, page, "face-elsewhere");
+    await page.evaluate(async () => { const run = (await window.desktop.state()).active[0]; if (run) await window.desktop.stop(run.conversationId); });
+    await idle(page);
+  });
+});
