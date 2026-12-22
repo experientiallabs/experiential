@@ -26,8 +26,10 @@ async function readSnapshot(path: string): Promise<DesktopModel[] | undefined> {
   try {
     const rows: unknown = JSON.parse(await readFile(path, "utf8"));
     if (!Array.isArray(rows) || !rows.every((row) => row && typeof row.id === "string" && row.id.trim())) return;
-    return rows.map(({ id, contextWindow, promotion, prices, discountPercent, priceIsUpperBound, vision, tools }) => ({
+    return rows.map(({ id, contextWindow, promotion, prices, discountPercent, priceIsUpperBound, vision, tools, reasoning, reasoningEfforts }) => ({
       ...(typeof vision === "boolean" ? { vision } : {}), ...(typeof tools === "boolean" ? { tools } : {}),
+      ...(typeof reasoning === "boolean" ? { reasoning } : {}),
+      ...(Array.isArray(reasoningEfforts) && reasoningEfforts.every((effort: unknown) => typeof effort === "string") ? { reasoningEfforts } : {}),
       id, contextWindow: Number.isSafeInteger(contextWindow) && contextWindow > 0 ? contextWindow : undefined,
       prices: tokenPrices(prices?.input, prices?.output, prices?.cacheRead, prices?.cacheWrite),
       discountPercent: Number.isFinite(discountPercent) && discountPercent >= 0 && discountPercent <= 100 ? discountPercent : undefined,

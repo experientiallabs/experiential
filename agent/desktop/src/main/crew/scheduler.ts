@@ -164,7 +164,7 @@ export class CrewRuns implements CrewScheduler {
     // Wait for a drain in progress, so a message sent now never jumps ahead of one that just woke.
     await this.draining;
     // Another model or a skill starts a turn of its own; a message (with its files) may go into the running one.
-    if (mode === "steer" && !skill && !extras.model && this.busy(plan.conversationId) && await this.steerInto(plan.conversationId, plan.prompt, extras)) {
+    if (mode === "steer" && !skill && !extras.model && !extras.effort && this.busy(plan.conversationId) && await this.steerInto(plan.conversationId, plan.prompt, extras)) {
       told({ delivered: "steered" });
       return this.host.conversation(plan.conversationId);
     }
@@ -208,7 +208,7 @@ export class CrewRuns implements CrewScheduler {
       // Staged files land in the conversation's folder only now, when the message starts.
       const delivered = extras.staged?.length && this.host.deliver ? await this.host.deliver(plan.conversationId, extras.staged) : [];
       const attachments = [...extras.attachments ?? [], ...delivered];
-      const conversation = await this.roster.start(plan, skill, { ...(attachments.length ? { attachments } : {}), ...(extras.model ? { model: extras.model } : {}) });
+      const conversation = await this.roster.start(plan, skill, { ...(attachments.length ? { attachments } : {}), ...(extras.model ? { model: extras.model } : {}), ...(extras.effort ? { effort: extras.effort } : {}) });
       if (extras.staged?.length) this.host.discard?.(extras.staged);
       return conversation;
     } catch (error) {
@@ -287,7 +287,7 @@ export class CrewRuns implements CrewScheduler {
         if (group.length >= MAX_COALESCED || next.reason === "failed" || next.conversationId !== item.conversationId) break;
         // A message with its own files, model or fork starts as its own turn.
         if (next.skill || item.skill || next.attachments?.length || item.attachments?.length || next.staged?.length || item.staged?.length
-          || next.model || item.model || next.fork || item.fork) break;
+          || next.model || item.model || next.effort || item.effort || next.fork || item.fork) break;
         group.push(next);
       }
       this.items = this.items.filter((entry) => !group.includes(entry));
@@ -298,7 +298,7 @@ export class CrewRuns implements CrewScheduler {
       // Counted now, so the messages after it see this bot's slot taken.
       this.running.set(plan.conversationId, plan.speaker.id);
       starts.push({ plan, ...(item.skill ? { skill: item.skill } : {}), extras: { ...(item.attachments ? { attachments: item.attachments } : {}),
-        ...(item.staged ? { staged: item.staged } : {}), ...(item.model ? { model: item.model } : {}) } });
+        ...(item.staged ? { staged: item.staged } : {}), ...(item.model ? { model: item.model } : {}), ...(item.effort ? { effort: item.effort } : {}) } });
     }
     if (changed) await this.save();
     await Promise.all(starts.map(async ({ plan, skill, extras }) => {

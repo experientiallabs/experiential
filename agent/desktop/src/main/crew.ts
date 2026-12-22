@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto";
 import { mkdir, readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { totalmem } from "node:os";
-import { CONNECTOR_ID, CREW_FEATURE_ID, CREW_UNDO_MS, crewResponders, MAX_THREAD_LIMIT, type ConnectorId, type ConnectorSelection, type Conversation, type CrewBot, type CrewBotSettings, type CrewChannel, type CrewChat, type CrewChatKind, type CrewFlags, type CrewFolder, type CrewMove, type CrewRoster, type CrewSendOptions as CrewSendMode, type CrewSettings, type CrewStagedFile, type SkillRef } from "../shared.js";
+import { CONNECTOR_ID, CREW_FEATURE_ID, CREW_UNDO_MS, crewEfforts, crewResponders, MAX_THREAD_LIMIT, type ConnectorId, type ConnectorSelection, type Conversation, type CrewBot, type CrewBotSettings, type CrewChannel, type CrewChat, type CrewChatKind, type CrewFlags, type CrewFolder, type CrewMove, type CrewRoster, type CrewSendOptions as CrewSendMode, type CrewSettings, type CrewStagedFile, type SkillRef } from "../shared.js";
 import { agentName, botInstructions, channelAgents, channelInstructions, channelSpeaker, chiefInstructions, everyBotRules } from "./crew-prompts.js";
 import { archiveRefusal } from "../crew-archive.js";
 import { checkedBot, checkedFolder, checkedSettings, checkedShared, newBotSettings, defaultBotSettings, defaultShared, ID, isExtensions, MAX_CHANNEL_MEMBERS, MAX_THREADS, migrateRoster, ROSTER_VERSION, text, type SharedSettings } from "./crew-roster.js";
@@ -39,6 +39,8 @@ export interface CrewSendOptions extends CrewSendMode {
   attachments?: string[];
   /** A gateway model id that answers instead of the bot's own. */
   model?: string;
+  /** A reasoning effort for this message instead of the bot's own. */
+  effort?: string;
   /** A fork of the chat's conversation to send in, instead of the conversation itself. */
   conversationId?: string;
   /** Who started the run: a person in the app (the default), or a feature (a trigger or schedule). */
@@ -57,6 +59,7 @@ export interface CrewStartExtras {
   /** Staged files the scheduler delivers into the conversation's folder when the message starts. */
   staged?: CrewStagedFile[];
   model?: string;
+  effort?: string;
   /** The plan's conversation is a fork of the chat's; the scheduler keeps it when it plans again. */
   fork?: boolean;
 }
@@ -791,7 +794,8 @@ export class CrewRosterStore {
       if (await this.hooks.dispatch(channel, prompt, skill, thread)) return this.host.store.get(thread ?? channel.conversationId);
     }
     const start = { ...(options.attachments?.length ? { attachments: options.attachments } : {}), ...(options.staged?.length ? { staged: options.staged } : {}),
-      ...(options.model ? { model: options.model } : {}), ...(options.conversationId !== undefined ? { fork: true } : {}) };
+      ...(options.model ? { model: options.model } : {}), ...(options.conversationId !== undefined ? { fork: true } : {}),
+      ...(options.effort !== undefined ? { effort: checkedEffort(options.effort) } : {}) };
     if (!this.scheduler && start.staged) throw new Error("Attachments need the run scheduler.");
     return this.scheduler ? this.scheduler.submit(plan, skill, options, start) : this.start(plan, skill, start);
   }
@@ -898,7 +902,8 @@ export class CrewRosterStore {
       ...(extra.tools?.length ? { tools: extra.tools } : {}),
       ...(extra.toolPolicy ? { toolPolicy: extra.toolPolicy } : {}),
       ...(extra.media ? { media: extra.media } : {}),
-      reasoningEffort: plan.speaker.settings.reasoningEffort,
+      // The message's own effort wins over the bot's; the host sends it only when the model takes it.
+      reasoningEffort: options.effort ?? plan.speaker.settings.reasoningEffort,
       // The bot's own backups, then the app-wide backup (Settings, Bots and chat).
       fallbackModels: [...new Set([...plan.speaker.settings.fallbackModels, ...appBackupModel() ? [appBackupModel()!] : []])].filter((model) => model !== plan.speaker.model),
       ...(options.warm ? { warm: true } : {}),
@@ -916,4 +921,10 @@ export class CrewRosterStore {
     }
     return conversation;
   }
+}
+
+/** A message's own reasoning effort, one the gateway names. */
+function checkedEffort(value: unknown): string {
+  if (typeof value !== "string" || !(crewEfforts as readonly string[]).includes(value)) throw new Error("Choose one of the efforts the model offers.");
+  return value;
 }

@@ -203,6 +203,10 @@ export interface DesktopModel {
   vision?: boolean;
   /** Whether the model calls tools, when the catalog says. */
   tools?: boolean;
+  /** Whether the model reasons, when the gateway listing says. */
+  reasoning?: boolean;
+  /** The reasoning efforts its route takes (`supported_reasoning_efforts`), when the listing says. */
+  reasoningEfforts?: string[];
 }
 export interface DailyModelAllowance {
   used: number;

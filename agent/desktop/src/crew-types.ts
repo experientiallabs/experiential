@@ -62,7 +62,8 @@ export interface CrewBot {
   extensions: CrewExtensions;
 }
 /** Reasoning efforts a bot can ask its model for; `null` in settings leaves it to the model. */
-export const crewEfforts = ["low", "medium", "high"] as const;
+/** Every effort a gateway route may advertise; a bot is offered the ones its model takes (`model-efforts.ts`). */
+export const crewEfforts = ["none", "minimal", "low", "medium", "high", "xhigh", "max", "persistent"] as const;
 export type CrewEffort = typeof crewEfforts[number];
 /** How long a bot's answers are. */
 export const crewReplyStyles = ["default", "brief", "detailed"] as const;
@@ -244,6 +245,8 @@ export interface CrewQueueItem {
   attachments?: string[];
   /** The gateway model the message asked for instead of the bot's own. */
   model?: string;
+  /** The reasoning effort the message asked for instead of the bot's own. */
+  effort?: string;
   /** The message goes to a fork of the chat's conversation (`conversationId`). */
   fork?: boolean;
   /** Staged files (the chat's attachment chips), delivered into the conversation's folder when the message starts. */

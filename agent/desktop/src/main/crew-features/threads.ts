@@ -101,6 +101,11 @@ export function swarmPrompt(task: string, instructions: string, item: string, in
     + "Do only your part and answer with its result.";
 }
 
+/** One swarm part as the chat's swarm card shows it. */
+export interface SwarmPart { item: string; conversationId?: string; status: "starting" | "working" | "done" | "failed" }
+/** What the "swarm" event tells the card: the parts of the swarm running in a conversation. */
+export interface SwarmProgress { conversationId: string; task: string; botId: string; parts: SwarmPart[] }
+
 function swarm(plan: CrewRunPlan, ctx: CrewFeatureContext, started: Set<string>): CrewTool {
   return {
     name: "swarm",
@@ -122,11 +127,17 @@ function swarm(plan: CrewRunPlan, ctx: CrewFeatureContext, started: Set<string>)
       if (items.length < SWARM_MIN || items.length > SWARM_MAX) throw new Error(`Give ${SWARM_MIN} to ${SWARM_MAX} items.`);
       if (items.some((item) => item.length > 4_000)) throw new Error("Each item must be at most 4,000 characters.");
       const botId = plan.speaker.id;
+      // The chat's swarm card follows each part: its thread, then whether it finished.
+      const progress: SwarmPart[] = items.map((item) => ({ item, status: "starting" }));
+      const report = () => ctx.emit("swarm", { conversationId: plan.conversationId, task, botId, parts: progress.map((part) => ({ ...part })) } satisfies SwarmProgress);
+      report();
       const parts = await Promise.allSettled(items.map(async (item, index) => {
         const chat = await ctx.app.newThread(botId);
         const conversationId = chat.thread ?? ctx.roster().bots.find((bot) => bot.id === botId)?.conversationId;
         if (!conversationId) throw new Error("The new thread has no conversation.");
         started.add(conversationId);
+        progress[index] = { item, conversationId, status: "working" };
+        report();
         // Wait from before the send, so a run that ends quickly is not missed.
         const stop = new AbortController();
         const forward = () => stop.abort(signal.reason);
@@ -134,10 +145,15 @@ function swarm(plan: CrewRunPlan, ctx: CrewFeatureContext, started: Set<string>)
         const done = ctx.app.waitForRun(conversationId, stop.signal);
         try {
           await ctx.send(chat, swarmPrompt(task, instructions, item, index, items.length));
-          return await done;
+          const result = await done;
+          progress[index] = { ...progress[index]!, status: result.status === "complete" ? "done" : "failed" };
+          report();
+          return result;
         } catch (error) {
           stop.abort();
           void done.catch(() => {});
+          progress[index] = { ...progress[index]!, status: "failed" };
+          report();
           throw error;
         } finally { signal.removeEventListener("abort", forward); }
       }));
