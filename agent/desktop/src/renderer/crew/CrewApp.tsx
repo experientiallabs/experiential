@@ -390,7 +390,8 @@ function CrewWindow() {
       <div className="crew-window">
       <PlacesRail />
       <DesktopLayout navigation={navigation} iconNavigation={<IconColumn />} heading={heading} notices={notices} workspace={profile} revealWorkspace={reveal} rightHeld={panelHeld}>
-        {signedOut ? <WelcomeScreen checking={checking} signingIn={signingIn} problem={state.problem} signIn={() => void signIn()} cancel={() => void window.desktop.cancelLogin()} retry={() => { setChecking(true); void refresh(true).catch((failure) => setError(message(failure))); }} />
+        {signedOut ? <WelcomeScreen checking={checking} signingIn={signingIn} problem={state.problem} signIn={() => void signIn()}
+          reset={state.loginUnreadable ? () => void window.desktop.logout().then(() => refresh(true)).catch((failure) => setError(message(failure))) : undefined} cancel={() => void window.desktop.cancelLogin()} retry={() => { setChecking(true); void refresh(true).catch((failure) => setError(message(failure))); }} />
           : !selected && roster.bots.length > 0 ? <CrewHome openInbox={() => { setInboxOpen(true); showPanel(); }} />
           // The first-run setup stands in for the empty page; it is not drawn behind it.
           : !selected && onboardingShown ? <section className="min-h-0 flex-1" aria-hidden="true" />
@@ -410,7 +411,7 @@ function CrewWindow() {
             </div>} />}
       </DesktopLayout>
       </div>
-      <SettingsHost {...accountProps} connectors={connectors.rows} connectorProblem={connectors.problem} conversations={[]} onAction={async () => {}}
+      <SettingsHost {...accountProps} models={state.models.length} connectors={connectors.rows} connectorProblem={connectors.problem} conversations={[]} onAction={async () => {}}
         extraSections={settingsSections.entries().map((entry) => ({ id: `crew-${entry.id}`, label: entry.label, render: () => entry.render(view), rows: entry.rows?.(), advanced: entry.advanced }))} words={settingsWords()} hiddenSections={["archived"]} pages={crewSettingsPages()} />
       {editing?.kind === "bot" && <BotEditor bot={editing.bot} folder={editing.bot ? undefined : newBotFolder} models={state.models} promotionStatus={state.promotionStatus} defaultModel={defaultModel}
         close={() => setEditing(null)} saved={(next) => saved({ kind: "bot", id: next.id })} />}

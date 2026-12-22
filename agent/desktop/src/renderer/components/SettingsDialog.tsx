@@ -105,6 +105,8 @@ export interface SettingsProps {
   conversations: Conversation[];
   connectors: ConnectorStatus[];
   connectorProblem: string;
+  /** How many models the account can call, for the Account page's glance (Crew passes it). */
+  models?: number;
   onLogin: () => void;
   onCancel: () => void;
   onRefresh: () => void;
@@ -327,7 +329,8 @@ export function SettingsDialog(props: SettingsProps) {
     <div className="settings-main">
       <header className="settings-main-header">
         <h3>{label}</h3>
-        <button type="button" className="icon-button" aria-label={text.close} title={text.close} onClick={() => dialog.current?.close()}><X size={18} /></button>
+        {page.scope && <p className="settings-scope">{page.scope}</p>}
+        <button type="button" className="icon-button ms-auto" aria-label={text.close} title={text.close} onClick={() => dialog.current?.close()}><X size={18} /></button>
       </header>
       <div ref={content} className="settings-content" role="tabpanel" id={"settings-panel-" + page.id} aria-labelledby={"settings-tab-" + page.id}>
         {page.parts.length === 1 ? <SectionBody {...props} section={page.parts[0]!} advanced={advancedRow} />

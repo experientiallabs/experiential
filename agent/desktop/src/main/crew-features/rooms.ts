@@ -6,6 +6,7 @@ import { DEFAULT_ROUTING, ROOMS_FEATURE, type RoomSettings, type RoomsApi, type 
 import { RoomEngine, type Availability, type RoomHost, type RoomLog } from "../crew/rooms.js";
 import { PostBudget, roomTools } from "../crew/room-tools.js";
 import { teamTools } from "../crew/team-tools.js";
+import { appHelperModel } from "./app-models.js";
 import { defineCrewFeature, type CrewFeatureContext } from "./types.js";
 
 const checkedId = (value: unknown, what = "a channel") => {
@@ -21,7 +22,8 @@ async function departments(ctx: CrewFeatureContext): Promise<{ name: string; bot
 
 async function routing(ctx: CrewFeatureContext): Promise<RoutingSettings> {
   const saved = await ctx.readJson<Partial<RoutingSettings>>("routing.json", {});
-  return { enabled: typeof saved.enabled === "boolean" ? saved.enabled : DEFAULT_ROUTING.enabled, model: typeof saved.model === "string" && saved.model ? saved.model : DEFAULT_ROUTING.model };
+  // A routing model chosen for channels wins; else the app's helper model (Settings), else the built-in one.
+  return { enabled: typeof saved.enabled === "boolean" ? saved.enabled : DEFAULT_ROUTING.enabled, model: typeof saved.model === "string" && saved.model ? saved.model : appHelperModel() ?? DEFAULT_ROUTING.model };
 }
 
 /**

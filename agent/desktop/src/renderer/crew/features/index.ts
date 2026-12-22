@@ -42,3 +42,4 @@ import "./discovery.js";
 import "./help/index.js";
 import "./places/index.js";
 import "./navigation/index.js";
+import "./app-models/index.js";

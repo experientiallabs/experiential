@@ -7,15 +7,16 @@ import { BotAvatar, ChannelAvatar } from "../../Avatar.js";
 import { useT } from "../../locales/use-locale.js";
 import type { CrewView } from "../../slots/types.js";
 import { problemOf, shell, useShellStatus } from "./api.js";
+import { SettingsLoading } from "../../../components/SettingsLoading.js";
 import { Select, SwitchRow } from "./controls.js";
 
 export function NotificationSettings({ view }: { view: CrewView }) {
   const t = useT();
-  const { status } = useShellStatus();
+  const { status, failed, reload } = useShellStatus();
   const [problem, setProblem] = useState("");
   const [tested, setTested] = useState<"" | "sent" | "none">("");
   const add = useMenu();
-  if (!status) return null;
+  if (!status) return <SettingsLoading failed={failed} retry={reload} />;
   const notifications = status.settings.notifications;
   const change = (value: Partial<ShellSettings["notifications"]>) => void shell.change({ notifications: { ...notifications, ...value } }).catch((error) => setProblem(problemOf(error)));
   const rules: Array<{ value: NotifyRule; label: string }> = [{ value: "all", label: t("notify.all") }, { value: "needs-you", label: t("notify.needsYou") }, { value: "off", label: t("notify.off") }];

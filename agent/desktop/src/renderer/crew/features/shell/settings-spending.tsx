@@ -6,12 +6,13 @@ import { useT } from "../../locales/use-locale.js";
 import type { CrewView } from "../../slots/types.js";
 import { useCrewFeatureEvent } from "../../view.js";
 import { formatCredits, formatTime, problemOf, shell, SHELL, useShellStatus } from "./api.js";
+import { SettingsLoading } from "../../../components/SettingsLoading.js";
 import { CapBar, CapSummary } from "./controls.js";
 import { TraceDialog } from "../insights/TraceDialog.js";
 
 export function SpendingSettings({ view }: { view: CrewView }) {
   const t = useT();
-  const { status } = useShellStatus();
+  const { status, failed, reload } = useShellStatus();
   const [runs, setRuns] = useState<RunRecord[]>([]);
   const [problem, setProblem] = useState("");
   const [exported, setExported] = useState("");
@@ -19,7 +20,7 @@ export function SpendingSettings({ view }: { view: CrewView }) {
   const loadRuns = () => void shell.runs(30).then(setRuns, () => {});
   useEffect(loadRuns, []);
   useCrewFeatureEvent(SHELL, "changed", loadRuns);
-  if (!status) return null;
+  if (!status) return <SettingsLoading failed={failed} retry={reload} />;
   const botName = (id: string) => view.roster.bots.find((bot) => bot.id === id)?.name ?? t("shell.removedBot");
   return <>
     {problem && <p role="alert" className="connector-problem">{problem}</p>}

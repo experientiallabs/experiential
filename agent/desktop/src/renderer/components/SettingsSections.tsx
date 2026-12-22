@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { ArrowUpRight, FileText, LogIn, RefreshCw, Trash2, UserRound } from "lucide-react";
-import type { AboutInfo, AccountUsage, Conversation, DesktopState, SkillSummary } from "../../shared.js";
+import type { AboutInfo, AccountUsage, ConnectorStatus, Conversation, DesktopState, SkillSummary } from "../../shared.js";
 import { BrandMark } from "./BrandMark.js";
 import { folderName } from "./ProjectList.js";
 import { catalog, SkillManager } from "./SkillsPanel.js";
@@ -12,11 +12,15 @@ import { formatCredits } from "../ui/index.js";
 export { SettingsRow, SettingsSection as SettingsGroup } from "../ui/Settings.js";
 import { SettingsRow, SettingsSection as SettingsGroup } from "../ui/Settings.js";
 
-export function AccountSection({ account, connected, signingIn, switchDisabled, onLogin, onCancel, onRefresh, onOpenCredits }: {
+export function AccountSection({ account, connected, signingIn, switchDisabled, onLogin, onCancel, onRefresh, onOpenCredits, models, connectors }: {
   account: DesktopState["account"]; connected: boolean; signingIn: boolean; switchDisabled: boolean;
   onLogin: () => void; onCancel: () => void; onRefresh: () => void; onOpenCredits: () => void;
+  /** The account at a glance: how many models it can call and apps are connected. */
+  models?: number; connectors?: readonly ConnectorStatus[];
 }) {
   const text = useSheetText();
+  const t = useT();
+  const apps = connectors?.filter((row) => row.connectionId && row.enabled !== false).length;
   const [usage, setUsage] = useState<AccountUsage | null>(null);
   const hasAccount = connected || account !== null;
   useEffect(() => {
@@ -43,6 +47,8 @@ export function AccountSection({ account, connected, signingIn, switchDisabled, 
         <span className="settings-status" data-connected={connected || undefined}><i aria-hidden />{connected ? text.connected : hasAccount ? text.offline : text.signInToConnect}</span>
         <button type="button" className="icon-button" aria-label={text.refreshConnection} title={text.refreshConnection} onClick={onRefresh}><RefreshCw size={14} /></button>
       </SettingsRow>
+      {connected && models !== undefined && <SettingsRow title={t("models.glanceModels")}><span className="settings-value">{t("models.glanceReady", { count: models })}</span></SettingsRow>}
+      {apps !== undefined && <SettingsRow title={t("models.glanceApps")}><span className="settings-value">{t("models.glanceConnected", { count: apps })}</span></SettingsRow>}
     </SettingsGroup>
     <SettingsGroup title={text.planAndCredits}>
       <SettingsRow title={text.creditBalance} description={text.creditBalanceHint}>
