@@ -5,3 +5,4 @@
 .crew-nudge > p:first-child { font-size: var(--text-body); line-height: 20px; }
 @keyframes crew-nudge-in { from { opacity: 0; } }
 @media (prefers-reduced-motion: reduce) { .crew-nudge { animation: none; } }
+.crew-discovery-line { display: flex; align-items: center; gap: 8px; margin-top: 4px; font-size: var(--text-body); color: var(--color-ink-soft); }

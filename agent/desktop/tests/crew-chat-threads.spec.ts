@@ -11,6 +11,15 @@ const headerMenu = (page: Page) => page.getByRole("menu", { name: "Nova menu", e
 const threadsOfNova = (page: Page) => page.getByRole("group", { name: /Nova/ }).first();
 const header = (page: Page) => page.locator("main > header");
 
+/** What Nova's main conversation is called in the thread list and tabs: its title (from its first message), else Nova. */
+async function mainTitle(page: Page): Promise<string> {
+  return page.evaluate(async () => {
+    const nova = (await window.desktop.crew.roster()).bots.find((bot) => bot.name === "Nova")!;
+    const title = (await window.desktop.state()).conversations.find((entry) => entry.id === nova.conversationId)?.title?.trim();
+    return title && title !== "New conversation" ? title : nova.name;
+  });
+}
+
 /** A new thread of Nova with one exchange, titled by its first message. */
 async function newThread(page: Page, gateway: FakeGateway, text: string) {
   await page.keyboard.press("ControlOrMeta+Shift+N");
@@ -44,10 +53,10 @@ test("Crew chat header: the thread list, Back to main, Pin thread and Mark done"
     await idle(page);
     await newThread(page, gateway, "first job");
 
-    // The header menu lists Main and the thread (the open one checked); Main opens the main conversation.
+    // The header menu lists the main conversation (by its title, never a bare "Main") and the thread (the open one checked).
     await pill(page).click();
     await expect(headerMenu(page).getByRole("menuitemcheckbox", { name: "first job" })).toHaveAttribute("aria-checked", "true");
-    await headerMenu(page).getByRole("menuitemcheckbox", { name: "Main", exact: true }).click();
+    await headerMenu(page).getByRole("menuitemcheckbox", { name: await mainTitle(page), exact: true }).click();
     await expect(page.getByText("Hello from the main chat.")).toBeVisible();
     await expect(page.getByRole("button", { name: "Back to main" })).toHaveCount(0);
 
@@ -173,9 +182,11 @@ test("Crew chat header: thread tabs (Settings, Chat) and the tag that says where
 
     const tabs = page.getByRole("tablist", { name: "Threads of Nova" });
     await expect(tabs.getByRole("tab", { name: "tab job" })).toHaveAttribute("aria-selected", "true");
-    await tabs.getByRole("tab", { name: "Main" }).click();
+    // The main conversation's tab carries its title, never a bare "Main".
+    const main = await mainTitle(page);
+    await tabs.getByRole("tab", { name: main, exact: true }).click();
     await expect(page.getByText("Main reply.")).toBeVisible();
-    await expect(tabs.getByRole("tab", { name: "Main" })).toHaveAttribute("aria-selected", "true");
+    await expect(tabs.getByRole("tab", { name: main, exact: true })).toHaveAttribute("aria-selected", "true");
     await tabs.getByRole("tab", { name: "tab job" }).click();
     await expect(page.getByText("Reply to tab job.")).toBeVisible();
 

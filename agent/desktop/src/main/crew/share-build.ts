@@ -1,4 +1,5 @@
 import { crewAgentName, type ConnectorStatus, type CrewBot, type CrewChannel, type CrewRoster, type DesktopModel, type SkillDraft } from "../../shared.js";
+import { skillFiles } from "../crew-features/skills-text.js";
 import { CUSTOM_CONNECTOR_ID } from "../../connector-directory.js";
 import type { CrewAppServices } from "../crew-features/services.js";
 import { defaultNotes, MAX_SKILLS_PER_BOT, scrubFile, type CrewFile, type CrewFileBot, type CrewFileKind } from "./share-format.js";
@@ -74,7 +75,8 @@ export interface PlannedBot {
   model: string;
   /** Set when the file's model is not in this account's catalog. */
   modelNote?: string;
-  skills: { name: string; description: string; manualOnly: boolean }[];
+  /** `files`: the files a skill carries besides its SKILL.md (its references), listed in the review. */
+  skills: { name: string; description: string; manualOnly: boolean; files: string[] }[];
   connectors: { id: string; name: string; connected: boolean }[];
 }
 export interface PlannedChannel {
@@ -155,7 +157,8 @@ export function planImport(source: CrewFile, roster: CrewRoster, models: readonl
     return {
       source: bot.name, name, action, ...(existing ? { existingId: existing.id } : {}), role: bot.role, color: bot.color, personality: bot.personality, model,
       ...(bot.model && !listed ? { modelNote: `${bot.model} is not available on this account` } : {}),
-      skills: bot.skills.map((skill) => ({ name: skill.name, description: skill.description, manualOnly: skill.manualOnly === true })),
+      skills: bot.skills.map((skill) => ({ name: skill.name, description: skill.description, manualOnly: skill.manualOnly === true,
+        files: skillFiles(skill).slice(1).map((file) => file.path) })),
       connectors: bot.connectors.map((id) => {
         const status = connectors.find((entry) => entry.id === id);
         return { id, name: status?.name ?? id, connected: !!status?.connectionId };

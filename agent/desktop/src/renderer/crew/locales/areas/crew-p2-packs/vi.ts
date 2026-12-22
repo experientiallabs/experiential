@@ -129,4 +129,5 @@ export const vi: CrewP2Pack = {
   "sharing.preset.skillsAdded": "{name} có các kỹ năng của mẫu đặt sẵn: {count}.",
   "sharing.menu.templates": "Mẫu…",
   "sharing.menu.readyMadeBots": "Bot dựng sẵn…",
+  "sharing.review.skillWithFiles": "{name} (kèm {files})",
 };

@@ -47,8 +47,14 @@ export async function rosterPath(root: string): Promise<string> {
 
 /** Opens a page of the Workspace (Board, Files, Meeting notes, Automations, ...) from the sidebar's Workspace row. */
 export async function openWorkspaceEntry(page: Page, name: string): Promise<void> {
-  await page.getByRole("navigation", { name: "Crew" }).getByRole("button", { name: "Workspace", exact: true }).click();
-  await page.getByRole("region", { name: "Workspace" }).getByRole("button", { name, exact: true }).click();
+  const entry = page.getByRole("region", { name: "Workspace" }).getByRole("button", { name, exact: true });
+  // Right after launch the window may still restore the last chat, which leaves a Workspace opened a moment
+  // before it; open it again until the entry stays.
+  for (let attempt = 0; attempt < 3; attempt++) {
+    await page.getByRole("navigation", { name: "Crew" }).getByRole("button", { name: "Workspace", exact: true }).click();
+    if (await entry.waitFor({ timeout: 3_000 }).then(() => true, () => false)) break;
+  }
+  await entry.click();
 }
 
 /** Chooses an item of the sidebar's one "+" menu (New bot, New channel, New department, Import...). */

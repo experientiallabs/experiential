@@ -9,6 +9,7 @@ import { useCrewView } from "../view.js";
 import { PermissionRows } from "./PermissionRows.js";
 import { SavedStepsList } from "./SavedSteps.js";
 import { clock, computerApi, useComputer, useFrameUrl } from "./state.js";
+import { technicalNow } from "../discovery/gates.js";
 
 /** Electron's accelerator in macOS key symbols: CommandOrControl+Shift+Escape → ⌘⇧Esc. */
 /** "Press ⌘⇧Esc from any app.", the shortcut one keycap group, the sentence whole from the pack. */
@@ -65,7 +66,8 @@ export function ComputerSettings() {
     </SettingsGroup>
     <SettingsGroup title={t("browser.screen.settings.permissions")}>
       <div className="py-3"><PermissionRows overview={current} changed={setCurrent} /></div>
-      {helper && helper.status !== "unavailable" && <SettingsRow title={t("browser.screen.settings.helper")} description={helper.problem ?? (helper.restarts ? t("browser.screen.settings.restarted", { count: helper.restarts }) : undefined)}>
+      {/* The helper process is a diagnostic; Advanced mode shows it. */}
+      {technicalNow() && helper && helper.status !== "unavailable" && <SettingsRow title={t("browser.screen.settings.helper")} description={helper.problem ?? (helper.restarts ? t("browser.screen.settings.restarted", { count: helper.restarts }) : undefined)}>
         <span className="settings-value">{helperWord(helper.status)}</span>
       </SettingsRow>}
     </SettingsGroup>

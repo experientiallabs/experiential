@@ -21,7 +21,11 @@ function start(): void {
   window.desktop.onEvent((event: DesktopEvent) => {
     if (event.type === "crew-feature" && event.feature === "discovery" && event.name === "changed" && event.payload) set(event.payload as DiscoveryView);
   });
-  void discoveryApi.state().then(set, () => {});
+  load(0);
+}
+/** Reads the state, again a little later if the host was not ready (its features load after the window): never left unread. */
+function load(attempt: number): void {
+  void discoveryApi.state().then(set, () => { if (attempt < 40) setTimeout(() => load(attempt + 1), Math.min(2_000, 100 * 2 ** attempt)); });
 }
 function subscribe(listener: () => void): () => void { start(); listeners.add(listener); return () => { listeners.delete(listener); }; }
 

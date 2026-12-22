@@ -129,4 +129,5 @@ export const fa: CrewP2Pack = {
   "sharing.preset.skillsAdded": "{name} مهارت‌های پیش‌تنظیم را دارد: {count}.",
   "sharing.menu.templates": "الگوها…",
   "sharing.menu.readyMadeBots": "بات‌های آماده…",
+  "sharing.review.skillWithFiles": "{name} (با {files})",
 };

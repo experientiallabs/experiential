@@ -5,6 +5,7 @@ import { t, useT } from "../locales/use-locale.js";
 import { settingsSections } from "../slots/settings.js";
 import { messageFooters } from "../slots/messages.js";
 import { AutomateAction } from "../discovery/automate.js";
+import { DiscoveryLine } from "../discovery/lines.js";
 import { setShowAll, useDiscovery } from "../discovery/store.js";
 import { SwitchRow } from "./shell/controls.js";
 
@@ -20,3 +21,4 @@ function ShowAllSettings() {
 
 settingsSections.register({ id: "discovery", get label() { return t("discovery.showAll"); }, rows: () => [t("discovery.showAll")], render: () => <ShowAllSettings /> });
 messageFooters.register({ id: "discovery-automate", order: 90, render: ({ turn, running, view }) => <AutomateAction turn={turn} running={running} view={view} /> });
+messageFooters.register({ id: "discovery-line", order: 91, render: (props) => <DiscoveryLine {...props} /> });

@@ -129,4 +129,5 @@ export const zh: CrewP2Pack = {
   "sharing.preset.skillsAdded": "{name} 已有预设的技能：{count}。",
   "sharing.menu.templates": "模板…",
   "sharing.menu.readyMadeBots": "现成的机器人…",
+  "sharing.review.skillWithFiles": "{name}（含 {files}）",
 };

@@ -129,4 +129,5 @@ export const th: CrewP2Pack = {
   "sharing.preset.skillsAdded": "{name} มีทักษะจากค่าที่ตั้งไว้: {count}",
   "sharing.menu.templates": "เทมเพลต…",
   "sharing.menu.readyMadeBots": "บอตสำเร็จรูป…",
+  "sharing.review.skillWithFiles": "{name} (พร้อม {files})",
 };

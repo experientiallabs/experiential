@@ -129,4 +129,5 @@ export const ja: CrewP2Pack = {
   "sharing.preset.skillsAdded": "{name} にプリセットのスキルが入りました: {count}。",
   "sharing.menu.templates": "テンプレート…",
   "sharing.menu.readyMadeBots": "既製のボット…",
+  "sharing.review.skillWithFiles": "{name}（{files} 付き）",
 };

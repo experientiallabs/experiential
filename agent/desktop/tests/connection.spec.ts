@@ -39,7 +39,7 @@ test("shows gateway failures before any conversation and retries without another
     await expect(page.getByRole("alert")).toContainText("Sign in with Experiential again.");
     status = 200;
     await page.getByRole("button", { name: "Retry connection", exact: true }).click();
-    await expect(page.getByTitle("Remote gateway connected", { exact: true })).toBeVisible();
+    await expect(page.getByTitle("Connected to Experiential", { exact: true })).toBeVisible();
     await expect(page.getByRole("alert")).toHaveCount(0);
     await expect(page.getByRole("textbox", { name: "Message", exact: true })).toBeVisible();
   } finally {
@@ -93,11 +93,11 @@ test("keeps a successful refresh when an older connection check fails later", as
     await page.getByRole("button", { name: "Refresh connection", exact: true }).click();
     await expect.poll(() => requests).toBe(1);
     await page.getByRole("button", { name: "Refresh connection", exact: true }).click();
-    await expect(page.getByTitle("Remote gateway connected", { exact: true })).toBeVisible();
+    await expect(page.getByTitle("Connected to Experiential", { exact: true })).toBeVisible();
     await releaseFailure();
     // Give the older IPC reply time to reach the renderer after its response was flushed.
     await page.waitForTimeout(300);
-    await expect(page.getByTitle("Remote gateway connected", { exact: true })).toBeVisible();
+    await expect(page.getByTitle("Connected to Experiential", { exact: true })).toBeVisible();
     await expect(page.getByRole("alert")).toHaveCount(0);
     await page.getByRole("button", { name: "Sample workspace" }).click();
     await page.getByRole("menuitem", { name: "Settings" }).click();
@@ -112,7 +112,7 @@ test("keeps a successful refresh when an older connection check fails later", as
     await releaseSuccess();
     await page.waitForTimeout(300);
     await expect(conversation).toBeVisible();
-    await expect(page.getByTitle("Remote gateway connected", { exact: true })).toBeVisible();
+    await expect(page.getByTitle("Connected to Experiential", { exact: true })).toBeVisible();
   } finally {
     await application?.close();
     gateway.closeAllConnections(); await new Promise<void>((resolve) => gateway.close(() => resolve()));

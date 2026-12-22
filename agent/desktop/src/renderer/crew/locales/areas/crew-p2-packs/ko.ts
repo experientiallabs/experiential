@@ -129,4 +129,5 @@ export const ko: CrewP2Pack = {
   "sharing.preset.skillsAdded": "{name}에 프리셋 스킬이 추가되었습니다: {count}.",
   "sharing.menu.templates": "템플릿…",
   "sharing.menu.readyMadeBots": "준비된 봇…",
+  "sharing.review.skillWithFiles": "{name} ({files} 포함)",
 };
