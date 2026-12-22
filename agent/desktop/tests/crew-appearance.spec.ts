@@ -91,7 +91,9 @@ test("Crew appearance: themes, chat width and text size, a refused theme, menu s
     await page.reload();
     await expect.poll(() => page.evaluate(() => document.documentElement.dataset.crewWidth)).toBe("wide");
 
-    // Menu shortcuts: the second chat, then the first; previous chat wraps.
+    // Menu shortcuts: the second chat, then the first; previous chat wraps. The reload above answers
+    // from the settings cache first, so wait for the roster before a shortcut can reach a chat.
+    await expect(sidebar.getByRole("button", { name: "Bo", exact: true })).toBeVisible();
     await menu(app, "CmdOrCtrl+2");
     await expect(sidebar.getByRole("button", { name: "Bo", exact: true })).toHaveAttribute("aria-current", "page");
     await menu(app, "CmdOrCtrl+1");
