@@ -306,13 +306,24 @@ export function createGenerateImageTool(deps: MediaToolDeps) {
         if (controls && quality !== "auto") fields.quality = quality;
         if (outputFormat !== undefined) fields.output_format = outputFormat;
         let answer: unknown;
+        let fallback = "";
         if (pictures.length > 0) {
           const form = new FormData();
           for (const [name, value] of Object.entries(fields)) form.set(name, String(value));
           pictures.forEach((picture, index) => form.append("image[]", pictureBlob(picture), `reference-${index + 1}.${picture.ext}`));
           answer = await deps.gateway.postForm("/images/edits", form, signal);
         } else {
-          answer = await deps.gateway.postJson("/images/generations", fields, signal);
+          try { answer = await deps.gateway.postJson("/images/generations", fields, signal); }
+          catch (error) {
+            // The host's backup image model makes the picture when the chosen default fails (not when the agent named a model).
+            const backup = deps.defaults?.imageBackup;
+            if (params.model !== undefined || !backup || backup === model || signal?.aborted || !(error instanceof MediaCallError) || (error.status !== 0 && error.status < 500 && error.status !== 429)) throw error;
+            fallback = ` ${model} could not make it, so the backup image model ${backup} did.`;
+            model = backup;
+            fields.model = backup;
+            if (!takesOpenAiImageControls(backup)) { delete fields.quality; delete fields.output_format; }
+            answer = await deps.gateway.postJson("/images/generations", fields, signal);
+          }
         }
         const produced = await imagesFromAnswer(answer, deps.fetch ?? globalThis.fetch, signal);
         const made = layout === undefined ? picturesOf(produced, size) : [gifFromSheet(produced[0]!, layout, frameDurationMs!)];
@@ -320,7 +331,7 @@ export function createGenerateImageTool(deps: MediaToolDeps) {
         const what = gif ? `the ${made[0]!.frames}-frame GIF` : media.length === 1 ? "the image" : `${media.length} images`;
         const skipped = params.quality !== undefined && params.quality !== "auto" && !controls ? ` (${model} takes no quality setting, so it was left out.)` : "";
         countMade(deps, "images", media.length);
-        return { content: [{ type: "text", text: savedText(media, what, model, chosen.others, note + skipped) }], details: { model, media } as MediaToolDetails };
+        return { content: [{ type: "text", text: savedText(media, what, model, chosen.others, note + skipped + fallback) }], details: { model, media } as MediaToolDetails };
       } catch (error) {
         return mediaFailure(error, model);
       }

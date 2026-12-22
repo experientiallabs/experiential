@@ -212,7 +212,7 @@ if (ownsLock) void app.whenReady().then(async () => {
     return connectors.disconnect(id);
   });
   handle("desktop:tool-reviews", () => service.approvals.list());
-  handle("desktop:tool-decide", (id: string, decision: ToolDecision) => service.approvals.decide(id, decision));
+  handle("desktop:tool-decide", (id: string, decision: ToolDecision, via?: unknown) => service.approvals.decide(id, decision, via));
   const signedInFirst = () => { if (loginController) throw new Error("Finish signing in to Exp Desktop first."); };
   handle("desktop:connector-add-server", (spec: unknown, options: unknown) => {
     signedInFirst();

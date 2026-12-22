@@ -577,7 +577,7 @@ export class DesktopService {
    */
   private settledApproval(run: ActiveRun, outcome: ApprovalOutcome, review: ToolApproval): void {
     const ended = outcome === "cancelled" && !run.stopTimer && !run.toolsAbort.signal.aborted && !run.status ? "expired" : outcome;
-    const record = approvalRecord(review, ended);
+    const record = { ...approvalRecord(review, ended), ...(this.approvals.byVoice(review.id) ? { byVoice: true as const } : {}) };
     void appendApprovalRecord(run.directory, record).catch(() => {});
     if (!run.warm) this.emit({ type: "approval-settled", conversationId: run.conversationId, runId: run.runId, record });
   }

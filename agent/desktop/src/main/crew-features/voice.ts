@@ -4,7 +4,7 @@ import { basename, extname, join } from "node:path";
 import { BrowserWindow, clipboard, ClipboardItem, dialog, nativeImage, Notification, screen } from "electron";
 import { sniffMime } from "../../../../src/media/files.js";
 import {
-  checkedBotVoice, checkedSettings, DEFAULT_MEDIA_SETTINGS, effectiveVoice, MAX_ATTACHED_IMAGE_BYTES, MAX_ATTACHED_IMAGES, MAX_VOICE_NOTE_CHARS, redactSecrets, VOICE_FEATURE,
+  checkedBotVoice, checkedSettings, DEFAULT_MEDIA_SETTINGS, effectiveVoice, MAX_ATTACHED_IMAGE_BYTES, MAX_ATTACHED_IMAGES, MAX_VOICE_NOTE_CHARS, redactSecrets, speakable, VOICE_FEATURE,
   type BotVoice, CALL_ENDS, checkedTalkPanel, type CallRecord, type MediaSettings, type VoiceApi, type VoiceNote,
 } from "../../crew-media.js";
 import { microphoneStatus, openMicrophoneSettings, requestMicrophone } from "./microphone.js";
@@ -23,7 +23,7 @@ function mediaInstructions(plan: CrewRunPlan, settings: MediaSettings, bot: BotV
   ];
   const voice = effectiveVoice(bot, settings);
   if (bot.voiceNotes) lines.push("- You can send the user a short spoken note with send_voice_note (plain spoken words, no markdown). Do not repeat the note's words in your reply.");
-  if (voice.everyReplyNote) lines.push("- With every reply, also call send_voice_note once with a one or two sentence spoken summary of the reply.");
+  if (voice.everyReplyNote) lines.push("- The app sends the user a spoken copy of each of your replies as a voice note. Do not call send_voice_note for that.");
   if (plan.channel) lines.push("- Your teammates speak in their own voices when the user calls this channel.");
   return lines.join("\n");
 }
@@ -93,6 +93,10 @@ export function createVoiceFeature(host = new VoiceHost()) {
         const image = nativeImage.createFromPath(await host.file(ctx, conversationId, path));
         if (image.isEmpty()) throw new Error("Couldn't copy the image.");
         await clipboard.write([new ClipboardItem({ "image/png": new Blob([new Uint8Array(image.toPNG())], { type: "image/png" }) })]);
+      },
+      replyNote: async (ctx, conversationId, runId) => {
+        if (typeof conversationId !== "string" || typeof runId !== "string") return null;
+        return (await ctx.readJson<VoiceNote[]>("notes.json", [])).find((note) => note.conversationId === conversationId && note.runId === runId) ?? null;
       },
       voiceNote: async (ctx, id) => {
         if (typeof id !== "string" || !ID.test(id)) throw new Error("That voice note no longer exists.");
@@ -205,6 +209,7 @@ export function createVoiceFeature(host = new VoiceHost()) {
     model: (plan, ctx) => pictureModel(host, plan, ctx),
     onRunEnd: async (run, ctx) => {
       if (await countClips(ctx, run.conversationId, run.runId).catch(() => false)) ctx.emit("clips");
+      if (await replyNote(host, ctx, run).catch((error) => { console.warn(`[voice] reply note: ${(error as Error).message}`); return false; })) ctx.emit("notes", { conversationId: run.conversationId, runId: run.runId });
       if (BrowserWindow.getFocusedWindow() || !Notification.isSupported() || run.status === "aborted") return;
       const bot = run.chat.kind === "bot" ? ctx.roster().bots.find((entry) => entry.id === run.chat.id) : undefined;
       const channel = run.chat.kind === "channel" ? ctx.roster().channels.find((entry) => entry.id === run.chat.id) : undefined;
@@ -219,6 +224,38 @@ export function createVoiceFeature(host = new VoiceHost()) {
 }
 
 export const voice = createVoiceFeature();
+
+/** A reply cut to a voice note's length, at its last full sentence when there is one. */
+export function noteText(reply: string): string {
+  const spoken = speakable(reply).trim();
+  if (spoken.length <= MAX_VOICE_NOTE_CHARS) return spoken;
+  const cut = spoken.slice(0, MAX_VOICE_NOTE_CHARS);
+  const end = Math.max(cut.lastIndexOf(". "), cut.lastIndexOf("! "), cut.lastIndexOf("? "));
+  return end > MAX_VOICE_NOTE_CHARS / 2 ? cut.slice(0, end + 1) : cut;
+}
+
+/**
+ * A voice note with every reply, made by the app (not asked of the model): when a bot's finished
+ * reply has words and the bot did not send a note itself, its reply is spoken in its voice and kept
+ * as a note of that run. True when a note was made.
+ */
+async function replyNote(host: VoiceHost, ctx: CrewFeatureContext, run: { conversationId: string; runId: string; status: string; chat: { kind: string; id: string } }): Promise<boolean> {
+  if (run.status !== "complete" || run.chat.kind !== "bot") return false;
+  const bot = ctx.roster().bots.find((entry) => entry.id === run.chat.id);
+  const settings = await host.settings(ctx);
+  const voice = effectiveVoice(host.botVoice(bot), settings);
+  if (!bot || !voice.everyReplyNote || !voice.voice) return false;
+  const turn = (await ctx.history(run.conversationId)).find((entry) => entry.id === run.runId);
+  if (!turn || turn.events.some((event) => event.type === "tool_start" && event.name === "send_voice_note")) return false;
+  const said = noteText(turn.events.flatMap((event) => event.type === "text" ? [event.delta] : []).join(""));
+  if (!said) return false;
+  const { audio } = await host.gateway(ctx).speak(settings, redactSecrets(said), voice.voice);
+  const note: VoiceNote = { id: randomUUID(), conversationId: run.conversationId, botId: bot.id, text: said, bytes: audio.byteLength, createdAt: Date.now(), runId: run.runId };
+  await mkdir(join(ctx.dataDir, "notes"), { recursive: true, mode: 0o700 });
+  await writeFile(join(ctx.dataDir, "notes", `${note.id}.mp3`), audio, { mode: 0o600 });
+  await ctx.writeJson("notes.json", [...await ctx.readJson<VoiceNote[]>("notes.json", []), note]);
+  return true;
+}
 
 /** Where the global talk key reports to, once the feature is ready. */
 let talkTarget: CrewFeatureContext | null = null;

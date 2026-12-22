@@ -1,5 +1,5 @@
-import { useEffect, useLayoutEffect, useRef, type ReactNode } from "react";
-import { ChevronLeft, ChevronRight, Download, X } from "lucide-react";
+import { useEffect, useLayoutEffect, useRef, useState, type PointerEvent as ReactPointerEvent, type ReactNode } from "react";
+import { ChevronLeft, ChevronRight, Download, X, ZoomIn, ZoomOut } from "lucide-react";
 import { useUiText } from "./text.js";
 
 export interface MediaItem { kind: "image" | "video"; src: string; title: string; meta?: string; thumb?: string; alt?: string }
@@ -8,6 +8,9 @@ export interface MediaItem { kind: "image" | "video"; src: string; title: string
 export function stepIndex(index: number, step: number, count: number): number {
   return count ? (index + step + count) % count : 0;
 }
+/** A picture's zoom steps: fit, then up to four times. */
+export const ZOOMS = [1, 1.5, 2, 3, 4] as const;
+const nextZoom = (zoom: number, step: 1 | -1) => ZOOMS[Math.max(0, Math.min(ZOOMS.length - 1, ZOOMS.findIndex((value) => value >= zoom) + step))] ?? 1;
 
 /**
  * The one viewer for pictures, clips and screenshots: a dark scrim in both themes, the media fit to the
@@ -27,11 +30,23 @@ export function MediaViewer({ items, index, onIndex, onClose, filmstrip = false,
     if (element && !element.open) element.showModal?.();
     return () => { if (element?.open) element.close?.(); };
   }, []);
-  const latest = useRef({ index, onIndex, count: items.length });
-  latest.current = { index, onIndex, count: items.length };
+  // A picture zooms (buttons, + and -, double click, Ctrl or Cmd with the wheel) and pans by dragging while zoomed.
+  const [zoom, setZoom] = useState(1);
+  const [pan, setPan] = useState({ x: 0, y: 0 });
+  const drag = useRef<{ x: number; y: number; from: { x: number; y: number } } | null>(null);
+  const zoomTo = (value: number) => { setZoom(value); if (value === 1) setPan({ x: 0, y: 0 }); };
+  useEffect(() => { setZoom(1); setPan({ x: 0, y: 0 }); }, [index]);
+  const latest = useRef({ index, onIndex, count: items.length, zoom, image: items[index]?.kind === "image" });
+  latest.current = { index, onIndex, count: items.length, zoom, image: items[index]?.kind === "image" };
   useEffect(() => {
     const element = dialog.current;
     const key = (event: KeyboardEvent) => {
+      if (latest.current.image && (event.key === "+" || event.key === "=" || event.key === "-")) {
+        event.preventDefault();
+        const value = nextZoom(latest.current.zoom, event.key === "-" ? -1 : 1);
+        setZoom(value); if (value === 1) setPan({ x: 0, y: 0 });
+        return;
+      }
       const step = event.key === "ArrowRight" ? 1 : event.key === "ArrowLeft" ? -1 : 0;
       if (!step || latest.current.count < 2) return;
       event.preventDefault();
@@ -49,6 +64,11 @@ export function MediaViewer({ items, index, onIndex, onClose, filmstrip = false,
         {item.meta && <p>{item.meta}</p>}
       </div>
       {many && <span className="ui-media-count">{words.position(index + 1, items.length)}</span>}
+      {item.kind === "image" && <>
+        <button type="button" className="ui-media-button" aria-label={words.zoomOut} title={words.zoomOut} disabled={zoom <= 1} onClick={() => zoomTo(nextZoom(zoom, -1))}><ZoomOut size={16} /></button>
+        <span className="ui-media-zoom" aria-live="polite">{Math.round(zoom * 100)}%</span>
+        <button type="button" className="ui-media-button" aria-label={words.zoomIn} title={words.zoomIn} disabled={zoom >= ZOOMS.at(-1)!} onClick={() => zoomTo(nextZoom(zoom, 1))}><ZoomIn size={16} /></button>
+      </>}
       {actions}
       {onDownload && <button type="button" className="ui-media-button" aria-label={words.download} title={words.download} onClick={() => onDownload(item)}><Download size={16} /></button>}
       <button type="button" className="ui-media-button" aria-label={words.close} title={words.close} onClick={onClose} autoFocus><X size={16} /></button>
@@ -56,7 +76,13 @@ export function MediaViewer({ items, index, onIndex, onClose, filmstrip = false,
     <div className="ui-media-stage">
       {many && <button type="button" className="ui-media-button ui-media-step" data-dir="prev" aria-label={words.previous} onClick={() => onIndex(stepIndex(index, -1, items.length))}><ChevronLeft size={18} /></button>}
       {item.kind === "image"
-        ? <img key={item.src} src={item.src} alt={item.alt ?? item.title} className="ui-media-content" />
+        ? <img key={item.src} src={item.src} alt={item.alt ?? item.title} className="ui-media-content" draggable={false} data-zoomed={zoom > 1 || undefined}
+          style={zoom > 1 ? { transform: `translate(${pan.x}px, ${pan.y}px) scale(${zoom})` } : undefined}
+          onDoubleClick={() => zoomTo(zoom > 1 ? 1 : 2)}
+          onWheel={(event) => { if (!event.ctrlKey && !event.metaKey) return; event.preventDefault(); zoomTo(nextZoom(zoom, event.deltaY < 0 ? 1 : -1)); }}
+          onPointerDown={(event: ReactPointerEvent<HTMLImageElement>) => { if (zoom <= 1) return; event.currentTarget.setPointerCapture(event.pointerId); drag.current = { x: event.clientX, y: event.clientY, from: pan }; }}
+          onPointerMove={(event) => { const start = drag.current; if (start) setPan({ x: start.from.x + event.clientX - start.x, y: start.from.y + event.clientY - start.y }); }}
+          onPointerUp={() => { drag.current = null; }} />
         : <video key={item.src} src={item.src} controls className="ui-media-content" />}
       {many && <button type="button" className="ui-media-button ui-media-step" data-dir="next" aria-label={words.next} onClick={() => onIndex(stepIndex(index, 1, items.length))}><ChevronRight size={18} /></button>}
     </div>
