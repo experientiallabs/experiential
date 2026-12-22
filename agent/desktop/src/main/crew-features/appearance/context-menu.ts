@@ -1,7 +1,11 @@
 /** The right-click menu: what it offers for the spot clicked. Pure; electron.ts turns it into a Menu. */
 
 export type ContextAction =
-  | { kind: "role"; role: "cut" | "copy" | "paste" | "selectAll" }
+  | { kind: "role"; role: "undo" | "redo" | "cut" | "copy" | "paste" | "pasteAndMatchStyle" | "selectAll" }
+  | { kind: "copyLink"; url: string }
+  | { kind: "openLink"; url: string }
+  | { kind: "copyImage" }
+  | { kind: "saveImage"; url: string }
   | { kind: "replace"; word: string }
   | { kind: "learn"; word: string }
   | { kind: "lookUp" };
@@ -13,7 +17,12 @@ export interface ContextParams {
   selectionText: string;
   misspelledWord: string;
   dictionarySuggestions: string[];
-  editFlags: { canCut: boolean; canCopy: boolean; canPaste: boolean; canSelectAll: boolean };
+  editFlags: { canUndo?: boolean; canRedo?: boolean; canCut: boolean; canCopy: boolean; canPaste: boolean; canSelectAll: boolean };
+  /** The link under the pointer ("" when none). */
+  linkURL?: string;
+  /** "image" over a picture, with its address in `srcURL`. */
+  mediaType?: string;
+  srcURL?: string;
 }
 
 /** The menu for a right click, or empty when there is nothing to offer. `text` reads locale keys. */
@@ -33,10 +42,26 @@ export function contextMenuItems(params: ContextParams, platform: NodeJS.Platfor
     items.push({ type: "item", label: text("appearance.menu.lookUp", { text: shown }), enabled: true, action: { kind: "lookUp" } });
     separate();
   }
+  // Only web addresses and mail links are opened outside the app.
+  const link = params.linkURL && /^(https?|mailto):/i.test(params.linkURL) ? params.linkURL : "";
+  if (link) {
+    items.push({ type: "item", label: text("appmenu.openLink"), enabled: true, action: { kind: "openLink", url: link } });
+    items.push({ type: "item", label: text("appmenu.copyLink"), enabled: true, action: { kind: "copyLink", url: link } });
+    separate();
+  }
+  if (params.mediaType === "image" && params.srcURL) {
+    items.push({ type: "item", label: text("appmenu.copyImage"), enabled: true, action: { kind: "copyImage" } });
+    items.push({ type: "item", label: text("appmenu.saveImage"), enabled: true, action: { kind: "saveImage", url: params.srcURL } });
+    separate();
+  }
   if (params.isEditable) {
+    items.push({ type: "item", label: text("appmenu.undo"), enabled: params.editFlags.canUndo !== false, action: { kind: "role", role: "undo" } });
+    items.push({ type: "item", label: text("appmenu.redo"), enabled: params.editFlags.canRedo !== false, action: { kind: "role", role: "redo" } });
+    separate();
     items.push({ type: "item", label: text("appearance.menu.cut"), enabled: params.editFlags.canCut, action: { kind: "role", role: "cut" } });
     items.push({ type: "item", label: text("appearance.menu.copy"), enabled: params.editFlags.canCopy, action: { kind: "role", role: "copy" } });
     items.push({ type: "item", label: text("appearance.menu.paste"), enabled: params.editFlags.canPaste, action: { kind: "role", role: "paste" } });
+    items.push({ type: "item", label: text("appmenu.pasteMatch"), enabled: params.editFlags.canPaste, action: { kind: "role", role: "pasteAndMatchStyle" } });
     separate();
     items.push({ type: "item", label: text("appearance.menu.selectAll"), enabled: params.editFlags.canSelectAll, action: { kind: "role", role: "selectAll" } });
   } else if (selection) {

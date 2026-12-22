@@ -1,5 +1,5 @@
 /** English text of the roster's guards: Archive's reasons, a bot deletion's own card, a row queued behind work; and per-language packs. */
-import type { LocaleCode } from "../index.js";
+import type { PackLocale } from "../index.js";
 
 export const rosterGuardsEn = {
   "roster.archive.leads": "Leads {channels}",
@@ -23,7 +23,7 @@ const pack = (leads: string, last: string, title: string, because: string, asks:
 });
 
 /** The same keys in every other language Crew ships. */
-export const rosterGuardsPacks: Record<Exclude<LocaleCode, "en">, Pack> = {
+export const rosterGuardsPacks: Record<PackLocale, Pack> = {
   "de": pack("Leitet {channels}", "Dein einziger aktiver Bot", "{name} löschen?", "{bot} fragt, weil: {reason}", "{bot} möchte ihn löschen.", "Behalten", "Löschen", "{step} · In der Warteschlange", "einen Bot löschen", "Fragt, ob ein Bot gelöscht wird", "Hat gefragt, ob ein Bot gelöscht wird"),
   "es": pack("Dirige {channels}", "Tu único bot activo", "¿Eliminar a {name}?", "{bot} lo pide porque: {reason}", "{bot} pide eliminarlo.", "Conservar", "Eliminar", "{step} · En cola", "eliminar un bot", "Pidiendo eliminar un bot", "Pidió eliminar un bot"),
   "fa": pack("سرپرست {channels}", "تنها بات فعال شما", "{name} حذف شود؟", "{bot} می‌خواهد چون: {reason}", "{bot} می‌خواهد آن را حذف کند.", "نگه دار", "حذف", "{step} · در صف", "یک بات را حذف کند", "درخواست حذف یک بات", "درخواست حذف یک بات داد"),

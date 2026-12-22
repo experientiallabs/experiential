@@ -1,4 +1,4 @@
-import type { LocaleCode } from "../../index.js";
+import type { PackLocale } from "../../index.js";
 import type { ChatuiPack } from "../chatui.js";
 import { de } from "./de.js";
 import { es } from "./es.js";
@@ -20,7 +20,7 @@ import { zh } from "./zh.js";
 import { zhtw } from "./zh-tw.js";
 
 /** Every translated pack of the chat screen and message box, by language. */
-export const chatuiPacksList: Record<Exclude<LocaleCode, "en">, ChatuiPack> = {
+export const chatuiPacksList: Record<PackLocale, ChatuiPack> = {
   "de": de,
   "es": es,
   "fa": fa,

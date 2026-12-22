@@ -9,6 +9,7 @@ import { progressivePacks } from "./areas/progressive.js";
 import { helpShellPacks } from "./areas/help-shell.js";
 import { navigationPacks } from "./areas/navigation.js";
 import { appModelsPacks } from "./areas/app-models.js";
+import { appMenuPacks } from "./areas/app-menu.js";
 import { p6MediaPacks } from "./areas/p6-media.js";
 import { browserPacks } from "./areas/browser.js";
 import { voicePacks } from "./areas/voice-packs.js";
@@ -38,6 +39,7 @@ export const fr: Messages = {
   ...helpShellPacks["fr"],
   ...navigationPacks["fr"],
   ...appModelsPacks["fr"],
+  ...appMenuPacks["fr"],
   ...p6MediaPacks["fr"],
   ...browserPacks["fr"],
   ...voicePacks["fr"],

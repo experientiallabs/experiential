@@ -3,7 +3,7 @@
  * attachments gallery, the palette's Skills command and memory's "added by you"; and the same
  * keys in every other language Crew ships. Merged into each pack.
  */
-import type { LocaleCode } from "../index.js";
+import type { PackLocale } from "../index.js";
 
 export const knowledgePanesEn = {
   "tabs.more": "More",
@@ -45,7 +45,7 @@ const pack = (values: string[], plurals: Record<string, string> = {}): Knowledge
 };
 
 /** The same keys in every other language, in the order of `knowledgePanesEn`. */
-export const knowledgePanesPacks: Record<Exclude<LocaleCode, "en">, KnowledgePanesPack> = {
+export const knowledgePanesPacks: Record<PackLocale, KnowledgePanesPack> = {
   "de": pack(["Mehr", "Weitere Bereiche", "Weitere Bereiche: {names}", "Kopie speichern", "Gespeichert unter {path}", "Speichern fehlgeschlagen: {problem}", "Die ersten {shown} von {total} Zeilen werden angezeigt.", "Nur der Anfang dieser Datei wird angezeigt.", "von dir hinzugefügt", "Fähigkeiten", "Fähigkeitenfinder", "Anhänge", "{count} Anhang", "{count} Anhänge", "{name} öffnen", "Bild", "{name} abspielen", "Ordner {name}", "Leerer Ordner", "Nur die ersten Dateien werden aufgeführt", "{count} weitere anzeigen", "Weniger anzeigen", "Zurück", "Weiter", "{index} von {total}", "Original öffnen"]),
   "es": pack(["Más", "Más secciones", "Más secciones: {names}", "Guardar una copia", "Guardado en {path}", "No se pudo guardar: {problem}", "Se muestran las primeras {shown} de {total} filas.", "Solo se muestra el inicio de este archivo.", "añadido por ti", "Habilidades", "Buscador de habilidades", "Adjuntos", "{count} adjunto", "{count} adjuntos", "Abrir {name}", "Imagen", "Reproducir {name}", "Carpeta {name}", "Carpeta vacía", "Solo se listan los primeros archivos", "Mostrar {count} más", "Mostrar menos", "Anterior", "Siguiente", "{index} de {total}", "Abrir original"]),
   "fa": pack(["بیشتر", "بخش‌های بیشتر", "بخش‌های بیشتر: {names}", "ذخیرهٔ یک نسخه", "در {path} ذخیره شد", "ذخیره نشد: {problem}", "{shown} ردیف اول از {total} ردیف نمایش داده می‌شود.", "فقط ابتدای این فایل نمایش داده می‌شود.", "افزوده‌شده توسط شما", "مهارت‌ها", "یابندهٔ مهارت", "پیوست‌ها", "{count} پیوست", "{count} پیوست", "باز کردن {name}", "تصویر", "پخش {name}", "پوشهٔ {name}", "پوشهٔ خالی", "فقط نخستین فایل‌ها فهرست شده‌اند", "نمایش {count} مورد دیگر", "نمایش کمتر", "قبلی", "بعدی", "{index} از {total}", "باز کردن نسخهٔ اصلی"]),

@@ -3,7 +3,7 @@
  * messages, find, the chat menu, turn activity, endings, cards, reply rendering and the composer.
  * Merged into `en`; each translated pack spreads its own copy from `chatuiPacks`.
  */
-import type { LocaleCode } from "../index.js";
+import type { PackLocale } from "../index.js";
 import { chatuiPacksList } from "./chatui-packs/index.js";
 
 export const chatuiEn = {
@@ -661,4 +661,4 @@ export const chatuiEn = {
 export type ChatuiPack = Record<keyof typeof chatuiEn, string> & { readonly [plural: `${string}.${"few" | "many"}`]: string };
 
 /** The same keys in every other language Crew ships. */
-export const chatuiPacks: Record<Exclude<LocaleCode, "en">, ChatuiPack> = chatuiPacksList;
+export const chatuiPacks: Record<PackLocale, ChatuiPack> = chatuiPacksList;

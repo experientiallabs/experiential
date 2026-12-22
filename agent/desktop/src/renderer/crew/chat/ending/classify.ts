@@ -113,8 +113,8 @@ function classifyError(error: ErrorEvent, all: string, now: number): EndingInfo 
 }
 
 /** A raw model or gateway error ("402 (invalid_request_error): ...") as the plain headline and sentence a person reads. */
-export function plainError(message: string, now = Date.now()): { title: string; cause: string } {
-  const ending = classifyError({ type: "error", message } as ErrorEvent, message, now);
+export function plainError(message: string, now = Date.now(), code?: string): { title: string; cause: string } {
+  const ending = classifyError({ type: "error", message, ...(code ? { code } : {}) } as ErrorEvent, message, now);
   return { title: ending.title, cause: ending.cause };
 }
 

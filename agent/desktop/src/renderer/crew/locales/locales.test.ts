@@ -84,6 +84,12 @@ describe("Crew's text", () => {
       expect(same / messageKeys().length, `${code} is mostly untranslated`).toBeLessThan(0.25);
     }
   });
+  it("ships Dutch with every key of its own (a new key needs its Dutch text in nl/late.ts)", async () => {
+    const { dutchMissing } = await import("./nl.js");
+    expect(dutchMissing()).toEqual([]);
+    expect(localeFor("nl-BE")).toBe("nl");
+    expect(translate("nl", "hold.waiting", { count: 3 })).not.toBe(translate("en", "hold.waiting", { count: 3 }));
+  });
   it("chooses plural forms and follows the system language", () => {
     expect(translate("en", "hold.waiting", { count: 1 })).toBe("1 message waits");
     expect(translate("en", "hold.waiting", { count: 3 })).toBe("3 messages wait");

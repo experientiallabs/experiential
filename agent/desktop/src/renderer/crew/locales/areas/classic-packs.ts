@@ -1,4 +1,4 @@
-import type { LocaleCode } from "../index.js";
+import type { PackLocale } from "../index.js";
 import type { ClassicPack } from "./classic-packs/types.js";
 import { classicDe } from "./classic-packs/de.js";
 import { classicEs } from "./classic-packs/es.js";
@@ -20,7 +20,7 @@ import { classicZh } from "./classic-packs/zh.js";
 import { classicZhTw } from "./classic-packs/zh-tw.js";
 
 /** The classic variant's text in each translated language, one file per language; the shell's packs spread it. */
-export const classicPacks: Record<Exclude<LocaleCode, "en">, ClassicPack> = {
+export const classicPacks: Record<PackLocale, ClassicPack> = {
   "de": classicDe,
   "es": classicEs,
   "fa": classicFa,
