@@ -3,6 +3,7 @@ import { reportReviewPacks } from "./areas/report-review.js";
 import { securityPacks } from "./areas/security.js";
 import { autoChatPacks } from "./areas/auto-chat.js";
 import { queuePacks } from "./areas/queue.js";
+import { progressivePacks } from "./areas/progressive.js";
 import { p6MediaPacks } from "./areas/p6-media.js";
 import { browserPacks } from "./areas/browser.js";
 import { voicePacks } from "./areas/voice-packs.js";
@@ -26,6 +27,7 @@ export const ja: Messages = {
   ...securityPacks["ja"],
   ...autoChatPacks["ja"],
   ...queuePacks["ja"],
+  ...progressivePacks["ja"],
   ...p6MediaPacks["ja"],
   ...browserPacks["ja"],
   ...voicePacks["ja"],
@@ -595,25 +597,7 @@ export const ja: Messages = {
   "inbox.earlier": "それ以前",
   "inbox.new": "新着",
   "inbox.newReplies": "新しい返信があります",
-  "tour.label": "Crew のツアー",
-  "tour.step": "{current}/{total}",
-  "tour.back": "戻る",
-  "tour.next": "次へ",
-  "tour.done": "完了",
-  "tour.skip": "スキップ",
-  "tour.bots": "ここにボットが並びます。選ぶとチャットできます。",
-  "tour.newBot": "独自の役割とモデルを持つ新しいボットを作成します。",
-  "tour.message": "ここに入力します。Enter で送信、Shift+Enter で改行します。",
-  "tour.model": "このボットが考えるのに使うモデルです。",
-  "tour.tabs": "ボットのプロフィール、利用状況、アラートをそれぞれのタブで表示します。",
-  "tour.settings": "設定、クレジット、アカウント。",
-  "tour.hintLabel": "ヒント",
-  "tour.hint": "{name} に挨拶してみましょう。",
-  "tour.hintDismiss": "OK",
   "tour.help": "ヘルプ",
-  "tour.replayTitle": "ガイドツアー",
-  "tour.replayHint": "Crew の主な機能を簡単に紹介します。",
-  "tour.replay": "ツアーをもう一度見る",
   "tour.shortcuts": "キーボードショートカット",
   "tour.shortcut.settings": "設定を開く",
   "tour.shortcut.help": "キーボードショートカットを表示",

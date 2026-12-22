@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { tourDisabled, tourStateOf, UnseenRuns } from "./unseen.js";
+import { UnseenRuns } from "./unseen.js";
 
 describe("unseen replies", () => {
   it("marks the first reply that ends while its chat is not open, and keeps it until the person leaves", () => {
@@ -33,18 +33,5 @@ describe("unseen replies", () => {
     expect(runs.forget("a")).toBe(true);
     expect(runs.forget("a")).toBe(false);
     expect(new UnseenRuns([1, 2]).snapshot()).toEqual({});
-  });
-});
-
-describe("tour state", () => {
-  it("reads saved state defensively", () => {
-    expect(tourStateOf(null, false)).toEqual({ done: false, disabled: false, hinted: [] });
-    expect(tourStateOf({ done: true, hinted: ["a", 2, "b"] }, true)).toEqual({ done: true, disabled: true, hinted: ["a", "b"] });
-  });
-  it("is off when onboarding is off, unless asked for", () => {
-    expect(tourDisabled({})).toBe(false);
-    expect(tourDisabled({ EXP_CODE_DESKTOP_ONBOARDING: "off" })).toBe(true);
-    expect(tourDisabled({ EXP_CODE_DESKTOP_ONBOARDING: "off", EXP_CODE_DESKTOP_TOUR: "on" })).toBe(false);
-    expect(tourDisabled({ EXP_CODE_DESKTOP_TOUR: "off" })).toBe(true);
   });
 });

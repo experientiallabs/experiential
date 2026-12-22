@@ -55,6 +55,7 @@ import { crewSettingsPages } from "./settings-pages.js";
 import type { CrewActivity, CrewView } from "./slots/types.js";
 import "./features/index.js";
 import { registerWorkspaceCommands } from "./workspace/index.js";
+import { usePanelExposure } from "./discovery/panel.js";
 import { currentLocale, useT } from "./locales/use-locale.js";
 
 registerWorkspaceCommands();
@@ -117,6 +118,8 @@ function CrewWindow() {
   const [completedRuns, setCompletedRuns] = useState(0);
   // A feature opened a profile tab: the layout shows the right-hand panel.
   const [reveal, setReveal] = useState(0);
+  // The right panel waits for a bot's first real work, then opens once on Files (discovery/panel.ts).
+  const panelHeld = usePanelExposure(() => { setSettingsPage(null); setPanelTab("files"); setReveal((count) => count + 1); });
   // A page asked for with `openProfileTab`; routed after the render, so a chat selected in the same step is the open one.
   const [asked, setAsked] = useState<{ id: string } | null>(null);
   useEffect(() => onOpenProfileTab((id) => setAsked({ id })), []);
@@ -362,7 +365,7 @@ function CrewWindow() {
     <CrewViewContext.Provider value={view}><CrewShellContext.Provider value={shell}><CrewPlaceProvider>
       <div className="crew-window">
       <PlacesRail />
-      <DesktopLayout navigation={navigation} heading={heading} notices={notices} workspace={profile} revealWorkspace={reveal}>
+      <DesktopLayout navigation={navigation} heading={heading} notices={notices} workspace={profile} revealWorkspace={reveal} rightHeld={panelHeld}>
         {signedOut ? <WelcomeScreen checking={checking} signingIn={signingIn} problem={state.problem} signIn={() => void signIn()} cancel={() => void window.desktop.cancelLogin()} retry={() => { setChecking(true); void refresh(true).catch((failure) => setError(message(failure))); }} />
           : !selected && roster.bots.length > 0 ? <CrewHome openInbox={() => { setInboxOpen(true); showPanel(); }} />
           // The first-run setup stands in for the empty page; it is not drawn behind it.

@@ -3,6 +3,7 @@
 @import "./workspace/workspace.css";
 @import "./features/insights/insights.css";
 @import "./features/inbox/inbox.css";
+@import "./discovery/discovery.css";
 @import "./features/updates/updates.css";
 @import "./features/rooms/rooms.css";
 @import "./features/appearance/appearance.css";

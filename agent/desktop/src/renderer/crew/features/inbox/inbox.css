@@ -1,4 +1,4 @@
-/* Crew's inbox feature: notifications in the Inbox panel, unread pulses, the guided tour and Help. */
+/* Crew's inbox feature: notifications in the Inbox panel, unread pulses and Help. */
 
 /* A notice from the app itself (no bot or channel) and the day headings of the notifications. */
 .inbox-app-avatar { display: grid; place-items: center; flex: none; width: 32px; height: 32px; border-radius: 50%; background: var(--color-surface-subtle); color: var(--color-muted); }
@@ -8,20 +8,7 @@
 .crew-unread:not([data-inbox-settled]) { animation: inbox-unread-pulse 600ms ease-in-out 2; }
 @keyframes inbox-unread-pulse { 50% { transform: scale(1.75); opacity: .55; } }
 
-/* The guided tour: one scrim with a hole over the element, and a callout beside it. */
-.inbox-tour { position: fixed; inset: 0; width: 100vw; height: 100vh; max-width: none; max-height: none; margin: 0; padding: 0; border: 0; background: transparent; overflow: hidden; outline: none; }
-.inbox-tour::backdrop { background: transparent; }
-.inbox-tour-hole { position: fixed; border-radius: var(--radius-surface); box-shadow: 0 0 0 200vmax var(--color-scrim); pointer-events: none;
-  transition: top 200ms ease, left 200ms ease, width 200ms ease, height 200ms ease; }
-.inbox-callout { position: fixed; width: max-content; max-width: min(320px, calc(100vw - 32px)); padding: 12px 16px; border: 1px solid var(--color-line);
-  border-radius: var(--radius-surface); background: var(--color-surface); color: var(--color-ink); box-shadow: var(--shadow-popover); }
-.inbox-callout p { font-size: var(--text-body); line-height: 1.5; }
-.inbox-callout-actions { display: flex; align-items: center; justify-content: flex-end; gap: 8px; margin-top: 12px; }
-.inbox-callout-count { margin-inline-end: auto; font-size: var(--text-meta); color: var(--color-muted); font-variant-numeric: tabular-nums; }
-.inbox-hint { z-index: 40; max-width: min(300px, calc(100vw - 32px)); animation: inbox-fade 200ms ease-out; }
-@keyframes inbox-fade { from { opacity: 0; transform: translateY(4px); } }
 
 @media (prefers-reduced-motion: reduce) {
-  .inbox-tour-hole { transition: none; }
-  .crew-unread:not([data-inbox-settled]), .inbox-hint { animation: none; }
+  .crew-unread:not([data-inbox-settled]) { animation: none; }
 }

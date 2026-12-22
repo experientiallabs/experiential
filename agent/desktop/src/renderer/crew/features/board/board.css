@@ -37,7 +37,7 @@
 .board-card-more { position: absolute; top: 4px; inset-inline-end: 4px; opacity: 0; }
 .board-card:hover .board-card-more, .board-card:focus-within .board-card-more { opacity: 1; }
 .board-drop { display: block; height: 2px; margin: -5px 0 3px; background: var(--color-accent); }
-.board-empty { padding: 0 24px 24px; }
+.board-empty { padding: 12px 24px 0; }
 
 /* Card dialog. */
 .board-fields { display: flex; flex-direction: column; gap: 14px; }

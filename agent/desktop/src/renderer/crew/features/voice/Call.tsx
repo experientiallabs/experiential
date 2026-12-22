@@ -5,7 +5,10 @@ import type { CrewBot, Turn } from "../../../../shared.js";
 import { Button, Dialog, IconButton, StatusDot } from "../../../ui/index.js";
 import type { CrewView } from "../../slots/types.js";
 import { botVoiceOf, useMediaCatalog, useMediaSettings, voiceApi } from "./api.js";
-import { call, talkKey, useCall, useRecordVersion, type CallPhase } from "./call-store.js";
+import { call, talkKey, useCall, useRecordVersion, type CallFix, type CallPhase } from "./call-store.js";
+import { openSettings } from "../../../components/SettingsDialog.js";
+import { useExposed } from "../../discovery/store.js";
+import { Nudge } from "../../discovery/Nudge.js";
 import { dictation } from "./Dictation.js";
 import { Section } from "../../CrewSidebar.js";
 import { useCrewFeatureEvent } from "../../view.js";
@@ -39,10 +42,13 @@ function Meter({ phase, level }: { phase: CallPhase; level: number }) {
 export function CallButton({ view }: { view: CrewView }) {
   const state = useCall();
   const [setup, setSetup] = useState(false);
+  const [button, setButton] = useState<HTMLButtonElement | null>(null);
   const t = useT();
   const settings = useMediaSettings();
+  // The call button shows after a bot's first real reply (discovery), with one hint the first time.
+  const shown = useExposed("first-reply");
   const chat = view.selected;
-  if (!chat || !view.conversationId) return null;
+  if (!chat || !view.conversationId || !shown) return null;
   const name = view.bot?.name ?? view.channel?.name ?? "";
   // A channel starts its call from the chat menu (the header keeps faces, Threads and the panel toggle).
   if (view.channel) return null;
@@ -53,7 +59,8 @@ export function CallButton({ view }: { view: CrewView }) {
     void call.start(view, chat);
   };
   return <>
-    <IconButton label={t("voice.call.call", { name })} icon={<Phone size={15} />} disabled={!!state} onClick={start} />
+    <IconButton ref={setButton} label={t("voice.call.call", { name })} icon={<Phone size={15} />} disabled={!!state} onClick={start} />
+    <Nudge id="call" target={button} when={!!view.bot && view.turns.length > 0} text={t("discovery.nudgeCall", { name })} />
     {setup && view.bot && <VoiceSetup bot={view.bot} close={() => setSetup(false)} startCall={() => { setSetup(false); void call.start(view, chat); }} />}
   </>;
 }
@@ -104,7 +111,7 @@ export function CallBar({ view }: { view: CrewView }) {
   }, [!!state]);
   useEffect(() => { if (state?.problem) console.warn(`[voice] call: ${state.problem}`); }, [state?.problem]);
   if (!state || state.conversationId !== view.conversationId) return null;
-  const words = state.problem ? (state.micFailed ? state.problem : t("voice.ui.callProblem")) : state.caption || (state.phase === "listening" ? t("voice.call.saySomething") : "");
+  const words = state.problem ?? (state.caption || (state.phase === "listening" ? t("voice.call.saySomething") : ""));
   const phase = state.muted ? t("voice.call.muted") : state.holding ? t("voice.call.release", { keys: holdKeys() }) : t(PHASES[state.phase]);
   return <section className="crew-call-bar" aria-label={t("voice.call.with", { name: state.name })} data-phase={state.phase} title={t("voice.call.keysHint", { keys: holdKeys() })}>
     <Meter phase={state.phase} level={state.level} />
@@ -112,7 +119,7 @@ export function CallBar({ view }: { view: CrewView }) {
     {/* "Listening · 0:03": what the call is doing and for how long, one muted run beside the name. */}
     <span className="crew-call-phase"><span aria-live="polite">{phase}</span> · <span className="crew-call-time">{clock((Date.now() - state.startedAt) / 1000)}</span></span>
     <span className="crew-call-words" aria-live="polite">{words}</span>
-    {state.problem && state.micFailed && <Button size="sm" onClick={() => void call.retryMicrophone()}>{t("voice.call.retryMic")}</Button>}
+    {state.problem && state.fix && <CallFixButton fix={state.fix} />}
     {state.phase === "speaking" && <IconButton label={t("voice.call.stopReading")} title={t("voice.call.stopReadingTitle")} icon={<Square size={12} className="fill-current" />} onClick={() => call.interrupt()} />}
     <IconButton label={state.muted ? t("voice.call.unmute") : t("voice.call.mute")} pressed={state.muted} icon={state.muted ? <MicOff size={15} /> : <Mic size={15} />} onClick={() => call.setMuted(!state.muted)} />
     <IconButton className="crew-call-hangup" tone="danger" label={t("voice.call.hangUpOn", { name: state.name })} title={t("voice.call.hangUpTitle")} icon={<PhoneOff size={15} />} onClick={() => void call.hangUp()} />
@@ -191,4 +198,16 @@ export function TalkKey() {
     if (state === "down" || state === "up") talkKey(state, { start: () => void dictation.start(), stop: () => void dictation.stop() });
   });
   return null;
+}
+
+/** The one fix beside a call's problem (sign in, voice settings, the system microphone setting, try again). */
+function CallFixButton({ fix }: { fix: CallFix }) {
+  const t = useT();
+  switch (fix) {
+    case "sign-in": return <Button size="sm" onClick={() => { void call.hangUp(); void window.desktop.login().catch(() => {}); }}>{t("voice.call.signIn")}</Button>;
+    case "voice-settings": return <Button size="sm" onClick={() => { void call.hangUp(); openSettings("crew-voice"); }}>{t("voice.call.voiceSettings")}</Button>;
+    case "mic-settings": return <Button size="sm" onClick={() => void voiceApi.openMicrophoneSettings().catch(() => {})}>{t("voice.call.openSystemSettings")}</Button>;
+    case "retry-mic": return <Button size="sm" onClick={() => void call.retryMicrophone()}>{t("voice.call.retryMic")}</Button>;
+    case "call-again": return <Button size="sm" onClick={() => void call.retryMicrophone()}>{t("voice.call.callAgain")}</Button>;
+  }
 }

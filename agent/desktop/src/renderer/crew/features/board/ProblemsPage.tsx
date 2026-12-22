@@ -73,7 +73,9 @@ export function ProblemsPage({ view }: { view: CrewView }) {
     <Select variant="chip" label={t("teams.problems.reportTo")} value={settings?.reportTo ?? ""} onChange={(value) => act(() => boardApi.setSettings({ reportTo: value || null }))}
       options={[{ value: "", label: t("teams.board.nobody") }, ...roster.bots.map((bot) => ({ value: bot.id, label: bot.name }))]} />
   </span>;
-  return <PageShell title={t("teams.problems.title")} actions={actions} layered={!!menu} close={closeBoard} chat={view.selected}>
+  // Who problems go to matters once there are problems (or a choice was already made).
+  const showActions = open.length + closed.length > 0 || !!settings?.reportTo;
+  return <PageShell title={t("teams.problems.title")} actions={showActions ? actions : undefined} layered={!!menu} close={closeBoard} chat={view.selected}>
     {open.length ? <ol aria-label={t("teams.problems.open")}>{open.map(row)}</ol>
       : <EmptyState layout="page" icon={<CircleAlert size={20} />}>{t("teams.problems.empty")}</EmptyState>}
     {closed.length > 0 && <section className="board-problems-closed" aria-label={t("teams.problems.closedLabel")}><h2>{t("teams.problems.closed")}</h2><ol>{closed.map(row)}</ol></section>}

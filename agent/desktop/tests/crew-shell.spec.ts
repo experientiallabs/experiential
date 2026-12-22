@@ -41,7 +41,7 @@ test("Crew shell: notifications, the dock badge, a spend cap that pauses a bot, 
   const gateway = await startFakeGateway([], MODELS);
   let app: ElectronApplication | undefined;
   try {
-    ({ app } = await launch(root, gateway, { env: { EXP_CODE_DESKTOP_ONBOARDING: "off", EXP_CODE_DESKTOP_TOUR: "off" } }));
+    ({ app } = await launch(root, gateway, { env: { EXP_CODE_DESKTOP_ONBOARDING: "off" } }));
     const page = await app.firstWindow();
     const errors: string[] = []; page.on("pageerror", (error) => errors.push(error.message));
     await expect(page.getByRole("heading", { name: "Build your crew" })).toBeVisible();
@@ -112,19 +112,19 @@ test("Crew shell: a login launch stays hidden, and so does a second hidden launc
   const gateway = await startFakeGateway([], MODELS);
   let app: ElectronApplication | undefined;
   try {
-    ({ app } = await launch(root, gateway, { args: ["--hidden"], env: { EXP_CODE_DESKTOP_ONBOARDING: "off", EXP_CODE_DESKTOP_TOUR: "off" }, connect: false }));
+    ({ app } = await launch(root, gateway, { args: ["--hidden"], env: { EXP_CODE_DESKTOP_ONBOARDING: "off" }, connect: false }));
     const visible = () => app!.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().map((window) => window.isVisible()));
     await new Promise((done) => setTimeout(done, 1500));
     expect(await visible()).toEqual([false]);
     // A second launch hands over to the first and exits; with --hidden it leaves the window hidden.
     const executable = createRequire(import.meta.url)("electron") as unknown as string;
-    const second = spawn(executable, [resolve("."), "--use-mock-keychain", "--hidden"], { env: environment(root, gateway, { EXP_CODE_DESKTOP_ONBOARDING: "off", EXP_CODE_DESKTOP_TOUR: "off" }), stdio: "ignore" });
+    const second = spawn(executable, [resolve("."), "--use-mock-keychain", "--hidden"], { env: environment(root, gateway, { EXP_CODE_DESKTOP_ONBOARDING: "off" }), stdio: "ignore" });
     const code = await new Promise<number | null>((done) => second.once("exit", done));
     expect(code).toBe(0);
     await new Promise((done) => setTimeout(done, 500));
     expect(await visible()).toEqual([false]);
     // A plain second launch shows it.
-    const third = spawn(executable, [resolve("."), "--use-mock-keychain"], { env: environment(root, gateway, { EXP_CODE_DESKTOP_ONBOARDING: "off", EXP_CODE_DESKTOP_TOUR: "off" }), stdio: "ignore" });
+    const third = spawn(executable, [resolve("."), "--use-mock-keychain"], { env: environment(root, gateway, { EXP_CODE_DESKTOP_ONBOARDING: "off" }), stdio: "ignore" });
     await new Promise((done) => third.once("exit", done));
     await expect.poll(visible).toEqual([true]);
   } finally {
@@ -137,7 +137,7 @@ test("Crew shell: first-run setup walks the name, a first bot and permissions, t
   const gateway = await startFakeGateway([], MODELS);
   let app: ElectronApplication | undefined;
   try {
-    ({ app } = await launch(root, gateway, { env: { EXP_CODE_DESKTOP_TOUR: "off" } }));
+    ({ app } = await launch(root, gateway, { env: {} }));
     const page = await app.firstWindow();
     await page.getByRole("dialog", { name: "How do you want to start?" }).getByRole("button", { name: "Start fresh" }).click();
     const dialog = page.getByRole("dialog", { name: "Welcome to Crew" });
@@ -164,7 +164,7 @@ test("Crew shell: first-run setup walks the name, a first bot and permissions, t
     expect(JSON.stringify(gateway.completions().at(-1)!.messages)).toContain("The person you work for goes by Sam.");
     // Setup does not come back.
     await app.close(); app = undefined;
-    ({ app } = await launch(root, gateway, { env: { EXP_CODE_DESKTOP_TOUR: "off" } }));
+    ({ app } = await launch(root, gateway, { env: {} }));
     await expect((await app.firstWindow()).getByText("Hi Sam.")).toBeVisible();
     await expect((await app.firstWindow()).getByRole("dialog")).toHaveCount(0);
   } finally {
@@ -177,7 +177,7 @@ test("Crew shell: choosing another language changes Crew's text and stays after 
   const gateway = await startFakeGateway([], MODELS);
   let app: ElectronApplication | undefined;
   try {
-    ({ app } = await launch(root, gateway, { env: { EXP_CODE_DESKTOP_ONBOARDING: "off", EXP_CODE_DESKTOP_TOUR: "off" } }));
+    ({ app } = await launch(root, gateway, { env: { EXP_CODE_DESKTOP_ONBOARDING: "off" } }));
     const page = await app.firstWindow();
     await expect(page.getByRole("heading", { name: "Build your crew" })).toBeVisible();
     await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0]!.webContents.send("desktop:event", { type: "open-settings" }));
@@ -193,7 +193,7 @@ test("Crew shell: choosing another language changes Crew's text and stays after 
     await page.evaluate(() => window.desktop.crew.invoke("shell", "change", { language: "fa" }));
     await expect.poll(() => page.evaluate(() => document.documentElement.dir)).toBe("rtl");
     await app.close(); app = undefined;
-    ({ app } = await launch(root, gateway, { env: { EXP_CODE_DESKTOP_ONBOARDING: "off", EXP_CODE_DESKTOP_TOUR: "off" } }));
+    ({ app } = await launch(root, gateway, { env: { EXP_CODE_DESKTOP_ONBOARDING: "off" } }));
     await expect.poll(() => app!.firstWindow().then((next) => next.evaluate(() => document.documentElement.dir))).toBe("rtl");
   } finally {
     await app?.close(); await gateway.close(); await rm(root, { recursive: true, force: true });
@@ -205,7 +205,7 @@ test("Crew shell: settings search and Advanced mode, a bot's approval level and 
   const gateway = await startFakeGateway([], MODELS);
   let app: ElectronApplication | undefined;
   try {
-    ({ app } = await launch(root, gateway, { env: { EXP_CODE_DESKTOP_ONBOARDING: "off", EXP_CODE_DESKTOP_TOUR: "off" } }));
+    ({ app } = await launch(root, gateway, { env: { EXP_CODE_DESKTOP_ONBOARDING: "off" } }));
     const page = await app.firstWindow();
     await expect(page.getByRole("heading", { name: "Build your crew" })).toBeVisible();
     const ids = await twoBots(page);

@@ -1,0 +1,7 @@
+/* A one-line hint beside what it is about (discovery/Nudge.tsx): one surface, no scrim, never modal. */
+.crew-nudge { position: fixed; z-index: 40; display: flex; align-items: center; gap: 8px; width: max-content; max-width: min(320px, calc(100vw - 24px));
+  padding: 8px 8px 8px 12px; border: 1px solid var(--color-line-strong); border-radius: var(--radius-surface); background: var(--color-surface);
+  color: var(--color-ink); box-shadow: var(--shadow-popover); animation: crew-nudge-in 160ms ease-out; }
+.crew-nudge > p:first-child { font-size: var(--text-body); line-height: 20px; }
+@keyframes crew-nudge-in { from { opacity: 0; } }
+@media (prefers-reduced-motion: reduce) { .crew-nudge { animation: none; } }

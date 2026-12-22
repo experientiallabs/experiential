@@ -13,7 +13,7 @@ async function launch(root: string, gateway: FakeGateway, env: Record<string, st
     PATH: process.env.PATH ?? "/usr/bin:/bin", EXP_CODE_DESKTOP_HEADLESS: "1", HOME: root, TMPDIR: tmpdir(),
     ...(process.env.DISPLAY ? { DISPLAY: process.env.DISPLAY } : {}), ...(process.env.XAUTHORITY ? { XAUTHORITY: process.env.XAUTHORITY } : {}),
     EXP_CODE_HOME: join(root, "config"), EXP_CODE_DESKTOP_DATA: join(root, "app"), EXP_CODE_DESKTOP_GATEWAY_URL: gateway.baseUrl,
-    EXP_CODE_DESKTOP_VARIANT: "crew", EXP_CODE_DESKTOP_NOTIFICATIONS: "record", EXP_CODE_DESKTOP_ONBOARDING: "off", EXP_CODE_DESKTOP_TOUR: "off", ...env } });
+    EXP_CODE_DESKTOP_VARIANT: "crew", EXP_CODE_DESKTOP_NOTIFICATIONS: "record", EXP_CODE_DESKTOP_ONBOARDING: "off", ...env } });
   await installTestEncryption(app, root, saved ?? encryptTestCredentials({ hostedKey: "xpl_crew_test_only", baseUrl: gateway.baseUrl, savedAt: new Date().toISOString(), keyName: "test" }));
   const page = await app.firstWindow();
   await page.getByRole("button", { name: "Refresh connection", exact: true }).click();
@@ -97,44 +97,20 @@ test("Crew inbox: notifications open in the Inbox on its shortcut, a row opens i
   }
 });
 
-test("Crew inbox: the guided tour runs once, the first chat shows one hint, and Help replays the tour and lists shortcuts", async ({}, testInfo) => {
-  const root = await mkdtemp(join(tmpdir(), "exp-desktop-crew-tour-"));
+test("Crew inbox: no tour and no first-chat hint; Help lists every shortcut and shows the tips again", async ({}, testInfo) => {
+  const root = await mkdtemp(join(tmpdir(), "exp-desktop-crew-help-"));
   const gateway = await startFakeGateway([], MODELS);
   let app: ElectronApplication | undefined;
   try {
     let page: Page;
-    ({ app, page } = await launch(root, gateway, { EXP_CODE_DESKTOP_TOUR: "on" }));
+    ({ app, page } = await launch(root, gateway));
     await bots(page, ["Ada"]);
     await page.reload();
-    const tour = page.getByRole("group", { name: "Tour of Crew" });
-    await expect(tour).toBeVisible({ timeout: 10_000 });
-    const total = Number((await tour.getByText(/^1 of \d+$/).textContent())!.split(" of ")[1]);
-    expect(total).toBeGreaterThanOrEqual(4);
-    for (let step = 1; step <= total; step++) {
-      await expect(tour.getByText(`${step} of ${total}`)).toBeVisible();
-      await page.screenshot({ path: testInfo.outputPath(`inbox-tour-${step}.png`) });
-      if (step === 2) {
-        await tour.getByRole("button", { name: "Back" }).click();
-        await expect(tour.getByText(`1 of ${total}`)).toBeVisible();
-        await tour.getByRole("button", { name: "Next" }).click();
-      }
-      await tour.getByRole("button", { name: step === total ? "Done" : "Next" }).click();
-    }
-    await expect(tour).toHaveCount(0);
-
-    // The first chat with a bot shows one hint on the message box.
-    const hint = page.getByRole("note", { name: "Tip" });
-    await expect(hint).toContainText("Say hi to Ada.");
-    await page.screenshot({ path: testInfo.outputPath("inbox-hint.png") });
-    await hint.getByRole("button", { name: "Got it" }).click();
-    await expect(hint).toHaveCount(0);
-
-    // Neither comes back.
-    await page.reload();
     await expect(page.getByRole("heading", { name: "Say hi to Ada" })).toBeVisible();
-    await page.waitForTimeout(2_000);
-    await expect(tour).toHaveCount(0);
-    await expect(hint).toHaveCount(0);
+    // The spotlight tour and the first-chat hint are gone: help comes at the moment it is needed (discovery).
+    await page.waitForTimeout(1_500);
+    await expect(page.getByRole("group", { name: "Tour of Crew" })).toHaveCount(0);
+    await expect(page.getByRole("note", { name: "Tip" })).toHaveCount(0);
 
     // Cmd/Ctrl+/ shows the shortcuts.
     await page.keyboard.press("ControlOrMeta+/");
@@ -144,16 +120,13 @@ test("Crew inbox: the guided tour runs once, the first chat shows one hint, and 
     await page.keyboard.press("Escape");
     await expect(sheet).toHaveCount(0);
 
-    // Help replays the tour; Escape skips it.
+    // Help lists the shortcuts and brings the one-line tips back.
     await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0]!.webContents.send("desktop:event", { type: "open-settings" }));
     await page.getByRole("tab", { name: "Help", exact: true }).click();
     await expect(page.getByRole("region", { name: "Keyboard shortcuts" })).toContainText("New line");
     await page.screenshot({ path: testInfo.outputPath("inbox-help.png") });
-    await page.getByRole("button", { name: "Replay the tour" }).click();
-    await expect(tour).toBeVisible();
-    await expect(tour.getByText(/^1 of \d+$/)).toBeVisible();
-    await page.keyboard.press("Escape");
-    await expect(tour).toHaveCount(0);
+    await page.getByRole("button", { name: "Show tips again" }).click();
+    await expect(page.getByText("Tips will show again.")).toBeVisible();
   } finally {
     await app?.close(); await gateway.close(); await rm(root, { recursive: true, force: true });
   }

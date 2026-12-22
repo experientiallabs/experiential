@@ -6,7 +6,7 @@ import { startFakeGateway, type FakeGateway } from "../../src/testing/fake-gatew
 import { encryptTestCredentials, holdTestCredentials, installTestEncryption } from "./credentials.js";
 
 const MODELS = ["experiential-large", "experiential-small"].map((id) => ({ id, object: "model", created: 0, owned_by: "exp" }));
-const OFF = { EXP_CODE_DESKTOP_ONBOARDING: "off", EXP_CODE_DESKTOP_TOUR: "off" };
+const OFF = { EXP_CODE_DESKTOP_ONBOARDING: "off" };
 const SHOTS = process.env.CREW_SHOTS_DIR;
 
 function environment(root: string, gateway: FakeGateway, extra: Record<string, string>): Record<string, string> {
@@ -112,7 +112,7 @@ test("Crew setup: offers skills and MCP servers from other AI apps, shows them, 
     await put(join(root, ".claude", "skills", "haiku", "SKILL.md"), "---\nname: haiku\ndescription: Write a haiku.\n---\n\nThree lines.\n");
     await put(join(root, ".cursor", "mcp.json"), JSON.stringify({ mcpServers: { tracker: { url: "https://tracker.example.com/mcp" } } }));
     let page: Page;
-    ({ app, page } = await launch(root, gateway, { EXP_CODE_DESKTOP_TOUR: "off" }));
+    ({ app, page } = await launch(root, gateway, {}));
     const start = page.getByRole("dialog", { name: "How do you want to start?" });
     await expect(start.getByRole("button", { name: /from Cursor/ })).toContainText("Connectors 1");
     await start.getByRole("button", { name: /from Claude Code/ }).click();
@@ -147,7 +147,7 @@ test("Crew setup: Skip leaves the other AI apps' skills where they are", async (
   try {
     await put(join(root, ".claude", "skills", "essay", "SKILL.md"), "---\nname: essay\ndescription: Write a short essay.\n---\n\nWrite it.\n");
     let page: Page;
-    ({ app, page } = await launch(root, gateway, { EXP_CODE_DESKTOP_TOUR: "off" }));
+    ({ app, page } = await launch(root, gateway, {}));
     await page.getByRole("dialog", { name: "How do you want to start?" }).locator("[data-action=skip]").click();
     await expect(page.getByRole("dialog")).toHaveCount(0);
     const states = await page.evaluate(async () => (await window.desktop.crew.invoke("plugins", "aiApps") as Array<{ skills: Array<{ state: string }> }>).flatMap((group) => group.skills).map((skill) => skill.state));

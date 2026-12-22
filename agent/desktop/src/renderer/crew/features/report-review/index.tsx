@@ -6,6 +6,7 @@ import { composerMenuItems } from "../../slots/composer.js";
 import { openSidePane, sidePaneOf, sidePanes } from "../../slots/side-panes.js";
 import { crewFeature } from "../../view.js";
 import { ReportReviewBody } from "./ReportReviewBody.js";
+import { technicalNow } from "../../discovery/gates.js";
 
 /**
  * Review security reports: one opt-in action in the message box's "+" menu. The main process opens
@@ -43,6 +44,8 @@ composerMenuItems.register({
   label: () => t("reportReview.menu"),
   hint: () => t("reportReview.menuHint"),
   icon: <FileSearch size={15} />,
+  // An expert tool: Advanced mode (or an install that shows everything).
+  hidden: () => !technicalNow(),
   run: ({ conversationId }) => start(conversationId),
 });
 

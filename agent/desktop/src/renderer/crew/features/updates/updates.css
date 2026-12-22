@@ -27,7 +27,8 @@
 .crew-updates-past-notes { padding-block: 0 12px; padding-inline: 22px 0; }
 
 /* The sidebar line: one 28px row, an accent dot for the news, the action as a quiet link. */
-.crew-updates-row { display: flex; align-items: center; gap: 8px; height: 28px; margin-top: 8px; padding: 0 8px; border-radius: var(--radius-control); font-size: var(--text-meta); }
+/* Pinned to the foot of the sidebar list, above the account, apart from the rows by a full-width hairline (never read as a bot row). */
+.crew-updates-row { position: sticky; bottom: 0; display: flex; align-items: center; gap: 8px; height: 36px; margin-top: auto; padding: 0 8px; border-top: 1px solid var(--color-line); background: var(--color-background); font-size: var(--text-meta); }
 .crew-updates-row:hover { background: var(--color-hover); }
 .crew-updates-mark { flex: none; width: 6px; height: 6px; border-radius: 50%; background: var(--color-accent); }
 .crew-updates-row-copy { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--color-ink); font-weight: 500; text-align: start; }

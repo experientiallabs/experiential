@@ -109,3 +109,4 @@
 .crew-home-row-meta[data-tone="waiting"] { color: var(--color-warning); }
 
 .crew-inbox-approval { margin-top: 12px; }
+.crew-home-next { display: flex; align-items: center; gap: 8px; padding-block: 8px; font-size: var(--text-body); }

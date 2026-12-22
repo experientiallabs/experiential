@@ -82,12 +82,14 @@ function SidebarDivider({ side, width, max, resize, collapse }: {
     }} />;
 }
 
-export function DesktopLayout({ navigation, heading, notices, workspace, children, revealWorkspace }: {
+export function DesktopLayout({ navigation, heading, notices, workspace, children, revealWorkspace, rightHeld }: {
   navigation: ReactNode; heading: ReactNode; notices: ReactNode;
   /** The right panel; null leaves it (and its toggle) out, such as when nothing is open to describe. */
   workspace: ReactElement | null; children: ReactNode;
   /** Bumping this number shows the right panel (a feature opened one of its tabs). */
   revealWorkspace?: number;
+  /** Keeps the right panel closed until the person opens it or this turns false (Crew holds it until there is something to show). */
+  rightHeld?: boolean;
 }) {
   const t = useT();
   const [open, setOpen] = useState({ left: true, right: true });
@@ -97,7 +99,9 @@ export function DesktopLayout({ navigation, heading, notices, workspace, childre
   const viewport = useSyncExternalStore(subscribeToResize, viewportWidth);
   const budget = Math.max(0, viewport - Math.min(MIN_CHAT, Math.floor(viewport / 2)));
   const shown = (side: Side) => open[side] && (viewport >= AUTO_HIDE_BELOW[side] || pinned[side]);
-  const visible = { left: shown("left"), right: workspace !== null && shown("right") };
+  const [released, setReleased] = useState(false);
+  const held = !!rightHeld && !released;
+  const visible = { left: shown("left"), right: workspace !== null && shown("right") && !held };
   const left = visible.left ? widths.left : 0;
   const right = visible.right ? widths.right : 0;
   // When both panels outgrow the window, share the space each can actually use.
@@ -120,6 +124,7 @@ export function DesktopLayout({ navigation, heading, notices, workspace, childre
   }
   useEffect(() => {
     if (!revealWorkspace) return;
+    setReleased(true);
     setOpen((current) => current.right ? current : { ...current, right: true });
     setPinned((current) => ({ ...current, right: current.right || viewport < AUTO_HIDE_BELOW.right }));
     // Only a new request reveals; a resize must not reopen a panel the person closed.
@@ -147,6 +152,7 @@ export function DesktopLayout({ navigation, heading, notices, workspace, childre
   function toggle(side: Side) {
     const next = !visible[side];
     const apply = () => {
+      if (side === "right" && next) setReleased(true);
       setOpen((current) => ({ ...current, [side]: next }));
       setPinned((current) => ({ ...current, [side]: next && viewport < AUTO_HIDE_BELOW[side] }));
     };

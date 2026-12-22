@@ -48,26 +48,3 @@ export class UnseenRuns {
 
   snapshot(): Record<string, string> { return { ...this.marks }; }
 }
-
-/** What the window needs to decide on the guided tour and the first-chat hints. */
-export interface TourState {
-  /** The person finished or skipped the tour. */
-  done: boolean;
-  /** The tour and the hints never show (EXP_CODE_DESKTOP_ONBOARDING=off, for tests and managed installs). */
-  disabled: boolean;
-  /** Bots whose first-conversation hint was shown. */
-  hinted: string[];
-}
-
-export function tourStateOf(saved: unknown, disabled: boolean): TourState {
-  const value = (saved && typeof saved === "object" ? saved : {}) as { done?: unknown; hinted?: unknown };
-  const hinted = Array.isArray(value.hinted) ? value.hinted.filter((id): id is string => typeof id === "string").slice(-500) : [];
-  return { done: value.done === true, disabled, hinted };
-}
-
-/** The tour stays off when onboarding is switched off, unless EXP_CODE_DESKTOP_TOUR=on asks for it. */
-export function tourDisabled(env: Record<string, string | undefined>): boolean {
-  if (env.EXP_CODE_DESKTOP_TOUR === "on") return false;
-  if (env.EXP_CODE_DESKTOP_TOUR === "off") return true;
-  return env.EXP_CODE_DESKTOP_ONBOARDING === "off";
-}

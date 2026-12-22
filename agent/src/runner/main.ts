@@ -28,6 +28,7 @@ interface RunnerArgs {
   platformTools: boolean;
   desktopHost?: true;
   skillPaths?: string[];
+  withoutSkills?: string[];
 }
 
 /** Parse the runner's arguments, or return a usage error. */
@@ -45,10 +46,14 @@ export function parseRunnerArgs(argv: string[]): RunnerArgs | string {
       (args.skillPaths ??= []).push(value);
       index += 1;
     }
+    else if (arg === "--without-skill" && value !== undefined && /^[a-z0-9][a-z0-9-]{0,63}$/.test(value)) {
+      (args.withoutSkills ??= []).push(value);
+      index += 1;
+    }
     else if (args.runId === "" && !arg.startsWith("-")) args.runId = arg;
     else return `unexpected argument: ${arg}`;
   }
-  if (!/^[A-Za-z0-9][A-Za-z0-9_-]{0,127}$/.test(args.runId)) return "usage: runner.mjs <runId> [--session-dir DIR] [--work-dir DIR] [--user NAME] [--platform-tools] [--skill FILE ...]";
+  if (!/^[A-Za-z0-9][A-Za-z0-9_-]{0,127}$/.test(args.runId)) return "usage: runner.mjs <runId> [--session-dir DIR] [--work-dir DIR] [--user NAME] [--platform-tools] [--skill FILE ...] [--without-skill NAME ...]";
   return args;
 }
 
@@ -86,7 +91,7 @@ export async function main(): Promise<void> {
   const desktop = parsed.desktopHost ? { localDesktop: true, hostTools: await loadHostTools(), confirmLocalTool } : {};
   const status = await runOnce({
     sessionDir: parsed.sessionDir, workDir: parsed.workDir, runId: parsed.runId, apiKey, callbackToken,
-    account, skillsRoot, skillPaths: parsed.skillPaths, platformTools: parsed.platformTools, hostBrowser, ...desktop,
+    account, skillsRoot, skillPaths: parsed.skillPaths, withoutSkills: parsed.withoutSkills, platformTools: parsed.platformTools, hostBrowser, ...desktop,
     ...(parsed.desktopHost && process.env.EXP_CODE_PROCESS_LOG ? { processLog: process.env.EXP_CODE_PROCESS_LOG } : {}),
     ...(parsed.desktopHost && process.env.EXP_CODE_CONFINE_SHELL === "1" ? { confineShell: { sandboxExec: process.env.EXP_CODE_SANDBOX_EXEC || SANDBOX_EXEC } } : {}),
   });

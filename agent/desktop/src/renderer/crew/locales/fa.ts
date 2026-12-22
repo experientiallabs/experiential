@@ -3,6 +3,7 @@ import { reportReviewPacks } from "./areas/report-review.js";
 import { securityPacks } from "./areas/security.js";
 import { autoChatPacks } from "./areas/auto-chat.js";
 import { queuePacks } from "./areas/queue.js";
+import { progressivePacks } from "./areas/progressive.js";
 import { p6MediaPacks } from "./areas/p6-media.js";
 import { browserPacks } from "./areas/browser.js";
 import { voicePacks } from "./areas/voice-packs.js";
@@ -26,6 +27,7 @@ export const fa: Messages = {
   ...securityPacks["fa"],
   ...autoChatPacks["fa"],
   ...queuePacks["fa"],
+  ...progressivePacks["fa"],
   ...p6MediaPacks["fa"],
   ...browserPacks["fa"],
   ...voicePacks["fa"],
@@ -595,25 +597,7 @@ export const fa: Messages = {
   "inbox.earlier": "قبل‌تر",
   "inbox.new": "جدید",
   "inbox.newReplies": "پاسخ‌های جدید در پایین",
-  "tour.label": "گشتی در Crew",
-  "tour.step": "{current} از {total}",
-  "tour.back": "بازگشت",
-  "tour.next": "بعدی",
-  "tour.done": "تمام",
-  "tour.skip": "رد کردن",
-  "tour.bots": "بات‌های شما اینجا هستند. یکی را انتخاب کنید تا با آن گفتگو کنید.",
-  "tour.newBot": "یک بات جدید با نقش و مدل خودش بسازید.",
-  "tour.message": "اینجا بنویسید. Enter می‌فرستد، Shift+Enter یک خط اضافه می‌کند.",
-  "tour.model": "مدلی که این بات با آن فکر می‌کند.",
-  "tour.tabs": "نمایه، مصرف و هشدارهای بات، هرکدام در یک زبانه.",
-  "tour.settings": "تنظیمات، اعتبار و حساب شما.",
-  "tour.hintLabel": "نکته",
-  "tour.hint": "به {name} سلام کنید.",
-  "tour.hintDismiss": "متوجه شدم",
   "tour.help": "راهنما",
-  "tour.replayTitle": "گشت راهنما",
-  "tour.replayHint": "مروری کوتاه بر بخش‌های اصلی Crew.",
-  "tour.replay": "پخش دوباره گشت",
   "tour.shortcuts": "میان‌برهای صفحه‌کلید",
   "tour.shortcut.settings": "باز کردن تنظیمات",
   "tour.shortcut.help": "نمایش میان‌برهای صفحه‌کلید",

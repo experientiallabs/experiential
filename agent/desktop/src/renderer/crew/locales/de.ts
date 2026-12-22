@@ -3,6 +3,7 @@ import { reportReviewPacks } from "./areas/report-review.js";
 import { securityPacks } from "./areas/security.js";
 import { autoChatPacks } from "./areas/auto-chat.js";
 import { queuePacks } from "./areas/queue.js";
+import { progressivePacks } from "./areas/progressive.js";
 import { p6MediaPacks } from "./areas/p6-media.js";
 import { browserPacks } from "./areas/browser.js";
 import { voicePacks } from "./areas/voice-packs.js";
@@ -26,6 +27,7 @@ export const de: Messages = {
   ...securityPacks["de"],
   ...autoChatPacks["de"],
   ...queuePacks["de"],
+  ...progressivePacks["de"],
   ...p6MediaPacks["de"],
   ...browserPacks["de"],
   ...voicePacks["de"],
@@ -596,25 +598,7 @@ export const de: Messages = {
   "inbox.earlier": "Früher",
   "inbox.new": "Neu",
   "inbox.newReplies": "Neue Antworten unten",
-  "tour.label": "Tour durch Crew",
-  "tour.step": "{current} von {total}",
-  "tour.back": "Zurück",
-  "tour.next": "Weiter",
-  "tour.done": "Fertig",
-  "tour.skip": "Überspringen",
-  "tour.bots": "Hier wohnen deine Bots. Wähl einen aus, um mit ihm zu chatten.",
-  "tour.newBot": "Erstelle einen neuen Bot mit eigener Rolle und eigenem Modell.",
-  "tour.message": "Schreib hier. Enter sendet, Shift+Enter fügt eine Zeile hinzu.",
-  "tour.model": "Das Modell, mit dem dieser Bot denkt.",
-  "tour.tabs": "Profil, Nutzung und Hinweise eines Bots, je ein Tab.",
-  "tour.settings": "Einstellungen, Credits und dein Konto.",
-  "tour.hintLabel": "Tipp",
-  "tour.hint": "Sag Hallo zu {name}.",
-  "tour.hintDismiss": "Verstanden",
   "tour.help": "Hilfe",
-  "tour.replayTitle": "Geführte Tour",
-  "tour.replayHint": "Ein kurzer Rundgang durch die wichtigsten Teile von Crew.",
-  "tour.replay": "Tour erneut starten",
   "tour.shortcuts": "Tastenkürzel",
   "tour.shortcut.settings": "Einstellungen öffnen",
   "tour.shortcut.help": "Tastenkürzel anzeigen",

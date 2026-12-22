@@ -3,6 +3,7 @@ import { reportReviewPacks } from "./areas/report-review.js";
 import { securityPacks } from "./areas/security.js";
 import { autoChatPacks } from "./areas/auto-chat.js";
 import { queuePacks } from "./areas/queue.js";
+import { progressivePacks } from "./areas/progressive.js";
 import { p6MediaPacks } from "./areas/p6-media.js";
 import { browserPacks } from "./areas/browser.js";
 import { voicePacks } from "./areas/voice-packs.js";
@@ -26,6 +27,7 @@ export const id: Messages = {
   ...securityPacks["id"],
   ...autoChatPacks["id"],
   ...queuePacks["id"],
+  ...progressivePacks["id"],
   ...p6MediaPacks["id"],
   ...browserPacks["id"],
   ...voicePacks["id"],
@@ -595,25 +597,7 @@ export const id: Messages = {
   "inbox.earlier": "Sebelumnya",
   "inbox.new": "Baru",
   "inbox.newReplies": "Balasan baru di bawah",
-  "tour.label": "Tur Crew",
-  "tour.step": "{current} dari {total}",
-  "tour.back": "Kembali",
-  "tour.next": "Berikutnya",
-  "tour.done": "Selesai",
-  "tour.skip": "Lewati",
-  "tour.bots": "Bot kamu ada di sini. Pilih satu untuk mengobrol dengannya.",
-  "tour.newBot": "Buat bot baru dengan peran dan modelnya sendiri.",
-  "tour.message": "Tulis di sini. Enter mengirim, Shift+Enter menambah baris.",
-  "tour.model": "Model yang dipakai bot ini untuk berpikir.",
-  "tour.tabs": "Profil, pemakaian, dan peringatan bot, masing-masing satu tab.",
-  "tour.settings": "Pengaturan, kredit, dan akunmu.",
-  "tour.hintLabel": "Tips",
-  "tour.hint": "Sapa {name}.",
-  "tour.hintDismiss": "Mengerti",
   "tour.help": "Bantuan",
-  "tour.replayTitle": "Tur terpandu",
-  "tour.replayHint": "Penjelasan singkat tentang bagian utama Crew.",
-  "tour.replay": "Putar ulang tur",
   "tour.shortcuts": "Pintasan keyboard",
   "tour.shortcut.settings": "Buka pengaturan",
   "tour.shortcut.help": "Tampilkan pintasan keyboard",

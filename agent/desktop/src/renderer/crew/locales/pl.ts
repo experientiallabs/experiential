@@ -3,6 +3,7 @@ import { reportReviewPacks } from "./areas/report-review.js";
 import { securityPacks } from "./areas/security.js";
 import { autoChatPacks } from "./areas/auto-chat.js";
 import { queuePacks } from "./areas/queue.js";
+import { progressivePacks } from "./areas/progressive.js";
 import { p6MediaPacks } from "./areas/p6-media.js";
 import { browserPacks } from "./areas/browser.js";
 import { voicePacks } from "./areas/voice-packs.js";
@@ -26,6 +27,7 @@ export const pl: Messages = {
   ...securityPacks["pl"],
   ...autoChatPacks["pl"],
   ...queuePacks["pl"],
+  ...progressivePacks["pl"],
   ...p6MediaPacks["pl"],
   ...browserPacks["pl"],
   ...voicePacks["pl"],
@@ -615,25 +617,7 @@ export const pl: Messages = {
   "inbox.earlier": "Wcześniej",
   "inbox.new": "Nowe",
   "inbox.newReplies": "Nowe odpowiedzi poniżej",
-  "tour.label": "Przewodnik po Crew",
-  "tour.step": "{current} z {total}",
-  "tour.back": "Wstecz",
-  "tour.next": "Dalej",
-  "tour.done": "Gotowe",
-  "tour.skip": "Pomiń",
-  "tour.bots": "Tu mieszkają Twoje boty. Wybierz jednego, aby z nim porozmawiać.",
-  "tour.newBot": "Utwórz nowego bota z własną rolą i modelem.",
-  "tour.message": "Pisz tutaj. Enter wysyła, Shift+Enter dodaje wiersz.",
-  "tour.model": "Model, którym myśli ten bot.",
-  "tour.tabs": "Profil, użycie i alerty bota, każde w osobnej karcie.",
-  "tour.settings": "Ustawienia, kredyty i Twoje konto.",
-  "tour.hintLabel": "Wskazówka",
-  "tour.hint": "Przywitaj się z {name}.",
-  "tour.hintDismiss": "Rozumiem",
   "tour.help": "Pomoc",
-  "tour.replayTitle": "Przewodnik",
-  "tour.replayHint": "Krótki spacer po głównych częściach Crew.",
-  "tour.replay": "Powtórz przewodnik",
   "tour.shortcuts": "Skróty klawiszowe",
   "tour.shortcut.settings": "Otwórz ustawienia",
   "tour.shortcut.help": "Pokaż skróty klawiszowe",

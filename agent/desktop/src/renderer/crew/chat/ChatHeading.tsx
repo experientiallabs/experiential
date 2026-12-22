@@ -14,6 +14,7 @@ import { promptOf, replyText } from "./message-model.js";
 import { requestChat } from "./commands-bus.js";
 import { chatApi, problemText, useConversation } from "./useConversation.js";
 import { useT } from "../locales/use-locale.js";
+import { technicalNow } from "../discovery/gates.js";
 
 /**
  * The chat's part of the window header: the bot or channel (click for its menu, double-click a bot
@@ -53,7 +54,7 @@ export function ChatHeading({ bot, channel, turns }: { bot?: CrewBot; channel?: 
   const entries: MenuEntry[] = [
     { id: "find", label: t("chatui.heading.find"), shortcut: `${MOD}F`, run: () => requestChat({ type: "find", conversationId: conversationId ?? undefined }) },
     ...(!working ? [{ id: "fresh", label: t("chatui.heading.fresh"), shortcut: `${MOD}⇧K`, run: () => requestChat({ type: "start-fresh" }) }] : []),
-    ...(!working && has ? [{ id: "compact", label: t("chatui.heading.compact"), run: () => requestChat({ type: "compact" }) }] : []),
+    ...(!working && has && technicalNow() ? [{ id: "compact", label: t("chatui.heading.compact"), run: () => requestChat({ type: "compact" }) }] : []),
     ...(has ? [{ kind: "separator" as const, id: "s1" },
       { id: "copy", label: t("chatui.heading.copyMarkdown"),
         run: () => void chatApi.markdown(conversationId!).then((text) => window.desktop.copyText(text)).then(() => requestChat({ type: "toast", text: t("chatui.heading.copiedMarkdown") }), () => view.report(t("chatui.heading.copyFailed"))) },
@@ -63,7 +64,7 @@ export function ChatHeading({ bot, channel, turns }: { bot?: CrewBot; channel?: 
     { id: "settings", label: t("shellui.menu.settings"), run: () => bot ? shell.openSettings(bot.id) : channel && shell.openChannelSettings(channel.id) },
     ...(has ? [{ kind: "separator" as const, id: "s3" },
       { id: "activity", label: t("chatui.heading.activity"), run: () => openActivityPanel(conversationId!) },
-      { id: "inspect", label: t("chatui.inspector.title"), run: () => setInspecting(true) }] : []),
+      ...(technicalNow() ? [{ id: "inspect", label: t("chatui.inspector.title"), run: () => setInspecting(true) }] : [])] : []),
   ];
   // Features' items for this kind of chat (a channel's call), after the app's own.
   const extra = chatHeadingItems.entries().filter((item) => item.appliesTo.includes(chat.kind));

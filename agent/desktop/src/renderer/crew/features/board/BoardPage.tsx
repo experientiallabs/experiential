@@ -193,6 +193,8 @@ export function BoardPage({ view }: { view: CrewView }) {
   return <PageShell title={t("teams.board.title")} tools={tools} actions={actions} width="full" scroll={false} close={closeBoard} chat={view.selected}
     layered={!!(menu || current || adding || catchingUp)} notice={<DispatchPauseNote />}>
     <p className="sr-only" aria-live="polite">{announcement}</p>
+    {/* An empty board says so above its columns, where the eye starts, not under them. */}
+    {cards?.length === 0 && <div className="board-empty"><EmptyState>{t("teams.board.empty")}</EmptyState></div>}
     <div ref={columnsRef} className="board-columns" data-layout={stacked ? "stacked" : "columns"}>
       {columns.filter(({ status }) => !folded(status)).map(({ status, cards: list }) => {
         const columnIndex = columns.findIndex((entry) => entry.status === status);
@@ -230,7 +232,6 @@ export function BoardPage({ view }: { view: CrewView }) {
       })}
     </div>
     <p id="board-hint" className="sr-only">{t("teams.board.hint")}</p>
-    {cards?.length === 0 && <div className="board-empty"><EmptyState>{t("teams.board.empty")}</EmptyState></div>}
     {menu && <Menu label={t("teams.board.cardActions", { title: menu.card.title })} anchor={menu.at} align="end" entries={menuEntries(menu.card)} close={closeMenu} />}
     {current && <CardDialog key={current.id} card={current} roster={roster} close={() => setOpenCard(null)} />}
     {adding && <NewCardDialog roster={roster} preset={{ status: adding, ownerId: ownerFilter && ownerFilter !== "none" ? ownerFilter : undefined, channelId: channelFilter || undefined }} close={() => setAdding(null)} />}

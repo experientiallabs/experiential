@@ -3,6 +3,7 @@ import { reportReviewPacks } from "./areas/report-review.js";
 import { securityPacks } from "./areas/security.js";
 import { autoChatPacks } from "./areas/auto-chat.js";
 import { queuePacks } from "./areas/queue.js";
+import { progressivePacks } from "./areas/progressive.js";
 import { p6MediaPacks } from "./areas/p6-media.js";
 import { browserPacks } from "./areas/browser.js";
 import { voicePacks } from "./areas/voice-packs.js";
@@ -26,6 +27,7 @@ export const tr: Messages = {
   ...securityPacks["tr"],
   ...autoChatPacks["tr"],
   ...queuePacks["tr"],
+  ...progressivePacks["tr"],
   ...p6MediaPacks["tr"],
   ...browserPacks["tr"],
   ...voicePacks["tr"],
@@ -596,25 +598,7 @@ export const tr: Messages = {
   "inbox.earlier": "Daha önce",
   "inbox.new": "Yeni",
   "inbox.newReplies": "Aşağıda yeni yanıtlar var",
-  "tour.label": "Crew turu",
-  "tour.step": "{current} / {total}",
-  "tour.back": "Geri",
-  "tour.next": "İleri",
-  "tour.done": "Bitti",
-  "tour.skip": "Atla",
-  "tour.bots": "Botların burada yaşar. Sohbet etmek için birini seç.",
-  "tour.newBot": "Kendi rolü ve modeli olan yeni bir bot oluştur.",
-  "tour.message": "Buraya yaz. Enter gönderir, Shift+Enter yeni satır ekler.",
-  "tour.model": "Bu botun düşünürken kullandığı model.",
-  "tour.tabs": "Bir botun profili, kullanımı ve uyarıları, her biri ayrı sekmede.",
-  "tour.settings": "Ayarlar, krediler ve hesabın.",
-  "tour.hintLabel": "İpucu",
-  "tour.hint": "{name} adlı bota merhaba de.",
-  "tour.hintDismiss": "Anladım",
   "tour.help": "Yardım",
-  "tour.replayTitle": "Rehberli tur",
-  "tour.replayHint": "Crew'un ana bölümlerinde kısa bir gezinti.",
-  "tour.replay": "Turu yeniden başlat",
   "tour.shortcuts": "Klavye kısayolları",
   "tour.shortcut.settings": "Ayarları aç",
   "tour.shortcut.help": "Klavye kısayollarını göster",

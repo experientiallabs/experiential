@@ -72,3 +72,12 @@ it("loads categories from skill metadata and preserves a user's category across 
   await library.save(null, "app", draft, false);
   expect((await library.read(null, appSkill)).category).toBeUndefined();
 });
+
+it("leaves hidden bundled skills out of the lists and out of runs, while an installed copy still loads", async () => {
+  library.hideBuiltins(new Set(["ci-runners-migration"]));
+  expect((await library.list(null)).map((skill) => skill.name)).not.toContain("ci-runners-migration");
+  expect(library.hiddenBuiltins()).toEqual(["ci-runners-migration"]);
+  await expect(library.read(null, { scope: "builtin", name: "ci-runners-migration" })).rejects.toThrow("no longer exists");
+  await library.save(null, "app", { ...draft, name: "ci-runners-migration" }, true);
+  expect(await library.list(null)).toEqual(expect.arrayContaining([expect.objectContaining({ name: "ci-runners-migration", scope: "app" })]));
+});

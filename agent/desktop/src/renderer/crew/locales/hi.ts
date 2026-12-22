@@ -3,6 +3,7 @@ import { reportReviewPacks } from "./areas/report-review.js";
 import { securityPacks } from "./areas/security.js";
 import { autoChatPacks } from "./areas/auto-chat.js";
 import { queuePacks } from "./areas/queue.js";
+import { progressivePacks } from "./areas/progressive.js";
 import { p6MediaPacks } from "./areas/p6-media.js";
 import { browserPacks } from "./areas/browser.js";
 import { voicePacks } from "./areas/voice-packs.js";
@@ -26,6 +27,7 @@ export const hi: Messages = {
   ...securityPacks["hi"],
   ...autoChatPacks["hi"],
   ...queuePacks["hi"],
+  ...progressivePacks["hi"],
   ...p6MediaPacks["hi"],
   ...browserPacks["hi"],
   ...voicePacks["hi"],
@@ -595,25 +597,7 @@ export const hi: Messages = {
   "inbox.earlier": "पहले",
   "inbox.new": "नया",
   "inbox.newReplies": "नीचे नए जवाब",
-  "tour.label": "Crew का टूर",
-  "tour.step": "{total} में से {current}",
-  "tour.back": "वापस",
-  "tour.next": "आगे",
-  "tour.done": "हो गया",
-  "tour.skip": "छोड़ें",
-  "tour.bots": "आपके बॉट यहाँ रहते हैं। किसी से चैट करने के लिए उसे चुनें।",
-  "tour.newBot": "अपनी भूमिका और मॉडल वाला नया बॉट बनाएँ।",
-  "tour.message": "यहाँ लिखें। Enter भेजता है, Shift+Enter नई लाइन जोड़ता है।",
-  "tour.model": "वह मॉडल जिससे यह बॉट सोचता है।",
-  "tour.tabs": "बॉट की प्रोफ़ाइल, इस्तेमाल और अलर्ट, हर एक का अलग टैब।",
-  "tour.settings": "सेटिंग्स, क्रेडिट और आपका अकाउंट।",
-  "tour.hintLabel": "टिप",
-  "tour.hint": "{name} को हैलो कहें।",
-  "tour.hintDismiss": "ठीक है",
   "tour.help": "मदद",
-  "tour.replayTitle": "गाइडेड टूर",
-  "tour.replayHint": "Crew के मुख्य हिस्सों की एक छोटी सैर।",
-  "tour.replay": "टूर फिर से चलाएँ",
   "tour.shortcuts": "कीबोर्ड शॉर्टकट",
   "tour.shortcut.settings": "सेटिंग्स खोलें",
   "tour.shortcut.help": "कीबोर्ड शॉर्टकट दिखाएँ",

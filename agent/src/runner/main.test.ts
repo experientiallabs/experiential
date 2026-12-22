@@ -17,6 +17,8 @@ describe("runner arguments", () => {
     expect(parseRunnerArgs(["run-1", "--session-dir", "/s", "--work-dir", "/w", "--user", "agent"])).toEqual({ runId: "run-1", sessionDir: "/s", workDir: "/w", user: "agent", platformTools: false });
     expect(parseRunnerArgs(["run-1", "--platform-tools"])).toMatchObject({ runId: "run-1", platformTools: true });
     expect(parseRunnerArgs(["run-1", "--skill", "/one.md", "--skill", "/two.md"])).toMatchObject({ skillPaths: ["/one.md", "/two.md"] });
+    expect(parseRunnerArgs(["run-1", "--without-skill", "ci-runners-migration"])).toMatchObject({ withoutSkills: ["ci-runners-migration"] });
+    expect(parseRunnerArgs(["run-1", "--without-skill", "../x"])).toMatch(/unexpected argument/);
     expect(typeof parseRunnerArgs(["run-1", "--skill"])).toBe("string");
     expect(typeof parseRunnerArgs([])).toBe("string");
     expect(typeof parseRunnerArgs(["../etc"])).toBe("string");

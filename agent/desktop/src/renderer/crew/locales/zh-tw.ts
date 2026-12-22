@@ -3,6 +3,7 @@ import { reportReviewPacks } from "./areas/report-review.js";
 import { securityPacks } from "./areas/security.js";
 import { autoChatPacks } from "./areas/auto-chat.js";
 import { queuePacks } from "./areas/queue.js";
+import { progressivePacks } from "./areas/progressive.js";
 import { p6MediaPacks } from "./areas/p6-media.js";
 import { browserPacks } from "./areas/browser.js";
 import { voicePacks } from "./areas/voice-packs.js";
@@ -26,6 +27,7 @@ export const zhTw: Messages = {
   ...securityPacks["zh-tw"],
   ...autoChatPacks["zh-tw"],
   ...queuePacks["zh-tw"],
+  ...progressivePacks["zh-tw"],
   ...p6MediaPacks["zh-tw"],
   ...browserPacks["zh-tw"],
   ...voicePacks["zh-tw"],
@@ -596,25 +598,7 @@ export const zhTw: Messages = {
   "inbox.earlier": "更早",
   "inbox.new": "新",
   "inbox.newReplies": "下方有新回覆",
-  "tour.label": "Crew 導覽",
-  "tour.step": "{current} / {total}",
-  "tour.back": "上一步",
-  "tour.next": "下一步",
-  "tour.done": "完成",
-  "tour.skip": "略過",
-  "tour.bots": "你的機器人都在這裡。選一個開始聊天。",
-  "tour.newBot": "建立擁有自己角色和模型的新機器人。",
-  "tour.message": "在這裡輸入。Enter 傳送，Shift+Enter 換行。",
-  "tour.model": "這個機器人用來思考的模型。",
-  "tour.tabs": "機器人的個人檔案、用量和提醒，各自一個分頁。",
-  "tour.settings": "設定、點數和你的帳號。",
-  "tour.hintLabel": "提示",
-  "tour.hint": "跟 {name} 打聲招呼吧。",
-  "tour.hintDismiss": "知道了",
   "tour.help": "說明",
-  "tour.replayTitle": "導覽",
-  "tour.replayHint": "快速帶你認識 Crew 的主要部分。",
-  "tour.replay": "重新播放導覽",
   "tour.shortcuts": "鍵盤快速鍵",
   "tour.shortcut.settings": "開啟設定",
   "tour.shortcut.help": "顯示鍵盤快速鍵",

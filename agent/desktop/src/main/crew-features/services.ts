@@ -85,7 +85,7 @@ export interface CrewAppServices extends CrewRosterServices {
   /** The signed-in gateway (root, key, trace headers), or null when the user is signed out. */
   gateway(): Promise<CrewGateway | null>;
   /** The skill libraries themselves (per conversation, app-wide and built in), for the skills feature; `skills` above is a chat's own. */
-  skillLibrary: Pick<DesktopSkills, "list" | "read" | "save" | "remove" | "excludeAppSkills">;
+  skillLibrary: Pick<DesktopSkills, "list" | "read" | "save" | "remove" | "excludeAppSkills" | "hideBuiltins">;
   /** Shows a file or folder in the system file manager. */
   reveal(path: string): Promise<void>;
   /** Opens a file with its default app (a PDF in the system viewer, for example). */

@@ -10,6 +10,9 @@ import { checkName, normalizeName, parseSkillText } from "./skills-text.js";
 import type { CrewFeatureContext, CrewRunPlan, CrewTool } from "./types.js";
 import { SHARE_LEARNED, botOfConversation, departmentsOf, excludedWithGrants, readGrants, setGrant, type ShareLearned } from "./skills-departments.js";
 import { departmentForKey, shareWithDepartment, takeShareNote } from "./skills-share.js";
+
+/** Bundled skills Crew does not offer by default: developer and test tools of the CLI (owner decision, 2026-12-22). */
+export const CREW_HIDDEN_BUILTINS: ReadonlySet<string> = new Set(["ci-runners-migration"]);
 import { defineCrewFeature } from "./types.js";
 
 /**
@@ -305,6 +308,8 @@ export const skills = defineCrewFeature<SkillsApi>({
     } catch { return undefined; }
   },
   onReady: (ctx) => {
+    // Crew's defaults leave out the developer and test skills the CLI bundles (installable like any skill).
+    ctx.app.skillLibrary.hideBuiltins(CREW_HIDDEN_BUILTINS);
     const store = serviceFor(ctx).store;
     provideCrewSetup("skills", setupSkills(serviceFor(ctx)));
     // Department grants scope library skills (skills-departments.ts); an unreadable grants file changes nothing.

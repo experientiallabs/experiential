@@ -13,8 +13,10 @@ import { categoryLabel, localTemplate } from "./gallery/template-text.js";
 import { AvatarPicker } from "./settings-panel/AvatarPicker.js";
 
 /** A Crew form in the shared Dialog: the first field takes focus, a failed save shows its message under the fields. */
-function CrewDialog({ title, close, submit, busy, action, dirty, children }: {
+function CrewDialog({ title, close, submit, busy, blocked, action, dirty, children }: {
   title: string; close: () => void; submit: () => Promise<void>; busy: boolean; action: string; dirty: boolean; children: ReactNode;
+  /** Why the form cannot be saved yet (no models while signed out); the button waits and the reason is shown where it applies. */
+  blocked?: boolean;
 }) {
   const t = useT();
   const [problem, setProblem] = useState("");
@@ -25,7 +27,7 @@ function CrewDialog({ title, close, submit, busy, action, dirty, children }: {
   return <Dialog title={title} onClose={close} onSubmit={() => void onSubmit()} dirty={dirty} closeLabel={t("crew.editor.close")}
     footer={<>
       <Button onClick={close}>{t("common.cancel")}</Button>
-      <Button type="submit" variant="primary" disabled={busy}>{action}</Button>
+      <Button type="submit" variant="primary" disabled={busy || blocked}>{action}</Button>
     </>}>
     <div className="crew-fields">
       {children}
@@ -87,7 +89,9 @@ export function BotEditor({ bot, folder, models, promotionStatus, defaultModel, 
       saved(created);
     } finally { setBusy(false); }
   }
-  return <CrewDialog title={bot ? t("crew.editor.editNamed", { name: bot.name }) : t("crew.sidebar.newBot")} action={bot ? t("common.save") : t("crew.editor.createBot")} close={close} submit={submit} busy={busy} dirty={!!draft.name.trim() || !!draft.role.trim() || !!draft.personality.trim()}>
+  // Without models (signed out, no connection) a bot cannot be made: the model field says so, never a schema error.
+  const noModels = !models.length && !draft.model;
+  return <CrewDialog title={bot ? t("crew.editor.editNamed", { name: bot.name }) : t("crew.sidebar.newBot")} action={bot ? t("common.save") : t("crew.editor.createBot")} close={close} submit={submit} busy={busy} blocked={noModels} dirty={!!draft.name.trim() || !!draft.role.trim() || !!draft.personality.trim()}>
     {!bot && <div className="crew-field">
       <span>{t("shellui.editor.startFrom")}</span>
       <div className="flex items-center gap-2">
@@ -108,6 +112,7 @@ export function BotEditor({ bot, folder, models, promotionStatus, defaultModel, 
     </label>
     <div className="crew-field crew-field-model">{t("crew.editor.model")}
       <ModelPicker models={models} promotionStatus={promotionStatus} value={draft.model} onChange={(model) => set({ model })} disabled={!models.length} />
+      {noModels && <span className="crew-field-hint" role="status">{t("discovery.signInForModels")}</span>}
     </div>
   </CrewDialog>;
 }

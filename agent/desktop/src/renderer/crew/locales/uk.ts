@@ -3,6 +3,7 @@ import { reportReviewPacks } from "./areas/report-review.js";
 import { securityPacks } from "./areas/security.js";
 import { autoChatPacks } from "./areas/auto-chat.js";
 import { queuePacks } from "./areas/queue.js";
+import { progressivePacks } from "./areas/progressive.js";
 import { p6MediaPacks } from "./areas/p6-media.js";
 import { browserPacks } from "./areas/browser.js";
 import { voicePacks } from "./areas/voice-packs.js";
@@ -26,6 +27,7 @@ export const uk: Messages = {
   ...securityPacks["uk"],
   ...autoChatPacks["uk"],
   ...queuePacks["uk"],
+  ...progressivePacks["uk"],
   ...p6MediaPacks["uk"],
   ...browserPacks["uk"],
   ...voicePacks["uk"],
@@ -616,25 +618,7 @@ export const uk: Messages = {
   "inbox.earlier": "Раніше",
   "inbox.new": "Нове",
   "inbox.newReplies": "Нові відповіді нижче",
-  "tour.label": "Знайомство з Crew",
-  "tour.step": "{current} з {total}",
-  "tour.back": "Назад",
-  "tour.next": "Далі",
-  "tour.done": "Готово",
-  "tour.skip": "Пропустити",
-  "tour.bots": "Тут живуть ваші боти. Виберіть одного, щоб поспілкуватися.",
-  "tour.newBot": "Створіть нового бота з власною роллю й моделлю.",
-  "tour.message": "Пишіть тут. Enter надсилає, Shift+Enter додає рядок.",
-  "tour.model": "Модель, якою думає цей бот.",
-  "tour.tabs": "Профіль бота, використання й оповіщення, кожне на своїй вкладці.",
-  "tour.settings": "Налаштування, кредити й ваш обліковий запис.",
-  "tour.hintLabel": "Порада",
-  "tour.hint": "Привітайтеся з ботом {name}.",
-  "tour.hintDismiss": "Зрозуміло",
   "tour.help": "Довідка",
-  "tour.replayTitle": "Ознайомчий тур",
-  "tour.replayHint": "Коротка прогулянка основними частинами Crew.",
-  "tour.replay": "Пройти тур знову",
   "tour.shortcuts": "Комбінації клавіш",
   "tour.shortcut.settings": "Відкрити налаштування",
   "tour.shortcut.help": "Показати комбінації клавіш",

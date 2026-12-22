@@ -26,6 +26,8 @@ import { ChiefBadge } from "../ChiefBadge.js";
 import { useT } from "../locales/use-locale.js";
 import { botGroups } from "../slots/workspace.js";
 import { closeWorkspace, openWorkspace, useWorkspaceOpen, useWorkspacePageOpen } from "../workspace/index.js";
+import { useDiscovery, useRosterUnlocks } from "../discovery/store.js";
+import { workspaceRowShows } from "../discovery/gates.js";
 
 const EXPANDED_KEY = "crew.sidebar.expanded";
 function loadExpanded(): Set<string> {
@@ -50,6 +52,9 @@ export function CrewSidebar(): JSX.Element {
   const place = useCrewPlace();
   const roster = useMemo(() => chatsInPlace(view.roster, place.places, place.shown), [view.roster, place.places, place.shown]);
   const chiefId = shell.crewSettings?.chiefId ?? null;
+  const discovery = useDiscovery();
+  // A second bot opens channels; the host re-reads the roster when its size changes.
+  useRosterUnlocks(view.roster.bots.length, view.roster.channels.length);
   const [query, setQuery] = useState("");
   const [showHidden, setShowHidden] = useState(false);
   const [expanded, setExpanded] = useState(loadExpanded);
@@ -194,8 +199,9 @@ export function CrewSidebar(): JSX.Element {
       <button type="button" className="crew-sb-home-row" aria-current={!view.selected && !paged && !shell.inboxOpen && !workspaceOpen && !workspacePage ? "page" : undefined} onClick={() => go(null)}>
         <House size={15} aria-hidden="true" />{t("shellui.home.label")}</button>
       <InboxRow open={shell.inboxOpen} toggle={shell.toggleInbox} />
-      <button type="button" className="crew-sb-home-row" aria-current={workspaceOpen || workspacePage ? "page" : undefined} onClick={openWorkspace}>
-        <LayoutGrid size={15} aria-hidden="true" />{t("ui.workspace")}</button>
+      {/* The Workspace row appears with the first page that has something to show (Cmd+K reaches it before). */}
+      {(workspaceRowShows(discovery) || workspaceOpen || workspacePage) && <button type="button" className="crew-sb-home-row" aria-current={workspaceOpen || workspacePage ? "page" : undefined} onClick={openWorkspace}>
+        <LayoutGrid size={15} aria-hidden="true" />{t("ui.workspace")}</button>}
     </div>
     <div className="crew-sb-list">
       {!result && <PinnedTiles bots={visible.filter((bot) => bot.pinned)} dropping={draggingBot} />}

@@ -40,3 +40,5 @@
 /* A work view for one bot or channel: the feature's page, read at a comfortable width. */
 .crew-work-body h3 { margin-bottom: 8px; font-size: var(--text-meta); font-weight: 600; color: var(--color-muted); }
 .crew-work-body > * + * { margin-top: 16px; }
+.crew-workspace-more { min-height: 40px; color: var(--color-muted); }
+.crew-workspace-more .crew-workspace-name { font-weight: 400; color: var(--color-muted); }

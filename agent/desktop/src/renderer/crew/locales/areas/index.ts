@@ -10,6 +10,7 @@ import { secretsEn } from "./secrets.js";
 import { roomsHeadEn } from "./rooms-head.js";
 import { updatesEn } from "./updates.js";
 import { queueEn } from "./queue.js";
+import { progressiveEn } from "./progressive.js";
 import { p6MediaEn } from "./p6-media.js";
 import { knowledgePanesEn } from "./knowledge-panes.js";
 /** Every area's English text. Merged into `en`; each translated pack has its own copy of these keys. */
@@ -29,4 +30,4 @@ import { securityEn } from "./security.js";
 import { classicEn } from "./classic.js";
 import { classicSettingsEn } from "./classic-settings.js";
 import { setupEn } from "./setup.js";
-export const areasEn = { ...updatesEn, ...insightsEn, ...secretsEn, ...inboxEn, ...appearanceEn, ...moreEn, ...roomsHeadEn, ...autoChatEn, ...chatSlotsEn, ...queueEn, ...dedupeEn, ...p6MediaEn, ...knowledgePanesEn, ...knowledgeEn, ...browserEn, ...voiceEn, ...mediaUiEn, ...automationsEn, ...sharingEn, ...teamsEn, ...rosterCrossEn, ...chatuiEn, ...computerCrossEn, ...shelluiEn, ...uiEn, ...reportReviewEn, ...securityEn, ...classicEn, ...classicSettingsEn, ...setupEn } as const;
+export const areasEn = { ...updatesEn, ...insightsEn, ...secretsEn, ...inboxEn, ...appearanceEn, ...moreEn, ...roomsHeadEn, ...autoChatEn, ...chatSlotsEn, ...queueEn, ...progressiveEn, ...dedupeEn, ...p6MediaEn, ...knowledgePanesEn, ...knowledgeEn, ...browserEn, ...voiceEn, ...mediaUiEn, ...automationsEn, ...sharingEn, ...teamsEn, ...rosterCrossEn, ...chatuiEn, ...computerCrossEn, ...shelluiEn, ...uiEn, ...reportReviewEn, ...securityEn, ...classicEn, ...classicSettingsEn, ...setupEn } as const;

@@ -6,6 +6,8 @@ import { useCrewView } from "../view.js";
 import { useT } from "../locales/use-locale.js";
 import { newItems } from "../slots/workspace.js";
 import { shortcutKeys } from "../palette/shortcuts.js";
+import { exposed, useDiscovery } from "../discovery/store.js";
+import { newItemShows } from "../discovery/gates.js";
 
 /** Feature items ordered this high are ways to bring things in (Import…): they sit with Templates, after the creates. */
 const BRING_IN_ORDER = 80;
@@ -26,11 +28,13 @@ export function NewMenu({ archived }: { archived: number }) {
   const closing = useRef(false);
   const close = useCallback(() => { setAt(null); button.current?.focus(); }, []);
   const bot = view.selected?.kind === "bot" ? view.bot : undefined;
-  const features = newItems.entries().map((item) => ({ order: item.order ?? 50, action: { id: item.id, label: item.label(), run: () => item.run(view) } }));
+  const discovery = useDiscovery();
+  // A channel waits for a second bot, a department for a crew big enough to group (discovery/gates.ts).
+  const features = newItems.entries().filter((item) => newItemShows(discovery, item.id)).map((item) => ({ order: item.order ?? 50, action: { id: item.id, label: item.label(), run: () => item.run(view) } }));
   const bringIn = features.filter((item) => item.order >= BRING_IN_ORDER).map((item) => item.action);
   const actions: MenuAction[] = [
     { id: "bot", label: t("crew.sidebar.newBot"), shortcut: keysOf("new-bot"), run: shell.newBot },
-    { id: "channel", label: t("crew.sidebar.newChannel"), run: shell.newChannel },
+    ...(exposed(discovery, "channels") ? [{ id: "channel", label: t("crew.sidebar.newChannel"), run: shell.newChannel }] : []),
     ...(bot ? [{ id: "thread", label: t("shellui.new.threadWith", { name: bot.name }), shortcut: keysOf("new-thread"), run: () => void shell.newThread(bot.id) }] : []),
     ...features.filter((item) => item.order < BRING_IN_ORDER).map((item) => item.action),
     { id: "gallery", label: t("shellui.new.templates"), separated: true, run: shell.openGallery },

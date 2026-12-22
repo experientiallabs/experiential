@@ -3,6 +3,7 @@ import { reportReviewPacks } from "./areas/report-review.js";
 import { securityPacks } from "./areas/security.js";
 import { autoChatPacks } from "./areas/auto-chat.js";
 import { queuePacks } from "./areas/queue.js";
+import { progressivePacks } from "./areas/progressive.js";
 import { p6MediaPacks } from "./areas/p6-media.js";
 import { browserPacks } from "./areas/browser.js";
 import { voicePacks } from "./areas/voice-packs.js";
@@ -26,6 +27,7 @@ export const zh: Messages = {
   ...securityPacks["zh"],
   ...autoChatPacks["zh"],
   ...queuePacks["zh"],
+  ...progressivePacks["zh"],
   ...p6MediaPacks["zh"],
   ...browserPacks["zh"],
   ...voicePacks["zh"],
@@ -595,25 +597,7 @@ export const zh: Messages = {
   "inbox.earlier": "更早",
   "inbox.new": "新",
   "inbox.newReplies": "下方有新回复",
-  "tour.label": "Crew 导览",
-  "tour.step": "{current}/{total}",
-  "tour.back": "上一步",
-  "tour.next": "下一步",
-  "tour.done": "完成",
-  "tour.skip": "跳过",
-  "tour.bots": "你的机器人都在这里。选择一个即可与它聊天。",
-  "tour.newBot": "创建一个拥有自己角色和模型的新机器人。",
-  "tour.message": "在这里输入。Enter 发送，Shift+Enter 换行。",
-  "tour.model": "这个机器人用来思考的模型。",
-  "tour.tabs": "机器人的资料、用量和提醒，各占一个标签页。",
-  "tour.settings": "设置、积分和你的账户。",
-  "tour.hintLabel": "提示",
-  "tour.hint": "向 {name} 打个招呼。",
-  "tour.hintDismiss": "知道了",
   "tour.help": "帮助",
-  "tour.replayTitle": "引导导览",
-  "tour.replayHint": "简要介绍 Crew 的主要部分。",
-  "tour.replay": "重新观看导览",
   "tour.shortcuts": "键盘快捷键",
   "tour.shortcut.settings": "打开设置",
   "tour.shortcut.help": "显示键盘快捷键",

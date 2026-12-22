@@ -33,7 +33,7 @@ async function launch(root: string, gateway: FakeGateway): Promise<{ app: Electr
     env: { PATH: process.env.PATH ?? "/usr/bin:/bin", EXP_CODE_DESKTOP_HEADLESS: "1", HOME: root, TMPDIR: tmpdir(),
       ...(process.env.DISPLAY ? { DISPLAY: process.env.DISPLAY } : {}), ...(process.env.XAUTHORITY ? { XAUTHORITY: process.env.XAUTHORITY } : {}),
       EXP_CODE_HOME: join(root, "config"), EXP_CODE_DESKTOP_DATA: join(root, "app"), EXP_CODE_DESKTOP_GATEWAY_URL: gateway.baseUrl,
-      EXP_CODE_DESKTOP_VARIANT: "crew", EXP_CODE_DESKTOP_ONBOARDING: "off", EXP_CODE_DESKTOP_TOUR: "off", EXP_CODE_DESKTOP_COMPUTER: "stub",
+      EXP_CODE_DESKTOP_VARIANT: "crew", EXP_CODE_DESKTOP_ONBOARDING: "off", EXP_CODE_DESKTOP_COMPUTER: "stub",
       // No native key helper: the talk key from other apps is unavailable and never listens.
       EXP_CODE_DESKTOP_NATIVE_HELPER: "off",
       ...(executable ? { EXP_CODE_DESKTOP_BOT_BROWSER_EXECUTABLE: executable } : {}) },

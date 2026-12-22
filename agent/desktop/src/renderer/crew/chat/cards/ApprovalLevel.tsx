@@ -6,6 +6,7 @@ import { CrewViewContext, useCrewFeatureEvent } from "../../view.js";
 import { useT } from "../../locales/use-locale.js";
 import { cardsApi } from "./pending.js";
 import { requestChat } from "../commands-bus.js";
+import { technicalNow } from "../../discovery/gates.js";
 
 /** Locale keys of each level's name and its one-line hint. */
 const LABELS: Record<ApprovalLevel, string> = { ask: "chatui.approvalLevel.ask", edits: "chatui.approvalLevel.edits", full: "chatui.approvalLevel.full" };
@@ -157,8 +158,9 @@ export function ApprovalLevelChip({ conversationId, botName }: { conversationId:
   const entries: MenuEntry[] = [
     { kind: "heading", id: "before", label: t("chatui.approvalLevel.before", { name }) },
     ...APPROVAL_LEVELS.map((entry): MenuEntry => ({ id: entry, label: t(LABELS[entry]), hint: t(HINTS[entry]), checked: entry === level, run: () => pick(entry) })),
-    { kind: "separator", id: "sep" },
-    { id: "allowlist", label: t("chatui.approvalLevel.editAllowed"), run: () => { setProblem(""); setEditing(true); } },
+    // The command allowlist is an expert control: Advanced mode (bot settings > Rules has it too).
+    ...(technicalNow() ? [{ kind: "separator" as const, id: "sep" },
+      { id: "allowlist", label: t("chatui.approvalLevel.editAllowed"), run: () => { setProblem(""); setEditing(true); } }] : []),
   ];
   return <>
     <button type="button" className="crew-chip crew-approval-chip" data-level={level} aria-haspopup="menu" aria-expanded={menu.anchor !== null}

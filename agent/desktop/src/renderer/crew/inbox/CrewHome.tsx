@@ -8,6 +8,7 @@ import { RowAvatar, useConversationRows } from "./InboxThreads.js";
 import { useInbox } from "./store.js";
 import { t, useT } from "../locales/use-locale.js";
 import { useHomeFacts } from "../../home-facts.js";
+import { HomeNext } from "../discovery/HomeNext.js";
 
 /** The time-of-day greeting in the window's language, with the person's first name when it is known. */
 function greeting(name: string | null, now = new Date()): string {
@@ -77,9 +78,11 @@ export function CrewHome({ openInbox }: { openInbox: () => void }) {
       <p className="crew-home-sub">{line}</p>
 
       {waiting.length > 0 && <div className="crew-home-block">
-        <div className="crew-home-blockhead"><h2>{t("shellui.home.needsYou")}</h2><span className="text-meta"><button type="button" className="ui-link" onClick={openInbox}>{t("shellui.home.openInbox")}</button></span></div>
+        <div className="crew-home-blockhead"><h2>{t("shellui.home.needsYou")}</h2></div>
         <ul>{waiting.slice(0, 3).map((item) => <NeedsYou key={item.id} item={item} openInbox={openInbox} />)}</ul>
       </div>}
+
+      <HomeNext view={view} />
 
       {working.length > 0 && <div className="crew-home-block">
         <div className="crew-home-blockhead"><h2>{t("shellui.home.workingNow")}</h2></div>
@@ -93,11 +96,12 @@ export function CrewHome({ openInbox }: { openInbox: () => void }) {
       </div>}
 
       {recent.length > 0 && <div className="crew-home-block">
-        <div className="crew-home-blockhead"><h2>{t("shellui.home.recent")}</h2>{waiting.length === 0 && <span className="text-meta"><button type="button" className="ui-link" onClick={openInbox}>{t("shellui.home.openInbox")}</button></span>}</div>
+        <div className="crew-home-blockhead"><h2>{t("shellui.home.recent")}</h2></div>
         <ul>{recent.map((row) => <li key={row.conversationId}>
           <button type="button" className="crew-home-row" onClick={() => view.select(row.chat)}>
             <RowAvatar row={row} />
-            <span className="crew-home-row-title">{row.title}{row.title !== row.ownerName && <span> · {row.ownerName}</span>}</span>
+            {/* A channel's avatar is its "#": the title does not repeat it. */}
+            <span className="crew-home-row-title">{row.chat.kind === "channel" ? row.title.replace(/^#/, "") : row.title}{row.title !== row.ownerName && <span> · {row.ownerName}</span>}</span>
             <span className="crew-home-row-meta">{shortTime(row.updatedAt)}</span>
           </button>
         </li>)}</ul>

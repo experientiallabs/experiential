@@ -3,6 +3,7 @@ import { reportReviewPacks } from "./areas/report-review.js";
 import { securityPacks } from "./areas/security.js";
 import { autoChatPacks } from "./areas/auto-chat.js";
 import { queuePacks } from "./areas/queue.js";
+import { progressivePacks } from "./areas/progressive.js";
 import { p6MediaPacks } from "./areas/p6-media.js";
 import { browserPacks } from "./areas/browser.js";
 import { voicePacks } from "./areas/voice-packs.js";
@@ -26,6 +27,7 @@ export const ko: Messages = {
   ...securityPacks["ko"],
   ...autoChatPacks["ko"],
   ...queuePacks["ko"],
+  ...progressivePacks["ko"],
   ...p6MediaPacks["ko"],
   ...browserPacks["ko"],
   ...voicePacks["ko"],
@@ -595,25 +597,7 @@ export const ko: Messages = {
   "inbox.earlier": "이전",
   "inbox.new": "새 알림",
   "inbox.newReplies": "아래에 새 답글이 있습니다",
-  "tour.label": "Crew 둘러보기",
-  "tour.step": "{current}/{total}",
-  "tour.back": "뒤로",
-  "tour.next": "다음",
-  "tour.done": "완료",
-  "tour.skip": "건너뛰기",
-  "tour.bots": "봇은 여기에 있습니다. 하나를 선택해 채팅하세요.",
-  "tour.newBot": "자신만의 역할과 모델을 가진 새 봇을 만드세요.",
-  "tour.message": "여기에 입력하세요. Enter로 보내고 Shift+Enter로 줄을 바꿉니다.",
-  "tour.model": "이 봇이 생각할 때 사용하는 모델입니다.",
-  "tour.tabs": "봇의 프로필, 사용량, 알림을 각각의 탭에서 볼 수 있습니다.",
-  "tour.settings": "설정, 크레딧, 계정.",
-  "tour.hintLabel": "팁",
-  "tour.hint": "{name}에게 인사해 보세요.",
-  "tour.hintDismiss": "확인",
   "tour.help": "도움말",
-  "tour.replayTitle": "가이드 투어",
-  "tour.replayHint": "Crew의 주요 기능을 간단히 둘러봅니다.",
-  "tour.replay": "투어 다시 보기",
   "tour.shortcuts": "키보드 단축키",
   "tour.shortcut.settings": "설정 열기",
   "tour.shortcut.help": "키보드 단축키 보기",

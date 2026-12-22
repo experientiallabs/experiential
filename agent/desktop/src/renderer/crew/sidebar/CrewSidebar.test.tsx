@@ -9,6 +9,8 @@ const places = { place: "all", shown: "all", setPlace: () => {}, refresh: () => 
 import type { CrewView } from "../slots/types.js";
 import { CrewViewContext } from "../view.js";
 import { CrewSidebar } from "./CrewSidebar.js";
+import { setDiscoveryForTests } from "../discovery/store.js";
+import type { DiscoveryView } from "../../../main/crew-features/discovery.js";
 
 const idle: CrewChatStatus = { working: false, queued: false, awaitingApproval: false, unread: false, paused: false, archived: false, failed: false, step: null, waiting: 0, updatedAt: null };
 const bot = (id: string, name: string, extra: Partial<CrewBot> = {}): CrewBot => ({
@@ -18,7 +20,9 @@ const bot = (id: string, name: string, extra: Partial<CrewBot> = {}): CrewBot =>
 });
 
 beforeEach(() => { vi.stubGlobal("localStorage", { getItem: () => null, setItem: () => {} }); });
-afterEach(() => { vi.unstubAllGlobals(); });
+afterEach(() => { vi.unstubAllGlobals(); setDiscoveryForTests(null); });
+
+const discovery = (change: Partial<DiscoveryView>): DiscoveryView => ({ version: 1, showAll: false, unlocked: {}, nudges: {}, dismissedNext: [], hintsOff: false, ...change });
 
 it("renders pinned faces, rows in host order with their state, threads, and skips archived bots", () => {
   const bots = [bot("w", "Wren", { role: "Writer" }), bot("n", "Nova", { pinned: true, threads: ["t1"] }), bot("a", "Ash", { archivedAt: 1 })];
@@ -46,6 +50,12 @@ it("shows only sections with something in them, no helper sentences, and one Wor
   // No channel yet: no Channels section and no sentence about it; the "+" menu makes the first one.
   expect(html).not.toContain('aria-label="Channels"');
   expect(html).not.toContain("crew-sb-empty");
-  expect(html).toContain(">Workspace</button>");
   expect(html.match(/aria-label="New"/g)?.length).toBe(1);
+  // The Workspace row waits for a page that has something to show (discovery); Show all features shows it.
+  expect(html).not.toContain(">Workspace</button>");
+  setDiscoveryForTests(discovery({ unlocked: { files: "2026-12-22T00:00:00.000Z" } }));
+  const reached = renderToStaticMarkup(<CrewViewContext.Provider value={view}><CrewShellContext.Provider value={shell}><CrewPlaceContext.Provider value={places}><CrewSidebar /></CrewPlaceContext.Provider></CrewShellContext.Provider></CrewViewContext.Provider>);
+  expect(reached.match(/>Workspace<\/button>/g)?.length).toBe(1);
+  setDiscoveryForTests(discovery({ showAll: true }));
+  expect(renderToStaticMarkup(<CrewViewContext.Provider value={view}><CrewShellContext.Provider value={shell}><CrewPlaceContext.Provider value={places}><CrewSidebar /></CrewPlaceContext.Provider></CrewShellContext.Provider></CrewViewContext.Provider>)).toContain(">Workspace</button>");
 });

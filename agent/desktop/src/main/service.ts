@@ -409,6 +409,7 @@ export class DesktopService {
         const args = [this.runner, runId, "--session-dir", this.store.directory(id), "--work-dir", workspace];
         if (platformToolsEnabled(this.env)) args.push("--platform-tools");
         for (const path of skills) args.push("--skill", path);
+        for (const name of this.skills.hiddenBuiltins()) args.push("--without-skill", name);
         child = spawn(this.executable, args, {
           cwd: workspace, env, detached: true, stdio: ["ignore", "ignore", "ignore", "ipc"],
         });

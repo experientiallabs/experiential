@@ -126,7 +126,8 @@ export function ThreadsTab({ bot }: { bot: CrewBot }) {
       { id: "older", label: t("shellui.threads.older"), run: () => { pick([...open, ...archived].filter((row) => olderThan30Days(row, now))); setShowArchived(true); setShowSnoozed(true); } },
       { id: "archived", label: t("shellui.threads.archived"), run: () => { pick(archived); setShowArchived(true); } },
       { id: "clear", label: t("shellui.common.clear"), separated: true, run: () => setPicked(new Set()) },
-    ]} /> : <button type="button" className="crew-bp-toggle" onClick={() => setSelecting(true)}>{t("shellui.threads.select")}</button>}
+    ]} /> : open.length + archived.length > 1 && <button type="button" className="crew-bp-toggle" onClick={() => setSelecting(true)}>{t("shellui.threads.select")}</button>}
+    {/* Selecting is for several threads: with one there is nothing to pick between. */}
     {rows.length ? list(rows, t("shellui.panel.tab.threads")) : <p className="crew-bp-empty">{searching ? t("shellui.threads.noMatch", { query: query.trim() }) : t("shellui.threads.none")}</p>}
     {snoozed.length > 0 && <>
       {!searching && <button type="button" className="crew-bp-toggle" aria-expanded={showSnoozed} onClick={() => setShowSnoozed((value) => !value)}>

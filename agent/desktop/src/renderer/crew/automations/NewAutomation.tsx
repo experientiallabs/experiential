@@ -32,8 +32,9 @@ export function NewAutomation({ view, preset, text: initial }: { view: CrewView;
   }
   return <Dialog title={t("automations.new.title")} onClose={() => setPage({ editing: null })} onSubmit={() => void submit()} dirty={!!text.trim() && text !== initial}
     footer={<>
-      <Button variant="secondary" className="me-auto" onClick={() => setPage({ editing: { kind: "editor", id: null, preset: { chat: chat ?? undefined } } })}>{t("automations.new.yourself")}</Button>
-      <Button type="submit" variant="primary" icon={<Send size={14} />} disabled={busy || !chat || !text.trim()}>{t("automations.new.setUp")}</Button>
+      <Button variant="ghost" className="me-auto" onClick={() => setPage({ editing: { kind: "editor", id: null, preset: { chat: chat ?? undefined } } })}>{t("automations.new.yourself")}</Button>
+      {/* One primary action; the editor is the quiet way round. A disabled button says what it waits for. */}
+      <Button type="submit" variant="primary" icon={<Send size={14} />} disabled={busy || !chat || !text.trim()} title={!text.trim() ? t("automations.new.describe") : undefined}>{t("automations.new.setUp")}</Button>
     </>}>
     <div className="flex flex-col gap-3">
       <textarea autoFocus value={text} maxLength={2000} className={`${areaClass()} min-h-[96px]`} placeholder={t("automations.new.describe")} aria-label={t("automations.new.describe")}

@@ -73,12 +73,13 @@ function paletteItems(view: CrewView, shell: CrewShell, returnFocus: HTMLElement
   if (openBot) command("new-thread", t("shellui.new.threadWith", { name: openBot.name }), () => void shell.newThread(openBot.id).catch((error: Error) => view.report(error.message)), "new-thread");
   command("new-channel", t("crew.sidebar.newChannel"), shell.newChannel, undefined, ["group", "create"]);
   command("gallery", t("shellui.new.templates"), shell.openGallery, undefined, ["templates", "gallery", t("shellui.gallery.title")]);
-  command("archived", t("shellui.archived.title"), shell.openArchived, undefined, ["restore"]);
+  // Commands with nothing to act on stay out: Archived bots once a bot is archived, Pause every bot once there are two.
+  if (roster.bots.some((bot) => bot.archivedAt)) command("archived", t("shellui.archived.title"), shell.openArchived, undefined, ["restore"]);
   if (openBot) {
     command("bot-settings", t("shellui.palette.botSettings", { name: openBot.name }), () => shell.openSettings(openBot.id), "bot-settings");
     command("rename", t("shellui.threads.renameNamed", { name: openBot.name }), () => shell.setRenaming(openBot.id));
   }
-  if (bots.some((bot) => !bot.paused)) command("pause-all", t("pause.menuPauseAll"), act(() => window.desktop.crew.pauseAll(true)), undefined, ["stop"]);
+  if (bots.length > 1 && bots.some((bot) => !bot.paused)) command("pause-all", t("pause.menuPauseAll"), act(() => window.desktop.crew.pauseAll(true)), undefined, ["stop"]);
   if (bots.some((bot) => bot.paused)) command("resume-all", t("tray.resumeAll"), act(() => window.desktop.crew.pauseAll(false)), undefined, ["start"]);
   command("appearance", t("shellui.palette.toggleTheme"), act(toggleAppearance), undefined, ["theme", "appearance", "dark mode"]);
   command("shortcuts", t("shellui.palette.shortcuts"), shell.openShortcuts, "shortcuts", ["help", "keys"]);

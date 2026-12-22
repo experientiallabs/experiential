@@ -18,6 +18,8 @@ import { t, useT } from "../locales/use-locale.js";
 import { queuesFollowUp } from "../../steering.js";
 import { ModelPicker } from "../../components/ModelPicker.js";
 import { composerMenuItems } from "../slots/composer.js";
+import { exposed, useDiscovery } from "../discovery/store.js";
+import { Nudge } from "../discovery/Nudge.js";
 
 export interface ComposerHandle { focus(): void; insert(text: string): void; setText(text: string): void; reply(quote: string): void }
 
@@ -70,6 +72,10 @@ export interface CrewComposerProps {
 export function CrewComposer(props: CrewComposerProps) {
   const { draftKey, conversationId, working, running, queue } = props;
   const t = useT();
+  const discovery = useDiscovery();
+  const goalShown = exposed(discovery, "first-reply") || exposed(discovery, "goals");
+  // A first message sent into a working bot: one hint that Tab keeps it for after instead.
+  const [steered, setSteered] = useState(false);
   const waitingReason = useWaitingReason();
   const chips = props.chips ?? [];
   const extraCommands = props.extraCommands ?? [];
@@ -126,7 +132,7 @@ export function CrewComposer(props: CrewComposerProps) {
 
   const chosenModel = model && props.models.some((entry) => entry.id === model) ? model : null;
   const placeholder = (attaching ? t("chatui.composer.attaching") : draft.goal ? t("chatui.composer.goalPlaceholder", { name: props.name })
-    : draft.reply ? t("chatui.composer.reply") : props.suggestion && !working ? t("chatui.composer.suggestion", { text: props.suggestion }) : running ? t("chatui.composer.workingSteer", { name: props.name }) : working ? t("chatui.composer.workingQueue", { name: props.name }) : props.idlePlaceholder ?? t("chatui.composer.message", { name: props.name }));
+    : draft.reply ? t("chatui.composer.reply") : props.suggestion && !working ? t("chatui.composer.suggestion", { text: props.suggestion }) : running ? t("discovery.composerWorking", { name: props.name }) : working ? t("chatui.composer.workingQueue", { name: props.name }) : props.idlePlaceholder ?? t("chatui.composer.message", { name: props.name }));
 
   async function attach(work: () => Promise<AttachmentRef[]>) {
     setAttaching((count) => count + 1); setProblem(null);
@@ -147,6 +153,7 @@ export function CrewComposer(props: CrewComposerProps) {
       if (recent && Date.now() - recent.at < 1500 && running) { lastQueued.current = null; void chatApi.steerQueued(conversationId!, recent.id).catch((error) => setProblem(problemText(error))); }
       return;
     }
+    if (running && mode !== "queue") setSteered(true);
     if (text.startsWith("/")) {
       const [name, ...rest] = text.slice(1).split(/\s+/);
       const extra = extraCommands.find((entry) => entry.name === name && entry.run);
@@ -319,9 +326,10 @@ export function CrewComposer(props: CrewComposerProps) {
     ...adding,
     { kind: "separator", id: "modes" },
     ...settingRows,
-    { id: "goal", label: t("chatui.composer.goal"), icon: <Target size={15} />, checked: draft.goal, run: () => setDraft((current) => ({ ...current, goal: !current.goal })) },
+    // "Work until done" once the person has seen a bot answer (discovery); /goal reaches it any time.
+    ...(goalShown || draft.goal ? [{ id: "goal", label: t("chatui.composer.goal"), icon: <Target size={15} />, checked: draft.goal, run: () => setDraft((current) => ({ ...current, goal: !current.goal })) }] : []),
     // Rows other features add (Review security reports...), after the composer's own.
-    ...composerMenuItems.entries().map((item): MenuEntry => ({ id: `slot-${item.id}`, label: item.label(), ...item.icon ? { icon: item.icon } : {}, run: () => item.run({ conversationId }) })),
+    ...composerMenuItems.entries().filter((item) => !item.hidden?.()).map((item): MenuEntry => ({ id: `slot-${item.id}`, label: item.label(), ...item.icon ? { icon: item.icon } : {}, run: () => item.run({ conversationId }) })),
   ] satisfies MenuEntry[]).map(oneLine);
   const hasContent = !!(draft.text.trim() || draft.attachments.length || chipText.length);
   const sendable = hasContent && !attaching && props.connected;
@@ -377,6 +385,7 @@ export function CrewComposer(props: CrewComposerProps) {
         onBlur={() => setTimeout(() => setTrigger(null), 120)}
         onKeyDown={keyDown} onPaste={paste} />
       </div>
+      <Nudge id="queue" target={steered ? field.current?.parentElement ?? null : null} when={steered} text={t("discovery.nudgeQueue")} />
       <div className="crew-composer-row">
         <IconButton label={t("chatui.composer.add")} title={t("chatui.composer.addHint")} icon={<Plus size={16} />} aria-expanded={!!plus.anchor} onClick={(event) => toggleAbove(plus, event.currentTarget)} />
         {draft.goal && <span className="crew-mode-chip"><Target size={13} aria-hidden="true" />{t("chatui.composer.goal")}

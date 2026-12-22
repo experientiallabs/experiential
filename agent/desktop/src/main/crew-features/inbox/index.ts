@@ -1,21 +1,13 @@
 import { defineCrewFeature, type CrewFeatureContext } from "../types.js";
-import { tourDisabled, tourStateOf, UnseenRuns, type TourState } from "./unseen.js";
+import { UnseenRuns } from "./unseen.js";
 
-export type { TourState };
-
-/** What Crew's notifications drawer, unread divider and guided tour call in the host. */
+/** What Crew's notifications drawer and unread divider call in the host. */
 export interface InboxApi {
   /** The window now shows this conversation (null: none). Returns its first unseen run id, if any. */
   view(conversationId: string | null): Promise<string | null>;
-  tour(): Promise<TourState>;
-  /** The person finished or skipped the tour. */
-  finishTour(): Promise<void>;
-  /** The first-conversation hint for this bot was shown. */
-  hinted(botId: string): Promise<void>;
 }
 
 const UNSEEN = "unseen.json";
-const TOUR = "tour.json";
 
 let unseen: Promise<UnseenRuns> | null = null;
 /** Writes go one after another, so a later state never loses to an earlier one. */
@@ -28,9 +20,6 @@ function save(ctx: CrewFeatureContext, file: string, value: unknown): Promise<vo
   writing = writing.then(() => ctx.writeJson(file, value)).catch(() => {});
   return writing;
 }
-async function tourState(ctx: CrewFeatureContext): Promise<TourState> {
-  return tourStateOf(await ctx.readJson<unknown>(TOUR, {}), tourDisabled(process.env));
-}
 
 export const inboxFeature = defineCrewFeature<InboxApi>({
   id: "inbox",
@@ -42,17 +31,6 @@ export const inboxFeature = defineCrewFeature<InboxApi>({
       const { first, changed } = runs.show(conversationId);
       if (changed) await save(ctx, UNSEEN, runs.snapshot());
       return first;
-    },
-    tour: (ctx) => tourState(ctx),
-    finishTour: async (ctx) => {
-      const state = await tourState(ctx);
-      await save(ctx, TOUR, { done: true, hinted: state.hinted });
-    },
-    hinted: async (ctx, botId) => {
-      if (typeof botId !== "string" || !botId || botId.length > 200) throw new Error("Choose a bot.");
-      const state = await tourState(ctx);
-      if (state.hinted.includes(botId)) return;
-      await save(ctx, TOUR, { done: state.done, hinted: [...state.hinted, botId] });
     },
   },
   onRunEnd: async (run, ctx) => {

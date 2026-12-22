@@ -53,6 +53,15 @@ export class DesktopSkills {
   private appFilter: (id: string) => Promise<ReadonlySet<string>> = async () => new Set();
   constructor(private readonly store: ConversationStore, private readonly bundled: string) {}
 
+  private hidden: ReadonlySet<string> = new Set();
+  /**
+   * Leaves bundled skills out of the lists and out of every run (Crew drops the developer and test
+   * skills from its defaults). A copy someone installs into a library is theirs and still loads.
+   */
+  hideBuiltins(names: ReadonlySet<string>): void { this.hidden = names; }
+  /** Bundled skills a run leaves out (`--without-skill`). */
+  hiddenBuiltins(): string[] { return [...this.hidden]; }
+
   /** Lets Crew turn single all-chat skills off for one conversation's runs; a skill chosen to launch still runs. */
   excludeAppSkills(filter: (id: string) => Promise<ReadonlySet<string>>): void { this.appFilter = filter; }
 
@@ -78,6 +87,7 @@ export class DesktopSkills {
       const builtin = scope === "builtin";
       if (builtin ? !entry.isDirectory() : !entry.isFile() || !entry.name.endsWith(".md")) continue;
       const name = builtin ? entry.name : entry.name.slice(0, -3);
+      if (builtin && this.hidden.has(name)) continue;
       if (name.length <= 64 && NAME.test(name)) files.push({ name, scope, path: builtin ? join(folder, name, "SKILL.md") : join(folder, entry.name) });
     }
     return files.sort((a, b) => a.name.localeCompare(b.name));

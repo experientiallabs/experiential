@@ -3,6 +3,7 @@ import { reportReviewPacks } from "./areas/report-review.js";
 import { securityPacks } from "./areas/security.js";
 import { autoChatPacks } from "./areas/auto-chat.js";
 import { queuePacks } from "./areas/queue.js";
+import { progressivePacks } from "./areas/progressive.js";
 import { p6MediaPacks } from "./areas/p6-media.js";
 import { browserPacks } from "./areas/browser.js";
 import { voicePacks } from "./areas/voice-packs.js";
@@ -26,6 +27,7 @@ export const ru: Messages = {
   ...securityPacks["ru"],
   ...autoChatPacks["ru"],
   ...queuePacks["ru"],
+  ...progressivePacks["ru"],
   ...p6MediaPacks["ru"],
   ...browserPacks["ru"],
   ...voicePacks["ru"],
@@ -616,25 +618,7 @@ export const ru: Messages = {
   "inbox.earlier": "Ранее",
   "inbox.new": "Новое",
   "inbox.newReplies": "Новые ответы ниже",
-  "tour.label": "Знакомство с Crew",
-  "tour.step": "{current} из {total}",
-  "tour.back": "Назад",
-  "tour.next": "Далее",
-  "tour.done": "Готово",
-  "tour.skip": "Пропустить",
-  "tour.bots": "Здесь живут ваши боты. Выберите одного, чтобы пообщаться.",
-  "tour.newBot": "Создайте нового бота со своей ролью и моделью.",
-  "tour.message": "Пишите здесь. Enter отправляет, Shift+Enter добавляет строку.",
-  "tour.model": "Модель, которой думает этот бот.",
-  "tour.tabs": "Профиль бота, использование и оповещения, каждое на своей вкладке.",
-  "tour.settings": "Настройки, кредиты и ваш аккаунт.",
-  "tour.hintLabel": "Совет",
-  "tour.hint": "Поздоровайтесь с ботом {name}.",
-  "tour.hintDismiss": "Понятно",
   "tour.help": "Справка",
-  "tour.replayTitle": "Обзорный тур",
-  "tour.replayHint": "Короткая прогулка по основным частям Crew.",
-  "tour.replay": "Пройти тур снова",
   "tour.shortcuts": "Сочетания клавиш",
   "tour.shortcut.settings": "Открыть настройки",
   "tour.shortcut.help": "Показать сочетания клавиш",

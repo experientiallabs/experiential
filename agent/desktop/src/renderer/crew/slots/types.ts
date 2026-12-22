@@ -87,7 +87,8 @@ export interface ProfileTab {
  * A row of the message box's "+" menu, after the app's own (attach, goal). `label` and `hint` are
  * functions so they follow the language; `run` gets the open conversation (null before it exists).
  */
-export interface ComposerMenuItem { id: string; order?: number; label(): string; hint?(): string; icon?: ReactNode; run(props: { conversationId: string | null }): void }
+/** `hidden` leaves the row out for now (an expert row outside Advanced mode); read when the menu opens. */
+export interface ComposerMenuItem { id: string; order?: number; label(): string; hint?(): string; icon?: ReactNode; hidden?(): boolean; run(props: { conversationId: string | null }): void }
 export interface ComposerAccessory { id: string; order?: number; render(props: { chat: CrewChat; view: CrewView }): ReactNode }
 /**
  * Something that works with the message box itself: a menu over the field (mentions), a mode the

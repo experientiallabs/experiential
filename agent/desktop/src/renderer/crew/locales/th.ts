@@ -3,6 +3,7 @@ import { reportReviewPacks } from "./areas/report-review.js";
 import { securityPacks } from "./areas/security.js";
 import { autoChatPacks } from "./areas/auto-chat.js";
 import { queuePacks } from "./areas/queue.js";
+import { progressivePacks } from "./areas/progressive.js";
 import { p6MediaPacks } from "./areas/p6-media.js";
 import { browserPacks } from "./areas/browser.js";
 import { voicePacks } from "./areas/voice-packs.js";
@@ -26,6 +27,7 @@ export const th: Messages = {
   ...securityPacks["th"],
   ...autoChatPacks["th"],
   ...queuePacks["th"],
+  ...progressivePacks["th"],
   ...p6MediaPacks["th"],
   ...browserPacks["th"],
   ...voicePacks["th"],
@@ -596,25 +598,7 @@ export const th: Messages = {
   "inbox.earlier": "ก่อนหน้านี้",
   "inbox.new": "ใหม่",
   "inbox.newReplies": "มีคำตอบใหม่ด้านล่าง",
-  "tour.label": "ทัวร์ Crew",
-  "tour.step": "{current} จาก {total}",
-  "tour.back": "ย้อนกลับ",
-  "tour.next": "ถัดไป",
-  "tour.done": "เสร็จสิ้น",
-  "tour.skip": "ข้าม",
-  "tour.bots": "บอทของคุณอยู่ที่นี่ เลือกบอทเพื่อเริ่มแชท",
-  "tour.newBot": "สร้างบอทใหม่ที่มีบทบาทและโมเดลของตัวเอง",
-  "tour.message": "พิมพ์ที่นี่ Enter เพื่อส่ง Shift+Enter เพื่อขึ้นบรรทัดใหม่",
-  "tour.model": "โมเดลที่บอทนี้ใช้คิด",
-  "tour.tabs": "โปรไฟล์ การใช้งาน และการแจ้งเตือนของบอท แยกเป็นแท็บละอย่าง",
-  "tour.settings": "การตั้งค่า เครดิต และบัญชีของคุณ",
-  "tour.hintLabel": "เคล็ดลับ",
-  "tour.hint": "ทักทาย {name} สิ",
-  "tour.hintDismiss": "เข้าใจแล้ว",
   "tour.help": "ความช่วยเหลือ",
-  "tour.replayTitle": "ทัวร์แนะนำ",
-  "tour.replayHint": "พาชมส่วนหลักของ Crew แบบสั้นๆ",
-  "tour.replay": "เล่นทัวร์อีกครั้ง",
   "tour.shortcuts": "แป้นพิมพ์ลัด",
   "tour.shortcut.settings": "เปิดการตั้งค่า",
   "tour.shortcut.help": "แสดงแป้นพิมพ์ลัด",

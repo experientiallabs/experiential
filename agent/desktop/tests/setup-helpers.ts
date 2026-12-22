@@ -24,7 +24,7 @@ export async function launchSetup(root: string, gateway: FakeGateway, variant: "
     ...(process.env.EXP_DESKTOP_EXECUTABLE ? { executablePath: process.env.EXP_DESKTOP_EXECUTABLE, args: ["--use-mock-keychain"] } : { args: [resolve("."), "--use-mock-keychain"] }),
     env: { PATH: process.env.PATH ?? "/usr/bin:/bin", EXP_CODE_DESKTOP_HEADLESS: "1", HOME: root, TMPDIR: tmpdir(),
       ...(process.env.DISPLAY ? { DISPLAY: process.env.DISPLAY } : {}), ...(process.env.XAUTHORITY ? { XAUTHORITY: process.env.XAUTHORITY } : {}),
-      EXP_CODE_HOME: join(root, "config"), EXP_CODE_DESKTOP_DATA: join(root, "app"), EXP_CODE_DESKTOP_GATEWAY_URL: gateway.baseUrl, EXP_CODE_DESKTOP_TOUR: "off",
+      EXP_CODE_HOME: join(root, "config"), EXP_CODE_DESKTOP_DATA: join(root, "app"), EXP_CODE_DESKTOP_GATEWAY_URL: gateway.baseUrl,
       EXP_CODE_SETUP_TEST_BOT_APPS: JSON.stringify([{ id: "test-bot-app", reader: "fullFolder", folders: [{ under: "home", nameSha256: sha(TEST_BOT_APP) }] }]),
       ...(variant === "crew" ? { EXP_CODE_DESKTOP_VARIANT: "crew" } : {}), ...extra },
   });

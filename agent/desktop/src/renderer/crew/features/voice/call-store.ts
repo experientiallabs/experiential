@@ -9,6 +9,9 @@ import { mark } from "./probe.js";
 import { speaker } from "./speaker.js";
 import { t } from "../../locales/use-locale.js";
 
+/** What the call bar offers beside a problem: sign in, the voice settings, the system microphone setting, try the microphone again, call again. */
+export type CallFix = "sign-in" | "voice-settings" | "mic-settings" | "retry-mic" | "call-again";
+
 export type CallPhase = "connecting" | "listening" | "hearing" | "transcribing" | "working" | "speaking" | "approval";
 
 export interface CallSnapshot {
@@ -23,9 +26,12 @@ export interface CallSnapshot {
   caption: string;
   startedAt: number;
   level: number;
+  /** What went wrong, in one line that names the step; never a generic "something went wrong". */
   problem: string | null;
   /** The problem is that the microphone did not start (the bar offers to try it again). */
   micFailed?: boolean;
+  /** The one way to fix the problem the bar offers beside it. */
+  fix?: CallFix;
   /** Who is speaking or working in a channel call. */
   speakerName: string | null;
 }
@@ -110,6 +116,9 @@ class Call {
     const conversationId = chat.kind === "channel" && chat.thread ? chat.thread : record.conversationId;
     this.state = { chat, conversationId, name: record.name, phase: "connecting", muted: false, holding: false, caption: "", startedAt: Date.now(), level: 0, problem: null, speakerName: null };
     this.patch({});
+    // What a call needs, checked before the microphone opens: a call that cannot start says why, with its fix.
+    const blocked = await callBlocker(view, record.name);
+    if (blocked) { if (this.state?.conversationId === conversationId) this.patch(blocked); return; }
     const recorder = new Recorder({
       level: (level) => { if (this.state && Math.abs(level - this.state.level) > 0.04) this.patch({ level }); },
       speech: () => { if (this.state?.phase === "listening") this.patch({ phase: "hearing" }); },
@@ -122,7 +131,9 @@ class Call {
     catch (error) {
       recorder.stop();
       this.recorder = null;
-      this.patch({ problem: await microphoneProblem(error), micFailed: true, phase: "listening", muted: true });
+      const name = (error as Error).name;
+      const fix: CallFix | undefined = name === "NotFoundError" ? undefined : name === "NotAllowedError" || name === "SecurityError" ? "mic-settings" : "retry-mic";
+      this.patch({ problem: await microphoneProblem(error), micFailed: true, phase: "listening", muted: true, ...(fix ? { fix } : {}) });
       return;
     }
     this.stopEvents = window.desktop.onEvent((event) => this.event(event));
@@ -172,14 +183,15 @@ class Call {
     try { text = (await voiceApi.transcribe(audio, "audio/wav")).text; }
     catch (error) {
       if (generation !== this.generation) return;
-      this.patch({ problem: problemText(error) });
+      console.warn(`[voice] transcribe: ${problemText(error)}`);
+      this.patch({ problem: t("voice.call.failedHearing") });
       this.listen();
       return;
     }
     if (generation !== this.generation) return;
     mark("transcribed", text);
     if (!text.trim()) { this.listen(); return; }
-    this.patch({ caption: text, problem: null });
+    this.patch({ caption: text, problem: null, fix: undefined });
     if (hangUpPhrase(text)) { await this.hangUp(); return; }
     if (this.pendingApproval) { await this.answerApproval(text); return; }
     await this.send(text);
@@ -205,7 +217,8 @@ class Call {
       if (runId && !this.runs.includes(runId)) this.runs.push(runId);
       await view.refresh();
     } catch (error) {
-      this.patch({ problem: problemText(error) });
+      console.warn(`[voice] send: ${problemText(error)}`);
+      this.patch({ problem: t("voice.call.failedSending", { name: state.name }) });
       this.listen();
     }
   }
@@ -275,7 +288,7 @@ class Call {
     this.pendingApproval = null;
     this.approvals.push({ tool: toolRequestAction(review), outcome: decision === "yes" ? "allowed" : "denied" });
     try { await window.desktop.decideTool(review.id, decision === "yes" ? "allow-once" : "deny"); }
-    catch (error) { this.patch({ problem: problemText(error) }); }
+    catch (error) { console.warn(`[voice] approval: ${problemText(error)}`); this.patch({ problem: t("voice.call.failedApproval") }); }
     this.patch({ phase: "working" });
   }
 
@@ -297,7 +310,7 @@ class Call {
       void this.endTurn();
     }
   }
-  clearProblem() { this.patch({ problem: null }); }
+  clearProblem() { this.patch({ problem: null, fix: undefined }); }
 
   async hangUp(): Promise<void> {
     const state = this.state;
@@ -337,4 +350,17 @@ let recordVersion = 0;
 function recordsChanged() { recordVersion += 1; for (const listener of recordListeners) listener(); }
 export function useRecordVersion(): number {
   return useSyncExternalStore((listener) => { recordListeners.add(listener); return () => recordListeners.delete(listener); }, () => recordVersion);
+}
+
+/**
+ * Why a call cannot start, before it opens the microphone: signed out, or the account has no voice
+ * (speaking) or no hearing (transcription) model. Null when nothing stands in the way.
+ */
+export async function callBlocker(view: CrewView, name: string): Promise<Partial<CallSnapshot> | null> {
+  if (!view.state.connected) return { problem: t("voice.call.signedOut", { name }), fix: "sign-in" };
+  const catalog = await voiceApi.catalog().catch(() => null);
+  if (!catalog || catalog.problem) return { problem: t("voice.call.cantReach"), fix: "call-again" };
+  if (!catalog.speech.length) return { problem: t("voice.call.noVoice"), fix: "voice-settings" };
+  if (!catalog.transcription.length) return { problem: t("voice.call.noHearing"), fix: "voice-settings" };
+  return null;
 }

@@ -3,6 +3,7 @@ import { reportReviewPacks } from "./areas/report-review.js";
 import { securityPacks } from "./areas/security.js";
 import { autoChatPacks } from "./areas/auto-chat.js";
 import { queuePacks } from "./areas/queue.js";
+import { progressivePacks } from "./areas/progressive.js";
 import { p6MediaPacks } from "./areas/p6-media.js";
 import { browserPacks } from "./areas/browser.js";
 import { voicePacks } from "./areas/voice-packs.js";
@@ -26,6 +27,7 @@ export const vi: Messages = {
   ...securityPacks["vi"],
   ...autoChatPacks["vi"],
   ...queuePacks["vi"],
+  ...progressivePacks["vi"],
   ...p6MediaPacks["vi"],
   ...browserPacks["vi"],
   ...voicePacks["vi"],
@@ -596,25 +598,7 @@ export const vi: Messages = {
   "inbox.earlier": "Trước đó",
   "inbox.new": "Mới",
   "inbox.newReplies": "Có trả lời mới bên dưới",
-  "tour.label": "Giới thiệu Crew",
-  "tour.step": "{current} / {total}",
-  "tour.back": "Quay lại",
-  "tour.next": "Tiếp",
-  "tour.done": "Xong",
-  "tour.skip": "Bỏ qua",
-  "tour.bots": "Các bot của bạn ở đây. Chọn một bot để trò chuyện.",
-  "tour.newBot": "Tạo bot mới với vai trò và mô hình riêng.",
-  "tour.message": "Viết ở đây. Enter để gửi, Shift+Enter để xuống dòng.",
-  "tour.model": "Mô hình mà bot này dùng để suy nghĩ.",
-  "tour.tabs": "Hồ sơ, mức dùng và cảnh báo của bot, mỗi thứ một thẻ.",
-  "tour.settings": "Cài đặt, credit và tài khoản của bạn.",
-  "tour.hintLabel": "Mẹo",
-  "tour.hint": "Chào {name} đi.",
-  "tour.hintDismiss": "Đã hiểu",
   "tour.help": "Trợ giúp",
-  "tour.replayTitle": "Hướng dẫn",
-  "tour.replayHint": "Một vòng ngắn qua các phần chính của Crew.",
-  "tour.replay": "Xem lại hướng dẫn",
   "tour.shortcuts": "Phím tắt",
   "tour.shortcut.settings": "Mở cài đặt",
   "tour.shortcut.help": "Hiện phím tắt",
