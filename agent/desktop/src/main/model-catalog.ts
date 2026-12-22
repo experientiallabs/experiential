@@ -187,6 +187,8 @@ export function pickerModels(listed: ListedModel[], catalog?: Catalog, tier?: Ti
     const vision = Array.isArray(modalities) ? modalities.includes("image") : model.vision;
     if (vision !== undefined) result.vision = vision;
     if (typeof entry?.model.supported_params?.tools === "boolean") result.tools = entry.model.supported_params.tools;
+    if (model.reasoning !== undefined) result.reasoning = model.reasoning;
+    if (model.reasoningEfforts) result.reasoningEfforts = [...model.reasoningEfforts];
     const name = displayName(entry);
     if (target && target !== model.id) result.resolvesTo = { id: target, ...(name ? { name } : {}) };
     else if (name && name !== model.id) result.name = name;
@@ -216,6 +218,7 @@ export function retainPickerDetails(previous: DesktopModel[], available: Desktop
     const prices = applyDiscount(listed.prices, discount ?? 0);
     retained.push({
       ...saved, contextWindow: listed.contextWindow ?? saved.contextWindow,
+      ...listed.reasoning !== undefined ? { reasoning: listed.reasoning } : {}, ...listed.reasoningEfforts ? { reasoningEfforts: listed.reasoningEfforts } : {},
       prices: prices ? { ...saved.prices, ...prices } : saved.prices,
       discountPercent: discount,
       priceIsUpperBound: saved.priceIsUpperBound || (prices && discount === undefined ? true : undefined)

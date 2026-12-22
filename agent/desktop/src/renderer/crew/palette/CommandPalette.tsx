@@ -79,6 +79,8 @@ function paletteItems(view: CrewView, shell: CrewShell, returnFocus: HTMLElement
     command("bot-settings", t("shellui.palette.botSettings", { name: openBot.name }), () => shell.openSettings(openBot.id), "bot-settings");
     command("rename", t("shellui.threads.renameNamed", { name: openBot.name }), () => shell.setRenaming(openBot.id));
   }
+  // Stop all work while any bot works: turns and rounds stop, nobody is paused.
+  if (view.state.active.length) command("stop-all", t("roster.stopAll"), act(() => window.desktop.crew.stopAll()), undefined, ["stop", "halt", "cancel"]);
   if (bots.length > 1 && bots.some((bot) => !bot.paused)) command("pause-all", t("pause.menuPauseAll"), act(() => window.desktop.crew.pauseAll(true)), undefined, ["stop"]);
   if (bots.some((bot) => bot.paused)) command("resume-all", t("tray.resumeAll"), act(() => window.desktop.crew.pauseAll(false)), undefined, ["start"]);
   command("appearance", t("shellui.palette.toggleTheme"), act(toggleAppearance), undefined, ["theme", "appearance", "dark mode"]);

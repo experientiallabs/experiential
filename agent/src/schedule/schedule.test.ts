@@ -58,4 +58,15 @@ describe("cron occurrences across clock changes", () => {
     expect(formatInstant(at("2027-01-15T11:00:00Z"), "UTC", now)).toBe("Jan 15, 2027, 11:00 AM");
     expect(formatInstant(at("2026-12-30T11:00:00Z"), "UTC", now)).toBe("Dec 30, 11:00 AM");
   });
+
+  it("keeps an interval to its active hours and days (GP-58)", async () => {
+    const { checkedSchedule, describeSchedule } = await import("./schedule.js");
+    const monday = at("2026-12-21T00:00:00Z");
+    const schedule = checkedSchedule({ kind: "interval", everyMinutes: 30, startAt: at("2026-12-21T09:00:00Z"), from: "09:00", to: "12:00", days: [1, 2, 3, 4, 5] }, monday);
+    const week = occurrences(schedule, "UTC", monday, monday + 7 * 86_400_000, 1000);
+    expect(week).toHaveLength(30);
+    expect(week.slice(0, 6).map((time) => new Date(time).toISOString().slice(11, 16))).toEqual(["09:00", "09:30", "10:00", "10:30", "11:00", "11:30"]);
+    expect(week.every((time) => ![0, 6].includes(new Date(time).getUTCDay()))).toBe(true);
+    expect(describeSchedule(schedule, "UTC")).toBe("Every 30 minutes, 9 AM to 12 PM on weekdays");
+  });
 });

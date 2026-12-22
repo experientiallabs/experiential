@@ -1,6 +1,7 @@
 import { copyFile } from "node:fs/promises";
 import { join } from "node:path";
 import { AppEventPoller } from "../crew/automations/app-events.js";
+import { ArrivalWatcher } from "../crew/automations/arrival.js";
 import { provideCrewSetup } from "../setup/crew-sinks.js";
 import { AutomationEngine, conversationOf } from "../crew/automations/engine.js";
 import { GoalManager } from "../crew/automations/goals.js";
@@ -62,7 +63,7 @@ async function start(ctx: CrewFeatureContext): Promise<Running> {
     else system.notify(title, body, () => ctx.emit("open-chat", chat));
   };
   const engine = new AutomationEngine(store, {
-    now, roster, changed, report, send: (chat, prompt) => ctx.send(chat, prompt),
+    now, roster, changed, report, send: (chat, prompt, model) => model ? ctx.send(chat, prompt, undefined, { model }) : ctx.send(chat, prompt),
     lastRun: (id) => { try { return ctx.app.conversation(id).runs.at(-1); } catch { return undefined; } }, stop: (id) => ctx.stop(id), working: (id) => ctx.working(id),
     notify: (title, body, chat, kind) => notifyRun(title, body, chat, kind),
     claimNotice: (runId) => { if (runningShell()) claimRunNotice(runId); },
@@ -91,6 +92,8 @@ async function start(ctx: CrewFeatureContext): Promise<Running> {
   const reclaimer = new Reclaimer(store, { now, roster, changed, workspace: (id) => ctx.workspace(id), working: (id) => ctx.working(id) });
   const webhooks = new WebhookListener(store, engine, now, changed, (automation) => conversationOf(roster(), automation.chat) !== null);
   const waits = new WaitWatcher(store, engine, { now, roster, working: (id) => ctx.working(id), changed, report, notify: (title, body, chat, kind) => notifyRun(title, body, chat, kind) });
+  // GP-58: "When I arrive" routines run on the first return to the window after their hours away.
+  const arrival = new ArrivalWatcher(store, engine, now);
   const apps = new AppEventPoller(store, engine, { now, roster, changed, connectorSessions: (id, signal) => ctx.connectorSessions(id, signal) });
   const afterChange = async () => { changed(); await engine.tick(); };
   const tools: ToolHost = {
@@ -116,6 +119,7 @@ async function start(ctx: CrewFeatureContext): Promise<Running> {
     waits.start();
     apps.start();
     system.onWake(() => { void engine.tick(); void waits.tick(); void apps.tick(); });
+    system.onFocus((focused) => { if (focused) void arrival.arrived().then((count) => { if (count) changed(); }, (error: Error) => report(`Automations: ${error.message}`)); else arrival.left(); });
   };
   self.recheck = async () => {
     if (!store.problem) return;

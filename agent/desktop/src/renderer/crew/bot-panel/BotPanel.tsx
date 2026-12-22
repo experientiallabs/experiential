@@ -1,8 +1,7 @@
-import { Fragment, useEffect, type KeyboardEvent } from "react";
-import { MoreHorizontal, Settings } from "lucide-react";
+import { Fragment, useEffect, useState, type KeyboardEvent } from "react";
+import { MoreHorizontal, Settings, X } from "lucide-react";
 import type { CrewBot } from "../../../shared.js";
 import { ChiefBadge, ChiefLabel } from "../ChiefBadge.js";
-import { BotAvatar, avatarState } from "../Avatar.js";
 import { IconButton, Menu, ModelName, tabPanelId, Tabs, useMenu, type MenuEntry } from "../../ui/index.js";
 import { tabId } from "../../ui/Tabs.js";
 import { uniqueTabs } from "../TabRow.js";
@@ -15,6 +14,8 @@ import { ActivityTab } from "./ActivityTab.js";
 import { ThreadsTab } from "./ThreadsTab.js";
 import { t, useT } from "../locales/use-locale.js";
 import { archiveItemState } from "../archive-item.js";
+import { AvatarPicker } from "../settings-panel/AvatarPicker.js";
+import { RenameField } from "../sidebar/Rows.js";
 
 export interface BotPanelProps {
   bot: CrewBot;
@@ -73,6 +74,8 @@ export function BotPanel(props: BotPanelProps) {
   const shell = useCrewShell();
   const view = useCrewView();
   const menu = useMenu();
+  const [editing, setEditing] = useState<"name" | "role" | null>(null);
+  useEffect(() => { setEditing(null); }, [bot.id]);
   const chat = { kind: "bot" as const, id: bot.id };
   const pageProps: ProfileTabProps = { chat, bot, view };
   const live = useLiveTabs(pageProps);
@@ -106,15 +109,25 @@ export function BotPanel(props: BotPanelProps) {
   return <aside className="workspace-pane crew-bp" aria-label={t("shellui.panel.label", { name: bot.name })} onKeyDown={escape}>
     {/* Who it is in one row: a 36px face, name and role, the model muted under them; the gear and menu beside; the tabs follow at once. */}
     <header className="crew-bp-hero">
-      <button type="button" className="crew-bp-avatar" aria-label={t("shellui.panel.editAvatarNamed", { name: bot.name })} title={t("shellui.panel.editAvatar")} onClick={() => shell.openSettings(bot.id, "identity")}>
-        <span className="relative flex"><BotAvatar bot={bot} size={36} state={bot.paused ? undefined : avatarState(view.activity(chat))} />{shell.crewSettings?.chiefId === bot.id && <ChiefBadge size={14} />}</span>
-      </button>
+      {/* The face opens the look picker in place; name and role are edited where they are (Enter saves, Escape cancels). */}
+      <span className="crew-bp-avatar relative flex">
+        <AvatarPicker bot={bot} value={bot.avatar} size={36} triggerLabel={t("shellui.panel.editAvatarNamed", { name: bot.name })}
+          onChange={(avatar, color) => void shell.run(() => crew.patchBot(bot.id, color ? { avatar, color } : { avatar }))} />
+        {shell.crewSettings?.chiefId === bot.id && <ChiefBadge size={14} />}
+      </span>
       <div className="crew-bp-ident">
-        <h2>{bot.name}{bot.role && <span className="crew-bp-role">{bot.role}</span>}</h2>
+        <h2>
+          {editing === "name" ? <RenameField value={bot.name} label={t("shellui.threads.renameNamed", { name: bot.name })} save={(name) => { setEditing(null); void shell.run(() => crew.patchBot(bot.id, { name })); }} cancel={() => setEditing(null)} />
+            : <button type="button" className="crew-bp-edit" title={t("shellui.menu.rename")} onClick={() => setEditing("name")}>{bot.name}</button>}
+          {editing === "role" ? <RenameField value={bot.role} label={t("roster.panel.editRole", { name: bot.name })} save={(role) => { setEditing(null); void shell.run(() => crew.patchBot(bot.id, { role })); }} cancel={() => setEditing(null)} />
+            : <button type="button" className="crew-bp-edit crew-bp-role" onClick={() => setEditing("role")} aria-label={t("roster.panel.editRole", { name: bot.name })}>{bot.role || t("roster.panel.addRole")}</button>}
+        </h2>
         <p className="crew-bp-model">{shell.crewSettings?.chiefId === bot.id && <><ChiefLabel /><span aria-hidden="true"> · </span></>}<ModelName id={bot.model} /></p>
       </div>
       <div className="crew-bp-corner">
         <IconButton label={t("shellui.panel.settings")} icon={<Settings size={15} />} onClick={() => shell.openSettings(bot.id)} />
+        {/* Close folds the pane away, as the header's own panel toggle does. */}
+        <IconButton label={t("roster.panel.close")} icon={<X size={15} />} onClick={() => document.getElementById("workspace-panel-toggle")?.click()} />
         <IconButton label={t("shellui.profile.more")} icon={<MoreHorizontal size={15} />} aria-haspopup="menu" aria-expanded={!!menu.anchor}
           onClick={(event) => menu.toggle(event.currentTarget)} />
       </div>

@@ -193,7 +193,6 @@ export const shelluiZh: ShelluiPack = {
   "shellui.gallery.categories": "分类",
   "shellui.gallery.tabLabel": "{category}类现成机器人",
   "shellui.gallery.addNamed": "添加 {name}",
-  "shellui.gallery.adding": "正在添加…",
   "shellui.gallery.add": "添加",
   "shellui.gallery.noMatch": "没有匹配的现成机器人",
   "shellui.settings.section.overview": "概览",

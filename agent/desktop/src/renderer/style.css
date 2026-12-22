@@ -4,6 +4,7 @@
 @source "./**/*.tsx";
 @import "./crew/crew.css";
 @import "./crew/chat/chat.css";
+@import "./crew/features/swarm/swarm.css";
 @import "./crew/features/share/share.css";
 @import "./crew/features/assignments/assignments.css";
 @import "./crew/features/tools/tools.css";

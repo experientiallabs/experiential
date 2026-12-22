@@ -5,7 +5,7 @@ import type { RoomEngine } from "./rooms.js";
 import { starterBots } from "../../renderer/crew/starters.js";
 
 const clip = (value: string, limit: number) => value.length > limit ? `${value.slice(0, limit - 1)}…` : value;
-const describe = (bot: CrewBot) => `${bot.name} (id ${bot.id}, @${crewAgentName(bot)})${bot.role.trim() ? `: ${bot.role.trim()}` : ""}, model ${bot.model}`;
+const describe = (bot: CrewBot) => `${bot.name} (id ${bot.id}, @${crewAgentName(bot)})${bot.role.trim() ? `: ${bot.role.trim()}` : ""}${bot.settings.blurb ? ` (${bot.settings.blurb})` : ""}, model ${bot.model}`;
 const text = (value: unknown, label: string, limit: number) => {
   if (typeof value !== "string" || !value.trim() || value.length > limit) throw new Error(`${label} must be 1 to ${limit.toLocaleString()} characters.`);
   return value.trim();

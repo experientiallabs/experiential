@@ -427,7 +427,7 @@ export function talkKey(state: "down" | "up", talk: { down(): void; up(): void }
   if (state === "down") talk.down(); else talk.up();
 }
 export const callActive = () => call.active();
-export function useCall(): CallSnapshot | null { return useSyncExternalStore(call.subscribe, call.get); }
+export function useCall(): CallSnapshot | null { return useSyncExternalStore(call.subscribe, call.get, () => null); }
 
 /** Call records changed: rows in the transcript reread them. */
 const recordListeners = new Set<() => void>();

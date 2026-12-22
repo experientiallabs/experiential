@@ -26,7 +26,7 @@ import { ChannelSettingsPanel } from "./settings-panel/ChannelSettingsPanel.js";
 import { openWorkFor } from "./workspace/WorkView.js";
 import { BotGallery } from "./gallery/BotGallery.js";
 import { BotPanel } from "./bot-panel/BotPanel.js";
-import { CrewShellContext, type CrewChatStatus, type CrewShell } from "./shell.js";
+import { CrewShellContext, type CrewChatStatus, type CrewShell, type NewBotPreset } from "./shell.js";
 import { chatConversations, lastTurnFailed, openConversation, workingStep } from "./status.js";
 import { CrewPlaceProvider, PlacesRail } from "./places/index.js";
 import { InboxPanel } from "./inbox/InboxPanel.js";
@@ -37,6 +37,7 @@ import "./channel/TurnSettings.js";
 import { CrewEmpty } from "./CrewEmpty.js";
 import { useOnboardingShown } from "./features/shell/onboarding.js";
 import { useWaitingTurns } from "./features/rooms/waiting.js";
+import { newestLine, rowsApi, useRowLines } from "./features/rows/store.js";
 import { onOpenProfileTab, profileRoute, profileTabs } from "./slots/profile-tabs.js";
 import { openFilePane } from "./chat/cards/index.js";
 import { ModelNames, modelNamer } from "../components/ModelPicker.js";
@@ -112,6 +113,7 @@ function CrewWindow() {
   const [inboxOpen, setInboxOpen] = useState(false);
   const [crewSettings, setCrewSettings] = useState<CrewSettings | null>(null);
   const [newBotFolder, setNewBotFolder] = useState<CrewFolder | undefined>(undefined);
+  const [newBotPreset, setNewBotPreset] = useState<NewBotPreset | undefined>(undefined);
   const toasts = useToast();
   const toast = useCallback((text: string, undo?: () => void | Promise<unknown>) => { toasts.push(text, undo ? { undo } : {}); }, [toasts]);
   // Chat toasts (requestChat "toast") go to the window's one toast stack, once however many chats are open.
@@ -139,6 +141,8 @@ function CrewWindow() {
   const composer = useRef<ComposerHandle>(null);
   const runCount = useRef(0);
   const conversationId = openConversation(roster, selected);
+  // Each conversation's last line and unread reply (a thread's unread is its own, not its bot's).
+  const lines = useRowLines();
   const bot = selected?.kind === "bot" ? roster.bots.find((entry) => entry.id === selected.id) : undefined;
   const channel = selected?.kind === "channel" ? roster.channels.find((entry) => entry.id === selected.id) : undefined;
   const lead = bot ?? roster.bots.find((entry) => entry.id === channel?.leadId);
@@ -205,6 +209,8 @@ function CrewWindow() {
   useEffect(() => {
     if (selected && openRecord?.unread && !running) void window.desktop.crew.markRead(selected).then(() => window.desktop.crew.roster()).then(setRoster).catch(() => {});
   }, [selected, openRecord?.unread, running]);
+  const openUnread = !!conversationId && lines[conversationId]?.unread === true;
+  useEffect(() => { if (conversationId && openUnread && !running) void rowsApi.read([conversationId]).catch(() => {}); }, [conversationId, openUnread, running]);
   // Another chat's settings close when the open bot or channel changes; its panel opens on Activity.
   const openId = bot?.id ?? channel?.id;
   useEffect(() => {
@@ -248,9 +254,9 @@ function CrewWindow() {
       queued: state.queued.some((entry) => !!entry.conversationId && ids.includes(entry.conversationId)) || queue.some((item) => ids.includes(item.conversationId) && item.reason !== "failed" && item.reason !== "stopped")
         || ids.some((id) => waitingTurns.has(id)),
       awaitingApproval: connectors.reviews.some((entry) => ids.includes(entry.conversationId)),
-      unread: !chat.thread && recordOf(roster, chat)?.unread === true,
+      unread: chat.thread ? lines[chat.thread]?.unread === true : recordOf(roster, chat)?.unread === true,
     };
-  }, [roster, state.active, state.queued, queue, connectors.reviews, waitingTurns]);
+  }, [roster, state.active, state.queued, queue, connectors.reviews, waitingTurns, lines]);
   const status = useCallback((chat: CrewChat): CrewChatStatus => {
     const ids = chatConversations(roster, chat);
     const record = recordOf(roster, chat);
@@ -263,9 +269,10 @@ function CrewWindow() {
       failed: !running && ids.some((id) => lastTurnFailed(cache[id] ?? [])),
       step: running ? workingStep(cache[running.conversationId]?.find((turn) => turn.id === running.runId)) : null,
       waiting: queue.filter((item) => ids.includes(item.conversationId)).length,
+      last: newestLine(lines, ids),
       updatedAt: updated.length ? Math.max(...updated) : null,
     };
-  }, [roster, state.active, state.conversations, queue, cache, activity]);
+  }, [roster, state.active, state.conversations, queue, cache, activity, lines]);
   const view: CrewView = useMemo(() => ({
     roster, state, selected, bot, channel, conversationId, turns, reviews: connectors.reviews, activity, select, report,
     refresh: () => refresh(), insert: (text: string) => composer.current?.insert(text),
@@ -290,11 +297,16 @@ function CrewWindow() {
     openSettings: (botId, section) => { setSelected((current) => current?.kind === "bot" && current.id === botId ? current : { kind: "bot", id: botId }); setSettingsPage({ kind: "bot", id: botId, ...(section ? { section } : {}), at: Date.now() }); showPanel(); },
     openChannelSettings: (channelId, section) => { setSelected((current) => current?.kind === "channel" && current.id === channelId ? current : { kind: "channel", id: channelId }); setSettingsPage({ kind: "channel", id: channelId, ...(section ? { section } : {}), at: Date.now() }); showPanel(); },
     openPanel: (tab) => { setSettingsPage(null); askedTab.current = { tab, at: Date.now() }; setPanelTab(tab); showPanel(); },
-    newBot: (folder) => { setNewBotFolder(folder); setEditing({ kind: "bot", bot: null }); },
+    newBot: (folder, preset) => { setNewBotFolder(folder); setNewBotPreset(preset); setEditing({ kind: "bot", bot: null }); },
     newChannel: () => roster.bots.filter((entry) => entry.archivedAt === null).length < 2 ? setError(t("crew.app.needTwoBots")) : setEditing({ kind: "channel", channel: null }),
     newThread: (botId) => run(async () => { const chat = await window.desktop.crew.newThread(botId); setSelected(chat); composer.current?.focus(); }),
     edit: (chat) => chat.kind === "bot" ? shell.openSettings(chat.id) : setEditing({ kind: "channel", channel: roster.channels.find((entry) => entry.id === chat.id) ?? null }),
     removeBot: (target) => void run(async () => {
+      // A working bot is not deleted: its work is stopped by the person, or the bot archived instead.
+      if (status({ kind: "bot", id: target.id }).working) {
+        toasts.push(t("roster.delete.working", { name: target.name }), { action: { label: t("roster.delete.archiveInstead"), run: () => void run(() => window.desktop.crew.archiveBot(target.id, true)) } });
+        return;
+      }
       if (!await window.desktop.crew.removeBot(target.id)) return;
       toast(t("ui.deleted", { name: target.name }), () => run(async () => { if (await window.desktop.crew.restoreBot(target.id)) setSelected({ kind: "bot", id: target.id }); }));
     }),
@@ -413,7 +425,8 @@ function CrewWindow() {
       </div>
       <SettingsHost {...accountProps} models={state.models.length} connectors={connectors.rows} connectorProblem={connectors.problem} conversations={[]} onAction={async () => {}}
         extraSections={settingsSections.entries().map((entry) => ({ id: `crew-${entry.id}`, label: entry.label, render: () => entry.render(view), rows: entry.rows?.(), advanced: entry.advanced }))} words={settingsWords()} hiddenSections={["archived"]} pages={crewSettingsPages()} />
-      {editing?.kind === "bot" && <BotEditor bot={editing.bot} folder={editing.bot ? undefined : newBotFolder} models={state.models} promotionStatus={state.promotionStatus} defaultModel={defaultModel}
+      {editing?.kind === "bot" && <BotEditor bot={editing.bot} folder={editing.bot ? undefined : newBotFolder} preset={editing.bot ? undefined : newBotPreset} models={state.models} promotionStatus={state.promotionStatus}
+        defaultModel={crewSettings?.botDefaults?.model ?? defaultModel}
         close={() => setEditing(null)} saved={(next) => saved({ kind: "bot", id: next.id })} />}
       {editing?.kind === "channel" && <ChannelEditor channel={editing.channel} bots={roster.bots} close={() => setEditing(null)} saved={(next) => saved({ kind: "channel", id: next.id })} />}
       {asking && <ConfirmDialog request={asking.request} answer={asking.answer} />}

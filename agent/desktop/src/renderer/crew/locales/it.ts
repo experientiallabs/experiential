@@ -4,6 +4,7 @@ import { securityPacks } from "./areas/security.js";
 import { autoChatPacks } from "./areas/auto-chat.js";
 import { queuePacks } from "./areas/queue.js";
 import { rosterGuardsPacks } from "./areas/roster-guards.js";
+import { rosterRowsPacks } from "./areas/roster-rows.js";
 import { chatActionsPacks } from "./areas/chat-actions.js";
 import { progressivePacks } from "./areas/progressive.js";
 import { helpShellPacks } from "./areas/help-shell.js";
@@ -33,6 +34,7 @@ export const it: Messages = {
   ...autoChatPacks["it"],
   ...queuePacks["it"],
   ...rosterGuardsPacks["it"],
+  ...rosterRowsPacks["it"],
   ...chatActionsPacks["it"],
   ...progressivePacks["it"],
   ...helpShellPacks["it"],

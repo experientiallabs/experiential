@@ -1,6 +1,6 @@
 import { ALLOWLIST_LIMIT, APPROVAL_LEVELS, type ApprovalLevel } from "../crew-chat-cards-types.js";
 import { checkedAllowlist } from "./tool-approvals.js";
-import { crewColors, crewEfforts, crewFaces, crewFinishes, crewInks, crewReplyStyles, crewResponders, crewShapes, CREW_FEATURE_ID, MAX_FALLBACK_MODELS, MAX_SOUL_BYTES, MAX_THREAD_LIMIT, type CrewAvatar, type CrewThreadFolder, type CrewThreadMeta, type CrewBot, type CrewBotDraft, type CrewBotSettings, type CrewChannel, type CrewExtensions, type CrewFolder, type CrewRoster } from "../shared.js";
+import { crewColors, crewEfforts, crewFaces, crewFinishes, crewInks, crewReplyStyles, crewResponders, crewShapes, CREW_FEATURE_ID, MAX_BLURB, MAX_FALLBACK_MODELS, MAX_SOUL_BYTES, MAX_THREAD_LIMIT, type CrewAvatar, type CrewBotDefaults, type CrewColor, type CrewThreadFolder, type CrewThreadMeta, type CrewBot, type CrewBotDraft, type CrewBotSettings, type CrewChannel, type CrewExtensions, type CrewFolder, type CrewRoster } from "../shared.js";
 
 /** The roster file's current format. Every older format has a migration below. */
 export const ROSTER_VERSION = 5;
@@ -11,10 +11,11 @@ export const MAX_FOLDERS = 50;
 export const defaultBotSettings = (): CrewBotSettings => ({ reasoningEffort: null, fallbackModels: [], threadLimit: null, replyStyle: "default", approval: { level: "ask", allowlist: [] }, folder: { kind: "private" },
   checkWork: { enabled: false, checker: "model", model: null }, keepWarm: "default" });
 /** Settings every bot shares, saved in the roster file. */
-export interface SharedSettings { rules: string; chiefId: string | null; groupTurnMinutes: number; stallMinutes: number; keepWarm: boolean; turnLimits: Record<string, number>; connectorCallMinutes: number }
+export interface SharedSettings { rules: string; chiefId: string | null; groupTurnMinutes: number; stallMinutes: number; keepWarm: boolean; turnLimits: Record<string, number>; connectorCallMinutes: number; botDefaults: CrewBotDefaults }
 /** N-614: how long one connector tool call may run (minutes, 1 to 60) unless a custom server sets its own. */
 export const CONNECTOR_CALL_MINUTES = { min: 1, max: 60, default: 10 } as const;
-export const defaultShared = (): SharedSettings => ({ rules: "", chiefId: null, groupTurnMinutes: 5, stallMinutes: 20, keepWarm: true, turnLimits: {}, connectorCallMinutes: CONNECTOR_CALL_MINUTES.default });
+export const defaultShared = (): SharedSettings => ({ rules: "", chiefId: null, groupTurnMinutes: 5, stallMinutes: 20, keepWarm: true, turnLimits: {}, connectorCallMinutes: CONNECTOR_CALL_MINUTES.default,
+  botDefaults: { model: null, reasoningEffort: null, color: null, approval: null } });
 /** The roster file: bots and channels in sidebar order, and the settings every bot shares. */
 export interface SavedRoster extends CrewRoster { shared: SharedSettings }
 /** The most teammates a lead delegates to at once; the subagent tool runs at most eight tasks per call. */
@@ -130,12 +131,37 @@ export function checkedShared(value: unknown, bots: readonly { id: string }[], c
     if (typeof draft.keepWarm !== "boolean") throw new Error("Invalid setting.");
     next.keepWarm = draft.keepWarm;
   }
+  if (draft.botDefaults !== undefined) next.botDefaults = checkedBotDefaults(draft.botDefaults, next.botDefaults);
   if (draft.turnLimits !== undefined) {
     const limits = draft.turnLimits;
     if (!limits || typeof limits !== "object" || Array.isArray(limits)) throw new Error("Invalid turn limits.");
     next.turnLimits = Object.fromEntries(Object.entries(limits).filter(([id]) => ID.test(id)).map(([id, value]) => [id, minutes(value, "Turn limit")]));
   }
   return next;
+}
+
+/** A change to the new bot defaults: each field given replaces the saved one (null clears it). */
+export function checkedBotDefaults(value: unknown, current: CrewBotDefaults): CrewBotDefaults {
+  if (!value || typeof value !== "object" || Array.isArray(value)) throw new Error("Invalid new bot defaults.");
+  const draft = value as Partial<Record<keyof CrewBotDefaults, unknown>>;
+  const next = { ...current };
+  if (draft.model !== undefined) next.model = draft.model === null ? null : text(draft.model, 512, "Default model");
+  if (draft.color !== undefined) {
+    if (draft.color !== null && !crewColors.includes(draft.color as CrewColor)) throw new Error("Choose a color.");
+    next.color = draft.color as CrewColor | null;
+  }
+  // Effort and approval are checked the way a bot's own settings are.
+  if (draft.reasoningEffort !== undefined) next.reasoningEffort = checkedSettings({ reasoningEffort: draft.reasoningEffort }).reasoningEffort;
+  if (draft.approval !== undefined) next.approval = draft.approval === null ? null : checkedSettings({ approval: draft.approval }).approval;
+  return next;
+}
+
+/** A new bot's settings: what its maker gave, else the new bot defaults, else the app's own. */
+export function newBotSettings(given: unknown, defaults: CrewBotDefaults): CrewBotSettings {
+  const base = defaultBotSettings();
+  if (defaults.reasoningEffort) base.reasoningEffort = defaults.reasoningEffort;
+  if (defaults.approval) base.approval = structuredClone(defaults.approval);
+  return checkedSettings(given, base);
 }
 
 export function text(value: unknown, limit: number, label: string, required = true): string {
@@ -175,7 +201,7 @@ export function checkedSettings(value: unknown, current: CrewBotSettings = defau
   const draft = value as Partial<Record<keyof CrewBotSettings, unknown>>;
   const next = { ...current };
   if (draft.reasoningEffort !== undefined) {
-    if (draft.reasoningEffort !== null && !crewEfforts.includes(draft.reasoningEffort as never)) throw new Error("Choose Auto, Low, Medium or High effort.");
+    if (draft.reasoningEffort !== null && !crewEfforts.includes(draft.reasoningEffort as never)) throw new Error("Choose Auto or one of the efforts the model offers.");
     next.reasoningEffort = draft.reasoningEffort as CrewBotSettings["reasoningEffort"];
   }
   if (draft.fallbackModels !== undefined) {
@@ -208,6 +234,11 @@ export function checkedSettings(value: unknown, current: CrewBotSettings = defau
     if (typeof merged.enabled !== "boolean" || (merged.checker !== "model" && !(typeof merged.checker === "string" && ID.test(merged.checker)))
       || (merged.model !== null && (typeof merged.model !== "string" || !merged.model.trim() || merged.model.length > 512))) throw new Error("Invalid check before done setting.");
     next.checkWork = { enabled: merged.enabled, checker: merged.checker, model: merged.model };
+  }
+  if (draft.blurb !== undefined) {
+    const line = typeof draft.blurb === "string" ? draft.blurb.replace(/\s+/g, " ").trim() : null;
+    if (line === null || line.length > MAX_BLURB) throw new Error(`A blurb is one line of at most ${MAX_BLURB} characters.`);
+    if (line) next.blurb = line; else delete next.blurb;
   }
   if (draft.keepWarm !== undefined) {
     if (!["default", "on", "off"].includes(draft.keepWarm as string)) throw new Error("Choose Same as Settings, On or Off.");

@@ -193,7 +193,6 @@ export const shelluiId: ShelluiPack = {
   "shellui.gallery.categories": "Kategori",
   "shellui.gallery.tabLabel": "Bot siap pakai {category}",
   "shellui.gallery.addNamed": "Tambahkan {name}",
-  "shellui.gallery.adding": "Menambahkan...",
   "shellui.gallery.add": "Tambah",
   "shellui.gallery.noMatch": "Tidak ada bot siap pakai yang cocok",
   "shellui.settings.section.overview": "Ringkasan",

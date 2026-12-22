@@ -4,7 +4,7 @@ import { app, BrowserWindow, clipboard, ClipboardItem, dialog, ipcMain, Menu, na
 import { readFile } from "node:fs/promises";
 import { basename, join } from "node:path";
 import { login } from "../../../src/auth/login.js";
-import { PLAYWRIGHT_EXTENSION_URL, PLATFORM_CREDITS_URL, type AppearancePreference, type BuiltinConnectorId, type ConnectorId, type ConversationTarget, type CrewChat, type CustomServerSpec, type CrewFlags, type CrewSendOptions, type DesktopEvent, type DropEdge, type SkillDraft, type SkillRef, type SkillScope, type ToolDecision } from "../shared.js";
+import { CREW_STOP_ALL_GRACE_MS, PLAYWRIGHT_EXTENSION_URL, PLATFORM_CREDITS_URL, type AppearancePreference, type BuiltinConnectorId, type ConnectorId, type ConversationTarget, type CrewChat, type CustomServerSpec, type CrewFlags, type CrewSendOptions, type DesktopEvent, type DropEdge, type SkillDraft, type SkillRef, type SkillScope, type ToolDecision } from "../shared.js";
 import { desktopEnvironment, desktopGateway } from "./connection.js";
 import { DesktopCredentials, type CredentialEncryption } from "./credentials.js";
 import { addUrlServer, DesktopConnectors } from "./connectors.js";
@@ -347,6 +347,12 @@ if (ownsLock) void app.whenReady().then(async () => {
     handle("desktop:crew-cancel-queued", (id: string) => runs.cancel(id));
     handle("desktop:crew-steer-queued", (id: string) => runs.steer(id));
     handle("desktop:crew-retry-queued", (id: string) => runs.retry(id));
+    // Stop all work: every Crew run now; nothing is paused, and each stopped conversation's queue waits for the next send.
+    handle("desktop:crew-stop-all", async () => {
+      const running = service.activeState().filter((run) => crew.chatFor(run.conversationId));
+      await Promise.all(running.map((run) => service.stop(run.conversationId, CREW_STOP_ALL_GRACE_MS)));
+      return running.length;
+    });
     handle("desktop:crew-stop-bot", async (id: string) => {
       const bot = crew.bot(id);
       await runs.halt(bot.id);
@@ -518,9 +524,9 @@ if (ownsLock) void app.whenReady().then(async () => {
         turnLimit: (id) => crew.settings().turnLimits[id] ?? null,
       },
       handle: (channel, action) => handle(channel, action),
-      send: (chat, prompt, skill) => {
+      send: (chat, prompt, skill, options) => {
         if (loginController) throw new Error("Finish or cancel sign-in before sending a message.");
-        return crew.send(chat, prompt, skill, { origin: "feature" });
+        return crew.send(chat, prompt, skill, { origin: "feature", ...(options?.model ? { model: options.model } : {}) });
       },
       history: (id) => service.store.history(id),
       newConversation: (project) => service.store.newConversation(project, []),

@@ -167,6 +167,9 @@ test("Crew voice: dictation fills the message box, and a take-turns call sends t
     await page.getByRole("button", { name: "Call Nova" }).click();
     const bar = page.getByRole("region", { name: "Call with Nova" });
     await expect(bar).toBeVisible();
+    // The sidebar row carries a call mark while the call lasts.
+    const novaRow = page.getByRole("navigation", { name: "Crew" }).getByRole("button", { name: /^Nova(,|$)/ }).first();
+    await expect(novaRow.getByLabel("On a call")).toBeVisible();
     await page.screenshot({ path: testInfo.outputPath("call-bar-light.png") });
     await expect(page.locator(".crew-msg-user .crew-bubble", { hasText: "What should I work on today" })).toBeVisible({ timeout: 30_000 });
     await expect(page.getByTestId("rich-markdown").getByText("Start with the launch checklist.")).toBeVisible({ timeout: 30_000 });
@@ -185,6 +188,7 @@ test("Crew voice: dictation fills the message box, and a take-turns call sends t
     await expect(bar.getByRole("button", { name: "Mute", exact: true })).not.toHaveAttribute("aria-pressed", "true");
     await expect(bar).not.toContainText("Muted");
     await bar.getByRole("button", { name: "Hang up on Nova" }).click();
+    await expect(novaRow.getByLabel("On a call")).toHaveCount(0);
     await expect(bar).toHaveCount(0);
 
     // The call leaves one row under its reply, with its length; it opens the record.

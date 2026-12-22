@@ -22,6 +22,7 @@ import { serveDesktopTools, type ConnectorSession, type ToolGate } from "./conne
 import { ToolApprovals } from "./tool-approvals.js";
 import { appendApprovalRecord, approvalRecord } from "./approval-records.js";
 import { gatewayReviewer } from "./auto-review.js";
+import { supportedEffort } from "../model-efforts.js";
 import type { HostBrowserAccess } from "./host-browser-access.js";
 import { runEnding, waitForPreviousRunner } from "./recovery.js";
 import { checkedText, ConversationStore, writeJson } from "./storage.js";
@@ -374,7 +375,7 @@ export class DesktopService {
       const runId = randomUUID();
       const directory = this.store.runDirectory(id, runId);
       await mkdir(directory, { recursive: true, mode: 0o700 });
-      const spec: RunInput = { runId, sessionId: id, model, prompt, attachments: [...additions?.attachments ?? []], vision: selected.vision === true, reasoningEffort: additions?.reasoningEffort ?? null, webSearch: true, gatewayBaseUrl: gateway.baseUrl, callbackUrl: null, eventsUrl: null, restored: false,
+      const spec: RunInput = { runId, sessionId: id, model, prompt, attachments: [...additions?.attachments ?? []], vision: selected.vision === true, reasoningEffort: supportedEffort(selected, additions?.reasoningEffort), webSearch: true, gatewayBaseUrl: gateway.baseUrl, callbackUrl: null, eventsUrl: null, restored: false,
         instructions: [(await this.standingInstructions?.().catch(() => ""))?.trim(), additions?.instructions, BROWSER_INSTRUCTIONS].filter(Boolean).join("\n\n"),
         ...(additions?.agents?.length ? { agents: additions.agents } : {}),
         ...(additions?.toolPolicy ? { toolPolicy: additions.toolPolicy } : {}),
@@ -640,9 +641,13 @@ export class DesktopService {
   /** The signed-in gateway, for host modules that call it directly (a summary, a transcription). */
   gatewayConnection() { return this.gateway(); }
   /** Stops a conversation's run, or withdraws its start while it waits for a slot. Without an id, stops every run. */
-  async stop(conversationId?: string): Promise<void> {
+  /**
+   * Stops a run: the runner is asked first, then signalled after `graceMs` (8 s by default; Crew's
+   * Stop all work asks for less, as the person wants everything to stop now).
+   */
+  async stop(conversationId?: string, graceMs = 8000): Promise<void> {
     if (conversationId === undefined) {
-      await Promise.all([...this.active.keys(), ...this.waiting.flatMap((waiter) => waiter.entry.conversationId ?? [])].map((id) => this.stop(id)));
+      await Promise.all([...this.active.keys(), ...this.waiting.flatMap((waiter) => waiter.entry.conversationId ?? [])].map((id) => this.stop(id, graceMs)));
       return;
     }
     const queued = this.waiting.findIndex((waiter) => waiter.entry.conversationId === conversationId);
@@ -657,7 +662,7 @@ export class DesktopService {
     run.stopTimer = setTimeout(() => {
       this.kill(run, "SIGTERM");
       run.stopTimer = setTimeout(() => this.kill(run, "SIGKILL"), 1500);
-    }, 8000);
+    }, graceMs);
     try {
       await appendFile(join(run.directory, "inbox.jsonl"), `${JSON.stringify({ type: "stop", requestId: randomUUID() })}\n`, { mode: 0o600 });
       // The runner reads the stop now, before the cancelled tools answer on the same pipe.

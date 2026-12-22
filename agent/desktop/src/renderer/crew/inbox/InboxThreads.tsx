@@ -58,8 +58,15 @@ export function InboxThreads({ done, openItem }: { done: CrewInboxItem[]; openIt
   const t = useT();
   const rows = useConversationRows();
   const [showDone, setShowDone] = useState(false);
+  const view = useCrewView();
   const active = rows.filter((row) => row.status === "working" || row.status === "waiting");
+  // Threads the person pinned stay at hand here, whatever they are doing.
+  const pinned = rows.filter((row) => row.chat.kind === "bot" && !!row.chat.thread
+    && !!view.roster.bots.find((bot) => bot.id === row.chat.id)?.threadMeta[row.chat.thread]?.pinned);
   return <>
+    {pinned.length > 0 && <Section title={t("roster.inbox.pinnedThreads")}>
+      <ul>{pinned.map((row) => <ConversationLine key={row.conversationId} row={row} />)}</ul>
+    </Section>}
     {active.length > 0 && <Section title={t("shellui.inbox.active")}>
       <ul>{active.map((row) => <ConversationLine key={row.conversationId} row={row} />)}</ul>
     </Section>}

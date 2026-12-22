@@ -6,6 +6,7 @@ import { readAdvanced } from "../../components/SettingsDialog.js";
 import { chatMenuItems } from "../slots/chat-menu.js";
 import { t } from "../locales/use-locale.js";
 import { archiveItemState } from "../archive-item.js";
+import { rowsApi } from "../features/rows/store.js";
 import type { CrewView } from "../slots/types.js";
 import { foldersOf, isSnoozed, metaOf, snoozeChoices, snoozeFor, snoozeLabel } from "./folders.js";
 import type { ThreadEntry } from "./model.js";
@@ -56,6 +57,7 @@ export function botMenu(bot: CrewBot, status: CrewChatStatus, deps: Deps): MenuA
   return [
     { id: "new-thread", label: t("shellui.threads.new"), shortcut: keysOf("new-thread"), run: () => void shell.newThread(bot.id) },
     { id: "threads", label: t("shellui.menu.viewThreads"), run: () => { view.select(chat); shell.openPanel("threads"); } },
+    ...threadItems(bot, deps),
     { id: "pin", label: bot.pinned ? t("crew.sidebar.unpin") : t("crew.sidebar.pin"), separated: true, run: () => void shell.run(() => crew().setFlags(chat, { pinned: !bot.pinned })) },
     readItem(chat, bot.unread, deps),
     // The one pause state (the shell's tray, settings and chat controls change the same flags).
@@ -81,6 +83,18 @@ export function botMenu(bot: CrewBot, status: CrewChatStatus, deps: Deps): MenuA
   ];
 }
 
+/** A bot's conversation actions: mark them all read, a new folder, and deleting its archived threads (with how many). */
+function threadItems(bot: CrewBot, { view, shell, folders }: Deps): MenuAction[] {
+  const archived = bot.threads.filter((id) => view.state.conversations.find((entry) => entry.id === id)?.archived);
+  return [
+    { id: "read-all", label: t("roster.bot.markAllRead"), run: () => void shell.run(() => markBotRead(bot)) },
+    ...(folders ? [{ id: "new-folder", label: `${t("shellui.folders.new")}…`, run: () => folders.editFolder(bot, null) }] : []),
+    ...(archived.length ? [{ id: "delete-archived", label: t("roster.bot.deleteArchived", { count: archived.length }), run: () => void shell.run(async () => {
+      await crew().deleteThreads(archived.map((thread) => ({ kind: "bot" as const, id: bot.id, thread })));
+    }) }] : []),
+  ];
+}
+
 /** The share group as one submenu ("Share and save"), or nothing when no feature adds one. */
 function shareItems(items: MenuAction[]): MenuAction[] {
   return items.length ? [{ id: "share", label: t("shellui.menu.shareAndSave"), separated: true, run: () => {}, submenu: items.map((item) => ({ ...item, separated: false })) }] : [];
@@ -102,6 +116,17 @@ export function channelMenu(channel: CrewChannel, deps: Deps): MenuAction[] {
   ];
 }
 
+/** The deep link that opens a bot's conversation: its main one opens the bot. */
+export function threadLink(bot: CrewBot, entry: ThreadEntry): string {
+  return entry.main ? `exp-crew://bot/${bot.id}` : `exp-crew://thread/${entry.id}?owner=${bot.id}`;
+}
+
+/** Every conversation of a bot is read: its own unread mark and each thread's. */
+export async function markBotRead(bot: CrewBot): Promise<void> {
+  await rowsApi.read([bot.conversationId, ...bot.threads]);
+  if (bot.unread) await crew().markRead({ kind: "bot", id: bot.id });
+}
+
 /** A thread's chat: a bot's main conversation is the bot itself. */
 export const threadChat = (bot: CrewBot, entry: ThreadEntry): CrewChat => entry.main ? { kind: "bot", id: bot.id } : { kind: "bot", id: bot.id, thread: entry.id };
 
@@ -119,13 +144,16 @@ export function threadMenu(bot: CrewBot, entry: ThreadEntry, { view, shell, fold
   return [
     ...(entry.main ? [] : [
       { id: "rename", label: t("shellui.threads.rename"), run: () => shell.setRenaming(entry.id) },
+      { id: "regenerate", label: t("roster.thread.regenerate"), run: () => void shell.run(() => crew().nameThreads([chat])) },
       { id: "main", label: t("shellui.threads.setMain"), run: () => void shell.run(() => crew().setMainThread(chat)) },
       { id: "pin", label: meta.pinned ? t("chatActions.unpin") : t("chatActions.pin"), run: () => void shell.run(() => crew().setThreadMeta(chat, { pinned: !meta.pinned })) },
       { id: "done", label: meta.done ? t("chatActions.notDone") : t("chatActions.markDone"), run: () => void shell.run(async () => { await crew().setThreadMeta(chat, { done: !meta.done }); if (!meta.done) leave(); }) },
       { id: "archive", label: t("shellui.settings.row.archive"), run: () => void shell.run(async () => { await crew().archiveThread(chat, true); leave(); }) },
     ]),
     ...filing,
-    { id: "copy-id", label: t("shellui.menu.copyId"), separated: !entry.main, run: () => void shell.run(() => window.desktop.copyText(entry.id)) },
+    // A link that opens this conversation from anywhere (the open-link path, exp-crew://).
+    { id: "copy-link", label: t("sharing.copyLink"), separated: !entry.main, run: () => void shell.run(() => window.desktop.copyText(threadLink(bot, entry))) },
+    { id: "copy-id", label: t("shellui.menu.copyId"), run: () => void shell.run(() => window.desktop.copyText(entry.id)) },
     ...(entry.main ? [] : [{ id: "delete", label: t("shellui.settings.row.delete"), danger: true, separated: true, run: () => void shell.run(async () => { if (await crew().deleteThread(chat)) leave(); }) }]),
   ];
 }

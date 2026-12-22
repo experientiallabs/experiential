@@ -70,7 +70,10 @@ export const GOAL_LIMITS: GoalBudget = { maxTurns: 100, maxCredits: 5000, maxMin
 /** A file the user attached to a routine; copied into the bot's folder (`automation-files/`) before each run. */
 export interface AttachmentRef { name: string; bytes: number }
 
-export type AutomationKind = "schedule" | "webhook" | "app";
+/** `arrival` (GP-58): the first time the person comes back to the app after some hours away, at most once a day. */
+export type AutomationKind = "schedule" | "webhook" | "app" | "arrival";
+/** When an arrival routine fires: after this many hours away (1..24); `lastDay` is the local day it last fired. */
+export interface ArrivalSettings { idleHours: number; lastDay?: string }
 /** What to do when a run is due while the previous one still works. */
 export type OverlapPolicy = "skip" | "queue";
 /** Why an automation cannot run until the user acts. */
@@ -79,6 +82,9 @@ export type NeedsReason = "sign-in" | "credits" | "reconnect" | "approval" | "fa
 
 export interface Automation {
   id: string;
+  /** GP-58: the model its runs use instead of the bot's own. */
+  model?: string;
+  arrival?: ArrivalSettings;
   /** D-041: what its program kept between runs (at most 64 KB as JSON). */
   scriptState?: Record<string, unknown>;
   kind: AutomationKind;
@@ -123,7 +129,7 @@ export interface Automation {
 
 export type RunStatus = "queued" | "running" | "done" | "failed" | "stopped" | "limit" | "missed" | "skipped" | "refused";
 /** `check-back` and `wait`: a follow-up turn a bot asked for; its `automationId` is the wait's id. `goal`: a goal the user started in chat; its `automationId` is the goal's id. */
-export type RunCause = "schedule" | "late" | "webhook" | "app" | "manual" | "startup" | "retry" | "check-back" | "wait" | "goal";
+export type RunCause = "schedule" | "late" | "webhook" | "app" | "manual" | "startup" | "retry" | "check-back" | "wait" | "goal" | "arrival";
 
 /** One fire of an automation, kept in the history (newest 50 per automation, 1000 in all). */
 export interface AutomationRun {
@@ -322,6 +328,9 @@ export interface AutomationDraft {
   durationMinutes?: number;
   /** Null removes it. */
   goal?: GoalBudget | null;
+  /** GP-58: a model for this routine's runs; null goes back to the bot's own. */
+  model?: string | null;
+  arrival?: { idleHours: number };
   /** Null removes it. A changed source needs approval again unless the user saved it. */
   script?: { source: string; tools: ScriptSettings["tools"]; args?: Record<string, string> } | null;
 }

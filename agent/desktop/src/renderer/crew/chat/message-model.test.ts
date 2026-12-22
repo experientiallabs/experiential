@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { RunEvent } from "../../../shared.js";
-import { attachmentName, dayLabel, isLong, promptOf, quoteOf, replySegments, replyText, withQuote } from "./message-model.js";
+import { attachmentName, citationsOf, dayLabel, isLong, promptOf, quoteOf, replySegments, replyText, withCitations, withQuote } from "./message-model.js";
 
 const ev = (body: Record<string, unknown>, ts = 1): RunEvent => ({ seq: 0, ts, ...body }) as RunEvent;
 
@@ -61,5 +61,14 @@ describe("dayLabel", () => {
     expect(dayLabel(earlier, now)).toBe(`${date} ${time(earlier)}`);
     expect(dayLabel(older, now)).toContain("2025");
     expect(dayLabel(older, now)).not.toMatch(/^(Today|Yesterday)/);
+  });
+});
+
+describe("citations", () => {
+  it("puts each citation on its own line first and reads them back", () => {
+    const text = withCitations([{ quote: "the launch is\nFriday", comment: "why?" }, { quote: "three sources" }], "Can we move it?");
+    expect(text).toBe("Cited: \u201cthe launch is Friday\u201d (comment: why?)\nCited: \u201cthree sources\u201d\n\nCan we move it?");
+    expect(citationsOf(text)).toEqual({ citations: [{ quote: "the launch is Friday", comment: "why?" }, { quote: "three sources" }], body: "Can we move it?" });
+    expect(citationsOf("Plain message")).toEqual({ citations: [], body: "Plain message" });
   });
 });
