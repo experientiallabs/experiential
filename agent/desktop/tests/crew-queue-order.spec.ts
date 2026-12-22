@@ -116,7 +116,8 @@ test("Crew queue: a person's message starts before an automation waiting for the
         const mine = (await window.desktop.crew.queue()).find((item) => item.prompt === "Second request from me");
         return mine ? `${mine.reason}:${orin.threads.includes(mine.conversationId) && mine.conversationId !== orin.conversationId}` : "";
       }), { timeout: 15_000 }).toBe("limit:true");
-      expect(gateway.completions()).toHaveLength(1);
+      // The first turn holds Orin's slot from its start; its request reaches the gateway a moment later.
+      await expect.poll(() => gateway.completions().length, { timeout: 15_000 }).toBe(1);
       // When Orin's slot frees, the person's message starts first; the automation's run waits for the next free slot.
       finishFirst();
       await expect.poll(() => gateway.completions().length, { timeout: 60_000 }).toBeGreaterThanOrEqual(3);
