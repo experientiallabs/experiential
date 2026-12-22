@@ -9,8 +9,8 @@ import { requestChat } from "../commands-bus.js";
 import { technicalNow } from "../../discovery/gates.js";
 
 /** Locale keys of each level's name and its one-line hint. */
-const LABELS: Record<ApprovalLevel, string> = { ask: "chatui.approvalLevel.ask", edits: "chatui.approvalLevel.edits", full: "chatui.approvalLevel.full" };
-const HINTS: Record<ApprovalLevel, string> = { ask: "chatui.approvalLevel.askHint", edits: "chatui.approvalLevel.editsHint", full: "chatui.approvalLevel.fullHint" };
+const LABELS: Record<ApprovalLevel, string> = { ask: "chatui.approvalLevel.ask", edits: "chatui.approvalLevel.edits", auto: "approvals.level.auto", full: "chatui.approvalLevel.full" };
+const HINTS: Record<ApprovalLevel, string> = { ask: "chatui.approvalLevel.askHint", edits: "chatui.approvalLevel.editsHint", auto: "approvals.level.autoHint", full: "chatui.approvalLevel.fullHint" };
 
 /**
  * A chat's approval settings, kept current by the host's `approval-settings` event and by roster
