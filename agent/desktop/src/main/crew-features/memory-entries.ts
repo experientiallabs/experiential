@@ -58,10 +58,21 @@ export function parseEntry(line: string): MemoryEntry | null {
   return entry;
 }
 
+/**
+ * Text cut to at most `max` characters (code points, so a pair of surrogates is never split), at the
+ * last word boundary when one is close, with an ellipsis.
+ */
+export function shorten(text: string, max: number): string {
+  const chars = [...text];
+  if (chars.length <= max) return text;
+  const cut = chars.slice(0, Math.max(1, max - 1)).join("");
+  const space = cut.search(/\s\S*$/);
+  return `${(space > cut.length * 0.6 ? cut.slice(0, space) : cut).trimEnd()}…`;
+}
+
 /** One fact as a single, redacted, capped line of text. */
 export function cleanText(text: string): string {
-  const flat = redactSecrets(text).replace(/\s+/g, " ").replace(/·/g, ",").trim();
-  return flat.length > ENTRY_MAX_CHARS ? `${flat.slice(0, ENTRY_MAX_CHARS - 1)}…` : flat;
+  return shorten(redactSecrets(text).replace(/\s+/g, " ").replace(/·/g, ",").trim(), ENTRY_MAX_CHARS);
 }
 
 export function formatEntry(entry: Omit<MemoryEntry, "line">): string {

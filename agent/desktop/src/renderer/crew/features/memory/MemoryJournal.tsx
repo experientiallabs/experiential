@@ -6,6 +6,7 @@ import { t as translate, useT } from "../../locales/use-locale.js";
 const SOURCE: Record<JournalView["source"], string> = {
   panel: "knowledge.memory.source.panel", chat: "knowledge.memory.source.chat", tidy: "knowledge.memory.source.tidy", undo: "knowledge.memory.source.undo",
   noticed: "knowledge.memory.source.noticed", organized: "knowledge.memory.source.organized", accepted: "knowledge.memory.source.accepted",
+  outside: "mem2.memory.source.outside",
 };
 
 /** A memory file's name as a person reads it. */
@@ -23,6 +24,7 @@ const capital = (text: string) => `${text.charAt(0).toUpperCase()}${text.slice(1
 export function journalText(row: JournalView, threads?: Record<string, string>): string {
   const vars = { who: row.who, file: fileLabel(row.path, threads) };
   if (row.source === "undo") return translate("knowledge.memory.journal.undid", vars);
+  if (row.source === "outside") return translate("mem2.memory.journal.outside", vars);
   if (row.change === "created") return translate("knowledge.memory.journal.created", vars);
   if (row.change === "deleted") return translate("knowledge.memory.journal.deleted", vars);
   if (row.added && row.removed) return translate("knowledge.memory.journal.rewrote", { ...vars, count: Math.max(row.added, row.removed) });

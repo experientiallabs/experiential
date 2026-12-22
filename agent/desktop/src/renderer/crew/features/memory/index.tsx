@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { TriangleAlert } from "lucide-react";
 import { headerActions } from "../../slots/header.js";
-import { messageRenderers, toolRenderer } from "../../slots/messages.js";
+import { messageFooters, messageRenderers, toolRenderer } from "../../slots/messages.js";
 import { profileTabs } from "../../slots/profile-tabs.js";
 import { settingsSections } from "../../slots/settings.js";
 import type { CrewView } from "../../slots/types.js";
@@ -14,6 +14,7 @@ import type { MemoryOverview } from "../../../../main/crew-features/memory.js";
 import { AboutYou } from "./AboutYou.js";
 import { BotMemoryTab } from "./BotMemoryTab.js";
 import { MemoryCard, ProposalCard } from "./MemoryCard.js";
+import { PrivateChatDisclosure } from "./Disclosure.js";
 import { MemorySettings } from "./MemoryUpkeep.js";
 import { TeamMemoryTab } from "./TeamMemoryTab.js";
 import { t as translate, useT } from "../../locales/use-locale.js";
@@ -55,6 +56,8 @@ profileTabs.register({ id: "memory", get label() { return translate("knowledge.m
 profileTabs.register({ id: "team-memory", get label() { return translate("knowledge.memory.tab"); }, order: 20, appliesTo: ["channel"], place: "settings", render: ({ channel }) => (channel ? <TeamMemoryTab key={channel.id} channel={channel} /> : null) });
 messageRenderers.register(toolRenderer({ id: "memory-update", tool: "memory_update", render: ({ tool, running }) => <MemoryCard tool={tool} running={running} /> }));
 messageRenderers.register(toolRenderer({ id: "memory-proposal", tool: "propose_team_memory", render: ({ tool, running }) => <ProposalCard tool={tool} running={running} /> }));
+// A channel reply that drew on the bot's private chat with the person says so.
+messageFooters.register({ id: "memory-private-chat", order: 10, render: ({ turn, running, view }) => (view.selected?.kind === "channel" ? <PrivateChatDisclosure turn={turn} running={running} /> : null) });
 headerActions.register({ id: "memory-limit", order: 20, render: (view: CrewView) => (view.bot ? <LimitMark key={view.bot.id} botId={view.bot.id} name={view.bot.name} /> : null) });
 activityCards.register({ id: "memory", order: 25, render: ({ bot }) => <RemembersCard key={bot.id} bot={bot} /> });
 // A chat's own memory from the chat: a bot opens on this conversation's notes, a channel on its team memory.
