@@ -140,6 +140,8 @@ function FinderPage({ start }: { start: string }) {
       ...(own ? [{ id: "cut", label: t("knowledge.skills.menu.cut"), run: () => copy("move", keys) }, { id: "duplicate", label: t("knowledge.skills.menu.duplicate"), run: () => duplicate(row.key) },
         { id: "rename", label: t("knowledge.rename"), run: () => setRenaming(row.key) }] : []),
       ...targets.slice(0, 8).map((place, index) => ({ id: `to-${place.location}`, label: t("knowledge.skills.menu.copyTo", { folder: place.label }), separated: index === 0, run: () => transfer(keys, place.location, "copy") })),
+      // One skill as a .skill archive another computer (or another bot here) can import.
+      ...(keys.length === 1 && row.origin !== "builtin" ? [{ id: "export", label: t("shell2.skills.export"), run: () => void skillsApi.exportSkill(row.key).then((path) => { if (path) say(t("shell2.skills.exported", { name: titleOf(row) })); }, (error) => say(problemText(error), { error: true })) }] : []),
       ...(row.origin === "found" ? [{ id: "reveal", label: t("knowledge.skills.menu.reveal"), run: () => void skillsApi.reveal(row.key).catch((error) => say(problemText(error), { error: true })) }] : []),
       ...(own ? [{ id: "remove", label: t("common.remove"), danger: true, separated: true, run: () => remove(keys) }] : []),
     ] });

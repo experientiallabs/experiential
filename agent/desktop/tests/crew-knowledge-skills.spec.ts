@@ -1,5 +1,6 @@
 import { expect, test, type ElectronApplication, type Page } from "@playwright/test";
 import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
+import { createServer } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { openWorkspaceEntry } from "./crew-helpers.js";
@@ -202,5 +203,66 @@ test("a bot's Skills section lists the built-ins once, each with Run; {input} in
     await send(page, "/sum-up the release notes");
     await expect(page.getByText("Summed up.")).toBeVisible({ timeout: 30_000 });
     expect(JSON.stringify(gateway.completions().at(-1)!.messages)).toContain("Summarize the release notes in one line.");
+  });
+});
+
+test("Skill imports: the same SKILL.md twice is one skill, a different one of the same name is refused by name, and a link is fetched and lands off", async () => {
+  const server = createServer((request, response) => {
+    if (request.url === "/skills/link-notes/SKILL.md") { response.writeHead(200, { "content-type": "text/markdown" }).end(skillMd("link-notes", "Notes from a link.", "Write linked notes.")); return; }
+    response.writeHead(404).end();
+  });
+  await new Promise<void>((done) => server.listen(0, "127.0.0.1", done));
+  const site = `http://127.0.0.1:${(server.address() as { port: number }).port}`;
+  try {
+    await withCrew(async ({ page }) => {
+      await openFinder(page);
+      await show(page, "Nova");
+      const paste = async (text: string) => {
+        await addMenu(page, "Paste SKILL.md...");
+        const dialog = page.getByRole("dialog", { name: "Import from SKILL.md" });
+        await dialog.getByLabel("SKILL.md text or a link").fill(text);
+        await dialog.getByRole("button", { name: "Import", exact: true }).click();
+        return dialog;
+      };
+      await paste(skillMd("weekly-report", "Write the weekly report.", "Sum up the week."));
+      await expect(finderRow(page, "Weekly report")).toHaveCount(1);
+      await paste(skillMd("weekly-report", "Write the weekly report.", "Sum up the week."));
+      await expect(toast(page, "weekly-report already exists here.")).toBeVisible();
+      await expect(finderRow(page, "Weekly report")).toHaveCount(1);
+      const clash = await paste(skillMd("weekly-report", "Write the weekly report.", "Something else entirely."));
+      await expect(clash.getByRole("alert")).toContainText("A different skill named weekly-report is already here.");
+      await page.keyboard.press("Escape");
+      await expect(finderRow(page, "Weekly report")).toHaveCount(1);
+      // A link: fetched by the app, imported off for review, its source the link.
+      await paste(`${site}/skills/link-notes/SKILL.md`);
+      await expect(toast(page, "Imported link-notes, off until you review it.")).toBeVisible();
+      await expect(finderRow(page, "Link notes").getByRole("switch", { name: "Enable Link notes" })).not.toBeChecked();
+    });
+  } finally { server.close(); }
+});
+
+test("Export a skill as a .skill file and import it into another bot: it lands off with the same text", async () => {
+  await withCrew(async ({ app, page, root }) => {
+    await page.evaluate(async () => {
+      const nova = (await window.desktop.crew.roster()).bots.find((bot) => bot.name === "Nova")!;
+      await window.desktop.crew.invoke("skills", "create", `bot:${nova.id}`, { name: "weekly-report", description: "Write the weekly report.", instructions: "Sum up the week.\n\n1. Wins\n2. Risks" });
+    });
+    await openFinder(page);
+    await show(page, "Nova");
+    const file = join(root, "weekly-report.skill");
+    await app.evaluate(({ dialog }, path) => { dialog.showSaveDialog = (async () => ({ canceled: false, filePath: path })) as never; }, file);
+    await finderRow(page, "Weekly report").click({ button: "right" });
+    await page.getByRole("menuitem", { name: "Export as a .skill file" }).click();
+    await expect(toast(page, "Exported Weekly report.")).toBeVisible();
+    await show(page, "Orin");
+    await pick(app, [file]);
+    await addMenu(page, "Import files or archives...");
+    await expect(finderRow(page, "Weekly report").getByRole("switch", { name: "Enable Weekly report" })).not.toBeChecked();
+    const texts = await page.evaluate(async () => {
+      const bots = (await window.desktop.crew.roster()).bots;
+      const read = (name: string) => window.desktop.crew.invoke("skills", "read", `bot:${bots.find((bot) => bot.name === name)!.id}/weekly-report`) as Promise<{ text: string }>;
+      return [(await read("Nova")).text, (await read("Orin")).text];
+    });
+    expect(texts[1]).toBe(texts[0]);
   });
 });

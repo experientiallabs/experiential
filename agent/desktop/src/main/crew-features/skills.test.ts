@@ -126,7 +126,12 @@ it("imports a skill folder as text only, off until reviewed", async () => {
   expect(await runSkills(nova!.conversationId)).toEqual(["deploy"]);
   await api.saveFile(`bot:${nova!.id}/deploy`, "references/extra.md", "More.");
   expect((await api.read(`bot:${nova!.id}/deploy`)).files.map((file) => file.path)).toEqual(["SKILL.md", "references/extra.md", "references/steps.md"]);
-  await expect(api.importText(`bot:${nova!.id}`, "https://github.com/x/y")).rejects.toThrow("not fetched");
+  await expect(api.importText(`bot:${nova!.id}`, "npx skills add x/y")).rejects.toThrow("Install commands are not run");
+  // The same skill again is not added twice; a different skill under the same name is refused by name.
+  const again = await api.importText(`bot:${nova!.id}`, "---\nname: notes-a\ndescription: A.\n---\n\nOne.");
+  expect(again.notice).toContain("Imported notes-a");
+  expect((await api.importText(`bot:${nova!.id}`, "---\nname: notes-a\ndescription: A.\n---\n\nOne.")).notice).toBe("notes-a already exists here.");
+  await expect(api.importText(`bot:${nova!.id}`, "---\nname: notes-a\ndescription: A.\n---\n\nTwo.")).rejects.toThrow("A different skill named notes-a is already here.");
 });
 
 it("lists skills found in other agents' folders read-only and copies them in for review", async () => {

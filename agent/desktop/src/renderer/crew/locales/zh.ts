@@ -12,6 +12,7 @@ import { navigationPacks } from "./areas/navigation.js";
 import { appModelsPacks } from "./areas/app-models.js";
 import { appMenuPacks } from "./areas/app-menu.js";
 import { appearanceMorePacks } from "./areas/appearance-more.js";
+import { shell2EPacks } from "./areas/shell2-e.js";
 import { shell2DPacks } from "./areas/shell2-d.js";
 import { shell2CPacks } from "./areas/shell2-c.js";
 import { shell2BPacks } from "./areas/shell2-b.js";
@@ -48,6 +49,7 @@ export const zh: Messages = {
   ...appModelsPacks["zh"],
   ...appMenuPacks["zh"],
   ...appearanceMorePacks["zh"],
+  ...shell2EPacks["zh"],
   ...shell2DPacks["zh"],
   ...shell2CPacks["zh"],
   ...shell2BPacks["zh"],
