@@ -322,6 +322,10 @@ export const CREW_HANDLER_NAME = /^[a-z][a-zA-Z0-9-]{0,47}$/;
 /** Crew actions; available only when the app runs the Crew variant. */
 export interface CrewApi {
   roster(): Promise<CrewRoster>;
+  /** A roster file that did not read at launch: where it was moved and the newest dated copy that reads; null when the roster read. */
+  rosterRecovery(): Promise<{ copy: { name: string; at: number; bots: number; channels: number } | null } | null>;
+  /** Restores the offered dated copy, or (null) keeps the new empty roster; either way the offer is answered. */
+  answerRosterRecovery(name: string | null): Promise<CrewRoster>;
   saveBot(id: string | null, draft: CrewBotDraft): Promise<CrewBot>;
   /** Saves one change to a bot: a field of its profile or of its settings. */
   patchBot(id: string, patch: CrewBotPatch): Promise<CrewBot>;
