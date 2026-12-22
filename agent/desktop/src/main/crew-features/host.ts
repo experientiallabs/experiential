@@ -32,6 +32,7 @@ export interface CrewFeatureApp {
   handle(channel: string, action: (...args: unknown[]) => unknown): void;
   send(chat: CrewChat, prompt: string, skill?: SkillRef, options?: { model?: string; handOff?: boolean }): Promise<Conversation>;
   stop?(conversationId: string): Promise<void>;
+  steer?(conversationId: string, text: string): Promise<boolean>;
   working?(conversationId: string): boolean;
   connectorSessions?(conversationId: string, signal: AbortSignal): Promise<CrewConnectorSession[]>;
   workspace?(conversationId: string): Promise<CrewWorkspace>;
@@ -112,6 +113,7 @@ export class CrewFeatureHost implements CrewHooks {
       },
       history: async (id) => this.app.history ? this.app.history(id) : [],
       stop: async (id) => { await this.app.stop?.(id); },
+      steer: async (id, text) => this.app.steer ? this.app.steer(id, text) : false,
       working: (id) => this.app.working?.(id) ?? false,
       connectorSessions: async (id, signal) => this.app.connectorSessions ? this.app.connectorSessions(id, signal) : [],
       workspace: (id) => { if (!this.app.workspace) throw new Error("Conversations are unavailable."); return this.app.workspace(id); },
@@ -199,9 +201,10 @@ export class CrewFeatureHost implements CrewHooks {
     });
   }
   /** Hands a channel message to the first feature that takes it. */
-  async dispatch(channel: CrewChannel, prompt: string, skill?: SkillRef, thread?: string): Promise<boolean> {
+  async dispatch(channel: CrewChannel, prompt: string, skill?: SkillRef, thread?: string, mode?: "queue" | "steer"): Promise<boolean | "steered"> {
     for (const feature of this.features) {
-      if (feature.dispatch && await feature.dispatch({ channel, prompt, ...(skill ? { skill } : {}), ...(thread ? { thread } : {}) }, this.context(feature))) return true;
+      const taken = feature.dispatch ? await feature.dispatch({ channel, prompt, ...(skill ? { skill } : {}), ...(thread ? { thread } : {}), ...(mode ? { mode } : {}) }, this.context(feature)) : false;
+      if (taken) return taken;
     }
     return false;
   }

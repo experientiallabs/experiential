@@ -75,6 +75,8 @@ export type RoomRowKind =
   /** A member's context in this thread is large. */
   | "context"
   | "closed" | "reopened"
+  /** A line the person sent to steer a member that could not take it: it went as a new message instead. */
+  | "steer"
   /** Work a bot handed over failed: the line tells the bot that handed it (its next turn reads it), not the Problems page. */
   | "handoff_failed";
 /** A line of the channel that belongs to no run: a skip, a hold, a stop, a refused mention. */

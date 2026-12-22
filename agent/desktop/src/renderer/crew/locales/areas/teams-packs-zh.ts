@@ -474,6 +474,8 @@ export const pack: TeamsPack = {
   "teams.transcript.fresh": "在新话题中继续",
   "teams.transcript.messages.one": "({count} 条消息)",
   "teams.transcript.messages.other": "({count} 条消息)",
+  "teams.transcript.queuedOf": "排队中，第 {position} 条，共 {count} 条",
+  "teams.transcript.busyElsewhere": "等待 {name}，它正在另一个对话中忙碌",
   "teams.transcript.removeQueued": "移除排队中的消息：{text}",
   "teams.transcript.turnOf": "第 {turn}/{total} 轮",
   "teams.transcript.started": "开始于 {when}",

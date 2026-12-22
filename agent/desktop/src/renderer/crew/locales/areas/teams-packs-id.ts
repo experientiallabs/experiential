@@ -474,6 +474,8 @@ export const pack: TeamsPack = {
   "teams.transcript.fresh": "Lanjutkan di utas baru",
   "teams.transcript.messages.one": "({count} pesan)",
   "teams.transcript.messages.other": "({count} pesan)",
+  "teams.transcript.queuedOf": "Dalam antrean, {position} dari {count}",
+  "teams.transcript.busyElsewhere": "menunggu {name}, sedang sibuk di percakapan lain",
   "teams.transcript.removeQueued": "Hapus pesan antrean: {text}",
   "teams.transcript.turnOf": "Giliran {turn} dari {total}",
   "teams.transcript.started": "Dimulai {when}",

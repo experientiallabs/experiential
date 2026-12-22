@@ -472,6 +472,8 @@ export const teamsEn = {
   "teams.transcript.fresh": "Continue in a fresh thread",
   "teams.transcript.messages.one": "({count} message)",
   "teams.transcript.messages.other": "({count} messages)",
+  "teams.transcript.queuedOf": "Queued, {position} of {count}",
+  "teams.transcript.busyElsewhere": "waits for {name}, busy in another conversation",
   "teams.transcript.removeQueued": "Remove queued message: {text}",
   "teams.transcript.turnOf": "Turn {turn} of {total}",
   "teams.transcript.started": "Started {when}",

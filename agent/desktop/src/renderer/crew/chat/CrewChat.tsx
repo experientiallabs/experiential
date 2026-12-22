@@ -292,7 +292,7 @@ export function CrewChat(props: CrewChatProps) {
         <CrewComposer ref={props.composerRef} draftKey={conversationId} conversationId={conversationId} name={view.bot?.name ?? view.channel?.name ?? t("crew.app.theChannel")}
           jumpToQuote={(quote) => transcript.current?.revealQuote(quote)} fresh={!path.length}
           mentionable={mentionable} skills={skills} models={view.state.models} botModel={lead?.model ?? ""} modelName={modelName}
-          connected={view.state.connected && !props.signingIn} working={working} running={running}
+          connected={view.state.connected && !props.signingIn} working={working} running={running} steersByDefault={chat.kind !== "channel"}
           queue={queue} context={{ percent, tokens: context.tokens, window: contextWindow }}
           send={send} startGoal={startGoal} stop={() => act(() => window.desktop.stop(conversationId))} editLast={() => transcript.current?.editLast() ?? false} command={command}
           inside={composerBanners.entries().filter((entry) => entry.inside).map((entry) => <Fragment key={entry.id}>{entry.render({ chat, view })}</Fragment>)}

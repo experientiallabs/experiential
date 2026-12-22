@@ -474,6 +474,8 @@ export const pack: TeamsPack = {
   "teams.transcript.fresh": "ادامه در یک رشته تازه",
   "teams.transcript.messages.one": "({count} پیام)",
   "teams.transcript.messages.other": "({count} پیام)",
+  "teams.transcript.queuedOf": "در صف، {position} از {count}",
+  "teams.transcript.busyElsewhere": "منتظر {name}، که در گفتگوی دیگری مشغول است",
   "teams.transcript.removeQueued": "حذف پیام در صف: {text}",
   "teams.transcript.turnOf": "نوبت {turn} از {total}",
   "teams.transcript.started": "شروع {when}",

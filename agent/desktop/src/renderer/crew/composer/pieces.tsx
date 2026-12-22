@@ -69,6 +69,8 @@ export function QueueList<Row extends QueueRow>({ queue, running, edit, remove, 
       {folds && <Button variant="ghost" size="sm" aria-expanded={open} onClick={() => setOpen(!open)}>
         {open ? t("chatui.composer.queueShowFewer") : t("chatui.composer.queueShowAll")}<ChevronDown size={13} aria-hidden="true" data-open={open || undefined} /></Button>}
     </div>
+    {/* While the turn works, what starts when it ends: the person's own next message, then the rest. */}
+    {running && !queue.paused && <p className="crew-queue-next">{count > 1 ? t("chatui.composer.nextUp", { count: count - 1 }) : t("chatui.composer.nextUpOnly")}</p>}
     <ol>
       {shown.map(({ item, index }) => {
         const why = reason(item);

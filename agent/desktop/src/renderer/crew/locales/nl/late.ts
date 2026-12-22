@@ -745,4 +745,8 @@ export const nlLate: Record<string, string> = {
   "knowledge.skills.inspector.dropAdded": "{list} toegevoegd aan {name}.",
   "knowledge.skills.inspector.dropSkipped": "{list} weggelaten: alleen tekstbestanden horen bij een vaardigheid.",
   "knowledge.memory.undoCard": "Ongedaan maken: {label}",
+  "teams.transcript.queuedOf": "In de wachtrij, {position} van {count}",
+  "teams.transcript.busyElsewhere": "wacht op {name}, bezig in een ander gesprek",
+  "chatui.composer.nextUpOnly": "Hierna: je bericht",
+  "chatui.composer.nextUp": "Hierna: je bericht, daarna nog {count}",
 };

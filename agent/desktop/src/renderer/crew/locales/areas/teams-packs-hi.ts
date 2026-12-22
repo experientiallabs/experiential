@@ -474,6 +474,8 @@ export const pack: TeamsPack = {
   "teams.transcript.fresh": "नए थ्रेड में जारी रखें",
   "teams.transcript.messages.one": "({count} संदेश)",
   "teams.transcript.messages.other": "({count} संदेश)",
+  "teams.transcript.queuedOf": "कतार में, {count} में से {position}",
+  "teams.transcript.busyElsewhere": "{name} का इंतज़ार, जो दूसरी बातचीत में व्यस्त है",
   "teams.transcript.removeQueued": "कतार का संदेश हटाएँ: {text}",
   "teams.transcript.turnOf": "{total} में से बारी {turn}",
   "teams.transcript.started": "{when} शुरू हुआ",

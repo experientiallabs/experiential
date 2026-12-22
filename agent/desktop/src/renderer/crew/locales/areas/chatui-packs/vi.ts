@@ -599,6 +599,8 @@ export const vi: ChatuiPack = {
   "chatui.composer.queuedCount.other": "{count} tin nhắn trong hàng đợi",
   "chatui.composer.queuedCountPaused.one": "{count} tin nhắn trong hàng đợi · đang chờ bạn",
   "chatui.composer.queuedCountPaused.other": "{count} tin nhắn trong hàng đợi · đang chờ bạn",
+  "chatui.composer.nextUpOnly": "Tiếp theo: tin nhắn của bạn",
+  "chatui.composer.nextUp": "Tiếp theo: tin nhắn của bạn, sau đó thêm {count}",
   "chatui.composer.sendNext": "Gửi tiếp theo",
   "chatui.composer.queueShowAll": "Hiện tất cả",
   "chatui.composer.queueShowFewer": "Thu gọn",

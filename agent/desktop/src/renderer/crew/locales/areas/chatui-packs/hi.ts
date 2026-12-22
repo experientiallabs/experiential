@@ -599,6 +599,8 @@ export const hi: ChatuiPack = {
   "chatui.composer.queuedCount.other": "कतार में {count} संदेश",
   "chatui.composer.queuedCountPaused.one": "कतार में {count} संदेश · आपका इंतज़ार",
   "chatui.composer.queuedCountPaused.other": "कतार में {count} संदेश · आपका इंतज़ार",
+  "chatui.composer.nextUpOnly": "अगला: आपका संदेश",
+  "chatui.composer.nextUp": "अगला: आपका संदेश, फिर {count} और",
   "chatui.composer.sendNext": "अगला भेजें",
   "chatui.composer.queueShowAll": "सभी दिखाएँ",
   "chatui.composer.queueShowFewer": "कम दिखाएँ",

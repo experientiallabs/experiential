@@ -128,7 +128,8 @@ export function conversationActions(deps: ChatActionsDeps): CrewFeature {
     if (link) pending.set(id, link);
     const heard: { outcome: CrewSendOutcome } = { outcome: { delivered: "started" } };
     const sendOptions: CrewSendOptions = {
-      mode: SCHEDULER_MODE[options.mode ?? "auto"],
+      // In a channel the send key waits for the round; only an explicit Steer goes into a member's turn.
+      mode: chat.kind === "channel" && (options.mode ?? "auto") === "auto" ? "queue" : SCHEDULER_MODE[options.mode ?? "auto"],
       ...(options.sendId ? { sendId: options.sendId } : {}),
       ...(options.paths?.length ? { attachments: options.paths } : {}), ...(options.attachments?.length ? { staged: options.attachments } : {}),
       ...(options.model ? { model: options.model } : {}), ...(options.effort ? { effort: options.effort } : {}), ...(options.conversationId ? { conversationId: options.conversationId } : {}),

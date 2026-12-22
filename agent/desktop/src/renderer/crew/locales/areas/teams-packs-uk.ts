@@ -532,6 +532,8 @@ export const pack: TeamsPack = {
   "teams.transcript.messages.other": "({count} повідомлення)",
   "teams.transcript.messages.few": "({count} повідомлення)",
   "teams.transcript.messages.many": "({count} повідомлень)",
+  "teams.transcript.queuedOf": "У черзі, {position} з {count}",
+  "teams.transcript.busyElsewhere": "чекає на {name}, зайнятий в іншій розмові",
   "teams.transcript.removeQueued": "Прибрати повідомлення з черги: {text}",
   "teams.transcript.turnOf": "Хід {turn} з {total}",
   "teams.transcript.started": "Почато {when}",

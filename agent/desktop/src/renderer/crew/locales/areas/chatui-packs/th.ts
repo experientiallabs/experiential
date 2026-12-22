@@ -599,6 +599,8 @@ export const th: ChatuiPack = {
   "chatui.composer.queuedCount.other": "ข้อความในคิว {count} ข้อความ",
   "chatui.composer.queuedCountPaused.one": "ข้อความในคิว {count} ข้อความ · กำลังรอคุณ",
   "chatui.composer.queuedCountPaused.other": "ข้อความในคิว {count} ข้อความ · กำลังรอคุณ",
+  "chatui.composer.nextUpOnly": "ถัดไป: ข้อความของคุณ",
+  "chatui.composer.nextUp": "ถัดไป: ข้อความของคุณ แล้วอีก {count} รายการ",
   "chatui.composer.sendNext": "ส่งข้อความถัดไป",
   "chatui.composer.queueShowAll": "แสดงทั้งหมด",
   "chatui.composer.queueShowFewer": "แสดงน้อยลง",

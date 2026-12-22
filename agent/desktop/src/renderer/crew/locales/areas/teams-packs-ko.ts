@@ -474,6 +474,8 @@ export const pack: TeamsPack = {
   "teams.transcript.fresh": "새 스레드에서 계속하기",
   "teams.transcript.messages.one": "(메시지 {count}개)",
   "teams.transcript.messages.other": "(메시지 {count}개)",
+  "teams.transcript.queuedOf": "대기 중, {count}개 중 {position}번째",
+  "teams.transcript.busyElsewhere": "{name} 대기 중, 다른 대화에서 작업 중",
   "teams.transcript.removeQueued": "대기 중인 메시지 삭제: {text}",
   "teams.transcript.turnOf": "{total}턴 중 {turn}번째",
   "teams.transcript.started": "시작 {when}",

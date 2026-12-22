@@ -94,6 +94,22 @@ describe("Crew run scheduler", () => {
     expect(runs.list()).toEqual([]);
   });
 
+  it("starts a person's waiting message before an automation's waiting for the same bot", async () => {
+    const store = await setup();
+    const orin = await store.saveBot(null, { ...bot("Orin"), settings: { threadLimit: 1 } });
+    const second = await store.newThread(orin.id), third = await store.newThread(orin.id);
+    await store.send({ kind: "bot", id: orin.id }, "working");
+    await store.send(second, "from the schedule", undefined, { origin: "feature" });
+    await store.send(third, "from the person");
+    expect(runs.list().map((item) => [item.prompt, item.origin ?? "person"])).toEqual([["from the schedule", "feature"], ["from the person", "person"]]);
+    finish(orin.conversationId);
+    await settle();
+    expect(started.map((run) => run.prompt)).toEqual(["working", "from the person"]);
+    finish(third.thread!);
+    await settle();
+    expect(started.map((run) => run.prompt)).toEqual(["working", "from the person", "from the schedule"]);
+  });
+
   it("never overlaps turns of one conversation, and starts waiting messages together as one turn", async () => {
     const store = await setup();
     const nova = await store.saveBot(null, bot("Nova"));

@@ -45,6 +45,7 @@
 :is(.crew-composer, .composer-box) > .crew-queue:not(:first-child) { border-radius: 0; }
 .crew-queue-head { display: flex; align-items: center; gap: 4px; min-height: 34px; padding-block: 3px 0; padding-inline: 12px 6px; font-size: var(--text-meta); color: var(--color-muted); }
 .crew-queue-head svg[data-open] { rotate: 180deg; }
+.crew-queue-next { margin: 0; padding: 0 12px 2px; font-size: var(--text-meta); color: var(--color-ink-soft); }
 .crew-queue ol { margin: 0; padding: 0 4px; }
 .crew-queue li { display: flex; align-items: center; gap: 8px; min-height: 28px; padding-inline: 8px 4px; border-radius: var(--radius-control); font-size: var(--text-body); color: var(--color-ink); }
 .crew-queue li:hover { background: var(--color-hover); }

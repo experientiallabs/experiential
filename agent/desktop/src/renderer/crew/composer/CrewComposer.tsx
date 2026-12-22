@@ -51,6 +51,8 @@ export interface CrewComposerProps {
   working: boolean;
   /** Actually running: a message can steer it. */
   running: boolean;
+  /** False where the send key waits instead of steering (a channel's round); Steer stays in the send options. */
+  steersByDefault?: boolean;
   queue: ConversationQueue;
   context: { percent: number | null; tokens: number; window: number | null };
   send(text: string, options: ChatSendOptions): Promise<void>;
@@ -82,6 +84,7 @@ export interface CrewComposerProps {
 
 export function CrewComposer(props: CrewComposerProps) {
   const { draftKey, conversationId, working, running, queue } = props;
+  const steerDefault = props.steersByDefault ?? true;
   const t = useT();
   const discovery = useDiscovery();
   const goalShown = exposed(discovery, "first-reply") || exposed(discovery, "goals");
@@ -161,7 +164,7 @@ export function CrewComposer(props: CrewComposerProps) {
     return () => window.removeEventListener("crew-chat-models", reread);
   }, [draftKey]);
   const placeholder = (attaching ? t("chatui.composer.attaching") : draft.goal ? t("chatui.composer.goalPlaceholder", { name: props.name })
-    : draft.reply ? t("chatui.composer.reply") : props.suggestion && !working ? t("chatui.composer.suggestion", { text: props.suggestion }) : running ? t("discovery.composerWorking", { name: props.name }) : working ? t("chatui.composer.workingQueue", { name: props.name }) : props.idlePlaceholder ?? t("chatui.composer.message", { name: props.name }));
+    : draft.reply ? t("chatui.composer.reply") : props.suggestion && !working ? t("chatui.composer.suggestion", { text: props.suggestion }) : running && steerDefault ? t("discovery.composerWorking", { name: props.name }) : working ? t("chatui.composer.workingQueue", { name: props.name }) : props.idlePlaceholder ?? t("chatui.composer.message", { name: props.name }));
 
   async function attach(work: () => Promise<AttachmentRef[]>) {
     setAttaching((count) => count + 1); setProblem(null);
@@ -340,8 +343,8 @@ export function CrewComposer(props: CrewComposerProps) {
   }
 
   const followEntries: MenuEntry[] = [
-    { id: "steer", label: t("chatui.composer.steerNow"), hint: t("chatui.composer.steerHint"), disabled: !running, ...(running ? { shortcut: "↵" } : {}), run: () => void submit("steer") },
-    { id: "queue", label: t("chatui.composer.queue"), hint: t("chatui.composer.queueHint"), shortcut: `${MOD}↵`, run: () => void submit("queue") },
+    { id: "steer", label: t("chatui.composer.steerNow"), hint: t("chatui.composer.steerHint"), disabled: !running, ...(running && steerDefault ? { shortcut: "↵" } : {}), run: () => void submit("steer") },
+    { id: "queue", label: t("chatui.composer.queue"), hint: t("chatui.composer.queueHint"), shortcut: steerDefault ? `${MOD}↵` : "↵", run: () => void submit("queue") },
     { id: "restart", label: t("chatui.composer.restart"), hint: t("chatui.composer.restartHint"), run: () => void submit("restart") },
   ];
   function pickModel(id: string | null) {
@@ -457,9 +460,9 @@ export function CrewComposer(props: CrewComposerProps) {
         {working && !hasContent ? <IconButton size={32} className="composer-stop" label={t("chatui.composer.stop")} title={t("chatui.composer.stopHint")} onClick={props.stop}
           icon={<Square size={11} className="fill-current" strokeWidth={0} />} />
         : <span className="crew-send-group">
-          <IconButton size={32} className="composer-send" label={working ? (running ? t("chatui.composer.steerHint") : t("chatui.composer.queueMessage")) : t("chatui.message.send")} disabled={!sendable}
-            title={working ? (running ? t("chatui.composer.sendsSteer") : t("chatui.composer.sendsQueue")) : t("chatui.message.send")} onClick={() => void submit("auto")}
-            icon={working && !running ? <Clock size={15} /> : <ArrowUp size={16} strokeWidth={2.2} />} />
+          <IconButton size={32} className="composer-send" label={working ? (running && steerDefault ? t("chatui.composer.steerHint") : t("chatui.composer.queueMessage")) : t("chatui.message.send")} disabled={!sendable}
+            title={working ? (running && steerDefault ? t("chatui.composer.sendsSteer") : t("chatui.composer.sendsQueue")) : t("chatui.message.send")} onClick={() => void submit("auto")}
+            icon={working && !(running && steerDefault) ? <Clock size={15} /> : <ArrowUp size={16} strokeWidth={2.2} />} />
           {working && <IconButton size={32} className="composer-send crew-send-more" label={t("chatui.composer.moreWays")} title={t("chatui.composer.moreWaysHint", { mod: MOD })} disabled={!sendable} aria-expanded={!!follow.anchor}
             onClick={(event) => toggleAbove(follow, event.currentTarget.parentElement!)} icon={<ChevronDown size={13} />} />}
         </span>}

@@ -26,6 +26,8 @@ export interface RoomHost {
   /** Departments by name and the bots in each, for @Department mentions. */
   departments(): Promise<{ name: string; botIds: string[] }[]>;
   saveSettings(channelId: string, settings: RoomSettings): Promise<void>;
+  /** Hands text to a conversation's running turn; false when nothing runs there (or the run ended without taking it). */
+  steer?(conversationId: string, text: string): Promise<boolean>;
   /** The channel's project folder when it no longer exists on disk (a run there could not start); null when it is there or private. */
   missingFolder?(channel: CrewChannel): Promise<string | null>;
   /** A conversation's own turn limit in minutes (the roster's one per-conversation setting), or undefined for the channel's. */
@@ -221,8 +223,11 @@ export class RoomEngine {
    * Takes a message the user sent to a channel. Resolves once its first turn launched (or the message
    * was queued, or woke nobody); rejects when that first launch fails, so the user keeps the draft.
    */
-  async post(channel: CrewChannel, text: string, skill?: SkillRef, conversationId?: string): Promise<boolean> {
+  async post(channel: CrewChannel, text: string, skill?: SkillRef, conversationId?: string, steer = false): Promise<boolean | "steered"> {
     const room = await this.room(channel.id, conversationId);
+    if (steer && !skill && room.working && room.current) {
+      if (await this.steerMember(room, channel, text)) return "steered";
+    }
     // A person's line reopens a closed thread and cancels a bot's pending close.
     const thread = (await this.threads.list(channel)).find((entry) => entry.conversationId === room.conversationId);
     if (thread?.closedAt || thread?.closing) {
@@ -254,6 +259,29 @@ export class RoomEngine {
     this.host.changed(room.channelId);
     void this.drain(room, { kind: "user", item, ...(skill ? { skill } : {}) }, { launched, failed });
     return first;
+  }
+
+  /**
+   * Steers the member answering now with the person's line. An unnamed line steers the lead, or a member
+   * answering the person's own message; a member doing work another bot handed it is steered only when
+   * the line names it. A line that cannot steer gets a row and goes on as a new message.
+   */
+  private async steerMember(room: Room, channel: CrewChannel, text: string): Promise<boolean> {
+    const current = room.current!;
+    const bot = this.members(channel).find((entry) => entry.id === current.botId);
+    if (!bot) return false;
+    const named = parseMentions(text, await this.targets(channel)).botIds;
+    const origin = current.runId ? room.log.runs[current.runId]?.origin : undefined;
+    const addressed = named.includes(bot.id) || (!named.length && (bot.id === channel.leadId || origin === "user"));
+    if (!addressed) {
+      this.row(room, "steer", named.length
+        ? `${bot.name} is answering now, not who you named, so this was sent as a new message.`
+        : `${bot.name} is working on what a teammate handed it, so this was sent as a new message. Name @${crewAgentName(bot)} to steer it.`, bot.id);
+      return false;
+    }
+    if (current.runId && await this.host.steer?.(room.conversationId, text)) return true;
+    this.row(room, "steer", `${bot.name} had finished its turn, so this was sent as a new message.`, bot.id);
+    return false;
   }
 
   /** Wakes members of a channel for a bot that posted there (post_to_room); queued behind a running round. */

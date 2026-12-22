@@ -264,6 +264,8 @@ export interface CrewQueueItem {
   /** Staged files (the chat's attachment chips), delivered into the conversation's folder when the message starts. */
   staged?: CrewStagedFile[];
   reason: CrewQueueReason;
+  /** `feature`: sent by an automation or another feature, not a person; a person's waiting messages start before it. */
+  origin?: "feature";
   /** For `failed`: why the message could not start. */
   problem?: string;
   since: number;
