@@ -339,6 +339,34 @@ class TextContentPart(ContractModel):
     nor replay identity."""
 
 
+_BASE64_CHECKED = "_exp_base64_checked"
+"""Private instance key holding the exact payload string already proved base64."""
+
+
+def _require_base64_once(part: ContractModel, data: str, noun: str) -> None:
+    """Refuse non-strict base64 ``data``, decoding each payload object once.
+
+    Pydantic re-runs a model's ``after`` validators every time an existing part
+    is placed in another model's field (a message, then a request), which
+    decoded every inline image, video, audio clip and document again at each
+    level on the request path. The check stays in the model validator, so its
+    order, location and message are unchanged; a part remembers the very
+    payload object it proved, outside its fields (so equality, hashing and
+    serialization never see it), and a re-run on that same object is free. A
+    copy that swaps in another payload is checked again.
+
+    Raises:
+        ValueError: The payload is not strict base64.
+    """
+    if part.__dict__.get(_BASE64_CHECKED) is data:
+        return
+    try:
+        base64.b64decode(data, validate=True)
+    except (binascii.Error, ValueError) as exc:
+        raise ValueError(f"inline {noun} data must be base64") from exc
+    part.__dict__[_BASE64_CHECKED] = data
+
+
 class ImageContentPart(ContractModel):
     """One caller-supplied image, either inline bytes or a remote URL.
 
@@ -377,10 +405,7 @@ class ImageContentPart(ContractModel):
         if self.data is not None:
             if self.media_type is None:
                 raise ValueError("inline image data needs its media type")
-            try:
-                base64.b64decode(self.data, validate=True)
-            except (binascii.Error, ValueError) as exc:
-                raise ValueError("inline image data must be base64") from exc
+            _require_base64_once(self, self.data, "image")
         elif self.url is not None and not self.url.startswith(("http://", "https://")):
             raise ValueError("an image URL must be an http(s) URL")
         elif self.handle is not None:
@@ -431,10 +456,7 @@ class VideoContentPart(ContractModel):
         if self.data is not None:
             if self.media_type is None:
                 raise ValueError("inline video data needs its media type")
-            try:
-                base64.b64decode(self.data, validate=True)
-            except (binascii.Error, ValueError) as exc:
-                raise ValueError("inline video data must be base64") from exc
+            _require_base64_once(self, self.data, "video")
         elif self.url is not None and not self.url.startswith(("http://", "https://")):
             raise ValueError("a video URL must be an http(s) URL")
         elif self.handle is not None:
@@ -473,10 +495,7 @@ class AudioContentPart(ContractModel):
         Raises:
             ValueError: The inline payload is not base64.
         """
-        try:
-            base64.b64decode(self.data, validate=True)
-        except (binascii.Error, ValueError) as exc:
-            raise ValueError("inline audio data must be base64") from exc
+        _require_base64_once(self, self.data, "audio")
         return self
 
     def audio_format(self) -> AudioFormat:
@@ -522,10 +541,7 @@ class DocumentContentPart(ContractModel):
         if _carrier_count(self.data, self.url, self.handle) != 1:
             raise ValueError("a document needs exactly one of inline data, a URL, or a handle")
         if self.data is not None:
-            try:
-                base64.b64decode(self.data, validate=True)
-            except (binascii.Error, ValueError) as exc:
-                raise ValueError("inline document data must be base64") from exc
+            _require_base64_once(self, self.data, "document")
         elif self.url is not None and not self.url.startswith(("http://", "https://")):
             raise ValueError("a document URL must be an http(s) URL")
         return self

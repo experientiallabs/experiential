@@ -24,6 +24,8 @@ from exp.runtime.gateway.replay_identity import canonical_request_sha256
 from exp.runtime.gateway.tool_contracts import GatewayToolDefinition
 from exp.runtime.models.providers.base import GatewayWireProfile
 from exp.runtime.models.providers.cache_policy import cache_markers
+from exp.runtime.models.providers.openai_payloads import openai_responses_stream_payload
+from exp.runtime.openai_protocol.requests import decode_chat, decode_responses
 
 _EPHEMERAL: JsonObject = {"type": "ephemeral"}
 
@@ -59,6 +61,12 @@ def _marked_request() -> GatewayRequest:
         ),
         provider_server_tools=(
             {"type": "web_search_20250305", "name": "web_search", "cache_control": _EPHEMERAL},
+            {
+                "type": "advisor_20260301",
+                "name": "advisor",
+                "model": "claude-opus-4-1",
+                "caching": _EPHEMERAL,
+            },
         ),
         messages=(
             GatewayMessage(
@@ -102,6 +110,36 @@ def _deployment(deployment_id: str, provider: str) -> ExactModelDeployment:
     )
 
 
+def test_caching_off_strips_decoded_chat_tool_checkpoint() -> None:
+    """Chat function checkpoints obey the same organization policy as Messages."""
+    request = decode_chat(
+        {
+            "model": "coding",
+            "messages": [{"role": "user", "content": "look up the file"}],
+            "tools": [
+                {
+                    "type": "function",
+                    "function": {"name": "lookup", "parameters": {"type": "object"}},
+                    "cache_control": _EPHEMERAL,
+                }
+            ],
+        }
+    ).request
+    authority = _authorization(disabled=True).model_copy(
+        update={"surface": GatewayApiSurface.CHAT_COMPLETIONS}
+    )
+    stripped = without_prompt_caching(request, authority)
+    assert stripped.tools[0].cache_control is None
+    assert stripped.ignored_parameters == (f"tools.cache_control{PROMPT_CACHING_OFF_SUFFIX}",)
+    assert request.tools[0].cache_control == _EPHEMERAL
+    assert (
+        without_prompt_caching(
+            request, authority.model_copy(update={"prompt_caching_disabled": False})
+        )
+        is request
+    )
+
+
 def test_caching_off_strips_every_marker_and_discloses_each_path() -> None:
     """No carrier keeps a marker, the content is unchanged and each path is named once."""
     request = _marked_request()
@@ -112,6 +150,7 @@ def test_caching_off_strips_every_marker_and_discloses_each_path() -> None:
     assert cache_markers(stripped) == ()
     assert stripped.provider_server_tools == (
         {"type": "web_search_20250305", "name": "web_search"},
+        {"type": "advisor_20260301", "name": "advisor", "model": "claude-opus-4-1"},
     )
     assert [message.content for message in stripped.messages] == [
         message.content for message in request.messages
@@ -122,6 +161,7 @@ def test_caching_off_strips_every_marker_and_discloses_each_path() -> None:
         for path in (
             "cache_control",
             "tools.cache_control",
+            "tools.caching",
             "messages.tool_calls.cache_control",
             "messages.content.cache_control",
             "prompt_cache_key",
@@ -159,6 +199,102 @@ def test_caching_off_derives_no_cache_affinity_key() -> None:
     assert with_cache_affinity(request, _authorization(disabled=False)).provider_prompt_cache_key
     off = with_cache_affinity(request, _authorization(disabled=True))
     assert off.provider_prompt_cache_key is None
+
+
+def test_responses_affinity_tracks_the_prefix_the_model_can_cache() -> None:
+    """Omit turn-only guidance from the hint only where it follows reusable input."""
+    first = decode_responses(
+        {"model": "demo", "instructions": "Summarize once.", "input": "Read the file."}
+    ).request
+    resumed = decode_responses({"model": "demo", "input": "Read the file."}).request
+    authority = _authorization(disabled=False)
+    request = with_cache_affinity(first, authority)
+    reusable_key = with_cache_affinity(resumed, authority).provider_prompt_cache_key
+    assert reusable_key is not None and reusable_key != request.provider_prompt_cache_key
+    assert request.provider_input_cache_key == reusable_key
+    assert "provider_input_cache_key" not in request.model_dump()
+    for model, expected in (
+        ("gpt-6.2-astra", reusable_key),
+        ("gpt-6.1-sol", request.provider_prompt_cache_key),
+    ):
+        payload = openai_responses_stream_payload(
+            model,
+            request,
+            supports_temperature=False,
+            forwards_prompt_cache_options=True,
+            forwards_prompt_cache_key=True,
+        )
+        assert payload["prompt_cache_key"] == expected
+    pinned = with_cache_affinity(first.model_copy(update={"prompt_cache_key": "pin"}), authority)
+    assert pinned.provider_input_cache_key == pinned.provider_prompt_cache_key
+    assert pinned.provider_prompt_cache_key not in (None, "pin")
+    off = with_cache_affinity(first, _authorization(disabled=True))
+    assert off.provider_prompt_cache_key is None and off.provider_input_cache_key is None
+
+
+def test_responses_affinity_ignores_instructions_after_retained_developer_history() -> None:
+    """A refusal can leave only the initial developer message in retained history."""
+    first = decode_responses(
+        {"model": "demo", "input": [{"role": "developer", "content": "Keep this."}]}
+    ).request
+    authority = _authorization(disabled=False)
+    expected = with_cache_affinity(first, authority).provider_prompt_cache_key
+    assert expected is not None
+    turn = decode_responses(
+        {"model": "demo", "instructions": "Just this once.", "input": "Try again."}
+    ).request
+    expanded = turn.model_copy(update={"messages": (*first.messages, *turn.messages)})
+    payload = openai_responses_stream_payload(
+        "gpt-6.2-sol",
+        with_cache_affinity(expanded, authority),
+        supports_temperature=False,
+        forwards_prompt_cache_options=True,
+        forwards_prompt_cache_key=True,
+    )
+    assert payload["instructions"] == "Just this once."
+    assert payload["prompt_cache_key"] == expected
+
+
+def test_responses_without_reusable_input_omit_the_derived_hint() -> None:
+    """A turn opening with assistant history cannot use guidance as its cache key."""
+    request = decode_responses(
+        {
+            "model": "demo",
+            "instructions": "One turn only.",
+            "input": [{"role": "assistant", "content": "Earlier answer."}],
+        }
+    ).request
+    payload = openai_responses_stream_payload(
+        "gpt-6.2-astra",
+        with_cache_affinity(request, _authorization(disabled=False)),
+        supports_temperature=False,
+        forwards_prompt_cache_options=True,
+        forwards_prompt_cache_key=True,
+    )
+    assert "prompt_cache_key" not in payload
+
+
+def test_instructions_moved_into_empty_input_keep_affinity() -> None:
+    """Dropping a foreign reasoning echo can leave guidance as the entire input."""
+    request = decode_responses(
+        {
+            "model": "demo",
+            "instructions": "Only remaining input.",
+            "input": [{"type": "reasoning", "id": "foreign", "summary": []}],
+        }
+    ).request
+    prepared = with_cache_affinity(request, _authorization(disabled=False))
+    payload = openai_responses_stream_payload(
+        "gpt-6.2-sol",
+        prepared,
+        supports_temperature=False,
+        forwards_prompt_cache_options=True,
+        forwards_prompt_cache_key=True,
+    )
+    assert "instructions" not in payload
+    assert payload["input"] == [{"role": "developer", "content": "Only remaining input."}]
+    assert prepared.provider_prompt_cache_key is not None
+    assert payload["prompt_cache_key"] == prepared.provider_prompt_cache_key
 
 
 def test_best_effort_is_disclosed_unless_every_rung_caches_only_on_request() -> None:

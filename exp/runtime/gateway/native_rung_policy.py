@@ -39,6 +39,8 @@ from exp.runtime.gateway.contracts import (
 from exp.runtime.gateway.fleet_lanes import FleetLane, FleetUsage
 from exp.runtime.gateway.health import DeploymentHealthKey, DeploymentHealthRegistry
 from exp.runtime.gateway.lane_saturation import failover_overflow_cap, priority_overflow_ceiling
+from exp.runtime.gateway.native_content_filter import route_providers
+from exp.runtime.gateway.native_context_window import route_context_windows
 from exp.runtime.gateway.native_execution import (
     THROTTLE_BACKOFF,
     THROTTLE_FAILOVER_COLD,
@@ -49,7 +51,7 @@ from exp.runtime.gateway.native_execution import (
     rung_load_key,
     throttle_disposition,
 )
-from exp.runtime.gateway.native_fallback_rules import route_fallback_rules
+from exp.runtime.gateway.native_fallback_rules import route_fallback_rules, route_rung_families
 from exp.runtime.gateway.native_settlement import (
     first_token_at_from_settlement,
     graceful_transport_retirement,
@@ -197,6 +199,17 @@ def reserve_rung_slot(
         # regular traffic past its share overflows as today (fast first claim).
         fast_reserve_hard=refusing,
         failover_cap=failover_overflow_cap(bound) if failover_pass else None,
+        # Strict lane share (``lane_share``) judges a request's FIRST dispatch:
+        # a failover, a throttle redial, a tool-search or repair round, and a
+        # reasoning-pinned or refusing cache-placed rung keep continuity (they
+        # still count toward the organization's holding).
+        share_exempt=loads.strict_share
+        and (
+            entry.total_attempts > 0
+            or shed_keeps_pin(
+                entry.route, entry.route.snapshot.deployment_ids.index(deployment.deployment_id)
+            )
+        ),
     )
     if isinstance(result, str) and policy is not None and policy.fleet is not None:
         # The fleet-wide limits (fleet_lanes), asked only once this worker's
@@ -314,6 +327,9 @@ def failed_dispatch_candidate(
         maximum_same_deployment_attempts=entry.attempt_policy.maximum_same_deployment_attempts,
         physical_route_cap=entry.attempt_policy.physical_route_cap,
         physical_attempt_counts=entry.attempt_counts,
+        context_windows=route_context_windows(route),
+        rung_families=route_rung_families(route, entry.denied_destination_pools),
+        providers=route_providers(route),
     )
     disposition = throttle_disposition(
         failure,
@@ -619,10 +635,15 @@ def record_attempt_health(
     if graceful_transport_retirement(settlement, failure):
         # Retiring a connection says nothing about provider health. Release
         # a probe without clearing prior real failures or recording success.
-        health.release_probe(key)
+        health.release_probe(key, attempt_id)
         return
+    # A provider-stated reset is armed before any success can lift a hintless
+    # window, so no request slips through between the two.
+    exhausted = settlement_rate_limit(settlement).exhausted_reset_after_seconds
+    if exhausted is not None:
+        health.exhausted(key, exhausted)
     if opened:
-        health.dispatch_opened(key)
+        health.dispatch_opened(key, attempt_id)
     if failure is not None:
         policy = deployment.gateway.dispatch
         if failure.failure_class == GatewayFailureClass.THROTTLED and (
@@ -637,12 +658,9 @@ def record_attempt_health(
             # rediscovers headroom. Only admission-participating rungs reserve
             # through the registry, providing a real window and enforcing the ceiling.
             loads.record_throttle(rung_load_key(deployment))
-        health.failed(key, failure)
+        health.failed(key, failure, attempt_id)
     else:
-        health.succeeded(key)
-    exhausted = settlement_rate_limit(settlement).exhausted_reset_after_seconds
-    if exhausted is not None:
-        health.exhausted(key, exhausted)
+        health.succeeded(key, attempt_id)
 
 
 def _count(usage: JsonObject, key: str) -> int | None:
@@ -693,8 +711,8 @@ def ejection_disclosure(
     """Name the ejected lane a first dial or failover was ordered past, if any.
 
     The claim walk orders an ejected lane last (``DeploymentHealthRegistry.order``),
-    so an ejected depth earlier in ``ladder`` than ``candidate`` is the rung
-    this dispatch replaced. It is disclosed as ``dispatch_reason =
+    so an ejected depth ahead of ``candidate`` in ``ladder`` is the rung this
+    dispatch replaced. It is disclosed as ``dispatch_reason =
     lane_ejected`` with that rung as the ``preferred_deployment``, exactly like
     a policy shed, so the ledger tells a worker's dead-lane ejection apart from
     a platform-side lane hold. A reason another rule already named (a shed,
@@ -705,7 +723,8 @@ def ejection_disclosure(
         health: The worker's circuit and lane-ejection registry.
         keys: One health key per route depth.
         route: The request's admitted route.
-        ladder: The depths this walk could claim, in route order.
+        ladder: The depths this walk could claim, in its preference order
+            (route order, or fresh families first under a tight budget).
         candidate: The depth about to dispatch.
         disclosed: The ``(dispatch_reason, preferred_deployment)`` already chosen.
 
@@ -714,9 +733,12 @@ def ejection_disclosure(
     """
     if disclosed[0] not in (None, "rung_dead"):
         return disclosed
-    for depth in ladder:
-        if depth >= candidate:
-            break
+    ahead = (
+        ladder[: ladder.index(candidate)]
+        if candidate in ladder
+        else tuple(depth for depth in ladder if depth < candidate)
+    )
+    for depth in ahead:
         if health.lane_ejected(keys[depth]):
             return LANE_EJECTED, route.deployments[depth]
     return disclosed

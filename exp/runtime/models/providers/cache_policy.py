@@ -102,3 +102,8 @@ def cache_markers(request: GatewayRequest) -> tuple[JsonObject, ...]:
             if isinstance(marker, dict):
                 markers.append(marker)
     return tuple(marker for marker in markers if marker is not None)
+
+
+def request_carries_cache_markers(request: GatewayRequest) -> bool:
+    """Whether a supported text, media, tool, or automatic marker rides the request."""
+    return bool(cache_markers(request))

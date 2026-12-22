@@ -98,6 +98,10 @@ from exp.runtime.models.providers.instruction_turns import (
 from exp.runtime.models.providers.openai_compatible import OpenAICompatibleClient
 from exp.runtime.models.providers.protocol import DEVELOPER_ROLE_REWRITE_DISCLOSURE
 from exp.runtime.models.providers.streaming_requests import openai_compatible_stream_payload
+from exp.runtime.openai_protocol.caller_copy import (
+    CALLER_COPY_EXAMPLES,
+    CALLER_COPY_PASSTHROUGH,
+)
 from exp.runtime.openai_protocol.errors import OpenAIProtocolError, public_failure_error
 from exp.runtime.openai_protocol.requests import decode_chat, decode_responses
 from exp.runtime.openai_protocol.state import ProtocolNamespace
@@ -296,6 +300,35 @@ def test_forced_tool_choice_refusal_tells_the_caller_what_to_send_instead() -> N
         assert "forced_tool_choice" not in error.detail.message
 
 
+@pytest.mark.parametrize(
+    ("capability", "flag"),
+    [
+        ("function_tools", "--supports-tools"),
+        ("streaming_tool_arguments", "--supports-streaming-tool-arguments"),
+    ],
+)
+def test_tool_refusal_names_the_operator_fix(capability: str, flag: str) -> None:
+    """A coding agent cannot drop its tools, so "remove the field" is no way out:
+    an alias authored without these declarations refused every Claude Code
+    request (2026-11-06). Each refusal names the declaration that is missing."""
+    for surface in (
+        GatewayApiSurface.CHAT_COMPLETIONS,
+        GatewayApiSurface.RESPONSES,
+        GatewayApiSurface.MESSAGES,
+    ):
+        error = _public_capability_error(
+            ProviderCapabilityError(capability=capability),
+            surface,
+            public_stream=False,
+            public_tools=True,
+        )
+        assert error.status_code == 400
+        assert error.detail.param == "tools"
+        assert error.detail.code == "unsupported_capability"
+        assert flag in error.detail.message
+        assert "Remove the field" not in error.detail.message
+
+
 def test_public_capability_error_never_exposes_internal_labels() -> None:
     """Internal route requirements fail against model without leaking their names."""
     error = _public_capability_error(
@@ -343,6 +376,7 @@ def _control_plane(
     root: Path,
     *,
     request_timeout_seconds: float = 120.0,
+    system_prompt_defaults: Callable[[tuple[str, str]], str | None] | None = None,
 ) -> tuple[NativeControlPlane, str]:
     """Seed one direct alias and load the native control plane over it."""
     _manager, raw_key = _configured_gateway(root)
@@ -350,7 +384,11 @@ def _control_plane(
         root,
         environment={"TEST_PROVIDER_KEY": "provider-secret-canary"},
     )
-    control = NativeControlPlane(components, request_timeout_seconds=request_timeout_seconds)
+    control = NativeControlPlane(
+        components,
+        request_timeout_seconds=request_timeout_seconds,
+        system_prompt_defaults=system_prompt_defaults,
+    )
     return control, raw_key
 
 
@@ -3327,6 +3365,45 @@ def test_admit_returns_the_full_ordered_route_without_starting_attempts(
     assert rows == [(0, 0, "dispatched")]
 
 
+@pytest.mark.parametrize("no_fallback", [False, True])
+def test_admit_leads_with_the_rung_that_minted_the_replayed_signature(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, no_fallback: bool
+) -> None:
+    """A continuation whose newest thought signature this worker relayed leads on its issuer."""
+    from exp.runtime.gateway import signature_affinity
+
+    declared = GatewayDeploymentCapabilities(
+        supports_streaming=True, supports_streaming_tool_arguments=True
+    )
+    control, raw_key = _pool_control_plane(tmp_path, gateway_capabilities=(declared, declared))
+    plain = _admit(control, raw_key, _chat_body())
+    issuer = cast("JsonObject", cast("list[JsonValue]", plain["route"])[1])["deployment_id"]
+    assert isinstance(issuer, str)
+    monkeypatch.setattr(
+        signature_affinity, "native_issuer_lookup", lambda: {"c2lnLW5ldw==": issuer}.get
+    )
+    body = json.loads(_chat_body())
+    call = {
+        "id": "call-1",
+        "type": "function",
+        "function": {"name": "read", "arguments": "{}"},
+        "extra_content": {"google": {"thought_signature": "c2lnLW5ldw=="}},
+    }
+    body["messages"] += [
+        {"role": "assistant", "content": None, "tool_calls": [call]},
+        {"role": "tool", "tool_call_id": "call-1", "content": "ok"},
+    ]
+    body["tools"] = [{"type": "function", "function": {"name": "read", "parameters": {}}}]
+    if no_fallback:
+        body["gateway"] = {"routing": {"allow_fallbacks": False}}
+    admission = _admit(control, raw_key, json.dumps(body))
+    route = cast("list[JsonObject]", admission["route"])
+    first = cast("JsonObject", cast("list[JsonValue]", plain["route"])[0])["deployment_id"]
+    # A no-fallback request narrows to the issuer, not the scheduled lead.
+    expected = [issuer] if no_fallback else [issuer, first]
+    assert [entry["deployment_id"] for entry in route] == expected
+
+
 def test_admit_removes_protocol_incompatible_fallbacks(tmp_path: Path) -> None:
     """A supported stop request keeps the compatible rung instead of failing the pool."""
     control, raw_key = _pool_control_plane(
@@ -3535,7 +3612,7 @@ def test_non_streaming_tool_transport_failure_names_tools(tmp_path: Path) -> Non
     error = json.loads(raised.value.public_error_json)
     assert error["code"] == "unsupported_capability"
     assert error["param"] == "tools"
-    assert "Remove the field" in error["message"]
+    assert "--supports-streaming-tool-arguments" in error["message"]
 
 
 def test_admit_preserves_parameter_path_for_an_over_limit_stop_list(tmp_path: Path) -> None:
@@ -4473,6 +4550,13 @@ def test_rust_failure_taxonomy_matches_public_failure_error() -> None:
         if failure_class != GatewayFailureClass.QUOTA_EXCEEDED:
             assert actual["message"] == expected.detail.message, failure_class
             assert actual["retry_after_seconds"] == expected.retry_after_seconds, failure_class
+    # The caller wording of each durable sentence is the same on both planes.
+    for failure_class, durable in (*CALLER_COPY_EXAMPLES, *CALLER_COPY_PASSTHROUGH):
+        expected = public_failure_error(
+            GatewayFailure(failure_class=failure_class, safe_message=durable)
+        )
+        actual = json.loads(native.failure_public_error_fixture(failure_class.value, durable))
+        assert actual["message"] == expected.detail.message, durable
 
 
 def test_rust_chat_sse_frames_match_python_and_the_committed_golden() -> None:
@@ -5192,8 +5276,7 @@ def test_responses_admission_drops_effort_on_a_reasoning_less_route(tmp_path: Pa
 
 
 def test_responses_continuation_round_trip_and_fail_closed(tmp_path: Path) -> None:
-    """Retained history is prepended on continuation; unknown, refused, and
-    cross-namespace continuations fail closed with the shared public error."""
+    """Retained input survives refusals; unknown and cross-namespace IDs fail closed."""
     control, raw_key = _control_plane(tmp_path)
     first = _admit_responses(control, raw_key, _responses_body())
     remembered = control.remember(
@@ -5234,17 +5317,15 @@ def test_responses_continuation_round_trip_and_fail_closed(tmp_path: Path) -> No
         )
         == "{}"
     )
-    with pytest.raises(NativeBridgeError) as after_refusal:
-        _admit_responses(
-            control,
-            raw_key,
-            _responses_body(
-                previous_response_id=stable_public_id("resp", _admitted_request_id(refused))
-            ),
-        )
-    assert (
-        json.loads(after_refusal.value.public_error_json)["code"] == "previous_response_not_found"
+    after_refusal = _admit_responses(
+        control,
+        raw_key,
+        _responses_body(
+            previous_response_id=stable_public_id("resp", _admitted_request_id(refused))
+        ),
     )
+    assert [message["role"] for message in _payload_messages(after_refusal)] == ["user", "user"]
+    assert "partial" not in json.dumps(_payload_messages(after_refusal))
 
     foreign = ProtocolNamespace(
         organization_id="other-org",
@@ -5936,7 +6017,7 @@ def test_store_false_skips_continuation_retention(tmp_path: Path) -> None:
                 }
             )
         )
-        == "{}"
+        == '{"retained":false}'
     )
     response_id = stable_public_id("resp", _admitted_request_id(first))
     with pytest.raises(NativeBridgeError) as raised:
@@ -6087,7 +6168,7 @@ def test_keyed_store_false_never_reaches_the_continuation_store(tmp_path: Path) 
                 }
             )
         )
-        == "{}"
+        == '{"retained":false}'
     )
     response_id = stable_public_id("resp", _admitted_request_id(admission))
     # Direct store probe in the exact tenant namespace: nothing was retained.
@@ -8164,6 +8245,246 @@ def test_responses_instructions_reach_a_chat_wire_lane_as_system(tmp_path: Path)
     assert admission["ignored_parameters"] == [DEVELOPER_ROLE_REWRITE_DISCLOSURE]
 
 
+_CODEX_AGENT_TASK: JsonObject = {
+    "type": "agent_message",
+    "author": "/root",
+    "recipient": "/root/worker",
+    "content": [
+        {"type": "input_text", "text": "Message Type: NEW_TASK\nPayload:\nCount the tests."}
+    ],
+}
+"""A sub-agent's task as Codex 0.162/0.163 records it (``ResponseItem::AgentMessage``)."""
+
+
+def _codex_items_body(*items: JsonObject) -> str:
+    """Return a Codex-shaped Responses body: a user turn followed by ``items``."""
+    return json.dumps(
+        {
+            "model": "coding",
+            "store": False,
+            "input": [
+                {
+                    "type": "message",
+                    "role": "user",
+                    "content": [{"type": "input_text", "text": "go"}],
+                },
+                *items,
+            ],
+        }
+    )
+
+
+def _admitted_payload(admission: JsonObject) -> JsonObject:
+    """Narrow one admission to its lead rung's upstream payload."""
+    route = cast("list[JsonObject]", admission["route"])
+    return cast("JsonObject", route[0]["upstream_payload"])
+
+
+def test_codex_agent_and_compaction_items_forward_verbatim_on_an_openai_rung(
+    tmp_path: Path,
+) -> None:
+    """The real admission bridge hands a native OpenAI Responses rung every
+    Codex item byte-for-byte, in place: the sub-agent task, a positional
+    configuration update, and the trailing compaction trigger."""
+    control, raw_key = _openai_responses_pool_control_plane(
+        tmp_path, {"TEST_ALPHA_KEY": "alpha-secret", "TEST_BETA_KEY": "beta-secret"}
+    )
+    configuration: JsonObject = {"type": "configuration_update", "reasoning": {"effort": "high"}}
+    trigger: JsonObject = {"type": "compaction_trigger"}
+
+    admission = _admit(
+        control,
+        raw_key,
+        _codex_items_body(_CODEX_AGENT_TASK, configuration, trigger),
+        surface="responses",
+    )
+
+    items = cast("list[JsonObject]", _admitted_payload(admission)["input"])
+    assert items[-3:] == [_CODEX_AGENT_TASK, configuration, trigger]
+    assert admission["ignored_parameters"] == []
+    assert "attempt_id" in _start_first(control, admission)
+
+
+def test_codex_agent_items_translate_or_drop_with_disclosure_on_a_chat_rung(
+    tmp_path: Path,
+) -> None:
+    """A Chat rung receives the sub-agent task as a user turn in Codex's own
+    rendering, and the items no Chat wire can read are dropped and named."""
+    control, raw_key = _control_plane(tmp_path)
+
+    admission = _admit(
+        control,
+        raw_key,
+        _codex_items_body(
+            {"type": "configuration_update", "reasoning": {"effort": "high"}},
+            {"type": "item_reference", "id": "rs_1"},
+            _CODEX_AGENT_TASK,
+        ),
+        surface="responses",
+    )
+
+    messages = cast("list[JsonObject]", _admitted_payload(admission)["messages"])
+    assert [message["role"] for message in messages] == ["user", "user"]
+    assert messages[-1]["content"] == (
+        "Agent message from /root:\nMessage Type: NEW_TASK\nPayload:\nCount the tests."
+    )
+    ignored = cast("list[str]", admission["ignored_parameters"])
+    assert "input.configuration_update->dropped(unsupported_by_provider)" in ignored
+    assert "input.item_reference->dropped(unsupported_by_provider)" in ignored
+    assert "attempt_id" in _start_first(control, admission)
+
+
+def test_a_compaction_trigger_on_a_chat_route_is_a_named_400_before_dispatch(
+    tmp_path: Path,
+) -> None:
+    """No Chat rung can answer with a compaction item, so the request is refused
+    by name, with the client-side remedy, instead of serving a billed ordinary
+    answer the client discards."""
+    control, raw_key = _control_plane(tmp_path)
+
+    with pytest.raises(NativeBridgeError) as refused:
+        _admit(
+            control,
+            raw_key,
+            _codex_items_body(_CODEX_AGENT_TASK, {"type": "compaction_trigger"}),
+            surface="responses",
+        )
+
+    error = json.loads(refused.value.public_error_json)
+    assert error["status_code"] == 400
+    assert error["code"] == "unsupported_parameter"
+    assert error["param"] == "input"
+    assert "'compaction_trigger'" in error["message"]
+    assert "custom model provider" in error["message"]
+
+
+def test_an_unknown_responses_item_type_is_named_at_its_type(tmp_path: Path) -> None:
+    """A genuinely unknown item is refused at ``input.N.type`` with the accepted
+    vocabulary, never at the message branch's ``role``."""
+    control, raw_key = _control_plane(tmp_path)
+
+    with pytest.raises(NativeBridgeError) as refused:
+        _admit(
+            control,
+            raw_key,
+            _codex_items_body({"type": "future_item"}),
+            surface="responses",
+        )
+
+    error = json.loads(refused.value.public_error_json)
+    assert error["status_code"] == 400
+    assert error["param"] == "input.1.type"
+    assert "but got 'future_item' instead." in error["message"]
+
+
+_CODEX_UNPAIRED_OUTPUT: JsonObject = {
+    "type": "function_call_output",
+    "name": "send_message_to_thread",
+    "namespace": "codex_app",
+    "output": "<codex_delegation>Review the patch.</codex_delegation>",
+}
+"""A named output that answers no call, as Codex 0.162 to 0.164 sends it."""
+
+
+def test_an_unpaired_function_output_forwards_verbatim_on_an_openai_rung(
+    tmp_path: Path,
+) -> None:
+    """The real admission bridge hands a native OpenAI Responses rung the output
+    without a call_id unchanged."""
+    control, raw_key = _openai_responses_pool_control_plane(
+        tmp_path, {"TEST_ALPHA_KEY": "alpha-secret", "TEST_BETA_KEY": "beta-secret"}
+    )
+
+    admission = _admit(
+        control, raw_key, _codex_items_body(_CODEX_UNPAIRED_OUTPUT), surface="responses"
+    )
+
+    items = cast("list[JsonObject]", _admitted_payload(admission)["input"])
+    assert items[-1] == _CODEX_UNPAIRED_OUTPUT
+    assert admission["ignored_parameters"] == []
+    assert "attempt_id" in _start_first(control, admission)
+
+
+def test_an_unpaired_function_output_becomes_a_user_turn_on_a_chat_rung(
+    tmp_path: Path,
+) -> None:
+    """A Chat rung receives the output as a user turn in Codex's own rendering."""
+    control, raw_key = _control_plane(tmp_path)
+
+    admission = _admit(
+        control, raw_key, _codex_items_body(_CODEX_UNPAIRED_OUTPUT), surface="responses"
+    )
+
+    messages = cast("list[JsonObject]", _admitted_payload(admission)["messages"])
+    assert [message["role"] for message in messages] == ["user", "user"]
+    assert messages[-1]["content"] == (
+        "Tool codex_app.send_message_to_thread result:\n"
+        "<codex_delegation>Review the patch.</codex_delegation>"
+    )
+    assert "attempt_id" in _start_first(control, admission)
+
+
+_CODEX_WEB_SEARCH_ECHO: JsonObject = {
+    "type": "web_search_call",
+    "action": {"type": "find_in_page", "url": "https://example.com/docs"},
+}
+"""A web search echo as codex_exec 0.118 to 0.145 sends it: no id, status, or find pattern."""
+
+
+def test_a_codex_web_search_echo_forwards_verbatim_on_an_openai_rung(tmp_path: Path) -> None:
+    """The echo with Codex's omitted fields reaches the native rung unchanged,
+    never refused against the computer-use action vocabulary."""
+    control, raw_key = _openai_responses_pool_control_plane(
+        tmp_path, {"TEST_ALPHA_KEY": "alpha-secret", "TEST_BETA_KEY": "beta-secret"}
+    )
+
+    admission = _admit(
+        control, raw_key, _codex_items_body(_CODEX_WEB_SEARCH_ECHO), surface="responses"
+    )
+
+    items = cast("list[JsonObject]", _admitted_payload(admission)["input"])
+    assert items[-1] == _CODEX_WEB_SEARCH_ECHO
+    assert "attempt_id" in _start_first(control, admission)
+
+
+def test_a_codex_web_search_echo_drops_with_disclosure_on_a_chat_rung(tmp_path: Path) -> None:
+    """A Chat rung cannot read a provider-executed search item: it is removed and named."""
+    control, raw_key = _control_plane(tmp_path)
+
+    admission = _admit(
+        control,
+        raw_key,
+        _codex_items_body(_CODEX_WEB_SEARCH_ECHO, {"role": "user", "content": "continue"}),
+        surface="responses",
+    )
+
+    messages = cast("list[JsonObject]", _admitted_payload(admission)["messages"])
+    assert [message["role"] for message in messages] == ["user", "user"]
+    ignored = cast("list[str]", admission["ignored_parameters"])
+    assert "input.web_search_call->dropped(unsupported_by_provider)" in ignored
+    assert "attempt_id" in _start_first(control, admission)
+
+
+def test_a_malformed_web_search_echo_is_named_at_its_own_field(tmp_path: Path) -> None:
+    """A genuinely invalid echo is refused at its own field, not at another item's actions."""
+    control, raw_key = _control_plane(tmp_path)
+
+    with pytest.raises(NativeBridgeError) as refused:
+        _admit(
+            control,
+            raw_key,
+            _codex_items_body(
+                {"type": "web_search_call", "action": {"type": "search", "query": 5}}
+            ),
+            surface="responses",
+        )
+
+    error = json.loads(refused.value.public_error_json)
+    assert error["status_code"] == 400
+    assert error["param"] == "input.1.action.query"
+    assert "'click'" not in error["message"]
+
+
 def _tool_change_body(*, count_only: bool = False) -> str:
     """A Claude Code late-tool-additions turn on the Messages lane.
 
@@ -8269,6 +8590,173 @@ def test_claude_code_tool_changes_serve_on_an_anthropic_messages_rung(tmp_path: 
     assert "tool_addition" not in json.dumps(upstream)
 
 
+def _advisor_history_body() -> str:
+    """A Claude Code turn whose history carries an earlier advisor consult."""
+    return json.dumps(
+        {
+            "model": "coding",
+            "max_tokens": 64,
+            "messages": [
+                {"role": "user", "content": "build a worker pool"},
+                {
+                    "role": "assistant",
+                    "content": [
+                        {
+                            "type": "server_tool_use",
+                            "id": "srvtoolu_a",
+                            "name": "advisor",
+                            "input": {},
+                        },
+                        {
+                            "type": "advisor_tool_result",
+                            "tool_use_id": "srvtoolu_a",
+                            "content": {
+                                "type": "advisor_redacted_result",
+                                "encrypted_content": "EqQBCkYIBRgC",
+                            },
+                        },
+                        {"type": "text", "text": "Here is the pool."},
+                    ],
+                },
+                {"role": "user", "content": "now add tests"},
+            ],
+        }
+    )
+
+
+def test_echoed_advisor_history_serves_verbatim_on_an_anthropic_messages_rung(
+    tmp_path: Path,
+) -> None:
+    """Advisor history admits and replays byte-for-byte behind its beta token.
+
+    A Claude Code session that consulted the advisor resends both blocks on
+    every later turn. On a native Anthropic rung both
+    blocks dispatch verbatim and the dispatch carries
+    ``advisor-tool-2026-03-01``, without which Anthropic refuses the history.
+    """
+    root = tmp_path / "anthropic-root"
+    root.mkdir()
+    _manager, raw_key = _configured_gateway(
+        root,
+        provider="anthropic",
+        capabilities=ModelCapabilities(supports_tools=True, maximum_output_tokens=128_000),
+    )
+    control = NativeControlPlane(
+        load_gateway_components(root, environment={"TEST_PROVIDER_KEY": "provider-secret-canary"}),
+        request_timeout_seconds=120.0,
+    )
+
+    admission = _flatten_started(
+        control, _admit(control, raw_key, _advisor_history_body(), surface="messages")
+    )
+
+    upstream = admission["upstream_payload"]
+    assert isinstance(upstream, dict)
+    messages = cast("list[JsonObject]", upstream["messages"])
+    assert [message["role"] for message in messages] == ["user", "assistant", "user"]
+    sent = json.loads(_advisor_history_body())["messages"][1]["content"]
+    assert cast("list[JsonObject]", messages[1]["content"]) == sent
+    headers = cast("JsonObject", admission["headers"])
+    assert "advisor-tool-2026-03-01" in str(headers["anthropic-beta"]).split(",")
+
+
+def test_echoed_advisor_history_is_dropped_on_a_chat_wire_rung(tmp_path: Path) -> None:
+    """A route with no Anthropic rung drops the advisor blocks, disclosed, like web search."""
+    _manager, raw_key = _configured_gateway(
+        tmp_path,
+        capabilities=ModelCapabilities(supports_tools=True, maximum_output_tokens=128_000),
+    )
+    control = NativeControlPlane(
+        load_gateway_components(tmp_path, environment={"TEST_PROVIDER_KEY": "local-test-key"})
+    )
+
+    admission = _admit(control, raw_key, _advisor_history_body(), surface="messages")
+
+    ignored = cast("list[str]", admission["ignored_parameters"])
+    assert "messages.server_tool_blocks->dropped(unsupported_by_provider)" in ignored
+    wire_text = json.dumps(_payload_messages(admission))
+    assert "advisor_tool_result" not in wire_text
+    assert "EqQBCkYIBRgC" not in wire_text
+    assert "Here is the pool." in wire_text
+
+
+_ADVISOR_DECLARATION: JsonObject = {
+    "type": "advisor_20260301",
+    "name": "advisor",
+    "model": "claude-opus-5-5",
+    "caching": {"type": "ephemeral", "ttl": "5m"},
+}
+
+
+def _advisor_declared_body() -> str:
+    """Build a Claude Code turn that declares the advisor tool."""
+    body = json.loads(_advisor_history_body())
+    body["tools"] = [
+        {"name": "Bash", "description": "run", "input_schema": {"type": "object"}},
+        _ADVISOR_DECLARATION,
+    ]
+    return json.dumps(body)
+
+
+def test_declared_advisor_tool_serves_verbatim_on_an_anthropic_messages_rung(
+    tmp_path: Path,
+) -> None:
+    """The advisor declaration dispatches byte-for-byte behind its beta token.
+
+    Claude Code declares ``advisor_20260301`` on every request once a user
+    enables the advisor. On a native Anthropic rung the entry follows the
+    converted custom tools verbatim and the dispatch carries
+    ``advisor-tool-2026-03-01``.
+    """
+    root = tmp_path / "anthropic-root"
+    root.mkdir()
+    _manager, raw_key = _configured_gateway(
+        root,
+        provider="anthropic",
+        capabilities=ModelCapabilities(supports_tools=True, maximum_output_tokens=128_000),
+    )
+    control = NativeControlPlane(
+        load_gateway_components(root, environment={"TEST_PROVIDER_KEY": "provider-secret-canary"}),
+        request_timeout_seconds=120.0,
+    )
+
+    admission = _flatten_started(
+        control, _admit(control, raw_key, _advisor_declared_body(), surface="messages")
+    )
+
+    upstream = admission["upstream_payload"]
+    assert isinstance(upstream, dict)
+    tools = cast("list[JsonObject]", upstream["tools"])
+    assert [tool.get("name") for tool in tools] == ["Bash", "advisor"]
+    assert tools[1] == _ADVISOR_DECLARATION
+    headers = cast("JsonObject", admission["headers"])
+    assert "advisor-tool-2026-03-01" in str(headers["anthropic-beta"]).split(",")
+    ignored = cast("list[str]", admission["ignored_parameters"])
+    assert not any("advisor" in path for path in ignored)
+
+
+def test_declared_advisor_tool_is_dropped_on_a_chat_wire_rung(tmp_path: Path) -> None:
+    """A route with no Anthropic rung serves the turn without the advisor, disclosed."""
+    _manager, raw_key = _configured_gateway(
+        tmp_path,
+        capabilities=ModelCapabilities(supports_tools=True, maximum_output_tokens=128_000),
+    )
+    control = NativeControlPlane(
+        load_gateway_components(tmp_path, environment={"TEST_PROVIDER_KEY": "local-test-key"})
+    )
+
+    admission = _admit(control, raw_key, _advisor_declared_body(), surface="messages")
+
+    ignored = cast("list[str]", admission["ignored_parameters"])
+    assert "tools.advisor->dropped(unsupported_by_provider)" in ignored
+    route = admission["route"]
+    assert isinstance(route, list) and isinstance(route[0], dict)
+    upstream = json.dumps(route[0]["upstream_payload"])
+    assert "advisor_20260301" not in upstream
+    assert "claude-opus-5-5" not in upstream
+    assert "Bash" in upstream
+
+
 def test_claude_code_tool_changes_serve_on_a_chat_wire_rung(tmp_path: Path) -> None:
     """A Chat-wire rung receives every tool loaded and the changes as instruction text."""
     _manager, raw_key = _configured_gateway(
@@ -8311,3 +8799,31 @@ def test_count_tokens_counts_a_tool_change_turn(tmp_path: Path) -> None:
     )
     assert isinstance(counted["input_tokens"], int)
     assert counted["input_tokens"] > 0
+
+
+def test_start_attempt_hands_the_first_attempts_queueing_to_an_enabled_host(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The bridge notes the data plane's first-attempt figures; the reservation is unchanged."""
+    from exp.runtime.gateway.admission_queueing import ADMISSION_QUEUEING
+
+    monkeypatch.setattr(ADMISSION_QUEUEING, "enabled", True)
+    control, raw_key = _control_plane(tmp_path)
+    admission = _admit(control, raw_key, _chat_body())
+    started = json.loads(
+        control.start_attempt(
+            json.dumps(
+                {
+                    "request_id": admission["request_id"],
+                    "attempt_ordinal": 0,
+                    "permit_wait_ms": 2,
+                    "handoff_ms": 9,
+                },
+                separators=(",", ":"),
+            )
+        )
+    )
+    assert started["route_depth"] == 0
+    record = ADMISSION_QUEUEING.take(str(admission["request_id"]))
+    assert record is not None
+    assert (record.permit_wait_ms, record.handoff_ms) == (2, 9)

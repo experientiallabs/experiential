@@ -120,6 +120,7 @@ fn a_malformed_channel_marks_the_retained_prefix_truncated() {
         &FrameOutput {
             content: "a".into(),
             refusal: String::new(),
+            ..Default::default()
         },
     );
     probabilities.retain(
@@ -128,6 +129,7 @@ fn a_malformed_channel_marks_the_retained_prefix_truncated() {
         &FrameOutput {
             content: "a".into(),
             refusal: String::new(),
+            ..Default::default()
         },
     );
     let (taken, truncated) = probabilities.take().unwrap();
@@ -138,7 +140,7 @@ fn a_malformed_channel_marks_the_retained_prefix_truncated() {
 #[test]
 fn rung_identity_separates_connections_without_keeping_header_values() {
     let mut wire: crate::waterfall::DeploymentWire = serde_json::from_value(json!({
-        "provider":"p","deployment_id":"d","dialect":"openai_compatible","url":"https://x",
+        "provider":"p","upstream": "p","deployment_id":"d","dialect":"openai_compatible","url":"https://x",
         "headers":{"authorization":"Bearer one"},"timeout_seconds":1.0,"idempotency_key":"k"
     }))
     .unwrap();
@@ -159,6 +161,7 @@ fn an_output_frame_without_probabilities_marks_the_sequence_incomplete() {
             &FrameOutput {
                 content: "a".into(),
                 refusal: String::new(),
+                ..Default::default()
             },
         );
         assert!(probabilities.take().unwrap().1);
@@ -185,7 +188,7 @@ fn clearing_a_sidecar_returns_everything_it_was_charged() {
 fn only_a_route_with_an_injectable_rung_reserves_a_sidecar() {
     let rung = |id: &str, eligible: bool, byok: bool, dialect: &str| {
         let mut wire: crate::waterfall::DeploymentWire = serde_json::from_value(json!({
-            "provider":"p","deployment_id":id,"dialect":dialect,"url":"https://route",
+            "provider":"p","upstream": "p","deployment_id":id,"dialect":dialect,"url":"https://route",
             "headers":{},"timeout_seconds":1.0,"idempotency_key":"k"
         }))
         .unwrap();
@@ -213,6 +216,7 @@ fn records_on_the_wrong_channel_mark_the_sequence_incomplete() {
         &FrameOutput {
             content: "a".into(),
             refusal: String::new(),
+            ..Default::default()
         },
     );
     // The misaligned frame is never retained; retention ends before it.
@@ -244,6 +248,7 @@ fn records_must_reproduce_the_emitted_text_exactly() {
             &FrameOutput {
                 content: text.into(),
                 refusal: String::new(),
+                ..Default::default()
             },
         );
         probabilities.take().unwrap().1
@@ -275,16 +280,19 @@ fn misaligned_and_refusal_frames_end_retention_without_entering_it() {
     let output = |content: &str, refusal: &str| FrameOutput {
         content: content.into(),
         refusal: refusal.into(),
+        ..Default::default()
     };
     probabilities.retain(Some(&json!({"content":[one("a")]})), 0, &output("a", ""));
-    // Records spelling more than the frame emitted are not retained.
+    // Records may run ahead of the text (a held-back token), but text that
+    // then disagrees with them is a hole and is not retained.
     probabilities.retain(
         Some(&json!({"content":[one("b"), one("c")]})),
         0,
         &output("b", ""),
     );
+    probabilities.retain(Some(&json!({"content":[one("d")]})), 0, &output("xd", ""));
     let (taken, truncated) = probabilities.take().unwrap();
-    assert_eq!(taken.len(), 1);
+    assert_eq!(taken.len(), 2);
     assert!(truncated);
     let mut probabilities = ChatProbabilities::Capture(Buffer::default());
     probabilities.retain(Some(&json!({"refusal":[one("no")]})), 0, &output("", "no"));
@@ -316,6 +324,7 @@ fn each_record_is_checked_by_its_own_representation() {
             &FrameOutput {
                 content: text.into(),
                 refusal: String::new(),
+                ..Default::default()
             },
         );
         probabilities.take().unwrap().1
@@ -344,3 +353,8 @@ fn off_and_caller_states_never_capture() {
     assert!(!ChatProbabilities::Caller.captures());
     assert!(ChatProbabilities::Capture(Buffer::default()).captures());
 }
+
+// Whole-sequence alignment tests, kept beside this module so neither file
+// crosses the repository line limit.
+#[path = "logprobs_alignment_test.rs"]
+mod alignment;

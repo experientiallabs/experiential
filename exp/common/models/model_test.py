@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import pytest
-from pydantic import ValidationError
+from pydantic import BaseModel, ValidationError
 
 from exp.common.core.artifacts import sha256_json
 from exp.common.models import (
@@ -553,3 +553,66 @@ def test_emits_images_stays_out_of_the_capability_identity() -> None:
     emitting = ModelCapabilities(supports_tools=True, emits_images=True)
     assert plain.identity_sha256() == emitting.identity_sha256()
     assert emitting.emits_images is True and plain.emits_images is False
+
+
+def test_forced_tool_choice_declaration_keeps_digests_until_it_is_declared() -> None:
+    """Unknown support adds nothing to the dump; a declaration never moves the identity."""
+    unknown = ModelCapabilities(supports_tools=True)
+    refusing = ModelCapabilities(supports_tools=True, supports_forced_tool_choice=False)
+
+    assert "supports_forced_tool_choice" not in unknown.model_dump(mode="json")
+    assert refusing.model_dump(mode="json")["supports_forced_tool_choice"] is False
+    assert refusing.identity_sha256() == unknown.identity_sha256()
+
+
+def test_nesting_a_tool_call_parses_its_raw_arguments_once(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Placing a proved call in other models reuses its parse instead of re-reading the JSON."""
+    from exp.common.models import model as model_module
+
+    call = ToolCall(call_id="c1", name="f", arguments={"a": 1}, raw_arguments='{"a":1}')
+    parses: list[str] = []
+    adapter = model_module._JSON_OBJECT_ADAPTER
+
+    class Counting:
+        def validate_json(self, raw: str) -> object:
+            parses.append(raw)
+            return adapter.validate_json(raw)
+
+    monkeypatch.setattr(model_module, "_JSON_OBJECT_ADAPTER", Counting())
+
+    class Holder(BaseModel):
+        calls: tuple[ToolCall, ...]
+
+    Holder(calls=(call,))
+    Holder(calls=(call,))
+    assert parses == []
+
+
+def test_a_nested_tool_call_still_refuses_arguments_that_no_longer_match() -> None:
+    """The memo skips only the parse; the comparison with ``arguments`` runs on every pass."""
+
+    class Holder(BaseModel):
+        calls: tuple[ToolCall, ...]
+
+    call = ToolCall(call_id="c1", name="f", arguments={"a": 1}, raw_arguments='{"a":1}')
+    call.arguments["a"] = 2
+    with pytest.raises(ValidationError, match="raw tool arguments must match parsed"):
+        Holder(calls=(call,))
+    swapped = ToolCall(
+        call_id="c2", name="f", arguments={"a": 1}, raw_arguments='{"a":1}'
+    ).model_copy(update={"raw_arguments": "[1]"})
+    with pytest.raises(ValidationError, match="must encode one JSON object"):
+        Holder(calls=(swapped,))
+
+
+def test_the_raw_arguments_memo_never_changes_equality_or_serialization() -> None:
+    """Two equal calls stay equal whether or not one has been proved."""
+    proved = ToolCall(call_id="c1", name="f", arguments={"a": 1}, raw_arguments='{"a":1}')
+    built = ToolCall.model_construct(
+        call_id="c1", name="f", arguments={"a": 1}, raw_arguments='{"a":1}'
+    )
+    assert proved == built
+    assert "_exp_raw_arguments_parsed" not in proved.model_dump()
+    assert "_exp_raw_arguments_parsed" not in proved.model_dump_json()

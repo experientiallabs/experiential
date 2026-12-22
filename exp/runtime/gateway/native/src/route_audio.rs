@@ -15,7 +15,8 @@
 //!   bridge: admission sees only the upload's size, name, type, SHA-256, and
 //!   the duration measured from its demuxed packets (an unmeasurable upload is
 //!   refused). Each attempt re-encodes the audio as a
-//!   multipart upload beside the rung's text fields. A `units` rung bills the
+//!   multipart upload beside the rung's text fields (a Deepgram rung posts the
+//!   raw audio, its options in the endpoint's query). A `units` rung bills the
 //!   provider's metered seconds (`usage.seconds`, or `verbose_json`'s
 //!   `duration`); a `tokens` rung bills `usage.input_tokens`/`output_tokens`.
 //!
@@ -322,14 +323,14 @@ async fn run_ladder(
             "raw_key": raw_key,
             "attempt_ordinal": total_attempts,
             "current_depth": current_depth,
-            "failure": last_failure.as_ref().map(|failure| json!({
+            "failure": last_failure.as_ref().map(|failure| failure.with_wire_origin(json!({
                 "failure_class": failure.failure_class.as_str(),
                 "safe_message": failure.safe_message,
                 "retryable_same_deployment": failure.retryable_same_deployment,
                 "failover_eligible": failure.failover_eligible,
                 "rejected_parameter": failure.rejected_parameter,
                 "provider_detail": failure.provider_detail,
-            })),
+            }))),
         }));
         let started_text = match state.bridge.call("start_attempt", argument).await {
             Ok(text) => text,
@@ -509,6 +510,7 @@ async fn dispatch_speech(
             kind: "character".to_string(),
             variant: String::new(),
             quantity_milli: characters.saturating_mul(1000),
+            input_quantity_milli: None,
         }),
         ..Usage::default()
     };
@@ -645,7 +647,18 @@ async fn dispatch_transcription(
             .request_id
             .replace(|c: char| !c.is_ascii_alphanumeric(), "")
     );
-    let body = encode_multipart(&boundary, &wire.upstream_payload, upload);
+    // Deepgram's pre-recorded API takes the raw audio as the body under its
+    // own content type (the rung's options ride the endpoint's query); every
+    // other wire takes a multipart upload beside the rung's text fields.
+    let deepgram = wire.dialect == crate::audio_deepgram::DEEPGRAM_AUDIO_DIALECT;
+    let (body, content_type) = if deepgram {
+        (upload.bytes.clone(), upload.content_type.clone())
+    } else {
+        (
+            encode_multipart(&boundary, &wire.upstream_payload, upload),
+            format!("multipart/form-data; boundary={boundary}"),
+        )
+    };
     guard.mark_dispatched();
     let response = open_upload(
         state.http.for_origin(wire.tenant_origin),
@@ -653,7 +666,7 @@ async fn dispatch_transcription(
         &wire.headers,
         &wire.idempotency_key,
         body,
-        &format!("multipart/form-data; boundary={boundary}"),
+        &content_type,
         &wire.upstream_payload,
         bound,
     )
@@ -680,6 +693,21 @@ async fn dispatch_transcription(
         return crate::audio_elevenlabs::elevenlabs_transcription(
             payload,
             admission.response_format.as_deref(),
+            |seconds| metered_seconds(seconds, admission),
+        )
+        .map_err(|failure| (failure, true));
+    }
+    if deepgram {
+        if admission.tokens_billed(depth) {
+            // Startup refuses a token-priced Deepgram rung; its wire reports
+            // no token usage to bill.
+            return Err((malformed("Deepgram transcription has no token meter"), true));
+        }
+        let language = crate::audio_deepgram::requested_language(&wire.url);
+        return crate::audio_deepgram::deepgram_transcription(
+            payload,
+            admission.response_format.as_deref(),
+            language.as_deref(),
             |seconds| metered_seconds(seconds, admission),
         )
         .map_err(|failure| (failure, true));
@@ -852,6 +880,7 @@ fn metered_seconds(seconds: f64, admission: &AudioAdmission) -> Result<Usage, Fa
             kind: "audio_second".to_string(),
             variant: String::new(),
             quantity_milli,
+            input_quantity_milli: None,
         }),
         ..Usage::default()
     })
@@ -869,8 +898,13 @@ fn served_headers(
     let (provider, deployment_id) = admission
         .route
         .get(depth)
-        .map(|wire| (wire.provider.clone(), wire.deployment_id.clone()))
-        .unwrap_or_default();
+        .map(|wire| {
+            (
+                wire.header_provider().map(str::to_owned),
+                wire.deployment_id.clone(),
+            )
+        })
+        .unwrap_or((Some(String::new()), String::new()));
     let mut headers = vec![
         ("x-request-id".to_string(), admission.request_id.clone()),
         ("x-gateway-alias".to_string(), admission.alias.clone()),
@@ -882,7 +916,6 @@ fn served_headers(
             "x-gateway-canonical-model".to_string(),
             admission.exact_model_id.clone(),
         ),
-        ("x-gateway-provider".to_string(), provider),
         ("x-gateway-deployment".to_string(), deployment_id),
         ("x-gateway-route-depth".to_string(), depth.to_string()),
         (
@@ -890,6 +923,11 @@ fn served_headers(
             admission.route_reason.clone(),
         ),
     ];
+    if let Some(provider) = provider {
+        // Beside the canonical model, where it has always been listed.
+        let at = headers.len() - 3;
+        headers.insert(at, ("x-gateway-provider".to_string(), provider));
+    }
     if let Some(value) = client_request_id {
         headers.push(("x-client-request-id".to_string(), value));
     }

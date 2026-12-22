@@ -50,7 +50,7 @@ empty literals such as `""` is dropped and the call completes — Azure Foundry'
 streams `{}` then `""` for every zero-argument call — so the deltas a client receives always
 concatenate to the completed call's bytes. Any other tail, and any syntax error inside the
 object, keeps the strict contract: the attempt fails as `malformed_response` (a provider
-fault, eligible to fail over to a later deployment), the ledger names the parse position and
+fault, retried once while the caller has seen none of the turn: [malformed tool calls](gateway-failover-rules.md#malformed-tool-calls)), the ledger names the parse position and
 byte count, and the operator log names the tool (bounded to an identifier token, since a
 relay can put arbitrary model output in the name field); argument bytes are never logged or
 repaired by guessing.
@@ -115,7 +115,7 @@ Reservations count repeated state and per-question protocol allowances, not the 
 They are bounded estimates, never provider-enforced token ceilings. Only reported usage settles.
 Only HTTP 400/401/403/404/422 release a known-rejection hold; 401 may use a certified fallback.
 HTTP 402/429/529, ambiguous transport, and malformed answers are terminal unknown outcomes, holds kept.
-At most eight deployments run once each: no redials, chat, streaming, replay, or chat guardrails. `POST /v1/decisions`: see [OpenAI Decisions API](providers.md#openai-decisions-api).
+At most eight deployments run once each: no redials, chat, streaming, replay, or chat guardrails. `POST /v1/decisions`: see [OpenAI Decisions API](providers.md#openai-decisions-api) and, for a Gemini rung, its translation to the [Google Decisions API](providers.md#google-decisions-api).
 
 Multi-deployment certified pools execute natively. Admission returns the full
 ordered route plus the frozen retry-policy facts without starting an attempt;
@@ -222,6 +222,7 @@ applies the same rule after commitment, when every committed event was one it ca
 Provider-internal retry layers are disabled so every
 possible billable dispatch is visible to the gateway ledger.
 See [graceful connection retirement](gateway-failover-rules.md#graceful-connection-retirement) for the health-only HTTP/2 hint.
+Transport failures, buffered answers broken mid-body, and context-window refusals: [failover rules](gateway-failover-rules.md#transport-buffered-answers-and-context-windows); provider content-filter refusals: [failover rules](gateway-failover-rules.md#provider-content-filters); malformed tool calls: [failover rules](gateway-failover-rules.md#malformed-tool-calls).
 
 **Which rung a failover reaches.** A pre-commit failover-eligible failure advances to the first
 claimable rung this request has NOT dispatched yet, in route order, so a rung skipped earlier (shed
@@ -254,7 +255,7 @@ with base64 data-URL media left out (large tool schemas still count). Release no
 first-byte allowance above 600 s no longer raises the budget past 600 s; raise
 `EXP_GATEWAY_PRE_FIRST_BYTE_MAX_SECONDS` (or set it to 0) for a lane that genuinely needs longer.
 Fast failures (refused, 5xx, transport) fail over at once as before; a header timeout fails over only
-while budget remains.
+while budget remains, and a dial with no rung left waits to the budget ([gateway-latency.md](gateway-latency.md)).
 
 **Dead-lane ejection.** Each worker ejects a dead lane on its own: three transport failures or
 provider 5xx (refused, 500, 502, 503, 504) on one lane within 10 s, or two header timeouts within
@@ -299,7 +300,7 @@ mode's fixed rule under every mode: the throttle surfaces exactly when the reque
 organization's observed cached-token fraction on the throttled rung (the worker's EWMA of its
 settled `cached_input_tokens / input_tokens` there) is at or above the threshold, else fails over
 cold, disclosed on the cold attempt as `throttle_failover_cold` with the throttled rung as its
-`preferred_deployment_id`.
+`preferred_deployment_id`. A route often lists one rung as several deployments, one per connection of the same upstream offering (`provider`, `provider_model`), ahead of the next rung. Every failover keeps enough of the request's attempt budget to reach each untried offering: once the attempts left (this one included) are no more than the offerings with an untried deployment that the request has not dialed, those offerings' deployments are claimed first, in route order, and the dialed offering's remaining connections follow as the spill. A lane of eight connections ahead of a second provider therefore spends seven attempts on the lane and the eighth on the next rung when every connection answers 429, instead of returning the 429 with that rung never dialed. The eligible set never changes (`failover_only_on`, budget and account refusals still apply), only its order when the budget is tight.
 
 A pool may additionally author a `throttle_redial` schedule (`max_attempts`, `base_delay_ms`,
 `max_delay_ms`). With it, a throttle is never returned while any way to serve the request
@@ -398,7 +399,7 @@ which the dispatch also adds whenever `thinking.display` is `updates`, since the
 `anthropic-beta.<token>` disclosure, never a rejection and never a blind forward. On the Responses surface, `client_metadata` and `text.verbosity` forward on native rungs
 and drop with disclosure elsewhere. Chat `verbosity` accepts `low`, `medium`, or `high` as the
 same hint: forwarded as `text.verbosity` on native Responses routes and omitted with a
-`verbosity` disclosure on other routes. Invalid values remain named parameter errors.
+`verbosity` disclosure on other routes. Invalid values remain named parameter errors. Responses `max_tool_calls` (a non-negative integer; null reads as absent) forwards its unspent remainder on all-native Responses routes that declare hosted tools (capped at OpenRouter's own maximum of 30; a ChatGPT plan rung, which refuses the field, narrows out) and is enforced by the gateway elsewhere, where only the gateway runs built-in tools: its one web search counts against the budget and tool-search rounds are capped by the remainder (each search call counts; calls past the budget are answered as not run, and none left drops the search with a `tool_search->dropped(max_tool_calls)` disclosure). A spent budget (zero, or used up by the gateway's own search) on an all-native route withholds the hosted tools with `tools.<type>->dropped(max_tool_calls)` rather than sending zero, and a zero budget also skips the gateway's own search (`web_search->dropped(max_tool_calls)`); a tool choice that excludes every hosted tool needs no cap on the wire. The accepted value is reflected on the response object. Chat defines no such field.
 Underscore-prefixed top-level Chat fields (`_omnirouteSkipContextRelay` and the like) are
 bookkeeping private to a router in front of the gateway, not controls any provider honors. They
 are dropped before manifest validation and disclosed as `<field>->dropped(vendor_private)`,
@@ -424,12 +425,12 @@ as an object; its internal shape is the provider's). `function_call_output.outpu
 SDK list form: text and image parts map onto the canonical tool message and re-emit typed, an
 all-text list keeps the plain-string wire shape, and any other part kind is a named 400. A
 reasoning input item without `encrypted_content` (a `store: true` replay by item id) carries
-verbatim to homogeneous native Responses routes and the provider judges resolvability. Off the
-native Responses wire, tool-call and tool-result attribution (`namespace`/`caller`/output
-`name`) drops with per-field disclosure — the call itself always survives — and a
-Messages-surface effort the route cannot serve rejects as `output_config.effort` with
-"effort parameter … not supported" phrasing, the exact predicate Claude Code's built-in
-drop-and-retry recovery latches on.
+verbatim to homogeneous native Responses routes and the provider judges resolvability. Agent, compaction,
+configuration, and reference items: [Responses input items](gateway-responses-input-items.md). Off the native
+Responses wire, tool-call and tool-result attribution (`namespace`/`caller`/output `name`) drops with
+per-field disclosure (the call itself always survives), and a Messages-surface effort the route
+cannot serve rejects as `output_config.effort` with "effort parameter … not supported" phrasing,
+the exact predicate Claude Code's built-in drop-and-retry recovery latches on.
 
 Provider client-errors stay sanitized: no provider error prose or body content ever reaches the
 caller. The one provider-derived fact a 4xx rejection may relay is the parameter path the provider
@@ -451,7 +452,7 @@ structured-output schema, and replayed provider carriers are counted once with t
 inline media reserve documented planning constants instead of their base64 length, and the
 total carries fifteen percent headroom plus per-message and per-tool framing. The same number
 feeds the paid worst-case ceiling and the host's free-tier and token-rate windows; settlement
-replaces it with the provider's exact usage.
+replaces it with the provider's exact usage (long prompts: [segment memo](reservation-segment-memo.md)).
 
 A rung may author a `GatewayRungDispatchPolicy` on its gateway metadata (all fields inert by
 default). Its `concurrency_bound` is a per-worker in-flight cap enforced by pure in-process
@@ -533,12 +534,11 @@ plus seconds per million approximate input tokens, both serving defaults with pe
 overrides), so a 1M-token prefill is not misread as a dead lane while small requests keep the
 fail-fast bound.
 
-When the write ledger can price settlements (`SettlementPricer.price_attempt`: no write, no wait on settlement contention), a live stream's terminal is priced before it is settled: the data plane decides the attempt's settlement once and hands that exact argument to `price_attempt`, then flushes the terminal frames, closes the stream, and delivers the same argument to `finish_attempt` with the usual bounded retries, retained-write sweep, admission block and shutdown drain; a task cut short re-delivers it from the drop backstop, and the priced settlement is retained from the quote on, so the recovery sweep replays it instead of abandoning the request.
+When the write ledger can price settlements (`SettlementPricer.price_attempt`: no write, no wait on settlement contention), a live stream's terminal is priced before it is settled: the data plane decides the attempt's settlement once and hands that exact argument to `price_attempt`, then flushes the terminal frames, closes the stream, and delivers the same argument to `finish_attempt` with the usual bounded retries, retained-write sweep, admission block and shutdown drain; a task cut short re-delivers it from the drop backstop, and the priced settlement is retained from the quote on, so the recovery sweep replays it instead of abandoning the request. When the write ledger also implements `ResponseExtensionSource.take_response_extensions(request_id)`, the reply to a finalizing price or settlement carries the host's `GatewayResponseExtensions` (`exp/runtime/gateway/response_extensions.py`) and the data plane stamps them natively before the terminal bytes leave: `usage` members onto the terminal payload's `usage` object and `body` members beside `id` and `model` (the Chat body or final usage chunk, the Messages body or `message_delta`, the Responses envelope or its `response.completed` / `response.incomplete` event, and the Images API body, which gains a cost-only `usage` object when its lane reports none), plus `headers` on a buffered answer only, since a live stream's headers precede settlement. Members are additive (an emitted key is never replaced), engine-owned header names (`content-*`, `x-request-id`, `x-gateway-*`) are refused, a reply over 16 KiB or a malformed one is ignored with a content-free `response_extensions_rejected` line, and keyed retention follows the stamp, so a replay reproduces the extended bytes. A host typically reports its settled charge as `usage.cost`; the local engine supplies none and its answers are unchanged.
 A ledger without that capability (the local engine) or a failed quote keeps the stricter order (settlement lands before any terminal frame, else the stream ends without them); non-streaming bodies are always returned only after their settlement landed.
 Settlement replaces the reservation with observed integer nano-USD usage. A dispatched failure, cancellation, or crash without trustworthy usage retains its conservative reservation because it may be billable. Retries and fallbacks therefore consume one allocation entry per physical attempt, while keyed replay creates no new reservation. A period is the immutable UTC bucket beginning at `YYYY-MM-01T00:00:00+00:00`; rollover selects a new bucket and never clears or rewrites an earlier month. Management and remaining-allocation reports are CLI surfaces only. There is no budgets dashboard.
 
-Media priced per character, second, or image settles its billed units on the unit card frozen
-at reservation ([gateway-media-surfaces.md](gateway-media-surfaces.md)).
+Media priced per character, second, or image settles its billed units (and any consumed `input_quantity_milli` leg, at the card's `input_rates`) on the unit card frozen at reservation; see [gateway-media-surfaces.md](gateway-media-surfaces.md), which also defines `image_input_tokens`.
 
 Normalized usage follows OpenAI subset semantics on every wire: `reasoning_tokens` counts a subset
 of `output_tokens`; cache reads and writes are disjoint subsets of `input_tokens`. A report whose
@@ -568,8 +568,7 @@ process restart never rewrite that source. Schema-v1/v2 attempt rows migrate exp
 network work. The public usage report conserves physical attempt, token, cost, unknown-cost, and
 terminal totals across those source buckets without partitioning logical request counts. The parent
 request terminalizes once after success, final failure, cancellation, disconnect, or crash
-reconciliation. Unknown prices remain unknown instead of being treated as zero or copied across
-deployments.
+reconciliation. Crash reconciliation runs at startup: an open request with no attempt expires at its deadline, and once its deadline plus a 5-second cleanup grace has passed, a dispatched attempt or a request whose attempts all settled for failover without a final answer becomes `unknown_after_crash`, which releases its idempotency key for a retry. Rows still inside that bound at startup are settled by a follow-up as each one's own bound passes; it touches only rows open at startup and is cancelled at shutdown. Unknown prices remain unknown instead of being treated as zero or copied across deployments.
 
 ## OpenAI-compatible protocol
 
@@ -600,9 +599,9 @@ the user message introduces each attachment by number and `tool_call_id` under a
 and the route discloses `messages.content.tool_result.image->following_user_message` or
 `messages.content.tool_result.document->following_user_message`; the attachment ceilings and
 size bounds apply as for top-level user attachments. A route with no image (or PDF) input at
-all degrades the attachment to placeholder text, disclosed as
-`messages.content.tool_result.image->placeholder` (or `messages.content.tool_result.document->placeholder`);
-a top-level user attachment keeps the fail-closed contract because the caller can re-send it.
+all degrades the attachment to placeholder text, disclosed as `messages.content.tool_result.image->placeholder` (or `...document->placeholder`); a user-turn image degrades too, disclosed `messages.content.image->placeholder`:
+the latest turn (the user messages since the model last spoke) asks the model to tell the user (quoting `AuthorizationSnapshot.image_input_notice` when set), earlier turns get `[image not processed]`, and a request with no caller text at all stays refused.
+Degrades chain: clearing one capability can expose the next (an image, then a tool-result PDF), so admission re-checks after each and degrades again where allowed. Invalid inline attachments also support [history recovery](gateway-chat-images.md#input-history-recovery) after a rejected request.
 Both OpenAI surfaces accept the Vercel AI SDK's camelCase `promptCacheKey` (sent verbatim by
 opencode and other `ai-sdk` coding clients) as an alias of `prompt_cache_key`: it is renamed
 before manifest validation and decodes exactly as the documented field. When both spellings
@@ -613,7 +612,7 @@ created, in-progress, output, and exactly one terminal lifecycle. Provider tool-
 are accumulated in original order and validated only at the complete-call boundary.
 
 `exp/runtime/anthropic_protocol` is the only Anthropic Messages wire implementation, serving
-`POST /v1/messages`; its contract is in [Anthropic Messages protocol](gateway-anthropic-protocol.md).
+`POST /v1/messages` ([Anthropic Messages protocol](gateway-anthropic-protocol.md)); `exp/runtime/google_protocol` serves Gemini ([generateContent](gateway-google-protocol.md)).
 
 Gateway-executed web search is documented in [gateway-web-search.md](gateway-web-search.md);
 gateway-executed tool search in [gateway-tool-search.md](gateway-tool-search.md).
@@ -643,10 +642,10 @@ material separates conversations, unlike the stem key, which every session of on
 and which would pin them all to one server: the caller's `prompt_cache_key` when present,
 otherwise the conversation's opening (every message through the first user turn), namespaced
 the same way. A host that sets `AuthorizationSnapshot.prompt_caching_disabled` (an organization that turned prompt caching off) gets none of this: admission (`exp/runtime/gateway/prompt_caching.py`) derives no key or session id, skips rendezvous and sticky placement so every pool keeps its certified order, binds no Google cache resource, removes every caller `cache_control` marker before payloads are built (each path disclosed with `->not_forwarded(organization_prompt_caching_off)`, the caller's `prompt_cache_key` included), classes the request as a fresh session for lane spill, and discloses `prompt_caching->best_effort(provider_caches_implicitly)` unless every admitted rung is Anthropic's API or Claude on Vertex AI, which cache only at markers. LiteLLM message dumps
-(`provider_specific_fields`, null `thinking_blocks` / `reasoning_items` / `images`) decode when
-echoed back verbatim: the object is dropped with a `messages.provider_specific_fields`
-disclosure and the empty forms are accepted like the SDK's own empty keys, while populated
-carriers stay rejected by name.
+(`provider_specific_fields`, `thinking_blocks`, `reasoning_items`, `images`) decode when echoed back on Chat and Responses history:
+`provider_specific_fields` (any object) and populated `thinking_blocks` / `reasoning_items` in LiteLLM's documented shapes (`exp/runtime/openai_protocol/litellm_carriers.py`)
+are validated, never forwarded, and disclosed as dropped (`messages.<field>` / `input.<field>`): the turn already carries its reasoning as `reasoning_content`, and a
+signature or encrypted item is bound to the issuing account. Empty `images` is accepted; any other shape, or a populated carrier on a non-assistant message, is rejected by name.
 Anthropic-signed thinking replays only on the Anthropic wire: a mixed waterfall's Anthropic rung
 re-emits the caller's blocks verbatim, while every foreign wire omits them at encoding and the
 route discloses `messages.thinking->dropped(unsupported_by_provider)` instead of rejecting (the
@@ -701,16 +700,16 @@ sentence. The bounded ledger detail exempts the request's own model id from the 
 so a provider sentence naming the model is kept rather than dropped.
 
 **A refusal names its bounded category to the caller.** A `refusal` answer stays a 400 with code
-`refusal` and type `invalid_request_error`, but it now carries a machine-readable `refusal_reason`
-field in the error body (present on every surface that renders the public error: `/v1/chat/completions`,
-`/v1/responses`, and `/v1/messages`, whose Anthropic envelope carries the same field). The category
-is a closed vocabulary derived from the provider's own code and sentence, never its prose:
-`cyber_policy`, `cbrn`, `content_policy`, `recitation`, `data_inspection`, and `unspecified` for a
-refusal the provider filed under no reason. The caller-facing message is the fixed sentence plus the
-category's fixed phrase ("provider refused the request: cybersecurity policy"), while the raw provider
-token keeps riding `provider_detail` into the ledger only. The reason also rides the settlement
-argument next to `provider_detail`, so the control plane counts refusals by reason without parsing the
-free-form detail.
+`refusal` and type `invalid_request_error` and carries a machine-readable `refusal_reason` on every
+surface (`/v1/chat/completions`, `/v1/responses`, and `/v1/messages`). The category is a closed
+vocabulary from the provider's own code and sentence, never its prose: `cyber_policy`, `cbrn`,
+`content_policy`, `recitation`, `data_inspection`, or `unspecified`. The durable `safe_message` is the
+fixed sentence plus the category's phrase ("provider refused the request: cybersecurity policy"); the
+raw provider token rides `provider_detail` and the settlement argument into the ledger only. **Callers
+read caller wording, never the durable sentence:** the public error maps each known `safe_message`
+("provider service failed", "all exact-model deployments are unavailable", the refusal above) to what
+happened and what to do (`caller_copy.rs`, mirrored by `exp.runtime.openai_protocol.caller_copy`);
+status, code, type, `Retry-After` and `refusal_reason` are unchanged, and unlisted sentences pass through.
 
 **Customer-managed credentials fail as the customer's error.** On a BYOK rung, a provider 401/403
 or 402, at stream open or declared mid-stream, is the customer's configuration, not operator
@@ -793,18 +792,18 @@ Route narrowing prefers exposing rungs and discloses
 `messages.reasoning_content->dropped(unsupported_by_provider)` when a rung cannot replay it,
 including routes with no exposing rung. Reasoning display, which every rung does by default and which never changes replay, is described in [gateway-reasoning-display.md](gateway-reasoning-display.md).
 
-A rung whose chat template accepts a system message only as the very first message declares
-`system_messages_leading_only` (the official Qwen3.6+ `chat_template.jinja` raises
-`System message must be at the beginning.` for any system turn that is not the first message, a
-second leading system turn included, so a vLLM origin serving it 400s the whole request; coding
-agents inject a system turn after the first user turn and after every tool result). On a
-declared rung the Chat wire builder merges a run of leading instruction turns into one system
-message and folds every later plain-text system or developer turn into user text in place
-(appended to a preceding text-only user turn, else re-roled as a user turn), for the Chat,
-Responses, and Messages surfaces alike, and admission discloses
-`messages.system->folded(system_messages_leading_only)` when a turn moved. An undeclared rung's
-messages are never rewritten; the 400 stays classified as a lane limitation the ladder fails
-over.
+A rung whose chat template accepts a system message only as the first message declares
+`system_messages_leading_only` (Qwen3.6+'s `chat_template.jinja` raises `System message must be
+at the beginning.` for any later system turn, which coding agents inject after every tool
+result, so a vLLM origin 400s the request). On a declared rung the Chat wire builder merges the
+leading instruction run into one system message and folds every later plain-text system or
+developer turn into user text in place (appended to a preceding text-only user turn, else its
+own) on all three surfaces, disclosing `messages.system->folded(system_messages_leading_only)`.
+An undeclared rung's messages are never rewritten; its 400 is a lane limitation the ladder fails
+over, as is a Chat relay's Bedrock pairing verdict (`Each tool_result block must have a
+corresponding tool_use block in the previous message`) over a paired outgoing history (every tool
+result answers the preceding assistant turn), which judged the relay's own translation into
+Messages blocks; an unpaired history, or a direct Anthropic rung's verdict, is the caller's error.
 
 The instruction-hoisting wires (Gemini `systemInstruction`, Bedrock Converse `system`) carry
 instructions only outside the turn list, so a system turn after conversation start has no
@@ -868,6 +867,7 @@ narrows to a strict-capable rung when the route has one and otherwise drops only
 a schema keyword. The same validator requires `additionalProperties: false` on every object, so
 strict tool schemas reaching an Anthropic rung have their objects closed with the
 `tools.parameters.additionalProperties->false` disclosure, exactly like structured-output schemas.
+OpenAI's strict Responses validator has the same rule, so an `openai_responses` rung closes strict schemas in its own payload only (same disclosures); other rungs get the caller's schema.
 On the OpenAI-compatible Chat Completions wire a canonical
 `developer` message is emitted as `system` without disclosure: OpenAI defines the two roles
 identically (developer-provided instructions the model follows regardless of user messages),
@@ -884,9 +884,9 @@ admission drops it with `top_k->dropped(unsupported_by_provider)` because defaul
 drop with `<parameter>->dropped(unsupported_by_provider)`. These are soft preferences.
 OpenRouter's Chat sampling extras `repetition_penalty` (0 to 2, exclusive of 0), `min_p` and
 `top_a` (0 to 1) are accepted on every Chat request, as OpenRouter accepts them: each rung whose
-wire carries a field receives it (OpenRouter all three; a self-hosted vLLM rung, one whose
-dispatch policy authors `upstream_priority` such as an Experiential Cloud lane, `repetition_penalty`
-and `min_p`), and every other rung, generic OpenAI-compatible resellers included, dispatches
+wire carries a field receives it (OpenRouter all three; a compatible vLLM rung declaring
+`supports_vllm_sampling` or `upstream_priority`, `repetition_penalty` and `min_p`). Sampling support
+does not enable priority scheduling. The direct-alias CLI exposes `--supports-vllm-sampling`; updates retain it only for the same endpoint. Every other rung dispatches
 without it, disclosed as `<parameter>->dropped(unsupported_by_provider)`. A value of
 the wrong type or outside its range is still a 400 naming the field.
 Chat token probabilities are opt-in on verified compatible rungs; see [Chat token probabilities](chat-logprobs.md).
@@ -927,7 +927,7 @@ metric; every serving surface carries that list to the caller as a body-level
 Anthropic message on both `message_start` and the aggregated body), so a drop is never silent; nothing coercible keeps the first rung's own field-scoped rejection.
 When a coercion APPLIES but none SERVES (every candidate dies one layer later, on a blocker
 unrelated to the coerced field), admission carries the unprobed coercion forward so the stage
-that actually refuses names the caller's remedy: an image on a text-only reasoning route is
+that actually refuses names the caller's remedy: an image-only turn on a text-only reasoning route is
 refused on `messages`, never as an unsupported `thinking` field that merely rode along.
 Thinking disclosures name an applied translation, not consent to drop a cost constraint.
 An explicit off setting must be enforceable on the selected wire; otherwise admission refuses
@@ -941,7 +941,7 @@ Gemini `modelStatus` is not preserved; catalogs must leave `reports_model_status
 
 Commit-independent headers are available before streaming begins. Route-dependent headers are
 emitted only after an execution snapshot exists. Stable public IDs do not expose raw key,
-idempotency, request, or provider values.
+idempotency, request, or provider values. Every served answer names its rung in `x-gateway-provider` (the rung's provider id) and `x-gateway-deployment`. A host that presents providers under its own names supplies `ExecutionSnapshot.public_providers` (deployment id to one header-safe token, at most 64 bytes) at resolve time; the data plane then puts that label on `x-gateway-provider` from the first byte of a stream, and a labelled route's unnamed rung answers with no `x-gateway-provider` at all rather than its provider id. The label is presentation only: attempts, settlement and capture keep the real provider. `serve_native_gateway(publish_deployment_header=False)` removes `x-gateway-deployment` from every answer as it leaves the server, after capture has recorded the deployment id.
 
 `GET /v1/models` lists only the aliases granted to the presented key. The envelope contains
 only the OpenAI `object` and `data` fields, and every entry contains only `id`, `object`,
@@ -965,7 +965,7 @@ OpenAI Responses routes, whose opaque payloads replay verbatim from the caller's
 replayed reasoning item's `id` is never forwarded upstream because the provider binds the
 encrypted payload to its original item id and callers echo this gateway's own minted public ids.
 On a route whose every rung is one gateway reasoning-carrier scheme (Fireworks, or Hunyuan, which also covers a rung declaring `reasoning_content_native`), the same include returns the sealed tool-turn carrier as the reasoning item's `encrypted_content` and the decoder recognizes a replayed carrier by its scheme prefix, so a Codex-style `store: false` loop keeps the thinking across tool calls (the replayed summary text is kept for trace capture only); rungs that cannot carry that scheme are narrowed out, and a route left with none refuses the include.
-The provider also binds the payload to the organization (Azure: the tenant) that sealed it, so a replayed item another lane, account, or tool produced is refused with `invalid_encrypted_content` whatever rung dials; the data plane treats that refusal as a repair, not a verdict, whether the refusal arrives before the stream (OpenAI's 4xx) or inside it (OpenRouter's Responses relay answers 200 and fails the stream on its first frame under `invalid_prompt`): the waterfall re-dials the SAME rung once through a new reservation when the [request attempt budgets](gateway-request-policy.md) permit it, with every replayed reasoning item carrying `encrypted_content` stripped (message, tool-call, and tool-result items keep their positions; the calls and assistant message of a stripped turn lose their provider `id`, which the provider would tie back to the missing reasoning item), remembers that stripped payload for every later dial of the rung in the same request (a throttle redial never earns the refusal twice; another rung starts from the original, since its account may decrypt it), and remembers per worker, for 30 minutes after their last replay and up to 100,000 entries, the digests of the refused payloads (the one the provider quoted, else every one present; salted by the caller's organization and identity ids as admission names them, never by the request's bearer, which in a hosted worker is the front's ephemeral exchanged token, so one caller's memory never touches another's) so a LATER request that replays them is stripped of exactly those items before its first dial (`encrypted_reasoning_stripped_proactive`), with the reactive repair still behind it, and discloses a served repair through the `x-gateway-replay-repair: encrypted_reasoning_stripped` header (HTTP responses only), the `encrypted_reasoning_stripped` data-plane counter, and one content-free operator line, each written only once the re-dial opened.
+The provider also binds the payload to the organization (Azure: the tenant) that sealed it, so a replayed item another lane, account, or tool produced is refused with `invalid_encrypted_content` whatever rung dials; the data plane treats that refusal as a repair, not a verdict, whether the refusal arrives before the stream (OpenAI's 4xx) or inside it (OpenRouter's Responses relay answers 200 and fails the stream on its first frame under `invalid_prompt`): the waterfall re-dials the SAME rung once through a new reservation when the [request attempt budgets](gateway-request-policy.md) permit it, with every replayed reasoning item carrying `encrypted_content` stripped (message, tool-call, and tool-result items keep their positions; the calls and assistant message of a stripped turn lose their provider `id`, which the provider would tie back to the missing reasoning item) and every `encrypted_content` part of a tool result's `output` or a message's `content` removed (Codex function outputs and agent messages; the item keeps its slot and call pairing, an emptied array carries a short placeholder, and the item loses its provider `id`); an item whose own `encrypted_content` is the item (a `compaction`) is never stripped, and a refusal no repair can clear is answered as the caller's `invalid_request` naming the item to drop, never as a provider failure, remembers that stripped payload for every later dial of the rung in the same request (a throttle redial never earns the refusal twice; another rung starts from the original, since its account may decrypt it), and remembers per worker, for 30 minutes after their last replay and up to 100,000 entries, the digests of the refused payloads (the one the provider quoted, else every one present; salted by the caller's organization and identity ids as admission names them, never by the request's bearer, which in a hosted worker is the front's ephemeral exchanged token, so one caller's memory never touches another's) so a LATER request that replays them is stripped of exactly those items before its first dial (`encrypted_reasoning_stripped_proactive`), with the reactive repair still behind it, and discloses a served repair through the `x-gateway-replay-repair: encrypted_reasoning_stripped` header (HTTP responses only), the `encrypted_reasoning_stripped` data-plane counter, and one content-free operator line, each written only once the re-dial opened.
 The verdict is read through the shared OpenAI-family envelope reader: OpenAI's and Azure's `error.code`, OpenAI's fixed sentence when a relay such as Novita re-envelopes the refusal without the code, and the document OpenRouter relays under `error.metadata.raw`; hidden reasoning continuity is lost for the stripped items only; without the memory the repair would RECUR on every later turn (the stateless caller keeps the foreign items and a `previous_response_id` continuation retains the turn as replayed; production 2026-09-15: about 74 refused dials a minute, 82% of one tenant's agent turns), so a conversation now pays the refused dial once per worker that serves it; a refusal of the stripped payload itself, or a payload with nothing to strip, surfaces the provider's 400 unchanged. Replay is opt-in through the standard `Idempotency-Key` header only;
 `X-Client-Request-Id` is caller correlation identity (Codex sends its session id there on
 every request of a session), echoed on responses and used for route affinity, never as an

@@ -57,7 +57,7 @@ def test_new_user_strips_stale_decrypted_fireworks_reasoning_before_mixed_routin
         ),
     )
 
-    prepared, pinned = unseal_reasoning_history(
+    prepared, pinned, _history = unseal_reasoning_history(
         cast("NativeGatewayComponents", object()),
         cast("AuthorizationSnapshot", object()),
         request,
@@ -375,7 +375,7 @@ def test_mixed_issuer_carriers_keep_the_newest_issuer_instead_of_refusing(
         in authenticated.ignored_parameters
     )
 
-    unsealed, pinned = unseal_reasoning_history(nc, auth, request)
+    unsealed, pinned, _history = unseal_reasoning_history(nc, auth, request)
     assert pinned is beta
     assert unsealed.messages[1].provider_reasoning == ()
     assert unsealed.messages[3].provider_reasoning == (

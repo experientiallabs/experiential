@@ -30,9 +30,47 @@ from exp.common.tasks import ToolSchema
 
 ModelAlias = ArtifactId
 _JSON_OBJECT_ADAPTER = TypeAdapter(JsonObject)
+_RAW_ARGUMENTS_PARSED = "_exp_raw_arguments_parsed"
+"""Private instance key holding ``(raw text object, its parsed object)`` once proved."""
+
+
+def _parsed_raw_arguments(call: ContractModel, raw: str) -> JsonObject:
+    """Parse ``raw`` tool arguments, decoding each raw text object once per call.
+
+    Pydantic re-runs a model's ``after`` validators every time an existing call
+    is placed in another model's field (a message, then a request), which parsed
+    the same raw JSON again at each level on the request path. The call
+    remembers the parse of the very string object it proved, outside its fields
+    (so equality, hashing and serialization never see it); the comparison with
+    ``arguments`` still runs on every pass, so nothing it refuses changes.
+
+    Raises:
+        ValueError: ``raw`` is not one JSON object.
+    """
+    memo = call.__dict__.get(_RAW_ARGUMENTS_PARSED)
+    if memo is not None and memo[0] is raw:
+        return memo[1]
+    try:
+        parsed = _JSON_OBJECT_ADAPTER.validate_json(raw)
+    except ValidationError as exc:
+        raise ValueError("raw tool arguments must encode one JSON object") from exc
+    call.__dict__[_RAW_ARGUMENTS_PARSED] = (raw, parsed)
+    return parsed
+
 
 ReasoningEffort = Literal["none", "minimal", "low", "medium", "high", "xhigh", "ultra", "max"]
 ChatMaxTokensField = Literal["max_tokens", "max_completion_tokens"]
+CachePointPosition = Literal[
+    "system", "tools", "user_text", "user_media", "tool_result", "assistant"
+]
+"""Where a Bedrock Converse ``cachePoint`` block may sit.
+
+``system``: after a system text block. ``tools``: after a tool definition in
+``toolConfig.tools``. ``user_text``: after a text block in a user turn.
+``user_media``: after an image or document block in a user turn.
+``tool_result``: after a ``toolResult`` block. ``assistant``: anywhere in an
+assistant turn.
+"""
 ToolArgumentsTreatment = Literal[
     "double_encoded_json", "truncated_json", "non_object_json", "invalid_json"
 ]
@@ -277,6 +315,17 @@ class ToolCall(ContractModel):
     optimization artifacts. The excluded replay fields preserve the provider's exact arguments,
     item identity, and output position for immediate protocol replay. They remain absent from
     immutable artifacts but join gateway idempotency identity explicitly.
+
+    Attributes:
+        provider_anthropic_caller: Anthropic Messages ``caller`` attribution on a replayed
+            ``tool_use`` block (``{"type": "direct"}`` or a code execution caller with its
+            ``tool_id``), which Messages clients echo in history. Kept apart from
+            ``provider_caller`` because the vocabularies differ: this one re-emits verbatim only
+            on the Anthropic Messages wire and drops with disclosure elsewhere. Excluded from
+            serialization like the other replay fields; joins gateway replay identity explicitly.
+        call_id_minted: Whether the gateway minted ``call_id`` because the caller's wire carried
+            none (a Google generateContent ``functionCall`` may omit its ``id``). Default false;
+            excluded from serialization; a minted id is never echoed to a provider as the caller's.
     """
 
     call_id: str = Field(min_length=1, max_length=MAXIMUM_TOOL_CALL_ID_CHARACTERS)
@@ -349,6 +398,8 @@ class ToolCall(ContractModel):
     one. Excluded from serialization like the other replay fields, and joins
     gateway replay identity explicitly.
     """
+    provider_anthropic_caller: JsonObject | None = Field(default=None, exclude=True)
+    call_id_minted: bool = Field(default=False, exclude=True)
     provider_thought_signature: str | None = Field(
         default=None,
         min_length=1,
@@ -388,10 +439,7 @@ class ToolCall(ContractModel):
                     "a tool arguments treatment requires the raw text it stands in for"
                 )
         elif self.raw_arguments is not None:
-            try:
-                parsed = _JSON_OBJECT_ADAPTER.validate_json(self.raw_arguments)
-            except ValidationError as exc:
-                raise ValueError("raw tool arguments must encode one JSON object") from exc
+            parsed = _parsed_raw_arguments(self, self.raw_arguments)
             if parsed != self.arguments:
                 raise ValueError("raw tool arguments must match parsed tool arguments")
         if self.provider_item_id is not None and self.provider_output_index is None:
@@ -641,6 +689,33 @@ class ModelCapabilities(ContractModel):
     is an operator declaration and stays out of the frozen identity like the
     other gateway flags.
     """
+    supports_forced_tool_choice: bool | None = Field(
+        default=None, exclude_if=lambda value: value is None
+    )
+    """Whether this model accepts a ``required`` or named ``tool_choice``.
+
+    ``None`` is unknown and forces as requested; only an explicit ``False`` makes the Anthropic
+    clients send ``auto`` with the single offered tool instead, and refuse a forced choice among
+    several tools before dispatch. On an OpenAI-compatible rung ``False`` declines every forced
+    choice before dispatch, so admission prefers a rung that can force the tool and otherwise
+    discloses the relaxation to ``auto``. Like the other wire declarations it stays out of the
+    identity digest, and an unset value stays out of serialization, so a structured completion
+    profile that binds these capabilities changes only when a catalog declares the fact.
+    """
+    cache_point_positions: tuple[CachePointPosition, ...] | None = Field(
+        default=None, exclude_if=lambda value: value is None
+    )
+    """Where this Bedrock rung accepts a Converse ``cachePoint`` block.
+
+    ``None`` is unknown and keeps every checkpoint the caller's cache markers produce. A
+    declared tuple names the only positions the model accepts; the Converse builder drops a
+    checkpoint anywhere else (with an ``ignored_parameters`` disclosure on the route) instead
+    of sending a request the provider refuses. Some Bedrock models refuse a checkpoint in an
+    assistant turn, after a ``toolResult`` block, or in ``toolConfig.tools``, while Claude on
+    Bedrock accepts all of them, so this is a per-rung declaration, never a model-id rule.
+    Like the other wire declarations it stays out of the identity digest, and an unset value
+    stays out of serialization.
+    """
     chat_max_tokens_field: ChatMaxTokensField | None = None
     minimum_temperature: float | None = Field(default=None, ge=0, le=2)
     maximum_temperature: float | None = Field(default=None, ge=0, le=2)
@@ -737,6 +812,8 @@ class ModelCapabilities(ContractModel):
             "reasoning_output_hidden",
             "reasoning_content_native",
             "system_messages_leading_only",
+            "supports_forced_tool_choice",
+            "cache_point_positions",
             "chat_max_tokens_field",
             "minimum_temperature",
             "maximum_temperature",

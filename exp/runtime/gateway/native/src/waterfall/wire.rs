@@ -20,6 +20,10 @@ use crate::tool_search::ToolSearchAdmission;
 #[derive(Debug, Clone, Deserialize)]
 pub struct DeploymentWire {
     pub provider: String,
+    /// The upstream whose content filter judges this rung's requests: the
+    /// provider kind, or the connection for a generic OpenAI-compatible wire
+    /// (python `native_content_filter.rung_upstream`). Required on every wire.
+    pub upstream: String,
     pub deployment_id: String,
     /// Canonical identity of this actual stage, not the requested root model.
     #[serde(default)]
@@ -60,8 +64,15 @@ pub struct DeploymentWire {
     pub timeout_seconds: f64,
     /// Structured payload the data plane serializes itself; null for
     /// body-signing dialects, whose route entry carries `upstream_body`.
+    /// Shared: rungs whose admission built one payload object point at one
+    /// parsed copy (see `upstream_payload_from`).
     #[serde(default)]
-    pub upstream_payload: Value,
+    pub upstream_payload: Arc<Value>,
+    /// The earlier route index whose `upstream_payload` this rung sends. The
+    /// control plane writes a payload several rungs share once, on its first
+    /// rung; `Admission::share_payloads` resolves the rest after parsing.
+    #[serde(default)]
+    pub upstream_payload_from: Option<usize>,
     /// Exact pre-serialized body for body-signing dialects (Bedrock SigV4).
     /// When present it is sent verbatim: the signature covers these exact
     /// bytes, so re-serializing a structured payload here could invalidate
@@ -152,6 +163,11 @@ pub struct DeploymentWire {
     /// `x-gateway-zdr-constrained: true` so the host can attest it.
     #[serde(default)]
     pub zdr_constrained: bool,
+    /// An Antigravity plan rung: the Cloud Code Assist backend nests every
+    /// streamed Gemini response under a top-level `response` object, which
+    /// the normalizer unwraps before reading it. Absent on every other rung.
+    #[serde(default)]
+    pub code_assist_envelope: bool,
     /// Failure tokens this rung serves as a failover for (see
     /// `fallback_rules`): a rung carrying a set is never the first dial and
     /// is dialed as a successor only when the failure being failed over from
@@ -167,6 +183,43 @@ pub struct DeploymentWire {
     /// widening (the same convention as the other per-rung flags here).
     #[serde(default)]
     pub capture_logprobs: bool,
+    /// This rung's family within the route: the route index of the first
+    /// deployment dialing the same upstream offering on the same kind of
+    /// credential (`native_fallback_rules.route_rung_families`). A throttle
+    /// redial waits only while the attempts left can still reach every
+    /// undialed family (`fallback_rules::fresh_family_reserved`). Absent on
+    /// older admissions, which never reserve.
+    #[serde(default)]
+    pub rung_family: Option<u32>,
+    /// The host's provider name for this rung's `x-gateway-provider` header.
+    /// Absent: the header names `provider`. Present: the header carries this
+    /// label, or no header at all when it is empty or not one header-safe
+    /// token (a host that relabels a route never wants the provider id it
+    /// meant to hide). Presentation only; attempts and settlement keep
+    /// `provider`.
+    #[serde(default)]
+    pub public_provider: Option<String>,
+}
+
+/// The longest provider label a host may put on `x-gateway-provider`.
+const MAXIMUM_PUBLIC_PROVIDER_BYTES: usize = 64;
+
+impl DeploymentWire {
+    /// The value of this rung's `x-gateway-provider` header, or None to omit it.
+    pub fn header_provider(&self) -> Option<&str> {
+        let Some(label) = self.public_provider.as_deref() else {
+            return Some(&self.provider);
+        };
+        let valid = label.len() <= MAXIMUM_PUBLIC_PROVIDER_BYTES
+            && label
+                .bytes()
+                .next()
+                .is_some_and(|b| b.is_ascii_alphanumeric())
+            && label
+                .bytes()
+                .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'.' | b'_' | b'-'));
+        valid.then_some(label)
+    }
 }
 
 /// The frozen retry-policy facts returned by admission.
@@ -203,6 +256,7 @@ impl RoutePolicy {
 }
 
 /// Everything one waterfall run needs besides its request guard.
+#[derive(Clone)]
 pub struct WaterfallContext<'a> {
     pub bridge: &'a Arc<Bridge>,
     pub http: &'a crate::upstream::UpstreamClient,
@@ -267,6 +321,14 @@ pub struct WaterfallContext<'a> {
     pub tool_search: Option<&'a ToolSearchAdmission>,
     /// Frozen output policy execution for preambles and terminal responses.
     pub output_guardrails: Option<super::OutputGuardrailContext<'a>>,
+    /// Per route depth, whether the surface assembles the whole answer before
+    /// sending the caller any byte (a non-streaming request, or a stream an
+    /// output guardrail buffers): the waterfall then drains a committed
+    /// attempt itself, and a connection-level failure mid-body restarts on
+    /// the ladder instead of answering with an error the caller never had to
+    /// see. Empty (or `false` at a depth) keeps the live relay for the
+    /// surface to drain.
+    pub buffered: &'a [bool],
 }
 
 impl WaterfallContext<'_> {
@@ -376,12 +438,20 @@ pub(crate) fn pre_first_byte_budget(
 /// budget cut the wait and the timeout is no strike against the lane: a
 /// healthy fallback dialed after a hung lead gets only the reserve, and must
 /// not be ejected for running out of someone else's time.
+///
+/// `allowance_deadline` is when the rung's own allowance expired (capped at
+/// the shared budget). A sole rung waits past it to the budget
+/// (`run_attempt`), and a timeout there is still the lane's strike whenever
+/// its own allowance ran out first, exactly as when the wait was cut at it.
 pub(crate) fn attribute_header_timeout(
     ctx: &WaterfallContext<'_>,
     mut failure: Failure,
+    allowance_deadline: Instant,
 ) -> Failure {
+    let budget = ctx.pre_commit_deadline();
     if failure.header_timeout == Some(HeaderTimeout::Allowance)
-        && crate::relay::remaining(ctx.pre_commit_deadline()).is_zero()
+        && crate::relay::remaining(budget).is_zero()
+        && allowance_deadline >= budget
     {
         failure.header_timeout = Some(HeaderTimeout::Budget);
     }

@@ -109,6 +109,18 @@ def test_common_marked_prefix_preserves_system_contents_and_generation() -> None
     assert _profile().preserves_cache_control is False
 
 
+def test_safety_identifier_stays_on_generation_and_out_of_the_cached_prefix() -> None:
+    """The current request's label survives a cache hit without tagging the shared content."""
+    request = _request()
+    payload = _payload(request)
+    payload["labels"] = {"safety_identifier": "a" * 63}
+    plan = build_google_cache_plan(_profile(), request, payload)
+    assert plan is not None
+    assert plan.prefix_sha256 == _plan(request).prefix_sha256
+    assert "labels" not in plan.create_payload
+    assert plan.apply("cachedContents/abc")["labels"] == payload["labels"]
+
+
 def test_captured_shape_decoder_retains_positions_and_last_explicit_checkpoint() -> None:
     """Synthetic data follows retained multi-system-block and user-block shapes."""
     request = decode_messages(
@@ -661,6 +673,8 @@ def test_automatic_vertex_plans_preserve_changed_suffix_and_schema() -> None:
         }
     )
     a, b = _payload(first), _payload(second)
+    a["labels"] = {"safety_identifier": "first"}
+    b["labels"] = {"safety_identifier": "second"}
     b["generationConfig"] = {
         "responseMimeType": "application/json",
         "responseJsonSchema": {
@@ -676,6 +690,8 @@ def test_automatic_vertex_plans_preserve_changed_suffix_and_schema() -> None:
         assert plan.create_url.startswith("https://aiplatform.us.rep.googleapis.com/")
         restored = deepcopy(plan.generation_payload)
         resource = plan.create_payload
+        assert "labels" not in resource
+        assert restored["labels"] == original["labels"]
         restored["systemInstruction"] = resource["systemInstruction"]
         restored["contents"] = cast("list[JsonValue]", resource["contents"]) + cast(
             "list[JsonValue]", restored["contents"]

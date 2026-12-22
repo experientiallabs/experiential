@@ -112,6 +112,7 @@ class NativeVideosMixin:
                 jobs=jobs,
                 guardrails=self._guardrails,
                 outputs=outputs,
+                budget_error_factory=getattr(self, "_budget_error_factory", None),
             )
         )
         if self._videos is not None and start_poller:

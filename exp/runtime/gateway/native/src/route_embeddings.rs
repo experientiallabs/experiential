@@ -167,14 +167,14 @@ async fn run_ladder(
             "raw_key": raw_key,
             "attempt_ordinal": total_attempts,
             "current_depth": current_depth,
-            "failure": last_failure.as_ref().map(|failure| json!({
+            "failure": last_failure.as_ref().map(|failure| failure.with_wire_origin(json!({
                 "failure_class": failure.failure_class.as_str(),
                 "safe_message": failure.safe_message,
                 "retryable_same_deployment": failure.retryable_same_deployment,
                 "failover_eligible": failure.failover_eligible,
                 "rejected_parameter": failure.rejected_parameter,
                 "provider_detail": failure.provider_detail,
-            })),
+            }))),
         }));
         let started_text = match state.bridge.call("start_attempt", argument).await {
             Ok(text) => text,
@@ -441,6 +441,8 @@ fn public_embeddings(
         billed_units: None,
         cache_writes_read_back: false,
         image_output_tokens: None,
+        image_input_tokens: None,
+        provider_reported_cost_nano_usd: None,
     };
     Ok((Value::Object(public), usage))
 }
@@ -455,8 +457,13 @@ fn served_headers(
     let (provider, deployment_id) = admission
         .route
         .get(depth)
-        .map(|wire| (wire.provider.clone(), wire.deployment_id.clone()))
-        .unwrap_or_default();
+        .map(|wire| {
+            (
+                wire.header_provider().map(str::to_owned),
+                wire.deployment_id.clone(),
+            )
+        })
+        .unwrap_or((Some(String::new()), String::new()));
     let mut headers = vec![
         ("x-request-id".to_string(), admission.request_id.clone()),
         ("x-gateway-alias".to_string(), admission.alias.clone()),
@@ -468,7 +475,6 @@ fn served_headers(
             "x-gateway-canonical-model".to_string(),
             admission.exact_model_id.clone(),
         ),
-        ("x-gateway-provider".to_string(), provider),
         ("x-gateway-deployment".to_string(), deployment_id),
         ("x-gateway-route-depth".to_string(), depth.to_string()),
         (
@@ -476,6 +482,11 @@ fn served_headers(
             admission.route_reason.clone(),
         ),
     ];
+    if let Some(provider) = provider {
+        // Beside the canonical model, where it has always been listed.
+        let at = headers.len() - 3;
+        headers.insert(at, ("x-gateway-provider".to_string(), provider));
+    }
     if let Some(value) = client_request_id {
         headers.push(("x-client-request-id".to_string(), value));
     }

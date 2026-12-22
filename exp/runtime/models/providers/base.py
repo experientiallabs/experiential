@@ -12,14 +12,16 @@ from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, ClassVar, Literal
 from uuid import uuid4
 
-from exp.common.core.artifacts import JsonObject
+from exp.common.core.artifacts import JsonObject, sha256_json
 from exp.common.models import (
+    CachePointPosition,
     ChatMaxTokensField,
     ModelRequest,
     ModelResponse,
     ModelSnapshot,
     ReasoningEffort,
 )
+from exp.runtime.models.call_evidence import intent_idempotency_key
 from exp.runtime.models.credentials import DispatchCredentialReceipt
 from exp.runtime.models.providers.async_transport import (
     AsyncJsonHttpTransport,
@@ -30,6 +32,20 @@ from exp.runtime.models.providers.async_transport import (
     run_then_close_pooled_client,
     run_with_retry_async,
 )
+from exp.runtime.models.providers.attempt_timeouts import (
+    COMPLETION_SECONDS_PER_OUTPUT_TOKEN as COMPLETION_SECONDS_PER_OUTPUT_TOKEN,
+)
+from exp.runtime.models.providers.attempt_timeouts import (
+    MAXIMUM_COMPLETION_TIMEOUT_SECONDS as MAXIMUM_COMPLETION_TIMEOUT_SECONDS,
+)
+from exp.runtime.models.providers.attempt_timeouts import (
+    completion_deadline_seconds,
+    request_timeout_seconds,
+)
+from exp.runtime.models.providers.attempt_timeouts import (
+    completion_timeout_seconds as completion_timeout_seconds,
+)
+from exp.runtime.models.providers.code_assist_envelope import CodeAssistEnvelope
 from exp.runtime.models.providers.errors import (
     ProviderCapabilityError,
     ProviderRetryableResponseError,
@@ -41,8 +57,10 @@ from exp.runtime.models.providers.transport import (
     RetryClassification,
     RetryPolicy,
     classify_retry,
+    classify_unrepeatable_retry,
     is_unbilled_attempt,
     propagate_request_attempt_evidence,
+    public_error_code,
 )
 
 if TYPE_CHECKING:
@@ -61,32 +79,6 @@ ReasoningWireFormat = Literal[
     "gemini_thinking",
 ]
 """Provider-wire representation for one normalized reasoning-effort control."""
-
-COMPLETION_SECONDS_PER_OUTPUT_TOKEN = 0.03
-"""Per-token completion allowance, a conservative approximately 33 tokens per second."""
-
-MAXIMUM_COMPLETION_TIMEOUT_SECONDS = 600.0
-"""Hard ceiling for a derived completion-attempt timeout."""
-
-
-def completion_timeout_seconds(
-    configured_timeout_seconds: float,
-    maximum_output_tokens: int | None,
-) -> float:
-    """Derive one bounded completion timeout from the requested output budget.
-
-    Args:
-        configured_timeout_seconds: Positive per-attempt floor configured on the client.
-        maximum_output_tokens: Requested output ceiling, or ``None`` for the provider default.
-
-    Returns:
-        A finite timeout between the configured floor and scaled ceiling.
-    """
-    if maximum_output_tokens is None:
-        return configured_timeout_seconds
-    scaled = maximum_output_tokens * COMPLETION_SECONDS_PER_OUTPUT_TOKEN
-    return max(configured_timeout_seconds, min(scaled, MAXIMUM_COMPLETION_TIMEOUT_SECONDS))
-
 
 SERVICE_TIER_DIALECTS = frozenset({"openai_responses", "openai_compatible"})
 """Wire dialects with a request field that preserves the caller's service tier.
@@ -127,6 +119,13 @@ class GatewayWireProfile:
             (``exp.runtime.gateway.organization_tag``); None sends no tag. Excluded
             from diagnostics. The tag is only ever attached on a host-funded,
             non-tenant rung, whatever this field holds.
+        serves_advisor_tool: Whether this endpoint offers Anthropic's advisor
+            server tool (``advisor_20260301``); read only on ``anthropic_messages``
+            rungs, default true. Anthropic offers the advisor on the Claude API,
+            Claude Platform on AWS and Anthropic-managed Google Cloud; Claude on
+            Vertex AI (Google managed) and on Azure AI Foundry speak the same
+            Messages wire without it, so their clients set this false and the
+            route drops or refuses the advisor instead of forwarding it.
     """
 
     dialect: str
@@ -347,6 +346,21 @@ class GatewayWireProfile:
     builder folds every instruction turn past the first into user text on a
     declared rung and leaves every other rung's messages untouched."""
 
+    refuses_forced_tool_choice: bool = False
+    """Whether this rung answers a ``required`` or named ``tool_choice`` with an error.
+
+    A catalog stamp (``ModelCapabilities.supports_forced_tool_choice = False``) on
+    an OpenAI-compatible rung, never a hostname rule: the rung declines a forced
+    choice as ``forced_tool_choice`` before dispatch, so admission prefers a rung
+    that can force the tool and otherwise discloses the relaxation to ``auto``."""
+
+    cache_point_positions: frozenset[CachePointPosition] | None = None
+    """Where this Bedrock rung accepts a Converse ``cachePoint`` block.
+
+    A catalog stamp (``ModelCapabilities.cache_point_positions``). ``None`` keeps
+    every checkpoint; a declared set makes the Converse builder drop a checkpoint
+    at any other position before dispatch, disclosed on the route."""
+
     token_limit_key: ChatMaxTokensField = "max_tokens"
     """Wire field carrying the output-token ceiling on Chat Completions."""
 
@@ -374,6 +388,21 @@ class GatewayWireProfile:
     carries one narrows the plan rung out at admission (the route keeps any
     API-key rung that honors it) and the payload never carries the field."""
 
+    prepends_claude_code_billing_header: bool = False
+    """Whether this ``anthropic_messages`` rung's payload must lead its system prompt with
+    Claude Code's billing-header block (``claude_plan_billing``).
+
+    Set only by a Claude plan connection: Anthropic answers a plan bearer 429 unless the
+    first system block is that header, whatever the caller's prompt. API-key and host rungs
+    never set it, so their payloads are untouched."""
+
+    code_assist_envelope: CodeAssistEnvelope | None = None
+    """Set only by an Antigravity plan connection: this ``gemini_generate_content`` rung's
+    Gemini body is nested in the Cloud Code Assist envelope carrying this project and plan
+    model id (``code_assist_envelope``), and its streamed answers arrive nested under
+    ``response``. Requires ``signs_request_body``: the per-dispatch bearer rides the frozen
+    envelope."""
+
     embeddings_url: str | None = None
     """Full OpenAI-wire ``/embeddings`` endpoint for this connection, sharing
     ``headers``; ``None`` when the connection speaks no embeddings wire, so the
@@ -388,6 +417,11 @@ class GatewayWireProfile:
     """Full OpenAI Decisions API ``/decisions`` endpoint, present only on direct
     OpenAI connections and sharing ``headers``; ``None`` keeps the OpenAI-shaped
     decisions surface off every other wire."""
+
+    google_decisions_url: str | None = None
+    """Full Google Decisions API ``/decisions`` endpoint, present only on Gemini
+    connections and sharing ``headers``. The OpenAI-shaped decisions surface
+    translates its body to this wire; ``None`` keeps the surface off it."""
 
     images_url: str | None = None
     """Full image-generation endpoint for this connection, sharing ``headers``:
@@ -407,6 +441,8 @@ class GatewayWireProfile:
     Veo's ``models/{model}:predictLongRunning`` on a Gemini connection, xAI's
     ``/videos/generations`` on an xAI-origin OpenAI-compatible connection, and
     ``None`` on every other connection, so the video surface excludes the rung."""
+
+    serves_advisor_tool: bool = True
 
     anthropic_vertex_version: str | None = None
     """Set ONLY on an ``anthropic_messages`` rung served through Vertex AI
@@ -437,8 +473,10 @@ class GatewayWireProfile:
             "gemini_generate_content",
             "bedrock_converse_stream",
             "typesafe_systemone",
-            # ElevenLabs' audio wire: admitted only on the audio surfaces.
+            # ElevenLabs' and Deepgram's audio wires: admitted only on the
+            # audio surfaces.
             "elevenlabs_audio",
+            "deepgram_audio",
         }:
             raise ValueError("gateway wire dialect is not implemented")
         if self.reasoning_wire_format not in {
@@ -450,6 +488,10 @@ class GatewayWireProfile:
             "gemini_thinking",
         }:
             raise ValueError("gateway reasoning wire format is not implemented")
+        if self.code_assist_envelope is not None and (
+            self.dialect != "gemini_generate_content" or not self.signs_request_body
+        ):
+            raise ValueError("a Code Assist envelope needs a body-signing Gemini wire")
         if self.supports_reasoning and self.reasoning_wire_format == "none":
             raise ValueError("reasoning support requires a concrete wire format")
         if self.reasoning_effort is not None and not self.supports_reasoning:
@@ -544,9 +586,22 @@ class GatewayWireProfile:
 
 
 class ProviderHttpClient(abc.ABC):
-    """One explicit provider connection sharing validation, headers, and the completion flow."""
+    """One explicit provider connection sharing validation, headers, and the completion flow.
+
+    The client's catalog-pinned reasoning effort, passed as ``reasoning_effort``, is the effort
+    a request sends when it names none. The same effective effort scales each completion
+    attempt's timeout, so a subclass never derives timeouts from a separately kept effort.
+    """
 
     default_headers: ClassVar[Mapping[str, str]] = {}
+    # Whether this wire defines ``Idempotency-Key``. True only on the OpenAI-family wire
+    # (OpenAI, Azure, OpenAI-compatible, OpenRouter), where the header is the protocol's
+    # convention and Experiential's own gateway replays by it: a request made under a recorded
+    # canonical intent there carries a key derived from that intent, so a resend after an
+    # ambiguous failure reuses it. The Anthropic Messages and Gemini protocols define no
+    # idempotency header; their per-call key is a fresh identity no endpoint deduplicates, and
+    # an ambiguous outcome there is resolved only by never redrawing it.
+    supports_idempotency_key: ClassVar[bool] = False
 
     def __init__(
         self,
@@ -557,6 +612,7 @@ class ProviderHttpClient(abc.ABC):
         transport: AsyncJsonHttpTransport | JsonHttpTransport | None = None,
         retry_policy: RetryPolicy = DEFAULT_RETRY_POLICY,
         timeout_seconds: float = DEFAULT_TIMEOUT_SECONDS,
+        reasoning_effort: ReasoningEffort | None = None,
     ) -> None:
         """Create a client with a single explicit endpoint and credential.
 
@@ -567,7 +623,10 @@ class ProviderHttpClient(abc.ABC):
             transport: Optional deterministic transport used by tests.
             retry_policy: Bounded same-endpoint retry policy.
             timeout_seconds: Per-attempt timeout floor. Completion calls scale above it from the
-                requested maximum output tokens, while non-completion routes use it exactly.
+                request's size, output budget and reasoning effort, while non-completion routes
+                use it exactly.
+            reasoning_effort: Catalog-pinned effort sent when a request names none, or ``None``
+                to leave the provider default.
         """
         if not api_key:
             raise ValueError(f"{type(self).__name__} requires a non-empty API key")
@@ -579,6 +638,26 @@ class ProviderHttpClient(abc.ABC):
         self._transport = as_async_transport(transport)
         self._retry_policy = retry_policy
         self._timeout_seconds = timeout_seconds
+        self._reasoning_effort = reasoning_effort
+
+    def _completion_timeout_seconds(self, request: ModelRequest) -> float:
+        """Per-attempt completion timeout for ``request`` under this client's effective effort."""
+        return request_timeout_seconds(
+            self._timeout_seconds, request, default_reasoning_effort=self._reasoning_effort
+        )
+
+    def _completion_deadline_seconds(self, request: ModelRequest) -> float:
+        """Request-wide deadline that leaves every allowed attempt its whole completion timeout.
+
+        Args:
+            request: The complete typed request whose size, output budget and effort apply.
+
+        Returns:
+            The bounded deadline in seconds, retries and their waits included.
+        """
+        return completion_deadline_seconds(
+            self._completion_timeout_seconds(request), self._retry_policy
+        )
 
     def complete(self, request: ModelRequest) -> ModelResponse:
         """Complete one non-streaming request through the provider's completion route.
@@ -586,8 +665,8 @@ class ProviderHttpClient(abc.ABC):
         A completed response that decodes to no usable output, such as a reasoning model
         spending its whole output budget without visible text, is dispatched again under the
         client's bounded retry policy before the last error surfaces to the caller. The request's
-        output budget scales both the default request deadline and each transport-attempt ceiling,
-        while an injected request-wide deadline remains authoritative.
+        size, output budget and reasoning effort scale each transport-attempt ceiling, and the
+        default request deadline leaves every allowed attempt that whole ceiling.
 
         Args:
             request: Visible messages, tool schemas, and sampling controls to send.
@@ -595,11 +674,10 @@ class ProviderHttpClient(abc.ABC):
         Returns:
             The typed non-streaming model response with observed request economics.
         """
-        completion_timeout = completion_timeout_seconds(
-            self._timeout_seconds,
-            request.maximum_output_tokens,
+        return _run_sync(
+            self.complete_async(request),
+            timeout_seconds=self._completion_deadline_seconds(request),
         )
-        return _run_sync(self.complete_async(request), timeout_seconds=completion_timeout)
 
     async def complete_async(
         self,
@@ -612,6 +690,8 @@ class ProviderHttpClient(abc.ABC):
 
         Transport failures and completed empty-output responses share one retry policy instead of
         multiplying nested retry counts. The same idempotency identity is sent on every safe retry.
+        Without an injected deadline, every attempt the retry policy allows gets its whole
+        request-derived timeout instead of the remainder of a single attempt's allowance.
 
         Args:
             request: Visible messages, tool schemas, and sampling controls to send.
@@ -621,11 +701,10 @@ class ProviderHttpClient(abc.ABC):
         Returns:
             The typed completed response with observed request economics.
         """
-        completion_timeout = completion_timeout_seconds(
-            self._timeout_seconds,
-            request.maximum_output_tokens,
+        completion_timeout = self._completion_timeout_seconds(request)
+        request_deadline = deadline or RequestDeadline.after(
+            completion_deadline_seconds(completion_timeout, self._retry_policy)
         )
-        request_deadline = deadline or RequestDeadline.after(completion_timeout)
         payload = self._build_request(request)
         path = self._request_path(self._completion_path())
         url = f"{self._base_url}/{path}"
@@ -634,7 +713,9 @@ class ProviderHttpClient(abc.ABC):
             for name, value in self._headers().items()
             if name.lower() != "idempotency-key"
         }
-        request_headers["Idempotency-Key"] = idempotency_key or f"exp-{uuid4().hex}"
+        request_headers["Idempotency-Key"] = (
+            idempotency_key or self._intent_idempotency_key(url, payload) or f"exp-{uuid4().hex}"
+        )
 
         attempts = 0
         unbilled_attempts = 0
@@ -656,21 +737,13 @@ class ProviderHttpClient(abc.ABC):
                 raise
             if not 200 <= response.status_code < 300:
                 unbilled_attempts += int(response.known_unbilled)
-                error = response.body.get("error")
-                if (
-                    idempotency_key is None
-                    and response.status_code == 409
-                    and isinstance(error, dict)
-                    and error.get("code") == "idempotency_replay_unavailable"
-                ):
-                    # The gateway confirms this completed operation cannot be replayed. A new
-                    # client-owned attempt gets a new key and remains inside the retry allowance.
-                    request_headers["Idempotency-Key"] = f"exp-{uuid4().hex}"
                 raise ProviderTransportError(
                     f"provider returned HTTP {response.status_code}",
                     status_code=response.status_code,
                     retry_after_seconds=response.retry_after_seconds,
                     known_unbilled=response.known_unbilled,
+                    error_code=public_error_code(response.body),
+                    request_sha256=sha256_json(payload),
                 )
             try:
                 return self._parse_response(
@@ -683,8 +756,12 @@ class ProviderHttpClient(abc.ABC):
                 raise ProviderTruncatedResponseError(
                     str(error), response_body=deepcopy(response.body)
                 ) from error
-            except ProviderRetryableResponseError:
-                if idempotency_key is None:
+            except ProviderRetryableResponseError as error:
+                if error.hit_length_limit:
+                    # A definite allowance stop is one returned model outcome, not QoS.
+                    # Keep its body for durable rejection without inventing an assistant action.
+                    error.response_body = deepcopy(response.body)
+                elif idempotency_key is None:
                     # Replaying a cached, completed empty response cannot produce usable output.
                     request_headers["Idempotency-Key"] = f"exp-{uuid4().hex}"
                 raise
@@ -694,7 +771,9 @@ class ProviderHttpClient(abc.ABC):
             policy=self._retry_policy,
             deadline=request_deadline,
             attempt_timeout_seconds=completion_timeout,
-            classify=_classify_complete_retry,
+            classify=_classify_complete_retry
+            if self.supports_idempotency_key
+            else _classify_unrepeatable_complete_retry,
         )
         return result.model_copy(
             update={
@@ -715,6 +794,10 @@ class ProviderHttpClient(abc.ABC):
                 implementation, so the gateway cannot serve its routes.
         """
         raise ProviderCapabilityError(capability="native_data_plane")
+
+    def _intent_idempotency_key(self, url: str, payload: JsonObject) -> str | None:
+        """Return the current intent's stable key on a wire that defines the header, else None."""
+        return intent_idempotency_key(url, payload) if self.supports_idempotency_key else None
 
     def _headers(self) -> dict[str, str]:
         """Build the authenticated JSON headers sent with every request."""
@@ -751,15 +834,19 @@ class ProviderHttpClient(abc.ABC):
             The first successful decoded provider body.
         """
         request_deadline = deadline or RequestDeadline.after(self._timeout_seconds)
+        url = f"{self._base_url}/{self._request_path(path)}"
         return await post_json_async(
             self._transport,
-            f"{self._base_url}/{self._request_path(path)}",
+            url,
             headers=self._headers(),
             payload=payload,
             deadline=request_deadline,
             retry_policy=self._retry_policy,
-            idempotency_key=idempotency_key,
+            idempotency_key=idempotency_key or self._intent_idempotency_key(url, payload),
             attempt_timeout_seconds=self._timeout_seconds,
+            classify=classify_retry
+            if self.supports_idempotency_key
+            else classify_unrepeatable_retry,
         )
 
     def _request_path(self, path: str) -> str:
@@ -796,8 +883,30 @@ def _classify_complete_retry(exception: Exception) -> RetryClassification:
         A stable retry decision and concise reason.
     """
     if isinstance(exception, ProviderRetryableResponseError):
+        if exception.hit_length_limit:
+            return RetryClassification(retryable=False, reason="output_budget_exhausted")
         return RetryClassification(retryable=True, reason="empty_completed_output")
     return classify_retry(exception)
+
+
+def _classify_unrepeatable_complete_retry(exception: Exception) -> RetryClassification:
+    """Classify failures on a wire without an idempotency contract.
+
+    An empty output without a length stop may be retried. A known output-allowance stop is
+    terminal; any unproven transport or HTTP failure may have executed and is never resent
+    (see `classify_unrepeatable_retry`).
+
+    Args:
+        exception: Error raised by one post-and-parse attempt.
+
+    Returns:
+        A stable retry decision and concise reason.
+    """
+    if isinstance(exception, ProviderRetryableResponseError):
+        if exception.hit_length_limit:
+            return RetryClassification(retryable=False, reason="output_budget_exhausted")
+        return RetryClassification(retryable=True, reason="empty_completed_output")
+    return classify_unrepeatable_retry(exception)
 
 
 def _run_sync[ResultT](

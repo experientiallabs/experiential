@@ -257,6 +257,36 @@ impl DsmlGuard {
         }
         Ok(released)
     }
+
+    /// End of content the provider cut off at its output budget (a declared
+    /// `finish_reason: "length"`): a held candidate is released as text, and
+    /// an open span that parses completes as calls. One that does not parse
+    /// is the budget cutting the markup mid-call, not a malformed answer, so
+    /// it is dropped whole (no partial call set) and the caller's remedy is
+    /// a larger budget: the same contract as a JSON tool call cut by the
+    /// budget (`complete_streamed_tool_truncated`). Logged by size only.
+    pub(crate) fn finish_truncated(&mut self) -> Released {
+        let mut released = Released {
+            text: std::mem::take(&mut self.candidate),
+            ..Released::default()
+        };
+        if let Some(span) = self.span.take() {
+            let mut calls = Vec::new();
+            match parse_steps(&span, &mut calls) {
+                Ok(()) => released.calls = calls,
+                Err(step) => {
+                    let line = serde_json::json!({
+                        "event": "dsml_tool_call_truncated",
+                        "step": step.code(),
+                        "span_bytes": span.len(),
+                        "calls_parsed": calls.len(),
+                    });
+                    eprintln!("exp-gateway-native: {line}");
+                }
+            }
+        }
+        released
+    }
 }
 
 /// Normalize the lenient spellings inside each tag opener: whitespace between

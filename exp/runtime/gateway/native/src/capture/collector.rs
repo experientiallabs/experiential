@@ -1,5 +1,8 @@
 //! Bounded rendezvous of authenticated input, terminal policy and observed output.
 
+#[path = "collector_sidecars.rs"]
+mod sidecars;
+
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
@@ -43,6 +46,24 @@ pub(crate) struct Configuration {
     /// bounded in-memory capture (every limit above applies unchanged).
     #[serde(default)]
     pub spill: Option<super::spill::Configuration>,
+    /// What a hosted prompt checkpoint that cannot be handed to delivery does
+    /// to its request: fail it (the default) or discard that capture and
+    /// release the response unchanged. `Discard` also serves an inspected
+    /// request whose deferred registration the collector refuses (the input
+    /// latch) uncaptured, instead of failing it with `capture_unavailable`.
+    #[serde(default)]
+    pub checkpoint_failure: CheckpointFailure,
+}
+
+/// The outcome of a failed or late hosted prompt checkpoint.
+#[derive(Clone, Copy, Debug, Default, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "lowercase")]
+pub(crate) enum CheckpointFailure {
+    /// Fail the request before any committed output is exposed.
+    #[default]
+    Fail,
+    /// Drop this request's capture, count it, and expose the output.
+    Discard,
 }
 
 impl Configuration {
@@ -143,6 +164,8 @@ impl Drop for CheckpointLease {
                 if Arc::ptr_eq(&entry._admission, &self.admission) {
                     entry.checkpointing = false;
                     entry.expires = Instant::now() + self.ttl;
+                    let expires = entry.expires;
+                    pending.lower_expiry(expires);
                 }
             }
         }
@@ -154,6 +177,27 @@ struct Pending {
     entries: HashMap<String, Entry>,
     bytes: usize,
     closed: bool,
+    /// A lower bound on the earliest instant any entry can expire (None: no
+    /// entries). Every call that takes the map runs the expiry sweep; with
+    /// this bound the sweep is one comparison until something is due, instead
+    /// of a walk over every pending entry under the one lock (which made each
+    /// admission's `begin` cost grow with the number of held captures).
+    next_expiry: Option<Instant>,
+}
+
+/// How soon an entry held past its expiry by an in-flight checkpoint is looked at again.
+const CHECKPOINT_RECHECK: Duration = Duration::from_secs(1);
+
+impl Pending {
+    /// Insert (or put back) an entry, keeping the expiry bound a lower bound.
+    fn insert(&mut self, request_id: String, entry: Entry) {
+        self.lower_expiry(entry.expires);
+        self.entries.insert(request_id, entry);
+    }
+
+    fn lower_expiry(&mut self, expires: Instant) {
+        self.next_expiry = Some(self.next_expiry.map_or(expires, |bound| bound.min(expires)));
+    }
 }
 
 #[path = "collector_sink.rs"]
@@ -162,6 +206,9 @@ use sink::MaintainedSink;
 
 fn expire_pending(pending: &mut Pending, skipped: &AtomicU64) {
     let now = Instant::now();
+    if pending.next_expiry.is_none_or(|bound| bound > now) {
+        return;
+    }
     pending.entries.retain(|_, entry| {
         if entry.expires <= now && !entry.checkpointing {
             pending.bytes -= entry.map_bytes();
@@ -171,6 +218,19 @@ fn expire_pending(pending: &mut Pending, skipped: &AtomicU64) {
             true
         }
     });
+    // A checkpointing entry is never swept; look at it again shortly rather
+    // than on every call (its lease resets the expiry when it ends).
+    pending.next_expiry = pending
+        .entries
+        .values()
+        .map(|entry| {
+            if entry.checkpointing {
+                entry.expires.max(now + CHECKPOINT_RECHECK)
+            } else {
+                entry.expires
+            }
+        })
+        .min();
 }
 
 // Capture-only token probabilities (`super::logprobs`), kept beside the collector.
@@ -186,6 +246,7 @@ pub(crate) struct Collector {
     delivery: Delivery,
     pending: Arc<Mutex<Pending>>,
     skipped: Arc<AtomicU64>,
+    checkpoint_discarded: AtomicU64,
     admissions: Arc<AtomicUsize>,
     handoff_bytes: Arc<AtomicUsize>,
     body_bytes: AtomicUsize,
@@ -225,6 +286,7 @@ impl Collector {
             config,
             pending,
             skipped,
+            checkpoint_discarded: AtomicU64::new(0),
             admissions: Arc::new(AtomicUsize::new(0)),
             handoff_bytes: Arc::new(AtomicUsize::new(0)),
             body_bytes: AtomicUsize::new(0),
@@ -280,7 +342,7 @@ impl Collector {
         }
         pending.bytes += bytes;
         self.admissions.fetch_add(1, Ordering::AcqRel);
-        pending.entries.insert(
+        pending.insert(
             record.request.request_id.clone(),
             Entry {
                 _admission: Arc::new(Admission {
@@ -339,7 +401,7 @@ impl Collector {
                 return;
             }
             pending.bytes += entry.map_bytes();
-            pending.entries.insert(request_id.to_owned(), entry);
+            pending.insert(request_id.to_owned(), entry);
         }
     }
 
@@ -350,7 +412,7 @@ impl Collector {
         };
         self.expire(&mut pending);
         let entry = pending.entries.get_mut(request_id)?;
-        if entry.attached {
+        if entry.attached || entry.unexposed || entry.output_finished {
             return None;
         }
         entry.attached = true;
@@ -364,7 +426,11 @@ impl Collector {
         observation: crate::settlement::Observation,
     ) {
         if let Ok(mut pending) = self.pending.lock() {
-            if let Some(entry) = pending.entries.get_mut(request_id) {
+            if let Some(entry) = pending
+                .entries
+                .get_mut(request_id)
+                .filter(|entry| !entry.unexposed)
+            {
                 entry.observation = Some(observation);
             }
         }
@@ -447,6 +513,23 @@ impl Collector {
             .map(Some)
     }
 
+    /// Drop a request whose prompt checkpoint failed so its output can be
+    /// exposed uncaptured; later taps and settlement find no entry.
+    pub(crate) fn discard_checkpoint(&self, request_id: &str) {
+        if let Ok(mut pending) = self.pending.lock() {
+            if let Some(entry) = pending.entries.remove(request_id) {
+                pending.bytes -= entry.map_bytes();
+                entry.response_discarded.store(true, Ordering::Release);
+            }
+        }
+        self.checkpoint_discarded.fetch_add(1, Ordering::Relaxed);
+    }
+
+    /// Requests served uncaptured because their prompt checkpoint failed.
+    pub(crate) fn checkpoint_discarded(&self) -> u64 {
+        self.checkpoint_discarded.load(Ordering::Relaxed)
+    }
+
     /// Terminal policy controls response retention; the winning lane was frozen
     /// before any hosted prompt checkpoint. The sink rechecks live consent.
     pub(crate) fn settle(&self, request_id: &str, keep_prompt: bool, keep_response: bool) {
@@ -462,7 +545,7 @@ impl Collector {
             entry.response_discarded.store(true, Ordering::Release);
             return;
         }
-        if !keep_response {
+        if !keep_response || entry.unexposed {
             entry.response_discarded.store(true, Ordering::Release);
             entry.record.response = None;
             entry.wire = None;
@@ -480,7 +563,7 @@ impl Collector {
         if !entry.output_finished || (entry.relay_required && entry.relay.is_none()) {
             // The terminal update supplies output to the earlier prompt checkpoint.
             pending.bytes += entry.map_bytes();
-            pending.entries.insert(request_id.to_owned(), entry);
+            pending.insert(request_id.to_owned(), entry);
         } else {
             entry._admission.handoff(entry.bytes);
             drop(pending);
@@ -504,6 +587,9 @@ impl Collector {
         if let Ok(mut pending) = self.pending.lock() {
             if let Some(entry) = pending.entries.get_mut(request_id) {
                 entry.unexposed = true;
+                entry.response_discarded.store(true, Ordering::Release);
+                entry.relay_required = false;
+                entry.relay = None;
             }
         }
         self.finish_output(request_id, None, None, None);
@@ -534,6 +620,14 @@ impl Collector {
             return false;
         };
         self.expire(&mut pending);
+        if pending
+            .entries
+            .get(request_id)
+            .is_some_and(|entry| entry.unexposed)
+            && (response.is_some() || wire.is_some() || deployment_id.is_some())
+        {
+            return false;
+        }
         let Some(mut entry) = pending.entries.remove(request_id) else {
             return false;
         };
@@ -572,7 +666,7 @@ impl Collector {
         ) <= self.config.maximum_pending_bytes
         {
             pending.bytes += entry.map_bytes();
-            pending.entries.insert(request_id.to_owned(), entry);
+            pending.insert(request_id.to_owned(), entry);
             true
         } else {
             self.skip()
@@ -590,7 +684,7 @@ impl Collector {
         let Some(entry) = pending.entries.get_mut(request_id) else {
             return false;
         };
-        if entry.relay_attached {
+        if entry.relay_attached || entry.unexposed {
             return false;
         }
         entry.relay_attached = true;
@@ -614,9 +708,9 @@ impl Collector {
             return false;
         };
         pending.bytes -= entry.map_bytes();
-        if !entry.relay_attached || entry.relay.is_some() {
+        if !entry.relay_attached || entry.relay.is_some() || entry.unexposed {
             pending.bytes += entry.map_bytes();
-            pending.entries.insert(request_id.to_owned(), entry);
+            pending.insert(request_id.to_owned(), entry);
             return false;
         }
         let mut relay = relay;
@@ -643,7 +737,7 @@ impl Collector {
         ) <= self.config.maximum_pending_bytes
         {
             pending.bytes += entry.map_bytes();
-            pending.entries.insert(request_id.to_owned(), entry);
+            pending.insert(request_id.to_owned(), entry);
             true
         } else {
             self.skip()
@@ -698,113 +792,7 @@ impl Collector {
             .ok()
     }
 
-    /// Append only authorized winning-rung reasoning, charging allocated capacity.
-    /// Overflow excludes the exchange instead of silently publishing partial evidence.
-    /// Whether reasoning the caller did not see is retained.
-    pub(crate) fn captures_hidden_reasoning(&self) -> bool {
-        self.config.capture_hidden_reasoning
-    }
-
-    pub(crate) fn reasoning(&self, request_id: &str, delta: &str) {
-        if delta.is_empty() {
-            return;
-        }
-        let Ok(mut pending) = self.pending.lock() else {
-            return;
-        };
-        self.expire(&mut pending);
-        let Some(mut entry) = pending.entries.remove(request_id) else {
-            return;
-        };
-        pending.bytes -= entry.map_bytes();
-        let text = entry
-            .record
-            .provider_reasoning
-            .get_or_insert_with(String::new);
-        let previous = text.capacity();
-        let required = text.len().saturating_add(delta.len());
-        if required > self.retained_text_limit()
-            || self
-                .retained_bytes(&pending)
-                .saturating_add(
-                    entry
-                        .bytes
-                        .saturating_sub(entry._admission.retained_bytes.load(Ordering::Acquire)),
-                )
-                .saturating_add(delta.len())
-                > self.config.maximum_pending_bytes
-            || text.try_reserve_exact(delta.len()).is_err()
-        {
-            self.skip();
-            return;
-        }
-        entry.bytes += text.capacity() - previous;
-        if self.retained_bytes(&pending).saturating_add(
-            entry
-                .bytes
-                .saturating_sub(entry._admission.retained_bytes.load(Ordering::Acquire)),
-        ) > self.config.maximum_pending_bytes
-        {
-            self.skip();
-            return;
-        }
-        text.push_str(delta);
-        pending.bytes += entry.map_bytes();
-        pending.entries.insert(request_id.to_owned(), entry);
-    }
-
-    /// Share bounded provider parts without JSON encoding or copying their content.
-    pub(crate) fn gemini_thought_part(&self, request_id: &str, part: Arc<serde_json::Value>) {
-        let Ok(mut pending) = self.pending.lock() else {
-            return;
-        };
-        self.expire(&mut pending);
-        let Some(mut entry) = pending.entries.remove(request_id) else {
-            return;
-        };
-        pending.bytes -= entry.map_bytes();
-        let previous = entry.record.gemini_thought_parts.capacity()
-            * std::mem::size_of::<Arc<serde_json::Value>>();
-        let heap = super::budget::heap_bytes(&part) + 64;
-        let part_bytes = super::budget::json_bytes(&part);
-        if entry.gemini_part_bytes.saturating_add(part_bytes) > self.retained_text_limit()
-            || self
-                .retained_bytes(&pending)
-                .saturating_add(
-                    entry
-                        .bytes
-                        .saturating_sub(entry._admission.retained_bytes.load(Ordering::Acquire)),
-                )
-                .saturating_add(heap + 64)
-                > self.config.maximum_pending_bytes
-            || entry
-                .record
-                .gemini_thought_parts
-                .try_reserve_exact(1)
-                .is_err()
-        {
-            self.skip();
-            return;
-        }
-        entry.record.gemini_thought_parts.push(part);
-        entry.gemini_part_bytes += part_bytes;
-        entry.bytes += heap
-            + entry.record.gemini_thought_parts.capacity()
-                * std::mem::size_of::<Arc<serde_json::Value>>()
-            - previous;
-        if self.retained_bytes(&pending).saturating_add(
-            entry
-                .bytes
-                .saturating_sub(entry._admission.retained_bytes.load(Ordering::Acquire)),
-        ) > self.config.maximum_pending_bytes
-        {
-            self.skip();
-            return;
-        }
-        pending.bytes += entry.map_bytes();
-        pending.entries.insert(request_id.to_owned(), entry);
-    }
-
+    /// Release expired pending captures and count their skipped delivery.
     fn expire(&self, pending: &mut Pending) {
         expire_pending(pending, &self.skipped);
     }
@@ -814,66 +802,6 @@ impl Collector {
         pending
             .bytes
             .saturating_add(self.handoff_bytes.load(Ordering::Acquire))
-    }
-
-    /// Retain provider-order argument text even when a public protocol parses it.
-    pub(crate) fn tool_call(&self, request_id: &str, call: &crate::events::CompletedToolCall) {
-        let Ok(encoded) = serde_json::to_string(&serde_json::json!({
-            "call_id": call.call_id, "name": call.name, "raw_arguments": call.raw_arguments,
-            "namespace": call.namespace, "caller": call.caller, "custom": call.custom,
-            "provider_item_id": call.provider_item_id,
-            "provider_status": call.provider_status.map(|status| status.as_str()),
-        })) else {
-            return;
-        };
-        let Ok(mut pending) = self.pending.lock() else {
-            return;
-        };
-        self.expire(&mut pending);
-        let Some(mut entry) = pending.entries.remove(request_id) else {
-            return;
-        };
-        pending.bytes -= entry.map_bytes();
-        let text = entry
-            .record
-            .provider_tool_calls_json
-            .get_or_insert_with(|| "[]".to_owned());
-        let previous = text.capacity();
-        let extra = encoded.len() + 1;
-        if text.len().saturating_add(extra) > self.retained_text_limit()
-            || self
-                .retained_bytes(&pending)
-                .saturating_add(
-                    entry
-                        .bytes
-                        .saturating_sub(entry._admission.retained_bytes.load(Ordering::Acquire)),
-                )
-                .saturating_add(extra + 2)
-                > self.config.maximum_pending_bytes
-            || text.try_reserve_exact(extra).is_err()
-        {
-            self.skip();
-            return;
-        }
-        // Charge the initial [] as well as actual allocator growth.
-        entry.bytes += text.capacity() - previous + if text == "[]" { previous } else { 0 };
-        if self.retained_bytes(&pending).saturating_add(
-            entry
-                .bytes
-                .saturating_sub(entry._admission.retained_bytes.load(Ordering::Acquire)),
-        ) > self.config.maximum_pending_bytes
-        {
-            self.skip();
-            return;
-        }
-        text.pop();
-        if text.len() > 1 {
-            text.push(',');
-        }
-        text.push_str(&encoded);
-        text.push(']');
-        pending.bytes += entry.map_bytes();
-        pending.entries.insert(request_id.to_owned(), entry);
     }
 
     pub(crate) fn skip(&self) -> bool {
@@ -936,3 +864,7 @@ impl Collector {
 #[cfg(test)]
 #[path = "collector_test.rs"]
 mod tests;
+
+#[cfg(test)]
+#[path = "collector_bench_test.rs"]
+mod bench_tests;

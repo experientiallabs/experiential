@@ -45,6 +45,28 @@ class GatewayToolDefinition(ContractModel):
             or self.input_examples is not None
         )
 
+    @classmethod
+    def from_checked_parameters(
+        cls, *, parameters: JsonObject, **fields: object
+    ) -> GatewayToolDefinition:
+        """Build from a schema a wire model already validated, walking it once.
+
+        A decoded tool's ``parameters`` has passed the wire model's JSON check
+        node by node; validating it again here doubled the dominant decode cost
+        for tool-heavy bodies (every schema node through pydantic's JsonValue
+        discriminator twice). Every other field validates as usual, and the
+        result equals the plain constructor's.
+
+        Args:
+            parameters: A JSON object a wire model has already validated.
+            **fields: The remaining constructor fields.
+
+        Returns:
+            The canonical tool definition.
+        """
+        checked = cls.model_validate({**fields, "parameters": {}})
+        return checked.model_copy(update={"parameters": parameters})
+
 
 class GatewayProviderNativeTool(ContractModel):
     """A provider-owned native Responses tool carried only on its own wire.

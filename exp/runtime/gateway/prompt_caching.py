@@ -28,7 +28,12 @@ from collections.abc import Sequence
 from exp.common.core.artifacts import JsonObject
 from exp.common.models.content import MessageContentPart
 from exp.common.models.gateway_catalog import ExactModelDeployment
-from exp.runtime.gateway.contracts import AuthorizationSnapshot, GatewayMessage, GatewayRequest
+from exp.runtime.gateway.contracts import (
+    AuthorizationSnapshot,
+    GatewayApiSurface,
+    GatewayMessage,
+    GatewayRequest,
+)
 from exp.runtime.gateway.prompt_cache_affinity import (
     provider_prompt_cache_key,
     provider_session_id,
@@ -42,6 +47,9 @@ PROMPT_CACHING_BEST_EFFORT = "prompt_caching->best_effort(provider_caches_implic
 """Disclosure for a route where a rung's provider caches prefixes with no request opt-out."""
 
 _MARKER = "cache_control"
+# The advisor server tool (``advisor_20260301``) switches its own prompt caching
+# with ``caching``; no other server tool declares that key.
+_SERVER_TOOL_CACHING = "caching"
 
 
 def with_cache_affinity(
@@ -67,11 +75,34 @@ def with_cache_affinity(
         return provider_request
     organization_id = str(authorization.organization_id)
     identity_id = str(authorization.identity_id)
+    # Some Responses models append per-turn instructions after input. For
+    # those models, key on the same initial input that survives a continuation.
+    # Keep the regular key on every other wire and when the caller pins one.
+    key = provider_prompt_cache_key(
+        provider_request, organization_id=organization_id, identity_id=identity_id
+    )
+    input_key = key
+    if (
+        provider_request.surface == GatewayApiSurface.RESPONSES
+        and provider_request.prompt_cache_key is None
+    ):
+        # Retained history can consist solely of developer input. Only scan
+        # the leading run and reuse the digest when guidance falls outside it.
+        for message in provider_request.messages:
+            if message.role not in {"system", "developer"}:
+                break
+            if message.responses_instructions:
+                input_key = provider_prompt_cache_key(
+                    provider_request,
+                    organization_id=organization_id,
+                    identity_id=identity_id,
+                    input_only=True,
+                )
+                break
     return provider_request.model_copy(
         update={
-            "provider_prompt_cache_key": provider_prompt_cache_key(
-                provider_request, organization_id=organization_id, identity_id=identity_id
-            ),
+            "provider_input_cache_key": input_key,
+            "provider_prompt_cache_key": key,
             "provider_session_id": provider_session_id(
                 provider_request, organization_id=organization_id, identity_id=identity_id
             ),
@@ -112,7 +143,7 @@ def without_prompt_caching(
                 for tool in request.tools
             ),
             "provider_server_tools": tuple(
-                _unmarked(tool) for tool in request.provider_server_tools
+                _unmarked_server_tool(tool) for tool in request.provider_server_tools
             ),
             "messages": tuple(_unmarked_message(message) for message in request.messages),
             "ignored_parameters": tuple(
@@ -182,6 +213,8 @@ def _marker_paths(request: GatewayRequest) -> tuple[str, ...]:
         _MARKER in tool for tool in request.provider_server_tools
     ):
         paths.append(f"tools.{_MARKER}")
+    if any(_SERVER_TOOL_CACHING in tool for tool in request.provider_server_tools):
+        paths.append(f"tools.{_SERVER_TOOL_CACHING}")
     if any(call.cache_control is not None for m in request.messages for call in m.tool_calls):
         paths.append(f"messages.tool_calls.{_MARKER}")
     if any(_content_marked(message) for message in request.messages):
@@ -217,6 +250,11 @@ def _part_marker(part: MessageContentPart) -> JsonObject | None:
 def _unmarked(block: JsonObject) -> JsonObject:
     """Return a verbatim provider block without its cache marker."""
     return {key: value for key, value in block.items() if key != _MARKER}
+
+
+def _unmarked_server_tool(tool: JsonObject) -> JsonObject:
+    """Return a verbatim server tool without its cache marker or advisor caching switch."""
+    return {key: value for key, value in tool.items() if key not in (_MARKER, _SERVER_TOOL_CACHING)}
 
 
 def _unmarked_message(message: GatewayMessage) -> GatewayMessage:

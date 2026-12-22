@@ -43,6 +43,7 @@ from exp.runtime.models.providers.dialect_dispatch import (
     TOOL_RESULT_IMAGE_FOLD_DISCLOSURE,
     WEB_SEARCH_SOURCES_DROPPED,
     WEB_SEARCH_SOURCES_DROPPED_ON_FALLBACK,
+    responses_origin_tool_call_ceiling,
 )
 from exp.runtime.models.providers.errors import (
     ProviderCapabilityError,
@@ -60,6 +61,7 @@ from exp.runtime.models.providers.instruction_turns import (
     SYSTEM_FOLD_DISCLOSURE,
 )
 from exp.runtime.models.providers.streaming_requests import (
+    REASONING_CONTEXT_DROPPED,
     TOOL_RESULT_IMAGE_DROP_DISCLOSURE,
     anthropic_messages_stream_payload,
     bedrock_converse_stream_payload,
@@ -70,8 +72,10 @@ from exp.runtime.models.providers.streaming_requests import (
     route_generation_parameter_requests,
 )
 from exp.runtime.models.providers.wire_messages import (
+    ANTHROPIC_ADVISOR_TOOL_BETA,
     TOOL_RESULT_DOCUMENT_FOLD_HEADER,
     TOOL_RESULT_IMAGE_FOLD_HEADER,
+    anthropic_request_headers,
     tool_result_document_marker,
     tool_result_image_marker,
 )
@@ -1135,6 +1139,7 @@ def test_a_bedrock_route_folds_documents_but_keeps_tool_result_images() -> None:
             ),
             _tool_document_message(with_image=True),
         ),
+        tools=(GatewayToolDefinition(name="Read", parameters={"type": "object"}),),
     )
     profile = GatewayWireProfile(dialect="bedrock_converse_stream", url="https://b.test")
 
@@ -1244,6 +1249,7 @@ def test_a_bedrock_route_carries_tool_result_images_inside_the_tool_result() -> 
             ),
             _tool_image_message(),
         ),
+        tools=(GatewayToolDefinition(name="shot", parameters={"type": "object"}),),
     )
     profile = GatewayWireProfile(dialect="bedrock_converse_stream", url="https://b.test")
 
@@ -3322,14 +3328,17 @@ def test_reasoning_context_passes_through_verbatim_and_narrows_per_rung() -> Non
         supports_reasoning=True,
         reasoning_wire_format="reasoning_effort",
     )
-    route_generation_parameter_requests((responses,), request)
-    # Per-rung narrowing keeps the compatible rung; the whole-route error
-    # names the field only when no rung qualifies.
+    public, provider = route_generation_parameter_requests((responses,), request)
+    assert provider.reasoning_context == "all_turns"
+    assert REASONING_CONTEXT_DROPPED not in public.ignored_parameters
+    # Per-rung narrowing prefers the rung that carries it.
     assert compatible_generation_parameter_profile_indexes((responses, fallback), request) == (0,)
-    with pytest.raises(ProviderParameterError) as raised:
-        route_generation_parameter_requests((fallback,), request)
-    assert raised.value.param == "reasoning.context"
-    assert raised.value.code == "unsupported_parameter"
+    # A route with no such rung (Codex on a Chat-wire lane) serves without it,
+    # disclosed, instead of refusing every turn.
+    public, provider = route_generation_parameter_requests((fallback,), request)
+    assert provider.reasoning_context is None
+    assert REASONING_CONTEXT_DROPPED in public.ignored_parameters
+    assert compatible_generation_parameter_profile_indexes((fallback,), request) == (0,)
 
 
 def test_union_tool_schemas_are_reshaped_on_anthropic_rungs_and_disclosed() -> None:
@@ -6181,6 +6190,194 @@ def test_server_tools_drop_with_disclosure_on_an_all_foreign_route() -> None:
     )
 
 
+_ADVISOR_TOOL: JsonObject = {
+    "type": "advisor_20260301",
+    "name": "advisor",
+    "model": "claude-opus-5-5",
+    "max_uses": 3,
+}
+
+
+def _advisor_messages_request() -> GatewayRequest:
+    """Build one Messages request declaring Claude Code's advisor server tool."""
+    return _web_search_messages_request().model_copy(
+        update={"provider_server_tools": (_ADVISOR_TOOL,)}
+    )
+
+
+def test_the_advisor_tool_serves_verbatim_with_its_beta_on_an_anthropic_route() -> None:
+    """On an all-Anthropic route the advisor declaration and its token reach the wire."""
+    profiles = (
+        _anthropic_web_search_profile(),
+        _anthropic_web_search_profile("https://anthropic-b.test"),
+    )
+    public, provider = route_generation_parameter_requests(profiles, _advisor_messages_request())
+    assert provider.provider_server_tools == (_ADVISOR_TOOL,)
+    assert not any("advisor" in path for path in public.ignored_parameters)
+    payload = anthropic_messages_stream_payload(
+        "claude-haiku-4-5", provider, maximum_output_tokens=128_000
+    )
+    assert payload["tools"] == [_ADVISOR_TOOL]
+    headers = anthropic_request_headers({"x-api-key": "k"}, provider)
+    assert headers["anthropic-beta"] == ANTHROPIC_ADVISOR_TOOL_BETA
+
+
+def test_the_advisor_tool_follows_the_server_tool_policy_off_anthropic() -> None:
+    """A mixed route rejects the advisor by name; an all-foreign route drops it, disclosed."""
+    mixed = (
+        _anthropic_web_search_profile(),
+        GatewayWireProfile(dialect="openai_compatible", url="https://fallback.test"),
+    )
+    with pytest.raises(ProviderParameterError) as raised:
+        route_generation_parameter_requests(mixed, _advisor_messages_request())
+    assert raised.value.param == "tools"
+    assert "'advisor' (Anthropic advisor)" in str(raised.value)
+
+    public, provider = route_generation_parameter_requests(
+        _hy4_foreign_route(), _advisor_messages_request()
+    )
+    assert provider.provider_server_tools == ()
+    assert "tools.advisor->dropped(unsupported_by_provider)" in public.ignored_parameters
+    assert public.provider_server_tools == (_ADVISOR_TOOL,)
+
+
+def _vertex_anthropic_profile() -> GatewayWireProfile:
+    """Return one Claude-on-Vertex AI (Google managed) Messages wire profile."""
+    return replace(
+        _anthropic_web_search_profile(
+            "https://us-east5-aiplatform.googleapis.com/v1/publishers/anthropic/models/"
+            "claude-haiku-4-5:streamRawPredict"
+        ),
+        anthropic_vertex_version="vertex-2023-10-16",
+        serves_advisor_tool=False,
+    )
+
+
+def _foundry_anthropic_profile() -> GatewayWireProfile:
+    """Return one Claude-on-Azure AI Foundry Messages wire profile (no advisor)."""
+    return replace(
+        _anthropic_web_search_profile("https://acct.services.ai.azure.com/anthropic/v1/messages"),
+        serves_advisor_tool=False,
+    )
+
+
+def test_the_advisor_tool_is_dropped_on_vertex_and_refused_on_a_vertex_mixed_route() -> None:
+    """Vertex AI does not offer the advisor: dropped alone on Vertex, refused when mixed.
+
+    Every other server tool keeps forwarding verbatim on the all-Vertex route,
+    and the advisor's beta token is not added once the declaration is dropped.
+    """
+    web_search: JsonObject = {"type": "web_search_20250305", "name": "web_search"}
+    request = _advisor_messages_request().model_copy(
+        update={
+            "provider_server_tools": (web_search, _ADVISOR_TOOL),
+            "tool_choice": GatewayNamedToolChoice(name="advisor"),
+        }
+    )
+    public, provider = route_generation_parameter_requests((_vertex_anthropic_profile(),), request)
+    assert provider.provider_server_tools == (web_search,)
+    assert provider.tool_choice is None
+    assert "tools.advisor->dropped(unsupported_by_provider)" in public.ignored_parameters
+    assert "tool_choice->dropped(unsupported_by_provider)" in public.ignored_parameters
+    assert public.provider_server_tools == (web_search, _ADVISOR_TOOL)
+    headers = anthropic_request_headers({"x-api-key": "k"}, provider)
+    assert ANTHROPIC_ADVISOR_TOOL_BETA not in headers.get("anthropic-beta", "")
+
+    with pytest.raises(ProviderParameterError) as raised:
+        route_generation_parameter_requests(
+            (_anthropic_web_search_profile(), _vertex_anthropic_profile()),
+            _advisor_messages_request(),
+        )
+    assert raised.value.param == "tools"
+    assert "Google Vertex AI" in str(raised.value)
+
+    public, provider = route_generation_parameter_requests(
+        (_vertex_anthropic_profile(),),
+        _advisor_messages_request().model_copy(update={"provider_server_tools": (web_search,)}),
+    )
+    assert provider.provider_server_tools == (web_search,)
+    assert not any("advisor" in path for path in public.ignored_parameters)
+
+
+def test_echoed_advisor_history_is_dropped_whenever_a_rung_lacks_the_advisor() -> None:
+    """Advisor history leaves the dispatch (no beta) on Vertex and on a mixed route.
+
+    On a mixed route the shared dispatched request would otherwise carry the
+    blocks onto the Vertex rung at failover; an all-Anthropic route keeps them.
+    """
+    call: JsonObject = {
+        "type": "server_tool_use",
+        "id": "srvtoolu_1",
+        "name": "advisor",
+        "input": {},
+    }
+    result: JsonObject = {
+        "type": "advisor_tool_result",
+        "tool_use_id": "srvtoolu_1",
+        "content": {"type": "advisor_result", "text": "Check the edge case."},
+    }
+    base = _web_search_messages_request()
+    request = base.model_copy(
+        update={
+            "messages": (
+                *base.messages,
+                GatewayMessage(role="assistant", provider_anthropic_block=call),
+                GatewayMessage(role="assistant", provider_anthropic_block=result),
+                GatewayMessage(role="user", content="go on"),
+            )
+        }
+    )
+    public, provider = route_generation_parameter_requests((_vertex_anthropic_profile(),), request)
+    assert all(message.provider_anthropic_block is None for message in provider.messages)
+    assert provider.messages[-1].content == "go on"
+    assert "messages.server_tool_blocks->dropped(unsupported_by_provider)" in (
+        public.ignored_parameters
+    )
+    headers = anthropic_request_headers({"x-api-key": "k"}, provider)
+    assert ANTHROPIC_ADVISOR_TOOL_BETA not in headers.get("anthropic-beta", "")
+
+    _, mixed = route_generation_parameter_requests(
+        (_anthropic_web_search_profile(), _vertex_anthropic_profile()), request
+    )
+    assert all(message.provider_anthropic_block is None for message in mixed.messages)
+
+    _, native = route_generation_parameter_requests((_anthropic_web_search_profile(),), request)
+    assert [m.provider_anthropic_block for m in native.messages if m.provider_anthropic_block] == [
+        call,
+        result,
+    ]
+
+
+def test_the_advisor_tool_is_dropped_on_azure_foundry_and_refused_when_mixed() -> None:
+    """Azure AI Foundry serves the Messages wire without the advisor, like Vertex."""
+    public, provider = route_generation_parameter_requests(
+        (_foundry_anthropic_profile(),), _advisor_messages_request()
+    )
+    assert provider.provider_server_tools == ()
+    assert "tools.advisor->dropped(unsupported_by_provider)" in public.ignored_parameters
+    with pytest.raises(ProviderParameterError) as raised:
+        route_generation_parameter_requests(
+            (_anthropic_web_search_profile(), _foundry_anthropic_profile()),
+            _advisor_messages_request(),
+        )
+    assert "Azure AI Foundry" in str(raised.value)
+
+    sole_tool_controls = _advisor_messages_request().model_copy(
+        update={"tool_choice": "auto", "parallel_tool_calls": False}
+    )
+    public, provider = route_generation_parameter_requests(
+        (_foundry_anthropic_profile(),), sole_tool_controls
+    )
+    assert provider.tool_choice is None
+    assert provider.parallel_tool_calls is None
+    assert "tool_choice->dropped(unsupported_by_provider)" in public.ignored_parameters
+    assert "parallel_tool_calls->dropped(unsupported_by_provider)" in public.ignored_parameters
+    payload = anthropic_messages_stream_payload(
+        "claude-haiku-4-5", provider, maximum_output_tokens=128_000
+    )
+    assert "tools" not in payload and "tool_choice" not in payload
+
+
 def test_a_bare_enabled_thinking_config_gets_a_derived_budget_on_an_anthropic_route() -> None:
     """Claude Code omits budget_tokens; the Anthropic wire requires one, so it is derived.
 
@@ -6466,3 +6663,89 @@ def test_none_on_a_mixed_route_with_a_non_gemini_rung_keeps_the_refusal() -> Non
 
     with pytest.raises(UnsupportedReasoningEffortError):
         route_generation_parameter_requests((flash, other), request)
+
+
+def test_max_tool_calls_forwards_on_native_responses_and_is_gateway_enforced_elsewhere() -> None:
+    """The built-in tool budget rides the native wire; elsewhere it is honored, not sent."""
+    request = GatewayRequest(
+        surface=GatewayApiSurface.RESPONSES,
+        messages=(GatewayMessage(role="user", content="go"),),
+        provider_native_tools=(GatewayProviderNativeTool(index=0, tool={"type": "web_search"}),),
+        max_tool_calls=4,
+        stream=True,
+        include_usage=True,
+    )
+    payload = openai_responses_stream_payload("gpt-6-luna", request, supports_temperature=False)
+    assert payload["max_tool_calls"] == 4
+    capped = openai_responses_stream_payload(
+        "gpt-6-luna", request, supports_temperature=False, max_tool_calls_ceiling=3
+    )
+    assert capped["max_tool_calls"] == 3
+    assert "max_tool_calls" not in openai_responses_stream_payload(
+        "gpt-6-luna",
+        request.model_copy(update={"max_tool_calls": None}),
+        supports_temperature=False,
+    )
+
+    responses = GatewayWireProfile(dialect="openai_responses", url="https://openai.test")
+    openrouter = GatewayWireProfile(
+        dialect="openai_responses", url="https://openrouter.ai/api/v1/responses"
+    )
+    chat = GatewayWireProfile(dialect="openai_compatible", url="https://chat.test")
+    assert responses_origin_tool_call_ceiling(responses) is None
+    assert responses_origin_tool_call_ceiling(openrouter) == 30
+    assert responses_origin_tool_call_ceiling(chat) is None
+    public, provider = route_generation_parameter_requests((responses,), request)
+    assert public.ignored_parameters == ()
+    assert provider.max_tool_calls == 4
+    # No provider on a mixed route receives a hosted tool, so the gateway's own
+    # search planners enforce the budget: nothing is sent and nothing disclosed.
+    public, provider = route_generation_parameter_requests((responses, chat), request)
+    # Only the hosted tool's own foreign-wire drop is disclosed, never the budget.
+    assert not any("max_tool_calls" in path for path in public.ignored_parameters)
+    assert provider.max_tool_calls is None
+
+
+def test_a_bedrock_rung_declaring_cache_point_positions_discloses_each_dropped_position() -> None:
+    """The route names every marker position a declared Bedrock rung drops, once.
+
+    The markers stay on the shared request, since another rung may honor them,
+    and an undeclared Bedrock rung discloses nothing.
+    """
+    from exp.runtime.anthropic_protocol.requests import decode_messages
+
+    marker = {"type": "ephemeral"}
+    request = decode_messages(
+        {
+            "model": "coding",
+            "max_tokens": 32,
+            "system": [{"type": "text", "text": "be terse", "cache_control": marker}],
+            "messages": [
+                {"role": "user", "content": "hi"},
+                {
+                    "role": "assistant",
+                    "content": [{"type": "text", "text": "hello", "cache_control": marker}],
+                },
+                {
+                    "role": "user",
+                    "content": [{"type": "text", "text": "x", "cache_control": marker}],
+                },
+            ],
+        }
+    ).request
+    declared = GatewayWireProfile(
+        dialect="bedrock_converse_stream",
+        url="https://bedrock-runtime.us-east-1.amazonaws.com/model/m/converse-stream",
+        cache_point_positions=frozenset({"system", "user_text"}),
+    )
+    undeclared = GatewayWireProfile(
+        dialect="bedrock_converse_stream",
+        url="https://bedrock-runtime.us-east-1.amazonaws.com/model/m/converse-stream",
+    )
+    public, provider = route_generation_parameter_requests((declared, undeclared), request)
+    dropped = [path for path in public.ignored_parameters if "->dropped(" in path]
+    assert dropped == ["cache_control->dropped(assistant;unsupported_by_provider)"]
+    assert provider.messages[2].role == "assistant"
+    assert provider.messages[2].provider_text_blocks
+    plain_public, _ = route_generation_parameter_requests((undeclared,), request)
+    assert not any("->dropped(" in path for path in plain_public.ignored_parameters)

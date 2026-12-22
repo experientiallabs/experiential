@@ -483,7 +483,7 @@ async fn committed_keepalives_do_not_renew_generation_progress() {
         .next_event(deadline, idle, Instant::now())
         .await
         .unwrap();
-    relay.commit();
+    relay.commit(crate::settlement::CommitReason::Immediate);
     let started = Instant::now();
     let failure = relay
         .next_event(deadline, idle, started)
@@ -543,7 +543,7 @@ async fn active_output_still_obeys_the_hard_total_deadline() {
         {
             Ok(Some(Event::TextDelta(_))) => {
                 tokens += 1;
-                relay.commit();
+                relay.commit(crate::settlement::CommitReason::Immediate);
             }
             Err(failure) => {
                 assert_eq!(failure.failure_class, FailureClass::Timeout);
@@ -603,7 +603,7 @@ async fn structural_commit_keeps_first_progress_allowance_and_drains_received_te
         relay.next_event(deadline, idle, started).await.unwrap(),
         Some(Event::ProviderOutputItemStarted { .. })
     ));
-    relay.commit();
+    relay.commit(crate::settlement::CommitReason::Immediate);
     assert!(matches!(
         relay.next_event(deadline, idle, started).await.unwrap(),
         Some(Event::ProviderTextDelta { .. })
@@ -684,7 +684,7 @@ async fn provider_tool_phase_preserves_byte_idle_then_resumes_progress_idle() {
             .await
             .unwrap()
             .unwrap();
-        relay.commit();
+        relay.commit(crate::settlement::CommitReason::Immediate);
         let result = relay
             .next_event(deadline, idle, started)
             .await
@@ -786,7 +786,7 @@ async fn responses_stop_drain_counts_hidden_generation_but_not_keepalives() {
             relay.next_event(deadline, idle, started).await.unwrap(),
             Some(Event::ProviderOutputItemStarted { .. })
         ));
-        relay.commit();
+        relay.commit(crate::settlement::CommitReason::Immediate);
         assert!(
             matches!(relay.next_event(deadline, idle, started).await.unwrap(), Some(Event::ProviderTextDelta { delta, .. }) if delta == "answer")
         );
@@ -956,7 +956,7 @@ async fn the_first_token_disarms_the_bound_and_the_chunk_timeout_takes_over() {
     assert!(matches!(&first, Event::TextDelta(text) if text == "hi"));
     assert!(relay.first_token_at().is_some());
     // The waterfall commits on that first semantic event.
-    relay.commit();
+    relay.commit(crate::settlement::CommitReason::Immediate);
 
     let stall_started = Instant::now();
     let failure = relay

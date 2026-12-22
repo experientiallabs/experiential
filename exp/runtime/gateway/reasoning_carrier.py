@@ -14,9 +14,9 @@ import hashlib
 import hmac
 import json
 import secrets
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
-from typing import Literal
+from typing import TYPE_CHECKING, Literal
 
 from cryptography.exceptions import InvalidTag
 from cryptography.hazmat.primitives.ciphers.aead import AESGCM
@@ -37,7 +37,11 @@ from exp.runtime.gateway.contracts import (
     OpaqueReasoningContentBlock,
     SealedReasoningContentBlock,
 )
-from exp.runtime.models.providers.base import GatewayWireProfile
+
+if TYPE_CHECKING:
+    # Annotation only. Importing the provider package at runtime loads the provider
+    # registry, which imports the OpenAI request decoder, which imports this module.
+    from exp.runtime.models.providers.base import GatewayWireProfile
 
 MAXIMUM_REASONING_CONTENT_BYTES = 8 * 1024 * 1024
 """Maximum decrypted provider reasoning retained for one tool continuation."""
@@ -331,9 +335,15 @@ def unseal_reasoning_content(
     assistant_content: str | None,
     tool_calls: tuple[ToolCall, ...],
     history_prefix: tuple[GatewayMessage, ...] = (),
+    history_sha256: Callable[[], Sha256] | None = None,
     scheme: ReasoningCarrierScheme = FIREWORKS_SCHEME,
 ) -> tuple[OpaqueReasoningContentBlock, ReasoningCarrierClaims]:
-    """Authenticate and decrypt one carrier against current exact authority."""
+    """Authenticate and decrypt one carrier against current exact authority.
+
+    The conversation prefix is bound either as ``history_prefix`` (hashed
+    here) or as ``history_sha256``, its digest computed on demand by the
+    caller (a :class:`ReasoningHistoryDigest` over the request's messages).
+    """
     tool_call_ids = _require_tool_calls(tool_calls)
     parsed = parse_reasoning_content_carrier(block.carrier, scheme=scheme)
     if (
@@ -383,6 +393,7 @@ def unseal_reasoning_content(
             history_prefix
             and claims.issuing_history_sha256 != reasoning_history_sha256(history_prefix)
         )
+        or (history_sha256 is not None and claims.issuing_history_sha256 != history_sha256())
     ):
         raise ReasoningCarrierTurnChangedError(
             "reasoning carrier tool-call identity or conversation prefix changed"
@@ -411,15 +422,90 @@ def reasoning_history_sha256(messages: tuple[GatewayMessage, ...]) -> Sha256:
     the same history: a client that echoes the empty string the gateway streamed for a
     tool-only turn continues the same conversation as one that echoes null.
     """
-    payload: list[dict[str, object]] = []
-    for message in messages:
-        item = message.model_dump(mode="json")
-        item["content"] = _normalized_content(message.content)
-        item["provider_reasoning"] = [
-            block.model_dump(mode="json") for block in message.provider_reasoning
-        ]
-        payload.append(item)
-    return sha256_json(payload)
+    return sha256_json([_history_item(message) for message in messages])
+
+
+def _history_item(message: GatewayMessage) -> dict[str, object]:
+    item = message.model_dump(mode="json")
+    item["content"] = _normalized_content(message.content)
+    item["provider_reasoning"] = [
+        block.model_dump(mode="json") for block in message.provider_reasoning
+    ]
+    return item
+
+
+class ReasoningHistoryDigest:
+    """:func:`reasoning_history_sha256` of growing prefixes of one message list.
+
+    Verifying every carrier of an agent's tool loop hashed the WHOLE prefix
+    before each one, so a request with k carriers dumped and hashed the
+    conversation k times (12% of a production gateway's GIL, 2026-12-13).
+    Canonical JSON of a list is ``[`` + the items joined by ``,`` + ``]``, so
+    each message is dumped once into a running hash and a prefix's digest is a
+    copy of that hash closed with ``]``: byte-identical to hashing the prefix
+    whole. ``messages`` is read live, so a message replaced before its prefix
+    is consumed is hashed as replaced, exactly as a fresh tuple would be.
+    """
+
+    def __init__(self, messages: list[GatewayMessage]) -> None:
+        """Bind the live message list; nothing is hashed until a prefix is asked for."""
+        self._messages = messages
+        self._hasher = hashlib.sha256(b"[", usedforsecurity=False)
+        self._count = 0
+        # The exact objects hashed so far (``messages`` is live, so a later
+        # replacement must not be mistaken for what the hash covers).
+        self._hashed: list[GatewayMessage] = []
+
+    def of_prefix(self, end: int) -> Sha256:
+        """The digest of ``messages[:end]``; prefixes must be asked for in increasing order."""
+        if end < self._count:
+            raise ValueError("reasoning history prefixes must be digested in order")
+        for message in self._messages[self._count : end]:
+            if self._count:
+                self._hasher.update(b",")
+            self._hasher.update(canonical_json_bytes(_history_item(message)))
+            self._hashed.append(message)
+            self._count += 1
+        closed = self._hasher.copy()
+        closed.update(b"]")
+        return closed.hexdigest()
+
+    def prefix(self) -> ReasoningHistoryPrefix:
+        """The running hash so far, bound to the message objects it consumed."""
+        return ReasoningHistoryPrefix(self._hasher.copy(), tuple(self._hashed))
+
+
+class ReasoningHistoryPrefix:
+    """An open running hash of one conversation prefix, resumable over a longer list.
+
+    Sealing a winning turn binds the WHOLE request conversation, which
+    admission's carrier verification already hashed up to its newest carrier.
+    The prefix keeps that open hash and the very message objects it consumed;
+    :meth:`digest_of` continues from it only when a list starts with those
+    same objects (identity, so frozen messages hash to the same bytes), and
+    otherwise hashes the list whole. Either way the digest is exactly
+    :func:`reasoning_history_sha256` of the list.
+    """
+
+    def __init__(self, hasher: hashlib._Hash, messages: tuple[GatewayMessage, ...]) -> None:
+        """Keep a private copy of an open ``[``-prefixed hash and the messages it covers."""
+        self._hasher = hasher
+        self._messages = messages
+
+    def digest_of(self, messages: tuple[GatewayMessage, ...]) -> Sha256:
+        """Return :func:`reasoning_history_sha256` of ``messages``, resuming when it can."""
+        covered = self._messages
+        if len(messages) < len(covered) or any(
+            held is not message for held, message in zip(covered, messages, strict=False)
+        ):
+            return reasoning_history_sha256(messages)
+        hasher = self._hasher.copy()
+        for index in range(len(covered), len(messages)):
+            if index:
+                hasher.update(b",")
+            hasher.update(canonical_json_bytes(_history_item(messages[index])))
+        hasher.update(b"]")
+        return hasher.hexdigest()
 
 
 def parse_reasoning_carrier_tool_calls(value: object) -> tuple[ToolCall, ...]:

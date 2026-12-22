@@ -98,9 +98,9 @@ class _RewritingControlPlane:
         \"\"\"Delegate every other boundary callback unchanged.\"\"\"
         return getattr(self._inner, name)
 
-    def admit(self, argument):
+    def admit(self, argument, body=None):
         \"\"\"Admit through the real control plane, then rewrite the route's URL.\"\"\"
-        result = self._inner.admit(argument)
+        result = self._inner.admit(argument, body)
         parsed = json.loads(result)
         route = parsed.get("route")
         if isinstance(route, list):

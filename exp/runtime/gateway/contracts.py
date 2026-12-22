@@ -16,10 +16,7 @@ from exp.common.models.content import (
     VideoContentPart,
     require_attachment_ceilings,
 )
-from exp.common.models.gateway_catalog import (
-    ExactModelId,
-    ExactModelPoolId,
-)
+from exp.common.models.gateway_catalog import ExactModelId, ExactModelPoolId
 from exp.common.models.model import MAXIMUM_TOOL_CALL_ID_CHARACTERS, ReasoningEffort, ToolCall
 from exp.runtime.gateway.client_apps import ClientAttribution
 from exp.runtime.gateway.model_chain_authority import ModelChainAuthority
@@ -80,6 +77,12 @@ from exp.runtime.gateway.stream_contracts import (
 from exp.runtime.gateway.stream_contracts import (
     TokenLogprob as TokenLogprob,
 )
+from exp.runtime.gateway.surfaces import (
+    JSON_OBJECT_OUTPUT_SURFACES,
+    OutputLimitParameter,
+    ReasoningEffortParameter,
+    StructuredTextParameter,
+)
 from exp.runtime.gateway.surfaces import GatewayApiSurface as GatewayApiSurface
 from exp.runtime.gateway.tool_contracts import (
     GatewayNamedToolChoice as GatewayNamedToolChoice,
@@ -137,23 +140,26 @@ class GatewayMessage(ContractModel):
     """One canonical gateway message preserving developer and tool-call identity.
 
     Attributes:
+        model_system_prompt_default: Serving-only instructions excluded from
+            retained Responses conversation history and serialized projections.
+        responses_instructions: A request's top-level Responses instructions, distinct
+            from a developer input item retained for subsequent turns.
         capture_only_reasoning: Caller-visible copies accompanying sealed replay.
             Empty by default; excluded from serialization, provider dispatch and
             replay authority. Only content capture consumes this evidence.
-        tool_references: Deferred tools this tool result loads, in caller order
-            (Anthropic ``tool_reference`` sub-blocks a client-side tool search
-            returns). Valid only on tool messages. Native Anthropic Messages
-            re-emits them as reference blocks after the result's own content;
-            every other wire states each one as text and keeps the tool's full
-            definition in the dispatched tools (``tool_references.py`` in the
-            provider package). Excluded from serialization so reference-free
-            digests are unperturbed; a present reference changes what the model
-            can call, so it joins replay identity through
-            :func:`canonical_request_sha256`.
+        tool_references: Deferred tools loaded by this tool result, in caller order.
+            Valid only on tool messages. Anthropic re-emits ``tool_reference``
+            blocks after the result content; other wires emit text and keep the
+            full definitions in dispatched tools (provider ``tool_references.py``).
+            Excluded from serialization to preserve reference-free digests.
+            Present references change callable tools and join replay identity
+            through :func:`canonical_request_sha256`.
     """
 
     role: Literal["system", "developer", "user", "assistant", "tool"]
     content: str | None = None
+    model_system_prompt_default: bool = Field(default=False, exclude=True)
+    responses_instructions: bool = Field(default=False, exclude=True)
     tool_call_id: str | None = Field(
         default=None, min_length=1, max_length=MAXIMUM_TOOL_CALL_ID_CHARACTERS
     )
@@ -305,14 +311,9 @@ class GatewayMessage(ContractModel):
 
     @model_validator(mode="after")
     def _require_role_coherence(self) -> GatewayMessage:
-        """Reject payload fields that do not belong to the selected message role.
-
-        Returns:
-            The validated canonical message.
-
-        Raises:
-            ValueError: Content, tool linkage, or assistant calls are incoherent.
-        """
+        """Reject content or tool linkage incompatible with the selected message role."""
+        if self.responses_instructions and (self.role != "developer" or self.content is None):
+            raise ValueError("Responses instructions require a developer message with text")
         if self.provider_native_item is not None:
             if (
                 self.content is not None
@@ -381,9 +382,8 @@ class GatewayMessage(ContractModel):
         if self.provider_text_blocks:
             if self.role == "tool":
                 raise ValueError("text blocks are not valid for tool messages")
-            # The carrier never changes semantics: its text must flatten to
-            # this message's canonical content (message runs join adjacent
-            # parts directly; system blocks join with one blank line).
+            # The carrier never changes semantics: its text must flatten to this
+            # content (runs join adjacent parts; system blocks join with a blank line).
             texts = [str(block.get("text", "")) for block in self.provider_text_blocks]
             if (self.content or "") not in ("".join(texts), "\n\n".join(texts)):
                 raise ValueError("provider text blocks must flatten to the message content")
@@ -456,7 +456,16 @@ class GatewayRequest(ContractModel):
             defines zero and -1 semantics. Excluded from serialization, retained in replay identity.
         reasoning_effort_parameter: Optional exact caller spelling of the effort control;
             omission uses the surface default when reporting unsupported parameters.
+        structured_text_parameter: Optional exact caller spelling of the structured-output
+            schema field (default None, excluded from serialization); errors and routing
+            disclosures name it, else the surface default.
         gateway: Optional request routing/retry policy; excluded from provider serialization.
+        zdr_requested: ``provider: {"zdr": true}`` (default false), tightening only: the host
+            applies its require_zdr filter, 403 when no rung qualifies. Part of identity.
+        max_tool_calls: The caller's Responses built-in tool-call budget (0 allows none);
+            excluded, joins replay identity when present, reflected on the response.
+        gateway_tool_calls: Built-in calls the gateway itself already ran against that budget.
+        provider_input_cache_key: Optional tenant affinity for input before trailing instructions.
     """
 
     surface: GatewayApiSurface
@@ -465,12 +474,11 @@ class GatewayRequest(ContractModel):
     tool_choice: GatewayToolChoice = None
     parallel_tool_calls: bool | None = None
     structured_text: StructuredTextFormat | None = None
+    structured_text_parameter: StructuredTextParameter | None = Field(default=None, exclude=True)
     json_object_output: bool = Field(default=False, exclude=True)
-    # Native JSON mode or disclosed instruction; enabled mode joins replay identity.
+    """Native JSON mode or disclosed instruction; enabled mode joins replay identity."""
     maximum_output_tokens: int | None = Field(default=None, gt=0)
-    maximum_output_tokens_parameter: (
-        Literal["max_tokens", "max_completion_tokens", "max_output_tokens"] | None
-    ) = Field(default=None, exclude=True)
+    maximum_output_tokens_parameter: OutputLimitParameter | None = Field(default=None, exclude=True)
     """Exact caller field normalized into ``maximum_output_tokens``."""
     stop: tuple[str, ...] = ()
     temperature: float | None = Field(default=None, ge=0, le=2)
@@ -488,12 +496,10 @@ class GatewayRequest(ContractModel):
     include_output_text_logprobs: bool = Field(default=False, exclude=True)
     include_web_search_sources: bool = Field(default=False, exclude=True)
     reasoning_effort: ReasoningEffort | None = None
-    reasoning_effort_parameter: (
-        Literal["reasoning_effort", "reasoning.effort", "output_config.effort"] | None
-    ) = Field(default=None, exclude=True)
-    # Level-less enable-thinking; the route seam resolves the concrete effort.
+    reasoning_effort_parameter: ReasoningEffortParameter | None = Field(default=None, exclude=True)
     thinking_budget: int | None = Field(default=None, ge=-1, strict=True, exclude=True)
-    thinking_default_enable: bool = False
+    thinking_default_enable: bool = False  # Level-less enable; the route seam picks the effort.
+    include_thoughts: bool = Field(default=False, exclude=True)  # Google includeThoughts
     reasoning_summary: Literal["auto", "concise", "detailed"] | None = None
     reasoning_summary_parameters: tuple[
         Literal["reasoning.generate_summary", "reasoning.summary"], ...
@@ -502,10 +508,9 @@ class GatewayRequest(ContractModel):
     provider_thinking_config: JsonObject | None = Field(default=None, exclude=True)
     """Verbatim caller ``thinking`` configuration from Messages or budgeted Chat.
 
-    Validated at decode and route admission. Numeric values survive translation
-    to qualified native wires; other config fields require verbatim support.
-    Excluded from serialization; joins :func:`canonical_request_sha256`.
-    """
+    Validated at decode and route admission; numeric values survive translation to
+    qualified native wires, other fields need verbatim support. Excluded from
+    serialization; joins :func:`canonical_request_sha256`."""
     context_management: JsonObject | None = Field(default=None, exclude=True)
     """Verbatim caller ``context_management`` from the Messages surface.
 
@@ -578,20 +583,17 @@ class GatewayRequest(ContractModel):
     reasoning_context: Literal["auto", "current_turn", "all_turns"] | None = Field(
         default=None, exclude=True
     )
-    """Caller ``reasoning.context`` selector from the Responses surface.
-
-    Controls whether the model re-renders prior turns' reasoning. Forwarded
-    verbatim to native Responses rungs. Excluded from model serialization so
-    context-free request digests stay byte-identical to pre-field traffic; a
-    present value joins replay identity through
-    :func:`canonical_request_sha256`.
-    """
+    """Caller ``reasoning.context`` selector from the Responses surface, forwarded verbatim
+    to native Responses rungs. Excluded from serialization so context-free digests stay
+    byte-identical to pre-field traffic; a present value joins replay identity."""
     text_verbosity: Literal["low", "medium", "high"] | None = None
     """Caller output-length hint: Responses ``text.verbosity`` or Chat ``verbosity``.
 
     One canonical carrier for both spellings; the surface decides which public
     path a drop disclosure names.
     """
+    max_tool_calls: int | None = Field(default=None, ge=0, le=2_147_483_647, exclude=True)
+    gateway_tool_calls: int = Field(default=0, ge=0, exclude=True)
     client_metadata: JsonObject | None = Field(default=None, exclude=True)
     """Verbatim caller ``client_metadata`` from the Responses surface.
 
@@ -631,23 +633,15 @@ class GatewayRequest(ContractModel):
     tool_search: GatewayToolSearch | None = Field(default=None, exclude=True)
     """The caller's normalized tool-search declaration (any spelling); excluded from
     serialization, joins replay identity when present. See ``tool_search.plan``."""
-    # `provider: {"zdr": true}`: the caller demanded ZDR routing. Tightening
-    # only: the host applies its require_zdr posture filter to this request and
-    # refuses with the same 403 when no rung qualifies. Part of identity.
     zdr_requested: bool = False
-    # Verbatim caller `provider` object: forwarded to OpenRouter rungs (tightened
-    # when the rung is constrained), dropped on every other wire.
+    # Verbatim caller `provider`: forwarded to OpenRouter rungs (tightened when constrained).
     provider_preferences: JsonObject | None = Field(default=None, exclude=True)
     gateway: GatewayRequestPolicy | None = Field(default=None, exclude=True)
     stream: bool = False
     include_usage: bool = False
     previous_response_id: str | None = Field(default=None, min_length=1, max_length=256)
     metadata: JsonObject = Field(default_factory=dict)
-    # End-user attribution / cache hints from the OpenAI request. Captured for
-    # gateway-side attribution and never forwarded verbatim. `safety_identifier`
-    # is the current stable end-user identifier; `user` its deprecated predecessor;
-    # `prompt_cache_key` a same-prefix cache-routing hint (never an identity) that
-    # reaches the provider only as the namespaced `provider_prompt_cache_key`.
+    # Direct OpenAI receives safety_identifier. The legacy user field labels local attribution.
     safety_identifier: str | None = Field(default=None, max_length=1024)
     user: str | None = Field(default=None, max_length=1024)
     prompt_cache_key: str | None = Field(default=None, max_length=1024)
@@ -661,16 +655,17 @@ class GatewayRequest(ContractModel):
     provider cache node that holds it while the caller's raw key never leaves
     the gateway. Excluded from serialization: it is routing state, never request identity.
     """
+    provider_input_cache_key: str | None = Field(default=None, max_length=128, exclude=True)
     provider_session_id: str | None = Field(default=None, max_length=128, exclude=True)
     """Tenant-namespaced per-conversation id for providers that pin by session.
 
-    Derived at admission (``prompt_cache_affinity.provider_session_id``) from
-    the caller's ``prompt_cache_key`` or the conversation's opening, and sent
-    only as Novita's ``x-session-id``. Routing state, never request identity.
-    """
+    Derived at admission (``prompt_cache_affinity.provider_session_id``) from the caller's
+    ``prompt_cache_key`` or the conversation's opening, and sent only as Novita's
+    ``x-session-id``. Routing state, never request identity."""
+    thought_signature_issuer: str | None = Field(default=None, max_length=256, exclude=True)
+    """Rung that minted the newest replayed Gemini thought signature (``signature_affinity``)."""
     prompt_cache_ttl: Literal["12h"] | None = Field(default=None, exclude=True)
     """OpenAI's 12-hour minimum prompt-cache lifetime (Responses ``prompt_cache_options.ttl``).
-
     Routed only to rungs declaring ``supports_prompt_cache_ttl_12h`` and refused when none
     does. Like ``provider_cache_control`` it changes cache-write cost, never semantics, so
     it joins neither serialization nor replay identity."""
@@ -781,16 +776,12 @@ class GatewayRequest(ContractModel):
         return value
 
     @property
-    def caller_effort_parameter(
-        self,
-    ) -> Literal["reasoning_effort", "reasoning.effort", "output_config.effort"]:
+    def caller_effort_parameter(self) -> ReasoningEffortParameter:
         """The public field an unservable effort is rejected under.
 
-        The recorded caller field when the decoder knows it; otherwise the
-        surface's one effort field. The name matters: Claude Code carries its
-        effort as Messages ``output_config.effort`` and auto-recovers (drops
-        the field and retries) only when the 400 names that channel, so naming
-        a translated internal field wedges every turn instead.
+        The recorded caller field when the decoder knows it; otherwise the surface's one
+        effort field. The name matters: Claude Code carries its effort as Messages
+        ``output_config.effort`` and auto-recovers only when the 400 names that channel.
         """
         if self.reasoning_effort_parameter is not None:
             return self.reasoning_effort_parameter
@@ -799,6 +790,8 @@ class GatewayRequest(ContractModel):
                 return "reasoning.effort"
             case GatewayApiSurface.MESSAGES:
                 return "output_config.effort"
+            case GatewayApiSurface.GENERATE_CONTENT:
+                return "generationConfig.thinkingConfig.thinkingLevel"
             case _:
                 return "reasoning_effort"
 
@@ -834,8 +827,10 @@ class GatewayRequest(ContractModel):
             raise ValueError("include_usage is valid only for streaming requests")
         if self.json_object_output and self.structured_text is not None:
             raise ValueError("json_object_output and structured_text are mutually exclusive")
-        if self.json_object_output and self.surface not in ("chat_completions", "responses"):
-            raise ValueError("json_object_output is valid only for Chat and Responses requests")
+        if self.json_object_output and self.surface not in JSON_OBJECT_OUTPUT_SURFACES:
+            raise ValueError(
+                "json_object_output is valid only for Chat, Responses or generateContent"
+            )
         parts = (part for message in self.messages for part in message.content_parts)
         require_attachment_ceilings(parts)
         if len({handle.provider for handle in self.media_handles}) > 1:
@@ -872,16 +867,19 @@ class GatewayRequest(ContractModel):
         if self.inference_geo is not None and self.surface != GatewayApiSurface.MESSAGES:
             raise ValueError("inference_geo is valid only for Messages requests")
         if (
-            # defer_loading is also OpenAI's and OpenRouter's marker, so it is
-            # valid on every surface; the other carriers stay Anthropic-only.
+            # defer_loading is shared with OpenAI and OpenRouter; the rest are Anthropic-only.
             any(
                 tool.eager_input_streaming is not None
                 or tool.allowed_callers is not None
                 or tool.input_examples is not None
                 for tool in self.tools
             )
-            and self.surface != GatewayApiSurface.MESSAGES
-        ):
+            or any(
+                call.provider_anthropic_caller is not None
+                for message in self.messages
+                for call in message.tool_calls
+            )
+        ) and self.surface != GatewayApiSurface.MESSAGES:
             raise ValueError("Anthropic tool carriers are valid only for Messages requests")
         if self.provider_beta_tokens and self.surface != GatewayApiSurface.MESSAGES:
             raise ValueError("provider_beta_tokens are valid only for Messages requests")
@@ -945,17 +943,34 @@ class AuthorizationSnapshot(ClientAttribution):
         output_pace_saturation: Pace only at or above this rung load fraction; None = always.
         self_hosted_class_concurrency: Per-worker in-flight cap for the class on a self-hosted rung.
         fast: The ``:fast`` spelling: priority tier, above every class (class_throttles.py).
-        descendant_start_authorized: False unless the host proves root funding
-            and policy gates before allowing a request to start at a child.
+        descendant_start_authorized: Child starts require host funding and policy approval.
+        app_referer: Caller HTTP-Referer for content-free app attribution, never a credential.
+        app_title: Caller X-Title for content-free app attribution, never a credential.
+        attribution_label: Local caller safety_identifier or user value.
+        client_ip: Trusted X-Real-IP or rightmost X-Forwarded-For for key access rules.
+            Missing IP fails allowlists closed and denylists open. Never trust the leftmost hop.
         zdr_requested: Caller demand for stricter ZDR filtering, default False.
         prompt_caching_disabled: The org turned prompt caching off (prompt_caching.py).
+        openai_safety_identifier: Optional trusted override for direct OpenAI attempts.
+        anthropic_safety_identifier: Optional opaque host override for direct Messages.
+        gemini_safety_identifier: Optional pseudonymous host label for direct Gemini generation.
         requested_route_id: Optional public selector, excluded from durable serialization.
+        image_input_notice: In-process host notice for a degraded image on a text-only route.
     """
 
     request_id: RequestId
     organization_id: OrganizationId
     identity_id: IdentityId
     virtual_key_id: VirtualKeyId
+    openai_safety_identifier: str | None = Field(
+        default=None, min_length=1, max_length=128, exclude=True, repr=False
+    )
+    anthropic_safety_identifier: str | None = Field(
+        default=None, pattern=r"^[a-f0-9]{63}$", exclude=True, repr=False
+    )
+    gemini_safety_identifier: str | None = Field(
+        default=None, pattern=r"^[a-z0-9_-]{1,63}$", exclude=True, repr=False
+    )
     alias: GatewayAliasName
     alias_revision_id: GatewayAliasRevisionId
     target: GatewayTarget
@@ -968,18 +983,9 @@ class AuthorizationSnapshot(ClientAttribution):
     refusal_failover: bool = False
     deadline_monotonic: float = Field(gt=0)
     app_referer: str | None = Field(default=None, max_length=2_048)
-    """Caller-supplied ``HTTP-Referer`` app identity, content-free and never a credential."""
     app_title: str | None = Field(default=None, max_length=256)
-    """Caller-supplied ``X-Title`` app label used only for content-free app attribution."""
     attribution_label: str | None = Field(default=None, max_length=1024)
-    """End-user attribution from the OpenAI ``safety_identifier`` (or deprecated
-    ``user``) request field: content-free and never a credential."""
     client_ip: str | None = Field(default=None, max_length=45)
-    """Caller IP from the TRUSTED proxy hop (``X-Real-IP``, else the RIGHTMOST
-    ``X-Forwarded-For`` entry; never the leftmost, which is client-forgeable),
-    for per-key IP allow/deny enforcement by the hosted authority. Content-free
-    and never a credential; ``None`` when no trusted hop yields an address (an
-    allowlist then fails closed, a denylist open). 45 chars fits any IPv6 form."""
     fair_share_weight: int = Field(default=1, ge=1, le=1_000_000)
     priority_admission: int = Field(default=0, ge=0, le=2)
     priority_class: int | None = Field(default=None, ge=0, le=8)
@@ -990,3 +996,4 @@ class AuthorizationSnapshot(ClientAttribution):
     descendant_start_authorized: bool = False
     zdr_requested: bool = False
     prompt_caching_disabled: bool = False
+    image_input_notice: str | None = Field(default=None, max_length=1_024, exclude=True)

@@ -42,13 +42,14 @@ async fn run_probabilities(harness: &Harness, route: &[DeploymentWire]) -> (Won,
         output_token_cap: None,
         tool_search: None,
         output_guardrails: None,
+        buffered: &[],
     };
     (acquire_attempt(&context, &mut guard).await, guard)
 }
 
 fn probability_wire(id: &str, url: &str) -> DeploymentWire {
     let mut wire = wire(id, url, 0);
-    wire.upstream_payload["logprobs"] = json!(true);
+    std::sync::Arc::make_mut(&mut wire.upstream_payload)["logprobs"] = json!(true);
     wire
 }
 

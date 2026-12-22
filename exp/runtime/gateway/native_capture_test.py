@@ -755,6 +755,7 @@ def test_accepted_routing_failure_keeps_effective_prompt_without_inventing_model
         "hosted-late",
         "hosted-byok",
         "hosted-checkpoint-failed",
+        "hosted-checkpoint-discard",
         "absent",
         "off",
         "broken",
@@ -784,13 +785,25 @@ def test_real_http_surfaces_capture_or_fail_before_provider_dispatch(
         asynchronous_delivery=policy.startswith("hosted"),
         delivery=(
             CaptureDeliveryLimits(maximum_record_bytes=1024, maximum_bytes=6400)
-            if policy == "hosted-checkpoint-failed"
+            if policy.startswith("hosted-checkpoint-")
             else CaptureDeliveryLimits()
         ),
+        checkpoint_failure="discard" if policy == "hosted-checkpoint-discard" else "fail",
     )
 
+    # Asynchronous delivery runs on the collector's own thread, after the HTTP
+    # response: assertions wait for the records themselves, never for a time.
+    delivered = threading.Condition()
+
+    def deliver(value: str) -> None:
+        with delivered:
+            records.append(value)
+            delivered.notify_all()
+
     def write_batch(values: tuple[str | bytes, ...]) -> list[bool]:
-        records.extend(values)
+        with delivered:
+            records.extend(values)
+            delivered.notify_all()
         return [True] * len(values)
 
     if destination == "hosted-batched-bytes-references":
@@ -807,7 +820,7 @@ def test_real_http_surfaces_capture_or_fail_before_provider_dispatch(
     elif destination == "hosted-batched":
         collector = native.CaptureCollector.batched(configuration.model_dump_json(), write_batch)
     else:
-        collector = native.CaptureCollector(configuration.model_dump_json(), records.append)
+        collector = native.CaptureCollector(configuration.model_dump_json(), deliver)
     if policy == "full":
         assert collector.close(1)
 
@@ -856,9 +869,9 @@ def test_real_http_surfaces_capture_or_fail_before_provider_dispatch(
         else None
     )
 
-    def funding_admit(argument: str) -> str:
+    def funding_admit(argument: str, body: bytes | None = None) -> str:
         """Model a hosted-funded test lane; local provider fixtures otherwise use BYOK."""
-        result = json.loads(admit(argument))
+        result = json.loads(admit(argument, body))
         if process_collector is not None:
             # Independent owners can reuse request IDs. A bound request, even
             # one without capture, must never attach to this process-owned prompt.
@@ -866,7 +879,12 @@ def test_real_http_surfaces_capture_or_fail_before_provider_dispatch(
             document["request_id"] = result["request_id"]
             assert process_collector.begin(json.dumps(document))
             process_request_ids.append(result["request_id"])
-        if policy in {"hosted", "hosted-late", "hosted-checkpoint-failed"}:
+        if policy in {
+            "hosted",
+            "hosted-late",
+            "hosted-checkpoint-failed",
+            "hosted-checkpoint-discard",
+        }:
             for wire in result["route"]:
                 wire["billing_customer_managed"] = False
         return json.dumps(result)
@@ -880,7 +898,7 @@ def test_real_http_surfaces_capture_or_fail_before_provider_dispatch(
         result = settle(argument)
         value = json.loads(argument)
         settlements.append(value)
-        if policy == "hosted-checkpoint-failed":
+        if policy.startswith("hosted-checkpoint-"):
             collector.settle(value["request_id"], False, False)
         return result
 
@@ -908,7 +926,7 @@ def test_real_http_surfaces_capture_or_fail_before_provider_dispatch(
         for surface in ("chat/completions", "responses", "messages"):
             for stream in (False, True):
                 payload: dict[str, object] = {"model": "coding", "stream": stream}
-                prompt = "capture task" * (400 if policy == "hosted-checkpoint-failed" else 1)
+                prompt = "capture task" * (400 if policy.startswith("hosted-checkpoint-") else 1)
                 if surface == "responses":
                     payload["input"] = prompt
                 else:
@@ -946,6 +964,11 @@ def test_real_http_surfaces_capture_or_fail_before_provider_dispatch(
                     continue
                 assert response.status_code == 200, response.text
                 assert "hello " in response.text and "world" in response.text
+                if policy == "hosted-checkpoint-discard":
+                    # The checkpoint could not be delivered: the capture is
+                    # dropped and counted, and the caller gets the answer.
+                    assert settlements[-1]["outcome"] != "failed"
+                    continue
                 if policy == "hosted":
                     collector.settle(response.headers["x-request-id"], True, True)
                 elif policy == "hosted-late":
@@ -957,6 +980,9 @@ def test_real_http_surfaces_capture_or_fail_before_provider_dispatch(
             assert not collector.close(0)
             # Native output cannot precede durable prompt ownership. Terminal
             # permission adds the response later without discarding the prompt.
+            # The last checkpoint can still be in flight on the delivery thread.
+            with delivered:
+                assert delivered.wait_for(lambda: len(records) >= 6, timeout=10)
             checkpoints = [CaptureRecord.model_validate_json(value) for value in records]
             assert len(checkpoints) == 6
             assert all(record.response is None for record in checkpoints)
@@ -986,6 +1012,11 @@ def test_real_http_surfaces_capture_or_fail_before_provider_dispatch(
     assert collector.close(1)
     assert collector.counts()[0] == 0
     assert _LoopbackProvider.calls == (0 if policy in {"broken", "full"} else 6)
+    if policy == "hosted-checkpoint-discard":
+        # Every surface answered; each oversized checkpoint was dropped and counted.
+        assert collector.checkpoint_discarded() == 6
+        assert records == []
+        return
     if policy in {"absent", "off", "broken", "full", "hosted-byok", "hosted-checkpoint-failed"}:
         assert records == []
         return
@@ -1117,9 +1148,9 @@ def test_pending_checkpoint_does_not_pin_transport_or_settlement(
     admit, settle = control.admit, control.settle
     settlements: list[JsonObject] = []
 
-    def funded_admit(argument: str) -> str:
+    def funded_admit(argument: str, body: bytes | None = None) -> str:
         """Mark only this loopback fixture host-funded, leaving exact admission facts intact."""
-        value = json.loads(admit(argument))
+        value = json.loads(admit(argument, body))
         for wire in value["route"]:
             wire["billing_customer_managed"] = False
         return json.dumps(value)

@@ -35,6 +35,7 @@ from exp.runtime.gateway.contracts import (
 from exp.runtime.gateway.execution_snapshot import ExecutionSnapshot
 from exp.runtime.gateway.model_plan import model_execution_snapshot, project_stage_selection
 from exp.runtime.gateway.model_plan_test import catalog as staged_catalog
+from exp.runtime.gateway.native_admission_reply import shared_payload_route
 from exp.runtime.gateway.native_execution import select_route_deployments
 from exp.runtime.gateway.native_rungs import (
     NOVITA_SESSION_HEADER,
@@ -44,7 +45,9 @@ from exp.runtime.gateway.native_rungs import (
     with_session_affinity,
 )
 from exp.runtime.gateway.routing import GatewayRoute
+from exp.runtime.gateway.rung_probe import AdmissionMemo
 from exp.runtime.models.providers.base import GatewayWireProfile
+from exp.runtime.models.providers.code_assist_envelope import CodeAssistEnvelope
 from exp.runtime.models.providers.errors import ProviderCapabilityError, ProviderParameterError
 from exp.runtime.models.providers.openrouter_routing import OPENROUTER_METADATA_HEADER
 from exp.runtime.models.providers.protocol import NativeWireClient
@@ -150,6 +153,158 @@ def _dispatch(
         public_request=request,
         authorization=route.snapshot.authorization,
     )
+
+
+@pytest.mark.parametrize(
+    ("dialect", "url", "direct"),
+    [
+        ("openai_compatible", "https://api.openai.com/v1/chat/completions", True),
+        ("openai_responses", "https://us.api.openai.com/v1/responses", True),
+        ("openai_responses", "https://openrouter.ai/api/v1/responses", False),
+        ("openai_compatible", "https://api.openai.com.example/v1/chat/completions", False),
+    ],
+)
+def test_openai_wire_forwards_only_the_explicit_or_authorized_identifier(
+    dialect: str, url: str, direct: bool
+) -> None:
+    """Direct attempts preserve the caller's label unless the trusted authority supplies one."""
+    deployment = _deployment("one", "openai")
+    route = _route((deployment,))
+    profile = replace(_profile(dialect), url=url)
+    for label, override in (
+        (None, None),
+        ("customer-a", None),
+        ("b" * 128, None),
+        (None, "authority-id"),
+        ("customer-a", "authority-id"),
+        ("b" * 129, "authority-id"),
+    ):
+        request = _request().model_copy(update={"safety_identifier": label, "user": "legacy"})
+        authorization = _AUTHORIZATION.model_copy(update={"openai_safety_identifier": override})
+        dispatch = build_rung_dispatch(
+            route,
+            deployment,
+            profile,
+            _NoSigningClient(),
+            provider_request=request,
+            public_request=request,
+            authorization=authorization,
+        )
+        payload = dispatch.wire_entry["upstream_payload"]
+        assert isinstance(payload, dict)
+        expected = override or label
+        if direct and expected is not None:
+            assert payload["safety_identifier"] == expected
+        else:
+            assert "safety_identifier" not in payload
+        assert request.attribution_label == (label or "legacy")
+
+
+@pytest.mark.parametrize(
+    ("provider", "root"),
+    [
+        ("gemini", "https://generativelanguage.googleapis.com/v1beta"),
+        (
+            "vertex",
+            "https://aiplatform.googleapis.com/v1/projects/p/locations/global/publishers/google",
+        ),
+    ],
+)
+def test_gemini_label_is_host_only_and_isolated_to_the_direct_attempt(
+    provider: str, root: str
+) -> None:
+    """The same generation body can back both a Google attempt and an unrelated proxy."""
+    deployment = _deployment("one", provider)
+    route = _route((deployment,))
+    profile = replace(
+        _profile("gemini_generate_content"),
+        model_id="gemini-2.5-flash",
+        url=f"{root}/models/gemini-2.5-flash:streamGenerateContent?alt=sse",
+    )
+    request = _request().model_copy(update={"safety_identifier": "caller", "user": "legacy"})
+    identifier = "f" * 63
+    for trusted in (identifier, None):
+        authorization = AuthorizationSnapshot(
+            **_AUTHORIZATION.model_dump(),
+            openai_safety_identifier="openai-only",
+            gemini_safety_identifier=trusted,
+        )
+        assert "gemini_safety_identifier" not in authorization.model_dump()
+        assert identifier not in repr(authorization)
+        memo = AdmissionMemo()
+        for target in (
+            profile,
+            replace(profile, url="https://proxy.example/v1beta/models/m:streamGenerateContent"),
+        ):
+            wire = build_rung_dispatch(
+                route,
+                deployment,
+                target,
+                _NoSigningClient(),
+                provider_request=request,
+                public_request=request,
+                authorization=authorization,
+                memo=memo,
+            ).wire_entry
+            payload = wire["upstream_payload"]
+            assert isinstance(payload, dict)
+            assert "safety_identifier" not in payload
+            if target is profile and trusted is not None:
+                assert payload["labels"] == {"safety_identifier": trusted}
+            else:
+                assert "labels" not in payload
+            assert request.attribution_label == "caller"
+
+
+@pytest.mark.parametrize(
+    ("provider", "dialect", "url"),
+    [
+        ("openai", "openai_responses", "https://api.openai.com/v1/responses"),
+        (
+            "gemini",
+            "gemini_generate_content",
+            "https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:streamGenerateContent?alt=sse",
+        ),
+    ],
+)
+def test_authorized_payload_is_encoded_once_across_credentials(
+    provider: str, dialect: str, url: str
+) -> None:
+    """Repeated credentials share one labelled body, while another ID gets a fresh copy."""
+    deployments = tuple(_deployment(name, provider) for name in ("one", "two", "three"))
+    route = _route(deployments)
+    request = _request()
+    memo = AdmissionMemo()
+    wires = []
+    for deployment, identifier in zip(deployments, ("a", "a", "b"), strict=True):
+        profile = replace(_profile(dialect), url=url, headers={"x-key": deployment.deployment_id})
+        authorization = _AUTHORIZATION.model_copy(
+            update={"openai_safety_identifier": identifier, "gemini_safety_identifier": identifier}
+        )
+        wires.append(
+            build_rung_dispatch(
+                route,
+                deployment,
+                profile,
+                _NoSigningClient(),
+                provider_request=request,
+                public_request=request,
+                authorization=authorization,
+                memo=memo,
+            ).wire_entry
+        )
+    first, second, third = shared_payload_route(wires)
+    assert memo.builds == 1
+    assert second["upstream_payload_from"] == 0
+    assert "upstream_payload" not in second
+    assert first["upstream_payload"] != third["upstream_payload"]
+
+
+@pytest.mark.parametrize("invalid", ["", "a" * 64, "ABC", "name@example.com", "a.b", "a\n"])
+def test_authorization_rejects_invalid_gemini_labels(invalid: str) -> None:
+    """Invalid labels fail before provider dispatch."""
+    with pytest.raises(ValidationError, match="gemini_safety_identifier"):
+        AuthorizationSnapshot(**_AUTHORIZATION.model_dump(), gemini_safety_identifier=invalid)
 
 
 @pytest.mark.parametrize("customer_managed", [False, True])
@@ -1024,11 +1179,22 @@ def test_the_session_header_reaches_the_frozen_wire_entry() -> None:
     assert entry["headers"] == {"Authorization": "Bearer k", NOVITA_SESSION_HEADER: "xpls-abc"}
 
 
-def _extras_dispatch(provider: str, dialect: str, *, self_hosted: bool = False) -> RungDispatch:
+def _extras_dispatch(
+    provider: str, dialect: str, *, self_hosted: bool = False, vllm_sampling: bool = False
+) -> RungDispatch:
     """Freeze one rung for a decoded Chat request carrying all three sampling extras.
 
     ``self_hosted`` authors ``upstream_priority`` on the rung, the host's mark
     of a self-hosted vLLM server.
+
+    Args:
+        provider: Catalog provider for the synthetic route.
+        dialect: Resolved protocol used by the provider wire.
+        self_hosted: Whether the route declares upstream priority support.
+        vllm_sampling: Whether sampling support is declared independently.
+
+    Returns:
+        The prepared native dispatch and its unsupported-parameter disclosures.
     """
     request = decode_chat(
         {
@@ -1041,6 +1207,18 @@ def _extras_dispatch(provider: str, dialect: str, *, self_hosted: bool = False) 
         }
     ).request.model_copy(update={"include_usage": True})
     rung = _deployment(f"{provider}-rung", provider)
+    if vllm_sampling:
+        rung = rung.model_copy(
+            update={
+                "gateway": rung.gateway.model_copy(
+                    update={
+                        "capabilities": rung.gateway.capabilities.model_copy(
+                            update={"supports_vllm_sampling": True}
+                        )
+                    }
+                )
+            }
+        )
     if self_hosted:
         rung = rung.model_copy(
             update={
@@ -1071,6 +1249,37 @@ def test_a_vllm_rung_receives_repetition_penalty_and_min_p() -> None:
     # vLLM has no top_a: the rung dispatches without it and the drop is named.
     assert "top_a" not in payload
     assert dispatch.disclosures == ("top_a->dropped(unsupported_by_provider)",)
+
+
+def test_vllm_sampling_does_not_require_priority_scheduling() -> None:
+    """A qualified FIFO vLLM route gets sampling extras without a priority field."""
+    dispatch = _extras_dispatch("openai-compatible", "openai_compatible", vllm_sampling=True)
+    payload = dispatch.wire_entry["upstream_payload"]
+    assert isinstance(payload, dict)
+    assert (payload["repetition_penalty"], payload["min_p"]) == (1.1, 0.05)
+    assert "priority" not in payload
+    assert "top_a" not in payload
+    assert dispatch.disclosures == ("top_a->dropped(unsupported_by_provider)",)
+
+
+@pytest.mark.parametrize(
+    ("provider", "dialect"),
+    (("openai", "openai_responses"), ("anthropic", "anthropic_messages")),
+)
+def test_vllm_sampling_declaration_cannot_widen_an_incompatible_wire(
+    provider: str, dialect: str
+) -> None:
+    """A mislabeled native wire still drops every unsupported extra.
+
+    Args:
+        provider: Strict provider whose protocol does not accept vLLM extras.
+        dialect: The provider's resolved native wire protocol.
+    """
+    dispatch = _extras_dispatch(provider, dialect, vllm_sampling=True)
+    payload = dispatch.wire_entry["upstream_payload"]
+    assert isinstance(payload, dict)
+    assert not {"repetition_penalty", "min_p", "top_a"} & set(payload)
+    assert len(dispatch.sampling_disclosures) == 3
 
 
 def test_an_openrouter_rung_receives_every_sampling_extra() -> None:
@@ -1116,3 +1325,285 @@ def test_a_request_without_extras_dispatches_unchanged() -> None:
     assert isinstance(payload, dict)
     assert not {"repetition_penalty", "min_p", "top_a"} & set(payload)
     assert dispatch.disclosures == ()
+
+
+def _plan_client(tmp_path: Path) -> NativeWireClient:
+    """A real Claude plan client over a stored sign-in."""
+    from exp.runtime.models.providers.anthropic_subscription_test import TestClient
+
+    return TestClient()._client(tmp_path)
+
+
+def _plan_dispatch(client: NativeWireClient, request: GatewayRequest) -> JsonObject:
+    """Freeze one Anthropic rung for ``request`` and return the exact dispatched body."""
+    deployment = _deployment("plan", "anthropic")
+    result = build_rung_dispatch(
+        _route((deployment,)),
+        deployment,
+        client.gateway_wire_profile(),
+        client,
+        provider_request=request,
+        public_request=request,
+        authorization=_AUTHORIZATION,
+    )
+    body = result.wire_entry["upstream_body"]
+    if body is None:
+        payload = result.wire_entry["upstream_payload"]
+        assert isinstance(payload, dict)
+        return payload
+    assert isinstance(body, str)
+    decoded = json.loads(body)
+    assert isinstance(decoded, dict)
+    return decoded
+
+
+def _is_billing_block(block: object) -> bool:
+    """Whether ``block`` is a Claude Code billing-header text block with no marker."""
+    return (
+        isinstance(block, dict)
+        and block.get("type") == "text"
+        and str(block.get("text", "")).startswith("x-anthropic-billing-header: cc_version=")
+        and "cache_control" not in block
+    )
+
+
+def test_a_chat_translated_request_on_a_plan_rung_leads_with_the_billing_block(
+    tmp_path: Path,
+) -> None:
+    """A Chat caller's system prompt follows the block on the frozen plan body."""
+    request = decode_chat(
+        {
+            "model": "public-model",
+            "stream": True,
+            "messages": [
+                {"role": "system", "content": "You are OpenCode."},
+                {"role": "user", "content": "hello"},
+            ],
+        }
+    ).request
+
+    system = _plan_dispatch(_plan_client(tmp_path), request)["system"]
+
+    assert isinstance(system, list)
+    assert _is_billing_block(system[0])
+    assert system[1:] == [{"type": "text", "text": "You are OpenCode."}]
+
+
+def test_a_messages_request_without_system_on_a_plan_rung_gets_the_block_alone(
+    tmp_path: Path,
+) -> None:
+    """No caller prompt: the plan body's system is the block alone."""
+    request = decode_messages(
+        {
+            "model": "public-model",
+            "max_tokens": 32,
+            "stream": True,
+            "messages": [{"role": "user", "content": "hello"}],
+        }
+    ).request
+
+    system = _plan_dispatch(_plan_client(tmp_path), request)["system"]
+
+    assert isinstance(system, list) and len(system) == 1
+    assert _is_billing_block(system[0])
+
+
+def test_a_messages_system_keeps_its_cache_markers_after_the_block(tmp_path: Path) -> None:
+    """The caller's breakpoints ride their own blocks; the block adds none."""
+    request = decode_messages(
+        {
+            "model": "public-model",
+            "max_tokens": 32,
+            "stream": True,
+            "system": [
+                {"type": "text", "text": "You are Pi."},
+                {"type": "text", "text": "Rules.", "cache_control": {"type": "ephemeral"}},
+            ],
+            "messages": [{"role": "user", "content": "hello"}],
+        }
+    ).request
+
+    system = _plan_dispatch(_plan_client(tmp_path), request)["system"]
+
+    assert isinstance(system, list) and len(system) == 3
+    assert _is_billing_block(system[0])
+    assert system[1] == {"type": "text", "text": "You are Pi."}
+    second = system[2]
+    assert isinstance(second, dict)
+    assert second["cache_control"] == {"type": "ephemeral"}
+    assert str(second["text"]).endswith("Rules.")
+
+
+def test_real_claude_code_reaches_a_plan_rung_with_its_own_block_unchanged(
+    tmp_path: Path,
+) -> None:
+    """Claude Code's own billing block stays the only one, byte for byte."""
+    header = "x-anthropic-billing-header: cc_version=2.1.329.e8c; cc_entrypoint=sdk-cli;"
+    request = decode_messages(
+        {
+            "model": "public-model",
+            "max_tokens": 32,
+            "stream": True,
+            "system": [
+                {"type": "text", "text": header},
+                {
+                    "type": "text",
+                    "text": "You are a Claude agent.",
+                    "cache_control": {"type": "ephemeral"},
+                },
+            ],
+            "messages": [{"role": "user", "content": "say ok"}],
+        }
+    ).request
+
+    system = _plan_dispatch(_plan_client(tmp_path), request)["system"]
+
+    assert isinstance(system, list) and len(system) == 2
+    assert system[0] == {"type": "text", "text": header}
+    assert sum(1 for block in system if _is_billing_block(block)) == 1
+
+
+def test_an_api_key_anthropic_rung_never_gets_the_block() -> None:
+    """Only a plan profile sets the flag; an API-key rung's system is untouched."""
+    request = decode_chat(
+        {
+            "model": "public-model",
+            "stream": True,
+            "messages": [
+                {"role": "system", "content": "You are OpenCode."},
+                {"role": "user", "content": "hello"},
+            ],
+        }
+    ).request
+
+    payload = _plan_dispatch(_AnthropicKeyClient(), request)
+
+    assert payload["system"] == "You are OpenCode."
+
+
+class _AnthropicKeyClient:
+    """An Anthropic API-key client: static headers, no signing, no plan flag."""
+
+    def gateway_wire_profile(self) -> GatewayWireProfile:
+        """An Anthropic Messages profile on a static API key."""
+        return GatewayWireProfile(
+            dialect="anthropic_messages",
+            url="https://api.anthropic.com/v1/messages",
+            headers={"x-api-key": "k", "anthropic-version": "2023-06-01"},
+            model_id="claude-sonnet-5",
+        )
+
+
+class _SigningClient:
+    """An Antigravity-shaped client that signs each dispatch with a bearer."""
+
+    def gateway_wire_profile(self) -> GatewayWireProfile:
+        """Unused: the test passes its profile explicitly."""
+        raise AssertionError("not called")
+
+    def sign_gateway_dispatch(self, *, url: str, body: str) -> dict[str, str]:
+        """Return a fixed bearer."""
+        del url, body
+        return {"Authorization": "Bearer plan"}
+
+
+def test_an_antigravity_rung_freezes_its_gemini_body_in_the_code_assist_envelope() -> None:
+    """The finished Gemini body is nested under ``request`` beside project and plan model."""
+    rung = _deployment("ag-rung", "gemini")
+    route = _route((rung,))
+    profile = GatewayWireProfile(
+        dialect="gemini_generate_content",
+        url="https://daily-cloudcode-pa.googleapis.com/v1internal:streamGenerateContent?alt=sse",
+        headers={"User-Agent": "antigravity/hub/test", "content-type": "application/json"},
+        model_id="gemini-3-flash",
+        signs_request_body=True,
+        code_assist_envelope=CodeAssistEnvelope(project="proud-sprite-a1b2", model="g3-flash"),
+    )
+    request = _request().model_copy(update={"provider_session_id": "xpls-conv"})
+    dispatch = build_rung_dispatch(
+        route,
+        rung,
+        profile,
+        _SigningClient(),
+        provider_request=request,
+        public_request=request,
+        authorization=route.snapshot.authorization,
+    )
+    entry = dispatch.wire_entry
+    assert entry["upstream_payload"] is None
+    assert entry["code_assist_envelope"] is True
+    body = json.loads(str(entry["upstream_body"]))
+    assert body["project"] == "proud-sprite-a1b2"
+    assert body["model"] == "g3-flash"
+    assert body["userAgent"] == "antigravity"
+    assert body["requestType"] == "agent"
+    assert body["requestId"].startswith("agent-")
+    assert body["request"]["sessionId"] == "xpls-conv"
+    assert body["request"]["contents"][0]["parts"] == [{"text": "hi"}]
+    assert "safetySettings" not in body["request"]
+    assert dispatch.signer is not None
+    assert dispatch.binding is not None
+
+
+@pytest.mark.parametrize("stream", [False, True])
+@pytest.mark.parametrize(
+    "surface",
+    [GatewayApiSurface.MESSAGES, GatewayApiSurface.CHAT_COMPLETIONS, GatewayApiSurface.RESPONSES],
+)
+def test_anthropic_identifier_is_scoped_to_direct_host_dispatch(
+    stream: bool, surface: GatewayApiSurface
+) -> None:
+    """Retries share the authorized copy while other attempts keep their original wire."""
+    direct = _deployment("direct", "anthropic").model_copy(
+        update={"billing_source": BillingSource.HOST_MANAGED}
+    )
+    byok = _deployment("customer", "anthropic")
+    route = _route((direct, byok))
+    request = GatewayRequest(
+        surface=surface,
+        stream=stream,
+        messages=(GatewayMessage(role="user", content="test"),),
+        metadata={"user_id": "caller"},
+    )
+    profile = GatewayWireProfile(
+        dialect="anthropic_messages",
+        url="https://api.anthropic.com/v1/messages",
+        model_id="claude-sonnet-4-5",
+    )
+    trusted = "f" * 63
+    authorization = AuthorizationSnapshot(
+        **_AUTHORIZATION.model_dump(), anthropic_safety_identifier=trusted
+    )
+    assert "anthropic_safety_identifier" not in authorization.model_dump()
+    assert trusted not in repr(authorization)
+    memo = AdmissionMemo()
+
+    def dispatch(
+        rung: ExactModelDeployment,
+        target: GatewayWireProfile,
+        auth: AuthorizationSnapshot = authorization,
+    ) -> JsonObject:
+        """Freeze one attempt with the shared memo and return its upstream payload."""
+        entry = build_rung_dispatch(
+            route,
+            rung,
+            target,
+            _NoSigningClient(),
+            provider_request=request,
+            public_request=request,
+            authorization=auth,
+            memo=memo,
+        ).wire_entry
+        body = entry["upstream_payload"]
+        assert isinstance(body, dict)
+        return body
+
+    first = dispatch(direct, profile)
+    assert first["metadata"] == {"user_id": trusted}
+    original = {"user_id": "caller"} if surface == GatewayApiSurface.MESSAGES else None
+    assert dispatch(byok, profile).get("metadata") == original
+    proxy = replace(profile, url="https://api.anthropic.com.example/v1/messages")
+    assert dispatch(direct, proxy).get("metadata") == original
+    assert dispatch(direct, profile, _AUTHORIZATION).get("metadata") == original
+    assert dispatch(direct, profile) is first
+    assert request.metadata == {"user_id": "caller"}

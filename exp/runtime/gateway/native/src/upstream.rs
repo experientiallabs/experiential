@@ -7,12 +7,15 @@ use serde_json::Value;
 
 use crate::dialects::Dialect;
 use crate::errors::{Failure, FailureClass};
+use crate::google_account_verdicts::{
+    google_account_verdict, google_body_retry_seconds, google_error_info_reason,
+};
 use crate::param_attribution::{
     bounded_masked_line, content_filtered_completion, generic_error_code,
     rejected_by_account_quota, rejected_by_lane_limitation, rejected_by_routing_gate,
     rejected_caller_reference_not_found, rejected_code, rejected_detail,
     rejected_encrypted_reasoning, rejected_model_not_found, rejected_parameter,
-    rejected_via_decode_failure, sanitized_detail,
+    rejected_relayed_pairing, rejected_via_decode_failure, sanitized_detail,
 };
 use crate::rate_limit_headers::{harvest_rate_limit_headers, retry_after_seconds};
 
@@ -142,14 +145,23 @@ pub fn transport_failure(status: Option<u16>) -> Failure {
     Failure::new(class, message).with_retry(retryable, failover)
 }
 
-/// Pin TypeSafe rejection evidence to the received status, never an inferred class.
+/// Pin decision rejection evidence to the received status, never an inferred class.
 pub(crate) fn decision_http_failure(mut failure: Failure, status: u16) -> Failure {
     failure.decision_provider_rejected = matches!(status, 400 | 401 | 403 | 404 | 422);
     // Zero-work accounting evidence does not itself authorize another call.
-    // Only a rejected credential may try an independently credentialed rung;
-    // every other status ends this request without automatic dispatch.
+    // Only a rejected credential may try an independently credentialed rung
+    // (a 401, or Google's structured API-key verdict under its 400 or 403,
+    // which the classification above already filed as the credential class
+    // with a key-specific ledger detail); every other status, a bare 403
+    // included, ends this request without automatic dispatch.
     failure.retryable_same_deployment = false;
-    failure.failover_eligible = status == 401;
+    failure.failover_eligible = status == 401
+        || (matches!(status, 400 | 403)
+            && failure.failure_class == FailureClass::ProviderAuthentication
+            && failure
+                .provider_detail
+                .as_deref()
+                .is_some_and(|detail| detail.contains(": api_key_")));
     failure
 }
 
@@ -209,7 +221,16 @@ async fn open_upstream(
         Some(body) => request.body(body.to_string()).send(),
         None => request.json(payload).send(),
     };
-    classify_open(send, payload, phase_timeout, dialect, decision_surface).await
+    let sent_body = raw_body.is_none();
+    classify_open(
+        send,
+        payload,
+        sent_body,
+        phase_timeout,
+        dialect,
+        decision_surface,
+    )
+    .await
 }
 
 /// POST one opaque binary body (a hand-encoded multipart upload) and classify
@@ -244,6 +265,7 @@ pub(crate) async fn open_upload(
     classify_open(
         send,
         attribution,
+        false,
         phase_timeout,
         Dialect::OpenAiCompatible,
         false,
@@ -254,9 +276,12 @@ pub(crate) async fn open_upload(
 /// Await one upstream send under the header-phase bound and classify a
 /// non-success open into the engine's failure taxonomy (`decision_surface`
 /// selects the decisions surface's status-pinned rejection semantics).
+/// `sent_body` says `payload` is exactly the JSON body dialed, so a verdict
+/// can be read against what the gateway sent; an upload's text attribution is not.
 async fn classify_open(
     send: impl std::future::Future<Output = Result<reqwest::Response, reqwest::Error>>,
     payload: &Value,
+    sent_body: bool,
     phase_timeout: Duration,
     dialect: Dialect,
     decision_surface: bool,
@@ -284,6 +309,7 @@ async fn classify_open(
             response,
             status,
             payload,
+            sent_body,
             phase_timeout,
             phase_started,
             dialect,
@@ -373,6 +399,7 @@ async fn non_success_failure(
     response: reqwest::Response,
     status: u16,
     payload: &Value,
+    sent_body: bool,
     phase_timeout: Duration,
     phase_started: Instant,
     dialect: Dialect,
@@ -408,10 +435,20 @@ async fn non_success_failure(
         // guessed error class, establishes pre-execution rejection.
         return failure;
     }
+    // A relay answers Gemini's OUTPUT block under 502, a status every other
+    // provider means as its own failure: only an OpenAI-family relay's body
+    // is read for it, on the throttle's short budget so a stalled 502 still
+    // fails over near-immediately.
+    let relayed_block_status = status == 502
+        && matches!(
+            dialect,
+            Dialect::OpenAiCompatible | Dialect::OpenAiResponses
+        );
     if failure.failure_class != FailureClass::InvalidRequest
         && status != 403
         && status != 404
         && status != 429
+        && !relayed_block_status
     {
         return failure;
     }
@@ -423,7 +460,7 @@ async fn non_success_failure(
     // gets only the short budget: the small envelope normally arrives
     // with the headers, and a provider that stalls after a 429 simply
     // fails over content-free as before.
-    let read_timeout = if status == 429 {
+    let read_timeout = if status == 429 || relayed_block_status {
         THROTTLE_BODY_READ_TIMEOUT
     } else {
         ERROR_BODY_READ_TIMEOUT
@@ -433,21 +470,38 @@ async fn non_success_failure(
         Ok(Some(body)) => Some(body),
         _ => None,
     };
+    if relayed_block_status {
+        // Gemini blocked the response: the content's verdict, not the lane's
+        // health. Any other 502 keeps its status class.
+        return match relayed_gemini_refusal(dialect, body.as_deref()) {
+            Some(refusal) => refusal.with_rate_limit_facts(rate_limit.clone(), retry_after),
+            None => failure,
+        };
+    }
     if body
         .as_deref()
-        .is_some_and(crate::rejection_shapes::names_account_policy_block)
+        .is_some_and(crate::end_user_block::body_names_end_user_policy_block)
     {
-        // An account-level policy block is the provider's verdict on the
-        // ACCOUNT, under whatever status the relay chose (OpenRouter answers
-        // 403 or a 400 `invalid_prompt`): the credential class, so the ladder
-        // fails over and the lane can be demoted. Ledger detail only.
-        return transport_failure(Some(403))
-            .with_provider_detail(Some(format!(
-                "{}: account_policy_block",
-                status_detail(status)
-            )))
+        // A block on this request's END USER, under whatever status the relay
+        // chose (OpenRouter answers 403 or a 400 `invalid_prompt`): a typed
+        // content-policy refusal, never a credential verdict on the account.
+        let detail = crate::end_user_block::end_user_block_detail(&status_detail(status));
+        return crate::end_user_block::end_user_block_failure(Some(detail))
             .with_rate_limit_facts(rate_limit.clone(), retry_after);
     }
+    // Google's ErrorInfo reason names the ACCOUNT's state on a Gemini wire:
+    // a spent plan quota, or a suspension (`google_account_verdicts`).
+    if let Some(verdict) = google_account_verdict(dialect, status, body.as_deref()) {
+        let failure = verdict.failure(&status_detail(status));
+        return Failure {
+            rate_limit_headers: rate_limit.map(Box::new),
+            ..failure
+        };
+    }
+    // Google states a throttle's wait in the body (`RetryInfo`) and often
+    // sends no Retry-After header with it.
+    let retry_after = retry_after.or_else(|| google_body_retry_seconds(dialect, body.as_deref()));
+    let failure = failure.with_rate_limit_facts(rate_limit.clone(), retry_after);
     if status == 429 {
         // OpenAI answers an out-of-quota account with 429
         // `insufficient_quota`, the same status as a throttle. A status-
@@ -459,9 +513,12 @@ async fn non_success_failure(
         // window closed, which its headers do not (2026-09-14: 205
         // Novita 429s with 992-999 of 1000 requests remaining and no
         // Retry-After).
-        let code = body
-            .as_deref()
-            .and_then(|body| rejected_code(dialect, body));
+        // On a Gemini wire Google's ErrorInfo reason (`RATE_LIMIT_EXCEEDED`)
+        // names the window more precisely than the shared status token.
+        let code = google_error_info_reason(dialect, body.as_deref()).or_else(|| {
+            body.as_deref()
+                .and_then(|body| rejected_code(dialect, body))
+        });
         let detail = code
             .as_deref()
             .filter(|token| !generic_error_code(token))
@@ -510,6 +567,26 @@ async fn non_success_failure(
         return failure;
     }
     if status == 403 {
+        // A typed content-policy verdict under 403 (a filtered completion, or
+        // an envelope code such as `content_filter`) is the provider's filter,
+        // not a credential failure: it takes the content-filter rules.
+        if let Some(filter) = body
+            .as_deref()
+            .and_then(|body| content_policy_rejection(dialect, body, &[]))
+        {
+            return filter.with_rate_limit_facts(rate_limit.clone(), retry_after);
+        }
+        // Google answers a blocked key (`API_KEY_SERVICE_BLOCKED`) under 403
+        // with the same structured reason family as its 400 `API_KEY_INVALID`:
+        // the credential verdict the decision ladder may fail over on.
+        if body
+            .as_deref()
+            .is_some_and(|body| crate::rejection_shapes::rejected_gemini_credential(dialect, body))
+        {
+            return transport_failure(Some(401))
+                .with_provider_detail(Some(format!("{}: api_key_blocked", status_detail(status))))
+                .with_rate_limit_facts(rate_limit.clone(), retry_after);
+        }
         if body
             .as_deref()
             .is_some_and(|body| rejected_by_routing_gate(dialect, body))
@@ -539,30 +616,21 @@ async fn non_success_failure(
         }
         // A compatible relay can put Gemini's content verdict under 403.
         // Read only the raw error envelope, never sanitized or echoed text.
-        let refusal = body.as_deref().and_then(|body| {
-            if !matches!(
-                dialect,
-                Dialect::OpenAiCompatible | Dialect::OpenAiResponses
-            ) {
-                return None;
-            }
-            let value = crate::error_envelope::parse_error_document(body)?;
-            let envelope = crate::error_envelope::openai_family_envelope(&value)?;
-            let reason = crate::stream_errors::relayed_gemini_refusal(
-                envelope.code.as_deref(),
-                envelope.message,
-            )?;
-            let detail = envelope
-                .message
-                .and_then(|message| sanitized_detail(message, &[]));
-            Some((reason, detail))
-        });
-        if let Some((reason, detail)) = refusal {
-            return Failure::refusal(reason)
-                .with_provider_detail(detail)
-                .with_rate_limit_facts(rate_limit.clone(), retry_after);
+        if let Some(refusal) = relayed_gemini_refusal(dialect, body.as_deref()) {
+            return refusal.with_rate_limit_facts(rate_limit.clone(), retry_after);
         }
         return failure;
+    }
+    // Gemini answers a rejected API key under 400 (`API_KEY_INVALID`): the
+    // credential class, so the ladder fails over to an independently
+    // credentialed rung and the lane can be demoted. Ledger detail only.
+    if body
+        .as_deref()
+        .is_some_and(|body| crate::rejection_shapes::rejected_gemini_credential(dialect, body))
+    {
+        return transport_failure(Some(401))
+            .with_provider_detail(Some(format!("{}: api_key_invalid", status_detail(status))))
+            .with_rate_limit_facts(rate_limit.clone(), retry_after);
     }
     // A client-error status whose body names a missing model is the
     // catalog's fault, not the caller's: it takes the 404 policy so the
@@ -588,10 +656,11 @@ async fn non_success_failure(
         .collect();
     // A 4xx whose body is a COMPLETION finished `content_filter` (Azure
     // Foundry's DeepSeek lanes answer their output filter this way, with
-    // no error envelope at all) is the model's verdict on the content:
-    // file and answer it as a refusal, the blocked label kept ledger-only,
-    // never as a request-shape error and never a failover (the next rung
-    // refuses the same content or, worse, serves it).
+    // no error envelope at all) is the provider's content filter refusing
+    // the content: file and answer it as a refusal, the blocked label kept
+    // ledger-only, never as a request-shape error. A content-policy verdict
+    // is the provider's own filter, so the waterfall may take it once to a
+    // rung of another provider before the caller sees it (`content_filter`).
     if let Some(filtered) = body
         .as_deref()
         .and_then(|body| content_filtered_completion(dialect, body))
@@ -603,21 +672,32 @@ async fn non_success_failure(
             .as_deref()
             .and_then(|message| sanitized_detail(message, &request_words))
             .or(Some(filtered.code));
-        return Failure::refusal(reason)
+        return crate::content_filter::mark(Failure::refusal(reason))
             .with_provider_detail(detail)
             .with_rate_limit_facts(rate_limit.clone(), retry_after);
     }
     let code = body
         .as_deref()
         .and_then(|body| rejected_code(dialect, body));
+    // A sentence that only restates the rejection (a relay's family name and
+    // trace id) explains nothing, so it is neither relayed nor trusted as the
+    // caller's verdict: the caller reads the fieldless copy and another rung
+    // gets the request (`reasonless_rejection`).
+    let reasonless = body
+        .as_deref()
+        .is_some_and(|body| crate::reasonless_rejection::rejected_without_reason(dialect, body));
     let detail = body
         .as_deref()
+        .filter(|_| !reasonless)
         .and_then(|body| rejected_detail(dialect, body, &request_words))
         // A sentence the identifier screen dropped still leaves the
         // provider's own code token: "invalid_value" beats "verify the
         // request fields" for the caller and the ledger alike. A generic
         // family type or bare status adds nothing and is not relayed.
-        .or_else(|| code.clone().filter(|token| !generic_error_code(token)));
+        .or_else(|| code.clone().filter(|token| !generic_error_code(token)))
+        // A reasonless body relays no token either: the caller reads the
+        // fieldless copy, never a bare family code.
+        .filter(|_| !reasonless);
     // A relay that could not decode the UPSTREAM error it received (Novita's
     // Go relay on a numeric `error.code`) answers its own 400 whose
     // sentence embeds that upstream document: the class and the sentence
@@ -646,8 +726,22 @@ async fn non_success_failure(
             ) {
                 let ledger_detail =
                     sanitized.map(|text| format!("{}: {text}", status_detail(status)));
-                return crate::stream_errors::stream_failure(kind, ledger_detail)
-                    .with_rate_limit_facts(rate_limit.clone(), retry_after);
+                let failure = crate::stream_errors::stream_failure(kind, ledger_detail);
+                // A relayed content-policy CODE, or a refusal's worded verdict
+                // (`provider_refusal`), is the upstream provider's filter.
+                let code = upstream_code.as_deref();
+                let refused = matches!(kind, crate::stream_errors::StreamErrorKind::Refusal(_));
+                let worded = body.as_deref().filter(|_| refused).and_then(|body| {
+                    crate::provider_refusal::rejected_by_provider_refusal(dialect, code, body)
+                });
+                let failure = match worded {
+                    _ if crate::content_filter::is_content_policy_code(code) => {
+                        crate::content_filter::mark(failure)
+                    }
+                    Some(refusal) => refusal.with_provider_detail(failure.provider_detail),
+                    None => failure,
+                };
+                return failure.with_rate_limit_facts(rate_limit.clone(), retry_after);
             }
             (upstream_code, sanitized)
         }
@@ -679,7 +773,31 @@ async fn non_success_failure(
     // sentence saying "blocked by" could be about a firewall or a limit.
     if crate::stream_errors::is_refusal_code(code.as_deref()) {
         let reason = crate::stream_errors::refusal_reason(code.as_deref(), None);
-        return Failure::refusal(reason)
+        // Only a content-policy code is the provider's filter; a generic
+        // `refusal` or a cyber or CBRN verdict keeps its own ladder rules.
+        let failure = Failure::refusal(reason);
+        let failure = if crate::content_filter::is_content_policy_code(code.as_deref()) {
+            crate::content_filter::mark(failure)
+        } else {
+            failure
+        };
+        return failure
+            .with_provider_detail(detail)
+            .with_rate_limit_facts(rate_limit.clone(), retry_after);
+    }
+    // A worded provider refusal with no content-policy code (OpenRelay `400
+    // "the request was rejected by the model"`), directly or behind a relay's
+    // wrapper, files the provider filter refusal a typed code does, so it may
+    // move once to another provider (`provider_refusal`). A parameter the
+    // attribution pinned on the caller vetoes it.
+    let worded_refusal = body
+        .as_deref()
+        .filter(|_| parameter.is_none())
+        .and_then(|body| {
+            crate::provider_refusal::rejected_by_provider_refusal(dialect, code.as_deref(), body)
+        });
+    if let Some(refusal) = worded_refusal {
+        return refusal
             .with_provider_detail(detail)
             .with_rate_limit_facts(rate_limit.clone(), retry_after);
     }
@@ -688,20 +806,76 @@ async fn non_success_failure(
     // contract allows) keeps the caller's class and detail but fails over:
     // another rung serves the same request, and only a route with no other
     // rung surfaces the 400.
-    let lane_limitation = body
-        .as_deref()
-        .is_some_and(|body| rejected_by_lane_limitation(dialect, body));
+    // A Chat-dialect relay's tool pairing verdict over a history the gateway
+    // itself paired is likewise the lane's (the relay's translation into
+    // Messages blocks), read against the outgoing payload so a caller's
+    // genuine orphan result is never failed over.
+    // An unknown-argument verdict on a path the dialed body never carried is
+    // a relay's own addition (`unsent_parameter`): the lane's, never the
+    // caller's parameter.
+    let unsent = sent_body
+        && body.as_deref().is_some_and(|body| {
+            crate::unsent_parameter::rejected_unsent_parameter(dialect, payload, body)
+        });
+    let parameter = parameter.filter(|_| !unsent);
+    let lane_limitation = unsent
+        || body.as_deref().is_some_and(|body| {
+            rejected_by_lane_limitation(dialect, body)
+                || rejected_relayed_pairing(dialect, payload, body)
+        });
     // A refused replayed reasoning payload keeps the caller's class too,
     // but the waterfall re-dials this rung once without those items
     // before the class is allowed to surface.
-    let encrypted_reasoning = body
-        .as_deref()
-        .is_some_and(|body| rejected_encrypted_reasoning(dialect, body));
-    failure
-        .with_retry(false, lane_limitation)
+    // Gemini's refusal of a thought signature another Google backend minted
+    // takes the same repair (`thought_signature_repair`).
+    let encrypted_reasoning = body.as_deref().is_some_and(|body| {
+        rejected_encrypted_reasoning(dialect, body)
+            || crate::thought_signature_repair::rejected_thought_signature(dialect, body)
+    });
+    // A context-window verdict keeps the caller's class and sentence, but a
+    // lane can serve less than the window the model advertises: the ladder
+    // may take it once, to a rung whose window is larger (`next_route_candidate`).
+    let context_window = body.as_deref().and_then(|body| {
+        crate::context_window::rejected_context_window(dialect, code.as_deref(), body)
+    });
+    let failure = failure
+        .with_retry(false, lane_limitation || reasonless)
         .with_rejected_parameter(parameter)
-        .with_provider_detail(detail)
-        .with_encrypted_reasoning_rejected(encrypted_reasoning)
+        .with_provider_detail(detail);
+    let failure = match context_window {
+        Some(limit) => crate::context_window::mark(failure, limit),
+        None => failure,
+    };
+    failure.with_encrypted_reasoning_rejected(encrypted_reasoning)
+}
+
+/// A typed content-policy rejection in a 4xx body: a completion the
+/// provider's filter finished (`content_filtered_completion`), or an error
+/// envelope whose code is a content-policy code. Marked a provider filter.
+fn content_policy_rejection(
+    dialect: Dialect,
+    body: &str,
+    request_words: &[&str],
+) -> Option<Failure> {
+    if let Some(filtered) = content_filtered_completion(dialect, body) {
+        let reason =
+            crate::stream_errors::refusal_reason(Some(&filtered.code), filtered.message.as_deref());
+        let detail = filtered
+            .message
+            .as_deref()
+            .and_then(|message| sanitized_detail(message, request_words))
+            .or(Some(filtered.code));
+        return Some(
+            crate::content_filter::mark(Failure::refusal(reason)).with_provider_detail(detail),
+        );
+    }
+    let code = rejected_code(dialect, body);
+    if !crate::content_filter::is_content_policy_code(code.as_deref()) {
+        return None;
+    }
+    let reason = crate::stream_errors::refusal_reason(code.as_deref(), None);
+    let detail = rejected_detail(dialect, body, request_words);
+    Some(crate::content_filter::mark(Failure::refusal(reason)).with_provider_detail(detail))
 }
 
 /// The ledger detail of one status-only classification.
@@ -765,6 +939,23 @@ pub(crate) fn transport_error_detail(phase: &str, error: &reqwest::Error) -> Str
 /// Longest provider error body read for parameter attribution.
 const ERROR_BODY_READ_LIMIT: usize = 16 * 1024;
 
+/// The refusal for a relay's HTTP body that is exactly Gemini's block
+/// verdict (`relayed_gemini_block`), marked as a provider filter when it is a
+/// content-policy one, with the raw sentence as ledger-only detail.
+fn relayed_gemini_refusal(dialect: Dialect, body: Option<&str>) -> Option<Failure> {
+    if !matches!(
+        dialect,
+        Dialect::OpenAiCompatible | Dialect::OpenAiResponses
+    ) {
+        return None;
+    }
+    let (reason, message) = crate::relayed_gemini_block::relayed_gemini_refusal_body(body?)?;
+    Some(
+        crate::content_filter::mark(Failure::refusal(reason))
+            .with_provider_detail(sanitized_detail(&message, &[])),
+    )
+}
+
 /// Bound on the whole attribution body read; a stalling error stream is
 /// abandoned and the failure stays content-free.
 const ERROR_BODY_READ_TIMEOUT: Duration = Duration::from_secs(2);
@@ -786,6 +977,15 @@ async fn bounded_error_body(mut response: reqwest::Response) -> Option<String> {
     String::from_utf8(collected).ok()
 }
 
+#[cfg(test)]
+#[path = "upstream/gemini_block_tests.rs"]
+mod gemini_block_tests;
+#[cfg(test)]
+#[path = "upstream/gemini_decision_tests.rs"]
+mod gemini_decision_tests;
+#[cfg(test)]
+#[path = "upstream/provider_refusal_tests.rs"]
+mod provider_refusal_tests;
 #[cfg(test)]
 mod tests;
 

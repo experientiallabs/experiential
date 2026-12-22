@@ -40,6 +40,11 @@ def test_forbidden_provider_imports_are_absent() -> None:
             ("runtime/models/providers/bedrock.py", "botocore.tokens"),
             ("runtime/models/providers/bedrock_endpoints.py", "botocore.loaders"),
             ("runtime/models/providers/bedrock_endpoints.py", "botocore.regions"),
+            # The capture segment uploader is the one S3-compatible object storage client.
+            ("runtime/capture/segments/s3.py", "boto3"),
+            ("runtime/capture/segments/s3.py", "botocore.client"),
+            ("runtime/capture/segments/s3.py", "botocore.config"),
+            ("runtime/capture/segments/s3.py", "botocore.exceptions"),
         },
     )
     assert not violations, f"forbidden provider imports present: {violations}"

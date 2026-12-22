@@ -111,6 +111,33 @@ fn malformed(message: &str) -> Failure {
     Failure::new(FailureClass::MalformedResponse, message).with_retry(false, true)
 }
 
+/// A streamed client tool call that never became one valid call: malformed,
+/// but marked so the waterfall may take it once while nothing reached the
+/// caller (`Failure::malformed_tool_call`).
+pub(crate) fn malformed_tool_call(message: &str) -> Failure {
+    malformed(message).with_malformed_tool_call(true)
+}
+
+impl Failure {
+    /// Mark (or keep marking) a malformed streamed tool call.
+    pub fn with_malformed_tool_call(mut self, malformed_tool_call: bool) -> Self {
+        self.malformed_tool_call = malformed_tool_call;
+        self
+    }
+
+    /// Mark a Gemini `MALFORMED_FUNCTION_CALL` finish (`validated_tools`).
+    pub fn with_validated_tool_redial(mut self, validated_tool_redial: bool) -> Self {
+        self.validated_tool_redial = validated_tool_redial;
+        self
+    }
+
+    /// Mark a Gemini `MALFORMED_FUNCTION_CALL` finish (`errors::broken_tool_call`).
+    pub fn with_malformed_function_call(mut self, malformed_function_call: bool) -> Self {
+        self.malformed_function_call = malformed_function_call;
+        self
+    }
+}
+
 /// One provider-supplied discriminator (an item or event type) reduced to a
 /// token safe to embed in a malformed-stream reason. The reason crosses into
 /// the operator log at the failure boundary, so anything but a short
@@ -217,6 +244,19 @@ impl Normalizer {
         );
     }
 
+    /// Read the provider's own per-request charge from usage (OpenRouter's
+    /// `usage.cost`, see `provider_cost.rs`). Only the OpenAI-shaped wires
+    /// OpenRouter serves (Chat Completions and Responses) honour it.
+    pub fn set_provider_reported_cost(&mut self, reported: bool) {
+        self.openai_usage.set_provider_reported_cost(
+            reported
+                && matches!(
+                    self.dialect,
+                    Dialect::OpenAiCompatible | Dialect::OpenAiResponses
+                ),
+        );
+    }
+
     /// Record that this rung asked OpenAI for 12-hour cache writes, so writes
     /// reported without their lifetime split bill at 12 hours. Only a
     /// Responses normalizer honours it: no other wire carries the lifetime.
@@ -231,6 +271,13 @@ impl Normalizer {
     pub fn set_gemini_cache_writes(&mut self, written: Option<u64>) {
         self.gemini_cache_writes =
             written.filter(|_| self.dialect == Dialect::GeminiGenerateContent);
+    }
+
+    /// Read each frame's Gemini response from the Cloud Code Assist
+    /// envelope's top-level `response` object (an Antigravity plan rung).
+    /// Only a Gemini normalizer honours it.
+    pub fn set_code_assist_envelope(&mut self, enveloped: bool) {
+        self.code_assist_envelope = enveloped && self.dialect == Dialect::GeminiGenerateContent;
     }
 
     /// Whether the latest normalized meter replaces earlier ones instead of
@@ -252,9 +299,15 @@ impl Normalizer {
         code: Option<&str>,
         raw_message: Option<&str>,
         relayed_message: Option<&str>,
+        parameter: Option<&str>,
     ) -> Failure {
         let words: Vec<&str> = self.request_words.iter().map(String::as_str).collect();
         let message = relayed_message.or(raw_message);
+        let parameter = parameter.or_else(|| {
+            message
+                .filter(|text| crate::provider_refusal::decode_wrapper_names_parameter(text))
+                .map(|_| "embedded")
+        });
         let unwrapped = message.and_then(crate::rejection_shapes::relayed_decode_failure);
         let (code, message): (Option<&str>, Option<&str>) = match &unwrapped {
             Some((upstream_code, upstream_sentence)) => (
@@ -275,10 +328,65 @@ impl Normalizer {
         // A Responses relay that refuses replayed encrypted reasoning INSIDE
         // the stream (200, then `response.failed`) carries the same repair
         // mark as the pre-stream 4xx, so the waterfall can strip and re-dial.
-        let encrypted_reasoning_rejected = dialect == "openai_responses"
-            && crate::rejection_shapes::refuses_encrypted_reasoning(code, message);
-        crate::stream_errors::stream_failure(kind, detail)
-            .with_encrypted_reasoning_rejected(encrypted_reasoning_rejected)
+        // Gemini refusing a replayed thought signature in a stream frame takes
+        // the same repair (`thought_signature_repair`).
+        let encrypted_reasoning_rejected = (dialect == "openai_responses"
+            && crate::rejection_shapes::refuses_encrypted_reasoning(code, message))
+            || (dialect == crate::thought_signature_repair::GEMINI_DIALECT
+                && message.is_some_and(crate::thought_signature_repair::refuses_thought_signature));
+        // A typed content-policy code (or the relayed Gemini verdict) is the
+        // provider's filter; a refusal read only from the sentence (save the
+        // worded verdicts `provider_refusal` lists, below), or one ending a
+        // turn the model already refused in its own words, is not.
+        let typed_verdict = !self.model_refusal_seen
+            && (crate::content_filter::is_content_policy_code(code)
+                || crate::relayed_gemini_block::relayed_gemini_refusal(code, raw_message)
+                    .is_some());
+        let failure = crate::stream_errors::stream_failure(kind, detail)
+            .with_encrypted_reasoning_rejected(encrypted_reasoning_rejected);
+        // A context-window refusal inside the stream (a relay that answers
+        // 200, then an error frame) takes the same one-shot move to a wider
+        // rung as the pre-stream 4xx (`context_window`), read from the same
+        // error message field.
+        let failure = match (
+            kind,
+            crate::context_window::context_window_verdict(code, message),
+        ) {
+            (crate::stream_errors::StreamErrorKind::InvalidRequest, Some(limit)) => {
+                crate::context_window::mark(failure, limit)
+            }
+            _ => failure,
+        };
+        if typed_verdict {
+            return crate::content_filter::mark(failure);
+        }
+        // A worded provider refusal in an error frame (a relay answering 200,
+        // then "the request was rejected by the model") is the same verdict
+        // as the pre-stream 4xx (`provider_refusal`), unless the model
+        // already refused in its own words this turn. Only a frame the
+        // classifier filed as a caller error, a provider fault or a
+        // sentence-read refusal is re-read, with the 4xx path's guards: a
+        // typed refusal code keeps its own verdict (`provider_refusal_verdict`),
+        // and a frame naming a caller parameter (`param`), a context window or a replayed-reasoning repair
+        // keeps its class, as does a throttle, quota, credential or
+        // missing-model frame.
+        let rereadable = matches!(
+            kind,
+            crate::stream_errors::StreamErrorKind::InvalidRequest
+                | crate::stream_errors::StreamErrorKind::ProviderInternal
+                | crate::stream_errors::StreamErrorKind::Refusal(_)
+        );
+        if rereadable
+            && !self.model_refusal_seen
+            && !failure.context_window_rejected
+            && !failure.encrypted_reasoning_rejected
+            && parameter.is_none()
+            && crate::provider_refusal::provider_refusal_verdict(code, message)
+        {
+            return crate::provider_refusal::failure(code, message)
+                .with_provider_detail(failure.provider_detail);
+        }
+        failure
     }
 }
 
@@ -361,7 +469,7 @@ fn complete_streamed_tool(
             "reason": message,
         });
         eprintln!("exp-gateway-native: {line}");
-        malformed(&format!("{message} ({bytes} bytes)"))
+        malformed_tool_call(&format!("{message} ({bytes} bytes)"))
     })?;
     events.push(if tool.server {
         Event::ServerToolUseCompleted { index, call }
@@ -433,6 +541,9 @@ pub struct Normalizer {
     dialect: Dialect,
     tools: BTreeMap<u32, ToolAccumulator>,
     refusal_seen: bool,
+    /// The model declined in its own words (a Chat `refusal` delta), as
+    /// distinct from a provider filter finish (`content_filter`).
+    model_refusal_seen: bool,
     terminal: bool,
     // Whether any gateway-visible output token (content, reasoning, or a tool
     // call) has been emitted. A clean stream close after content but without a
@@ -464,6 +575,8 @@ pub struct Normalizer {
     // Tokens this attempt's own automatic Google cache create wrote; reported
     // cache reads up to this count settle as writes read back in the same call.
     gemini_cache_writes: Option<u64>,
+    // Frames arrive nested in the Cloud Code Assist envelope (`response`).
+    code_assist_envelope: bool,
     // Fireworks-only route identity authorizing reasoning_content capture.
     reasoning_content_route_sha256: Option<String>,
     // Caller-known label words (the dispatched model id) exempt from the
@@ -524,6 +637,7 @@ impl Normalizer {
             dialect,
             tools: BTreeMap::new(),
             refusal_seen: false,
+            model_refusal_seen: false,
             terminal: false,
             emitted_output: false,
             accumulated_tool_bytes: 0,
@@ -545,6 +659,7 @@ impl Normalizer {
             gemini_tool_index: 0,
             gemini: gemini::StreamState::default(),
             gemini_cache_writes: None,
+            code_assist_envelope: false,
             reasoning_content_route_sha256,
             request_words: Vec::new(),
             deferred_tool_failure: None,
@@ -741,7 +856,16 @@ impl Normalizer {
 /// Shared by the parity-fixture entry point and the golden-fixture tests so
 /// exactly one drive loop mirrors the server.
 pub fn drain_stream_fixture(dialect: Dialect, chunks: &[Vec<u8>]) -> (Vec<Value>, Option<Failure>) {
-    let mut normalizer = Normalizer::new(dialect);
+    drain_stream_fixture_with(Normalizer::new(dialect), dialect, chunks)
+}
+
+/// [`drain_stream_fixture`] through a caller-configured normalizer (a rung
+/// flag such as the Code Assist envelope set on it first).
+pub(crate) fn drain_stream_fixture_with(
+    mut normalizer: Normalizer,
+    dialect: Dialect,
+    chunks: &[Vec<u8>],
+) -> (Vec<Value>, Option<Failure>) {
     let mut decoder = FrameDecoder::new(dialect);
     let mut simplified = Vec::new();
     for chunk in chunks {

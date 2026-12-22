@@ -87,6 +87,13 @@ def test_openai_submit_uploads_jsonl_then_creates_the_batch() -> None:
         if request.url.path == "/v1/files":
             assert b'"url": "/v1/chat/completions"' in request.content
             assert b'"model": "prov/model:batch"' in request.content
+            rows = [
+                json.loads(line)["body"]
+                for line in request.content.splitlines()
+                if line.startswith(b"{")
+            ]
+            assert rows[0]["safety_identifier"] == "caller-label"
+            assert "safety_identifier" not in rows[1]
             return httpx.Response(200, json={"id": "file_prov"})
         assert request.url.path == "/v1/batches"
         body = json.loads(request.content)
@@ -98,7 +105,11 @@ def test_openai_submit_uploads_jsonl_then_creates_the_batch() -> None:
         return httpx.Response(200, json={"id": "pb_9"})
 
     client = OpenAIBatchClient(transport=_transport(handler))
-    provider_id = asyncio.run(client.submit(job=_job("openai"), api_key="sk-test"))
+    job = _job("openai")
+    first, second = job.lines
+    labeled = first.model_copy(update={"body": {**first.body, "safety_identifier": "caller-label"}})
+    job = job.model_copy(update={"lines": (labeled, second)})
+    provider_id = asyncio.run(client.submit(job=job, api_key="sk-test"))
     assert provider_id == "pb_9"
     assert seen[0].headers["authorization"] == "Bearer sk-test"
 

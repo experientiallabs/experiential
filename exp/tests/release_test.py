@@ -18,7 +18,7 @@ import tomllib
 import zipfile
 from email.parser import Parser
 from pathlib import Path, PurePosixPath
-from typing import cast
+from typing import Any, cast
 from unittest.mock import Mock
 
 from click import unstyle
@@ -66,6 +66,7 @@ REQUIRED_CORE_REQUIREMENTS = frozenset(
         "openai",
         "posthog",
         "pydantic",
+        "pypdf",
         "rich",
         "tiktoken",
         "tomli-w",
@@ -236,17 +237,22 @@ def _metadata_requirements(metadata: str) -> tuple[tuple[str, str], ...]:
 
 
 def _assert_allowed_requirements(metadata: str) -> None:
-    """Reject forbidden dependencies, permitting Anthropic solely in the dev extra.
+    """Keep SDK and tokenizer dependencies inside their explicitly permitted extras.
 
     Args:
         metadata: Complete wheel METADATA or sdist PKG-INFO text.
 
     Raises:
-        AssertionError: A forbidden dependency appears outside the sole dev SDK exception.
+        AssertionError: A forbidden dependency appears outside its permitted extras.
     """
     for name, marker in _metadata_requirements(metadata):
         allowed_dev_sdk = name == "anthropic" and re.fullmatch(r"extra\s*==\s*(['\"])dev\1", marker)
-        assert name not in FORBIDDEN_REQUIREMENTS or allowed_dev_sdk, (
+        # SFT pins the cookbook's tokenizer dependency to a security-patched release.
+        # Hatch also flattens dev's experiential[sft] self-reference into dev metadata.
+        allowed_sft_tokenizer = name == "transformers" and re.fullmatch(
+            r"extra\s*==\s*(['\"])(?:sft|dev)\1", marker
+        )
+        assert name not in FORBIDDEN_REQUIREMENTS or allowed_dev_sdk or allowed_sft_tokenizer, (
             f"forbidden release requirement: {name}; {marker}"
         )
 
@@ -318,6 +324,11 @@ def test_core_dependency_markers_preserve_sdk_python_312() -> None:
     for marker in ("", '; python_version >= "3.13"'):
         with pytest.raises(AssertionError, match="forbidden release requirement"):
             _assert_core_requirements(metadata + f"\nRequires-Dist: anthropic>=1.2{marker}")
+    _assert_core_requirements(metadata + '\nRequires-Dist: transformers==5.17.0; extra == "sft"')
+    _assert_core_requirements(metadata + '\nRequires-Dist: transformers==5.17.0; extra == "dev"')
+    for marker in ("", '; extra == "other"', '; extra == "sft" or python_version >= "3.12"'):
+        with pytest.raises(AssertionError, match="forbidden release requirement"):
+            _assert_core_requirements(metadata + f"\nRequires-Dist: transformers==5.17.0{marker}")
 
 
 def _published_requires_dist() -> list[str]:
@@ -2675,6 +2686,7 @@ def _installed_release_driver() -> None:
         answers: list[tuple[str, str]],
         *,
         completion_marker: str | None = None,
+        timeout: float = 30,
     ) -> str:
         """Drive one installed interactive CLI process through ordered prompt matches.
 
@@ -2682,6 +2694,7 @@ def _installed_release_driver() -> None:
             arguments: CLI arguments after the installed executable.
             answers: Ordered prompt substring and terminal answer pairs.
             completion_marker: Optional output that must appear before terminal input closes.
+            timeout: Seconds the whole interactive exchange may take.
 
         Returns:
             Combined terminal transcript.
@@ -2692,6 +2705,7 @@ def _installed_release_driver() -> None:
             environment=child_environment,
             answers=answers,
             completion_marker=completion_marker,
+            timeout=timeout,
         )
 
     down = "\x1b[B"
@@ -2924,9 +2938,12 @@ def _installed_release_driver() -> None:
             ),
             "--yes",
         ]
+        # Router optimization runs every fit and held-out cell before its prompt; allow it
+        # the time that takes on a loaded machine instead of the short default.
         optimization_output = run_tty(
             optimize_arguments,
             [("Save these router candidates?", "y")],
+            timeout=180,
         )
         assert "candidates: candidate-b, core-model" in optimization_output
         assert "incumbent: core-model" in optimization_output
@@ -3544,8 +3561,8 @@ def test_release_requirements_allow_anthropic_only_in_the_dev_extra() -> None:
 
 
 def test_release_requirements_keep_other_forbidden_dependencies_out_of_extras() -> None:
-    """The dev SDK exception never admits other removed dependencies or spelling aliases."""
-    for name in FORBIDDEN_REQUIREMENTS - {"anthropic"}:
+    """Scoped SDK and tokenizer pins never admit other removed dependencies or aliases."""
+    for name in FORBIDDEN_REQUIREMENTS - {"anthropic", "transformers"}:
         for spelling in (name, name.replace("-", "_").upper()):
             for marker in ("", '; extra == "dev"', '; extra == "sft"'):
                 metadata = f"Requires-Dist: {spelling}>=1{marker}\n\n"
@@ -3716,3 +3733,55 @@ def test_buffer_advisory_exception_is_bound_to_the_reviewed_source() -> None:
     assert (
         buffers[0]["checksum"] == "3078c7629b62d3f0439517fa394996acacc5cbc91c5a20d8c658e77abd503a71"
     )
+
+
+_ORJSON_ADVISORIES = frozenset({"PYSEC-2026-4403", "PYSEC-2026-4405", "PYSEC-2026-4406"})
+
+
+def _locked_closure(packages: dict[str, Any], starts: list[Any]) -> set[str]:
+    """Every locked package reachable from ``starts``, following requested extras.
+
+    ``packages`` and ``starts`` are raw ``tomllib`` data from ``uv.lock``.
+    """
+    seen: set[tuple[str, tuple[str, ...]]] = set()
+    stack = list(starts)
+    while stack:
+        dependency = stack.pop()
+        name = str(dependency["name"])
+        extras = tuple(str(extra) for extra in dependency.get("extra", ()))
+        if (name, extras) in seen:
+            continue
+        seen.add((name, extras))
+        package = packages.get(name, {})
+        stack.extend(package.get("dependencies", []))
+        optional = package.get("optional-dependencies", {})
+        for extra in extras:
+            stack.extend(optional.get(extra, []))
+    return {name for name, _ in seen}
+
+
+def test_orjson_advisory_exception_covers_only_the_optional_tinker_extra() -> None:
+    """The orjson exception holds only while no required install path can reach orjson."""
+    root = Path(__file__).resolve().parents[2]
+    policy = tomllib.loads((root / ".gitlab/ci/osv-scanner.toml").read_text())
+    ignored = {item["id"] for item in policy["IgnoredVulns"]}
+    if not ignored & _ORJSON_ADVISORIES:
+        return
+    assert _ORJSON_ADVISORIES <= ignored, "the three orjson advisories are one exception"
+    lock = tomllib.loads((root / "uv.lock").read_text())
+    packages = {package["name"]: package for package in lock["package"]}
+    project = packages["experiential"]
+    # The gateway, the CLI and every plain install get the required closure only.
+    assert "orjson" not in _locked_closure(packages, project["dependencies"])
+    dependents = {
+        package["name"]
+        for package in lock["package"]
+        if any(dependency["name"] == "orjson" for dependency in package.get("dependencies", []))
+    }
+    assert dependents == {"tinker"}
+    reaching = {
+        extra
+        for extra, dependencies in project["optional-dependencies"].items()
+        if "orjson" in _locked_closure(packages, dependencies)
+    }
+    assert reaching <= {"sft", "dev"}

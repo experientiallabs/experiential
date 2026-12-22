@@ -14,6 +14,7 @@ from pydantic import JsonValue
 
 from exp.common.core.artifacts import JsonObject
 from exp.common.models import (
+    CachePointPosition,
     Embedding,
     ModelRequest,
     ModelResponse,
@@ -38,6 +39,7 @@ from exp.runtime.models.providers.reasoning_compat import bedrock_adaptive_think
 from exp.runtime.models.providers.transport import (
     ProviderTransportError,
     RetryPolicy,
+    classify_unrepeatable_retry,
     run_with_retry,
 )
 
@@ -385,6 +387,7 @@ class BedrockClient:
         supports_logprobs: bool = False,
         supports_reasoning: bool = False,
         reasoning_effort: ReasoningEffort | None = None,
+        cache_point_positions: Sequence[CachePointPosition] | None = None,
     ) -> None:
         """Create a lazy Bedrock client that does not import boto or open a session.
 
@@ -401,6 +404,8 @@ class BedrockClient:
                 for this deployment. Only Claude of the adaptive-thinking
                 generation carries one on the ConverseStream wire.
             reasoning_effort: The deployment's configured default effort.
+            cache_point_positions: Positions where the deployment accepts a
+                Converse ``cachePoint`` block; ``None`` keeps every checkpoint.
         """
         self._model = model
         self._configured_region = region
@@ -425,6 +430,9 @@ class BedrockClient:
             model.model_id
         )
         self._reasoning_effort = reasoning_effort if self._supports_reasoning else None
+        self._cache_point_positions = (
+            None if cache_point_positions is None else frozenset(cache_point_positions)
+        )
         self._client: BedrockRuntime | None = None
         self._region: str | None = None
         self._signing_credentials: _ResolvableCredentials | None = None
@@ -447,6 +455,7 @@ class BedrockClient:
             supports_top_p=self._supports_top_p,
             supports_top_k=self._supports_top_k,
             supports_logprobs=self._supports_logprobs,
+            cache_point_positions=self._cache_point_positions,
         )
         response = self._call_with_retry(lambda: self._runtime().converse(**payload))
         return converse_response(
@@ -598,6 +607,11 @@ class BedrockClient:
         return self._supports_reasoning
 
     @property
+    def cache_point_positions(self) -> frozenset[CachePointPosition] | None:
+        """Return where this route accepts a ``cachePoint`` block, if declared."""
+        return self._cache_point_positions
+
+    @property
     def reasoning_effort(self) -> ReasoningEffort | None:
         """Return the deployment's configured default effort, if it reasons."""
         return self._reasoning_effort
@@ -694,7 +708,7 @@ class BedrockClient:
         *,
         retry_policy: RetryPolicy | None = None,
     ) -> Mapping[str, object]:
-        """Retry one Bedrock call on the same region and model without botocore multiplication."""
+        """Retry one Bedrock call in its region and model; an unknown outcome is never resent."""
 
         def send() -> Mapping[str, object]:
             """Run one attempt and translate provider failures into transport errors."""
@@ -709,7 +723,9 @@ class BedrockClient:
             except Exception as exc:
                 raise _as_transport_error(exc) from exc
 
-        return run_with_retry(send, policy=retry_policy or self._retry_policy)
+        return run_with_retry(
+            send, policy=retry_policy or self._retry_policy, classify=classify_unrepeatable_retry
+        )
 
 
 class BoundedBedrockClient(BoundedSyncModelClientAdapter):
@@ -769,6 +785,7 @@ class BoundedBedrockClient(BoundedSyncModelClientAdapter):
                 "anthropic_adaptive" if self._bedrock_client.supports_reasoning else "none"
             ),
             reasoning_effort=self._bedrock_client.reasoning_effort,
+            cache_point_positions=self._bedrock_client.cache_point_positions,
             signs_request_body=True,
             images_url=stability_url,
             images_wire="bedrock_stability" if stability_url is not None else "openai",

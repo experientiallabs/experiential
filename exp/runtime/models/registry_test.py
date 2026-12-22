@@ -27,12 +27,14 @@ from exp.common.models import (
     ModelRequest,
     ModelRoles,
     ModelSnapshot,
+    ToolChoice,
     Usage,
 )
 from exp.common.models.catalog import GatewayDeploymentMetadata, GatewayTokenPrices
 from exp.common.models.gateway_catalog import normalize_gateway_catalog
 from exp.common.models.pricing import completion_cost_reservation
 from exp.common.models.token_cost_test import prices
+from exp.common.tasks import ToolSchema
 from exp.runtime.gateway.execution_resolution import _resolved_wire_profile
 from exp.runtime.models.credentials import (
     CredentialResolution,
@@ -44,6 +46,7 @@ from exp.runtime.models.preflight import CapabilityRequirement, ModelCapabilityE
 from exp.runtime.models.providers import async_transport
 from exp.runtime.models.providers.anthropic import AnthropicClient
 from exp.runtime.models.providers.anthropic_subscription import AnthropicSubscriptionClient
+from exp.runtime.models.providers.antigravity_subscription import AntigravitySubscriptionClient
 from exp.runtime.models.providers.async_transport import (
     HttpxAsyncJsonTransport,
     ScriptedAsyncJsonTransport,
@@ -66,7 +69,11 @@ from exp.runtime.models.providers.transport import (
 )
 from exp.runtime.models.providers.typesafe import TYPESAFE_BASE_URL, TypeSafeClient
 from exp.runtime.models.providers.vertex import VertexTokenProvider
-from exp.runtime.models.registry import CatalogRoleName, ModelConnectionError, RuntimeModelCatalog
+from exp.runtime.models.registry import (
+    CatalogRoleName,
+    ModelConnectionError,
+    RuntimeModelCatalog,
+)
 
 _DEFAULT_CAPABILITIES = ModelCapabilities(
     supports_tools=True,
@@ -490,6 +497,8 @@ def test_azure_foundry_routes_a_known_anthropic_model_over_the_native_messages_w
     assert profile.url == "https://silen-resource.services.ai.azure.com/anthropic/v1/messages"
     assert profile.headers["Authorization"] == "Bearer foundry-secret"
     assert "x-api-key" not in profile.headers
+    # Foundry serves the Messages wire without Anthropic's advisor tool.
+    assert profile.serves_advisor_tool is False
 
 
 def test_azure_non_anthropic_model_keeps_the_openai_deployments_wire() -> None:
@@ -973,6 +982,63 @@ def test_resolution_threads_system_messages_leading_only_to_compatible_rungs() -
     assert resolved.client.gateway_wire_profile().system_messages_leading_only is True
 
 
+@pytest.mark.parametrize(("declared", "refuses"), [(False, True), (True, False), (None, False)])
+def test_resolution_threads_a_forced_tool_choice_refusal_to_compatible_rungs(
+    declared: bool | None, refuses: bool
+) -> None:
+    """Only an explicit ``supports_forced_tool_choice = False`` marks the compatible rung."""
+    catalog = RuntimeModelCatalog(
+        _catalog(
+            provider="openai-compatible",
+            base_url="https://relay.example.test/v1",
+            capabilities=ModelCapabilities(supports_forced_tool_choice=declared),
+        ),
+        environment={"FIXTURE_API_KEY": "fixture-key"},
+        transport_factory=ScriptedJsonTransport,
+    )
+    resolved = catalog.resolve("fixture-model")
+    assert isinstance(resolved.client, OpenAICompatibleClient)
+    assert resolved.client.gateway_wire_profile().refuses_forced_tool_choice is refuses
+
+
+@pytest.mark.parametrize("surface", ("azure_openai", "azure_foundry", "vertex_maas"))
+def test_forced_tool_choice_refusal_reaches_azure_and_vertex_compatible_clients(
+    surface: str,
+) -> None:
+    """Azure Chat, Foundry and Vertex Model Garden MaaS clients carry the declaration too."""
+    capabilities = ModelCapabilities(supports_completions=True, supports_forced_tool_choice=False)
+    match surface:
+        case "vertex_maas":
+            catalog = _catalog(
+                provider="vertex",
+                base_url="https://aiplatform.googleapis.com/v1/projects/test/locations/global",
+                capabilities=capabilities,
+            )
+            catalog.models["fixture-model"] = catalog.models["fixture-model"].model_copy(
+                update={"model": "deepseek-ai/deepseek-v3.2-maas"}
+            )
+        case _:
+            foundry = surface == "azure_foundry"
+            catalog = _catalog(
+                provider="azure",
+                base_url="https://resource.services.ai.azure.com"
+                if foundry
+                else "https://resource.openai.azure.com",
+                api_version="2024-05-01-preview" if foundry else "v1",
+                azure_api_surface="model_inference" if foundry else "openai_deployments",
+                capabilities=capabilities,
+            )
+    runtime = RuntimeModelCatalog(
+        catalog,
+        environment={"FIXTURE_API_KEY": "fixture-key"},
+        transport_factory=ScriptedJsonTransport,
+        vertex_token_provider_factory=lambda credentials_json: lambda: "fixture-bearer",
+    )
+    client = runtime.resolve("fixture-model").client
+    assert isinstance(client, OpenAICompatibleClient)
+    assert client.gateway_wire_profile().refuses_forced_tool_choice is True
+
+
 def test_anthropic_connection_geography_reaches_both_client_paths() -> None:
     """Catalog construction supplies both gateway and ordinary completion constraints."""
     catalog = _catalog(provider="anthropic")
@@ -1067,9 +1133,11 @@ def test_claude_plan_connection_needs_the_operator_app_and_then_signs_each_dispa
         models={
             "claude": ModelRecord(
                 connection="claude-plan",
-                model="claude-sonnet-5",
+                model="claude-sonnet-5-5",
                 billing_source=BillingSource.CUSTOMER_MANAGED,
-                capabilities=_DEFAULT_CAPABILITIES,
+                capabilities=_DEFAULT_CAPABILITIES.model_copy(
+                    update={"supports_forced_tool_choice": False}
+                ),
             )
         },
         roles=ModelRoles(candidates=("claude",), incumbent="claude"),
@@ -1115,7 +1183,68 @@ def test_claude_plan_connection_needs_the_operator_app_and_then_signs_each_dispa
     assert resolved.client.sign_gateway_dispatch(url=profile.url, body="{}") == {
         "Authorization": "Bearer injected"
     }
+    steered = resolved.client._build_request(
+        ModelRequest(
+            messages=(ModelMessage(role="user", content="Propose."),),
+            tools=(ToolSchema(name="submit", description="Submit.", input_schema={}),),
+            tool_choice="required",
+        )
+    )
+    assert steered["tool_choice"] == {"type": "auto", "disable_parallel_tool_use": True}
     assert built == ["claude-plan:anthropic"]
+
+
+def test_antigravity_plan_connection_resolves_to_the_code_assist_client() -> None:
+    """An Antigravity alias resolves to the Code Assist client on the lane's own model id."""
+    plan = ConnectionConfig(
+        provider="gemini",
+        subscription="antigravity",
+        code_assist_project="proud-sprite-a1b2",
+        code_assist_user_agent="platform-ua/1",
+    )
+    catalog = ModelCatalog(
+        connections={"ag-plan": plan},
+        models={
+            "flash": ModelRecord(
+                connection="ag-plan",
+                model="gemini-3-flash-high",
+                billing_source=BillingSource.CUSTOMER_MANAGED,
+                capabilities=_DEFAULT_CAPABILITIES,
+            )
+        },
+        roles=ModelRoles(candidates=("flash",), incumbent="flash"),
+    )
+    tokens = StoredOAuthTokens(access_token="injected", refresh_token="r", expires_at_ms=1)
+
+    class _Source:
+        """An embedder-supplied token source."""
+
+        connection_id = "ag-plan"
+
+        def current(self) -> StoredOAuthTokens:
+            """Return the injected sign-in."""
+            return tokens
+
+    def factory(*, connection_id: str, connection: ConnectionConfig) -> _Source:
+        """Return the embedder source."""
+        del connection_id, connection
+        return _Source()
+
+    resolved = RuntimeModelCatalog(
+        catalog,
+        environment={},
+        transport_factory=lambda: ScriptedJsonTransport([]),
+        subscription_token_source_factory=factory,
+    ).resolve("flash")
+    assert isinstance(resolved.client, AntigravitySubscriptionClient)
+    profile = resolved.client.gateway_wire_profile()
+    assert profile.code_assist_envelope is not None
+    assert profile.code_assist_envelope.model == "gemini-3-flash-high"
+    assert profile.code_assist_envelope.project == "proud-sprite-a1b2"
+    assert profile.headers["User-Agent"] == "platform-ua/1"
+    assert resolved.client.sign_gateway_dispatch(url=profile.url, body="{}") == {
+        "Authorization": "Bearer injected"
+    }
 
 
 @pytest.mark.parametrize("card", [None, GatewayTokenPrices()])
@@ -1248,3 +1377,91 @@ def test_azure_responses_surface_dispatches_over_the_native_responses_wire(
     assert "Authorization" not in profile.headers
     assert profile.forwards_prompt_cache_key is True
     assert profile.forwards_prompt_cache_ttl is False
+
+
+def test_transport_wrapper_preserves_original_resolver_and_credentials() -> None:
+    """Admission cloning changes only fresh transport construction, including injected auth."""
+    inner = ScriptedJsonTransport()
+    runtime = RuntimeModelCatalog(
+        _catalog(), environment={"FIXTURE_API_KEY": "fixture-key"}, transport_factory=lambda: inner
+    )
+    seen: list[object] = []
+
+    def wrapper(transport: object) -> ScriptedJsonTransport:
+        seen.append(transport)
+        assert transport is inner
+        return inner
+
+    clone = runtime.with_transport_wrapper(wrapper)
+    before = runtime.resolve("fixture-model")
+    assert not seen
+    after = clone.resolve("fixture-model")
+    assert seen == [inner]
+    assert before.snapshot == after.snapshot
+    assert before.credential_receipt == after.credential_receipt
+    runtime.resolve("fixture-model")
+    assert seen == [inner]
+
+
+@pytest.mark.parametrize(
+    ("provider", "base_url", "model"),
+    [
+        ("anthropic", None, "claude-sonnet-5-5"),
+        ("azure", "https://fixture.services.ai.azure.com", "claude-sonnet-5-5"),
+        (
+            "vertex",
+            "https://aiplatform.googleapis.com/v1/projects/test/locations/global",
+            "publishers/anthropic/models/claude-sonnet-5-5",
+        ),
+    ],
+)
+@pytest.mark.parametrize(
+    ("declared", "wire"),
+    [
+        (True, {"type": "tool", "name": "submit_proposal"}),
+        (False, {"type": "auto", "disable_parallel_tool_use": True}),
+    ],
+)
+def test_catalog_forced_tool_choice_declaration_reaches_every_anthropic_client(
+    provider: str,
+    base_url: str | None,
+    model: str,
+    declared: bool | None,
+    wire: dict[str, object],
+) -> None:
+    """Direct, Foundry and Vertex Claude all send what the catalog declares, by capability."""
+    catalog = _catalog(
+        provider=provider,
+        base_url=base_url,
+        api_version="2024-10-21" if provider == "azure" else None,
+        capabilities=_DEFAULT_CAPABILITIES.model_copy(
+            update={"supports_forced_tool_choice": declared}
+        ),
+    )
+    catalog.models["fixture-model"] = catalog.models["fixture-model"].model_copy(
+        update={"model": model}
+    )
+    runtime = RuntimeModelCatalog(
+        catalog,
+        environment={"FIXTURE_API_KEY": "fixture-key"},
+        transport_factory=ScriptedJsonTransport,
+        vertex_token_provider_factory=lambda credentials_json: lambda: "fixture-bearer",
+    )
+    client = runtime.resolve("fixture-model").client
+    assert isinstance(client, ProviderHttpClient)
+
+    payload = client._build_request(
+        ModelRequest(
+            messages=(ModelMessage(role="user", content="Propose."),),
+            tools=(
+                ToolSchema(
+                    name="submit_proposal",
+                    description="Submit the proposal.",
+                    input_schema={"type": "object"},
+                ),
+            ),
+            tool_choice=ToolChoice(name="submit_proposal"),
+        )
+    )
+
+    assert payload["tool_choice"] == wire

@@ -535,7 +535,7 @@ fn settle_argument_bills_tool_search_rounds_only_on_the_finalizing_settlement() 
 }
 
 #[test]
-fn settle_argument_preserves_upstream_provider_and_cache_ttl_usage_together() {
+fn settle_argument_preserves_upstream_provider_reported_cost_and_cache_ttl_usage_together() {
     let usage = Usage {
         input_tokens: Some(1_000),
         output_tokens: Some(10),
@@ -547,6 +547,8 @@ fn settle_argument_preserves_upstream_provider_and_cache_ttl_usage_together() {
         billed_units: None,
         cache_writes_read_back: false,
         image_output_tokens: None,
+        image_input_tokens: None,
+        provider_reported_cost_nano_usd: Some(1_600_000),
     };
     let named = settle_argument(
         "req",
@@ -571,6 +573,11 @@ fn settle_argument_preserves_upstream_provider_and_cache_ttl_usage_together() {
     assert_eq!(parsed["usage"]["input_tokens"], 1_000);
     assert_eq!(parsed["usage"]["cache_creation_input_tokens"], 600);
     assert_eq!(parsed["usage"]["cache_creation_1h_input_tokens"], 200);
+    // OpenRouter's reported charge rides the usage object beside the counts.
+    assert_eq!(
+        parsed["usage"]["provider_reported_cost_nano_usd"],
+        1_600_000
+    );
     let unnamed = settle_argument(
         "req",
         "att",
@@ -807,6 +814,8 @@ fn settle_argument_keeps_a_reported_zero_image_count_and_omits_an_unreported_one
             input_tokens: Some(10),
             output_tokens: Some(3),
             image_output_tokens: image,
+            // An edit's source-image subset rides the same way.
+            image_input_tokens: image,
             ..Usage::default()
         };
         let argument = settle_argument(
@@ -832,6 +841,9 @@ fn settle_argument_keeps_a_reported_zero_image_count_and_omits_an_unreported_one
         json!(1_120)
     );
     assert!(settle(None)["usage"].get("image_output_tokens").is_none());
+    assert_eq!(settle(Some(0))["usage"]["image_input_tokens"], json!(0));
+    assert_eq!(settle(Some(9))["usage"]["image_input_tokens"], json!(9));
+    assert!(settle(None)["usage"].get("image_input_tokens").is_none());
 }
 
 #[test]

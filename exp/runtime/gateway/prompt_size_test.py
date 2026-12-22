@@ -7,6 +7,7 @@ import base64
 
 import pytest
 
+from exp.common.core.artifacts import JsonObject
 from exp.common.models.content import ImageContentPart, TextContentPart
 from exp.common.models.dispatch_policy import GatewayRungDispatchPolicy
 from exp.common.models.gateway_catalog import ExactModelDeployment
@@ -138,6 +139,40 @@ def test_text_bytes_count_every_text_the_model_reads_and_no_media() -> None:
     )
     assert prompt_text_bytes(request) == expected
     assert minimum_prompt_tokens(request) == expected // MAXIMUM_BYTES_PER_TOKEN
+
+
+def test_media_inside_a_verbatim_item_is_not_counted_as_text() -> None:
+    """An agent message's inline image is media; only the item's text is sized."""
+    text_part: JsonObject = {"type": "input_text", "text": "look"}
+    item: JsonObject = {
+        "type": "agent_message",
+        "author": "/root",
+        "recipient": "/w",
+        "content": [text_part],
+    }
+    with_image: JsonObject = {
+        **item,
+        "content": [
+            text_part,
+            {"type": "input_image", "image_url": "data:image/png;base64," + "A" * 400_000},
+        ],
+    }
+
+    def _request(native: JsonObject) -> GatewayRequest:
+        """Build a Responses request carrying one native item.
+
+        Args:
+            native: The verbatim item.
+
+        Returns:
+            The request.
+        """
+        return GatewayRequest(
+            surface=GatewayApiSurface.RESPONSES,
+            messages=(GatewayMessage(role="user", provider_native_item=native),),
+        )
+
+    assert prompt_text_bytes(_request(with_image)) == prompt_text_bytes(_request(item))
 
 
 def test_raw_tool_arguments_are_counted_verbatim_when_present() -> None:
@@ -311,3 +346,65 @@ def test_capped_rungs_stay_when_no_uncapped_rung_of_their_model_is_left() -> Non
     other_model = _deployment("other", 200_000).model_copy(update={"exact_model_id": "exact-two"})
     mixed = _route(_capped(_deployment("fast", 200_000), 1_000), other_model)
     assert prompt_cap_indexes(mixed, _request(_tokens(2_000))) is None
+
+
+def test_ciphertext_inside_a_verbatim_item_is_not_counted_as_text() -> None:
+    """An opaque ``encrypted_content`` carrier is not a text lower bound."""
+
+    def _request(native: JsonObject) -> GatewayRequest:
+        """Build a Responses request carrying one native item.
+
+        Args:
+            native: The verbatim item.
+
+        Returns:
+            The request.
+        """
+        return GatewayRequest(
+            surface=GatewayApiSurface.RESPONSES,
+            messages=(GatewayMessage(role="assistant", provider_native_item=native),),
+        )
+
+    bare: JsonObject = {"type": "context_compaction", "id": "cc_1"}
+    sealed: JsonObject = {**bare, "encrypted_content": "Z" * 1_000_000}
+    assert prompt_text_bytes(_request(sealed)) == prompt_text_bytes(_request(bare))
+
+
+def test_generate_content_rejections_name_geminis_own_fields() -> None:
+    """A Google-surface caller is told about ``contents`` and its ``maxOutputTokens`` field."""
+    route = _route(_deployment("box", 1_000))
+    surface = GatewayApiSurface.GENERATE_CONTENT
+    with pytest.raises(ProviderParameterError) as prompt:
+        context_window_compatible_indexes(route, _request(_tokens(2_001), surface))
+    assert prompt.value.param == "contents"
+    capped = GatewayRequest(
+        surface=surface,
+        messages=(GatewayMessage(role="user", content=_tokens(10)),),
+        maximum_output_tokens=5_000,
+        maximum_output_tokens_parameter="generationConfig.maxOutputTokens",
+    )
+    with pytest.raises(ProviderParameterError) as ceiling:
+        context_window_compatible_indexes(route, capped)
+    assert ceiling.value.param == "generationConfig.maxOutputTokens"
+
+
+def test_repeated_sizing_reuses_the_count_only_for_the_same_tuples() -> None:
+    """Shaping copies share the prompt tuples and their count; new tuples are counted afresh."""
+    tool = GatewayToolDefinition(name="lookup", parameters={"type": "object", "title": "雪"})
+    request = GatewayRequest(
+        surface=GatewayApiSurface.CHAT_COMPLETIONS,
+        messages=(GatewayMessage(role="user", content="héllo"),),
+        tools=(tool,),
+    )
+    first = prompt_text_bytes(request)
+    shaped = request.model_copy(update={"stream": True})
+    assert prompt_text_bytes(shaped) == first
+    longer = request.model_copy(
+        update={"messages": (GatewayMessage(role="user", content="héllo again"),)}
+    )
+    assert prompt_text_bytes(longer) == first + len(" again")
+    fewer = request.model_copy(update={"tools": ()})
+    assert prompt_text_bytes(fewer) == first - (
+        len(b"lookup") + len('{"type":"object","title":"\\u96ea"}')
+    )
+    assert prompt_text_bytes(request) == first

@@ -14,7 +14,48 @@ from exp.runtime.models.providers.gemini_requests import (
     GEMINI_THOUGHT_SIGNATURE_BYPASS,
     gemini_generate_request,
     gemini_model_path,
+    with_gemini_safety_identifier,
 )
+
+
+@pytest.mark.parametrize(
+    "root",
+    [
+        "https://generativelanguage.googleapis.com:443/v1beta",
+        "https://us-central1-aiplatform.googleapis.com/v1/projects/p/locations/us-central1/publishers/google",
+        "https://aiplatform.eu.rep.googleapis.com/v1/projects/p/locations/eu/publishers/google",
+    ],
+)
+def test_direct_generation_preserves_other_labels_without_mutating_shared_payload(
+    root: str,
+) -> None:
+    """A provider-only copy wins over any existing identifier."""
+    labels: JsonObject = {"safety_identifier": "stale", "team": "blue"}
+    payload: JsonObject = {"labels": labels}
+    url = f"{root}/models/gemini-2.5-pro:generateContent"
+    updated = with_gemini_safety_identifier(payload, url, "user_1-2")
+    assert updated["labels"] == {"safety_identifier": "user_1-2", "team": "blue"}
+    assert labels["safety_identifier"] == "stale"
+
+
+@pytest.mark.parametrize(
+    "url",
+    [
+        "http://generativelanguage.googleapis.com/v1beta/models/m:generateContent",
+        "https://generativelanguage.googleapis.com.evil.example/v1beta/models/m:generateContent",
+        "https://generativelanguage.googleapis.com@proxy.example/v1beta/models/m:generateContent",
+        "https://generativelanguage.googleapis.com:8080/v1beta/models/m:generateContent",
+        "https://generativelanguage.googleapis.com/v1/models/m:generateContent",
+        "https://generativelanguage.googleapis.com/v1beta/decisions",
+        "https://aiplatform.googleapis.com/v1/projects/p/locations/global/publishers/other/models/m:generateContent",
+        "https://cloudcode-pa.googleapis.com/v1internal:streamGenerateContent",
+    ],
+)
+def test_other_endpoints_never_receive_the_host_label(url: str) -> None:
+    """Compatible endpoints and unrelated Google services keep the original body."""
+    payload: JsonObject = {"contents": []}
+    assert with_gemini_safety_identifier(payload, url, "host") is payload
+    assert "labels" not in payload
 
 
 @pytest.mark.parametrize("maximum", (None, 1, 8_192, 128_000))
@@ -503,6 +544,17 @@ def _thinking_config(model_id: str, effort: str | None) -> object:
         ("gemini-3-flash-preview", "low", {"thinkingLevel": "LOW", "includeThoughts": True}),
         ("gemini-3-flash-preview", None, {"includeThoughts": True}),
         ("gemini-4-argon", "none", {"thinkingBudget": 0}),
+        # Gemini 4 Neon/Hydrogen take XHIGH as a level; no Gemini 4 model
+        # takes a thinkingBudget, so every effort rides thinkingLevel.
+        ("gemini-4-neon", "xhigh", {"thinkingLevel": "XHIGH", "includeThoughts": True}),
+        ("gemini-4-neon", "low", {"thinkingLevel": "LOW", "includeThoughts": True}),
+        (
+            "publishers/google/models/gemini-4-hydrogen",
+            "xhigh",
+            {"thinkingLevel": "XHIGH", "includeThoughts": True},
+        ),
+        ("gemini-4-carbon", "medium", {"thinkingLevel": "MEDIUM", "includeThoughts": True}),
+        ("gemini-4-carbon", None, {"includeThoughts": True}),
     ],
 )
 def test_gemini_thinking_controls_follow_each_family(
@@ -525,3 +577,103 @@ def test_no_thought_summaries_are_requested_when_display_is_off(
     monkeypatch.setenv("EXP_GATEWAY_REASONING_DISPLAY", "0")
     assert _thinking_config("gemini-2.5-flash", "medium") == {"thinkingBudget": 8192}
     assert _thinking_config("gemini-2.5-flash", None) is None
+
+
+def test_the_callers_include_thoughts_decides_within_the_display_switch(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A Google-surface caller turning summaries off is honored; the operator switch still wins."""
+    request = ModelRequest(messages=(ModelMessage(role="user", content="hi"),))
+    off = gemini_generate_request(
+        "gemini-2.5-pro",
+        request,
+        supports_reasoning=True,
+        default_maximum_output_tokens=None,
+        include_thoughts=False,
+    )
+    assert "thinkingConfig" not in cast("JsonObject", off["generationConfig"])
+    on = gemini_generate_request(
+        "gemini-2.5-pro",
+        request,
+        supports_reasoning=True,
+        default_maximum_output_tokens=None,
+        include_thoughts=True,
+    )
+    assert cast("JsonObject", on["generationConfig"])["thinkingConfig"] == {"includeThoughts": True}
+    monkeypatch.setenv("EXP_GATEWAY_REASONING_DISPLAY", "0")
+    killed = gemini_generate_request(
+        "gemini-2.5-pro",
+        request,
+        supports_reasoning=True,
+        default_maximum_output_tokens=None,
+        include_thoughts=True,
+    )
+    assert "thinkingConfig" not in cast("JsonObject", killed["generationConfig"])
+
+
+def test_google_issued_call_ids_replay_only_when_asked_and_never_when_minted() -> None:
+    """Gemini-surface histories echo Google's ids; gateway-minted ids and other surfaces do not."""
+    # Both ids are spelled like minted ones; only the answered call's own flag decides.
+    calls = (
+        ToolCall(call_id="gemini-call-9-9", name="lookup", arguments={}),
+        ToolCall(call_id="gemini-call-0-1", name="lookup", arguments={}, call_id_minted=True),
+    )
+    request = ModelRequest(
+        messages=(
+            ModelMessage(role="user", content="go"),
+            ModelMessage(role="assistant", assistant_action=AssistantAction(tool_calls=calls)),
+            ModelMessage(role="tool", content="a", tool_call_id="gemini-call-9-9"),
+            ModelMessage(role="tool", content="b", tool_call_id=calls[1].call_id),
+        ),
+    )
+    replayed = cast(
+        "list[JsonObject]", gemini_generate_request("g", request, replay_call_ids=True)["contents"]
+    )
+    model_parts = cast("list[JsonObject]", replayed[1]["parts"])
+    assert cast("JsonObject", model_parts[0]["functionCall"])["id"] == "gemini-call-9-9"
+    assert "id" not in cast("JsonObject", model_parts[1]["functionCall"])
+    user_parts = cast("list[JsonObject]", replayed[2]["parts"])
+    assert cast("JsonObject", user_parts[0]["functionResponse"])["id"] == "gemini-call-9-9"
+    assert "id" not in cast("JsonObject", user_parts[1]["functionResponse"])
+    plain = cast("list[JsonObject]", gemini_generate_request("g", request)["contents"])
+    assert "id" not in cast(
+        "JsonObject", cast("list[JsonObject]", plain[1]["parts"])[0]["functionCall"]
+    )
+
+
+def test_penalties_reach_gemini_only_where_the_rung_supports_them() -> None:
+    """Penalty controls are emitted under the profile flags and omitted by default."""
+    request = ModelRequest(messages=(ModelMessage(role="user", content="hi"),))
+    plain = cast("JsonObject", gemini_generate_request("g", request)["generationConfig"])
+    assert "frequencyPenalty" not in plain and "presencePenalty" not in plain
+    supported = cast(
+        "JsonObject",
+        gemini_generate_request("g", request, frequency_penalty=0.5, presence_penalty=-0.5)[
+            "generationConfig"
+        ],
+    )
+    assert (supported["frequencyPenalty"], supported["presencePenalty"]) == (0.5, -0.5)
+
+
+def test_the_placeholder_answer_carries_the_google_id_of_the_unanswered_call() -> None:
+    """An interrupted Google-issued call gets a placeholder whose id matches the call."""
+    calls = (
+        ToolCall(call_id="g-1", name="read", arguments={}),
+        ToolCall(call_id="gemini-call-0-1", name="list", arguments={}, call_id_minted=True),
+    )
+    request = ModelRequest(
+        messages=(
+            ModelMessage(role="user", content="go"),
+            ModelMessage(role="assistant", assistant_action=AssistantAction(tool_calls=calls)),
+            ModelMessage(role="user", content="never mind"),
+        ),
+    )
+    contents = cast(
+        "list[JsonObject]", gemini_generate_request("g", request, replay_call_ids=True)["contents"]
+    )
+    responses = [
+        cast("JsonObject", part["functionResponse"])
+        for part in cast("list[JsonObject]", contents[2]["parts"])
+    ]
+    assert responses[0]["id"] == "g-1"
+    assert "id" not in responses[1]

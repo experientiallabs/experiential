@@ -25,6 +25,21 @@ _REJECTED_BLOCK_HINTS = {
     )
     for kind in ("video", "audio")
 }
+# Anthropic's MCP connector (``mcp_servers``) runs remote MCP tools on
+# Anthropic's side and echoes them as ``mcp_tool_use`` / ``mcp_tool_result``
+# blocks; no route here runs that connector, so the history cannot replay them
+# (Claude Code sessions that used a claude.ai connector, 2026-11-18).
+_REJECTED_BLOCK_HINTS.update(
+    {
+        kind: (
+            f"{kind} blocks are not supported: they come from Anthropic's MCP connector "
+            "(mcp_servers), which this gateway does not run. Remove the mcp_tool_use and "
+            "mcp_tool_result blocks from the conversation (or start a new one), and expose "
+            "the MCP server's tools to the model as client tools instead"
+        )
+        for kind in ("mcp_tool_use", "mcp_tool_result")
+    }
+)
 _MESSAGE_BLOCK_TYPES = frozenset(
     {
         "text",
@@ -37,6 +52,7 @@ _MESSAGE_BLOCK_TYPES = frozenset(
         "server_tool_use",
         "web_search_tool_result",
         "tool_search_tool_result",
+        "advisor_tool_result",
         "tool_reference",
         "tool_addition",
         "tool_removal",
@@ -49,13 +65,22 @@ error would name the first arm (``Input should be 'text'``) instead of the
 block the caller actually sent."""
 
 
-def validate_wire[WireModelT: BaseModel](payload: JsonObject, wire: type[WireModelT]) -> WireModelT:
+def validate_wire[WireModelT: BaseModel](
+    payload: JsonObject,
+    wire: type[WireModelT],
+    *,
+    tagged: type[WireModelT] | None = None,
+) -> WireModelT:
     """Validate ``payload`` against the strict wire model ``wire``.
 
     Args:
         payload: Parsed JSON request body.
         wire: The closed Messages wire model to validate against (the
             generation request, or the ``count_tokens`` variant).
+        tagged: Optional subclass of ``wire`` that accepts exactly the same
+            bodies with its content blocks dispatched on ``type``. It is tried
+            first; a rejection re-validates against ``wire`` so the public
+            error is the one ``wire`` reports.
 
     Returns:
         The validated wire model.
@@ -65,6 +90,11 @@ def validate_wire[WireModelT: BaseModel](payload: JsonObject, wire: type[WireMod
             exact offending field (a known-but-unsupported block first, else
             the deepest Pydantic location) and states what was expected.
     """
+    if tagged is not None:
+        try:
+            return tagged.model_validate(payload)
+        except ValidationError:
+            pass  # Re-validate below: only ``wire`` words the public error.
     try:
         return wire.model_validate(payload)
     except ValidationError as exc:

@@ -9,7 +9,8 @@ import pytest
 from exp.common.models.catalog import GatewayDeploymentMetadata
 from exp.common.models.dispatch_policy import GatewayThrottleRedialPolicy
 from exp.common.models.gateway_catalog import ExactModelDeployment, FailoverMode
-from exp.runtime.gateway import native_execution
+from exp.runtime.gateway import attempt_tokens
+from exp.runtime.gateway.attempt_tokens import PromptTokenMemo
 from exp.runtime.gateway.contracts import (
     AuthorizationSnapshot,
     DirectTarget,
@@ -20,13 +21,16 @@ from exp.runtime.gateway.contracts import (
     GatewayRequest,
 )
 from exp.runtime.gateway.execution_snapshot import ExecutionSnapshot
-from exp.runtime.gateway.health import DeploymentHealthKey, DeploymentHealthRegistry
+from exp.runtime.gateway.health import (
+    DeploymentHealthKey,
+    DeploymentHealthRegistry,
+    claim_route_from,
+)
 from exp.runtime.gateway.native_execution import (
     THROTTLE_BACKOFF,
     THROTTLE_FAILOVER_COLD,
     THROTTLE_SURFACED_CACHE_PRESERVING,
     InflightRequest,
-    claim_route_from,
     deployment_wire_entry,
     dispatch_disclosure,
     next_route_candidate,
@@ -586,7 +590,7 @@ def test_cache_marker_predicate_sees_every_marker_carrier() -> None:
     """Each cache-marker position makes the request marker-carrying."""
     from exp.common.models.model import ToolCall
     from exp.runtime.gateway.contracts import GatewayMessage, GatewayToolDefinition
-    from exp.runtime.gateway.native_execution import request_carries_cache_markers
+    from exp.runtime.models.providers.cache_policy import request_carries_cache_markers
 
     def request(**updates: object) -> GatewayRequest:
         base = GatewayRequest(
@@ -687,6 +691,21 @@ def test_wire_entry_names_customer_managed_billing_for_the_data_plane() -> None:
     house = GatewayWireProfile(dialect="openai_responses", url="https://provider.test")
     assert deployment_wire_entry(route, route.deployment, byok, {})["billing_customer_managed"]
     assert not deployment_wire_entry(route, route.deployment, house, {})["billing_customer_managed"]
+
+
+def test_wire_entry_names_each_rungs_content_filter_upstream() -> None:
+    """Each compatible rung sends its own connection as the data plane's ``upstream``."""
+    route = _route()
+    profile = GatewayWireProfile(dialect="openai_compatible", url="https://provider.test")
+    upstreams = [
+        deployment_wire_entry(route, deployment, profile, {})["upstream"]
+        for deployment in route.deployments
+    ]
+    assert upstreams == [
+        "openai-compatible/connection-one",
+        "openai-compatible/connection-two",
+        "openai-compatible/connection-three",
+    ]
 
 
 def test_wire_entry_names_a_tenant_origin_for_the_data_plane() -> None:
@@ -1146,6 +1165,30 @@ def test_route_narrowing_and_reordering_keep_the_zdr_constraint_flags() -> None:
     assert route.snapshot.zdr_constrained_deployment_ids == ()
 
 
+def test_wire_entry_names_public_providers_only_on_a_labelled_route() -> None:
+    """An unlabelled route keeps today's entry; a labelled one names every rung."""
+    route = _route()
+    profile = GatewayWireProfile(dialect="openai_compatible", url="https://provider.test")
+    assert "public_provider" not in deployment_wire_entry(route, route.deployment, profile, {})
+    labelled = route.model_copy(
+        update={
+            "snapshot": ExecutionSnapshot.model_validate(
+                {
+                    **route.snapshot.model_dump(),
+                    "public_providers": {"one": "example_cloud"},
+                }
+            )
+        }
+    )
+    one, two = labelled.deployment, labelled.fallback_deployments[0]
+    assert deployment_wire_entry(labelled, one, profile, {})["public_provider"] == "example_cloud"
+    # An unnamed rung of a labelled route answers with no provider header.
+    assert deployment_wire_entry(labelled, two, profile, {})["public_provider"] == ""
+    assert deployment_wire_entry(labelled, one, profile, {})["provider"] == one.provider
+    narrowed = select_route_deployments(labelled, (0, 1))
+    assert narrowed.snapshot.public_providers == {"one": "example_cloud"}
+
+
 def test_wire_entry_carries_the_codex_native_tool_translation_map() -> None:
     """A translated Codex request carries the inversion map to the data plane."""
     route = _route()
@@ -1250,19 +1293,356 @@ def test_failover_eligibility_matrix_follows_the_classifier_flags(
     assert candidate == expected
 
 
+def _transport() -> GatewayFailure:
+    """Build one connection reset as the data plane classifies it (open or mid-body)."""
+    return GatewayFailure(
+        failure_class=GatewayFailureClass.TRANSPORT,
+        safe_message="provider transport failed; retry the request",
+        retryable_same_deployment=True,
+        failover_eligible=True,
+    )
+
+
+@pytest.mark.parametrize(
+    "mode", ("maximize_availability", "maximize_cache", "maximize_cache_affinity")
+)
+def test_a_transport_failure_takes_the_sibling_before_redialing_the_warm_rung(
+    mode: FailoverMode,
+) -> None:
+    """A reset advances to an untried sibling under every mode, cache at stake or not.
+
+    A transport failure is the path to the provider failing, so the
+    sibling's cache miss is taken instead of redialing the same origin into
+    the same burst of resets, even when the organization's cache on the
+    failed rung is fully warm.
+    """
+    candidate = next_route_candidate(
+        health=DeploymentHealthRegistry(),
+        keys=_KEYS,
+        failure=_transport(),
+        current_depth=0,
+        attempt_counts=[1, 0],
+        total_attempts=1,
+        refusal_failover=False,
+        failover_mode=mode,
+        throttle_cache_threshold=0.0,
+        cached_fraction=1.0,
+    )
+    assert candidate == 1
+
+
+def test_a_transport_failure_with_no_sibling_redials_the_warm_rung() -> None:
+    """With every other rung already dispatched, the failed rung is redialed once."""
+    health = DeploymentHealthRegistry()
+    assert (
+        next_route_candidate(
+            health=health,
+            keys=_KEYS,
+            failure=_transport(),
+            current_depth=1,
+            attempt_counts=[1, 1],
+            total_attempts=2,
+            refusal_failover=False,
+        )
+        == 1
+    )
+    # The rung's own redial cap still ends the ladder.
+    assert (
+        next_route_candidate(
+            health=health,
+            keys=_KEYS,
+            failure=_transport(),
+            current_depth=1,
+            attempt_counts=[1, 2],
+            total_attempts=3,
+            refusal_failover=False,
+        )
+        is None
+    )
+
+
+def _malformed_tool_call() -> GatewayFailure:
+    """Build the first malformed streamed tool call of a request, as the data plane files it."""
+    return GatewayFailure(
+        failure_class=GatewayFailureClass.MALFORMED_RESPONSE,
+        safe_message="provider returned a malformed response; retry the request",
+        retryable_same_deployment=True,
+        failover_eligible=True,
+        malformed_tool_call=True,
+    )
+
+
+@pytest.mark.parametrize(
+    "mode", ("maximize_availability", "maximize_cache", "maximize_cache_affinity")
+)
+def test_a_malformed_tool_call_takes_the_sibling_before_redialing_its_rung(
+    mode: FailoverMode,
+) -> None:
+    """The rung that sampled an unparsable call is the fallback, not the lead, in every mode."""
+    candidate = next_route_candidate(
+        health=DeploymentHealthRegistry(),
+        keys=_KEYS,
+        failure=_malformed_tool_call(),
+        current_depth=0,
+        attempt_counts=[1, 0],
+        total_attempts=1,
+        refusal_failover=False,
+        failover_mode=mode,
+    )
+    assert candidate == 1
+
+
+def test_a_malformed_tool_call_with_no_sibling_redials_its_rung_once() -> None:
+    """With nothing else to take it, the one retry resamples the same rung."""
+    health = DeploymentHealthRegistry()
+    assert (
+        next_route_candidate(
+            health=health,
+            keys=_KEYS,
+            failure=_malformed_tool_call(),
+            current_depth=1,
+            attempt_counts=[1, 1],
+            total_attempts=2,
+            refusal_failover=False,
+        )
+        == 1
+    )
+    # A malformed response the data plane did not mark keeps its old rule:
+    # never a redial of the same rung.
+    plain = _malformed_tool_call().model_copy(
+        update={"malformed_tool_call": False, "retryable_same_deployment": False}
+    )
+    assert (
+        next_route_candidate(
+            health=health,
+            keys=_KEYS,
+            failure=plain,
+            current_depth=1,
+            attempt_counts=[1, 1],
+            total_attempts=2,
+            refusal_failover=False,
+        )
+        is None
+    )
+
+
+@pytest.mark.parametrize("failure", (_transport(), _retryable()))
+def test_an_open_circuit_never_ends_a_request_whose_only_rung_it_is(
+    failure: GatewayFailure,
+) -> None:
+    """A one-rung route redials through its own open circuit rather than answering 502.
+
+    Once resets open a one-rung route's circuit on a worker, a brand-new
+    request is still force-admitted to the rung; a request whose first dial
+    reset gets the same last-resort and forced claims for its redial instead
+    of ending ``all_routes_failed`` after a single attempt.
+    """
+    keys = _KEYS[:1]
+    health = DeploymentHealthRegistry(failure_threshold=2, open_seconds=60.0)
+    health.failed(keys[0], failure)
+    health.failed(keys[0], failure)
+    assert health.claim(keys[0]) is False  # the circuit is open on this worker
+    assert health.claim_last_resort(keys[0]) is True  # another request holds the probe
+    candidate = next_route_candidate(
+        health=health,
+        keys=keys,
+        failure=failure,
+        current_depth=0,
+        attempt_counts=[1],
+        total_attempts=1,
+        refusal_failover=False,
+        failover_mode="maximize_cache",
+    )
+    assert candidate == 0
+
+
+def test_a_throttle_window_still_refuses_the_forced_redial() -> None:
+    """The provider's own stated backoff is never overridden by the forced claim."""
+    keys = _KEYS[:1]
+    health = DeploymentHealthRegistry()
+    throttled = GatewayFailure(
+        failure_class=GatewayFailureClass.THROTTLED,
+        safe_message="provider throttled the request",
+        retryable_same_deployment=True,
+        failover_eligible=True,
+        retry_after_seconds=30,
+    )
+    health.failed(keys[0], throttled)
+    candidate = next_route_candidate(
+        health=health,
+        keys=keys,
+        failure=throttled,
+        current_depth=0,
+        attempt_counts=[1],
+        total_attempts=1,
+        refusal_failover=False,
+    )
+    assert candidate is None
+
+
+def _context_window(limit: int | None) -> GatewayFailure:
+    """Build one provider context-window 400 as the data plane classifies it."""
+    return GatewayFailure(
+        failure_class=GatewayFailureClass.INVALID_REQUEST,
+        safe_message="This model's maximum context length is 16384 tokens.",
+        failover_eligible=True,
+        context_window_rejected=True,
+        context_window_limit_tokens=limit,
+    )
+
+
+@pytest.mark.parametrize(
+    ("limit", "windows", "expected"),
+    [
+        # A lane serving 16,384 tokens of a model both lanes advertise at
+        # 262,144: the wider lane takes it.
+        (16_384, (262_144, 262_144), 1),
+        # A sibling no wider than the stated window would refuse the same.
+        (16_384, (262_144, 16_384), None),
+        # A sibling the catalog states no window for is admitted, as at admission.
+        (16_384, (262_144, None), 1),
+        # No stated window: the failed rung's advertised window is the bar.
+        (None, (32_768, 32_768), None),
+        (None, (32_768, 131_072), 1),
+        # No window facts for the route at all: any untried rung.
+        (None, (None, None), 1),
+    ],
+)
+def test_a_context_window_rejection_advances_only_to_a_wider_rung(
+    limit: int | None, windows: tuple[int | None, ...], expected: int | None
+) -> None:
+    """The caller's 400 advances only to a rung whose window could fit the request."""
+    candidate = next_route_candidate(
+        health=DeploymentHealthRegistry(),
+        keys=_KEYS,
+        failure=_context_window(limit),
+        current_depth=0,
+        attempt_counts=[1, 0],
+        total_attempts=1,
+        refusal_failover=False,
+        failover_mode="maximize_cache",
+        context_windows=windows,
+    )
+    assert candidate == expected
+
+
+def test_a_context_window_rejection_never_redials_the_refusing_rung() -> None:
+    """A one-rung route surfaces the provider's 400; the same window refuses again."""
+    candidate = next_route_candidate(
+        health=DeploymentHealthRegistry(),
+        keys=_KEYS[:1],
+        failure=_context_window(16_384),
+        current_depth=0,
+        attempt_counts=[1],
+        total_attempts=1,
+        refusal_failover=False,
+        context_windows=(262_144,),
+    )
+    assert candidate is None
+
+
+def _content_filter() -> GatewayFailure:
+    """Build one Azure content-filter refusal as the data plane promotes it."""
+    return GatewayFailure(
+        failure_class=GatewayFailureClass.REFUSAL,
+        safe_message="provider refused the request: content policy",
+        failover_eligible=True,
+        provider_content_filter=True,
+    )
+
+
+_THREE_KEYS: tuple[DeploymentHealthKey, ...] = (
+    *_KEYS,
+    ("catalog" + "0" * 57, "deployment-c", "connection-c"),
+)
+
+
+@pytest.mark.parametrize(
+    ("providers", "expected"),
+    [
+        # The unfiltered sibling of another provider takes it, in route order.
+        (("azure_openai", "openai", "huawei"), 1),
+        # A second Azure deployment would apply the same filter: skipped.
+        (("azure_openai", "azure_openai", "openai"), 2),
+        # Every other rung is the same provider: the refusal is the answer.
+        (("azure_openai", "azure_openai", "azure_openai"), None),
+        # No provider facts for the route: any untried rung.
+        ((), 1),
+    ],
+)
+def test_a_content_filter_refusal_advances_only_to_another_provider(
+    providers: tuple[str, ...], expected: int | None
+) -> None:
+    """A provider's filter refusal never lands on a rung of the same provider."""
+    for mode in ("maximize_availability", "maximize_cache", "maximize_cache_affinity"):
+        candidate = next_route_candidate(
+            health=DeploymentHealthRegistry(),
+            keys=_THREE_KEYS,
+            failure=_content_filter(),
+            current_depth=0,
+            attempt_counts=[1, 0, 0],
+            total_attempts=1,
+            refusal_failover=False,
+            failover_mode=mode,
+            providers=providers,
+        )
+        assert candidate == expected, mode
+
+
+def test_an_unpromoted_refusal_never_advances() -> None:
+    """A refusal the data plane did not promote (the model's own, or a spent
+    failover) keeps the historical answer, whatever the providers."""
+    for flagged in (False, True):
+        failure = GatewayFailure(
+            failure_class=GatewayFailureClass.REFUSAL,
+            safe_message="provider refused the request",
+            provider_content_filter=flagged,
+        )
+        candidate = next_route_candidate(
+            health=DeploymentHealthRegistry(),
+            keys=_KEYS,
+            failure=failure,
+            current_depth=0,
+            attempt_counts=[1, 0],
+            total_attempts=1,
+            refusal_failover=False,
+            providers=("azure_openai", "openai"),
+        )
+        assert candidate is None
+
+
+def test_a_gateway_guardrail_refusal_never_advances() -> None:
+    """The caller's own guardrail verdict is never a provider content filter."""
+    candidate = next_route_candidate(
+        health=DeploymentHealthRegistry(),
+        keys=_KEYS,
+        failure=GatewayFailure(
+            failure_class=GatewayFailureClass.GUARDRAIL,
+            safe_message="blocked by the organization's guardrail",
+            provider_content_filter=True,
+        ),
+        current_depth=0,
+        attempt_counts=[1, 0],
+        total_attempts=1,
+        refusal_failover=False,
+        providers=("azure_openai", "openai"),
+    )
+    assert candidate is None
+
+
 def test_input_reservation_is_tokenized_once_per_request_object(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """Failover and redial attempts reuse the count; a replaced request recounts once."""
     calls: list[GatewayRequest] = []
-    real = native_execution.worst_case_input_tokens
+    real = attempt_tokens.worst_case_input_tokens
 
-    def counting(request: GatewayRequest) -> int:
+    def counting(request: GatewayRequest, memo: PromptTokenMemo | None = None) -> int:
         """Record every tokenizer pass."""
         calls.append(request)
-        return real(request)
+        return real(request, memo)
 
-    monkeypatch.setattr(native_execution, "worst_case_input_tokens", counting)
+    monkeypatch.setattr(attempt_tokens, "worst_case_input_tokens", counting)
     request = GatewayRequest(
         surface=GatewayApiSurface.CHAT_COMPLETIONS,
         messages=(GatewayMessage(role="user", content="hello " * 100),),
@@ -1282,3 +1662,45 @@ def test_input_reservation_is_tokenized_once_per_request_object(
     assert entry.reserved_input_tokens() < first
     assert entry.reserved_input_tokens() < first
     assert len(calls) == 2
+
+
+@pytest.mark.parametrize(
+    ("failover_mode", "threshold", "wait", "expected"),
+    (
+        # A warm throttle with a short wait still surfaces under both rules...
+        ("maximize_cache", None, 30, None),
+        ("maximize_cache", 0.5, 60, None),
+        # ...and with no stated wait (the window is unknown, keep the cache).
+        ("maximize_cache", 0.5, None, None),
+        # A wait no cache outlives advances cold under both rules (a Claude
+        # plan's usage window, 2026-11-16: 3,722 s to 12,939 s).
+        ("maximize_cache", None, 3_722, 1),
+        ("maximize_cache", 0.5, 12_939, 1),
+        ("maximize_cache_affinity", 0.5, 61, 1),
+    ),
+)
+def test_a_throttle_waiting_past_the_cache_advances_even_when_warm(
+    failover_mode: FailoverMode,
+    threshold: float | None,
+    wait: int | None,
+    expected: int | None,
+) -> None:
+    """Surfacing keeps the warm cache only while the provider's wait is short."""
+    failure = _failover_only().model_copy(update={"retry_after_seconds": wait})
+    candidate = next_route_candidate(
+        health=DeploymentHealthRegistry(),
+        keys=_KEYS,
+        failure=failure,
+        current_depth=0,
+        attempt_counts=[1, 0],
+        total_attempts=1,
+        refusal_failover=False,
+        failover_mode=failover_mode,
+        throttle_cache_threshold=threshold,
+        cached_fraction=0.9,
+    )
+    assert candidate == expected
+    if threshold is not None:
+        assert throttle_disposition(
+            failure, throttle_cache_threshold=threshold, cached_fraction=0.9
+        ) == (THROTTLE_SURFACED_CACHE_PRESERVING if expected is None else THROTTLE_FAILOVER_COLD)

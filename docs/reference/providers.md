@@ -66,6 +66,7 @@ unchanged: it uses the AWS credential chain and has no stored API key.
 | OpenAI | `openai` | `api_key_env` (suggested `OPENAI_API_KEY`) | Official OpenAI origin |
 | ChatGPT plan | `openai` with `subscription = "chatgpt"` | Browser sign-in stored under the connection ID; no `api_key_env` | `https://chatgpt.com/backend-api/codex` |
 | Claude plan | `anthropic` with `subscription = "anthropic"` | Sign-in through the operator's Anthropic OAuth app; no `api_key_env` | Official Anthropic origin |
+| Antigravity plan | `gemini` with `subscription = "antigravity"` and `code_assist_project` | Google sign-in supplied by an embedder's token source; no `api_key_env` | `https://daily-cloudcode-pa.googleapis.com` |
 | OpenRouter | `openrouter` | `api_key_env` (suggested `OPENROUTER_API_KEY`) | Official OpenRouter origin |
 | Anthropic | `anthropic` | `api_key_env` (suggested `ANTHROPIC_API_KEY`) | Official Anthropic origin |
 | Gemini | `gemini` | `api_key_env` (suggested `GEMINI_API_KEY`) | Official Gemini origin |
@@ -126,7 +127,37 @@ The gateway does not claim support for new provider beta features merely because
 supports them. See the official [model specifications](https://platform.claude.com/docs/en/models/sonnet-5-5/overview)
 and [migration contract](https://platform.claude.com/docs/en/models/sonnet-5-5/whats-new-sonnet-5-5).
 
-## Plan connections (ChatGPT and Claude)
+## Forced tool choice on Claude
+
+Claude Fable 5.1, Mythos 5.1, Opus 5.5 and Sonnet 5.5 answer a forced `tool_choice` (`any`, or
+one named tool) with a 400, with or without thinking. Structured calls in Experiential force
+their single answer tool, so the catalog declares whether each alias accepts that:
+
+```toml
+[models.sonnet.capabilities]
+supports_tools = true
+supports_forced_tool_choice = false
+```
+
+With `false`, the Anthropic, Foundry, Claude plan and Vertex Claude clients send a forced choice
+of the only offered tool as `tool_choice = {"type": "auto", "disable_parallel_tool_use": true}`
+and add a system instruction naming that tool. Callers still accept only exactly one call of the
+named tool, so a text-only or two-call answer is retained and refused as with any other invalid
+output. A forced choice among several tools is refused before dispatch, because `auto` would let
+the model pick another one. `true` sends the forced choice unchanged.
+
+When the field is absent, the forced choice is sent unchanged, unless EXP's maintained records
+say the model rejects it. Then the call is refused before dispatch with an error naming
+`supports_forced_tool_choice`. Discovery writes `false` for these four releases on a direct
+Anthropic connection, so a catalog re-synced after this change needs no edit. Azure Foundry
+and Vertex Claude aliases are not filled in by discovery: declare the field by hand, as their
+prices and limits already are. The field does not change the model's identity digest. It
+enters the replay identity of a structured completion plan only once it is declared.
+
+The gateway decides forced tool choice on its own wire path, by its capability-preservation
+policy described under Claude Sonnet 5.5.
+
+## Plan connections (ChatGPT, Claude and Antigravity)
 
 A connection may dispatch on a consumer plan instead of an API key: `subscription = "chatgpt"`
 (provider `openai`) or `subscription = "anthropic"` (provider `anthropic`). The connection names
@@ -157,14 +188,55 @@ refresh token rotates on every use, so sign Codex in again afterwards. The gatew
 OPERATOR of the gateway, configured with `EXP_ANTHROPIC_OAUTH_CLIENT_ID` and
 `EXP_ANTHROPIC_OAUTH_REDIRECT_URI` (optional: `_AUTHORIZE_URL`, `_TOKEN_URL`, `_SCOPES`, and
 `_BETA`, sent as `anthropic-beta` when the approval names one). Without that app a Claude plan
-connection refuses to resolve. The gateway never presents another client's identity: the app
-refuses Claude Code's public client ID and any `claude-code`/`claude-cli` identity header.
+connection refuses to resolve. The app refuses Claude Code's public client ID and any
+`claude-code`/`claude-cli` identity header unless the shared-client mode is selected.
 
 Plan backends differ from the API-key origins. The ChatGPT backend streams only, requires provider
 storage off, and rejects `max_output_tokens`, so its wire profile drops the ceiling structurally.
+The Claude plan backend serves a request only when its first system block is Claude Code's
+billing header (`x-anthropic-billing-header: cc_version=...; cc_entrypoint=...;`) and answers
+429 otherwise, so a Claude plan rung prepends that block when the payload does not already lead
+with one, keeping the caller's system prompt and cache markers after it. Chat Completions,
+Responses and Messages callers are served alike; Claude Code's own requests pass unchanged.
 A plan rung pre-serializes its body for the per-dispatch bearer, so the engine's
 encrypted-reasoning replay repair does not run on it. Plan connections serve the gateway only;
 `exp config providers`, build, and optimize keep using API keys.
+
+### Antigravity plans
+
+`subscription = "antigravity"` (provider `gemini`) dispatches Gemini models on a Google
+Antigravity plan through the consumer Cloud Code Assist backend. The connection carries
+`code_assist_project`, the project id the account's Code Assist onboarding returned (required, and
+part of the connection identity), and optionally `code_assist_user_agent`, the full `User-Agent`
+its dispatches send. The plan names models in its own vocabulary, so a lane's provider model id is
+the plan's id (as an Azure lane's is its deployment name) and is sent verbatim;
+`fetch_antigravity_models(access_token, project)` in
+`exp.runtime.models.providers.antigravity_subscription` lists the account's ids with each model's
+remaining quota fraction and reset time.
+
+The local CLI does not sign Antigravity accounts in: an embedder supplies the bearer through
+`subscription_token_source_factory`. A sign-in stored in the local credential file is refreshed
+through the OAuth client it was issued to, configured with `EXP_ANTIGRAVITY_OAUTH_CLIENT_ID` and
+`EXP_ANTIGRAVITY_OAUTH_CLIENT_SECRET` (optional `_TOKEN_URL`); a revoked sign-in
+(`invalid_grant`) names the re-sign-in. Every dispatch sends the connection's
+`code_assist_user_agent`, else `EXP_ANTIGRAVITY_USER_AGENT`, else a current Antigravity client
+string (the backend gates newer models on the client version).
+
+The rung builds the ordinary Gemini body and nests it in the Code Assist envelope
+(`project`, `model`, `userAgent`, `requestType`, a fresh `requestId`, and `request.sessionId`
+from the gateway's provider session id when one exists). `safetySettings` is dropped; tool
+schemas move from `parametersJsonSchema` to `parameters` with local `$ref` inlined, `const` as a
+one-value `enum`, and `$schema`, `$defs`, `definitions`, `default` and `examples` removed. A tool
+name over 64 characters, containing `/`, or starting with a digit is refused before dispatch
+rather than renamed. A fixed thinking budget at or above `maxOutputTokens` is lowered under it.
+Streamed answers arrive nested under `response`; the data plane reads the inner response and its
+`usageMetadata`. Google's `ErrorInfo` reasons classify the account: `QUOTA_EXHAUSTED` or
+`INSUFFICIENT_G1_CREDITS_BALANCE` under 429 is `provider_quota` with the stated reset as its wait,
+`RATE_LIMIT_EXCEEDED` is a throttle whose wait comes from `RetryInfo` (ledger detail
+`http 429: RATE_LIMIT_EXCEEDED`), and `TOS_VIOLATION` under
+403 is a never-redialed `provider_authentication` failure marked `provider_account_suspended`
+with the appeal URL (`provider_appeal_url`, also in the ledger detail). Only Gemini models are
+served through an Antigravity plan.
 
 ## TypeSafe SystemOne decisions
 
@@ -211,6 +283,17 @@ all three question types; replace `systemone` with the decision alias your gatew
 | `noul` | Optional object with `true` and `false` text, object, or array descriptions | `type`, `noul` (probability from 0 to 1) |
 | `choice` | Object mapping 2 through 64 category names to text, object, or array descriptions, or `null` | `type`, `choice`, `confidence`, `probabilities` keyed by the requested names |
 | `score` | Ordered array of 2 through 10 text, object, or array descriptions | `type`, `score`, `confidence`, `legend`, `probabilities` keyed by zero-based index strings |
+
+A lone UTF-16 surrogate escape (`\ud83d` without its pair, which JavaScript's `JSON.stringify`
+writes for a string cut inside an emoji) has no UTF-8 form, so the gateway replaces each one with
+U+FFFD in content (state, instructions, criteria descriptions, and the keys inside them) and
+names the rewrite in the answer's `x-experiential-ignored-parameters` list
+(`state->replaced(lone_surrogate)`, `questions.instructions->replaced(lone_surrogate)`,
+`questions.criteria->replaced(lone_surrogate)`). Identifiers the answer is keyed by (`model`,
+question IDs, choice category names, asset references) are refused instead, and so are two
+content keys that would become equal, and an asset reference containing U+FFFD while a
+repair is made (the repair could otherwise newly reference that asset). A body whose bytes are not UTF-8 is refused as invalid
+JSON.
 
 The response contains `id`, the requested public `model` alias, `answers` under the original
 question IDs, and `usage.input_tokens` / `usage.output_tokens`. These are structured decision
@@ -621,6 +704,61 @@ answers. Retry and failover ceilings per request are the `gateway.retry` object
 ([request policy](gateway-request-policy.md)); concurrency is bounded by
 `exp run --max-active-requests` and each deployment's `dispatch_concurrency_bound`.
 
+## Host-wide admission, backoff and idempotency
+
+Every request sent through the admitted transport (the evaluation, analysis and review commands
+that record physical attempts) first passes a host-wide admission shared by all `exp` processes
+on the machine. Its state is `provider-admission.sqlite` in the same user-data directory as
+`auth.json`:
+
+- **Concurrency.** A request holds one in-flight slot of its provider and one of its model alias
+  only while it is on the wire. Defaults are 8 per provider and 4 per alias. A slot whose
+  process has exited, crashed or been killed is reclaimed by the next request. A request that
+  cannot get a slot within its attempt timeout is refused before dispatch.
+- **Circuit breaker.** After 5 consecutive overload responses (HTTP 429, 503 or 529) from one
+  provider, its breaker opens and new requests to that provider are refused before dispatch for
+  30 seconds, or for the server's `Retry-After` when that is longer. Then exactly one probe is
+  sent: a definite non-overload response closes the breaker, anything else reopens it. A 503
+  that refuses one exact request (a gateway `invalid_provider_stream`) is not overload.
+- **Refusals are resumable.** Both refusals happen before a dispatch-ledger slot is claimed and
+  before any network I/O. They are recorded as not dispatched; the run stops incomplete and
+  resumes in place. They are never scored as misses.
+- **Attempt receipts.** Each admitted request leaves an intent receipt holding the request body
+  and the digest of the exact body sent. Bodies are kept whole and must pass the credential
+  boundary, except embedding requests: their input texts are chunks of the project's own stored
+  evidence, so the receipt cites each by SHA-256 and length instead. Agent traces routinely quote
+  placeholder credentials, such as `Authorization: token ${GITHUB_TOKEN}`, and copying them
+  would refuse the build. Any other embedding field still passes the boundary.
+
+Override the limits in `provider-admission.toml` beside the database:
+
+```toml
+provider_max_in_flight = 8      # default for every provider
+alias_max_in_flight = 4         # default for every alias
+breaker_threshold = 5           # consecutive overloads that open a breaker
+breaker_cooldown_seconds = 30
+
+[providers.openrouter]
+max_in_flight = 16
+
+[aliases."judge"]
+max_in_flight = 2
+```
+
+Retries of one request back off exponentially with full jitter: each wait is a uniform sample of
+`[0, min(cap, base * 2^n)]` with the cap set by the retry policy (2 seconds by default). A
+`Retry-After` on any retryable status, including 429 and 503, is a minimum the wait never
+undercuts.
+
+On the OpenAI-family wire (`openai`, `azure`, `openai-compatible`, `openrouter`) a request made
+under a recorded call intent carries an `Idempotency-Key` derived from that intent, the endpoint
+and the exact body. A resend of the same intent after an ambiguous failure, in the same process
+or a resumed one, therefore carries the same key, and an endpoint that honours the header (such
+as an Experiential gateway) replays rather than executes it twice. Whether a given upstream
+deduplicates by this header is that endpoint's contract. The Anthropic Messages and Gemini
+protocols define no idempotency header, so no intent key is derived for them; for those, and for
+any endpoint that ignores the header, an ambiguous outcome is never redrawn.
+
 ## Errors
 
 Missing credentials name the environment variable and the `exp config providers` recovery, never
@@ -661,6 +799,67 @@ the shared envelope reader (`crate::error_envelope`), all pinned in
   `FAILED_TO_AUTH` / `ACCESS_DENY` authenticate), see the architecture
   reference.
 
+## OpenAI and Gemini safety identifiers
+
+Direct OpenAI Chat Completions, Responses, Decisions and Images requests forward the
+caller's `safety_identifier` when supplied. OpenAI accepts identifiers up to
+128 characters. Omitting the field leaves it absent. A host can supply its own
+identifier at authorization. The caller's original request remains available to
+the host. OpenAI Batch forwards the value in each input line.
+
+For direct Gemini generation, a host can set `gemini_safety_identifier` on the
+authorization snapshot. Use a stable pseudonym containing 1 to 63 lowercase ASCII
+letters, digits, underscores or hyphens. The gateway adds it to
+`labels.safety_identifier` on Gemini API v1beta and Vertex AI generation requests,
+including cache hits. Caller labels and OpenAI overrides alone never opt a request
+into Google attribution. Custom proxies, Code Assist and Google Decisions are excluded.
+
+## End-user policy blocks (OpenRouter, OpenAI)
+
+"Policy Violation: this user has been blocked for a previous policy
+violation" is OpenAI's verdict on the end-user identifier a request carries,
+relayed by OpenRouter as a 403, as a generic 400 `invalid_prompt`, or
+in-stream. It is not a verdict on the account credential: the same account
+keeps serving every other end user.
+
+- It is matched on its stable fragments ("user has been blocked" and "policy
+  violation", both leading the error sentence) in the verdict fields only: the
+  envelope's message, or the upstream sentence behind an aggregator's generic
+  one in `metadata.raw`. An echoed prompt or any other field is never read.
+- It is filed as a `refusal` with reason `content_policy` (ledger detail
+  `http <status>: end_user_policy_block`, so `http 403` or `http 400`), marked
+  as a provider filter so one untried rung of another provider may take it.
+- It never feeds the credential class, so one blocked end user cannot demote a
+  shared house account or trip a BYOK connection's breaker. The caller reads
+  that the provider blocked this request's end user for a previous policy
+  violation, never that authentication failed.
+- Every other 401/403 keeps the credential class. Pinned in
+  `end_user_block.rs` and `upstream/tests.rs`.
+
+## Gemini blocks relayed by OpenRouter
+
+OpenRouter passes Gemini's own block verdict on as an error sentence: a prompt
+block as `403 "Gemini blocked the request: <blockReason>"` and an output block
+as `502 "Gemini blocked the response: <finishReason>"`, in the HTTP envelope or
+in-stream. Both are Google's verdict on this request's content, not a credential
+failure and not a provider outage.
+
+- The match is exact: the envelope's own message field must be the whole
+  sentence, under the status the relay uses for it, ending in a known token
+  (`OTHER`, `PROHIBITED_CONTENT`, `SAFETY`, `BLOCKLIST`, `SPII`, `RECITATION`,
+  `IMAGE_SAFETY`, `IMAGE_PROHIBITED_CONTENT`, `IMAGE_RECITATION`: every token the
+  native lane files as a refusal). Quoted or echoed text, `metadata.raw`, a longer sentence,
+  and an unknown token keep their status class; any other 502 stays
+  `provider_internal`. An HTTP 502 body is read only on OpenAI-family relays,
+  on the short throttle budget.
+- It is filed as a `refusal` with the same category the native Gemini lane
+  gives that token (`SAFETY`, `PROHIBITED_CONTENT`, `BLOCKLIST`, `IMAGE_SAFETY`
+  → `content_policy`; `RECITATION`, `IMAGE_RECITATION` → `recitation`; `SPII` →
+  `data_inspection`; `OTHER` and anything else → `unspecified`). A `content_policy` one is marked as a provider
+  filter (one untried rung of another provider may take it); the others are
+  the request's answer. None is redialed on the same lane, and none feeds lane
+  health. Pinned in `relayed_gemini_block.rs`.
+
 ## OpenAI Decisions API
 
 `POST /v1/decisions` is the OpenAI Decisions API wire of the decisions surface (ledger
@@ -669,8 +868,8 @@ accepts `model`, `input` (a string, or up to 256 user messages, optionally typed
 content is `input_text` and inline base64 `input_image` parts with at most 128 images; remote URLs
 and file ids are refused), a `questions` list of `predicate`, `choice` (with `choices` whose values
 are typed strings or booleans) and `score` (with `levels`) questions, and an optional
-`safety_identifier` (at most 128 characters, forwarded). Question names and descriptions are
-optional; named questions carry unique names. Bounds: at most 32 questions, 64 choices, 10 levels,
+`safety_identifier` (at most 128 characters, forwarded to OpenAI when supplied). Question names and
+descriptions are optional. Named questions carry unique names. Bounds: at most 32 questions, 64 choices, 10 levels,
 and 32 MiB. A rung serves it only when it declares `supports_decisions`, prices output at exactly
 zero, and its connection exposes OpenAI's own `/decisions` endpoint (direct OpenAI connections;
 never Azure, ChatGPT plans, or SystemOne rungs, and a SystemOne body never reaches an OpenAI rung).
@@ -688,3 +887,39 @@ unknown. The same one-dispatch-per-deployment rule applies, and the HTTP status 
 known rejection (a rejected credential alone fails over) while the OpenAI error envelope still
 names the caller's parameter.
 Reference: https://developers.openai.com/api/docs/guides/decisions
+
+## Google Decisions API
+
+A Gemini connection (`provider = "gemini"`) serving `gemini-decision-1` exposes Google's Decisions
+API (`POST {base_url}/decisions`, the same `x-goog-api-key` header as generateContent) as a
+second upstream of the OpenAI-shaped decisions surface: a caller sends the same `POST
+/v1/decisions` body as to an OpenAI decision model, and the gateway translates it
+(`exp/runtime/gateway/google_decisions_contracts.py`) and translates the answer back
+(`route_decisions/google.rs`). A rung serves it under the OpenAI wire's rules (declared
+`supports_decisions`, output priced at zero, the Google endpoint on its connection). One request
+dispatches on one upstream: the first priced capable rung in route order picks OpenAI or Google.
+
+| OpenAI shape (what the caller sends and receives) | Google wire |
+|---|---|
+| `input` string | forwarded verbatim |
+| `input` user messages; `input_text`; inline base64 `input_image` with `detail` | content blocks: `text`; `image` with `data`, `mime_type` and `resolution` (`low`, `high`; `original` is served at `high`, Google's largest level inside the 2,048-token per-image reservation; `auto` omitted); a newline text block between messages |
+| `predicate` | `noul`; the answer's `noul` (Google clamps it to 0.01 through 0.99; an endpoint value is malformed) is the `probability` |
+| `choice` with `choices: [{value, description?}]` | `choice` with `criteria: {value: description or ""}`; the answer's `choice` and `probabilities` map come back as the typed requested value and the `[{value, probability}]` list in requested order, with `confidence` |
+| `score` with `levels: [{label, description?}]` | `score` with ordered `criteria` of `label: description` (or the bare label); the answer's `score` (Google's probability-weighted 0-based level index) and `probabilities` come back as the `[{value, label, probability}]` list with `confidence` |
+| questions keyed by optional `name` | keyed positionally `q0`, `q1`, ... (Google never shows keys to the model); names are restored on the answers |
+| `safety_identifier` | dropped, disclosed as `safety_identifier->dropped(google_decisions)` in `x-experiential-ignored-parameters` |
+| `usage` | `total_input_tokens` as `input_tokens`, `total_output_tokens` (documented as always 0; absent counts as 0) as `output_tokens`; no cache legs |
+| answer `confidence` | must restate the winning probability (`max(noul, 1 - noul)`, the chosen value's or the highest level's probability) within half a hundredth, else the answer is malformed |
+| `prompt_feedback.block_reason` (Google's input filter answered, no `answers`) | the model's 400 `refusal` naming Google's reason token (`safety`, `blocklist`, `prohibited_content`, `image_safety`, `other`), never its message; no retry or failover |
+| Google's 400 or 403 with a `google.rpc.ErrorInfo` reason `API_KEY_INVALID` or `API_KEY_SERVICE_BLOCKED` (a rejected or blocked key) | the credential class (`provider_authentication`, ledger detail `http 400: api_key_invalid` or `http 403: api_key_blocked`): known-unbilled, and the only decision 400/403 that fails over, to an independently credentialed rung |
+| an `input_image` on a route whose rungs do not declare `supports_image_input` | 400 `unsupported_capability` on `input` before dispatch; a rung that declares it is chosen ahead of one that does not |
+
+Refused with a typed 400 on `questions` before dispatch, because Google cannot express them: a
+choice value that is not a valid Google option key (1 through 128 characters, no leading or
+trailing whitespace, no control characters, no non-ASCII spaces), and a boolean `true` beside the
+string `"true"` (the spelled keys collide). Google's own 400s (its safety codes `safety`, `prohibited_content`,
+`blocklist`, `image_safety`, `content_blocked`, and limit violations) are the caller's
+`invalid_request` with the provider's sentence, known-unbilled like every decision 400. Google's
+audio, video and PDF blocks, URI inputs, more than 64 choices or 10 levels, and more than 32
+questions are not reachable through the OpenAI shape and are not served.
+Reference: https://ai.google.dev/gemini-api/docs/decisions-api

@@ -22,10 +22,13 @@ own rules and is left to the provider.
 from __future__ import annotations
 
 import json
+import threading
 from typing import TYPE_CHECKING
 
+from exp.common.core.artifacts import JsonValue
 from exp.common.models.content import TextContentPart
-from exp.runtime.gateway.contracts import GatewayApiSurface, GatewayRequest
+from exp.runtime.gateway.contracts import GatewayRequest
+from exp.runtime.gateway.surfaces import default_output_limit_parameter, prompt_parameter
 from exp.runtime.models.providers.errors import ProviderParameterError
 
 if TYPE_CHECKING:
@@ -64,6 +67,24 @@ def prompt_text_bytes(request: GatewayRequest) -> int:
         Bytes across message text, tool-call arguments, echoed provider items,
         and tool definitions. Inline media parts contribute nothing.
     """
+    # Admission sizes one prompt three or four times (the output clamp, the
+    # window check before and after shaping, the prompt cap) over the same
+    # immutable tuples; shaping copies share them, so identity finds the repeat.
+    key = (request.messages, request.tools, request.provider_server_tools)
+    last: tuple[tuple[object, object, object], int] | None = getattr(_LAST_SIZED, "value", None)
+    if last is not None and all(a is b for a, b in zip(last[0], key, strict=True)):
+        return last[1]
+    total = _count_text_bytes(request)
+    # The slot is per thread and holds only the newest request's tuples.
+    _LAST_SIZED.value = (key, total)
+    return total
+
+
+_LAST_SIZED = threading.local()
+
+
+def _count_text_bytes(request: GatewayRequest) -> int:
+    """Count :func:`prompt_text_bytes` from scratch."""
     total = 0
     for message in request.messages:
         if message.content is not None:
@@ -84,7 +105,8 @@ def prompt_text_bytes(request: GatewayRequest) -> int:
             total += len(arguments.encode("utf-8"))
         for verbatim in (message.provider_native_item, message.provider_anthropic_block):
             if verbatim is not None:
-                total += len(json.dumps(verbatim, separators=(",", ":")).encode("utf-8"))
+                text = json.dumps(_without_media(verbatim), separators=(",", ":"))
+                total += len(text.encode("utf-8"))
     for tool in request.tools:
         total += len(tool.name.encode("utf-8"))
         if tool.description:
@@ -93,6 +115,46 @@ def prompt_text_bytes(request: GatewayRequest) -> int:
     for entry in request.provider_server_tools:
         total += len(json.dumps(entry, separators=(",", ":")).encode("utf-8"))
     return total
+
+
+_MEDIA_PART_TYPES = frozenset({"input_image", "input_file", "input_audio", "image", "document"})
+"""Part types inside a verbatim item that carry media, not text the model reads as text."""
+
+
+def _without_media(value: JsonValue) -> JsonValue:
+    """Return a verbatim item without inline media or ciphertext, for text sizing.
+
+    A verbatim item (an ``agent_message`` image, an Anthropic image block)
+    can embed a base64 data URL that tokenizes by its own rules; counting it
+    as UTF-8 text would read a valid image as millions of text tokens. An
+    ``encrypted_content`` carrier (compacted history, an encrypted agent
+    message part) is opaque, and its length bounds nothing about the tokens
+    the provider reconstructs, so it is left out too.
+
+    Args:
+        value: One JSON value from a verbatim provider item.
+
+    Returns:
+        The value without media parts; the caller's object is not modified.
+    """
+    if isinstance(value, dict):
+        return {
+            key: _without_media(child) for key, child in value.items() if key != "encrypted_content"
+        }
+    if isinstance(value, list):
+        return [
+            _without_media(child)
+            for child in value
+            if not (isinstance(child, dict) and child.get("type") in _MEDIA_PART_TYPES)
+        ]
+    return value
+
+
+def _output_limit_parameter(request: GatewayRequest) -> str:
+    """The caller's output-ceiling field, or the surface's when none was sent."""
+    return request.maximum_output_tokens_parameter or default_output_limit_parameter(
+        request.surface
+    )
 
 
 def minimum_prompt_tokens(request: GatewayRequest) -> int:
@@ -163,7 +225,7 @@ def clamp_output_to_context_window(
         target = largest - typical - TEMPLATE_RESERVE_TOKENS
     if target < 1:
         return request, ()
-    parameter = request.maximum_output_tokens_parameter or "max_tokens"
+    parameter = _output_limit_parameter(request)
     return (
         request.model_copy(update={"maximum_output_tokens": target}),
         (f"{parameter}->{target}({CONTEXT_WINDOW_CLAMP_REASON})",),
@@ -230,14 +292,14 @@ def context_window_compatible_indexes(
     if compatible or largest is None:
         return tuple(compatible)
     if minimum > largest:
-        param = "input" if request.surface == GatewayApiSurface.RESPONSES else "messages"
+        param = prompt_parameter(request.surface)
         message = (
             f"The prompt is at least {minimum:,} tokens ({text_bytes:,} bytes of text), "
             f"but the largest context window on this model route is {largest:,} tokens. "
             "Shorten the conversation or choose a model with a larger context window."
         )
     else:
-        param = request.maximum_output_tokens_parameter or "max_tokens"
+        param = _output_limit_parameter(request)
         message = (
             f"The prompt is at least {minimum:,} tokens ({text_bytes:,} bytes of text) and "
             f"the request reserves {reserve:,} output tokens, but the largest context "

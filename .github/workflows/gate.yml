@@ -141,6 +141,12 @@ jobs:
           export PYO3_PYTHON="$PWD/.venv/bin/python"
           export PYTHONPATH="$PWD:$(.venv/bin/python -c 'import site; print(site.getsitepackages()[0])')"
           export LD_LIBRARY_PATH="$(.venv/bin/python -c 'import sysconfig; print(sysconfig.get_config_var("LIBDIR"))')${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
+          # The embedded interpreter runs from the test binary under target/, so
+          # CPython cannot locate its exec prefix (lib-dynload) by itself. uv
+          # 0.13.15's 3.13.18 build moved most stdlib extensions (including
+          # _opcode, which dataclasses -> inspect -> dis -> opcode needs) from
+          # builtins into lib-dynload, so pin both prefixes to the install.
+          export PYTHONHOME="$(.venv/bin/python -c 'import sys; print(sys.base_prefix)')"
           cargo test --manifest-path exp/runtime/gateway/native/Cargo.toml \
             --no-default-features \
             waterfall::attempt::google_cache::bridge_tests::real_python_control_plane_creates_and_reuses_through_bridge \
@@ -317,6 +323,10 @@ jobs:
       - uses: dtolnay/rust-toolchain@6bed0761d98439e5a578e2877258200ad565ba87 # stable
       - name: Install the project and its dev extras
         run: uv sync --locked --extra dev
+      - name: Verify portable Tinker rendering without native TML
+        run: >-
+          uv run pytest --noconftest -q
+          exp/tests/sft_dependencies_test.py
       - name: Verify real Windows snapshot authority
         # These tests use built-in fixtures only. The suite conftest owns Unix PTY fixtures;
         # its provider-auth isolation is replaced by the empty step-local XDG_DATA_HOME.

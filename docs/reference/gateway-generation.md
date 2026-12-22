@@ -39,8 +39,10 @@ Otherwise a lead rung that keeps the caller's `temperature` exactly but cannot e
 would win the ranking and be refused, although a later rung serves the schema (qwen3.8-27b,
 2026-10-17). When the lead is passed over the move is disclosed as
 `response_format->routed(structured_output_rung)` (`text.format->...` on Responses). A route
-with no structured-output rung keeps failing closed on the field. A continuation pinned to the
-rung that sealed its reasoning, and a caller-pinned `gateway.routing.route_id`, never move.
+with no structured-output rung keeps failing closed on the field. A caller-pinned
+`gateway.routing.route_id` never moves. A continuation pinned to the rung that sealed its
+reasoning keeps that rung first while it carries the feature; see the pinned-continuation note
+below for when it cannot.
 
 ## Tool and media routing
 
@@ -55,8 +57,46 @@ rung serves tools (2026-10-20). That rung now serves and drops the sampling it d
 disclosed. A passed-over lead is disclosed as `tools->routed(tools_rung)`, or
 `messages->routed(image_input_rung)` (`input->...` on Responses) for media. Because structured
 output narrows among the rungs tools kept, a request no rung can serve whole is refused on the
-feature the tool rungs lack (`response_format`), not on `tools`. A route with no rung for the
-feature keeps failing closed on it.
+feature the tool rungs lack (`response_format`), not on `tools`.
+
+For an inline PDF in a user message, the gateway prefers a route that accepts the original
+file alongside the other requested inputs. When no eligible first provider can do so,
+Linux gateways extract the embedded text locally and put it in the same position in the
+user message. Other systems require native PDF input or pasted text because the local
+reader requires an enforced address-space limit. The response discloses
+`messages.content.document->text` in `x-experiential-ignored-parameters`. The extracted text
+goes through input checks and counts toward the prompt budget. Gateway web search derives
+its query from the caller's text before PDF expansion. A PDF alone supplies no search query.
+Images, page layout and handwriting require a model with native PDF support.
+
+Text extraction accepts unencrypted files with selectable text on every page. The request
+limit is 8 MiB of PDFs, 100 pages and 512 KiB of extracted UTF-8 text in total. If any page
+cannot be read or the extraction budget is exceeded, the gateway returns a 400 before
+inference. It never fetches a URL or opens a provider file handle to extract text. Native
+PDF input and tool-result documents keep their own handling and limits.
+
+The narrowing is the same on Chat Completions, Responses and Messages, streaming or not.
+Two edges are decided explicitly:
+
+- A continuation pinned to the rung that sealed its reasoning keeps that rung first through every
+  preference (sampling, thinking), but not past a content feature the issuer cannot carry
+  (tools, media, structured output, the 12-hour cache lifetime). Refusing would fail a turn
+  another rung serves, so the route narrows past the issuer: every surviving rung dispatches
+  without the issuer's sealed reasoning, exactly as on a failover past it, and the ledger records
+  the attempt's route reason as `reasoning_continuation_failover`. Such a stale pin is ordered
+  like an unpinned route, so a plaintext-reasoning carrier still leads the survivors. Without a
+  content feature the issuer is never dropped for a softer preference:
+  when another rung keeps the caller's `temperature` or `top_p` exactly and the issuer cannot,
+  the issuer still leads and the sampling adapts or drops on it, disclosed
+  (`temperature->dropped(unsupported_by_provider)`), because reasoning continuity outranks
+  sampling exactness.
+- A rung authored `failover_only_on` never takes a first dial. When the only rungs that carry the
+  feature are failover-only, the request is refused on the feature with the typed 400 (what the
+  dialable rungs lack), never sent to the failover rung and never failed as an internal error.
+  When an unrestricted rung carries it too, the failover-only rung stays on the route as a
+  successor behind the unrestricted first dial. The sampling ranking follows the same rule:
+  when only a failover-only rung keeps the caller's `temperature` or `top_p` exactly, the
+  unrestricted rung still takes the first dial and the sampling adapts or drops on it, disclosed.
 
 ## Output limits and context windows
 
@@ -119,12 +159,66 @@ verbatim. The gateway's own Responses stream completes items (`output_item.done`
 in the order `response.completed.output` lists them, so a recorded history matches
 the order the model produced.
 
+## Model system prompt defaults
+
+An embedding host can provide `NativeControlPlane(..., system_prompt_defaults=source)`.
+The source is an in-memory callable accepting the already authorized
+`(organization_id, alias)` tuple and returning exact default instructions or
+`None`. Both values come from authentication and model grants. Include the
+organization: different organizations can own the same alias name. Catalog
+revision changes do not change this identity.
+
+When the resolved conversation contains no system or developer message, the
+gateway prepends the returned text as one system message. Explicit caller
+instructions override the default. This happens after Responses continuation
+resolution and before inspection, capture, routing and token reservations on
+every generation protocol. Injected defaults are not retained as caller history:
+each Responses continuation resolves the current default, and new explicit
+instructions override it. Guardrail edits preserve this provenance; structurally
+ambiguous rewrites are refused. The Messages and Gemini token-count routes apply
+the same transformation before their free input-token estimate. An explicit empty
+Messages `system` or empty Chat system message suppresses a default, allowing a
+caller to freeze the absence of instructions between counting and generation.
+
+No source or a `None` result preserves the existing request. Blank defaults,
+defaults longer than 20,000 characters, and source failures return a sanitized
+503 `model_system_prompt_unavailable` before acceptance or provider dispatch.
+The source must perform no network or database I/O on the request path; refresh
+its immutable snapshot separately. Server default changes do not change the
+caller request's idempotency identity, so retries replay their original result.
+
 ## Tolerated client fields
 
 - Responses `stream_options` is accepted. The gateway never emits obfuscation
   padding, so `include_obfuscation: false` is honored exactly; `true` is disclosed
   as `stream_options.include_obfuscation->ignored(not_emitted)`, and the object on
   a non-streaming call as `stream_options->ignored(stream_false)`.
+- Messages accepts Chat's `stream_options` (`{"include_usage": true}`, which clients
+  configured with OpenAI-style extra body fields send on `/v1/messages`). The Anthropic
+  stream always carries usage, so `include_usage: true` or an empty object is satisfied
+  and removed without disclosure; `false` is disclosed as
+  `stream_options.include_usage->ignored(always_included)`, and the object on a
+  non-streaming call as `stream_options->ignored(stream_false)`. Chat's
+  `include_obfuscation: true` is disclosed as
+  `stream_options.include_obfuscation->ignored(not_emitted)`. A null value asks for nothing.
+  Any other key, or a non-null non-boolean value, is a named 400.
+- OpenRouter's usage-accounting request parameter, Chat `usage: {"include": true}`
+  ([usage accounting](https://openrouter.ai/docs/use-cases/usage-accounting)), is consumed
+  and never forwarded. A buffered answer carries the usage the provider accounted (`null`
+  when it reported no credible counts) with or without the parameter, so `include: true`
+  unlocks nothing and is consumed silently, and `include: false` is disclosed as
+  `usage.include->ignored(always_included)`; on a stream `include: true` becomes
+  `stream_options.include_usage: true` (`usage.include->translated(stream_options.include_usage)`,
+  so the final chunk carries usage), `false` is the stream's default, and a value
+  contradicting an explicit `stream_options.include_usage` yields to it
+  (`usage.include->ignored(explicit_stream_options)`). `null`, `{}` and `include: null` ask
+  for nothing. Anything but an object with an optional boolean `include` is a 400
+  `invalid_parameter` naming `usage`, `usage.include` or the unknown key. OpenRouter documents
+  no Responses equivalent, so `usage` on `/v1/responses` stays `unsupported_parameter`.
+- Responses `background: false` (or `null`) is accepted and removed without
+  disclosure: every response is already served in the foreground, and n8n's OpenAI
+  node sends `background: false` on every call. `background: true` (a stored,
+  pollable background job) is refused with `unsupported_parameter` on `background`.
 - Responses `text.format.type: "json_object"` selects the same schema-free JSON mode
   as Chat `response_format: {"type": "json_object"}`.
 - A key the gateway does not define on a conversation object is dropped before dispatch
@@ -148,6 +242,14 @@ the order the model produced.
   their typed refusal for a bad value, unknown keys inside a tool call's `function`
   object, inside a Messages content block, or on other Responses item types stay
   refused, and an unknown top-level parameter is still `unsupported_parameter`.
+- An unknown key anywhere else in a Chat or Responses body (a function tool definition
+  included) stays refused as `invalid_parameter`, and the message names the key as unknown
+  and says to remove it: `Unknown parameter 'tools.0.function.requires_confirmation': this
+  field is not supported. Remove it and resend.` A function tool accepts `name`,
+  `description`, `parameters` and `strict` (plus `defer_loading`); Agno's client-side
+  approval flags (`requires_confirmation`, `external_execution`, `approval_type`) are not
+  part of OpenAI's function tool schema. A key that some branch of a union defines keeps
+  its value message, so a value fault is never reported as a stray key.
 - OpenAI's deprecated (not removed) function-calling shapes on Chat
   ([API reference](https://platform.openai.com/docs/api-reference/chat/create)) are rewritten
   to their `tools` spelling before dispatch: an assistant `function_call: {"name",
@@ -166,12 +268,83 @@ the order the model produced.
 - OpenAI's optional participant `name` on a system, developer, user or assistant message is
   dropped, disclosed as `messages.name->dropped(participant_name)`. On tool messages `name`
   still attributes the result.
+- A lone UTF-16 surrogate escape (`\ud83d` without its pair, what JavaScript's well-formed
+  `JSON.stringify` writes for a string cut inside an emoji) is valid JSON with no UTF-8 form.
+  On Chat, Responses and Messages (and a Messages count) every such escape in content
+  (message text and parts, tool results, tool-call `arguments`, system prompts and
+  instructions, tool descriptions and schemas, metadata) becomes U+FFFD before any decoder
+  reads the body, disclosed once per field path as `<path>->replaced(lone_surrogate)` with
+  list positions omitted (`messages.content`, `messages.tool_calls.function.arguments`,
+  `system.text`). A path stops at a caller-keyed object (`parameters`, `input_schema`,
+  `schema`, `metadata`, `properties`, a tool call's `input`, a tool's `input_examples`, a message's `provider_specific_fields`), so no
+  caller key is echoed.
+  A field that names something is a 400 `invalid_parameter` naming that field instead:
+  `model`, tool and function `name`s, a call's `namespace`, `id`, `call_id`, `tool_call_id`,
+  `tool_use_id`, `previous_response_id`, `file_id`, `user`, `safety_identifier`,
+  `prompt_cache_key` (and its `promptCacheKey` alias), `server_label`, `tool_name`,
+  `allowed_callers` entries, media `url`/`image_url`/`file_url`, MCP `server_url`, web-search
+  domain filters (`include_domains`, `exclude_domains`, `allowed_domains`, `blocked_domains`),
+  Messages `inference_geo`, `metadata.user_id`, `type`, `role`, any string inside a
+  verbatim provider object (a Responses call's `caller`, `client_metadata`; Messages
+  `context_management`, `diagnostics`, `safeguards`, `output_config`, `citations`) or the
+  top-level `provider` routing preferences, and opaque provider tokens (`signature`,
+  `thought_signature`, `encrypted_content`, `data`), as is an object key holding one
+  (including a key inside tool-call `arguments`, or a local shell call output's JSON `output`,
+  the decoder reads as an object, also when the
+  arguments are double-encoded or cut off mid-object; arguments sent as an object are the
+  caller's own content).
+  After 64 distinct field paths, further repairs are disclosed by their top-level field, and
+  after 128 disclosures (or for a name over 256 characters) as `body`. The same refusal covers an MCP
+  `approval_request_id` and `allowed_tools` entries, a program `fingerprint`, an apply-patch `operation.path`, a local shell
+  `working_directory`, a computer action's `keys`, a shell skill's `skill_id`, an image generation `result`, an agent message's `author`, `recipient`
+  and `agent_name`, a `configuration_update`'s `reasoning.effort`, the Messages `speed` and
+  `thinking.display` selectors, a `container_id`, `vector_store_ids` and `file_ids` entries, an MCP `tunnel_id`, `connector_id` and `authorization`, a code-interpreter `container` id, the `stop` and
+  `stop_sequences` controls, and any string inside a web-search `user_location`, a file-search `filters` object, MCP
+  `headers`, a `network_policy`'s `domain_secrets` or a local shell `env`.
+  Embeddings, images and audio have no disclosure channel, so a lone surrogate there is the
+  same field-named 400. A body whose bytes are not UTF-8 stays `invalid_json`.
 - A Chat system, developer, user or tool message whose `content` is null or omitted (Go clients
   drop an empty tool result under `omitempty`) is refused with `400 invalid_parameter` naming
   `messages.<n>.content`; an empty string is content and is accepted.
 - `chat_template_kwargs.preserve_thinking` is accepted and disclosed as
   `chat_template_kwargs.preserve_thinking->ignored(not_forwarded)`: no wire receives
   `chat_template_kwargs` verbatim.
+- Other clients' Chat shapes are rewritten into the Chat spelling, each disclosed
+  (`chat_client_shapes.py`): a literal `extra_body` object is merged into the body the way the
+  OpenAI SDKs merge it (`extra_body->flattened(top_level)`; a field that disagrees with the
+  top-level one is a 400 naming `extra_body.<field>`); a Responses-shaped function tool
+  (`{"type": "function", "name": ...}`) and `tool_choice` become the Chat `function` object
+  (`tools.function->reshaped(chat_function_tool)`,
+  `tool_choice.name->reshaped(tool_choice.function.name)`); and the vLLM template switches
+  `chat_template_kwargs.reasoning_effort` and `chat_template_kwargs.thinking` become
+  `reasoning_effort` and `chat_template_kwargs.enable_thinking` (a value that contradicts the
+  canonical field is a 400 naming the template field).
+- On Chat, an explicit `reasoning_effort` decides on-versus-off and depth over every alternate
+  enable-thinking control (`reasoning`, `thinking`, `chat_template_kwargs`, top-level
+  `enable_thinking`). An agreeing control is `<field>->ignored(explicit_reasoning_effort)`; one
+  that votes the other way (an off switch beside an active tier, an on switch beside `none`) is
+  `<field>->ignored(conflicts_with_reasoning_effort)`. An unknown effort value stays a 400 naming
+  `reasoning_effort`.
+- A Responses `reasoning.context` selector reaches only native Responses reasoning rungs; a route
+  with none serves without it, disclosed as `reasoning.context->dropped(unsupported_by_provider)`,
+  and per-rung narrowing prefers a rung that carries it.
+- An empty string where a non-empty one is required (an empty `model`) is named as empty:
+  "expected a non-empty string, but got an empty string instead".
+- A Chat-spelled top-level `reasoning_effort` sent to Responses names the control Responses
+  spells as `reasoning.effort`, so it is folded in (merged into any `reasoning` object) and
+  disclosed as `reasoning_effort->translated(reasoning.effort)`. An explicit `reasoning.effort`
+  wins, disclosed as `reasoning_effort->ignored(explicit_reasoning.effort)`. A value that names
+  no effort tier is a 400 naming `reasoning_effort`.
+- DeepSeek's reasoning switch, `thinking: {"type": "enabled" | "disabled"}` (Anthropic's
+  `adaptive` included), is folded into the Responses reasoning control as Chat already folds it
+  into `reasoning_effort`: `disabled` becomes `reasoning.effort: "none"`, `enabled` and
+  `adaptive` ask for the route's default depth (a level-less enable), each disclosed as
+  `thinking->translated(reasoning.effort)`. An explicit `reasoning.effort` decides the request:
+  an agreeing switch is `thinking->ignored(explicit_reasoning_effort)`, and one that votes the
+  other way on on-versus-off yields to it as
+  `thinking->ignored(conflicts_with_reasoning_effort)`. `display` drops as on Chat,
+  `budget_tokens` stays `unsupported_parameter` on Responses, and any other shape is a 400
+  naming `thinking`, `thinking.type` or the unknown key.
 - A Responses reasoning input item with neither `id` nor `encrypted_content` cannot be resolved
   by any provider, and its summary never reaches provider history, so it is removed,
   `input.reasoning->dropped(no_id_or_encrypted_content)`.
@@ -193,6 +366,14 @@ the order the model produced.
   rung dispatches at the standard tier, disclosed as
   `service_tier->default(priority_unavailable)`. Standard never costs more. `flex`
   asks for a cheaper tier, so it stays a typed refusal on such a route.
+- An explicit JSON `null` on a Chat or Responses top-level field OpenAI documents as
+  nullable (`stream`, `stream_options`, `temperature`, `max_tokens`, `stop`, `metadata`,
+  `seed`, and the rest of the official SDK's `Optional` request fields, pinned in
+  `exp/runtime/openai_protocol/nullable_params.py` and locked to the installed SDK by
+  test) is removed before decoding, so the field takes its default exactly as if
+  omitted, with no disclosure. A null on a field OpenAI refuses as null (`model`,
+  `messages`, `input`, `tools`, `tool_choice`, `response_format`, `text`, `user`) stays
+  a named 400.
 
 ## Reasoning controls
 
@@ -325,6 +506,11 @@ documents: `false` becomes `reasoning.exclude: true` (disclosed as
 omission policy, `reasoning.exclude->dropped(not_carried)`), while `true` (the default) and `null`
 are consumed silently. A value contradicting an explicit `reasoning.exclude` is a 400 naming both.
 
+The Responses `reasoning.summary` that clients reuse on Chat (`auto`, `concise`, `detailed`, `none`)
+is accepted and never forwarded: Chat has no summary control, so it is disclosed as
+`reasoning.summary->ignored(not_supported)`. `null` is consumed silently and any other value is a 400
+`invalid_parameter` naming `reasoning.summary`. Messages has no `reasoning` object.
+
 ## Truncated tools
 
 Streaming tool argument fragments retain their order and bytes. Missing arguments, an empty
@@ -406,6 +592,39 @@ null, or the integer zero; contradictory positive or malformed values are reject
 gateway hops and SDK provider adapters restore those details to unknown before valuation.
 Every relay hop must preserve this evidence. A downstream parser cannot recover observability
 that an older relay already discarded.
+
+Chat accepts Anthropic-style `cache_control` on function-tool definitions, messages, text
+parts and assistant tool calls. A function definition carries the annotation on the enclosing
+`tools` entry, beside `type` and `function`, not inside the function's JSON schema:
+
+```json
+{
+  "type": "function",
+  "function": {"name": "read_file", "parameters": {"type": "object"}},
+  "cache_control": {"type": "ephemeral"}
+}
+```
+
+The supported marker has `type: "ephemeral"` and an optional `ttl` of `"5m"` or `"1h"`.
+A null marker requests no checkpoint. Invalid markers and markers on non-function tool
+declarations are rejected at `tools.<index>.cache_control`. Supported adapters retain or
+translate the checkpoint; routes that cannot honor it disclose omission. The prompt-caching
+policy switch removes tool markers along with message markers when caching is disabled.
+
+For OpenCode 2.x using `@opencode/ai/providers/openai-compatible`, set
+`compatibility.cacheFormat: "anthropic"` on each model served through an Anthropic-compatible
+cache route. OpenCode then marks the final tool definition, system prompt and latest message.
+Its generic compatible route does not infer those markers from the model name alone. Keep the
+setting model-specific when the provider serves other model families. See
+[OpenCode prompt caching](https://opencode.ai/docs/models/#prompt-caching).
+
+On the GPT-6.2 Astra, GPT-6.2 Sol and GPT-6.3 Astra Responses routes, leading Chat
+`system` and `developer` messages and equivalent Responses input items stay in
+the initial `developer` group. This keeps reusable guidance in the prefix that
+[OpenAI can cache](https://developers.openai.com/api/docs/guides/prompt-caching).
+Use the top-level Responses `instructions` field for guidance specific to the
+current request. These models read it after the cacheable input. The gateway
+excludes it from the conversation resumed by `previous_response_id`.
 
 OpenAI's 12-hour prompt cache lifetime rides Responses `prompt_cache_options.ttl: "12h"`
 ([OpenAI prompt caching](https://developers.openai.com/api/docs/guides/prompt-caching): "In the
@@ -591,7 +810,8 @@ its routing keys against the model's own rungs at admission and never forwards t
 aggregator upstream:
 
 - `only` keeps rungs of the listed providers; `ignore` drops them.
-- `order` tries the listed providers first, in that order; the rest remain fallbacks.
+- `order` tries the listed providers first, in that order; the rest remain fallbacks. A rung
+  selected by `gateway.routing.route_id` stays first, and `order` ranks the fallbacks behind it.
 - `allow_fallbacks: false` with `order` serves only the listed providers; without `order` it
   serves only the first eligible rung. A pinned rung that fails, or is unavailable, is the
   request's error, never a failover.

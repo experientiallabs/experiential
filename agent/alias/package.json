@@ -1,0 +1,13 @@
+{
+  "name": "exp-code",
+  "version": "0.1.15",
+  "description": "exp-code, the Experiential coding agent. Short name for @experiential-labs/exp-code: npx exp-code",
+  "type": "module",
+  "bin": { "exp-code": "cli.js" },
+  "files": ["cli.js", "README.md"],
+  "engines": { "node": ">=22.19.0" },
+  "license": "Apache-2.0",
+  "homepage": "https://platform.experientiallabs.ai",
+  "repository": { "type": "git", "url": "git+https://github.com/experientiallabs/experiential.git", "directory": "agent/alias" },
+  "dependencies": { "@experiential-labs/exp-code": "^0.1.15" }
+}

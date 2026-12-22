@@ -57,11 +57,13 @@ from exp.runtime.gateway.native_execution import (
 )
 from exp.runtime.gateway.native_recovery import record_session_outcome, session_cache_key
 from exp.runtime.gateway.native_recovery_test import RecoveryHostFake, recovery_entry
+from exp.runtime.gateway.native_request_policy import restrict_fallbacks
 from exp.runtime.gateway.native_settlement import (
     failure_from_boundary_payload,
     ledger_failure,
     terminal_from_settlement,
 )
+from exp.runtime.gateway.native_settlement_quote import settlement_reply
 from exp.runtime.gateway.recovery import (
     FrozenRecoveryBinding,
     RecoveryHost,
@@ -72,7 +74,9 @@ from exp.runtime.gateway.recovery import (
     SessionRecoveryRegistry,
 )
 from exp.runtime.gateway.recovery_test import Clock, eligible
+from exp.runtime.gateway.request_policy import GatewayRequestPolicy, GatewayRoutingPolicy
 from exp.runtime.gateway.reservation_tokenizer import reservation_encoder
+from exp.runtime.gateway.response_extensions import GatewayResponseExtensions
 from exp.runtime.gateway.routing import GatewayRoute
 from exp.runtime.gateway.rung_admission import RungLoadKey, RungLoadRegistry, RungShed, _RungLoad
 from exp.runtime.openai_protocol.errors import (
@@ -341,7 +345,7 @@ class _RecordingLedger:
 
 
 def _registry(
-    *, background_recovery: bool = True
+    *, background_recovery: bool = True, register: bool = True
 ) -> tuple[NativeAttemptAccounting, _RecordingLedger, InflightRequest]:
     """Compose one registry over a two-deployment certified route."""
     ledger = _RecordingLedger()
@@ -357,7 +361,8 @@ def _registry(
         request=_request(),
         deadline_monotonic=time.monotonic() + 30,
     )
-    registry.register(entry)
+    if register:
+        registry.register(entry)
     return registry, ledger, entry
 
 
@@ -1280,9 +1285,11 @@ def test_a_fully_throttled_route_exhausts_as_throttled_not_provider_internal() -
     unavailable", misfiling a 429 storm as an outage.
     """
     registry, ledger, entry = _registry()
+    # The provider stated its wait, so no paced probe passes the window.
     throttle = GatewayFailure(
         failure_class=GatewayFailureClass.THROTTLED,
         safe_message="provider throttled the request",
+        retry_after_seconds=20,
     )
     for deployment in entry.route.deployments:
         registry.health.failed(deployment_health_key(entry.authorization, deployment), throttle)
@@ -1307,6 +1314,146 @@ def test_a_fully_throttled_route_exhausts_as_throttled_not_provider_internal() -
     assert public.retry_after_seconds == retry_after
     assert [failure.failure_class.value for failure in ledger.finished_requests] == ["throttled"]
     assert registry.entry("request-one") is None
+
+
+def test_a_lone_lane_dispatches_the_next_request_after_one_hintless_429() -> None:
+    """One 429 with no Retry-After on a single-lane model no longer refuses it.
+
+    Each such 429 used to suppress the lane for the default window on its
+    worker, refusing every caller at zero attempts while the provider kept
+    serving. The next first dial now takes a paced probe bound to its attempt.
+    """
+    ledger = _RecordingLedger()
+    registry = NativeAttemptAccounting(ledger)  # type: ignore[arg-type]
+    route = _route((_deployment("mp-lone-lane", connection_sha256="b" * 64),))
+    entry = InflightRequest(
+        authorization=route.snapshot.authorization,
+        route=route,
+        request=_request(),
+        deadline_monotonic=time.monotonic() + 30,
+    )
+    registry.register(entry)
+    registry.health.failed(
+        deployment_health_key(entry.authorization, entry.route.deployment),
+        GatewayFailure(
+            failure_class=GatewayFailureClass.THROTTLED,
+            safe_message="provider throttled the request: http 429",
+        ),
+    )
+
+    started = _start(registry, ordinal=0)
+
+    assert started.get("exhausted") is not True
+    assert started["route_depth"] == 0
+    assert [row["route_depth"] for row in ledger.started] == [0]
+    assert not ledger.finished_requests
+    key = deployment_health_key(entry.authorization, entry.route.deployment)
+    registry.health.succeeded(key, str(started["attempt_id"]))
+    assert registry.health.claim(key)
+
+
+_PINNED_ROUTE_ID = "route_" + "d" * 64
+
+
+def _pinned_lead_registry(
+    *, allow_fallbacks: bool
+) -> tuple[NativeAttemptAccounting, _RecordingLedger, InflightRequest]:
+    """A direct-provider lead the caller pins, an OpenRouter rung behind.
+
+    The caller sends ``gateway.routing.route_id`` naming the lead lane; with
+    ``allow_fallbacks: false`` admission keeps that one rung
+    (``restrict_fallbacks``).
+    """
+    ledger = _RecordingLedger()
+    registry = NativeAttemptAccounting(ledger)  # type: ignore[arg-type]
+    route = _route(
+        (
+            _deployment("mp-direct-lead", connection_sha256="b" * 64),
+            _deployment("mp-openrouter-sibling", connection_sha256="c" * 64),
+        )
+    ).model_copy(update={"resolved_route_id": _PINNED_ROUTE_ID})
+    request = _request().model_copy(
+        update={
+            "gateway": GatewayRequestPolicy(
+                routing=GatewayRoutingPolicy(
+                    route_id=_PINNED_ROUTE_ID, allow_fallbacks=allow_fallbacks
+                )
+            )
+        }
+    )
+    entry = InflightRequest(
+        authorization=route.snapshot.authorization,
+        route=restrict_fallbacks(request, route),
+        request=request,
+        deadline_monotonic=time.monotonic() + 30,
+    )
+    registry.register(entry)
+    return registry, ledger, entry
+
+
+@pytest.mark.parametrize(
+    ("allow_fallbacks", "selection"),
+    [
+        (False, "gateway.routing.route_id and gateway.routing.allow_fallbacks: false"),
+        (True, "gateway.routing.route_id"),
+    ],
+)
+def test_a_throttled_caller_selected_route_names_the_selection_not_every_deployment(
+    allow_fallbacks: bool, selection: str
+) -> None:
+    """A throttle window on the rung the caller pinned names the pin and its remedy.
+
+    The generic "all exact-model deployments are inside a provider throttle
+    window" wording reads as a gateway fault while the caller's own request
+    excluded the OpenRouter rung. With fallbacks allowed the first dial is
+    still the selected rung, and a healthy sibling it may not take must not
+    turn the refusal into provider_internal.
+    """
+    registry, ledger, entry = _pinned_lead_registry(allow_fallbacks=allow_fallbacks)
+    assert len(entry.route.deployments) == (2 if allow_fallbacks else 1)
+    registry.health.failed(
+        deployment_health_key(entry.authorization, entry.route.deployment),
+        GatewayFailure(
+            failure_class=GatewayFailureClass.THROTTLED,
+            safe_message="provider throttled the request: http 429",
+        ),
+    )
+
+    exhausted = _start(registry, ordinal=0)
+
+    assert exhausted["exhausted"] is True
+    failure_payload = exhausted["failure"]
+    assert isinstance(failure_payload, dict)
+    assert failure_payload["failure_class"] == "throttled"
+    message = str(failure_payload["safe_message"])
+    retry_after = failure_payload["retry_after_seconds"]
+    assert isinstance(retry_after, int)
+    assert THROTTLED_RETRY_AFTER_SECONDS <= retry_after <= 30
+    assert message == (
+        f"the route selected by {selection} is inside a provider throttle window; "
+        f"retry in {retry_after}s, or remove {selection} to let the gateway use this "
+        "model's other routes"
+    )
+    assert "exact-model" not in message
+    assert not ledger.started
+    assert [failure.failure_class.value for failure in ledger.finished_requests] == ["throttled"]
+
+
+def test_an_unpinned_route_fails_over_past_a_throttled_lead() -> None:
+    """Without the caller's pin the same chain serves on OpenRouter inside the lead's window."""
+    registry, ledger, entry = _registry()
+    registry.health.failed(
+        deployment_health_key(entry.authorization, entry.route.deployment),
+        GatewayFailure(
+            failure_class=GatewayFailureClass.THROTTLED,
+            safe_message="provider throttled the request: http 429",
+        ),
+    )
+
+    started = _start(registry, ordinal=0)
+
+    assert started["route_depth"] == 1
+    assert [row["route_depth"] for row in ledger.started] == [1]
 
 
 def test_an_open_circuit_route_still_dispatches_and_never_reports_throttled() -> None:
@@ -2477,12 +2624,191 @@ def test_selected_first_route_does_not_force_an_open_health_circuit(
     assert refused["exhausted"] is True
     failure = refused["failure"]
     assert isinstance(failure, dict)
-    assert failure["failure_class"] == "provider_internal"
+    # The refusal names the account failure that opened the circuit.
+    assert failure["failure_class"] == "provider_authentication"
+    assert failure["safe_message"] == "provider rejected its credential"
     assert not ledger.started
     assert registry.entry(selected.authorization.request_id) is None
     ordinary = _admit(registry, selected.route.deployments, request_id="ordinary")
     assert _start(registry, ordinal=0, request_id="ordinary")["route_depth"] == 1
     assert ordinary.total_attempts == 1
+
+
+_QUOTA_MESSAGE = (
+    "provider account quota or billing is exhausted; ask the gateway operator "
+    "to fund or enable the provider account"
+)
+
+
+def _selected_single_rung(registry: NativeAttemptAccounting, request_id: str) -> InflightRequest:
+    """Admit one request whose caller pinned the only rung (``route_id``, no fallbacks)."""
+    entry = _admit(
+        registry, (_deployment("deployment-a", connection_sha256="b" * 64),), request_id=request_id
+    )
+    entry.route = entry.route.model_copy(update={"resolved_route_id": "route_" + "a" * 64})
+    return entry
+
+
+def test_selected_route_on_a_quota_exhausted_account_answers_the_quota_failure() -> None:
+    """A pinned no-fallback rung whose account ran dry is refused as provider_quota, not an outage.
+
+    A dispatched attempt on the selected rung answers ``provider_quota`` and
+    opens its circuit. A later selected request inside the cooldown is refused
+    before dispatch with that same class and message, never the generic
+    ``provider_internal`` "all exact-model deployments are unavailable".
+    """
+    ledger = _RecordingLedger()
+    registry = NativeAttemptAccounting(ledger)
+    _selected_single_rung(registry, "dispatched")
+    attempt = _start(registry, ordinal=0, request_id="dispatched")
+    assert attempt["route_depth"] == 0
+    _settle(
+        registry,
+        attempt_id=str(attempt["attempt_id"]),
+        outcome="failed",
+        finalize=True,
+        request_id="dispatched",
+        failure={
+            "failure_class": "provider_quota",
+            "safe_message": _QUOTA_MESSAGE,
+            "failover_eligible": True,
+            "provider_detail": "Insufficient balance for request abc",
+        },
+    )
+
+    _selected_single_rung(registry, "refused")
+    refused = _start(registry, ordinal=0, request_id="refused")
+
+    assert refused["exhausted"] is True
+    assert refused["failure"] == {"failure_class": "provider_quota", "safe_message": _QUOTA_MESSAGE}
+    assert len(ledger.started) == 1
+    assert ledger.finished_requests[-1].failure_class is GatewayFailureClass.PROVIDER_QUOTA
+    # Another request's provider detail never rides along on this refusal.
+    assert ledger.finished_requests[-1].provider_detail is None
+    assert registry.entry("refused") is None
+
+
+def test_selected_route_held_open_by_transport_failures_stays_unavailable() -> None:
+    """Only an account failure is named: an operational circuit keeps the generic answer."""
+    registry, ledger, selected = _registry()
+    selected.route = selected.route.model_copy(update={"resolved_route_id": "route_" + "a" * 64})
+    key = deployment_health_key(selected.authorization, selected.route.deployment)
+    for _ in range(2):
+        registry.health.failed(
+            key,
+            GatewayFailure(
+                failure_class=GatewayFailureClass.TRANSPORT,
+                safe_message="provider transport failed; retry the request",
+            ),
+        )
+    refused = _start(registry, ordinal=0)
+    failure = refused["failure"]
+    assert isinstance(failure, dict)
+    assert failure["failure_class"] == "provider_internal"
+    assert failure["safe_message"] == "all exact-model deployments are unavailable"
+    assert not ledger.started
+
+
+def test_selected_route_on_a_throttled_lead_answers_throttled_despite_a_free_fallback() -> None:
+    """A selected first dial may claim only its own rung, so only that rung's window decides."""
+    registry, ledger, selected = _registry()
+    selected.route = selected.route.model_copy(update={"resolved_route_id": "route_" + "a" * 64})
+    key = deployment_health_key(selected.authorization, selected.route.deployment)
+    registry.health.failed(
+        key,
+        GatewayFailure(
+            failure_class=GatewayFailureClass.THROTTLED,
+            safe_message="provider throttled the request",
+            retry_after_seconds=30,
+        ),
+    )
+    refused = _start(registry, ordinal=0)
+    failure = refused["failure"]
+    assert isinstance(failure, dict)
+    assert failure["failure_class"] == "throttled"
+    assert not ledger.started
+
+
+def test_selected_route_names_an_account_failure_newer_than_its_throttle_window() -> None:
+    """An account failure recorded inside a throttle window wins over the older throttle."""
+    registry, ledger, selected = _registry()
+    selected.route = selected.route.model_copy(update={"resolved_route_id": "route_" + "a" * 64})
+    key = deployment_health_key(selected.authorization, selected.route.deployment)
+    registry.health.failed(
+        key,
+        GatewayFailure(
+            failure_class=GatewayFailureClass.THROTTLED,
+            safe_message="provider throttled the request",
+            retry_after_seconds=600,
+        ),
+    )
+    # A post-backoff redial passes the window and the account then refuses it.
+    assert registry.health.claim_throttle_redial(key)
+    registry.health.failed(
+        key,
+        GatewayFailure(
+            failure_class=GatewayFailureClass.PROVIDER_QUOTA,
+            safe_message=_QUOTA_MESSAGE,
+        ),
+    )
+    refused = _start(registry, ordinal=0)
+    assert refused["failure"] == {"failure_class": "provider_quota", "safe_message": _QUOTA_MESSAGE}
+    assert not ledger.started
+
+
+def test_a_settled_tenant_origin_account_failure_is_not_replayed_on_a_selected_route() -> None:
+    """A customer-addressed origin's settled failure opens the circuit but is never named."""
+    registry, ledger, selected = _registry()
+    selected.route = selected.route.model_copy(update={"resolved_route_id": "route_" + "a" * 64})
+    attempt = _start(registry, ordinal=0)
+    _settle(
+        registry,
+        attempt_id=str(attempt["attempt_id"]),
+        outcome="failed",
+        finalize=True,
+        failure={
+            "failure_class": "provider_authentication",
+            "safe_message": "provider rejected its credential",
+            "tenant_origin": True,
+        },
+    )
+    key = deployment_health_key(selected.authorization, selected.route.deployment)
+    assert not registry.health.claim(key)  # The circuit is open, with no nameable cause.
+    _admit(registry, selected.route.deployments, request_id="refused").route = selected.route
+    refused = _start(registry, ordinal=0, request_id="refused")
+    failure = refused["failure"]
+    assert isinstance(failure, dict)
+    assert failure["failure_class"] == "provider_internal"
+    assert len(ledger.started) == 1
+
+
+def test_an_exhausted_tenant_origin_ladder_echoes_the_opaque_marker() -> None:
+    """The data plane's tenant-origin last failure comes back flagged, never as a bare class.
+
+    The data plane renders the echoed exhausting failure, so the marker it sent
+    must survive or the caller would read the specific provider class.
+    """
+    registry, ledger, _ = _registry()
+    tenant_failure: JsonObject = {
+        "failure_class": "provider_authentication",
+        "safe_message": "provider rejected its credential",
+        "failover_eligible": False,
+        "tenant_origin": True,
+    }
+    first = _start(registry, ordinal=0)
+    _settle(
+        registry,
+        attempt_id=str(first["attempt_id"]),
+        outcome="failed",
+        finalize=False,
+        failure=tenant_failure,
+    )
+    exhausted = _start(registry, ordinal=1, current_depth=0, failure=tenant_failure)
+    assert exhausted["exhausted"] is True
+    failure = exhausted["failure"]
+    assert isinstance(failure, dict)
+    assert failure["tenant_origin"] is True
+    assert len(ledger.started) == 1
 
 
 class TestRungDispatchPolicy:
@@ -2730,7 +3056,7 @@ def test_deployment_priced_for_service_tier_overrides_only_for_a_carried_tier() 
         GatewayTokenPrices,
     )
     from exp.common.models.gateway_catalog import ExactModelDeployment
-    from exp.runtime.gateway.native_execution import deployment_priced_for_service_tier
+    from exp.runtime.gateway.native_attempt_pricing import deployment_priced_for_service_tier
 
     deployment = ExactModelDeployment(
         deployment_id="d1",
@@ -5028,7 +5354,8 @@ def test_shutdown_keeps_recovery_alive_for_an_in_progress_terminal_write(
     """A first commit failing after close starts still has an owner to retry its meter."""
     from unittest.mock import DEFAULT, Mock
 
-    accounting, ledger, entry = _registry()
+    # A request-only writer owns no data-plane entry waiting for a separate terminal callback.
+    accounting, ledger, entry = _registry(register=not request_only)
     attempt_id = "" if request_only else str(_start(accounting, ordinal=0)["attempt_id"])
     entered, release = threading.Event(), threading.Event()
     failure = GatewayFailure(failure_class=GatewayFailureClass.CANCELLED, safe_message="cancelled")
@@ -5247,6 +5574,153 @@ def test_a_quote_prices_exactly_what_the_later_settlement_writes() -> None:
     assert registry.entry(entry.authorization.request_id) is None
 
 
+def test_the_provider_reported_cost_reaches_the_price_and_settle_callbacks() -> None:
+    """OpenRouter's reported charge rides the usage both host callbacks receive, unchanged."""
+    registry, ledger, entry = _registry()
+    started = _start(registry, ordinal=0)
+    payload: JsonObject = {
+        "request_id": entry.authorization.request_id,
+        "attempt_id": started["attempt_id"],
+        "outcome": "completed",
+        "usage": {
+            "input_tokens": 14,
+            "output_tokens": 543,
+            "provider_reported_cost_nano_usd": 1_600_000,
+        },
+        "upstream_provider": "Fireworks",
+        "finalize": True,
+        "opened": True,
+    }
+    encoded = json.dumps(payload)
+    assert registry.price(encoded) == "{}"
+    registry.settle(encoded)
+    priced = ledger.priced[0]["terminal_event"]
+    assert isinstance(priced, GatewayEvent) and priced.usage is not None
+    assert priced.usage.provider_reported_cost_nano_usd == 1_600_000
+    settled = ledger.terminal_events[-1]
+    assert settled is not None and settled.usage is not None
+    assert settled.usage.provider_reported_cost_nano_usd == 1_600_000
+    assert ledger.upstream_providers[-1] == "Fireworks"
+
+
+class _ExtendingLedger(_RecordingLedger):
+    """Recording ledger that also hands the data plane response extensions."""
+
+    def __init__(self, *, fail: bool = False) -> None:
+        """Start with no extensions taken; ``fail`` makes every take raise."""
+        super().__init__()
+        self.fail = fail
+        self.taken: list[str] = []
+
+    def take_response_extensions(self, request_id: str) -> GatewayResponseExtensions | None:
+        """Return one fixed extension per request, once."""
+        if self.fail:
+            raise RuntimeError("scripted extension failure")
+        if request_id in self.taken:
+            return None
+        self.taken.append(request_id)
+        return GatewayResponseExtensions(
+            usage={"cost": 0.0016, "is_byok": False},
+            body={"provider": "example"},
+            headers=(("x-example-notice", "settled"),),
+        )
+
+
+def _extending_registry(
+    ledger: _ExtendingLedger,
+) -> tuple[NativeAttemptAccounting, InflightRequest]:
+    """Compose a registry over ``ledger`` with the shared two-deployment route."""
+    _, _, entry = _registry(register=False)
+    registry = NativeAttemptAccounting(ledger)  # type: ignore[arg-type]
+    registry.register(entry)
+    return registry, entry
+
+
+def _completed(entry: InflightRequest, attempt_id: object, *, finalize: bool) -> str:
+    """Encode one completed settlement for ``entry``'s active attempt."""
+    return json.dumps(
+        {
+            "request_id": entry.authorization.request_id,
+            "attempt_id": attempt_id,
+            "outcome": "completed",
+            "usage": {"input_tokens": 5, "output_tokens": 2},
+            "tool_names": [],
+            "failure": None,
+            "finalize": finalize,
+            "opened": True,
+        }
+    )
+
+
+def test_a_quote_reply_carries_the_hosts_response_extensions_once() -> None:
+    """The priced reply hands the extension over; the later settle reply is plain."""
+    ledger = _ExtendingLedger()
+    registry, entry = _extending_registry(ledger)
+    started = _start(registry, ordinal=0)
+    encoded = _completed(entry, started["attempt_id"], finalize=True)
+    reply = json.loads(registry.price(encoded))
+    assert reply == {
+        "response_extensions": {
+            "usage": {"cost": 0.0016, "is_byok": False},
+            "body": {"provider": "example"},
+            "headers": [["x-example-notice", "settled"]],
+        }
+    }
+    assert registry.settle(encoded) == "{}"
+    assert ledger.taken == [entry.authorization.request_id]
+
+
+def test_a_finalizing_settle_reply_carries_extensions_and_a_continuing_one_does_not() -> None:
+    """Only the write that finalizes the request answers with the host's members."""
+    ledger = _ExtendingLedger()
+    registry, entry = _extending_registry(ledger)
+    first = _start(registry, ordinal=0)
+    assert registry.settle(_completed(entry, first["attempt_id"], finalize=False)) == "{}"
+    second = _start(registry, ordinal=1, current_depth=0)
+    reply = json.loads(registry.settle(_completed(entry, second["attempt_id"], finalize=True)))
+    assert reply["response_extensions"]["usage"]["cost"] == 0.0016
+    assert len(ledger.finished) == 2
+
+
+def test_the_recovery_sweep_leaves_a_quoted_settlements_extensions_for_the_quote_reply() -> None:
+    """A sweep that commits a just-quoted settlement does not consume the quote's extensions."""
+    ledger = _ExtendingLedger()
+    registry, entry = _extending_registry(ledger)
+    started = _start(registry, ordinal=0)
+    data = json.loads(_completed(entry, started["attempt_id"], finalize=True))
+    request_id = entry.authorization.request_id
+    entry.pending_settlement = data
+    assert settle_swept(registry, request_id, entry, data)
+    assert ledger.taken == []
+    assert len(ledger.finished) == 1
+    reply = json.loads(settlement_reply(ledger, data))
+    assert reply["response_extensions"]["usage"]["cost"] == 0.0016
+
+
+def test_a_settle_the_recovery_sweep_already_committed_still_replies_with_extensions() -> None:
+    """When the sweep wins the gate first, the data plane's settle reply keeps the members."""
+    ledger = _ExtendingLedger()
+    registry, entry = _extending_registry(ledger)
+    started = _start(registry, ordinal=0)
+    encoded = _completed(entry, started["attempt_id"], finalize=True)
+    data = json.loads(encoded)
+    entry.pending_settlement = data
+    assert settle_swept(registry, entry.authorization.request_id, entry, data)
+    reply = json.loads(registry.settle(encoded))
+    assert reply["response_extensions"]["usage"]["cost"] == 0.0016
+    assert len(ledger.finished) == 1
+
+
+def test_a_failing_extension_source_never_changes_the_settlement() -> None:
+    """An extension failure answers the plain reply; the write already landed."""
+    ledger = _ExtendingLedger(fail=True)
+    registry, entry = _extending_registry(ledger)
+    started = _start(registry, ordinal=0)
+    assert registry.settle(_completed(entry, started["attempt_id"], finalize=True)) == "{}"
+    assert len(ledger.finished) == 1
+    assert registry.entry(entry.authorization.request_id) is None
+
+
 def test_a_failed_quote_retains_nothing_and_the_settlement_still_lands() -> None:
     """A quote failure is the data plane's cue to settle first; it leaves no recovery state."""
     registry, ledger, entry = _registry()
@@ -5297,3 +5771,84 @@ def test_an_expired_priced_settlement_is_replayed_not_abandoned() -> None:
     # The data plane's own delivery afterwards is a no-op, not a second write.
     assert registry.settle(json.dumps(payload)) == "{}"
     assert len(ledger.finished) == 1
+
+
+class TestStrictLaneShare:
+    """Strict per-organization lane share end to end through ``overflow_target`` (lane_share)."""
+
+    @staticmethod
+    def _flood_then_neighbor(
+        strict: bool, *, priority_admission: int, dispatch: GatewayRungDispatchPolicy | None
+    ) -> tuple[NativeAttemptAccounting, _RecordingLedger, JsonObject, JsonObject]:
+        """Org A fills a bound of four alone, free org B arrives, then A sends one more.
+
+        Returns:
+            The accounting, its ledger, B's start answer, and A's fifth start answer.
+        """
+        ledger = _RecordingLedger()
+        registry = NativeAttemptAccounting(
+            ledger, default_lane_bound=4 if dispatch is None else None, strict_lane_share=strict
+        )
+        only = (_deployment("deployment-a", connection_sha256="b" * 64, dispatch=dispatch),)
+        for index in range(5):
+            _admit(
+                registry,
+                only,
+                request_id=f"flood-{index}",
+                organization_id="organization-flood",
+                priority_admission=priority_admission,
+            )
+        _admit(registry, only, request_id="neighbor", organization_id="organization-neighbor")
+        for index in range(4):
+            assert _start(registry, ordinal=0, request_id=f"flood-{index}")["route_depth"] == 0
+        neighbor = _start(registry, ordinal=0, request_id="neighbor")
+        flood = _start(registry, ordinal=0, request_id="flood-4")
+        return registry, ledger, neighbor, flood
+
+    @pytest.mark.parametrize("strict", [False, True])
+    def test_priority_over_share_flood_is_refused_and_the_neighbor_served(
+        self, strict: bool
+    ) -> None:
+        """Default bound: off refuses the free neighbor and overflows the Pro flooder."""
+        registry, ledger, neighbor, flood = self._flood_then_neighbor(
+            strict, priority_admission=2, dispatch=None
+        )
+        if not strict:
+            assert neighbor["exhausted"] is True
+            assert cast("JsonObject", neighbor["failure"])["failure_class"] == "throttled"
+            assert flood["route_depth"] == 0
+            assert ledger.started[-1]["dispatch_reason"] == "saturated_overflow"
+            assert registry.loads.share_counters() == []
+            return
+        # Borrow-back serves the neighbor past the full bound, and the over-share
+        # Pro flooder gets the retryable lane_saturated 429, not an overflow.
+        assert neighbor["route_depth"] == 0
+        assert ledger.started[-1]["dispatch_reason"] != "saturated_overflow"
+        assert flood["exhausted"] is True
+        failure = cast("JsonObject", flood["failure"])
+        assert failure["failure_class"] == "throttled"
+        assert failure["retry_after_seconds"] == 5
+        assert len(ledger.started) == 5
+        assert registry.rung_admission_counters()[1:] == (0, 1)
+        counts = {c.organization_id: c for c in registry.loads.share_counters()}
+        assert counts["organization-flood"].share_refusals == 1
+        assert counts["organization-neighbor"].share_borrows == 1
+
+    @pytest.mark.parametrize("strict", [False, True])
+    def test_free_over_share_flood_on_an_overflow_bound_is_refused(self, strict: bool) -> None:
+        """An authored overflow bound: off force-admits the free flooder, on refuses it."""
+        _registry, ledger, neighbor, flood = self._flood_then_neighbor(
+            strict,
+            priority_admission=0,
+            dispatch=GatewayRungDispatchPolicy(concurrency_bound=4),
+        )
+        assert neighbor["route_depth"] == 0
+        if not strict:
+            assert ledger.started[4]["dispatch_reason"] == "saturated_overflow"
+            assert flood["route_depth"] == 0
+            assert ledger.started[-1]["dispatch_reason"] == "saturated_overflow"
+            return
+        assert ledger.started[4]["dispatch_reason"] != "saturated_overflow"
+        assert flood["exhausted"] is True
+        assert cast("JsonObject", flood["failure"])["failure_class"] == "throttled"
+        assert len(ledger.started) == 5

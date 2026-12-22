@@ -1,0 +1,44 @@
+/* The chat parts: the send and stop buttons, the follow-up queue strip, the approval card's extras and a turn's ending. */
+/* The send button: a 32px square IconButton with the accent fill. */
+.ui-icon-button.composer-send, .ui-icon-button.composer-send:hover:not(:disabled) { background: var(--color-accent-fill); color: var(--color-on-accent); transition: opacity 120ms ease-out; }
+.ui-icon-button.composer-send:hover:not(:disabled) { opacity: .88; }
+.ui-icon-button.composer-send:disabled { opacity: .4; cursor: default; }
+/* Stop takes the send slot: the same square, a neutral fill, never a black square beside the green send. */
+.ui-icon-button.composer-stop { background: var(--color-hover); color: var(--color-ink); }
+.ui-icon-button.composer-stop:hover:not(:disabled) { background: var(--color-line); color: var(--color-ink); }
+.chat-queue { border-radius: var(--radius-surface); background: var(--color-surface-subtle); padding-bottom: 4px; }
+.composer-box > .chat-queue { border-radius: calc(var(--radius-surface) - 1px) calc(var(--radius-surface) - 1px) 0 0; border-bottom: 1px solid var(--color-line); padding-bottom: 2px; }
+.composer-box > .chat-queue:not(:first-child) { border-radius: 0; }
+.chat-queue-head { display: flex; align-items: center; gap: 4px; min-height: 34px; padding-block: 3px 0; padding-inline: 12px 6px; font-size: var(--text-meta); color: var(--color-muted); }
+.chat-queue-head svg[data-open] { rotate: 180deg; }
+.chat-queue ol { margin: 0; padding: 0 4px; }
+.chat-queue li { display: flex; align-items: center; gap: 8px; min-height: 28px; padding-inline: 8px 4px; border-radius: var(--radius-control); font-size: var(--text-body); color: var(--color-ink); }
+.chat-queue li:hover { background: var(--color-hover); }
+.chat-queue li button { display: grid; place-items: center; width: 24px; height: 24px; flex: none; border-radius: var(--radius-control); color: var(--color-muted); opacity: 0; }
+.chat-queue li:hover button, .chat-queue li:focus-within button { opacity: 1; }
+.chat-queue li button:hover { background: var(--color-surface); color: var(--color-ink); }
+.chat-queue li button:focus-visible { opacity: 1; outline: 2px solid var(--color-accent); outline-offset: -2px; }
+.chat-queue-why { margin-inline-start: 8px; font-size: var(--text-meta); color: var(--color-muted); }
+.chat-queue li[data-reason="failed"] .chat-queue-why { color: var(--color-danger); }
+.chat-queue li button.chat-queue-retry { width: auto; padding: 0 8px; font-size: var(--text-meta); color: var(--color-accent); opacity: 1; }
+.chat-queue-index { width: 16px; flex: none; font-size: var(--text-meta); color: var(--color-muted); font-variant-numeric: tabular-nums; }
+.approval-meta { font-size: var(--text-meta); color: var(--color-muted); }
+.approval-swarm ol { display: flex; flex-direction: column; gap: 4px; margin-top: 4px; padding: 0; list-style: none; }
+.approval-swarm li { padding: 4px 0; border-bottom: 1px solid var(--color-line); font-size: var(--text-meta); }
+.approval-swarm li:last-child { border-bottom: 0; }
+.approval-swarm li p { color: var(--color-ink-soft); white-space: pre-wrap; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
+/* How a turn ended: one calm row, a Details disclosure and at most one fix. */
+.turn-end { display: flex; flex-direction: column; gap: 8px; margin: 8px 0; font-size: var(--text-body); color: var(--color-ink-soft); }
+.turn-end-line strong { font-weight: 500; color: var(--color-ink); }
+.turn-end[data-tone="danger"] .turn-end-line strong { color: var(--color-danger); }
+.turn-end-details > summary { display: inline-flex; align-items: center; gap: 4px; cursor: pointer; list-style: none; border-radius: var(--radius-control); padding: 2px 4px; margin-inline-start: -4px; font-size: var(--text-meta); color: var(--color-muted); }
+.turn-end-details > summary::-webkit-details-marker { display: none; }
+.turn-end-details > summary:hover, .turn-end-details > summary:focus-visible { background: var(--color-hover); color: var(--color-ink); outline: none; }
+.turn-end-chevron { transition: rotate 160ms cubic-bezier(.22,1,.36,1); }
+.turn-end-details[open] .turn-end-chevron { rotate: var(--disclosure-turn); }
+.turn-end-details pre { max-height: 200px; overflow: auto; margin: 4px 0 0; border-radius: var(--radius-control); background: var(--color-surface-subtle); padding: 8px 12px; white-space: pre-wrap; word-break: break-word; font-family: var(--font-mono); font-size: var(--text-meta); line-height: 1.5; }
+.turn-end-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.turn-end-note { font-size: var(--text-meta); color: var(--color-muted); }
+.turn-end-models { display: flex; flex-direction: column; max-width: 320px; max-height: 240px; overflow: auto; margin: 0; padding: 4px; list-style: none; border: 1px solid var(--color-line); border-radius: var(--radius-surface); background: var(--color-surface); }
+.turn-end-models button { width: 100%; padding: 6px 10px; border-radius: var(--radius-control); text-align: start; font-size: var(--text-ui); color: var(--color-ink); }
+.turn-end-models button:hover, .turn-end-models button:focus-visible { background: var(--color-hover); outline: none; }

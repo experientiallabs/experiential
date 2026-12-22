@@ -39,6 +39,7 @@ use crate::route_batches::{
 use crate::route_chat::chat;
 use crate::route_decisions::{decisions, openai_decisions};
 use crate::route_embeddings::embeddings;
+use crate::route_generate_content::{generate_content_model_action, generate_content_models};
 use crate::route_image_edits::{image_edits, image_edits_body_limit};
 use crate::route_images::images;
 use crate::route_messages::{messages, messages_count_tokens};
@@ -107,6 +108,11 @@ pub struct ServeConfig {
     /// keeps the FIFO semaphore.
     #[serde(default)]
     pub permit_priority_aging_seconds: Option<f64>,
+    /// Whether client answers carry `x-gateway-deployment`. False removes it
+    /// from every answer as it leaves; capture reads it inside the handler,
+    /// before the removal, so captured records keep the deployment id.
+    #[serde(default = "default_publish_deployment_header")]
+    pub publish_deployment_header: bool,
 }
 
 fn default_graceful_timeout_seconds() -> f64 {
@@ -167,6 +173,19 @@ fn default_maximum_retained_output_bytes() -> usize {
 #[cfg(test)]
 pub(crate) fn default_retained_for_tests() -> usize {
     default_maximum_retained_output_bytes()
+}
+
+fn default_publish_deployment_header() -> bool {
+    true
+}
+
+/// The header naming the deployment that served an answer.
+const DEPLOYMENT_HEADER: &str = "x-gateway-deployment";
+
+/// Remove the serving deployment's id from an answer leaving the gateway.
+pub(crate) async fn withhold_deployment_header(mut response: Response) -> Response {
+    response.headers_mut().remove(DEPLOYMENT_HEADER);
+    response
 }
 
 fn default_native_usage_enabled() -> bool {
@@ -291,6 +310,14 @@ pub async fn run(
         .route("/v1/responses", post(responses).get(responses_ws))
         .route("/v1/messages", post(messages))
         .route("/v1/messages/count_tokens", post(messages_count_tokens))
+        // Google's Gemini API: the action rides the last path segment as
+        // `{model}:{action}` (matchit has no suffix parameters), so one
+        // route takes the segment and the handler splits it.
+        .route("/v1beta/models", get(generate_content_models))
+        .route(
+            "/v1beta/models/{model_action}",
+            get(generate_content_model_action).post(generate_content_model_action),
+        )
         .route("/v1/batches", post(batches_create).get(batches_list))
         .route("/v1/batches/{batch_id}", get(batches_retrieve))
         .route("/v1/batches/{batch_id}/cancel", post(batches_cancel))
@@ -329,6 +356,12 @@ pub async fn run(
         ))
     } else {
         app
+    };
+    // Outermost, so it sees every answer after its handler (and capture) ran.
+    let app = if config.publish_deployment_header {
+        app
+    } else {
+        app.layer(axum::middleware::map_response(withhold_deployment_header))
     };
     let app = app.with_state(crate::execution_context::ServerState {
         base: state,

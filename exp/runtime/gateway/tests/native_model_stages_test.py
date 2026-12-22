@@ -254,9 +254,9 @@ def stage_engine(tmp_path: Path, request: pytest.FixtureRequest) -> Iterator[_Se
         source = source.replace(
             "    control_plane = NativeControlPlane(",
             "    original_admit = NativeControlPlane.admit\n"
-            "    def distinct_root_mapping(self, payload):\n"
+            "    def distinct_root_mapping(self, payload, body=None):\n"
             '        """Give the failed root a distinct frozen inverse to detect leakage."""\n'
-            "        admitted = json.loads(original_admit(self, payload))\n"
+            "        admitted = json.loads(original_admit(self, payload, body))\n"
             "        for wire in admitted['route']:\n"
             "            if wire['deployment_id'] == 'alpha':\n"
             "                wire['native_tool_translation'] = {\n"
@@ -312,8 +312,8 @@ def stage_engine(tmp_path: Path, request: pytest.FixtureRequest) -> Iterator[_Se
         source = source.replace(
             "    last_error = None",
             "    original_admit, original_settle = control_plane.admit, control_plane.settle\n"
-            "    def funded(argument):\n"
-            "        result = json.loads(original_admit(argument))\n"
+            "    def funded(argument, body=None):\n"
+            "        result = json.loads(original_admit(argument, body))\n"
             "        for wire in result.get('route', []):\n"
             "            wire['billing_customer_managed'] = False\n"
             "        return json.dumps(result)\n"

@@ -14,6 +14,43 @@ use crate::error_envelope::{openai_family_envelope, parse_error_document};
 use crate::param_attribution::{error_message_field, rejected_model_not_found};
 use crate::stream_errors::is_refusal_code;
 
+/// Google's `google.rpc.ErrorInfo` reasons for a rejected API key. Gemini
+/// answers them under HTTP 400 (`API_KEY_INVALID`: "API key not valid.
+/// Please pass a valid API key.") or 403 (`API_KEY_SERVICE_BLOCKED`), so a
+/// status-only read files an invalid key as the caller's request error and
+/// never fails over to an independently credentialed rung.
+const GEMINI_CREDENTIAL_REASONS: &[&str] = &["API_KEY_INVALID", "API_KEY_SERVICE_BLOCKED"];
+
+/// Whether a Gemini error body is Google's verdict on the CREDENTIAL: an
+/// `error.details[]` entry of type `google.rpc.ErrorInfo` whose `reason` is a
+/// documented API-key rejection. Only the structured reason decides; the
+/// sentence is never read, so request text echoed in a message cannot turn
+/// a caller error into a lane failover.
+pub fn rejected_gemini_credential(dialect: Dialect, body: &str) -> bool {
+    if dialect != Dialect::GeminiGenerateContent {
+        return false;
+    }
+    let Some(value) = parse_error_document(body) else {
+        return false;
+    };
+    value
+        .get("error")
+        .and_then(|error| error.get("details"))
+        .and_then(Value::as_array)
+        .is_some_and(|details| {
+            details.iter().any(|detail| {
+                detail
+                    .get("@type")
+                    .and_then(Value::as_str)
+                    .is_some_and(|kind| kind.ends_with("google.rpc.ErrorInfo"))
+                    && detail
+                        .get("reason")
+                        .and_then(Value::as_str)
+                        .is_some_and(|reason| GEMINI_CREDENTIAL_REASONS.contains(&reason))
+            })
+        })
+}
+
 /// Sentences a provider answers with a 400 for a request shape the OpenAI
 /// contract allows but THIS lane's serving stack cannot carry (a chat
 /// template that only accepts a leading system turn). They are lane
@@ -41,6 +78,87 @@ pub fn rejected_by_lane_limitation(dialect: Dialect, body: &str) -> bool {
     })
 }
 
+/// The Anthropic Messages API's verdict on a `tool_result` block whose
+/// `tool_use_id` names no `tool_use` block of the immediately preceding
+/// assistant message. A Chat-dialect rung that relays to that API translates
+/// the OpenAI history (assistant `tool_calls[].id`, tool `tool_call_id`) into
+/// those blocks itself, so the verdict can describe the relay's translation of
+/// a paired history as much as the caller's own unpaired one; the two are told
+/// apart by reading the outgoing request (see [`rejected_relayed_pairing`]).
+const RELAYED_PAIRING_PHRASES: &[&str] =
+    &["must have a corresponding `tool_use` block in the previous message"];
+
+/// Whether a Chat-dialect 4xx carries the Messages API's tool pairing verdict
+/// ([`RELAYED_PAIRING_PHRASES`]) against an outgoing `payload` whose history
+/// IS paired: every `role: tool` message's `tool_call_id` is a `tool_calls[].id`
+/// of the nearest preceding assistant message, with only other tool results in
+/// between. The gateway sent a history the Messages contract accepts, so the
+/// rejection is the relaying lane's and the ladder advances; the same sentence
+/// over an unpaired history, or on any other dialect (a direct Anthropic rung
+/// judges the caller's own blocks), stays the caller's error. The verdict is
+/// read off the dialect's message field only; the pairing is read off the
+/// gateway's own encoding, never off body text.
+pub fn rejected_relayed_pairing(dialect: Dialect, payload: &Value, body: &str) -> bool {
+    if dialect != Dialect::OpenAiCompatible {
+        return false;
+    }
+    let Some(value) = parse_error_document(body) else {
+        return false;
+    };
+    let relayed_verdict = error_message_field(dialect, &value).is_some_and(|message| {
+        let lowered = message.to_ascii_lowercase();
+        RELAYED_PAIRING_PHRASES
+            .iter()
+            .any(|phrase| lowered.contains(phrase))
+    });
+    relayed_verdict && chat_history_is_paired(payload)
+}
+
+/// Whether every tool result in a Chat `messages` history answers a tool call
+/// of the assistant message immediately before its run of results. A history
+/// with no `messages` array, a result with no preceding assistant call, or an
+/// id the preceding assistant message never issued is unpaired. The other
+/// direction (a call left unanswered) is not read: the Messages API names that
+/// with a different sentence, and it is never this verdict's cause.
+fn chat_history_is_paired(payload: &Value) -> bool {
+    let Some(messages) = payload.get("messages").and_then(Value::as_array) else {
+        return false;
+    };
+    // Ids issued by the nearest preceding assistant message; `None` until one
+    // is seen and again after any non-tool, non-assistant turn breaks the run.
+    let mut issued: Option<Vec<&str>> = None;
+    for message in messages {
+        match message.get("role").and_then(Value::as_str) {
+            Some("assistant") => {
+                issued = Some(
+                    message
+                        .get("tool_calls")
+                        .and_then(Value::as_array)
+                        .map(|calls| {
+                            calls
+                                .iter()
+                                .filter_map(|call| call.get("id").and_then(Value::as_str))
+                                .collect()
+                        })
+                        .unwrap_or_default(),
+                );
+            }
+            Some("tool") => {
+                let answered = message
+                    .get("tool_call_id")
+                    .and_then(Value::as_str)
+                    .filter(|id| !id.is_empty());
+                match (answered, issued.as_deref()) {
+                    (Some(id), Some(ids)) if ids.contains(&id) => {}
+                    _ => return false,
+                }
+            }
+            _ => issued = None,
+        }
+    }
+    true
+}
+
 /// Sentences a provider answers under a client-error status when the
 /// ACCOUNT, not the request, is what it refuses: the house credential is out
 /// of prepaid balance or quota. Novita answers `400 "Insufficient quota
@@ -60,6 +178,14 @@ const ACCOUNT_QUOTA_PHRASES: &[&str] = &[
     "exceeded your current quota",
 ];
 
+/// Anthropic reports an empty account as invalid_request_error. Match the
+/// leading sentence so a validation error quoting a field stays terminal.
+pub(crate) fn anthropic_low_balance(lowered: &str) -> bool {
+    lowered
+        .trim_start()
+        .starts_with("your credit balance is too low to access the anthropic api")
+}
+
 /// Whether a 4xx body's error SENTENCE says the provider ACCOUNT cannot pay
 /// (see [`ACCOUNT_QUOTA_PHRASES`]). Only the dialect's message field is read.
 pub fn rejected_by_account_quota(dialect: Dialect, body: &str) -> bool {
@@ -68,9 +194,10 @@ pub fn rejected_by_account_quota(dialect: Dialect, body: &str) -> bool {
     };
     error_message_field(dialect, &value).is_some_and(|message| {
         let lowered = message.to_ascii_lowercase();
-        ACCOUNT_QUOTA_PHRASES
-            .iter()
-            .any(|phrase| lowered.contains(phrase))
+        anthropic_low_balance(&lowered)
+            || ACCOUNT_QUOTA_PHRASES
+                .iter()
+                .any(|phrase| lowered.contains(phrase))
     })
 }
 
@@ -83,7 +210,7 @@ pub fn rejected_by_account_quota(dialect: Dialect, body: &str) -> bool {
 /// sentence says nothing; the UPSTREAM document after `raw: ` carries the
 /// real code and sentence (a caller's image limit here, a 429 elsewhere).
 const DECODE_FAILURE_HEAD: &str = "failed to decode error response:";
-const DECODE_FAILURE_RAW_MARKER: &str = "raw: ";
+pub(crate) const DECODE_FAILURE_RAW_MARKER: &str = "raw: ";
 
 /// The upstream `(code, sentence)` a relay's decode-failure sentence embeds,
 /// or `None` for any other sentence. The embedded text is parsed as its first
@@ -372,10 +499,10 @@ pub struct FilteredCompletion {
 /// The envelope readers see no error there, so 438 such refusals in 48h
 /// settled as the generic request-shape 400 with no detail. The finish reason
 /// is the authoritative verdict: a `content_filter`/`safety` finish on the
-/// first choice is the model's answer to the content, never a request-shape
-/// error, and the nested code names the category. Only the OpenAI-compatible
-/// chat wire is read; other dialects state their verdicts in their own
-/// envelopes.
+/// first choice is the provider's content filter refusing the content, never
+/// a request-shape error, and the nested code names the category. Only the
+/// OpenAI-compatible chat wire is read; other dialects state their verdicts
+/// in their own envelopes.
 ///
 /// A STREAMING request gets the same verdict as an SSE body under the 4xx
 /// (live 2026-10-17, 29 events in five hours): `data: {"object":
@@ -431,31 +558,37 @@ fn filtered_choice(value: &Value) -> Option<FilteredCompletion> {
     })
 }
 
-/// The sentence OpenAI answers once it has blocked the calling ACCOUNT for an
-/// earlier policy violation ("Policy Violation: this user has been blocked for
-/// a previous policy violation"), relayed by OpenRouter under the generic
-/// `invalid_prompt` code (400, and in-stream) or a 403. It carries no code of
-/// its own, so the sentence is the only discriminator.
-const ACCOUNT_POLICY_BLOCK_SENTENCE: &str = "has been blocked for a previous policy violation";
-
-/// Whether one provider text names an account-level policy block.
-///
-/// The block is a verdict on the house or BYOK account, never on this
-/// caller's content: the same request on another rung (another account)
-/// serves, so it is filed as `provider_authentication`, fails over, and lets
-/// the platform demote the lane instead of handing one tenant a 400 that
-/// reads as their own mistake. Matching is on the raw text (case-insensitive),
-/// which also finds the sentence inside an aggregator's JSON-string
-/// `metadata.raw` envelope.
-pub(crate) fn names_account_policy_block(text: &str) -> bool {
-    text.to_ascii_lowercase()
-        .contains(ACCOUNT_POLICY_BLOCK_SENTENCE)
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::param_attribution::rejected_detail;
+
+    #[test]
+    fn geminis_structured_api_key_rejection_is_a_credential_verdict() {
+        // Exact live shape of generativelanguage.googleapis.com for a bad key.
+        let invalid = r#"{"error":{"code":400,"message":"API key not valid. Please pass a valid API key.",
+            "status":"INVALID_ARGUMENT","details":[{"@type":"type.googleapis.com/google.rpc.ErrorInfo",
+            "reason":"API_KEY_INVALID","domain":"googleapis.com","metadata":{"service":"generativelanguage.googleapis.com"}}]}}"#;
+        assert!(rejected_gemini_credential(
+            Dialect::GeminiGenerateContent,
+            invalid
+        ));
+        assert!(!rejected_gemini_credential(
+            Dialect::OpenAiCompatible,
+            invalid
+        ));
+        // A caller's request error carrying the same sentence is not a verdict.
+        let prose = r#"{"error":{"code":400,"message":"API key not valid: renew it","status":"INVALID_ARGUMENT"}}"#;
+        assert!(!rejected_gemini_credential(
+            Dialect::GeminiGenerateContent,
+            prose
+        ));
+        let other_reason = r#"{"error":{"code":400,"message":"x","details":[{"@type":"type.googleapis.com/google.rpc.ErrorInfo","reason":"INVALID_ARGUMENT"}]}}"#;
+        assert!(!rejected_gemini_credential(
+            Dialect::GeminiGenerateContent,
+            other_reason
+        ));
+    }
 
     #[test]
     fn a_resellers_flat_lane_limitation_sentence_is_read_on_the_compatible_dialect() {
@@ -471,6 +604,134 @@ mod tests {
         assert!(!rejected_by_lane_limitation(
             Dialect::OpenAiCompatible,
             other
+        ));
+    }
+
+    /// The Messages API's pairing verdict as a Chat-dialect relay wrapping a
+    /// Bedrock Runtime error forwards it (ids shortened).
+    const RELAYED_PAIRING_VERDICT: &str = r#"{"error":{"message":"InvokeModelWithResponseStream: operation error Bedrock Runtime: InvokeModelWithResponseStream, https response error StatusCode: 400, RequestID: 6f1c, ValidationException: messages.38.content.0: unexpected `tool_use_id` found in `tool_result` blocks: toolu_bdrk_01A, toolu_bdrk_01B. Each `tool_result` block must have a corresponding `tool_use` block in the previous message.","type":"invalid_request_error","code":400}}"#;
+
+    /// A Chat history whose every tool result answers the nearest preceding
+    /// assistant message's call: results in any order within one run, and a
+    /// second call-and-result run after the first.
+    fn paired_chat_history() -> serde_json::Value {
+        serde_json::json!({"model": "m", "messages": [
+            {"role": "system", "content": "s"},
+            {"role": "user", "content": "u"},
+            {"role": "assistant", "content": "", "tool_calls": [
+                {"id": "call_1", "type": "function", "function": {"name": "f", "arguments": "{}"}},
+                {"id": "call_2", "type": "function", "function": {"name": "g", "arguments": "{}"}}
+            ]},
+            {"role": "tool", "tool_call_id": "call_2", "content": "r2"},
+            {"role": "tool", "tool_call_id": "call_1", "content": "r1"},
+            {"role": "assistant", "content": "", "tool_calls": [
+                {"id": "call_3", "type": "function", "function": {"name": "f", "arguments": "{}"}}
+            ]},
+            {"role": "tool", "tool_call_id": "call_3", "content": "r3"},
+            {"role": "user", "content": "next"}
+        ]})
+    }
+
+    #[test]
+    fn a_relays_pairing_verdict_over_a_paired_history_fails_over() {
+        let paired = paired_chat_history();
+        assert!(rejected_relayed_pairing(
+            Dialect::OpenAiCompatible,
+            &paired,
+            RELAYED_PAIRING_VERDICT
+        ));
+        // The flat reseller envelope carries the same verdict.
+        let flat = r#"{"code":400,"reason":"INVALID_REQUEST_BODY","message":"ValidationException: messages.3.content.0: unexpected `tool_use_id` found in `tool_result` blocks: toolu_01X. Each `tool_result` block must have a corresponding `tool_use` block in the previous message.","metadata":{}}"#;
+        assert!(rejected_relayed_pairing(
+            Dialect::OpenAiCompatible,
+            &paired,
+            flat
+        ));
+        // A direct Anthropic rung's own pairing verdict is the caller's
+        // error: the gateway replays that wire byte for byte.
+        assert!(!rejected_relayed_pairing(
+            Dialect::AnthropicMessages,
+            &paired,
+            RELAYED_PAIRING_VERDICT
+        ));
+        // A different tool_result complaint is still the caller's.
+        let other = r#"{"code":400,"reason":"INVALID_REQUEST_BODY","message":"messages.3.content.0.tool_use_id: Field required"}"#;
+        assert!(!rejected_relayed_pairing(
+            Dialect::OpenAiCompatible,
+            &paired,
+            other
+        ));
+        // The sentence is never a plain lane limitation: without the payload
+        // there is no pairing to vouch for.
+        assert!(!rejected_by_lane_limitation(
+            Dialect::OpenAiCompatible,
+            RELAYED_PAIRING_VERDICT
+        ));
+    }
+
+    #[test]
+    fn a_pairing_verdict_over_a_genuine_orphan_stays_the_callers() {
+        // A result answering an id the preceding assistant message never
+        // issued.
+        let orphan_id = serde_json::json!({"messages": [
+            {"role": "user", "content": "u"},
+            {"role": "assistant", "content": "", "tool_calls": [
+                {"id": "call_1", "type": "function", "function": {"name": "f", "arguments": "{}"}}
+            ]},
+            {"role": "tool", "tool_call_id": "call_9", "content": "r"}
+        ]});
+        assert!(!rejected_relayed_pairing(
+            Dialect::OpenAiCompatible,
+            &orphan_id,
+            RELAYED_PAIRING_VERDICT
+        ));
+        // A result whose call sits two assistant turns back: the Messages
+        // contract pairs with the immediately preceding assistant message.
+        let stale_call = serde_json::json!({"messages": [
+            {"role": "assistant", "content": "", "tool_calls": [
+                {"id": "call_1", "type": "function", "function": {"name": "f", "arguments": "{}"}}
+            ]},
+            {"role": "assistant", "content": "thinking aloud"},
+            {"role": "tool", "tool_call_id": "call_1", "content": "r"}
+        ]});
+        assert!(!rejected_relayed_pairing(
+            Dialect::OpenAiCompatible,
+            &stale_call,
+            RELAYED_PAIRING_VERDICT
+        ));
+        // A result after a user turn broke the run, a result with no
+        // assistant turn before it at all, and an empty id.
+        for messages in [
+            serde_json::json!([
+                {"role": "assistant", "content": "", "tool_calls": [
+                    {"id": "call_1", "type": "function", "function": {"name": "f", "arguments": "{}"}}
+                ]},
+                {"role": "user", "content": "interrupt"},
+                {"role": "tool", "tool_call_id": "call_1", "content": "r"}
+            ]),
+            serde_json::json!([
+                {"role": "user", "content": "u"},
+                {"role": "tool", "tool_call_id": "call_1", "content": "r"}
+            ]),
+            serde_json::json!([
+                {"role": "assistant", "content": "", "tool_calls": [
+                    {"id": "call_1", "type": "function", "function": {"name": "f", "arguments": "{}"}}
+                ]},
+                {"role": "tool", "tool_call_id": "", "content": "r"}
+            ]),
+        ] {
+            let payload = serde_json::json!({"messages": messages});
+            assert!(!rejected_relayed_pairing(
+                Dialect::OpenAiCompatible,
+                &payload,
+                RELAYED_PAIRING_VERDICT
+            ));
+        }
+        // No history to vouch for at all.
+        assert!(!rejected_relayed_pairing(
+            Dialect::OpenAiCompatible,
+            &serde_json::json!({"model": "m"}),
+            RELAYED_PAIRING_VERDICT
         ));
     }
 
@@ -702,20 +963,6 @@ mod tests {
         assert!(!rejected_encrypted_reasoning(
             Dialect::OpenAiResponses,
             text
-        ));
-    }
-
-    #[test]
-    fn an_account_policy_block_is_named_in_every_relayed_shape() {
-        // OpenRouter's relay of OpenAI's account block (gpt-6.1-sol, 131
-        // attempts over two days): the sentence sits in metadata.raw as a JSON
-        // string under the generic invalid_prompt code, or flat under a 403.
-        let relayed = r#"{"error":{"message":"Provider returned error","code":400,"metadata":{"raw":"{\"error\":{\"message\":\"Policy Violation: this user has been blocked for a previous policy violation\",\"type\":\"invalid_request_error\",\"param\":null,\"code\":\"invalid_prompt\"}}","provider_name":"OpenAI"}}}"#;
-        let flat = r#"{"error":{"message":"Policy Violation: this user has been blocked for a previous policy violation","code":403}}"#;
-        assert!(names_account_policy_block(relayed));
-        assert!(names_account_policy_block(flat));
-        assert!(!names_account_policy_block(
-            r#"{"error":{"message":"Invalid prompt: we've limited access to this content.","code":"invalid_prompt"}}"#
         ));
     }
 }

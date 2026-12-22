@@ -8,10 +8,13 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING, Annotated, Literal
 
 from pydantic import Field, JsonValue, model_validator
-from pydantic_core import to_json
+from pydantic_core import PydanticSerializationError, to_json
 
 from exp.common.core.artifacts import ContractModel, JsonObject
-from exp.runtime.gateway.capture_context import capture_context_document
+from exp.runtime.gateway.capture_context import (
+    capture_context_document,
+    storable_capture_context,
+)
 from exp.runtime.gateway.contracts import (
     AuthorizationSnapshot,
     GatewayFailure,
@@ -125,6 +128,15 @@ class CaptureConfiguration(ContractModel):
         spill: Disk spill for content past the in-memory window, absent by
             default. With it a request may be up to 128 MiB and is never
             trimmed, and ``maximum_response_bytes`` is only the in-memory window.
+        checkpoint_failure: What a hosted prompt checkpoint that cannot be handed
+            to delivery (pending budget full, delivery refused, deadline passed)
+            does to its request. ``"fail"`` (the default) fails the request before
+            any output is exposed. ``"discard"`` drops that request's capture,
+            counts it in ``CaptureCollector.checkpoint_discarded()``, and returns
+            the response unchanged, so capture pressure never fails a request.
+            It also covers the deferred registration of an inspected request
+            (the input latch): ``"discard"`` serves a request the collector
+            refuses to register uncaptured instead of 503 ``capture_unavailable``.
     """
 
     delivery: CaptureDeliveryLimits = Field(default_factory=CaptureDeliveryLimits)
@@ -144,6 +156,7 @@ class CaptureConfiguration(ContractModel):
     capture_hidden_reasoning: bool = False
     capture_logprobs: bool = False
     spill: CaptureSpillConfiguration | None = None
+    checkpoint_failure: Literal["fail", "discard"] = "fail"
 
     @model_validator(mode="after")
     def _validate_pending_budget(self) -> CaptureConfiguration:
@@ -187,7 +200,7 @@ class CaptureRequest(ContractModel):
 
     request_id: Identifier
     scope: CaptureScope
-    protocol: Literal["chat_completions", "responses", "messages"]
+    protocol: Literal["chat_completions", "responses", "messages", "generate_content"]
     model_id: Identifier | None
     context: JsonObject
 
@@ -353,15 +366,28 @@ class CaptureController:
         *,
         session_id: str | None = None,
     ) -> bool:
-        """Prepare only an allowed identity's post-guardrail, expanded request."""
+        """Prepare an opted-in identity's expanded input, including rejected input."""
+        prepared = self.prepare(authorization, request, model_id, session_id=session_id)
+        return prepared is None or self.native.begin_bytes(prepared)
+
+    def prepare(
+        self,
+        authorization: AuthorizationSnapshot,
+        request: GatewayRequest,
+        model_id: str | None,
+        *,
+        session_id: str | None = None,
+    ) -> bytes | None:
+        """Prepare an authenticated envelope without registering, retaining or spilling it."""
         application_id = self._application_for(authorization)
         if application_id is None or request.surface.value not in {
             "chat_completions",
             "responses",
             "messages",
+            "generate_content",
         }:
-            return True
-        context = capture_context_document(request, session_id=session_id)
+            return None
+        context = capture_context_document(request, session_id=session_id, unscanned=True)
         # Authority and effective context are already typed. Serialize that
         # projection once; the native admission boundary validates the envelope.
         # Revalidating JsonObject here would copy every tool/schema container.
@@ -376,15 +402,25 @@ class CaptureController:
             "model_id": model_id,
             "context": context,
         }
-        return self.native.begin_bytes(to_json(record, inf_nan_mode="null"))
+        # Serialize first: NUL always encodes as an escape and a lone surrogate
+        # fails to encode, so clean bytes prove the scan would find nothing and
+        # the document is returned as built (the scan walked every string).
+        try:
+            body = to_json(record, inf_nan_mode="null")
+        except PydanticSerializationError:
+            body = None
+        if body is not None and b"\\u0000" not in body:
+            return body
+        record["context"] = storable_capture_context(context)
+        return to_json(record, inf_nan_mode="null")
 
 
 @dataclass(frozen=True)
 class PendingCapture:
-    """Effective capture context held by admission until input approval.
+    """Effective capture context held by admission until the input decision.
 
     Attributes:
-        request: Expanded public request whose input must be approved before retention.
+        request: Expanded public request subject to the host's retention policy.
         session_id: Validated caller session identifier, or None when absent.
     """
 
@@ -427,6 +463,34 @@ def discard_capture(controller: CaptureController | None, request_id: str) -> No
         controller.native.settle(request_id, False, False)
     except Exception:  # noqa: BLE001 - preserve the closed request's sanitized outcome.
         _LOGGER.warning("capture.discard_failed request_id=%s", request_id)
+
+
+def finish_rejected_capture(
+    controller: CaptureController | None,
+    authorization: AuthorizationSnapshot,
+    failure: GatewayFailure,
+    pending: PendingCapture | None = None,
+    model_id: str | None = None,
+) -> None:
+    """Finish consented blocked input without retaining output or weakening its rejection.
+
+    Pending input still passes the ordinary host policy and collector budgets.
+    Hosted collectors wait for the ledger's independent retention verdict; local
+    collectors deliver the input-only record. Uncertain failures discard capture.
+    """
+    if controller is None:
+        return
+    if failure.failure_class is not GatewayFailureClass.GUARDRAIL:
+        discard_capture(controller, authorization.request_id)
+        return
+    if pending is not None and not begin_capture(
+        controller, authorization, pending.request, model_id, session_id=pending.session_id
+    ):
+        return
+    try:
+        controller.native.finish_unexposed(authorization.request_id)
+    except Exception:  # noqa: BLE001 - capture cannot change a moderation rejection.
+        _LOGGER.warning("capture.rejection_failed request_id=%s", authorization.request_id)
 
 
 def select_capture_model(

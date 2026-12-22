@@ -68,6 +68,26 @@ _PUBLIC_REQUEST_CAPABILITY_PARAMS = {
         "structured_output": "text.format",
         "structured_text": "text.format",
     },
+    GatewayApiSurface.GENERATE_CONTENT: {
+        "developer_messages": "systemInstruction",
+        "function_tools": "tools",
+        "forced_tool_choice": "toolConfig",
+        "image_input": "contents",
+        "image_url_input": "contents",
+        "video_input": "contents",
+        "video_url_input": "contents",
+        "audio_input": "contents",
+        "pdf_input": "contents",
+        "pdf_url_input": "contents",
+        "media_handle_input": "contents",
+        "media_handle_provider": "contents",
+        "stop_sequences": "generationConfig.stopSequences",
+        "streaming": "stream",
+        "streaming_tool_arguments": "stream",
+        "strict_tools": "tools",
+        "structured_output": "generationConfig.responseJsonSchema",
+        "structured_text": "generationConfig.responseJsonSchema",
+    },
     GatewayApiSurface.MESSAGES: {
         "developer_messages": "system",
         "function_tools": "tools",
@@ -142,6 +162,17 @@ _ATTACHMENT_CAPABILITY_MESSAGES = {
         "and the gateway will not silently weaken it to 'auto'. Send tool_choice 'auto' "
         "(the model may still call the tool) or choose a different model alias."
     ),
+    "function_tools": (
+        "The selected model route is not declared to support tools. Choose a different "
+        "model alias, or ask the gateway operator to re-author this alias with "
+        "--supports-tools if its model supports function calling."
+    ),
+    "streaming_tool_arguments": (
+        "The selected model route is not declared to stream tool-call arguments, which "
+        "the gateway needs to serve tools on it. Choose a different model alias, or ask "
+        "the gateway operator to re-author this alias with "
+        "--supports-streaming-tool-arguments if its endpoint streams tool-call arguments."
+    ),
 }
 """Why an attachment was refused, since the field itself is the caller's message.
 
@@ -175,11 +206,21 @@ def public_capability_error(
     public_stream: bool,
     public_tools: bool,
     developer_messages_param: str | None = None,
+    structured_text_param: str | None = None,
 ) -> OpenAIProtocolError:
-    """Translate one internal admission label into a stable public 400."""
+    """Translate one internal admission label into a stable public 400.
+
+    ``developer_messages_param`` and ``structured_text_param`` are the caller's
+    recorded spellings, which win over the surface default for their capability.
+    """
+    recorded = {
+        "developer_messages": developer_messages_param,
+        "structured_text": structured_text_param,
+        "structured_output": structured_text_param,
+    }.get(error.capability)
     param = (
-        developer_messages_param
-        if error.capability == "developer_messages" and developer_messages_param is not None
+        recorded
+        if recorded is not None
         else capability_param(
             error.capability,
             surface,

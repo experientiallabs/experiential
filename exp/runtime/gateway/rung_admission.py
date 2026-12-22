@@ -42,6 +42,7 @@ from collections.abc import Callable
 from dataclasses import dataclass, field
 from typing import Literal
 
+from exp.runtime.gateway import lane_share
 from exp.runtime.gateway.fleet_lanes import (
     FleetLane,
     FleetLaneGate,
@@ -99,35 +100,6 @@ EWMA_RETENTION_SECONDS = 3_600.0
 EWMA_PRUNE_INTERVAL_SECONDS = 60.0
 
 
-def _effective_weight(
-    load: _OrganizationLoad,
-    cached_fraction: float,
-    *,
-    alpha: float | None,
-    congestion: float,
-) -> float:
-    """Return one organization's admission weight with the cache-priority term.
-
-    ``weight * (1 + alpha * congestion * cached_fraction)``: the boost is zero
-    for an organization with no cache signal, zero on an idle rung, and grows
-    with both the rung's congestion and how much of the organization's settled
-    input the provider served from cache. ``alpha`` off returns the base weight
-    so authored fairness without the term is byte-identical to before.
-
-    Args:
-        load: The organization's per-rung state, under the registry lock.
-        cached_fraction: The organization's live cache estimate (0 when none).
-        alpha: The rung's authored ``cache_priority_alpha``, if any.
-        congestion: The rung's in-flight total over its bound.
-
-    Returns:
-        The effective (float) weight used by share arithmetic.
-    """
-    if alpha is None or alpha <= 0.0:
-        return float(load.weight)
-    return load.weight * (1.0 + alpha * congestion * cached_fraction)
-
-
 def _cached_fraction(rung: _RungLoad, organization_id: str) -> float:
     """Return one organization's live cache estimate on this rung, else zero."""
     signal = rung.cache_fractions.get(organization_id)
@@ -161,6 +133,8 @@ class RungShed:
             Always a hit overflow ceiling: the fleet rate is a hard limit.
         fleet_refuse: The fleet-shed lane authors ``saturation="refuse"``:
             the caller is answered ``lane_saturated`` without trying siblings.
+        share_refused: Strict lane share refused it (``lane_share`` rule 2);
+            always a hit overflow ceiling, so nothing force-admits it.
     """
 
     reason: RungShedReason
@@ -169,6 +143,7 @@ class RungShed:
     default_bound: bool = False
     fleet: bool = False
     fleet_refuse: bool = False
+    share_refused: bool = False
 
 
 @dataclass
@@ -239,6 +214,7 @@ class RungLoadRegistry:
         activity_window_seconds: float = ACTIVITY_WINDOW_SECONDS,
         clock: Callable[[], float] = time.monotonic,
         default_bound: int | None = None,
+        strict_share: bool = False,
     ) -> None:
         """Initialize empty counters with an injectable clock for tests.
 
@@ -248,6 +224,8 @@ class RungLoadRegistry:
             default_bound: The per-worker in-flight cap applied to every rung
                 that authors no ``concurrency_bound`` (the worker's default
                 lane share); ``None`` leaves unauthored rungs unbounded.
+            strict_share: Enforce strict per-organization lane share on every
+                bounded rung (``lane_share``); ``False`` keeps every decision as before.
 
         Raises:
             ValueError: The activity window is not positive.
@@ -257,6 +235,8 @@ class RungLoadRegistry:
         if default_bound is not None and default_bound < 1:
             raise ValueError("default_bound must be at least one")
         self.default_bound = default_bound
+        self.strict_share = strict_share
+        self._share_counters = lane_share.LaneShareCounters()
         self._window = activity_window_seconds
         self._clock = clock
         self._rungs: dict[RungLoadKey, _RungLoad] = {}
@@ -354,6 +334,7 @@ class RungLoadRegistry:
         fast_reserve: int | None = None,
         fast_reserve_hard: bool = True,
         failover_cap: int | None = None,
+        share_exempt: bool = False,
     ) -> str | RungShed:
         """Reserve one slot on a policy-bounded rung, or shed with a reason.
 
@@ -403,6 +384,8 @@ class RungLoadRegistry:
                 such passes this rung may hold in flight on top of its bound
                 (``lane_saturation.failover_overflow_cap``); at the cap the
                 pass sheds as a hit overflow ceiling. ``None`` = not a failover.
+            share_exempt: Skip strict lane share for this reservation (a
+                continuation's later dispatch, a pinned rung); it still counts.
 
         Returns:
             An opaque ticket on admission, else the shed disclosure.
@@ -452,8 +435,32 @@ class RungLoadRegistry:
             # is judged against the full bound, as today: the soft reserve
             # never ends in a refusal there.
             occupied = rung.total
-            if bound is not None and fast_reserve is not None and (fast_reserve_hard or not force):
+            regular_only = fast_reserve is not None and (fast_reserve_hard or not force)
+            if bound is not None and regular_only:
                 bound, occupied = bound - fast_reserve, rung.total - rung.fast
+            verdict = None
+            if self.strict_share and bound is not None and not share_exempt:
+                congestion = occupied / bound
+                verdict = lane_share.strict_share_verdict(
+                    rung.organizations,
+                    organization,
+                    lambda candidate_id, weight: lane_share.effective_weight(
+                        weight,
+                        _cached_fraction(rung, candidate_id),
+                        alpha=cache_priority_alpha,
+                        congestion=congestion,
+                    ),
+                    active_since=now - self._window,
+                    regular_only=regular_only,
+                    bound=bound,
+                    occupied=occupied,
+                    force=force,
+                )
+                if verdict == "refuse":
+                    self._share_counters.record(key, organization_id, "refuse")
+                    return RungShed("fair_share_shed", overflow_ceiling=True, share_refused=True)
+                if verdict == "borrow":
+                    bound = None  # Past the bound to the borrow ceiling; rates still apply.
             if hard_bound and bound is not None and occupied >= bound:
                 return RungShed("queue_bound")
             # A class cap is hard: marked as a hit overflow ceiling so no
@@ -486,10 +493,12 @@ class RungLoadRegistry:
                     fresh_spill_fraction=fresh_spill_fraction,
                     skip_rate=rate_retry,
                     occupied=occupied,
-                    regular_only=fast_reserve is not None and (fast_reserve_hard or not force),
+                    regular_only=regular_only,
                 )
                 if shed is not None:
                     return shed
+            if verdict == "borrow":
+                self._share_counters.record(key, organization_id, "borrow")
             organization.inflight += 1
             rung.total += 1
             # Every policy reservation feeds the dispatch window, not only
@@ -513,6 +522,12 @@ class RungLoadRegistry:
                 rung.failover_forced += 1
                 self._failover_tickets.add(ticket)
             return ticket
+
+    def share_counters(self, *, per_rung: bool = False) -> list[lane_share.LaneShareCounter]:
+        """Strict-share counts per (rung, organization), or per rung with ``per_rung``."""
+        with self._lock:
+            counters = self._share_counters
+            return counters.per_rung() if per_rung else counters.per_organization()
 
     def can_admit(
         self,
@@ -650,8 +665,8 @@ class RungLoadRegistry:
         weighted = [
             (
                 candidate,
-                _effective_weight(
-                    candidate,
+                lane_share.effective_weight(
+                    candidate.weight,
                     _cached_fraction(rung, candidate_id),
                     alpha=cache_priority_alpha,
                     congestion=congestion,

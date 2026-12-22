@@ -4,6 +4,7 @@ from collections.abc import Callable, Mapping
 from typing import Literal, Protocol, overload
 
 __version__: str
+GUARDRAIL_CONTRACT_VERSION: int
 MODEL_STAGE_CONTRACT_VERSION: int
 AUTOMATIC_VERTEX_CACHE_CONTRACT_VERSION: int
 
@@ -11,7 +12,7 @@ class _ControlPlane(Protocol):
     """The callback surface the data plane requires (see NativeControlPlane)."""
 
     def authenticate(self, argument: str) -> str: ...
-    def admit(self, argument: str) -> str: ...
+    def admit(self, argument: str, body: bytes) -> str: ...
     def sign_dispatch(self, argument: str) -> str: ...
     def start_attempt(self, argument: str) -> str: ...
     def abandon(self, argument: str) -> str: ...
@@ -42,6 +43,22 @@ class RegexDetector:
     def redact(self, text: str) -> str | None: ...
     def matches(self, text: str) -> bool: ...
 
+class OptionalInputDecision:
+    """Request-owned optional input verdict shared by native delivery and settlement."""
+
+    def __init__(
+        self,
+        request_id: str,
+        wait_ms: int,
+        collector: CaptureCollector | None = None,
+        capture_json: bytes | None = None,
+    ) -> None: ...
+    def publish(self, decision_json: str) -> bool: ...
+    def elapsed_seconds(self) -> float | None: ...
+    def expired(self) -> bool: ...
+    def decision_json(self) -> str: ...
+    def close(self) -> None: ...
+
 class ShutdownHandle:
     """Embedder-owned stop signal for one `serve` call."""
 
@@ -61,6 +78,10 @@ class CaptureResponse:
 # A record too large for memory: ("split", skeleton JSON, reference marker,
 # [(part kind, file path, byte length), ...]). See native_capture.CaptureSpillConfiguration.
 SplitRecord = tuple[Literal["split"], bytes, str, list[tuple[Literal["json", "frames"], str, int]]]
+# Facts output: ("facts", facts JSON, record), the record exactly as bytes output
+# hands it. See native_capture_facts.CaptureRecordFacts.
+FactsRecord = tuple[Literal["facts"], bytes, bytes | SplitRecord]
+CAPTURE_FACTS_VERSION: int
 
 class CaptureCollector:
     """Bounded native content capture with an off-path persistence destination."""
@@ -75,6 +96,7 @@ class CaptureCollector:
         completion_references: bool = False,
         independent_retries: bool = False,
         bytes_output: Literal[False] = False,
+        facts_output: Literal[False] = False,
     ) -> CaptureCollector: ...
     @staticmethod
     @overload
@@ -85,6 +107,18 @@ class CaptureCollector:
         completion_references: bool = False,
         independent_retries: bool = False,
         bytes_output: Literal[True],
+        facts_output: Literal[False] = False,
+    ) -> CaptureCollector: ...
+    @staticmethod
+    @overload
+    def batched(
+        config_json: str,
+        sink: Callable[[tuple[FactsRecord, ...]], list[bool]],
+        *,
+        completion_references: bool = False,
+        independent_retries: bool = False,
+        bytes_output: Literal[True],
+        facts_output: Literal[True],
     ) -> CaptureCollector: ...
     @staticmethod
     def sqlite(config_json: str, local_json: str) -> CaptureCollector | None: ...
@@ -94,9 +128,11 @@ class CaptureCollector:
     def claim_relay(self, request_id: str) -> bool: ...
     def finish_relay(self, request_id: str, metadata_json: str, body: bytes) -> bool: ...
     def settle(self, request_id: str, keep_prompt: bool, keep_response: bool) -> None: ...
+    def finish_unexposed(self, request_id: str) -> None: ...
     def close(self, timeout_seconds: float = 10.0) -> bool: ...
     def counts(self) -> tuple[int, int, int, int, int, int]: ...
     def maintenance_failures(self) -> int: ...
+    def checkpoint_discarded(self) -> int: ...
 
 class ExecutionHandle:
     """Callback target with explicit capacity, capture, detectors and private replay identity."""
@@ -122,6 +158,7 @@ class ExecutionBindings:
     def remove(self, token: str) -> None: ...
 
 def shutdown_handle() -> ShutdownHandle: ...
+def thought_signature_issuer(signature: str) -> str | None: ...
 def serve(
     control_plane: _ControlPlane,
     config_json: str,
@@ -155,3 +192,13 @@ def completed_responses_fixture(
 ) -> str: ...
 def normalize_stream_fixture(dialect: str, chunks_json: str) -> str: ...
 def failure_public_error_fixture(failure_class: str, safe_message: str) -> str: ...
+def replace_lane_table(json: str) -> int:
+    """Swap in the host's lane presentation table; a bad document keeps the previous one.
+
+    The document is ``{"mode": "shadow" | "on", "lanes": {deployment_id:
+    {"public", "byok_public", "zero_data_retention"} (each null when unknown),
+    plus "zero_data_retention_on_request"``. Returns the number of lanes in force.
+
+    Raises:
+        ValueError: The document is not a valid table.
+    """

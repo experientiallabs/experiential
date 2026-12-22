@@ -495,6 +495,23 @@ def test_gemini_thinking_levels_follow_exact_model_tables() -> None:
         gemini_thinking_level("gemini-4-argon", "minimal")
     with pytest.raises(UnsupportedReasoningEffortError):
         gemini_thinking_level("gemini-4-argon", "xhigh")
+    # Gemini 4 Neon and Hydrogen: low/medium/high/xhigh; Carbon: low/medium/high.
+    # None of them takes MINIMAL or a thinking budget (so no "none").
+    for model_id in (
+        "gemini-4-neon",
+        "models/gemini-4-hydrogen",
+        "publishers/google/models/gemini-4-neon",
+    ):
+        for effort in ("low", "medium", "high", "xhigh"):
+            assert gemini_thinking_level(model_id, effort) == effort, (model_id, effort)
+        for refused in ("none", "minimal", "max"):
+            with pytest.raises(UnsupportedReasoningEffortError):
+                gemini_thinking_level(model_id, refused)
+    for effort in ("low", "medium", "high"):
+        assert gemini_thinking_level("gemini-4-carbon", effort) == effort
+    for refused in ("none", "minimal", "xhigh"):
+        with pytest.raises(UnsupportedReasoningEffortError):
+            gemini_thinking_level("gemini-4-carbon", refused)
     assert (
         gemini_thinking_level(
             "publishers/google/models/gemini-2.5-pro",
@@ -664,6 +681,39 @@ def test_exact_effort_support_covers_each_reasoning_wire_family() -> None:
         "medium",
         "high",
     )
+    for model_id in ("gemini-4-neon", "gemini-4-hydrogen"):
+        assert supported_reasoning_efforts(model_id, "gemini_thinking") == (
+            "low",
+            "medium",
+            "high",
+            "xhigh",
+        )
+    assert supported_reasoning_efforts("google/gemini-4-neon", "reasoning") == (
+        "low",
+        "medium",
+        "high",
+        "xhigh",
+    )
+    for model_id in ("gemini-helium", "models/gemini-helium", "google/gemini-helium"):
+        assert supported_reasoning_efforts(model_id, "gemini_thinking") == (
+            "minimal",
+            "low",
+            "medium",
+            "high",
+            "xhigh",
+        )
+    assert supported_reasoning_efforts("google/gemini-helium", "reasoning") == (
+        "minimal",
+        "low",
+        "medium",
+        "high",
+        "xhigh",
+    )
+    assert supported_reasoning_efforts("gemini-4-carbon", "gemini_thinking") == (
+        "low",
+        "medium",
+        "high",
+    )
     assert supported_reasoning_efforts("openai/gpt-5-pro", "reasoning") == ("high",)
     assert supported_reasoning_efforts("anthropic/claude-opus-5", "reasoning") == (
         "low",
@@ -696,6 +746,14 @@ def test_default_effort_is_always_valid_for_the_exact_model() -> None:
     assert default_reasoning_effort("gpt-5-pro", "openai_responses") == "high"
     assert default_reasoning_effort("gemini-3-pro-preview", "gemini_thinking") == "high"
     assert default_reasoning_effort("gemini-4-argon", "gemini_thinking") == "medium"
+    # Neon and Hydrogen think at HIGH unconfigured; Carbon at MEDIUM.
+    assert default_reasoning_effort("gemini-4-neon", "gemini_thinking") == "high"
+    assert default_reasoning_effort("models/gemini-4-hydrogen", "gemini_thinking") == "high"
+    assert default_reasoning_effort("google/gemini-4-neon", "reasoning") == "high"
+    assert default_reasoning_effort("gemini-4-carbon", "gemini_thinking") == "medium"
+    # Helium accepts MEDIUM but thinks at HIGH unconfigured.
+    assert default_reasoning_effort("gemini-helium", "gemini_thinking") == "high"
+    assert default_reasoning_effort("google/gemini-helium", "reasoning") == "high"
     assert default_reasoning_effort("vendor/reasoner", "reasoning") == "medium"
 
 
@@ -760,6 +818,26 @@ def test_mixed_route_narrows_thinking_off_to_rungs_that_honor_it(verbatim_model:
     with pytest.raises(ProviderParameterError) as error:
         route_generation_parameter_requests((always, verbatim), request)
     assert error.value.param == "thinking.type"
+
+
+@pytest.mark.parametrize("verbatim_model", ("claude-haiku-4-5", "claude-opus-4-8"))
+def test_a_kept_substituting_rung_never_shares_a_route_with_a_verbatim_one(
+    verbatim_model: str,
+) -> None:
+    """A kept always-reasoning rung (a live reasoning pin's issuer) serves thinking-off
+    with its substitute alone: the verbatim rung would refuse the one shaped request."""
+    always = _anthropic_profile("claude-opus-5-5")
+    verbatim = replace(_anthropic_profile(verbatim_model), reasoning_effort=None)
+    request = _thinking_off_request()
+    profiles = (always, verbatim)
+    kept = compatible_generation_parameter_profile_indexes(profiles, request, keep=0)
+    assert kept == (0,)
+    public, provider = route_generation_parameter_requests(
+        tuple(profiles[index] for index in kept), request
+    )
+    assert provider.provider_thinking_config == {"type": "adaptive", "display": "omitted"}
+    assert "thinking.type->adaptive" in public.ignored_parameters
+    assert compatible_generation_parameter_profile_indexes(profiles, request, keep=1) == (1,)
 
 
 def test_all_always_thinking_route_keeps_every_rung_for_thinking_off() -> None:

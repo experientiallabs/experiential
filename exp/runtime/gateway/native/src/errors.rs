@@ -1,7 +1,18 @@
 //! OpenAI-shaped public errors mirroring `exp.runtime.openai_protocol.errors`.
 
+use std::borrow::Cow;
+
 use serde::{Deserialize, Serialize};
 use serde_json::json;
+
+use crate::caller_copy::caller_copy;
+
+mod header_timeout;
+pub use header_timeout::HeaderTimeout;
+mod refusal_reason;
+pub use refusal_reason::RefusalReason;
+mod broken_tool_call;
+pub use broken_tool_call::{BROKEN_TOOL_CALL_CODE, BROKEN_TOOL_CALL_MESSAGE};
 
 /// One sanitized public protocol error carrying its HTTP representation.
 ///
@@ -27,6 +38,16 @@ pub struct PublicError {
     /// named no reason. Absent on every other error.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub refusal_reason: Option<RefusalReason>,
+    /// Native-issued Responses continuation after an admitted input denial.
+    /// Never accepted from a bridge or provider error payload.
+    #[serde(skip)]
+    response_id: Option<Box<ResponsesContinuationReceipt>>,
+}
+
+/// Keep the uncommon receipt out of the hot-path error's inline storage.
+#[derive(Debug, Clone)]
+struct ResponsesContinuationReceipt {
+    response_id: String,
 }
 
 fn default_error_type() -> String {
@@ -48,13 +69,21 @@ impl PublicError {
             retry_after_seconds: None,
             known_unbilled: false,
             refusal_reason: None,
+            response_id: None,
         }
+    }
+
+    /// Attach a receipt only after native admission has retained the user input.
+    pub(crate) fn with_response_id(mut self, response_id: String) -> Self {
+        self.response_id = Some(Box::new(ResponsesContinuationReceipt { response_id }));
+        self
     }
 
     /// The OpenAI error envelope body, matching `OpenAIProtocolError.json_body()`.
     ///
     /// A refusal adds the one additive `refusal_reason` field; every other
-    /// error keeps the exact four-field envelope.
+    /// error keeps the exact four-field envelope unless a native-issued
+    /// Responses continuation receipt accompanies an admitted input denial.
     pub fn json_body(&self) -> serde_json::Value {
         let mut body = json!({
             "error": {
@@ -66,6 +95,9 @@ impl PublicError {
         });
         if let Some(reason) = self.refusal_reason {
             body["error"]["refusal_reason"] = json!(reason.as_str());
+        }
+        if let Some(response_id) = self.response_id.as_ref() {
+            body["error"]["response_id"] = json!(response_id.response_id);
         }
         body
     }
@@ -191,58 +223,6 @@ impl FailureClass {
     }
 }
 
-/// The bounded category of a provider refusal, derived from the provider's
-/// own code and sentence (`stream_errors::refusal_reason`) and shared with
-/// the python `GatewayRefusalReason`.
-///
-/// The caller sees WHICH policy declined the content as a fixed phrase,
-/// never the provider's prose: the vocabulary is closed so a client can
-/// branch on it, and the raw token keeps riding `provider_detail` into the
-/// ledger only.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum RefusalReason {
-    /// A cyber-safety verdict (OpenAI `cyber_policy`).
-    CyberPolicy,
-    /// A biological, chemical, radiological, or nuclear weapons verdict.
-    Cbrn,
-    /// A general content-policy or safety-system verdict.
-    ContentPolicy,
-    /// The output would recite copyrighted material (Gemini `RECITATION`).
-    Recitation,
-    /// The provider's data-inspection layer blocked the content (Gemini
-    /// `SPII`, Qwen `data_inspection_failed`).
-    DataInspection,
-    /// The provider refused without naming a reason.
-    Unspecified,
-}
-
-impl RefusalReason {
-    /// The wire name shared with the python enum and the public error field.
-    pub fn as_str(&self) -> &'static str {
-        match self {
-            RefusalReason::CyberPolicy => "cyber_policy",
-            RefusalReason::Cbrn => "cbrn",
-            RefusalReason::ContentPolicy => "content_policy",
-            RefusalReason::Recitation => "recitation",
-            RefusalReason::DataInspection => "data_inspection",
-            RefusalReason::Unspecified => "unspecified",
-        }
-    }
-
-    /// The fixed caller-facing phrase, or none for an unnamed refusal.
-    pub fn phrase(&self) -> Option<&'static str> {
-        match self {
-            RefusalReason::CyberPolicy => Some("cybersecurity policy"),
-            RefusalReason::Cbrn => Some("biological/chemical safety policy"),
-            RefusalReason::ContentPolicy => Some("content policy"),
-            RefusalReason::Recitation => Some("recitation of copyrighted material"),
-            RefusalReason::DataInspection => Some("data inspection"),
-            RefusalReason::Unspecified => None,
-        }
-    }
-}
-
 /// The generic refusal sentence every refusal message starts from.
 const REFUSAL_MESSAGE: &str = "provider refused the request";
 
@@ -338,7 +318,8 @@ pub struct Failure {
     pub rate_limit_headers: Option<Box<serde_json::Map<String, serde_json::Value>>>,
     /// The provider refused a replayed reasoning item's `encrypted_content`
     /// (OpenAI `invalid_encrypted_content`: a payload sealed by another
-    /// organization or tenant, or one it never issued). In-process only: the
+    /// organization or tenant, or one it never issued), or Gemini refused a
+    /// thought signature another Google backend minted. In-process only: the
     /// waterfall re-dials the same rung once with those items stripped, so the
     /// flag never crosses the bridge and never reaches settlement.
     #[serde(skip)]
@@ -356,26 +337,37 @@ pub struct Failure {
     /// `GatewayHeaderTimeout`), read by the control plane's lane ejection.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub header_timeout: Option<HeaderTimeout>,
-}
-
-/// Which bound ended a dial waiting for its provider's response headers.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum HeaderTimeout {
-    /// The rung's own first-byte allowance expired: the lane did not answer.
-    Allowance,
-    /// The request's shared budget (or deadline) expired first.
-    Budget,
-}
-
-impl HeaderTimeout {
-    /// The boundary token, shared with python `GatewayHeaderTimeout`.
-    pub fn as_str(&self) -> &'static str {
-        match self {
-            Self::Allowance => "allowance",
-            Self::Budget => "budget",
-        }
-    }
+    /// A provider context-window refusal: the caller's class, but the ladder
+    /// may take it once, to a wider rung (python `native_context_window`).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub context_window_rejected: bool,
+    /// The window the rejecting provider stated, when its sentence names one.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub context_window_limit_tokens: Option<u32>,
+    /// A provider's own content filter (not the model declining) refused the
+    /// request or its output: the waterfall may take it once to an untried
+    /// rung of another provider (`content_filter.rs`).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub provider_content_filter: bool,
+    /// A streamed client tool call that never parsed; retried once pre-commit (docs: "Malformed tool calls").
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub malformed_tool_call: bool,
+    /// Gemini finished MALFORMED_FUNCTION_CALL: later dials ask for VALIDATED calling (`validated_tools`).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub validated_tool_redial: bool,
+    /// The finish named the function call itself (`broken_tool_call`), not any malformed answer.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub malformed_function_call: bool,
+    /// The provider suspended the ACCOUNT behind this rung (Google's
+    /// `TOS_VIOLATION`): a credential-class failure the host reads to pull the
+    /// account rather than wait for it. Its appeal URL rides `provider_detail`
+    /// (`google_account_verdicts::appeal_url_of`).
+    #[serde(
+        default,
+        rename = "provider_account_suspended",
+        skip_serializing_if = "std::ops::Not::not"
+    )]
+    pub account_suspended: bool,
 }
 
 impl Failure {
@@ -396,6 +388,13 @@ impl Failure {
             encrypted_reasoning_rejected: false,
             tenant_origin: false,
             header_timeout: None,
+            context_window_rejected: false,
+            context_window_limit_tokens: None,
+            provider_content_filter: false,
+            malformed_tool_call: false,
+            validated_tool_redial: false,
+            malformed_function_call: false,
+            account_suspended: false,
         }
     }
 
@@ -474,6 +473,16 @@ impl Failure {
         self
     }
 
+    /// Carry the tenant-origin marker on a hand-built bridge copy of this
+    /// failure (only when set), so a failure the control plane stores or
+    /// echoes back as the exhausting answer keeps its opaque public form.
+    pub fn with_wire_origin(&self, mut wire: serde_json::Value) -> serde_json::Value {
+        if self.tenant_origin {
+            wire["tenant_origin"] = json!(true);
+        }
+        wire
+    }
+
     /// Whether the caller sees only [`TENANT_ORIGIN_MESSAGE`]: every class an
     /// upstream answer or connection produces. The caller's own classes, the
     /// gateway's, and an empty completion (a delivered turn) keep their shape.
@@ -494,13 +503,11 @@ impl Failure {
             )
     }
 
-    /// The message a caller may read for this failure.
-    pub fn caller_message(&self) -> &str {
-        if self.tenant_opaque() {
-            TENANT_ORIGIN_MESSAGE
-        } else {
-            &self.safe_message
-        }
+    /// The message a caller may read for this failure: exactly the public
+    /// error's message, so every surface (an HTTP error, a failed Responses
+    /// envelope) says the same thing. The durable `safe_message` never changes.
+    pub fn caller_message(&self) -> String {
+        self.public_error().message
     }
 
     /// Mark whether the provider refused replayed encrypted reasoning.
@@ -541,6 +548,9 @@ impl Failure {
                 .with_retry(self.retryable_same_deployment, self.failover_eligible)
                 .with_tenant_origin(self.tenant_origin)
                 .with_provider_detail(Some(self.safe_message))
+                .with_malformed_tool_call(self.malformed_tool_call)
+                .with_validated_tool_redial(self.validated_tool_redial)
+                .with_malformed_function_call(self.malformed_function_call)
             }
             _ => self,
         }
@@ -567,9 +577,20 @@ impl Failure {
         if self.customer_owned {
             let code = match self.failure_class {
                 FailureClass::ProviderQuota => "provider_account_quota",
+                _ if self.account_suspended => "provider_account_suspended",
                 _ => "provider_credential_rejected",
             };
             return PublicError::new(400, code, &self.safe_message, "invalid_request_error");
+        }
+        // The model kept producing a broken function call: a 4xx, like an
+        // empty completion, so no SDK re-sends the conversation (`broken_tool_call`).
+        if self.broken_tool_call() {
+            return PublicError::new(
+                400,
+                BROKEN_TOOL_CALL_CODE,
+                BROKEN_TOOL_CALL_MESSAGE,
+                "invalid_request_error",
+            );
         }
         let (status, code, error_type) = match self.failure_class {
             FailureClass::InvalidRequest => (400, "invalid_request", "invalid_request_error"),
@@ -601,7 +622,26 @@ impl Failure {
             FailureClass::Unavailable => (503, "gateway_unavailable", "api_error"),
             _ => (502, "all_routes_failed", "api_error"),
         };
-        let mut error = PublicError::new(status, code, &self.safe_message, error_type);
+        // A relayed provider detail rebuilds the message from the durable
+        // head below, so only a detail-free failure takes the caller wording.
+        let message = if self.failure_class == FailureClass::ProviderQuota {
+            Cow::Borrowed("The model is temporarily unavailable. Please retry shortly.")
+        } else if self.failure_class == FailureClass::InvalidRequest
+            && self.provider_detail.is_some()
+        {
+            Cow::Borrowed(self.safe_message.as_str())
+        } else {
+            caller_copy(self.failure_class, &self.safe_message)
+        };
+        // A context-window overflow carries OpenAI's own code on every surface
+        // (Codex and Claude Code compact on it; `encode_messages::overflow`).
+        let overflow = self.context_window_rejected && status == 400;
+        let code = if overflow {
+            "context_length_exceeded"
+        } else {
+            code
+        };
+        let mut error = PublicError::new(status, code, &message, error_type);
         if self.failure_class == FailureClass::Refusal {
             // Every refusal answer names its category; a refusal built
             // without one (a visible-refusal stream, a bare stop reason) is
@@ -637,292 +677,4 @@ impl Failure {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn a_tenant_origin_collapses_every_upstream_class_and_keeps_the_rest() {
-        let upstream = [
-            FailureClass::InvalidRequest,
-            FailureClass::Throttled,
-            FailureClass::Transport,
-            FailureClass::Timeout,
-            FailureClass::ProviderAuthentication,
-            FailureClass::ProviderNotFound,
-            FailureClass::ProviderQuota,
-            FailureClass::Refusal,
-            FailureClass::MalformedResponse,
-            FailureClass::ProviderInternal,
-        ];
-        for class in upstream {
-            let mut failure = Failure::new(class, "connect failed: Connection refused")
-                .with_provider_detail(Some("http 404".to_string()))
-                .with_rejected_parameter(Some("model".to_string()))
-                .with_tenant_origin(true);
-            failure.customer_owned = true;
-            failure.retry_after_seconds = Some(9);
-            let error = failure.public_error();
-            assert_eq!(error.status_code, 502, "{class:?}");
-            assert_eq!(error.code, "custom_endpoint_failed");
-            assert_eq!(error.message, TENANT_ORIGIN_MESSAGE);
-            assert_eq!(error.param, None);
-            assert_eq!(error.retry_after_seconds, None);
-            assert_eq!(error.refusal_reason, None);
-            assert_eq!(failure.caller_message(), TENANT_ORIGIN_MESSAGE);
-            // Settlement still reads the precise cause.
-            assert_eq!(failure.safe_message, "connect failed: Connection refused");
-            assert_eq!(failure.failure_class, class);
-        }
-        for class in [
-            FailureClass::Authentication,
-            FailureClass::Authorization,
-            FailureClass::QuotaExceeded,
-            FailureClass::UnsupportedCapability,
-            FailureClass::Cancelled,
-            FailureClass::Guardrail,
-            FailureClass::EmptyCompletion,
-            FailureClass::Internal,
-            FailureClass::Unavailable,
-        ] {
-            let failure = Failure::new(class, "gateway's own answer").with_tenant_origin(true);
-            assert_ne!(failure.public_error().code, "custom_endpoint_failed");
-            assert_eq!(failure.caller_message(), "gateway's own answer");
-        }
-        // An ordinary rung keeps its distinct answer.
-        let house = Failure::new(FailureClass::Transport, "provider transport failed");
-        assert_eq!(
-            house.with_tenant_origin(false).caller_message(),
-            "provider transport failed"
-        );
-    }
-
-    #[test]
-    fn the_malformed_boundary_keeps_a_tenant_origin_opaque() {
-        let failure = Failure::new(FailureClass::MalformedResponse, "unexpected item type")
-            .with_tenant_origin(true)
-            .boundary();
-        assert!(failure.tenant_origin);
-        assert_eq!(failure.public_error().message, TENANT_ORIGIN_MESSAGE);
-        assert_eq!(
-            failure.provider_detail.as_deref(),
-            Some("unexpected item type")
-        );
-    }
-
-    #[test]
-    fn a_refusal_is_a_request_error_with_its_own_code_never_a_routing_failure() {
-        // The provider processed (and billed) the prompt and answered with a
-        // refusal; `all_routes_failed` would file the model's verdict as an
-        // infrastructure fault. Mirrors `public_failure_error`.
-        let refused = Failure::new(FailureClass::Refusal, "provider refused the request");
-        let error = refused.public_error();
-        assert_eq!(error.status_code, 400);
-        assert_eq!(error.code, "refusal");
-        assert_eq!(error.error_type, "invalid_request_error");
-        assert_eq!(error.message, "provider refused the request");
-        assert_eq!(error.retry_after_seconds, None);
-        // A refusal built without a reason still names its category.
-        assert_eq!(error.refusal_reason, Some(RefusalReason::Unspecified));
-        assert_eq!(error.json_body()["error"]["refusal_reason"], "unspecified");
-        // Untyped provider failures keep the routing-failure shape.
-        let internal = Failure::new(FailureClass::ProviderInternal, "provider failed");
-        assert_eq!(internal.public_error().status_code, 502);
-        assert_eq!(internal.public_error().code, "all_routes_failed");
-    }
-
-    #[test]
-    fn every_refusal_reason_renders_its_fixed_phrase_and_wire_name() {
-        // (reason, wire name, public message): the message is the generic
-        // sentence plus the reason's fixed phrase, never provider prose.
-        let table = [
-            (
-                RefusalReason::CyberPolicy,
-                "cyber_policy",
-                "provider refused the request: cybersecurity policy",
-            ),
-            (
-                RefusalReason::Cbrn,
-                "cbrn",
-                "provider refused the request: biological/chemical safety policy",
-            ),
-            (
-                RefusalReason::ContentPolicy,
-                "content_policy",
-                "provider refused the request: content policy",
-            ),
-            (
-                RefusalReason::Recitation,
-                "recitation",
-                "provider refused the request: recitation of copyrighted material",
-            ),
-            (
-                RefusalReason::DataInspection,
-                "data_inspection",
-                "provider refused the request: data inspection",
-            ),
-            (
-                RefusalReason::Unspecified,
-                "unspecified",
-                "provider refused the request",
-            ),
-        ];
-        for (reason, wire, message) in table {
-            let failure = Failure::refusal(reason)
-                .with_provider_detail(Some("cyber_policy: raw provider prose".into()));
-            assert_eq!(failure.failure_class, FailureClass::Refusal);
-            assert_eq!(failure.refusal_reason, Some(reason));
-            assert_eq!(reason.as_str(), wire);
-            let error = failure.public_error();
-            // Status, code, and type are unchanged so existing clients behave
-            // the same; the reason is the one additive field.
-            assert_eq!(error.status_code, 400);
-            assert_eq!(error.code, "refusal");
-            assert_eq!(error.error_type, "invalid_request_error");
-            assert_eq!(error.message, message);
-            assert_eq!(error.refusal_reason, Some(reason));
-            let body = error.json_body();
-            assert_eq!(body["error"]["refusal_reason"], wire);
-            assert_eq!(body["error"]["code"], "refusal");
-            // The provider's own detail never reaches the caller.
-            assert!(!body.to_string().contains("raw provider prose"));
-            // The enum round-trips through its snake_case wire name.
-            let back: RefusalReason =
-                serde_json::from_value(serde_json::Value::String(wire.to_string()))
-                    .expect("round trip");
-            assert_eq!(back, reason);
-        }
-        // Every other class stays free of the field, on the struct and in
-        // the envelope, so non-refusal payloads are byte-identical.
-        let throttled = Failure::new(FailureClass::Throttled, "slow down").public_error();
-        assert_eq!(throttled.refusal_reason, None);
-        assert!(throttled.json_body()["error"]
-            .get("refusal_reason")
-            .is_none());
-        assert!(serde_json::to_value(&throttled)
-            .expect("serializable")
-            .get("refusal_reason")
-            .is_none());
-        // A boundary payload without the field still deserializes.
-        let legacy: PublicError = serde_json::from_value(serde_json::json!({
-            "status_code": 400, "code": "refusal", "message": "m"
-        }))
-        .expect("field is optional");
-        assert_eq!(legacy.refusal_reason, None);
-    }
-
-    #[test]
-    fn rejected_parameter_reaches_the_public_error_only_for_invalid_requests() {
-        let attributed = Failure::new(FailureClass::InvalidRequest, "provider rejected")
-            .with_rejected_parameter(Some("input[1].status".to_string()));
-        assert_eq!(
-            attributed.public_error().param.as_deref(),
-            Some("input[1].status")
-        );
-        // Any other class stays param-free even if a parameter leaked in.
-        let internal = Failure::new(FailureClass::ProviderInternal, "provider failed")
-            .with_rejected_parameter(Some("input[1].status".to_string()));
-        assert_eq!(internal.public_error().param, None);
-        // Serde omits the field when absent, so boundary payloads are unchanged.
-        let bare = serde_json::to_value(Failure::new(FailureClass::InvalidRequest, "x"))
-            .expect("serializable");
-        assert!(bare.get("rejected_parameter").is_none());
-        let carried = serde_json::to_value(attributed).expect("serializable");
-        assert_eq!(
-            carried["rejected_parameter"].as_str(),
-            Some("input[1].status")
-        );
-    }
-
-    #[test]
-    fn provider_detail_replaces_the_generic_advice_only_for_invalid_requests() {
-        let explained = Failure::new(
-            FailureClass::InvalidRequest,
-            "provider rejected the request; verify the request fields against \
-             the model alias capabilities",
-        )
-        .with_provider_detail(Some("`top_p` is deprecated for this model.".to_string()));
-        assert_eq!(
-            explained.public_error().message,
-            "provider rejected the request: `top_p` is deprecated for this model."
-        );
-        // Any other class keeps its own message even if a detail leaked in.
-        let internal = Failure::new(FailureClass::ProviderInternal, "provider failed")
-            .with_provider_detail(Some("account 4711 is over its map".to_string()));
-        assert_eq!(internal.public_error().message, "provider failed");
-        let bare = serde_json::to_value(Failure::new(FailureClass::InvalidRequest, "x"))
-            .expect("serializable");
-        assert!(bare.get("provider_detail").is_none());
-        let carried = serde_json::to_value(explained).expect("serializable");
-        assert_eq!(
-            carried["provider_detail"].as_str(),
-            Some("`top_p` is deprecated for this model.")
-        );
-    }
-
-    #[test]
-    fn boundary_replaces_malformed_detail_with_the_generic_message() {
-        let coerced = Failure::new(FailureClass::MalformedResponse, "specific detail").boundary();
-        assert_eq!(
-            coerced.safe_message,
-            "provider returned a malformed response; retry the request"
-        );
-        // The specific reason survives as the settlement-facing detail so the
-        // ledger names the wire shape that failed, while the public error
-        // stays generic (detail relay is scoped to invalid requests).
-        assert_eq!(coerced.provider_detail.as_deref(), Some("specific detail"));
-        assert_eq!(
-            coerced.public_error().message,
-            "provider returned a malformed response; retry the request"
-        );
-        let transport = Failure::new(FailureClass::Transport, "kept").boundary();
-        assert_eq!(transport.safe_message, "kept");
-        assert_eq!(transport.provider_detail, None);
-    }
-
-    #[test]
-    fn failure_classes_round_trip_through_their_wire_names() {
-        for class in [
-            FailureClass::InvalidRequest,
-            FailureClass::QuotaExceeded,
-            FailureClass::MalformedResponse,
-            FailureClass::Cancelled,
-            FailureClass::Unavailable,
-        ] {
-            let wire = serde_json::to_value(class).expect("serializable");
-            let back: FailureClass = serde_json::from_value(wire).expect("round trip");
-            assert_eq!(back.as_str(), class.as_str());
-        }
-    }
-
-    #[test]
-    fn a_throttled_failure_advertises_its_known_window_floored_at_the_default() {
-        // The throttled-exhaustion message names the remaining window, so the
-        // Retry-After header must advertise the same wait: a fixed 5s header
-        // beside a "retry in 30s" body sends honoring clients straight back
-        // into the window.
-        let mut throttled = Failure::new(FailureClass::Throttled, "retry in 30s");
-        throttled.retry_after_seconds = Some(30);
-        assert_eq!(throttled.public_error().retry_after_seconds, Some(30));
-        // A shorter-than-default window keeps the default floor.
-        throttled.retry_after_seconds = Some(2);
-        assert_eq!(throttled.public_error().retry_after_seconds, Some(5));
-        // Without a known window the fixed default backoff applies.
-        let bare = Failure::new(FailureClass::Throttled, "provider throttled the request");
-        assert_eq!(bare.public_error().retry_after_seconds, Some(5));
-    }
-
-    #[test]
-    fn unavailable_maps_to_a_retryable_503() {
-        // Parity with the python control plane's UNAVAILABLE mapping: a
-        // transient roll condition is a retryable 503, not a closed 500/502.
-        let failure = Failure::new(FailureClass::Unavailable, "the gateway is updating");
-        let error = failure.public_error();
-        assert_eq!(error.status_code, 503);
-        assert_eq!(error.code, "gateway_unavailable");
-        assert_eq!(error.error_type, "api_error");
-        assert_eq!(error.retry_after_seconds, Some(2));
-        // The wire name matches the python GatewayFailureClass member so a
-        // failure serialized on either side deserializes on the other.
-        assert_eq!(FailureClass::Unavailable.as_str(), "unavailable");
-    }
-}
+mod tests;

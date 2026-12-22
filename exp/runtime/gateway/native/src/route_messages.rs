@@ -20,6 +20,7 @@ use tokio_stream::wrappers::ReceiverStream;
 use crate::admission::{
     acquire_permit, apply_output_guardrail, new_guard, served_headers, Admission,
 };
+use crate::admission_reply::{parse_admission, ParsedAdmission};
 use crate::capture::reasoning::{checkpoint_winner, observe_winner};
 use crate::encode::compact_json;
 use crate::encode_messages::{anthropic_error_body, AggregatedMessage, MessagesSseEncoder};
@@ -159,7 +160,7 @@ pub(crate) async fn messages(
     // The Anthropic protocol defines no idempotency header, so this surface
     // deliberately ignores `Idempotency-Key` and `X-Client-Request-Id` and
     // never joins the keyed replay stores, matching the python engine.
-    let body_text = match String::from_utf8(body.to_vec()) {
+    let body_text = match std::str::from_utf8(&body) {
         Ok(text) => text,
         Err(_) => return messages_error_response(&PublicError::invalid_json()),
     };
@@ -170,7 +171,6 @@ pub(crate) async fn messages(
     let anthropic_beta = latin1_header_list(&headers, "anthropic-beta");
     let mut admit_value = json!({
         "raw_key": raw_key,
-        "body": body_text,
         "surface": "messages",
         "anthropic_beta": anthropic_beta,
         "client_ip": client_ip(&headers),
@@ -178,29 +178,27 @@ pub(crate) async fn messages(
     });
     with_app_identity(&mut admit_value, &headers);
     let admit_argument = compact_json(&admit_value);
-    let admission_text = match state.bridge.call("admit", admit_argument).await {
+    let admission_reply = match state.bridge.admit(admit_argument, body.clone()).await {
         Ok(text) => text,
         Err(error) => return messages_error_response(&error),
     };
-    let admission_value: Value = match serde_json::from_str(&admission_text) {
-        Ok(value) => value,
-        Err(_) => return messages_error_response(&PublicError::internal()),
-    };
-    if let Some(reason) = admission_value.get("escalate") {
-        METRICS.record_escalation(classify_escalation(reason.as_str().unwrap_or_default()));
-        // No ledger row exists; startup validation guarantees native
-        // servability, so an escalation disposition fails closed here.
-        return messages_error_response(&escalation_error(reason.as_str().unwrap_or_default()));
-    }
-    let mut admission: Admission = match serde_json::from_value(admission_value.clone()) {
-        Ok(admission) => admission,
-        Err(_) => {
+    let mut admission: Admission = match parse_admission(&admission_reply.text) {
+        ParsedAdmission::Admitted(admission) => *admission,
+        ParsedAdmission::Malformed => return messages_error_response(&PublicError::internal()),
+        ParsedAdmission::Escalated(reason) => {
+            METRICS.record_escalation(classify_escalation(&reason));
+            // No ledger row exists; startup validation guarantees native
+            // servability, so an escalation disposition fails closed here.
+            return messages_error_response(&escalation_error(&reason));
+        }
+        ParsedAdmission::Drift(admission_value) => {
             // The request is durably accepted; abandon it before failing so
             // wire-contract drift cannot leak an open request row.
             return messages_wire_drift_response(&state, &admission_value, started).await;
         }
     };
     let mut guard = new_guard(&state, admission.request_id.clone(), started);
+    guard.input_latch = admission_reply.input;
     guard.record_web_search(admission.web_search_meter());
 
     let permit = match acquire_permit(&state, &mut guard, deadline, admission.class).await {
@@ -218,14 +216,14 @@ pub(crate) async fn messages(
         route: &admission.route,
         policy: admission.policy(),
         deadline,
-        pre_first_byte_deadline: state.first_byte_budget(deadline, &admission.route, &body_text),
+        pre_first_byte_deadline: state.first_byte_budget(deadline, &admission.route, body_text),
         time_to_first_byte: state.time_to_first_byte,
         time_to_first_byte_slope_seconds_per_million_input_tokens: state
             .time_to_first_byte_slope_seconds_per_million_input_tokens,
         time_to_first_token: state.time_to_first_token,
         // Bytes over four, base64 media left out: a timeout heuristic only,
         // never a billing quantity (shared with the budget floor).
-        approximate_input_tokens: crate::waterfall::approximate_input_tokens(&body_text),
+        approximate_input_tokens: crate::waterfall::approximate_input_tokens(body_text),
         chat_logprobs: false,
         // A guardrail may rewrite the output the probabilities describe; it is
         // checked first so a guarded request never reserves a sidecar.
@@ -245,6 +243,7 @@ pub(crate) async fn messages(
                 responses: false,
             },
         ),
+        buffered: &admission.buffered_depths(),
     };
     let mut won =
         acquire_guarded_attempt(&context, &mut guard, admission.guardrail_input_pending).await;
@@ -309,6 +308,7 @@ async fn messages_wire_drift_response(
 /// bounded withheld refusal output ahead of the failing terminal.
 async fn settled_messages_response(admission: &Admission, settled: SettledAttempt) -> Response {
     let served = settled.served();
+    let extensions = settled.response_extensions;
     let mut events = settled.events;
     let refusal_completed = complete_visible_refusal(&mut events);
     if refusal_completed.is_none() {
@@ -329,23 +329,32 @@ async fn settled_messages_response(admission: &Admission, settled: SettledAttemp
             return messages_error_response(&error);
         }
     }
-    let headers = served_headers(admission, None, served);
+    let mut headers = served_headers(admission, None, served);
+    if let Some(extensions) = &extensions {
+        extensions.extend_headers(&mut headers);
+    }
     // A settled attempt carries no semantic output, so no reasoning was
     // issued and nothing needs sealing; exposure only governs display.
     let exposed = admission.reasoning_output_at(settled.depth);
     if admission.stream {
-        let body = match encode_messages_sse(admission, &events, None, exposed) {
+        let mut body = match encode_messages_sse(admission, &events, None, exposed) {
             Ok(body) => body,
             Err(error) => return messages_error_response(&error),
         };
+        if let Some(extensions) = &extensions {
+            extensions.extend_sse_body(&mut body);
+        }
         return sse_body_response(&headers, body);
     }
-    let aggregated = match completed_messages_body_for(admission, &events, None, exposed) {
+    let mut aggregated = match completed_messages_body_for(admission, &events, None, exposed) {
         Ok(aggregated) => aggregated,
         Err(error) => return messages_error_response(&error),
     };
     if let Some(failure) = &aggregated.failure {
         return messages_error_response(&failure.clone().boundary().public_error());
+    }
+    if let Some(extensions) = &extensions {
+        extensions.extend_body(&mut aggregated.body);
     }
     json_response(StatusCode::OK, &aggregated.body, &headers)
 }
@@ -381,7 +390,7 @@ async fn respond_from_messages_events(
             }
         }
     };
-    let aggregated =
+    let mut aggregated =
         match completed_messages_body_for(&admission, &events, carrier.as_deref(), exposed) {
             Ok(aggregated) => aggregated,
             Err(error) => {
@@ -471,12 +480,19 @@ async fn respond_from_messages_events(
         empty_completion,
         ..served
     };
-    let headers = served_headers(&admission, None, served);
+    let mut headers = served_headers(&admission, None, served);
+    if let Some(extensions) = guard.response_extensions() {
+        extensions.extend_body(&mut aggregated.body);
+        extensions.extend_headers(&mut headers);
+    }
     if stream_body {
-        let body = match encode_messages_sse(&admission, &events, carrier.as_deref(), exposed) {
+        let mut body = match encode_messages_sse(&admission, &events, carrier.as_deref(), exposed) {
             Ok(body) => body,
             Err(error) => return messages_error_response(&error),
         };
+        if let Some(extensions) = guard.response_extensions() {
+            extensions.extend_sse_body(&mut body);
+        }
         return sse_body_response(&headers, body);
     }
     json_response(StatusCode::OK, &aggregated.body, &headers)
@@ -830,7 +846,7 @@ async fn stream_messages(
                 }
             }
             for outward in delivery.pace(outward_events, deadline).await {
-                let encoded = match encoder.feed(&outward) {
+                let mut encoded = match encoder.feed(&outward) {
                     Ok(encoded) => encoded,
                     Err(_) => {
                         if terminal.is_some() {
@@ -846,6 +862,11 @@ async fn stream_messages(
                         ))
                     }
                 };
+                if let (true, Some(extensions)) =
+                    (outward.is_terminal(), guard.response_extensions())
+                {
+                    extensions.extend_frames(&mut encoded);
+                }
                 for data in encoded {
                     if !delivery.send(send_deadline, Bytes::from(data)).await {
                         committed.relay.close_transport();

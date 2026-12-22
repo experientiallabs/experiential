@@ -2,13 +2,10 @@
 
 from __future__ import annotations
 
-from collections.abc import Collection, Sequence
+from collections.abc import Sequence
 from typing import Literal, cast
 
-from openai.types import EmbeddingCreateParams
-from openai.types.chat.completion_create_params import CompletionCreateParams
-from openai.types.responses.response_create_params import ResponseCreateParams
-from pydantic import BaseModel, Field, JsonValue, TypeAdapter, ValidationError, field_validator
+from pydantic import Field, JsonValue, ValidationError, field_validator
 
 from exp.common.core.artifacts import ContractModel, JsonObject
 from exp.common.models.model import ToolCall
@@ -36,6 +33,7 @@ from exp.runtime.models.providers.openrouter_routing import ProviderRoutingPrefe
 from exp.runtime.openai_protocol.cache_control import (
     drop_opencode_cache_control,
     restore_chat_cache_control,
+    restore_chat_tool_cache_control,
 )
 from exp.runtime.openai_protocol.client_field_repairs import (
     chat_output_cap,
@@ -44,8 +42,6 @@ from exp.runtime.openai_protocol.client_field_repairs import (
 )
 from exp.runtime.openai_protocol.custom_tool_wire import (
     ChatCustomToolCall,
-    CustomToolCallItem,
-    CustomToolCallOutputItem,
 )
 from exp.runtime.openai_protocol.custom_tools import (
     chat_custom_call_messages,
@@ -65,6 +61,7 @@ from exp.runtime.openai_protocol.errors import (
 )
 from exp.runtime.openai_protocol.history_documents import trim_history_documents
 from exp.runtime.openai_protocol.history_media import degrade_chat_media, degrade_responses_media
+from exp.runtime.openai_protocol.litellm_carriers import litellm_carrier_disclosures
 from exp.runtime.openai_protocol.manifest import (
     CHAT_MANIFEST,
     EMBEDDINGS_MANIFEST,
@@ -73,6 +70,20 @@ from exp.runtime.openai_protocol.manifest import (
     validate_manifest,
 )
 from exp.runtime.openai_protocol.media_parts import message_content
+from exp.runtime.openai_protocol.nullable_params import (
+    CHAT_NULL_AS_ABSENT,
+    RESPONSES_NULL_AS_ABSENT,
+    drop_null_defaults,
+)
+from exp.runtime.openai_protocol.official_schema import (
+    CHAT_OFFICIAL,
+    EMBEDDINGS_OFFICIAL,
+    RESPONSES_OFFICIAL,
+    stream_requested,
+    streaming_branch,
+    validate_official,
+    validate_wire,
+)
 from exp.runtime.openai_protocol.prompt_cache_controls import (
     extract_prompt_cache_breakpoints,
     prompt_cache_fields,
@@ -85,12 +96,15 @@ from exp.runtime.openai_protocol.reasoning_replay import (
     replayed_reasoning_disclosures,
 )
 from exp.runtime.openai_protocol.responses_input import (
+    NATIVE_INPUT_ITEMS,
     ReplayedFunctionCall,
     ReplayedFunctionOutput,
     ReplayedInput,
     ReplayedMessage,
     ReplayedNativeItem,
     ReplayedReasoning,
+    dropped_native_breakpoints,
+    native_input_role,
     responses_input_messages,
 )
 from exp.runtime.openai_protocol.responses_probe import (
@@ -98,6 +112,7 @@ from exp.runtime.openai_protocol.responses_probe import (
     require_responses_input,
     require_responses_text_spelling,
 )
+from exp.runtime.openai_protocol.responses_thinking import translate_responses_thinking
 from exp.runtime.openai_protocol.structured_text import (
     chat_json_object_output,
     chat_structured_text,
@@ -116,13 +131,10 @@ from exp.runtime.openai_protocol.web_search import (
     split_online_suffix,
 )
 from exp.runtime.openai_protocol.wire_models import (
-    HOSTED_TOOL_ITEM_TYPES_TOOL,
-    _AdditionalToolsItem,
     _AssistantToolCall,
     _ChatRequest,
     _ChatTool,
     _FunctionCall,
-    _HostedToolItemEcho,
     _Message,
     _ResponseFunctionCall,
     _ResponseMessage,
@@ -187,10 +199,6 @@ class _EmbeddingsRequest(_WireModel):
         return cast(EmbeddingInputs, self.input)
 
 
-_CHAT_OFFICIAL = TypeAdapter(CompletionCreateParams)
-_RESPONSES_OFFICIAL = TypeAdapter(ResponseCreateParams)
-# object-parametrized: EmbeddingCreateParams is one TypedDict, unlike the chat/responses unions.
-_EMBEDDINGS_OFFICIAL: TypeAdapter[object] = TypeAdapter[object](EmbeddingCreateParams)
 _TEXT_PART_TYPES = frozenset({"text", "input_text", "output_text"})
 
 
@@ -229,8 +237,9 @@ _CHAT_MESSAGE_EXTENSION_KEYS = frozenset(
 ``reasoning_content`` is the authenticated Chat extension and ``reasoning`` /
 ``reasoning_details`` are OpenRouter's replayed-reasoning fields (folded by
 ``reasoning_replay``); the other four are LiteLLM's message-dump keys, which
-``_Message`` admits only in their empty (or, for ``provider_specific_fields``,
-dropped-and-disclosed) forms.
+``_Message`` validates and drops (``provider_specific_fields``,
+``thinking_blocks`` and ``reasoning_items``, each disclosed when populated) or
+admits only empty (``images``).
 """
 
 
@@ -264,14 +273,13 @@ def decode_chat(
 ) -> DecodedGatewayRequest:
     """Decode one Chat Completions body without silently dropping fields.
 
-    OpenCode may attach an Anthropic-style ``cache_control`` annotation on
-    Chat messages and on text content parts. Supported ephemeral forms are
-    validated outside official OpenAI validation and retained on canonical
-    cache carriers for adapters that support them. Unknown keys on messages, their
-    tool calls and content parts are dropped with disclosure
-    (:mod:`exp.runtime.openai_protocol.unknown_message_fields`); every other unknown
-    nested field stays rejected. The Vercel AI SDK's camelCase ``promptCacheKey`` is
-    folded onto ``prompt_cache_key`` first, so it decodes as the documented wire field.
+    OpenCode may attach ``cache_control`` to Chat messages, text parts and function definitions.
+    Supported ephemeral forms are validated outside official OpenAI
+    validation and retained on canonical cache carriers for adapters that support them. Unknown
+    keys on messages, their tool calls and content parts are dropped with disclosure
+    (:mod:`exp.runtime.openai_protocol.unknown_message_fields`); every other unknown nested
+    field stays rejected. The Vercel AI SDK's camelCase ``promptCacheKey`` is folded onto
+    ``prompt_cache_key`` first, so it decodes as the documented wire field.
     Underscore-prefixed top-level fields are private to an intermediate hop
     rather than gateway controls, so they are dropped with disclosure instead
     of rejected.
@@ -287,7 +295,9 @@ def decode_chat(
     Raises:
         OpenAIProtocolError: The body is invalid, unknown, or unsupported.
     """
-    payload, alias_disclosures = fold_prompt_cache_key_alias(payload)
+    payload, alias_disclosures = fold_prompt_cache_key_alias(
+        drop_null_defaults(payload, CHAT_NULL_AS_ABSENT)
+    )
     payload, vendor_private_disclosures = drop_vendor_private_fields(payload)
     payload, alias_disclosures = repair_chat(payload, alias_disclosures)
     payload, media_disclosures = degrade_chat_media(payload)
@@ -297,8 +307,8 @@ def decode_chat(
     validate_manifest(payload, CHAT_MANIFEST)
     # The installed SDK's effort literal lags the newest provider tier
     # ("ultra"), so the strict wire model owns reasoning validation.
-    _validate_official(
-        _CHAT_OFFICIAL,
+    validate_official(
+        streaming_branch(CHAT_OFFICIAL, payload),
         _without_chat_message_extensions(payload),
         extension_fields={
             "top_k",
@@ -312,7 +322,7 @@ def decode_chat(
             "plugins",
         },
     )
-    request = _validate_wire(_ChatRequest, payload)
+    request = validate_wire(_ChatRequest, payload)
     cache = prompt_cache_fields(breakpoints, request.prompt_cache_options)
     alias, online_suffix = split_online_suffix(request.model)
     idempotency_key, client_request_id = validated_operation_headers(
@@ -328,7 +338,7 @@ def decode_chat(
         if isinstance(request.stop, str)
         else request.stop
     )
-    thinking = translate_enable_thinking(request)
+    thinking = translate_enable_thinking(request, alias_disclosures)
     raw_chat_tools = payload.get("tools")
     chat_native_tools = tuple(
         GatewayProviderNativeTool(
@@ -349,7 +359,10 @@ def decode_chat(
         canonical = GatewayRequest(
             surface=GatewayApiSurface.CHAT_COMPLETIONS,
             messages=messages,
-            tools=tuple(_chat_tool(tool) for tool in request.tools if tool.type == "function"),
+            tools=restore_chat_tool_cache_control(
+                tuple(_chat_tool(tool) for tool in request.tools if tool.type == "function"),
+                cache_payload,
+            ),
             provider_native_tools=chat_native_tools,
             tool_search=chat_tool_search(chat_native_tools),
             tool_choice=chat_tool_choice(request.tool_choice, native_tools=chat_native_tools),
@@ -373,6 +386,7 @@ def decode_chat(
                     else ()
                 ),
                 *replayed_reasoning_disclosures(request.messages),
+                *litellm_carrier_disclosures(request.messages, "messages"),
             ),
             zdr_requested=request.provider is not None and request.provider.demands_zdr,
             provider_preferences=_provider_preferences(payload, request.provider),
@@ -396,6 +410,7 @@ def decode_chat(
             logprobs=request.logprobs,
             top_logprobs=request.top_logprobs,
             reasoning_effort=thinking.reasoning_effort,
+            reasoning_effort_parameter=thinking.effort_parameter,
             thinking_default_enable=thinking.thinking_default_enable,
             stream=request.stream,
             include_usage=(
@@ -434,10 +449,10 @@ def decode_embeddings(payload: JsonObject) -> DecodedEmbeddingsRequest:
         OpenAIProtocolError: The body is invalid, unknown, or unsupported.
     """
     validate_manifest(payload, EMBEDDINGS_MANIFEST)
-    if payload.get("stream") is True:
+    if stream_requested(payload):
         raise unsupported_field("stream")
-    _validate_official(_EMBEDDINGS_OFFICIAL, payload, extension_fields={"stream"})
-    request = _validate_wire(_EmbeddingsRequest, payload)
+    validate_official(EMBEDDINGS_OFFICIAL, payload, extension_fields={"stream"})
+    request = validate_wire(_EmbeddingsRequest, payload)
     try:
         canonical = EmbeddingsRequest(
             inputs=request.batch_inputs(),
@@ -469,14 +484,17 @@ def decode_responses(
     Raises:
         OpenAIProtocolError: The body is invalid, unknown, or unsupported.
     """
-    payload, alias_disclosures = repair_responses(*fold_prompt_cache_key_alias(payload))
+    payload, alias_disclosures = repair_responses(
+        *fold_prompt_cache_key_alias(drop_null_defaults(payload, RESPONSES_NULL_AS_ABSENT))
+    )
+    payload, thinking_disclosures, thinking_default_enable = translate_responses_thinking(payload)
     payload, media_disclosures = degrade_responses_media(payload)
     breakpoints = extract_prompt_cache_breakpoints(payload, container="input")
     payload = breakpoints.payload
     validate_manifest(payload, RESPONSES_MANIFEST)
     # The installed SDK's effort literal lags the newest provider tier
     # ("ultra"), so the strict wire model owns reasoning validation.
-    request = _validate_wire(_ResponsesRequest, payload)
+    request = validate_wire(_ResponsesRequest, payload)
     cache = prompt_cache_fields(breakpoints, request.prompt_cache_options)
     alias, online_suffix = split_online_suffix(request.model)
     require_responses_input(request)
@@ -485,8 +503,8 @@ def decode_responses(
             if isinstance(item, _ResponseMessage):
                 require_responses_text_spelling(item_index, item)
     official_probe = official_responses_probe(payload)
-    _validate_official(
-        _RESPONSES_OFFICIAL,
+    validate_official(
+        streaming_branch(RESPONSES_OFFICIAL, official_probe),
         official_probe,
         extension_fields={"top_k", "reasoning", "client_metadata", "provider", "gateway"},
     )
@@ -528,19 +546,24 @@ def decode_responses(
             )
         )
     except ValidationError as exc:
-        # History reconstruction folds echoed items into canonical messages,
-        # so a canonical-contract violation (such as duplicate call_ids in one
-        # assistant segment) first surfaces here, past the wire models. It is
-        # caller-shaped input all the same: name the rule instead of letting
-        # the exception escape as an unclassified 500.
+        # History reconstruction can expose errors across input items, such
+        # as duplicate call_ids in one assistant segment. Return a caller error.
         detail = exc.errors(include_url=False)[0]
         raise invalid_field(
             "input",
             "Invalid value for 'input': " + detail["msg"].removeprefix("Value error, ") + ".",
         ) from exc
     if request.instructions is not None:
-        messages.insert(0, GatewayMessage(role="developer", content=request.instructions))
+        guidance = GatewayMessage(
+            role="developer", content=request.instructions, responses_instructions=True
+        )
+        messages.insert(0, guidance)
     trimmed, document_disclosures = trim_history_documents(tuple(messages))
+    response_messages = (
+        ()
+        if isinstance(request.input, str)
+        else tuple(item for item in request.input if isinstance(item, _ResponseMessage))
+    )
     try:
         canonical = GatewayRequest(
             surface=GatewayApiSurface.RESPONSES,
@@ -551,19 +574,18 @@ def decode_responses(
             tool_search=responses_tool_search(native_tools),
             tool_choice=responses_tool_choice(request.tool_choice, native_tools=native_tools),
             parallel_tool_calls=request.parallel_tool_calls,
+            max_tool_calls=request.max_tool_calls,
             structured_text=responses_structured_text(request.text),
             json_object_output=responses_json_object_output(request.text),
             ignored_parameters=(
                 *alias_disclosures,
+                *thinking_disclosures,
                 *media_disclosures,
                 *document_disclosures,
                 *breakpoints.disclosures,
                 *cache_disclosures,
-                *replayed_reasoning_disclosures(
-                    ()
-                    if isinstance(request.input, str)
-                    else tuple(item for item in request.input if isinstance(item, _ResponseMessage))
-                ),
+                *replayed_reasoning_disclosures(response_messages),
+                *litellm_carrier_disclosures(response_messages, "input"),
             ),
             zdr_requested=request.provider is not None and request.provider.demands_zdr,
             provider_preferences=_provider_preferences(payload, request.provider),
@@ -580,6 +602,7 @@ def decode_responses(
             include_output_text_logprobs=include_output_text_logprobs,
             include_web_search_sources=include_web_search_sources,
             reasoning_effort=(request.reasoning.effort if request.reasoning is not None else None),
+            thinking_default_enable=thinking_default_enable,
             reasoning_context=(
                 request.reasoning.context if request.reasoning is not None else None
             ),
@@ -645,9 +668,7 @@ def decode_responses(
         if developer_index is not None:
             developer_messages_param = f"input.{developer_index}.role"
     return DecodedGatewayRequest(
-        alias=alias,
-        request=canonical,
-        developer_messages_param=developer_messages_param,
+        alias=alias, request=canonical, developer_messages_param=developer_messages_param
     )
 
 
@@ -659,30 +680,6 @@ def _provider_preferences(
         return None
     raw = payload.get("provider")
     return dict(raw) if isinstance(raw, dict) else None
-
-
-def _validate_official(
-    adapter: TypeAdapter[object],
-    payload: JsonObject,
-    *,
-    extension_fields: Collection[str] = frozenset(),
-) -> None:
-    """Run the installed official SDK request schema before gateway narrowing."""
-    try:
-        official_payload = {
-            key: value for key, value in payload.items() if key not in extension_fields
-        }
-        adapter.validate_python(official_payload)
-    except ValidationError as exc:
-        raise validation_protocol_error(exc) from exc
-
-
-def _validate_wire[ModelT: BaseModel](model: type[ModelT], payload: JsonObject) -> ModelT:
-    """Validate one strict private wire model with a field-specific public error."""
-    try:
-        return model.model_validate(payload)
-    except ValidationError as exc:
-        raise validation_protocol_error(exc) from exc
 
 
 def _messages(messages: tuple[_Message, ...], prefix: str) -> tuple[GatewayMessage, ...]:
@@ -819,7 +816,7 @@ def _tool_call(call: _AssistantToolCall) -> ToolCall:
 def _chat_tool(tool: _ChatTool) -> GatewayToolDefinition:
     """Convert one Chat function tool without weakening strictness."""
     assert tool.function is not None  # the wire validator pairs type and body
-    return GatewayToolDefinition(
+    return GatewayToolDefinition.from_checked_parameters(
         name=tool.function.name,
         description=tool.function.description,
         parameters=tool.function.parameters,
@@ -830,7 +827,7 @@ def _chat_tool(tool: _ChatTool) -> GatewayToolDefinition:
 
 def _response_tool(tool: _ResponseTool) -> GatewayToolDefinition:
     """Convert one Responses function tool without weakening strictness."""
-    return GatewayToolDefinition(
+    return GatewayToolDefinition.from_checked_parameters(
         name=tool.name,
         description=tool.description,
         parameters=tool.parameters,
@@ -855,27 +852,18 @@ def _response_input_messages(
         return responses_input_messages(value)
     replayed: list[ReplayedInput] = []
     for index, item in enumerate(value):
-        if isinstance(
-            item,
-            (
-                _AdditionalToolsItem,
-                CustomToolCallItem,
-                CustomToolCallOutputItem,
-                _HostedToolItemEcho,
-            ),
-        ):
+        if isinstance(item, NATIVE_INPUT_ITEMS):
+            if item.type == "compaction_trigger" and index != len(value) - 1:
+                raise invalid_field(
+                    f"input.{index}.type", "A 'compaction_trigger' must be the final input item."
+                )
             # The raw caller item, not the re-serialized wire model, so the
             # native rung receives the item byte-for-byte.
-            if isinstance(item, _HostedToolItemEcho):
-                native_role = "tool" if item.type in HOSTED_TOOL_ITEM_TYPES_TOOL else "assistant"
-            elif isinstance(item, CustomToolCallItem):
-                native_role = "assistant"
-            elif isinstance(item, CustomToolCallOutputItem):
-                native_role = "tool"
-            else:
-                native_role = "developer"
+            cache_disclosures.extend(
+                dropped_native_breakpoints(index, raw_items[index], marked_items)
+            )
             replayed.append(
-                ReplayedNativeItem(index=index, role=native_role, item=raw_items[index])
+                ReplayedNativeItem(index=index, role=native_input_role(item), item=raw_items[index])
             )
         elif isinstance(item, _ResponseReasoningItem):
             if item.encrypted_content is None:
@@ -969,6 +957,17 @@ def _response_input_messages(
                     ),
                 )
             )
+        elif item.call_id is None:
+            # A named output that answers no call (SDK 3.37 makes call_id
+            # optional; Codex delivers thread messages and notifications
+            # this way) has no canonical tool message, so it is carried
+            # verbatim like the other provider-owned items.
+            if item.name is None:
+                raise invalid_field(
+                    f"input.{index}.call_id",
+                    "A function_call_output needs a call_id, or a name when it answers no call.",
+                )
+            replayed.append(ReplayedNativeItem(index=index, role="user", item=raw_items[index]))
         else:
             if isinstance(item.output, str):
                 output_text, output_parts = item.output, ()

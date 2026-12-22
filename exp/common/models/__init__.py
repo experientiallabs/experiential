@@ -66,6 +66,7 @@ from exp.common.models.model import (
     DEFAULT_REASONING_EFFORT,
     AssistantAction,
     BillingSource,
+    CachePointPosition,
     ChatMaxTokensField,
     Embedding,
     ModelAlias,
@@ -122,6 +123,7 @@ from exp.common.models.structured import structured_json_text
 __all__ = [
     "AssistantAction",
     "BillingSource",
+    "CachePointPosition",
     "CandidateTokenPrice",
     "ChatMaxTokensField",
     "CompletionCostReservation",

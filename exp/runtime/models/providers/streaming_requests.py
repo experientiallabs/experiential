@@ -11,6 +11,7 @@ from exp.runtime.gateway.contracts import (
     GatewayNamedToolChoice,
     GatewayRequest,
 )
+from exp.runtime.gateway.surfaces import prompt_parameter, reasoning_carrier_parameter
 from exp.runtime.gateway.tool_contracts import GatewayCustomToolChoice
 from exp.runtime.gateway.tool_search.contracts import gateway_tool_search_name
 from exp.runtime.models.providers.allowed_tools import (
@@ -19,6 +20,8 @@ from exp.runtime.models.providers.allowed_tools import (
     needs_allowed_tools_translation,
     restrict_to_allowed_tools,
 )
+from exp.runtime.models.providers.anthropic_annotations import anthropic_annotation_disclosures
+from exp.runtime.models.providers.bedrock_requests import disclose_cache_point_drops
 from exp.runtime.models.providers.codex_tools import (
     convert_native_history,
     translate_native_tools,
@@ -60,10 +63,12 @@ from exp.runtime.models.providers.gemini_requests import disclose_dropped_though
 from exp.runtime.models.providers.generation_parameter_validation import (
     anthropic_reasoning_disengaged,
     disclose_anthropic_tool_schemas,
+    output_limit_parameter,
     require_assistant_prefill_supported,
     require_route_reasoning_effort,
     require_tool_names_supported,
     resolve_level_less_enable,
+    serves_reasoning_context,
     serves_reasoning_summary,
 )
 from exp.runtime.models.providers.generation_parameter_validation import (
@@ -106,6 +111,7 @@ from exp.runtime.models.providers.server_tools import (
     anthropic_server_tools_message,
     anthropic_server_tools_present,
     disclose_dropped_server_tools,
+    shape_anthropic_advisor,
 )
 from exp.runtime.models.providers.thinking_budget import (
     qwen_uses_total_budget_cap,
@@ -114,6 +120,7 @@ from exp.runtime.models.providers.thinking_budget import (
     thinking_budget_value,
     thinking_budget_wire_field,
 )
+from exp.runtime.models.providers.tool_call_budget import shape_tool_call_budget
 from exp.runtime.models.providers.tool_references import disclose_client_tool_search
 from exp.runtime.models.providers.tool_turn_order import disclose_tool_turn_text_fold
 
@@ -129,6 +136,9 @@ wire receives the flag as a fixed text prefix on the result (see
 on every failed tool call, so a rejection wedges the whole session, and a
 silent drop would misstate that the invocation failed.
 """
+
+REASONING_CONTEXT_DROPPED = "reasoning.context->dropped(unsupported_by_provider)"
+"""Disclosure recorded when a rung that cannot read ``reasoning.context`` serves without it."""
 
 OPENAI_MINIMUM_OUTPUT_TOKENS = 16
 """Smallest ``max_output_tokens`` the OpenAI Responses wire accepts.
@@ -152,6 +162,10 @@ _JSON_OBJECT_OUTPUT_DIALECTS = frozenset(
 _NO_PARALLEL_TOOL_CONTROL_DIALECTS = frozenset(
     {"gemini_generate_content", "bedrock_converse_stream"}
 )
+
+
+_PENALTY_WIRES = frozenset({"openai_compatible", "gemini_generate_content"})
+"""The wires whose builders emit presence and frequency penalties when the rung supports them."""
 
 
 def route_generation_parameter_requests(
@@ -218,7 +232,7 @@ def route_generation_parameter_requests(
         if any(profile.omits_output_token_limit for profile in profiles):
             # A plan backend refuses any output ceiling, and a ceiling is caller
             # authority: the plan rung narrows out rather than serve unbounded.
-            parameter = request.maximum_output_tokens_parameter or "max_tokens"
+            parameter = output_limit_parameter(request)
             raise ProviderParameterError(
                 message=(
                     f"The parameter {parameter!r} is not accepted by a plan account on this "
@@ -234,7 +248,7 @@ def route_generation_parameter_requests(
         )
         if route_limits and request.maximum_output_tokens > min(route_limits):
             maximum = min(route_limits)
-            param = request.maximum_output_tokens_parameter or "max_tokens"
+            param = output_limit_parameter(request)
             raise ProviderParameterError(
                 message=(
                     f"The value {request.maximum_output_tokens!r} for {param!r} exceeds this "
@@ -253,7 +267,7 @@ def route_generation_parameter_requests(
             for profile in profiles
         )
         if request.maximum_output_tokens < output_floor:
-            parameter = request.maximum_output_tokens_parameter or "max_tokens"
+            parameter = output_limit_parameter(request)
             raise ProviderParameterError(
                 message=(
                     f"The parameter {parameter!r} must be at least {output_floor} on this "
@@ -359,16 +373,17 @@ def route_generation_parameter_requests(
 
     # Sampling penalties are soft preferences: a rung that does not carry them
     # still returns a valid answer, so a route with any rung that lacks support
-    # drops them with disclosure rather than rejecting. Honoring is gated on the
-    # openai_compatible dialect — the ONLY payload that emits penalties — so a
+    # drops them with disclosure rather than rejecting. Honoring is gated on
+    # _PENALTY_WIRES, the dialects whose payload builders emit penalties (the
+    # OpenAI-compatible chat payload and the Gemini generateContent payload), so a
     # capability flag stamped on a non-emitting dialect (e.g. openai_responses)
-    # can never claim "honored" and then silently omit the field. Emission stays
-    # in one place; if another dialect ever emits penalties, add it here too.
+    # can never claim "honored" and then silently omit the field. A dialect that
+    # starts emitting penalties joins _PENALTY_WIRES in the same change.
     def penalty_honored(profile: GatewayWireProfile, *, presence: bool) -> bool:
         supported = (
             profile.supports_presence_penalty if presence else profile.supports_frequency_penalty
         )
-        return supported and profile.dialect == "openai_compatible"
+        return supported and profile.dialect in _PENALTY_WIRES
 
     if request.frequency_penalty is not None and not all(
         penalty_honored(profile, presence=False) for profile in profiles
@@ -420,17 +435,16 @@ def route_generation_parameter_requests(
         for path in request.reasoning_summary_parameters or ("reasoning.summary",):
             ignore("reasoning_summary", f"{path}->dropped(unsupported_by_provider)")
         provider_updates["reasoning_summary_parameters"] = ()
+    # ``reasoning.context`` (Codex sends it on every Responses turn) selects
+    # which turns' reasoning a native Responses model may read. A Chat-wire rung
+    # has no such field and keeps its own reasoning handling, so the selector is
+    # dropped and disclosed there like a summary, never a 400 that fails every
+    # Codex turn on the route; per-rung narrowing still prefers a rung that
+    # carries it (``generation_route_compat``).
     if request.reasoning_context is not None and not all(
-        profile.dialect == "openai_responses" and profile.supports_reasoning for profile in profiles
+        serves_reasoning_context(profile) for profile in profiles
     ):
-        raise ProviderParameterError(
-            message=(
-                "The parameter 'reasoning.context' is not supported by this model route. "
-                "Remove the field or choose a different model."
-            ),
-            param="reasoning.context",
-            code="unsupported_parameter",
-        )
+        ignore("reasoning_context", REASONING_CONTEXT_DROPPED)
 
     if (
         request.structured_text is not None
@@ -572,6 +586,7 @@ def route_generation_parameter_requests(
     if request.text_verbosity is not None and not native_only:
         chat = request.surface == GatewayApiSurface.CHAT_COMPLETIONS
         ignore("text_verbosity", "verbosity" if chat else "text.verbosity")
+    shape_tool_call_budget(profiles, request, provider_updates=provider_updates, ignored=ignored)
 
     # A tool-call cache hint is honored only on the Anthropic wire; any other
     # rung silently cannot cache, so the omission is disclosed, never a
@@ -609,41 +624,17 @@ def route_generation_parameter_requests(
         if content_marker not in ignored:
             ignored.append(content_marker)
     ignored.extend(d for d in prompt_cache_disclosures(profiles, request) if d not in ignored)
+    disclose_cache_point_drops(profiles, request, ignored)
 
     # LiteLLM's echoed provider_specific_fields: no wire takes it; dropped with disclosure.
     if any(message.provider_specific_fields for message in request.messages):
         if "messages.provider_specific_fields" not in ignored:
             ignored.append("messages.provider_specific_fields")
 
-    # Anthropic tool annotations (and Responses defer_loading) drop elsewhere with disclosure.
-    if not all(profile.dialect == "anthropic_messages" for profile in profiles):
-        tool_annotation_paths = (
-            (
-                f"tools.cache_control{CACHE_CONTROL_NOT_FORWARDED_SUFFIX}",
-                any(tool.cache_control is not None for tool in request.tools)
-                and not all(profile.preserves_cache_control for profile in profiles),
-            ),
-            (
-                "tools.eager_input_streaming",
-                any(tool.eager_input_streaming is not None for tool in request.tools),
-            ),
-            (
-                "tools.defer_loading",
-                any(tool.defer_loading is not None for tool in request.tools)
-                and not all(profile.dialect == "openai_responses" for profile in profiles),
-            ),
-            (
-                "tools.allowed_callers",
-                any(tool.allowed_callers is not None for tool in request.tools),
-            ),
-            (
-                "tools.input_examples",
-                any(tool.input_examples is not None for tool in request.tools),
-            ),
-        )
-        for path, present in tool_annotation_paths:
-            if present and path not in ignored:
-                ignored.append(path)
+    # Anthropic-native annotations drop elsewhere with disclosure.
+    ignored.extend(
+        d for d in anthropic_annotation_disclosures(profiles, request) if d not in ignored
+    )
 
     # Responses tool-call attribution (the nested-tool `namespace` and the
     # SDK 3.0 programmatic `caller`, on calls and on their results) exists
@@ -718,11 +709,12 @@ def route_generation_parameter_requests(
         # models. Exposing rungs — when the route has any — still forward the
         # plaintext verbatim; the others omit it at encoding. A carrying lead
         # drops it only if a failover reaches a fallback (the sources rule).
+        carrier = reasoning_carrier_parameter(request.surface)
         ignore(
-            "messages.reasoning_content",
-            "messages.reasoning_content->dropped(unsupported_by_fallback_provider)"
+            carrier,
+            f"{carrier}->dropped(unsupported_by_fallback_provider)"
             if profiles[0].replays_plaintext_reasoning
-            else "messages.reasoning_content->dropped(unsupported_by_provider)",
+            else f"{carrier}->dropped(unsupported_by_provider)",
         )
     history_thinking_present = any(
         block.kind in {"thinking", "redacted_thinking"}
@@ -779,6 +771,8 @@ def route_generation_parameter_requests(
         provider_updates["provider_server_tools"] = ()
         if clear_tool_choice:
             provider_updates["tool_choice"] = None
+    else:
+        shape_anthropic_advisor(profiles, request, provider_updates, ignored)
     # Codex native Responses tool declarations/history serve verbatim only on a
     # native Responses rung; a foreign wire gets them translated to function
     # tools (namespaces hoisted, custom tools as one ``input`` function; hosted
@@ -836,26 +830,26 @@ def route_generation_parameter_requests(
         and message.provider_native_item is None
         for message in request.messages
     ):
-        # The Anthropic wire rejects empty text content blocks post-dispatch
-        # ("text content blocks must be non-empty"; 2026-09-05, six orgs on
-        # claude-fable routes) and a user turn whose text is all whitespace
-        # ("text content blocks must contain non-whitespace text"; a user
-        # message must have non-empty content, so unlike an assistant turn
-        # it cannot dispatch as an empty array). Empty blocks inside a richer
-        # turn drop loss-free at conversion, but a user turn with no readable
-        # text has nothing to send and dropping the whole message would
-        # change conversation structure, so it is refused by name pre-dispatch.
+        # The Anthropic wire rejects empty or whitespace-only text blocks after
+        # dispatch, and a user turn, unlike an assistant turn, cannot dispatch
+        # as an empty array. Empty blocks inside a richer turn drop loss-free at
+        # conversion, but dropping a whole user turn would change the
+        # conversation structure, so it is refused by name pre-dispatch.
         raise ProviderParameterError(
             message=(
                 "A user message with empty or whitespace-only content cannot be "
                 "served by this model route: the provider rejects empty text "
                 "content blocks. Add content to the message or remove it."
             ),
-            param="messages",
+            param=prompt_parameter(request.surface),
             code="invalid_parameter",
         )
 
-    require_assistant_prefill_supported(profiles, request)
+    require_assistant_prefill_supported(
+        profiles,
+        cast("Sequence[GatewayMessage]", provider_updates.get("messages", request.messages)),
+        surface=request.surface,
+    )
     require_tool_names_supported(profiles, request)
     disclose_anthropic_tool_schemas(profiles, request, ignored)
     disclose_system_fold(profiles, request, ignored)

@@ -20,6 +20,28 @@ def restored_provider_authority(
     the original prefix objects, reattaching every hidden field without asking
     the classifier to receive or echo it.
     """
+    if any(
+        message.model_system_prompt_default or message.responses_instructions
+        for message in original
+    ):
+        # HTTP classifiers round-trip only the visible projection. They may
+        # redact instructions, but cannot move their provenance.
+        if tuple(message.role for message in original) != tuple(
+            message.role for message in replacement
+        ):
+            return None
+    # Classifiers cannot mark a caller's input item as per-request guidance.
+    replacement = tuple(
+        message.model_copy(
+            update={
+                "model_system_prompt_default": index < len(original)
+                and original[index].model_system_prompt_default,
+                "responses_instructions": index < len(original)
+                and original[index].responses_instructions,
+            }
+        )
+        for index, message in enumerate(replacement)
+    )
 
     def has_authority(message: GatewayMessage) -> bool:
         """Identify fields that must replay byte-exact on a provider continuation."""
@@ -40,6 +62,7 @@ def restored_provider_authority(
                 or call.provider_status is not None
                 or call.provider_namespace is not None
                 or call.provider_caller is not None
+                or call.provider_anthropic_caller is not None
                 for call in message.tool_calls
             )
         )

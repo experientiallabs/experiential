@@ -2,9 +2,13 @@
 
 from __future__ import annotations
 
+import asyncio
 import base64
 import json
+import logging
 from typing import NoReturn
+
+import pytest
 
 from exp.runtime.gateway.batch.engine import BatchEngine
 from exp.runtime.gateway.batch.engine_test import (
@@ -17,20 +21,34 @@ from exp.runtime.gateway.batch.engine_test import (
 )
 from exp.runtime.gateway.batch.plane import BatchControlPlane
 from exp.runtime.gateway.sqlite.store import InvalidVirtualKeyError
+from exp.runtime.openai_protocol.errors import OpenAIProtocolError
 
 
 class MemoryControl:
     """GatewayControlStore double accepting exactly one key."""
 
     def authenticate_key(self, *, raw_key: str) -> None:
-        """Accept only the fixture key; a lookup outage is a distinct failure."""
+        """Accept only the fixture keys; a lookup outage is a distinct failure."""
         if raw_key == "xpl_outage":
             raise RuntimeError("store unreachable")
-        if raw_key != "xpl_good":
+        if raw_key not in {"xpl_good", "xpl_allowlist", "xpl_host_5xx"}:
             raise InvalidVirtualKeyError("unknown key")
 
     def authenticated_identity(self, *, raw_key: str) -> tuple[str, str]:
-        """Return the fixture identity."""
+        """Return the fixture identity; two keys carry a host's own typed refusal."""
+        if raw_key == "xpl_allowlist":
+            raise OpenAIProtocolError(
+                status_code=403,
+                code="model_allowlist_surface_unsupported",
+                message="Keys limited to selected models cannot use files or batches.",
+            )
+        if raw_key == "xpl_host_5xx":
+            raise OpenAIProtocolError(
+                status_code=503,
+                code="gateway_unavailable",
+                message="try again",
+                error_type="api_error",
+            )
         return ("org_a", "id_a")
 
     def authorize_request(self, **_: object) -> NoReturn:
@@ -87,6 +105,28 @@ def test_key_lookup_outage_is_an_internal_error_not_a_key_verdict() -> None:
         "type": "api_error",
         "code": "internal_error",
     }
+
+
+def test_a_hosts_typed_key_refusal_answers_as_written_not_as_an_outage() -> None:
+    """A host's 4xx refusal of the key on this surface keeps its status, code and message.
+
+    Production 2026-12-20: keys limited to selected models read 500
+    internal_error on GET /v1/batches and /v1/files instead of the host's 403.
+    """
+    plane = _plane()
+    for method, payload in (("batch_list", {}), ("file_retrieve", {"file_id": "file_x"})):
+        argument = json.dumps({"bearer_key": "xpl_allowlist", **payload})
+        parsed = json.loads(getattr(plane, method)(argument))
+        assert parsed["status"] == 403, method
+        assert parsed["body"]["error"] == {
+            "message": "Keys limited to selected models cannot use files or batches.",
+            "type": "invalid_request_error",
+            "code": "model_allowlist_surface_unsupported",
+        }
+    # A host 5xx is still the internal error, never a verdict on the key.
+    parsed = json.loads(plane.batch_list(json.dumps({"bearer_key": "xpl_host_5xx"})))
+    assert parsed["status"] == 500
+    assert parsed["body"]["error"]["code"] == "internal_error"
 
 
 def test_file_roundtrip_and_batch_lifecycle_through_the_plane() -> None:
@@ -192,3 +232,67 @@ def test_unknown_ids_map_to_404() -> None:
     for method, key in (("batch_retrieve", "batch_id"), ("file_retrieve", "file_id")):
         status, body = _call(plane, method, **{key: "missing"})
         assert status == 404 and body["error"]["code"] == "not_found"
+
+
+@pytest.mark.parametrize(
+    ("method", "engine_call"),
+    [
+        ("file_create", "upload_file"),
+        ("file_retrieve", "file_metadata"),
+        ("file_content", "file_content"),
+        ("batch_create", "submit"),
+        ("batch_retrieve", "retrieve"),
+        ("batch_list", "list_jobs"),
+        ("batch_cancel", "cancel"),
+    ],
+)
+def test_an_unclassified_fault_is_logged_and_answered_as_a_500_envelope(
+    method: str,
+    engine_call: str,
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """A non-BatchSubmitError is one error line plus the 500 envelope, never a raise.
+
+    The line names the type and raising frame, never the message.
+    """
+    plane = _plane()
+    secret = "caller-content-canary"
+
+    def fault(*_: object, **__: object) -> NoReturn:
+        """Stand in for an engine call that fails outside the batch contract."""
+        raise RuntimeError(secret)
+
+    monkeypatch.setattr(plane._engine, engine_call, fault)  # noqa: SLF001
+    payload = {"purpose": "batch", "content_b64": base64.b64encode(b"{}").decode()}
+    with caplog.at_level(logging.ERROR, logger="exp.runtime.gateway.batch.plane"):
+        status, body = _call(plane, method, **payload)
+    assert status == 500
+    assert body["error"]["code"] == "internal_error"
+    assert body["error"]["type"] == "api_error"
+    [record] = caplog.records
+    assert record.getMessage().startswith(f"batch {method} answered an unclassified RuntimeError")
+    assert "in fault" in record.getMessage()
+    assert secret not in caplog.text
+    assert secret not in json.dumps(body)
+
+
+def test_a_cancelled_provider_cancel_is_answered_as_a_500_envelope(
+    monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    """A provider cancel ending in CancelledError answers the envelope instead of escaping."""
+    plane = _plane()
+
+    async def cancelled(*_: object, **__: object) -> NoReturn:
+        """Stand in for a provider cancel that ends in cancellation."""
+        raise asyncio.CancelledError
+
+    monkeypatch.setattr(plane._engine, "cancel", cancelled)  # noqa: SLF001
+    with caplog.at_level(logging.ERROR, logger="exp.runtime.gateway.batch.plane"):
+        status, body = _call(plane, "batch_cancel", batch_id="batch_1")
+    assert status == 500
+    assert body["error"]["code"] == "internal_error"
+    [record] = caplog.records
+    assert record.getMessage().startswith(
+        "batch batch_cancel answered an unclassified CancelledError"
+    )

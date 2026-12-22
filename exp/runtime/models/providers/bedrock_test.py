@@ -14,6 +14,7 @@ import pytest
 import exp.runtime.models.providers.bedrock_endpoints as bedrock_endpoints
 from exp.common.models import (
     BillingSource,
+    CachePointPosition,
     ConnectionConfig,
     EmbeddingClient,
     ModelCapabilities,
@@ -280,8 +281,8 @@ def test_concurrent_client_construction_does_not_deadlock() -> None:
     assert len(runtime.converse_calls) == 4
 
 
-def test_retries_stay_on_the_same_region_and_model() -> None:
-    """Transient Bedrock failures retry the same client without changing region or model."""
+def test_unproven_throttle_does_not_redraw_on_the_same_region_and_model() -> None:
+    """A Bedrock throttle without non-dispatch proof remains unknown on its original model."""
 
     class _FlakyRuntime(_FakeBedrockRuntime):
         """Fail once with a retryable transport error, then succeed."""
@@ -289,10 +290,12 @@ def test_retries_stay_on_the_same_region_and_model() -> None:
         def __init__(self) -> None:
             super().__init__()
             self.attempts = 0
+            self.seen_model: object = None
 
         def converse(self, **request: object) -> Mapping[str, object]:
             """Raise one retryable throttle error, then delegate to the recording fake."""
             self.attempts += 1
+            self.seen_model = request.get("modelId")
             if self.attempts == 1:
                 raise ProviderTransportError(
                     "Bedrock returned ThrottlingException", status_code=429
@@ -307,11 +310,41 @@ def test_retries_stay_on_the_same_region_and_model() -> None:
         runtime_factory=lambda *, region_name: runtime,
     )
 
-    response = client.complete(_request())
+    with pytest.raises(ProviderTransportError) as failure:
+        client.complete(_request())
+    assert failure.value.status_code == 429
+    assert runtime.attempts == 1
+    assert runtime.seen_model == "exact-model"
+    assert not runtime.converse_calls
 
-    assert response.output.content == "ok"
-    assert runtime.attempts == 2
-    assert runtime.converse_calls[0]["modelId"] == "exact-model"
+
+def test_a_timed_out_converse_call_is_never_redrawn() -> None:
+    """Converse has no idempotency key, so a call whose outcome is unknown is not resent."""
+
+    class _LostRuntime(_FakeBedrockRuntime):
+        """Time out once after the request may have executed, then answer."""
+
+        def __init__(self) -> None:
+            super().__init__()
+            self.attempts = 0
+
+        def converse(self, **request: object) -> Mapping[str, object]:
+            """Raise one read timeout, then delegate to the recording fake."""
+            self.attempts += 1
+            if self.attempts == 1:
+                raise ProviderTransportError("Bedrock request timed out")
+            return super().converse(**request)
+
+    runtime = _LostRuntime()
+    client = BedrockClient(
+        model=_snapshot("exact-model"),
+        region="us-east-1",
+        environment={},
+        runtime_factory=lambda *, region_name: runtime,
+    )
+    with pytest.raises(ProviderTransportError, match="timed out"):
+        client.complete(_request())
+    assert runtime.attempts == 1
 
 
 def test_catalog_requires_a_complete_bedrock_access_key_pair_and_resolves_ambient() -> None:
@@ -1391,3 +1424,36 @@ def test_only_a_stability_model_carries_the_images_wire(model_id: str, wire: str
         assert profile.images_wire == wire
     assert profile.url == client.converse_stream_url()
     assert profile.signs_request_body
+
+
+@pytest.mark.parametrize(
+    ("declared", "expected"),
+    [(("system", "user_text"), frozenset({"system", "user_text"})), (None, None)],
+)
+def test_catalog_threads_cache_point_positions_onto_the_bedrock_wire_profile(
+    declared: tuple[CachePointPosition, ...] | None,
+    expected: frozenset[str] | None,
+) -> None:
+    """The catalog declaration reaches the ConverseStream profile; unset keeps every checkpoint."""
+    catalog = RuntimeModelCatalog(
+        ModelCatalog(
+            connections={"bedrock": ConnectionConfig(provider="bedrock", region="us-east-1")},
+            models={
+                "model": ModelRecord(
+                    billing_source=BillingSource.CUSTOMER_MANAGED,
+                    connection="bedrock",
+                    model="us.vendor.model-1",
+                    capabilities=ModelCapabilities(
+                        supports_completions=True, cache_point_positions=declared
+                    ),
+                ),
+            },
+            roles=ModelRoles(world_model="model", judge="model"),
+        ),
+        environment={},
+        transport_factory=ScriptedJsonTransport,
+        bedrock_runtime_factory=lambda *, region_name: _FakeBedrockRuntime(),
+    )
+    client = catalog.resolve("model").client
+    assert isinstance(client, BoundedBedrockClient)
+    assert client.gateway_wire_profile().cache_point_positions == expected

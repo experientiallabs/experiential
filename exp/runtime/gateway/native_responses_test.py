@@ -22,6 +22,7 @@ from exp.runtime.gateway.reasoning_carrier import (
     HUNYUAN_SCHEME,
 )
 from exp.runtime.models.providers.streaming_requests import openai_responses_stream_payload
+from exp.runtime.openai_protocol.requests import decode_responses
 from exp.runtime.openai_protocol.state import (
     BoundedContinuationStore,
     ContinuationRouteBinding,
@@ -57,6 +58,33 @@ def _carrier(prefix: str = FIREWORKS_REASONING_CONTENT_PREFIX) -> str:
     deployment = base64.urlsafe_b64encode(b"provider-rung").rstrip(b"=").decode()
     envelope = base64.urlsafe_b64encode(b"opaque-envelope").rstrip(b"=").decode()
     return f"{prefix}{deployment}:{envelope}"
+
+
+def test_only_input_instructions_survive_a_responses_continuation() -> None:
+    """Guidance outside input applies to one generation, even after earlier history."""
+    request = decode_responses(
+        {
+            "model": "alias",
+            "instructions": "Only this time.",
+            "input": [
+                {"role": "developer", "content": "Keep this."},
+                {"role": "user", "content": "Hello."},
+            ],
+        }
+    ).request
+    history = (
+        GatewayMessage(role="user", content="A first turn."),
+        GatewayMessage(role="assistant", content="Done."),
+    )
+    expanded = request.model_copy(update={"messages": (*history, *request.messages)})
+    context = _context()
+    context.record_input(expanded)
+    assert context.messages == (*history, *request.messages[1:])
+    payload = openai_responses_stream_payload(
+        "gpt-6.2-sol", expanded, supports_temperature=False, forwards_prompt_cache_options=True
+    )
+    assert payload["instructions"] == "Only this time."
+    assert "Only this time." not in str(payload["input"])
 
 
 def test_remember_turn_retains_a_hunyuan_carrier_under_its_own_scheme() -> None:
@@ -694,3 +722,57 @@ def test_remember_turn_retains_and_replays_a_tool_call_caller() -> None:
     payload_input = cast(list[JsonObject], payload["input"])
     assert payload_input[0]["caller"] == caller
     assert payload_input[1]["caller"] == caller
+
+
+def test_refused_turn_retains_input_only_and_honors_store_false() -> None:
+    """Denied input stays continuable without persisting any generated output."""
+    store = BoundedContinuationStore()
+    incoming = (GatewayMessage(role="user", content="original request"),)
+    context = replace(_context(), messages=incoming)
+    remember_turn(
+        store,
+        context=context,
+        data={"refusal": True, "text": "discard generated text", "tool_calls": []},
+    )
+    saved = store.resolve_now(namespace=context.namespace, previous_response_id=context.response_id)
+    assert saved.messages == incoming
+    private = replace(context, retain=False, response_id="not-stored")
+    remember_turn(store, context=private, data={"refusal": True})
+    from exp.runtime.openai_protocol.errors import OpenAIProtocolError
+
+    with pytest.raises(OpenAIProtocolError):
+        store.resolve_now(namespace=private.namespace, previous_response_id=private.response_id)
+
+
+@pytest.mark.parametrize("winning", [False, True])
+def test_refused_encrypted_input_keeps_its_route_authority(winning: bool) -> None:
+    """Refusal cannot detach encrypted input from its authorized deployment."""
+    store = BoundedContinuationStore()
+    context = replace(
+        _context(),
+        messages=(
+            GatewayMessage(
+                role="assistant",
+                provider_reasoning=(
+                    EncryptedReasoningBlock(
+                        encrypted_content="synthetic-ciphertext", id="reasoning-one"
+                    ),
+                ),
+            ),
+        ),
+    )
+    binding = _binding()
+    if not winning:
+        context = replace(context, required_route_binding=binding)
+    remember_turn(
+        store, context=context, data={"refusal": True}, route_binding=binding if winning else None
+    )
+    retained = store.resolve_now(
+        namespace=context.namespace, previous_response_id=context.response_id
+    )
+    assert retained.route_binding == binding
+    assert retained.messages == context.messages
+    with pytest.raises(ValueError, match="route authority binding"):
+        remember_turn(
+            store, context=replace(context, required_route_binding=None), data={"refusal": True}
+        )

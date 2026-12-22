@@ -10,16 +10,6 @@ ignoreUntil = 2026-11-02
 reason = "Source-confirmed false positive for block-buffer 0.10.4: its cursor is a separate pos:u8, not the input-overwritten inline cursor in the advisory; ReadBuffer is absent. release_test pins the exact version/checksum while this exception exists, and the native caught-compression-panic regression proves pos stays 2. Upstream source: https://github.com/RustCrypto/utils/blob/block-buffer-v0.10.4/block-buffer/src/lib.rs. Remove or re-review on any version/source change."
 
 [[IgnoredVulns]]
-id = "GHSA-xrqw-3rrv-vx5w"
-ignoreUntil = 2026-11-21
-reason = "transformers 5.5.4, sft extra only. The pinned tinker-cookbook 0.4.3 caps transformers at 5.5.4, so the fix (5.10.0+) waits on the tinker-cookbook 0.5 upgrade."
-
-[[IgnoredVulns]]
-id = "GHSA-x9r9-c232-4q39"
-ignoreUntil = 2026-11-21
-reason = "transformers 5.5.4, sft extra only. The pinned tinker-cookbook 0.4.3 caps transformers at 5.5.4, so the fix (5.10.0+) waits on the tinker-cookbook 0.5 upgrade."
-
-[[IgnoredVulns]]
 id = "GHSA-9v8h-qqgm-4m35"
 ignoreUntil = 2026-11-07
 reason = "brotli 1.2.0, capture on Python 3.13+. exp-mitmproxy 12.2.3.post2 caps Brotli at <=1.2.0, so the fix (1.2.1) waits on an exp-mitmproxy release that allows it; then pin brotli==1.2.1 and delete this entry and the next."
@@ -30,16 +20,16 @@ ignoreUntil = 2026-11-07
 reason = "Same brotli 1.2.0 advisory as GHSA-9v8h-qqgm-4m35, published separately by PyPA."
 
 [[IgnoredVulns]]
-id = "GHSA-pcg2-g6cj-q92c"
-ignoreUntil = 2026-11-14
-reason = "tornado 6.5.10, capture extra only (via exp-mitmproxy). The fix (6.6) needs a relock, which currently fails on the mitmproxy_rs GitHub/GitLab URL conflict; fix the relock, take tornado 6.6 and delete this entry and the next two."
+id = "PYSEC-2026-4403"
+ignoreUntil = 2027-01-13
+reason = "orjson 3.11.9 (no fixed release) is in uv.lock only as a dependency of the optional Tinker fine-tuning SDK (tinker==0.35.0, the sft and dev extras; tinker 0.43.0 still requires orjson>=3.10.0). It is outside experiential's required dependency closure, so the gateway and every non-extra install never get it, and the platform lock has no orjson. release_test.py fails if orjson enters the required closure or gains another dependent while this entry exists. Remove when tinker drops orjson or a fixed orjson ships."
 
 [[IgnoredVulns]]
-id = "GHSA-pw9p-v7r6-gx4p"
-ignoreUntil = 2026-11-14
-reason = "Same tornado 6.5.10 capture-only exposure as GHSA-pcg2-g6cj-q92c."
+id = "PYSEC-2026-4405"
+ignoreUntil = 2027-01-13
+reason = "orjson 3.11.9 (no fixed release) is in uv.lock only as a dependency of the optional Tinker fine-tuning SDK (tinker==0.35.0, the sft and dev extras; tinker 0.43.0 still requires orjson>=3.10.0). It is outside experiential's required dependency closure, so the gateway and every non-extra install never get it, and the platform lock has no orjson. release_test.py fails if orjson enters the required closure or gains another dependent while this entry exists. Remove when tinker drops orjson or a fixed orjson ships."
 
 [[IgnoredVulns]]
-id = "GHSA-r4j5-9xpp-3985"
-ignoreUntil = 2026-11-14
-reason = "Same tornado 6.5.10 capture-only exposure as GHSA-pcg2-g6cj-q92c."
+id = "PYSEC-2026-4406"
+ignoreUntil = 2027-01-13
+reason = "orjson 3.11.9 (no fixed release) is in uv.lock only as a dependency of the optional Tinker fine-tuning SDK (tinker==0.35.0, the sft and dev extras; tinker 0.43.0 still requires orjson>=3.10.0). It is outside experiential's required dependency closure, so the gateway and every non-extra install never get it, and the platform lock has no orjson. release_test.py fails if orjson enters the required closure or gains another dependent while this entry exists. Remove when tinker drops orjson or a fixed orjson ships."

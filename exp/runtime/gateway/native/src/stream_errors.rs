@@ -13,6 +13,8 @@ pub enum StreamErrorKind {
     InvalidRequest,
     /// The model's safety layer declined the content, for this bounded reason.
     Refusal(RefusalReason),
+    /// The provider blocked this request's end user for a prior policy violation.
+    EndUserBlocked,
     /// Rate limit or overload: fail over, advertise a retry.
     Throttled,
     /// The provider ACCOUNT cannot pay.
@@ -44,7 +46,7 @@ const INVALID_REQUEST_CODES: &[&str] = &[
 ];
 /// pydantic/FastAPI validation tokens (`value_error.missing`, `type_error.integer`,
 /// `validation_error`): the origin refused the request's shape.
-fn is_validation_code(code: &str) -> bool {
+pub(crate) fn is_validation_code(code: &str) -> bool {
     ["value_error", "type_error", "validation_error"]
         .iter()
         .any(|prefix| code == *prefix || code.starts_with(&format!("{prefix}.")))
@@ -67,7 +69,7 @@ const CBRN_CODES: &[&str] = &[
     "biosecurity",
     "biosecurity_policy",
 ];
-const CONTENT_POLICY_CODES: &[&str] = &[
+pub(crate) const CONTENT_POLICY_CODES: &[&str] = &[
     "content_filter",
     "content_filtered",
     "content_policy_violation",
@@ -326,18 +328,6 @@ pub fn refusal_reason(code: Option<&str>, message: Option<&str>) -> RefusalReaso
     RefusalReason::Unspecified
 }
 
-/// Recognize the relay's complete Gemini content verdict, not quoted or
-/// incidental text. Only its 403 code is ambiguous; explicit auth, funding,
-/// and throttle codes retain their own meaning. Read the raw envelope message.
-pub(crate) fn relayed_gemini_refusal(
-    code: Option<&str>,
-    message: Option<&str>,
-) -> Option<RefusalReason> {
-    (code.map(str::trim) == Some("403")
-        && message == Some("Gemini blocked the request: PROHIBITED_CONTENT"))
-    .then_some(RefusalReason::ContentPolicy)
-}
-
 /// Classify one provider-declared error from its raw code and message.
 pub fn classify_stream_error(code: Option<&str>, message: Option<&str>) -> StreamErrorKind {
     classify_stream_error_with_raw_message(code, message, message)
@@ -354,10 +344,8 @@ pub(crate) fn classify_stream_error_with_raw_message(
     let code_ref = code_lower.as_deref().unwrap_or("");
     let message_ref = message_lower.as_deref().unwrap_or("");
 
-    if message.is_some_and(crate::rejection_shapes::names_account_policy_block)
-        || raw_message.is_some_and(crate::rejection_shapes::names_account_policy_block)
-    {
-        return StreamErrorKind::ProviderAuthentication;
+    if crate::end_user_block::names_any_end_user_policy_block(&[message, raw_message]) {
+        return StreamErrorKind::EndUserBlocked;
     }
     if is_refusal_code(Some(code_ref)) {
         return StreamErrorKind::Refusal(refusal_reason(code, message));
@@ -374,7 +362,7 @@ pub(crate) fn classify_stream_error_with_raw_message(
     if NOT_FOUND_CODES.contains(&code_ref) {
         return StreamErrorKind::ProviderNotFound;
     }
-    if let Some(reason) = relayed_gemini_refusal(code, raw_message) {
+    if let Some(reason) = crate::relayed_gemini_block::relayed_gemini_refusal(code, raw_message) {
         return StreamErrorKind::Refusal(reason);
     }
     let numeric_class = code_ref
@@ -392,6 +380,9 @@ pub(crate) fn classify_stream_error_with_raw_message(
     }
     if contains_any(message_ref, REFUSAL_PHRASES) {
         return StreamErrorKind::Refusal(refusal_reason(code, message));
+    }
+    if crate::rejection_shapes::anthropic_low_balance(message_ref) {
+        return StreamErrorKind::ProviderQuota;
     }
     if INVALID_REQUEST_CODES.contains(&code_ref)
         || numeric_class == Some(FailureClass::InvalidRequest)
@@ -428,6 +419,7 @@ pub fn stream_failure(kind: StreamErrorKind, detail: Option<String>) -> Failure 
         )
         .with_retry(false, false),
         StreamErrorKind::Refusal(reason) => Failure::refusal(reason),
+        StreamErrorKind::EndUserBlocked => crate::end_user_block::end_user_block_failure(None),
         StreamErrorKind::Throttled => Failure::new(
             FailureClass::Throttled,
             "provider throttled the request; retry after the delay in the Retry-After header",
@@ -455,6 +447,15 @@ pub fn stream_failure(kind: StreamErrorKind, detail: Option<String>) -> Failure 
 /// passes through unchanged.
 pub fn customer_credential_failure(failure: Failure, provider: &str) -> Failure {
     let message = match failure.failure_class {
+        FailureClass::ProviderAuthentication if failure.account_suspended => {
+            let appeal = crate::google_account_verdicts::appeal_url_of(&failure)
+                .map(|url| format!("; appeal at {url}"))
+                .unwrap_or_default();
+            format!(
+                "{provider} suspended your connected account for a terms-of-service \
+                 violation{appeal}; connect another account to keep using this provider"
+            )
+        }
         FailureClass::ProviderAuthentication => format!(
             "your connected {provider} credential was rejected by the provider; update the \
              key on this organization's {provider} provider connection and resend"
@@ -952,7 +953,7 @@ mod tests {
         assert_eq!(public.error_type, "invalid_request_error");
         assert_eq!(
             public.message,
-            "provider refused the request: cybersecurity policy"
+            "The model's provider declined this request (cybersecurity policy). Rephrase the request or choose another model."
         );
         assert_eq!(public.refusal_reason, Some(RefusalReason::CyberPolicy));
         // The public envelope carries the snake_case category and never the

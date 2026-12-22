@@ -45,6 +45,8 @@ from exp.runtime.gateway.client_apps import (
         ("pi (win32 10.0.26200; x64)", ClientApp.PI),
         ("pi (linux 6.6.87.2-microsoft-standard-WSL2; x64)", ClientApp.PI),
         ("omp/18.6.0", ClientApp.OH_MY_PI),
+        ("exp-code/0.1.13 (darwin; node/v22.12.0; arm64)", ClientApp.EXP_CODE),
+        ("exp-code/0.2.0 (linux; node/v24.1.0; x64)", ClientApp.EXP_CODE),
         ("WorkBuddy/5.5.2 WorkBuddy/5.5.2 CLI/2.137.1", ClientApp.WORKBUDDY),
         ("OmniCopilot-VSCode", ClientApp.OMNI_COPILOT),
         ("cli-proxy-openai-compat", ClientApp.CLI_PROXY_API),

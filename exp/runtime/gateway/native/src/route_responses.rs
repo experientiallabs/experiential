@@ -20,6 +20,7 @@ use crate::admission::{
     acquire_permit, apply_output_guardrail, new_guard, served_headers, wire_drift_response,
     Admission,
 };
+use crate::admission_reply::{parse_admission, ParsedAdmission};
 use crate::capture::reasoning::{checkpoint_winner, observe_winner};
 use crate::encode::{compact_json, reasoning_carrier_candidate};
 use crate::encode_responses::ResponsesSseEncoder;
@@ -76,7 +77,7 @@ pub(crate) async fn responses(
         return error_response(&error);
     }
 
-    let body_text = match String::from_utf8(body.to_vec()) {
+    let body_text = match std::str::from_utf8(&body) {
         Ok(text) => text,
         Err(_) => return error_response(&PublicError::invalid_json()),
     };
@@ -135,7 +136,6 @@ pub(crate) async fn responses(
 
     let mut admit_value = json!({
         "raw_key": raw_key,
-        "body": body_text,
         "surface": "responses",
         "idempotency_key": idempotency_key,
         "client_request_id": client_request_id,
@@ -147,7 +147,7 @@ pub(crate) async fn responses(
     }
     with_app_identity(&mut admit_value, &headers);
     let admit_argument = compact_json(&admit_value);
-    let admission_text = match state.bridge.call("admit", admit_argument).await {
+    let admission_reply = match state.bridge.admit(admit_argument, body.clone()).await {
         Ok(text) => text,
         Err(error) => {
             // A failed keyed admission abandons ownership so waiting
@@ -158,22 +158,19 @@ pub(crate) async fn responses(
             return error_response(&error);
         }
     };
-    let admission_value: Value = match serde_json::from_str(&admission_text) {
-        Ok(value) => value,
-        Err(_) => return error_response(&PublicError::internal()),
-    };
-    if let Some(reason) = admission_value.get("escalate") {
-        METRICS.record_escalation(classify_escalation(reason.as_str().unwrap_or_default()));
-        // No ledger row exists; startup validation guarantees native
-        // servability, so an escalation disposition fails closed here.
-        if let Some(mut owner) = lease.take() {
-            owner.abandon().await;
+    let mut admission: Admission = match parse_admission(&admission_reply.text) {
+        ParsedAdmission::Admitted(admission) => *admission,
+        ParsedAdmission::Malformed => return error_response(&PublicError::internal()),
+        ParsedAdmission::Escalated(reason) => {
+            METRICS.record_escalation(classify_escalation(&reason));
+            // No ledger row exists; startup validation guarantees native
+            // servability, so an escalation disposition fails closed here.
+            if let Some(mut owner) = lease.take() {
+                owner.abandon().await;
+            }
+            return error_response(&escalation_error(&reason));
         }
-        return error_response(&escalation_error(reason.as_str().unwrap_or_default()));
-    }
-    let mut admission: Admission = match serde_json::from_value(admission_value.clone()) {
-        Ok(admission) => admission,
-        Err(_) => {
+        ParsedAdmission::Drift(admission_value) => {
             if let Some(mut owner) = lease.take() {
                 owner.abandon().await;
             }
@@ -181,6 +178,7 @@ pub(crate) async fn responses(
         }
     };
     let mut guard = new_guard(&state, admission.request_id.clone(), started);
+    guard.input_latch = admission_reply.input;
     guard.record_web_search(admission.web_search_meter());
     // The replay key was authorized independently of admission; a revision
     // swap between the two fails closed exactly like the chat surface.
@@ -226,14 +224,14 @@ pub(crate) async fn responses(
         route: &admission.route,
         policy: admission.policy(),
         deadline,
-        pre_first_byte_deadline: state.first_byte_budget(deadline, &admission.route, &body_text),
+        pre_first_byte_deadline: state.first_byte_budget(deadline, &admission.route, body_text),
         time_to_first_byte: state.time_to_first_byte,
         time_to_first_byte_slope_seconds_per_million_input_tokens: state
             .time_to_first_byte_slope_seconds_per_million_input_tokens,
         time_to_first_token: state.time_to_first_token,
         // Bytes over four, base64 media left out: a timeout heuristic only,
         // never a billing quantity (shared with the budget floor).
-        approximate_input_tokens: crate::waterfall::approximate_input_tokens(&body_text),
+        approximate_input_tokens: crate::waterfall::approximate_input_tokens(body_text),
         chat_logprobs: false,
         // A guardrail may rewrite the output the probabilities describe; it is
         // checked first so a guarded request never reserves a sidecar.
@@ -259,6 +257,7 @@ pub(crate) async fn responses(
                 responses: true,
             },
         ),
+        buffered: &admission.buffered_depths(),
     };
     let mut won =
         acquire_guarded_attempt(&context, &mut guard, admission.guardrail_input_pending).await;
@@ -380,7 +379,7 @@ async fn respond_from_responses_events(
                 return error_response(&failure.public_error());
             }
         };
-    let aggregated = match completed_responses_body_for(
+    let mut aggregated = match completed_responses_body_for(
         &admission,
         depth,
         created_at,
@@ -412,7 +411,27 @@ async fn respond_from_responses_events(
     };
     if let Some(failure) = &aggregated.failure {
         let failure = failure.clone().boundary();
-        let error = failure.public_error();
+        let mut error = failure.public_error();
+        if failure.failure_class == FailureClass::Refusal {
+            let retained = state
+                .bridge
+                .call(
+                    "remember",
+                    crate::responses_retention::remember_input_denial_argument(
+                        &admission.request_id,
+                    ),
+                )
+                .await
+                .ok()
+                .and_then(|reply| serde_json::from_str::<Value>(&reply).ok())
+                .is_some_and(|reply| reply.get("retained") != Some(&Value::Bool(false)));
+            if retained {
+                error = error.with_response_id(crate::encode::stable_public_id(
+                    "resp",
+                    &admission.request_id,
+                ));
+            }
+        }
         guard
             .settle(
                 "failed",
@@ -482,9 +501,13 @@ async fn respond_from_responses_events(
         }
         return error_response(&guard.settlement_error());
     }
-    let headers = served_headers(&admission, client_request_id.as_deref(), served);
+    let mut headers = served_headers(&admission, client_request_id.as_deref(), served);
+    if let Some(extensions) = guard.response_extensions() {
+        extensions.extend_body(&mut aggregated.body);
+        extensions.extend_headers(&mut headers);
+    }
     if stream_body {
-        let body = match encode_responses_sse(
+        let mut body = match encode_responses_sse(
             &admission,
             depth,
             created_at,
@@ -494,6 +517,9 @@ async fn respond_from_responses_events(
             Ok(body) => body,
             Err(error) => return error_response(&error),
         };
+        if let Some(extensions) = guard.response_extensions() {
+            extensions.extend_sse_body(&mut body);
+        }
         if let Some(mut owner) = lease.take() {
             let mut sorted = headers.clone();
             sorted.sort();
@@ -698,7 +724,7 @@ async fn stream_responses(
         let mut reasoning_content_carrier: Option<String> = None;
         // Withhold undecided deterministic redaction segments.
         let mut output_guardrails = StreamGuardrails::new(&request_id, incremental_guardrail);
-        let terminal_frames: Vec<String>;
+        let mut terminal_frames: Vec<String>;
 
         macro_rules! fail_stream {
             ($failure:expr) => {{
@@ -880,7 +906,8 @@ async fn stream_responses(
         // Retention runs before the terminal frames flush; a bounded
         // retention failure truncates the stream before its terminal, the
         // same observable behavior as the python service.
-        let retained = matches!(terminal, Some(Event::Failed(_)))
+        let retained = matches!(terminal.as_ref(), Some(Event::Failed(failure))
+            if failure.failure_class != FailureClass::Refusal)
             || remember_continuation(
                 &state,
                 &admission.request_id,
@@ -902,6 +929,9 @@ async fn stream_responses(
             if let Some(mut owner) = lease.take() {
                 owner.abandon().await;
             }
+        }
+        if let Some(extensions) = guard.response_extensions() {
+            extensions.extend_frames(&mut terminal_frames);
         }
         finish_stream_terminal(
             &sender,

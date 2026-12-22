@@ -14,22 +14,35 @@ from exp.runtime.gateway.contracts import (
     GatewayFailureClass,
     GatewayRefusalReason,
 )
+from exp.runtime.openai_protocol.caller_copy import caller_copy
 
 THROTTLED_RETRY_AFTER_SECONDS = 5
+CONTEXT_LENGTH_EXCEEDED_CODE = "context_length_exceeded"
+"""OpenAI's code for a context-window overflow; the same literal as ``prompt_size``'s
+(imported there would be circular; ``errors_test`` pins the two equal)."""
 UNAVAILABLE_RETRY_AFTER_SECONDS = 2
+
+
+# The OpenAI error ``type`` vocabulary. ``rate_limit_error`` names a 429 the
+# caller clears by waiting (OpenAI's own rate-limit code is
+# ``rate_limit_exceeded``); clients such as Codex and DeepSeek Harness read
+# ``insufficient_quota`` as an exhausted balance and replace the message with
+# their own fixed billing text, so a wait-for-reset refusal must not wear it.
+type OpenAIErrorType = Literal[
+    "invalid_request_error",
+    "authentication_error",
+    "permission_error",
+    "insufficient_quota",
+    "rate_limit_error",
+    "api_error",
+]
 
 
 class OpenAIErrorDetail(ContractModel):
     """One public OpenAI error without provider or credential details."""
 
     message: str = Field(min_length=1, max_length=2_048)
-    type: Literal[
-        "invalid_request_error",
-        "authentication_error",
-        "permission_error",
-        "insufficient_quota",
-        "api_error",
-    ]
+    type: OpenAIErrorType
     param: str | None = Field(default=None, max_length=512)
     code: str = Field(min_length=1, max_length=128)
     refusal_reason: GatewayRefusalReason | None = None
@@ -52,13 +65,7 @@ class OpenAIProtocolError(ValueError):
         status_code: int,
         code: str,
         message: str,
-        error_type: Literal[
-            "invalid_request_error",
-            "authentication_error",
-            "permission_error",
-            "insufficient_quota",
-            "api_error",
-        ] = "invalid_request_error",
+        error_type: OpenAIErrorType = "invalid_request_error",
         param: str | None = None,
         retry_after_seconds: int | None = None,
         refusal_reason: GatewayRefusalReason | None = None,
@@ -109,6 +116,17 @@ class OpenAIProtocolError(ValueError):
         if self.retry_after_seconds is None:
             return {}
         return {"Retry-After": str(self.retry_after_seconds)}
+
+
+BROKEN_TOOL_CALL_CODE = "malformed_tool_call"
+"""Public code when the model kept producing a broken tool call (native ``broken_tool_call``)."""
+
+BROKEN_TOOL_CALL_MESSAGE = (
+    "The model produced an invalid tool call for this conversation repeatedly. "
+    "Retrying the same request will likely fail again; shorten or restructure "
+    "the conversation, or try another model."
+)
+"""Caller sentence of :data:`BROKEN_TOOL_CALL_CODE`."""
 
 
 def invalid_field(param: str, message: str | None = None) -> OpenAIProtocolError:
@@ -178,17 +196,7 @@ def public_failure_error(
     """
     mappings: dict[
         GatewayFailureClass,
-        tuple[
-            int,
-            str,
-            Literal[
-                "invalid_request_error",
-                "authentication_error",
-                "permission_error",
-                "insufficient_quota",
-                "api_error",
-            ],
-        ],
+        tuple[int, str, OpenAIErrorType],
     ] = {
         GatewayFailureClass.INVALID_REQUEST: (400, "invalid_request", "invalid_request_error"),
         GatewayFailureClass.UNSUPPORTED_CAPABILITY: (
@@ -231,11 +239,43 @@ def public_failure_error(
         detail_param = failure.safe_details.get("param")
         if param is None and isinstance(detail_param, str):
             param = detail_param
-    message = failure.safe_message
+    # A context-window overflow, the gateway's own estimate or a provider's
+    # verdict, carries OpenAI's own code on every surface: Codex compacts on
+    # it, and the Messages surface words it as Anthropic's "prompt is too
+    # long" (``encode_messages::overflow`` in the native crate).
+    if failure.failure_class is GatewayFailureClass.INVALID_REQUEST and (
+        failure.context_window_rejected or detail_code == CONTEXT_LENGTH_EXCEEDED_CODE
+    ):
+        code = CONTEXT_LENGTH_EXCEEDED_CODE
+    # The caller wording of the durable sentence; a relayed provider detail
+    # rebuilds the message from the durable head below instead.
+    message = caller_copy(failure.failure_class, failure.safe_message)
+    if failure.failure_class is GatewayFailureClass.PROVIDER_QUOTA:
+        # Match the native boundary. Custom origins stay opaque even for BYOK.
+        if failure.tenant_origin:
+            return OpenAIProtocolError(
+                status_code=502,
+                code="custom_endpoint_failed",
+                message="your custom endpoint could not be reached or returned an invalid response",
+                error_type="api_error",
+            )
+        if failure.customer_owned:
+            return OpenAIProtocolError(
+                status_code=400, code="provider_account_quota", message=failure.safe_message
+            )
+        message = "The model is temporarily unavailable. Please retry shortly."
+    if (
+        failure.failure_class is GatewayFailureClass.MALFORMED_RESPONSE
+        and failure.malformed_tool_call
+    ):
+        # The model kept breaking its tool call: a 4xx no SDK retries, as above.
+        status, code, error_type = 400, BROKEN_TOOL_CALL_CODE, "invalid_request_error"
+        message = BROKEN_TOOL_CALL_MESSAGE
     if (
         failure.failure_class is GatewayFailureClass.INVALID_REQUEST
         and failure.provider_detail is not None
     ):
+        message = failure.safe_message
         # The provider's own sentence names the field and the reason, so it
         # replaces the generic "verify the request fields" advice.
         message = f"{message.split(';')[0].strip()}: {failure.provider_detail}"

@@ -4,6 +4,8 @@ from __future__ import annotations
 
 import base64
 import json
+import subprocess
+import sys
 from dataclasses import replace
 
 import pytest
@@ -24,6 +26,7 @@ from exp.runtime.gateway.reasoning_carrier import (
     MAXIMUM_REASONING_CARRIER_BYTES,
     ReasoningCarrierAuthority,
     ReasoningCarrierTurnChangedError,
+    ReasoningHistoryDigest,
     parse_reasoning_content_carrier,
     reasoning_carrier_authority,
     reasoning_history_sha256,
@@ -582,3 +585,91 @@ def test_carrier_domains_isolate_fireworks_and_hunyuan() -> None:
             tool_calls=_tool_calls("call-one"),
             scheme=FIREWORKS_SCHEME,
         )
+
+
+@pytest.mark.parametrize(
+    "module",
+    [
+        "exp.runtime.gateway.reasoning_carrier",
+        "exp.runtime.anthropic_protocol",
+        "exp.runtime.openai_protocol",
+        "exp.runtime.gateway.ingest.conversion",
+    ],
+)
+def test_module_imports_first_in_a_fresh_interpreter(module: str) -> None:
+    """Each protocol entry point imports cleanly when it is the first module loaded.
+
+    The carrier, the Anthropic and OpenAI request decoders and the provider registry
+    reach each other; importing the registry at runtime from the carrier would close
+    that loop, so a fresh process that imports one of these first would fail with a
+    circular ImportError. A fresh interpreter keeps other tests' imports out of it.
+    """
+    subprocess.run([sys.executable, "-c", f"import {module}"], check=True, timeout=120)
+
+
+def _tool_loop_history() -> list[GatewayMessage]:
+    """A tool loop: system, user, then assistant tool turns with hidden state and results."""
+    messages = [
+        GatewayMessage(role="system", content="Système: réponds brièvement 🙂"),
+        GatewayMessage(role="user", content="find the order"),
+    ]
+    for turn in range(4):
+        messages.append(
+            GatewayMessage(
+                role="assistant",
+                content="" if turn % 2 else None,
+                tool_calls=_tool_calls(f"call-{turn}", raw_arguments='{"q":1e-05}'),
+                provider_reasoning=(
+                    OpaqueReasoningContentBlock(
+                        route_sha256=_ROUTE_SHA256, content=f"hidden state {turn}"
+                    ),
+                ),
+            )
+        )
+        messages.append(
+            GatewayMessage(role="tool", content=f"result {turn}", tool_call_id=f"call-{turn}")
+        )
+    return messages
+
+
+def test_incremental_history_digest_equals_hashing_each_prefix_whole() -> None:
+    """Every prefix digest is byte-identical to reasoning_history_sha256 of that prefix."""
+    messages = _tool_loop_history()
+    digest = ReasoningHistoryDigest(messages)
+    for end in range(len(messages) + 1):
+        assert digest.of_prefix(end) == reasoning_history_sha256(tuple(messages[:end]))
+
+
+def test_incremental_history_digest_reads_messages_replaced_before_they_are_hashed() -> None:
+    """A carrier dropped (or revealed) before a later prefix is hashed as replaced."""
+    messages = _tool_loop_history()
+    digest = ReasoningHistoryDigest(messages)
+    assert digest.of_prefix(2) == reasoning_history_sha256(tuple(messages[:2]))
+    messages[2] = messages[2].model_copy(update={"provider_reasoning": ()})
+    assert digest.of_prefix(6) == reasoning_history_sha256(tuple(messages[:6]))
+    with pytest.raises(ValueError, match="in order"):
+        digest.of_prefix(3)
+
+
+def test_history_prefix_resumes_only_over_the_objects_it_hashed() -> None:
+    """A resumed digest equals the whole hash; any changed, missing or replaced message rehashes."""
+    messages = _tool_loop_history()
+    digest = ReasoningHistoryDigest(messages)
+    digest.of_prefix(6)
+    prefix = digest.prefix()
+    whole = tuple(messages)
+    assert prefix.digest_of(whole) == reasoning_history_sha256(whole)
+    assert prefix.digest_of(whole[:6]) == reasoning_history_sha256(whole[:6])
+    assert prefix.digest_of(whole[:3]) == reasoning_history_sha256(whole[:3])
+    assert prefix.digest_of(()) == reasoning_history_sha256(())
+    replaced = (*whole[:2], whole[2].model_copy(update={"provider_reasoning": ()}), *whole[3:])
+    assert prefix.digest_of(replaced) == reasoning_history_sha256(replaced)
+    assert prefix.digest_of(replaced) != prefix.digest_of(whole)
+    # Equal but distinct objects are rehashed, never assumed.
+    copied = tuple(message.model_copy() for message in whole)
+    assert prefix.digest_of(copied) == reasoning_history_sha256(whole)
+    # Resuming never advances the kept hash: a second resume answers the same.
+    assert prefix.digest_of(whole) == reasoning_history_sha256(whole)
+    assert ReasoningHistoryDigest(list(whole)).prefix().digest_of(whole) == (
+        reasoning_history_sha256(whole)
+    )

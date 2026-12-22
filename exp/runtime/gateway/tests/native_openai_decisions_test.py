@@ -3,8 +3,8 @@
 Only the OpenAI-shaped HTTP upstream is synthetic. The shared serving driver runs
 the Axum ``/v1/decisions`` route, Rust admission/dispatch and the Python control
 plane over a real SQLite authority, attempt ledger and monthly budget. A
-driver-local wire profile replacement points only OpenAI's decisions endpoint at
-the loopback server; the production client and its URL derivation stay intact.
+driver redirects the admitted OpenAI request to the loopback server after the
+production control plane has shaped its payload for the real destination.
 """
 
 from __future__ import annotations
@@ -48,30 +48,28 @@ _TIMEOUT_SECONDS = 8.0
 _PROVIDER_KEY = "openai-loopback-secret-canary"
 _INPUT_RATE = 100_000_000
 
-_PROFILE_OVERRIDE_SOURCE = textwrap.dedent(
+_LOOPBACK_DISPATCH_SOURCE = textwrap.dedent(
     '''
-    """Keep the production OpenAI client; point only its decisions endpoint at loopback."""
+    """Deliver the production control plane's OpenAI payload to the test server."""
 
     import json
     import sys
-    from dataclasses import replace
+    from exp.runtime.gateway.native_bridge import NativeControlPlane
 
-    from exp.runtime.models.providers.base import GatewayWireProfile
-    from exp.runtime.models.providers.openai import OpenAIClient
-
-    _original_openai_profile = OpenAIClient.gateway_wire_profile
+    _admit_decisions = NativeControlPlane.admit_openai_decisions
     _loopback_url = json.loads(sys.argv[1])["openai_decisions_loopback_url"]
 
 
-    def _loopback_profile(self: OpenAIClient) -> GatewayWireProfile:
-        """Replace only the official decisions URL after real construction."""
-        profile = _original_openai_profile(self)
-        if profile.openai_decisions_url != "https://api.openai.com/v1/decisions":
-            return profile
-        return replace(profile, openai_decisions_url=_loopback_url)
+    def _loopback_admission(self: NativeControlPlane, argument: str) -> str:
+        """Redirect every admitted decisions attempt after the real origin check."""
+        admitted = json.loads(_admit_decisions(self, argument))
+        for wire in admitted.get("route", []):
+            assert wire["url"] == "https://api.openai.com/v1/decisions"
+            wire["url"] = _loopback_url
+        return json.dumps(admitted)
 
 
-    OpenAIClient.gateway_wire_profile = _loopback_profile
+    NativeControlPlane.admit_openai_decisions = _loopback_admission
     '''
 ).strip()
 
@@ -308,7 +306,7 @@ def _engine(tmp_path_factory: pytest.TempPathFactory) -> Iterator[_ServingEngine
         limit_nano_usd=100_000_000,
     )
     driver = root / "native_openai_decisions_driver.py"
-    driver.write_text(_PROFILE_OVERRIDE_SOURCE + "\n\n" + _DRIVER_SOURCE + "\n")
+    driver.write_text(_LOOPBACK_DISPATCH_SOURCE + "\n\n" + _DRIVER_SOURCE + "\n")
     config = json.dumps(
         {
             "root": str(root),
@@ -413,7 +411,10 @@ def test_answers_pass_through_with_alias_usage_and_input_only_settlement(
         "usage": _USAGE,
     }
     with _DecisionsUpstream.lock:
-        assert _DecisionsUpstream.payloads[-1] == {**_body(), "model": "gpt-6-luna"}
+        assert _DecisionsUpstream.payloads[-1] == {
+            **_body(),
+            "model": "gpt-6-luna",
+        }
         headers = {key.lower(): value for key, value in _DecisionsUpstream.headers_seen[-1].items()}
     assert headers["authorization"] == f"Bearer {_PROVIDER_KEY}"
     request, [attempt] = _settled(engine, response.headers["x-request-id"])

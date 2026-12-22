@@ -9,7 +9,7 @@ from pydantic import JsonValue
 
 from exp.common.core.artifacts import JsonObject
 from exp.common.models.model import ToolArgumentsTreatment, ToolCall
-from exp.runtime.gateway.contracts import GatewayMessage, GatewayRequest
+from exp.runtime.gateway.contracts import GatewayMessage, GatewayRequest, GatewayToolDefinition
 from exp.runtime.gateway.surfaces import GatewayApiSurface
 from exp.runtime.models.providers.base import GatewayWireProfile
 from exp.runtime.models.providers.dialect_dispatch import dialect_stream_payload
@@ -178,8 +178,15 @@ def test_gemini_function_call_args_are_the_stand_in_object() -> None:
 
 
 def test_bedrock_tool_use_input_is_the_stand_in_object() -> None:
-    """Converse ``toolUse.input`` must be a document object."""
-    payload = dialect_stream_payload(_BEDROCK, _request())
+    """Converse ``toolUse.input`` must be a document object.
+
+    The replayed tool is declared: without ``toolConfig`` Converse takes the
+    history as transcript text instead of ``toolUse`` blocks.
+    """
+    request = _request().model_copy(
+        update={"tools": (GatewayToolDefinition(name="read", parameters={"type": "object"}),)}
+    )
+    payload = dialect_stream_payload(_BEDROCK, request)
     messages = payload["messages"]
     assert isinstance(messages, list)
     inputs = [

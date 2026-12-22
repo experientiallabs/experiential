@@ -18,6 +18,8 @@ def _replace_in_text(text: str) -> tuple[str, int]:
     the pair to anyway), so the replacements are exactly the U+FFFD it added.
     """
     normalized = normalize_durable_text(text)
+    if normalized is text:
+        return text, 0
     return normalized, normalized.count(_REPLACEMENT_CHAR) - text.count(_REPLACEMENT_CHAR)
 
 

@@ -19,7 +19,11 @@ from exp.runtime.gateway.contracts import (
     GatewayRequest,
     GatewayToolDefinition,
 )
-from exp.runtime.gateway.tool_contracts import GatewayAllowedToolsChoice, GatewayCustomToolChoice
+from exp.runtime.gateway.tool_contracts import (
+    GatewayAllowedToolsChoice,
+    GatewayCustomToolChoice,
+    GatewayProviderNativeTool,
+)
 from exp.runtime.models.providers.audios import openai_chat_audio_part, reject_audio_part
 from exp.runtime.models.providers.documents import (
     anthropic_document_block,
@@ -33,6 +37,7 @@ from exp.runtime.models.providers.images import (
     responses_image_part,
 )
 from exp.runtime.models.providers.openai_item_ids import openai_issued_item_id
+from exp.runtime.models.providers.server_tools import anthropic_server_tool_names
 from exp.runtime.models.providers.videos import openai_chat_video_part, reject_video_part
 
 TOOL_RESULT_IMAGE_FOLD_HEADER = (
@@ -596,6 +601,10 @@ def anthropic_blocks(message: GatewayMessage) -> tuple[str, list[JsonObject]]:
         # defines tool_use-block prompt caching natively.
         if call.cache_control is not None:
             tool_use["cache_control"] = call.cache_control
+        # Programmatic tool-calling attribution the caller echoed re-emits
+        # verbatim; absent stays absent.
+        if call.provider_anthropic_caller is not None:
+            tool_use["caller"] = call.provider_anthropic_caller
         blocks.append(tool_use)
     if blocks and all(
         block.get("type") == "text" and not str(block.get("text", "")).strip() for block in blocks
@@ -640,6 +649,22 @@ ANTHROPIC_THINKING_DISPLAY_UPDATES_BETA = "thinking-display-updates-2026-08-18"
 'summarized', 'omitted'")."""
 
 
+ANTHROPIC_ADVISOR_TOOL_BETA = "advisor-tool-2026-03-01"
+"""Beta token Anthropic requires for a declared ``advisor_20260301`` tool and
+for echoed advisor history (``advisor_tool_result`` blocks), even when the
+advisor tool is no longer in ``tools``."""
+
+
+def _carries_advisor(request: GatewayRequest) -> bool:
+    """Whether the request declares the advisor tool or echoes advisor history.
+
+    The shared server-tool namer reads declared server tools' ``name``
+    (``advisor_20260301`` must be named ``advisor``), ``server_tool_use``
+    names, and ``<tool>_tool_result`` types, so one check covers both.
+    """
+    return "advisor" in anthropic_server_tool_names(request)
+
+
 def anthropic_request_headers(
     profile_headers: dict[str, str],
     request: GatewayRequest,
@@ -651,7 +676,10 @@ def anthropic_request_headers(
     ``anthropic-beta`` token (each verified live: the bare field
     is "Extra inputs are not permitted"), so their tokens join the
     connection's static headers exactly when the request carries the field.
-    An Anthropic Files handle likewise needs the Files API token.
+    An Anthropic Files handle likewise needs the Files API token, and a
+    declared advisor tool or echoed advisor history (an
+    ``advisor_tool_result`` block or the advisor's ``server_tool_use``) needs
+    the advisor tool token.
     Allowlisted caller-forwarded tokens (``request.provider_beta_tokens``,
     e.g. the 1M context window) merge the same way. The merged list keeps
     operator tokens first, then caller tokens, then field-required tokens,
@@ -679,6 +707,8 @@ def anthropic_request_headers(
         required.append(ANTHROPIC_THINKING_DISPLAY_UPDATES_BETA)
     if any(handle.provider == "anthropic" for handle in request.media_handles):
         required.append(ANTHROPIC_FILES_API_BETA)
+    if _carries_advisor(request):
+        required.append(ANTHROPIC_ADVISOR_TOOL_BETA)
     if not required:
         return headers
     existing = headers.get("anthropic-beta")
@@ -851,6 +881,38 @@ def _optional_description(tool: GatewayToolDefinition) -> JsonObject:
     return {} if tool.description is None else {"description": tool.description}
 
 
+def _interleave_native_tools(
+    functions: list[JsonObject], natives: tuple[GatewayProviderNativeTool, ...]
+) -> list[JsonObject]:
+    """Re-emit native tools at their caller positions around the function tools.
+
+    Decode indexes one contiguous tools array, so unchanged function lists
+    put natives exactly at their positions. Tool search swaps function tools
+    after decode, so native indexes can exceed the function count (the old
+    fill raised StopIteration: internal errors, 2026-12-12). Natives keep
+    their relative order at the earliest position remaining functions allow;
+    leftover functions follow.
+
+    Args:
+        functions: Converted function declarations in caller order.
+        natives: Verbatim provider-native declarations with caller indexes.
+
+    Returns:
+        One tools array holding every native and every function exactly once.
+    """
+    merged: list[JsonObject] = []
+    remaining = iter(functions)
+    for native in sorted(natives, key=lambda entry: entry.index):
+        while len(merged) < native.index:
+            function = next(remaining, None)
+            if function is None:
+                break
+            merged.append(function)
+        merged.append(native.tool)
+    merged.extend(remaining)
+    return merged
+
+
 def add_openai_tools(
     payload: JsonObject,
     request: GatewayRequest,
@@ -878,12 +940,7 @@ def add_openai_tools(
                 # Re-emit each verbatim declaration at its caller position;
                 # decode assigns contiguous indexes over one tools array, so
                 # the converted function tools exactly fill the gaps.
-                natives = {entry.index: entry.tool for entry in request.provider_native_tools}
-                functions = iter(declared)
-                declared = [
-                    natives[position] if position in natives else next(functions)
-                    for position in range(len(declared) + len(natives))
-                ]
+                declared = _interleave_native_tools(declared, request.provider_native_tools)
             payload["tools"] = declared
         elif request.tools:
             payload["tools"] = [

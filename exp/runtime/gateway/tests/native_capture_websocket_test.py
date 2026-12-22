@@ -51,9 +51,9 @@ def test_response_capture_completes_on_its_own_transport(
     control = NativeControlPlane(load_gateway_components(tmp_path), capture=controller)
     original_admit, original_settle = control.admit, control.settle
 
-    def admit(argument: str) -> str:
+    def admit(argument: str, body: bytes | None = None) -> str:
         """Make the local provider eligible for the hosted checkpoint lifecycle."""
-        result = json.loads(original_admit(argument))
+        result = json.loads(original_admit(argument, body))
         for wire in result["route"]:
             wire["billing_customer_managed"] = False
         return json.dumps(result)

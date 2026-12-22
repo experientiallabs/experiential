@@ -11,18 +11,26 @@ from pydantic import JsonValue
 from exp.common.core.artifacts import JsonObject
 from exp.runtime.openai_protocol.client_field_repairs import (
     INCLUDE_REASONING_TRANSLATED,
+    MESSAGES_STREAM_USAGE_ALWAYS_INCLUDED,
     OUTPUT_CONFIG_DROPPED,
     OUTPUT_CONFIG_EFFORT_IGNORED,
     OUTPUT_CONFIG_EFFORT_TRANSLATED,
     OUTPUT_PHASE_DROPPED,
     OUTPUT_STATUS_DROPPED,
     PROMPT_CACHE_RETENTION_IGNORED,
+    REASONING_SUMMARY_IGNORED,
     RESPONSES_ARGUMENTS_DECODED,
     RESPONSES_ARGUMENTS_SERIALIZED,
     SEED_IGNORED,
     STREAM_OBFUSCATION_IGNORED,
     STREAM_OPTIONS_NOT_STREAMING,
     THINKING_DISPLAY_DROPPED,
+    USAGE_INCLUDE_ALWAYS_INCLUDED,
+    USAGE_INCLUDE_EXPLICIT_STREAM_OPTIONS,
+    USAGE_INCLUDE_TRANSLATED,
+    accept_chat_usage_accounting,
+    accept_foreground_responses,
+    accept_messages_stream_options,
     accept_responses_stream_options,
     drop_unanchored_output_markers,
     drop_unforwarded_hints,
@@ -104,6 +112,124 @@ def test_malformed_stream_options_keep_a_named_rejection(options: JsonValue, par
     with pytest.raises(OpenAIProtocolError) as error:
         accept_responses_stream_options({"stream": True, "stream_options": options})
     assert error.value.detail.param == param
+
+
+@pytest.mark.parametrize(
+    ("payload", "disclosures"),
+    (
+        ({"stream": True, "stream_options": {"include_usage": True}}, ()),
+        ({"stream": True, "stream_options": {}}, ()),
+        ({"stream": True, "stream_options": {"include_usage": None}}, ()),
+        ({"stream": True, "stream_options": None}, ()),
+        (
+            {"stream": True, "stream_options": {"include_usage": False}},
+            (MESSAGES_STREAM_USAGE_ALWAYS_INCLUDED,),
+        ),
+        ({"stream_options": {"include_usage": True}}, (STREAM_OPTIONS_NOT_STREAMING,)),
+        (
+            {"stream": False, "stream_options": {"include_usage": False}},
+            (STREAM_OPTIONS_NOT_STREAMING,),
+        ),
+        ({"stream": True}, ()),
+        ({"stream": True, "stream_options": {"include_obfuscation": False}}, ()),
+        (
+            {
+                "stream": True,
+                "stream_options": {"include_usage": True, "include_obfuscation": True},
+            },
+            (STREAM_OBFUSCATION_IGNORED,),
+        ),
+        (
+            {
+                "stream": True,
+                "stream_options": {"include_usage": False, "include_obfuscation": True},
+            },
+            (MESSAGES_STREAM_USAGE_ALWAYS_INCLUDED, STREAM_OBFUSCATION_IGNORED),
+        ),
+    ),
+)
+def test_messages_stream_options_are_consumed(
+    payload: JsonObject, disclosures: tuple[str, ...]
+) -> None:
+    """Usage always streams on Messages: only a request it cannot honor is disclosed."""
+    repaired, named = accept_messages_stream_options(payload, streams=payload.get("stream") is True)
+    assert "stream_options" not in repaired
+    assert repaired.get("stream") == payload.get("stream")
+    assert named == disclosures
+
+
+def test_messages_without_stream_options_are_returned_unchanged() -> None:
+    """A body with no stream_options is the same object, nothing disclosed."""
+    payload: JsonObject = {"stream": True, "model": "m"}
+    repaired, named = accept_messages_stream_options(payload, streams=True)
+    assert repaired is payload
+    assert named == ()
+
+
+@pytest.mark.parametrize(
+    ("options", "param"),
+    (
+        ("yes", "stream_options"),
+        ([{"include_usage": True}], "stream_options"),
+        ({"include_usage": "true"}, "stream_options.include_usage"),
+        ({"include_usage": 1}, "stream_options.include_usage"),
+        ({"include_obfuscation": 1}, "stream_options.include_obfuscation"),
+        ({"include_usage": True, "chunk_size": 4}, "stream_options.chunk_size"),
+    ),
+)
+def test_malformed_messages_stream_options_keep_a_named_rejection(
+    options: JsonValue, param: str
+) -> None:
+    """Anything but an object of optional boolean include_usage/include_obfuscation is a 400."""
+    with pytest.raises(OpenAIProtocolError) as error:
+        accept_messages_stream_options({"stream": True, "stream_options": options}, streams=True)
+    assert error.value.status_code == 400
+    assert error.value.detail.param == param
+
+
+def test_n8n_default_responses_body_decodes_with_background_false() -> None:
+    """n8n's OpenAI node sends ``background: false`` on every Responses call.
+
+    The body below is the node's default ``createRequest`` shape (n8n-io/n8n
+    ``nodes/vendors/OpenAi/v2/actions/text/helpers/responses.ts``); its
+    undefined options are absent from the JSON.
+    """
+    decoded = decode_responses(
+        {
+            "model": "gpt-5.4",
+            "input": [{"role": "user", "content": "hello"}],
+            "parallel_tool_calls": True,
+            "store": True,
+            "background": False,
+        }
+    )
+    assert decoded.alias == "gpt-5.4"
+    assert decoded.request.ignored_parameters == ()
+
+
+@pytest.mark.parametrize("value", (False, None))
+def test_foreground_background_is_consumed_silently(value: JsonValue) -> None:
+    """``false`` (or ``null``) is already satisfied, so it is removed undisclosed."""
+    repaired = accept_foreground_responses({"model": "m", "input": "hi", "background": value})
+    assert repaired == {"model": "m", "input": "hi"}
+
+
+def test_background_true_keeps_the_exact_parameter_refusal() -> None:
+    """A stored, pollable background job is not served; the refusal names the field."""
+    with pytest.raises(OpenAIProtocolError) as error:
+        decode_responses({"model": "m", "input": "hi", "background": True})
+    assert error.value.detail.code == "unsupported_parameter"
+    assert error.value.detail.param == "background"
+    assert "only at false" in error.value.detail.message
+
+
+@pytest.mark.parametrize("value", ("false", 0, {}))
+def test_non_boolean_background_is_an_invalid_value(value: JsonValue) -> None:
+    """A non-boolean is never read as false."""
+    with pytest.raises(OpenAIProtocolError) as error:
+        decode_responses({"model": "m", "input": "hi", "background": value})
+    assert error.value.detail.code == "invalid_parameter"
+    assert error.value.detail.param == "background"
 
 
 _CHAT_BASE: JsonObject = {"model": "m", "messages": [{"role": "user", "content": "hi"}]}
@@ -374,3 +500,132 @@ def test_responses_call_arguments_that_name_no_object_are_served_with_a_stand_in
     assert call.raw_arguments == arguments
     assert call.arguments == {"_unparsed_arguments": arguments}
     assert call.arguments_treatment == treatment
+
+
+@pytest.mark.parametrize("include", (True, False))
+def test_chat_usage_accounting_is_accepted_and_never_decoded(include: bool) -> None:
+    """OpenRouter's ``usage: {"include": ...}`` serves on a buffered Chat call.
+
+    ``include: true`` is already satisfied (every answer carries ``usage``), so
+    only ``false`` is disclosed; neither reaches the canonical request.
+    """
+    decoded = decode_chat({**_CHAT_BASE, "usage": {"include": include}})
+    assert decoded.request.include_usage is False
+    assert decoded.request.ignored_parameters == (
+        () if include else (USAGE_INCLUDE_ALWAYS_INCLUDED,)
+    )
+
+
+@pytest.mark.parametrize("value", (None, {}, {"include": None}))
+def test_chat_usage_accounting_asking_for_nothing_is_consumed_silently(
+    value: JsonValue,
+) -> None:
+    repaired, disclosures = accept_chat_usage_accounting({**_CHAT_BASE, "usage": value})
+    assert "usage" not in repaired
+    assert disclosures == ()
+    assert decode_chat({**_CHAT_BASE, "usage": value}).request.ignored_parameters == ()
+
+
+def test_chat_usage_accounting_on_a_stream_turns_on_the_usage_chunk() -> None:
+    """``include: true`` on a stream is ``stream_options.include_usage: true``."""
+    repaired, disclosures = accept_chat_usage_accounting(
+        {**_CHAT_BASE, "stream": True, "usage": {"include": True}}
+    )
+    assert "usage" not in repaired
+    assert repaired["stream_options"] == {"include_usage": True}
+    assert disclosures == (USAGE_INCLUDE_TRANSLATED,)
+    decoded = decode_chat({**_CHAT_BASE, "stream": True, "usage": {"include": True}})
+    assert decoded.request.stream is True
+    assert decoded.request.include_usage is True
+    assert decoded.request.ignored_parameters == (USAGE_INCLUDE_TRANSLATED,)
+
+
+def test_chat_usage_accounting_false_on_a_stream_is_the_default() -> None:
+    decoded = decode_chat({**_CHAT_BASE, "stream": True, "usage": {"include": False}})
+    assert decoded.request.include_usage is False
+    assert decoded.request.ignored_parameters == ()
+
+
+@pytest.mark.parametrize(("include", "explicit"), ((True, False), (False, True)))
+def test_chat_usage_accounting_yields_to_explicit_stream_options(
+    include: bool, explicit: bool
+) -> None:
+    """The OpenAI-native control wins over the OpenRouter alias, disclosed."""
+    decoded = decode_chat(
+        {
+            **_CHAT_BASE,
+            "stream": True,
+            "stream_options": {"include_usage": explicit},
+            "usage": {"include": include},
+        }
+    )
+    assert decoded.request.include_usage is explicit
+    assert decoded.request.ignored_parameters == (USAGE_INCLUDE_EXPLICIT_STREAM_OPTIONS,)
+
+
+@pytest.mark.parametrize("include", (True, False))
+def test_chat_usage_accounting_agreeing_with_stream_options_is_silent(include: bool) -> None:
+    decoded = decode_chat(
+        {
+            **_CHAT_BASE,
+            "stream": True,
+            "stream_options": {"include_usage": include},
+            "usage": {"include": include},
+        }
+    )
+    assert decoded.request.include_usage is include
+    assert decoded.request.ignored_parameters == ()
+
+
+@pytest.mark.parametrize("value", (True, "include", 1, [True]))
+def test_chat_usage_accounting_non_object_is_a_named_400(value: JsonValue) -> None:
+    with pytest.raises(OpenAIProtocolError) as error:
+        decode_chat({**_CHAT_BASE, "usage": value})
+    assert error.value.status_code == 400
+    assert error.value.detail.code == "invalid_parameter"
+    assert error.value.detail.param == "usage"
+    assert "object" in error.value.detail.message
+
+
+@pytest.mark.parametrize("value", ("true", 1, {"all": True}))
+def test_chat_usage_accounting_non_boolean_include_is_a_named_400(value: JsonValue) -> None:
+    with pytest.raises(OpenAIProtocolError) as error:
+        decode_chat({**_CHAT_BASE, "usage": {"include": value}})
+    assert error.value.detail.code == "invalid_parameter"
+    assert error.value.detail.param == "usage.include"
+
+
+def test_chat_usage_accounting_unknown_key_is_a_named_400() -> None:
+    with pytest.raises(OpenAIProtocolError) as error:
+        decode_chat({**_CHAT_BASE, "usage": {"include": True, "cost": True}})
+    assert error.value.detail.code == "invalid_parameter"
+    assert error.value.detail.param == "usage.cost"
+
+
+def test_responses_usage_is_still_refused_by_name() -> None:
+    """OpenRouter documents no Responses equivalent, so the field stays a named 400."""
+    with pytest.raises(OpenAIProtocolError) as error:
+        decode_responses({"model": "m", "input": "hi", "usage": {"include": True}})
+    assert error.value.detail.code == "unsupported_parameter"
+    assert error.value.detail.param == "usage"
+
+
+@pytest.mark.parametrize("summary", ("auto", "concise", "detailed", "none"))
+def test_chat_reasoning_summary_is_dropped_with_disclosure(summary: str) -> None:
+    """The Responses ``reasoning.summary`` serves on Chat and keeps the other keys."""
+    decoded = decode_chat({**_CHAT_BASE, "reasoning": {"effort": "high", "summary": summary}})
+    reference = decode_chat({**_CHAT_BASE, "reasoning": {"effort": "high"}})
+    assert decoded.request.reasoning_effort == reference.request.reasoning_effort
+    assert REASONING_SUMMARY_IGNORED in decoded.request.ignored_parameters
+
+
+def test_chat_reasoning_summary_null_is_removed_silently() -> None:
+    decoded = decode_chat({**_CHAT_BASE, "reasoning": {"summary": None}})
+    assert decoded.request.ignored_parameters == ()
+
+
+@pytest.mark.parametrize("summary", ("verbose", 3, True, ["auto"]))
+def test_chat_reasoning_summary_garbage_is_a_typed_400(summary: JsonValue) -> None:
+    with pytest.raises(OpenAIProtocolError) as caught:
+        decode_chat({**_CHAT_BASE, "reasoning": {"summary": summary}})
+    assert caught.value.detail.param == "reasoning.summary"

@@ -136,6 +136,18 @@ class _WireBudget:
         self.held = max(0, self.held - size)
 
 
+def _wall_iso(ns: int | None) -> str | None:
+    """``datetime.now(UTC).isoformat()`` as of a ``time.time_ns()`` reading.
+
+    ``datetime.now`` reads the same system clock and floors to the microsecond,
+    so this is the string it would have returned at that instant.
+    """
+    if ns is None:
+        return None
+    seconds, remainder = divmod(ns, 1_000_000_000)
+    return datetime.fromtimestamp(seconds, UTC).replace(microsecond=remainder // 1000).isoformat()
+
+
 class _Observation:
     """Bounded caller-facing facts retained for one in-flight request."""
 
@@ -153,10 +165,12 @@ class _Observation:
         self.budget = budget
         self.received_at = datetime.now(UTC).isoformat()
         self.started = time.perf_counter()
-        self.first_at: str | None = None
-        self.last_at: str | None = None
-        self.first_ms: float | None = None
-        self.total_ms: float | None = None
+        # Wall-clock nanoseconds and perf_counter readings of the first and last
+        # nonempty delivery; formatted once in finish(), off the event loop.
+        self.first_ns: int | None = None
+        self.last_ns: int | None = None
+        self.first_pc: float | None = None
+        self.last_pc: float | None = None
         self.chunks: list[bytes] = []
         self.retained = 0
         self.total = 0
@@ -185,14 +199,21 @@ class _Observation:
             self.retained = 0
 
     def delivered(self, body: bytes) -> None:
-        """Record first and last nonempty body delivery without copying content."""
+        """Record first and last nonempty body delivery without copying content.
+
+        Runs on the event loop for every relayed chunk, so it only reads the two
+        clocks; :meth:`finish` turns them into the timestamps and milliseconds.
+        """
         if not body:
             return
-        now = datetime.now(UTC).isoformat()
-        elapsed = (time.perf_counter() - self.started) * 1000
-        if self.first_at is None:
-            self.first_at, self.first_ms = now, elapsed
-        self.last_at, self.total_ms = now, elapsed
+        now_ns, now_pc = time.time_ns(), time.perf_counter()
+        if self.first_ns is None:
+            self.first_ns, self.first_pc = now_ns, now_pc
+        self.last_ns, self.last_pc = now_ns, now_pc
+
+    def _elapsed_ms(self, reading: float | None) -> float | None:
+        """Milliseconds from the request start to a perf_counter ``reading``."""
+        return None if reading is None else (reading - self.started) * 1000
 
     def finish(self, collector: CaptureCollector) -> None:
         """Join raw chunks and redact small metadata off the serving event loop."""
@@ -217,10 +238,10 @@ class _Observation:
             "headers": redact_headers(self.headers),
             "timing": {
                 "received_at": self.received_at,
-                "first_byte_at": self.first_at,
-                "last_byte_at": self.last_at,
-                "first_byte_ms": self.first_ms,
-                "total_ms": self.total_ms,
+                "first_byte_at": _wall_iso(self.first_ns),
+                "last_byte_at": _wall_iso(self.last_ns),
+                "first_byte_ms": self._elapsed_ms(self.first_pc),
+                "total_ms": self._elapsed_ms(self.last_pc),
             },
             "relay_completed": self.completed,
             "client_disconnected": self.disconnected,

@@ -393,9 +393,9 @@ def test_native_gemini_drain_ends_bounded_and_settles_known_usage_once(
     if ending == "deadline":
         monkeypatch.setattr(gateway.control_plane, "_request_timeout_seconds", 0.8)
 
-    def bounded_admit(argument: str) -> str:
+    def bounded_admit(argument: str, body: bytes | None = None) -> str:
         """Give the existing connection body-read contract a short test allowance."""
-        admission = json.loads(admit(argument))
+        admission = json.loads(admit(argument, body))
         for rung in admission.get("route", []):
             rung["timeout_seconds"] = 0.2 if ending == "phase-timeout" else 2.0
         return json.dumps(admission)

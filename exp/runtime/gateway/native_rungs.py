@@ -12,6 +12,19 @@ frozen with OpenRouter's zero-data-retention routing constraint on its payload
 and the metadata opt-in header on its dispatch; a flagged rung on any other
 wire fails closed here, never dispatching unconstrained.
 
+A Chat Completions or Responses request with no cache marker of its own gets
+Anthropic's five-minute automatic prompt caching on an Anthropic Messages or
+Bedrock Converse rung (``automatic_prompt_caching``), unless the request is
+routed under zero data retention or the organization, the operator or the rung
+turned it off.
+
+A Claude plan rung (``prepends_claude_code_billing_header``) leads its system
+prompt with Claude Code's billing-header block after every other shaping, so a
+Chat, Responses or Messages caller is served on the plan with its own system
+content kept in order after the block (``claude_plan_billing``). An Antigravity
+plan rung (``code_assist_envelope``) likewise nests its finished Gemini body in
+the Cloud Code Assist envelope last (``code_assist_envelope``).
+
 A rung whose authored dispatch policy sets ``upstream_priority`` (a self-hosted
 vLLM lane) carries the caller's admission level as vLLM's ``priority`` field.
 
@@ -33,19 +46,24 @@ from dataclasses import dataclass
 from urllib.parse import urlsplit
 
 from exp.common.core.artifacts import JsonObject, sha256_bytes
+from exp.common.models.catalog import BillingSource
 from exp.common.models.gateway_catalog import ExactModelDeployment
+from exp.runtime.gateway.automatic_prompt_caching import (
+    automatic_prompt_caching_applies,
+    with_automatic_prompt_caching,
+)
 from exp.runtime.gateway.class_throttles import fast_on_rung, upstream_priority
 from exp.runtime.gateway.contracts import AuthorizationSnapshot, GatewayApiSurface, GatewayRequest
 from exp.runtime.gateway.native_admission import shape_parallel_tool_calls
 from exp.runtime.gateway.native_dispatch import frozen_dispatch
 from exp.runtime.gateway.native_execution import FrozenDispatchBinding, deployment_wire_entry
-from exp.runtime.gateway.native_image_output import image_aware_stream_payload
 from exp.runtime.gateway.reasoning_carrier import (
     ReasoningCarrierAuthority,
     reasoning_carrier_authority,
     scheme_for_profile,
 )
 from exp.runtime.gateway.routing import GatewayRoute
+from exp.runtime.gateway.rung_probe import AdmissionMemo
 from exp.runtime.gateway.sampling_extras import (
     OPENROUTER_SAMPLING_EXTRAS,
     VLLM_SAMPLING_EXTRAS,
@@ -55,11 +73,13 @@ from exp.runtime.gateway.sampling_extras import (
 from exp.runtime.models.providers import (
     emulated_gateway_capabilities,
     emulated_stop_sequences,
-    preflight_gateway_request,
     require_gateway_provider,
 )
 from exp.runtime.models.providers.anthropic import safeguards_for_upstream
 from exp.runtime.models.providers.base import GatewayWireProfile
+from exp.runtime.models.providers.bedrock_requests import without_unaccepted_cache_points
+from exp.runtime.models.providers.claude_plan_billing import with_claude_code_billing_header
+from exp.runtime.models.providers.code_assist_envelope import wrap_code_assist_request
 from exp.runtime.models.providers.errors import ProviderCapabilityError
 from exp.runtime.models.providers.generation_parameter_validation import bounded_output_request
 from exp.runtime.models.providers.history_tool_arguments import (
@@ -163,15 +183,20 @@ def build_rung_dispatch(
     public_request: GatewayRequest,
     authorization: AuthorizationSnapshot,
     throttle_redial_budget: int = 0,
+    memo: AdmissionMemo | None = None,
 ) -> RungDispatch:
     """Preflight, shape and freeze ``provider_request`` for one route rung.
 
     ``throttle_redial_budget`` rides onto the wire entry unchanged: it is
     the admission-time count of post-backoff redials a throttle on this rung
     is worth under the pool's ``throttle_redial`` schedule for this request.
+    ``memo`` is the admission's reuse of equal rungs' preflight and payload
+    build (``rung_probe``): rungs that differ only by credential share one
+    payload object, so every shaping step below copies what it changes.
     """
+    memo = AdmissionMemo() if memo is None else memo
     require_gateway_provider(deployment.provider)
-    preflight_gateway_request(
+    memo.preflight(
         provider_request,
         deployment.gateway.capabilities,
         model_capabilities=deployment.capabilities,
@@ -210,9 +235,22 @@ def build_rung_dispatch(
     # Auto-mode safeguards ride only an attempt on Anthropic's own API; the
     # payload and the beta header below both read this per-rung request.
     rung_request = safeguards_for_upstream(profile.url, rung_request)
-    upstream_payload = image_aware_stream_payload(
-        profile, rung_request, capabilities, deployment.provider
-    )
+    # Rungs that shaped the request alike hold one object, so they share the build.
+    rung_request = memo.shaped_request(provider_request, rung_request)
+    upstream_payload = memo.stream_payload(profile, rung_request, capabilities, deployment.provider)
+    zdr_constrained = deployment.deployment_id in route.snapshot.zdr_constrained_deployment_ids
+    if automatic_prompt_caching_applies(
+        deployment, profile, rung_request, authorization, zdr_constrained=zdr_constrained
+    ):
+        # A Chat or Responses caller with no markers of its own: ask an
+        # Anthropic-wire rung for its five-minute automatic cache.
+        upstream_payload = with_automatic_prompt_caching(upstream_payload, profile.dialect)
+        if profile.cache_point_positions is not None:
+            # A Bedrock rung that declares its checkpoint positions keeps the
+            # gateway's own breakpoint only where the model accepts one.
+            upstream_payload = without_unaccepted_cache_points(
+                upstream_payload, profile.cache_point_positions
+            )
     upstream_payload, sampling_disclosures = forward_sampling_extras(
         upstream_payload,
         rung_request.sampling_extras,
@@ -259,17 +297,42 @@ def build_rung_dispatch(
             **upstream_payload,
             "access_programs": dict(dispatch_policy.access_programs),
         }
+    if profile.dialect == "anthropic_messages" and profile.prepends_claude_code_billing_header:
+        # A Claude plan serves only payloads led by Claude Code's billing-header
+        # block; last, so every caller shaping above keeps its order after it.
+        upstream_payload = with_claude_code_billing_header(upstream_payload)
+    if profile.code_assist_envelope is not None:
+        # An Antigravity plan rung: nest the finished Gemini body in the Code
+        # Assist envelope, last, so every shaping above lands inside it.
+        upstream_payload = wrap_code_assist_request(
+            upstream_payload,
+            profile.code_assist_envelope,
+            session_id=rung_request.provider_session_id,
+        )
     request_headers = (
         anthropic_request_headers(dict(profile.headers), rung_request)
         if profile.dialect == "anthropic_messages"
         else None
     )
-    zdr_constrained = deployment.deployment_id in route.snapshot.zdr_constrained_deployment_ids
     if zdr_constrained:
         upstream_payload, request_headers = zdr_constrained_dispatch(
             deployment, profile, upstream_payload
         )
     request_headers = with_session_affinity(profile, rung_request, request_headers)
+    upstream_payload = memo.identified_payload(
+        profile,
+        upstream_payload,
+        openai_identifier=authorization.openai_safety_identifier
+        or public_request.safety_identifier,
+        gemini_identifier=authorization.gemini_safety_identifier,
+        anthropic_identifier=(
+            authorization.anthropic_safety_identifier
+            if deployment.provider == "anthropic"
+            and deployment.billing_source is BillingSource.HOST_MANAGED
+            and not profile.prepends_claude_code_billing_header
+            else None
+        ),
+    )
     upstream_body, signer = frozen_dispatch(profile, client, upstream_payload)
     wire_entry = deployment_wire_entry(
         route,
@@ -328,10 +391,12 @@ def rung_sampling_extras(
 ) -> frozenset[SamplingExtraName]:
     """The OpenRouter sampling extras one rung's wire carries.
 
-    OpenRouter's Chat Completions wire documents all three. A self-hosted vLLM
-    rung (the host authored ``upstream_priority`` on it, the same signal that
-    sends vLLM's ``priority`` field) takes ``repetition_penalty`` and ``min_p``
-    but has no ``top_a``. Every other wire carries none: the catalog's generic
+    OpenRouter's Chat Completions wire documents all three. A compatible rung
+    declaring ``supports_vllm_sampling`` takes ``repetition_penalty`` and
+    ``min_p`` without requiring priority scheduling. An authored
+    ``upstream_priority`` policy also declares a self-hosted vLLM wire and
+    carries those same extras. Neither declaration supports ``top_a``.
+    Every other wire carries none: the catalog's generic
     ``openai-compatible`` provider also covers resellers (Groq, Mistral, xAI,
     Cerebras and others) that refuse unknown body fields with a 400, and a
     provider 400 does not fail over, so the extras are dropped there with
@@ -347,7 +412,9 @@ def rung_sampling_extras(
     if openrouter_chat_wire(deployment.provider, dialect):
         return OPENROUTER_SAMPLING_EXTRAS
     policy = deployment.gateway.dispatch
-    if dialect == "openai_compatible" and policy is not None and policy.upstream_priority:
+    vllm_sampling = deployment.gateway.capabilities.supports_vllm_sampling
+    priority_vllm = policy is not None and policy.upstream_priority
+    if dialect == "openai_compatible" and (vllm_sampling or priority_vllm):
         return VLLM_SAMPLING_EXTRAS
     return frozenset()
 

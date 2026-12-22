@@ -5,7 +5,8 @@ from __future__ import annotations
 import re
 from collections.abc import Callable, Sequence
 
-from exp.runtime.gateway.contracts import GatewayApiSurface, GatewayRequest
+from exp.runtime.gateway.contracts import GatewayApiSurface, GatewayMessage, GatewayRequest
+from exp.runtime.gateway.surfaces import default_output_limit_parameter, prompt_parameter
 from exp.runtime.models.providers.anthropic_tool_compat import (
     anthropic_input_schema_reshaping,
     anthropic_rejects_assistant_prefill,
@@ -26,8 +27,8 @@ from exp.runtime.models.providers.thinking_budget import thinking_budget_value
 
 def output_limit_parameter(request: GatewayRequest) -> str:
     """Name the caller's output limit, including the remedy for an omitted field."""
-    return request.maximum_output_tokens_parameter or (
-        "max_output_tokens" if request.surface == GatewayApiSurface.RESPONSES else "max_tokens"
+    return request.maximum_output_tokens_parameter or default_output_limit_parameter(
+        request.surface
     )
 
 
@@ -328,6 +329,21 @@ def require_route_numeric_parameter(
 REASONING_SUMMARY_DIALECTS = frozenset({"openai_responses", "anthropic_messages"})
 
 
+def serves_reasoning_context(profile: GatewayWireProfile) -> bool:
+    """Return whether one rung forwards the Responses ``reasoning.context`` selector.
+
+    Only OpenAI's own Responses wire, on a reasoning deployment, reads which
+    turns' reasoning the model may see; every other wire has no such field.
+
+    Args:
+        profile: One certified deployment wire profile from the route.
+
+    Returns:
+        Whether this deployment carries a requested ``reasoning.context``.
+    """
+    return profile.dialect == "openai_responses" and profile.supports_reasoning
+
+
 def serves_reasoning_summary(profile: GatewayWireProfile) -> bool:
     """Return whether one rung's reasoning reaches Responses summary parts.
 
@@ -363,7 +379,10 @@ def anthropic_reasoning_disengaged(request: GatewayRequest) -> bool:
 
 
 def require_assistant_prefill_supported(
-    profiles: Sequence[GatewayWireProfile], request: GatewayRequest
+    profiles: Sequence[GatewayWireProfile],
+    messages: Sequence[GatewayMessage],
+    *,
+    surface: GatewayApiSurface = GatewayApiSurface.CHAT_COMPLETIONS,
 ) -> None:
     """Refuse a trailing assistant turn before dispatch on rungs whose model rejects it.
 
@@ -377,13 +396,19 @@ def require_assistant_prefill_supported(
     assistant message prefill" through OpenRouter), and the release matcher
     only ever matches a Claude release id.
 
+    Args:
+        profiles: The route's wire profiles.
+        messages: The history as it will be dispatched, after any foreign-wire
+            conversion (a dropped native item can expose a trailing assistant turn).
+        surface: The public surface, which names the field the history arrived in.
+
     Raises:
         ProviderParameterError: The final message is an assistant turn and a
             profile's model refuses prefill.
     """
-    if not request.messages or request.messages[-1].role != "assistant":
+    if not messages or messages[-1].role != "assistant":
         return
-    if request.messages[-1].provider_native_item is not None:
+    if messages[-1].provider_native_item is not None:
         return
     for profile in profiles:
         if not anthropic_rejects_assistant_prefill(profile.model_id):
@@ -394,7 +419,7 @@ def require_assistant_prefill_supported(
                 "turn (assistant prefill). End the conversation with a user message, or "
                 "choose a model alias that supports prefill."
             ),
-            param="messages",
+            param=prompt_parameter(surface),
             code="unsupported_parameter",
         )
 

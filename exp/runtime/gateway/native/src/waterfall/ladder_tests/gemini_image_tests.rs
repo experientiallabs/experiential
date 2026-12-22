@@ -44,7 +44,8 @@ fn a_signed_gemini_image_commits_and_meters_its_image_output_tokens() {
         rung.provider = "gemini".to_string();
         rung.dialect = "gemini_generate_content".to_string();
         rung.image_output = true;
-        rung.upstream_payload = json!({"contents":[{"role":"user","parts":[{"text":"Draw"}]}]});
+        *std::sync::Arc::make_mut(&mut rung.upstream_payload) =
+            json!({"contents":[{"role":"user","parts":[{"text":"Draw"}]}]});
         let (won, guard) = harness.run(&[rung], None, Duration::from_secs(10)).await;
         let Won::Committed(mut committed) = won else {
             panic!("the delivered image commits the rung");
@@ -94,7 +95,8 @@ fn signed_thought_evidence_before_the_image_does_not_overflow_the_withhold_bound
         rung.provider = "gemini".to_string();
         rung.dialect = "gemini_generate_content".to_string();
         rung.image_output = true;
-        rung.upstream_payload = json!({"contents":[{"role":"user","parts":[{"text":"Draw"}]}]});
+        *std::sync::Arc::make_mut(&mut rung.upstream_payload) =
+            json!({"contents":[{"role":"user","parts":[{"text":"Draw"}]}]});
         let (won, guard) = harness.run(&[rung], None, Duration::from_secs(10)).await;
         let Won::Committed(committed) = won else {
             panic!("withheld thought evidence must not fail the rung before its image");

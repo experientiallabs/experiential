@@ -9,7 +9,33 @@ import pytest
 from exp.common.core.artifacts import JsonObject, canonical_json_bytes, sha256_json
 from exp.runtime.gateway.contracts import GatewayApiSurface, GatewayMessage, GatewayRequest
 from exp.runtime.gateway.decisions_contracts import ChoiceQuestion, DecisionRequest, NoulQuestion
-from exp.runtime.gateway.replay_identity import caller_operation_sha256, canonical_request_sha256
+from exp.runtime.gateway.images_contracts import ImagesRequest
+from exp.runtime.gateway.replay_identity import (
+    caller_operation_sha256,
+    canonical_request_sha256,
+    provider_replay_authority,
+    shared_provider_replay_authority,
+)
+from exp.runtime.google_protocol.requests import decode_generate_content
+from exp.runtime.openai_protocol.requests import decode_responses
+
+
+def test_request_only_instructions_are_distinct_from_a_developer_input_item() -> None:
+    """Changing instruction placement changes provider input and continuation history."""
+    temporary = decode_responses(
+        {"model": "alias", "instructions": "Be brief.", "input": "Hello"}
+    ).request
+    persistent = decode_responses(
+        {
+            "model": "alias",
+            "input": [
+                {"role": "developer", "content": "Be brief."},
+                {"role": "user", "content": "Hello"},
+            ],
+        }
+    ).request
+    assert temporary.model_dump() == persistent.model_dump()
+    assert canonical_request_sha256(temporary) != canonical_request_sha256(persistent)
 
 
 def test_caller_operation_uses_only_the_standard_opt_in_key() -> None:
@@ -23,6 +49,17 @@ def test_caller_operation_uses_only_the_standard_opt_in_key() -> None:
     assert (
         caller_operation_sha256(keyed)
         == hashlib.sha256(b"gateway-caller-operation-v1\0fixture-key").hexdigest()
+    )
+
+
+def test_an_unlabeled_image_keeps_its_original_identity() -> None:
+    """Adding an optional OpenAI identifier preserves older image request digests."""
+    request = ImagesRequest(prompt="hello")
+    historical_body = request.model_dump(mode="json", exclude={"safety_identifier"})
+    assert canonical_request_sha256(request) == sha256_json(historical_body)
+    labeled = ImagesRequest(prompt="hello", safety_identifier="caller")
+    assert canonical_request_sha256(labeled) == sha256_json(
+        {**historical_body, "safety_identifier": "caller"}
     )
 
 
@@ -170,3 +207,85 @@ def test_chat_nested_thinking_budget_changes_replay_identity() -> None:
         for budget in (1024, 2048)
     ]
     assert canonical_request_sha256(requests[0]) != canonical_request_sha256(requests[1])
+
+
+def test_generate_content_include_thoughts_changes_replay_identity() -> None:
+    """Asking for thought summaries changes the visible answer, so it changes identity."""
+
+    def _decoded(config: JsonObject) -> GatewayRequest:
+        """One minimal generateContent request carrying ``config`` as its generationConfig."""
+        return decode_generate_content(
+            {"contents": [{"role": "user", "parts": [{"text": "hi"}]}], "generationConfig": config},
+            model="coding",
+            stream=False,
+        ).request
+
+    plain = _decoded({})
+    off = _decoded({"thinkingConfig": {"includeThoughts": False}})
+    on = _decoded({"thinkingConfig": {"includeThoughts": True}})
+    assert canonical_request_sha256(plain) == canonical_request_sha256(off) == sha256_json(plain)
+    assert canonical_request_sha256(on) != canonical_request_sha256(plain)
+
+
+def test_a_minted_call_id_joins_replay_identity() -> None:
+    """A history that omitted a call id digests apart from one that spelled the same id."""
+    body: JsonObject = {
+        "contents": [
+            {"role": "user", "parts": [{"text": "q"}]},
+            {"role": "model", "parts": [{"functionCall": {"name": "f", "args": {}}}]},
+            {"role": "user", "parts": [{"functionResponse": {"name": "f", "response": {}}}]},
+        ]
+    }
+    minted = decode_generate_content(body, model="coding", stream=False).request
+    minted_id = minted.messages[1].tool_calls[0].call_id
+    spelled = minted.model_copy(
+        update={
+            "messages": (
+                minted.messages[0],
+                minted.messages[1].model_copy(
+                    update={
+                        "tool_calls": (
+                            minted.messages[1]
+                            .tool_calls[0]
+                            .model_copy(update={"call_id_minted": False}),
+                        )
+                    }
+                ),
+                minted.messages[2],
+            )
+        }
+    )
+    assert spelled.messages[1].tool_calls[0].call_id == minted_id
+    assert canonical_request_sha256(minted) != canonical_request_sha256(spelled)
+
+
+def test_shared_replay_authority_equals_the_fresh_walk_and_reuses_it_per_request() -> None:
+    """The shared envelope is the fresh one; a new request's tuples are walked afresh."""
+    first = GatewayRequest(
+        surface=GatewayApiSurface.RESPONSES,
+        messages=(
+            GatewayMessage(role="user", content="hi"),
+            GatewayMessage(
+                role="assistant", content="ok", provider_item_id="msg_1", provider_output_index=0
+            ),
+        ),
+    )
+    shared = shared_provider_replay_authority(first)
+    assert shared == provider_replay_authority(first)
+    shaped = first.model_copy(update={"service_tier": "priority"})
+    again = shared_provider_replay_authority(shaped)
+    assert again == provider_replay_authority(shaped)
+    assert shared is not None and again is not None
+    assert again["provider_replay"] is shared["provider_replay"]
+    other = first.model_copy(
+        update={
+            "messages": (
+                GatewayMessage(
+                    role="assistant", content="x", provider_item_id="m", provider_output_index=0
+                ),
+            )
+        }
+    )
+    fresh = shared_provider_replay_authority(other)
+    assert fresh == provider_replay_authority(other)
+    assert fresh is not None and fresh["provider_replay"] is not shared["provider_replay"]

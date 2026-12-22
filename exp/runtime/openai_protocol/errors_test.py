@@ -6,6 +6,7 @@ from datetime import UTC, datetime
 
 import pytest
 
+from exp.runtime.gateway import prompt_size
 from exp.runtime.gateway.contracts import (
     GatewayFailure,
     GatewayFailureClass,
@@ -17,6 +18,9 @@ from exp.runtime.models.providers.errors import (
     normalized_provider_failure,
 )
 from exp.runtime.openai_protocol.errors import (
+    BROKEN_TOOL_CALL_CODE,
+    BROKEN_TOOL_CALL_MESSAGE,
+    CONTEXT_LENGTH_EXCEEDED_CODE,
     THROTTLED_RETRY_AFTER_SECONDS,
     UNAVAILABLE_RETRY_AFTER_SECONDS,
     OpenAIProtocolError,
@@ -122,7 +126,10 @@ def test_refusal_failure_is_a_request_error_not_a_routing_failure() -> None:
     assert error.status_code == 400
     assert error.detail.code == "refusal"
     assert error.detail.type == "invalid_request_error"
-    assert error.detail.message == "provider refused the request"
+    assert error.detail.message == (
+        "The model's provider declined to answer this request. Rephrase the request or "
+        "choose another model."
+    )
     assert error.retry_after_seconds is None
     # A refusal with no named reason is explicitly unspecified so a client can
     # always read the field.
@@ -263,7 +270,12 @@ def test_provider_explanation_is_ignored_outside_the_client_error_class() -> Non
 
     error = public_failure_error(failure)
 
-    assert error.detail.message == "provider service failed; retry after a short delay"
+    assert error.detail.message == (
+        "The model's provider had a server error and no other provider for this model "
+        "could take the request. Retry after a short delay; if it keeps failing, choose "
+        "another model."
+    )
+    assert "gpt-internal-7" not in error.detail.message
 
 
 @pytest.mark.parametrize("param", (None, "tools"))
@@ -298,3 +310,93 @@ def test_retry_after_must_be_positive() -> None:
             message="quota exhausted",
             retry_after_seconds=0,
         )
+
+
+def test_a_rate_limit_error_type_renders_for_a_wait_for_reset_refusal() -> None:
+    """A wait-for-reset 429 can wear ``rate_limit_error`` instead of a quota type."""
+    error = OpenAIProtocolError(
+        status_code=429,
+        code="rate_limit_exceeded",
+        message="this organization exceeded 240 dispatches per minute; retry in 60 seconds",
+        error_type="rate_limit_error",
+        retry_after_seconds=60,
+    )
+    body = _error_body(error)
+    assert body["type"] == "rate_limit_error"
+    assert body["code"] == "rate_limit_exceeded"
+    assert error.headers() == {"Retry-After": "60"}
+
+
+def test_a_context_window_overflow_carries_openais_code_on_every_path() -> None:
+    """The gateway's estimate and a provider's verdict both read context_length_exceeded."""
+    assert CONTEXT_LENGTH_EXCEEDED_CODE == prompt_size.CONTEXT_LENGTH_EXCEEDED_CODE
+    estimate = ProviderParameterError(
+        message=(
+            "The prompt is at least 1,049,847 tokens (4,199,388 bytes of text), but the "
+            "largest context window on this model route is 1,048,576 tokens."
+        ),
+        param="messages",
+        code="context_length_exceeded",
+    )
+    error = public_failure_error(normalized_provider_failure(estimate), param=estimate.param)
+    assert error.status_code == 400
+    assert error.detail.code == "context_length_exceeded"
+    assert error.detail.param == "messages"
+    verdict = GatewayFailure(
+        failure_class=GatewayFailureClass.INVALID_REQUEST,
+        safe_message=(
+            "provider rejected the request; verify the request fields against "
+            "the model alias capabilities"
+        ),
+        provider_detail="This model's maximum context length is 1048576 tokens.",
+        context_window_rejected=True,
+        context_window_limit_tokens=1_048_576,
+    )
+    provider = public_failure_error(verdict)
+    assert provider.detail.code == "context_length_exceeded"
+    assert provider.detail.message.startswith("provider rejected the request: This model's")
+    # Any other client error keeps its own code.
+    other = GatewayFailure(
+        failure_class=GatewayFailureClass.INVALID_REQUEST,
+        safe_message="provider rejected the request",
+    )
+    assert public_failure_error(other).detail.code == "invalid_request"
+
+
+def test_a_repeatedly_broken_tool_call_is_a_400_no_sdk_retries() -> None:
+    broken = public_failure_error(
+        GatewayFailure(
+            failure_class=GatewayFailureClass.MALFORMED_RESPONSE,
+            safe_message="provider returned a malformed response; retry the request",
+            malformed_tool_call=True,
+        )
+    )
+    assert broken.status_code == 400
+    assert broken.detail.code == BROKEN_TOOL_CALL_CODE
+    assert broken.detail.type == "invalid_request_error"
+    assert broken.detail.message == BROKEN_TOOL_CALL_MESSAGE
+    garbled = public_failure_error(
+        GatewayFailure(
+            failure_class=GatewayFailureClass.MALFORMED_RESPONSE,
+            safe_message="provider returned a malformed response; retry the request",
+        )
+    )
+    assert (garbled.status_code, garbled.detail.code) == (502, "all_routes_failed")
+
+
+def test_provider_quota_message_respects_credential_ownership_and_custom_origins() -> None:
+    """Only callers paying with their own provider account get account guidance."""
+    owned = GatewayFailure(
+        failure_class=GatewayFailureClass.PROVIDER_QUOTA,
+        customer_owned=True,
+        safe_message="your connected account has exhausted its quota",
+    )
+    error = public_failure_error(owned)
+    assert (error.status_code, error.detail.code) == (400, "provider_account_quota")
+    assert error.detail.message == owned.safe_message
+    opaque = public_failure_error(owned.model_copy(update={"tenant_origin": True}))
+    assert (opaque.status_code, opaque.detail.code) == (502, "custom_endpoint_failed")
+    assert owned.safe_message not in opaque.detail.message
+    house = public_failure_error(owned.model_copy(update={"customer_owned": False}))
+    assert (house.status_code, house.detail.code) == (502, "all_routes_failed")
+    assert house.detail.message == "The model is temporarily unavailable. Please retry shortly."

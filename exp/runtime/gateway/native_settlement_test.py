@@ -229,9 +229,11 @@ def test_exhausted_attempt_payload_preserves_exact_optional_boundary_fields(full
                 "provider_detail": "provider rejected tools",
                 "refusal_reason": "cyber_policy",
                 "retry_after_seconds": 5,
+                "tenant_origin": True,
             }
         )
     failure = GatewayFailure.model_validate(fields)
+    assert failure_from_boundary_payload(fields) == failure
     assert exhausted_attempt_payload(failure) == json.dumps(
         {"exhausted": True, "failure": fields}, separators=(",", ":")
     )
@@ -371,6 +373,28 @@ def test_terminal_from_settlement_preserves_the_twelve_hour_write_subset() -> No
     usage = _usage_from_payload({"input_tokens": 10, "output_tokens": 1}, [])
     assert usage is not None
     assert usage.cache_creation_12h_input_tokens is None
+
+
+@pytest.mark.parametrize(
+    ("reported", "expected"),
+    [(1_600_000, 1_600_000), (0, 0), (None, None), (-1, None), (True, None), (0.0016, None)],
+)
+def test_terminal_from_settlement_carries_the_provider_reported_cost(
+    reported: JsonValue, expected: int | None
+) -> None:
+    """The provider's own charge reaches GatewayUsage; anything but a non-negative int is None."""
+    usage: JsonObject = {"input_tokens": 14, "output_tokens": 543}
+    if reported is not None:
+        usage["provider_reported_cost_nano_usd"] = reported
+    payload: JsonObject = {
+        "outcome": "completed",
+        "usage": usage,
+        "tool_names": [],
+        "failure": None,
+    }
+    terminal, _failure = terminal_from_settlement(payload)
+    assert terminal.usage is not None
+    assert terminal.usage.provider_reported_cost_nano_usd == expected
 
 
 def test_terminal_from_settlement_normalizes_usage_and_tools() -> None:
@@ -940,6 +964,20 @@ def test_settlement_usage_carries_the_image_output_subset() -> None:
     assert plain is not None and plain.image_output_tokens is None
 
 
+def test_settlement_usage_carries_the_image_input_subset() -> None:
+    """An edit's source-image tokens reach the typed usage; 0 stays 0, absent stays None."""
+    usage = _usage_from_payload(
+        {"input_tokens": 1554, "output_tokens": 196, "image_input_tokens": 1536}, []
+    )
+    assert usage is not None and usage.image_input_tokens == 1536
+    zero = _usage_from_payload(
+        {"input_tokens": 11, "output_tokens": 272, "image_input_tokens": 0}, []
+    )
+    assert zero is not None and zero.image_input_tokens == 0
+    plain = _usage_from_payload({"input_tokens": 11, "output_tokens": 272}, [])
+    assert plain is not None and plain.image_input_tokens is None
+
+
 def test_a_reported_zero_image_count_survives_settlement_parsing() -> None:
     """A provider's explicit 0 stays 0 (text-rate output), distinct from unknown."""
     usage = _usage_from_payload(
@@ -972,3 +1010,119 @@ def test_the_header_timeout_phase_crosses_both_boundaries_typed(
     assert settled is not None and settled.header_timeout is expected
     reserved = failure_from_boundary_payload(payload)
     assert reserved is not None and reserved.header_timeout is expected
+
+
+def test_boundary_payload_carries_a_context_window_rejection() -> None:
+    """The data plane's context-window verdict reaches the candidate choice intact."""
+    failure = failure_from_boundary_payload(
+        {
+            "failure_class": "invalid_request",
+            "safe_message": "provider rejected the request",
+            "failover_eligible": True,
+            "context_window_rejected": True,
+            "context_window_limit_tokens": 16_384,
+        }
+    )
+    assert failure is not None
+    assert failure.context_window_rejected is True
+    assert failure.context_window_limit_tokens == 16_384
+    # A malformed figure fails closed to "no stated window", never a raise.
+    for limit in (0, True, "16384", None):
+        parsed = failure_from_boundary_payload(
+            {
+                "failure_class": "invalid_request",
+                "safe_message": "provider rejected the request",
+                "context_window_rejected": True,
+                "context_window_limit_tokens": limit,
+            }
+        )
+        assert parsed is not None
+        assert parsed.context_window_limit_tokens is None
+
+
+def test_boundary_payload_carries_a_provider_content_filter() -> None:
+    """The data plane's content-filter verdict reaches the candidate choice intact."""
+    payload = {
+        "failure_class": "refusal",
+        "safe_message": "provider refused the request: content policy",
+        "failover_eligible": True,
+        "provider_content_filter": True,
+    }
+    failure = failure_from_boundary_payload(payload)
+    assert failure is not None and failure.provider_content_filter is True
+    # Anything but a literal true fails closed to "not a provider filter".
+    for flag in (1, "true", None):
+        parsed = failure_from_boundary_payload({**payload, "provider_content_filter": flag})
+        assert parsed is not None and parsed.provider_content_filter is False
+
+
+def test_terminal_from_settlement_carries_the_provider_content_filter() -> None:
+    """The settled attempt row tells the provider's filter from the model's refusal."""
+    for flag, expected in ((True, True), (None, False)):
+        payload: dict[str, object] = {
+            "failure_class": "refusal",
+            "safe_message": "provider refused the request: content policy",
+            "refusal_reason": "content_policy",
+        }
+        if flag is not None:
+            payload["provider_content_filter"] = flag
+        _terminal, failure = terminal_from_settlement(
+            {"outcome": "failed", "usage": None, "tool_names": [], "failure": payload}
+        )
+        assert failure is not None
+        assert failure.provider_content_filter is expected
+
+
+def test_a_suspended_provider_account_and_its_appeal_reach_the_attempt_row() -> None:
+    """Google's ``TOS_VIOLATION`` verdict settles marked, with the appeal URL kept."""
+    payload: dict[str, object] = {
+        "failure_class": "provider_authentication",
+        "safe_message": "the provider suspended the account behind this connection",
+        "provider_detail": "http 403: TOS_VIOLATION; appeal_url=https://g.co/appeal",
+        "provider_account_suspended": True,
+        "provider_appeal_url": "https://g.co/appeal",
+    }
+    _terminal, failure = terminal_from_settlement(
+        {"outcome": "failed", "usage": None, "tool_names": [], "failure": payload}
+    )
+    assert failure is not None
+    assert failure.provider_account_suspended is True
+    assert failure.provider_appeal_url == "https://g.co/appeal"
+    boundary = failure_from_boundary_payload(payload)
+    assert boundary is not None and boundary.provider_account_suspended is True
+    # A non-https or oversized URL is dropped, and only a literal true marks suspension.
+    for url in ("http://g.co/appeal", "https://" + "a" * 300, 7):
+        parsed = failure_from_boundary_payload(
+            {**payload, "provider_appeal_url": url, "provider_account_suspended": 1}
+        )
+        assert parsed is not None
+        assert parsed.provider_appeal_url is None
+        assert parsed.provider_account_suspended is False
+
+
+def test_boundary_payload_and_settlement_carry_a_malformed_tool_call() -> None:
+    """The malformed-tool-call verdict reaches the candidate choice and the attempt row."""
+    payload: dict[str, object] = {
+        "failure_class": "malformed_response",
+        "safe_message": "provider returned a malformed response; retry the request",
+        "retryable_same_deployment": True,
+        "failover_eligible": True,
+        "malformed_tool_call": True,
+    }
+    failure = failure_from_boundary_payload(payload)
+    assert failure is not None and failure.malformed_tool_call is True
+    for flag in (1, "true", None):
+        parsed = failure_from_boundary_payload({**payload, "malformed_tool_call": flag})
+        assert parsed is not None and parsed.malformed_tool_call is False
+    for flag, expected in ((True, True), (None, False)):
+        settled: dict[str, object] = {
+            "failure_class": "malformed_response",
+            "safe_message": "provider returned a malformed response; retry the request",
+        }
+        if flag is not None:
+            settled["malformed_tool_call"] = flag
+        _terminal, failure = terminal_from_settlement(
+            {"outcome": "failed", "usage": None, "tool_names": [], "failure": settled}
+        )
+        assert failure is not None
+        assert failure.malformed_tool_call is expected

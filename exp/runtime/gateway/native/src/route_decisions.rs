@@ -1,7 +1,8 @@
 //! Native decisions: `POST /v1/systemone` (TypeSafe SystemOne wire) and
-//! `POST /v1/decisions` (OpenAI Decisions API wire), buffered, not chat.
+//! `POST /v1/decisions` (OpenAI Decisions API shape, dispatched to OpenAI's
+//! own wire or translated to Google's Decisions API), buffered, not chat.
 //!
-//! Both wires share admission authority, the attempt ladder, settlement and
+//! All wires share admission authority, the attempt ladder, settlement and
 //! billing evidence; they differ only in the admission bridge method, the
 //! upstream dialect, and how a provider answer is validated against the
 //! admitted questions.
@@ -37,8 +38,10 @@ use crate::settlement::AttemptGuard;
 use crate::upstream::open_decision_stream;
 use crate::waterfall::{successor_possible, DeploymentWire, RoutePolicy, StartResponse};
 use body_budget::reserve_body;
+use google::{google_decision_usage, public_google_decisions};
 use openai::{openai_decision_usage, public_openai_decisions};
 use residual::residual_envelope;
+use served::{disclose, served_headers};
 
 const PROBABILITY_TOLERANCE: f64 = 1e-6;
 
@@ -56,11 +59,14 @@ struct DecisionsAdmission {
     /// Which decisions wire this admission dispatches; required, so a stale
     /// or malformed producer fails closed as wire drift.
     wire: DecisionWire,
-    /// OpenAI question definitions, in request order (OpenAI wire only).
+    /// OpenAI question definitions, in request order (OpenAI and Google wires).
     #[serde(default)]
     openai_questions: Vec<Value>,
     maximum_total_attempts: u32,
     maximum_same_deployment_attempts: u32,
+    /// Decoder rewrites the answer discloses (`x-experiential-ignored-parameters`).
+    #[serde(default)]
+    ignored_parameters: Vec<String>,
 }
 
 /// The upstream decisions wire an admission dispatches.
@@ -72,6 +78,8 @@ enum DecisionWire {
     Systemone,
     /// OpenAI Decisions API (`/v1/decisions`).
     Openai,
+    /// Google Decisions API, reached through the OpenAI shape on `/v1/decisions`.
+    Google,
 }
 
 impl DecisionsAdmission {
@@ -98,7 +106,13 @@ pub(crate) async fn decisions(
     State(state): State<AppState>,
     request: axum::extract::Request,
 ) -> Response {
-    serve(state, request, "admit_decisions", DecisionWire::Systemone).await
+    serve(
+        state,
+        request,
+        "admit_decisions",
+        &[DecisionWire::Systemone],
+    )
+    .await
 }
 
 /// `POST /v1/decisions`: the OpenAI Decisions API wire.
@@ -110,7 +124,7 @@ pub(crate) async fn openai_decisions(
         state,
         request,
         "admit_openai_decisions",
-        DecisionWire::Openai,
+        &[DecisionWire::Openai, DecisionWire::Google],
     )
     .await
 }
@@ -119,7 +133,7 @@ async fn serve(
     state: AppState,
     request: axum::extract::Request,
     admission_method: &'static str,
-    expected_wire: DecisionWire,
+    expected_wires: &[DecisionWire],
 ) -> Response {
     state.handled_requests.fetch_add(1, Ordering::Relaxed);
     let started = Instant::now();
@@ -155,7 +169,7 @@ async fn serve(
         Ok(text) => text,
         Err(error) => return error_response(&error),
     };
-    let admission = match parse_admission(&admission_text, expected_wire) {
+    let admission = match parse_admission(&admission_text, expected_wires) {
         Ok(admission) => admission,
         Err(Parsed::Escalate(reason)) => {
             METRICS.record_escalation(classify_escalation(&reason));
@@ -181,7 +195,7 @@ async fn serve(
             }
             json_response(
                 StatusCode::OK,
-                &served.body,
+                &disclose(served.body, &admission.ignored_parameters),
                 &served_headers(&admission, served.depth, client_request_id),
             )
         }
@@ -203,7 +217,10 @@ struct EscalationProbe {
 
 /// Decode the admission straight from its text: the route carries every
 /// rung's provider payload, so no intermediate `Value` copy is kept.
-fn parse_admission(text: &str, expected_wire: DecisionWire) -> Result<DecisionsAdmission, Parsed> {
+fn parse_admission(
+    text: &str,
+    expected_wires: &[DecisionWire],
+) -> Result<DecisionsAdmission, Parsed> {
     let Ok(probe) = serde_json::from_str::<EscalationProbe>(text) else {
         return Err(Parsed::Malformed);
     };
@@ -213,7 +230,7 @@ fn parse_admission(text: &str, expected_wire: DecisionWire) -> Result<DecisionsA
         ));
     }
     match serde_json::from_str::<DecisionsAdmission>(text) {
-        Ok(admission) if admission.wire == expected_wire => Ok(admission),
+        Ok(admission) if expected_wires.contains(&admission.wire) => Ok(admission),
         _ => Err(Parsed::Drift(
             serde_json::from_str(text).unwrap_or(Value::Null),
         )),
@@ -266,7 +283,7 @@ async fn run_ladder(
             "raw_key": raw_key,
             "attempt_ordinal": total_attempts,
             "current_depth": current_depth,
-            "failure": last_failure.as_ref().map(|failure| json!({
+            "failure": last_failure.as_ref().map(|failure| failure.with_wire_origin(json!({
                 "failure_class": failure.failure_class.as_str(),
                 "safe_message": failure.safe_message,
                 "retryable_same_deployment": failure.retryable_same_deployment,
@@ -275,7 +292,7 @@ async fn run_ladder(
                 "provider_detail": failure.provider_detail,
                 "customer_owned": failure.customer_owned,
                 "retry_after_seconds": failure.retry_after_seconds,
-            })),
+            }))),
         }));
         let started_text = match state.bridge.call("start_attempt", argument).await {
             Ok(text) => text,
@@ -414,6 +431,10 @@ async fn dispatch(
         // Direct OpenAI connections speak the Responses dialect for chat; the
         // decisions endpoint shares their OpenAI error envelope.
         DecisionWire::Openai if wire.dialect == "openai_responses" => Dialect::OpenAiCompatible,
+        // A Gemini connection: its error envelope is the generateContent one.
+        DecisionWire::Google if wire.dialect == "gemini_generate_content" => {
+            Dialect::GeminiGenerateContent
+        }
         _ => return Err(wire_failure()),
     };
     if !wire.timeout_seconds.is_finite() {
@@ -462,6 +483,7 @@ async fn collect_response(
     let usage = match admission.wire {
         DecisionWire::Systemone => decision_usage(&payload),
         DecisionWire::Openai => openai_decision_usage(&payload),
+        DecisionWire::Google => google_decision_usage(&payload),
     };
     if let Ok(usage) = usage {
         guard.record_decision_usage(usage);
@@ -469,6 +491,7 @@ async fn collect_response(
     let served = match admission.wire {
         DecisionWire::Systemone => public_decisions(payload, admission)?,
         DecisionWire::Openai => public_openai_decisions(payload, admission)?,
+        DecisionWire::Google => public_google_decisions(payload, admission)?,
     };
     if remaining(deadline).is_zero() {
         return Err(timeout_failure());
@@ -717,6 +740,8 @@ fn decision_usage(payload: &Value) -> Result<Usage, Failure> {
         billed_units: None,
         cache_writes_read_back: false,
         image_output_tokens: None,
+        image_input_tokens: None,
+        provider_reported_cost_nano_usd: None,
     })
 }
 
@@ -946,45 +971,16 @@ fn token_count(value: &Value) -> Result<u64, Failure> {
         .ok_or_else(|| malformed("decision usage requires nonnegative integer input_tokens and output_tokens within i64"))
 }
 
-fn served_headers(
-    admission: &DecisionsAdmission,
-    depth: usize,
-    client_request_id: Option<String>,
-) -> Vec<(String, String)> {
-    let wire = &admission.route[depth];
-    let mut headers = vec![
-        ("x-request-id".to_string(), admission.request_id.clone()),
-        ("x-gateway-alias".to_string(), admission.alias.clone()),
-        (
-            "x-gateway-alias-revision".to_string(),
-            admission.alias_revision_id.clone(),
-        ),
-        (
-            "x-gateway-canonical-model".to_string(),
-            admission.exact_model_id.clone(),
-        ),
-        ("x-gateway-provider".to_string(), wire.provider.clone()),
-        (
-            "x-gateway-deployment".to_string(),
-            wire.deployment_id.clone(),
-        ),
-        ("x-gateway-route-depth".to_string(), depth.to_string()),
-        (
-            "x-gateway-route-reason".to_string(),
-            admission.route_reason.clone(),
-        ),
-    ];
-    if let Some(value) = client_request_id {
-        headers.push(("x-client-request-id".to_string(), value));
-    }
-    headers
-}
-
 #[cfg(test)]
 #[path = "route_decisions/admission_tests.rs"]
 mod admission_tests;
 #[path = "route_decisions/body_budget.rs"]
 mod body_budget;
+#[path = "route_decisions/google.rs"]
+mod google;
+#[cfg(test)]
+#[path = "route_decisions/google_tests.rs"]
+mod google_tests;
 #[path = "route_decisions/openai.rs"]
 mod openai;
 #[cfg(test)]
@@ -995,5 +991,7 @@ mod residual;
 #[cfg(test)]
 #[path = "route_decisions/score_tests.rs"]
 mod score_tests;
+#[path = "route_decisions/served.rs"]
+mod served;
 #[cfg(test)]
 mod tests;

@@ -8,6 +8,7 @@ from exp.runtime.gateway.contracts import GatewayApiSurface
 from exp.runtime.gateway.native_decode import (
     NativeDecodeError,
     decode_native_body,
+    decode_native_count_tokens_body,
     decode_native_embeddings_body,
 )
 
@@ -65,3 +66,136 @@ def test_decode_native_embeddings_body_rejects_malformed_bodies() -> None:
     with pytest.raises(NativeDecodeError) as not_object:
         decode_native_embeddings_body("[]")
     assert not_object.value.error.status_code == 400
+
+
+_LONE = "\\ud83d"
+"""A lone high surrogate exactly as JSON text."""
+
+
+def test_lone_surrogate_content_is_repaired_once_for_every_text_surface() -> None:
+    """Chat, Responses, and Messages share one repair and one disclosure shape."""
+    chat = decode_native_body(
+        '{"model":"m","messages":[{"role":"user","content":"hi ' + _LONE + '"}]}'
+    )
+    responses = decode_native_body('{"model":"m","input":"hi ' + _LONE + '"}', surface="responses")
+    messages = decode_native_body(
+        '{"model":"m","max_tokens":8,"system":"be ' + _LONE + '",'
+        '"messages":[{"role":"user","content":"hi"}]}',
+        surface="messages",
+    )
+    assert chat.request.messages[0].content == "hi \ufffd"
+    assert chat.request.ignored_parameters == ("messages.content->replaced(lone_surrogate)",)
+    assert responses.request.messages[0].content == "hi \ufffd"
+    assert responses.request.ignored_parameters == ("input->replaced(lone_surrogate)",)
+    assert messages.request.ignored_parameters == ("system->replaced(lone_surrogate)",)
+
+
+def test_repair_disclosures_follow_the_decoder_s_own() -> None:
+    """A decoder disclosure keeps its place; the repair is appended after it."""
+    decoded = decode_native_body(
+        '{"model":"m","max_tokens":8,"messages":[{"role":"user","content":"hi ' + _LONE + '"}]}',
+        surface="messages",
+        anthropic_beta="claude-code-20250219",
+    )
+    assert decoded.request.ignored_parameters == (
+        "anthropic-beta.claude-code-20250219",
+        "messages.content->replaced(lone_surrogate)",
+    )
+
+
+def test_a_lone_surrogate_name_is_a_field_specific_400() -> None:
+    """The model names a route; it is refused by field, never rewritten."""
+    with pytest.raises(NativeDecodeError) as refused:
+        decode_native_body('{"model":"m' + _LONE + '","input":"hi"}', surface="responses")
+    assert refused.value.error.status_code == 400
+    assert refused.value.error.detail.code == "invalid_parameter"
+    assert refused.value.error.detail.param == "model"
+
+
+def test_a_paired_escape_is_neither_repaired_nor_disclosed() -> None:
+    """A complete pair decodes to one scalar, so there is nothing to repair."""
+    decoded = decode_native_body('{"model":"m","input":"\\ud83d\\ude00"}', surface="responses")
+    assert decoded.request.messages[0].content == "\U0001f600"
+    assert decoded.request.ignored_parameters == ()
+
+
+def test_count_tokens_discloses_the_same_repair() -> None:
+    """The Messages count decodes through the same repaired load."""
+    decoded = decode_native_count_tokens_body(
+        '{"model":"m","messages":[{"role":"user","content":"hi ' + _LONE + '"}]}'
+    )
+    assert decoded.request.ignored_parameters == ("messages.content->replaced(lone_surrogate)",)
+
+
+def test_surfaces_without_a_disclosure_channel_refuse_lone_surrogates() -> None:
+    """Embeddings cannot announce a rewrite, so the input is a typed 400, not a 500."""
+    with pytest.raises(NativeDecodeError) as refused:
+        decode_native_embeddings_body('{"model":"e","input":["ok","cut ' + _LONE + '"]}')
+    assert refused.value.error.status_code == 400
+    assert refused.value.error.detail.param == "input.1"
+
+
+def test_an_escaped_backslash_spelling_a_nested_escape_is_still_repaired() -> None:
+    """``\\u005c`` spells the backslash of a nested escape the raw body never shows."""
+    arguments = '"{\\"q\\":\\"\\u005cud83d\\"}"'
+    body = (
+        '{"model":"m","messages":[{"role":"user","content":"hi"},'
+        '{"role":"assistant","tool_calls":[{"id":"c","type":"function",'
+        '"function":{"name":"f","arguments":' + arguments + "}}]},"
+        '{"role":"tool","tool_call_id":"c","content":"r"}]}'
+    )
+    assert "\\ud83d" not in body
+    decoded = decode_native_body(body, surface="chat")
+    assert decoded.request.ignored_parameters == (
+        "messages.tool_calls.function.arguments->replaced(lone_surrogate)",
+    )
+
+
+def _deep_schema(depth: int) -> dict[str, object]:
+    if depth == 0:
+        return {"type": "number", "maximum": 1e308, "multipleOf": 0.5, "big": 10**30, "x": None}
+    return {
+        "type": "object",
+        "properties": {f"p{index}": _deep_schema(depth - 1) for index in range(3)},
+        "required": ["p0"],
+        "enum": [True, False, "é", " "],
+    }
+
+
+@pytest.mark.parametrize("surface", ["chat", "responses", "messages"])
+def test_trusted_decode_is_identical_to_the_validated_decode(
+    surface: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The switched-on fast path decodes to the same request and the same digest."""
+    import json
+
+    from exp.common.core.decoded_json import TRUST_DECODED_JSON_ENV
+    from exp.runtime.gateway.replay_identity import canonical_request_sha256
+
+    schema = _deep_schema(3)
+    match surface:
+        case "chat":
+            tools: list[object] = [
+                {"type": "function", "function": {"name": "f", "parameters": schema}}
+            ]
+            body = {"model": "m", "messages": [{"role": "user", "content": "hi"}], "tools": tools}
+        case "responses":
+            body = {
+                "model": "m",
+                "input": "hi",
+                "tools": [{"type": "function", "name": "f", "parameters": schema}],
+            }
+        case _:
+            body = {
+                "model": "m",
+                "max_tokens": 16,
+                "messages": [{"role": "user", "content": "hi"}],
+                "tools": [{"name": "f", "input_schema": schema}],
+            }
+    raw = json.dumps(body)
+    monkeypatch.setenv(TRUST_DECODED_JSON_ENV, "0")
+    validated = decode_native_body(raw, surface=surface).request
+    monkeypatch.setenv(TRUST_DECODED_JSON_ENV, "1")
+    trusted = decode_native_body(raw, surface=surface).request
+    assert trusted.model_dump(mode="json") == validated.model_dump(mode="json")
+    assert canonical_request_sha256(trusted) == canonical_request_sha256(validated)

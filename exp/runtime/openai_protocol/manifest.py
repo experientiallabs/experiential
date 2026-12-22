@@ -99,14 +99,13 @@ CHAT_MANIFEST = CompatibilityManifest(
         _field("store", CompatibilityDisposition.SUPPORTED),
         _field("top_logprobs", CompatibilityDisposition.CONDITIONALLY_SUPPORTED, "logprobs"),
         _field("metadata", CompatibilityDisposition.METADATA_ONLY),
-        # End-user attribution (OpenAI spec). Accepted and recorded gateway-side,
-        # never forwarded to the model: `safety_identifier` is the current
-        # stable end-user identifier, `user` its deprecated predecessor.
+        # Direct OpenAI receives the explicit safety identifier. The legacy user field
+        # remains local attribution.
         # `prompt_cache_key` is a same-prefix cache-routing hint (not identity):
         # the caller's value never leaves the gateway, but a tenant-namespaced
         # digest of it (or of the conversation stem) dispatches to rungs whose
         # provider routes by the field (prompt_cache_affinity.py).
-        _field("safety_identifier", CompatibilityDisposition.METADATA_ONLY),
+        _field("safety_identifier", CompatibilityDisposition.CONDITIONALLY_SUPPORTED),
         _field("user", CompatibilityDisposition.METADATA_ONLY),
         _field("prompt_cache_key", CompatibilityDisposition.CONDITIONALLY_SUPPORTED),
         # OpenRouter-shaped routing preferences. `zdr: true` demands
@@ -152,6 +151,13 @@ CHAT_MANIFEST = CompatibilityManifest(
             "prompt_cache_boundaries",
         ),
         _field("seed", CompatibilityDisposition.IGNORED),
+        # OpenRouter's usage-accounting request parameter, ``usage: {"include":
+        # true}`` (Chat only; the Responses API has no equivalent). A buffered
+        # answer reports the usage the provider accounted with or without it, so
+        # the object is consumed before the manifest reads the body
+        # (``client_field_repairs.accept_chat_usage_accounting``): on a stream
+        # ``include: true`` becomes ``stream_options.include_usage``.
+        _field("usage", CompatibilityDisposition.IGNORED),
         # OpenAI's deprecated (not removed) spellings of ``tools`` and
         # ``tool_choice``: rewritten to them with disclosure before manifest
         # validation (``legacy_functions.translate_legacy_functions``).
@@ -205,6 +211,11 @@ RESPONSES_MANIFEST = CompatibilityManifest(
             "client_metadata",
         ),
         _field("reasoning", CompatibilityDisposition.CONDITIONALLY_SUPPORTED, "reasoning"),
+        # DeepSeek's (and Anthropic's) ``thinking: {"type": ...}`` switch, folded
+        # into the Responses reasoning control before the manifest reads the body
+        # (``responses_thinking.translate_responses_thinking``), as Chat folds it
+        # into ``reasoning_effort``.
+        _field("thinking", CompatibilityDisposition.CONDITIONALLY_SUPPORTED, "reasoning"),
         _field("top_k", CompatibilityDisposition.CONDITIONALLY_SUPPORTED, "top_k"),
         _field("top_logprobs", CompatibilityDisposition.CONDITIONALLY_SUPPORTED, "logprobs"),
         # Accepted only at its no-op value (the wire model enforces it): Copilot
@@ -223,13 +234,16 @@ RESPONSES_MANIFEST = CompatibilityManifest(
         # honored and ``true`` is disclosed as ignored
         # (``client_field_repairs.accept_responses_stream_options``).
         _field("stream_options", CompatibilityDisposition.SUPPORTED),
-        # The Responses tool-call cap is refused until a route can honor it.
-        # ``tool_call_limit`` is the catalog vocabulary for that decision.
-        _field("max_tool_calls", CompatibilityDisposition.UNSUPPORTED, "tool_call_limit"),
+        # The built-in tool-call budget: forwarded on all-native Responses
+        # routes (the provider runs its hosted tools), enforced by the gateway's
+        # own web-search and tool-search planners on every other route, where
+        # no provider receives a hosted tool. Never dropped, so no disclosure.
+        _field(
+            "max_tool_calls", CompatibilityDisposition.CONDITIONALLY_SUPPORTED, "tool_call_limit"
+        ),
         _field("metadata", CompatibilityDisposition.METADATA_ONLY),
-        # End-user attribution / cache hints (OpenAI spec), same handling as the
-        # Chat surface: accepted and recorded gateway-side, never forwarded.
-        _field("safety_identifier", CompatibilityDisposition.METADATA_ONLY),
+        # Direct OpenAI receives safety_identifier, as on the Chat surface.
+        _field("safety_identifier", CompatibilityDisposition.CONDITIONALLY_SUPPORTED),
         _field("user", CompatibilityDisposition.METADATA_ONLY),
         _field("prompt_cache_key", CompatibilityDisposition.CONDITIONALLY_SUPPORTED),
         # OpenRouter-shaped routing preferences. `zdr: true` demands
@@ -238,10 +252,15 @@ RESPONSES_MANIFEST = CompatibilityManifest(
         # dropped on wires that have no such field.
         _field("provider", CompatibilityDisposition.SUPPORTED),
         _field("gateway", CompatibilityDisposition.SUPPORTED),
+        # Accepted only at its no-op default of false
+        # (``client_field_repairs.accept_foreground_responses`` consumes it and
+        # keeps the exact-parameter refusal for true): n8n's OpenAI node sends
+        # background:false on every Responses call, and the gateway serves
+        # every response in the foreground. Never forwarded to a provider.
+        _field("background", CompatibilityDisposition.SUPPORTED),
         *(
             _field(path, CompatibilityDisposition.UNSUPPORTED)
             for path in (
-                "background",
                 "context_management",
                 "conversation",
                 "moderation",
@@ -383,13 +402,15 @@ CHAT_CACHE_CONTROL_PLACEMENTS: dict[str, str] = {
     "messages": "validated_and_forwarded_to_cache_capable_adapters",
     "messages.content": "validated_and_forwarded_to_cache_capable_adapters",
     "messages.tool_calls": "validated_and_forwarded_to_anthropic_tool_use",
+    "tools": "validated_and_forwarded_to_cache_capable_adapters",
 }
 """Every Chat-surface ``cache_control`` placement and its conscious decision.
 
 The @ai-sdk stack attaches an Anthropic-style ephemeral cache hint to the
 last content part of recent messages for Claude-family model ids; depending
 on that part's shape the hint lands on the message, a text part, or inside a
-``tool_calls`` entry. Placements are classified here so a new placement is a
+``tool_calls`` entry. OpenCode also marks the last function-tool definition.
+Placements are classified here so a new placement is a
 recorded decision (this table plus its behavior test), never a silent 400.
 Validated placements ride canonical cache carriers. Anthropic, Bedrock and
 OpenRouter adapters forward or translate them; other routes disclose omission.
@@ -438,7 +459,7 @@ IMAGES_MANIFEST = CompatibilityManifest(
                 "style",
             )
         ),
-        # End-user attribution: recorded gateway-side, never forwarded.
+        _field("safety_identifier", CompatibilityDisposition.CONDITIONALLY_SUPPORTED),
         _field("user", CompatibilityDisposition.METADATA_ONLY),
         # Streaming partial images is a Responses-style event stream the
         # buffered images surface does not carry; a request asking for it is

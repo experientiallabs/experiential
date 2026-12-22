@@ -8,13 +8,15 @@ fn wire(base: Option<f64>, slope: Option<f64>) -> DeploymentWire {
     DeploymentWire {
         native_tool_translation: Default::default(),
         provider: "openai".to_string(),
+        upstream: "openai".to_string(),
         deployment_id: "d".to_string(),
         exact_model_id: "fixture-model".into(),
         dialect: "openai_compatible".to_string(),
         url: "https://provider.test".to_string(),
         headers: HashMap::new(),
         timeout_seconds: 60.0,
-        upstream_payload: Value::Null,
+        upstream_payload: Default::default(),
+        upstream_payload_from: None,
         upstream_body: None,
         fireworks_reasoning_route_sha256: None,
         hunyuan_reasoning_route_sha256: None,
@@ -38,7 +40,10 @@ fn wire(base: Option<f64>, slope: Option<f64>) -> DeploymentWire {
         throttle_redial: None,
         failover_only_on: None,
         zdr_constrained: false,
+        code_assist_envelope: false,
         capture_logprobs: false,
+        rung_family: None,
+        public_provider: None,
     }
 }
 
@@ -266,6 +271,8 @@ fn usage(output_tokens: Option<u64>, reasoning_tokens: Option<u64>) -> Usage {
         billed_units: None,
         cache_writes_read_back: false,
         image_output_tokens: None,
+        image_input_tokens: None,
+        provider_reported_cost_nano_usd: None,
     }
 }
 

@@ -8,14 +8,14 @@ import time
 from collections.abc import Callable
 
 from exp.common.core.artifacts import JsonObject
-from exp.common.models import BillingSource
-from exp.runtime.gateway.attempt_tokens import counted_input_tokens
-from exp.runtime.gateway.class_throttles import admission_priority_class, tier_authorization
+from exp.runtime.gateway import safeguards_affinity, signature_affinity
+from exp.runtime.gateway.admission_queueing import ADMISSION_QUEUEING
+from exp.runtime.gateway.attempt_tokens import PromptTokenMemo
+from exp.runtime.gateway.class_throttles import tier_authorization
 from exp.runtime.gateway.client_apps import with_client_identity
 from exp.runtime.gateway.contracts import (
     AuthorizationSnapshot,
     DirectTarget,
-    GatewayApiSurface,
     GatewayFailure,
     GatewayFailureClass,
     GatewayRequest,
@@ -29,8 +29,11 @@ from exp.runtime.gateway.guardrails.contracts import GuardrailRejected
 from exp.runtime.gateway.guardrails.enforcement import GuardrailEngine
 from exp.runtime.gateway.guardrails.native import (
     NativeGuardrailsMixin,
-    native_output_mode,
-    open_admission_guardrails,
+    inspect_admission_input,
+    inspect_new_admission,
+    prepare_admission_capture,
+    prepare_admitted_input,
+    reject_admitted_input,
     require_capture,
     validate_guardrail_engine,
 )
@@ -46,10 +49,12 @@ from exp.runtime.gateway.native_admission import (
     admitted_route_requests,
     fold_parallel_tool_call_disclosures,
     log_reasoning_continuation_rejection,
+    record_admission_coercions,
     record_dead_admission_rungs,
     resolve_admission_route,
     select_single_route_before_search,
 )
+from exp.runtime.gateway.native_admission_reply import admission_reply
 from exp.runtime.gateway.native_audio import NativeAudioMixin
 from exp.runtime.gateway.native_authentication import NativeAuthenticationMixin
 from exp.runtime.gateway.native_batches import NativeBatchRelayMixin
@@ -65,8 +70,6 @@ from exp.runtime.gateway.native_bridge_errors import (
 )
 from exp.runtime.gateway.native_capture import (
     CaptureController,
-    PendingCapture,
-    discard_capture,
     select_capture_model,
 )
 from exp.runtime.gateway.native_components import NativeGatewayComponents, SyncWriteLedger
@@ -114,9 +117,8 @@ from exp.runtime.gateway.native_replay import replay_scope_payload
 from exp.runtime.gateway.native_request_policy import require_route_authority
 from exp.runtime.gateway.native_responses import (
     ContinuationContext,
+    admit_continuation,
     continuation_route_binding,
-    continued_request,
-    responses_envelope,
 )
 from exp.runtime.gateway.native_rung_policy import throttle_redial_budgets
 from exp.runtime.gateway.native_rungs import build_rung_dispatch
@@ -126,19 +128,19 @@ from exp.runtime.gateway.native_settlement import (
 )
 from exp.runtime.gateway.native_tool_search import NativeToolSearchMixin
 from exp.runtime.gateway.native_videos import NativeVideosMixin
-from exp.runtime.gateway.provider_preferences import reorder_admitted_route as _reorder
+from exp.runtime.gateway.pdf_text import PDF_TEXT_DISCLOSURE, expand_inline_pdfs
 from exp.runtime.gateway.provider_preferences import route_by_provider_preferences
-from exp.runtime.gateway.reasoning_carrier import (
-    ReasoningCarrierAuthority,
-)
+from exp.runtime.gateway.reasoning_carrier import ReasoningCarrierAuthority
 from exp.runtime.gateway.recovery import RecoveryHost
 from exp.runtime.gateway.recovery_binding import validated_recovery_binding
-from exp.runtime.gateway.request_policy import attempt_policy
 from exp.runtime.gateway.reservation_tokenizer import reservation_encoder
 from exp.runtime.gateway.routing import GatewayRoute, GatewayRoutingError
+from exp.runtime.gateway.rung_probe import AdmissionMemo
+from exp.runtime.gateway.surfaces import reasoning_carrier_parameter
+from exp.runtime.gateway.system_prompts import SystemPromptDefaults, with_system_prompt_default
 from exp.runtime.gateway.tool_search.plan import plan_tool_search
 from exp.runtime.gateway.web_search.backend import WebSearchBackend, default_web_search_backend
-from exp.runtime.gateway.web_search.plan import plan_web_search
+from exp.runtime.gateway.web_search.plan import derive_query, plan_web_search
 from exp.runtime.models.providers.base import GatewayWireProfile
 from exp.runtime.models.providers.errors import (
     ProviderCapabilityError,
@@ -199,10 +201,12 @@ class NativeControlPlane(
         capture: CaptureController | None = None,
         web_search: WebSearchBackend | None = None,
         default_lane_bound: int | None = None,
+        strict_lane_share: bool = False,
         explicit_cache: ExplicitCacheHost | None = None,
         automatic_cache: AutomaticCacheHost | None = None,
         background_recovery: bool = True,
         fleet_lane_gate: FleetLaneGate | None = None,
+        system_prompt_defaults: SystemPromptDefaults | None = None,
     ) -> None:
         """Bind loaded gateway components for serving.
 
@@ -225,6 +229,8 @@ class NativeControlPlane(
             web_search: Gateway web-search backend; ``None`` binds Exa from ``EXA_API_KEY``.
             default_lane_bound: Default per-worker in-flight cap for rungs without
                 an authored ``concurrency_bound``; ``None`` leaves them unbounded.
+            strict_lane_share: Enforce strict per-organization lane share on every
+                bounded rung (``lane_share``); ``False`` (default) changes nothing.
             automatic_cache: Opt-in Vertex prefix selection and durable host accounting.
                 No client markers are required; content never enters host callbacks.
             explicit_cache: Durable host policy and resource accounting for marked Google
@@ -233,10 +239,12 @@ class NativeControlPlane(
                 lets a host schedule serialized recover_accounting calls, including
                 after native execution stops until accounting_drained is true.
             fleet_lane_gate: Host fleet-wide lane admission (``fleet_lanes``).
+            system_prompt_defaults: Tenant/alias prompt resolver; explicit instructions win.
         """
         if request_timeout_seconds <= 0:
             raise ValueError("request_timeout_seconds must be positive")
         self._components = components
+        self._system_prompt_defaults = system_prompt_defaults
         self._background_recovery = background_recovery
         validate_guardrail_engine(guardrails)
         self._automatic_cache = automatic_cache
@@ -274,6 +282,7 @@ class NativeControlPlane(
             cache_sample_gate=cache_sample_gate,
             recovery_host=recovery_host,
             default_lane_bound=default_lane_bound,
+            strict_lane_share=strict_lane_share,
             background_recovery=background_recovery,
         )
         if fleet_lane_gate is not None:
@@ -291,12 +300,14 @@ class NativeControlPlane(
         """Return the compiled deterministic rules the data plane enforces."""
         return dict(self._guardrail_detectors)
 
-    def admit(self, argument: str) -> str:
+    def admit(self, argument: str, body: bytes | None = None) -> str:
         """Decode, authorize, inspect, route, and durably accept one request.
 
         Args:
-            argument: JSON object with ``raw_key``, ``body`` (raw request body text), optional
-                ``surface`` (``"chat"`` or ``"responses"``, default chat), and caller app headers.
+            argument: JSON with raw_key, surface (see decode_native_body), model, app headers,
+                and the body as text when ``body`` is omitted.
+            body: The raw UTF-8 request body. The data plane passes it here, so a
+                multi-megabyte prompt is never escaped into ``argument``.
 
         Returns:
             The ordered certified ``route`` with dispatch and retry configuration,
@@ -310,11 +321,12 @@ class NativeControlPlane(
         data = json.loads(argument)
         surface = str(data.get("surface", "chat"))
         decoded = self._decode_body(
-            data["body"],
+            data["body"] if body is None else body,
             surface=surface,
             idempotency_key=optional_text(data.get("idempotency_key")),
             client_request_id=optional_text(data.get("client_request_id")),
             anthropic_beta=optional_text(data.get("anthropic_beta")),
+            model=optional_text(data.get("model")),
         )
         request = decoded.request
         deadline = time.monotonic() + self._request_timeout_seconds
@@ -338,18 +350,15 @@ class NativeControlPlane(
                 raise pointer from exc
             raise mapped from exc
 
-        # Resolve continuation after authorization and before any durable acceptance.
-        continuation_context: ContinuationContext | None = None
-        if request.surface == GatewayApiSurface.RESPONSES:
-            try:
-                request, continuation_context = continued_request(
-                    self._continuations,
-                    authorization=authorization,
-                    request=request,
-                )
-            except OpenAIProtocolError as exc:
-                raise NativeBridgeError(exc) from exc
-
+        request, continuation_context = admit_continuation(
+            self._continuations, authorization=authorization, request=request
+        )
+        request = with_system_prompt_default(
+            request,
+            (authorization.organization_id, authorization.alias),
+            self._system_prompt_defaults,
+        )
+        request = signature_affinity.with_thought_signature_issuer(request)
         pinned_reasoning_route: GatewayRoute | None = None
         try:
             request, pinned_reasoning_route = authenticate_reasoning_history(
@@ -361,30 +370,20 @@ class NativeControlPlane(
             raise NativeBridgeError(invalid_field(exc.param, str(exc))) from exc
         except Exception as exc:  # noqa: BLE001 - one public shape prevents an oracle.
             log_reasoning_continuation_rejection(authorization, "authenticate", exc)
+            carrier = reasoning_carrier_parameter(request.surface)
             error = invalid_field(
-                "messages.reasoning_content",
-                "'messages.reasoning_content' must be an authentic continuation for this route.",
+                carrier, f"'{carrier}' must be an authentic continuation for this route."
             )
             raise NativeBridgeError(error) from exc
 
-        original_guardrail_request = request
-        guardrails = open_admission_guardrails(
-            self._guardrails, authorization, request, data, deadline_monotonic=deadline
+        original_subject = request
+        guardrails, request, parallel_guardrail = inspect_new_admission(
+            self, authorization, request, data, deadline
         )
-        if guardrails is not None:
-            guardrails.detectors = self._guardrail_detectors
-        parallel_guardrail = isinstance(authorization.target, DirectTarget) and (
-            guardrails is not None and guardrails.can_overlap_input(request)
-        )
-        try:
-            if guardrails is not None:
-                request = guardrails.inspect_input(request, defer=parallel_guardrail)
-        except GuardrailRejected as exc:
-            raise NativeBridgeError(public_failure_error(exc.failure)) from None
         captured_request = request
         retention_request = strip_stale_reasoning_history(request)
         try:
-            request, verified_reasoning_route = unseal_reasoning_history(
+            request, verified_reasoning_route, reasoning_history = unseal_reasoning_history(
                 self._components,
                 authorization,
                 request,
@@ -393,9 +392,9 @@ class NativeControlPlane(
             raise NativeBridgeError(invalid_field(exc.param, str(exc))) from exc
         except Exception as exc:  # noqa: BLE001 - one public shape prevents an oracle.
             log_reasoning_continuation_rejection(authorization, "unseal", exc)
+            carrier = reasoning_carrier_parameter(request.surface)
             error = invalid_field(
-                "messages.reasoning_content",
-                "'messages.reasoning_content' must be an authentic continuation for this route.",
+                carrier, f"'{carrier}' must be an authentic continuation for this route."
             )
             raise NativeBridgeError(error) from exc
         if (
@@ -413,19 +412,22 @@ class NativeControlPlane(
                     "for this route.",
                 )
             )
+        # Unsealing already stripped the stale state and changes only later turns.
         pinned_reasoning_route = verified_reasoning_route
-        request = strip_stale_reasoning_history(request)
         if request != captured_request and guardrails is not None:
-            try:
-                request = guardrails.inspect_input(request, defer=parallel_guardrail)
-            except GuardrailRejected as exc:
-                raise NativeBridgeError(public_failure_error(exc.failure)) from None
+            request = inspect_admission_input(
+                self,
+                guardrails,
+                authorization,
+                request,
+                captured_request=captured_request,
+                session_id=optional_text(data.get("capture_session_id")),
+                defer=parallel_guardrail,
+            )
         if pinned_reasoning_route is not None and not has_active_reasoning_content(request):
             pinned_reasoning_route = None
         if continuation_context is not None:
-            # Execution receives authenticated plaintext, but the bounded
-            # continuation store keeps the post-guardrail history sealed.
-            continuation_context.messages = retention_request.messages
+            continuation_context.record_input(retention_request)
 
         # Reject replay conflicts before routing can run embeddings or other provider work.
         try:
@@ -433,16 +435,14 @@ class NativeControlPlane(
         except Exception as exc:  # noqa: BLE001 - boundary sanitizes every failure.
             raise _authority_error(exc) from exc
 
-        pending_capture = (
-            PendingCapture(captured_request, optional_text(data.get("capture_session_id")))
-            if self._capture is not None
-            else None
+        pending_capture = prepare_admission_capture(
+            self,
+            authorization,
+            captured_request,
+            optional_text(data.get("capture_session_id")),
+            parallel=parallel_guardrail,
         )
-        if not parallel_guardrail:
-            require_capture(self._capture, self._accounting, authorization, pending_capture)
-            pending_capture = None
-        # Escalation is accounted without content or billing; probe routing
-        # failures are raised against the accepted request below.
+        # Escalation is accounted contentless and unbilled; probe failures raise below.
         probe_failure: Exception | None = None
         web_search_admission: JsonObject | None = None
         tool_search_admission: JsonObject | None = None
@@ -485,6 +485,22 @@ class NativeControlPlane(
                 return self._escalate_accepted(authorization, UNAVAILABLE_AT_ADMISSION)
             route = select_route_deployments(route, dispatchable.indexes)
             resolved_wires = dispatchable.resolved_wires
+            # Inspect extracted text before any search, prompt sizing or provider work.
+            expanded = expand_inline_pdfs(route, resolved_wires, request, deadline=deadline)
+            # Only the inspected caller text can supply a gateway search query.
+            query_override = None
+            if expanded is not request and request.web_search is not None:
+                query_override = derive_query(request)
+            if expanded is not request and guardrails is not None:
+                try:
+                    inspected = guardrails.inspect_input(expanded, defer=parallel_guardrail)
+                    if inspected.messages != expanded.messages:
+                        # A rewrite can change the question. Never search the old wording.
+                        query_override = ""
+                    expanded = inspected
+                except GuardrailRejected as exc:
+                    reject_admitted_input(self, authorization, exc.failure, pending_capture)
+            request = expanded
             route, resolved_wires, selected_placement = select_single_route_before_search(
                 route,
                 resolved_wires,
@@ -499,6 +515,7 @@ class NativeControlPlane(
                 [profile.dialect for profile, _client in resolved_wires],
                 self._web_search,
                 deadline_monotonic=deadline,
+                query_override=query_override,
             )
             request, web_search_admission = searched.request, searched.admission
             # Caller-declared tool search on a route with no native one (tool_search.plan).
@@ -509,13 +526,13 @@ class NativeControlPlane(
                 try:
                     request = guardrails.inspect_input(request)
                 except GuardrailRejected as exc:
-                    discard_capture(self._capture, authorization.request_id)
-                    self._accounting.finish_request_quietly(
+                    reject_admitted_input(
+                        self,
                         authorization,
                         exc.failure,
+                        pending_capture,
                         web_search_requests=1 if web_search_admission is not None else 0,
                     )
-                    raise NativeBridgeError(public_failure_error(exc.failure)) from None
             _require_bound_wire_authority(
                 None
                 if continuation_context is None
@@ -561,6 +578,7 @@ class NativeControlPlane(
         # Admission returns the full ordered route; no attempt row before `start_attempt`.
         public_request = request
         provider_request = request.model_copy(update={"stream": True, "include_usage": True})
+        rung_memo = AdmissionMemo()
         try:
             if probe_failure is not None or route is None or resolved_wires is None:
                 raise probe_failure or GatewayRoutingError("authorized route did not resolve")
@@ -572,11 +590,19 @@ class NativeControlPlane(
                     accounting=self._accounting,
                     authorization=authorization,
                     continuation=continuation_context,
+                    memo=rung_memo,
                 )
             )
             placement = selected_placement or placement
+            if PDF_TEXT_DISCLOSURE in public_request.ignored_parameters:
+                record_admission_coercions(self._accounting, authorization, (PDF_TEXT_DISCLOSURE,))
             rung_authorization = tier_authorization(authorization, provider_request)
-            route, resolved_wires = _reorder(route, resolved_wires, request, self._components)
+            route, resolved_wires, placement = signature_affinity.lead(
+                route, resolved_wires, request, placement
+            )
+            route, resolved_wires, placement = safeguards_affinity.lead(
+                route, resolved_wires, request, placement, self._components
+            )
             require_route_authority(authorization, request, route)
             require_unmodified_probability_output(
                 request, bool(guardrails and guardrails.output_policies)
@@ -599,9 +625,8 @@ class NativeControlPlane(
                 route.deployments, resolved_wires, redial_budgets, strict=True
             ):
                 # A reasoning-pinned route's fallback rung is frozen WITHOUT the
-                # pinned provider's sealed reasoning (it cannot unseal it), so a
-                # failover past the issuing rung dispatches the conversation
-                # minus that turn's thinking, never a foreign sealed block.
+                # pinned provider's sealed reasoning (it cannot unseal it): a failover
+                # past the issuer dispatches minus that turn's thinking.
                 dispatch = build_rung_dispatch(
                     route,
                     deployment,
@@ -611,6 +636,7 @@ class NativeControlPlane(
                     public_request=public_request,
                     authorization=rung_authorization,
                     throttle_redial_budget=budget,
+                    memo=rung_memo,
                 )
                 parallel_disclosures.update(dispatch.disclosures)
                 output_bounds.append(dispatch.reserved_output_tokens)
@@ -663,6 +689,7 @@ class NativeControlPlane(
                     public_stream=public_request.stream,
                     public_tools=bool(public_request.tools),
                     developer_messages_param=decoded.developer_messages_param,
+                    structured_text_param=provider_request.structured_text_parameter,
                 )
                 # The ledger keeps the generic sentence, but a bare "cannot
                 # preserve a requested capability" is untriageable from an
@@ -687,9 +714,8 @@ class NativeControlPlane(
             )
             raise NativeBridgeError(public_error) from exc
         except GatewayRoutingError as exc:
-            # A route/catalog that cannot be built during a rolling deploy is a
-            # transient control-plane condition, not a bug: record it retryable
-            # so it never pages as INTERNAL. The public error is already a 503.
+            # A route/catalog unavailable mid-deploy is transient, not a bug:
+            # retryable, never paged as INTERNAL. The public error is already a 503.
             failure = gateway_updating_failure()
             self._accounting.finish_request_quietly(
                 authorization, failure, web_search_requests=int(web_search_admission is not None)
@@ -719,33 +745,36 @@ class NativeControlPlane(
 
         if guardrails is not None:
             try:
-                guardrails.prepare_dispatch(
-                    (original_guardrail_request, captured_request, request, public_request),
-                    overlap=parallel_guardrail
-                    and cache_state is None
-                    and all(
-                        d.billing_source is BillingSource.HOST_MANAGED for d in route.deployments
-                    ),
+                pending_capture = prepare_admitted_input(
+                    guardrails,
+                    self._capture,
+                    authorization,
+                    pending_capture,
+                    route,
+                    (original_subject, captured_request, request, public_request),
+                    parallel=parallel_guardrail and cache_state is None,
                 )
             except GuardrailRejected as exc:
-                discard_capture(self._capture, authorization.request_id)
-                self._accounting.finish_request_quietly(
+                reject_admitted_input(
+                    self,
                     authorization,
                     exc.failure,
+                    pending_capture,
                     web_search_requests=1 if web_search_admission is not None else 0,
                 )
-                raise NativeBridgeError(public_failure_error(exc.failure)) from None
         if pending_capture is not None and not (
             guardrails is not None and guardrails.input_pending
         ):
             require_capture(self._capture, self._accounting, authorization, pending_capture)
             pending_capture = None
         plan = None if guardrails is None else guardrails.output_plan()
+        prompt_tokens = PromptTokenMemo()
         self._accounting.register(
             InflightRequest(
                 authorization=rung_authorization,
                 route=route,
                 request=provider_request,
+                reasoning_history=reasoning_history,
                 deadline_monotonic=deadline,
                 continuation=continuation_context,
                 no_paid_prework=(
@@ -786,50 +815,22 @@ class NativeControlPlane(
                 public_request=None if tool_search_state is None else public_request,
                 tool_search=tool_search_state,
                 explicit_cache_state=cache_state,
+                prompt_tokens=prompt_tokens,
             )
         )
         select_capture_model(self._capture, authorization.request_id, route.snapshot.exact_model_id)
-        response: JsonObject = {
-            "request_id": authorization.request_id,
-            "alias": authorization.alias,
-            "alias_revision_id": authorization.alias_revision_id,
-            "stream": request.stream,
-            "include_usage": request.include_usage,
-            "exact_model_id": route.snapshot.exact_model_id,
-            "route_reason": route.route_reason,
-            "route": wire_route,
-            "ignored_parameters": list(public_request.ignored_parameters),
-            **attempt_policy(request.gateway).model_dump(mode="json"),
-            "refusal_failover": authorization.refusal_failover,
-            "guardrail_input_pending": guardrails is not None and guardrails.input_pending,
-            "output_guardrail": native_output_mode(
-                guardrails,
-                public_request,
-                wire_route=wire_route,
-            ).value,
-            "caller_scope": f"{authorization.organization_id}:{authorization.identity_id}",
-        }
-        if route.snapshot.throttle_redial is not None:
-            # Absent (not null) on failover-only pools: their admission is byte-identical.
-            response["throttle_redial"] = route.snapshot.throttle_redial.model_dump(mode="json")
-        if plan is not None:
-            response["guardrail_output_plan"] = plan
-        if web_search_admission is not None:
-            response["web_search"] = web_search_admission
-        if tool_search_admission is not None:
-            response["tool_search"] = tool_search_admission
-        if request.surface == GatewayApiSurface.MESSAGES:
-            # Display-only `message_start` input; the ledger never reads it.
-            response["input_token_estimate"] = counted_input_tokens(public_request)
-        if public_request.maximum_output_tokens is not None:
-            # The caller's cap: classifies an output-less, usage-less `stop` (capped -> length).
-            response["maximum_output_tokens"] = public_request.maximum_output_tokens
-        if (permit_class := admission_priority_class(authorization)) is not None:
-            response["priority_class"] = permit_class  # the permit queue's order
-        if request.surface == GatewayApiSurface.RESPONSES:
-            response["surface"] = "responses"
-            response["envelope"] = responses_envelope(public_request)
-        return json.dumps(response, separators=(",", ":"))
+        return admission_reply(
+            authorization=authorization,
+            route=route,
+            request=request,
+            public_request=public_request,
+            wire_route=wire_route,
+            guardrails=guardrails,
+            plan=plan,
+            web_search=web_search_admission,
+            tool_search=tool_search_admission,
+            prompt_tokens=prompt_tokens,
+        )
 
     def start_attempt(self, argument: str) -> str:
         """Reserve one physical dispatch through the accounting registry.
@@ -843,7 +844,7 @@ class NativeControlPlane(
         Raises:
             NativeBridgeError: Reservation failed after finalizing the request.
         """
-        return self._accounting.start_attempt(argument)
+        return self._accounting.start_attempt(ADMISSION_QUEUEING.note(argument))
 
     def settle(self, argument: str) -> str:
         """Durably settle one reserved attempt through the accounting registry.
@@ -905,9 +906,8 @@ class NativeControlPlane(
             client_request_id=optional_text(data.get("client_request_id")),
         )
         request = decoded.request
-        # Only the standard Idempotency-Key names a retriable operation;
-        # client_request_id is a session correlation id real callers reuse
-        # across distinct requests, so it never keys replay.
+        # Only Idempotency-Key names a retriable operation; client_request_id is a
+        # session correlation id reused across distinct requests, never a replay key.
         caller_operation = request.idempotency_key
         if caller_operation is None:
             raise NativeBridgeError(
@@ -951,10 +951,8 @@ class NativeControlPlane(
         """Retain one finished Responses continuation within strict bounds.
 
         Args:
-            argument: JSON object with ``request_id``, aggregated ``text``,
-                ``refusal`` presence, and completed ``tool_calls``; an
-                output-less turn carries all of them empty and is retained as
-                the conversation so far.
+            argument: JSON with ``request_id``, aggregated ``text``, ``refusal`` and
+                completed ``tool_calls``. Empty output retains the conversation so far.
 
         Returns:
             An empty JSON object; retention that does not apply (a

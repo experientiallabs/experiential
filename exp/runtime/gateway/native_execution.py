@@ -19,7 +19,7 @@ from exp.common.models.gateway_catalog import (
     ExactModelDeployment,
     FailoverMode,
 )
-from exp.runtime.gateway.attempt_tokens import worst_case_input_tokens
+from exp.runtime.gateway.attempt_tokens import PromptTokenMemo
 from exp.runtime.gateway.contracts import (
     AuthorizationSnapshot,
     GatewayFailure,
@@ -34,14 +34,27 @@ from exp.runtime.gateway.execution_resolution import (
 )
 from exp.runtime.gateway.execution_resolution import alias_native_blockers as alias_native_blockers
 from exp.runtime.gateway.guardrails.session import GuardrailSession
-from exp.runtime.gateway.health import DeploymentHealthKey, DeploymentHealthRegistry
+from exp.runtime.gateway.health import (
+    DeploymentHealthKey,
+    DeploymentHealthRegistry,
+    claim_route_from,
+)
 from exp.runtime.gateway.model_plan import project_stage_selection
 from exp.runtime.gateway.native_capture import PendingCapture
+from exp.runtime.gateway.native_content_filter import other_providers, rung_upstream
+from exp.runtime.gateway.native_context_window import wider_windows
 from exp.runtime.gateway.native_dead_rungs import ADMISSION_DEAD_ERRORS, DeadRung, dead_rung
-from exp.runtime.gateway.native_fallback_rules import FallbackRules, untried_depths
+from exp.runtime.gateway.native_fallback_rules import (
+    FallbackRules,
+    RungFamilies,
+    fresh_family_count,
+    reserve_fresh_families,
+    rung_family_index,
+    untried_depths,
+)
 from exp.runtime.gateway.native_responses import ContinuationContext
 from exp.runtime.gateway.native_settlement import deployment_operation_key
-from exp.runtime.gateway.reasoning_carrier import ReasoningCarrierAuthority
+from exp.runtime.gateway.reasoning_carrier import ReasoningCarrierAuthority, ReasoningHistoryPrefix
 from exp.runtime.gateway.reasoning_display import reasoning_output_hidden
 from exp.runtime.gateway.recovery import FrozenRecoveryBinding
 from exp.runtime.gateway.request_policy import RequestAttemptPolicy, attempt_policy
@@ -50,7 +63,6 @@ from exp.runtime.gateway.rung_admission import RungLoadKey
 from exp.runtime.gateway.tool_search.plan import ToolSearchState
 from exp.runtime.models import RuntimeModelCatalog
 from exp.runtime.models.providers.base import GatewayWireProfile
-from exp.runtime.models.providers.cache_policy import cache_markers
 from exp.runtime.models.providers.errors import ProviderCapabilityError, ProviderParameterError
 from exp.runtime.models.providers.openrouter_routing import (
     openrouter_cache_writes_within_reads,
@@ -72,6 +84,10 @@ MAXIMUM_SAME_DEPLOYMENT_ATTEMPTS = 2
 # Timeouts keep their classifier's retry flags: a 408 can retry; a silent
 # first-byte stall must advance and is not a cache-preserving failure.
 _CACHE_PRESERVING_NO_FAILOVER_CLASSES = frozenset({GatewayFailureClass.THROTTLED})
+
+# A warm throttle surfaces only while the prompt cache outlives its Retry-After;
+# a plan's hours-long usage window (2026-11-16) advances cold instead.
+CACHE_PRESERVING_MAX_WAIT_SECONDS: Final[int] = 60
 
 ThrottleDisposition = Literal[
     "throttle_surfaced_cache_preserving", "throttle_failover_cold", "throttle_backoff"
@@ -122,7 +138,8 @@ def throttle_disposition(
         or failure.failure_class not in _CACHE_PRESERVING_NO_FAILOVER_CLASSES
     ):
         return None
-    if cached_fraction >= throttle_cache_threshold:
+    short_wait = (failure.retry_after_seconds or 0) <= CACHE_PRESERVING_MAX_WAIT_SECONDS
+    if cached_fraction >= throttle_cache_threshold and short_wait:
         return THROTTLE_SURFACED_CACHE_PRESERVING
     return THROTTLE_FAILOVER_COLD
 
@@ -178,6 +195,9 @@ class InflightRequest:
         web_search_requests: Completed gateway searches awaiting terminal settlement.
         explicit_cache_state: Private marked-prefix plans and durable operation bindings,
             absent unless a host provides explicit cache spending authority.
+        input_reservation: The reservation and the request object it counted.
+        prompt_tokens: The admission's tokenizer pass, released by the first reservation.
+        reasoning_history: Admission's open history hash that sealing resumes, or None.
         guardrails: The single request-owned policy and response-release lifecycle.
         pending_capture: Public context awaiting the same session's input approval, or None.
     """
@@ -256,16 +276,15 @@ class InflightRequest:
     public_request: GatewayRequest | None = None
     tool_search: ToolSearchState | None = None
     explicit_cache_state: NativeCacheState | None = field(default=None, repr=False)
-    # ``request``'s input-token reservation keyed by the object it counted;
-    # a tool-search round that replaces the request recounts once.
     input_reservation: tuple[ServingRequest, int] | None = field(default=None, repr=False)
+    prompt_tokens: PromptTokenMemo = field(default_factory=PromptTokenMemo, repr=False)
+    reasoning_history: ReasoningHistoryPrefix | None = field(default=None, repr=False)
 
     def reserved_input_tokens(self) -> int:
-        """Return the input-token reservation, tokenizing the request at most once."""
-        memo = self.input_reservation
-        if memo is None or memo[0] is not self.request:
-            memo = (self.request, worst_case_input_tokens(self.request))
-            self.input_reservation = memo
+        """Return the input-token reservation, tokenizing the request's prompt at most once."""
+        request = self.request
+        if (memo := self.input_reservation) is None or memo[0] is not request:
+            memo = self.input_reservation = (request, self.prompt_tokens.reservation(request))
         return memo[1]
 
     def __post_init__(self) -> None:
@@ -301,29 +320,6 @@ def deployment_health_key(
 def rung_load_key(deployment: ExactModelDeployment) -> RungLoadKey:
     """Return one deployment's physical-lane load key (never revision-scoped)."""
     return (deployment.deployment_id, deployment.connection_sha256)
-
-
-def deployment_priced_for_service_tier(
-    deployment: ExactModelDeployment,
-    service_tier: str | None,
-    *,
-    forwards_tier: bool,
-) -> ExactModelDeployment:
-    """Reprice one deployment for a requested flex/priority processing tier.
-
-    The admitted card is frozen beside the standard card; settlement selects
-    between them from upstream evidence rather than assuming the requested tier.
-    No tier, no forwarding, or no card returns the deployment unchanged. The
-    copy stays Python-side and never crosses the native boundary.
-    """
-    if not forwards_tier:
-        return deployment
-    effective = deployment.gateway.prices.for_service_tier(service_tier)
-    if effective is deployment.gateway.prices:
-        return deployment
-    return deployment.model_copy(
-        update={"gateway": deployment.gateway.model_copy(update={"prices": effective})}
-    )
 
 
 def dispatch_disclosure(
@@ -396,45 +392,6 @@ def dispatch_disclosure(
     return reason, route.deployments[target_depth]
 
 
-def claim_route_from(
-    health: DeploymentHealthRegistry,
-    keys: tuple[DeploymentHealthKey, ...],
-    start: int,
-    depths: Sequence[int] | None = None,
-) -> int | None:
-    """Claim the first healthy later route, a bounded probe, or a forced dispatch.
-
-    A request skipping an exhausted or failed route can still probe a
-    suppressed fallback instead of failing
-    for the whole circuit cooldown after the provider has recovered. When
-    every healthy claim and bounded probe is unavailable, the first
-    non-throttled route is dispatched anyway, subject only to the request
-    deadline and to throttle windows the provider explicitly requested.
-    A lane this worker ejected as a dead box (``lane_ejection``) is walked
-    last in every pass, never dropped: a route with nothing else still dials it.
-
-    Args:
-        health: Revision-isolated circuit and throttle registry.
-        keys: One health key per ordered route deployment.
-        start: First route index eligible for this claim.
-        depths: The route indexes this dial may claim at all (the
-            ``failover_only_on`` eligibility, ``native_fallback_rules``);
-            ``None`` admits every index. Indexes below ``start`` are skipped.
-
-    Returns:
-        The claimed route index, or ``None`` when nothing is claimable.
-    """
-    candidates = health.order(
-        keys,
-        [index for index in (range(len(keys)) if depths is None else depths) if index >= start],
-    )
-    for claim in (health.claim, health.claim_last_resort, health.claim_forced):
-        for route_index in candidates:
-            if claim(keys[route_index]):
-                return route_index
-    return None
-
-
 def next_route_candidate(
     *,
     health: DeploymentHealthRegistry,
@@ -455,6 +412,9 @@ def next_route_candidate(
     fallback_rules: FallbackRules = (),
     physical_route_cap: int | None = None,
     physical_attempt_counts: list[int] | None = None,
+    context_windows: Sequence[int | None] = (),
+    rung_families: RungFamilies = (),
+    providers: Sequence[str] = (),
 ) -> int | None:
     """Choose a safe retry or later exact deployment without changing logical model.
 
@@ -501,6 +461,13 @@ def next_route_candidate(
     not-found, provider 5xx, transport) and client errors are identical in
     every mode too: deadness always fails over, client errors never do.
 
+    A provider context-window rejection advances once, only to a wider rung
+    (``native_context_window``). A transport failure is never decided by cache
+    stakes: it (like a ``malformed_tool_call``) takes an untried sibling before any redial.
+    When a request's only dial failed and no sibling can serve, its redial
+    through the rung's open circuit gets the forced claim a fresh first dial
+    would; any later redial stays behind the circuit.
+
     Args:
         health: Revision-isolated circuit and throttle registry.
         keys: One health key per ordered route deployment.
@@ -531,6 +498,14 @@ def next_route_candidate(
             unrestricted rung); empty when no rung authored one. A rule rung is
             claimed only when the failure spells one of its tokens, and then
             even for a class the route policy would not advance.
+        physical_route_cap: Physical dispatches allowed per route position.
+        physical_attempt_counts: Physical dispatch counts per route position.
+        context_windows: Each depth's advertised context window (``None``
+            when the catalog states none); empty when unknown for the route.
+            Read only for a provider context-window rejection.
+        rung_families: Each depth's family; a tight budget reaches an undialed
+            one before any redial or sibling (``reserve_fresh_families``).
+        providers: Each depth's upstream (``rung_upstream``), for a content-filter refusal.
 
     Returns:
         The claimed route index, or ``None`` when the ladder is exhausted.
@@ -538,15 +513,37 @@ def next_route_candidate(
     if total_attempts >= maximum_total_attempts:
         return None
     physical_counts = physical_attempt_counts or attempt_counts
+    refusal_eligible = failure.failure_class == GatewayFailureClass.REFUSAL and refusal_failover
+    remaining_attempts = maximum_total_attempts - total_attempts
+    rules = fallback_rules or (None,) * len(keys)
+    unrestricted = failure.failover_eligible or refusal_eligible
+    depths = untried_depths(
+        rules, failure, physical_counts, current_depth, unrestricted=unrestricted
+    )
+    depths = wider_windows(depths, failure, current_depth, context_windows)
+    depths = other_providers(depths, failure, current_depth, providers, refusal_failover, rules)
+    # A redial spends an attempt on a family already dialed, so it waits while
+    # the attempts left are all needed to reach the undialed ones; those come
+    # first in the ladder (``reserve_fresh_families``).
+    reserved = bool(rung_families) and (
+        fresh_family_count(depths, rung_families, physical_counts) >= remaining_attempts
+    )
+    if rung_families:
+        depths = reserve_fresh_families(depths, rung_families, physical_counts, remaining_attempts)
     same_permitted = (
         physical_route_cap is None or physical_counts[current_depth] < physical_route_cap
     )
-    if (
+    same_redial = (
         same_permitted
         and failure.retryable_same_deployment
         and attempt_counts[current_depth] < maximum_same_deployment_attempts
-        and health.claim(keys[current_depth])
-    ):
+    )
+    # A reset (a redial meets the same burst) and a malformed tool call (its rung
+    # resamples it likeliest) take an untried sibling, and its cache miss, first.
+    sibling_first = (
+        failure.failure_class == GatewayFailureClass.TRANSPORT or failure.malformed_tool_call
+    )
+    if same_redial and not sibling_first and not reserved and health.claim(keys[current_depth]):
         return current_depth
     throttled = failure.failure_class in _CACHE_PRESERVING_NO_FAILOVER_CLASSES
     if throttle_redial is not None and throttled:
@@ -555,6 +552,7 @@ def next_route_candidate(
         if (
             throttle_backoff
             and same_permitted
+            and not reserved
             and throttle_redial_budget > 0
             and health.claim_throttle_redial(keys[current_depth])
         ):
@@ -562,8 +560,7 @@ def next_route_candidate(
     else:
         # A throttle either surfaces (the caller retries the warm rung after
         # the backoff window, keeping its cache) or advances cold. An authored
-        # threshold decides by the cache at stake; otherwise maximize_cache
-        # alone surfaces.
+        # threshold decides by the cache at stake; otherwise maximize_cache alone surfaces.
         disposition = throttle_disposition(
             failure,
             throttle_cache_threshold=throttle_cache_threshold,
@@ -571,18 +568,20 @@ def next_route_candidate(
         )
         if disposition == THROTTLE_SURFACED_CACHE_PRESERVING:
             return None
-        if disposition is None and failover_mode == "maximize_cache" and throttled:
+        warm_mode = disposition is None and failover_mode == "maximize_cache"
+        short_wait = (failure.retry_after_seconds or 0) <= CACHE_PRESERVING_MAX_WAIT_SECONDS
+        if warm_mode and throttled and short_wait:
             return None
-    refusal_eligible = failure.failure_class == GatewayFailureClass.REFUSAL and refusal_failover
-    rules = fallback_rules or (None,) * len(keys)
-    depths = untried_depths(
-        rules,
-        failure,
-        physical_counts,
-        current_depth,
-        unrestricted=failure.failover_eligible or refusal_eligible,
-    )
-    return claim_route_from(health, keys, 0, depths) if depths else None
+    candidate = claim_route_from(health, keys, 0, depths) if depths else None
+    if candidate is None and same_redial:
+        if health.claim(keys[current_depth]):
+            candidate = current_depth
+        elif total_attempts <= 1:
+            # The request's one dial failed, nothing else can serve, and the
+            # circuit is open: load shedding, not a verdict. A fresh request would
+            # be force-admitted here, so this redial is too (a throttle refuses).
+            candidate = claim_route_from(health, keys, 0, (current_depth,))
+    return candidate
 
 
 @dataclass(frozen=True)
@@ -800,11 +799,6 @@ def select_route_deployments(
     )
 
 
-def request_carries_cache_markers(request: GatewayRequest) -> bool:
-    """Whether a supported text, media, tool, or automatic marker rides the request."""
-    return bool(cache_markers(request))
-
-
 def reorder_route_deployments(
     route: GatewayRoute,
     order: tuple[int, ...],
@@ -904,6 +898,7 @@ def deployment_wire_entry(
     )
     return {
         "provider": deployment.provider,
+        "upstream": rung_upstream(deployment),  # the content-filter walk's provider identity
         "deployment_id": deployment.deployment_id,
         "exact_model_id": deployment.exact_model_id,
         "dialect": profile.dialect,
@@ -954,20 +949,21 @@ def deployment_wire_entry(
         if stage.throttle_redial is None
         else stage.throttle_redial.model_dump(mode="json"),
         "idempotency_key": deployment_operation_key(route, deployment),
-        # First-byte allowance overrides; the data plane falls back to its
-        # serving defaults when a deployment declares nothing.
+        # First-byte allowance overrides; absent ones take the serving defaults.
         "time_to_first_byte_base_seconds": capabilities.time_to_first_byte_base_seconds,
         "time_to_first_byte_seconds_per_million_input_tokens": (
             capabilities.time_to_first_byte_seconds_per_million_input_tokens
         ),
         "time_to_first_token_base_seconds": capabilities.time_to_first_token_base_seconds,
-        # A failover-only rung's tokens (`native_fallback_rules`): the data
-        # plane never counts it as a first-dial or unmatched successor.
+        # Failover-only tokens (`native_fallback_rules`): never a first-dial or unmatched successor.
         "failover_only_on": (
             None if capabilities.failover_only_on is None else list(capabilities.failover_only_on)
         ),
         "zdr_constrained": zdr_constrained,
+        "code_assist_envelope": profile.code_assist_envelope is not None,  # nested answers
         "capture_logprobs": capture_logprobs,
+        "rung_family": rung_family_index(route, deployment),  # throttle redial reserve
+        **route.snapshot.public_provider_member(deployment.deployment_id),
     }
 
 

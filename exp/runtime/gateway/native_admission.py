@@ -25,7 +25,12 @@ from exp.runtime.gateway.affinity import (
     house_aggregator_last,
     rendezvous_order,
 )
-from exp.runtime.gateway.capability_rungs import narrow_to_capable_rungs
+from exp.runtime.gateway.capability_rungs import (
+    first_dial_profiles,
+    generation_parameter_indexes,
+    live_issuer_index,
+    narrow_to_capable_rungs,
+)
 from exp.runtime.gateway.class_throttles import fast_request, require_fast_path
 from exp.runtime.gateway.contracts import AuthorizationSnapshot, DirectTarget, GatewayRequest
 from exp.runtime.gateway.native_accounting import NativeAttemptAccounting
@@ -34,13 +39,14 @@ from exp.runtime.gateway.native_dead_rungs import DeadRung, log_dead_rungs
 from exp.runtime.gateway.native_execution import (
     deployment_health_key,
     reorder_route_deployments,
-    request_carries_cache_markers,
     select_route_deployments,
 )
-from exp.runtime.gateway.native_fallback_rules import require_unrestricted_rung
-from exp.runtime.gateway.native_image_output import image_aware_stream_payload
-from exp.runtime.gateway.native_reasoning import rung_provider_request
-from exp.runtime.gateway.native_request_policy import restrict_fallbacks
+from exp.runtime.gateway.native_fallback_rules import (
+    coercible_rejections,
+    dialable_rejections,
+    require_unrestricted_rung,
+)
+from exp.runtime.gateway.native_request_policy import restrict_fallbacks, select_no_fallback_root
 from exp.runtime.gateway.native_responses import ContinuationContext
 from exp.runtime.gateway.native_stage_admission import (
     require_native_model_stage_contract,
@@ -53,14 +59,14 @@ from exp.runtime.gateway.prompt_caching import (
 )
 from exp.runtime.gateway.recovery_binding import bind_recovery_profiles
 from exp.runtime.gateway.routing import GatewayRoute, GatewayRoutingError
+from exp.runtime.gateway.rung_probe import AdmissionMemo, protocol_compatible_indexes
+from exp.runtime.gateway.safeguards_affinity import order as order_for_safeguards
+from exp.runtime.gateway.signature_affinity import lead as lead_with_issuer
 from exp.runtime.gateway.sticky_affinity import AffinityPlacement, sticky_first_order
 from exp.runtime.gateway.tool_search.plan import plan_tool_search
 from exp.runtime.gateway.web_search.plan import strip_search_carriers
-from exp.runtime.models.providers import (
-    emulated_gateway_capabilities,
-    preflight_gateway_request,
-)
 from exp.runtime.models.providers.base import GatewayWireProfile
+from exp.runtime.models.providers.cache_policy import request_carries_cache_markers
 from exp.runtime.models.providers.capability_policy import (
     coerce_generation_parameters,
     coerce_route_rejections,
@@ -72,15 +78,11 @@ from exp.runtime.models.providers.dialect_dispatch import CACHE_CONTROL_NOT_FORW
 from exp.runtime.models.providers.errors import (
     ProviderCapabilityError,
     ProviderParameterError,
-    ProviderResponseError,
 )
-from exp.runtime.models.providers.generation_parameter_validation import bounded_output_request
-from exp.runtime.models.providers.generation_route_compat import (
-    compatible_generation_parameter_profile_indexes,
-    plaintext_reasoning_lead_order,
-)
+from exp.runtime.models.providers.generation_route_compat import plaintext_reasoning_lead_order
 from exp.runtime.models.providers.prompt_cache_options import honors_markers
 from exp.runtime.models.providers.protocol import NativeWireClient
+from exp.runtime.models.providers.schema_closing import responses_schema_disclosures
 from exp.runtime.models.providers.streaming_requests import route_generation_parameter_requests
 from exp.runtime.openai_protocol.state import ProtocolNamespace, episode_namespace
 
@@ -97,6 +99,7 @@ def admitted_route_requests(
     accounting: NativeAttemptAccounting,
     authorization: AuthorizationSnapshot,
     continuation: ContinuationContext | None = None,
+    memo: AdmissionMemo | None = None,
 ) -> tuple[GatewayRoute, _ResolvedWires, GatewayRequest, GatewayRequest, AffinityPlacement]:
     """Narrow one certified route to rungs that serve the admitted request.
 
@@ -108,6 +111,7 @@ def admitted_route_requests(
         authorization: Frozen authority for the accepted request.
         continuation: Responses continuation context for a stored response; its
             original episode key keeps the conversation's cache-affinity placement.
+        memo: The admission's reuse of equal rungs' checks and payload builds.
 
     Returns:
         The narrowed route and wires, the public request (carrying any
@@ -125,7 +129,7 @@ def admitted_route_requests(
     """
     request = fast_request(without_prompt_caching(request, authorization), authorization)
     route, resolved_wires, public_request, provider_request, disclosures = prepare_route_requests(
-        route, resolved_wires, request, authorization.fast
+        route, resolved_wires, request, authorization.fast, authorization.image_input_notice, memo
     )
     require_fast_path(provider_request, authorization)
     if disclosures:
@@ -172,8 +176,7 @@ def admitted_route_requests(
                 )
             }
         )
-    # Every surviving rung failover-only would leave nothing to dial first:
-    # fail closed here, named, instead of exhausting a ladder that dialed nothing.
+    # All rungs failover-only leaves nothing to dial first: fail closed, named.
     require_unrestricted_rung(route)
     public_request = disclose_best_effort_caching(
         public_request, route.deployments, [profile for profile, _ in resolved_wires], authorization
@@ -195,8 +198,8 @@ def select_single_route_before_search(
     A pure preview removes web-search carriers and shapes emulated tool discovery
     solely for capability eligibility. Its disclosures never escape and it calls no
     backend. After filtering and the normal route ordering, only the winner reaches
-    effectful search planning with the original request. Final admission runs once
-    on that singleton, recording only its actual coercions.
+    effectful search planning with the original request (led by a signature's issuer,
+    ``signature_affinity``). Final admission runs once on that singleton.
     """
     routing = None if request.gateway is None else request.gateway.routing
     if routing is None or routing.allow_fallbacks:
@@ -209,7 +212,7 @@ def select_single_route_before_search(
         )
         if not root_indexes:
             raise GatewayRoutingError("no-fallback routing requires an eligible root-model route")
-        route = select_route_deployments(route, root_indexes)
+        route = select_no_fallback_root(route, root_indexes)
         resolved_wires = tuple(resolved_wires[index] for index in root_indexes)
     if route.resolved_route_id is not None:
         return restrict_fallbacks(request, route), resolved_wires[:1], None
@@ -217,7 +220,7 @@ def select_single_route_before_search(
     preview = strip_search_carriers(preview) if preview.web_search is not None else preview
     preview = plan_tool_search(preview, [profile.dialect for profile, _ in resolved_wires]).request
     route, resolved_wires, _, prepared, _ = prepare_route_requests(
-        route, resolved_wires, preview, authorization.fast
+        route, resolved_wires, preview, authorization.fast, authorization.image_input_notice
     )
     route, resolved_wires = _prefer_cache_capable_rungs(route, resolved_wires, prepared)
     route, resolved_wires, placement = _affinity_ordered_rungs(
@@ -228,11 +231,18 @@ def select_single_route_before_search(
         authorization=authorization,
         continuation=continuation,
     )
+    route, resolved_wires, placement = lead_with_issuer(route, resolved_wires, request, placement)
+    route, resolved_wires, placement = order_for_safeguards(
+        route, resolved_wires, request, placement
+    )
     require_unrestricted_rung(route)
     restricted = restrict_fallbacks(request, route)
     index = route.deployments.index(restricted.deployment)
     return restricted, (resolved_wires[index],), placement
 
+
+MAXIMUM_ROUTE_DEGRADES = 4
+"""Route-wide disclosed degrades admission chains before refusing (each clears one rejection)."""
 
 PRIORITY_TIER_UNAVAILABLE_DISCLOSURE = "service_tier->default(priority_unavailable)"
 """Disclosure recorded when no rung offers the priority tier and the request runs at standard."""
@@ -243,13 +253,17 @@ def prepare_route_requests(
     resolved_wires: _ResolvedWires,
     request: GatewayRequest,
     fast: bool = False,
+    image_input_notice: str | None = None,
+    memo: AdmissionMemo | None = None,
 ) -> tuple[GatewayRoute, _ResolvedWires, GatewayRequest, GatewayRequest, tuple[str, ...]]:
     """Pure capability filtering and shaping, with disclosures returned but never recorded.
 
     This is the shared selection primitive for final admission and no-fallback
     preselection. It executes no provider or search work and mutates no accounting,
-    affinity, health or request state.
+    affinity, health or request state. ``memo`` reuses equal rungs' preflight and
+    payload builds across every probe pass (a fresh one when omitted).
     """
+    memo = AdmissionMemo() if memo is None else memo
     require_native_model_stage_contract(route)
     # Priced house tiers require a card for that exact tier; BYOK needs only
     # wire support (``fast``, our card, never takes a BYOK rung). Explicit
@@ -314,50 +328,41 @@ def prepare_route_requests(
     full_wires = resolved_wires
 
     def candidate_serves(candidate: GatewayRequest) -> bool:
-        return _candidate_serves(full_route, full_wires, candidate)
+        return _candidate_serves(full_route, full_wires, candidate, memo)
 
     try:
-        compatible_indexes = compatible_generation_parameter_profile_indexes(
-            tuple(profile for profile, _client in resolved_wires),
-            admitted_request,
-        )
+        compatible_indexes = generation_parameter_indexes(route, resolved_wires, admitted_request)
     except ProviderParameterError:
         # No rung preserves the request verbatim; retry once with the
         # minimal disclosed coercion when semantics allow, otherwise
         # keep the named rejection.
         coercion = coerce_generation_parameters(
-            tuple(profile for profile, _client in resolved_wires),
+            first_dial_profiles(route, resolved_wires),
             admitted_request,
             admits=candidate_serves,
         )
         if coercion is None:
             # No coercion SERVES, but one may still APPLY: the probe refused
             # every candidate because the coerced request dies one layer
-            # later, on a blocker that has nothing to do with the coerced
-            # field. Re-raising the verbatim rejection here would name that
-            # field (an image on a text-only route read as "thinking is not
-            # supported by this model route", because shaping rejects the
-            # foreign-wire thinking config before preflight ever sees the
-            # image; 25 such 400s on 2026-09-11). Carry the unprobed
-            # coercion forward instead and let the stage that actually
-            # refuses it name the caller's remedy. Nothing is recorded for a
-            # request that never serves.
+            # later, on a blocker unrelated to the coerced field. Re-raising
+            # the verbatim rejection would name that field (an image on a
+            # text-only route read as an unsupported thinking config). Carry
+            # the unprobed coercion forward so the stage that actually refuses
+            # names the caller's remedy; nothing is recorded for a request that
+            # never serves.
             coercion = coerce_generation_parameters(
-                tuple(profile for profile, _client in resolved_wires),
+                first_dial_profiles(route, resolved_wires),
                 admitted_request,
             )
         if coercion is None:
             raise
-        compatible_indexes = compatible_generation_parameter_profile_indexes(
-            tuple(profile for profile, _client in resolved_wires),
-            coercion.request,
-        )
+        compatible_indexes = generation_parameter_indexes(route, resolved_wires, coercion.request)
         admitted_request = coercion.request
         coercion_disclosures = (*coercion_disclosures, *coercion.disclosures)
     route = select_route_deployments(route, compatible_indexes)
     resolved_wires = tuple(resolved_wires[index] for index in compatible_indexes)
-    if route.resolved_route_id is None and route.reasoning_pinned_deployment_id is None:
-        # Plaintext-reasoning carriers lead; the rungs that drop it stay as fallbacks.
+    if route.resolved_route_id is None and live_issuer_index(route) is None:
+        # Plaintext-reasoning carriers lead (a stale pin included); the rest are fallbacks.
         order = plaintext_reasoning_lead_order(
             tuple(profile for profile, _client in resolved_wires),
             admitted_request,
@@ -396,50 +401,60 @@ def prepare_route_requests(
         resolved_wires,
         provider_request,
         public_stream=public_request.stream,
+        memo=memo,
     )
-    if not protocol_indexes:
-        # Degrade once with disclosure where the rejection set allows it:
-        # a unanimous capability rejection coerces any coercible capability,
-        # mixed rejections only the service-tier hint.
+    # Disclosed degrades while no rung may take the first dial: a unanimous rejection
+    # coerces any coercible capability, mixed ones only the service-tier hint, and
+    # clearing one can expose the next (a caller image, then a tool-result PDF).
+    for _degrade in range(MAXIMUM_ROUTE_DEGRADES):
+        if not (rejections := coercible_rejections(route, protocol_indexes, protocol_errors)):
+            break
         coercion = coerce_route_rejections(
-            protocol_errors, len(route.deployments), admitted_request
+            rejections, len(rejections), admitted_request, image_input_notice
         )
-        if coercion is not None:
-            admitted_request = coercion.request
-            coercion_disclosures = (*coercion_disclosures, *coercion.disclosures)
-            public_request, provider_request = route_generation_parameter_requests(
-                tuple(profile for profile, _client in resolved_wires),
-                admitted_request,
-            )
-            provider_request = provider_request.model_copy(
-                update={"stream": True, "include_usage": True}
-            )
-            protocol_indexes, protocol_errors = protocol_compatible_indexes(
-                route,
-                resolved_wires,
-                provider_request,
-                public_stream=public_request.stream,
-            )
-    if not protocol_indexes and provider_request.parallel_tool_calls is not None:
-        # LAST resort for parallel_tool_calls: no rung honours the control
-        # natively (and no other coercion freed one), so admit the rungs whose
-        # only objection is that control. The data plane then drops `true`
-        # (the provider's default) or serializes `false` per rung, disclosed
-        # (native_bridge's per-rung shaping). A native rung is always
-        # preferred, which is why this pass runs after everything else.
+        if coercion is None:
+            break
+        admitted_request = coercion.request
+        coercion_disclosures = (*coercion_disclosures, *coercion.disclosures)
+        public_request, provider_request = route_generation_parameter_requests(
+            tuple(profile for profile, _client in resolved_wires), admitted_request
+        )
+        provider_request = provider_request.model_copy(
+            update={"stream": True, "include_usage": True}
+        )
         protocol_indexes, protocol_errors = protocol_compatible_indexes(
+            route, resolved_wires, provider_request, public_stream=public_request.stream, memo=memo
+        )
+    if provider_request.parallel_tool_calls is not None and (
+        not protocol_indexes or dialable_rejections(route, protocol_indexes, protocol_errors)
+    ):
+        # LAST resort for parallel_tool_calls: no rung that may take the first
+        # dial honours the control natively (and no other coercion freed one),
+        # so admit the rungs whose only objection is that control. The data
+        # plane then drops `true` (the provider's default) or serializes
+        # `false` per rung, disclosed (native_bridge's per-rung shaping). A
+        # native rung is always preferred, which is why this pass runs after
+        # everything else; a native failover-only rung alone cannot be dialed.
+        emulated_indexes, emulated_errors = protocol_compatible_indexes(
             route,
             resolved_wires,
             provider_request,
             public_stream=public_request.stream,
             emulate_parallel_tool_calls=True,
+            memo=memo,
         )
+        if not protocol_indexes or not dialable_rejections(
+            route, emulated_indexes, emulated_errors
+        ):
+            protocol_indexes, protocol_errors = emulated_indexes, emulated_errors
     if not protocol_indexes:
         if not protocol_errors:
             raise GatewayRoutingError("authorized route has no compatible deployment")
         # Nothing coercible remains; the shared admit handler scopes
         # capability rejections to their exact public request field.
         raise route_rejection(protocol_errors)
+    if dialable := dialable_rejections(route, protocol_indexes, protocol_errors):
+        raise route_rejection(dialable)  # Only failover-only rungs serve it: refuse, typed.
     if len(protocol_indexes) != len(route.deployments):
         selected_indexes = tuple(protocol_indexes)
         route = select_route_deployments(route, selected_indexes)
@@ -451,9 +466,7 @@ def prepare_route_requests(
         provider_request = provider_request.model_copy(
             update={"stream": True, "include_usage": True}
         )
-    # The surviving rungs decide whether the structured-output schema and the
-    # strict tool schemas need their objects closed; a route that lost every
-    # Anthropic rung above is dispatched with the caller's schemas verbatim.
+    # Anthropic rungs close strict schemas in the request; Responses rungs in their payload.
     surviving_profiles = tuple(profile for profile, _client in resolved_wires)
     for coerce_schema in (coerce_structured_text_schema, coerce_strict_tool_schemas):
         coercion = coerce_schema(surviving_profiles, admitted_request)
@@ -468,6 +481,7 @@ def prepare_route_requests(
         provider_request = provider_request.model_copy(
             update={"stream": True, "include_usage": True}
         )
+    coercion_disclosures += responses_schema_disclosures(surviving_profiles, admitted_request)
     if coercion_disclosures:
         public_request = public_request.model_copy(
             update={
@@ -559,12 +573,7 @@ def _keeps_issuing_rung_first(route: GatewayRoute) -> bool:
     dead the pin is stale: every surviving rung runs without the reasoning,
     so the pool's normal ordering applies to them.
     """
-    if route.resolved_route_id is not None:
-        return True
-    pinned = route.reasoning_pinned_deployment_id
-    return pinned is not None and any(
-        deployment.deployment_id == pinned for deployment in route.deployments
-    )
+    return route.resolved_route_id is not None or live_issuer_index(route) is not None
 
 
 def _affinity_ordered_rungs(
@@ -657,14 +666,15 @@ def _candidate_serves(
     route: GatewayRoute,
     resolved_wires: _ResolvedWires,
     candidate: GatewayRequest,
+    memo: AdmissionMemo | None = None,
 ) -> bool:
     """Probe the full admission pipeline for one coercion candidate.
 
     The policy layer sees only wire profiles, so without this probe a
     candidate could pass generation narrowing yet land on rungs that all fail
     deployment capability preflight, blocking a farther candidate whose rungs
-    serve. The probe mirrors the real pipeline exactly, including the single
-    capability coercion admission may run afterwards: clearing one capability
+    serve. The probe mirrors the real pipeline exactly, including the chained
+    capability coercions admission may run afterwards: clearing one capability
     can merely expose the next, so the coerced candidate must itself pass
     preflight before the snap counts as servable.
 
@@ -672,145 +682,54 @@ def _candidate_serves(
         route: Frozen full route aligned with ``resolved_wires``.
         resolved_wires: Ordered wire profiles and clients per deployment.
         candidate: One coercion candidate request.
+        memo: The admission's reuse of equal rungs' checks and payload builds.
 
     Returns:
         Whether admission would serve the candidate.
     """
+    memo = AdmissionMemo() if memo is None else memo
     try:
-        candidate_indexes = compatible_generation_parameter_profile_indexes(
-            tuple(profile for profile, _client in resolved_wires),
-            candidate,
-        )
+        candidate_indexes = generation_parameter_indexes(route, resolved_wires, candidate)
         candidate_route = select_route_deployments(route, candidate_indexes)
         candidate_wires = tuple(resolved_wires[index] for index in candidate_indexes)
-        candidate_public, candidate_provider = route_generation_parameter_requests(
-            tuple(profile for profile, _client in candidate_wires),
-            candidate,
-        )
+        profiles = tuple(profile for profile, _client in candidate_wires)
+        candidate_public, provider = route_generation_parameter_requests(profiles, candidate)
     except (ProviderParameterError, ProviderCapabilityError):
         return False
-    candidate_provider = candidate_provider.model_copy(
-        update={"stream": True, "include_usage": True}
+    stream = candidate_public.stream
+    provider = provider.model_copy(update={"stream": True, "include_usage": True})
+    indexes, errors = protocol_compatible_indexes(
+        candidate_route, candidate_wires, provider, public_stream=stream, memo=memo
     )
+    for _degrade in range(MAXIMUM_ROUTE_DEGRADES):  # The same chained degrades as admission.
+        if not (rejections := coercible_rejections(candidate_route, indexes, errors)):
+            break
+        coercion = coerce_route_rejections(rejections, len(rejections), candidate)
+        if coercion is None:
+            break
+        candidate = coercion.request
+        try:
+            _public, provider = route_generation_parameter_requests(profiles, candidate)
+        except (ProviderParameterError, ProviderCapabilityError):
+            return False
+        provider = provider.model_copy(update={"stream": True, "include_usage": True})
+        indexes, errors = protocol_compatible_indexes(
+            candidate_route, candidate_wires, provider, public_stream=stream, memo=memo
+        )
+    # Admission refuses what only failover-only rungs serve, after its last resort.
+    if indexes and not dialable_rejections(candidate_route, indexes, errors):
+        return True
+    if provider.parallel_tool_calls is None:
+        return False
     indexes, errors = protocol_compatible_indexes(
         candidate_route,
         candidate_wires,
-        candidate_provider,
-        public_stream=candidate_public.stream,
+        provider,
+        public_stream=stream,
+        emulate_parallel_tool_calls=True,
+        memo=memo,
     )
-    if indexes:
-        return True
-    capability_coercion = coerce_route_rejections(
-        errors, len(candidate_route.deployments), candidate
-    )
-    if capability_coercion is None:
-        return False
-    try:
-        _coerced_public, coerced_provider = route_generation_parameter_requests(
-            tuple(profile for profile, _client in candidate_wires),
-            capability_coercion.request,
-        )
-    except (ProviderParameterError, ProviderCapabilityError):
-        return False
-    coerced_provider = coerced_provider.model_copy(update={"stream": True, "include_usage": True})
-    coerced_indexes, _coerced_errors = protocol_compatible_indexes(
-        candidate_route,
-        candidate_wires,
-        coerced_provider,
-        public_stream=candidate_public.stream,
-    )
-    return bool(coerced_indexes)
-
-
-def protocol_compatible_indexes(
-    route: GatewayRoute,
-    resolved_wires: _ResolvedWires,
-    provider_request: GatewayRequest,
-    *,
-    public_stream: bool | None,
-    emulate_parallel_tool_calls: bool = False,
-) -> tuple[tuple[int, ...], tuple[ProviderParameterError | ProviderCapabilityError, ...]]:
-    """Select rungs that pass capability preflight and payload build.
-
-    Args:
-        route: Frozen route aligned with ``resolved_wires``.
-        resolved_wires: Ordered wire profiles and clients per deployment.
-        provider_request: Streaming-forced request to validate.
-        public_stream: The caller's declared streaming intent.
-
-    Returns:
-        Ordered compatible indexes and every rung's rejection in route
-        order, so the caller can distinguish a route-wide capability gap
-        from rungs declining for different reasons. A payload builder that
-        cannot represent the conversation as sent (for example an assistant
-        turn with neither text nor a tool call) counts as a rung rejection
-        on ``messages``, so a caller-shaped transcript is refused with a
-        field-specific 400 instead of escaping admission as an internal
-        failure.
-    """
-    indexes: list[int] = []
-    errors: list[ProviderParameterError | ProviderCapabilityError] = []
-    for index, (deployment, (profile, _client)) in enumerate(
-        zip(route.deployments, resolved_wires, strict=True)
-    ):
-        # Each rung is probed with the request IT would dispatch: a
-        # reasoning-pinned route's fallback rung sees the request without the
-        # pinned provider's sealed reasoning, exactly as the dispatch build
-        # shapes it, so the builder's foreign-block rejection never narrows a
-        # legitimate failover rung out of the ladder.
-        rung_request = rung_provider_request(route, deployment, provider_request)
-        try:
-            capabilities = deployment.capabilities
-            rung_request, _bound = bounded_output_request(
-                profile,
-                rung_request,
-                model_maximum_output_tokens=(
-                    capabilities.maximum_output_tokens if capabilities is not None else None
-                ),
-                context_window_tokens=(
-                    capabilities.context_window_tokens if capabilities is not None else None
-                ),
-            )
-            preflight_gateway_request(
-                rung_request,
-                deployment.gateway.capabilities,
-                model_capabilities=deployment.capabilities,
-                public_stream=public_stream,
-                route_provider=deployment.provider,
-                emulated_capabilities=emulated_gateway_capabilities(
-                    profile.dialect, emulate_parallel_tool_calls=emulate_parallel_tool_calls
-                ),
-            )
-            image_aware_stream_payload(profile, rung_request, capabilities, deployment.provider)
-        except (ProviderParameterError, ProviderCapabilityError) as exc:
-            errors.append(exc)
-            continue
-        except ProviderResponseError as exc:
-            errors.append(_unrepresentable_messages_error(exc))
-            continue
-        indexes.append(index)
-    return tuple(indexes), tuple(errors)
-
-
-def _unrepresentable_messages_error(exc: ProviderResponseError) -> ProviderParameterError:
-    """Turn a payload builder's transcript rejection into a ``messages`` parameter error.
-
-    Args:
-        exc: The builder's gateway-authored reason the conversation cannot be
-            encoded on this wire.
-
-    Returns:
-        A field-specific pre-dispatch rejection the shared admit handler maps
-        to a caller-facing invalid request.
-    """
-    return ProviderParameterError(
-        message=(
-            f"This model route cannot encode the conversation as sent: {exc}. "
-            "Fix the message history or choose a different model."
-        ),
-        param="messages",
-        code="invalid_parameter",
-    )
+    return bool(indexes) and not dialable_rejections(candidate_route, indexes, errors)
 
 
 def shape_parallel_tool_calls(

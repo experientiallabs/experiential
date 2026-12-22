@@ -18,13 +18,14 @@ use crate::errors::{Failure, FailureClass, PublicError};
 use crate::events::{Event, Usage};
 use crate::metrics::METRICS;
 use crate::replay::OwnerLease;
+use crate::response_extensions::ResponseExtensions;
 use crate::waterfall::CommittedAttempt;
 use crate::web_search::WebSearchMeter;
 
 #[path = "settlement_observation.rs"]
 mod observation;
-pub(crate) use observation::Observation;
 use observation::StreamedOutput;
+pub(crate) use observation::{CommitReason, Observation};
 
 /// Settle one guarded attempt as failed and release its owner lease.
 pub(crate) async fn settle_guarded_failure(
@@ -118,8 +119,16 @@ fn settle_argument(
             if let Some(image) = usage.image_output_tokens {
                 wire["image_output_tokens"] = json!(image);
             }
+            // So does the source-image subset of the input (an image edit).
+            if let Some(image) = usage.image_input_tokens {
+                wire["image_input_tokens"] = json!(image);
+            }
             if let Some(half_day) = usage.cache_creation_12h_input_tokens {
                 wire["cache_creation_12h_input_tokens"] = json!(half_day);
+            }
+            // The provider's own charge (OpenRouter `usage.cost`), only when reported.
+            if let Some(cost) = usage.provider_reported_cost_nano_usd {
+                wire["provider_reported_cost_nano_usd"] = json!(cost);
             }
             wire
         }),
@@ -151,7 +160,26 @@ fn settle_argument(
             if let Some(phase) = failure.header_timeout {
                 wire["header_timeout"] = json!(phase.as_str());
             }
-            wire
+            // A provider content-filter refusal, so the attempt row tells it
+            // apart from the model's own content-policy refusal.
+            if failure.provider_content_filter {
+                wire["provider_content_filter"] = json!(true);
+            }
+            // A malformed streamed tool call, so the attempt row says why the
+            // request was retried (or why its one retry did not help).
+            if failure.malformed_tool_call {
+                wire["malformed_tool_call"] = json!(true);
+            }
+            // A suspended provider account, so the host pulls it and can name
+            // the appeal URL to its owner.
+            if failure.account_suspended {
+                wire["provider_account_suspended"] = json!(true);
+                wire["provider_appeal_url"] =
+                    json!(crate::google_account_verdicts::appeal_url_of(failure));
+            }
+            // A customer-addressed origin's failure: health keeps no nameable
+            // cause for it, so a later refusal cannot replay it.
+            failure.with_wire_origin(wire)
         }),
         "finalize": finalize,
         "opened": opened,
@@ -174,11 +202,10 @@ fn settle_argument(
         // Health hints cannot certify zero usage or release an unknown hold.
         argument["graceful_transport_retirement"] = json!(true);
     }
-    // The gateway's own pre-dispatch web searches, a request-level cost the
-    // control plane bills once: only the settlement that closes the request
-    // carries the count, so a failed rung's non-finalizing settlement can
-    // never bill it a second time. Absent at zero, so unsearched requests
-    // settle with exactly the bytes they always did.
+    // The gateway's own pre-dispatch web searches are a request-level cost the control
+    // plane bills once: only the closing settlement carries the count, so a failed
+    // rung's non-finalizing settlement never bills it twice. Absent at zero, so
+    // unsearched requests settle with exactly the bytes they always did.
     if finalize && web_search.requests > 0 {
         argument["web_search_requests"] = json!(web_search.requests);
         // What the searches returned and, when the vendor reported it, what
@@ -214,7 +241,7 @@ async fn deliver(
     bridge: &Bridge,
     method: &'static str,
     argument: String,
-) -> Result<(), PublicError> {
+) -> Result<String, PublicError> {
     let mut last = PublicError::internal();
     for backoff_ms in [0u64, 100, 500, 2_000] {
         if backoff_ms > 0 {
@@ -222,7 +249,7 @@ async fn deliver(
             METRICS.record_settlement_retry();
         }
         match bridge.call(method, argument.clone()).await {
-            Ok(_) => return Ok(()),
+            Ok(reply) => return Ok(reply),
             Err(error) => last = error,
         }
     }
@@ -257,6 +284,7 @@ async fn deliver(
 pub struct AttemptGuard {
     pub bridge: Arc<Bridge>,
     pub(crate) input_gate: Option<Arc<crate::guardrails::input::InputGate>>,
+    pub(crate) input_latch: Option<Arc<crate::guardrails::input_latch::InputLatch>>,
     request_id: String,
     attempt_id: Option<String>,
     pending: Arc<AtomicUsize>,
@@ -280,6 +308,10 @@ pub struct AttemptGuard {
     /// reported in the finalizing settlement so the control plane can derive
     /// time-to-first-token. `None` until an attempt observes a first token.
     first_token_at: Option<SystemTime>,
+    /// Post-admission permit wait (ms), sent on the first `start_attempt` only.
+    pub(crate) permit_wait_ms: Option<u64>,
+    /// Made right after admit replied: where the first attempt's handoff starts.
+    pub(crate) admitted: Instant,
     /// Allowlisted rate-limit headers of the active attempt's OPENED provider
     /// response, recorded once per attempt at open and settled alongside the
     /// outcome. An attempt that failed at open instead carries them on its
@@ -302,6 +334,9 @@ pub struct AttemptGuard {
     dispatch: Option<crate::dispatch_capacity::DispatchPermit>,
     /// The control plane's public error from the last failed delivery.
     settlement_error: Option<PublicError>,
+    /// Additive members the host returned with the finalizing price or
+    /// settlement, stamped on the terminal payload (`response_extensions`).
+    response_extensions: Option<ResponseExtensions>,
 }
 
 /// Holds one unit of the shutdown drain counter for a detached stream task,
@@ -343,6 +378,7 @@ impl AttemptGuard {
         Self {
             bridge,
             input_gate: None,
+            input_latch: None,
             request_id,
             attempt_id: None,
             pending,
@@ -354,6 +390,8 @@ impl AttemptGuard {
             priced: false,
             started,
             first_token_at: None,
+            permit_wait_ms: None,
+            admitted: Instant::now(),
             rate_limit_headers: None,
             upstream_provider: None,
             web_search: WebSearchMeter::default(),
@@ -361,6 +399,7 @@ impl AttemptGuard {
             observation: Observation::default(),
             dispatch: None,
             settlement_error: None,
+            response_extensions: None,
         }
     }
 
@@ -527,8 +566,9 @@ impl AttemptGuard {
         else {
             return true;
         };
-        if self.bridge.call("price", argument.clone()).await.is_ok() {
+        if let Ok(reply) = self.bridge.call("price", argument.clone()).await {
             self.priced = true;
+            self.response_extensions = ResponseExtensions::from_reply(&reply);
             return true;
         }
         self.deliver_decided(argument, finalize).await
@@ -562,12 +602,14 @@ impl AttemptGuard {
             return None;
         }
         let input_failure = match self.input_gate.clone() {
-            Some(gate) => gate
-                .wait(&self.bridge)
-                .await
-                .and_then(|d| d.require_allow())
-                .err()
-                .map(|failure| failure.failure),
+            Some(gate) => {
+                gate.begin_response();
+                gate.wait(&self.bridge)
+                    .await
+                    .and_then(|d| d.require_allow())
+                    .err()
+                    .map(|failure| failure.failure)
+            }
             None => None,
         };
         let outcome = if input_failure.is_some() {
@@ -624,6 +666,7 @@ impl AttemptGuard {
             self.tool_search_requests,
         );
         let argument = tier_provenance(argument, &observed.service_tier);
+        let argument = observation::commit_provenance(argument, &observed);
         let argument = disconnect_provenance(
             argument,
             self.dispatched,
@@ -653,7 +696,13 @@ impl AttemptGuard {
 
     /// Deliver one decided settlement and update the guard's ownership.
     async fn deliver_decided(&mut self, argument: String, finalize: bool) -> bool {
-        let delivered = self.record_delivery(deliver(&self.bridge, "settle", argument).await);
+        let reply = deliver(&self.bridge, "settle", argument).await;
+        if let (true, Ok(reply)) = (finalize, &reply) {
+            if self.response_extensions.is_none() {
+                self.response_extensions = ResponseExtensions::from_reply(reply);
+            }
+        }
+        let delivered = self.record_delivery(reply.map(drop));
         if finalize {
             // The control plane retained a failed terminal write verbatim,
             // so its sweep (not the drop backstop) owns the retry.
@@ -733,7 +782,7 @@ impl AttemptGuard {
             })),
         )
         .await;
-        self.record_delivery(delivered)
+        self.record_delivery(delivered.map(drop))
     }
 
     /// Retain a failed delivery's public error and report whether it landed.
@@ -745,6 +794,12 @@ impl AttemptGuard {
                 false
             }
         }
+    }
+
+    /// The host's additive members for this request's terminal payload,
+    /// once a finalizing price or settlement returned them.
+    pub(crate) fn response_extensions(&self) -> Option<&ResponseExtensions> {
+        self.response_extensions.as_ref()
     }
 
     /// The public error a caller answers after a terminal write did not land:
@@ -867,24 +922,27 @@ impl Drop for AttemptGuard {
                     crate::respond::log_stream_exit(&self.request_id, "handler_cancelled");
                     (
                         "settle",
-                        settle_argument(
-                            &self.request_id,
-                            &attempt_id,
-                            outcome,
-                            observed.usage.as_ref(),
-                            &observed.tool_names,
-                            failure.as_ref(),
-                            true,
-                            self.opened,
-                            self.first_token_at.or(observed.first_token_at),
-                            self.rate_limit_headers.as_ref().or_else(|| {
-                                failure
-                                    .as_ref()
-                                    .and_then(|failure| failure.rate_limit_headers.as_deref())
-                            }),
-                            self.upstream_provider.as_deref(),
-                            self.web_search,
-                            self.tool_search_requests,
+                        observation::commit_provenance(
+                            settle_argument(
+                                &self.request_id,
+                                &attempt_id,
+                                outcome,
+                                observed.usage.as_ref(),
+                                &observed.tool_names,
+                                failure.as_ref(),
+                                true,
+                                self.opened,
+                                self.first_token_at.or(observed.first_token_at),
+                                self.rate_limit_headers.as_ref().or_else(|| {
+                                    failure
+                                        .as_ref()
+                                        .and_then(|failure| failure.rate_limit_headers.as_deref())
+                                }),
+                                self.upstream_provider.as_deref(),
+                                self.web_search,
+                                self.tool_search_requests,
+                            ),
+                            &observed,
                         ),
                     )
                 }

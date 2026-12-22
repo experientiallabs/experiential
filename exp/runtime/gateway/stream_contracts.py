@@ -79,15 +79,23 @@ class BilledUnits(ContractModel):
     the deployment's :class:`~exp.common.models.catalog_prices.GatewayUnitPrices`
     (``""`` for the flat rate).
 
+    ``input_quantity_milli`` is a second leg of the same kind for a provider
+    that bills what the request consumed beside what it produced (an xAI image
+    edit's source images), priced at the card's ``input_rates``; None on every
+    attempt without one.
+
     Attributes:
         kind: What one billed unit measures.
         variant: The priced SKU on the deployment's unit card.
         quantity_milli: Thousandths of a unit consumed or produced.
+        input_quantity_milli: Thousandths of a consumed unit billed at the
+            card's input rate, or None when the attempt bills none.
     """
 
     kind: BilledUnitKind
     variant: str = Field(default="", max_length=MAXIMUM_UNIT_VARIANT_CHARACTERS)
     quantity_milli: int = Field(ge=0)
+    input_quantity_milli: int | None = Field(default=None, ge=0)
 
 
 class GatewayUsage(ContractModel):
@@ -120,12 +128,19 @@ class GatewayUsage(ContractModel):
         reasoning_tokens: Reasoning subset of the output.
         image_output_tokens: Generated-image subset of the output (Gemini's IMAGE
             modality count, OpenRouter's ``image_tokens``), or None when unreported.
+        image_input_tokens: Image-modality subset of the input (OpenAI Images'
+            ``input_tokens_details.image_tokens``: an edit's source images), or
+            None when the provider reported no input breakdown; a reported 0 is 0.
         tool_names: Invoked tool names in first-use order.
         web_search_requests: Gateway-executed web searches billed to the attempt.
         web_search_results: Results those searches returned (each billed by the
             vendor as one contents page), or None when the settlement named none.
         web_search_cost_nano_usd: The search vendor's own reported cost for those
             searches in whole nano-USD, or None when it reported none.
+        provider_reported_cost_nano_usd: What the model provider itself reported
+            charging for this attempt in whole nano-USD, rounded up, or None when it
+            reported none. Only OpenRouter reports one (its ``usage.cost`` on a
+            non-BYOK answer); every other provider leaves it None.
         tool_search_requests: Gateway-executed tool-search rounds billed to the attempt.
         billed_units: Media units priced by the deployment's unit card (characters,
             audio or video seconds, images), beside or instead of tokens; None on
@@ -145,6 +160,7 @@ class GatewayUsage(ContractModel):
     cache_creation_12h_input_tokens: int | None = Field(default=None, ge=0)
     reasoning_tokens: int | None = Field(default=None, ge=0)
     image_output_tokens: int | None = Field(default=None, ge=0)
+    image_input_tokens: int | None = Field(default=None, ge=0)
     tool_names: tuple[str, ...] = ()
     """Invoked tool names in first-use order, names only and never arguments."""
     web_search_requests: int = Field(default=0, ge=0)
@@ -159,6 +175,7 @@ class GatewayUsage(ContractModel):
     """The search vendor's own reported cost for this attempt's web searches
     (Exa ``costDollars.total``) in whole nano-USD; None when the vendor
     reported none. A host billing the true pass-through prefers it."""
+    provider_reported_cost_nano_usd: int | None = Field(default=None, ge=0)
     tool_search_requests: int = Field(default=0, ge=0)
     """Gateway-executed tool-search rounds billed to this attempt; never a
     provider meter and not a subset of any token total. Zero on every attempt
@@ -195,6 +212,10 @@ class GatewayUsage(ContractModel):
             self.output_tokens is None or self.image_output_tokens > self.output_tokens
         ):
             raise ValueError("image output tokens require a covering output total")
+        if self.image_input_tokens is not None and (
+            self.input_tokens is None or self.image_input_tokens > self.input_tokens
+        ):
+            raise ValueError("image input tokens require a covering input total")
         return self
 
     @property
@@ -495,6 +516,26 @@ class GatewayRefusalReason(StrEnum):
     UNSPECIFIED = "unspecified"
 
 
+class GatewayCapacityReason(StrEnum):
+    """Which limit refused a ``lane_saturated`` 429, as a closed vocabulary.
+
+    The caller's answer is the same "at capacity" sentence whatever bound
+    refused it; this category rides the failure to the host ledger so an
+    operator reads which limit was hit (a fleet-wide lane cap, a worker bound,
+    a rate window) without reconstructing it from counters. Never public.
+    """
+
+    FLEET_CONCURRENCY = "fleet_concurrency"
+    FLEET_RATE = "fleet_rate"
+    LANE_SHARE = "lane_share"
+    PRIORITY_CEILING = "priority_ceiling"
+    DEFAULT_BOUND = "default_bound"
+    WORKER_BOUND = "worker_bound"
+    RATE_WINDOW = "rate_window"
+    FAIR_SHARE = "fair_share"
+    UNSPECIFIED = "unspecified"
+
+
 class GatewayHeaderTimeout(StrEnum):
     """Which bound ended a dial waiting for response headers, mirroring the
     native ``HeaderTimeout``.
@@ -509,7 +550,39 @@ class GatewayHeaderTimeout(StrEnum):
 
 
 class GatewayFailure(ContractModel):
-    """Sanitized failure with retry and failover eligibility already classified."""
+    """Sanitized failure with retry and failover eligibility already classified.
+
+    Attributes:
+        tenant_origin: The failure came from a customer-addressed origin. Its
+            class and message settle as they are; the caller-facing answer
+            collapses to the data plane's opaque custom-endpoint error, so the
+            gateway never replays it as a specific provider failure.
+        context_window_rejected: The provider refused the request as longer
+            than its own context window. The class stays the caller's
+            ``INVALID_REQUEST``, but a lane may serve less than the window the
+            model advertises, so the ladder may advance once, only to a rung
+            whose advertised window is larger (``native_context_window``).
+        context_window_limit_tokens: The window the rejecting provider's
+            sentence states, when it names one.
+        provider_content_filter: A ``REFUSAL`` the provider's own content
+            filter raised (Azure's content management system), not the model
+            declining in its own words and never the gateway's guardrail
+            class. The data plane makes it failover-eligible once per request,
+            and only an untried rung of another provider may take it
+            (``native_content_filter``).
+        malformed_tool_call: A ``MALFORMED_RESPONSE`` for a streamed client
+            tool call whose arguments never became one valid JSON object. The
+            data plane reports it only while nothing reached the caller and
+            makes the first one per request both failover-eligible and
+            redialable; like ``TRANSPORT``, an untried sibling is preferred
+            over the redial (``native_execution.next_route_candidate``).
+        provider_account_suspended: A ``PROVIDER_AUTHENTICATION`` failure on which the
+            provider said it SUSPENDED the account behind the rung (Google's
+            ``TOS_VIOLATION``): never redialed, and the host pulls the account instead of
+            waiting for it to recover.
+        provider_appeal_url: Where the suspended account's owner appeals, when the
+            provider said (an https URL of at most 200 characters).
+    """
 
     failure_class: GatewayFailureClass
     safe_message: str = Field(min_length=1, max_length=2_048)
@@ -538,9 +611,18 @@ class GatewayFailure(ContractModel):
     Set from the provider's own code and sentence and carried on the public
     error and the settlement argument, so the caller reads the category and
     the control plane counts refusals by reason without parsing detail."""
+    capacity_reason: GatewayCapacityReason | None = None
+    """Which limit refused a ``lane_saturated`` 429 (``lane_saturation``); host ledger only."""
     header_timeout: GatewayHeaderTimeout | None = None
     """Set only on a header-phase timeout: which bound expired (lane ejection
     counts only ``allowance``)."""
+    tenant_origin: bool = False
+    context_window_rejected: bool = False
+    context_window_limit_tokens: int | None = Field(default=None, ge=1)
+    provider_content_filter: bool = False
+    malformed_tool_call: bool = False
+    provider_account_suspended: bool = False
+    provider_appeal_url: str | None = Field(default=None, min_length=1, max_length=200)
 
 
 def _validate_responses_probability_records(

@@ -26,7 +26,12 @@ disclosed as `reasoning_effort->none(max_tokens_headroom)`, so the reply is text
 thinking cut off at the ceiling), and validates `cache_control`. Both Messages and Chat
 Completions retain message/text breakpoints on canonical carriers. Anthropic (including Claude
 on Azure Foundry) forwards them, Bedrock translates them into `cachePoint` blocks, and OpenRouter
-forwards them on its Chat wire. Generic Chat adapters disclose marker omission in
+forwards them on its Chat wire. A Bedrock rung whose model refuses a checkpoint at some
+positions declares the positions it accepts (`ModelCapabilities.cache_point_positions`: `system`,
+`tools`, `user_text`, `user_media`, `tool_result`, `assistant`); the Converse builder drops a
+checkpoint anywhere else and the route discloses each dropped position as
+`cache_control->dropped(<position>;unsupported_by_provider)`. An undeclared rung keeps every
+checkpoint. Generic Chat adapters disclose marker omission in
 `x-experiential-ignored-parameters`; a provider label or cached price does not prove support.
 `maximize_cache` prefers marker-preserving adapters but may fall back to another provider or
 an adapter that drops markers; it is not a cache-capability requirement or hit guarantee.
@@ -34,12 +39,47 @@ Cache markers retain their requested TTL. Gateway reservations require the corre
 five-minute or one-hour price; settlement uses provider-observed TTL counts, never the request
 marker. Missing rates or incomplete TTL evidence remain unknown rather than using another rate.
 Responses expose observed cache reads and writes; absent write counts remain unknown.
+
+Chat Completions and Responses callers rarely send cache markers, so the gateway adds
+Anthropic's automatic prompt caching for them (`exp/runtime/gateway/automatic_prompt_caching.py`).
+A request on either surface that carries no cache choice of its own (no `cache_control` anywhere,
+no `prompt_cache_breakpoint`, no `prompt_cache_options` mode or ttl, no advisor `caching` switch) and is
+dispatched to an Anthropic Messages rung gets the top-level `cache_control: {"type": "ephemeral"}`;
+on a Bedrock Converse rung serving Claude it gets a `cachePoint` after the last message's content.
+Both are five-minute entries that move forward with the conversation, so each turn of an agent
+loop reads the previous turn's prefix. Caller markers always win and are never supplemented.
+Messages requests are never touched. It is on by default only where the field is verified
+(Anthropic's own API, and Claude 3.5 Haiku and later on Bedrock), including bring-your-own-key
+rungs, whose provider invoices then show cache writes and reads. It is off on every other origin
+of those wires (Claude on Vertex AI and on Azure AI Foundry until a probe proves the top-level
+field there, a proxy, another vendor's Anthropic-compatible endpoint), because a provider 400
+does not fail over. The rung's dispatch policy overrides the default (`automatic_prompt_caching:
+false` opts a rung out, `true` opts another origin in). Either way the rung must declare
+`reports_cache_creation_input_tokens`, so the attempt reservation covers the cache-write rate. A request routed under zero data retention never gets it (the caller's
+`provider: {"zdr": true}`, `AuthorizationSnapshot.zdr_requested`, which a host sets for an
+organization that requires ZDR, or a rung the host flagged for ZDR-constrained dispatch); its own
+markers still forward. An organization with prompt caching off never gets it, and
+`EXP_GATEWAY_AUTOMATIC_PROMPT_CACHING=0` (or `false`, `off`, `no`) stops it for the process
+without a catalog change.
+
+Cost: Anthropic bills a write at 1.25 times the input rate and a read at about 0.1 times. A
+prompt shorter than the model's minimum cacheable prefix (512 to 4,096 tokens depending on the
+model) is never written and costs nothing extra; the gateway also leaves the field off any
+prompt whose upper-bound token count (UTF-8 text bytes plus a framing allowance, no media) is
+under 512. A single-shot prompt above the minimum pays the 25% premium once on its prefix; a
+second turn that shares the prefix already pays less in total than two uncached turns. Writes
+and reads settle through the same usage legs as caller-marked caching
+(`cache_creation_input_tokens`, `cached_input_tokens`), and the reservation already holds the
+write rate on any rung that reports cache writes.
 The decoder also
 carries the provider-native tool annotations (`strict`,
 `eager_input_streaming`, `defer_loading`, `allowed_callers`, `input_examples`; each accepted
-bare by the live API, verified 2026-08-30) and `inference_geo` verbatim on Anthropic rungs with
-disclosure-drops elsewhere, keeps every official SDK tool and top-level field a recorded
-decision behind an SDK-surface drift gate in
+bare by the live API, verified 2026-08-30), the programmatic tool-calling `caller` that clients
+echo on history `tool_use` blocks (typed closed: `{"type": "direct"}` or a
+`code_execution_20250825` / `code_execution_20260120` caller with its `tool_id`; dropped elsewhere
+as `messages.content.tool_use.caller->dropped(unsupported_by_provider)`), and `inference_geo`
+verbatim on Anthropic rungs with disclosure-drops elsewhere, keeps every official SDK tool and
+top-level field a recorded decision behind an SDK-surface drift gate in
 `exp/runtime/anthropic_protocol/manifest.py`, and carries user `image` and PDF `document` blocks
 as typed content parts (base64 or URL source, optional `title`, cache marker) that admission
 checks against the route's `supports_image_input` / `supports_pdf_input` (and the `_url_input`
@@ -49,8 +89,15 @@ decided per type by the same manifest: verified `web_search_*` entries forward v
 the converted custom tools, their streamed output (`server_tool_use`, `web_search_tool_result`,
 citation-bearing text blocks, and the `pause_turn` stop reason) reaches the caller intact on
 both response paths, and a next-turn echo of those blocks (each carried verbatim as a
-whole-message block) re-serves byte-for-byte; every other Anthropic-defined tool type is
-rejected by name because the data plane does not yet carry its result blocks. Like the thinking
+whole-message block) re-serves byte-for-byte. The advisor tool (`advisor_20260301`, beta
+`advisor-tool-2026-03-01`, which Claude Code declares on every request once the advisor is
+enabled) is served the same way: the declaration is validated against its documented shape
+(`name: "advisor"`, a required `model`, `max_uses` of at least 1, `max_tokens` of at least 1024,
+`caching` of `{"type": "ephemeral", "ttl": "5m" | "1h"}`; other fields forward untouched), so a
+malformed entry is a named 400 at `tools.<n>.<field>`, then forwards verbatim with the beta token
+the dispatch adds itself, and the advisor's `server_tool_use` and whole `advisor_tool_result`
+block stream back verbatim. Every other Anthropic-defined tool type is rejected by name because
+the data plane does not yet carry its result blocks. Like the thinking
 carriers, server tools replay only on the Anthropic wire. A MIXED route (an Anthropic rung beside
 another) rejects them by name; a route with NO Anthropic rung serves the turn without them,
 dropping the declared tool (`tools.web_search->dropped(unsupported_by_provider)`), its echoed
@@ -59,7 +106,23 @@ dropping the declared tool (`tools.web_search->dropped(unsupported_by_provider)`
 answer whose text stays (`messages.content.citations->dropped(unsupported_by_provider)`), and a
 selector that named the tool (`tool_choice->dropped(unsupported_by_provider)`), because Claude
 Code recovers on its own once WebSearch is simply absent while a 400 kills the turn (two
-production turns on 2026-09-11). The terminal `message_delta` usage
+production turns on 2026-09-11). The declared advisor follows the same route
+policy (`tools.advisor->dropped(unsupported_by_provider)` with no Anthropic rung, a named
+rejection on a mixed route). Echoed advisor history (the advisor's `server_tool_use` and its
+`advisor_tool_result`, any result variant, encrypted `advisor_redacted_result` included) is
+carried the same way with or without the declaration: Anthropic keeps that history valid after
+the tool leaves `tools`, and on an Anthropic rung the dispatch adds the `advisor-tool-2026-03-01`
+token the history requires. Claude on Vertex AI (Google managed) and on Azure AI Foundry speak the Messages wire, but
+Anthropic does not offer the advisor there (the wire profile's `serves_advisor_tool` is false). A
+route with no rung that serves the advisor drops the declaration
+(`tools.advisor->dropped(unsupported_by_provider)`) while every other server tool still forwards;
+a route where only some rungs serve it refuses a declared advisor by name; and whenever any rung
+lacks it, echoed advisor history leaves the dispatched request
+(`messages.server_tool_blocks->dropped(unsupported_by_provider)`) so a failover never carries it
+onto such a rung and no advisor beta reaches it.
+Advisor sub-inference tokens are reported only in Anthropic's
+`usage.iterations[]` (`type: "advisor_message"`), never in the top-level usage the gateway
+settles from, so the gateway's meters and ledger count executor tokens only. The terminal `message_delta` usage
 report supersedes the `message_start` input legs when present, because server-tool turns re-read
 fetched results as input and the start-frame count severely undercounts the billed total.
 
@@ -67,8 +130,41 @@ Empty turn content follows Anthropic's own rule: every turn must carry content "
 optional final assistant message". A trailing assistant turn whose content is `""` or only empty
 text blocks is an empty prefill, which Anthropic treats as no prefill; the decoder drops it with
 `messages.assistant->dropped(empty_final_prefill)` (both `/v1/messages` and
-`/v1/messages/count_tokens`). An empty turn anywhere else, any role, stays a typed 400 naming
-the turn (`messages.<n>`).
+`/v1/messages/count_tokens`). A `system` turn inside `messages` with empty content renders
+nothing at its position and is dropped with `messages.system->dropped(empty)`. An empty user or
+assistant turn anywhere else stays a typed 400 naming the turn (`messages.<n>`).
+
+Per-message effort (beta `mid-conversation-output-config-2026-07-01`): a `system` turn may carry
+`output_config.effort`, usually with empty content, which Claude Code sends whenever a session's
+effort changes. No dispatch wire has a positional effort, so the decoder resolves the level that
+governs the reply this request generates (a turn directly after a user turn with new input governs
+that reply; one anywhere else takes effect at the next user turn with new input; tool-result-only
+user turns are not new input; the latest level in effect wins) and serves the request with it as
+the top-level `output_config.effort`, disclosed as
+`messages.output_config.effort->output_config.effort`. A level that has not taken effect by the
+reply leaves the top-level value unchanged. A system turn may omit `content` (read as empty), and `"output_config": null` reads as absent. Otherwise its `output_config` is closed: only an optional `effort` of `low`,
+`medium`, `high`, `xhigh` or `max`; any other key or value is a named 400 at
+`messages.<n>.output_config.<key>`. `output_config` on a user or assistant turn is dropped
+with `messages.output_config->dropped(unknown_message_field)`.
+
+An OpenAI function tool in `tools`, Chat's nested `{"type": "function", "function": {name,
+description, parameters, strict}}` or Responses' flat `{"type": "function", name, ...}`, is the
+Messages custom tool `{name, description, input_schema, strict}` under other key names (the
+`defer_loading` and `cache_control` annotations, on Chat's wrapper or Responses' flat tool, carry
+under the same names), so the decoder renames it (`parameters` becomes `input_schema`; a function
+with no `parameters` takes `{}`, as the OpenAI decoders do) and discloses `tools.function->translated(custom)`. OpenAI's `tool_choice`
+spellings fold the same way (`auto`, `none`, `required` to `any`, and a named function to
+`{"type": "tool", "name": ...}`), disclosed as `tool_choice->translated(anthropic)`. Both apply to
+`/v1/messages` and `/v1/messages/count_tokens`: Claude Desktop in third-party mode speaks Chat
+Completions for generation and counts the same Chat tool list on `count_tokens`. `function` is
+no Messages tool type, so the fold never reinterprets a valid Messages declaration, and an entry
+that is not exactly one of the two OpenAI shapes keeps its named 400.
+
+The same client sends Chat's top-level `reasoning_effort` (and the related Chat-only `verbosity`
+and `service_tier`) on `count_tokens`. None of them can change how many tokens the prompt holds,
+so `/v1/messages/count_tokens` removes each before validation and discloses
+`<field>->ignored(count_tokens)` (a null value is removed silently). `/v1/messages` keeps its named
+400 for all three, because on generation they would change what the call does.
 
 ## Stream usage
 
@@ -110,4 +206,7 @@ bill the provider's report.
 Other rungs define no equivalent and omit it. The caller's `anthropic-beta` header is forwarded
 through an exact allowlist (`MESSAGES_BETA_TOKENS_FORWARDED`); `extended-cache-ttl-2025-04-11`
 is on it, so a `cache_control: {"type": "ephemeral", "ttl": "1h"}` marker keeps the token that
-admits it. Every other token is dropped with an `anthropic-beta.<token>` disclosure.
+admits it. Field-bound tokens (`MESSAGES_BETA_TOKENS_FIELD_BOUND`: `dangerous-tool-use-2026-09-03`,
+`advisor-tool-2026-03-01`) are accepted silently and added by the dispatch itself exactly when the
+field, tool, or history they gate is present. Every other token is dropped with an
+`anthropic-beta.<token>` disclosure.

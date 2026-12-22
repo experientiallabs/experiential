@@ -15,10 +15,11 @@ and how each rung bills:
   provider's metered seconds; a token-priced lane bills its token usage.
 
 A rung serves an audio surface only on a positive capability claim and an
-endpoint for it (fail-closed): the OpenAI audio wire, or ElevenLabs' own wire
-for an ElevenLabs rung (:mod:`exp.runtime.models.providers.elevenlabs_audio`
-translates the request). Keyed replay, streaming, and voice cloning are not
-admitted.
+endpoint for it (fail-closed): the OpenAI audio wire, or a provider's own wire
+for an ElevenLabs or Deepgram rung
+(:mod:`exp.runtime.models.providers.elevenlabs_audio` and
+:mod:`exp.runtime.models.providers.deepgram_audio` translate the request).
+Keyed replay, streaming, and voice cloning are not admitted.
 """
 
 from __future__ import annotations
@@ -73,8 +74,11 @@ from exp.runtime.gateway.native_settlement import gateway_updating_failure
 from exp.runtime.gateway.routing import GatewayRoutingError
 from exp.runtime.models.providers import require_gateway_provider
 from exp.runtime.models.providers.base import GatewayWireProfile
+from exp.runtime.models.providers.deepgram_audio import (
+    deepgram_speech_target,
+    deepgram_transcription_url,
+)
 from exp.runtime.models.providers.elevenlabs_audio import (
-    ELEVENLABS_AUDIO_DIALECT,
     elevenlabs_speech_target,
     elevenlabs_transcription_fields,
 )
@@ -183,26 +187,31 @@ class NativeAudioMixin:
         request = decoded.request
         authorization, deadline = _accept(self, data, decoded.alias, request, "speech")
 
-        def elevenlabs(profile: GatewayWireProfile) -> tuple[str, JsonObject] | OpenAIProtocolError:
-            """Render an ElevenLabs rung's endpoint and body, or its refusal."""
-            return elevenlabs_speech_target(profile.speech_url or "", profile.model_id, request)
+        def native(
+            profile: GatewayWireProfile,
+        ) -> tuple[str, JsonObject] | OpenAIProtocolError | None:
+            """Render a provider-wire rung's endpoint and body, its refusal, or None."""
+            speech_url = profile.speech_url or ""
+            match profile.dialect:
+                case "elevenlabs_audio":
+                    return elevenlabs_speech_target(speech_url, profile.model_id, request)
+                case "deepgram_audio":
+                    return deepgram_speech_target(speech_url, profile.model_id, request)
+                case _:
+                    return None
 
         def rung_url(profile: GatewayWireProfile, deployment: ExactModelDeployment) -> str | None:
-            """The rung's speech endpoint; an ElevenLabs rung's carries voice and format."""
+            """The rung's speech endpoint; a provider-wire rung's carries voice and format."""
             url = _speech_rung(profile, deployment)
-            if url is None or profile.dialect != ELEVENLABS_AUDIO_DIALECT:
-                return url
-            target = elevenlabs(profile)
-            return url if isinstance(target, OpenAIProtocolError) else target[0]
+            target = native(profile) if url is not None else None
+            return target[0] if isinstance(target, tuple) else url
 
         def refusal(
             profile: GatewayWireProfile, deployment: ExactModelDeployment
         ) -> OpenAIProtocolError | None:
             """The field this rung cannot honor for this request, if any."""
             del deployment
-            if profile.dialect != ELEVENLABS_AUDIO_DIALECT:
-                return None
-            target = elevenlabs(profile)
+            target = native(profile)
             return target if isinstance(target, OpenAIProtocolError) else None
 
         def payload(profile: GatewayWireProfile, deployment: ExactModelDeployment) -> JsonObject:
@@ -214,12 +223,12 @@ class NativeAudioMixin:
 
             Returns:
                 The OpenAI ``/audio/speech`` JSON body for this rung, or the
-                ElevenLabs body for an ElevenLabs rung.
+                provider's own body for an ElevenLabs or Deepgram rung.
             """
-            if profile.dialect == ELEVENLABS_AUDIO_DIALECT:
-                target = elevenlabs(profile)
-                if isinstance(target, OpenAIProtocolError):  # pragma: no cover - refused above.
-                    raise GatewayRoutingError("refused ElevenLabs rung reached its payload")
+            target = native(profile)
+            if isinstance(target, OpenAIProtocolError):  # pragma: no cover - refused above.
+                raise GatewayRoutingError("refused audio rung reached its payload")
+            if target is not None:
                 return target[1]
             metered = billing_mode(deployment, "speech") == "tokens"
             return openai_speech_request(profile.model_id, request, metered_stream=metered)
@@ -261,15 +270,41 @@ class NativeAudioMixin:
         request = decoded.request
         authorization, deadline = _accept(self, data, decoded.alias, request, "transcription")
 
+        def native(
+            profile: GatewayWireProfile,
+        ) -> tuple[str, JsonObject] | OpenAIProtocolError | None:
+            """Render a provider-wire rung's endpoint and fields, its refusal, or None.
+
+            An ElevenLabs rung uploads multipart text fields beside the audio;
+            a Deepgram rung carries its options in the endpoint's query and
+            posts the raw audio, so its fields only attribute a provider 400.
+            """
+            url = profile.transcriptions_url or ""
+            match profile.dialect:
+                case "elevenlabs_audio":
+                    fields = elevenlabs_transcription_fields(profile.model_id, request)
+                    return fields if isinstance(fields, OpenAIProtocolError) else (url, fields)
+                case "deepgram_audio":
+                    target = deepgram_transcription_url(url, profile.model_id, request)
+                    if isinstance(target, OpenAIProtocolError):
+                        return target
+                    return target, {"model": profile.model_id}
+                case _:
+                    return None
+
+        def rung_url(profile: GatewayWireProfile, deployment: ExactModelDeployment) -> str | None:
+            """The rung's transcription endpoint; a Deepgram rung's carries its options."""
+            url = _transcription_rung(profile, deployment)
+            target = native(profile) if url is not None else None
+            return target[0] if isinstance(target, tuple) else url
+
         def refusal(
             profile: GatewayWireProfile, deployment: ExactModelDeployment
         ) -> OpenAIProtocolError | None:
             """The field this rung cannot honor for this request, if any."""
             del deployment
-            if profile.dialect != ELEVENLABS_AUDIO_DIALECT:
-                return None
-            fields = elevenlabs_transcription_fields(profile.model_id, request)
-            return fields if isinstance(fields, OpenAIProtocolError) else None
+            target = native(profile)
+            return target if isinstance(target, OpenAIProtocolError) else None
 
         def payload(profile: GatewayWireProfile, deployment: ExactModelDeployment) -> JsonObject:
             """Build one rung's transcription text fields (the audio is attached natively).
@@ -280,14 +315,15 @@ class NativeAudioMixin:
 
             Returns:
                 The ordered multipart text fields for this rung (ElevenLabs'
-                ``model_id`` fields on an ElevenLabs rung).
+                ``model_id`` fields on an ElevenLabs rung; a Deepgram rung's
+                model, which only attributes a provider refusal).
             """
             del deployment
-            if profile.dialect == ELEVENLABS_AUDIO_DIALECT:
-                fields = elevenlabs_transcription_fields(profile.model_id, request)
-                if isinstance(fields, OpenAIProtocolError):  # pragma: no cover - refused above.
-                    raise GatewayRoutingError("refused ElevenLabs rung reached its payload")
-                return fields
+            target = native(profile)
+            if isinstance(target, OpenAIProtocolError):  # pragma: no cover - refused above.
+                raise GatewayRoutingError("refused audio rung reached its payload")
+            if target is not None:
+                return target[1]
             return openai_transcription_fields(profile.model_id, request)
 
         return _route(
@@ -296,7 +332,7 @@ class NativeAudioMixin:
             request,
             deadline,
             surface="transcription",
-            rung_url=_transcription_rung,
+            rung_url=rung_url,
             payload=payload,
             refusal=refusal,
             extra={

@@ -171,6 +171,7 @@ def test_project_option_launches_the_native_gateway_on_loopback(
         )
 
     components = SimpleNamespace(
+        crash_follow_up=None,
         reconciled_expired_requests=0,
         reconciled_unknown_attempts=0,
         unavailable_aliases=(),
@@ -181,6 +182,7 @@ def test_project_option_launches_the_native_gateway_on_loopback(
         *,
         project_repository: object,
         only_aliases: frozenset[str] | None,
+        exclusive_owner: bool,
     ) -> object:
         """Capture the one shared engine-neutral component load.
 
@@ -188,11 +190,14 @@ def test_project_option_launches_the_native_gateway_on_loopback(
             root: Gateway and artifact root.
             project_repository: Injected immutable project activation repository.
             only_aliases: Optional compatibility alias filter.
+            exclusive_owner: Whether serve holds the instance lock (always true).
 
         Returns:
             Component fixture consumed by the native control plane.
         """
         del project_repository
+        # serve holds gateway_instance_lock, so it alone may schedule the crash follow-up.
+        assert exclusive_owner is True
         loaded.append((root, only_aliases))
         return components
 
@@ -329,6 +334,7 @@ def test_unbindable_port_fails_before_any_ready_receipt(
         )
 
     components = SimpleNamespace(
+        crash_follow_up=None,
         reconciled_expired_requests=0,
         reconciled_unknown_attempts=0,
         unavailable_aliases=(),
@@ -389,6 +395,33 @@ def test_noninteractive_default_gateway_returns_stable_empty_state_json(tmp_path
     payload = json.loads(result.stdout)
     assert payload["error"]["code"] == "gateway_not_initialized"
     assert payload["error"]["next_commands"][0].startswith("exp config gateway init")
+    assert payload["error"]["notes"] == [
+        "Tool-calling clients such as coding agents need the alias created with "
+        "--supports-tools --supports-streaming-tool-arguments; without them every "
+        "request that carries tools is refused."
+    ]
+    # The printed alias command itself keeps the CLI default: tools stay opt-in.
+    alias_command = next(
+        command
+        for command in payload["error"]["next_commands"]
+        if command.startswith("exp config gateway alias create")
+    )
+    assert "--supports-tools" not in alias_command
+    assert not (tmp_path / "gateway").exists()
+
+
+def test_noninteractive_default_gateway_text_empty_state_names_tool_flags(
+    tmp_path: Path,
+) -> None:
+    """A coding agent always sends tools, so the text next steps name the alias flags."""
+    result = CliRunner().invoke(app, ["--root", str(tmp_path), "--non-interactive"])
+
+    assert result.exit_code == 2
+    assert "gateway_not_initialized: run these commands:" in result.stderr
+    assert (
+        "note: Tool-calling clients such as coding agents need the alias created with "
+        "--supports-tools --supports-streaming-tool-arguments" in result.stderr
+    )
     assert not (tmp_path / "gateway").exists()
 
 
@@ -466,9 +499,10 @@ def test_first_run_delivers_credentials_before_readiness_failure(
         *,
         project_repository: object,
         only_aliases: frozenset[str] | None,
+        exclusive_owner: bool,
     ) -> object:
         """Fail readiness only after confirming that setup credentials were printed."""
-        del root, project_repository, only_aliases
+        del root, project_repository, only_aliases, exclusive_owner
         transcript = output.getvalue()
         assert transcript.index(f"export EXP_GATEWAY_KEY={raw_key}") < len(transcript)
         raise ValueError(

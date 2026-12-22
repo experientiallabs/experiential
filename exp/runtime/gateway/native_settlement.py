@@ -68,6 +68,8 @@ def exhausted_attempt_payload(failure: GatewayFailure, *, known_unbilled: bool =
         payload["refusal_reason"] = failure.refusal_reason.value
     if failure.retry_after_seconds is not None:
         payload["retry_after_seconds"] = failure.retry_after_seconds
+    if failure.tenant_origin:
+        payload["tenant_origin"] = True
     result: JsonObject = {"exhausted": True, "failure": payload}
     if known_unbilled and failure.failure_class is GatewayFailureClass.THROTTLED:
         result["known_unbilled"] = True
@@ -119,6 +121,34 @@ def all_routes_throttled_failure(remaining_seconds: float) -> GatewayFailure:
     )
 
 
+def selected_route_throttled_failure(remaining_seconds: float, selection: str) -> GatewayFailure:
+    """Return the throttle-window failure for a rung the caller confined the request to.
+
+    Same class, wait and ``Retry-After`` as :func:`all_routes_throttled_failure`,
+    but the message names the caller's own control (``selection``, from
+    ``unclaimed_route_failure``) and the remedy, because the gateway had other
+    routes for the model and the request forbade them.
+
+    Args:
+        remaining_seconds: Remaining throttle window of the selected rung.
+        selection: Public spelling of the confining routing controls.
+
+    Returns:
+        Sanitized throttled failure naming the selection and the retry window.
+    """
+    throttled = all_routes_throttled_failure(remaining_seconds)
+    seconds = throttled.retry_after_seconds
+    return throttled.model_copy(
+        update={
+            "safe_message": (
+                f"the route selected by {selection} is inside a provider throttle window; "
+                f"retry in {seconds}s, or remove {selection} to let the gateway use this "
+                "model's other routes"
+            )
+        }
+    )
+
+
 def gateway_updating_failure() -> GatewayFailure:
     """Return the sanitized retryable failure for a transient roll condition.
 
@@ -165,7 +195,27 @@ def failure_from_boundary_payload(payload: object) -> GatewayFailure | None:
         ),
         refusal_reason=refusal_reason_from_payload(data.get("refusal_reason")),
         header_timeout=header_timeout_from_payload(data.get("header_timeout")),
+        tenant_origin=data.get("tenant_origin") is True,
+        context_window_rejected=data.get("context_window_rejected") is True,
+        context_window_limit_tokens=(
+            context_limit
+            if isinstance(context_limit := data.get("context_window_limit_tokens"), int)
+            and not isinstance(context_limit, bool)
+            and context_limit >= 1
+            else None
+        ),
+        provider_content_filter=data.get("provider_content_filter") is True,
+        malformed_tool_call=data.get("malformed_tool_call") is True,
+        provider_account_suspended=data.get("provider_account_suspended") is True,
+        provider_appeal_url=_appeal_url(data.get("provider_appeal_url")),
     )
+
+
+def _appeal_url(value: object) -> str | None:
+    """Keep a boundary appeal URL only when it is a bounded https URL."""
+    if isinstance(value, str) and value.startswith("https://") and len(value) <= 200:
+        return value
+    return None
 
 
 def header_timeout_from_payload(value: object) -> GatewayHeaderTimeout | None:
@@ -384,6 +434,11 @@ def terminal_from_settlement(
             # control plane counts refusals by reason without parsing detail.
             refusal_reason=refusal_reason_from_payload(failure_payload.get("refusal_reason")),
             header_timeout=header_timeout_from_payload(failure_payload.get("header_timeout")),
+            tenant_origin=failure_payload.get("tenant_origin") is True,
+            provider_content_filter=failure_payload.get("provider_content_filter") is True,
+            malformed_tool_call=failure_payload.get("malformed_tool_call") is True,
+            provider_account_suspended=failure_payload.get("provider_account_suspended") is True,
+            provider_appeal_url=_appeal_url(failure_payload.get("provider_appeal_url")),
         )
         if (
             failure.failure_class == GatewayFailureClass.THROTTLED
@@ -757,6 +812,10 @@ def _usage_from_payload(
         ),
         reasoning_tokens=_optional_count(payload.get("reasoning_tokens")),
         image_output_tokens=_optional_count(payload.get("image_output_tokens")),
+        image_input_tokens=_optional_count(payload.get("image_input_tokens")),
+        provider_reported_cost_nano_usd=_optional_cost(
+            payload.get("provider_reported_cost_nano_usd")
+        ),
         tool_names=names,
         web_search_requests=web_search_requests,
         web_search_results=web_search_results,
@@ -771,6 +830,12 @@ def _optional_count(value: object) -> int | None:
     if isinstance(value, bool) or not isinstance(value, int):
         return None
     return value
+
+
+def _optional_cost(value: object) -> int | None:
+    """Return one non-negative integer nano-USD charge, ``None`` when unreported or malformed."""
+    count = _optional_count(value)
+    return count if count is not None and count >= 0 else None
 
 
 def _optional_wait(value: object) -> int | None:
@@ -837,3 +902,18 @@ def budget_quota_protocol_error() -> OpenAIProtocolError:
         safe_message="monthly gateway allocation is exhausted",
     )
     return public_failure_error(failure)
+
+
+def search_requests_kwargs(
+    settle: Callable[..., object], terminal: GatewayEvent | None
+) -> dict[str, int]:
+    """The web-search and tool-search settle keywords for ``settle`` (each withheld at zero).
+
+    The two counts every settle call site hands over the same way:
+    :func:`web_search_requests_kwarg` and :func:`tool_search_requests_kwarg` of
+    the counts the settled terminal carries.
+    """
+    return {
+        **web_search_requests_kwarg(settle, web_search_requests_from_terminal(terminal)),
+        **tool_search_requests_kwarg(settle, tool_search_requests_from_terminal(terminal)),
+    }

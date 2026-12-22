@@ -39,7 +39,7 @@ from exp.runtime.gateway.decisions_contracts import DecisionRequest
 from exp.runtime.gateway.embeddings_contracts import EmbeddingsRequest, ServingRequest
 from exp.runtime.gateway.images_contracts import ImagesRequest
 from exp.runtime.gateway.json_object import JSON_OBJECT_SYSTEM_INSTRUCTION
-from exp.runtime.gateway.replay_identity import provider_replay_authority
+from exp.runtime.gateway.replay_identity import shared_provider_replay_authority
 from exp.runtime.gateway.reservation_tokenizer import reservation_token_bound
 from exp.runtime.gateway.video.contracts import VideoRequest
 from exp.runtime.models.providers.generation_parameter_validation import require_output_bound
@@ -127,7 +127,74 @@ def worst_case_attempt_tokens(
     return worst_case_input_tokens(request), worst_case_output_tokens(request, deployment)
 
 
-def worst_case_input_tokens(request: ServingRequest) -> int:
+class PromptTokenMemo:
+    """One request's tokenized prompt, kept so a second count reuses the tokenizer pass.
+
+    Admission counts the public prompt for the Messages start frame and the
+    first reservation counts the provider prompt; both walks join the same
+    text whenever the two requests carry the same prompt. The memo keeps the
+    last joined text with its bound, and a count whose joined text is equal
+    (one string comparison) takes the remembered bound instead of
+    tokenizing again. Unequal text is tokenized afresh and remembered, so
+    the result is always exactly what an uncached count returns. The pair is
+    swapped as one reference, so a count racing another thread at worst
+    tokenizes again.
+    """
+
+    def __init__(self) -> None:
+        """Start with nothing tokenized."""
+        self._last: tuple[str, int] | None = None
+        self._walk: tuple[tuple[object, ...], _PromptCounter] | None = None
+
+    def counter(self, request: GatewayRequest) -> _PromptCounter:
+        """Return :func:`_prompt_counter` of ``request``, walking an equal prompt once.
+
+        The public and provider requests share their message and tool tuples
+        and, unless shaping changed a provider setting, an equal replay
+        envelope (whose carrier lists are one shared walk), so the reservation
+        reuses the admission's walk. The key holds every input the walk reads.
+        """
+        key = (
+            request.messages,
+            request.tools,
+            request.json_object_output,
+            request.structured_text,
+            shared_provider_replay_authority(request),
+        )
+        last = self._walk
+        if (
+            last is not None
+            and last[0][0] is key[0]
+            and last[0][1] is key[1]
+            and last[0][2:] == key[2:]
+        ):
+            return last[1]
+        counter = _prompt_counter(request)
+        self._walk = (key, counter)
+        return counter
+
+    def bound(self, text: str) -> int:
+        """Return :func:`reservation_token_bound` of ``text``, tokenizing at most once per text."""
+        last = self._last
+        if last is not None and last[0] == text:
+            return last[1]
+        tokens = reservation_token_bound(text)
+        self._last = (text, tokens)
+        return tokens
+
+    def reservation(self, request: ServingRequest) -> int:
+        """Return :func:`worst_case_input_tokens` of ``request``, then release the remembered text.
+
+        The reservation is the last count that can reuse the admission's pass,
+        so the joined copy of a long prompt is not kept for the request's life.
+        """
+        tokens = worst_case_input_tokens(request, self)
+        self._last = None
+        self._walk = None
+        return tokens
+
+
+def worst_case_input_tokens(request: ServingRequest, memo: PromptTokenMemo | None = None) -> int:
     """Realistic input tokens for one request, with explicit headroom.
 
     Deployment-independent, and the only expensive half of the estimate (it
@@ -137,13 +204,15 @@ def worst_case_input_tokens(request: ServingRequest) -> int:
     planning constants, and decoded-length proxies for opaque carriers, all
     scaled by :data:`INPUT_TOKEN_HEADROOM_PERCENT`. Decisions instead use their
     byte-based per-question reservation, which already includes protocol overhead.
+    ``memo`` reuses a tokenizer pass over the same prompt text (see
+    :class:`PromptTokenMemo`); the result is identical with or without it.
     """
     if isinstance(request, DecisionRequest):
         return request.input_token_reservation
-    return _prompt_counter(request).total()
+    return _counter(request, memo).total(memo)
 
 
-def counted_input_tokens(request: ServingRequest) -> int:
+def counted_input_tokens(request: ServingRequest, memo: PromptTokenMemo | None = None) -> int:
     """The counted prompt for one request, before any headroom.
 
     The same walk as :func:`worst_case_input_tokens` without the reservation
@@ -153,8 +222,16 @@ def counted_input_tokens(request: ServingRequest) -> int:
     never a provider report, and it never reaches the ledger: the reservation
     keeps its headroom and settlement keeps the provider's meters. Decisions
     expose their byte-based planning count here, never a provider usage report.
+    ``memo`` is the same optional tokenizer-pass reuse as for the reservation.
     """
-    return _prompt_counter(request).counted()
+    return _counter(request, memo).counted(memo)
+
+
+def _counter(request: ServingRequest, memo: PromptTokenMemo | None) -> _PromptCounter:
+    """Walk ``request``'s prompt, through ``memo`` for a completion request."""
+    if memo is not None and isinstance(request, GatewayRequest):
+        return memo.counter(request)
+    return _prompt_counter(request)
 
 
 def _prompt_counter(request: ServingRequest) -> _PromptCounter:
@@ -235,7 +312,7 @@ def _count_completion_prompt(request: GatewayRequest, counter: _PromptCounter) -
     # Excluded provider carriers (replayed reasoning, native items, verbatim
     # configs, retained raw arguments) are provider-read input the plain
     # message fields miss; the replay envelope holds exactly that set.
-    replay_envelope = provider_replay_authority(request)
+    replay_envelope = shared_provider_replay_authority(request)
     if replay_envelope is not None:
         counter.json(replay_envelope)
 
@@ -335,21 +412,23 @@ class _PromptCounter:
             return [self._scrub(item) for item in value]
         return value
 
-    def counted(self) -> int:
+    def counted(self, memo: PromptTokenMemo | None = None) -> int:
         """Tokenize the gathered prompt once, without headroom.
 
         The tokenizer reads at most a bounded window of the prompt; text past
         it is bounded by its UTF-8 length (never fewer than its BPE tokens), so
         an oversized prompt over-reserves rather than holding a bridge thread.
+        A ``memo`` that already tokenized this exact text returns its bound.
         """
         counted = 0
         if self._chunks:
-            counted = reservation_token_bound("\n".join(self._chunks))
+            text = "\n".join(self._chunks)
+            counted = reservation_token_bound(text) if memo is None else memo.bound(text)
         return counted + self._fixed + self._opaque_bytes // OPAQUE_BYTES_PER_TOKEN
 
-    def total(self) -> int:
+    def total(self, memo: PromptTokenMemo | None = None) -> int:
         """The counted prompt scaled by the reservation headroom."""
-        return (self.counted() * (100 + INPUT_TOKEN_HEADROOM_PERCENT) + 99) // 100
+        return (self.counted(memo) * (100 + INPUT_TOKEN_HEADROOM_PERCENT) + 99) // 100
 
 
 def worst_case_output_tokens(

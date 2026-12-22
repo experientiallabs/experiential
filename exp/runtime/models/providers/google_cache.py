@@ -22,6 +22,7 @@ from exp.runtime.gateway.contracts import GatewayMessage, GatewayRequest
 from exp.runtime.gateway.tool_contracts import GatewayAllowedToolsChoice
 from exp.runtime.models.providers.base import GatewayWireProfile
 from exp.runtime.models.providers.cache_policy import cache_markers
+from exp.runtime.models.providers.gemini_requests import vertex_generation_host
 
 _SEGMENT = r"[A-Za-z0-9][A-Za-z0-9._-]*"
 _GEMINI_PATH = re.compile(rf"/v1beta/models/({_SEGMENT}):streamGenerateContent")
@@ -30,7 +31,6 @@ _VERTEX_PATH = re.compile(
     rf"/publishers/google/models/({_SEGMENT}):streamGenerateContent"
 )
 _VERTEX_CACHE_PATH = re.compile(rf"/v1/projects/({_SEGMENT})/locations/([a-z0-9-]+)/cachedContents")
-_REGION = re.compile(r"[a-z]+(?:-[a-z]+)+[0-9]+")
 _RESOURCE_ID = re.compile(r"[A-Za-z0-9][A-Za-z0-9_-]*")
 _POLICY = "google-explicit-text-prefix-v1"
 _AUTOMATIC_MINIMUM_PREFIX_BYTES = 4096
@@ -393,15 +393,8 @@ def _cache_endpoint(profile: GatewayWireProfile) -> tuple[str, str, str] | None:
     if match is None or auth_query:
         return None
     scope, location, model_id = match[1], match[3], match[4]
-    if location == "global":
-        host = "aiplatform.googleapis.com"
-    elif location in {"us", "eu"}:
-        host = f"aiplatform.{location}.rep.googleapis.com"
-    elif _REGION.fullmatch(location):
-        host = f"{location}-aiplatform.googleapis.com"
-    else:
-        return None
-    if url.netloc != host or profile.operational_region not in {None, location}:
+    host = vertex_generation_host(location)
+    if host is None or url.netloc != host or profile.operational_region not in {None, location}:
         return None
     model = f"{scope}/publishers/google/models/{model_id}"
     if profile.model_id not in {
@@ -505,7 +498,18 @@ def _text_parts(value: JsonValue) -> list[str] | None:
 
 def _payload_matches(request: GatewayRequest, payload: JsonObject) -> bool:
     """Verify native text positions and closed function-tool shapes exactly."""
-    if set(payload) - {"contents", "systemInstruction", "tools", "toolConfig", "generationConfig"}:
+    # Request labels stay on the continuation. They are never part of the cached prefix.
+    labels = payload.get("labels", {})
+    if not isinstance(labels, dict) or not all(isinstance(v, str) for v in labels.values()):
+        return False
+    if set(payload) - {
+        "contents",
+        "systemInstruction",
+        "tools",
+        "toolConfig",
+        "generationConfig",
+        "labels",
+    }:
         return False
     system = [message.content for message in request.messages if message.role == "system"]
     instruction = payload.get("systemInstruction")

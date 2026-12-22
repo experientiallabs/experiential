@@ -32,7 +32,7 @@ use serde::Deserialize;
 use serde_json::{json, Value};
 
 use crate::encode::compact_json;
-use crate::errors::{Failure, FailureClass, PublicError};
+use crate::errors::{Failure, FailureClass, PublicError, RefusalReason};
 use crate::events::{Event, Usage};
 use crate::metrics::METRICS;
 use crate::relay::{collection_public_error, remaining, UpstreamRelay};
@@ -91,6 +91,11 @@ pub struct CommittedAttempt {
     pub pace: Option<f64>,
     /// See [`Served::rate_limit_headers`].
     pub rate_limit_headers: Vec<(String, String)>,
+    /// The failure the waterfall already met draining this attempt for a
+    /// buffered surface (`WaterfallContext::buffered`) when the ladder could
+    /// not restart it; `collect_committed` answers with it instead of reading
+    /// the closed relay.
+    pub collection_failure: Option<Failure>,
 }
 
 /// One attempt whose terminal was reached and settled before commitment.
@@ -106,6 +111,9 @@ pub struct SettledAttempt {
     pub tool_search_rounds: Vec<ToolSearchRound>,
     /// See [`Served::rate_limit_headers`].
     pub rate_limit_headers: Vec<(String, String)>,
+    /// The host's additive members returned with this attempt's finalizing
+    /// settlement (see `response_extensions`), boxed to keep `Won` small.
+    pub(crate) response_extensions: Option<Box<crate::response_extensions::ResponseExtensions>>,
 }
 
 /// The facts of the attempt that served, as the response surfaces name them.
@@ -213,7 +221,8 @@ enum AttemptEnd {
 /// Every started attempt settles exactly once through `guard`; on return the
 /// request is either finalized (`Settled`/`Failed`) or owned by the single
 /// committed attempt the caller must settle.
-pub async fn acquire_attempt(ctx: &WaterfallContext<'_>, guard: &mut AttemptGuard) -> Won {
+pub async fn acquire_attempt(request_ctx: &WaterfallContext<'_>, guard: &mut AttemptGuard) -> Won {
+    let ctx = request_ctx;
     if !ctx.policy.valid() {
         guard
             .abandon(&Failure::new(
@@ -254,7 +263,41 @@ pub async fn acquire_attempt(ctx: &WaterfallContext<'_>, guard: &mut AttemptGuar
     // Whether this reservation re-dials the same depth after a tool-search
     // round; consumed by one `start_attempt`.
     let mut tool_search_round = false;
+    // A provider context-window rejection may advance the ladder once per
+    // request; a second one is the request's real answer.
+    let mut context_window_failover_spent = false;
+    // A provider content-filter refusal may advance the ladder once per
+    // request, to a rung of another provider; a second one is the answer.
+    let mut content_filter_failover_spent = false;
+    // A promotion is spent only when it actually moved the request onto an
+    // unrestricted rung; a `failover_only_on` rung's own opt-in does not.
+    let mut content_filter_promotion_pending = false;
+    // A malformed streamed tool call nothing has shown the caller may be
+    // retried once per request (a sibling first, else the same rung): the
+    // model's sampling, not the request, produced it.
+    let mut malformed_tool_call_retry_spent = false;
+    // Per depth, whether its dials now carry the resample's own key.
+    let mut resampled: Vec<bool> = vec![false; ctx.route.len()];
+    // Once a Gemini dial ended on a malformed function call, every later
+    // dial asks for schema-validated function calling (`validated_tools`).
+    let mut validated_tool_redial = false;
+    // Broken function calls this request's dials produced: only a repeat
+    // answers the non-retryable 400 (`errors::broken_tool_call`).
+    let mut broken_tool_calls: u32 = 0;
+    // Once a buffered answer broke mid-body, the caller's first byte is no
+    // longer a pre-commit matter: the shared pre-first-byte budget (often
+    // spent by then) stops bounding the restart, and the request deadline
+    // governs every later dial.
+    let mut restarted_after_commit = false;
+    let mut unbudgeted: Option<WaterfallContext<'_>> = None;
     loop {
+        if restarted_after_commit && unbudgeted.is_none() {
+            unbudgeted = Some(WaterfallContext {
+                pre_first_byte_deadline: None,
+                ..request_ctx.clone()
+            });
+        }
+        let ctx = unbudgeted.as_ref().unwrap_or(request_ctx);
         let search_redial = std::mem::take(&mut tool_search_round);
         let repair_redial = std::mem::take(&mut reasoning_repair);
         let argument = compact_json(&json!({
@@ -262,6 +305,12 @@ pub async fn acquire_attempt(ctx: &WaterfallContext<'_>, guard: &mut AttemptGuar
             "raw_key": ctx.raw_key,
             "attempt_ordinal": total_attempts,
             "current_depth": current_depth,
+            // The request's queueing before its first dispatch, on that attempt only:
+            // the post-admission permit wait, and admit's reply to this call.
+            "permit_wait_ms": if total_attempts == 0 { guard.permit_wait_ms } else { None },
+            "handoff_ms": (total_attempts == 0)
+                .then(|| u64::try_from(guard.admitted.elapsed().as_millis()).ok())
+                .flatten(),
             // A post-backoff redial of the throttled rung: the control plane
             // claims the same depth through its own throttle window and
             // discloses the attempt as `throttle_backoff`.
@@ -271,7 +320,7 @@ pub async fn acquire_attempt(ctx: &WaterfallContext<'_>, guard: &mut AttemptGuar
             // as `tool_search_round`.
             "tool_search_round": search_redial,
             "reasoning_repair": repair_redial,
-            "failure": last_failure.as_ref().map(|failure| json!({
+            "failure": last_failure.as_ref().map(|failure| failure.with_wire_origin(json!({
                 "failure_class": failure.failure_class.as_str(),
                 "safe_message": failure.safe_message,
                 "retryable_same_deployment": failure.retryable_same_deployment,
@@ -291,15 +340,27 @@ pub async fn acquire_attempt(ctx: &WaterfallContext<'_>, guard: &mut AttemptGuar
                 // throttle ladder advertises it as `Retry-After`.
                 "retry_after_seconds": failure.retry_after_seconds,
                 "header_timeout": failure.header_timeout.map(|phase| phase.as_str()),
-            })),
+                "context_window_rejected": failure.context_window_rejected,
+                "context_window_limit_tokens": failure.context_window_limit_tokens,
+                "provider_content_filter": failure.provider_content_filter,
+                "malformed_tool_call": failure.malformed_tool_call,
+                "provider_account_suspended": failure.account_suspended,
+            }))),
         }));
         let started_text = match ctx.bridge.call("start_attempt", argument).await {
             Ok(text) => text,
             Err(error) => {
                 // The control plane finalized the request (budget quota, a
                 // pre-dispatch reservation failure, or an expired deadline)
-                // before raising; the public error is authoritative.
+                // before raising; the public error is authoritative, except
+                // that a deadline reached after repeated broken calls still
+                // answers the non-retryable 400 those calls earned.
                 guard.disarm_finalized("failed");
+                if error.code == "deadline_exceeded" && broken_tool_calls >= 2 {
+                    if let Some(last) = last_failure.filter(Failure::broken_tool_call) {
+                        return Won::Failed(collection_public_error(&last.boundary()));
+                    }
+                }
                 return Won::Failed(error);
             }
         };
@@ -319,7 +380,19 @@ pub async fn acquire_attempt(ctx: &WaterfallContext<'_>, guard: &mut AttemptGuar
             // The control plane already finalized the request with this
             // failure; answer the caller with its public form.
             guard.disarm_finalized("failed");
-            let failure = started.failure.or(last_failure).unwrap_or_else(|| {
+            // The echo models no broken-tool-call fact; restore it so a model
+            // that kept breaking its call answers the non-retryable 400.
+            let echoed = started
+                .failure
+                .map(|echoed| echoed.with_broken_tool_call_facts(last_failure.as_ref()));
+            let failure = echoed.or(last_failure).map(|failure| {
+                if broken_tool_calls < 2 {
+                    failure.without_broken_tool_call_facts()
+                } else {
+                    failure
+                }
+            });
+            let failure = failure.unwrap_or_else(|| {
                 Failure::new(
                     FailureClass::ProviderInternal,
                     "all exact-model deployments are unavailable",
@@ -351,6 +424,9 @@ pub async fn acquire_attempt(ctx: &WaterfallContext<'_>, guard: &mut AttemptGuar
                 .await;
             return Won::Failed(PublicError::internal());
         };
+        if std::mem::take(&mut content_filter_promotion_pending) {
+            content_filter_failover_spent = wire.failover_only_on.is_none();
+        }
         if !fallback_rules::dial_admitted(wire, current_depth, depth, last_failure.as_ref()) {
             // The control plane reserved a failover-only rung outside its
             // rules (a first dial, or a successor to a failure its set does
@@ -388,6 +464,50 @@ pub async fn acquire_attempt(ctx: &WaterfallContext<'_>, guard: &mut AttemptGuar
         // A rung a tool-search round rebuilt dials its rebuilt wire; the
         // route's own entry still answers every policy question above.
         let dial_wire = search_wires[depth].as_ref().unwrap_or(wire);
+        // A resample after a malformed tool call is a new provider intent: a
+        // wire that deduplicates the stable key would replay the bad answer.
+        // The key then stays for every later safe retry of that intent.
+        resampled[depth] |= current_depth == Some(depth)
+            && last_failure.as_ref().is_some_and(|f| f.malformed_tool_call);
+        let resample_wire = resampled[depth].then(|| DeploymentWire {
+            idempotency_key: format!("{}.resample", dial_wire.idempotency_key),
+            ..dial_wire.clone()
+        });
+        let dial_wire = resample_wire.as_ref().unwrap_or(dial_wire);
+        let validated_wire = validated_tool_redial
+            .then(|| validated_tools::validated(dial_wire))
+            .flatten();
+        let dial_wire = validated_wire.as_ref().unwrap_or(dial_wire);
+        // Whether a timeout of this dial would leave the ladder anywhere to
+        // go; when it would not, the dial waits out the request's budget
+        // rather than its own allowance (`run_attempt`).
+        let sole_rung = !successor_possible(
+            ctx.policy,
+            ctx.route,
+            ctx.deadline,
+            total_attempts,
+            counts[depth],
+            depth,
+            &physical_counts,
+            &crate::relay::first_byte_timeout_failure(),
+            false,
+        );
+        // Whether a provider content-filter refusal on this dial may still
+        // advance: once per request, to an untried rung of another provider.
+        let content_filter_failover = !content_filter_failover_spent
+            && fallback_rules::content_filter_successor(ctx.route, depth, &physical_counts);
+        // Whether some rung may take that refusal at all: the one-shot gate,
+        // a `failover_only_on` rung that names it (its own opt-in), or the
+        // alias's refusal failover. While one may, the refusal waits
+        // uncommitted for the ladder.
+        let filter_refusal_successor = content_filter_failover
+            || fallback_rules::successor_available(
+                ctx.route,
+                depth,
+                &physical_counts,
+                &crate::content_filter::mark(Failure::refusal(RefusalReason::ContentPolicy)),
+                ctx.policy.refusal_failover,
+            );
         let mut end = run_attempt(
             ctx,
             guard,
@@ -396,8 +516,23 @@ pub async fn acquire_attempt(ctx: &WaterfallContext<'_>, guard: &mut AttemptGuar
             &mut repaired[depth],
             repair_redial,
             &tool_search_rounds,
+            sole_rung,
+            filter_refusal_successor,
         )
         .await;
+        // A buffered surface sends the caller nothing before the terminal, so
+        // a connection broken mid-body there is still the ladder's to take.
+        if ctx.buffered.get(depth).copied().unwrap_or(false) {
+            if let AttemptEnd::Committed(committed) = &mut end {
+                if let Some(restart) =
+                    buffered::drain(ctx, guard, committed, dial_wire, filter_refusal_successor)
+                        .await
+                {
+                    end = restart;
+                    restarted_after_commit = true;
+                }
+            }
+        }
         // Every pre-commit failure of a tenant origin answers opaquely; the
         // relay marks the failures it yields after an open the same way.
         if let AttemptEnd::Ladder { failure, .. } | AttemptEnd::Repair { failure, .. } = &mut end {
@@ -526,6 +661,46 @@ pub async fn acquire_attempt(ctx: &WaterfallContext<'_>, guard: &mut AttemptGuar
                 if opened {
                     guard.mark_opened();
                 }
+                let mut failure = failure;
+                validated_tool_redial |= failure.validated_tool_redial;
+                broken_tool_calls += u32::from(failure.broken_tool_call());
+                if failure.context_window_rejected {
+                    failure.failover_eligible &= !context_window_failover_spent;
+                    context_window_failover_spent = true;
+                }
+                // The provider's own filter refused content nothing has shown
+                // the caller yet: another provider serving the same model may
+                // apply none, so the ladder takes it once (the cache miss is
+                // the price), never to a rung of the same provider. A
+                // `failover_only_on` rung naming the refusal keeps its own
+                // operator opt-in, independent of this one-shot gate.
+                if failure.provider_content_filter
+                    && !failure.failover_eligible
+                    && content_filter_failover
+                {
+                    failure.failover_eligible = true;
+                    content_filter_promotion_pending = true;
+                }
+                // A malformed tool call reaches the ladder only before the
+                // caller saw it (`waterfall/attempt.rs` holds a turn's tool
+                // calls uncommitted until they validate; a buffered surface
+                // drains its attempt). The first one is retried: an untried
+                // sibling when the control plane can claim one, else one
+                // redial of this rung, whose next sample may well be valid.
+                // The answer has been generating, so the pre-first-byte budget
+                // no longer bounds the retry; the request deadline does. A
+                // second one is the request's answer.
+                if failure.malformed_tool_call {
+                    if malformed_tool_call_retry_spent {
+                        failure.failover_eligible = false;
+                        failure.retryable_same_deployment = false;
+                    } else {
+                        malformed_tool_call_retry_spent = true;
+                        failure.failover_eligible = true;
+                        failure.retryable_same_deployment = true;
+                        restarted_after_commit = true;
+                    }
+                }
                 track_retry_after(&mut largest_retry_after, &failure);
                 let boundary = failure.clone().boundary();
                 // A pre-commit throttle on a rung worth waiting for is
@@ -539,13 +714,32 @@ pub async fn acquire_attempt(ctx: &WaterfallContext<'_>, guard: &mut AttemptGuar
                         &failure,
                         throttle_redials[depth],
                         total_attempts,
+                        depth,
+                        &physical_counts,
                     )
                 } else {
                     None
                 };
                 let mut next_policy = ctx.policy;
+                // Every attempt left is owed to an undialed rung family: the
+                // control plane dials that family before any redial, so the
+                // redial's backoff is never slept (a redial it still falls
+                // back to, when that family cannot be claimed, goes at once).
+                let reserved = fallback_rules::fresh_family_reserved(
+                    ctx.route,
+                    depth,
+                    &physical_counts,
+                    &failure,
+                    ctx.policy
+                        .maximum_total_attempts
+                        .min(8)
+                        .saturating_sub(total_attempts),
+                );
+                // A resample needs no backoff: nothing is overloaded.
                 let retry_wait = if failure.retryable_same_deployment
+                    && !failure.malformed_tool_call
                     && fits
+                    && !reserved
                     && counts[depth] < ctx.policy.maximum_same_deployment_attempts
                 {
                     ctx.policy.backoff.map(|backoff| {
@@ -575,7 +769,11 @@ pub async fn acquire_attempt(ctx: &WaterfallContext<'_>, guard: &mut AttemptGuar
                     || successor_possible(
                         next_policy,
                         ctx.route,
-                        ctx.pre_commit_deadline(),
+                        if restarted_after_commit {
+                            ctx.deadline
+                        } else {
+                            ctx.pre_commit_deadline()
+                        },
                         total_attempts,
                         counts[depth],
                         depth,
@@ -646,6 +844,7 @@ pub async fn acquire_attempt(ctx: &WaterfallContext<'_>, guard: &mut AttemptGuar
                         empty_completion: false,
                         tool_search_rounds: Vec::new(),
                         rate_limit_headers: Vec::new(),
+                        response_extensions: guard.response_extensions().cloned().map(Box::new),
                     });
                 }
                 if failure.failure_class == FailureClass::EmptyCompletion {
@@ -669,9 +868,15 @@ pub async fn acquire_attempt(ctx: &WaterfallContext<'_>, guard: &mut AttemptGuar
                         empty_completion: true,
                         tool_search_rounds: std::mem::take(&mut tool_search_rounds),
                         rate_limit_headers: Vec::new(),
+                        response_extensions: guard.response_extensions().cloned().map(Box::new),
                     });
                 }
                 let boundary = with_largest_retry_after(boundary, largest_retry_after);
+                let boundary = if broken_tool_calls < 2 {
+                    boundary.without_broken_tool_call_facts()
+                } else {
+                    boundary
+                };
                 return Won::Failed(collection_public_error(&boundary));
             }
         }
@@ -680,6 +885,8 @@ pub async fn acquire_attempt(ctx: &WaterfallContext<'_>, guard: &mut AttemptGuar
 
 mod attempt;
 use attempt::run_attempt;
+
+mod buffered;
 
 mod commit;
 pub(crate) use commit::is_semantic;
@@ -705,12 +912,26 @@ mod successor;
 pub(crate) use successor::successor_possible;
 use successor::throttle_backoff_delay;
 
+mod validated_tools;
+
 mod search_round;
 
 #[cfg(test)]
+mod admission_timing_tests;
+#[cfg(test)]
+mod buffered_ladder_tests;
+#[cfg(test)]
+mod content_filter_ladder_tests;
+#[cfg(test)]
+mod gemini_signature_ladder_tests;
+#[cfg(test)]
 mod ladder_tests;
 #[cfg(test)]
+mod malformed_tool_ladder_tests;
+#[cfg(test)]
 mod progress_tests;
+#[cfg(test)]
+mod provider_cost_ladder_tests;
 #[cfg(test)]
 mod repair_ladder_tests;
 #[cfg(test)]
@@ -721,3 +942,5 @@ mod tenant_ladder_tests;
 mod tests;
 #[cfg(test)]
 mod tool_search_ladder_tests;
+#[cfg(test)]
+mod validated_tools_ladder_tests;
