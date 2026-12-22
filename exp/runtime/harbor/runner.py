@@ -22,7 +22,7 @@ from exp.runtime.harbor.tasks import TaskSnapshot
 from exp.runtime.models.gateway import GatewaySession, GatewaySettings
 
 HARBOR_VERSION = "0.25.0"
-HARNESS_REVISION = f"harbor-{HARBOR_VERSION}-docker-v1"
+HARNESS_REVISION = f"harbor-{HARBOR_VERSION}-docker-v2"
 
 
 def _environment(directory: Path) -> dict[str, str]:
@@ -220,7 +220,9 @@ class HarborExecutor:
             trial_name = f"exp-trial-{secrets.token_hex(12)}"
             source = root / "source"
             source.mkdir()
-            folder = task.materialize(source)
+            folder = task.materialize(
+                source, max_turns=trial.max_turns if trial.agent == "portable" else None
+            )
             env = _environment(root)
             args = [
                 self.binary,

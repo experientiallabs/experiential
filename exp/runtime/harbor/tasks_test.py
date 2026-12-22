@@ -9,7 +9,31 @@ from exp.build.export.contracts import ExportInput
 from exp.build.export.packages import HarborPackages
 from exp.build.sample.service import load_suite
 from exp.build.sample.service_test import sampled_project
-from exp.runtime.harbor.tasks import load_dataset
+from exp.runtime.harbor.tasks import TaskIdentity, TaskSnapshot, load_dataset
+
+
+@pytest.mark.parametrize(
+    ("simulator", "turns", "limit"),
+    [("world", 3, None), ("world", 3, 3), ("world", 3, 4), (None, 0, 1)],
+)
+def test_materialize_preserves_uncapped_and_external_bindings(
+    tmp_path: Path, simulator: str | None, turns: int, limit: int | None
+) -> None:
+    """Keep the exact bytes unless a portable trial needs a tighter actor limit."""
+    binding = b'{"max_turns": 3}\n'
+    identity = TaskIdentity(
+        slug="task",
+        task_id="task",
+        revision="a" * 64,
+        package_sha256="b" * 64,
+        simulator=simulator,
+        turns=turns,
+    )
+    task = TaskSnapshot(identity, (("tests/task.json", binding, 0o600),))
+    with pytest.raises(ValueError, match="positive integer"):
+        task.materialize(tmp_path, max_turns=0)
+    folder = task.materialize(tmp_path, max_turns=limit)
+    assert (folder / "tests/task.json").read_bytes() == binding
 
 
 def test_directory_and_zip_have_identical_pins(tmp_path: Path) -> None:

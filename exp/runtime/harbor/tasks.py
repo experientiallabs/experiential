@@ -18,6 +18,7 @@ from exp.common.core.artifacts import (
     JsonObject,
     Sha256,
     assert_secret_free,
+    canonical_json_bytes,
     sha256_bytes,
     sha256_json,
 )
@@ -66,14 +67,31 @@ class TaskSnapshot:
     identity: TaskIdentity
     files: tuple[tuple[str, bytes, int], ...]
 
-    def materialize(self, root: Path) -> Path:
-        """Create a new private copy without reading the original input again."""
+    def materialize(self, root: Path, *, max_turns: int | None = None) -> Path:
+        """Create a private trial copy without changing the verified snapshot.
+
+        Args:
+            root: Parent directory for the new task folder.
+            max_turns: Optional actor limit. Only a lower limit changes the portable
+                verifier's copy of the episode settings.
+        """
         if not _SLUG.fullmatch(self.identity.slug):
             raise ValueError("Invalid task name. Reload the task snapshot.")
+        if max_turns is not None and (type(max_turns) is not int or max_turns < 1):
+            raise ValueError("Choose a positive integer for the actor turn limit.")
         folder = root / self.identity.slug
         folder.mkdir(mode=0o700)
         for name, data, mode in self.files:
             _safe_path(name)
+            if (
+                name == "tests/task.json"
+                and self.identity.simulator
+                and max_turns is not None
+                and max_turns < self.identity.turns
+            ):
+                binding = _object(data)
+                binding["max_turns"] = max_turns
+                data = canonical_json_bytes(binding)
             path = folder / name
             path.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
             with path.open("xb") as output:

@@ -13,6 +13,70 @@ from exp.runtime.harbor.contracts import Trial, TrialResult
 from exp.runtime.harbor.runner import HarborExecutor, _result
 from exp.runtime.harbor.tasks import TaskIdentity, TaskSnapshot
 from exp.runtime.models.gateway import GatewaySession, GatewaySettings
+from exp.runtime.simulation.driver import Episode, Record
+from exp.runtime.simulation.driver_test import _task
+
+
+def test_portable_trial_grades_at_the_comparison_turn_limit(tmp_path: Path) -> None:
+    """One allowed tool turn must lead to grading without a second actor dispatch."""
+    settings = GatewaySettings()
+    session = Mock(spec=GatewaySession, fingerprint=settings.fingerprint)
+    original = _task()
+    frozen = json.dumps(original).encode()
+    task = TaskSnapshot(
+        TaskIdentity(
+            slug="demo",
+            task_id="demo",
+            revision="a" * 64,
+            package_sha256="b" * 64,
+            simulator="world",
+            turns=3,
+            actions=2,
+        ),
+        (("tests/task.json", frozen, 0o600),),
+    )
+    trial = Trial(
+        attempt_id="c" * 64,
+        task=task.identity,
+        model="actor",
+        repeat=0,
+        agent="portable",
+        max_turns=1,
+        timeout_seconds=30,
+        maximum_cost_usd=0,
+        gateway_revision=settings.fingerprint,
+    )
+    with (
+        patch.object(runner.shutil, "which", return_value="/bin/harbor"),
+        patch.object(runner, "subprocess") as processes,
+        patch.object(runner.tempfile, "TemporaryDirectory", return_value=nullcontext(tmp_path)),
+        patch.object(runner, "_launch", return_value=TrialResult(status="scored", reward=1)) as run,
+    ):
+        processes.run.return_value.stdout = runner.HARBOR_VERSION
+        HarborExecutor(session=session, settings=settings).run(trial, task)
+    args = run.call_args.args[0]
+    binding = Path(args[args.index("--path") + 1]) / "tests/task.json"
+    calls: list[str] = []
+
+    def complete(body: Record, *, revision: str | None = None) -> Record:
+        """Simulate a tool call, its observation and a final grade at the turn limit."""
+        calls.append(str(body["model"]))
+        if body["model"] == "actor":
+            assert calls == ["actor"]
+            return {"role": "assistant", "tool_calls": [{"id": "call1"}]}
+        messages = body["messages"]
+        assert isinstance(messages, list) and isinstance(messages[-1], dict)
+        event = json.loads(str(messages[-1]["content"]))
+        if event["operation"] == "action":
+            return {"content": '{"observation":"Jordan"}'}
+        assert event["operation"] == "grade" and event["stop"] == "maximum_turns"
+        return {"content": '{"results":{"name":true,"lookup":true,"length":true}}'}
+
+    applied = json.loads(binding.read_bytes())
+    assert Episode(applied, complete).run(actor=trial.model) == 1
+    assert calls == ["actor", "world", "world"]
+    assert applied == {**original, "max_turns": 1}
+    assert task.files == (("tests/task.json", frozen, 0o600),)
 
 
 @pytest.mark.parametrize("suffix", ["_oobe276", "test123_", "abc___de"])
