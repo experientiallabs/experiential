@@ -16,6 +16,10 @@ import { chatApi, problemText, useConversation } from "./useConversation.js";
 import { useT } from "../locales/use-locale.js";
 import { technicalNow } from "../discovery/gates.js";
 import { useModelName } from "../../components/ModelPicker.js";
+import { openSettings } from "../../components/SettingsDialog.js";
+import { openPage, runCards, useRunCards } from "../automations/store.js";
+import { accept, appearance, useAppearance } from "../features/appearance/api.js";
+import { creditsFromUsd, creditsLabel, useUiText } from "../../ui/index.js";
 import { botThreads } from "../bot-panel/model.js";
 import { metaOf } from "../sidebar/folders.js";
 import { openThread, threadActions } from "./thread-actions.js";
@@ -41,6 +45,11 @@ export function ChatHeading({ bot, channel, turns }: { bot?: CrewBot; channel?: 
   const [name, setName] = useState("");
   const pill = useMenu(), pin = useMenu();
   const modelName = useModelName();
+  const routine = useRunCards();
+  const uiWords = useUiText();
+  const look = useAppearance();
+  // The conversation's spend so far, in credits: every response of every turn.
+  const spent = turns.reduce((sum, turn) => sum + turn.events.reduce((cost, event) => cost + (event.type === "turn" ? event.costUsd ?? 0 : 0), 0), 0);
   const { places } = useCrewPlace();
   // Where this conversation works: the bot's own private folder, or a project folder of the person's.
   const place = placeOfWorkspace(view.state.conversations.find((entry) => entry.id === conversationId)?.workspace, places);
@@ -76,7 +85,14 @@ export function ChatHeading({ bot, channel, turns }: { bot?: CrewBot; channel?: 
     ...(bot ? [{ id: "rename", label: t("shellui.menu.rename"), run: () => { setName(bot.name); setRenaming(true); } }] : []),
     { id: "settings", label: t("shellui.menu.settings"), run: () => bot ? shell.openSettings(bot.id) : channel && shell.openChannelSettings(channel.id) },
     ...(bot ? [{ id: "model", label: t("chatActions.modelItem", { model: modelName(bot.model) }), run: () => shell.openSettings(bot.id, "model") }] : []),
-    ...(has ? [{ kind: "separator" as const, id: "s3" },
+    { kind: "separator" as const, id: "s3" },
+    { id: "chat-activity", label: t("chatActions.chatActivity"), run: () => {}, submenu: [
+      { id: "routine", label: t("chatActions.routine"), checked: routine, run: () => runCards.set(!routine) },
+      { id: "tools", label: t("chatActions.toolActivity"), checked: look?.prefs.showSteps ?? true, run: () => void appearance.change({ showSteps: !(look?.prefs.showSteps ?? true) }).then(accept) },
+    ] },
+    { id: "runs", label: t("chatActions.runHistory"), run: () => openPage({ filter: { kind: chat.kind, id: chat.id }, view: "runs", panel: null, editing: null }) },
+    ...(spent > 0 ? [{ id: "usage", label: t("chatActions.usage"), hint: creditsLabel(creditsFromUsd(spent), undefined, uiWords), run: () => openSettings("crew-spending") }] : []),
+    ...(has ? [
       { id: "activity", label: t("chatui.heading.activity"), run: () => openActivityPanel(conversationId!) },
       ...(technicalNow() ? [{ id: "inspect", label: t("chatui.inspector.title"), run: () => setInspecting(true) }] : [])] : []),
   ];
