@@ -328,8 +328,14 @@ export class ToolApprovals {
     });
   }
 
-  /** Decide a conversation's first waiting request; each conversation answers its own requests in order. */
-  decide(id: string, decision: ToolDecision): void {
+  /** Reviews answered aloud on a call, so their settled line says so (taken once by `byVoice`). */
+  private readonly spoken = new Set<string>();
+  /** Whether this review was answered aloud on a call (asked once, when its record is written). */
+  byVoice(id: string): boolean { return this.spoken.delete(id); }
+
+  /** Decide a conversation's first waiting request; each conversation answers its own requests in order. `via` "voice": answered aloud on a call. */
+  decide(id: string, decision: ToolDecision, via?: unknown): void {
+    if (via === "voice") this.spoken.add(id);
     const target = [...this.pending.values()].find(entry => entry.review.id === id);
     const first = target && this.current(target.review.conversationId) === target.review ? target : undefined;
     if (!first) throw new Error("This review is no longer active.");

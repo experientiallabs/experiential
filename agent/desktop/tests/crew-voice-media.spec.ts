@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { startFakeGateway, type FakeGateway, type FakeTurn } from "../../src/testing/fake-gateway.js";
 import { openBotSettings } from "./crew-profile-tabs.js";
-import { allowIfAsked, bodies, launchCrew, LISTING, MODELS, openAppSettings, serveMedia, wav } from "./crew-voice-helpers.js";
+import { allowIfAsked, bodies, launchCrew, LISTING, MODELS, openAppSettings, png, serveMedia, wav } from "./crew-voice-helpers.js";
 
 async function withMedia(body: (page: Page, gateway: FakeGateway, app: ElectronApplication) => Promise<void>): Promise<void> {
   const root = await mkdtemp(join(tmpdir(), "exp-desktop-crew-media-"));
@@ -128,5 +128,60 @@ test("Crew voice: the voice set-up dialog says the voice is ready and links to t
     await setup.getByRole("button", { name: "All voice settings" }).click();
     await expect(setup).toHaveCount(0);
     await expect(page.locator(".crew-voice-tab")).toBeVisible();
+  });
+});
+
+test("Crew voice: a voice note with every reply is made by the app and shows under the reply", async () => {
+  await withMedia(async (page, gateway, app) => {
+    const dialog = await openAppSettings(app, page, "Voice and media");
+    const every = dialog.getByRole("switch", { name: "Voice note with every reply" });
+    await every.click();
+    await expect(every).toBeChecked();
+    await page.keyboard.press("Escape");
+    await ask(page, gateway, "What is next?", [{ text: "Next is the launch review on Friday." }], "Next is the launch review on Friday.");
+    // The model was not asked to send it: the app spoke the reply itself.
+    expect(JSON.stringify(gateway.completions().at(-1)!.messages)).toContain("The app sends the user a spoken copy of each of your replies");
+    await expect.poll(() => bodies(gateway, "/v1/audio/speech").map((body) => String(body.input)), { timeout: 20_000 }).toContain("Next is the launch review on Friday.");
+    const note = page.getByRole("region", { name: "Voice note" });
+    await expect(note).toBeVisible({ timeout: 15_000 });
+    await note.getByText("Transcript").click();
+    await expect(note).toContainText("Next is the launch review on Friday.");
+  });
+});
+
+test("Crew media: the backup image model makes a picture when the image model fails, and the full view zooms", async () => {
+  await withMedia(async (page, gateway, app) => {
+    const dialog = await openAppSettings(app, page, "Voice and media");
+    await dialog.getByRole("button", { name: /^Backup image model:/ }).click();
+    await page.getByRole("menu", { name: "Backup image model" }).getByRole("menuitemcheckbox", { name: "flux-pro" }).click();
+    await expect(dialog.getByRole("button", { name: "Backup image model: flux-pro" })).toBeVisible();
+    await page.keyboard.press("Escape");
+    gateway.onPost((request) => {
+      if (request.path === "/v1/images/generations") return (request.body as { model?: string }).model === "flux-pro"
+        ? { status: 200, body: { created: 0, data: [{ b64_json: png(96, [30, 90, 200]).toString("base64") }] } } : { status: 502, body: { error: { message: "upstream down" } } };
+      return { status: 200, raw: wav(0.4, 0), contentType: "audio/wav" };
+    });
+    await ask(page, gateway, "Draw a lighthouse", [{ calls: [{ name: "generate_image", arguments: { prompt: "a lighthouse" } }] }, { text: "Drawn with the backup." }], "Drawn with the backup.");
+    const card = page.getByRole("figure", { name: /^Generated image/ });
+    await expect(card).toBeVisible();
+    expect(JSON.stringify(gateway.completions().at(-1)!.messages)).toContain("so the backup image model flux-pro did");
+
+    // The full view zooms with its buttons, double click and the - key.
+    await card.getByRole("button", { name: /^Open / }).click();
+    const viewer = page.locator("dialog.ui-media");
+    const picture = viewer.locator("img.ui-media-content");
+    await expect(viewer.getByText("100%")).toBeVisible();
+    await viewer.getByRole("button", { name: "Zoom in" }).click();
+    await expect(viewer.getByText("150%")).toBeVisible();
+    await expect(picture).toHaveAttribute("style", /scale\(1\.5\)/);
+    await picture.dblclick();
+    await expect(viewer.getByText("100%")).toBeVisible();
+    await picture.dblclick();
+    await expect(viewer.getByText("200%")).toBeVisible();
+    await page.keyboard.press("-");
+    await expect(viewer.getByText("150%")).toBeVisible();
+    await viewer.getByRole("button", { name: "Zoom out" }).click();
+    await expect(viewer.getByText("100%")).toBeVisible();
+    await expect(viewer.getByRole("button", { name: "Zoom out" })).toBeDisabled();
   });
 });

@@ -102,3 +102,30 @@ it("ends active access on browser close and suppresses raw driver errors", async
   expect(access.activeChats).toEqual([]);
   await expect(access.request("a", "A", list, first)).rejects.toThrow("ended");
 });
+
+it("lets go of Chrome after a quiet spell, keeps the chat's permission, and lists the tabs it holds", async () => {
+  root = await mkdtemp(join(tmpdir(), "exp-browser-grants-"));
+  vi.useFakeTimers();
+  try {
+    const approve = vi.fn(async () => true);
+    const session = { act: vi.fn(async () => "page outline"), disconnect: vi.fn(async () => {}), tabs: vi.fn(async () => [{ site: "example.org", title: "Example" }]) };
+    const connect = vi.fn(async () => session);
+    const changed = vi.fn();
+    access = new HostBrowserAccess(join(root, "browser-access.json"), approve, connect, changed, 30_000);
+    await access.initialize();
+    await access.setting(true);
+    await access.request("a", "Chat A", list, turn());
+    expect(await access.tabs("a")).toEqual([{ site: "example.org", title: "Example" }]);
+    expect(access.activeChats).toEqual(["a"]);
+    await vi.advanceTimersByTimeAsync(29_000);
+    expect(session.disconnect).not.toHaveBeenCalled();
+    await vi.advanceTimersByTimeAsync(2_000);
+    expect(session.disconnect).toHaveBeenCalledTimes(1);
+    expect(access.activeChats).toEqual([]);
+    expect(await access.tabs("a")).toEqual([]);
+    // The next action reconnects without asking again.
+    await access.request("a", "Chat A", { action: "read" }, turn());
+    expect(approve).toHaveBeenCalledTimes(1);
+    expect(connect).toHaveBeenCalledTimes(2);
+  } finally { vi.useRealTimers(); }
+});

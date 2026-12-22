@@ -1,3 +1,4 @@
+import type { PendingPoint } from "./points.js";
 import type { CrewChat } from "../../../shared.js";
 import type { LocalApp } from "../../local-apps.js";
 import type { HelperState } from "../native/helper.js";
@@ -94,6 +95,10 @@ export interface ComputerApi {
   /** Captures the screen for point and ask; saved in the chat so the bot can see it. */
   pointCapture(conversationId: string, displayId?: string | null): Promise<FrameRecord & { dataUrl: string }>;
   ask(chat: CrewChat, frameId: string, region: PointRegion | null, question: string): Promise<void>;
+  /** Adds a picture to the chat's next message (a spot, an area or the whole screen of a capture); returns what waits. */
+  addPoint(chat: CrewChat, frameId: string, region: PointRegion | null): Promise<PendingPoint[]>;
+  points(conversationId: string): Promise<PendingPoint[]>;
+  removePoint(conversationId: string, id: string): Promise<PendingPoint[]>;
   activity(): Promise<ActivityEntry[]>;
   /** Saved routines of computer steps, of one bot or all. */
   steps(botId?: string): Promise<SavedSteps[]>;

@@ -287,12 +287,16 @@ test("Computer use: missing permissions show as not granted, with a way to grant
     const permissions = page.getByRole("group", { name: "Permissions" });
     await expect(permissions).toContainText("Screen Recording");
     await expect(permissions).toContainText("Accessibility");
-    await expect(permissions.getByText("Not granted")).toHaveCount(2);
+    await expect(permissions.getByText("Not granted", { exact: true })).toHaveCount(2);
     await expect(permissions.getByRole("button", { name: "Open System Settings" })).toHaveCount(2);
     await expect(page.getByRole("button", { name: "Watch", exact: true })).toBeDisabled();
     const note = page.getByRole("note").filter({ hasText: "can't see pictures" });
     await expect(note).toContainText("gets no screen tools");
     await page.screenshot({ path: testInfo.outputPath("computer-permissions-light.png") });
+    // Its fix: Choose a model opens the bot's model settings.
+    await note.getByRole("button", { name: "Choose a model" }).click();
+    await expect(page.locator("aside.crew-settings").getByRole("region", { name: "Model", exact: true })).toBeVisible();
+    await openBotSettings(page, "Screen");
 
     // A model without pictures gets no screen tools, unless the user allows it for this chat.
     gateway.script([{ text: "I can't see screens." }]);

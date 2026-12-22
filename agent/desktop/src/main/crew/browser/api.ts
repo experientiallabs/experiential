@@ -15,7 +15,11 @@ export type ProfileChoice = "own" | "temporary" | "chrome" | `p-${string}`;
 
 /** A bot's browser setting, saved as `extensions["bot-browser"]` on the bot. */
 /** `extensions`: the bot lets extensions installed in its browser profile run (off unless the user turns it on). */
-export interface BotBrowserExtension { enabled: boolean; profile: ProfileChoice; extensions?: boolean }
+export interface BotBrowserExtension {
+  enabled: boolean; profile: ProfileChoice; extensions?: boolean;
+  /** False: the bot's browser steps leave no pictures in the chat (Record browser steps off). */
+  recordSteps?: false;
+}
 
 /** A profile several bots can share. Its sign-ins live in its own folder. */
 export interface SharedProfile { id: `p-${string}`; name: string; createdAt: number }
@@ -124,6 +128,8 @@ export interface PanelTarget {
   sharedWith: string[];
   /** This bot lets extensions in its browser profile run (they do once every bot on the profile does). */
   extensions: boolean;
+  /** The bot's browser steps leave pictures in the chat. */
+  recordSteps: boolean;
   state: PanelState | null;
   /** Where the bot's downloads land and its uploads come from. */
   folder: string;
@@ -177,7 +183,7 @@ export interface BotBrowserApi {
   setSettings(change: Partial<BrowserSettings>): Promise<BrowserOverview>;
   /** Downloads Playwright's Chromium when no browser is installed. */
   install(): Promise<BrowserOverview>;
-  setBot(botId: string, change: Partial<BotBrowserExtension>): Promise<PanelTarget>;
+  setBot(botId: string, change: Partial<Omit<BotBrowserExtension, "recordSteps">> & { recordSteps?: boolean }): Promise<PanelTarget>;
   createProfile(name: string): Promise<SharedProfile>;
   renameProfile(id: string, name: string): Promise<void>;
   deleteProfile(id: string): Promise<void>;
@@ -220,6 +226,8 @@ export interface BotBrowserApi {
   ask(chat: CrewChat, frameId: string, region: { x: number; y: number; width: number; height: number } | null, question: string): Promise<void>;
   /** What a pick of the page tells the bot (the part and the picture), to go with the next message as a chip. */
   pointNote(chat: CrewChat, frameId: string, region: { x: number; y: number; width: number; height: number } | null): Promise<string>;
+  /** Saves the person's drawing over a page picture (a PNG, base64) as its own picture; returns the line for the message. */
+  drawingNote(chat: CrewChat, frameId: string, png: string): Promise<string>;
   /** Opens (or closes) the floating always-on-top window of a bot's browser. */
   pip(botId: string, open: boolean): Promise<string[]>;
   /** The bots whose browser floats in its own window now. */

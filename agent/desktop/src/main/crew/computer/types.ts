@@ -14,6 +14,8 @@ export interface ComputerPermissions {
   accessibility: boolean;
   /** Why this computer cannot be used, when the platform says more than the two permissions. */
   problem?: string;
+  /** What the driver itself reported, for the Driver detail disclosure (never sent to a bot). */
+  detail?: string;
 }
 export const permissionsReady = (permissions: ComputerPermissions): boolean =>
   permissions.supported && permissions.screen === "granted" && permissions.accessibility;

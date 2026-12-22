@@ -82,6 +82,8 @@ export interface MediaSettings {
   language: VoiceLanguage | null;
   /** Image model for bots and avatars; null lets each request pick the best listed one. */
   imageModel: string | null;
+  /** The image model that makes a picture when the chosen one fails; null for none. */
+  backupImageModel: string | null;
   imagesPerReply: number;
   /** Image detail for models that take one; auto leaves it to the model. */
   imageQuality: "auto" | "low" | "medium" | "high";
@@ -100,7 +102,7 @@ export interface MediaSettings {
 }
 export const DEFAULT_MEDIA_SETTINGS: MediaSettings = {
   speechModel: null, transcriptionModel: null, defaultVoice: DEFAULT_VOICE, playbackRate: 1, everyReplyNote: false, turnPause: 1.7, callIdleMinutes: 5, readTypedOnCall: true, language: null,
-  imageModel: null, imagesPerReply: 4, imageQuality: "auto", pictureModel: null, videoModel: null, clipsPerReply: 12, videoDailyCredits: 2_000, microphone: null, microphoneLabel: null, talkAnywhere: false,
+  imageModel: null, backupImageModel: null, imagesPerReply: 4, imageQuality: "auto", pictureModel: null, videoModel: null, clipsPerReply: 12, videoDailyCredits: 2_000, microphone: null, microphoneLabel: null, talkAnywhere: false,
 };
 
 /** One bot's voice and media settings: `extensions.voice` on the bot. Null fields follow the app's. */
@@ -136,7 +138,7 @@ export function checkedSettings(value: unknown): MediaSettings {
     turnPause: clampTo(TURN_PAUSES, raw.turnPause, 1.7),
     callIdleMinutes: clampTo(CALL_IDLE_MINUTES, raw.callIdleMinutes, 5), readTypedOnCall: raw.readTypedOnCall !== false,
     language: typeof raw.language === "string" && Object.hasOwn(VOICE_LANGUAGES, raw.language) ? raw.language as VoiceLanguage : null,
-    imageModel: modelId(raw.imageModel), imagesPerReply: range(raw.imagesPerReply, 1, 10, d.imagesPerReply),
+    imageModel: modelId(raw.imageModel), backupImageModel: modelId(raw.backupImageModel), imagesPerReply: range(raw.imagesPerReply, 1, 10, d.imagesPerReply),
     imageQuality: (["auto", "low", "medium", "high"] as const).find((quality) => quality === raw.imageQuality) ?? "auto",
     pictureModel: modelId(raw.pictureModel),
     videoModel: modelId(raw.videoModel), clipsPerReply: range(raw.clipsPerReply, 1, 30, d.clipsPerReply),
@@ -281,7 +283,11 @@ export type CallEnd = "you" | "idle" | "mic-lost" | "chat-deleted";
 export const CALL_ENDS: readonly CallEnd[] = ["you", "idle", "mic-lost", "chat-deleted"];
 
 /** A voice note a bot sent, with its words (the transcript). */
-export interface VoiceNote { id: string; conversationId: string; botId: string; text: string; bytes: number; createdAt: number }
+export interface VoiceNote {
+  id: string; conversationId: string; botId: string; text: string; bytes: number; createdAt: number;
+  /** A note the app made of a whole reply (a voice note with every reply): the run it reads. */
+  runId?: string;
+}
 
 /** Clip spending: today's total (local day) and the first clip ever made, which carries the one-time notice. */
 export interface ClipSpend { day: string; usd: number; firstClip: { conversationId: string; runId: string; toolId: string } | null; counted: string[] }
@@ -355,6 +361,8 @@ export interface VoiceApi {
   testImages(): Promise<{ model: string }>;
   testVideo(): Promise<{ model: string }>;
   clipSpend(): Promise<ClipSpend>;
+  /** The voice note the app made of a reply (a voice note with every reply), or null. */
+  replyNote(conversationId: string, runId: string): Promise<VoiceNote | null>;
   /** Saves stills sampled from an attached clip beside it, for models that read pictures; returns their paths. */
   attachFrames(conversationId: string, video: string, frames: Uint8Array[]): Promise<string[]>;
   /** A widget a bot showed with show_widget. */

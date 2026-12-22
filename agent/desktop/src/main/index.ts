@@ -227,7 +227,7 @@ if (ownsLock) void app.whenReady().then(async () => {
     return connectors.disconnect(id);
   });
   handle("desktop:tool-reviews", () => service.approvals.list());
-  handle("desktop:tool-decide", (id: string, decision: ToolDecision) => service.approvals.decide(id, decision));
+  handle("desktop:tool-decide", (id: string, decision: ToolDecision, via?: unknown) => service.approvals.decide(id, decision, via));
   const signedInFirst = () => { if (loginController) throw new Error("Finish signing in to Exp Desktop first."); };
   handle("desktop:connector-add-server", (spec: unknown, options: unknown) => {
     signedInFirst();
@@ -265,6 +265,7 @@ if (ownsLock) void app.whenReady().then(async () => {
   handle("desktop:browser-access", (enabled?: unknown) => browser.setting(enabled));
   handle("desktop:shell-confinement", (enabled?: unknown) => confinement.setting(enabled));
   handle("desktop:take-browser-control", (id: string) => browser.end(id));
+  handle("desktop:browser-tabs", (id: unknown) => typeof id === "string" ? browser.tabs(id) : []);
   // A Crew backup restore staged in the last session swaps in before anything reads the profile.
   if (variant === "crew") await applyStagedRestore(app.getPath("userData"));
   // Bots' commands find the tools the person's terminal finds: the login shell's PATH (login-path.ts).

@@ -20,6 +20,8 @@
 .screen-status { font-size: var(--text-meta); color: var(--color-muted); }
 .screen-problem { font-size: var(--text-meta); color: var(--color-danger); }
 .screen-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.screen-details summary { cursor: default; font-size: var(--text-meta); color: var(--color-muted); }
+.screen-details[open] summary { margin-bottom: 4px; }
 .screen-actions .button[data-danger] { color: var(--color-danger); }
 .screen-activity { display: flex; flex-direction: column; }
 .screen-activity li { display: flex; align-items: baseline; gap: 8px; padding: 4px 0; font-size: var(--text-meta); }
@@ -42,6 +44,9 @@
 .screen-viewer-body img { max-width: 100%; max-height: calc(100vh - 220px); border-radius: var(--radius-control); object-fit: contain; }
 .screen-point { position: relative; cursor: crosshair; touch-action: none; user-select: none; }
 .screen-point img { display: block; }
+.screen-draw { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
+.screen-draw polyline { fill: none; stroke: var(--color-danger); stroke-width: 4; stroke-linecap: round; stroke-linejoin: round; vector-effect: non-scaling-stroke; }
+.screen-draw-tools { display: flex; align-items: center; gap: 4px; padding: 8px 16px 0; }
 .screen-point-mark { position: absolute; border: 2px solid var(--color-accent); background: color-mix(in srgb, var(--color-accent) 14%, transparent); pointer-events: none; }
 .screen-point-mark[data-spot] { border-radius: 999px; translate: -5px -5px; }
 .screen-point-ask { display: flex; gap: 8px; padding: 12px; border-top: 1px solid var(--color-line); }
@@ -86,3 +91,9 @@
 .screen-request:focus { border-color: var(--color-line-focus); outline: none; }
 .screen-tab { display: flex; flex-direction: column; gap: 20px; }
 .screen-tab > section > h3 { margin-bottom: 6px; }
+
+/* Screen pictures for the next message: plain chips inside the message box. */
+.screen-point-chips { display: flex; flex-wrap: wrap; gap: 8px; padding: 12px 12px 0; }
+.screen-point-chip { display: inline-flex; align-items: center; gap: 6px; height: 28px; padding-inline: 10px 4px; border-radius: var(--radius-control); background: var(--color-surface-subtle); font-size: var(--text-meta); }
+.screen-point-chip > button { display: grid; place-items: center; width: 20px; height: 20px; border-radius: var(--radius-control); color: var(--color-ink-soft); }
+.screen-point-chip > button:hover { background: var(--color-surface); }

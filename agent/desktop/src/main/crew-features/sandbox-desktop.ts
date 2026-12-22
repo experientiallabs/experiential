@@ -62,6 +62,9 @@ export function createSandboxDesktopFeature(options: SandboxDesktopOptions = {})
   const relay = new ViewerRelay((target) => host.tunnel(target), pageDir);
   const viewers = new ViewerWindows(electron, () => relay.origin);
   let manager: DesktopManager | null = null;
+  // A simulated runtime (tests) may shorten the idle minute: EXP_CODE_DESKTOP_SANDBOX_MINUTE_MS.
+  const shortMinute = Number(env.EXP_CODE_DESKTOP_SANDBOX_MINUTE_MS);
+  const minuteMs = env.EXP_CODE_DESKTOP_SANDBOX?.startsWith("stub") && Number.isInteger(shortMinute) && shortMinute >= 200 && shortMinute <= 60_000 ? shortMinute : 60_000;
   let timer: ReturnType<typeof setInterval> | null = null;
   const need = () => { if (!manager) throw new Error("Private desktops are still starting."); return manager; };
   const botOf = (ctx: CrewFeatureContext, id: unknown): CrewBot => {
@@ -90,9 +93,10 @@ export function createSandboxDesktopFeature(options: SandboxDesktopOptions = {})
         viewers, relay,
         pickFolder: async () => (await electron()).pickFolder(),
         openPath: async (path) => (await electron()).openPath(path),
+        minuteMs,
       });
       manager.load(await ctx.readJson<Partial<DesktopSettings>>("settings.json", {}));
-      const check = options.idleCheckMs ?? 30_000;
+      const check = options.idleCheckMs ?? Math.min(30_000, minuteMs / 2);
       timer = setInterval(() => void manager?.idleTick().catch(() => {}), check);
       timer.unref?.();
     },
@@ -122,6 +126,7 @@ export function createSandboxDesktopFeature(options: SandboxDesktopOptions = {})
         const { isolation, idleMinutes } = change as Record<string, unknown>;
         return need().setSettings({ isolation, idleMinutes });
       },
+      setKeepRunning: (ctx, botId, on) => need().setKeepRunning(botOf(ctx, botId).id, on === true),
       addFolder: (ctx, botId, readOnly) => need().addFolder(botOf(ctx, botId).id, readOnly !== false),
       setFolderAccess(ctx, botId, path, readOnly) {
         if (typeof path !== "string" || typeof readOnly !== "boolean") throw new Error("Choose a shared folder.");

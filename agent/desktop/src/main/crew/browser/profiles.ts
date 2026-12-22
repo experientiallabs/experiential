@@ -13,14 +13,14 @@ export const isProfileChoice = (value: unknown): value is ProfileChoice => value
 /** A bot's browser setting: off unless the user turned it on; its own profile by default. */
 export function extensionOf(bot: CrewBot | undefined): BotBrowserExtension {
   const saved = bot?.extensions[BOT_BROWSER] as Partial<BotBrowserExtension> | undefined;
-  return { enabled: saved?.enabled === true, profile: isProfileChoice(saved?.profile) ? saved.profile : "own", ...(saved?.extensions === true ? { extensions: true } : {}) };
+  return { enabled: saved?.enabled === true, profile: isProfileChoice(saved?.profile) ? saved.profile : "own", ...(saved?.extensions === true ? { extensions: true } : {}), ...(saved?.recordSteps === false ? { recordSteps: false } : {}) };
 }
 
 /** Rewrites a saved extension into the current shape. */
 export function migrateExtension(value: unknown): unknown {
   if (!value || typeof value !== "object") return undefined;
   const saved = value as Partial<BotBrowserExtension>;
-  return { enabled: saved.enabled === true, profile: isProfileChoice(saved.profile) ? saved.profile : "own", ...(saved.extensions === true ? { extensions: true } : {}) } satisfies BotBrowserExtension;
+  return { enabled: saved.enabled === true, profile: isProfileChoice(saved.profile) ? saved.profile : "own", ...(saved.extensions === true ? { extensions: true } : {}), ...(saved.recordSteps === false ? { recordSteps: false } : {}) } satisfies BotBrowserExtension;
 }
 
 /**

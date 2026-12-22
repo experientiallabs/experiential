@@ -179,6 +179,8 @@ export const voiceEn = {
   "voice.settings.ownKeep": "Bots with their own voice keep it: {names}.",
   "voice.settings.noDefaultHint": "Bots without their own voice stay silent until you pick one.",
   "voice.settings.perSecond": "{amount} a second",
+  "voice.settings.backupImage": "Backup image model",
+  "voice.settings.backupImageHint": "Makes the picture when the image model fails.",
   "voice.call.allSettings": "All voice settings",
   "voice.talk.listening": "Listening",
   "voice.talk.answered": "Answered",
