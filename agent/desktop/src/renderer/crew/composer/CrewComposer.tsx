@@ -29,6 +29,8 @@ export interface ComposerHandle {
   focus(): void; insert(text: string): void; setText(text: string): void; reply(quote: string): void;
   /** Adds a cited passage (with an optional comment); `send` sends the message right away. */
   cite(quote: string, comment: string, send: boolean): void;
+  /** While a new thread is being made the box takes no typing and sends nothing, so nothing lands in the chat being left. */
+  hold(opening: boolean): void;
 }
 
 export interface CrewComposerProps {
@@ -107,6 +109,7 @@ export function CrewComposer(props: CrewComposerProps) {
   const [attaching, setAttaching] = useState(0);
   const [dragging, setDragging] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
+  const [opening, setOpening] = useState(false);
   const [failed, setFailed] = useState<{ text: string; problem: string }[]>([]);
   const [model, setModel] = useState<string | null>(() => { try { return localStorage.getItem(`crew-model:${draftKey}`); } catch { return null; } });
   const field = useRef<HTMLTextAreaElement>(null);
@@ -148,6 +151,7 @@ export function CrewComposer(props: CrewComposerProps) {
     focus: () => field.current?.focus(),
     insert: (text) => { setDraft((current) => ({ ...current, text: current.text ? `${current.text}${/\s$/.test(current.text) ? "" : " "}${text}` : text })); field.current?.focus(); },
     setText: (text) => { setText(text); field.current?.focus(); },
+    hold: (next) => setOpening(next),
     reply: (quote) => { setDraft((current) => ({ ...current, reply: quote })); field.current?.focus(); },
     cite: (quote, comment, send) => {
       const added: Citation = { quote, ...comment.trim() ? { comment: comment.trim() } : {} };
@@ -166,7 +170,7 @@ export function CrewComposer(props: CrewComposerProps) {
     window.addEventListener("crew-chat-models", reread);
     return () => window.removeEventListener("crew-chat-models", reread);
   }, [draftKey]);
-  const placeholder = (attaching ? t("chatui.composer.attaching") : draft.goal ? t("chatui.composer.goalPlaceholder", { name: props.name })
+  const placeholder = (opening ? t("chatui.composer.openingThread") : attaching ? t("chatui.composer.attaching") : draft.goal ? t("chatui.composer.goalPlaceholder", { name: props.name })
     : draft.reply ? t("chatui.composer.reply") : props.suggestion && !working ? t("chatui.composer.suggestion", { text: props.suggestion }) : running && steerDefault ? t("discovery.composerWorking", { name: props.name }) : working ? t("chatui.composer.workingQueue", { name: props.name }) : props.idlePlaceholder ?? t("chatui.composer.message", { name: props.name }));
 
   async function attach(work: () => Promise<AttachmentRef[]>) {
@@ -186,7 +190,7 @@ export function CrewComposer(props: CrewComposerProps) {
 
   async function submit(mode: SendMode = "auto") {
     const text = draft.text.trim();
-    if (attaching || !props.connected) return;
+    if (opening || attaching || !props.connected) return;
     if (!text && !draft.attachments.length && !sendText.length) {
       // The send key again right after queueing a message sends it into the running turn.
       const recent = lastQueued.current;
@@ -441,7 +445,7 @@ export function CrewComposer(props: CrewComposerProps) {
       {mentionPattern && mentionPattern.test(draft.text) && <div ref={mirror} className="crew-mirror" aria-hidden="true">
         {draft.text.split(mentionPattern).map((part, at) => at % 2 ? <mark key={at} className="crew-mention">{part}</mark> : <span key={at}>{part}</span>)}{"\n"}
       </div>}
-      <textarea ref={field} aria-label={t("chatui.composer.field")} rows={1} onScroll={(event) => { if (mirror.current) mirror.current.scrollTop = event.currentTarget.scrollTop; }} value={draft.text} placeholder={placeholder}
+      <textarea ref={field} aria-label={t("chatui.composer.field")} rows={1} onScroll={(event) => { if (mirror.current) mirror.current.scrollTop = event.currentTarget.scrollTop; }} value={draft.text} placeholder={placeholder} readOnly={opening}
         aria-autocomplete="list" aria-controls={trigger ? "crew-suggest" : undefined} aria-activedescendant={trigger && suggestions.length ? `crew-suggest-${index}` : undefined}
         onChange={(event) => { setText(event.target.value); setTrigger(triggerAt(event.target.value, event.target.selectionStart)); }}
         onSelect={(event) => setTrigger(triggerAt(event.currentTarget.value, event.currentTarget.selectionStart))}

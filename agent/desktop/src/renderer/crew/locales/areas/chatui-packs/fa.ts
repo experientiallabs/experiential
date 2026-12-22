@@ -618,6 +618,7 @@ export const fa: ChatuiPack = {
   "chatui.composer.workingSteer": "{name} در حال کار است. Enter این را به نوبت در حال اجرا می‌فرستد",
   "chatui.composer.workingQueue": "{name} در حال کار است. Enter این را در صف می‌گذارد",
   "chatui.composer.message": "پیام به {name}",
+  "chatui.composer.openingThread": "در حال باز کردن رشته جدید",
   "chatui.composer.everyone": "همه",
   "chatui.composer.allBots": "همه {count} بات",
   "chatui.composer.skillTag": "مهارت",

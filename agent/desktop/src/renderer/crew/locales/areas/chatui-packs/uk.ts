@@ -644,6 +644,7 @@ export const uk: ChatuiPack = {
   "chatui.composer.workingSteer": "{name} працює. Enter надішле це в поточний хід",
   "chatui.composer.workingQueue": "{name} працює. Enter поставить це в чергу",
   "chatui.composer.message": "Повідомлення для {name}",
+  "chatui.composer.openingThread": "Відкривається нова гілка",
   "chatui.composer.everyone": "Усі",
   "chatui.composer.allBots": "Усі боти ({count})",
   "chatui.composer.skillTag": "навичка",

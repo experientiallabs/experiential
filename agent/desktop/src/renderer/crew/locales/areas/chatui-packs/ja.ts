@@ -618,6 +618,7 @@ export const ja: ChatuiPack = {
   "chatui.composer.workingSteer": "{name} は作業中です。Enter で実行中のターンに送ります",
   "chatui.composer.workingQueue": "{name} は作業中です。Enter でキューに追加します",
   "chatui.composer.message": "{name} にメッセージ",
+  "chatui.composer.openingThread": "新しいスレッドを開いています",
   "chatui.composer.everyone": "全員",
   "chatui.composer.allBots": "全 {count} 体のボット",
   "chatui.composer.skillTag": "スキル",

@@ -618,6 +618,7 @@ export const ko: ChatuiPack = {
   "chatui.composer.workingSteer": "{name}이(가) 작업 중입니다. Enter를 누르면 실행 중인 턴에 보냅니다",
   "chatui.composer.workingQueue": "{name}이(가) 작업 중입니다. Enter를 누르면 대기열에 넣습니다",
   "chatui.composer.message": "{name}에게 메시지",
+  "chatui.composer.openingThread": "새 스레드를 여는 중",
   "chatui.composer.everyone": "모두",
   "chatui.composer.allBots": "봇 {count}개 모두",
   "chatui.composer.skillTag": "스킬",

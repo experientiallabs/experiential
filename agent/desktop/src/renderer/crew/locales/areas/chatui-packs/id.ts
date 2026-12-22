@@ -618,6 +618,7 @@ export const id: ChatuiPack = {
   "chatui.composer.workingSteer": "{name} sedang bekerja. Enter mengirim ini ke giliran yang sedang berjalan",
   "chatui.composer.workingQueue": "{name} sedang bekerja. Enter memasukkan ini ke antrean",
   "chatui.composer.message": "Kirim pesan ke {name}",
+  "chatui.composer.openingThread": "Membuka utas baru",
   "chatui.composer.everyone": "Semua orang",
   "chatui.composer.allBots": "Semua {count} bot",
   "chatui.composer.skillTag": "skill",

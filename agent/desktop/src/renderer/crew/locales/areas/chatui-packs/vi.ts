@@ -618,6 +618,7 @@ export const vi: ChatuiPack = {
   "chatui.composer.workingSteer": "{name} đang làm việc. Enter sẽ gửi vào lượt đang chạy",
   "chatui.composer.workingQueue": "{name} đang làm việc. Enter sẽ đưa vào hàng đợi",
   "chatui.composer.message": "Nhắn cho {name}",
+  "chatui.composer.openingThread": "Đang mở chủ đề mới",
   "chatui.composer.everyone": "Mọi người",
   "chatui.composer.allBots": "Cả {count} bot",
   "chatui.composer.skillTag": "kỹ năng",

@@ -623,6 +623,7 @@ export const chatuiEn = {
   "chatui.composer.workingSteer": "{name} is working. Enter steers, Tab queues for after",
   "chatui.composer.workingQueue": "{name} is working. Enter queues this",
   "chatui.composer.message": "Message {name}",
+  "chatui.composer.openingThread": "Opening a new thread",
   "chatui.composer.everyone": "Everyone",
   "chatui.composer.allBots": "All {count} bots",
   "chatui.composer.skillTag": "skill",

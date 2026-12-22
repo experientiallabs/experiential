@@ -318,7 +318,12 @@ function CrewWindow() {
     openPanel: (tab) => { setSettingsPage(null); askedTab.current = { tab, at: Date.now() }; setPanelTab(tab); showPanel(); },
     newBot: (folder, preset) => { setNewBotFolder(folder); setNewBotPreset(preset); setEditing({ kind: "bot", bot: null }); },
     newChannel: () => roster.bots.filter((entry) => entry.archivedAt === null).length < 2 ? setError(t("crew.app.needTwoBots")) : setEditing({ kind: "channel", channel: null }),
-    newThread: (botId) => run(async () => { const chat = await window.desktop.crew.newThread(botId); setSelected(chat); composer.current?.focus(); }),
+    // The message box waits while the thread is made: what the person types next goes into the new thread, never the one left.
+    newThread: (botId) => run(async () => {
+      composer.current?.hold(true);
+      try { const chat = await window.desktop.crew.newThread(botId); setSelected(chat); } finally { composer.current?.hold(false); }
+      composer.current?.focus();
+    }),
     edit: (chat) => chat.kind === "bot" ? shell.openSettings(chat.id) : setEditing({ kind: "channel", channel: roster.channels.find((entry) => entry.id === chat.id) ?? null }),
     removeBot: (target) => void run(async () => {
       // A working bot is not deleted: its work is stopped by the person, or the bot archived instead.
