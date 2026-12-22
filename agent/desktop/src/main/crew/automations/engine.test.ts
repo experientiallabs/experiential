@@ -212,6 +212,28 @@ describe("AutomationEngine", () => {
     engine.close();
   });
 
+  it("folds busy skips into one counted row, and tries a rate limit again in 15 seconds (GP-20)", async () => {
+    const { store, host, engine } = await setup();
+    const { automation } = await store.create({ name: "Tick", instructions: "x", chat, schedule: { kind: "daily", time: "23:00" }, timeZone: "UTC" }, roster, "user", host.now());
+    host.busy.add("conv-Nova");
+    for (let index = 0; index < 5; index++) await engine.fire(automation, "schedule", host.now() + index * 60_000);
+    expect(store.runs).toHaveLength(1);
+    expect(store.runs[0]).toMatchObject({ status: "skipped", skippedCount: 5, detail: "Skipped 5 scheduled runs: the bot was still working." });
+    await engine.fire(automation, "schedule", host.now() + 61 * 60_000);
+    expect(store.runs[0]).toMatchObject({ status: "missed", skippedCount: 6 });
+    host.busy.clear();
+    await engine.fire(automation, "manual", host.now()); await settle();
+    const runId = host.sent.at(-1)!.runId;
+    engine.runEvents("conv-Nova", runId, [{ seq: 1, ts: 0, type: "error", message: "429 Too Many Requests" }]);
+    host.busy.clear();
+    await engine.runEnded("conv-Nova", runId, "error");
+    expect(store.get(automation.id).retryAt).toBe(host.now() + 15_000);
+    host.advance(15_000);
+    await engine.tick(); await settle();
+    expect(store.runs.at(-1)).toMatchObject({ cause: "retry", retriedAfter: "rate-limit" });
+    engine.close();
+  });
+
   it("picks up runs the app was closed during", async () => {
     const { files, store, host } = await setup();
     const { automation } = await store.create({ name: "Cut", instructions: "x", chat, schedule: { kind: "daily", time: "23:00" }, timeZone: "UTC" }, roster, "user", host.now());

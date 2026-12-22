@@ -5,7 +5,7 @@ import type { AutomationEngine } from "./engine.js";
 import type { GoalManager } from "./goals.js";
 import { describeSchedule, formatInstant, WEEKDAY_NAMES } from "./schedule.js";
 import type { AutomationStore } from "./store.js";
-import { AUTOMATION_TOOLS, RESULT_KEYS, WAIT_LIMITS, type Automation, type AutomationDraft, type Schedule } from "./types.js";
+import { AUTOMATION_TOOLS, CHECK_BACK_LIMITS, RESULT_KEYS, WAIT_LIMITS, type Automation, type AutomationDraft, type Schedule } from "./types.js";
 import { checkedCondition, describeCondition, type WaitWatcher } from "./waits.js";
 
 /** What the tools reach, beyond the store. */
@@ -219,24 +219,33 @@ export function automationTools(plan: CrewRunPlan, store: AutomationStore, host:
       name: AUTOMATION_TOOLS.checkBack, approval: "never",
       description: "Come back to this chat later on your own: one follow-up turn at a time you choose, with a note to yourself. For conditions (a page, a file, a process, another bot), use wait_until. Never poll or sleep in a loop.",
       parameters: { type: "object", properties: {
-        in_minutes: { type: "number", description: `From 1 to ${WAIT_LIMITS.maxHours * 60}.` }, at: { type: "string", description: "ISO time, instead of in_minutes." },
+        in_minutes: { type: "number", description: `From 1 to ${CHECK_BACK_LIMITS.maxDays * 24 * 60} (${CHECK_BACK_LIMITS.maxDays} days).` }, at: { type: "string", description: "ISO time, instead of in_minutes." },
         note: { type: "string", description: "What to do when you come back." },
       }, required: ["note"] },
       run: async (args) => {
+        // GP-20: a check-back is the person's conversation coming back to them; a routine's or a channel's turn cannot set one.
+        if (plan.chat.kind === "channel") throw new Error("Check-backs are for a bot's own chat. In a channel, tell the person when to ask again.");
+        const cause = host.engine.causeOf(plan.conversationId);
+        if (cause && cause !== "check-back" && cause !== "wait") throw new Error("This turn was started by an automation, so it cannot set a check-back. Say what should happen later instead.");
         const now = host.now();
         const at = typeof args.at === "string" ? Date.parse(args.at) : typeof args.in_minutes === "number" ? now + Math.round(args.in_minutes * MINUTE) : Number.NaN;
         if (!Number.isFinite(at)) throw new Error("Say when: in_minutes or at.");
         const note = String(args.note ?? "").trim();
         const wait = await host.waits.add({ chat: plan.chat, botId: plan.speaker.id, label: note.slice(0, 120) || "Check back", condition: { kind: "time", at }, followUp: note, hours: (at - now) / 3_600_000 });
-        return `Will check back ${formatInstant(wait.endsAt, zone(), now)}.\n${RESULT_KEYS.wait}: ${wait.id}`;
+        // Beyond a week the line names the date, so the person sees exactly when.
+        const when = wait.endsAt - now > 7 * 86_400_000 ? new Date(wait.endsAt).toLocaleString("en-US", { timeZone: zone(), dateStyle: "medium", timeStyle: "short" }) : formatInstant(wait.endsAt, zone(), now);
+        return `Will check back ${when}.\n${RESULT_KEYS.wait}: ${wait.id}`;
       },
     },
     {
       // A wait on a URL fetches it from this computer, and the URL can carry data out: asked each time.
       name: AUTOMATION_TOOLS.waitUntil, approval: (args) => args.kind === "url" ? "outbound" : "never",
-      description: "Tell the user in this chat when a condition holds, without spending model turns while waiting: a URL answers (optionally containing text), a file exists, a process ends, or a teammate finishes its current work. You get one follow-up turn when it holds or when the wait times out. Never poll.",
+      description: "Tell the user in this chat when a condition holds, without spending model turns while waiting: a URL answers (optionally containing text), a file exists, a process ends, a teammate finishes its current work, or the requests in threads you started end (kind request: threads, until succeeded or settled, mode all or any). You get one follow-up turn when it holds or when the wait times out; a request that must succeed and fails ends the wait with no turn. Never poll.",
       parameters: { type: "object", properties: {
-        label: { type: "string" }, kind: { type: "string", enum: ["url", "file", "process", "conversation"] },
+        label: { type: "string" }, kind: { type: "string", enum: ["url", "file", "process", "conversation", "request"] },
+        threads: { type: "array", items: { type: "string" }, maxItems: 10, description: "For request: thread ids (from start_thread)." },
+        run_id: { type: "string", description: "For request with one thread: the run to wait for, instead of its next one." },
+        until: { type: "string", enum: ["succeeded", "settled"] }, mode: { type: "string", enum: ["all", "any"] },
         url: { type: "string" }, text: { type: "string" }, path: { type: "string", description: "Absolute path." },
         pid: { type: "number" }, process: { type: "string", description: "Process name." }, bot: { type: "string", description: "Teammate name or id." },
         hours: { type: "number", description: `Give up after this many hours (up to ${WAIT_LIMITS.maxHours}); default 24.` },

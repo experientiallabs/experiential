@@ -72,6 +72,13 @@ const LATE_MS = 2 * 60_000;
 const NOTHING_NEW = "NOTHING NEW";
 const MAX_PENDING = 20;
 export { LOST_TURN_MS };
+/** GP-20: a failure that passes on its own (a rate limit, an overloaded or stalled model) gets one quick retry first. */
+export const QUICK_RETRY_MS = 15_000;
+export function passingProblem(message: string): "rate-limit" | "stall" | null {
+  if (/\b429\b|rate.?limit|too many requests/i.test(message)) return "rate-limit";
+  if (/overloaded|\b50[23]\b|stalled|no progress/i.test(message)) return "stall";
+  return null;
+}
 /** Minutes before each retry after a failed run; after the last one the automation needs the user. */
 export const RETRY_BACKOFF_MINUTES = [2, 10, 30] as const;
 
@@ -261,7 +268,19 @@ export class AutomationEngine {
     const own = queue.filter((entry) => entry.run.automationId === automation.id).length;
     const busy = this.host.working(conversationId) || queue.length > 0;
     if (busy && automation.overlap === "skip" && cause !== "manual" && cause !== "webhook" && cause !== "app") {
+      // GP-20: skips in a row are one counted row; a bot busy past an hour turns it into Missed.
+      const last = this.store.runs.findLast((entry) => entry.automationId === automation.id);
+      if (last?.skippedCount && (last.status === "skipped" || last.status === "missed")) {
+        last.skippedCount += 1;
+        const long = dueAt - last.dueAt > 60 * 60_000;
+        last.status = long ? "missed" : "skipped";
+        last.detail = long ? `Missed ${last.skippedCount} scheduled runs: the bot was busy for over an hour.` : `Skipped ${last.skippedCount} scheduled runs: the bot was still working.`;
+        await this.store.saveRuns();
+        this.host.changed();
+        return last;
+      }
       const run = this.record({ automation, cause, dueAt, status: "skipped", detail: "Skipped: the bot was still working." });
+      run.skippedCount = 1;
       await this.store.saveRuns();
       this.host.changed();
       return run;
@@ -272,6 +291,7 @@ export class AutomationEngine {
     const run = this.record({ automation, cause, dueAt, status: "queued", ...(busy ? { detail: "Waiting for the bot to finish its current work." } : {}) });
     if (cause === "app" && event) run.events = 1;
     if (previous?.cutOff) run.pickedUp = previous.cutOff;
+    if (previous?.quickRetry) run.retriedAfter = previous.quickRetry;
     this.describe(automation, run, event);
     if (automation.goal && this.host.startGoal) {
       run.status = "running";
@@ -369,6 +389,8 @@ export class AutomationEngine {
           return;
         }
         if (prepared.note) prompt = `${prompt}\n\n${prepared.note}`;
+        // D-041: the state its program kept is saved before the model runs.
+        if (automation.script) await this.store.saveAutomations();
       }
       const before = this.host.lastRun?.(conversationId);
       watched.sending = true;
@@ -497,6 +519,8 @@ export class AutomationEngine {
         run.status = "failed";
         // B12: an error the person must act on (credits, sign-in, a connector) says so: Needs you, no retry.
         run.detail = status === "interrupted" ? "The run was interrupted." : watched.error && needsFor(watched.error) ? watched.error : "The run ended with an error.";
+        const passing = watched.error ? passingProblem(watched.error) : null;
+        if (passing) run.quickRetry = passing;
       }
       if (automation) {
         if (run.status === "done") { automation.failures = 0; delete automation.needs; await this.store.saveAutomations(); }
@@ -509,9 +533,11 @@ export class AutomationEngine {
         else if (run.status === "failed") {
           await this.failed(automation, run.detail ?? "The run failed.");
           // Spaced retries: 2, 10 and 30 minutes; after that the automation waits for the user.
+          // The first failure from a passing problem tries again in 15 seconds instead.
+          const quick = run.quickRetry && automation.failures === 1;
           const delay = RETRY_BACKOFF_MINUTES[automation.failures - 1];
           if (delay !== undefined && automation.enabled && !automation.needs) {
-            automation.retryAt = this.host.now() + delay * 60_000;
+            automation.retryAt = this.host.now() + (quick ? QUICK_RETRY_MS : delay * 60_000);
             run.detail = `${run.detail} Retrying at ${formatInstant(automation.retryAt, automation.timeZone, this.host.now())}.`;
             await this.store.saveAutomations();
           }
