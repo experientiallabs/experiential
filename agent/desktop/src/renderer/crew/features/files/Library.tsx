@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
-import type { CrewBot, CrewChannel } from "../../../../shared.js";
+import type { CrewBot } from "../../../../shared.js";
 import type { FilesApi, FilesBotExtension, FilesEntry, FilesLibraryGroup, FilesRootKey } from "../../../../main/crew-features/files-types.js";
 import type { CrewView } from "../../slots/types.js";
 import { crewFeature, extensionOf, useCrewFeatureEvent } from "../../view.js";
@@ -28,40 +28,38 @@ function Group({ group, single, open }: { group: FilesLibraryGroup; single: bool
   </section>;
 }
 
-/** A bot's Library (its folder, and what it changed in channels and team files) or a channel's files, in the profile panel. */
-export function Library({ bot, channel, view }: { bot?: CrewBot; channel?: CrewChannel; view: CrewView }) {
+/** A bot's Library in the profile panel: its folder, and what it changed in channels and team files. A channel's files open on the Files page. */
+export function Library({ bot, view }: { bot: CrewBot; view: CrewView }) {
   const t = useT();
   const [groups, setGroups] = useState<FilesLibraryGroup[] | null>(null);
   const [problem, setProblem] = useState<string | null>(null);
-  const root: FilesRootKey | null = bot ? `bot:${bot.id}` : channel ? `channel:${channel.id}` : null;
+  const root: FilesRootKey = `bot:${bot.id}`;
   const load = useCallback(() => {
-    if (!root) return;
-    const read = bot ? api.library(bot.id) : api.list(root).then((listing) => [{ root, label: listing.label, files: listing.files }]);
-    void read.then((next) => { setGroups(next); setProblem(null); }, (error: Error) => setProblem(error.message));
-  }, [root, bot?.id]);
+    void api.library(bot.id).then((next) => { setGroups(next); setProblem(null); }, (error: Error) => setProblem(error.message));
+  }, [bot.id]);
   useEffect(load, [load]);
   useCrewFeatureEvent("files", "changed", load);
   // A finished reply may have written files.
-  const working = root ? view.activity(bot ? { kind: "bot", id: bot.id } : { kind: "channel", id: channel!.id }).working : false;
+  const working = view.activity({ kind: "bot", id: bot.id }).working;
   useEffect(() => { if (!working) load(); }, [working, load]);
 
   const canEdit = extensionOf<FilesBotExtension>(bot, "files")?.canEditTeamFiles === true;
   const shown = groups?.filter((group) => group.files.length) ?? [];
   return <div className="files-library">
-    {root && <WorkingFolder chat={bot ? { kind: "bot", id: bot.id } : { kind: "channel", id: channel!.id }} view={view} working={working} />}
-    {bot && <label className="files-switch">
+    <WorkingFolder chat={{ kind: "bot", id: bot.id }} view={view} working={working} />
+    <label className="files-switch">
       <span><strong>{t("knowledge.files.canEdit")}</strong><span className="files-meta">{t(canEdit ? "knowledge.files.canEditOn" : "knowledge.files.canEditOff")}</span></span>
       <Switch checked={canEdit} onChange={(event) => void api.setCanEditTeam(bot.id, event.target.checked)
         .then(() => view.refresh()).catch((error: Error) => view.report(error.message))} />
-    </label>}
-    {bot && <ChangedHere bot={bot} view={view} />}
+    </label>
+    <ChangedHere bot={bot} view={view} />
     <div className="files-lib-head">
       <h3>{t("crew.profile.files")}</h3>
-      {root && <button type="button" className="files-link" onClick={() => filesPage.open(root)}>{t("knowledge.files.openInFiles")}</button>}
+      <button type="button" className="files-link" onClick={() => filesPage.open(root)}>{t("knowledge.files.openInFiles")}</button>
     </div>
     {problem ? <p role="alert" className="files-meta">{problem}</p>
       : !groups ? <p className="files-meta">{t("knowledge.loading")}</p>
-      : !shown.length ? <EmptyState>{bot ? t("knowledge.files.libraryEmpty", { bot: bot.name }) : t("knowledge.files.channelEmpty")}</EmptyState>
+      : !shown.length ? <EmptyState>{t("knowledge.files.libraryEmpty", { bot: bot.name })}</EmptyState>
       : shown.map((group) => <Group key={group.root} group={group} single={shown.length === 1 && group.root === root}
         open={(path) => {
           // Beside the chat when one is open (the file stays next to the conversation); otherwise the Files page.

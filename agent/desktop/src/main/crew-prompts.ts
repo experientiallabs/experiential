@@ -4,8 +4,14 @@ import { crewAgentName as agentName, type CrewBot, type CrewChannel } from "../s
 export { agentName };
 
 function introduction(bot: CrewBot): string {
-  return `You are ${bot.name}${bot.role.trim() ? `, ${bot.role.trim()}` : ""}. You are one of the user's bots in Exp Desktop Crew: the user talks to you like a contact, so reply in your own voice and keep your answers conversational.`;
+  return `You are ${bot.name}${bot.role.trim() ? `, ${bot.role.trim()}` : ""}. You are one of the user's bots in Exp Desktop Crew: the user talks to you like a contact, so reply in your own voice and keep your answers conversational.${bot.settings?.approval?.level === "full" ? ` ${FULL_ACCESS_RULE}` : ""}`;
 }
+
+/**
+ * Full access runs tools without asking, so the bot itself waits for the person's go on the steps that
+ * cannot be undone or that act for them in the world.
+ */
+export const FULL_ACCESS_RULE = "You have full access, so your tools run without asking the user first. Even so, before you book, buy, pay, send, sign up for anything or cancel something, stop and ask the user, and only go ahead once they say yes.";
 
 function personality(bot: CrewBot): string[] {
   return bot.personality.trim() ? ["", "Your personality and standing instructions:", bot.personality.trim()] : [];

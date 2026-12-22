@@ -33,6 +33,10 @@ function store(key: string, value: string) {
   try { localStorage.setItem(key, value); } catch { /* kept for this session only */ }
 }
 
+let knownPlaces = 1;
+/** How many places the window knows of (the palette hides the rail toggle below two). */
+export function placeCount(): number { return knownPlaces; }
+
 export const CrewPlaceContext = createContext<CrewPlaceState | null>(null);
 
 export function useCrewPlace(): CrewPlaceState {
@@ -64,6 +68,7 @@ export function CrewPlaceProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
     if (place !== "all" && places !== EMPTY && !places.places.some((entry) => entry.id === place)) setPlaceState("all");
   }, [place, places]);
+  knownPlaces = places.places.length;
   const privateName = t("shellui.places.private");
   const value = useMemo<CrewPlaceState>(() => ({
     place, places: withPrivateName(places, privateName), refresh, railShown,

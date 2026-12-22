@@ -1,7 +1,8 @@
 import { McpClient, McpHttpError, StreamableHttpTransport, type McpTransport } from "@earendil-works/pi-mcp";
 import {
-  completeMcpSignIn, createMcpAuthProvider, listenForLoopbackSignIn, McpOAuthAuthorizationRequiredError, startMcpSignIn, waitForLoopbackSignIn,
-  type McpOAuthServerStore, type McpOAuthSettings, type McpOAuthState, type OAuthCallbackPage, type OAuthChallenge,
+  completeMcpSignIn, createMcpAuthProvider, discoverProtectedResourceMetadata, listenForLoopbackSignIn, McpOAuthAuthorizationRequiredError, startMcpSignIn, waitForLoopbackSignIn,
+  type AuthorizationServerMetadata, type McpOAuthServerStore, type McpOAuthSettings, type McpOAuthState, type OAuthCallbackPage, type OAuthChallenge,
+  type OAuthDiscoveryState,
 } from "@earendil-works/pi-mcp/oauth";
 import type { ConnectorSession } from "./connector-tools.js";
 import type { OpenSignIn } from "./connector-auth.js";
@@ -68,6 +69,41 @@ function page(result: OAuthCallbackPage): string {
   return `<!doctype html><meta charset="utf-8"><title>Exp Desktop</title><body style="font:15px system-ui;margin:15vh auto;max-width:28rem;text-align:center">${escaped}</body>`;
 }
 
+/** Microsoft's sign-in hosts (public cloud, US government, China). */
+const MICROSOFT_LOGIN_HOSTS = new Set(["login.microsoftonline.com", "login.microsoftonline.us", "login.partner.microsoftonline.cn", "login.chinacloudapi.cn"]);
+/** Entra's tenant-independent authorities: any work or school account, or a personal one, may sign in. */
+const TENANT_INDEPENDENT = new Set(["common", "organizations", "consumers"]);
+
+/**
+ * Discovery for a server whose sign-in is Microsoft Entra's tenant-independent endpoint, or undefined
+ * for every other server. Entra publishes `https://login.microsoftonline.com/{tenantid}/v2.0` as the
+ * issuer of `/common/v2.0` (the account's own tenant fills it in later), which strict issuer checking
+ * refuses (D-047). This accepts exactly that: the issuer template on the same Microsoft host and version,
+ * with https endpoints on that host. Anything else is left to the library's strict check.
+ */
+export async function entraDiscovery(serverUrl: string, challenge: OAuthChallenge | undefined, fetcher: typeof fetch = fetch, signal?: AbortSignal): Promise<OAuthDiscoveryState | undefined> {
+  let resource;
+  try { resource = await discoverProtectedResourceMetadata(serverUrl, { resourceMetadataUrl: challenge?.resourceMetadataUrl, fetch: fetcher, signal }); }
+  catch { return undefined; }
+  const authority = resource.authorization_servers?.[0];
+  if (!authority) return undefined;
+  let url: URL;
+  try { url = new URL(authority); } catch { return undefined; }
+  if (url.protocol !== "https:" || url.port || !MICROSOFT_LOGIN_HOSTS.has(url.hostname)) return undefined;
+  const [tenant, version, ...rest] = url.pathname.split("/").filter(Boolean);
+  if (!tenant || !TENANT_INDEPENDENT.has(tenant.toLowerCase()) || (version !== undefined && version !== "v2.0") || rest.length) return undefined;
+  const response = await fetcher(new URL(`/${tenant}${version ? `/${version}` : ""}/.well-known/openid-configuration`, url.origin), { signal, redirect: "error" }).catch(() => null);
+  if (!response?.ok) return undefined;
+  const metadata = await response.json().catch(() => null) as AuthorizationServerMetadata | null;
+  if (!metadata || typeof metadata.issuer !== "string") return undefined;
+  const sameHost = (value: unknown) => { try { const endpoint = new URL(String(value)); return endpoint.protocol === "https:" && endpoint.hostname === url.hostname && !endpoint.port; } catch { return false; } };
+  const template = `https://${url.hostname}/{tenantid}${version ? `/${version}` : ""}`;
+  // An issuer that matches its authority needs nothing from here: the library checks it as usual.
+  if (metadata.issuer.replace(/\/$/, "") !== template) return undefined;
+  if (!sameHost(metadata.authorization_endpoint) || !sameHost(metadata.token_endpoint)) return undefined;
+  return { authorizationServerUrl: authority, authorizationServerMetadata: metadata, resourceMetadata: resource };
+}
+
 /**
  * Runs the browser sign-in for a server that answered with an OAuth challenge: discovery, the
  * pre-registered client or dynamic registration, and PKCE over a loopback redirect. `pasted` lets the
@@ -80,6 +116,13 @@ export async function signInRemote(server: RemoteServer, store: RemoteOAuthStore
   const close = () => { void callback.close().catch(() => {}); };
   signal.addEventListener("abort", close, { once: true });
   try {
+    // An Entra server: discovery is checked here and stored, so the library's sign-in and refreshes read it.
+    const saved = await store.load();
+    if (!saved?.discovery?.authorizationServerMetadata && !settings.authServerMetadataUrl) {
+      const entra = await entraDiscovery(server.url, challenge, fetch, signal);
+      const serverUrl = String(new URL(server.url));
+      if (entra) await store.save({ ...(saved?.serverUrl === serverUrl ? saved : { serverUrl }), discovery: entra });
+    }
     const options = { serverUrl: server.url, store, settings, redirectUrl, clientName: CLIENT_NAME, challenge, signal };
     const started = await startMcpSignIn(options);
     if (started.kind === "authorized") return;

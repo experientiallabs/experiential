@@ -3,7 +3,10 @@ import { reportReviewPacks } from "./areas/report-review.js";
 import { securityPacks } from "./areas/security.js";
 import { autoChatPacks } from "./areas/auto-chat.js";
 import { queuePacks } from "./areas/queue.js";
+import { rosterGuardsPacks } from "./areas/roster-guards.js";
+import { chatActionsPacks } from "./areas/chat-actions.js";
 import { progressivePacks } from "./areas/progressive.js";
+import { helpShellPacks } from "./areas/help-shell.js";
 import { p6MediaPacks } from "./areas/p6-media.js";
 import { browserPacks } from "./areas/browser.js";
 import { voicePacks } from "./areas/voice-packs.js";
@@ -27,7 +30,10 @@ export const uk: Messages = {
   ...securityPacks["uk"],
   ...autoChatPacks["uk"],
   ...queuePacks["uk"],
+  ...rosterGuardsPacks["uk"],
+  ...chatActionsPacks["uk"],
   ...progressivePacks["uk"],
+  ...helpShellPacks["uk"],
   ...p6MediaPacks["uk"],
   ...browserPacks["uk"],
   ...voicePacks["uk"],
@@ -422,7 +428,6 @@ export const uk: Messages = {
   "crew.editor.whoAnswers": "Хто відповідає",
   "crew.editor.sharedInstructions": "Спільні інструкції",
   "crew.editor.instructionsPlaceholder": "У березні ми запускаємо застосунок для нотаток. Відповідайте коротко.",
-  "crew.editor.folderKept": "{folder}. Канал зберігає теку, з якою його створено.",
   "crew.editor.usePrivateFolder": "Використати приватну теку",
   "crew.editor.chooseProjectFolder": "Вибрати теку проєкту",
 

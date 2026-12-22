@@ -1,3 +1,4 @@
+import { stat } from "node:fs/promises";
 import { dirname } from "node:path";
 import { readDepartmentsFile } from "./departments.js";
 import { ID } from "../crew-roster.js";
@@ -52,6 +53,11 @@ function roomsOf(ctx: CrewFeatureContext): RoomEngine {
     availability: (botId) => availability(ctx, botId),
     turnLimit: (conversationId) => ctx.app.turnLimit?.(conversationId) ?? undefined,
     saveSettings: (channelId, settings) => ctx.setExtension({ kind: "channel", id: channelId }, settings),
+    missingFolder: async (channel) => {
+      if (channel.folder.kind !== "project") return null;
+      const there = await stat(channel.folder.path).then((entry) => entry.isDirectory(), () => false);
+      return there ? null : channel.folder.path;
+    },
     load: (conversationId) => ctx.readJson<RoomLog | null>(`room-${conversationId}.json`, null),
     save: (conversationId, log) => ctx.writeJson(`room-${conversationId}.json`, log),
     changed: (channelId) => ctx.emit("changed", { channelId }),
@@ -86,6 +92,7 @@ export const rooms = defineCrewFeature<RoomsApi>({
   title: "Channels",
   handlers: {
     state: (ctx, channelId, conversationId) => roomsOf(ctx).state(checkedId(channelId), optionalId(conversationId)),
+    waiting: (ctx) => roomsOf(ctx).waitingConversations(),
     threads: (ctx, channelId) => {
       const rooms = roomsOf(ctx);
       return rooms.threads.summaries(channelOf(ctx, channelId), (id) => ({ ...rooms.origins(id), ...(rooms.working(id) ? { working: rooms.working(id) } : {}) }));

@@ -95,6 +95,8 @@
 .crew-head-button { display: inline-flex; align-items: center; gap: 4px; height: 28px; padding: 0 8px; border-radius: var(--radius-control); font-size: var(--text-meta); color: var(--color-muted); white-space: nowrap; }
 .crew-head-button:hover, .crew-head-button[aria-expanded="true"] { background: var(--color-hover); color: var(--color-ink); }
 .crew-head-button[data-tone="warn"] { color: var(--color-warning); }
+.crew-head-back { flex: none; height: 24px; padding: 0 8px; border-radius: var(--radius-control); background: var(--color-hover); font-size: var(--text-meta); color: var(--color-ink-soft); white-space: nowrap; }
+.crew-head-back:hover { color: var(--color-ink); }
 .crew-head-status { font-size: var(--text-meta); color: var(--color-muted); white-space: nowrap; }
 .crew-rename { min-width: 0; height: 28px; border: 1px solid var(--color-line-focus); border-radius: var(--radius-control); background: var(--color-surface); padding: 0 8px; font-size: var(--text-body); font-weight: 600; color: var(--color-ink); outline: none; }
 

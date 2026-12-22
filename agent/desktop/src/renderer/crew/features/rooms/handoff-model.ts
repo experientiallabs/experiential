@@ -1,3 +1,4 @@
+import type { RunEvent } from "../../../../shared.js";
 import type { Delegation } from "../../crew-events.js";
 import { t } from "../../locales/use-locale.js";
 
@@ -49,4 +50,21 @@ export function doneWhen(task: string): string | undefined {
 export function filesIn(answer: string): string[] {
   const found = answer.match(/(?:^|[\s(`'"])((?:[\w.-]+\/)*[\w-][\w.-]*\.(?:md|txt|csv|json|ts|tsx|js|py|html|css|pdf|png|jpg|yaml|yml|docx|xlsx))(?=[\s)`'".,:;]|$)/gm) ?? [];
   return [...new Set(found.map((match) => match.replace(/^[\s(`'"]/, "")))].slice(0, 8);
+}
+
+/**
+ * Per task of one subagent call, the answer the lead itself gave that teammate later in the same turn:
+ * a later call that hands the same teammate a task with `answer` (its own pick for the teammate's question).
+ */
+export function leadAnswers(events: readonly RunEvent[], callId: string): (string | undefined)[] {
+  const calls = events.filter((event): event is Extract<RunEvent, { type: "tool_start" }> => event.type === "tool_start" && event.name === "subagent");
+  const at = calls.findIndex((event) => event.id === callId);
+  if (at < 0) return [];
+  const tasksOf = (event: (typeof calls)[number]) => (Array.isArray(event.args.tasks) ? event.args.tasks : []) as { agent?: unknown; answer?: unknown }[];
+  const later = calls.slice(at + 1).flatMap(tasksOf);
+  return tasksOf(calls[at]!).map((task) => {
+    const agent = typeof task.agent === "string" ? task.agent.toLowerCase() : "";
+    const answer = later.find((entry) => typeof entry.agent === "string" && entry.agent.toLowerCase() === agent && typeof entry.answer === "string" && entry.answer.trim())?.answer;
+    return agent && typeof answer === "string" ? answer.trim() : undefined;
+  });
 }

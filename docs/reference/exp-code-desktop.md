@@ -297,6 +297,11 @@ another folder. Sign-in, credentials, connectors, skills, tool approvals and the
   in another place.
 - **Thread folders.** A bot's threads can be filed in folders, snoozed (until new activity, 6 PM or
   9 AM tomorrow), and selected in bulk in the Threads tab to archive, delete or name by their content.
+  A thread can be pinned (it leads the bot's list with a pin mark) or marked done (it leaves the open
+  list, folded under **Show done** in the Threads tab, until something new happens in it). The chat
+  pill's menu lists the bot's threads with **New thread**, and on a thread **Pin thread**, **Mark done**,
+  **Archive** and **About**; a thread's title carries **Back to main**; `/archive` and `/delete` act on
+  the open thread (delete asks first).
 - **Follow-ups and channels.** A message sent while a chat works goes into the running turn (Enter), or
   waits for it to end, or restarts it. In a channel, "@name stop" stops that member (it sits messages out
   and later reads what it missed); "@name" or "resume" brings it back, and Stop {name} stops one member
@@ -394,7 +399,17 @@ another folder. Sign-in, credentials, connectors, skills, tool approvals and the
   allowlist or saved grant covers a sensitive call: a connector write that sends or posts (a Slack message,
   a GitHub pull request or merge, a tool a remote MCP server does not mark read-only), a feature tool
   that can send data out (`secrets_run`), or a `write`/`edit` outside the chat's folder (links followed).
-  Each one asks, with **Allow once** or **Deny** only. A network MCP server's own read-only claim is shown
+  Each one asks, with **Allow once** or **Deny** only. So does a command under the safety floor (one that
+  could erase a home folder or a disk, or stop the computer), at every level, Full access included: the
+  reader goes through launch wrappers (`env`, `nice`, `timeout`, `stdbuf`, `setsid`, ...), `sh -c`,
+  `$(...)` and backticks, and PowerShell's encoded commands (`main/command-floor.ts`). A bot at Full
+  access is told to wait for a yes before booking, buying, paying, sending, signing up or cancelling.
+  A bot's **Tools** tab can let it send on your behalf without asking (connector writes that go out);
+  every other bot still asks. Other cards also offer **Allow for this request** (the same tool for the
+  rest of that turn, never for a sending call) and **Cancel turn**. Card arguments are scrubbed of
+  credential-shaped text, and an answered, expired or cancelled card leaves one settled line in its
+  turn (kept in the run's `approvals.jsonl`); an answered question says what was chosen.
+  A network MCP server's own read-only claim is shown
   as a hint, never trusted: mark the server **Treat as read-only** in Settings to stop the asking. A `wait_until`
   on a URL is outbound too, and `post_to_room` asks once per chat; every tool that runs without asking is
   listed with its reason in `crew-features/tool-approval-audit.test.ts`. Grants carry each tool's digest,

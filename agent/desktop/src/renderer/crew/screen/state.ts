@@ -1,9 +1,29 @@
 import { useCallback, useEffect, useState, useSyncExternalStore } from "react";
 import type { ComputerApi, ComputerControlState, ComputerOverview, FrameRecord } from "../../../main/crew/computer/api.js";
 import { crewFeature, useCrewFeatureEvent } from "../view.js";
+import { refreshMessageMenus } from "../slots/message-menu.js";
 
 export const computerApi = crewFeature<ComputerApi>("computer");
 export const COMPUTER = "computer";
+
+/**
+ * Whether "Repeat computer tasks without AI" is on, for code that is not a component (the reply
+ * menu's "Save these steps"). Unknown until first read; kept fresh by `useSavedStepsSetting`.
+ */
+let savedSteps: boolean | null = null;
+let savedStepsRead: Promise<void> | null = null;
+export const savedStepsOn = (): boolean => savedSteps === true;
+function readSavedSteps(): Promise<void> {
+  return savedStepsRead ??= computerApi.overview().then((overview) => { savedSteps = overview.settings.savedSteps; refreshMessageMenus(); }, () => {}).finally(() => { savedStepsRead = null; });
+}
+/** Keeps `savedStepsOn` current: read once, then again whenever the computer settings change. */
+export function useSavedStepsSetting(): void {
+  useEffect(() => { if (savedSteps === null) void readSavedSteps(); }, []);
+  useCrewFeatureEvent(COMPUTER, "settings", (payload) => {
+    const next = (payload as { savedSteps?: unknown } | null)?.savedSteps;
+    if (typeof next === "boolean") { savedSteps = next; refreshMessageMenus(); } else void readSavedSteps();
+  });
+}
 
 /** The feature's overview (settings, permissions, who has the screen), kept fresh from host events. */
 export function useComputer(): { overview: ComputerOverview | null; reload: () => Promise<void>; problem: string } {

@@ -6,8 +6,10 @@ import { Button, Card, type Status, StatusDot } from "../../../ui/index.js";
 import { BotAvatar } from "../../Avatar.js";
 import { delegations, type Delegation } from "../../crew-events.js";
 import type { CrewView } from "../../slots/types.js";
-import { chipText, doneWhen, filesIn, handoffState, recordState, shownAnswer, type HandoffState } from "./handoff-model.js";
+import { chipText, doneWhen, filesIn, handoffState, leadAnswers, recordState, shownAnswer, type HandoffState } from "./handoff-model.js";
 import { handOffItems, Question, useAssignmentRecords, type HandOffItem } from "../assignments/HandOffCard.js";
+import { handoffQuestions } from "../../chat/activity/handoffs.js";
+import { TeammateQuestion } from "../../chat/cards/index.js";
 import { useT } from "../../locales/use-locale.js";
 
 const byAgent = (bots: readonly CrewBot[], agent: string) => bots.find((bot) => crewAgentName(bot) === agent.toLowerCase());
@@ -26,7 +28,10 @@ function Problem({ text }: { text: string }) {
  * assignments feature's record (when there is one) gives the exact state, the outcome and the
  * teammate's question with its answer box.
  */
-function HandoffCard({ item, record, view, running, conversationId, lead }: { item: Delegation; record?: HandOffItem; view: CrewView; running: boolean; conversationId: string; lead?: CrewBot }) {
+function HandoffCard({ item, record, view, running, conversationId, lead, asked, picked }: { item: Delegation; record?: HandOffItem; view: CrewView; running: boolean; conversationId: string; lead?: CrewBot;
+  /** The teammate's question to its lead (ask_lead), and the answer the lead picked itself by handing the task back with one. */
+  asked?: { question: string; options: string[] }; picked?: string;
+}) {
   const t = useT();
   const [open, setOpen] = useState(false);
   const teammate = byAgent(view.roster.bots, item.agent);
@@ -52,7 +57,11 @@ function HandoffCard({ item, record, view, running, conversationId, lead }: { it
     {criteria && <p className="crew-handoff-meta">{t("teams.handoff.doneWhen", { criteria })}</p>}
     {answer && <div className={`crew-handoff-answer ${open ? "" : "crew-handoff-clip"}`}><Markdown content={answer} /></div>}
     {files.length > 0 && <p className="crew-handoff-meta">{t("teams.handoff.files", { files: files.join(", ") })}</p>}
-    {record?.question && record.record && <Question item={record} view={view} busy={busy} />}
+    {/* A question the lead answers ("Picked by Nova: ...", or waiting for its pick); a question for you has the answer box. */}
+    {asked || (picked && record?.question)
+      ? <TeammateQuestion question={{ question: asked?.question ?? record!.question!, options: asked?.options ?? [], ...picked ? { answer: picked } : {} }}
+        teammate={name} handle={item.agent} lead={record?.record?.requester.name ?? lead?.name ?? view.bot?.name ?? ""} running={running} />
+      : record?.question && record.record && <Question item={record} view={view} busy={busy} />}
     {state === "failed" && problem && <Problem text={problem} />}
     {state === "stopped" && <p className="crew-handoff-meta">{t("teams.handoff.stoppedHere", { name })}</p>}
     {(item.answer.length > 400 || item.task.length > 200) && <Button size="sm" variant="ghost" className="-ms-2 self-start" aria-expanded={open} onClick={() => setOpen(!open)}>
@@ -67,7 +76,11 @@ export function SubagentCards({ toolId, turn, running, view }: { toolId: string;
   const records = handOffItems(turn, toolId, useAssignmentRecords(view.conversationId), running);
   const conversationId = view.conversationId ?? "";
   const lead = view.roster.bots.find((bot) => bot.id === view.channel?.leadId);
-  return <>{items.map((item, index) => <HandoffCard key={`${toolId}-${index}`} item={item} record={records[index]} view={view} running={running} conversationId={conversationId} lead={lead} />)}</>;
+  // A later call in the same turn that hands a task back with `answer` is the lead picking the answer itself.
+  const asked = handoffQuestions(turn.events).get(toolId) ?? [];
+  const picked = leadAnswers(turn.events, toolId);
+  return <>{items.map((item, index) => <HandoffCard key={`${toolId}-${index}`} item={item} record={records[index]} view={view} running={running} conversationId={conversationId} lead={lead}
+    {...asked[index] ? { asked: asked[index] } : {}} {...picked[index] ? { picked: picked[index] } : {}} />)}</>;
 }
 
 /** A hand_off tool call (a bot handing work to a bot in another department), or its refusal. */

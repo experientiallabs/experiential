@@ -10,7 +10,7 @@ import { platformToolsEnabled } from "../../../src/platform/settings.js";
 import { fetchGatewayModels } from "../../../src/gateway/models.js";
 import { parseRunEvent, type RunAgent, type RunEndStatus, type RunEvent, type RunMediaDefaults, type ToolPolicy } from "../../../src/runner/protocol.js";
 import type { RunInput } from "../../../src/runner/runner.js";
-import type { ActiveRun as ActiveRunRef, Conversation, ConversationTarget, DesktopEvent, DesktopModel, DesktopState, QueuedStart, RunSlots, SkillRef, ToolRequest } from "../shared.js";
+import type { ActiveRun as ActiveRunRef, Conversation, ConversationTarget, DesktopEvent, DesktopModel, DesktopState, QueuedStart, RunSlots, SkillRef, ToolApproval, ApprovalOutcome, ToolRequest } from "../shared.js";
 import { DesktopSkills } from "./skills.js";
 import { EventTail } from "./event-tail.js";
 import { localApps, stopLocalApp, type LocalApp } from "./local-apps.js";
@@ -20,6 +20,7 @@ import { DesktopModelCache } from "./model-cache.js";
 import type { DesktopConnectors } from "./connectors.js";
 import { serveDesktopTools, type ConnectorSession, type ToolGate } from "./connector-tools.js";
 import { ToolApprovals } from "./tool-approvals.js";
+import { appendApprovalRecord, approvalRecord } from "./approval-records.js";
 import type { HostBrowserAccess } from "./host-browser-access.js";
 import { runEnding, waitForPreviousRunner } from "./recovery.js";
 import { checkedText, ConversationStore, writeJson } from "./storage.js";
@@ -430,7 +431,7 @@ export class DesktopService {
           await this.beforeTool(id, runId, request);
           for (const listener of this.listeners) await listener.review?.({ conversationId: id, runId }, { tool: request.tool, arguments: request.arguments });
         }
-        return this.approvals.confirm(conversation, request, signal);
+        return this.approvals.confirm(conversation, request, signal, { runId, settled: (outcome, review) => this.settledApproval(run, outcome, review) });
       }, toolsAbort.signal, { spillDir: directory, explicitToolSelection, ...(additions?.gate ? { gate: additions.gate } : {}) });
       this.active.set(id, run);
       launched = true;
@@ -566,7 +567,18 @@ export class DesktopService {
       if ((error as NodeJS.ErrnoException).code !== "ESRCH") this.emit({ type: "error", message: "Could not stop the agent process. Check the running command before retrying." });
     }
   }
+  /**
+   * Keeps how a shown approval ended with its turn. A card the runner withdrew while the turn went on
+   * (its wait ran out) expired; one withdrawn because the turn stopped or ended was cancelled.
+   */
+  private settledApproval(run: ActiveRun, outcome: ApprovalOutcome, review: ToolApproval): void {
+    const ended = outcome === "cancelled" && !run.stopTimer && !run.toolsAbort.signal.aborted && !run.status ? "expired" : outcome;
+    const record = approvalRecord(review, ended);
+    void appendApprovalRecord(run.directory, record).catch(() => {});
+    if (!run.warm) this.emit({ type: "approval-settled", conversationId: run.conversationId, runId: run.runId, record });
+  }
   private async finish(run: ActiveRun): Promise<void> {
+    this.approvals.endRun(run.runId);
     run.toolsAbort.abort();
     clearInterval(run.timer);
     clearTimeout(run.stopTimer);
@@ -659,7 +671,13 @@ export class DesktopService {
     this.credits.clear();
     for (const waiter of this.waiting.splice(0)) waiter.reject(new Error("The app is closing."));
     await Promise.all([this.catalog.close(), ...this.starting, this.browser?.close()]);
+    // A quit is not the person stopping the turn: the runner ends it as interrupted (SIGTERM), not aborted.
     const runs = [...this.active.values()];
-    await Promise.all(runs.map(async (run) => { await this.stop(run.conversationId); await run.done; }));
+    await Promise.all(runs.map(async (run) => {
+      run.toolsAbort.abort();
+      this.kill(run, "SIGTERM");
+      const force = setTimeout(() => this.kill(run, "SIGKILL"), 8000);
+      try { await run.done; } finally { clearTimeout(force); }
+    }));
   }
 }

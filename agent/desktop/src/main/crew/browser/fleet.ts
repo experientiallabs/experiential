@@ -8,6 +8,14 @@ import { browserKey, extensionOf, type ProfileStore } from "./profiles.js";
 import { BrowserSession, playwrightLauncher, type Launcher, type SessionDeps } from "./session.js";
 
 export const DEFAULT_SETTINGS: BrowserSettings = { enabled: true, idleMinutes: 10, allowLocal: false, proxy: null, nativePages: false };
+/**
+ * One minute of the idle setting, in ms. Tests shorten it with EXP_CODE_DESKTOP_BROWSER_MINUTE_MS so an
+ * idle close can be watched in seconds; the sweep then runs at least twice a shortened minute.
+ */
+export function minuteMs(env: NodeJS.ProcessEnv): number {
+  const value = Number(env.EXP_CODE_DESKTOP_BROWSER_MINUTE_MS);
+  return Number.isInteger(value) && value >= 1000 && value <= 60_000 ? value : 60_000;
+}
 /** After the user types a password or code, bot screenshots of that browser wait this long. */
 export const SECRET_COOLDOWN_MS = 60_000;
 
@@ -140,12 +148,12 @@ export class BrowserFleet {
     if (!minutes) return;
     for (const [key, session] of this.sessions) {
       if (session.status !== "running" || session.watched || session.control.botBusy || session.control.userHolds) continue;
-      if (now - session.lastUsed >= minutes * 60_000) await this.close(key, "asleep");
+      if (now - session.lastUsed >= minutes * minuteMs(this.deps.env)) await this.close(key, "asleep");
     }
   }
   startSweeping(): void {
     if (this.sweepTimer) return;
-    this.sweepTimer = setInterval(() => void this.sweepIdle().catch(() => {}), 30_000);
+    this.sweepTimer = setInterval(() => void this.sweepIdle().catch(() => {}), Math.min(30_000, minuteMs(this.deps.env) / 2));
     this.sweepTimer.unref?.();
   }
   stopSweeping(): void { if (this.sweepTimer) clearInterval(this.sweepTimer); this.sweepTimer = null; }
