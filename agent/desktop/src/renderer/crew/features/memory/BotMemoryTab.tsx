@@ -4,7 +4,7 @@ import type { CrewBot } from "../../../../shared.js";
 import type { MemoryCapacity, MemoryOverview } from "../../../../main/crew-features/memory.js";
 import { useCrewView } from "../../view.js";
 import { t } from "../../locales/use-locale.js";
-import { dayLabel, memoryApi, problemOf, useMemoryChanged, type MemoryOwner } from "./api.js";
+import { dayLabel, memoryApi, problemOf, takePendingNotes, useMemoryChanged, type MemoryOwner } from "./api.js";
 import { MemoryEditor } from "./MemoryEditor.js";
 import { MemoryJournal } from "./MemoryJournal.js";
 import { InstructionHistory, UpkeepSection } from "./MemoryUpkeep.js";
@@ -57,7 +57,12 @@ export function BotMemoryTab({ bot }: { bot: CrewBot }) {
   const owner: MemoryOwner = { kind: "bot", id: bot.id };
   const [data, setData] = useState<MemoryOverview | null>(null);
   const [problem, setProblem] = useState<string | null>(null);
-  const [open, setOpen] = useState<Open | null>(null);
+  // The chat menu's Memory opens straight on that conversation's notes.
+  const [open, setOpen] = useState<Open | null>(() => {
+    const path = takePendingNotes(bot.id);
+    return path ? { path, title: t("knowledge.memory.notesHere"), placeholder: t("knowledge.memory.threadPlaceholder") } : null;
+  });
+  const [tidying, setTidying] = useState(false);
   const [note, setNote] = useState("");
   const [topic, setTopic] = useState("");
   const [allNotes, setAllNotes] = useState(false);
@@ -121,6 +126,12 @@ export function BotMemoryTab({ bot }: { bot: CrewBot }) {
         <button type="button" className="memory-link" onClick={() => setOpen({ path: "MEMORY.md", title: "MEMORY.md", placeholder: t("knowledge.memory.memoryEmptyText") })}>{t("knowledge.memory.editAsText")}</button>
         {data.other > 0 && <span className="memory-meta">{t("knowledge.memory.moreLines", { count: data.other })}</span>}
       </div>
+      {/* Said where the notes are, not only under Advanced: a heavy memory slows and costs every turn. */}
+      {data.heavy && <div className="memory-heavy">
+        <p className="memory-meta">{t("knowledge.memory.heavy")}</p>
+        <Button size="sm" disabled={tidying} onClick={() => { setTidying(true); void act(() => memoryApi.tidy(bot.id)).finally(() => setTidying(false)); }}>
+          {t(tidying ? "knowledge.memory.tidying" : "knowledge.memory.tidyMemory")}</Button>
+      </div>}
     </section>
 
     <WaitingProposals filter={{ target: "about", botId: bot.id }} title={t("knowledge.memory.waiting")} />
@@ -131,7 +142,6 @@ export function BotMemoryTab({ bot }: { bot: CrewBot }) {
     <section aria-label={t("knowledge.memory.loadsEachTurn")}>
       <h3>{t("knowledge.memory.loadsEachTurn")}</h3>
       <MemoryGauge capacity={data.capacity} />
-      {data.heavy && <p className="memory-meta">{t("knowledge.memory.heavy")}</p>}
     </section>
 
     <UpkeepSection bot={bot} data={data} act={act} />
