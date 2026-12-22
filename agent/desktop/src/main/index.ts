@@ -363,7 +363,9 @@ if (ownsLock) void app.whenReady().then(async () => {
       reveal: (path) => shell.showItemInFolder(path),
       chooseFolder: async () => {
         const result = await dialog.showOpenDialog(window!, { properties: ["openDirectory", "createDirectory"] });
-        return result.canceled ? null : result.filePaths[0] ?? null;
+        const chosen = result.canceled ? null : result.filePaths[0] ?? null;
+        // A place is a project folder: registered from this native picker, so a thread can start in it.
+        return chosen === null ? null : (await service.store.openProject(chosen)).workspace;
       },
       gateway: async () => {
         const gateway = desktopGateway(process.env, await credentials.read());
@@ -682,6 +684,14 @@ if (ownsLock) void app.whenReady().then(async () => {
       }, { noBrowser: false });
       if (code !== 0) throw new Error(error);
     } finally { loginController = null; emit({ type: "connectors-changed" }); }
+  });
+  // Sign out keeps the bots and their work: a run already going finishes with the key it started with.
+  handle("desktop:logout", async () => {
+    if (loginController) throw new Error("Finish or cancel sign-in first.");
+    browser.endAll();
+    service.approvals.clear();
+    try { await connectors.reset(); await credentials.clear(); }
+    finally { emit({ type: "connectors-changed" }); emit({ type: "connection-changed" }); }
   });
   const crewMenu = crewAppearance?.menu();
   const settingsItem = { id: "settings", label: "Settings…", accelerator: "CmdOrCtrl+,", click: () => emit({ type: "open-settings" }) };

@@ -69,3 +69,11 @@ it("honors cancellation at the last asynchronous boundary before committing", as
   expect(await readFile(store.path, "utf8")).toBe("encrypted fixture");
   expect(await readdir(root)).toEqual(["login.enc"]);
 });
+it("signs out by removing only the saved login, and twice is harmless", async () => {
+  const { store } = await setup();
+  await store.save(saved);
+  await store.clear();
+  expect(await readdir(root)).toEqual([]);
+  expect(await store.read()).toBeNull();
+  await expect(store.clear()).resolves.toBeUndefined();
+});

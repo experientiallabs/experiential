@@ -296,6 +296,8 @@ export interface DesktopApi {
   about(): Promise<AboutInfo>;
   openNotices(): Promise<void>;
   login(): Promise<void>;
+  /** Signs out: forgets the saved login and connector grants; runs already going finish. */
+  logout(): Promise<void>;
   cancelLogin(): Promise<void>;
   chooseWorkspace(): Promise<OpenedProject | null>;
   forkConversation(id: string): Promise<Conversation>;

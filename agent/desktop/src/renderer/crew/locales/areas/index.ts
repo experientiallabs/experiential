@@ -30,4 +30,5 @@ import { securityEn } from "./security.js";
 import { classicEn } from "./classic.js";
 import { classicSettingsEn } from "./classic-settings.js";
 import { setupEn } from "./setup.js";
-export const areasEn = { ...updatesEn, ...insightsEn, ...secretsEn, ...inboxEn, ...appearanceEn, ...moreEn, ...roomsHeadEn, ...autoChatEn, ...chatSlotsEn, ...queueEn, ...progressiveEn, ...dedupeEn, ...p6MediaEn, ...knowledgePanesEn, ...knowledgeEn, ...browserEn, ...voiceEn, ...mediaUiEn, ...automationsEn, ...sharingEn, ...teamsEn, ...rosterCrossEn, ...chatuiEn, ...computerCrossEn, ...shelluiEn, ...uiEn, ...reportReviewEn, ...securityEn, ...classicEn, ...classicSettingsEn, ...setupEn } as const;
+import { helpShellEn } from "./help-shell.js";
+export const areasEn = { ...updatesEn, ...insightsEn, ...secretsEn, ...inboxEn, ...appearanceEn, ...moreEn, ...roomsHeadEn, ...autoChatEn, ...chatSlotsEn, ...queueEn, ...progressiveEn, ...dedupeEn, ...p6MediaEn, ...knowledgePanesEn, ...knowledgeEn, ...browserEn, ...voiceEn, ...mediaUiEn, ...automationsEn, ...sharingEn, ...teamsEn, ...rosterCrossEn, ...chatuiEn, ...computerCrossEn, ...shelluiEn, ...uiEn, ...reportReviewEn, ...securityEn, ...classicEn, ...classicSettingsEn, ...setupEn, ...helpShellEn } as const;
