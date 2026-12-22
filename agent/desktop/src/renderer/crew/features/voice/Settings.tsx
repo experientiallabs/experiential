@@ -85,7 +85,7 @@ export function VoiceSettings() {
         <TestButton run={() => voiceApi.testVoice().then((result) => t("voice.ui.voiceWorks", { heard: result.heard || t("voice.ui.nothing") }))} />
       </SettingsRow>
       <SettingsRow title={t("voice.settings.microphone")} description={t("voice.settings.microphoneHint")}>
-        <span className="flex items-center gap-2">
+        <span className="flex flex-wrap items-center justify-end gap-2">
           <MicrophoneChoice settings={settings} save={save} />
           <Button size="sm" onClick={() => void voiceApi.openMicrophoneSettings()}>{t("voice.settings.openSystem")}</Button>
         </span>
