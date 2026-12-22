@@ -93,7 +93,7 @@ export function SwarmPreview({ args }: { args: Record<string, unknown> }) {
 }
 
 /** The pending approval of a bot's tool call, above the message box: the shared approval card. */
-export function ApprovalCard({ review, position, botName, focusComposer, decide, cancelTurn }: {
+export function ApprovalCard({ review, position, botName, focusComposer, decide, cancelTurn, perRequest = false }: {
   review: ToolApproval;
   position: { index: number; count: number };
   botName: string;
@@ -101,6 +101,8 @@ export function ApprovalCard({ review, position, botName, focusComposer, decide,
   decide(decision: ToolDecision): Promise<void>;
   /** Stops the turn that asked: the card settles as Cancelled. */
   cancelTurn?(): void;
+  /** Offers "Allow for this request" (Crew); the classic window keeps its three choices. */
+  perRequest?: boolean;
 }) {
   const t = useT();
   const [deciding, setDeciding] = useState(false);
@@ -124,7 +126,7 @@ export function ApprovalCard({ review, position, botName, focusComposer, decide,
         ...review.serverSaysReadOnly && review.sensitive === "outbound" ? [t("security.approval.serverClaim")] : []]}
       onceOnly={!!review.sensitive}
       // One request: never for a call that sends something out (its words already say it is asked each time).
-      {...!review.sensitive && approvalKind(review) !== "send" ? { turnLabel: t("approvals.turn") } : {}}
+      {...perRequest && !review.sensitive && approvalKind(review) !== "send" ? { turnLabel: t("approvals.turn") } : {}}
       {...cancelTurn ? { cancelLabel: t("approvals.cancelTurn"), onCancel: cancelTurn } : {}}
       // A command reads as code; a file, a page or a task list reads as words.
       {...target ? { target, targetIsCode: approvalKind(review) === "shell" } : {}} mark={<ApprovalMark request={review} />} position={position} deciding={deciding} {...problem ? { problem } : {}}

@@ -262,7 +262,7 @@ export function CrewChat(props: CrewChatProps) {
           {review && <div className="crew-msg-column mt-4"><ApprovalCard key={review.id} review={review} botName={props.speakerOf(activeRunId ?? "")?.name ?? name}
             position={{ index: reviews.indexOf(review) + 1, count: reviews.length }} focusComposer={() => props.composerRef.current?.focus()}
             decide={(decision) => window.desktop.decideTool(review.id, decision)}
-            cancelTurn={() => act(() => window.desktop.stop(conversationId))} /></div>}</>} />
+            cancelTurn={() => act(() => window.desktop.stop(conversationId))} perRequest /></div>}</>} />
       <SelectionQuote root={column} quote={(text) => props.composerRef.current?.reply(text)} />
       <p className="sr-only" aria-live="polite" role="status">{spoken}</p>
       <div className="crew-dock mx-auto w-full max-w-[816px] shrink-0 px-7 pb-5 pt-3">
