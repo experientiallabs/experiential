@@ -27,6 +27,8 @@ export function Warnings({ warnings }: { warnings: readonly string[] }) {
 /** A skill's files one after another: SKILL.md, then each reference file as its own block. */
 function SkillFileBlocks({ files, label }: { files: readonly { path: string; text: string }[]; label: string }) {
   const t = useT();
+  // One file needs no heading of its own.
+  if (files.length === 1) return <pre className="skills-pre" tabIndex={0} aria-label={label}>{files[0]!.text}</pre>;
   return <div className="skills-file-blocks" role="group" aria-label={label}>
     {files.map((file) => <section key={file.path} aria-label={file.path}>
       <h4 className="skills-file-path">{file.path}</h4>

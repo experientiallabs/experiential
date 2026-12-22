@@ -908,6 +908,7 @@ export class CrewRosterStore {
         const { more, withheld } = byName.get(agent.name) ?? {};
         return { ...agent, ...(more ? { systemPrompt: `${agent.systemPrompt}\n\n${more}` } : {}), ...(withheld?.length ? { excludeTools: withheld } : {}) };
       }) } : {}),
+      ...(extra.rules ? { rules: extra.rules } : {}),
       ...(extra.context ? { context: extra.context } : {}),
       ...(extra.tools?.length ? { tools: extra.tools } : {}),
       ...(extra.toolPolicy ? { toolPolicy: extra.toolPolicy } : {}),

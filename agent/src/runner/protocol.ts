@@ -61,6 +61,12 @@ export interface RunSpec {
    */
   instructions?: string | null;
   /**
+   * Rules the person gave the agent, to be followed exactly, or null or absent for none. Unlike
+   * `instructions` they sit ahead of the skill list in the system prompt (with the app's addendum),
+   * so the agent reads them in full before it decides which skills to load.
+   */
+  rules?: string | null;
+  /**
    * Named agents the run may delegate to with the subagent tool (`agent: "<name>"`), each with its
    * own instructions and model, or null or absent for none. A desktop host sends its teammates
    * here; the runner never reads agent definition files.

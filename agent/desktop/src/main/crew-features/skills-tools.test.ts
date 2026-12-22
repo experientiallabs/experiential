@@ -52,15 +52,15 @@ it("skill_manage create with person_rules puts the rule's whole text in every ru
   const [nova] = roster.bots;
   const output = await call(nova!, "skill_manage", { action: "create", skill_md: md("house-style", "Never use exclamation marks."), person_rules: true, source: "The person, in chat" });
   const id = /proposal ([0-9a-f-]{36})/.exec(output)![1]!;
-  expect(await skills.instructions!(plan(nova!), ctx)).toBeUndefined();
+  expect(await skills.rules!(plan(nova!), ctx)).toBeUndefined();
   expect((await api.proposal(id))!.sha).toMatch(/^[0-9a-f]{8}$/);
   await api.decide(id, true);
-  const rules = (await skills.instructions!(plan(nova!), ctx))!;
+  const rules = (await skills.rules!(plan(nova!), ctx))!;
   expect(rules).toContain("Follow exactly");
   expect(rules).toContain("Never use exclamation marks.");
   const own = (await api.bot({ kind: "bot", id: nova!.id })).own[0]!;
   expect(own).toMatchObject({ personRules: true, source: "The person, in chat (proposed by Nova)" });
-  expect(await skills.instructions!(plan(roster.bots[1]!), ctx)).toBeUndefined();
+  expect(await skills.rules!(plan(roster.bots[1]!), ctx)).toBeUndefined();
 });
 
 it("skill_manage batch stages 2 to 20 skills as one batch: enabled together and undone together", async () => {

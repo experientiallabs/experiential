@@ -273,7 +273,7 @@ export const skills = defineCrewFeature<SkillsApi>({
     // Only a channel's lead has teammates to switch skills for.
     ...(ctx.roster().channels.some((channel) => channel.leadId === plan.speaker.id && channel.memberIds.some((id) => id !== plan.speaker.id)) ? [teammatesTool(plan, ctx, serviceFor(ctx))] : [])],
   /** The person's rules a bot wrote down (`person_rules`): their whole text, in every run, to follow exactly. */
-  instructions: (plan, ctx) => personRules(serviceFor(ctx), plan).catch(() => undefined),
+  rules: (plan, ctx) => personRules(serviceFor(ctx), plan).catch(() => undefined),
   /** Points the turn at the one enabled skill its message is clearly about (by words, no model call). */
   context: async (plan, ctx) => {
     speakers.set(plan.conversationId, plan.speaker.id);

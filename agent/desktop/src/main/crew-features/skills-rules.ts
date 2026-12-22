@@ -6,7 +6,7 @@ const RULES_BUDGET = 12_000;
 
 /**
  * The person's rules a bot wrote down (`skill_manage` create with `person_rules`, enabled after
- * review): their whole text goes into the run's standing instructions, ahead of the skill list
+ * review): their whole text goes into the system prompt ahead of the skill list
  * that only names skills, so the bot follows them exactly instead of deciding whether to load them.
  */
 export async function personRules(service: SkillsService, plan: CrewRunPlan): Promise<string | undefined> {

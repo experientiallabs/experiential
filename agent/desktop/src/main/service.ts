@@ -62,6 +62,8 @@ const MAX_RETRY_TEXT = 1_000_000;
  */
 export interface RunAdditions {
   instructions?: string;
+  /** The person's rules, followed exactly: placed ahead of the skill list (`RunInput.rules`). */
+  rules?: string;
   agents?: RunAgent[];
   tools?: ConnectorSession[];
   /** Files the user attached, relative to the conversation's working folder. */
@@ -398,6 +400,7 @@ export class DesktopService {
       const spec: RunInput = { runId, sessionId: id, model, prompt, attachments: [...additions?.attachments ?? []], vision: selected.vision === true, reasoningEffort: supportedEffort(selected, additions?.reasoningEffort), webSearch: true, gatewayBaseUrl: gateway.baseUrl, callbackUrl: null, eventsUrl: null, restored: false,
         instructions: [(await this.standingInstructions?.().catch(() => ""))?.trim(), additions?.instructions, BROWSER_INSTRUCTIONS].filter(Boolean).join("\n\n"),
         ...(additions?.agents?.length ? { agents: additions.agents } : {}),
+        ...(additions?.rules?.trim() ? { rules: additions.rules } : {}),
         ...(additions?.toolPolicy ? { toolPolicy: additions.toolPolicy } : {}),
         ...(additions?.media ? { media: additions.media } : {}),
         ...(additions?.context?.trim() ? { context: additions.context } : {}),
