@@ -24,9 +24,9 @@ async function launchStaged(root: string, gateway: FakeGateway): Promise<{ app: 
   return { app, page };
 }
 
-export async function withCrew(run: (ctx: Ctx) => Promise<void>, options: { routingOff?: boolean; staged?: boolean } = {}): Promise<void> {
+export async function withCrew(run: (ctx: Ctx) => Promise<void>, options: { routingOff?: boolean; staged?: boolean; models?: typeof MODELS } = {}): Promise<void> {
   const root = await mkdtemp(join(tmpdir(), "exp-desktop-crew-knowledge-"));
-  const gateway = await startFakeGateway([], MODELS);
+  const gateway = await startFakeGateway([], options.models ?? MODELS);
   let app: ElectronApplication | undefined;
   try {
     const launched = options.staged ? await launchStaged(root, gateway) : await launchCrew(root, gateway, (p) => expect(p.getByRole("heading", { name: "Build your crew" })).toBeVisible());
