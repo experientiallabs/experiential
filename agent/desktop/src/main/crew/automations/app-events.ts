@@ -110,7 +110,10 @@ export class AppEventPoller {
     } catch (error) {
       app.lastPolledAt = now;
       automation.failures += 1;
-      if (automation.failures >= 3 || /reconnect|not connected/i.test((error as Error).message)) automation.needs = { reason: "reconnect", detail: (error as Error).message.slice(0, 300), since: now };
+      // GP-19: a missing account needs a reconnect; an app that keeps answering with an error says its error.
+      const message = (error as Error).message;
+      if (/reconnect|not connected|not available/i.test(message)) automation.needs = { reason: "reconnect", detail: message.slice(0, 300), since: now };
+      else if (automation.failures >= 3) automation.needs = { reason: "app-refused", detail: message.slice(0, 300), since: now };
       await this.store.saveAutomations();
       throw error;
     } finally { this.host.changed(); }

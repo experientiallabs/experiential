@@ -1,7 +1,7 @@
 import { createHash, randomBytes, randomUUID } from "node:crypto";
 import type { CrewChat, CrewRoster } from "../../../crew-types.js";
 import { checkedSchedule, isTimeZone } from "./schedule.js";
-import { DEFAULT_GOAL_BUDGET, GOAL_LIMITS, type AppEventRecord, type Automation, type AutomationDraft, type AutomationRun, type AutomationSettings, type GoalBudget, type GoalRun, type ReclaimReport, type ScriptSettings, type Wait, type WebhookCall } from "./types.js";
+import { DEFAULT_GOAL_BUDGET, GOAL_LIMITS, MAX_PAYLOAD_FILTERS, type AppEventRecord, type PayloadFilter, type WebhookSettings, type Automation, type AutomationDraft, type AutomationRun, type AutomationSettings, type GoalBudget, type GoalRun, type ReclaimReport, type ScriptSettings, type Wait, type WebhookCall } from "./types.js";
 
 /** The feature context's file access, so the store can be tested without the feature host. */
 export interface JsonFiles {
@@ -68,6 +68,11 @@ export class AutomationStore {
       const saved = await this.files.readJson<{ version?: number; automations?: Automation[]; settings?: Partial<AutomationSettings>; missed?: number }>("automations.json", {});
       if (saved.version !== undefined && saved.version > STORE_VERSION) throw new Error("Automations were saved by a newer version of the app.");
       this.automations = Array.isArray(saved.automations) ? saved.automations : [];
+      // A webhook saved with the one-field filter of earlier builds keeps it as a list of one.
+      for (const automation of this.automations) {
+        const hook = automation.webhook as (WebhookSettings & { payloadFilter?: PayloadFilter }) | undefined;
+        if (hook?.payloadFilter) { hook.payloadFilters = [hook.payloadFilter]; delete hook.payloadFilter; }
+      }
       this.settings = { ...DEFAULT_SETTINGS, ...saved.settings };
       this.missed = typeof saved.missed === "number" ? saved.missed : 0;
       this.runs = (await this.files.readJson<{ runs?: AutomationRun[] }>("runs.json", {})).runs ?? [];
@@ -204,12 +209,15 @@ export class AutomationStore {
       const input = draft.webhook ?? {};
       const eventTypes = input.eventTypes ?? current?.webhook?.eventTypes ?? [];
       if (!Array.isArray(eventTypes) || eventTypes.length > 20 || !eventTypes.every((type) => typeof type === "string" && /^[\w.:/-]{1,80}$/.test(type))) throw new Error("Event types are names like push or issues.opened, separated by commas.");
-      const filter = input.payloadFilter === null ? undefined : input.payloadFilter ?? current?.webhook?.payloadFilter;
-      if (filter && (typeof filter.path !== "string" || !/^[\w.-]{1,120}$/.test(filter.path) || typeof filter.equals !== "string" || filter.equals.length > 200)) throw new Error("A payload filter is a dotted path like action and the text it must equal.");
+      const filters = input.payloadFilters === null ? [] : input.payloadFilters ?? current?.webhook?.payloadFilters ?? [];
+      if (!Array.isArray(filters) || filters.length > MAX_PAYLOAD_FILTERS) throw new Error(`A payload filter has at most ${MAX_PAYLOAD_FILTERS} fields.`);
+      for (const filter of filters) {
+        if (!filter || typeof filter.path !== "string" || !/^[\w.-]{1,120}$/.test(filter.path) || typeof filter.equals !== "string" || filter.equals.length > 200) throw new Error("A payload filter is a dotted path like action and the text it must equal.");
+      }
       result.webhook = {
         token: current?.webhook?.token ?? randomBytes(16).toString("hex"),
         eventTypes: [...new Set(eventTypes)],
-        ...(filter ? { payloadFilter: { path: filter.path, equals: filter.equals } } : {}),
+        ...(filters.length ? { payloadFilters: filters.map((filter) => ({ path: filter.path, equals: filter.equals })) } : {}),
         maxPending: integer(input.maxPending ?? current?.webhook?.maxPending ?? 3, 1, 20, "Waiting runs"),
         ...(current?.webhook?.lastBody ? { lastBody: current.webhook.lastBody, lastReceivedAt: current.webhook.lastReceivedAt } : {}),
       };

@@ -1,6 +1,6 @@
 /** The List view: one row per automation (name, when and where), a Fix action when it needs the user, and a switch. */
 import { useState } from "react";
-import { Zap } from "lucide-react";
+import { TriangleAlert, Zap } from "lucide-react";
 import type { AutomationsSnapshot, RunStatus } from "../../../main/crew/automations/types.js";
 import type { CrewView } from "../slots/types.js";
 import { t, useT } from "../locales/use-locale.js";
@@ -16,6 +16,7 @@ function fix(entry: Entry, snapshot: AutomationsSnapshot, view: CrewView, hint: 
   switch (entry.needs?.reason) {
     case "sign-in": hint(t("automations.fix.signInHint")); return;
     case "credits": void window.desktop.openCredits().catch(() => hint(t("automations.fix.creditsFailed"))); return;
+    case "timed-out": case "app-refused": void act(() => api.runNow(entry.id)).catch((error) => hint(problemText(error))); return;
     case "reconnect": hint(entry.needs.detail ? t("automations.fix.reconnectHint", { app: entry.needs.detail }) : t("automations.fix.reconnectHintAny")); return;
     case "approval": case "failing": case undefined: {
       const run = snapshot.runs.filter((item) => item.automationId === entry.id && item.conversationId).sort((a, b) => (b.startedAt ?? b.dueAt) - (a.startedAt ?? a.dueAt))[0];
@@ -24,7 +25,7 @@ function fix(entry: Entry, snapshot: AutomationsSnapshot, view: CrewView, hint: 
     }
   }
 }
-const fixKey = { "sign-in": "automations.fix.signIn", credits: "automations.fix.credits", reconnect: "automations.fix.reconnect", approval: "automations.fix.approval", failing: "automations.fix.failing" } as const;
+const fixKey = { "sign-in": "automations.fix.signIn", credits: "automations.fix.credits", reconnect: "automations.fix.reconnect", approval: "automations.fix.approval", failing: "automations.fix.failing", "timed-out": "automations.runNow", "app-refused": "automations.fix.tryAgain" } as const;
 
 /**
  * One automation: its name, then when it runs (the viewer's own time) and where. The switch alone
@@ -39,7 +40,8 @@ function AutomationRow({ entry, snapshot, view, selected, readOnly, hint }: { en
   return <div role="listitem" className={`group flex min-h-[52px] items-center gap-3 rounded-control px-3 py-2 ${selected ? "bg-selected" : "hover:bg-hover"}`}>
     <button type="button" className="min-w-0 flex-1 text-start" aria-label={status === "on" ? t("automations.list.rowOn", { name: entry.name }) : t("automations.list.rowStatus", { name: entry.name, status: statusLine(entry, snapshot.timeZone, snapshot.now) })} onClick={() => setPage({ panel: entry.id })}>
       <span className={`block truncate text-[13px] leading-[18px] ${selected ? "font-semibold" : "font-medium"}`}>{entry.name}</span>
-      <span className={`block truncate text-xs ${status === "needs" ? "text-warning" : "text-muted"}`}>{line}</span>
+      <span className={`flex min-w-0 items-center gap-1 text-xs ${status === "needs" ? "text-warning" : "text-muted"}`}>
+        {status === "needs" && <TriangleAlert size={12} className="shrink-0" aria-hidden="true" />}<span className="truncate">{line}</span></span>
     </button>
     {entry.needs && <Button size="sm" className="shrink-0" onClick={() => fix(entry, snapshot, view, hint)}>{t(fixKey[entry.needs.reason])}</Button>}
     <Switch checked={entry.enabled} label={entry.name} disabled={readOnly}
@@ -51,8 +53,10 @@ export function AutomationList({ entries, snapshot, view, grouped, panel, readOn
   entries: Entry[]; snapshot: AutomationsSnapshot; view: CrewView; grouped: boolean; panel: string | null; readOnly: boolean; filtered: boolean; hint: (text: string) => void;
 }) {
   const t = useT();
+  // GP-19: the empty page offers one example, which opens New with it written in.
   if (!snapshot.automations.length) return <EmptyState layout="page" icon={<Zap size={20} />}
-    action={<Button size="sm" variant="primary" onClick={() => setPage({ editing: { kind: "new" } })}>{t("automations.newAutomation")}</Button>}>{t("automations.list.emptyTitle")}</EmptyState>;
+    action={<div className="flex flex-col items-center gap-2"><Button size="sm" variant="primary" onClick={() => setPage({ editing: { kind: "new" } })}>{t("automations.newAutomation")}</Button>
+      <LinkButton onClick={() => setPage({ editing: { kind: "new", text: t("automations.list.tryExample") } })}>{t("automations.list.try", { example: t("automations.list.tryExample") })}</LinkButton></div>}>{t("automations.list.emptyTitle")}</EmptyState>;
   if (!entries.length) return <EmptyState>{t(filtered ? "automations.list.noMatch" : "automations.list.nothingYet")}</EmptyState>;
   const row = (entry: Entry) => <AutomationRow key={entry.id} entry={entry} snapshot={snapshot} view={view} selected={panel === entry.id} readOnly={readOnly} hint={hint} />;
   const active = entries.filter((entry) => entry.enabled || entry.needs);

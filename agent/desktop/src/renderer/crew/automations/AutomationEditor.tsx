@@ -10,6 +10,7 @@ import { BudgetFields, boundedBudget } from "./Goals.js";
 import { chatChoices, parseArgs, problemText, runnerOf } from "./logic.js";
 import { REPEATS, formFor, repeatLabel, preview, scheduleOf, timeZones, type ScheduleForm } from "./schedule-form.js";
 import { act, api, setPage } from "./store.js";
+import { webhookDraft, WebhookFields, webhookForm, type WebhookForm } from "./WebhookFields.js";
 import { areaClass, ChatSelect, Dialog, Field, fieldClass, Segmented, Switch } from "./ui.js";
 import { DateTimeField, Select } from "../../ui/index.js";
 
@@ -111,8 +112,7 @@ export function AutomationEditor({ automation, preset, roster, viewerZone, now, 
   const [instructions, setInstructions] = useState(automation?.instructions ?? "");
   const [timeZone, setTimeZone] = useState(automation?.timeZone ?? viewerZone);
   const [form, setForm] = useState<ScheduleForm>(() => formFor(automation?.schedule, automation?.timeZone ?? viewerZone, now, preset?.at));
-  const [hook, setHook] = useState({ eventTypes: automation?.webhook?.eventTypes.join(", ") ?? "", path: automation?.webhook?.payloadFilter?.path ?? "",
-    equals: automation?.webhook?.payloadFilter?.equals ?? "", maxPending: automation?.webhook?.maxPending ?? 5 });
+  const [hook, setHook] = useState<WebhookForm>(() => webhookForm(automation?.webhook));
   const [app, setApp] = useState({ connectorId: automation?.app?.connectorId ?? "", tool: automation?.app?.tool ?? "",
     args: JSON.stringify(automation?.app?.args ?? {}, null, 2), everyMinutes: automation?.app?.everyMinutes ?? 15,
     connectionId: automation?.app?.connectionId ?? "", accountLabel: automation?.app?.accountLabel ?? "" });
@@ -134,8 +134,7 @@ export function AutomationEditor({ automation, preset, roster, viewerZone, now, 
       script: script.on ? { source: script.source, tools: script.tools, args: parseArgs(script.args) } : null };
     if (script.on && !script.source.trim()) throw new Error(t("automations.editor.writeProgram"));
     if (kind === "schedule") draft.schedule = scheduleOf(form, timeZone, Date.now());
-    if (kind === "webhook") draft.webhook = { eventTypes: hook.eventTypes.split(",").map((entry) => entry.trim()).filter(Boolean),
-      payloadFilter: hook.path.trim() ? { path: hook.path.trim(), equals: hook.equals } : null, maxPending: hook.maxPending };
+    if (kind === "webhook") draft.webhook = webhookDraft(hook);
     if (kind === "app") {
       let args: Record<string, unknown>;
       try { args = JSON.parse(app.args || "{}") as Record<string, unknown>; } catch { throw new Error(t("automations.editor.argsNotJson")); }
@@ -155,15 +154,7 @@ export function AutomationEditor({ automation, preset, roster, viewerZone, now, 
     {!automation && <Segmented<AutomationKind> className="self-start" label={t("automations.editor.starts")} value={kind} options={KINDS.map((value) => ({ value, label: t(`automations.kind.${value}`) }))} onChange={setKind} />}
     <Field label={t("automations.editor.name")}><input className={fieldClass} value={name} maxLength={80} required autoFocus onChange={(event) => setName(event.target.value)} placeholder={t("automations.editor.namePlaceholder")} /></Field>
     {kind === "schedule" && <ScheduleFields form={form} set={(change) => setForm((current) => ({ ...current, ...change }))} timeZone={timeZone} setTimeZone={setTimeZone} now={now} />}
-    {kind === "webhook" && <>
-      <Field label={t("automations.editor.eventTypes")} hint={t("automations.editor.eventTypesHint")}>
-        <input className={fieldClass} value={hook.eventTypes} onChange={(event) => setHook({ ...hook, eventTypes: event.target.value })} placeholder={t("automations.editor.eventTypesPlaceholder")} /></Field>
-      <div className="flex flex-wrap gap-3">
-        <Field label={t("automations.editor.bodyAt")}><input className={`${fieldClass} font-mono text-[12px]`} value={hook.path} onChange={(event) => setHook({ ...hook, path: event.target.value })} placeholder={t("automations.editor.bodyAtPlaceholder")} /></Field>
-        <Field label={t("automations.editor.equals")}><input className={fieldClass} value={hook.equals} disabled={!hook.path.trim()} onChange={(event) => setHook({ ...hook, equals: event.target.value })} placeholder={t("automations.editor.equalsPlaceholder")} /></Field>
-        <Field label={t("automations.editor.mostWaiting")}><input type="number" className={fieldClass} min={1} max={50} value={hook.maxPending} onChange={(event) => setHook({ ...hook, maxPending: Number(event.target.value) })} /></Field>
-      </div>
-    </>}
+    {kind === "webhook" && <WebhookFields value={hook} onChange={setHook} />}
     {kind === "app" && <AppFields chat={chat} source={app} set={(change) => setApp((current) => ({ ...current, ...change }))} />}
     <Field label={t("automations.editor.does")}><textarea className={`${areaClass()} min-h-[96px]`} required maxLength={4000} value={instructions} onChange={(event) => setInstructions(event.target.value)} placeholder={t("automations.editor.doesPlaceholder")} /></Field>
     <div className="flex flex-col gap-1.5"><span className="text-xs font-medium text-ink-soft">{t("automations.editor.who")}</span>
