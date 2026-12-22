@@ -216,6 +216,23 @@ test("Crew logins: Settings > Secrets > Logins, the request_login card, and brow
     expect(JSON.stringify(gateway.completions().at(-1)!.messages)).toContain("No login is saved for localhost:");
     expect(posted).toHaveLength(1);
 
+    // Asking the user to sign in where a login is saved: the first ask says to fill it, with no card; an ask after the fill raises the card.
+    gateway.script([
+      { calls: [{ name: "browser_open", arguments: { url: `${site}/login` } }] },
+      { calls: [{ name: "browser_request_sign_in", arguments: { reason: "Sign in to the invoices site" } }] },
+      { calls: [{ name: "browser_fill_login", arguments: { submit: false } }] },
+      { calls: [{ name: "browser_request_sign_in", arguments: { reason: "Approve the sign-in on your phone" } }] },
+      { text: "Waiting done." },
+    ]);
+    await send(page, "Sign in again");
+    const ask = page.getByRole("alert", { name: "Nova needs you" });
+    await expect(ask).toContainText("Approve the sign-in on your phone", { timeout: 60_000 });
+    const asked = JSON.stringify(gateway.completions().map((completion) => completion.messages));
+    expect(asked).toContain("A login is saved for 127.0.0.1:");
+    expect(asked).toContain("Call browser_fill_login first");
+    await ask.getByRole("button", { name: "Not now" }).click();
+    await expect(page.getByText("Waiting done.")).toBeVisible({ timeout: 60_000 });
+
     // The vault lists it as saved from a chat and used.
     await openSettings(app, page, "Privacy and data");
     await expect(page.getByRole("list", { name: "Logins" })).toContainText(/ana@example.com · Saved from a chat · Used /);

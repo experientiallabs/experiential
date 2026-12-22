@@ -44,6 +44,9 @@
 .screen-viewer-body img { max-width: 100%; max-height: calc(100vh - 220px); border-radius: var(--radius-control); object-fit: contain; }
 .screen-point { position: relative; cursor: crosshair; touch-action: none; user-select: none; }
 .screen-point img { display: block; }
+.screen-draw { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
+.screen-draw polyline { fill: none; stroke: var(--color-danger); stroke-width: 4; stroke-linecap: round; stroke-linejoin: round; vector-effect: non-scaling-stroke; }
+.screen-draw-tools { display: flex; align-items: center; gap: 4px; padding: 8px 16px 0; }
 .screen-point-mark { position: absolute; border: 2px solid var(--color-accent); background: color-mix(in srgb, var(--color-accent) 14%, transparent); pointer-events: none; }
 .screen-point-mark[data-spot] { border-radius: 999px; translate: -5px -5px; }
 .screen-point-ask { display: flex; gap: 8px; padding: 12px; border-top: 1px solid var(--color-line); }

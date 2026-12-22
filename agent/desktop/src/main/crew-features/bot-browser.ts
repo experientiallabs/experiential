@@ -175,7 +175,8 @@ export function createBotBrowserFeature(options: BotBrowserOptions = {}): CrewFe
       };
       // Saved logins live in the shell's vault; without the shell (another window) there is nothing to fill.
       const logins = runningShell()?.logins;
-      return [...browserTools(plan, deps), pictureViewer(plan, store.frames),
+      const known = logins ? { savedLogin: async (host: string) => (await logins.matching(host)).length > 0 } : {};
+      return [...browserTools(plan, { ...deps, ...known }), pictureViewer(plan, store.frames),
         ...(logins ? [fillLoginTool(plan, { ...deps, logins, secretTyped: () => { const key = all.keyOf(plan.speaker); if (key) all.secretTyped(key); } })] : [])];
     },
     onRunStart(run) { if (run.chat.kind === "bot") running.set(run.chat.id, (running.get(run.chat.id) ?? 0) + 1); },
@@ -450,6 +451,17 @@ export function createBotBrowserFeature(options: BotBrowserOptions = {}): CrewFe
         await ctx.send(target, `${question.trim()}\n\n${note}`);
       },
       pointNote: async (ctx, chat, frameId, region) => (await pointNote(ctx, chat, frameId, region)).note,
+      async drawingNote(ctx, chat, frameId, png) {
+        // The person's drawing over a picture of the page: saved as its own picture the bot can view.
+        const { target } = await pointNote(ctx, chat, frameId, null);
+        const record = target.kind === "bot" ? ctx.roster().bots.find((bot) => bot.id === target.id) : ctx.roster().channels.find((channel) => channel.id === target.id);
+        const frame = isFrameId(frameId) ? await need().evidence.frames.find(record!.conversationId, frameId) : null;
+        if (typeof png !== "string" || png.length > 12_000_000 || !frame) throw new Error("The drawing could not be read. Draw again.");
+        const data = Buffer.from(png, "base64");
+        if (data.subarray(1, 4).toString("ascii") !== "PNG") throw new Error("The drawing could not be read. Draw again.");
+        const { record: drawing } = await need().evidence.frames.add(record!.conversationId, null, { data, mimeType: "image/png", width: frame.width, height: frame.height }, "Your drawing over the page");
+        return `(I drew over browser picture ${frame.id}: my drawing is picture ${drawing.id}, ${frame.width}×${frame.height} CSS pixels. See it with browser_view_picture.)`;
+      },
       async pip(_ctx, botId, open) {
         const { fleet: all } = need();
         const bot = all.bot(botId);

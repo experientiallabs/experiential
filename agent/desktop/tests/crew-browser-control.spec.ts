@@ -5,7 +5,6 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { startFakeGateway, type FakeGateway } from "../../src/testing/fake-gateway.js";
 import { allowWhenAsked, botChromium, BROWSER_MODELS, launchBrowserCrew, openNovaBrowser, sendMessage, startTestSite } from "./crew-browser-helpers.js";
-import { openProfileTab } from "./crew-profile-tabs.js";
 
 let server: Server;
 let site: string;
@@ -46,7 +45,8 @@ test("Bot browser: an unused browser closes after the idle time set in Settings,
     await expect(browser).toHaveCount(0);
     await page.waitForTimeout(10_000);
     await page.getByRole("navigation", { name: "Crew" }).getByRole("button", { name: "Nova", exact: true }).click();
-    await openProfileTab(page, "Browser");
+    // Nova's panel opens on the tab it was left on: Browser.
+    await expect(page.locator(".crew-bp-tabs").getByRole("tab", { name: "Browser", exact: true })).toHaveAttribute("aria-selected", "true", { timeout: 15_000 });
     await expect(browser.getByText("This browser closed after it sat unused, to save memory.")).toBeVisible({ timeout: 15_000 });
     await browser.getByRole("button", { name: "Open it again" }).click();
     await expect(live).toBeVisible({ timeout: 30_000 });
@@ -138,5 +138,45 @@ test("Bot browser: the live picture's description follows the page's title as it
     await page.keyboard.type("Draft one");
     await expect(live).toHaveAttribute("alt", "Live page: Draft one", { timeout: 15_000 });
     await expect(browser.getByRole("button", { name: "Browser tabs: Draft one" })).toBeVisible();
+  });
+});
+
+test("Bot browser: Point at page draws with the pen, undoes and clears, and attaches the drawing to the next message", async () => {
+  test.setTimeout(120_000);
+  await withBrowserCrew({}, async (page, gateway) => {
+    const { browser } = await openNovaBrowser(page, site);
+    await browser.getByRole("button", { name: "More browser actions" }).click();
+    await page.getByRole("menuitem", { name: "Point at page..." }).click();
+    const point = page.getByRole("dialog", { name: "Point at page" });
+    const picture = point.getByRole("img", { name: "The page" });
+    await expect(picture).toBeVisible({ timeout: 20_000 });
+    const tools = point.getByRole("toolbar", { name: "Drawing tools" });
+    await tools.getByRole("button", { name: "Pen" }).click();
+    await expect(tools.getByRole("button", { name: "Pen" })).toHaveAttribute("aria-pressed", "true");
+    const box = (await picture.boundingBox())!;
+    const stroke = async (from: number, to: number) => {
+      await page.mouse.move(box.x + box.width * from, box.y + box.height * 0.3);
+      await page.mouse.down();
+      await page.mouse.move(box.x + box.width * to, box.y + box.height * 0.5, { steps: 8 });
+      await page.mouse.up();
+    };
+    await stroke(0.1, 0.4);
+    await stroke(0.5, 0.8);
+    await expect(point.locator(".screen-draw polyline")).toHaveCount(2);
+    await tools.getByRole("button", { name: "Undo" }).click();
+    await expect(point.locator(".screen-draw polyline")).toHaveCount(1);
+    await tools.getByRole("button", { name: "Clear" }).click();
+    await expect(point.locator(".screen-draw polyline")).toHaveCount(0);
+    await expect(tools.getByRole("button", { name: "Attach drawing" })).toBeDisabled();
+    await stroke(0.2, 0.6);
+    await tools.getByRole("button", { name: "Attach drawing" }).click();
+    await expect(point).toHaveCount(0);
+    const chip = page.getByText("Drawing", { exact: true });
+    await expect(chip).toBeVisible();
+    gateway.script([{ text: "I see the circled heading." }]);
+    await sendMessage(page, "Look at what I drew");
+    await expect(page.getByText("I see the circled heading.")).toBeVisible({ timeout: 30_000 });
+    expect(JSON.stringify(gateway.completions().at(-1)!.messages)).toMatch(/my drawing is picture f-[a-z0-9]+-[a-f0-9]{8}/);
+    await expect(chip).toHaveCount(0);
   });
 });

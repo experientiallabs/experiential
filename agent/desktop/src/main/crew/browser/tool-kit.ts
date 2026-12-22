@@ -18,6 +18,8 @@ export interface BrowserToolsDeps {
   stepped(record: FrameRecord): void;
   /** True while bot screenshots wait out the minute after the user typed a password. */
   secretCooldown(): boolean;
+  /** Whether the user saved a login for this host (browser_fill_login can sign in without them). */
+  savedLogin?(host: string): Promise<boolean>;
   settleMs?: number;
 }
 

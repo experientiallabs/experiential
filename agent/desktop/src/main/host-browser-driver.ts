@@ -8,6 +8,8 @@ export interface HostBrowserSession {
 }
 /** Browser messages that are safe to include in a local transcript and model request. */
 export class BrowserNotice extends Error {}
+/** The most tabs a bot keeps open in the user's own Chrome at once. */
+export const MAX_OPENED_TABS = 8;
 
 function webAddress(address: string): URL | undefined {
   const url = URL.parse(address);
@@ -151,9 +153,14 @@ export async function connectHostBrowser(onDisconnect: () => void, signal: Abort
       if (offset + 30 < pages.length) lines.push("More shared tabs are available. Call list_tabs with offset " + (offset + 30) + ".");
       return lines.filter(Boolean).join("\n") || "End of the shared tab list.";
     }
+    /** Tabs the bot opened in the user's Chrome (at most MAX_OPENED_TABS stay open at once). */
+    const opened = new Set<Page>();
     async function openTab(url: string | undefined, signal: AbortSignal): Promise<Page> {
       signal.throwIfAborted();
+      for (const page of opened) if (page.isClosed()) opened.delete(page);
+      if (opened.size >= MAX_OPENED_TABS) throw new BrowserNotice(`You already opened ${MAX_OPENED_TABS} tabs in the user's Chrome, the most at once. Use switch_tab to reuse one, or ask the user to close some.`);
       const page = await context.newPage();
+      opened.add(page);
       signal.throwIfAborted();
       useTab(page);
       if (url) {

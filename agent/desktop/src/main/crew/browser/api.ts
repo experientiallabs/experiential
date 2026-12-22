@@ -220,6 +220,8 @@ export interface BotBrowserApi {
   ask(chat: CrewChat, frameId: string, region: { x: number; y: number; width: number; height: number } | null, question: string): Promise<void>;
   /** What a pick of the page tells the bot (the part and the picture), to go with the next message as a chip. */
   pointNote(chat: CrewChat, frameId: string, region: { x: number; y: number; width: number; height: number } | null): Promise<string>;
+  /** Saves the person's drawing over a page picture (a PNG, base64) as its own picture; returns the line for the message. */
+  drawingNote(chat: CrewChat, frameId: string, png: string): Promise<string>;
   /** Opens (or closes) the floating always-on-top window of a bot's browser. */
   pip(botId: string, open: boolean): Promise<string[]>;
   /** The bots whose browser floats in its own window now. */
