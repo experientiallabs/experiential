@@ -674,4 +674,8 @@ export const nlLate: Record<string, string> = {
   "mem2.finder.dropHere": "Zet hier neer om skills toe te voegen",
   "mem2.finder.emptyHint": "Zet hier skillbestanden neer, of klik met rechts voor meer manieren.",
   "mem2.finder.pasteHere": "Hier plakken",
+  "discovery.remembered": "{name} onthoudt dit.",
+  "discovery.seeMemory": "Geheugen bekijken",
+  "discovery.connectApp": "{app} koppelen",
+  "discovery.repeatWords": "elke dag|elke ochtend|elke avond|elke nacht|elke week|elke werkdag|elke maand|elk uur|elke maandag|elke dinsdag|elke woensdag|elke donderdag|elke vrijdag|elke zaterdag|elke zondag|dagelijks|wekelijks|maandelijks|ieder uur|herinner me",
 };
