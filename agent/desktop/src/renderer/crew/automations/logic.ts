@@ -278,3 +278,15 @@ export function parseArgs(text: string): Record<string, string> {
   return result;
 }
 export const argsText = (args: Record<string, string>) => Object.entries(args).map(([key, value]) => `${key}=${value}`).join("\n");
+
+/**
+ * GP-19: "'Morning brief' didn't finish" for a chat whose newest finished run failed or ran out of
+ * time, until a newer line comes in there (`lastAt`, the row's newest line); null otherwise.
+ */
+export function failedRoutineNote(runs: readonly AutomationRun[], chat: CrewChat, lastAt: number | null): string | null {
+  let newest: AutomationRun | undefined;
+  for (const run of runs) if (run.endedAt !== undefined && sameChat(run.chat, chat) && run.status !== "skipped" && (!newest || run.endedAt > newest.endedAt!)) newest = run;
+  if (!newest || (newest.status !== "failed" && newest.status !== "limit")) return null;
+  if (lastAt !== null && lastAt > newest.endedAt!) return null;
+  return t("automations.preview.failed", { name: newest.name });
+}

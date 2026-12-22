@@ -27,6 +27,8 @@ export interface EngineHost {
   /** Tells the person about an unattended run; `kind` picks the notification rule it follows. */
   notify?(title: string, body: string, chat: CrewChat, kind?: "done" | "needs-you" | "failed"): void;
   keepAwake?(on: boolean): void;
+  /** GP-19: whether the computer runs on battery; then it is held awake only while a run works. */
+  onBattery?(): boolean;
   /**
    * Runs before an automation's turn starts: its program and its attachments. Returns text to add
    * to the request, or `skip` when the program decided the model need not run.
@@ -615,10 +617,14 @@ export class AutomationEngine {
     // A-1187: a check-back or wait due within the hour holds the computer awake as a schedule does.
     const soon = this.store.automations.some((automation) => (this.nextAt(automation, now) ?? Infinity) - now < 60 * 60_000)
       || this.store.waits.some((wait) => (wait.condition.kind === "time" ? wait.condition.at : wait.endsAt) - now < 60 * 60_000);
-    this.host.keepAwake(this.store.settings.keepAwake && (soon || this.watched.size > 0 || this.pending.size > 0));
+    const working = this.watched.size > 0 || this.pending.size > 0;
+    // GP-19: on battery a run due soon does not hold the computer awake; one that works still does.
+    const battery = this.host.onBattery?.() ?? false;
+    this.host.keepAwake(this.store.settings.keepAwake && (working || (soon && !battery)));
   }
 
   snapshot(extra: Pick<AutomationsSnapshot, "webhookBase" | "webhookProblem">): AutomationsSnapshot {
+    const onBattery = this.host.onBattery?.() ?? false;
     const now = this.host.now();
     return {
       automations: this.store.automations.map((automation) => ({
@@ -627,7 +633,7 @@ export class AutomationEngine {
       })),
       runs: this.store.runs.slice(-300).map(({ payload, ...run }) => payload ? { ...run, hasPayload: true } : run), waits: this.store.waits, settings: this.store.settings, missed: this.store.missed,
       goals: this.store.goals.slice(-50), appEvents: this.store.appEvents.slice(-300), reclaim: this.store.reclaim,
-      problem: this.store.problem, now, timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone, ...extra,
+      problem: this.store.problem, now, timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone, ...(onBattery ? { onBattery } : {}), ...extra,
     };
   }
 }
