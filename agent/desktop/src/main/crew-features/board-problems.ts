@@ -31,6 +31,9 @@ export interface Problem {
   /** The bot the report went (or waits) to go to. */
   reportTo: string | null;
   reportedAt: number | null;
+  /** The report turn, once that bot started it, and the first line of its answer, once it ended. */
+  reportRunId?: string;
+  reportLine?: string;
 }
 export interface ProblemsFile {
   version: 1;
@@ -67,6 +70,8 @@ export function readProblems(value: unknown): ProblemsFile {
     && STATUSES.includes(entry.status as ProblemStatus)).map((entry) => ({
     ...entry, recent: Array.isArray(entry.recent) ? entry.recent.filter((at) => typeof at === "number") : [],
     count: typeof entry.count === "number" ? entry.count : 1, retries: typeof entry.retries === "number" ? entry.retries : 0,
+    ...(typeof entry.reportRunId === "string" ? { reportRunId: entry.reportRunId } : { reportRunId: undefined }),
+    ...(typeof entry.reportLine === "string" ? { reportLine: entry.reportLine.slice(0, 300) } : { reportLine: undefined }),
   })) : [];
   const record = (field: unknown) => isObject(field) ? field : {};
   return { version: 1, problems, turns: record(stored.turns) as Record<string, number[]>, folded: record(stored.folded) as Record<string, number> };
@@ -134,6 +139,22 @@ export class ProblemDesk {
 
   isReportRun(conversationId: string): boolean { return this.reportRuns.has(conversationId); }
 
+  /** The crew's Chief of Staff, when one is set and still on the team. */
+  chief(): string | null {
+    const id = this.ctx.app.chiefOfStaff?.() ?? null;
+    return id && this.ctx.roster().bots.some((bot) => bot.id === id) ? id : null;
+  }
+
+  /** A report turn started: its problems remember the turn, so the row can open it. */
+  async reportStarted(conversationId: string, runId: string): Promise<void> {
+    if (!this.reportRuns.has(conversationId)) return;
+    const bot = this.ctx.roster().bots.find((entry) => entry.conversationId === conversationId);
+    if (!bot) return;
+    await this.store.change((file) => {
+      for (const problem of file.problems) if (problem.status === "reported" && problem.reportTo === bot.id && !problem.reportRunId) problem.reportRunId = runId;
+    });
+  }
+
   /** A run failed, stalled or could not start: one row per chat, raised again on repeats. */
   async record(input: { chat: CrewChat; conversationId: string; botId: string | null; kind: Problem["kind"]; runId: string | null; turns: Turn[]; error: string }): Promise<Problem> {
     const now = this.now();
@@ -162,7 +183,8 @@ export class ProblemDesk {
       return target;
     });
     if (this.notify) await this.notify(problem).catch(() => {});
-    const { reportTo } = await this.settings.read();
+    // The person's choice, else the crew's Chief of Staff.
+    const reportTo = (await this.settings.read()).reportTo ?? this.chief();
     if (reportTo && !problem.muted && reportTo !== problem.botId) await this.report(problem.id, reportTo);
     return problem;
   }
@@ -190,6 +212,7 @@ export class ProblemDesk {
       file.folded[botId] = 0;
       file.turns[botId] = [...turns, now];
       target.status = "reported"; target.reportedAt = now;
+      target.reportRunId = undefined; target.reportLine = undefined;
       return target;
     });
     if (prompt) {
@@ -244,8 +267,17 @@ export class ProblemDesk {
   }
 
   /** A run of a chat ended: a retry that finished closes its problem. Returns whether it was a report turn. */
-  async ended(chat: CrewChat, conversationId: string, ok: boolean): Promise<boolean> {
+  async ended(chat: CrewChat, conversationId: string, ok: boolean, runId?: string): Promise<boolean> {
     const managed = this.reportRuns.delete(conversationId);
+    if (managed && runId) {
+      // The row shows the first line of what the bot answered.
+      const turns = await this.ctx.app.history?.(conversationId).catch(() => []) ?? [];
+      const reply = (turns.find((turn) => turn.id === runId)?.events ?? []).flatMap((event) => event.type === "text" ? [event.delta] : []).join("").trim();
+      const line = reply.split("\n").map((entry) => entry.trim()).find(Boolean)?.slice(0, 300);
+      await this.store.change((file) => {
+        for (const problem of file.problems) if (problem.reportRunId === runId) { if (line) problem.reportLine = line; }
+      });
+    }
     if (ok) {
       const file = await this.store.read();
       if (file.problems.some((entry) => entry.status === "retrying" && entry.chat.kind === chat.kind && entry.chat.id === chat.id)) {

@@ -104,6 +104,8 @@ export interface CrewAppServices extends CrewRosterServices {
   isWorking?(conversationId: string): boolean;
   /** A conversation's own turn limit in minutes (the roster's `setTurnLimit`), or null for the default. */
   turnLimit?(conversationId: string): number | null;
+  /** The crew's Chief of Staff (Settings), who gets problem reports when the person chose no one; null when none is set. */
+  chiefOfStaff?(): string | null;
   /** Local transcript search over one bot's conversations, for memory recall (an adapter over `searchMessages`). */
   search?(query: string, options: { botId?: string; limit?: number }): Promise<{ conversationId: string; turnIndex: number; snippet: string }[]>;
 }
