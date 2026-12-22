@@ -278,3 +278,21 @@ it("binds an Always allow grant to its account and revokes it at once when remov
     expect(await again).toBe(false);
   } finally { await rm(dir, { recursive: true, force: true }); }
 });
+
+it("copies one conversation's Always allow grants of a connector to another, once (D-014)", async () => {
+  const dir = await mkdtemp(join(tmpdir(), "approvals-copy-"));
+  try {
+    const approvals = new ToolApprovals(() => {});
+    await approvals.persistTo(join(dir, "grants.json"), "conversation");
+    const read = { provider: "github" as const, providerName: "GitHub", account: "ada", tool: "issue_read", arguments: {}, connectionId: "c1", configHash: "h1" };
+    const first = approvals.confirm(chat, read, signal);
+    approvals.decide(approvals.current()!.id, "allow-always");
+    expect(await first).toBe(true);
+    expect(await approvals.copyGrants(chat.id, "other", "github")).toBe(1);
+    expect(await approvals.copyGrants(chat.id, "other", "github")).toBe(0);
+    expect(await approvals.copyGrants(chat.id, "other", "slack")).toBe(0);
+    expect(approvals.savedGrants({ conversationId: "other" })).toMatchObject([{ provider: "github", tool: "issue_read", connectionId: "c1" }]);
+    // The copied grant answers the other conversation's call without asking.
+    expect(await approvals.confirm({ ...chat, id: "other" }, read, signal)).toBe(true);
+  } finally { await rm(dir, { recursive: true, force: true }); }
+});

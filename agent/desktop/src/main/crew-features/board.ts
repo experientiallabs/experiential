@@ -1,4 +1,5 @@
-import type { CrewChat, CrewRoster } from "../../shared.js";
+import type { CrewChat, CrewRoster, Turn } from "../../shared.js";
+import { isHandOffPrompt } from "../crew/rooms.js";
 import { defineCrewFeature, type CrewFeatureContext, type CrewTool } from "./types.js";
 import { BoardStore, SettingsStore, type BoardSettings } from "./board-store.js";
 import { shellCapsReader } from "./board-caps.js";
@@ -9,15 +10,15 @@ import { PROBLEM_LIMITS, ProblemDesk, isOpen, runFacts, type Problem } from "./b
 import { catchUp, changeLines, teamCatchUpRequest } from "./board-catchup.js";
 import { turnText } from "./memory-sessions.js";
 import {
-  BoardError, addCard, addComment, assign, cardDetail, cardResult, cardTitle, deliver, dueTime, findCard, isStatus, moveCard,
+  BoardError, addCard, addComment, assign, cardDetail, cardLabels, cardResult, cardTitle, deliver, dueTime, findCard, isStatus, moveCard, setNeeds,
   type BoardActor, type BoardCard, type BoardStatus,
 } from "./board-model.js";
 
 /** What the window may ask of the board. */
 export interface BoardApi {
   list(): Promise<BoardCard[]>;
-  create(draft: { title: string; detail?: string; ownerId?: string | null; channelId?: string | null; status?: BoardStatus; dueAt?: number | null; review?: boolean }): Promise<BoardCard>;
-  update(id: string, patch: { title?: string; detail?: string; ownerId?: string | null; channelId?: string | null; result?: string; dueAt?: number | null; review?: boolean; laterUntil?: number | null }): Promise<BoardCard>;
+  create(draft: { title: string; detail?: string; ownerId?: string | null; channelId?: string | null; status?: BoardStatus; dueAt?: number | null; review?: boolean; labels?: string[]; needs?: string[] }): Promise<BoardCard>;
+  update(id: string, patch: { title?: string; detail?: string; ownerId?: string | null; channelId?: string | null; result?: string; dueAt?: number | null; review?: boolean; laterUntil?: number | null; labels?: string[]; needs?: string[] }): Promise<BoardCard>;
   move(id: string, status: BoardStatus, index?: number): Promise<BoardCard>;
   comment(id: string, text: string): Promise<BoardCard>;
   remove(id: string): Promise<boolean>;
@@ -72,6 +73,12 @@ async function tick(ctx: CrewFeatureContext, problems: ProblemDesk, board: Board
   }
 }
 
+/** Whether a run was work another bot handed over (coordinate_bots): that bot hears of its failure, Problems does not. */
+function handedOff(turns: Turn[], runId: string): boolean {
+  const start = turns.find((turn) => turn.id === runId)?.events.find((event) => event.type === "run_start");
+  return start?.type === "run_start" && isHandOffPrompt(start.prompt);
+}
+
 function speakerOf(roster: CrewRoster, chat: CrewChat): string | null {
   return chat.kind === "bot" ? chat.id : roster.channels.find((entry) => entry.id === chat.id)?.leadId ?? null;
 }
@@ -86,6 +93,10 @@ function checkChannel(roster: CrewRoster, id: unknown): string | null {
   return id;
 }
 const optionalTime = (value: unknown) => value === null ? null : dueTime(value);
+const idList = (value: unknown): string[] => {
+  if (!Array.isArray(value) || value.some((id) => typeof id !== "string")) throw new BoardError("board_bad_input", "Choose the cards it waits for.");
+  return value as string[];
+};
 
 /** A tool for the bot a problem was reported to: resume the failed chat where it stopped. */
 function retryTool(ctx: CrewFeatureContext, speakerId: string): CrewTool {
@@ -115,10 +126,14 @@ export const board = defineCrewFeature<BoardApi>({
       const status = value.status === undefined ? "todo" : isStatus(value.status) ? value.status : null;
       if (!status) throw new BoardError("board_bad_input", "Unknown column.");
       const roster = ctx.roster();
-      const card = deskOf(ctx).board.change((data) => addCard(data, {
-        title: cardTitle(value.title), detail: cardDetail(value.detail), status, ownerId: checkOwner(roster, value.ownerId), channelId: checkChannel(roster, value.channelId),
-        dueAt: optionalTime(value.dueAt), review: value.review !== false,
-      }, USER));
+      const card = deskOf(ctx).board.change((data) => {
+        const added = addCard(data, {
+          title: cardTitle(value.title), detail: cardDetail(value.detail), status, ownerId: checkOwner(roster, value.ownerId), channelId: checkChannel(roster, value.channelId),
+          dueAt: optionalTime(value.dueAt), review: value.review !== false, labels: cardLabels(value.labels),
+        }, USER);
+        if (value.needs !== undefined) setNeeds(data, added, idList(value.needs));
+        return added;
+      });
       void card.then(() => deskOf(ctx).dispatcher.kick(), () => {});
       return card;
     },
@@ -134,6 +149,8 @@ export const board = defineCrewFeature<BoardApi>({
         if (value.channelId !== undefined) target.channelId = checkChannel(roster, value.channelId);
         if (value.dueAt !== undefined) target.dueAt = optionalTime(value.dueAt);
         if (value.review !== undefined) target.review = value.review !== false;
+        if (value.labels !== undefined) target.labels = cardLabels(value.labels);
+        if (value.needs !== undefined) setNeeds(data, target, idList(value.needs));
         if (value.laterUntil !== undefined) {
           if (target.status !== "later") throw new BoardError("board_bad_input", "Only a card in Later comes back at a time.");
           target.laterUntil = optionalTime(value.laterUntil);
@@ -161,6 +178,8 @@ export const board = defineCrewFeature<BoardApi>({
     remove: (ctx, id) => deskOf(ctx).board.change((data) => {
       findCard(data, id);
       data.cards = data.cards.filter((card) => card.id !== id);
+      // Cards that waited for it no longer do.
+      for (const card of data.cards) if (card.needs.includes(id as string)) card.needs = card.needs.filter((need) => need !== id);
       return true;
     }),
     work: async (ctx, id) => {
@@ -226,6 +245,7 @@ export const board = defineCrewFeature<BoardApi>({
   },
   onRunStart: async (run, ctx) => {
     const desk = deskOf(ctx);
+    await desk.problems.reportStarted(run.conversationId, run.runId);
     const cards = (await desk.board.read()).cards;
     const linked = cards.find((card) => card.run?.conversationId === run.conversationId && !card.run.runId);
     const answered = !linked && !cards.some((card) => card.run?.conversationId === run.conversationId)
@@ -246,7 +266,7 @@ export const board = defineCrewFeature<BoardApi>({
     const failed = run.status === "error" || run.status === "limit";
     const cards = (await desk.board.read()).cards;
     const linked = cards.find((card) => card.run?.conversationId === run.conversationId);
-    const reportTurn = await desk.problems.ended(run.chat, run.conversationId, run.status === "complete");
+    const reportTurn = await desk.problems.ended(run.chat, run.conversationId, run.status === "complete", run.runId);
     const turns = linked || failed ? await ctx.app.history?.(run.conversationId).catch(() => []) ?? [] : [];
     if (linked) {
       const facts = runFacts(turns, run.runId);
@@ -254,7 +274,7 @@ export const board = defineCrewFeature<BoardApi>({
         const card = data.cards.find((entry) => entry.id === linked.id);
         if (card?.run) settle(card, data, run.status, facts, desk.now());
       });
-    } else if (failed && !reportTurn) {
+    } else if (failed && !reportTurn && !handedOff(turns, run.runId)) {
       // Board work reports on its own card and report turns never report themselves: anything else is a problem.
       await desk.problems.record({ chat: run.chat, conversationId: run.conversationId, botId: speakerOf(ctx.roster(), run.chat), kind: "failed", runId: run.runId, turns,
         error: run.status === "limit" ? "It reached its step limit before finishing." : "The run stopped with an error." });

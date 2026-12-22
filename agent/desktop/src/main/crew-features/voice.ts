@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { copyFile, mkdir, readFile, rm, stat, writeFile } from "node:fs/promises";
+import { copyFile, lstat, mkdir, readFile, rm, stat, writeFile } from "node:fs/promises";
 import { basename, extname, join } from "node:path";
 import { BrowserWindow, clipboard, ClipboardItem, dialog, nativeImage, Notification, screen } from "electron";
 import { sniffMime } from "../../../../src/media/files.js";
@@ -146,18 +146,19 @@ export function createVoiceFeature(host = new VoiceHost()) {
         await ctx.writeJson(file, [...await ctx.readJson<CallRecord[]>(file, []), clean].slice(-MAX_CALLS));
       },
     },
-    tools: (plan, ctx) => [widgetTool(ctx), {
+    tools: (plan, ctx) => [widgetTool(ctx, plan), {
       name: "attach_file",
-      description: "Show the user a picture, clip or audio file from your folder at full size in the chat (PNG, JPEG, GIF, WebP, MP4, WebM, MP3, WAV). Use it for a file you made or changed yourself; media you generate with generate_image or generate_video is shown already.",
+      description: "Show the user a finished file from your folder in the chat: a picture, clip or audio file plays at full size (PNG, JPEG, GIF, WebP, MP4, WebM, MP3, WAV); any other file (a PDF, a document, a sheet) shows as a file card the user opens. Use it for a file you made or changed yourself, once it is written; media you generate with generate_image or generate_video is shown already.",
       parameters: { type: "object", properties: { path: { type: "string", description: "The file, relative to your folder." } }, required: ["path"], additionalProperties: false },
       readOnly: true,
       approval: "never",
       run: async (args) => {
         const file = await host.file(ctx, plan.conversationId, args.path);
+        const info = await lstat(file);
+        if (!info.isFile()) throw new Error("attach_file shows a file: that path is a folder, a link or a special file.");
+        if (info.size > MAX_MEDIA_BYTES) throw new Error("That file is too large to show in the chat.");
         const type = MEDIA_TYPES[extname(file).toLowerCase()];
-        if (!type || type === "text/plain" || type === "video/quicktime") throw new Error("attach_file shows pictures, clips and audio: PNG, JPEG, GIF, WebP, MP4, WebM, MP3, WAV, Ogg, M4A, FLAC or AAC.");
-        if ((await stat(file)).size > MAX_MEDIA_BYTES) throw new Error("That file is too large to show in the chat.");
-        return `Showing ${String(args.path)} in the chat.`;
+        return type && type !== "text/plain" && type !== "video/quicktime" ? `Showing ${String(args.path)} in the chat.` : `Showing ${String(args.path)} as a file card in the chat.`;
       },
     }, ...(host.botVoice(plan.speaker).voiceNotes ? [{
       name: "send_voice_note",

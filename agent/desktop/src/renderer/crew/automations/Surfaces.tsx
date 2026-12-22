@@ -52,3 +52,30 @@ export function Overlay({ view }: { view: CrewView }) {
   useToastBridge();
   return open ? <AutomationsPage view={view} /> : null;
 }
+
+/**
+ * GP-19: in a bot's settings, the webhooks that start its runs (with their addresses) and what it is
+ * waiting on, each opening its place on the Automations page.
+ */
+export function HooksAndWaits({ chat, view }: { chat: CrewChat; view: CrewView }) {
+  const t = useT();
+  const { snapshot } = useAutomations();
+  if (!snapshot) return <p className="text-xs text-muted">{t("autoChat.loading")}</p>;
+  const hooks = snapshot.automations.filter((entry) => sameChat(entry.chat, chat) && entry.kind === "webhook" && entry.webhook);
+  const waits = snapshot.waits.filter((wait) => sameChat(wait.chat, chat));
+  return <>
+    <section aria-label={t("automations.settings.webhooks")}>
+      <h3>{t("automations.settings.webhooks")}</h3>
+      {hooks.length ? hooks.map((entry) => {
+        const address = snapshot.webhookBase ? `${snapshot.webhookBase}/hooks/${entry.webhook!.token}` : null;
+        return <div key={entry.id} className="flex items-center gap-2 py-1">
+          <span className="min-w-0 flex-1"><span className="block truncate text-[13px] font-medium">{entry.name}</span>
+            {address && <span className="block truncate font-mono text-meta text-muted" title={address}>{address}</span>}</span>
+          <Button size="sm" onClick={() => openPage({ panel: entry.id, filter: chat })}>{t("automations.settings.open")}</Button>
+        </div>;
+      }) : <p className="text-xs text-muted">{t("automations.settings.noWebhooks")}</p>}
+    </section>
+    {waits.length ? <PendingSection chat={chat} view={view} snapshot={snapshot} />
+      : <section><h3>{t("automations.surfaces.pending")}</h3><p className="text-xs text-muted">{t("automations.settings.noWaits")}</p></section>}
+  </>;
+}

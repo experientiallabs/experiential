@@ -58,6 +58,8 @@ function ScheduleFields({ form, set, timeZone, setTimeZone, now }: { form: Sched
     <Field label={t("automations.editor.timeZone")}><Select label={t("automations.editor.timeZone")} value={timeZone} onChange={setTimeZone} options={zones.map((zone) => ({ value: zone, label: zone }))} /></Field>
     {"error" in checked ? <p role="alert" className="text-xs text-danger">{checked.error}</p>
       : <p className="text-xs text-muted"><span className="font-medium text-ink">{checked.text}</span>{checked.next.length > 0 && ` · ${t("automations.editor.nextRuns", { times: checked.next.map((at) => formatInstant(at, timeZone, now)).join(", ") })}`}</p>}
+    {/* GP-19: where and when it can run, in one line. */}
+    <p data-placement-note className="text-xs text-muted">{t("automations.editor.placementNote")}</p>
   </>;
 }
 

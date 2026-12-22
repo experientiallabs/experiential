@@ -122,3 +122,8 @@ button.crew-media-frame:disabled { cursor: default; }
 /* A widget: the frame is the card, in the theme of the window. */
 .crew-widget > figcaption { padding: 8px 16px 0; font-size: var(--text-meta); font-weight: 500; color: var(--color-ink-soft); }
 .crew-widget > iframe { display: block; width: 100%; border: 0; background: transparent; color-scheme: light dark; }
+
+/* A finished file a bot showed (attach_file) that is not a picture, clip or sound: one row that opens it. */
+.crew-file-row { display: flex; align-items: center; gap: 8px; max-width: min(100%, 360px); margin: 8px 0; padding: 8px 12px; border-radius: var(--radius-control); background: var(--color-surface-subtle); color: var(--color-ink); font-size: var(--text-body); text-align: start; }
+.crew-file-row:hover { background: var(--color-hover); }
+.crew-file-row > svg { flex: none; color: var(--color-muted); }

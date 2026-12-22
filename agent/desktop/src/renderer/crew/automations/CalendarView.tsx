@@ -10,6 +10,7 @@ import type { CrewView } from "../slots/types.js";
 import { HOUR_PX, MIN_BLOCK_PX, addDays, layoutDay, monthGrid, project, rangeDays, rangeTitle, resizedMinutes, retime, startOfDay, timeAt, zoneLabel, type CalendarItem } from "./calendar.js";
 import { chatChoices, chatName, chatKey, durationText, problemText, runStatusWord, sameChat, statusWord, type Entry } from "./logic.js";
 import { act, api, closePage, setPage } from "./store.js";
+import { QuickCreate, type QuickSlot } from "./QuickCreate.js";
 import { LinkButton, Segmented } from "./ui.js";
 import { Button, IconButton } from "../../ui/index.js";
 
@@ -86,6 +87,7 @@ export function CalendarView({ view, snapshot, entries, filter }: { view: CrewVi
   const [anchor, setAnchor] = useState(now);
   const [confirm, setConfirm] = useState<{ entry: Entry; at: number } | null>(null);
   const [problem, setProblem] = useState("");
+  const [quick, setQuick] = useState<QuickSlot | null>(null);
   const scroller = useRef<HTMLDivElement>(null);
   const days = useMemo(() => rangeDays(anchor, mode, timeZone), [anchor, mode, timeZone]);
   const chats = useMemo(() => new Set(entries.map((entry) => chatKey(entry.chat))), [entries]);
@@ -180,7 +182,7 @@ export function CalendarView({ view, snapshot, entries, filter }: { view: CrewVi
             <div className="relative w-14 shrink-0">{Array.from({ length: 23 }, (_, index) => <span key={index} style={{ top: (index + 1) * HOUR_PX - 7 }} className="absolute end-2 text-meta text-muted">{hourLabel(index + 1)}</span>)}</div>
             {days.map((day) => <div key={day} role="presentation" className="relative min-w-0 flex-1 border-s border-line"
               onDragOver={(event) => { event.preventDefault(); }} onDrop={(event) => drop(event, day)}
-              onClick={(event) => create(timeAt(day, event.clientY - event.currentTarget.getBoundingClientRect().top, timeZone), defaultChat)}>
+              onClick={(event) => setQuick({ at: timeAt(day, event.clientY - event.currentTarget.getBoundingClientRect().top, timeZone), chat: defaultChat, x: event.clientX, y: event.clientY })}>
               {Array.from({ length: 24 }, (_, hour) => <div key={hour} style={{ top: hour * HOUR_PX }} className="pointer-events-none absolute inset-x-0 border-t border-line" />)}
               {layoutDay(items.filter((item) => item.at >= day && item.at < addDays(day, 1, timeZone)), day).map(({ item, top, height, lane, lanes }) =>
                 <Block key={item.key} item={item} entry={item.automationId ? byId.get(item.automationId) : undefined} timeZone={timeZone} open={() => openItem(item)}
@@ -192,6 +194,8 @@ export function CalendarView({ view, snapshot, entries, filter }: { view: CrewVi
         </div>
       </div>
     </div>
+    {quick && <QuickCreate slot={quick} roster={view.roster} timeZone={timeZone} close={() => setQuick(null)}
+      timeText={new Intl.DateTimeFormat(currentLocale(), { timeZone, weekday: "short", hour: "numeric", minute: "2-digit" }).format(quick.at)} />}
     <p className="sr-only">{entries.filter((entry) => entry.schedule).map((entry) => t("automations.calendar.srItem", { name: entry.name, schedule: describeSchedule(entry.schedule!, entry.timeZone), chat: chatName(view.roster, entry.chat) })).join(". ")}</p>
   </div>;
 }

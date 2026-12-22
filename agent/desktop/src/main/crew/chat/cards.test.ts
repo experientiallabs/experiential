@@ -1,4 +1,4 @@
-import { mkdtemp, readFile, rm, stat, symlink, writeFile, mkdir } from "node:fs/promises";
+import { mkdtemp, rm, stat, symlink, mkdir } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
@@ -10,7 +10,7 @@ import { textOf } from "../../crew-features/context.fixture.js";
 let folder: string;
 let events: { name: string; payload: unknown }[];
 let store: Record<string, unknown>;
-const mocks = () => ({ openSettings: vi.fn<(section?: string) => void>(), openExternal: vi.fn(async (_url: string) => {}), saveCopyPath: vi.fn(async (_name: string): Promise<string | null> => null) });
+const mocks = () => ({ openSettings: vi.fn<(section?: string) => void>(), openExternal: vi.fn(async (_url: string) => {}) });
 let deps: CardDeps & ReturnType<typeof mocks>;
 const ctx = {
   id: "chat", dataDir: "/unused",
@@ -122,11 +122,6 @@ it("suggests connectors by directory name and opens Settings, links and copies t
   await call("openCardLink", "https://example.com/a");
   expect(deps.openExternal).toHaveBeenCalledWith("https://example.com/a");
   await expect(call("openCardLink", "file:///etc/passwd")).rejects.toThrow(/https/);
-  await writeFile(join(folder, "report.csv"), "a,b\n1,2\n");
-  deps.saveCopyPath.mockResolvedValueOnce(join(folder, "copy.csv"));
-  expect(await call("saveFileCopy", C1, "report.csv")).toBe(join(folder, "copy.csv"));
-  expect(await readFile(join(folder, "copy.csv"), "utf8")).toBe("a,b\n1,2\n");
-  await expect(call("saveFileCopy", C1, "../outside")).rejects.toThrow();
 });
 
 it("remembers dismissed cards per conversation", async () => {

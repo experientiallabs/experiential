@@ -313,6 +313,8 @@ export interface AutomationsSnapshot {
   /** `http://127.0.0.1:<port>`, or null while the listener is not running. */
   webhookBase: string | null;
   webhookProblem: string | null;
+  /** GP-19: the computer runs on battery, so a due run does not hold it awake (a working one still does). */
+  onBattery?: boolean;
   goals: GoalRun[];
   appEvents: AppEventRecord[];
   reclaim: ReclaimReport | null;

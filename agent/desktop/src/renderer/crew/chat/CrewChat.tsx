@@ -29,7 +29,8 @@ import { SelectionQuote } from "./SelectionQuote.js";
 import { ForkPanel, type OpenFork } from "./ForkPanel.js";
 import { promptOf } from "./message-model.js";
 import { Transcript, type TranscriptHandle } from "./Transcript.js";
-import { reportFind, requestChat, useChatRequests } from "./commands-bus.js";
+import { messageKey } from "../../../crew-chat-branches.js";
+import { reportFind, requestChat, takePendingReveal, useChatRequests } from "./commands-bus.js";
 import { useChatPreferences } from "./preferences.js";
 import { chatApi, problemText, useConversation } from "./useConversation.js";
 import "./cards/register.js";
@@ -133,6 +134,20 @@ export function CrewChat(props: CrewChatProps) {
   };
   useEffect(() => { reportFind(conversationId, finding); }, [conversationId, finding]);
   useEffect(() => () => reportFind(conversationId, null), [conversationId]);
+  // A message shown from elsewhere (Show in chat) waits for its turns to load.
+  useEffect(() => {
+    if (!turns.length) return;
+    const pending = takePendingReveal(conversationId);
+    const key = pending ? messageOf(pending) : null;
+    if (key) requestAnimationFrame(() => transcript.current?.reveal(key));
+  }, [conversationId, turns.length > 0]);
+  /** A message key, or `widget:<id>` for the reply that showed that widget (a Library page). */
+  const messageOf = (key: string): string | null => {
+    if (!key.startsWith("widget:")) return key;
+    const id = key.slice(7);
+    const turn = turns.find((entry) => entry.events.some((event) => event.type === "tool_end" && event.name === "show_widget" && event.output.includes(id)));
+    return turn ? messageKey(turn.id, "bot") : null;
+  };
   useChatRequests((request) => {
     if (request.conversationId && request.conversationId !== conversationId) return;
     if (request.type === "find") setFinding(true);
@@ -140,7 +155,7 @@ export function CrewChat(props: CrewChatProps) {
     else if (request.type === "focus") props.composerRef.current?.focus();
     else if (request.type === "start-fresh") { if (!working) act(() => startFresh("")); }
     else if (request.type === "compact") act(() => chatApi.compact(chat));
-    else if (request.type === "reveal") transcript.current?.reveal(request.key);
+    else if (request.type === "reveal") { const key = messageOf(request.key); if (key) transcript.current?.reveal(key); }
   });
   useEffect(() => {
     // Find, focus and start fresh come through the window's shortcut registry as chat requests.

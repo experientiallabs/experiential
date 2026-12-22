@@ -108,7 +108,7 @@ export class GoalManager {
     const goal = this.working(conversationId);
     if (!goal) throw new Error("This chat is not working on a goal.");
     goal.progress = summary(String(note ?? ""));
-    await this.store.saveGoals();
+    this.store.saveGoalsSoon();
     this.host.changed();
     return goal;
   }

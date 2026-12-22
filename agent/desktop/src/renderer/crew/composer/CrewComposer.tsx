@@ -168,7 +168,12 @@ export function CrewComposer(props: CrewComposerProps) {
     try {
       const refs = await work();
       setDraft((current) => ({ ...current, attachments: [...current.attachments, ...refs].slice(0, 20) }));
-    } catch (error) { setProblem(problemText(error)); }
+    } catch (error) {
+      // Some picked files may have attached even though others were refused.
+      const partial = (error as { attached?: AttachmentRef[] }).attached;
+      if (partial?.length) setDraft((current) => ({ ...current, attachments: [...current.attachments, ...partial].slice(0, 20) }));
+      setProblem(problemText(error));
+    }
     finally { setAttaching((count) => count - 1); }
   }
   const attachFiles = (files: File[]) => void attach(() => Promise.all(files.map(async (file) => chatApi.stageBytes(file.name || "pasted", new Uint8Array(await file.arrayBuffer())))));
@@ -363,7 +368,11 @@ export function CrewComposer(props: CrewComposerProps) {
   // (where a bot works), "Work until done" and features' actions. Approval mode and context are chips.
   const oneLine = (entry: MenuEntry): MenuEntry => entry.kind === "separator" || entry.kind === "heading" ? entry : { ...entry, hint: undefined };
   const plusEntries: MenuEntry[] = ([
-    { id: "attach", label: t("chatui.composer.attach"), icon: <Paperclip size={15} />, run: () => void attach(() => chatApi.pickFiles()) },
+    { id: "attach", label: t("chatui.composer.attach"), icon: <Paperclip size={15} />, run: () => void attach(async () => {
+      const { attached, refused } = await chatApi.pickFiles();
+      if (refused.length) throw Object.assign(new Error(t("chatui.composer.refused", { names: refused.join(", ") })), { attached });
+      return attached;
+    }) },
     ...adding,
     { kind: "separator", id: "modes" },
     ...settingRows,

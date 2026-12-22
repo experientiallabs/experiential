@@ -329,3 +329,55 @@ it("reads the app's spend limit before the balance and keeps when a pause began"
   expect(pauseFor({ appCap: { ...cap, reached: false }, balanceCredits: null }, 200, null)).toBeNull();
   expect(pauseFor({ appCap: null, balanceCredits: 0 }, 300, { reason: "app-cap", since: 100, until: 5_000 })).toEqual({ reason: "credits", since: 300, until: null });
 });
+
+it("adds a batch of cards whole, makes a card wait for others, and starts it once they are done", async () => {
+  const sixteen = Array.from({ length: 16 }, (_value, index) => ({ title: `Card ${index}` }));
+  await expect(call(nova, "board_add_card", { items: sixteen })).rejects.toThrow(/1 to 15 cards. Nothing was added/);
+  await expect(call(nova, "board_add_card", { items: [{ title: "A" }, { title: "B", needs: ["Nope"] }] })).rejects.toThrow(/Item 2: .*Nothing was added/);
+  expect(await api.list()).toEqual([]);
+
+  const added = await call(nova, "board_add_card", { items: [{ title: "Draft", owner: "Orin", labels: ["launch", "Launch", "copy"] }, { title: "Review", owner: "Orin", needs: ["Draft"] }] });
+  expect(added).toMatch(/^Added 2 cards:\n- \[[0-9a-f]{8}\] Draft · To do · Orin · launch, copy\n- \[[0-9a-f]{8}\] Review · To do · Orin · waiting for \[[0-9a-f]{8}\] Draft$/);
+  const [draft, review] = await api.list();
+  expect(review!.needs).toEqual([draft!.id]);
+  expect(draft!.labels).toEqual(["launch", "copy"]);
+  // A loop is refused: Draft cannot wait for Review, which waits for it.
+  await expect(api.update(draft!.id, { needs: [review!.id] })).rejects.toThrow(/already waits for "Draft"/);
+
+  await kick();
+  expect(send).toHaveBeenCalledTimes(1);
+  expect(send).toHaveBeenLastCalledWith({ kind: "bot", id: "orin" }, expect.stringContaining("Draft"));
+  await runStart("conv-orin");
+  turns = [turn([{ type: "text", delta: "Drafted." }])];
+  await runEnd("conv-orin", "complete");
+  // Review still waits: Draft is in Review, not Done.
+  expect(send).toHaveBeenCalledTimes(1);
+  await api.move(draft!.id, "done");
+  await kick();
+  expect(send).toHaveBeenCalledTimes(2);
+  expect(String(send.mock.lastCall![1])).toMatch(/Review[\s\S]*Done before it:\n- \[[0-9a-f]{8}\] Draft/);
+
+  // A bot working on a card cannot add a batch; a deleted card stops holding the ones that waited for it.
+  await expect(call(orin, "board_add_card", { items: [{ title: "More" }] })).rejects.toThrow(/working on a board card/);
+  const third = await api.create({ title: "Later", needs: [review!.id] });
+  await api.remove(review!.id);
+  expect((await api.list()).find((card) => card.id === third.id)!.needs).toEqual([]);
+});
+
+it("reports a problem to the Chief of Staff by default, shows the report's first line, and leaves a failed hand-off to the bot that handed it", async () => {
+  const chiefCtx = ctx.app as unknown as { chiefOfStaff?: () => string | null };
+  chiefCtx.chiefOfStaff = () => "nova";
+  turns = [turn([{ type: "run_start", prompt: "Draft the plan" }, { type: "error", message: "400: Model refused the request" }])];
+  await runEnd("conv-wren", "error");
+  expect((await api.problems())[0]).toMatchObject({ status: "reported", reportTo: "nova" });
+  turns = [turn([{ type: "text", delta: "Wren's model refused it.\nSwitch Wren to another model." }], "report-1")];
+  await runStart("conv-nova", "report-1");
+  await runEnd("conv-nova", "complete", "report-1");
+  expect((await api.problems())[0]).toMatchObject({ reportRunId: "report-1", reportLine: "Wren's model refused it." });
+
+  // Orin's failed hand-off in the channel is not a Problems row.
+  turns = [turn([{ type: "run_start", prompt: "Nova handed you this in \"Launch team\": research pricing" }, { type: "error", message: "400: bad request" }], "run-9")];
+  await runEnd("conv-team", "error", "run-9");
+  expect((await api.problems()).length).toBe(1);
+  delete chiefCtx.chiefOfStaff;
+});

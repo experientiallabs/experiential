@@ -10,6 +10,12 @@ import { Menu, Switch, useMenu } from "../ui/index.js";
 import { readAdvanced } from "./SettingsDialog.js";
 import { useT, t } from "../crew/locales/use-locale.js";
 
+/**
+ * A line a variant adds under a server's state (Crew: which bots use it). A hook, set once when the
+ * variant's modules load, so every row calls it in the same order.
+ */
+export const serverRowNotes: { use?: (row: ConnectorStatus) => string | null } = {};
+
 /** A server over this many tools is reached through tool search (main/connector-menu.ts). */
 const SEARCH_THRESHOLD = 40;
 const message = (error: unknown) => (error as Error).message.replace(/^Error invoking remote method '[^']+': (Error: )?/, "");
@@ -126,6 +132,7 @@ function ServerRow({ row, signedIn }: { row: ConnectorStatus; signedIn: boolean 
   const menu = useMenu();
   const [advanced] = useState(readAdvanced);
   const grants = useToolGrants({ provider: row.id });
+  const note = serverRowNotes.use?.(row) ?? null;
   const on = row.enabled !== false;
   const t = useT();
   async function act(action: () => Promise<unknown>, done?: string) {
@@ -144,6 +151,7 @@ function ServerRow({ row, signedIn }: { row: ConnectorStatus; signedIn: boolean 
         {/* Where it runs (a host or a command line) is technical detail: Advanced mode shows it (N20). */}
         {advanced && <p className="server-where" title={where(row)}>{where(row)}</p>}
         <p className={"server-state" + (on && !row.pending ? " on" : "")}>{state(row)}</p>
+        {note && <p className="server-where" data-server-note>{note}</p>}
         <ServerChanges row={row} />
       </div>
       <div className="server-actions">

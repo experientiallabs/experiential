@@ -12,6 +12,8 @@ export interface DesktopSettings {
   idleMinutes: number;
   /** Extra shared folders by desktop key (a bot id, or "shared"). */
   folders: Record<string, SharedFolder[]>;
+  /** Bots whose desktop removal started and has not finished (an app quit or crash cut it short); resumed at start. */
+  pendingRemovals?: string[];
   /** Desktop keys the idle stop leaves running (a bot's "Keep its desktop running"). */
   keepRunning?: string[];
 }

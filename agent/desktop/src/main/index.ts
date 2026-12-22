@@ -434,10 +434,6 @@ if (ownsLock) void app.whenReady().then(async () => {
         if (!bot) throw new Error("This bot no longer exists.");
         await crew.saveBot(botId, { ...bot, ...before });
       },
-      saveCopyPath: async (defaultName) => {
-        const result = await dialog.showSaveDialog(window!, { title: "Save a copy", defaultPath: join(app.getPath("downloads"), defaultName) });
-        return result.canceled ? null : result.filePath ?? null;
-      },
       copyImage: async (png) => {
         const image = nativeImage.createFromBuffer(png);
         if (image.isEmpty()) throw new Error("This picture can't be copied.");
@@ -493,6 +489,7 @@ if (ownsLock) void app.whenReady().then(async () => {
           try { const output = await session.call(tool, args, active, async () => true); return typeof output === "string" ? output : output.text; }
           finally { local.abort(); await session.close(); }
         },
+        copyToolGrants: (from, to, provider) => service.approvals.copyGrants(from, to, provider),
         openGitHub: async (url) => {
           if (!/^https:\/\/github\.com\/[^\s]*$/.test(url)) throw new Error("Only github.com pages open from here.");
           await shell.openExternal(url);
@@ -544,6 +541,7 @@ if (ownsLock) void app.whenReady().then(async () => {
         runSlots: () => service.slots(),
         isWorking: (id) => service.isWorking(id),
         turnLimit: (id) => crew.settings().turnLimits[id] ?? null,
+        chiefOfStaff: () => crew.settings().chiefId,
       },
       handle: (channel, action) => handle(channel, action),
       send: (chat, prompt, skill, options) => {

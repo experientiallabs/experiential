@@ -6,6 +6,8 @@ import { Button, EmptyState, IconButton, Menu, rectOf, Select, type Anchor, type
 import type { CrewView } from "../../slots/types.js";
 import { PageShell } from "../../workspace/PageShell.js";
 import { currentLocale, t as translate, useT } from "../../locales/use-locale.js";
+import { messageKey } from "../../../../crew-chat-branches.js";
+import { requestChat } from "../../chat/commands-bus.js";
 import { boardApi, closeBoard, problemText, shortDate, useBoardSettings, useProblems } from "./state.js";
 
 const time = (at: number) => translate("teams.problems.when", { date: shortDate(at), time: new Date(at).toLocaleTimeString(currentLocale(), { hour: "numeric", minute: "2-digit" }) });
@@ -42,11 +44,23 @@ export function ProblemsPage({ view }: { view: CrewView }) {
       { id: "dismiss", label: t("teams.problems.dismiss"), run: () => act(() => boardApi.dismissProblem(problem.id)) }];
   };
 
+  /** Opens the chat of the bot the problem went to, at its report turn. */
+  function openReport(problem: Problem) {
+    const reporter = roster.bots.find((entry) => entry.id === problem.reportTo);
+    if (!reporter || !problem.reportRunId) return;
+    view.select({ kind: "bot", id: reporter.id });
+    closeBoard();
+    const key = messageKey(problem.reportRunId, "bot");
+    // The chat mounts and loads its turns first; ask again until it can scroll there.
+    for (const wait of [200, 600, 1500]) setTimeout(() => requestChat({ type: "reveal", key, conversationId: reporter.conversationId }), wait);
+  }
+
   function row(problem: Problem) {
     const bot = roster.bots.find((entry) => entry.id === problem.botId);
     const status = statusLine(problem, name);
     const live = isOpen(problem);
     const retryBlocked = problem.status === "retrying" ? t("teams.problems.retryingNow") : problem.retries >= PROBLEM_LIMITS.retries ? t("teams.problems.tried", { count: PROBLEM_LIMITS.retries }) : null;
+    const reporter = roster.bots.find((entry) => entry.id === problem.reportTo);
     const chatRecord = problem.chat.kind === "bot" ? roster.bots.find((entry) => entry.id === problem.chat.id) : roster.channels.find((entry) => entry.id === problem.chat.id);
     return <li key={problem.id} className="board-problem" data-closed={live ? undefined : ""} aria-label={`${whoName(roster, problem)}: ${problemLine(problem.error)}`}>
       {bot ? <BotAvatar bot={bot} size={32} /> : <ChannelAvatar size={32} />}
@@ -59,6 +73,8 @@ export function ProblemsPage({ view }: { view: CrewView }) {
           {problem.count > 1 ? ` · ${t("teams.problems.times", { count: problem.count })}` : ""} · {time(problem.lastAt)}
         </span>
         {status && <span className="board-meta-line" data-tone={problem.muted && live ? "problem" : undefined}>{status}</span>}
+        {reporter && problem.reportLine && <span className="board-problem-report"><span>{reporter.name}: {problem.reportLine}</span>
+          <button type="button" className="board-link" onClick={() => openReport(problem)}>{t("teams.problems.openReport")}</button></span>}
       </div>
       <div className="board-problem-actions">
         {live && <Button size="sm" disabled={!!retryBlocked} title={retryBlocked ?? undefined} onClick={() => act(() => boardApi.retryProblem(problem.id))}>

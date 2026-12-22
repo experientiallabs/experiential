@@ -56,6 +56,8 @@ export interface CrewAppServices extends CrewRosterServices {
    * user's behalf, for an action the user started in the window. Throws when it is not connected.
    */
   callConnectorTool(connector: string, tool: string, args: Record<string, unknown>, signal?: AbortSignal): Promise<string>;
+  /** D-014: copies one conversation's "Always allow" grants of a connector to another; returns how many were added. Absent in tests that do not need it. */
+  copyToolGrants?(from: string, to: string, provider: string): Promise<number>;
   /** Opens an https://github.com/ page in the user's browser. */
   openGitHub(url: string): Promise<void>;
   /** The app's own skill library (every bot and channel uses it). Absent in hosts built without it (tests). */
@@ -102,6 +104,8 @@ export interface CrewAppServices extends CrewRosterServices {
   isWorking?(conversationId: string): boolean;
   /** A conversation's own turn limit in minutes (the roster's `setTurnLimit`), or null for the default. */
   turnLimit?(conversationId: string): number | null;
+  /** The crew's Chief of Staff (Settings), who gets problem reports when the person chose no one; null when none is set. */
+  chiefOfStaff?(): string | null;
   /** Local transcript search over one bot's conversations, for memory recall (an adapter over `searchMessages`). */
   search?(query: string, options: { botId?: string; limit?: number }): Promise<{ conversationId: string; turnIndex: number; snippet: string }[]>;
 }

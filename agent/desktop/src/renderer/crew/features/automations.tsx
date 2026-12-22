@@ -9,7 +9,7 @@ import { DeletedCard, RunHeader, TriggerCard, WaitLine } from "../automations/Ch
 import { GoalHeader, GoalStrip } from "../automations/Goals.js";
 import { GoalsButton } from "../automations/GoalsPanel.js";
 import { AutomationNote, RunPrompt } from "../automations/TaskBubble.js";
-import { Overlay, ProfileTab } from "../automations/Surfaces.js";
+import { HooksAndWaits, Overlay, ProfileTab } from "../automations/Surfaces.js";
 import { act, api, openAutomations, openPage, runCards, useAutomations, usePage } from "../automations/store.js";
 import { t } from "../locales/use-locale.js";
 import { composerGoals } from "../slots/composer.js";
@@ -18,6 +18,8 @@ import { eventRenderer, messageRenderers, toolRenderer } from "../slots/messages
 import { promptRenderers } from "../slots/prompts.js";
 import { chatMenuItems } from "../slots/chat-menu.js";
 import { overlays } from "../slots/overlays.js";
+import { rowNotes } from "../slots/sidebar.js";
+import { failedRoutineNote } from "../automations/logic.js";
 import { profileTabs } from "../slots/profile-tabs.js";
 import { newItems, workspaceEntries } from "../slots/workspace.js";
 import { turnDecorations } from "../slots/turns.js";
@@ -27,9 +29,14 @@ workspaceEntries.register({ id: "automations", order: 25, label: () => t("automa
   useDetail: () => { const on = useAutomations().snapshot?.automations.filter((entry) => entry.enabled).length ?? 0; return on ? t("ui.wsActive", { count: on }) : null; }, icon: <Zap size={16} />, open: () => openAutomations(),
   useCount: () => useAutomations().snapshot?.automations.filter((entry) => entry.needs).length ?? 0, useOpen: () => usePage().open });
 newItems.register({ id: "automation", order: 40, label: () => t("automations.newAutomation"), run: () => openPage({ filter: null, panel: null, editing: { kind: "new" }, view: "list" }) });
+// GP-19: a bot whose last routine run did not finish says so in its sidebar row, until a newer line comes in there.
+rowNotes.register({ id: "automations-failed", useNote: (chat, lastAt) => failedRoutineNote(useAutomations().snapshot?.runs ?? [], chat, lastAt) });
 overlays.register({ id: "automations", render: (view) => <Overlay key="automations" view={view} /> });
 profileTabs.register({ id: "automations", order: 20, get label() { return t("voice.features.automations"); }, appliesTo: ["bot", "channel"], place: "work",
   openWork: ({ chat }) => openPage({ filter: { kind: chat.kind, id: chat.id }, panel: null, view: "list" }), render: ({ chat, view }) => <ProfileTab chat={chat} view={view} /> });
+// GP-19: a bot's settings list its webhooks and what it is waiting on.
+profileTabs.register({ id: "automations-hooks", order: 43, get label() { return t("automations.settings.section"); }, appliesTo: ["bot"], place: "settings",
+  render: ({ chat, view }) => <HooksAndWaits chat={chat} view={view} /> });
 // Whether routine run strips show in transcripts: a chat menu item, so the header carries no automation count.
 chatMenuItems.register({ id: "automations-routine", get label() { return t(runCards.get() ? "automations.surfaces.hideRoutine" : "automations.surfaces.showRoutine"); },
   appliesTo: ["bot", "channel"], run: () => runCards.set(!runCards.get()) });

@@ -131,7 +131,7 @@ beforeEach(async () => {
   joined = undefined;
   const feature = conversationActions({
     service, crew, runs, root: join(root, "chat"), savePath: async () => null, openPaths: async () => [],
-    openExternal: async () => {}, openSettings: () => {}, workingDirectory: async () => join(root, "ws"), saveCopyPath: async () => null,
+    openExternal: async () => {}, openSettings: () => {}, workingDirectory: async () => join(root, "ws"),
   } as unknown as ChatActionsDeps);
   ctx = {
     ...unusedContext(),
