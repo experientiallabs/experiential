@@ -108,3 +108,5 @@
 .board-link { flex-shrink: 0; color: var(--color-accent); font-weight: 500; }
 .board-link:hover { text-decoration: underline; }
 .board-link:focus-visible { outline: 2px solid var(--color-accent); outline-offset: 2px; border-radius: var(--radius-control); }
+.board-result-file { display: flex; align-items: center; gap: 4px; min-width: 0; margin-bottom: 4px; }
+.board-result-file .board-link { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

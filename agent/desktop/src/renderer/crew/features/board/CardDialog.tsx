@@ -5,7 +5,30 @@ import { X } from "lucide-react";
 import { Markdown } from "../../../components/Markdown.js";
 import { Button, Checkbox, DateTimeField, Dialog, IconButton, Select } from "../../../ui/index.js";
 import { t as translate, useT } from "../../locales/use-locale.js";
-import { boardApi, problemText, statusLabel } from "./state.js";
+import { boardApi, closeBoard, problemText, statusLabel } from "./state.js";
+import type { FilesApi } from "../../../../main/crew-features/files-types.js";
+import { crewFeature } from "../../view.js";
+import { filesPage } from "../files/state.js";
+
+const files = crewFeature<FilesApi>("files");
+
+/** A file of the team folder delivered as the card's result: open it on the Files page, change or remove it. */
+function TeamFileResult({ card, act }: { card: BoardCard; act: (action: () => Promise<unknown>) => Promise<void> }) {
+  const t = useT();
+  const id = useId();
+  const [paths, setPaths] = useState<string[] | null>(null);
+  useEffect(() => { void files.list("team").then((listing) => setPaths(listing.files.map((file) => file.path)), () => setPaths([])); }, []);
+  const name = card.resultFile?.split("/").at(-1) ?? "";
+  return <div className="crew-field"><label htmlFor={`${id}-file`}>{t("teams.board.resultFile")}</label>
+    {card.resultFile && <div className="board-result-file">
+      <button type="button" className="board-link" title={card.resultFile} onClick={() => { closeBoard(); filesPage.open("team", card.resultFile); }}>{t("teams.board.openResultFile", { name })}</button>
+      <IconButton size={24} label={t("teams.board.removeResultFile", { name })} icon={<X size={12} />} onClick={() => void act(() => boardApi.update(card.id, { resultFile: null }))} />
+    </div>}
+    <Select id={`${id}-file`} label={t("teams.board.resultFile")} value="" disabled={!paths?.length}
+      onChange={(value) => { if (value) void act(() => boardApi.update(card.id, { resultFile: value })); }}
+      options={[{ value: "", label: paths && !paths.length ? t("teams.board.noTeamFiles") : t("teams.board.chooseTeamFile") }, ...(paths ?? []).map((path) => ({ value: path, label: path }))]} />
+  </div>;
+}
 
 const when = new Intl.DateTimeFormat(undefined, { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" });
 export const actorName = (roster: CrewRoster, actor: BoardActor) =>
@@ -168,6 +191,7 @@ export function CardDialog({ card, cards, roster, close }: { card: BoardCard; ca
             <span className="board-log-meta"><strong>{actorName(roster, version.by)}</strong> {when.format(version.at)}</span>
             <span className="whitespace-pre-wrap">{version.text}</span></li>)}</ol></details>}
       </section>}
+      <TeamFileResult card={card} act={act} />
       <section aria-label={t("teams.board.comments")} className="board-block">
         <h3>{t("teams.board.comments")}</h3>
         {card.comments.length > 0 && <ol className="board-log">{card.comments.map((entry) => <li key={entry.id}>

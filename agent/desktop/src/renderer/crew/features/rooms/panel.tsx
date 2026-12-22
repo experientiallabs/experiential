@@ -1,4 +1,5 @@
 import { useState, type KeyboardEvent } from "react";
+import { ThreadChipMark } from "../../slots/ThreadChip.js";
 import { Plus } from "lucide-react";
 import type { CrewChannel } from "../../../../shared.js";
 import type { ThreadSummary } from "../../../../crew-rooms.js";
@@ -19,6 +20,7 @@ function ThreadRow({ channel, thread, view, meta, tone }: { channel: CrewChannel
     <button type="button" className="crew-bp-row" aria-current={current ? "page" : undefined} onClick={() => view.select(chat)}>
       <span className="crew-bp-row-title">{threadName(thread)}</span>
       {thread.working && <span className="crew-bp-dot" aria-hidden="true" />}
+      <ThreadChipMark conversationId={thread.conversationId} />
       <span className="crew-bp-row-meta" data-tone={tone}>{meta}</span>
     </button>
   </li>;

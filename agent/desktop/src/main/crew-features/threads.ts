@@ -219,6 +219,24 @@ function listModels(plan: CrewRunPlan, ctx: CrewFeatureContext): CrewTool {
   };
 }
 
+/** The first line of show_draft's result: the card the transcript draws. */
+export const DRAFT_MARKER = "crew-draft ";
+/** show_draft: a draft the person edits, copies or moves to the message box, instead of text to copy out of a reply. */
+function showDraft(): CrewTool {
+  return {
+    name: "show_draft",
+    description: "Show a draft (an email, a post, a message to someone) as an editable card the person can change, copy or move to their message box. "
+      + "Use it when the person will send or paste the text themselves. Nothing is sent.",
+    parameters: object({ text: { type: "string", description: "The draft." }, title: { type: "string", description: "A short title, like \"Reply to Dana\"." } }, ["text"]),
+    approval: "never",
+    run: (args) => {
+      const draft = text(args, "text", 20_000)!;
+      const title = text(args, "title", HEADLINE_MAX, false) ?? "";
+      return `${DRAFT_MARKER}${JSON.stringify({ title, text: draft })}\nShowed the person the draft as an editable card. It is not sent.`;
+    },
+  };
+}
+
 function messagePerson(plan: CrewRunPlan, ctx: CrewFeatureContext): CrewTool {
   return {
     name: "message_person",
@@ -250,12 +268,12 @@ export const threads = defineCrewFeature<ThreadsApi>({
     decide: async (_ctx, id, decision) => decidePlan(id, decision),
   },
   tools: (plan, ctx) => {
-    if (plan.chat.kind !== "bot") return [listModels(plan, ctx), messagePerson(plan, ctx)];
+    if (plan.chat.kind !== "bot") return [listModels(plan, ctx), messagePerson(plan, ctx), showDraft()];
     return [
       renameThread(plan, ctx), setMainThread(plan, ctx), listThreads(plan, ctx),
       ...(swarmThreads.has(plan.conversationId) ? [] : [swarm(plan, ctx, swarmThreads)]),
       ...botThreadTools(plan, ctx, reportingThreads),
-      listModels(plan, ctx), messagePerson(plan, ctx),
+      listModels(plan, ctx), messagePerson(plan, ctx), showDraft(),
     ];
   },
   onConversationDeleted: (conversationId) => { swarmThreads.delete(conversationId); reportingThreads.delete(conversationId); },

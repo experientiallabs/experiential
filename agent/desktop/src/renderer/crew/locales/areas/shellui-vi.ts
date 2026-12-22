@@ -562,7 +562,6 @@ export const shelluiVi: ShelluiPack = {
   "shellui.menu.settings": "Cài đặt…",
   "shellui.menu.rename": "Đổi tên…",
   "shellui.menu.delete": "Xóa…",
-  "shellui.new.templates": "Mẫu…",
   "shellui.menu.moveToFolder": "Chuyển vào thư mục",
   "shellui.menu.snooze": "Báo lại",
   "shellui.menu.noFolder": "Không có thư mục",

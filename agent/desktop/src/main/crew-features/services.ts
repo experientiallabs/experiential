@@ -23,7 +23,7 @@ export interface CrewAppServices extends CrewRosterServices {
   /** The app's version, as `exp-code --version` prints it. */
   version: string;
   /** Creates and edits bots and channels, with the same checks as the editors. */
-  roster: Pick<CrewRosterStore, "saveBot" | "saveChannel" | "setConnectors" | "speakers" | "removeBot" | "removeChannel">;
+  roster: Pick<CrewRosterStore, "saveBot" | "saveChannel" | "setConnectors" | "speakers" | "removeBot" | "removeChannel" | "newThread" | "renameThread">;
   conversation(id: string): Conversation;
   skills: {
     /** A conversation's skills with the app's and the built-in ones; `null` lists only the app's and the built-in ones. */
@@ -74,7 +74,7 @@ export interface CrewAppServices extends CrewRosterServices {
    * without connecting; `test: true` connects and turns it on once it answers (a failed test leaves
    * it saved but off, with the reason on the status).
    */
-  addCustomServer(spec: CustomServerSpec, options: { enabled: boolean; test?: boolean }): Promise<ConnectorStatus>;
+  addCustomServer(spec: CustomServerSpec, options: { enabled: boolean; test?: boolean; addedBy?: "bot" }): Promise<ConnectorStatus>;
   /** True when the app runs without a window (`exp-code crew serve`): nobody can answer a question. */
   headless?: boolean;
   /**

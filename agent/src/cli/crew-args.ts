@@ -44,7 +44,8 @@ const WAIT_FLAGS =
   "  --on-timeout MODE   leave (default): the run keeps going. stop: stop it.\n" +
   "  --strict            Exit 1 when a teammate's part of the job failed.\n";
 const MESSAGE_FLAGS = "  TEXT | -            The message, or - to read it from stdin.\n  --message-file FILE Read the message from a file.\n  --send-id ID        Send at most once: a retry with the same id returns the first run (8 to 80 characters).\n";
-const SELECT_FLAGS = "  --all               Every bot (or channel).\n  --yes, -y           Confirm changing several at once (required when stdin is not a terminal).\n  --dry-run           Show what would change; change nothing.\n";
+const TASK_FLAGS = "  --task new|current|ID  A bot's conversation: new starts one, current is the one used last, ID one from threads.\n  --title TEXT        Name that conversation.\n";
+const SELECT_FLAGS = "  --all               Every bot (or channel).\n  --team CHANNEL      A team: the channel's lead and members (or, for channels, that channel).\n  --yes, -y           Confirm changing several at once (required when stdin is not a terminal).\n  --dry-run           Show what would change; change nothing.\n";
 
 export const VERBS: Record<string, VerbSpec> = {
   status: { usage: "status", summary: "Show each bot and channel: working, waiting on you, paused, failed or idle.", minArgs: 0, maxArgs: 0 },
@@ -52,19 +53,20 @@ export const VERBS: Record<string, VerbSpec> = {
   "bots list": { usage: "bots [list]", summary: "List the bots.", minArgs: 0, maxArgs: 0 },
   "bots get": { usage: "bots get BOT", summary: "Show one bot: role, model, state, channels and conversations.", minArgs: 1, maxArgs: 1 },
   "bots delete": { usage: "bots delete BOT... [--yes] [--dry-run]", summary: "Delete bots with their conversations. Refuses a working bot or a channel's lead.", bools: ["--yes", "-y", "--dry-run"], minArgs: 1, maxArgs: 100, careful: true },
-  "bots pause": { usage: "bots pause BOT... | --all [--yes] [--dry-run]", summary: "Pause bots: nothing new starts until you resume them. Work already running keeps going.", details: SELECT_FLAGS, bools: ["--all", "--yes", "-y", "--dry-run"], minArgs: 0, maxArgs: 100, careful: true },
-  "bots resume": { usage: "bots resume BOT... | --all [--dry-run]", summary: "Resume paused bots.", details: SELECT_FLAGS, bools: ["--all", "--yes", "-y", "--dry-run"], minArgs: 0, maxArgs: 100 },
+  "bots pause": { usage: "bots pause BOT... | --all | --team CHANNEL [--yes] [--dry-run]", summary: "Pause bots: nothing new starts until you resume them. Work already running keeps going.", details: SELECT_FLAGS, values: ["--team"], bools: ["--all", "--yes", "-y", "--dry-run"], minArgs: 0, maxArgs: 100, careful: true },
+  "bots resume": { usage: "bots resume BOT... | --all | --team CHANNEL [--dry-run]", summary: "Resume paused bots.", details: SELECT_FLAGS, values: ["--team"], bools: ["--all", "--yes", "-y", "--dry-run"], minArgs: 0, maxArgs: 100 },
   "bots allow-control": { usage: "bots allow-control BOT", summary: "Let a bot use exp-code crew from its own runs. The app still asks you once per run.", minArgs: 1, maxArgs: 1 },
   "bots deny-control": { usage: "bots deny-control BOT", summary: "Stop a bot from using exp-code crew.", minArgs: 1, maxArgs: 1 },
   "channels list": { usage: "channels [list]", summary: "List the channels: members, lead and state.", minArgs: 0, maxArgs: 0 },
   "channels delete": { usage: "channels delete CHANNEL... [--yes] [--dry-run]", summary: "Delete channels. Their bots and the bots' own conversations stay.", bools: ["--yes", "-y", "--dry-run"], minArgs: 1, maxArgs: 100, careful: true },
-  "channels pause": { usage: "channels pause CHANNEL... | --all [--yes] [--dry-run]", summary: "Pause channels.", details: SELECT_FLAGS, bools: ["--all", "--yes", "-y", "--dry-run"], minArgs: 0, maxArgs: 100, careful: true },
-  "channels resume": { usage: "channels resume CHANNEL... | --all [--dry-run]", summary: "Resume paused channels.", details: SELECT_FLAGS, bools: ["--all", "--yes", "-y", "--dry-run"], minArgs: 0, maxArgs: 100 },
+  "channels pause": { usage: "channels pause CHANNEL... | --all | --team CHANNEL [--yes] [--dry-run]", summary: "Pause channels.", details: SELECT_FLAGS, values: ["--team"], bools: ["--all", "--yes", "-y", "--dry-run"], minArgs: 0, maxArgs: 100, careful: true },
+  "channels resume": { usage: "channels resume CHANNEL... | --all | --team CHANNEL [--dry-run]", summary: "Resume paused channels.", details: SELECT_FLAGS, values: ["--team"], bools: ["--all", "--yes", "-y", "--dry-run"], minArgs: 0, maxArgs: 100 },
   "new-bot": {
-    usage: "new-bot NAME [--role TEXT] [--personality TEXT | --personality-file FILE] [--model MODEL] [--color COLOR] [--dry-run]",
+    usage: "new-bot NAME [--role TEXT] [--personality TEXT | --personality-file FILE] [--model MODEL] [--effort EFFORT] [--color COLOR] [--dry-run]",
     summary: "Create a bot. Without --model it gets the first model in your catalog.",
+    details: "  --effort EFFORT     How hard it thinks: default, or none, minimal, low, medium, high, xhigh, max, persistent.\n",
     bools: ["--dry-run"],
-    values: ["--role", "--personality", "--personality-file", "--model", "--color"],
+    values: ["--role", "--personality", "--personality-file", "--model", "--color", "--effort"],
     minArgs: 1,
     maxArgs: 1
   },
@@ -76,7 +78,7 @@ export const VERBS: Record<string, VerbSpec> = {
     minArgs: 1,
     maxArgs: 1
   },
-  "set-model": { usage: "set-model BOT --model MODEL [--dry-run]", summary: "Change a bot's model (checked against your catalog). Refused while the bot works.", bools: ["--dry-run"], values: ["--model"], minArgs: 1, maxArgs: 1 },
+  "set-model": { usage: "set-model BOT [--model MODEL] [--effort EFFORT] [--dry-run]", summary: "Change a bot's model (checked against your catalog) or how hard it thinks (--effort default|low|...). Refused while the bot works.", bools: ["--dry-run"], values: ["--model", "--effort"], minArgs: 1, maxArgs: 1 },
   models: { usage: "models", summary: "List the models bots can use.", minArgs: 0, maxArgs: 0 },
   messages: {
     usage: "messages TARGET [--limit N]",
@@ -89,9 +91,18 @@ export const VERBS: Record<string, VerbSpec> = {
   threads: { usage: "threads TARGET", summary: "List a bot's or channel's conversations (one each today).", minArgs: 1, maxArgs: 1 },
   search: { usage: "search TEXT [--in TARGET] [--limit N]", summary: "Find messages that contain TEXT, newest first.", values: ["--in", "--limit"], minArgs: 1, maxArgs: 1 },
   send: {
-    usage: "send TARGET [TEXT | --message-file FILE | -] [--wait] [--send-id ID] [--dry-run]",
+    usage: "send TARGET [TEXT | --message-file FILE | -] [--task new|current|ID] [--title TEXT] [--wait] [--send-id ID] [--dry-run]",
     summary: "Send a message. Without --wait it prints the run id and returns at once.",
-    details: `${MESSAGE_FLAGS}  --wait              Wait for the reply and print it.\n  --dry-run           Check the target and the message; send nothing.\n${WAIT_FLAGS}`,
+    details: `${MESSAGE_FLAGS}${TASK_FLAGS}  --wait              Wait for the reply and print it.\n  --dry-run           Check the target and the message; send nothing.\n${WAIT_FLAGS}`,
+    bools: ["--wait", "--dry-run", "--strict"],
+    values: ["--message-file", "--timeout", "--on-input", "--on-timeout", "--send-id", "--task", "--title"],
+    minArgs: 1,
+    maxArgs: 2
+  },
+  "send-channel": {
+    usage: "send-channel CHANNEL [TEXT | --message-file FILE | -] [--wait] [--send-id ID] [--dry-run]",
+    summary: "Send a message to a channel (exit 7 when CHANNEL is not one). Like send otherwise.",
+    details: `${MESSAGE_FLAGS}  --wait              Wait for the reply and print it.\n  --dry-run           Check the channel and the message; send nothing.\n${WAIT_FLAGS}`,
     bools: ["--wait", "--dry-run", "--strict"],
     values: ["--message-file", "--timeout", "--on-input", "--on-timeout", "--send-id"],
     minArgs: 1,

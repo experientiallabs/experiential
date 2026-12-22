@@ -75,7 +75,6 @@ export const nlPart7: Record<string, string> = {
   "shellui.menu.settings": "Instellingen…",
   "shellui.menu.rename": "Naam wijzigen…",
   "shellui.menu.delete": "Verwijderen…",
-  "shellui.new.templates": "Sjablonen…",
   "shellui.menu.moveToFolder": "Naar map verplaatsen",
   "shellui.menu.snooze": "Sluimeren",
   "shellui.menu.noFolder": "Geen map",

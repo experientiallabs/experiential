@@ -123,4 +123,10 @@ export const fa: CrewP2Pack = {
   "connectors.row.usedBy": "استفاده‌کننده: {names}",
   "connectors.row.usedByCount": "{count} بات از آن استفاده می‌کنند",
   "connectors.row.local": "روی این رایانه اجرا می‌شود · {who}",
+  "sharing.menu.copyConversation": "کپی گفتگو به‌صورت Markdown",
+  "sharing.menu.copiedConversation": "گفتگو به‌صورت Markdown کپی شد.",
+  "sharing.card.tryAgain": "دوباره امتحان کنید",
+  "sharing.preset.skillsAdded": "{name} مهارت‌های پیش‌تنظیم را دارد: {count}.",
+  "sharing.menu.templates": "الگوها…",
+  "sharing.menu.readyMadeBots": "بات‌های آماده…",
 };

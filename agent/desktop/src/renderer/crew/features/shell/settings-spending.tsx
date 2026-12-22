@@ -4,16 +4,18 @@ import type { CapStatus } from "../../../../main/crew-features/shell/ledger.js";
 import type { CapStops } from "../../../../main/crew-features/shell/settings.js";
 import { Button, Credits, EmptyState, ModelName, SettingsRow, SettingsSection } from "../../../ui/index.js";
 import { BotAvatar } from "../../Avatar.js";
-import { useT } from "../../locales/use-locale.js";
+import { currentLocale, useT } from "../../locales/use-locale.js";
 import type { CrewView } from "../../slots/types.js";
 import { useCrewFeatureEvent } from "../../view.js";
 import { formatCredits, formatTime, problemOf, shell, SHELL, useShellStatus } from "./api.js";
 import { SettingsLoading } from "../../../components/SettingsLoading.js";
 import { CapBar, CapSummary, Select } from "./controls.js";
 import { TraceDialog } from "../insights/TraceDialog.js";
-import { changeFromPrevious, periodRange, sharesOf, spendPeriods, totalsOf, type ShareRow, type SpendPeriod } from "./spend-period.js";
+import { changeFromPrevious, groupRuns, periodRange, runGroupings, sharesOf, spendPeriods, totalsOf, type RunGrouping, type ShareRow, type SpendPeriod } from "./spend-period.js";
+import { UsageHeatmap } from "./usage-heatmap.js";
 
 type T = ReturnType<typeof useT>;
+const formatDay = (iso: string) => new Intl.DateTimeFormat(currentLocale() === "pt-br" ? "pt-BR" : currentLocale(), { weekday: "short", month: "short", day: "numeric" }).format(new Date(iso));
 /** A cap's line: what it used, "At 90%" once it nears, and what a reached cap stops. */
 export function capWords(t: T, status: CapStatus, stops: CapStops): string {
   const values = { used: formatCredits(status.spent), cap: formatCredits(status.cap.credits) };
@@ -70,6 +72,7 @@ function PeriodSpend({ view }: { view: CrewView }) {
   const [problem, setProblem] = useState("");
   const [exported, setExported] = useState(false);
   const [traced, setTraced] = useState<RunRecord | null>(null);
+  const [grouping, setGrouping] = useState<RunGrouping>("none");
   const range = periodRange(period, Date.now());
   const load = () => {
     const now = periodRange(period, Date.now());
@@ -98,17 +101,23 @@ function PeriodSpend({ view }: { view: CrewView }) {
       {change !== null && <p className="crew-shell-hint">{t(change > 0 ? "roster.usage.more" : change < 0 ? "roster.usage.less" : "roster.usage.same", { percent: Math.abs(change) })}</p>}
       <Shares title={t("spend.byBot")} rows={sharesOf(runs ?? [], "bot")} name={botName} />
       <Shares title={t("roster.usage.byModel")} rows={sharesOf(runs ?? [], "model")} name={(id) => <ModelName id={id} />} />
-      <h4>{t("spend.runs")}</h4>
+      <UsageHeatmap runs={runs ?? []} />
+      <div className="crew-shell-heading"><h4>{t("spend.runs")}</h4>
+        <Select label={t("roster.usage.groupBy")} value={grouping} options={runGroupings.map((value) => ({ value, label: t(`roster.usage.group.${value}`) }))} onChange={setGrouping} />
+      </div>
       <table className="crew-shell-table">
         <thead><tr><th>{t("spend.colBot")}</th><th>{t("spend.colWhen")}</th><th>{t("spend.colModel")}</th><th>{t("spend.colStatus")}</th><th className="num">{t("spend.colCredits")}</th></tr></thead>
-        <tbody>{(runs ?? []).slice(0, 200).map((run) => <tr key={run.runId} className="insights-run-row" onClick={() => setTraced(run)}>
+        {groupRuns((runs ?? []).slice(0, 200), grouping).map((group) => <tbody key={group.key}>
+        {grouping !== "none" && <tr className="crew-usage-group"><th scope="rowgroup" colSpan={4}>{grouping === "bot" ? botName(group.key) : grouping === "model" ? (group.key ? <ModelName id={group.key} /> : t("insights.unknownModel")) : formatDay(group.key)}</th>
+          <td className="num"><Credits credits={group.credits} unit={false} /></td></tr>}
+        {group.runs.map((run) => <tr key={run.runId} className="insights-run-row" onClick={() => setTraced(run)}>
           <td><button type="button" className="insights-row-link" aria-label={t("insights.openTrace", { name: botName(run.botId), when: formatTime(run.startedAt) })}
             onClick={(event) => { event.stopPropagation(); setTraced(run); }}>{botName(run.botId)}</button></td>
           <td>{formatTime(run.startedAt)}</td>
           <td className="crew-shell-model">{run.models[0] ? <ModelName id={run.models[0]} /> : ""}</td>
           <td>{t(`run.${run.status ?? "running"}`)}</td>
           <td className="num"><Credits credits={run.credits} unit={false} /></td>
-        </tr>)}</tbody>
+        </tr>)}</tbody>)}
       </table>
     </>}
     {traced && <TraceDialog run={traced} bots={view.roster.bots} close={() => setTraced(null)} />}

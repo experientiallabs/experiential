@@ -118,3 +118,50 @@ test("Crew inbox: a bot's login request is answered from the Inbox, and the boar
     expect(errors).toEqual([]);
   });
 });
+
+test("Crew inbox: a question shows what the bot wrote before it, board cards waiting on you and in review are under My work, and an app request is answered in place", async () => {
+  await withCrew(async ({ page, gateway, errors }) => {
+    // A routine-style report, then the question in the same reply.
+    gateway.script([{ lead: "Sales rose 12% this week; returns fell.", calls: [{ name: "ask_user", arguments: { question: "Should I send this to the team?", options: ["Yes", "No"] } }] }]);
+    await sendTo(page, "Nova", "weekly report");
+    // A card in Review, and an app request from Orin.
+    await page.evaluate(async () => {
+      const card = await window.desktop.crew.invoke("board", "create", { title: "Launch checklist" }) as { id: string };
+      await window.desktop.crew.invoke("board", "move", card.id, "review");
+    });
+    await idle(page);
+    gateway.script([{ calls: [{ name: "request_connector", arguments: { app: "GitHub", reason: "To read the open issues." } }] }, { text: "Waiting for GitHub." }]);
+    await sendTo(page, "Orin", "look at the issues");
+    await idle(page);
+
+    await anyRow(page, "Wren").click();
+    await page.keyboard.press("ControlOrMeta+Shift+I");
+    const inbox = page.getByRole("complementary", { name: "Inbox" });
+    await inbox.getByRole("radio", { name: "My work" }).click();
+    await expect(inbox.getByRole("region", { name: "Board cards to review" })).toContainText("Launch checklist");
+    const apps = inbox.getByRole("region", { name: "Apps to connect" });
+    await expect(apps).toContainText("Orin asks to connect GitHub");
+    await expect(apps).toContainText("To read the open issues.");
+    await expect(apps.getByRole("button", { name: /GitHub/ }).first()).toBeVisible();
+    // Not now puts the request away.
+    await apps.getByRole("button", { name: "Not now" }).click();
+    await expect(apps).toHaveCount(0);
+
+    // The question's reading pane: the report above the question.
+    await inbox.getByRole("radio", { name: "All" }).click();
+    await inbox.getByRole("button", { name: /Should I send this to the team\?/ }).first().click();
+    const context = inbox.getByLabel("What Nova wrote before asking");
+    await expect(context).toHaveText("Sales rose 12% this week; returns fell.");
+    expect(await context.evaluate((node) => {
+      const question = node.parentElement!.querySelector("h3")!;
+      return !!(node.compareDocumentPosition(question) & Node.DOCUMENT_POSITION_FOLLOWING);
+    })).toBe(true);
+
+    // The card opens on the board from the Inbox.
+    await inbox.locator(".crew-inbox-back").click();
+    await inbox.getByRole("radio", { name: "My work" }).click();
+    await inbox.getByRole("region", { name: "Board cards to review" }).getByRole("button", { name: /Launch checklist/ }).click();
+    await expect(page.getByRole("dialog", { name: /Launch checklist/ }).or(page.getByRole("heading", { name: "Launch checklist" })).first()).toBeVisible();
+    expect(errors).toEqual([]);
+  });
+});

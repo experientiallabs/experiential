@@ -4,6 +4,7 @@ import { BOARD_STATUSES, column, type BoardCard } from "../../../../main/crew-fe
 import { isOpen } from "../../../../main/crew-features/board-problems.js";
 import { BotAvatar } from "../../Avatar.js";
 import { headerActions } from "../../slots/header.js";
+import { threadChips } from "../../slots/sidebar.js";
 import { messageRenderers, toolRenderer } from "../../slots/messages.js";
 import { overlays } from "../../slots/overlays.js";
 import { profileTabs } from "../../slots/profile-tabs.js";
@@ -13,6 +14,7 @@ import type { CrewView } from "../../slots/types.js";
 import { useCrewFeatureEvent } from "../../view.js";
 import { BoardPage } from "./BoardPage.js";
 import { ProblemsPage } from "./ProblemsPage.js";
+import "./inbox-cards.js";
 import { t as translate, useT } from "../../locales/use-locale.js";
 import { Button, Card, EmptyState, Select, SettingsRow, SettingsSection, Switch } from "../../../ui/index.js";
 import { boardApi, cardByShortId, openBoard, openProblems, problemText, statusLabel, useBoardCards, useBoardPage, useBoardSettings, useProblems } from "./state.js";
@@ -117,3 +119,11 @@ for (const tool of ["board_add_card", "board_move_card", "board_update_card"]) {
   messageRenderers.register(toolRenderer({ id: tool.replaceAll("_", "-"), tool, render: ({ tool: call, view }) =>
     <ToolCard output={call.output} done={call.done} error={call.error} args={call.args} roster={view.roster} /> }));
 }
+
+// A card's own thread (a channel card's work) says where the card stands, on its thread row.
+threadChips.register({ id: "board-card", useChip: (conversationId) => {
+  const card = (useBoardCards() ?? []).find((entry) => entry.threadId === conversationId);
+  if (!card) return null;
+  return { label: statusLabel(card.status), title: translate("teams.board.threadChip", { title: card.title, status: statusLabel(card.status) }),
+    tone: card.run ? "working" : card.status === "waiting" ? "problem" : card.status === "done" ? "done" : undefined };
+} });

@@ -629,8 +629,11 @@ another folder. Sign-in, credentials, connectors, skills, tool approvals and the
   connector access, uses the account's default model when a file's model is unavailable, and keeps
   their skills off until you turn them on in the bot's **Sharing** tab. **Templates** lists ready-made
   teams and bots bundled with the app and the ones you saved with **Save as template**; choosing one
-  goes through the same review. **Apps** shows each connected app and which bots may use it.
-  **Export conversation** saves a chat as Markdown.
+  goes through the same review; **+ > Templates…** opens it (**+ > Ready-made bots…** is the bot gallery).
+  **Apps** shows each connected app and which bots may use it. **Export conversation** saves a chat as
+  Markdown and **Copy conversation as Markdown** puts it on the clipboard; both keep each tool's output
+  in a fence it cannot close (the first 4,000 characters). A chat's export card that fails to save or
+  update says why, with **Try again**.
 - **Publishing and chat exports.** A bot asked to export itself, its channel or the team answers with a
   card holding the file's details and its actions: save the file, keep it as a template, update or
   delete what was saved, and publish to your own GitHub repository through your GitHub connector (on a
@@ -658,9 +661,13 @@ another folder. Sign-in, credentials, connectors, skills, tool approvals and the
   `set-model`, `send`, `wait`, `run`, `interrupt`, `events`, `search`, `doctor`, `config backups|restore`
   and more) and exit codes: 0 done, 1 failed or stopped, 2 usage, 3 waits for your input, 4 log in
   again or timed out, 5 not allowed or not reachable, 6 busy, 7 not found, 8 `doctor --data` found a
-  problem, 130 interrupted. A paused bot or channel starts no run from anywhere until resumed. The
+  problem, 130 interrupted. `send --task new|current|ID [--title TEXT]` picks which of a bot's
+  conversations a message goes to (`threads BOT` lists them); `send-channel` sends only to a channel;
+  `bots pause|resume --team CHANNEL` acts on that channel's lead and members; `new-bot` and `set-model`
+  take `--effort`. A Bot API turned off answers 403 "The Bot API is off for this bot". A paused bot or channel starts no run from anywhere until resumed. The
   roster is backed up to `crew/backups/` after every change (the newest 20). `exp-code crew mcp` is a
-  stdio MCP server with a bounded tool set (health, bots, channels, models, messages, send, wait,
+  stdio MCP server with a bounded tool set (health, bots, channels, models, messages, send (to a new,
+  current or named conversation of a bot), a bot's conversations, wait,
   interrupt, search, create and edit bots and channels, set a model, export); Settings → Sharing shows
   its configuration. `--data-dir` (or `EXP_CODE_DESKTOP_DATA`) picks the app's profile.
 - **Where the CLI keeps its key.** A bot's shell runs as you, so it can read any file the CLI can,
@@ -756,6 +763,7 @@ Under **Your MCP servers**, choose **Add custom connector** and paste what the s
 - Header and variable values are stored encrypted and never shown again; a saved one left blank on **Edit** is kept. `$VARIABLE`, `<token>` and `YOUR_API_KEY` placeholders are never saved as written.
 - A new server is tested (started or connected, tools listed) and turns on once it answers, showing its tool count. If the test fails it stays **saved but off** with the reason and **Try again**; a 401 or 403 to its keys offers **Fix the keys**. The switch on each row turns a server off (it is never started) or on (tested first). Command servers that are on are checked again in the background (failed ones every 30 minutes, all every 6 hours).
 - A server that signs you in through the browser shows **Open sign-in page** while it waits and accepts a pasted redirect address when the browser runs on another computer. **Disconnect** revokes its tokens where the server offers revocation.
+- In Crew, each server's row says which bots use it ("Only for Nova", "Used by ...") and, for a command server, that it runs on this computer. A bot can add a server you named in your message (saved off), but only at a public https address: a URL on this computer, `.local`/`.internal` names, or a name that resolves to a loopback, private, shared or link-local address is refused, and you add such a server yourself. A bot's settings offer **Copy access to other bots** for an app it uses (its accounts and **Always allow** tools).
 - **On this computer** lists presets for local mail (`imap-mcp`, IMAP and SMTP), calendars (`caldav-mcp`, CalDAV) and passwords (`@bitwarden/mcp-server`); each opens the form with the command filled in and empty rows for your account details. Gmail works through the IMAP preset with an app password; Google offers no hosted Gmail or Calendar MCP server that any client may use.
 
 A connector that signs in (GitHub, Slack, a directory server, or a custom server with a sign-in) can hold several accounts: **Add account** asks for a label unique for that connector. An added account's tools carry its label in their names (`mcp__linear_work__...`, `github_...__work`), so a chat can tell them apart and a bot can use one account and not another. Signing one account out ends only that account's sessions, and **Reconnect** beside a signed-out account signs that account in again under its label. Tool calls are checked against each tool's schema before they leave the app; a long result is saved to a file in the run's folder and the model reads its start and the file's path. Images in results reach models that accept images. The app's own requests honor `HTTPS_PROXY`, `HTTP_PROXY` and `NO_PROXY`; loopback addresses always go direct.

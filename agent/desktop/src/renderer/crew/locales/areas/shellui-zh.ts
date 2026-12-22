@@ -562,7 +562,6 @@ export const shelluiZh: ShelluiPack = {
   "shellui.menu.settings": "设置…",
   "shellui.menu.rename": "重命名…",
   "shellui.menu.delete": "删除…",
-  "shellui.new.templates": "模板…",
   "shellui.menu.moveToFolder": "移到文件夹",
   "shellui.menu.snooze": "延后",
   "shellui.menu.noFolder": "无文件夹",

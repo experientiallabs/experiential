@@ -18,7 +18,7 @@ const section = { id: "insights", order: 12, render: (view) => <InsightsSection 
 // The label is read when drawn, so it follows the window's language.
 settingsSections.register(Object.defineProperty(section, "label", { get: () => t("insights.section"), enumerable: true }) as SettingsSectionEntry);
 messageRenderers.register(eventRenderer({ id: "insights-limit", event: "error",
-  render: ({ event, view }) => event.type === "error" ? <LimitCard event={event} view={view} /> : null,
+  render: ({ event, view, turn }) => event.type === "error" ? <LimitCard event={event} view={view} turn={turn} /> : null,
   replaces: (event) => event.type === "error" && classifyLimit(event) !== null }));
 composerAccessories.register({ id: "insights-ring", order: 90, render: ({ view }) => <UsageRing view={view} /> });
 windowNotices.register({ id: "insights-storage", order: 20, render: () => <StorageNotice /> });

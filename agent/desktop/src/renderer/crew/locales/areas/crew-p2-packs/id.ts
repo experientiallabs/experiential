@@ -123,4 +123,10 @@ export const id: CrewP2Pack = {
   "connectors.row.usedBy": "Dipakai oleh {names}",
   "connectors.row.usedByCount": "Dipakai oleh {count} bot",
   "connectors.row.local": "Berjalan di komputer ini · {who}",
+  "sharing.menu.copyConversation": "Salin percakapan sebagai Markdown",
+  "sharing.menu.copiedConversation": "Percakapan disalin sebagai Markdown.",
+  "sharing.card.tryAgain": "Coba lagi",
+  "sharing.preset.skillsAdded": "{name} punya keterampilan dari preset: {count}.",
+  "sharing.menu.templates": "Template…",
+  "sharing.menu.readyMadeBots": "Bot siap pakai…",
 };

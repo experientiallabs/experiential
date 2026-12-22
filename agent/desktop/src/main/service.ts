@@ -20,6 +20,7 @@ import { AccountCredits, readAccountUsage } from "./account-usage.js";
 import { DesktopModelCache } from "./model-cache.js";
 import type { DesktopConnectors } from "./connectors.js";
 import { serveDesktopTools, type ConnectorSession, type ToolGate } from "./connector-tools.js";
+import { sweepToolResults, toolResultsSession } from "./tool-results.js";
 import { ToolApprovals } from "./tool-approvals.js";
 import { appendApprovalRecord, approvalRecord } from "./approval-records.js";
 import { gatewayReviewer } from "./auto-review.js";
@@ -219,6 +220,9 @@ export class DesktopService {
         }
       }
     }
+    // Upkeep after the start: trimmed tool results a day old go, off the launch path.
+    const folders = this.store.conversations.flatMap((conversation) => conversation.runs.length ? [dirname(dirname(this.store.runDirectory(conversation.id, conversation.runs[0]!)))] : []);
+    setTimeout(() => void sweepToolResults(folders).catch(() => {}), 30_000).unref?.();
   }
   activeState(): ActiveRunRef[] {
     return [...this.active.values()].filter((run) => !run.warm).map((run) => ({ conversationId: run.conversationId, runId: run.runId }));
@@ -444,7 +448,10 @@ export class DesktopService {
       const run: ActiveRun = { warm: additions?.warm === true, ...additions?.retryOf ? { retryOf: additions.retryOf } : {}, toolsAbort, conversationId: id, runId, index: conversation.runs.length - 1, steers: new Map(), child, directory, tail: new EventTail(join(directory, "events.jsonl")), poll: Promise.resolve(), timer: setInterval(() => this.poll(run), 100), done: new Promise((resolve) => { done = resolve; }) };
       // A bot that chose its tools by name gets exactly those; otherwise big connectors are reached through search (connector-menu.ts).
       const explicitToolSelection = Boolean(additions?.toolPolicy?.allow);
-      const served = applyToolPolicy(sessions, additions?.toolPolicy);
+      // Long results are kept in the conversation's folder for tool_result_read, which every run gets.
+      const conversationFolder = dirname(dirname(directory));
+      // First, so connectors added later append after it and a chat's tool list keeps its order.
+      const served = [toolResultsSession(conversationFolder), ...applyToolPolicy(sessions, additions?.toolPolicy)];
       serveDesktopTools(child, explicitToolSelection ? capHostTools(served) : served, workspace, async (request, signal) => {
         if (request.provider === "local") {
           // Listeners judge a tool call against everything the run did before it (an earlier hand-off's
@@ -454,7 +461,7 @@ export class DesktopService {
           for (const listener of this.listeners) await listener.review?.({ conversationId: id, runId }, { tool: request.tool, arguments: request.arguments });
         }
         return this.approvals.confirm(conversation, request, signal, { runId, settled: (outcome, review) => this.settledApproval(run, outcome, review) });
-      }, toolsAbort.signal, { spillDir: directory, explicitToolSelection, ...(additions?.gate ? { gate: additions.gate } : {}) });
+      }, toolsAbort.signal, { spillDir: conversationFolder, explicitToolSelection, ...(additions?.gate ? { gate: additions.gate } : {}) });
       this.active.set(id, run);
       launched = true;
       if (this.browser?.enabled) child.on("message", (message) => this.browserRequest(run, message));

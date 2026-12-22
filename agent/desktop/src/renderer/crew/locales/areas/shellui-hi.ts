@@ -562,7 +562,6 @@ export const shelluiHi: ShelluiPack = {
   "shellui.menu.settings": "सेटिंग्स…",
   "shellui.menu.rename": "नाम बदलें…",
   "shellui.menu.delete": "हटाएँ…",
-  "shellui.new.templates": "टेम्पलेट…",
   "shellui.menu.moveToFolder": "फ़ोल्डर में ले जाएँ",
   "shellui.menu.snooze": "स्नूज़ करें",
   "shellui.menu.noFolder": "कोई फ़ोल्डर नहीं",

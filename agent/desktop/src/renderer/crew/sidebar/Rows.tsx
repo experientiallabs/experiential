@@ -4,6 +4,7 @@ import { isMac, shortTime, type CrewChatStatus } from "../shell.js";
 import { shortcutFor } from "../palette/shortcuts.js";
 import { lastLineText, rowLabelSuffix, rowLine, rowMeta, rowTone } from "./model.js";
 import { rowNotes } from "../slots/sidebar.js";
+import { ThreadChipMark } from "../slots/ThreadChip.js";
 import { t, useT } from "../locales/use-locale.js";
 
 /** A name edited in place: Enter or leaving the field saves, Escape cancels. */
@@ -153,6 +154,7 @@ export function ThreadRow({ id, title, main, pinned = false, status, selected, r
       onClick={() => { if (!renaming) open(); }} onDoubleClick={() => { if (!renaming) startRename?.(); }}
       onKeyDown={(event) => { if (event.key === "ContextMenu" || (event.shiftKey && event.key === "F10")) openMenu(event); }}>
       {renaming ? <RenameField value={title} label={t("shellui.threads.renameNamed", { name: title })} save={rename} cancel={cancelRename} /> : <span className="crew-sb-thread-title" data-main={main ? "" : undefined}>{pinned && <Pin size={11} className="crew-sb-thread-pin" aria-hidden="true" />}{title}</span>}
+      <ThreadChipMark conversationId={id} />
       <span className="crew-sb-time" data-tone={status.awaitingApproval ? "approval" : undefined}>{mark}</span>
       {status.unread && !selected && <span className="crew-unread" aria-hidden="true" />}
     </button>

@@ -562,7 +562,6 @@ export const shelluiPtBr: ShelluiPack = {
   "shellui.menu.settings": "Configurações…",
   "shellui.menu.rename": "Renomear…",
   "shellui.menu.delete": "Excluir…",
-  "shellui.new.templates": "Modelos…",
   "shellui.menu.moveToFolder": "Mover para pasta",
   "shellui.menu.snooze": "Adiar",
   "shellui.menu.noFolder": "Sem pasta",

@@ -64,7 +64,9 @@ export const CREW_MCP_TOOLS: Tool[] = [
   {
     name: "send_bot_message",
     description: "Send a message to a bot, as the user would in the app. Returns the run id at once; call wait_for_conversation for the reply. The bot works with its own tools and the user's approvals.",
-    inputSchema: schema({ bot_id: id("bot"), text, send_id: sendId }, ["bot_id", "text"]),
+    inputSchema: schema({ bot_id: id("bot"), text, send_id: sendId,
+      task: { type: "string", minLength: 1, maxLength: 100, description: "Which of the bot's conversations: \"new\" starts one, \"current\" is the one used last, or a conversation id from list_bot_conversations. Default: its main one." },
+      title: { type: "string", minLength: 1, maxLength: 80, description: "Names the conversation the message goes to." } }, ["bot_id", "text"]),
     annotations: { title: "Message a bot", ...AGENT_ACTION }
   },
   {
@@ -73,6 +75,7 @@ export const CREW_MCP_TOOLS: Tool[] = [
     inputSchema: schema({ channel_id: id("channel"), text, send_id: sendId }, ["channel_id", "text"]),
     annotations: { title: "Message a channel", ...AGENT_ACTION }
   },
+  { name: "list_bot_conversations", description: "A bot's conversations: its main one first, then its other threads, each with id, title, turns and whether it works now.", inputSchema: schema({ bot_id: id("bot") }, ["bot_id"]), annotations: { title: "List a bot's conversations", ...READ_ONLY } },
   {
     name: "wait_for_conversation",
     description: "Wait for a bot's or channel's run to end (the latest, or run_id, or the first since since_ms) and return its status (complete, needs_input, error, timeout...), the reply and its teammates' parts. Returns at once when idle.",
@@ -90,7 +93,7 @@ export const CREW_MCP_TOOLS: Tool[] = [
     annotations: { title: "Create a bot", ...ADDITIVE }
   },
   { name: "update_bot_profile", description: "Change a bot's name, role or personality. Never its permissions, tools or approvals.", inputSchema: schema({ bot_id: id("bot"), name: { type: "string", minLength: 1, maxLength: 40 }, role: { type: "string", maxLength: 80 }, personality: { type: "string", maxLength: 4000 } }, ["bot_id"]), annotations: { title: "Edit a bot", ...MUTATING } },
-  { name: "set_bot_model", description: "Change a bot's model (a model id from list_available_models). Refused while the bot works.", inputSchema: schema({ bot_id: id("bot"), model: { type: "string", minLength: 1, maxLength: 512 } }, ["bot_id", "model"]), annotations: { title: "Change a bot's model", ...MUTATING } },
+  { name: "set_bot_model", description: "Change a bot's model (a model id from list_available_models) and, with effort, how hard it thinks (\"default\" leaves it to the model). Refused while the bot works.", inputSchema: schema({ bot_id: id("bot"), model: { type: "string", minLength: 1, maxLength: 512 }, effort: { type: "string", minLength: 1, maxLength: 20 } }, ["bot_id", "model"]), annotations: { title: "Change a bot's model", ...MUTATING } },
   {
     name: "create_channel",
     description: "Create a channel from bots (at least one besides the lead, at most seven). The lead is the first member unless lead_id names one.",
@@ -188,7 +191,8 @@ const messages = (kind: "bot" | "channel") => async (args: Args, call: Call): Pr
 };
 
 const send = (kind: "bot" | "channel") => async (args: Args, call: Call): Promise<ToolResult> => {
-  const started = (await call("send", { target: args[`${kind}_id`], kind, text: args.text, ...(args.send_id !== undefined ? { sendId: args.send_id } : {}) })) as { target: { name: string }; runId: string; status: string };
+  const started = (await call("send", { target: args[`${kind}_id`], kind, text: args.text, ...(args.send_id !== undefined ? { sendId: args.send_id } : {}),
+    ...(args.task !== undefined ? { task: args.task } : {}), ...(args.title !== undefined ? { title: args.title } : {}) })) as { target: { name: string }; runId: string; status: string };
   const already = started.status === "duplicate" ? "This send id was already used; this is the first send's run. " : "";
   return result(`${already}Sent to ${started.target.name} (run ${started.runId}). Call wait_for_conversation with target_type "${kind}", run_id "${started.runId}" for the reply.`);
 };
@@ -230,7 +234,8 @@ export const HANDLERS: Record<string, Handler> = {
     if (Object.keys(changes).length === 0) throw new ArgumentError("Name something to change: name, role or personality.");
     return json(await call("bots.update", { target, ...changes }));
   },
-  set_bot_model: async (args, call) => json(await call("bots.setModel", { target: args.bot_id, model: args.model })),
+  set_bot_model: async (args, call) => json(await call("bots.setModel", { target: args.bot_id, model: args.model, ...(args.effort !== undefined ? { effort: args.effort } : {}) })),
+  list_bot_conversations: async (args, call) => json(await call("threads", { target: args.bot_id, kind: "bot" })),
   create_channel: async (args, call) => json(await call("channels.create", channelParams(args))),
   async update_channel(args, call) {
     const changes = channelParams(args);

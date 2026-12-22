@@ -606,6 +606,8 @@ you can still read; see the Crew section of `docs/reference/exp-code-desktop.md`
 exp-code crew login
 exp-code crew list
 exp-code crew send Nova "Summarize today's PRs" --wait --timeout 10m
+exp-code crew send Nova "Draft the plan" --task new --title "Plan" --wait   # a new conversation, named
+exp-code crew bots pause --team "Launch team" --yes   # the channel's lead and members
 exp-code crew apply team.crew.md --check    # exit 6 when the app differs from the file
 exp-code crew run "Launch team" "Plan the release" --out release.md
 exp-code crew results Nova --out artifacts/    # transcript plus the files Nova wrote

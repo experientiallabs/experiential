@@ -123,4 +123,10 @@ export const ko: CrewP2Pack = {
   "connectors.row.usedBy": "사용 중: {names}",
   "connectors.row.usedByCount": "봇 {count}개가 사용 중",
   "connectors.row.local": "이 컴퓨터에서 실행 · {who}",
+  "sharing.menu.copyConversation": "대화를 Markdown으로 복사",
+  "sharing.menu.copiedConversation": "대화를 Markdown으로 복사했습니다.",
+  "sharing.card.tryAgain": "다시 시도",
+  "sharing.preset.skillsAdded": "{name}에 프리셋 스킬이 추가되었습니다: {count}.",
+  "sharing.menu.templates": "템플릿…",
+  "sharing.menu.readyMadeBots": "준비된 봇…",
 };

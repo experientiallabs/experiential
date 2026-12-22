@@ -1,8 +1,9 @@
-import { crewAgentName, crewColors, type CrewBot, type CrewChannel } from "../../shared.js";
+import { crewAgentName, crewColors, type CrewBot, type CrewChannel, type CrewRoster, type DesktopModel } from "../../shared.js";
 import { parseMentions } from "../../crew-mentions.js";
 import type { CrewFeatureContext, CrewRunPlan, CrewTool } from "../crew-features/types.js";
 import type { RoomEngine } from "./rooms.js";
 import { starterBots } from "../../renderer/crew/starters.js";
+import { builtinTemplates } from "./templates.js";
 
 const clip = (value: string, limit: number) => value.length > limit ? `${value.slice(0, limit - 1)}…` : value;
 const describe = (bot: CrewBot) => `${bot.name} (id ${bot.id}, @${crewAgentName(bot)})${bot.role.trim() ? `: ${bot.role.trim()}` : ""}${bot.settings.blurb ? ` (${bot.settings.blurb})` : ""}, model ${bot.model}`;
@@ -14,6 +15,26 @@ function botByName(bots: readonly CrewBot[], value: unknown): CrewBot | undefine
   if (typeof value !== "string") return undefined;
   const wanted = value.replace(/^@/, "").trim();
   return bots.find((bot) => bot.id === wanted || crewAgentName(bot) === crewAgentName({ name: wanted }));
+}
+/** The project folders the person already chose for a bot or a channel. */
+export function knownProjectFolders(roster: CrewRoster): string[] {
+  return [...new Set([...roster.bots.map((bot) => bot.settings.folder), ...roster.channels.map((channel) => channel.folder)]
+    .flatMap((folder) => folder?.kind === "project" ? [folder.path] : []))];
+}
+/** A project folder a lead may give a new bot: only a known one, so a bot never points another at an arbitrary place on the disk. */
+export function projectFolder(roster: CrewRoster, value: unknown): { kind: "project"; path: string } {
+  const known = knownProjectFolders(roster);
+  const wanted = typeof value === "string" ? value.trim().replace(/\/+$/, "") : "";
+  const path = known.find((entry) => entry.replace(/\/+$/, "") === wanted);
+  if (!path) throw new Error(known.length ? `Use a folder the person already gave a bot or channel: ${known.join(", ")}.` : "The person has given no bot or channel a project folder yet, so the new bot works in its own folder. Leave cwd out.");
+  return { kind: "project", path };
+}
+/** What a model change takes away, as the catalog says: pictures as input and tool calls. Unknown is never a loss. */
+export function capabilitiesLost(before: DesktopModel | undefined, after: DesktopModel | undefined): string[] {
+  const lost: string[] = [];
+  if (before?.vision === true && after?.vision === false) lost.push("cannot see pictures");
+  if (before?.tools === true && after?.tools === false) lost.push("cannot use tools");
+  return lost;
 }
 const members = (channel: CrewChannel, bots: readonly CrewBot[]) => [channel.leadId, ...channel.memberIds].flatMap((id) => bots.filter((bot) => bot.id === id));
 
@@ -71,8 +92,9 @@ export function teamTools(plan: CrewRunPlan, ctx: CrewFeatureContext, engine: Ro
         const bot = args.for_bot_id === undefined ? speaker : botByName(ctx.roster().bots, args.for_bot_id);
         if (!bot) throw new Error("There is no bot by that name.");
         const model = text(args.model_selection, "The model", 512);
+        const lost = capabilitiesLost(ctx.model(bot.model), ctx.model(model));
         await ctx.saveBot(bot.id, { name: bot.name, role: bot.role, personality: bot.personality, model, color: bot.color }, { by: speaker.id, via: "tool" });
-        return `${bot.name} now runs on ${model}.`;
+        return `${bot.name} now runs on ${model}.${lost.length ? ` Note: ${model} ${lost.join(" and ")}, which ${bot.model} could. Tell the person.` : ""}`;
       },
     },
   ];
@@ -84,14 +106,18 @@ export function teamTools(plan: CrewRunPlan, ctx: CrewFeatureContext, engine: Ro
       run: () => {
         const roster = ctx.roster();
         return [...roster.bots.map((bot) => `- ${describe(bot)}`), "", "Channels:",
-          ...roster.channels.map((room) => `- ${room.name} (id ${room.id}), lead ${roster.bots.find((bot) => bot.id === room.leadId)?.name ?? "?"}, members ${room.memberIds.map((member) => roster.bots.find((bot) => bot.id === member)?.name ?? "?").join(", ")}`)].join("\n");
+          ...roster.channels.map((room) => `- ${room.name} (id ${room.id}), lead ${roster.bots.find((bot) => bot.id === room.leadId)?.name ?? "?"}, members ${room.memberIds.map((member) => roster.bots.find((bot) => bot.id === member)?.name ?? "?").join(", ")}`),
+          // The folders create_bot's cwd may name: only ones the person already chose.
+          ...(knownProjectFolders(roster).length ? ["", `Project folders: ${knownProjectFolders(roster).join(", ")}`] : [])].join("\n");
       },
     },
     {
       name: "list_team_library", readOnly: true, approval: "never",
-      description: "For a channel's lead: ready-made bots you can add with create_bot or propose_team_setup.",
+      description: "For a channel's lead: ready-made bots you can add with create_bot or propose_team_setup, and the ready-made teams the user can install from Templates.",
       parameters: { type: "object", properties: {} },
-      run: () => starterBots.map((entry) => `- ${entry.name}, ${entry.role}: ${entry.personality}`).join("\n"),
+      // GP-43: the bundled teams too, so a lead can point the user at one (Templates installs it after review).
+      run: () => ["Bots:", ...starterBots.map((entry) => `- ${entry.name}, ${entry.role}: ${entry.personality}`), "", "Teams (the user installs one from + > Templates):",
+        ...builtinTemplates.filter((entry) => entry.file.kind === "team").map((entry) => `- ${entry.file.name}: ${entry.file.description} (${entry.file.bots.map((bot) => bot.name).join(", ")})`)].join("\n"),
     },
     {
       name: "propose_team_setup",
@@ -150,6 +176,7 @@ export function teamTools(plan: CrewRunPlan, ctx: CrewFeatureContext, engine: Ro
         name: { type: "string" }, role: { type: "string" }, instructions: { type: "string", description: "Its personality and standing instructions." },
         model: { type: "string", description: "A model id from list_models; your own model when absent." },
         copy_from_bot_id: { type: "string", description: "A bot's id or name to copy from." },
+        cwd: { type: "string", description: "A project folder it works in: one the person already gave a bot or channel (list_team_setup shows them). Its own private folder when absent." },
       } },
       run: async (args) => {
         const roster = ctx.roster();
@@ -159,10 +186,12 @@ export function teamTools(plan: CrewRunPlan, ctx: CrewFeatureContext, engine: Ro
         const given = (value: unknown, limit: number) => typeof value === "string" && value.trim() ? value.trim().slice(0, limit) : undefined;
         const role = given(args.role, 80) ?? source?.role;
         if (role === undefined) throw new Error("Give the new bot a role, or copy_from_bot_id.");
+        const folder = args.cwd === undefined ? undefined : projectFolder(roster, args.cwd);
+        const settings = source ? structuredClone(source.settings) : undefined;
         const bot = await ctx.saveBot(null, { name: text(args.name, "The name", 40), role,
           personality: given(args.instructions, 4000) ?? source?.personality ?? "",
           model: given(args.model, 512) ?? source?.model ?? speaker.model, color: crewColors[index]!,
-          ...(source ? { settings: structuredClone(source.settings) } : {}) }, { by: speaker.id, via: "tool" });
+          ...(settings || folder ? { settings: { ...settings, ...(folder ? { folder } : {}) } } : {}) }, { by: speaker.id, via: "tool" });
         // The window shows "Created <name>" with Undo, like the deletion card's toast.
         ctx.emit("bot-created", { id: bot.id, name: bot.name });
         return `Created ${bot.name} (id ${bot.id})${source ? `, copied from ${source.name}` : ""}. Add it to a channel with manage_room to work with it.`;

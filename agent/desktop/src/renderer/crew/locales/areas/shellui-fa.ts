@@ -562,7 +562,6 @@ export const shelluiFa: ShelluiPack = {
   "shellui.menu.settings": "تنظیمات…",
   "shellui.menu.rename": "تغییر نام…",
   "shellui.menu.delete": "حذف…",
-  "shellui.new.templates": "الگوها…",
   "shellui.menu.moveToFolder": "انتقال به پوشه",
   "shellui.menu.snooze": "تعویق",
   "shellui.menu.noFolder": "بدون پوشه",

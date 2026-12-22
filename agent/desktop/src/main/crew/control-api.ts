@@ -14,6 +14,12 @@ import { summarizeTurn } from "./transcript.js";
 
 export { MAX_CONTROL_TEXT, MAX_WAIT_MS, resolveTarget, type ControlDeps };
 const MAX_MESSAGES = 200;
+/** A conversation's title from --title: one line of up to 80 characters, or undefined when absent. */
+function optionalTitle(value: unknown): string | undefined {
+  if (value === undefined) return undefined;
+  if (typeof value !== "string" || !value.trim() || value.length > 80 || /[\r\n]/.test(value)) throw new ControlError("invalid", "The title is one line of up to 80 characters.");
+  return value.trim();
+}
 
 /** The methods that read and talk: health, list, models, messages, send, wait, stop, export, apply, transcript. */
 function coreMethods(deps: ControlDeps, sends: SendLedger): ControlMethods {
@@ -58,21 +64,36 @@ function coreMethods(deps: ControlDeps, sends: SendLedger): ControlMethods {
       const sendId = SendLedger.checked(params.sendId);
       const wait = flag(params.wait, "wait");
       const dryRun = flag(params.dryRun, "dryRun");
-      const conversationId = conversationOf(record);
+      const title = optionalTitle(params.title);
+      // GP-41: --task picks which of a bot's conversations the message goes to (new, current, or one by id).
+      const task = params.task === undefined ? undefined : typeof params.task === "string" && params.task.trim() ? params.task.trim()
+        : (() => { throw new ControlError("invalid", "The task is new, current, or a conversation id."); })();
+      if ((task !== undefined || title !== undefined) && record.kind !== "bot") throw new ControlError("invalid", "Only a bot's conversations can be chosen or named.");
+      const own = record.kind === "bot" ? [record.bot.conversationId, ...record.bot.threads] : [conversationOf(record)];
       const earlier = sendId ? await sends.find(sendId) : undefined;
+      let conversationId = task === undefined || task === "new" ? conversationOf(record)
+        : task === "current" ? [...own].sort((a, b) => app.conversation(b).updatedAt - app.conversation(a).updatedAt)[0]!
+        : own.includes(task) ? task : (() => { throw new ControlError("not_found", `${describe(record).name} has no conversation ${task}.`); })();
       if (earlier) {
-        if (earlier.conversationId !== conversationId) throw new ControlError("invalid", "This send id was used for another bot or channel.");
+        if (!own.includes(earlier.conversationId)) throw new ControlError("invalid", "This send id was used for another bot or channel.");
+        conversationId = earlier.conversationId;
         if (!wait) return { target: describe(record), runId: earlier.runId, status: "duplicate" };
         return { ...outcome(record, await runs.wait(conversationId, earlier.runId, waitOptions(params, signal))), duplicate: true };
       }
-      if (dryRun) return { target: describe(record), status: "dry_run", wouldSend: params.text.length, working: working(conversationId), paused: isPaused(record.kind === "bot" ? record.bot : record.channel) };
-      if (working(conversationId)) throw new ControlError("busy", `${describe(record).name} is already working. Wait for it or stop it first.`);
+      if (dryRun) return { target: describe(record), status: "dry_run", wouldSend: params.text.length, working: working(conversationId), paused: isPaused(record.kind === "bot" ? record.bot : record.channel), ...(task === "new" ? { newConversation: true } : {}) };
+      if (task !== "new" && working(conversationId)) throw new ControlError("busy", `${describe(record).name} is already working. Wait for it or stop it first.`);
+      let chat = chatOf(record);
+      try {
+        if (record.kind === "bot" && task === "new") { chat = await app.roster.newThread(record.bot.id); conversationId = chat.thread!; }
+        else if (record.kind === "bot" && conversationId !== record.bot.conversationId) chat = { ...chat, thread: conversationId };
+        if (title !== undefined) await app.roster.renameThread({ ...chat, thread: conversationId }, title);
+      } catch (error) { throw asControlError(error); }
       let conversation;
-      try { conversation = await ctx.send(chatOf(record), params.text); } catch (error) { throw asControlError(error); }
+      try { conversation = await ctx.send(chat, params.text); } catch (error) { throw asControlError(error); }
       const runId = conversation.runs.at(-1)!;
       if (sendId) await sends.remember(sendId, conversationId, runId);
-      if (!wait) return { target: describe(record), runId, status: "started" };
-      return outcome(record, await runs.wait(conversationId, runId, waitOptions(params, signal)));
+      if (!wait) return { target: describe(record), runId, status: "started", conversationId };
+      return { ...outcome(record, await runs.wait(conversationId, runId, waitOptions(params, signal))), conversationId };
     } },
     wait: { access: "read", async run(params, signal) {
       const record = resolveTarget(ctx.roster(), params.target, params.kind);

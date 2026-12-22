@@ -74,7 +74,7 @@ test("Crew new bot defaults: model, effort and approval reach a new bot, Random 
     expect(gateway.completions().at(-1)).toMatchObject({ model: "experiential-small", reasoning_effort: "high" });
 
     // Templates > Add opens the editor filled from the ready-made bot; Cancel makes nothing, Create makes it.
-    await newFromMenu(page, "Templates…");
+    await newFromMenu(page, "Ready-made bots…");
     let gallery = page.getByRole("dialog", { name: "Ready-made bots" });
     await expect(gallery.getByRole("article", { name: "Juniper" })).toContainText("Try: ");
     await gallery.getByRole("button", { name: "Add Forge" }).click();
@@ -84,7 +84,7 @@ test("Crew new bot defaults: model, effort and approval reach a new bot, Random 
     const before = (await roster(page)).bots.length;
     await editor.getByRole("button", { name: "Cancel" }).click();
     await expect.poll(async () => (await roster(page)).bots.length).toBe(before);
-    await newFromMenu(page, "Templates…");
+    await newFromMenu(page, "Ready-made bots…");
     gallery = page.getByRole("dialog", { name: "Ready-made bots" });
     await gallery.getByRole("button", { name: "Add Forge" }).click();
     await page.getByRole("dialog", { name: "New bot" }).getByRole("button", { name: "Create bot" }).click();

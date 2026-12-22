@@ -32,7 +32,9 @@ export type FakeTurn =
       pieces?: string[];
       pieceGapMs?: number;
     }
-  | { calls: { name: string; arguments: Record<string, unknown> }[]; reasoning?: string; reasoningField?: ReasoningField; delayMs?: number; dropAfterContent?: boolean; cost?: number }
+  | { calls: { name: string; arguments: Record<string, unknown> }[]; reasoning?: string; reasoningField?: ReasoningField; delayMs?: number; dropAfterContent?: boolean; cost?: number;
+      /** Text the model writes before its calls in the same response. */
+      lead?: string }
   | { status: number; error: string; headers?: Record<string, string> };
 
 export interface RecordedRequest {
@@ -96,6 +98,7 @@ function turnChunks(turn: Exclude<FakeTurn, { status: number }>, index: number):
     for (const piece of turn.pieces ?? (turn.text !== "" ? [turn.text] : [])) chunks.push({ ...base, choices: [{ index: 0, delta: { role: "assistant", content: piece } }] });
     chunks.push({ ...base, choices: [{ index: 0, delta: {}, finish_reason: turn.finishReason ?? "stop" }] });
   } else {
+    if (turn.lead) chunks.push({ ...base, choices: [{ index: 0, delta: { role: "assistant", content: turn.lead } }] });
     turn.calls.forEach((call, i) => {
       chunks.push({
         ...base,

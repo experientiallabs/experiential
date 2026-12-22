@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from "vitest";
 import type { CrewBot, CrewChannel, CrewRoster } from "../../shared.js";
 import type { CrewFeatureContext, CrewRunPlan } from "../crew-features/types.js";
 import type { RoomEngine } from "./rooms.js";
-import { teamTools } from "./team-tools.js";
+import { projectFolder, teamTools } from "./team-tools.js";
 import { botFields } from "../../crew-bot.fixture.js";
 
 const id = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, "0")}`;
@@ -16,7 +16,7 @@ function setup() {
   const roster: CrewRoster = { bots: [ada, ben, cy], channels: [channel] };
   const engine = { wake: vi.fn(async () => {}), pending: vi.fn(() => [{ botId: cy.id, fromId: ada.id, task: "check" }]),
     runs: vi.fn(async () => ({ r: { origin: "post", botId: ben.id, fromId: ada.id, brief: "draft", ended: "complete" } })) } as unknown as RoomEngine;
-  const ctx = { roster: () => roster, saveBot: vi.fn(async (_id: string | null, draft: Partial<CrewBot>) => ({ ...ada, ...draft, id: id(9) })) } as unknown as CrewFeatureContext;
+  const ctx = { roster: () => roster, model: (model: string) => model === "m" ? { id: "m", vision: true } : model === "experiential-small" ? { id: model, vision: false } : undefined, saveBot: vi.fn(async (_id: string | null, draft: Partial<CrewBot>) => ({ ...ada, ...draft, id: id(9) })) } as unknown as CrewFeatureContext;
   const plan: CrewRunPlan = { chat: { kind: "channel", id: channel.id }, conversationId: channel.conversationId, prompt: "", speaker: ada, channel, teammates: [ben, cy] };
   const tools = new Map(teamTools(plan, ctx, engine).map((tool) => [tool.name, tool]));
   const run = (name: string, args: Record<string, unknown>) => tools.get(name)!.run(args, { plan, signal: new AbortController().signal });
@@ -35,7 +35,14 @@ describe("team tools", () => {
   it("gives a lead create_bot and manage_room, and applies a reviewed model proposal", async () => {
     const team = setup();
     expect([...team.tools.keys()]).toEqual(expect.arrayContaining(["create_bot", "manage_room", "start_thread", "list_threads", "post_to_thread", "retry_thread"]));
-    expect(await team.run("propose_model", { model_selection: "experiential-small", reason: "cheaper", for_bot_id: "Ben" })).toBe("Ben now runs on experiential-small.");
+    // The catalog says the new model cannot see pictures: the result says so, for the bot to tell the person.
+    expect(await team.run("propose_model", { model_selection: "experiential-small", reason: "cheaper", for_bot_id: "Ben" })).toBe("Ben now runs on experiential-small. Note: experiential-small cannot see pictures, which m could. Tell the person.");
     expect(team.ctx.saveBot).toHaveBeenCalledWith(id(2), expect.objectContaining({ model: "experiential-small", name: "Ben" }), { by: id(1), via: "tool" });
+  });
+  it("lets a new bot work only in a project folder the person already chose", () => {
+    const roster = { bots: [{ settings: { folder: { kind: "project", path: "/work/site" } } }], channels: [{ folder: { kind: "private" } }] } as unknown as CrewRoster;
+    expect(projectFolder(roster, "/work/site/")).toEqual({ kind: "project", path: "/work/site" });
+    expect(() => projectFolder(roster, "/etc")).toThrow(/Use a folder the person already gave a bot or channel: \/work\/site/);
+    expect(() => projectFolder({ bots: [], channels: [] } as unknown as CrewRoster, "/work")).toThrow(/no bot or channel a project folder/);
   });
 });

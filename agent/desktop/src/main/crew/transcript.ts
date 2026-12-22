@@ -47,13 +47,16 @@ export function fence(text: string, language = ""): string {
   return `${marks}${language}\n${text}\n${marks}`;
 }
 
+/** The most of one tool's output an exported transcript keeps. */
+export const TOOL_OUTPUT_CHARS = 4000;
+
 const endings: Partial<Record<TurnSummary["status"], string>> = {
   aborted: "Stopped.", limit: "Stopped at its step limit.", error: "Ended with an error.", interrupted: "Interrupted.", running: "Still working when exported.",
 };
 
 /**
  * A conversation as one Markdown document: each prompt verbatim in a fence (so its own Markdown
- * cannot break the page), each reply as written, and the tools each turn used.
+ * cannot break the page), each reply as written, and the tools each turn used with their outputs, fenced.
  */
 export function renderTranscript(title: string, turns: readonly Turn[], speakerOf: (runId: string) => string, exportedAt = new Date()): string {
   const lines = [`# ${title}`, "", `Exported from Exp Desktop Crew on ${exportedAt.toISOString().slice(0, 10)}.`];
@@ -63,6 +66,12 @@ export function renderTranscript(title: string, turns: readonly Turn[], speakerO
     lines.push(summary.prompt ? fence(summary.prompt, "text") : "_(no message)_");
     lines.push("", `## ${speakerOf(turn.id)}`, "");
     if (summary.tools.length) lines.push(`_Used ${[...new Set(summary.tools)].join(", ")}_`, "");
+    // GP-43: each tool's output, in a fence it cannot close (a tool's text never becomes page Markdown).
+    for (const event of turn.events) {
+      if (event.type !== "tool_end" || !event.output) continue;
+      const output = event.output.length > TOOL_OUTPUT_CHARS ? `${event.output.slice(0, TOOL_OUTPUT_CHARS)}\n(trimmed: ${event.output.length - TOOL_OUTPUT_CHARS} more characters)` : event.output;
+      lines.push(`**${event.name}**${event.isError ? " (failed)" : ""}`, "", fence(output, "text"), "");
+    }
     if (summary.reply) lines.push(summary.reply);
     if (summary.question) lines.push("", `**Question:** ${summary.question.text}`, ...summary.question.options.map((option) => `- ${option}`));
     if (summary.error) lines.push("", `> ${summary.error.replace(/\n/g, "\n> ")}`);

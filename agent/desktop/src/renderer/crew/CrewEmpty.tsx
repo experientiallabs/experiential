@@ -12,8 +12,10 @@ import { Button, Menu, useMenu } from "../ui/index.js";
 const starterLine: Record<string, string> = { nova: "ui.starterNova", orin: "ui.starterOrin", wren: "ui.starterWren" };
 
 /** The first screen of an empty roster: start from a ready-made crew or make a bot from scratch. */
-export function CrewEmpty({ models, defaultModel, hasBots, created, failed, newBot }: {
+export function CrewEmpty({ models, defaultModel, hasBots, starting, created, failed, newBot }: {
   models: DesktopModel[]; defaultModel: string; hasBots: boolean;
+  /** The crew is about to be made: from here on, the person going elsewhere keeps them there. */
+  starting?: () => void;
   created: (chat: CrewChat) => void; failed: (problem: string) => void; newBot: () => void;
 }) {
   const t = useT();
@@ -22,6 +24,7 @@ export function CrewEmpty({ models, defaultModel, hasBots, created, failed, newB
   async function starterCrew() {
     if (!defaultModel) { failed(t("crew.empty.signInForModels")); return; }
     setWorking(true);
+    starting?.();
     try {
       const bots = [];
       for (const bot of starterBots) bots.push(await window.desktop.crew.saveBot(null, { ...bot, model: defaultModel }));

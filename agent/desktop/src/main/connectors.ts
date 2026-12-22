@@ -7,6 +7,7 @@ import { authorizeConnector, refreshGrant, SlackIdentityError, type Grant, type 
 import { configHash, ConnectorFiles, isBuiltin, slotFor, specOf, type CacheEntry, type Connection, type RemoteRecord, type SavedConnector } from "./connector-store.js";
 import { openConnectorSession, type ConnectorSession } from "./connector-tools.js";
 import type { CredentialEncryption } from "./credentials.js";
+import { PublicAddressError, type Lookup } from "./crew/public-address.js";
 import { KeysRefusedError, needsSignIn, openRemoteSession, RemoteOAuthStore, revokeRemote, signInRemote, type OAuthClient, type RemoteServer } from "./remote-connectors.js";
 import { openStdioSession, probeStdio } from "./stdio-connectors.js";
 import { toolDigests } from "./connector-session.js";
@@ -20,6 +21,8 @@ interface Options {
   open: OpenSignIn;
   changed: () => void;
   fetch?: typeof fetch;
+  /** Resolves a bot-added server's name for the public-address check on every connect; the system's DNS when absent. */
+  lookup?: Lookup;
   /** N-614: the app's connector call time limit (Crew's setting); a custom server's own limit wins. Absent: each connector's default. */
   callTimeoutMs?: () => number | undefined;
 }
@@ -164,7 +167,7 @@ export class DesktopConnectors {
       if (record.offReason) status.offReason = record.offReason;
       if (record.keysRefused) status.keysRefused = record.keysRefused;
       if (record.preset) status.preset = record.preset;
-      if (status.enabled && cache?.health) status.problem = `Doesn't start: ${cache.health} It's checked again on its own.`;
+      if (status.enabled && cache?.health) status.problem = record.transport === "stdio" ? `Doesn't start: ${cache.health} It's checked again on its own.` : `Not connected: ${cache.health}`;
     }
     return status;
   }
@@ -200,7 +203,7 @@ export class DesktopConnectors {
    * Saves a custom server. `enabled: false` only saves it. With `test`, it connects (signing in when the
    * server asks), lists its tools and turns on once it answers; a failed test leaves it saved but off.
    */
-  async addCustomServer(input: CustomServerSpec, options: { enabled: boolean; test?: boolean; preset?: string }): Promise<ConnectorStatus> {
+  async addCustomServer(input: CustomServerSpec, options: { enabled: boolean; test?: boolean; preset?: string; addedBy?: "bot" }): Promise<ConnectorStatus> {
     const spec = checkedServerSpec(input);
     const account = await this.signedIn();
     if (!await this.options.encryption.available()) throw new Error("Unlock secure credential storage before adding a server.");
@@ -212,6 +215,8 @@ export class DesktopConnectors {
       ...(spec.timeoutMs !== undefined ? { timeoutMs: spec.timeoutMs } : {}), ...(spec.resultLimit !== undefined ? { resultLimit: spec.resultLimit } : {}),
       enabled: options.enabled && !options.test, offByUser: !options.enabled,
       ...(options.preset && /^[a-z0-9-]{1,40}$/.test(options.preset) ? { preset: options.preset } : {}),
+      // A server a bot added must stay at a public address: every connect checks it again (DNS can change).
+      ...(options.addedBy === "bot" ? { addedBy: "bot" as const } : {}),
     };
     await this.files.write(account, id, "", record);
     this.options.changed();
@@ -435,7 +440,8 @@ export class DesktopConnectors {
     const listed = directoryConnector(id);
     if (listed) return { id, name: listed.name, url: listed.url };
     if (!record.url) throw new Error("This server has no URL.");
-    return { id, name: record.name, url: record.url, transport: record.transport === "sse" ? "sse" : "http", headers: record.headers, oauthClient: record.oauthClient };
+    return { id, name: record.name, url: record.url, transport: record.transport === "sse" ? "sse" : "http", headers: record.headers, oauthClient: record.oauthClient,
+      ...(record.addedBy === "bot" ? { publicOnly: true, ...(this.options.lookup ? { lookup: this.options.lookup } : {}) } : {}) };
   }
   private async connectRemote(account: string, id: ConnectorId, slot: string, record: RemoteRecord, entry: Pending, signal: AbortSignal, config?: RemoteRecord) {
     if (!await this.options.encryption.available()) throw new Error("Unlock secure credential storage before connecting.");
@@ -663,6 +669,8 @@ export class DesktopConnectors {
       } catch (error) {
         if (!active.aborted) unavailable?.(name);
         if (needsSignIn(error)) void this.markSignedOut(account, id, connectionId);
+        // A bot-added server whose name now points into a private network: its row says why.
+        if (error instanceof PublicAddressError) void this.noteTools(account, id, { health: error.message }).then(() => this.options.changed(), () => {});
         return null;
       }
     }));

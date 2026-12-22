@@ -74,7 +74,11 @@ async function finishDocument(ctx: Context, path: string | undefined, result: { 
 /** The send parameters shared by send and run. */
 async function sendParams(ctx: Context): Promise<Record<string, unknown>> {
   const sendId = ctx.parsed.values.get("--send-id");
-  return { ...targetParams(ctx, ctx.parsed.args[0]!), text: await messageText(ctx), ...(sendId !== undefined ? { sendId } : {}) };
+  const task = ctx.parsed.values.get("--task");
+  const title = ctx.parsed.values.get("--title");
+  // send-channel names a channel: a bot (or nothing) by that name is not found (exit 7).
+  const target = ctx.parsed.verb === "send-channel" ? { target: ctx.parsed.args[0]!, kind: "channel" } : targetParams(ctx, ctx.parsed.args[0]!);
+  return { ...target, text: await messageText(ctx), ...(sendId !== undefined ? { sendId } : {}), ...(task !== undefined ? { task } : {}), ...(title !== undefined ? { title } : {}) };
 }
 
 const TALK_VERBS: Record<string, VerbAction> = {
@@ -139,6 +143,10 @@ const TALK_VERBS: Record<string, VerbAction> = {
       ctx.io.stderr.write(`exp-code crew: follow it with: exp-code crew wait ${ctx.parsed.args[0]} --since ${since}\n`);
     }
     return CREW_EXIT.ok;
+  },
+
+  async "send-channel"(ctx) {
+    return TALK_VERBS.send!(ctx);
   },
 
   async wait(ctx) {
