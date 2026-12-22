@@ -640,9 +640,13 @@ export class DesktopService {
   /** The signed-in gateway, for host modules that call it directly (a summary, a transcription). */
   gatewayConnection() { return this.gateway(); }
   /** Stops a conversation's run, or withdraws its start while it waits for a slot. Without an id, stops every run. */
-  async stop(conversationId?: string): Promise<void> {
+  /**
+   * Stops a run: the runner is asked first, then signalled after `graceMs` (8 s by default; Crew's
+   * Stop all work asks for less, as the person wants everything to stop now).
+   */
+  async stop(conversationId?: string, graceMs = 8000): Promise<void> {
     if (conversationId === undefined) {
-      await Promise.all([...this.active.keys(), ...this.waiting.flatMap((waiter) => waiter.entry.conversationId ?? [])].map((id) => this.stop(id)));
+      await Promise.all([...this.active.keys(), ...this.waiting.flatMap((waiter) => waiter.entry.conversationId ?? [])].map((id) => this.stop(id, graceMs)));
       return;
     }
     const queued = this.waiting.findIndex((waiter) => waiter.entry.conversationId === conversationId);
@@ -657,7 +661,7 @@ export class DesktopService {
     run.stopTimer = setTimeout(() => {
       this.kill(run, "SIGTERM");
       run.stopTimer = setTimeout(() => this.kill(run, "SIGKILL"), 1500);
-    }, 8000);
+    }, graceMs);
     try {
       await appendFile(join(run.directory, "inbox.jsonl"), `${JSON.stringify({ type: "stop", requestId: randomUUID() })}\n`, { mode: 0o600 });
       // The runner reads the stop now, before the cancelled tools answer on the same pipe.

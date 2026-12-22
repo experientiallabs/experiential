@@ -144,6 +144,7 @@ test("Crew Threads tab: last lines, Working and Recent groups, Regenerate title,
     await openProfileTab(page, "Threads");
     const panel = page.getByRole("tabpanel");
     await expect(panel.getByRole("button", { name: /^Alpha/ }).locator(".crew-bp-row-line")).toHaveAttribute("data-line", "Alpha line.");
+    await expect(panel.getByRole("button", { name: /^Alpha/ })).toHaveAccessibleDescription("Alpha line.");
 
     // A running thread sits under Working.
     gateway.script([{ text: "Slow.", delayMs: 6_000 }]);

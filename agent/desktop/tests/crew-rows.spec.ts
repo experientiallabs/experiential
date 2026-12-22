@@ -47,6 +47,8 @@ test("Crew rows: the last line and its time, waiting on a teammate, a failed tur
     await anyRow(page, "Orin").click();
     const nova = row(page, "Nova");
     await expect(nova.locator(".crew-row-last")).toHaveAttribute("data-line", "Hi there, the plan is ready.");
+    // Screen readers hear the last line as the row's description.
+    await expect(nova).toHaveAccessibleDescription("Hi there, the plan is ready.");
     await expect(nova.locator(".crew-sb-time")).toHaveText("now");
     // Before any reply, a bot's row says who it is.
     await expect(row(page, "Wren")).toContainText("Writer");

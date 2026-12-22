@@ -85,11 +85,12 @@ export function ChatRow(props: RowProps) {
     draggable={!renaming} onDragStart={props.drag.start} onDragEnd={props.drag.end} onDragOver={props.drag.over} onDragLeave={props.drag.leave} onDrop={props.drag.land}
     onContextMenu={openMenu}>
     <button className="crew-row" data-crew-row={props.rowKey} data-hidden={props.dimmed ? "" : undefined} aria-current={selected ? "page" : undefined}
-      aria-label={props.label ?? `${title}${rowLabelSuffix(status)}`} onClick={() => { if (!renaming) props.open(); }} onKeyDown={keys}>
+      aria-label={props.label ?? `${title}${rowLabelSuffix(status)}`} aria-description={line === lastLineText(status) ? line : undefined} onClick={() => { if (!renaming) props.open(); }} onKeyDown={keys}>
       {props.avatar}
       <span className="crew-row-copy">
         {renaming ? <RenameField value={title} label={t("shellui.threads.renameNamed", { name: title })} save={props.rename} cancel={props.cancelRename} /> : <strong>{title}</strong>}
-        {/* A last line is drawn from an attribute: the reply's words stay the transcript's own (find, search, tests), and the row's name is its label. */}
+        {/* A last line is drawn from an attribute so the reply's words stay the transcript's own (Find, message search, and the specs' text queries);
+            screen readers hear it as the row's description. */}
         {line === lastLineText(status) ? <span className="crew-row-last" data-line={line} /> : <span data-tone={rowTone(status, line)}>{line}</span>}
       </span>
       <RowMeta status={status} selected={selected} pinned={props.pinned} onCall={props.onCall} />

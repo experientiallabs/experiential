@@ -4,7 +4,7 @@ import { app, BrowserWindow, clipboard, ClipboardItem, dialog, ipcMain, Menu, na
 import { readFile } from "node:fs/promises";
 import { basename, join } from "node:path";
 import { login } from "../../../src/auth/login.js";
-import { PLAYWRIGHT_EXTENSION_URL, PLATFORM_CREDITS_URL, type AppearancePreference, type BuiltinConnectorId, type ConnectorId, type ConversationTarget, type CrewChat, type CustomServerSpec, type CrewFlags, type CrewSendOptions, type DesktopEvent, type DropEdge, type SkillDraft, type SkillRef, type SkillScope, type ToolDecision } from "../shared.js";
+import { CREW_STOP_ALL_GRACE_MS, PLAYWRIGHT_EXTENSION_URL, PLATFORM_CREDITS_URL, type AppearancePreference, type BuiltinConnectorId, type ConnectorId, type ConversationTarget, type CrewChat, type CustomServerSpec, type CrewFlags, type CrewSendOptions, type DesktopEvent, type DropEdge, type SkillDraft, type SkillRef, type SkillScope, type ToolDecision } from "../shared.js";
 import { desktopEnvironment, desktopGateway } from "./connection.js";
 import { DesktopCredentials, type CredentialEncryption } from "./credentials.js";
 import { addUrlServer, DesktopConnectors } from "./connectors.js";
@@ -350,7 +350,7 @@ if (ownsLock) void app.whenReady().then(async () => {
     // Stop all work: every Crew run now; nothing is paused, and each stopped conversation's queue waits for the next send.
     handle("desktop:crew-stop-all", async () => {
       const running = service.activeState().filter((run) => crew.chatFor(run.conversationId));
-      await Promise.all(running.map((run) => service.stop(run.conversationId)));
+      await Promise.all(running.map((run) => service.stop(run.conversationId, CREW_STOP_ALL_GRACE_MS)));
       return running.length;
     });
     handle("desktop:crew-stop-bot", async (id: string) => {

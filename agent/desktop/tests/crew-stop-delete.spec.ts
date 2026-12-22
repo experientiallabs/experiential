@@ -81,8 +81,8 @@ test("Crew stop and delete: Stop all work stops every bot without pausing it or 
     await page.evaluate(async () => { const nova = (await window.desktop.crew.roster()).bots.find((bot) => bot.name === "Nova")!; await window.desktop.crew.send({ kind: "bot", id: nova.id }, "after that"); });
     await expect.poll(async () => (await page.evaluate(() => window.desktop.crew.queue())).length).toBe(1);
     await runPaletteCommand(page, "Stop all work");
-    // A run waiting on a model that sends nothing ends at the app's stop grace (8 s), not at once.
-    await expect.poll(() => active(page), { timeout: 12_000 }).toBe(0);
+    // Stop all work signals each runner after a short grace, even one waiting on a model that sends nothing.
+    await expect.poll(() => active(page), { timeout: 3_500 }).toBe(0);
     await expect(anyRow(page, "Nova")).not.toHaveAccessibleName(/working/);
     expect((await roster(page)).bots.filter((bot) => bot.paused).map((bot) => bot.name)).toEqual([]);
     expect((await page.evaluate(() => window.desktop.crew.queue())).map((item) => item.prompt)).toEqual(["after that"]);
@@ -99,7 +99,7 @@ test("Crew stop and delete: Stop all work stops every bot without pausing it or 
     await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0]!.webContents.send("desktop:event", { type: "open-settings" }));
     await page.getByRole("tablist", { name: "Settings sections" }).getByRole("tab", { name: "Chat" }).click();
     await page.getByRole("button", { name: "Stop all work" }).click();
-    await expect.poll(() => active(page), { timeout: 12_000 }).toBe(0);
+    await expect.poll(() => active(page), { timeout: 3_500 }).toBe(0);
     await expect(page.getByText("Stopped: 1")).toBeVisible();
     expect(errors).toEqual([]);
   });

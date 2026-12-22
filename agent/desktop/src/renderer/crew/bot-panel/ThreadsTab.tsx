@@ -57,7 +57,8 @@ function Row({ bot, row, snoozed, line }: { bot: CrewBot; row: ThreadRow; snooze
   ];
   return <li className="crew-bp-thread">
     {renaming ? <RenameField row={row} done={() => setRenaming(false)} />
-      : <button type="button" className="crew-bp-row" aria-current={sameChat(view.selected, row.chat) ? "page" : undefined} onClick={() => view.select(row.chat)}>
+      : <button type="button" className="crew-bp-row" aria-current={sameChat(view.selected, row.chat) ? "page" : undefined} onClick={() => view.select(row.chat)}
+        aria-description={line ? (line.from === "you" ? t("roster.row.you", { text: line.text }) : line.text) : undefined}>
         <span className="crew-bp-row-copy">
           <span className="crew-bp-row-title">{row.title}</span>
           {/* Drawn from an attribute, like the sidebar's last line: the words stay the transcript's own. */}

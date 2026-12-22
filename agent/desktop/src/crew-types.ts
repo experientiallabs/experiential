@@ -295,6 +295,8 @@ export function crewAgentName(bot: Pick<CrewBot, "name">): string {
 }
 /** How long a removed bot can be brought back. */
 export const CREW_UNDO_MS = 6000;
+/** Stop all work signals each runner this soon after asking it to stop (a single Stop waits 8 s for the runner to finish its step). */
+export const CREW_STOP_ALL_GRACE_MS = 1500;
 /** A Crew feature id, which also names its IPC channels (`desktop:crew-<feature>:<name>`) and data folder. */
 export const CREW_FEATURE_ID = /^[a-z][a-z0-9]{0,23}(?:-[a-z0-9]{1,23}){0,2}$/;
 /** The name of one handler of a Crew feature. */
