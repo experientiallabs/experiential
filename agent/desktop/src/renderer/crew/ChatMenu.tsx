@@ -7,6 +7,9 @@ export interface MenuAction {
   checked?: boolean;
   /** The keys that run it, shown muted on the right. */
   shortcut?: string;
+  /** Not available now; `hint` says why, on a muted line under the label. */
+  disabled?: boolean;
+  hint?: string;
   submenu?: MenuAction[];
   run(): void;
 }
@@ -20,6 +23,7 @@ export function menuEntries(actions: readonly MenuAction[]): MenuEntry[] {
       ...(action.danger ? { danger: true } : {}),
       ...(action.checked !== undefined ? { checked: action.checked } : {}),
       ...(action.shortcut ? { shortcut: action.shortcut } : {}),
+      ...(action.disabled ? { disabled: true } : {}), ...(action.hint ? { hint: action.hint } : {}),
       ...(action.submenu ? { submenu: menuEntries(action.submenu) } : {}),
     },
   ]);

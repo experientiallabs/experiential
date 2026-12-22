@@ -145,6 +145,8 @@ describe("Crew run scheduler", () => {
   it("holds an archived bot's waiting messages until it is restored, and refuses new ones", async () => {
     const store = await setup();
     const nova = await store.saveBot(null, bot("Nova"));
+    // The last active bot cannot be archived: another one stays.
+    await store.saveBot(null, bot("Orin"));
     await store.setFlags({ kind: "bot", id: nova.id }, { paused: true });
     await store.send({ kind: "bot", id: nova.id }, "later");
     await store.archiveBot(nova.id, true);

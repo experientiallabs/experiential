@@ -308,4 +308,38 @@ describe("Crew roster", () => {
     await reopened.load();
     expect(reopened.roster()).toEqual(store.roster());
   });
+  it("clears an archived Chief of Staff, refuses archiving the last active bot, and tells the window of every roster change", async () => {
+    const changed = vi.fn();
+    const store = new CrewRosterStore(root, { ...host, changed });
+    const nova = await store.saveBot(null, bot("Nova"));
+    const orin = await store.saveBot(null, bot("Orin"));
+    const team = await store.saveChannel(null, { name: "Team", leadId: nova.id, memberIds: [orin.id] });
+    // Creating and removing from any caller (the CLI and MCP use these) reaches the window.
+    expect(changed).toHaveBeenCalledTimes(3);
+    await store.setChief(orin.id);
+    await store.archiveBot(orin.id, true);
+    expect(store.settings().chiefId).toBeNull();
+    await expect(store.archiveBot(nova.id, true)).rejects.toThrow(/leads “Team”/);
+    await store.removeChannel(team.id, true);
+    await expect(store.archiveBot(nova.id, true)).rejects.toThrow(/only active bot/);
+    await store.archiveBot(orin.id, false);
+    await store.archiveBot(nova.id, true);
+    const removals = changed.mock.calls.length;
+    await store.removeBot(orin.id);
+    expect(changed.mock.calls.length).toBeGreaterThan(removals);
+  });
+
+  it("gives a released member what it missed on its next turn, even a channel round's turn, and only once", async () => {
+    const store = new CrewRosterStore(root, host);
+    const nova = await store.saveBot(null, bot("Nova"));
+    const orin = await store.saveBot(null, bot("Orin"));
+    const team = await store.saveChannel(null, { name: "Team", leadId: nova.id, memberIds: [orin.id] });
+    const replays: Record<string, string | null> = { [orin.id]: "You were stopped (held). FRIDAY" };
+    store.holding = { directive: () => {}, held: () => new Set(), replay: (_channel, id) => { const text = replays[id] ?? null; replays[id] = null; return text; } };
+    await store.runTurn({ channelId: team.id, speakerId: orin.id, prompt: "go", instructions: "Round instructions." });
+    expect(host.send.mock.lastCall![4].instructions).toContain("Round instructions.");
+    expect(host.send.mock.lastCall![4].instructions).toContain("You were stopped (held). FRIDAY");
+    await store.runTurn({ channelId: team.id, speakerId: orin.id, prompt: "again", instructions: "Round instructions." });
+    expect(host.send.mock.lastCall![4].instructions).not.toContain("You were stopped");
+  });
 });
