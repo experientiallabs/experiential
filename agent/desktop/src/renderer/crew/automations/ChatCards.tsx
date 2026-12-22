@@ -67,7 +67,8 @@ export function DeletedCard({ tool, toolId, turn }: { tool: ToolView; toolId: st
   const [problem, setProblem] = useState("");
   if (!tool.done || tool.error) return null;
   const result = parseResult(tool.output);
-  const name = snapshot?.runs.find((run) => run.automationId === result.automationId)?.name ?? (typeof tool.args.name === "string" ? tool.args.name : t("automations.card.anAutomation"));
+  // The tool's result names it, so one that never ran still reads by its name.
+  const name = result.name ?? snapshot?.runs.find((run) => run.automationId === result.automationId)?.name ?? (typeof tool.args.name === "string" ? tool.args.name : t("automations.card.anAutomation"));
   const back = !!snapshot?.automations.some((entry) => entry.id === result.automationId);
   return <Card padding="compact" className="crew-auto-card" aria-label={t("automations.card.deletedName", { name })}>
     <Zap size={13} className="shrink-0 text-muted" aria-hidden="true" />

@@ -15,8 +15,7 @@ const keysOf = (id: Parameters<typeof shortcutKeys>[0]) => (shortcutKeys(id, isM
 
 /**
  * The one "+" button: New bot, New channel, a thread with the open bot and what features create
- * (department, automation); then Templates and Import; then archived bots. Places have the rail's
- * own "+".
+ * (department, automation); then Templates, Import and Add a place; then archived bots.
  */
 export function NewMenu({ archived }: { archived: number }) {
   const t = useT();

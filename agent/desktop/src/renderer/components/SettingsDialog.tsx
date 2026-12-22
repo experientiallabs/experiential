@@ -120,6 +120,10 @@ export interface SettingsProps {
 let request: { section: SettingsSectionId; returnFocus: HTMLElement | null } | null = null;
 const listeners = new Set<() => void>();
 function publish(next: typeof request) { request = next; for (const listener of listeners) listener(); }
+/** Whether the settings sheet is open, for a flow that waits for something done there (a bot's Connect an app). */
+export function useSettingsOpen(): boolean {
+  return useSyncExternalStore(listener => { listeners.add(listener); return () => listeners.delete(listener); }, () => request !== null);
+}
 
 /**
  * Opens the settings sheet, or switches its section when it is already open. Focus returns to

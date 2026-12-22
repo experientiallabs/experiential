@@ -3,9 +3,10 @@ import { Check, LoaderCircle, X } from "lucide-react";
 import type { Turn } from "../../../shared.js";
 import { turnView, type ToolView } from "../../events.js";
 import { t, useT } from "../locales/use-locale.js";
-import { computerApi, frameIdsIn, screenOverlay, useFrameUrl } from "./state.js";
+import { computerApi, frameIdsIn, savedStepsOn, screenOverlay, useFrameUrl } from "./state.js";
 import { Button, Card } from "../../ui/index.js";
 import { CardLink } from "../chat/cards/CardLink.js";
+import { refreshMessageMenus } from "../slots/message-menu.js";
 
 const REPLAYABLE = new Set(["computer_click", "computer_move", "computer_drag", "computer_scroll", "computer_type", "computer_key", "computer_open_app", "computer_open_url", "computer_wait"]);
 
@@ -14,7 +15,7 @@ const REPLAYABLE = new Set(["computer_click", "computer_move", "computer_drag", 
  * opens the name field in that turn's steps card; a save leaves the "Saved these steps" line.
  */
 const stepsSave = { naming: new Set<string>(), saved: new Map<string, string>(), version: 0, listeners: new Set<() => void>() };
-function changed() { stepsSave.version += 1; for (const listener of stepsSave.listeners) listener(); }
+function changed() { stepsSave.version += 1; for (const listener of stepsSave.listeners) listener(); refreshMessageMenus(); }
 const subscribe = (listener: () => void) => { stepsSave.listeners.add(listener); return () => { stepsSave.listeners.delete(listener); }; };
 function useStepsSave(turnId: string): { naming: boolean; saved: string | undefined } {
   useSyncExternalStore(subscribe, () => stepsSave.version);
@@ -27,9 +28,9 @@ export function replayableSteps(turn: Turn): ToolView[] {
   const steps = turnView(turn.events).tools.map(([, tool]) => tool).filter((tool) => (COMPUTER_TOOLS as readonly string[]).includes(tool.name));
   return steps.some((tool) => REPLAYABLE.has(tool.name) && tool.done && !tool.error) ? steps : [];
 }
-/** Whether the reply menu offers "Save these steps": a finished turn with replayable steps, not saved yet. */
+/** Whether the reply menu offers "Save these steps": repeating saved steps is on, and a finished turn has replayable steps not saved yet. */
 export function canSaveSteps(turn: Turn, running: boolean): boolean {
-  return !running && !stepsSave.saved.has(turn.id) && replayableSteps(turn).length > 0;
+  return savedStepsOn() && !running && !stepsSave.saved.has(turn.id) && replayableSteps(turn).length > 0;
 }
 
 /** Saves the turn's computer actions as a named routine, keyed on the request, to run again without the model. */

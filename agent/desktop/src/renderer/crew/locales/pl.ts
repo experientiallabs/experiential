@@ -3,8 +3,10 @@ import { reportReviewPacks } from "./areas/report-review.js";
 import { securityPacks } from "./areas/security.js";
 import { autoChatPacks } from "./areas/auto-chat.js";
 import { queuePacks } from "./areas/queue.js";
+import { rosterGuardsPacks } from "./areas/roster-guards.js";
 import { chatActionsPacks } from "./areas/chat-actions.js";
 import { progressivePacks } from "./areas/progressive.js";
+import { helpShellPacks } from "./areas/help-shell.js";
 import { p6MediaPacks } from "./areas/p6-media.js";
 import { browserPacks } from "./areas/browser.js";
 import { voicePacks } from "./areas/voice-packs.js";
@@ -28,8 +30,10 @@ export const pl: Messages = {
   ...securityPacks["pl"],
   ...autoChatPacks["pl"],
   ...queuePacks["pl"],
+  ...rosterGuardsPacks["pl"],
   ...chatActionsPacks["pl"],
   ...progressivePacks["pl"],
+  ...helpShellPacks["pl"],
   ...p6MediaPacks["pl"],
   ...browserPacks["pl"],
   ...voicePacks["pl"],
@@ -424,7 +428,6 @@ export const pl: Messages = {
   "crew.editor.whoAnswers": "Kto odpowiada",
   "crew.editor.sharedInstructions": "Wspólne instrukcje",
   "crew.editor.instructionsPlaceholder": "W marcu wypuszczamy aplikację do notatek. Odpowiadaj krótko.",
-  "crew.editor.folderKept": "{folder}. Kanał zachowuje folder, z którym został utworzony.",
   "crew.editor.usePrivateFolder": "Użyj prywatnego folderu",
   "crew.editor.chooseProjectFolder": "Wybierz folder projektu",
 

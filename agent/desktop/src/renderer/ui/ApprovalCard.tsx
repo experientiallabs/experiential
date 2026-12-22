@@ -18,12 +18,14 @@ export type ApprovalDecision = "deny" | "allow-once" | "allow-turn" | "allow-cha
  * allows this tool for the rest of the turn ("Allow for this request") to the same menu. `onCancel`
  * adds a quiet action that stops the turn that asked.
  */
-export function ApprovalCard({ title, summary, notes, target, targetIsCode = false, position, details, alwaysLabel, turnLabel, cancelLabel, onCancel, onceOnly = false, deciding = false, problem, mark, onDecide }: {
+export function ApprovalCard({ title, summary, notes, target, targetIsCode = false, position, details, alwaysLabel, turnLabel, cancelLabel, onCancel, onceOnly = false, answers, deciding = false, problem, mark, onDecide }: {
   title: string; summary: string;
   /** Muted lines under the summary (why this request always asks, a server's own read-only claim). */
   notes?: readonly string[];
   /** A sensitive request: Allow once is the only way to allow it (no Allow for this chat, no Always). */
   onceOnly?: boolean;
+  /** A destructive request's own two answers ("Keep", "Delete"): the allow button turns danger. Implies `onceOnly`. */
+  answers?: { decline: string; allow: string };
   target?: string; targetIsCode?: boolean; position?: { index: number; count: number };
   details?: ReactNode; alwaysLabel?: string; turnLabel?: string; cancelLabel?: string; onCancel?(): void; deciding?: boolean; problem?: string; mark?: ReactNode; onDecide(decision: ApprovalDecision): void;
 }) {
@@ -55,15 +57,15 @@ export function ApprovalCard({ title, summary, notes, target, targetIsCode = fal
         className="ui-approval-toggle">{words.details} <ChevronDown size={14} aria-hidden="true" data-open={open || undefined} /></Button>}
       {onCancel && cancelLabel && <Button variant="ghost" size="sm" disabled={deciding} onClick={onCancel}>{cancelLabel}</Button>}
       <span className="ui-approval-spacer" />
-      <Button size="sm" disabled={deciding} onClick={() => onDecide("deny")}>{words.decline}</Button>
-      <Button size="sm" variant={onceOnly ? "primary" : "secondary"} disabled={deciding} onClick={() => onDecide("allow-once")}>{words.allowOnce}</Button>
-      {!onceOnly && <span className="ui-split" data-split={more.length ? "" : undefined}>
+      <Button size="sm" disabled={deciding} onClick={() => onDecide("deny")}>{answers?.decline ?? words.decline}</Button>
+      <Button size="sm" variant={answers ? "danger" : onceOnly ? "primary" : "secondary"} disabled={deciding} onClick={() => onDecide("allow-once")}>{answers?.allow ?? words.allowOnce}</Button>
+      {!onceOnly && !answers && <span className="ui-split" data-split={more.length ? "" : undefined}>
         <Button size="sm" variant="primary" disabled={deciding} onClick={() => onDecide("allow-chat")}>{words.allowForChat}</Button>
         {more.length > 0 && <Button size="sm" variant="primary" disabled={deciding} aria-label={words.moreWaysToAllow} aria-haspopup="menu" aria-expanded={menu.anchor !== null}
           className="ui-split-toggle" onClick={(event) => menu.toggle(event.currentTarget)}><ChevronDown size={14} aria-hidden="true" /></Button>}
       </span>}
     </div>
-    {menu.anchor && more.length > 0 && !onceOnly && <Menu label={words.allowForChat} anchor={menu.anchor} close={menu.close} side="above" align="end" entries={more} />}
+    {menu.anchor && more.length > 0 && !onceOnly && !answers && <Menu label={words.allowForChat} anchor={menu.anchor} close={menu.close} side="above" align="end" entries={more} />}
     {problem && <p role="alert" className="ui-approval-problem">{problem}</p>}
   </section>;
 }

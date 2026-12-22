@@ -25,6 +25,8 @@ export interface RoomHost {
   /** Departments by name and the bots in each, for @Department mentions. */
   departments(): Promise<{ name: string; botIds: string[] }[]>;
   saveSettings(channelId: string, settings: RoomSettings): Promise<void>;
+  /** The channel's project folder when it no longer exists on disk (a run there could not start); null when it is there or private. */
+  missingFolder?(channel: CrewChannel): Promise<string | null>;
   /** A conversation's own turn limit in minutes (the roster's one per-conversation setting), or undefined for the channel's. */
   turnLimit?(conversationId: string): number | undefined;
   /** A thread's log, by its conversation. */
@@ -152,6 +154,14 @@ export class RoomEngine {
   row(room: Room, kind: RoomRowKind, text: string, botId?: string): void {
     room.log.rows.push({ id: randomUUID(), at: this.now(), kind, text, ...(botId ? { botId } : {}) });
     this.persist(room);
+  }
+
+  /**
+   * Channel conversations whose message waits to be answered: a member's turn waits for it to finish
+   * elsewhere, or messages queue behind the round. For the sidebar's "Queued".
+   */
+  waitingConversations(): string[] {
+    return [...this.rooms.values()].filter((room) => room.busy.length > 0 || room.log.queue.length > 0).map((room) => room.conversationId);
   }
 
   async state(channelId: string, conversationId?: string): Promise<RoomState> {
@@ -351,6 +361,12 @@ export class RoomEngine {
 
   private async runUser(room: Room, text: string, skill: SkillRef | undefined, first?: { launched(value: boolean): void }): Promise<void> {
     const channel = this.channel(room.channelId);
+    const gone = await this.host.missingFolder?.(channel);
+    if (gone) {
+      room.log.rows.push({ id: randomUUID(), at: this.now(), kind: "message", text });
+      this.row(room, "refused", `The channel's folder ${gone} no longer exists. Choose another folder in the channel's Room settings, then send again.`);
+      return;
+    }
     if (GOAL_COMMAND.test(text) && this.settings(channel).dm) {
       this.row(room, "refused", "Finish together runs in channels, not in a conversation between two bots.");
       return;
@@ -481,7 +497,7 @@ export class RoomEngine {
         await new Promise((resolve) => setTimeout(resolve, BUSY_POLL_MS));
         state = await ask();
       }
-    } finally { room.busy = room.busy.filter((entry) => entry.botId !== bot.id); }
+    } finally { room.busy = room.busy.filter((entry) => entry.botId !== bot.id); this.host.changed(room.channelId); }
     if (state === "free") return generation === room.generation;
     if (state === "busy" && generation === room.generation) this.row(room, "busy", `${bot.name} stayed busy for ${Math.round(BUSY_WAIT_MS / 60_000)} minutes, so it was skipped this round.`, bot.id);
     return false;
@@ -557,10 +573,12 @@ export class RoomEngine {
   /** After a turn: the thread's reply mark and title, a pending close, and a context warning. */
   private async afterTurn(room: Room, channel: CrewChannel, bot: CrewBot, thread: RoomThread | undefined, turn: MemberTurn, tokens: number | undefined): Promise<void> {
     if (thread) {
-      const closing = thread.closing;
       const title = thread.titledBy === "first-line" && turn.origin === "user" ? thread.title : "";
+      // close_thread runs during the turn, so the pending close is read from the stored entry, not the snapshot.
+      let closing: string | undefined;
       await this.threads.update(channel, room.conversationId, (entry) => {
         entry.lastAt = this.now(); entry.unread = true;
+        closing = entry.closing;
         if (closing) { entry.closedAt = this.now(); entry.closedBy = closing; delete entry.closing; }
       }).catch((error: Error) => this.host.report(error));
       if (closing) this.row(room, "closed", `${bot.name} closed this thread.`, bot.id);

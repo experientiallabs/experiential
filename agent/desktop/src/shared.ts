@@ -107,7 +107,8 @@ export interface ToolRequest {
   /**
    * Set by the host for a call that leaves this computer (a connector write that sends or posts) or
    * writes outside the chat's folder. No level, allowlist or saved grant covers it: it asks every
-   * time, and only "Allow once" or "Deny" answer it.
+   * time, and only "Allow once" or "Deny" answer it. `destructive`: a Crew tool that removes something
+   * of the user's (a bot), asked the same way with its own words.
    */
   sensitive?: ToolSensitivity;
   /** The server's own annotation says the tool only reads: shown as a hint, never trusted to skip a review. */
@@ -321,6 +322,8 @@ export interface DesktopApi {
   about(): Promise<AboutInfo>;
   openNotices(): Promise<void>;
   login(): Promise<void>;
+  /** Signs out: forgets the saved login and connector grants; runs already going finish. */
+  logout(): Promise<void>;
   cancelLogin(): Promise<void>;
   chooseWorkspace(): Promise<OpenedProject | null>;
   forkConversation(id: string): Promise<Conversation>;

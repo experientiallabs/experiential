@@ -22,6 +22,7 @@ export function approvalKind(review: Pick<ToolRequest, "provider" | "tool" | "se
   if (provider === "local") return LOCAL[tool] ?? "unknown";
   if (provider === "crew-computer" || tool.startsWith("computer_")) return "computer";
   if (provider === "crew-bot-browser" || tool.startsWith("browser_")) return "browser";
+  if (review.sensitive === "destructive") return "team";
   if (hasWord(tool, ["run", "exec", "shell", "command"])) return "shell";
   if (review.sensitive === "outbound" || hasWord(tool, ["send", "post", "reply", "publish", "email"])) return "send";
   if (hasWord(tool, ["teammate", "teammates", "delegate", "handoff"])) return "team";

@@ -33,11 +33,23 @@ export function chatChoices(roster: CrewRoster): { chat: CrewChat; name: string 
     ...roster.channels.map((channel) => ({ chat: { kind: "channel" as const, id: channel.id }, name: channel.name }))];
 }
 
+/**
+ * B13: an app's answer reaches the model inside an untrusted-data fence; a screen shows the answer
+ * alone. Removes every fence's opening line, its warning sentence and its closing tag (a preview
+ * cut short keeps no closing tag).
+ */
+export function withoutFence(text: string): string {
+  return text.replace(/<untrusted-data id="([0-9a-f]{12})" source="[^"]*">\n[^\n]*\n([\s\S]*?)(?:\n<\/untrusted-data id="\1">|$)/g, "$2");
+}
+
 /** The lines a trigger tool's result carries: `automation_id: <id>`, `wait_id`, `undo_token`, `action`. */
-export interface ToolResult { automationId?: string; waitId?: string; undoToken?: string; action?: string }
+export interface ToolResult { automationId?: string; waitId?: string; undoToken?: string; action?: string; name?: string }
 export function parseResult(output: string): ToolResult {
   const result: ToolResult = {};
   for (const line of output.split(/\r?\n/)) {
+    // The automation's name may hold spaces; every other value is one word.
+    const named = new RegExp(`^\\s*${RESULT_KEYS.name}:\\s*(.+?)\\s*$`).exec(line);
+    if (named) { result.name = named[1]; continue; }
     const match = /^\s*([a-z_]+):\s*(\S+)\s*$/.exec(line);
     if (!match) continue;
     const [, key, value] = match;

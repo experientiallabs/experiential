@@ -1,9 +1,10 @@
+import { useEffect, useState } from "react";
 import type { CrewView } from "../../slots/types.js";
 import { openSettings } from "../../../components/SettingsDialog.js";
 import { Button, Dialog } from "../../../ui/index.js";
 import { useT } from "../../locales/use-locale.js";
-import { act, problemOf, updates, useUpdateStatus } from "./api.js";
-import { Notes } from "./settings.js";
+import { act, onReleaseNotesRequest, problemOf, updates, useUpdateStatus } from "./api.js";
+import { Notes, ReleaseNotes } from "./settings.js";
 
 const SECTION = "crew-updates";
 
@@ -46,4 +47,12 @@ export function WhatsNewDialog() {
     footer={<Button variant="primary" onClick={close}>{t("updates.whatsNew.ok")}</Button>}>
     {notes.body.trim() ? <Notes release={notes} /> : <p className="crew-updates-muted">{t("updates.whatsNew.fallback")}</p>}
   </Dialog>;
+}
+
+/** Every release's notes, when the account menu's What's new asks for them. */
+export function ReleaseNotesOverlay() {
+  const status = useUpdateStatus();
+  const [open, setOpen] = useState(false);
+  useEffect(() => onReleaseNotesRequest(() => setOpen(true)), []);
+  return open && status ? <ReleaseNotes status={status} onClose={() => setOpen(false)} /> : null;
 }

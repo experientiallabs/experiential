@@ -3,8 +3,10 @@ import { reportReviewPacks } from "./areas/report-review.js";
 import { securityPacks } from "./areas/security.js";
 import { autoChatPacks } from "./areas/auto-chat.js";
 import { queuePacks } from "./areas/queue.js";
+import { rosterGuardsPacks } from "./areas/roster-guards.js";
 import { chatActionsPacks } from "./areas/chat-actions.js";
 import { progressivePacks } from "./areas/progressive.js";
+import { helpShellPacks } from "./areas/help-shell.js";
 import { p6MediaPacks } from "./areas/p6-media.js";
 import { browserPacks } from "./areas/browser.js";
 import { voicePacks } from "./areas/voice-packs.js";
@@ -28,8 +30,10 @@ export const fa: Messages = {
   ...securityPacks["fa"],
   ...autoChatPacks["fa"],
   ...queuePacks["fa"],
+  ...rosterGuardsPacks["fa"],
   ...chatActionsPacks["fa"],
   ...progressivePacks["fa"],
+  ...helpShellPacks["fa"],
   ...p6MediaPacks["fa"],
   ...browserPacks["fa"],
   ...voicePacks["fa"],
@@ -408,7 +412,6 @@ export const fa: Messages = {
   "crew.editor.whoAnswers": "چه کسی پاسخ می‌دهد",
   "crew.editor.sharedInstructions": "دستورالعمل‌های مشترک",
   "crew.editor.instructionsPlaceholder": "ما در ماه مارس یک برنامه یادداشت‌برداری عرضه می‌کنیم. پاسخ‌ها را کوتاه نگه دار.",
-  "crew.editor.folderKept": "{folder}. کانال همان پوشه‌ای را نگه می‌دارد که با آن ساخته شده است.",
   "crew.editor.usePrivateFolder": "استفاده از پوشه خصوصی",
   "crew.editor.chooseProjectFolder": "انتخاب پوشه پروژه",
 

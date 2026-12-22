@@ -3,8 +3,10 @@ import { reportReviewPacks } from "./areas/report-review.js";
 import { securityPacks } from "./areas/security.js";
 import { autoChatPacks } from "./areas/auto-chat.js";
 import { queuePacks } from "./areas/queue.js";
+import { rosterGuardsPacks } from "./areas/roster-guards.js";
 import { chatActionsPacks } from "./areas/chat-actions.js";
 import { progressivePacks } from "./areas/progressive.js";
+import { helpShellPacks } from "./areas/help-shell.js";
 import { p6MediaPacks } from "./areas/p6-media.js";
 import { browserPacks } from "./areas/browser.js";
 import { voicePacks } from "./areas/voice-packs.js";
@@ -28,8 +30,10 @@ export const ko: Messages = {
   ...securityPacks["ko"],
   ...autoChatPacks["ko"],
   ...queuePacks["ko"],
+  ...rosterGuardsPacks["ko"],
   ...chatActionsPacks["ko"],
   ...progressivePacks["ko"],
+  ...helpShellPacks["ko"],
   ...p6MediaPacks["ko"],
   ...browserPacks["ko"],
   ...voicePacks["ko"],
@@ -408,7 +412,6 @@ export const ko: Messages = {
   "crew.editor.whoAnswers": "답하는 멤버",
   "crew.editor.sharedInstructions": "공유 지침",
   "crew.editor.instructionsPlaceholder": "3월에 메모 앱을 출시합니다. 답은 짧게 해 주세요.",
-  "crew.editor.folderKept": "{folder}. 채널은 만들 때의 폴더를 계속 사용합니다.",
   "crew.editor.usePrivateFolder": "비공개 폴더 사용",
   "crew.editor.chooseProjectFolder": "프로젝트 폴더 선택",
 

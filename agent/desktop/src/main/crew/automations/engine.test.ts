@@ -152,6 +152,37 @@ describe("AutomationEngine", () => {
     engine.close();
   });
 
+  it("judges a run whose send never returns lost as well, and stops it once it starts (B11)", async () => {
+    const { store, host, engine } = await setup();
+    const { automation } = await store.create({ name: "Hung", instructions: "x", chat, schedule: { kind: "daily", time: "23:00" }, timeZone: "UTC" }, roster, "user", host.now());
+    let release!: () => void;
+    const original = host.send;
+    host.send = (async (...args: Parameters<typeof original>) => { await new Promise<void>((resolve) => { release = resolve; }); return original(...args); }) as typeof original;
+    await engine.fire(automation, "manual", host.now()); await settle();
+    host.advance(LOST_TURN_MS);
+    await engine.tick();
+    release(); await settle(); await settle();
+    expect(host.stop).toHaveBeenCalledWith("conv-Nova");
+    host.busy.clear();
+    await engine.runEnded("conv-Nova", "run-1", "aborted");
+    expect(store.runs.at(-1)).toMatchObject({ status: "failed", cutOff: "lost", detail: expect.stringMatching(/^No progress for 15 minutes/) });
+    engine.close();
+  });
+
+  it("needs the person for a run refused for credits: no retry, one needs-you notice (B12)", async () => {
+    const { store, host, engine } = await setup();
+    const { automation } = await store.create({ name: "Paid", instructions: "x", chat, schedule: { kind: "daily", time: "23:00" }, timeZone: "UTC" }, roster, "user", host.now());
+    await engine.fire(automation, "manual", host.now()); await settle();
+    engine.runEvents("conv-Nova", "run-1", [{ seq: 1, ts: 0, type: "error", message: "402 Insufficient credits: your balance is empty." }]);
+    host.busy.clear();
+    await engine.runEnded("conv-Nova", "run-1", "error");
+    expect(store.get(automation.id)).toMatchObject({ needs: { reason: "credits" } });
+    expect(store.get(automation.id).retryAt).toBeUndefined();
+    expect(host.notify).toHaveBeenCalledTimes(1);
+    expect(host.notify).toHaveBeenCalledWith("Paid needs you", expect.stringContaining("Insufficient credits"), chat, "needs-you");
+    engine.close();
+  });
+
   it("picks up runs the app was closed during", async () => {
     const { files, store, host } = await setup();
     const { automation } = await store.create({ name: "Cut", instructions: "x", chat, schedule: { kind: "daily", time: "23:00" }, timeZone: "UTC" }, roster, "user", host.now());

@@ -12,12 +12,12 @@ import { useCrewShell } from "../shell.js";
 import { useCrewView } from "../view.js";
 import { openWorkFor } from "../workspace/WorkView.js";
 import { ActivityTab } from "./ActivityTab.js";
-import { LibraryTab } from "./LibraryTab.js";
 import { ThreadsTab } from "./ThreadsTab.js";
 import { t, useT } from "../locales/use-locale.js";
+import { archiveItemState } from "../archive-item.js";
 
 export interface BotPanelProps {
-  bot: CrewBot; files: { path: string }[]; openFile: (path: string) => void;
+  bot: CrewBot;
   /** The open tab: activity, threads, files, or a feature's panel tab. */
   tab: string; setTab(tab: string): void;
 }
@@ -50,7 +50,7 @@ export function botMenuEntries(bot: CrewBot, props: ProfileTabProps, shell: Retu
     { id: "pause", label: bot.paused ? t("shellui.manage.resume") : t("shellui.settings.row.pause"), run: () => void shell.run(() => crew.setFlags(chat, { paused: !bot.paused })) },
     { id: "hide", label: bot.hidden ? t("crew.sidebar.show") : t("crew.sidebar.hide"), run: () => void shell.run(() => crew.setFlags(chat, { hidden: !bot.hidden })) },
     { id: "duplicate", label: t("crew.sidebar.duplicate"), run: () => void shell.run(async () => { const copy = await crew.duplicateBot(bot.id); props.view.select({ kind: "bot", id: copy.id }); }) },
-    { id: "archive", label: t("shellui.settings.row.archive"), run: () => void shell.run(() => crew.archiveBot(bot.id, true)) },
+    { id: "archive", label: t("shellui.settings.row.archive"), ...archiveItemState(props.view.roster, bot.id), run: () => void shell.run(() => crew.archiveBot(bot.id, true)) },
     ...work.length ? [{ kind: "separator" as const, id: "work-separator" }, { kind: "heading" as const, id: "work-heading", label: t("shellui.work.heading") },
       ...work.map((entry): MenuEntry => ({ id: `work-${entry.id}`, label: entry.label, run: () => openWorkFor(entry, props) }))] : [],
     { kind: "separator", id: "delete-separator" },
@@ -122,7 +122,8 @@ export function BotPanel(props: BotPanelProps) {
     </div>
     <div id={tabPanelId("crew-bp", current)} role="tabpanel" aria-labelledby={tabId("crew-bp", current)} className="crew-bp-body">
       {feature ? render(feature)
-        : current === "files" ? <LibraryTab bot={bot} files={props.files} openFile={props.openFile} filesSection={folded("files").map(render)} />
+        // The Files feature's list (working folder, the bot's files 20 at a time, team files) is the Files tab.
+        : current === "files" ? <div className="crew-bp-stack">{folded("files").map(render)}</div>
         : <>
           {current === "threads" ? <ThreadsTab bot={bot} /> : <ActivityTab bot={bot} />}
           {folded(current).map(render)}

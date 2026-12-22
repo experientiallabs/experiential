@@ -89,7 +89,7 @@ function Row({ item, view, runOpen }: { item: WorkflowSummary; view: CrewView; r
   }
   const menu: MenuEntry[] = [
     { id: "rename", label: t("automations.workflows.rename"), run: () => setRenaming(true) },
-    { id: "copy", label: t("automations.workflows.copyCommand"), hint: `/${item.name}`, run: () => void navigator.clipboard.writeText(`/${item.name}`).catch(() => undefined) },
+    { id: "copy", label: t("automations.workflows.copyCommand"), hint: `/${item.name}`, run: () => void window.desktop.copyText(`/${item.name}`).catch((error) => setProblem(problemText(error))) },
     { kind: "separator", id: "danger" },
     { id: "delete", label: t("automations.delete"), danger: true, run: () => void remove() },
   ];

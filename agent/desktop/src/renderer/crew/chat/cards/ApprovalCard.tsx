@@ -1,7 +1,8 @@
-import { useState } from "react";
+import { useContext, useState } from "react";
 import { Check, Clock, FilePen, FileText, Globe, Monitor, PanelsTopLeft, Plug, Send, ShieldQuestionMark, SquareTerminal, Users, X, type LucideIcon } from "lucide-react";
 import { ApprovalCard as UiApprovalCard, ModelName } from "../../../ui/index.js";
-import type { ApprovalOutcome, ApprovalRecord, ToolApproval, ToolDecision } from "../../../../shared.js";
+import { crewAgentName, type ApprovalOutcome, type ApprovalRecord, type CrewBot, type ToolApproval, type ToolDecision } from "../../../../shared.js";
+import { CrewViewContext } from "../../view.js";
 import { requestTarget } from "../../../components/Connectors.js";
 import { t, useT } from "../../locales/use-locale.js";
 import { approvalKind, type ApprovalKind } from "./approval-kind.js";
@@ -68,6 +69,16 @@ export function ResolvedApproval({ title, decision }: { title: string; decision:
   </div>;
 }
 
+/** A bot deletion's card words: "Delete Orin?" and "Nova asks because: ...". */
+export function deletionWords(args: Record<string, unknown>, asking: string, bots: readonly CrewBot[]): { title: string; summary: string } {
+  const named = typeof args.bot === "string" ? args.bot.trim().replace(/^@/, "") : "";
+  // The bot as the roster names it (the tool takes an id or an @name), else as the asking bot wrote it.
+  const name = bots.find((bot) => bot.id === named || crewAgentName(bot) === crewAgentName({ name: named }))?.name ?? named;
+  const reason = typeof args.reason === "string" && args.reason.trim() ? args.reason.trim() : "";
+  return { title: t("roster.delete.title", { name }),
+    summary: reason ? t("roster.delete.because", { bot: asking, reason }) : t("roster.delete.asks", { bot: asking }) };
+}
+
 /** The settled lines of a turn's answered approvals, where their cards were. */
 export function SettledApprovals({ records }: { records: readonly ApprovalRecord[] | undefined }) {
   useT();
@@ -119,6 +130,7 @@ export function ApprovalCard({ review, position, botName, focusComposer, decide,
   perRequest?: boolean;
 }) {
   const t = useT();
+  const view = useContext(CrewViewContext);
   const [deciding, setDeciding] = useState(false);
   const [problem, setProblem] = useState("");
   // Crew features name what their action touches (a computer click names the button) in `target`.
@@ -132,11 +144,14 @@ export function ApprovalCard({ review, position, botName, focusComposer, decide,
     try { await decide(decision); }
     catch (error) { console.warn("approval decision failed", error); setProblem(t("chatui.approval.failed")); setDeciding(false); }
   }
+  // Deleting a bot asks in its own words: which bot, and why the asking bot wants it gone.
+  const deletion = review.sensitive === "destructive" && review.tool === "propose_bot_deletion" ? deletionWords(review.arguments, botName, view?.roster.bots ?? []) : null;
   return <div role="region" aria-label={t("chatui.approval.label")}>
-    <UiApprovalCard title={pendingTitle(review)} summary={t("chatui.approval.wants", { name: botName, action: approvalAction(review) })}
+    <UiApprovalCard title={deletion?.title ?? pendingTitle(review)} summary={deletion?.summary ?? t("chatui.approval.wants", { name: botName, action: approvalAction(review) })}
+      {...deletion ? { answers: { decline: t("roster.delete.keep"), allow: t("roster.delete.confirm") } } : {}}
       // An outbound action needs no note: its verb and "Allow once" already say it is asked each time.
       notes={[...review.sensitive === "outside-workspace" ? [t("security.approval.outside")] : [],
-        ...review.sensitive === "destructive" ? [t("approvals.destructive")] : [],
+        ...review.sensitive === "destructive" && !deletion ? [t("approvals.destructive")] : [],
         ...review.autoReview ? [t("approvals.autoAsked", { reason: review.autoReview })] : [],
         ...review.serverSaysReadOnly && review.sensitive === "outbound" ? [t("security.approval.serverClaim")] : []]}
       onceOnly={!!review.sensitive}

@@ -53,7 +53,7 @@ export function VoiceSettings() {
         <ModelChoice label={t("voice.settings.voiceModel")} value={settings.speechModel} models={catalog?.speech} automatic={t("voice.common.automatic")} onChange={(speechModel) => save({ speechModel })} />
       </SettingsRow>
       <SettingsRow title={t("voice.picker.default")} description={t("voice.settings.defaultVoiceHint")}>
-        <VoicePicker value={settings.defaultVoice} onChange={(defaultVoice) => save({ defaultVoice })} />
+        <VoicePicker value={settings.defaultVoice} allowNone onChange={(defaultVoice) => save({ defaultVoice })} />
       </SettingsRow>
       <SettingsRow title={t("voice.bot.speed")}>
         <Choice label={t("voice.bot.speed")} value={settings.playbackRate} options={PLAYBACK_RATES.map((rate) => ({ value: rate, label: rateLabel(rate) }))} onChange={(playbackRate) => save({ playbackRate })} />

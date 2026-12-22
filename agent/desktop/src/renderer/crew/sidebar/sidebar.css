@@ -40,6 +40,8 @@
 .crew-sb-row[data-threads] .crew-row-more { inset-inline-end: 30px; }
 .crew-row-copy > span[data-tone="approval"] { color: var(--color-warning); }
 .crew-row-copy > span[data-tone="failed"] { color: var(--color-danger); }
+/* Queued starts by itself (accent); paused keeps the muted line until the person resumes. */
+.crew-row-copy > span[data-tone="queued"] { color: var(--color-accent); }
 .crew-sb-meta { display: flex; flex: none; align-items: center; justify-content: flex-end; }
 .crew-sb-time { font-size: var(--text-meta); line-height: 16px; color: var(--color-muted); white-space: nowrap; font-variant-numeric: tabular-nums; }
 .crew-sb-time[data-tone="approval"] { color: var(--color-warning); }

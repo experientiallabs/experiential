@@ -67,7 +67,7 @@ test("Crew discovery: a new person starts simple, and each surface appears when 
 
     // Day one: no Workspace row, a short "+" menu, the chat at full width, no call button, no expert rows.
     await expect(sidebar(page).getByRole("button", { name: "Workspace", exact: true })).toHaveCount(0);
-    expect(await plusMenu(page)).toEqual(["New bot", "New thread with Ada", "Templates…", "Import…"]);
+    expect(await plusMenu(page)).toEqual(["New bot", "New thread with Ada", "Templates…", "Add a place…", "Import…"]);
     await expect(page.locator("#workspace-panel")).toBeHidden();
     await expect(page.getByRole("button", { name: "Call Ada" })).toHaveCount(0);
     await page.getByRole("button", { name: "Add", exact: true }).click();
@@ -278,6 +278,54 @@ test("Crew discovery: first-run setup passes what it made (the ready crew opens 
     await page.waitForTimeout(1_200);
     await expect(page.getByRole("group", { name: "Tour of Crew" })).toHaveCount(0);
     await page.screenshot({ path: testInfo.outputPath("after-setup-crew.png") });
+  } finally {
+    await app?.close(); await gateway.close(); await rm(root, { recursive: true, force: true });
+  }
+});
+
+test("Crew discovery: a new person's channel offers Work until done (the team goal run) after a first reply, and its folder in Room settings", async () => {
+  test.setTimeout(150_000);
+  const root = await mkdtemp(join(tmpdir(), "exp-desktop-crew-discovery-goal-"));
+  const gateway = await startFakeGateway([], MODELS);
+  let app: ElectronApplication | undefined;
+  try {
+    let page: Page;
+    ({ app, page } = await launchFresh(root, gateway, true));
+    await page.getByRole("dialog", { name: "How do you want to start?" }).getByRole("button", { name: "Start fresh" }).click();
+    await page.getByRole("dialog", { name: "Welcome to Crew" }).getByRole("button", { name: "Continue" }).click();
+    const first = page.getByRole("dialog", { name: "Your first bot" });
+    await first.getByRole("radio", { name: /A ready crew/ }).check();
+    await first.getByRole("button", { name: /Create/ }).click();
+    await page.getByRole("dialog", { name: "Stay in the loop" }).getByRole("button", { name: "Start chatting" }).click();
+    await sidebar(page).getByRole("button", { name: "Launch team", exact: true }).click();
+    await page.evaluate(async () => { await window.desktop.crew.invoke("rooms", "setRouting", { enabled: false }); });
+    gateway.script([{ text: "Hello from the team." }]);
+    await send(page, "Hi team");
+    await expect(page.getByText("Hello from the team.")).toBeVisible({ timeout: 30_000 });
+    await expect.poll(() => page.evaluate(async () => (await window.desktop.state()).active.length), { timeout: 30_000 }).toBe(0);
+
+    const before = gateway.completions().length;
+    gateway.script([
+      { text: 'Orin takes it. <crew-goal>{"status":"continue","next":"Orin","instruction":"write the copy"}</crew-goal>' },
+      { text: "Copy written." },
+      { text: 'Done. <crew-goal>{"status":"completed","detail":"Copy is ready"}</crew-goal>' },
+    ]);
+    await page.getByRole("button", { name: "Add", exact: true }).click();
+    await page.getByRole("menu").getByRole("menuitemcheckbox", { name: /Work until done/ }).click();
+    await send(page, "write the launch copy");
+    await expect.poll(() => gateway.completions().length - before, { timeout: 60_000 }).toBe(3);
+    const lead = gateway.completions()[before]!;
+    expect(JSON.stringify((lead.messages as { content: unknown }[])[0]!.content)).toContain("You coordinate a bounded team goal run");
+
+    // The channel's folder sits on its Room settings (the channel menu's Settings...), for a new person too.
+    await page.getByRole("button", { name: "Launch team menu" }).click();
+    await page.getByRole("menu").first().getByRole("menuitem", { name: /^Settings/ }).click();
+    const settings = page.locator("aside.crew-settings");
+    await settings.getByRole("combobox", { name: "Search settings" }).fill("Folder");
+    await settings.getByRole("combobox", { name: "Search settings" }).press("Enter");
+    const folder = settings.getByRole("region", { name: "Folder", exact: true });
+    await expect(folder.getByRole("button", { name: "Change...", exact: true })).toBeVisible();
+    await expect(folder.getByRole("button", { name: "Show in folder", exact: true })).toBeVisible();
   } finally {
     await app?.close(); await gateway.close(); await rm(root, { recursive: true, force: true });
   }

@@ -153,3 +153,50 @@ test("Crew assignments: hand-offs are recorded, a teammate's question reaches th
     await app?.close(); await gateway.close(); await rm(root, { recursive: true, force: true });
   }
 });
+
+test("Crew assignments: a teammate's question the lead answers itself shows as Picked by the lead, and nothing waits for the user", async () => {
+  const root = await mkdtemp(join(tmpdir(), "exp-crew-assign-pick-"));
+  const gateway = await startFakeGateway([], MODELS);
+  let app: ElectronApplication | undefined;
+  try {
+    const launched = await launchCrew(root, gateway, (page) => expect(page.getByRole("heading", { name: "Build your crew" })).toBeVisible());
+    app = launched.app;
+    const page = launched.page;
+    const errors: string[] = []; page.on("pageerror", (error) => errors.push(error.message));
+    await page.getByRole("button", { name: "Create this crew" }).click();
+    await page.getByRole("navigation", { name: "Crew" }).getByRole("button", { name: "Launch team", exact: true }).click();
+    const team = await page.evaluate(async () => (await window.desktop.crew.roster()).channels.find((channel) => channel.name === "Launch team")!.conversationId);
+    // Orin asks; the lead decides itself in the same run and hands the task back with its answer.
+    gateway.script([
+      { calls: [{ name: "subagent", arguments: { tasks: [{ task: "Name the launch.", agent: "orin" }] } }] },
+      { text: "I drafted two names.\nNEEDS INPUT: Which name should we use?\nDefault: Comet" },
+      // The app reads the run log every 100 ms; a real model call takes longer than that, so the question is on record first.
+      { calls: [{ name: "subagent", arguments: { tasks: [{ task: "Name the launch.", agent: "orin", answer: "Comet" }] } }], delayMs: 600 },
+      { text: "The launch is called Comet." },
+      { text: "Orin named the launch Comet." },
+    ]);
+    const input = page.getByRole("textbox", { name: "Message" });
+    await input.fill("Name our launch");
+    await input.press("Enter");
+    const review = page.getByRole("region", { name: "Tool approval" });
+    await review.getByRole("button", { name: "Allow for this chat" }).click({ timeout: 30_000 });
+    await expect(page.getByText("Orin named the launch Comet.")).toBeVisible({ timeout: 30_000 });
+    await expect.poll(() => page.evaluate(async () => (await window.desktop.state()).active.length), { timeout: 30_000 }).toBe(0);
+    const first = page.getByRole("region", { name: "Handed to Orin" }).first();
+    const question = first.getByRole("group", { name: "Orin's question" });
+    await expect(question).toContainText("Which name should we use?");
+    await expect(question).toContainText("Picked by Nova: Comet");
+    await expect(question.getByRole("button", { name: "Change" })).toBeVisible();
+    await expect(page.getByRole("textbox", { name: /^Answer / })).toHaveCount(0);
+    const records = await assignments(page, team);
+    expect(records.map((record) => record.status)).toEqual(["done", "done"]);
+    expect(records[0]!.outcome).toBe(`answered by Nova; continued as ${records[1]!.id}`);
+    expect(records[1]!.parentId).toBe(records[0]!.id);
+    // Change puts a reply to the lead in the message box.
+    await question.getByRole("button", { name: "Change" }).click();
+    await expect(input).toHaveValue(/For Orin's question \("Which name should we use\?"\), use this answer instead: /);
+    expect(errors).toEqual([]);
+  } finally {
+    await app?.close(); await gateway.close(); await rm(root, { recursive: true, force: true });
+  }
+});
