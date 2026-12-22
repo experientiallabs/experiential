@@ -36,7 +36,7 @@ results, and plans do not live here.
 | `reference/gateway-tag-routing.md` | Tag-rules router policies: a decision model's answers pick each request's model before dispatch; the rules file, freezing, alias activation, and fallbacks. |
 | `reference/gateway-reasoning-display.md` | Reasoning text every rung returns by default: per-surface rendering, request defaults, failover, opt-out and capture. |
 | `reference/gateway-latency.md` | Routine CI gateway-latency report against a local mock: schedule, artifact schema, and numeric latency badge. |
-| `reference/openai-compatible-recipes.md` | Verified Fireworks, Modal, and Experiential Cloud connection recipes through the openai-compatible provider family. |
+| `reference/openai-compatible-recipes.md` | Verified Fireworks, Modal, Malibu, and Experiential Cloud connection recipes through the openai-compatible provider family. |
 | `reference/ingest.md` | Current declared local trace source contract for every supported source. |
 | `reference/incremental-session-state.md` | Incremental session state: content-addressed nodes, immutable event log, structural edits, retention pins, collection, measured effect and the schema 4 cutover. |
 | `reference/immutable-real-trace-rag.md` | Immutable real-trace retrieval provenance, leakage, persistence, and historical restoration contract. |
