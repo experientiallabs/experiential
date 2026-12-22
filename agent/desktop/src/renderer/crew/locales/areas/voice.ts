@@ -188,6 +188,10 @@ export const voiceEn = {
   "voice.settings.microphone": "Microphone",
   "voice.settings.microphoneHint": "Dictation (⌘D) and calls record here and send the clip to the gateway to be transcribed.",
   "voice.settings.openSystem": "Open System Settings",
+  "voice.settings.systemDefault": "System default",
+  "voice.settings.micNumber": "Microphone {number}",
+  "voice.settings.micDisconnected": "{name} (not connected)",
+  "voice.mic.fallback": "The chosen microphone isn't connected. Recording from the system default.",
   "voice.settings.testing": "Testing...",
   "voice.settings.test": "Test",
 

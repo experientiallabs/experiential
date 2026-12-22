@@ -1,5 +1,6 @@
 import { MAX_RECORDING_BYTES } from "../../../../crew-media.js";
 import { problemText, voiceApi } from "./api.js";
+import { openMicrophone } from "./microphone.js";
 import { t } from "../../locales/use-locale.js";
 
 /** The sample rate recordings are sent at: plenty for speech, a quarter of the bytes of 44.1 kHz. */
@@ -62,7 +63,7 @@ export class Recorder {
       error.name = "NotAllowedError";
       throw error;
     }
-    this.stream = await navigator.mediaDevices.getUserMedia({ audio: { channelCount: 1, echoCancellation: true, noiseSuppression: true } });
+    this.stream = await openMicrophone({ channelCount: 1, echoCancellation: true, noiseSuppression: true });
     this.context = new AudioContext();
     const source = this.context.createMediaStreamSource(this.stream);
     this.processor = this.context.createScriptProcessor(4096, 1, 1);

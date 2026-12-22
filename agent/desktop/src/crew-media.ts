@@ -85,12 +85,16 @@ export interface MediaSettings {
   clipsPerReply: number;
   /** Credits a day bots may spend on clips (1 credit = 1 cent), counted from each clip's cost or published price. */
   videoDailyCredits: number;
+  /** The microphone dictation, calls and meetings record from (a device id of this computer); null is the system default. */
+  microphone: string | null;
+  /** That microphone's name, to say which one is missing when it is unplugged. */
+  microphoneLabel: string | null;
   /** Hold the talk key (Control+Shift) in any app to talk on a call or dictate; needs the native key helper. */
   talkAnywhere: boolean;
 }
 export const DEFAULT_MEDIA_SETTINGS: MediaSettings = {
   speechModel: null, transcriptionModel: null, defaultVoice: DEFAULT_VOICE, playbackRate: 1, everyReplyNote: false, turnPause: 1.7, language: null,
-  imageModel: null, imagesPerReply: 4, imageQuality: "auto", pictureModel: null, videoModel: null, clipsPerReply: 12, videoDailyCredits: 2_000, talkAnywhere: false,
+  imageModel: null, imagesPerReply: 4, imageQuality: "auto", pictureModel: null, videoModel: null, clipsPerReply: 12, videoDailyCredits: 2_000, microphone: null, microphoneLabel: null, talkAnywhere: false,
 };
 
 /** One bot's voice and media settings: `extensions.voice` on the bot. Null fields follow the app's. */
@@ -118,6 +122,7 @@ const modelId = (value: unknown) => typeof value === "string" && /^[A-Za-z0-9._:
 export function checkedSettings(value: unknown): MediaSettings {
   const raw = (value ?? {}) as Partial<Record<keyof MediaSettings, unknown>>;
   const d = DEFAULT_MEDIA_SETTINGS;
+  const microphone = typeof raw.microphone === "string" && /^[A-Za-z0-9+/=_-]{1,256}$/.test(raw.microphone) ? raw.microphone : null;
   return {
     speechModel: modelId(raw.speechModel), transcriptionModel: modelId(raw.transcriptionModel),
     defaultVoice: raw.defaultVoice === null ? null : isVoice(raw.defaultVoice) ? raw.defaultVoice : d.defaultVoice,
@@ -129,6 +134,7 @@ export function checkedSettings(value: unknown): MediaSettings {
     pictureModel: modelId(raw.pictureModel),
     videoModel: modelId(raw.videoModel), clipsPerReply: range(raw.clipsPerReply, 1, 30, d.clipsPerReply),
     videoDailyCredits: range(raw.videoDailyCredits, 100, 100_000, d.videoDailyCredits),
+    microphone, microphoneLabel: microphone && typeof raw.microphoneLabel === "string" ? raw.microphoneLabel.slice(0, 120) : null,
     talkAnywhere: raw.talkAnywhere === true,
   };
 }
