@@ -1,5 +1,5 @@
 import { useEffect, useRef, type DragEvent, type KeyboardEvent, type MouseEvent, type ReactNode } from "react";
-import { ChevronRight, MoreHorizontal } from "lucide-react";
+import { ChevronRight, MoreHorizontal, Pin } from "lucide-react";
 import { shortTime, type CrewChatStatus } from "../shell.js";
 import { rowLabelSuffix, rowLine, rowTone } from "./model.js";
 import { t, useT } from "../locales/use-locale.js";
@@ -95,8 +95,10 @@ export function ChatRow(props: RowProps) {
 }
 
 /** One of a bot's conversations under its row. */
-export function ThreadRow({ title, main, status, selected, renaming, rename, cancelRename, open, menu, drag }: {
+export function ThreadRow({ title, main, pinned = false, status, selected, renaming, rename, cancelRename, open, menu, drag }: {
   title: string; main: boolean; status: CrewChatStatus; selected: boolean; renaming: boolean;
+  /** Pinned threads lead their bot's list and carry a pin mark. */
+  pinned?: boolean;
   rename(name: string): void; cancelRename(): void; open(): void; menu(at: { x: number; y: number }): void;
   /** Dragging files the thread in a folder. */
   drag?: { start(event: DragEvent): void; end(): void };
@@ -107,10 +109,10 @@ export function ThreadRow({ title, main, status, selected, renaming, rename, can
   const mark = status.awaitingApproval ? t("shellui.row.approval") : status.working ? t("shellui.status.working") : status.waiting ? t("shellui.app.waiting", { count: status.waiting }) : shortTime(status.updatedAt);
   return <div ref={wrap} className="crew-row-wrap crew-sb-thread relative" onContextMenu={openMenu}
     draggable={!!drag && !renaming} onDragStart={drag?.start} onDragEnd={drag?.end}>
-    <button className="crew-sb-thread-button" aria-current={selected ? "page" : undefined} aria-label={`${main ? t("shellui.row.mainThread") : title}${rowLabelSuffix(status)}`}
+    <button className="crew-sb-thread-button" aria-current={selected ? "page" : undefined} aria-label={`${main ? t("shellui.row.mainThread") : title}${pinned ? t("chatActions.pinnedSuffix") : ""}${rowLabelSuffix(status)}`}
       onClick={() => { if (!renaming) open(); }}
       onKeyDown={(event) => { if (event.key === "ContextMenu" || (event.shiftKey && event.key === "F10")) openMenu(event); }}>
-      {renaming ? <RenameField value={title} label={t("shellui.threads.renameNamed", { name: title })} save={rename} cancel={cancelRename} /> : <span className="crew-sb-thread-title" data-main={main ? "" : undefined}>{title}</span>}
+      {renaming ? <RenameField value={title} label={t("shellui.threads.renameNamed", { name: title })} save={rename} cancel={cancelRename} /> : <span className="crew-sb-thread-title" data-main={main ? "" : undefined}>{pinned && <Pin size={11} className="crew-sb-thread-pin" aria-hidden="true" />}{title}</span>}
       <span className="crew-sb-time" data-tone={status.awaitingApproval ? "approval" : undefined}>{mark}</span>
       {status.unread && !selected && <span className="crew-unread" aria-hidden="true" />}
     </button>

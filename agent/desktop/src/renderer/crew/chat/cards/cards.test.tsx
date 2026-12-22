@@ -51,10 +51,12 @@ it("draws a question open, answered, and stopped", () => {
   expect(open).toContain("Nova has a question");
   expect(open).toContain("aria-keyshortcuts=\"2\"");
   expect(open).toContain("Something else");
-  // Answered: the question stays, the answer is said once (the person's own message after it).
+  // Answered: the question stays with one settled line; its options are gone.
   const settled = renderToStaticMarkup(<QuestionCard question={question} answered="Pro" running={false} answer={() => {}} botName="Nova" />);
   expect(settled).toContain("Which plan?");
-  expect(settled).not.toContain("You chose");
+  expect(settled).toContain("You chose: ");
+  expect(settled).not.toContain("aria-keyshortcuts");
+  expect(renderToStaticMarkup(<QuestionCard question={question} answered="Neither" running={false} answer={() => {}} botName="Nova" />)).toContain("You answered: ");
   expect(renderToStaticMarkup(<QuestionCard question={question} answered={null} stopped running={false} answer={() => {}} botName="Nova" />)).toContain("Stopped before you answered");
   expect(renderToStaticMarkup(<QuestionCard question={{ question: "x".repeat(400), options: [] }} answered={null} running={false} answer={() => {}} botName="Nova" />)).toContain("Show more");
 });
