@@ -6,7 +6,7 @@ import type { ChildProcess } from "node:child_process";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { serveDesktopTools } from "./connector-tools.js";
 import type { ConfirmTool } from "./tool-approvals.js";
-import { localSensitivity, outsideWorkspace, readsSecretFile } from "./workspace-paths.js";
+import { localSensitivity, outsideWorkspace, plainRead, readsSecretFile } from "./workspace-paths.js";
 
 let root: string;
 let workspace: string;
@@ -76,4 +76,19 @@ it("follows a dangling link through another link before any '..' in its target",
   await symlink(join(root, "elsewhere"), join(workspace, "redirect"));
   await symlink("redirect/../new.txt", join(workspace, "notes.txt"));
   expect(outsideWorkspace(workspace, "notes.txt")).toBe(true);
+});
+
+it("lets a plain read or listing inside the chat's folder through, never outside it or into its secrets", async () => {
+  await symlink(join(root, "elsewhere"), join(workspace, "out"));
+  expect(plainRead(workspace, "read", { path: "hello.md" })).toBe(true);
+  expect(plainRead(workspace, "ls", {})).toBe(true);
+  expect(plainRead(workspace, "ls", { path: "." })).toBe(true);
+  expect(plainRead(workspace, "find", { pattern: "*.md", path: "src" })).toBe(true);
+  expect(plainRead(workspace, "grep", { pattern: "x", path: "src" })).toBe(true);
+  expect(plainRead(workspace, "find", { pattern: "*" })).toBe(true);
+  await mkdir(join(workspace, ".secrets"));
+  for (const [tool, args] of [["read", {}], ["read", { path: "/etc/hosts" }], ["ls", { path: ".." }], ["read", { path: "out/y" }], ["read", { path: ".secrets/KEY" }],
+    ["ls", { path: ".secrets" }], ["find", { pattern: "*" }], ["grep", { pattern: "x" }], ["write", { path: "a.md" }], ["bash", { command: "ls" }]] as const) {
+    expect(plainRead(workspace, tool, args), `${tool} ${JSON.stringify(args)}`).toBe(false);
+  }
 });

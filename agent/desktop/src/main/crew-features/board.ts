@@ -52,7 +52,9 @@ export function deskOf(ctx: CrewFeatureContext, now: () => number = Date.now): D
     const board = new BoardStore(ctx), settings = new SettingsStore(ctx);
     const problems = new ProblemDesk(ctx, settings, now, incidentNotifier(ctx), threadTitleOf);
     const stalled = new Set<string>();
-    const dispatcher = new Dispatcher(ctx, board, settings, { tick: () => tick(ctx, problems, board, stalled, now) }, now, shellCapsReader(ctx, now));
+    const dispatcher = new Dispatcher(ctx, board, settings, { tick: () => tick(ctx, problems, board, stalled, now),
+      refused: async (bot, reason) => { await problems.record({ chat: { kind: "bot", id: bot.id }, conversationId: bot.conversationId, botId: bot.id, kind: "start", runId: null, turns: [], error: reason }); } },
+      now, shellCapsReader(ctx, now));
     desks.set(ctx, desk = { board, settings, problems, dispatcher, stalled, now });
   }
   return desk;

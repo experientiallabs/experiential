@@ -1,9 +1,10 @@
-import { useEffect, useMemo, useRef, useState, type DragEvent, type KeyboardEvent } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type DragEvent, type KeyboardEvent } from "react";
 import { Plus, Search, X } from "lucide-react";
 import { Button, Menu, Select, useToast, type Anchor } from "../../../ui/index.js";
 import { menuEntries, type SkillMenuAction } from "./menu-entries.js";
 import { closeFinder, problemText, skillsApi, useFinderState, useSkillsData, type SkillItem, type Snapshot } from "./api.js";
 import { FinderCanvas } from "./FinderCanvas.js";
+import { FinderFolders, folderRows } from "./FinderFolders.js";
 import { FinderInspector } from "./FinderInspector.js";
 import { hasFiles, readDrop } from "./finder-drop.js";
 import { folderOf, rowsAt, titleAt, type Row, type SortKey } from "./finder-model.js";
@@ -45,7 +46,7 @@ function FinderPage({ start }: { start: string }) {
   const toast = useToast();
   const { data: snapshot, reload } = useSkillsData(() => skillsApi.snapshot(false), []);
   const { list: departments } = useDepartments();
-  const [show, setShow] = useState(start === "root" ? "all" : start);
+  const [show, setShow] = useState(start);
   const [query, setQuery] = useState("");
   const [inspector, setInspector] = useState(() => remembered("inspector", "open") !== "closed");
   const [selected, setSelected] = useState<Set<string>>(new Set());
@@ -72,6 +73,13 @@ function FinderPage({ start }: { start: string }) {
   const active: ActiveSkill | undefined = rows.find((row) => selected.has(row.key) && row.key === anchor) ?? rows.find((row) => selected.has(row.key));
 
   useEffect(() => { setSelected(new Set()); setAnchor(null); setRenaming(null); }, [show]);
+  // The Finder takes the keys from the start: Cmd F searches skills and Cmd N makes one, not the chat's.
+  // The body mounts once the page's frame is placed, so it takes focus as it attaches.
+  // A stable ref: React calls it again only when the element changes, so a re-render never pulls focus back.
+  const attachBody = useCallback((node: HTMLDivElement | null) => {
+    if (node && !node.contains(document.activeElement)) node.focus();
+    body.current = node;
+  }, []);
 
   const openSkill = (key: string) => { setSelected(new Set([key])); setAnchor(key); setFile("SKILL.md"); setInspector(true); remember("inspector", "open"); };
   async function act(work: Promise<{ notice: string; keys?: string[] } | null>, select = true) {
@@ -137,6 +145,23 @@ function FinderPage({ start }: { start: string }) {
     ] });
   }
 
+  // Focus left outside the page (the button that opened it, a chat's message box behind it): while the Finder
+  // is open, Cmd F and Cmd N still belong to it. Its own fields and any dialog or menu keep their keys.
+  const keysOutside = useRef<(event: globalThis.KeyboardEvent) => void>(() => {});
+  keysOutside.current = (event) => {
+    const target = event.target as HTMLElement | null;
+    const page = body.current?.closest(".crew-page");
+    if (event.defaultPrevented || !(event.metaKey || event.ctrlKey) || !page || page.contains(target) || target?.closest("dialog, [role=menu], [role=dialog]")) return;
+    const key = event.key.toLowerCase();
+    if (key === "f") { event.preventDefault(); search.current?.focus(); }
+    else if (key === "n") { event.preventDefault(); newSkill(); }
+  };
+  useEffect(() => {
+    const listen = (event: globalThis.KeyboardEvent) => keysOutside.current(event);
+    window.addEventListener("keydown", listen, true);
+    return () => window.removeEventListener("keydown", listen, true);
+  }, []);
+
   function onKeyDown(event: KeyboardEvent<HTMLDivElement>) {
     if ((event.target as HTMLElement).closest("dialog, [role=menu]")) return;
     const typing = (event.target as HTMLElement).closest("input, textarea, select");
@@ -149,7 +174,8 @@ function FinderPage({ start }: { start: string }) {
       if (typing && query) { event.preventDefault(); setQuery(""); body.current?.focus(); } else if (selected.size) { event.preventDefault(); setSelected(new Set()); }
       return;
     }
-    if (typing) return;
+    // The inspector's buttons and fields keep their own keys: Delete or Space there never acts on the list.
+    if (typing || (event.target as HTMLElement).closest(".skill-finder-inspector")) return;
     const handled = () => event.preventDefault();
     if (mod && key === "n") { handled(); newSkill(); }
     else if (mod && key === "a") { handled(); setSelected(new Set(rows.map((row) => row.key))); }
@@ -177,6 +203,7 @@ function FinderPage({ start }: { start: string }) {
 
   const folders = snapshot?.folders ?? [];
   const showOptions = [
+    { value: "root", label: t("knowledge.skills.finder.allFolders") },
     { value: "all", label: t("ui.skillsAll") },
     ...folders.filter((entry) => entry.group === "library").map((entry) => ({ value: entry.location, label: entry.label })),
     ...departments.map((department) => ({ value: `dept:${department.id}`, label: department.name })),
@@ -184,23 +211,31 @@ function FinderPage({ start }: { start: string }) {
   ];
   const tools = <>
     <label className="crew-page-search"><Search size={14} aria-hidden="true" className="shrink-0" />
-      <input ref={search} type="search" placeholder={t("knowledge.skills.finder.search")} aria-label={t("knowledge.skills.finder.search")} value={query} onChange={(event) => setQuery(event.target.value)} />
+      <input ref={search} type="search" placeholder={t("knowledge.skills.finder.search")} aria-label={t("knowledge.skills.finder.search")} value={query} onChange={(event) => setQuery(event.target.value)}
+        onKeyDown={(event) => {
+          // Escape clears the search first; the page closes only on an Escape with nothing to clear.
+          if (event.key === "Escape" && query) { event.preventDefault(); event.stopPropagation(); setQuery(""); }
+        }} />
       {query && <button type="button" aria-label={t("knowledge.skills.finder.clearSearch")} onClick={() => setQuery("")}><X size={13} /></button>}
     </label>
     <Select variant="chip" label={t("ui.skillsShow")} value={show} onChange={setShow} options={showOptions} />
   </>;
   const actions = <Button size="sm" variant="primary" icon={<Plus size={14} />} aria-haspopup="menu" onClick={(event) => addMenu(event.currentTarget.getBoundingClientRect())}>{t("knowledge.add")}</Button>;
   return <PageShell title={t("knowledge.skills.finder.title")} tools={tools} actions={actions} width="full" scroll={false} close={closeFinder}>
-    <div ref={body} className="skill-finder-body" tabIndex={-1} onKeyDown={onKeyDown}>
+    <div ref={attachBody} className="skill-finder-body" tabIndex={-1} onKeyDown={onKeyDown}>
       <div className="skill-finder-canvas" data-dropping={dropping ? "" : undefined}
         onDragOver={(event) => { if (hasFiles(event.dataTransfer)) { event.preventDefault(); setDropping(true); } }}
         onDragLeave={(event) => { if (!event.currentTarget.contains(event.relatedTarget as Node)) setDropping(false); }}
         onDrop={(event) => void onDrop(event)}
         onContextMenu={(event) => { if (event.target === event.currentTarget || (event.target as HTMLElement).closest("[data-empty]")) { event.preventDefault(); addMenu({ x: event.clientX, y: event.clientY }); } }}
         onClick={(event) => { if (event.target === event.currentTarget) setSelected(new Set()); }}>
-        <FinderCanvas snapshot={snapshot} location={show} rows={rows} query={query} selected={selected} anchor={anchor} cut={cut} sort={sort}
+        {show === "root" && !query.trim() && snapshot ? <FinderFolders rows={folderRows(snapshot, departments)} open={setShow} /> : <FinderCanvas snapshot={snapshot} location={show} rows={rows} query={query} selected={selected} anchor={anchor} cut={cut} sort={sort}
           renaming={renaming} setSort={setSort} open={openSkill}
-          select={(keys, key) => { setSelected(keys); setAnchor(key); }}
+          select={(keys, key) => {
+            setSelected(keys); setAnchor(key);
+            // A click on one skill shows it again after Close preview.
+            if (keys.size === 1 && !inspector) { setInspector(true); remember("inspector", "open"); }
+          }}
           rename={(key, name) => { setRenaming(null); const sha = rows.find((row) => row.key === key)?.sha; if (name && name !== key.split("/").at(-1)) void act(skillsApi.rename(key, name, sha)); }}
           cancelRename={() => setRenaming(null)}
           toggle={(row, on) => {
@@ -208,7 +243,7 @@ function FinderPage({ start }: { start: string }) {
             void act(skillsApi.setOn(row.key, on, row.forLocation ? { forLocation: row.forLocation } : {}), false);
           }}
           openFile={(_row, path) => { setFile(path); setInspector(true); }}
-          menu={rowMenu} />
+          menu={rowMenu} />}
         {dropping && <div className="skill-finder-drop" aria-hidden="true">{t("knowledge.skills.finder.dropInto", { name: titleAt(snapshot, target) })}</div>}
       </div>
       {inspector && active && snapshot && <FinderInspector key={active.key} item={active} file={file} setFile={setFile} snapshot={snapshot} close={() => { setInspector(false); remember("inspector", "closed"); }}

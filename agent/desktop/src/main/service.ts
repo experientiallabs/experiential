@@ -21,6 +21,7 @@ import { DesktopModelCache } from "./model-cache.js";
 import type { DesktopConnectors } from "./connectors.js";
 import { serveDesktopTools, type ConnectorSession, type ToolGate } from "./connector-tools.js";
 import { sweepToolResults, toolResultsSession } from "./tool-results.js";
+import { plainRead } from "./workspace-paths.js";
 import { ToolApprovals } from "./tool-approvals.js";
 import { appendApprovalRecord, approvalRecord } from "./approval-records.js";
 import { gatewayReviewer } from "./auto-review.js";
@@ -459,6 +460,8 @@ export class DesktopService {
           await this.poll(run);
           await this.beforeTool(id, runId, request);
           for (const listener of this.listeners) await listener.review?.({ conversationId: id, runId }, { tool: request.tool, arguments: request.arguments });
+          // A Crew bot's plain read or listing inside its own chat folder never asks.
+          if (additions?.crewBotId && !request.sensitive && plainRead(workspace, request.tool, request.arguments)) return true;
         }
         return this.approvals.confirm(conversation, request, signal, { runId, settled: (outcome, review) => this.settledApproval(run, outcome, review) });
       }, toolsAbort.signal, { spillDir: conversationFolder, explicitToolSelection, ...(additions?.gate ? { gate: additions.gate } : {}) });

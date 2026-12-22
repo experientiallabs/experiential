@@ -554,7 +554,7 @@ export class RoomEngine {
     room.current = { botId: bot.id, runId };
     turn.launched?.();
     room.log.runs[runId] = {
-      origin: turn.origin, botId: bot.id, ...(turn.fromId ? { fromId: turn.fromId } : {}), ...(turn.hop ? { hop: turn.hop } : {}),
+      origin: turn.origin, botId: bot.id, startedAt: Date.now(), ...(turn.fromId ? { fromId: turn.fromId } : {}), ...(turn.hop ? { hop: turn.hop } : {}),
       ...(turn.turn ? { turn: turn.turn, of: turn.of } : {}), ...(turn.routed ? { routed: turn.routed } : {}),
       ...(turn.goalId ? { goalId: turn.goalId } : {}), ...(turn.brief ? { brief: turn.brief.slice(0, 600) } : {}), ...(turn.reask ? { reask: true } : {}),
     };

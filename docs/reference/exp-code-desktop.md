@@ -134,7 +134,7 @@ exp-code remembers each choice on this device.
 Sign in with Experiential to run a skill. Hover over a skill button or focus it with the
 keyboard to read its description. Click the button or press Enter to run the skill
 in the current conversation with its history, folder, and model. A message in the composer
-goes with the skill. Launching from a project draft starts the conversation in that project. Without a project, the skill starts a temporary chat.
+goes with the skill; a skill whose instructions say `{input}` takes that message there instead. Launching from a project draft starts the conversation in that project. Without a project, the skill starts a temporary chat.
 
 Open **Manage** and choose **Add skill** to write instructions or import a self-contained `SKILL.md` file.
 Set **Category** when adding or editing a skill. Skills without a category appear under **Uncategorized**.
@@ -365,8 +365,12 @@ another folder. Sign-in, credentials, connectors, skills, tool approvals and the
   own skill moves into the library first), or drop a bot on it to move the bot there (on the
   **Departments** heading, out of every department); a closed department opens when a drag rests on it.
   A library skill's **Departments** picker in the Finder's preview does the same. A granted skill is
-  scoped to its departments: their bots get it even if it was taken off their list, no other bot or
-  channel does, and a bot's own "off" still wins. Grants live in `crew/skills/department-skills.json`;
+  scoped to its departments: their bots get it (granting puts it back on their lists), no other bot or
+  channel does, and a bot's own choice still wins: taken off its list or turned off, it stays out. The
+  Finder's **Show: All folders** lists every place (Library, Built-in, departments, bots, found folders)
+  with its count; Enter opens one. A bot's **Skills** settings list its own, library and built-in
+  skills once, each with **Run**. A chat's menu (**More** › **Memory**) opens that conversation's notes
+  (a channel's team memory), and a bot's **Activity** says what it remembers. Grants live in `crew/skills/department-skills.json`;
   an unreadable file grants nothing. **Share learned skills with the department** (Settings, Skill
   learning: Off, Ask or Automatic) moves a bot's learned skill into the library for its department when
   you enable it; teammates whose conversations are under way keep their skill list (and prompt cache)
@@ -395,7 +399,9 @@ another folder. Sign-in, credentials, connectors, skills, tool approvals and the
   folder), a sign-in, or a connector through cards in the chat. Settings → Chat chooses the send key,
   suggested replies (off by default; one small model call per reply) and whether each turn's steps show.
   The chip under the message box sets how much a bot may do before it asks (**Ask for approval**,
-  **Auto-accept edits**, **Full access**, plus commands that run without asking), per chat. No level,
+  **Auto-accept edits**, **Full access**, plus commands that run without asking), per chat. A bot's plain read or listing (`read`, `ls`, `find`,
+  `grep`) inside its own chat folder never asks; `grep` is offered where ripgrep is installed, and nothing
+  is downloaded. `write` onto a broken link refuses and names it until the bot asks to replace the link. No level,
   allowlist or saved grant covers a sensitive call: a connector write that sends or posts (a Slack message,
   a GitHub pull request or merge, a tool a remote MCP server does not mark read-only), a feature tool
   that can send data out (`secrets_run`), or a `write`/`edit` outside the chat's folder (links followed).

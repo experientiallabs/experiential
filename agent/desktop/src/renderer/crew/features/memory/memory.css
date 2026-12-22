@@ -14,6 +14,8 @@
 .memory-icon:hover { background: var(--color-hover); color: var(--color-ink); }
 .memory-actions { display: flex; align-items: center; gap: 8px; min-width: 0; }
 .memory-actions .memory-meta { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.memory-heavy { display: flex; align-items: center; gap: 8px; margin-top: 8px; }
+.memory-heavy .memory-meta { min-width: 0; flex: 1; }
 
 .memory-add { display: flex; gap: 8px; }
 .memory-input { flex: 1; min-width: 0; height: 28px; padding: 0 8px; font-size: var(--text-body); border: 1px solid var(--color-line-strong); border-radius: var(--radius-control); background: var(--color-surface); color: var(--color-ink); outline: none; }

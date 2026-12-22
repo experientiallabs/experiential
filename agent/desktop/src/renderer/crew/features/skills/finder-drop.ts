@@ -41,10 +41,13 @@ async function children(entry: FileSystemDirectoryEntry): Promise<FileSystemEntr
   }
 }
 
+const PLUGIN_DIR = /^\.[a-z-]*plugin$/i;
+
 export async function readDrop(transfer: DataTransfer): Promise<DroppedFile[]> {
   const out: DroppedFile[] = [];
   async function walk(entry: FileSystemEntry, prefix: string, depth: number): Promise<void> {
-    if (out.length >= MAX_FILES || entry.name.startsWith(".") || SKIP.has(entry.name)) return;
+    // Dot entries are skipped, except a plugin's manifest folder (`.claude-plugin`), so a dropped plugin folder imports as a plugin.
+    if (out.length >= MAX_FILES || (entry.name.startsWith(".") && !(entry.isDirectory && PLUGIN_DIR.test(entry.name))) || SKIP.has(entry.name)) return;
     const path = prefix ? `${prefix}/${entry.name}` : entry.name;
     if (entry.isFile) out.push(await contentOf(await fileOf(entry as FileSystemFileEntry), path));
     else if (entry.isDirectory && depth < MAX_DEPTH) for (const child of await children(entry as FileSystemDirectoryEntry)) await walk(child, path, depth + 1);

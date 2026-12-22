@@ -10,6 +10,7 @@ import { DesktopSkills } from "../skills.js";
 import { ConversationStore } from "../storage.js";
 import { serviceFor, skills, type SkillsApi } from "./skills.js";
 import { scanWarnings } from "./skills-text.js";
+import { readFolder } from "./skills-import.js";
 import type { CrewFeatureContext, CrewRunPlan } from "./types.js";
 import { testServices } from "./services.js";
 import { unusedContext } from "./context.fixture.js";
@@ -236,6 +237,26 @@ it("imports a zip archive as text only, and stages a plugin for its own review",
   expect(await runSkills(nova!.conversationId)).toEqual(["edit", "title"]);
   await api.removePlugin("library", "writing 1.2.0");
   expect(await runSkills(nova!.conversationId)).toEqual([]);
+});
+
+it("imports a picked plugin folder as a plugin, reading its .claude-plugin manifest folder and no other dot folder", async () => {
+  const folder = join(root, "writing");
+  await mkdir(join(folder, ".claude-plugin"), { recursive: true });
+  await mkdir(join(folder, ".git"), { recursive: true });
+  for (const name of ["a", "b"]) {
+    await mkdir(join(folder, "skills", name), { recursive: true });
+    await writeFile(join(folder, "skills", name, "SKILL.md"), `---\nname: ${name}\ndescription: Skill ${name}.\n---\n\nDo ${name}.`);
+  }
+  await mkdir(join(folder, "agents"), { recursive: true });
+  await writeFile(join(folder, "agents", "x.md"), "An agent.");
+  await writeFile(join(folder, ".claude-plugin", "plugin.json"), JSON.stringify({ name: "writing", version: "1.2.0" }));
+  await writeFile(join(folder, ".git", "HEAD"), "ref: refs/heads/main");
+  const read = await readFolder(folder);
+  expect(read.files.map((file) => file.path)).toEqual([".claude-plugin/plugin.json", "agents/x.md", "skills/a/SKILL.md", "skills/b/SKILL.md"]);
+  picked = [folder];
+  const staged = (await api.importFolder("library"))!.staged!;
+  expect(staged.plugin).toMatchObject({ name: "writing", version: "1.2.0" });
+  expect(staged.skills.map((skill) => skill.name)).toEqual(["a", "b"]);
 });
 
 it("filters private details and matches a message to the one skill it is about", () => {

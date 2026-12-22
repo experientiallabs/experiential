@@ -33,8 +33,8 @@ button.skills-row { width: 100%; padding: 4px 8px; }
 .skills-row-title strong { flex: 0 1 auto; min-width: 0; overflow: hidden; font-size: var(--text-body); font-weight: 500; text-overflow: ellipsis; white-space: nowrap; }
 .skills-row-title span { flex: none; white-space: nowrap; font-size: var(--text-meta); color: var(--color-muted); }
 .skills-row-description { display: -webkit-box; overflow: hidden; font-size: var(--text-meta); line-height: 16px; color: var(--color-muted); -webkit-line-clamp: 1; -webkit-box-orient: vertical; }
-.skills-row-more { opacity: 0; padding: 4px; }
-.skills-row:is(:hover, :focus-within) .skills-row-more { opacity: 1; }
+.skills-row-more, .skills-row-run { opacity: 0; padding: 4px; }
+.skills-row:is(:hover, :focus-within) :is(.skills-row-more, .skills-row-run) { opacity: 1; }
 .skills-empty { padding: 4px 0; font-size: var(--text-meta); color: var(--color-muted); }
 .skills-disclosure { display: inline-flex; align-items: center; gap: 4px; color: inherit; font: inherit; }
 .skills-disclosure svg { transition: transform 120ms; }
@@ -71,6 +71,10 @@ button.skills-row { width: 100%; padding: 4px 8px; }
 .skill-finder-chevron svg { transition: transform 120ms; }
 .skill-finder-chevron[aria-expanded="true"] svg { transform: rotate(90deg); }
 .skill-finder-section { padding: 12px 8px 4px; font-size: var(--text-meta); font-weight: 600; color: var(--color-muted); }
+.skill-finder-folders { display: flex; flex-direction: column; padding: 8px 16px 24px; }
+.skill-finder-folder { display: flex; align-items: center; gap: 8px; width: 100%; min-height: 32px; padding: 4px 8px; border-radius: var(--radius-control); font-size: var(--text-body); text-align: start; }
+.skill-finder-folder:hover { background: var(--color-hover); }
+.skill-finder-folder:focus-visible { background: var(--color-selected); outline: none; }
 .skill-finder-file { display: flex; align-items: center; gap: 6px; padding-block: 4px; padding-inline: 46px 8px; border-radius: var(--radius-control); font-family: var(--font-mono); font-size: var(--text-meta); color: var(--color-muted); cursor: default; }
 .skill-finder-file:hover { background: var(--color-hover); color: var(--color-ink); }
 .skill-finder-rename { width: 100%; max-width: 240px; padding: 2px 6px; border: 1px solid var(--color-accent); border-radius: var(--radius-control); background: var(--color-surface); font-size: var(--text-body); outline: none; }

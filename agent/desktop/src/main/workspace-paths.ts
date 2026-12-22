@@ -1,6 +1,7 @@
-import { lstatSync, readlinkSync, realpathSync } from "node:fs";
+import { existsSync, lstatSync, readlinkSync, realpathSync } from "node:fs";
 import { homedir } from "node:os";
 import { dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
+import { READ_ONLY_BUILTINS } from "../../../src/runner/recovery.js";
 
 /** The nearest existing ancestor of `path`, with its links resolved, and the rest appended. */
 function realish(path: string, depth = 0): string {
@@ -70,4 +71,24 @@ export function readsSecretFile(workspace: string, tool: string, args: Record<st
   // A search from a folder above the secrets folder would read it too.
   const above = relative(target, join(root, folder));
   return tool === "grep" && !above.startsWith("..") && !isAbsolute(above);
+}
+
+/**
+ * Whether a local call only reads inside the chat's folder: a read-only built-in (read, ls, grep,
+ * find) whose path (the folder itself when none is given, except for read) resolves inside
+ * `workspace`, never into or above its secrets folder. Such a call runs without asking.
+ */
+export function plainRead(workspace: string, tool: string, args: Record<string, unknown>, folder = ".secrets"): boolean {
+  if (!READ_ONLY_BUILTINS.has(tool)) return false;
+  const given = args.path ?? args.file_path;
+  const path = typeof given === "string" && given.trim() ? given : tool === "read" ? null : ".";
+  if (path === null || outsideWorkspace(workspace, path)) return false;
+  const root = realish(resolve(workspace));
+  const target = realish(isAbsolute(path) ? resolve(path) : resolve(workspace, path));
+  const secrets = join(root, folder);
+  const inside = relative(secrets, target);
+  if (inside === "" || (!inside.startsWith("..") && !isAbsolute(inside))) return false;
+  // A recursive search from a folder that holds an existing secrets folder would reach into it.
+  const above = relative(target, secrets);
+  return tool === "read" || tool === "ls" || above.startsWith("..") || isAbsolute(above) || !existsSync(secrets);
 }

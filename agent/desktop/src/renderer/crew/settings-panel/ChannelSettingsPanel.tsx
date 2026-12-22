@@ -1,6 +1,5 @@
 import { Fragment, useEffect, useRef, useState } from "react";
-import type { CrewChannel, SkillRef } from "../../../shared.js";
-import { Skills } from "../CrewProfile.js";
+import type { CrewChannel } from "../../../shared.js";
 import { useCrewShell } from "../shell.js";
 import { profilePages } from "../slots/profile-tabs.js";
 import { useCrewView } from "../view.js";
@@ -50,8 +49,8 @@ function ManageSection({ channel, close }: { channel: CrewChannel; close(): void
  * A channel's settings in the right-hand panel, like a bot's: who answers and for how long, the
  * instructions and folder, skills and every feature page that configures the channel (Memory, Usage, Sharing, ...).
  */
-export function ChannelSettingsPanel({ channel, section, close, canRun, launch }: {
-  channel: CrewChannel; section?: string; close(): void; canRun: boolean; launch(skill: SkillRef): void;
+export function ChannelSettingsPanel({ channel, section, close }: {
+  channel: CrewChannel; section?: string; close(): void;
 }) {
   const t = useT();
   const view = useCrewView();
@@ -59,8 +58,6 @@ export function ChannelSettingsPanel({ channel, section, close, canRun, launch }
   const sections = mergeSections([
     { id: "instructions", label: t("crew.profile.instructions"), rows: [t("teams.room.instructionsLabel")], keywords: ["prompt", "rules", "goal"], order: 5,
       summary: channel.instructions.trim() ? t("shellui.settings.summary.set") : t("shellui.settings.summary.none"), render: () => <InstructionsSection channel={channel} /> },
-    { id: "skills", label: t("crew.profile.skills"), rows: [], keywords: ["abilities"], order: 18,
-      render: () => <Skills conversationId={channel.conversationId} canRun={canRun} launch={launch} /> },
     // The folder section ("folder": where it works, Change, Show in folder) comes from the files feature.
     ...profilePages("channel", "settings").map((entry): SettingsSpec => ({ id: entry.id, label: entry.label, rows: [], keywords: entry.keywords?.() ?? [], order: entry.order ?? 100,
       summary: entry.summary?.({ chat, channel, view }), render: () => <Fragment key={entry.id}>{entry.render({ chat, channel, view })}</Fragment> })),

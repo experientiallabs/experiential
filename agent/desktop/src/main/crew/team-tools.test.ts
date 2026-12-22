@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from "vitest";
 import type { CrewBot, CrewChannel, CrewRoster } from "../../shared.js";
 import type { CrewFeatureContext, CrewRunPlan } from "../crew-features/types.js";
 import type { RoomEngine } from "./rooms.js";
-import { projectFolder, teamTools } from "./team-tools.js";
+import { newestRun, projectFolder, teamTools } from "./team-tools.js";
 import { botFields } from "../../crew-bot.fixture.js";
 
 const id = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, "0")}`;
@@ -44,5 +44,18 @@ describe("team tools", () => {
     expect(projectFolder(roster, "/work/site/")).toEqual({ kind: "project", path: "/work/site" });
     expect(() => projectFolder(roster, "/etc")).toThrow(/Use a folder the person already gave a bot or channel: \/work\/site/);
     expect(() => projectFolder({ bots: [], channels: [] } as unknown as CrewRoster, "/work")).toThrow(/no bot or channel a project folder/);
+  });
+  it("judges retry_thread by the newest run, by start time", async () => {
+    const failed = { origin: "user", botId: id(2), ended: "error", startedAt: 1 } as const;
+    const retried = { origin: "mention", botId: id(2), ended: "complete", startedAt: 2 } as const;
+    expect(newestRun([retried, failed])).toBe(retried);
+    expect(newestRun([failed, { ...retried, startedAt: undefined }])).toBe(failed);
+    // The lead's own turn, still running in the thread, is not the thread's last turn.
+    expect(newestRun([retried, { origin: "user", botId: id(1), startedAt: 3 }])).toBe(retried);
+    const team = setup();
+    vi.mocked(team.engine.runs).mockResolvedValueOnce({ b: retried, a: failed });
+    await expect(team.run("retry_thread", { thread_id: id(30) })).rejects.toThrow("That thread's last turn did not fail.");
+    vi.mocked(team.engine.runs).mockResolvedValueOnce({ a: failed });
+    expect(await team.run("retry_thread", { thread_id: id(30) })).toBe("Retrying it.");
   });
 });
