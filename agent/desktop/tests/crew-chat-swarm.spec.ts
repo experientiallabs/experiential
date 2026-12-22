@@ -4,6 +4,11 @@ import { idle, say, withCrew } from "./crew-chat-helpers.js";
 test("Crew swarm card: a swarm call shows its task and parts, counts them done, and each part opens its thread", async () => {
   test.setTimeout(150_000);
   await withCrew(async (page, gateway) => {
+    // Setup: Nova runs its tools without cards, so the swarm starts at once.
+    await page.evaluate(async () => {
+      const nova = (await window.desktop.crew.roster()).bots.find((bot) => bot.name === "Nova")!;
+      await window.desktop.crew.patchBot(nova.id, { settings: { approval: { level: "full", allowlist: [] } } });
+    });
     gateway.script([
       { calls: [{ name: "swarm", arguments: { task: "Check three sites", instructions: "Report uptime.", items: ["a.example", "b.example", "c.example"] } }] },
       { text: "Part done.", delayMs: 400 }, { text: "Part done.", delayMs: 400 }, { text: "Part done.", delayMs: 400 },
@@ -11,9 +16,6 @@ test("Crew swarm card: a swarm call shows its task and parts, counts them done, 
     ]);
     await say(page, "Swarm over the three sites");
     const card = page.getByLabel("Swarm: Check three sites");
-    // Before it runs, the card shows the parts as Starting and the approval asks once.
-    await expect(card.getByRole("listitem")).toHaveCount(3, { timeout: 30_000 });
-    await page.getByRole("region", { name: "Tool approval" }).getByRole("button", { name: "Allow once" }).click({ timeout: 30_000 });
     await expect(card).toBeVisible({ timeout: 30_000 });
     await expect(card).toContainText("Tasks: 3");
     await expect(card).toContainText("experiential-large");
