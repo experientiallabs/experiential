@@ -237,10 +237,6 @@ function CrewWindow() {
     setEditing(null);
     void refresh().then(() => setSelected(chat)).catch((failure) => setError(message(failure)));
   }
-  /** The starter crew opens its channel once it is made, unless the person already opened one of its bots meanwhile. */
-  function crewCreated(chat: CrewChat) {
-    void refresh().then(() => setSelected((current) => current ?? chat)).catch((failure) => setError(message(failure)));
-  }
   const select = useCallback((chat: CrewChat | null) => { setSelected(chat); setError(null); if (!chat) setInboxOpen(false); }, []);
 
   // A channel message waiting inside its round (a member busy elsewhere) is queued too, not idle.
@@ -399,7 +395,7 @@ function CrewWindow() {
           : !selected && roster.bots.length > 0 ? <CrewHome openInbox={() => { setInboxOpen(true); showPanel(); }} />
           // The first-run setup stands in for the empty page; it is not drawn behind it.
           : !selected && onboardingShown ? <section className="min-h-0 flex-1" aria-hidden="true" />
-          : !selected ? <CrewEmpty models={state.models} defaultModel={defaultModel} hasBots={roster.bots.length > 0} created={crewCreated} failed={(problem) => setError(problem)}
+          : !selected ? <CrewEmpty models={state.models} defaultModel={defaultModel} hasBots={roster.bots.length > 0} created={(chat) => saved(chat)} failed={(problem) => setError(problem)}
             newBot={() => setEditing({ kind: "bot", bot: null })} />
           : mainView ? mainView.render(view)
           : <ChatView key={conversationId ?? ""} chat={selected} conversationId={conversationId!} turns={turns} speakerOf={speakerOf} lead={lead}

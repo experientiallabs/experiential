@@ -25,6 +25,8 @@ export async function launchCrew(root: string, gateway: FakeGateway): Promise<{ 
   await page.getByRole("button", { name: "Refresh connection", exact: true }).click();
   await expect(page.getByRole("heading", { name: "Build your crew" })).toBeVisible();
   await page.getByRole("button", { name: "Create this crew" }).click();
+  // The new crew opens its channel when it is made; open Nova after that, or the channel would replace it.
+  await expect(page.getByRole("heading", { name: "Launch team is ready" })).toBeVisible();
   await page.getByRole("navigation", { name: "Crew" }).getByRole("button", { name: "Nova", exact: true }).click();
   await expect(page.getByRole("heading", { name: "Say hi to Nova" })).toBeVisible();
   return { app, page };
