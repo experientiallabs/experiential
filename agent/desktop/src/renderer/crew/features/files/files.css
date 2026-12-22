@@ -163,3 +163,6 @@
 .files-view-toggles { flex-wrap: wrap; row-gap: 4px; }
 .files-view-toggles button { white-space: nowrap; }
 .files-table .files-view-toggles { padding: 0 0 8px; }
+.files-lib-text { display: flex; flex-direction: column; min-width: 0; }
+.files-lib-row[data-thumb] { flex-direction: row; align-items: center; gap: 8px; }
+.files-lib-thumb { flex: none; width: 32px; height: 32px; border-radius: var(--radius-control); object-fit: cover; background: var(--color-surface-subtle); }

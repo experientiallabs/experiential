@@ -71,6 +71,8 @@ export function PreviewPane({ root, path, entry, target, chatKey, close, report,
   const [formatted, setFormatted] = useState(true);
   const [sheet, setSheet] = useState(0);
   const [showChanges, setShowChanges] = useState(false);
+  const [showOriginal, setShowOriginal] = useState(false);
+  const [original, setOriginal] = useState<{ before: string; after: string } | null | undefined>(undefined);
   const [changes, setChanges] = useState<FilesChanges | null | undefined>(undefined);
   const [composer, setComposer] = useState<{ line: number | null; selection: { quote: string; anchor: FilesCommentAnchor } | null } | null>(null);
   const [reload, setReload] = useState(0);
@@ -99,6 +101,13 @@ export function PreviewPane({ root, path, entry, target, chatKey, close, report,
     void api.changes(root, path).then((read) => { if (current) setChanges(read); }, (error: Error) => { if (current) { setChanges(null); report(error.message); } });
     return () => { current = false; };
   }, [root, path, stamp, showChanges]);
+  useEffect(() => {
+    if (!showOriginal) return;
+    let current = true;
+    setOriginal(undefined);
+    void api.original(root, path).then((read) => { if (current) setOriginal(read); }, (error: Error) => { if (current) { setOriginal(null); report(error.message); } });
+    return () => { current = false; };
+  }, [root, path, stamp, showOriginal]);
   const closeMenu = useCallback(() => setMenu(null), []);
   // Beside a chat there is no listing to notice a change: a run that touched this folder rereads the file.
   useCrewFeatureEvent("files", "changed", (payload) => {
@@ -113,7 +122,7 @@ export function PreviewPane({ root, path, entry, target, chatKey, close, report,
     const selection = useSelection ? selectionIn(body.current) : null;
     const text = textOf(preview);
     const at = line ?? (selection && selection.anchor.kind === "passage" && text ? lineOf(text, selection.quote) : null);
-    setShowChanges(false);
+    setShowChanges(false); setShowOriginal(false);
     setComposer({ line: at, selection });
   };
   commentRef.current = comment;
@@ -129,7 +138,9 @@ export function PreviewPane({ root, path, entry, target, chatKey, close, report,
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
   }, []);
-  const textual = !showChanges && preview && (preview.kind === "code" || preview.kind === "text" || (preview.kind === "markdown" && !formatted));
+  const comparing = showChanges || showOriginal;
+  // An HTML page draws in its own frame with Preview / Source, so it has no line numbers or wrap.
+  const textual = !comparing && preview && (preview.kind === "code" || preview.kind === "text" || (preview.kind === "markdown" && !formatted));
   const tableActions = {
     copyCsv: (text: string) => act(async () => { await window.desktop.copyText(text); setNotice(t("knowledge.files.csvCopied")); }),
     saveCsv: () => act(async () => { const saved = await api.saveTable(root, path, sheet); if (saved) setNotice(t("knowledge.files.savedTo", { path: saved })); }),
@@ -162,7 +173,7 @@ export function PreviewPane({ root, path, entry, target, chatKey, close, report,
         {!embedded && <h3 title={path}>{baseName(path)}</h3>}
         <p className="files-meta truncate">{[path.includes("/") ? path.slice(0, path.lastIndexOf("/")) : null, entry ? changedLine(entry) : null, preview ? formatSize(preview.size) : null].filter(Boolean).join(" · ")}</p>
       </div>
-      {preview?.kind === "html" && !showChanges && <IconButton label={t("knowledge.files.reload")} title={t("knowledge.files.reload")} icon={<RotateCw size={16} />} onClick={() => setReload(reload + 1)} />}
+      {preview?.kind === "html" && !comparing && <IconButton label={t("knowledge.files.reload")} title={t("knowledge.files.reload")} icon={<RotateCw size={16} />} onClick={() => setReload(reload + 1)} />}
       <IconButton label={t("knowledge.files.comment")} title={t("knowledge.files.commentShortcut", { shortcut })} icon={<MessageSquarePlus size={16} />}
         onMouseDown={(event) => event.preventDefault()} onClick={() => comment(null)} />
       {!narrow && <IconButton label={t("knowledge.files.reveal")} title={t("knowledge.files.reveal")} icon={<FolderOpen size={16} />} onClick={() => act(() => api.reveal(root, path))} />}
@@ -173,14 +184,21 @@ export function PreviewPane({ root, path, entry, target, chatKey, close, report,
     {menu && <Menu label={t(menu.cards ? "knowledge.files.boardCards" : "knowledge.files.fileActions")} anchor={menu.at} align="end" close={closeMenu}
       entries={menu.cards ? menu.cards.map((card) => ({ id: card.id, label: card.title, run: () => attach(card) })) : more} />}
     {notice && <p role="status" className="files-status">{notice}</p>}
-    {(hasChanges || preview?.kind === "markdown" || textual) && <div className="files-view-toggles">
-      {hasChanges && <button type="button" aria-pressed={showChanges} onClick={() => setShowChanges(!showChanges)}>{t(showChanges ? "knowledge.files.viewFile" : "knowledge.files.viewChanges")}</button>}
-      {!showChanges && preview?.kind === "markdown" && <button type="button" aria-pressed={formatted} onClick={() => setFormatted(!formatted)}>{t(formatted ? "knowledge.files.viewSource" : "knowledge.files.viewFormatted")}</button>}
+    {(hasChanges || entry?.original || preview?.kind === "markdown" || textual) && <div className="files-view-toggles">
+      {hasChanges && <button type="button" aria-pressed={showChanges} onClick={() => { setShowOriginal(false); setShowChanges(!showChanges); }}>{t(showChanges ? "knowledge.files.viewFile" : "knowledge.files.viewChanges")}</button>}
+      {entry?.original && <button type="button" aria-pressed={showOriginal} onClick={() => { setShowChanges(false); setShowOriginal(!showOriginal); }}>{t(showOriginal ? "knowledge.files.viewFile" : "files.compareSent")}</button>}
+      {!comparing && preview?.kind === "markdown" && <button type="button" aria-pressed={formatted} onClick={() => setFormatted(!formatted)}>{t(formatted ? "knowledge.files.viewSource" : "knowledge.files.viewFormatted")}</button>}
       {textual && preview.kind !== "text" && <button type="button" aria-pressed={wrap} onClick={() => setWrap(!wrap)}>{t(wrap ? "knowledge.files.noWrap" : "knowledge.files.wrap")}</button>}
       {textual && <span className="files-meta">{t("knowledge.files.clickLine")}</span>}
     </div>}
     <div ref={body} className="files-preview-body">
-      {showChanges ? (changes === undefined ? <p className="files-note">{t("knowledge.files.loadingChanges")}</p>
+      {showOriginal ? (original === undefined ? <p className="files-note">{t("knowledge.files.loadingChanges")}</p>
+        : original === null ? <p className="files-note">{t("files.noOriginal")}</p>
+        : <section aria-label={t("files.comparedSent", { name: baseName(path) })}>
+          <h4 className="files-changes-title">{t("files.comparedSentTitle")}</h4>
+          <ChangesViewer before={original.before} after={original.after} />
+        </section>)
+        : showChanges ? (changes === undefined ? <p className="files-note">{t("knowledge.files.loadingChanges")}</p>
         : changes === null ? <p className="files-note">{t("knowledge.files.noEarlier")}</p>
         : <section aria-label={t("knowledge.files.whatChangedIn", { name: baseName(path) })}>
           <h4 className="files-changes-title">{t("knowledge.files.whatChanged", { who: actorName(changes.by), when: formatWhen(changes.at) })}</h4>
@@ -190,7 +208,7 @@ export function PreviewPane({ root, path, entry, target, chatKey, close, report,
         : !preview ? <p className="files-note">{t("knowledge.files.loadingPreview")}</p>
         : <ViewerBoundary resetKey={`${root}/${path}`}><Viewer preview={preview} wrap={wrap} formatted={formatted} commentLine={(line) => comment(line, false)} selectSheet={setSheet}
           tableActions={tableActions} reload={reload} /></ViewerBoundary>}
-      {!showChanges && preview?.kind === "none" && <div className="files-actions files-actions-start">
+      {!comparing && preview?.kind === "none" && <div className="files-actions files-actions-start">
         <Button size="sm" onClick={() => act(() => api.open(root, path))}>{t("knowledge.files.open")}</Button>
         <Button size="sm" onClick={() => act(() => api.reveal(root, path))}>{t("knowledge.files.reveal")}</Button>
       </div>}

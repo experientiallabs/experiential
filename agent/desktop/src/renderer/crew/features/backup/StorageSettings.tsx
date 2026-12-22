@@ -5,6 +5,8 @@ import type { BackupApi, CleanupResult, LogCleanup, StorageUsage } from "../../.
 import { crewFeature, useCrewFeatureEvent } from "../../view.js";
 import { messageOf } from "../share/ShareDialog.js";
 import { bytes } from "./format.js";
+import type { AttachmentUse } from "../../../../crew-chat-types.js";
+import { chatApi } from "../../chat/useConversation.js";
 import { t, useT } from "../../locales/use-locale.js";
 
 const api = crewFeature<BackupApi>("backup");
@@ -43,8 +45,10 @@ export function StorageSettings() {
   const [cleanup, setCleanup] = useState<LogCleanup | null>(null);
   const [cleaned, setCleaned] = useState<CleanupResult | null>(null);
   const [problem, setProblem] = useState("");
+  const [attached, setAttached] = useState<AttachmentUse | null>(null);
   const measure = () => {
     setMeasuring(true);
+    void chatApi.attachmentStorage().then(setAttached, () => setAttached(null));
     void api.usage().then(setUsage, (error) => setProblem(messageOf(error))).finally(() => setMeasuring(false));
   };
   useEffect(() => { measure(); void api.cleanup().then(setCleanup, (error) => setProblem(messageOf(error))); }, []);
@@ -71,6 +75,7 @@ export function StorageSettings() {
         <div className="settings-card">
           {parts.map((part) => <div className="storage-line" key={part.tone}><i data-tone={part.tone} aria-hidden="true" /><span>{part.label}</span><span className="settings-value">{bytes(Math.max(part.value, 0))}</span></div>)}
         </div>
+        {attached && <p className="mt-2 text-xs text-muted" aria-label={t("chat.storage.attachmentsLabel")}>{t("chat.storage.attachments", { size: bytes(attached.bytes + attached.deliveredBytes), count: attached.files + attached.deliveredFiles })}</p>}
         <p className="mt-2 text-xs text-muted">{t("sharing.storage.measured", { when: ago(usage.measuredAt) })}</p>
       </>}
     </section>

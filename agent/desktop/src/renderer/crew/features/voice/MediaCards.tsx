@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { ChevronRight, Copy, Download, FolderOpen, LoaderCircle, Maximize2, MoreHorizontal, Pause, Pencil, Play } from "lucide-react";
+import { ChevronRight, Copy, Download, FileText, FolderOpen, LoaderCircle, Maximize2, MoreHorizontal, Pause, Pencil, Play } from "lucide-react";
 import { clock, VOICE_FEATURE, type VoiceNote, WIDGET_MAX_HEIGHT, widgetHeight } from "../../../../crew-media.js";
 import type { RunEvent, Turn } from "../../../../shared.js";
 import type { ToolView } from "../../../events.js";
@@ -9,7 +9,7 @@ import type { CrewView } from "../../slots/types.js";
 import { useCrewFeatureEvent } from "../../view.js";
 import { blobUrl, canCopyImage, problemText, useMediaSettings, voiceApi } from "./api.js";
 import { t, useT } from "../../locales/use-locale.js";
-import { openMediaBeside } from "../knowledge-slots/panes.js";
+import { openFileBeside, openMediaBeside } from "../knowledge-slots/panes.js";
 import { chatMedia, mediaOf, openViewer, progressOf, useMediaUrl, type MediaItem } from "./media-store.js";
 import { parseClipQuote, sizeLabel } from "./quote.js";
 import { callActive } from "./call-store.js";
@@ -311,9 +311,22 @@ export function AttachedFileCard({ tool, running, view }: { tool: ToolView; runn
   const path = typeof tool.args.path === "string" ? tool.args.path.replace(/^\.\//, "") : "";
   if (!tool.done) return running ? <p className="crew-media-line text-muted" role="status"><LoaderCircle size={13} className="me-2 inline animate-spin" />{t("voice.media.opening", { name: fileName(path) })}</p> : null;
   if (tool.error) return <FailedLine tool={tool} line={t("voice.media.fileNotShown")} />;
-  const kind = KINDS[path.split(".").at(-1)?.toLowerCase() ?? ""] ?? "image";
+  const kind = KINDS[path.split(".").at(-1)?.toLowerCase() ?? ""];
+  if (!kind) return <FileRow path={path} view={view} />;
   const item: MediaItem = { kind, path, mimeType: "", bytes: 0, model: "" };
   return kind === "image" ? <ImageMedia view={view} item={item} /> : kind === "video" ? <VideoMedia view={view} item={item} /> : <AudioMedia view={view} item={item} />;
+}
+
+/** Any other finished file a bot showed: one row that opens the file beside the chat (a PDF in its viewer). */
+function FileRow({ path, view }: { path: string; view: CrewView }) {
+  const name = fileName(path);
+  const chat = view.selected;
+  const conversationId = view.conversationId;
+  return <button type="button" className="crew-file-row" aria-label={t("voice.common.openName", { name })} title={path}
+    onClick={() => { if (chat && conversationId) openFileBeside(conversationId, { root: `${chat.kind}:${chat.id}`, path }); }}>
+    <FileText size={16} aria-hidden="true" />
+    <span className="truncate">{name}</span>
+  </button>;
 }
 
 /** Working files a reply saved (save_as), small in one row: making, made and not made. */
@@ -348,10 +361,14 @@ function WorkingThumb({ item, open, conversationId }: { item: MediaItem; open: (
  */
 export function WidgetCard({ tool, running }: { tool: ToolView; running: boolean }) {
   const id = /Widget ([0-9a-f-]{36}) shown/.exec(tool.output)?.[1];
-  const [meta, setMeta] = useState<{ title: string; height: number } | null>(null);
+  const [meta, setMeta] = useState<{ title: string; height: number; replacedBy?: string; path?: string } | null>(null);
   const [fitted, setFitted] = useState<number | null>(null);
+  // A page of the folder (show_widget path) reloads when the folder changes: the host reads the file again.
+  const [version, setVersion] = useState(0);
   const frame = useRef<HTMLIFrameElement>(null);
-  useEffect(() => { if (id) void voiceApi.widget(id).then(({ title, height }) => setMeta({ title, height }), () => setMeta(null)); }, [id]);
+  const read = (reload: boolean) => { if (id) void voiceApi.widget(id).then(({ title, height, replacedBy, path }) => { setMeta({ title, height, replacedBy, path }); if (reload) setVersion((value) => value + 1); }, () => setMeta(null)); };
+  useEffect(() => read(false), [id]);
+  useCrewFeatureEvent("files", "changed", () => { if (meta?.path || meta === null) read(true); });
   useEffect(() => {
     const listen = (event: MessageEvent) => { const height = widgetHeight(event, frame.current?.contentWindow); if (height !== null) setFitted(height); };
     window.addEventListener("message", listen);
@@ -360,10 +377,12 @@ export function WidgetCard({ tool, running }: { tool: ToolView; running: boolean
   if (!tool.done) return running ? <p className="crew-media-line text-muted" role="status"><LoaderCircle size={13} className="me-2 inline animate-spin" />{t("voice.media.buildingWidget")}</p> : null;
   if (tool.error || !id) return <FailedLine tool={tool} line={t("voice.media.widgetNotShown")} />;
   const title = meta?.title ?? (typeof tool.args.title === "string" ? tool.args.title : t("voice.media.widget"));
+  // A widget a newer one replaced (the same app_id): one line, the newer card shows the page.
+  if (meta?.replacedBy) return <p className="crew-media-line text-muted">{t("voice.media.widgetReplaced", { title })}</p>;
   // One card: its title in the card's head, the widget under it (never a caption floating outside).
   return <Card as="figure" padding="flush" className="crew-widget" aria-label={t("voice.media.widgetNamed", { title })}>
     <figcaption>{title}</figcaption>
-    <iframe ref={frame} title={title} src={`exp-code://frame/voice/${id}`} sandbox="allow-scripts" referrerPolicy="no-referrer"
+    <iframe key={version} ref={frame} title={title} src={`exp-code://frame/voice/${id}`} sandbox="allow-scripts" referrerPolicy="no-referrer"
       style={{ height: fitted ?? Math.min(meta?.height ?? 320, WIDGET_MAX_HEIGHT) }} />
   </Card>;
 }

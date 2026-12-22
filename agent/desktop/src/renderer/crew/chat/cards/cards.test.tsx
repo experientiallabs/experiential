@@ -95,6 +95,17 @@ it("lists the files a turn created or changed, hiding dot folders", () => {
   expect(messageRenderers.entries().filter((item) => "tool" in item).map((item) => "tool" in item && item.tool)).toEqual(expect.arrayContaining(["request_secret", "request_sign_in", "suggest_connector", "show_notice"]));
 });
 
+it("does not count the files the person attached as the bot's changes, unless the bot then wrote them", () => {
+  const first = turn(0, [event(1, { type: "files", files: [{ path: "a.txt", size: 1 }] })]);
+  const second = turn(1, [
+    event(1, { type: "run_start", runId: "r", model: "m", prompt: "p", attachments: ["attachments/mine.pdf", "./attachments/notes.txt"], restored: false }),
+    event(2, { type: "tool_start", id: "w", name: "write", args: { path: "attachments/notes.txt" } }),
+    event(3, { type: "tool_end", id: "w", isError: false }),
+    event(4, { type: "files", files: [{ path: "a.txt", size: 1 }, { path: "attachments/mine.pdf", size: 9 }, { path: "attachments/notes.txt", size: 4 }, { path: "out.md", size: 2 }] }),
+  ]);
+  expect(turnFileChanges(second, first)).toEqual([{ path: "attachments/notes.txt", size: 4, status: "changed" }, { path: "out.md", size: 2, status: "new" }]);
+});
+
 it("draws the file pane beside the chat with its own close and resize", () => {
   const pane = sidePanes.entries().find((entry) => entry.id === FILE_PANE)!;
   const props = { chat: { kind: "bot" as const, id: "b" }, conversationId: "c", payload: { path: "out/report.csv" }, view: {} as CrewView, close: () => {} };

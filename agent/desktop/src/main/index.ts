@@ -485,6 +485,7 @@ if (ownsLock) void app.whenReady().then(async () => {
           try { const output = await session.call(tool, args, active, async () => true); return typeof output === "string" ? output : output.text; }
           finally { local.abort(); await session.close(); }
         },
+        copyToolGrants: (from, to, provider) => service.approvals.copyGrants(from, to, provider),
         openGitHub: async (url) => {
           if (!/^https:\/\/github\.com\/[^\s]*$/.test(url)) throw new Error("Only github.com pages open from here.");
           await shell.openExternal(url);

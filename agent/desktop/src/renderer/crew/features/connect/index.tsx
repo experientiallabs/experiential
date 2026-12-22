@@ -1,6 +1,8 @@
 import { useState } from "react";
 import type { ConnectCardData } from "../../../../main/crew-features/connect.js";
 import { ConnectorMark, useConnectors } from "../../../components/Connectors.js";
+import { serverRowNotes } from "../../../components/ConnectorServers.js";
+import { useCrewView } from "../../view.js";
 import { openSettings } from "../../../components/SettingsDialog.js";
 import { messageRenderers, toolRenderer } from "../../slots/messages.js";
 import { Button, Card } from "../../../ui/index.js";
@@ -65,3 +67,15 @@ messageRenderers.register(toolRenderer({ id: "connect-card", tool: "request_conn
   const data = tool.done && !tool.error ? parse(tool.output) : null;
   return data ? <ConnectCard data={data} view={view} /> : <Card className="crew-handoff"><p className="text-xs text-muted">{tool.done ? tool.output.split("\n")[0] : t("sharing.connect.looking")}</p></Card>;
 } }));
+
+/**
+ * GP-42: under each of your MCP servers in Settings, which bots use it ("Only for Nova") and, for a
+ * command server, that it runs on this computer.
+ */
+serverRowNotes.use = (row) => {
+  const view = useCrewView();
+  const users = view.roster.bots.filter((bot) => view.state.conversations.find((entry) => entry.id === bot.conversationId)?.connectors?.some((choice) => choice.id === row.id));
+  const who = !users.length ? t("connectors.row.noBot") : users.length === 1 ? t("connectors.row.onlyFor", { bot: users[0]!.name })
+    : users.length <= 3 ? t("connectors.row.usedBy", { names: users.map((bot) => bot.name).join(", ") }) : t("connectors.row.usedByCount", { count: users.length });
+  return row.server?.transport === "stdio" ? t("connectors.row.local", { who }) : who;
+};

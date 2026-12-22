@@ -1,4 +1,5 @@
-import { mkdir, mkdtemp, readdir, readFile, rm, stat, utimes, writeFile } from "node:fs/promises";
+import { execFileSync } from "node:child_process";
+import { mkdir, mkdtemp, readdir, readFile, rm, stat, symlink, utimes, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
@@ -79,7 +80,19 @@ describe("staging", () => {
     const path = join(base, "source.md");
     await writeFile(path, "# hi");
     expect(await staging.stagePath(path)).toMatchObject({ name: "source.md", bytes: 4, mimeType: "text/markdown" });
-    await expect(staging.stagePath(base)).rejects.toThrow(/is not a file/);
+    await expect(staging.stagePath(base)).rejects.toThrow(/is not a regular file/);
+  });
+
+  it("refuses a link and a special file, and still stages the regular files picked with them", async () => {
+    const plain = join(base, "plain.txt");
+    await writeFile(plain, "ok");
+    await symlink(plain, join(base, "alias.txt"));
+    execFileSync("mkfifo", [join(base, "pipe")]);
+    await expect(staging.stagePath(join(base, "alias.txt"))).rejects.toThrow(/link to another file/);
+    await expect(staging.stagePath(join(base, "pipe"))).rejects.toThrow(/not a regular file/);
+    const { attached, refused } = await staging.stagePaths([join(base, "alias.txt"), join(base, "pipe"), plain]);
+    expect(attached.map((ref) => ref.name)).toEqual(["plain.txt"]);
+    expect(refused).toEqual(["alias.txt", "pipe"]);
   });
 });
 
