@@ -4,3 +4,6 @@
 .crew-swarm .crew-swarm-parts > li > :nth-child(2) { flex: 1; min-width: 0; text-align: start; }
 .crew-swarm-parts li[data-status="done"] svg { color: var(--color-accent); }
 .crew-swarm-parts li[data-status="failed"] svg { color: var(--color-danger); }
+.crew-swarm-controls { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.crew-swarm-controls .ui-card-actions { margin-inline-start: 0; }
+.crew-swarm-edit { display: flex; flex-direction: column; gap: 8px; }

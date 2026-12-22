@@ -60,7 +60,7 @@ export function preparedPrompt(kind: "setup" | "refine" | "swarm", text: string,
       return `Review this conversation and improve your skills: where a skill was missing, wrong or slow, write or update a skill file with what you learned. Tell me in one list what changed, or say "Nothing to change".${text ? `\n\nFocus on: ${text}` : ""}`;
     case "swarm":
       if (!text.trim()) throw new Error(t("chatui.command.swarmNeedsText"));
-      return `Split this job into independent parts and run them at once with the subagent tool (one task per part, each self-contained), then merge the results into one answer for me:\n\n${text}`;
+      return `Split this job into 2 to 8 independent parts and run them at once with the swarm tool (one part per item, each self-contained, with the instructions every part needs), then merge the results into one answer for me:\n\n${text}`;
     default:
       return name;
   }
