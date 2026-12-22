@@ -745,7 +745,7 @@ export const shelluiKo: ShelluiPack = {
   "shellui.account.cancelSignIn": "로그인 취소",
   "shellui.account.signIn": "로그인",
   "shellui.account.refreshConnection": "연결 새로고침",
-  "shellui.account.connected": "연결됨",
+  "shellui.account.connected": "원격 게이트웨이 연결됨",
   "shellui.account.notConnected": "연결되지 않음",
   "shellui.account.connectedShort": "연결됨",
   "shellui.nav.helpGroup": "도움말 및 정보",

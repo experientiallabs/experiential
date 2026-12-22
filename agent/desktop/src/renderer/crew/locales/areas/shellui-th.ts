@@ -745,7 +745,7 @@ export const shelluiTh: ShelluiPack = {
   "shellui.account.cancelSignIn": "ยกเลิกการลงชื่อเข้าใช้",
   "shellui.account.signIn": "ลงชื่อเข้าใช้",
   "shellui.account.refreshConnection": "รีเฟรชการเชื่อมต่อ",
-  "shellui.account.connected": "เชื่อมต่อแล้ว",
+  "shellui.account.connected": "เชื่อมต่อเกตเวย์ระยะไกลแล้ว",
   "shellui.account.notConnected": "ไม่ได้เชื่อมต่อ",
   "shellui.account.connectedShort": "เชื่อมต่อแล้ว",
   "shellui.nav.helpGroup": "ความช่วยเหลือและเกี่ยวกับ",

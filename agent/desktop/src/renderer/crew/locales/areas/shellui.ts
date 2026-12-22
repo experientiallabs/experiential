@@ -743,7 +743,7 @@ export const shelluiEn = {
   "shellui.account.cancelSignIn": "Cancel sign-in",
   "shellui.account.signIn": "Sign in",
   "shellui.account.refreshConnection": "Refresh connection",
-  "shellui.account.connected": "Connected",
+  "shellui.account.connected": "Remote gateway connected",
   "shellui.account.notConnected": "Not connected",
   "shellui.account.connectedShort": "Connected",
   "shellui.nav.helpGroup": "Help and about",

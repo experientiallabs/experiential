@@ -793,7 +793,7 @@ export const shelluiUk: ShelluiPack = {
   "shellui.account.cancelSignIn": "Скасувати вхід",
   "shellui.account.signIn": "Увійти",
   "shellui.account.refreshConnection": "Оновити з'єднання",
-  "shellui.account.connected": "Підключено",
+  "shellui.account.connected": "Віддалений шлюз підключено",
   "shellui.account.notConnected": "Не підключено",
   "shellui.account.connectedShort": "Підключено",
   "shellui.nav.helpGroup": "Довідка та відомості",

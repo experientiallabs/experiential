@@ -745,7 +745,7 @@ export const shelluiFa: ShelluiPack = {
   "shellui.account.cancelSignIn": "لغو ورود",
   "shellui.account.signIn": "ورود",
   "shellui.account.refreshConnection": "تازه‌سازی اتصال",
-  "shellui.account.connected": "متصل",
+  "shellui.account.connected": "درگاه راه دور متصل است",
   "shellui.account.notConnected": "متصل نیست",
   "shellui.account.connectedShort": "متصل",
   "shellui.nav.helpGroup": "راهنما و درباره",

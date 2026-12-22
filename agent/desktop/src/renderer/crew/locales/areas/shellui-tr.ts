@@ -745,7 +745,7 @@ export const shelluiTr: ShelluiPack = {
   "shellui.account.cancelSignIn": "Girişi iptal et",
   "shellui.account.signIn": "Giriş yap",
   "shellui.account.refreshConnection": "Bağlantıyı yenile",
-  "shellui.account.connected": "Bağlı",
+  "shellui.account.connected": "Uzak ağ geçidi bağlı",
   "shellui.account.notConnected": "Bağlı değil",
   "shellui.account.connectedShort": "Bağlı",
   "shellui.nav.helpGroup": "Yardım ve hakkında",

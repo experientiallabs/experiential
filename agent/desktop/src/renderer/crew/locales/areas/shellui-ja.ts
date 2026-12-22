@@ -745,7 +745,7 @@ export const shelluiJa: ShelluiPack = {
   "shellui.account.cancelSignIn": "サインインをキャンセル",
   "shellui.account.signIn": "サインイン",
   "shellui.account.refreshConnection": "接続を更新",
-  "shellui.account.connected": "接続済み",
+  "shellui.account.connected": "リモートゲートウェイに接続済み",
   "shellui.account.notConnected": "未接続",
   "shellui.account.connectedShort": "接続済み",
   "shellui.nav.helpGroup": "ヘルプと情報",

@@ -745,7 +745,7 @@ export const shelluiId: ShelluiPack = {
   "shellui.account.cancelSignIn": "Batalkan masuk",
   "shellui.account.signIn": "Masuk",
   "shellui.account.refreshConnection": "Segarkan koneksi",
-  "shellui.account.connected": "Terhubung",
+  "shellui.account.connected": "Gateway jarak jauh terhubung",
   "shellui.account.notConnected": "Tidak terhubung",
   "shellui.account.connectedShort": "Terhubung",
   "shellui.nav.helpGroup": "Bantuan dan tentang",

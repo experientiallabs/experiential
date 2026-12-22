@@ -745,7 +745,7 @@ export const shelluiVi: ShelluiPack = {
   "shellui.account.cancelSignIn": "Hủy đăng nhập",
   "shellui.account.signIn": "Đăng nhập",
   "shellui.account.refreshConnection": "Làm mới kết nối",
-  "shellui.account.connected": "Đã kết nối",
+  "shellui.account.connected": "Đã kết nối cổng từ xa",
   "shellui.account.notConnected": "Chưa kết nối",
   "shellui.account.connectedShort": "Đã kết nối",
   "shellui.nav.helpGroup": "Trợ giúp và giới thiệu",

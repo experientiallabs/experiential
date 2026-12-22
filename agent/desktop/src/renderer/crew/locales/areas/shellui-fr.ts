@@ -745,7 +745,7 @@ export const shelluiFr: ShelluiPack = {
   "shellui.account.cancelSignIn": "Annuler la connexion",
   "shellui.account.signIn": "Se connecter",
   "shellui.account.refreshConnection": "Actualiser la connexion",
-  "shellui.account.connected": "Connecté",
+  "shellui.account.connected": "Passerelle distante connectée",
   "shellui.account.notConnected": "Non connecté",
   "shellui.account.connectedShort": "Connecté",
   "shellui.nav.helpGroup": "Aide et à propos",

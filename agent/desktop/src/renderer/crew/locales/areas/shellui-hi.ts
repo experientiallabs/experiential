@@ -745,7 +745,7 @@ export const shelluiHi: ShelluiPack = {
   "shellui.account.cancelSignIn": "साइन इन रद्द करें",
   "shellui.account.signIn": "साइन इन करें",
   "shellui.account.refreshConnection": "कनेक्शन रीफ़्रेश करें",
-  "shellui.account.connected": "जुड़ा है",
+  "shellui.account.connected": "रिमोट गेटवे जुड़ा है",
   "shellui.account.notConnected": "जुड़ा नहीं है",
   "shellui.account.connectedShort": "जुड़ा है",
   "shellui.nav.helpGroup": "सहायता और जानकारी",

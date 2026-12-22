@@ -793,7 +793,7 @@ export const shelluiPl: ShelluiPack = {
   "shellui.account.cancelSignIn": "Anuluj logowanie",
   "shellui.account.signIn": "Zaloguj się",
   "shellui.account.refreshConnection": "Odśwież połączenie",
-  "shellui.account.connected": "Połączono",
+  "shellui.account.connected": "Zdalna bramka połączona",
   "shellui.account.notConnected": "Brak połączenia",
   "shellui.account.connectedShort": "Połączono",
   "shellui.nav.helpGroup": "Pomoc i informacje",

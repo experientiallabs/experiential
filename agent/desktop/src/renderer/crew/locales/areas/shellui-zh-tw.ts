@@ -745,7 +745,7 @@ export const shelluiZhTw: ShelluiPack = {
   "shellui.account.cancelSignIn": "取消登入",
   "shellui.account.signIn": "登入",
   "shellui.account.refreshConnection": "重新整理連線",
-  "shellui.account.connected": "已連線",
+  "shellui.account.connected": "遠端閘道已連線",
   "shellui.account.notConnected": "未連線",
   "shellui.account.connectedShort": "已連線",
   "shellui.nav.helpGroup": "說明與關於",

@@ -243,7 +243,7 @@ test("Crew discovery: a message that asks for something repeating offers to make
     await action.click();
     const dialog = page.getByRole("dialog", { name: "What should happen?" });
     await expect(dialog.getByRole("textbox")).toHaveValue("Send me the news every morning");
-    await expect(dialog.getByRole("button", { name: "Set it up" })).toBeEnabled();
+    await expect(dialog.getByRole("button", { name: "Set it up", exact: true })).toBeEnabled();
     await page.keyboard.press("Escape");
     // A message that repeats nothing offers nothing.
     gateway.script([{ text: "Sure." }]);
