@@ -208,6 +208,8 @@ export const knowledgeId: KnowledgePack = {
   "knowledge.skills.usage.times.other": "Dipakai {count} kali, terakhir {date}",
   "knowledge.skills.tab.view": "Lihat",
   "knowledge.skills.tab.viewSkill": "Lihat {name}",
+  "knowledge.skills.tab.run": "Jalankan {name}",
+  "knowledge.skills.tab.runHint": "Jalankan sekarang di obrolan ini",
   "knowledge.skills.tab.useOnAll": "Gunakan di semua bot",
   "knowledge.skills.tab.showInFinder": "Tampilkan di Penjelajah Keahlian",
   "knowledge.skills.tab.takeOff": "Keluarkan dari daftar ini",

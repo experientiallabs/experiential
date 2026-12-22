@@ -208,6 +208,8 @@ export const knowledgeKo: KnowledgePack = {
   "knowledge.skills.usage.times.other": "{count}회 사용, 마지막 {date}",
   "knowledge.skills.tab.view": "보기",
   "knowledge.skills.tab.viewSkill": "{name} 보기",
+  "knowledge.skills.tab.run": "{name} 실행",
+  "knowledge.skills.tab.runHint": "지금 이 채팅에서 실행",
   "knowledge.skills.tab.useOnAll": "모든 봇에서 사용",
   "knowledge.skills.tab.showInFinder": "스킬 탐색기에서 보기",
   "knowledge.skills.tab.takeOff": "이 목록에서 빼기",

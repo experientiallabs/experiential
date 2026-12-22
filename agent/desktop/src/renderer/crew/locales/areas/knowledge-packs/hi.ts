@@ -208,6 +208,8 @@ export const knowledgeHi: KnowledgePack = {
   "knowledge.skills.usage.times.other": "{count} बार इस्तेमाल हुआ, आखिरी बार {date}",
   "knowledge.skills.tab.view": "देखें",
   "knowledge.skills.tab.viewSkill": "{name} देखें",
+  "knowledge.skills.tab.run": "{name} चलाएँ",
+  "knowledge.skills.tab.runHint": "इसे अभी इस चैट में चलाएँ",
   "knowledge.skills.tab.useOnAll": "सभी बॉट पर इस्तेमाल करें",
   "knowledge.skills.tab.showInFinder": "स्किल फ़ाइंडर में दिखाएँ",
   "knowledge.skills.tab.takeOff": "इस सूची से हटाएँ",

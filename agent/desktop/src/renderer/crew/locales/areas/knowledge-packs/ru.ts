@@ -224,6 +224,8 @@ export const knowledgeRu: KnowledgePack = {
   "knowledge.skills.usage.times.many": "Использован {count} раз, последний: {date}",
   "knowledge.skills.tab.view": "Открыть",
   "knowledge.skills.tab.viewSkill": "Открыть {name}",
+  "knowledge.skills.tab.run": "Запустить {name}",
+  "knowledge.skills.tab.runHint": "Запустить сейчас в этом чате",
   "knowledge.skills.tab.useOnAll": "Использовать во всех ботах",
   "knowledge.skills.tab.showInFinder": "Показать в обозревателе навыков",
   "knowledge.skills.tab.takeOff": "Убрать из этого списка",

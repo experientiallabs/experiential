@@ -208,6 +208,8 @@ export const knowledgeJa: KnowledgePack = {
   "knowledge.skills.usage.times.other": "{count} 回使用、最終 {date}",
   "knowledge.skills.tab.view": "表示",
   "knowledge.skills.tab.viewSkill": "{name} を表示",
+  "knowledge.skills.tab.run": "{name} を実行",
+  "knowledge.skills.tab.runHint": "このチャットで今すぐ実行",
   "knowledge.skills.tab.useOnAll": "すべてのボットで使う",
   "knowledge.skills.tab.showInFinder": "スキルファインダーで表示",
   "knowledge.skills.tab.takeOff": "このリストから外す",

@@ -224,6 +224,8 @@ export const knowledgePl: KnowledgePack = {
   "knowledge.skills.usage.times.many": "Użyta {count} razy, ostatnio {date}",
   "knowledge.skills.tab.view": "Pokaż",
   "knowledge.skills.tab.viewSkill": "Pokaż {name}",
+  "knowledge.skills.tab.run": "Uruchom {name}",
+  "knowledge.skills.tab.runHint": "Uruchom teraz w tym czacie",
   "knowledge.skills.tab.useOnAll": "Używaj we wszystkich botach",
   "knowledge.skills.tab.showInFinder": "Pokaż w Skill Finder",
   "knowledge.skills.tab.takeOff": "Usuń z tej listy",

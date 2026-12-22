@@ -208,6 +208,8 @@ export const knowledgeFa: KnowledgePack = {
   "knowledge.skills.usage.times.other": "{count} بار استفاده شده، آخرین بار {date}",
   "knowledge.skills.tab.view": "مشاهده",
   "knowledge.skills.tab.viewSkill": "مشاهده {name}",
+  "knowledge.skills.tab.run": "اجرای {name}",
+  "knowledge.skills.tab.runHint": "اکنون در این گفتگو اجرا شود",
   "knowledge.skills.tab.useOnAll": "استفاده در همه بات‌ها",
   "knowledge.skills.tab.showInFinder": "نمایش در یابنده مهارت",
   "knowledge.skills.tab.takeOff": "برداشتن از این فهرست",

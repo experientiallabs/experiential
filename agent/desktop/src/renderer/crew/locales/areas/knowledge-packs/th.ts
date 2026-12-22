@@ -208,6 +208,8 @@ export const knowledgeTh: KnowledgePack = {
   "knowledge.skills.usage.times.other": "ใช้แล้ว {count} ครั้ง ล่าสุด {date}",
   "knowledge.skills.tab.view": "ดู",
   "knowledge.skills.tab.viewSkill": "ดู {name}",
+  "knowledge.skills.tab.run": "เรียกใช้ {name}",
+  "knowledge.skills.tab.runHint": "เรียกใช้ตอนนี้ในแชตนี้",
   "knowledge.skills.tab.useOnAll": "ใช้กับบอททั้งหมด",
   "knowledge.skills.tab.showInFinder": "แสดงในตัวค้นหาทักษะ",
   "knowledge.skills.tab.takeOff": "นำออกจากรายการนี้",

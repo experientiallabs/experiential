@@ -208,6 +208,8 @@ export const knowledgeZhTw: KnowledgePack = {
   "knowledge.skills.usage.times.other": "使用過 {count} 次，最近 {date}",
   "knowledge.skills.tab.view": "檢視",
   "knowledge.skills.tab.viewSkill": "檢視 {name}",
+  "knowledge.skills.tab.run": "執行 {name}",
+  "knowledge.skills.tab.runHint": "現在在此聊天中執行",
   "knowledge.skills.tab.useOnAll": "用於所有機器人",
   "knowledge.skills.tab.showInFinder": "在技能瀏覽器中顯示",
   "knowledge.skills.tab.takeOff": "從此清單移除",

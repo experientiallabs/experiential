@@ -215,6 +215,8 @@ export const knowledgeEn = {
   // Skills: a bot's Skills tab, settings and sidebar.
   "knowledge.skills.tab.view": "View",
   "knowledge.skills.tab.viewSkill": "View {name}",
+  "knowledge.skills.tab.run": "Run {name}",
+  "knowledge.skills.tab.runHint": "Run it now in this chat",
   "knowledge.skills.tab.useOnAll": "Use on all bots",
   "knowledge.skills.tab.showInFinder": "Show in Skill Finder",
   "knowledge.skills.tab.takeOff": "Take off this list",

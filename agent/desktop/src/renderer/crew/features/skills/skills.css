@@ -33,8 +33,8 @@ button.skills-row { width: 100%; padding: 4px 8px; }
 .skills-row-title strong { flex: 0 1 auto; min-width: 0; overflow: hidden; font-size: var(--text-body); font-weight: 500; text-overflow: ellipsis; white-space: nowrap; }
 .skills-row-title span { flex: none; white-space: nowrap; font-size: var(--text-meta); color: var(--color-muted); }
 .skills-row-description { display: -webkit-box; overflow: hidden; font-size: var(--text-meta); line-height: 16px; color: var(--color-muted); -webkit-line-clamp: 1; -webkit-box-orient: vertical; }
-.skills-row-more { opacity: 0; padding: 4px; }
-.skills-row:is(:hover, :focus-within) .skills-row-more { opacity: 1; }
+.skills-row-more, .skills-row-run { opacity: 0; padding: 4px; }
+.skills-row:is(:hover, :focus-within) :is(.skills-row-more, .skills-row-run) { opacity: 1; }
 .skills-empty { padding: 4px 0; font-size: var(--text-meta); color: var(--color-muted); }
 .skills-disclosure { display: inline-flex; align-items: center; gap: 4px; color: inherit; font: inherit; }
 .skills-disclosure svg { transition: transform 120ms; }

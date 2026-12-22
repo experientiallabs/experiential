@@ -224,6 +224,8 @@ export const knowledgeUk: KnowledgePack = {
   "knowledge.skills.usage.times.many": "Використано {count} разів, востаннє: {date}",
   "knowledge.skills.tab.view": "Відкрити",
   "knowledge.skills.tab.viewSkill": "Відкрити {name}",
+  "knowledge.skills.tab.run": "Запустити {name}",
+  "knowledge.skills.tab.runHint": "Запустити зараз у цьому чаті",
   "knowledge.skills.tab.useOnAll": "Використовувати в усіх ботах",
   "knowledge.skills.tab.showInFinder": "Показати в оглядачі навичок",
   "knowledge.skills.tab.takeOff": "Прибрати з цього списку",

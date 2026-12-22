@@ -208,6 +208,8 @@ export const knowledgeTr: KnowledgePack = {
   "knowledge.skills.usage.times.other": "{count} kez kullanıldı, son: {date}",
   "knowledge.skills.tab.view": "Görüntüle",
   "knowledge.skills.tab.viewSkill": "{name} becerisini görüntüle",
+  "knowledge.skills.tab.run": "{name} çalıştır",
+  "knowledge.skills.tab.runHint": "Şimdi bu sohbette çalıştır",
   "knowledge.skills.tab.useOnAll": "Tüm botlarda kullan",
   "knowledge.skills.tab.showInFinder": "Beceri Gezgini'nde göster",
   "knowledge.skills.tab.takeOff": "Bu listeden çıkar",

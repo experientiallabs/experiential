@@ -208,6 +208,8 @@ export const knowledgeVi: KnowledgePack = {
   "knowledge.skills.usage.times.other": "Đã dùng {count} lần, lần cuối {date}",
   "knowledge.skills.tab.view": "Xem",
   "knowledge.skills.tab.viewSkill": "Xem {name}",
+  "knowledge.skills.tab.run": "Chạy {name}",
+  "knowledge.skills.tab.runHint": "Chạy ngay trong cuộc trò chuyện này",
   "knowledge.skills.tab.useOnAll": "Dùng cho mọi bot",
   "knowledge.skills.tab.showInFinder": "Hiện trong Trình tìm kỹ năng",
   "knowledge.skills.tab.takeOff": "Bỏ khỏi danh sách này",

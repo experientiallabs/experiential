@@ -208,6 +208,9 @@ function CrewWindow() {
       if (problem !== "Stopped before it started.") setError(problem);
     } finally { setSending((current) => { const next = new Set(current); next.delete(key); return next; }); }
   }
+  // The view's runSkill reads the latest `send` (the chat and whether it can send now).
+  const launch = useRef(send);
+  launch.current = send;
   async function signIn() {
     setSigningIn(true); setError(null);
     try { await window.desktop.login(); await refresh(true); }
@@ -246,7 +249,7 @@ function CrewWindow() {
   }, [roster, state.active, state.conversations, queue, cache, activity]);
   const view: CrewView = useMemo(() => ({
     roster, state, selected, bot, channel, conversationId, turns, reviews: connectors.reviews, activity, select, report,
-    refresh: () => refresh(), insert: (text: string) => composer.current?.insert(text),
+    refresh: () => refresh(), insert: (text: string) => composer.current?.insert(text), runSkill: (skill: SkillRef) => void launch.current(skill),
     openSettings: (chat: CrewChat) => chat.kind === "bot" ? setEditing({ kind: "bot", bot: roster.bots.find((entry) => entry.id === chat.id) ?? null })
       : setEditing({ kind: "channel", channel: roster.channels.find((entry) => entry.id === chat.id) ?? null }),
     confirm: (request: ConfirmRequest) => new Promise<boolean>((resolve) => setAsking({ request, answer: (confirmed) => { setAsking(null); resolve(confirmed); } })),
@@ -343,14 +346,13 @@ function CrewWindow() {
     {state.connected && state.problem && <p role="alert" className="mx-6 mt-4 text-sm text-muted">{state.problem}</p>}
     {windowNotices.entries().map((notice) => <Fragment key={notice.id}>{notice.render(view)}</Fragment>)}
   </>;
-  const launch = (skill: SkillRef) => void send(skill);
   const settingsExtras = { conversation: bot ? state.conversations.find((entry) => entry.id === bot.conversationId) : undefined, connectors: connectors.rows,
-    canRun: canSend, launch, changed: (problem?: string) => problem ? setError(problem) : void refresh().catch(() => {}) };
+    changed: (problem?: string) => problem ? setError(problem) : void refresh().catch(() => {}) };
   const profile = inboxOpen ? <InboxPanel close={() => setInboxOpen(false)} />
     : bot && settingsPage?.kind === "bot" && settingsPage.id === bot.id ? <BotSettingsPanel key={`${bot.id}:${settingsPage.at}`} bot={bot} section={settingsPage.section} close={() => setSettingsPage(null)} extras={settingsExtras} />
     : bot ? <BotPanel bot={bot} files={files} openFile={openFile} tab={panelTab} setTab={setPanelTab} />
     : channel && settingsPage?.kind === "channel" && settingsPage.id === channel.id ? <ChannelSettingsPanel key={`${channel.id}:${settingsPage.at}`} channel={channel} section={settingsPage.section}
-      close={() => setSettingsPage(null)} canRun={canSend} launch={launch} />
+      close={() => setSettingsPage(null)} />
     : channel ? <ChannelProfile channel={channel} bots={roster.bots} tab={panelTab} setTab={setPanelTab} />
     : null;
   const signedOut = !state.connected && roster.bots.length === 0;

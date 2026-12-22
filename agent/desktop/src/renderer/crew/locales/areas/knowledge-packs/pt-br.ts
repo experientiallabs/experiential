@@ -208,6 +208,8 @@ export const knowledgePtBr: KnowledgePack = {
   "knowledge.skills.usage.times.other": "Usada {count} vezes, última em {date}",
   "knowledge.skills.tab.view": "Ver",
   "knowledge.skills.tab.viewSkill": "Ver {name}",
+  "knowledge.skills.tab.run": "Executar {name}",
+  "knowledge.skills.tab.runHint": "Executar agora neste chat",
   "knowledge.skills.tab.useOnAll": "Usar em todos os bots",
   "knowledge.skills.tab.showInFinder": "Mostrar no Skill Finder",
   "knowledge.skills.tab.takeOff": "Tirar desta lista",
