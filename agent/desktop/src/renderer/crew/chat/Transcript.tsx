@@ -18,6 +18,7 @@ import { emptyStates } from "../slots/empty.js";
 import { messageMenuEntries, useMessageMenusVersion } from "../slots/message-menu.js";
 import type { MessageMenuProps } from "../slots/types.js";
 import { useCrewView } from "../view.js";
+import { useCrewShell } from "../shell.js";
 import { useT } from "../locales/use-locale.js";
 import { Button, IconButton, type MenuEntry } from "../../ui/index.js";
 
@@ -79,6 +80,7 @@ export function Transcript(props: TranscriptProps) {
   const { chat, conversationId, turns, path, meta, busy, report } = props;
   const t = useT();
   const crew = useCrewView();
+  const shell = useCrewShell();
   useMessageMenusVersion();
   const scroller = useRef<HTMLDivElement>(null);
   const follow = useRef(true);
@@ -206,6 +208,8 @@ export function Transcript(props: TranscriptProps) {
     return () => observer.disconnect();
   }, [sourceKey, shown.length]);
   let previousTime: number | null = null;
+  // Only the latest summary offers a new chat.
+  const latestFresh = [...shown].reverse().find((turn, index) => meta.links[turn.id]?.fresh && index < shown.length - 1 && meta.summaries[turn.id])?.id;
   // Features' rows that belong to no turn (a skipped member, a queued room message), placed by time among the shown turns.
   const featureRows = timelineSources.entries().flatMap((source) => source.rows(crew)).slice().sort((a, b) => a.at - b.at);
   let nextRow = 0;
@@ -282,6 +286,9 @@ export function Transcript(props: TranscriptProps) {
           {separator && <div className="crew-day" role="separator">{dayLabel(time!)}</div>}
           {fresh && <div className="crew-fresh-divider" role="separator" title={t("chatui.transcript.freshHint")}>
             {meta.summaries[runId] ? t("chatui.transcript.summarized") : t("chatui.transcript.fresh")}</div>}
+          {/* After a summary, a new chat costs less than carrying the summary along. */}
+          {fresh && meta.summaries[runId] && crew.bot && latestFresh === runId && <p className="crew-fresh-offer">
+            {t("chatActions.newChatSaves")}<button type="button" className="crew-card-link" onClick={() => void shell.newThread(crew.bot!.id)}>{t("chatActions.newChat")}</button></p>}
           <MessageBoundary text={`${prompt.text}\n\n${reply}`}><article className="crew-row-gap crew-turn space-y-4" data-testid="turn" data-latest={latest || undefined} aria-label={t("chatui.transcript.messageN", { n: position + 1 })}>
             {turn.loadError && <p role="alert" className="text-sm text-muted">{turn.loadError}</p>}
             {marks.map((mark) => mark.above ? <Fragment key={`above-${mark.id}`}>{mark.above(markProps)}</Fragment> : null)}

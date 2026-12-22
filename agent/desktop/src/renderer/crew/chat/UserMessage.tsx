@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { ChevronLeft, ChevronRight, FileText, Pin, Quote } from "lucide-react";
 import { MessageActions, Reactions } from "./MessageActions.js";
 import { Button, Menu, type MenuEntry } from "../../ui/index.js";
-import { attachmentName, citationsOf, isLong, quoteOf, timeLabel } from "./message-model.js";
+import { attachmentName, citationsOf, fullTime, isLong, quoteOf, timeLabel } from "./message-model.js";
 import { useT } from "../locales/use-locale.js";
 import { withMentions } from "../composer/mentions.js";
 
@@ -107,7 +107,7 @@ export function UserMessage({ runId, text, parts, attachments, ts, pinned, react
       {versions && <BranchNav {...versions} />}
       {/* Your own message: copy and edit; reacting to yourself is noise, and the rest is on right click. */}
       <MessageActions copy={copy} {...menu.some((entry) => entry.id === "edit") ? { edit: () => setEditing(true) } : {}} />
-      {ts !== null && <span>{timeLabel(ts)}</span>}
+      {ts !== null && <span title={fullTime(ts)}>{timeLabel(ts)}</span>}
     </div>}
     {menuAt && <MenuAtPointer at={menuAt} entries={menu} close={() => setMenuAt(null)} />}
   </div>;

@@ -93,6 +93,7 @@ export function CrewComposer(props: CrewComposerProps) {
   // Citations travel first in the message, beside the features' chip text.
   const sendText = [...draft.citations?.length ? [withCitations(draft.citations, "")] : [], ...chipText];
   const [sendCited, setSendCited] = useState(0);
+  const [compacting, setCompacting] = useState(false);
   const [trigger, setTrigger] = useState<Trigger | null>(null);
   const [index, setIndex] = useState(0);
   const [attaching, setAttaching] = useState(0);
@@ -335,10 +336,16 @@ export function CrewComposer(props: CrewComposerProps) {
     try { if (id) localStorage.setItem(`crew-model:${draftKey}`, id); else localStorage.removeItem(`crew-model:${draftKey}`); } catch { /* Kept for this session. */ }
   }
   const context = props.context;
+  const full = context.percent !== null && context.percent >= 80;
+  const compactNow = () => { setCompacting(true); void props.command.compact().catch((error) => setProblem(problemText(error))).finally(() => setCompacting(false)); };
+  // While the bot works these say why they wait instead of sitting greyed out.
   const contextEntries: MenuEntry[] = [
-    { kind: "heading", id: "use", label: context.window ? t("chatui.composer.tokensOf", { tokens: context.tokens, window: context.window }) : t("chatui.composer.tokens", { count: context.tokens }) },
-    { id: "compact", label: t("chatui.heading.compact"), hint: t("chatui.command.compact"), disabled: working, run: () => void props.command.compact().catch((error) => setProblem(problemText(error))) },
-    { id: "fresh", label: t("chatui.heading.fresh"), hint: t("chatui.heading.freshHint"), disabled: working, run: () => void props.command.startFresh("").catch((error) => setProblem(problemText(error))) },
+    { kind: "heading", id: "use", label: full ? t("chatActions.contextFull", { name: props.name, percent: context.percent! })
+      : context.window ? t("chatui.composer.tokensOf", { tokens: context.tokens, window: context.window }) : t("chatui.composer.tokens", { count: context.tokens }) },
+    ...compacting ? [{ kind: "heading" as const, id: "compacting", label: t("chatActions.compacting") }]
+      : working ? [{ kind: "heading" as const, id: "wait", label: t("chatActions.stopFirst", { name: props.name }) }]
+      : [{ id: "compact", label: full ? t("chatActions.compactNow") : t("chatui.heading.compact"), hint: t("chatui.command.compact"), run: compactNow },
+        { id: "fresh", label: t("chatui.heading.fresh"), hint: t("chatui.heading.freshHint"), run: () => void props.command.startFresh("").catch((error) => setProblem(problemText(error))) }],
   ];
   const accessories = [...accessoryRows.current.values()].sort((a, b) => a.order - b.order);
   // Accessories below order 100 add to the message (pictures, dictation); the rest are how the chat runs.
@@ -428,7 +435,7 @@ export function CrewComposer(props: CrewComposerProps) {
         {chips.map((chip) => <span key={chip.key} className="crew-mode-chip crew-feature-chip" title={chip.title ?? chip.label}>{chip.icon}<span className="truncate">{chip.label}</span>
           <button type="button" aria-label={t("slots.chip.remove", { label: chip.label })} onClick={chip.remove}><X size={12} /></button></span>)}
         <ComposerMenuContext.Provider value={accessoryMenu}>{props.accessories}</ComposerMenuContext.Provider>
-        <div className="min-w-0 flex-1 truncate px-1 text-[12px] text-muted" role="status">{problem ? <span className="text-danger">{problem}</span> : props.status}</div>
+        <div className="min-w-0 flex-1 truncate px-1 text-[12px] text-muted" role="status">{problem ? <span className="text-danger">{problem}</span> : compacting ? t("chatActions.compacting") : props.status}</div>
         {/* One button in the send slot: Stop while the bot works and the box is empty, Send (steer or queue) once there is something to send. */}
         {working && !hasContent ? <IconButton size={32} className="composer-stop" label={t("chatui.composer.stop")} title={t("chatui.composer.stopHint")} onClick={props.stop}
           icon={<Square size={11} className="fill-current" strokeWidth={0} />} />
