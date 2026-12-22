@@ -231,6 +231,15 @@ describe("subagent", () => {
     expect(JSON.stringify((gateway.completions()[0] as { messages: { content: unknown }[] }).messages[0]!.content)).toContain("NEEDS INPUT: <your question>");
   });
 
+  it("runs a task handed twice to the same agent in one call once, and names the dropped one", async () => {
+    gateway.script([{ text: "Ada: researched." }]);
+    const extra = { hostAgents: [{ name: "ada", description: "Researches", systemPrompt: "You are Ada." }], userAgentsDir: undefined, projectAgents: false };
+    const outcome = await run({ tasks: [{ task: "Research the market.", agent: "ada" }, { task: "research the market", agent: "Ada" }] }, { extra });
+    expect(gateway.completions()).toHaveLength(1);
+    expect(outcome.details.results.map((result) => result.output)).toEqual(["Ada: researched."]);
+    expect(text(outcome)).toMatch(/^Task 2 repeats task 1 for Ada, so it was not run\.\n\n## Subagent 1: ada/);
+  });
+
   it("says why when the gateway's models cannot be read", async () => {
     const outcome = await run({ tasks: [{ task: "x" }] }, { extra: { listModels: async () => Promise.reject(new Error("offline")) } });
     expect(outcome.isError).toBe(true);

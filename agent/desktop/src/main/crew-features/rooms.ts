@@ -86,6 +86,7 @@ export const rooms = defineCrewFeature<RoomsApi>({
   title: "Channels",
   handlers: {
     state: (ctx, channelId, conversationId) => roomsOf(ctx).state(checkedId(channelId), optionalId(conversationId)),
+    waiting: (ctx) => roomsOf(ctx).waitingConversations(),
     threads: (ctx, channelId) => {
       const rooms = roomsOf(ctx);
       return rooms.threads.summaries(channelOf(ctx, channelId), (id) => ({ ...rooms.origins(id), ...(rooms.working(id) ? { working: rooms.working(id) } : {}) }));

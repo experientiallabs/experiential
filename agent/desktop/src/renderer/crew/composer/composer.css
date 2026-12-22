@@ -48,6 +48,8 @@
 .crew-queue ol { margin: 0; padding: 0 4px; }
 .crew-queue li { display: flex; align-items: center; gap: 8px; min-height: 28px; padding-inline: 8px 4px; border-radius: var(--radius-control); font-size: var(--text-body); color: var(--color-ink); }
 .crew-queue li:hover { background: var(--color-hover); }
+/* Folded: the last message sits after a gap in the numbering (1, then 5), a little apart from the next one. */
+.crew-queue li[data-gap] { margin-top: 4px; }
 .crew-queue li button { display: grid; place-items: center; width: 24px; height: 24px; flex: none; border-radius: var(--radius-control); color: var(--color-muted); opacity: 0; }
 .crew-queue li:hover button, .crew-queue li:focus-within button { opacity: 1; }
 .crew-queue li button:hover { background: var(--color-surface); color: var(--color-ink); }

@@ -176,7 +176,7 @@ export interface CrewInboxItem {
   options?: string[];
   reviewId?: string;
   /** For `approval`: which tool asks and from where, for the card's mark (never shown as text). */
-  request?: { provider: string; tool: string; sensitive?: "outbound" | "outside-workspace" };
+  request?: { provider: string; tool: string; sensitive?: "outbound" | "outside-workspace" | "destructive" };
   at: number;
   read: boolean;
   done: boolean;
