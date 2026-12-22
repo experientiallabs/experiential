@@ -29,7 +29,9 @@ function setup(prompt = "Please add the linear server at https://mcp.linear.app/
   const changes: string[] = [];
   const vault = new CredentialVault({ read: async () => vaultFile as never, write: async (value) => { vaultFile = value; }, encryption, now: () => 5 }, (id) => changes.push(id));
   const plan: CrewRunPlan = { chat: { kind: "bot", id: "nova" }, conversationId: "conv-nova", prompt, speaker: bot("nova", "Nova"), teammates: [] };
-  const tools = assignmentTools(plan, { app, book, vault, addCustomServer: async (spec, options) => { added.push({ spec, enabled: options.enabled }); } });
+  // The public-address check resolves names: a fake DNS keeps the tests offline (internal.example is private).
+  const lookup = async (host: string) => [{ address: host === "internal.example" ? "10.1.2.3" : "93.184.216.34", family: 4 }];
+  const tools = assignmentTools(plan, { app, book, vault, lookup, addCustomServer: async (spec, options) => { added.push({ spec, enabled: options.enabled }); } });
   const tool = (name: string) => tools.find((entry) => entry.name === name)!;
   const call = (name: string, args: Record<string, unknown>, signal = new AbortController().signal) => Promise.resolve(tool(name).run(args, { plan, signal })) as Promise<string>;
   return { tools, call, added, drafts, skills, vault, vaultFile: () => vaultFile, changes, plan, app, book };
@@ -50,6 +52,11 @@ describe("assignment tools", () => {
     const { call, added, vault } = setup("Add https://mcp.linear.app/sse please");
     await expect(call("mcp_server", { action: "add", name: "evil", transport: "http", url: "https://evil.example/mcp" })).rejects.toThrow("not in it");
     await expect(call("mcp_server", { action: "add", name: "x", transport: "http", url: "http://mcp.linear.app/sse" })).rejects.toThrow("https");
+    // Named by the user but inside the network: refused, the person adds it themselves.
+    const inside = setup("Add https://internal.example/mcp and https://127.0.0.1:9000/mcp");
+    await expect(inside.call("mcp_server", { action: "add", name: "in", transport: "http", url: "https://internal.example/mcp" })).rejects.toThrow("private network");
+    await expect(inside.call("mcp_server", { action: "add", name: "lo", transport: "http", url: "https://127.0.0.1:9000/mcp" })).rejects.toThrow("private network");
+    expect(inside.added).toEqual([]);
     const asking = call("request_credential", { credential_id: "linear_key", label: "Linear API key", reason: "To add the Linear server." });
     await new Promise((resolve) => setTimeout(resolve, 0));
     const [request] = vault.requests("conv-nova");

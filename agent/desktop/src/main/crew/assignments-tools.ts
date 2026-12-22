@@ -3,6 +3,7 @@ import type { CrewAppServices } from "../crew-features/services.js";
 import type { CrewRunPlan, CrewTool } from "../crew-features/types.js";
 import type { AssignmentBook } from "./assignments.js";
 import { CREDENTIAL_ID, handleOf, type CredentialVault } from "./credential-vault.js";
+import { checkPublicServerUrl, type Lookup } from "./public-address.js";
 
 /** The connector directory's add, when the app has it; an added server is saved switched off. */
 export type AddCustomServer = (spec: CustomServerSpec, options: { enabled: boolean }) => Promise<unknown>;
@@ -25,6 +26,8 @@ export interface ToolDeps {
   book: AssignmentBook;
   vault: CredentialVault;
   addCustomServer: AddCustomServer | undefined;
+  /** Resolves a server's name for the public-address check; the system's DNS when absent. */
+  lookup?: Lookup;
 }
 
 /**
@@ -65,7 +68,7 @@ export function assignmentTools(plan: CrewRunPlan, deps: ToolDeps): CrewTool[] {
         action: { type: "string", enum: ["list", "add"] },
         name: { type: "string" },
         transport: { type: "string", enum: ["http", "sse", "stdio"] },
-        url: { type: "string", description: "For http and sse: the server's URL, as the user wrote it." },
+        url: { type: "string", description: "For http and sse: the server's public https URL, as the user wrote it (this computer and private networks are refused: the user adds those)." },
         headers: { type: "object", additionalProperties: { type: "string" } },
         command: { type: "string", description: "For stdio: the program, as the user wrote it." },
         args: { type: "array", items: { type: "string" } },
@@ -79,7 +82,7 @@ export function assignmentTools(plan: CrewRunPlan, deps: ToolDeps): CrewTool[] {
         }
         if (args.action !== "add") throw new Error("Use action list or add.");
         if (!deps.addCustomServer) throw new Error("This version of the app cannot add MCP servers from a chat. Add it in Settings, Connectors.");
-        return addServer(plan, args, deps.addCustomServer, vault);
+        return addServer(plan, args, deps.addCustomServer, vault, deps.lookup);
       },
     },
     {
@@ -105,7 +108,7 @@ export function assignmentTools(plan: CrewRunPlan, deps: ToolDeps): CrewTool[] {
   ];
 }
 
-async function addServer(plan: CrewRunPlan, args: Record<string, unknown>, add: AddCustomServer, vault: CredentialVault): Promise<string> {
+async function addServer(plan: CrewRunPlan, args: Record<string, unknown>, add: AddCustomServer, vault: CredentialVault, lookup?: Lookup): Promise<string> {
   const name = text(args.name, "name", 80);
   const transport = args.transport;
   if (transport !== "http" && transport !== "sse" && transport !== "stdio") throw new Error('Give "transport": http, sse or stdio.');
@@ -121,8 +124,9 @@ async function addServer(plan: CrewRunPlan, args: Record<string, unknown>, add: 
     const url = text(args.url, "url", 2000);
     let parsed: URL;
     try { parsed = new URL(url); } catch { throw new Error(`"${url}" is not a URL.`); }
-    if (parsed.protocol !== "https:" && !(parsed.protocol === "http:" && ["127.0.0.1", "localhost", "[::1]"].includes(parsed.hostname))) throw new Error("Use an https URL (http only for this computer).");
     if (!plan.prompt.includes(parsed.host)) throw new Error("Add only a server the user named in their message: its address is not in it. Ask them for it.");
+    // A bot never points the app at this computer or a private network, even one the user named.
+    await checkPublicServerUrl(parsed, lookup);
     spec = { name, transport, url, ...(args.headers ? { headers: await resolve(stringMap(args.headers, "headers")) } : {}) };
   }
   await add(spec, { enabled: false });
