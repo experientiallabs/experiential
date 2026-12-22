@@ -8,7 +8,7 @@ import { closeSidePane, sidePanes, useSidePane } from "../slots/side-panes.js";
 import { slashCommands } from "../slots/slash.js";
 import type { ComposerChipItem, SlashCommandItem } from "../slots/types.js";
 import { SidePaneFrame } from "./SidePaneFrame.js";
-import { useCrewView } from "../view.js";
+import { useCrewFeatureEvent, useCrewView } from "../view.js";
 import { useCrewShell } from "../shell.js";
 import { openThread, threadActions } from "./thread-actions.js";
 import { ThreadTabs } from "./ThreadTabs.js";
@@ -29,7 +29,8 @@ import { SelectionQuote } from "./SelectionQuote.js";
 import { ForkPanel, type OpenFork } from "./ForkPanel.js";
 import { promptOf } from "./message-model.js";
 import { Transcript, type TranscriptHandle } from "./Transcript.js";
-import { reportFind, useChatRequests } from "./commands-bus.js";
+import { messageKey } from "../../../crew-chat-branches.js";
+import { reportFind, requestChat, takePendingReveal, useChatRequests } from "./commands-bus.js";
 import { useChatPreferences } from "./preferences.js";
 import { chatApi, problemText, useConversation } from "./useConversation.js";
 import "./cards/register.js";
@@ -91,7 +92,10 @@ export function CrewChat(props: CrewChatProps) {
   const lastRun = path.at(-1) ?? null;
 
   useEffect(() => { setFinding(false); setFork(null); }, [conversationId]);
-  useEffect(() => { void window.desktop.skills(conversationId).then(setSkills, () => setSkills([])); }, [conversationId, running]);
+  // A skill written or switched in the Skills section is a /command at once, not after the next run.
+  const [skillsChanged, setSkillsChanged] = useState(0);
+  useCrewFeatureEvent("skills", "changed", () => setSkillsChanged((value) => value + 1));
+  useEffect(() => { void window.desktop.skills(conversationId).then(setSkills, () => setSkills([])); }, [conversationId, running, skillsChanged]);
   useEffect(() => { void chatApi.context(conversationId).then(setContext, () => {}); }, [conversationId, running, pathKey]);
   // The "New" divider marks the first reply the user had not seen when they opened the chat.
   useEffect(() => { if (loaded) setSeenBefore(meta.lastSeen && meta.lastSeen !== lastRun ? meta.lastSeen : null); }, [loaded, conversationId]);
@@ -133,6 +137,20 @@ export function CrewChat(props: CrewChatProps) {
   };
   useEffect(() => { reportFind(conversationId, finding); }, [conversationId, finding]);
   useEffect(() => () => reportFind(conversationId, null), [conversationId]);
+  // A message shown from elsewhere (Show in chat) waits for its turns to load.
+  useEffect(() => {
+    if (!turns.length) return;
+    const pending = takePendingReveal(conversationId);
+    const key = pending ? messageOf(pending) : null;
+    if (key) requestAnimationFrame(() => transcript.current?.reveal(key));
+  }, [conversationId, turns.length > 0]);
+  /** A message key, or `widget:<id>` for the reply that showed that widget (a Library page). */
+  const messageOf = (key: string): string | null => {
+    if (!key.startsWith("widget:")) return key;
+    const id = key.slice(7);
+    const turn = turns.find((entry) => entry.events.some((event) => event.type === "tool_end" && event.name === "show_widget" && event.output.includes(id)));
+    return turn ? messageKey(turn.id, "bot") : null;
+  };
   useChatRequests((request) => {
     if (request.conversationId && request.conversationId !== conversationId) return;
     if (request.type === "find") setFinding(true);
@@ -140,7 +158,7 @@ export function CrewChat(props: CrewChatProps) {
     else if (request.type === "focus") props.composerRef.current?.focus();
     else if (request.type === "start-fresh") { if (!working) act(() => startFresh("")); }
     else if (request.type === "compact") act(() => chatApi.compact(chat));
-    else if (request.type === "reveal") transcript.current?.reveal(request.key);
+    else if (request.type === "reveal") { const key = messageOf(request.key); if (key) transcript.current?.reveal(key); }
   });
   useEffect(() => {
     // Find, focus and start fresh come through the window's shortcut registry as chat requests.
@@ -175,7 +193,11 @@ export function CrewChat(props: CrewChatProps) {
       if (startGoal) { await startGoal(text.trim()); return; }
       await send(`${text}\n\n(Work until this goal is complete. Keep going without asking me unless you are blocked, and say "Goal complete" when it is done.)`, {});
     },
-    prompt: async (kind, text) => { await send(preparedPrompt(kind, text, name), {}); },
+    // A skill review asked while the bot works waits for the turn to end instead of steering it.
+    prompt: async (kind, text) => {
+      await send(preparedPrompt(kind, text, name), kind === "refine" && working ? { mode: "queue" } : {});
+      if (kind === "refine" && working) requestChat({ type: "toast", text: t("chatActions.refineLater") });
+    },
     ...(() => {
       const open = openThread(view);
       if (!open || open.conversationId !== conversationId) return {};
@@ -268,7 +290,7 @@ export function CrewChat(props: CrewChatProps) {
       <div className="crew-dock mx-auto w-full max-w-[816px] shrink-0 px-7 pb-5 pt-3">
         {props.notice}
         <CrewComposer ref={props.composerRef} draftKey={conversationId} conversationId={conversationId} name={view.bot?.name ?? view.channel?.name ?? t("crew.app.theChannel")}
-          jumpToQuote={(quote) => transcript.current?.revealQuote(quote)}
+          jumpToQuote={(quote) => transcript.current?.revealQuote(quote)} fresh={!path.length}
           mentionable={mentionable} skills={skills} models={view.state.models} botModel={lead?.model ?? ""} modelName={modelName}
           connected={view.state.connected && !props.signingIn} working={working} running={running} steersByDefault={chat.kind !== "channel"}
           queue={queue} context={{ percent, tokens: context.tokens, window: contextWindow }}

@@ -25,6 +25,8 @@ export interface ShareApi {
   enableSkills(botId: string, names: string[] | null): Promise<number>;
   discardSkills(botId: string, names: string[] | null): Promise<void>;
   exportConversation(chat: CrewChat): Promise<{ path: string } | null>;
+  /** GP-43: the same transcript as Markdown text, for Copy. */
+  conversationMarkdown(chat: CrewChat): Promise<string>;
   control(): Promise<ControlInfo>;
   presets(): Promise<BotPreset[]>;
   applyPreset(botId: string, presetId: string): Promise<number>;
@@ -104,6 +106,7 @@ export const share = defineCrewFeature<ShareApi>({
     enableSkills: (ctx, botId, names) => serviceFor(ctx).enableSkills(botId, names),
     discardSkills: (ctx, botId, names) => serviceFor(ctx).discardSkills(botId, names),
     exportConversation: (ctx, chat) => serviceFor(ctx).saveTranscript(chat as CrewChat),
+    conversationMarkdown: async (ctx, chat) => (await serviceFor(ctx).transcript(chat as CrewChat)).markdown,
     control: async (ctx) => serviceFor(ctx).control(),
     presets: (ctx) => serviceFor(ctx).presets(),
     applyPreset: (ctx, botId, presetId) => serviceFor(ctx).applyPreset(botId, presetId),

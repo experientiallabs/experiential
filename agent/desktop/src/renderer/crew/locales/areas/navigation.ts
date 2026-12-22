@@ -1,5 +1,5 @@
 /** English text of view history, Recent conversations, unfinished jobs, the steer-or-queue setting and the shortcut sheet's added rows; per-language packs below. */
-import type { LocaleCode } from "../index.js";
+import type { PackLocale } from "../index.js";
 
 export const navigationEn = {
   "nav.back": "Back",
@@ -36,7 +36,7 @@ type Pack = Record<keyof typeof navigationEn, string>;
 const pack = (values: readonly string[]): Pack => Object.fromEntries(Object.keys(navigationEn).map((key, index) => [key, values[index]!])) as Pack;
 
 /** The same keys in every other language Crew ships, in the order of `navigationEn`. */
-export const navigationPacks: Record<Exclude<LocaleCode, "en">, Pack> = {
+export const navigationPacks: Record<PackLocale, Pack> = {
   "de": pack(["Zurück", "Vorwärts", "Letzte Unterhaltungen", "Unerledigte Aufgaben", "Öffnen", "Weitermachen", "Wiederholen", "Mach da weiter, wo du aufgehört hast.", "Wartet auf dich",
     "Zurück", "Vorwärts", "Nächster Thread dieses Bots", "Vorheriger Thread dieses Bots", "Stummschalten", "Auflegen", "Nachricht für danach senden", "Letzte Nachricht bearbeiten", "Diktieren",
     "Suche…", "Die Suche hat nicht geklappt.", "Während ein Bot arbeitet", "Was die Sendetaste tut. {mod}+Enter tut das andere.", "Lenken", "Anstellen", "Seitenleiste", "Symbole zeigt nur das Gesicht jedes Bots. {mod}+\\ wechselt.", "Voll", "Symbole"]),

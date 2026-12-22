@@ -14,6 +14,7 @@ import { KeyCaps } from "./ShortcutSheet.js";
 import { openHit, useMessageSearch, type SearchShell } from "../search/hits.js";
 import { HitSnippet, useHitRows } from "../search/MessageResults.js";
 import { t, useT } from "../locales/use-locale.js";
+import { mainThreadTitle } from "../bot-panel/model.js";
 
 interface PaletteItem extends PaletteEntry {
   detail?: string;
@@ -52,7 +53,7 @@ function paletteItems(view: CrewView, shell: CrewShell, returnFocus: HTMLElement
       const record = conversation(id);
       if (record?.archived) continue;
       const main = id === bot.conversationId;
-      items.push({ id: `conversation:${id}`, group: "Conversations", queryOnly: true, label: main ? t("shellui.threads.main") : record?.title || t("shellui.threads.new"),
+      items.push({ id: `conversation:${id}`, group: "Conversations", queryOnly: true, label: main ? mainThreadTitle(bot, record) : record?.title || t("shellui.threads.new"),
         detail: bot.name, keywords: [bot.name, ...(main && record?.title ? [record.title] : [])], recency: record?.updatedAt, avatar: <BotAvatar bot={bot} size={24} />,
         run: open(main ? { kind: "bot", id: bot.id } : { kind: "bot", id: bot.id, thread: id }) });
     }
@@ -72,7 +73,7 @@ function paletteItems(view: CrewView, shell: CrewShell, returnFocus: HTMLElement
   command("new-bot", t("crew.sidebar.newBot"), shell.newBot, "new-bot", ["create"]);
   if (openBot) command("new-thread", t("shellui.new.threadWith", { name: openBot.name }), () => void shell.newThread(openBot.id).catch((error: Error) => view.report(error.message)), "new-thread");
   command("new-channel", t("crew.sidebar.newChannel"), shell.newChannel, undefined, ["group", "create"]);
-  command("gallery", t("shellui.new.templates"), shell.openGallery, undefined, ["templates", "gallery", t("shellui.gallery.title")]);
+  command("gallery", t("sharing.menu.readyMadeBots"), shell.openGallery, undefined, ["bots", "gallery", t("shellui.gallery.title")]);
   // Commands with nothing to act on stay out: Archived bots once a bot is archived, Pause every bot once there are two.
   if (roster.bots.some((bot) => bot.archivedAt)) command("archived", t("shellui.archived.title"), shell.openArchived, undefined, ["restore"]);
   if (openBot) {

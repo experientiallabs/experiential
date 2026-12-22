@@ -41,9 +41,11 @@ interface Props {
   /** The Back row of a submenu, and the row's description while an item is marked. */
   backLabel?: string;
   markLabel?: string;
+  /** The person's photo (a data URL) in place of the generic face. */
+  avatar?: string | null;
 }
 
-export function AccountMenu({ account, connected, signingIn, switchDisabled, onLogin, onCancel, onRefresh, onOpenCredits, text: words, peek, items = [], endItems = [], backLabel, markLabel }: Props) {
+export function AccountMenu({ account, connected, signingIn, switchDisabled, onLogin, onCancel, onRefresh, onOpenCredits, text: words, peek, items = [], endItems = [], backLabel, markLabel, avatar }: Props) {
   const text = accountText(words);
   const [open, setOpenState] = useState(false);
   // The open submenu's item id, or null for the menu itself.
@@ -153,7 +155,7 @@ export function AccountMenu({ account, connected, signingIn, switchDisabled, onL
         onFocus={() => { if (peek && trigger.current?.matches(":focus-visible")) showPeek(); }} onBlur={hidePeek}
         onClick={() => { setPeeking(false); setOpen(!open); }}
         onKeyDown={(event) => { if (event.key === "ArrowDown") { event.preventDefault(); setOpen(true); } else if (event.key === "Escape" && peekOpen) setPeeking(false); }}>
-        <UserRound size={17} aria-hidden /><span className="account-copy"><strong title={label}>{label}</strong>
+        {avatar ? <img className="account-avatar" src={avatar} alt="" /> : <UserRound size={17} aria-hidden />}<span className="account-copy"><strong title={label}>{label}</strong>
           <small title={statusSentence}><i className={connected ? "connected" : ""} aria-hidden="true" /><span>{status}</span></small></span>{marked && <i className="account-menu-mark" aria-hidden="true" />}<ChevronsUpDown size={13} aria-hidden />
       </button> : <div className="account-signed-out">
         <button className="button flex-1" disabled={switchDisabled} onClick={onLogin}><LogIn size={14} />{text.signIn}</button>

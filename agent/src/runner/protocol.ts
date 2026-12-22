@@ -61,6 +61,12 @@ export interface RunSpec {
    */
   instructions?: string | null;
   /**
+   * Rules the person gave the agent, to be followed exactly, or null or absent for none. Unlike
+   * `instructions` they sit ahead of the skill list in the system prompt (with the app's addendum),
+   * so the agent reads them in full before it decides which skills to load.
+   */
+  rules?: string | null;
+  /**
    * Named agents the run may delegate to with the subagent tool (`agent: "<name>"`), each with its
    * own instructions and model, or null or absent for none. A desktop host sends its teammates
    * here; the runner never reads agent definition files.
@@ -114,6 +120,8 @@ export interface RunMediaDefaults {
   imagesPerReply?: number;
   /** The most clips one reply may make. */
   clipsPerReply?: number;
+  /** The image model a picture is made with when the default one fails (the agent named no model). */
+  imageBackup?: string;
   /** False leaves out the `speak` tool (the bot's voice notes are off). */
   speak?: boolean;
 }
@@ -219,6 +227,14 @@ export type RunEventBody =
   | { type: "tool_end"; id: string; name: string; isError: boolean; output: string; durationMs: number; media?: ToolMedia[]; spend?: SubagentSpend[] }
   /** The agent's task list, replaced whole on every todo_write. */
   | { type: "todo"; items: TodoItem[] }
+  /** A model request failed and is tried again after `delayMs` (attempt of maxAttempts); `reason` is the error. */
+  | { type: "retrying"; attempt: number; maxAttempts: number; delayMs: number; reason: string }
+  /**
+   * The conversation was summarized to make room (compaction). reason: asked for (`manual`), the
+   * context neared its window (`threshold`), or a request overflowed it (`overflow`). tokensBefore:
+   * the context's size before, when known. `failed` when it did not finish.
+   */
+  | { type: "compacted"; reason: "manual" | "threshold" | "overflow"; tokensBefore?: number; failed?: boolean }
   /**
    * The agent asked the user something and ended its turn. questions: every question when it
    * asked several at once (question and options then repeat the first); absent for one question.
@@ -260,7 +276,8 @@ export type RunEventType = RunEventBody["type"];
  * Appended by the control plane to inbox.jsonl. A `requestId` makes the command idempotent: a
  * repeated id is ignored, including across runner restarts.
  */
-export type InboxCommand = { type: "steer"; text: string; requestId?: string } | { type: "stop"; requestId?: string };
+/** `stalled`: the host stops a turn that made no progress for this many minutes; the run says so before it ends. */
+export type InboxCommand = { type: "steer"; text: string; requestId?: string } | { type: "stop"; requestId?: string; stalled?: number };
 
 /** status.json: the run's lifecycle, read by the control plane to decide whether a run is alive. */
 export interface RunStatus {

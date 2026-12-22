@@ -59,13 +59,13 @@ export function approvalStatusLine(decision: ApprovalOutcome): string {
 }
 
 /** A one-line record of an approval that was answered, for the transcript. */
-export function ResolvedApproval({ title, decision }: { title: string; decision: ApprovalOutcome }) {
+export function ResolvedApproval({ title, decision, byVoice = false }: { title: string; decision: ApprovalOutcome; byVoice?: boolean }) {
   useT();
   const allowed = decision === "allow-once" || decision === "allow-turn" || decision === "allow-chat" || decision === "allow-always";
   return <div className="crew-card-resolved" data-decision={decision}>
     {allowed ? <Check size={13} aria-hidden /> : decision === "deny" ? <X size={13} aria-hidden /> : <Clock size={13} aria-hidden />}
     <span className="text-ink-soft">{title}</span>
-    <span className="text-muted">{approvalStatusLine(decision)}</span>
+    <span className="text-muted">{approvalStatusLine(decision)}{byVoice ? ` · ${t("voice.call.byVoice")}` : ""}</span>
   </div>;
 }
 
@@ -84,7 +84,7 @@ export function SettledApprovals({ records }: { records: readonly ApprovalRecord
   useT();
   if (!records?.length) return null;
   return <div className="crew-msg-column" role="list" aria-label={t("approvals.settled")}>
-    {records.map((record) => <div role="listitem" key={record.id}><ResolvedApproval title={approvalTitle(record)} decision={record.outcome} /></div>)}
+    {records.map((record) => <div role="listitem" key={record.id}><ResolvedApproval title={approvalTitle(record)} decision={record.outcome} byVoice={record.byVoice === true} /></div>)}
   </div>;
 }
 
@@ -152,6 +152,7 @@ export function ApprovalCard({ review, position, botName, focusComposer, decide,
       // An outbound action needs no note: its verb and "Allow once" already say it is asked each time.
       notes={[...review.sensitive === "outside-workspace" ? [t("security.approval.outside")] : [],
         ...review.sensitive === "destructive" && !deletion ? [t("approvals.destructive")] : [],
+        ...review.sensitive === "app-settings" ? [t("roster.approval.appSettings")] : [],
         ...review.autoReview ? [t("approvals.autoAsked", { reason: review.autoReview })] : [],
         ...review.serverSaysReadOnly && review.sensitive === "outbound" ? [t("security.approval.serverClaim")] : []]}
       onceOnly={!!review.sensitive}

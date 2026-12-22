@@ -7,6 +7,8 @@ import { useT } from "../../locales/use-locale.js";
 import { problemOf } from "../shell/api.js";
 import { accept, appearance, useAppearance } from "./api.js";
 import { acceleratorOf, formatAccelerator } from "./keys.js";
+import { PhotoSetting } from "./photo.js";
+import { ThemeTools } from "./themes.js";
 
 /** Mutually exclusive choices shown at once; the choice shows at once and the saved value replaces it when the host answers. */
 function Segment<T extends string>({ label, value, options, onChange }: { label: string; value: T; options: ReadonlyArray<{ value: T; label: string }>; onChange: (value: T) => void }) {
@@ -78,10 +80,8 @@ export function AppearanceSettings() {
       <SettingsRow title={t("appearance.theme.title")} description={t("appearance.theme.hint")}>
         <Select label={t("appearance.theme.title")} value={prefs.theme} options={themes} onChange={(value) => change({ theme: value })} />
       </SettingsRow>
-      <SettingsRow title={t("appearance.theme.customTitle")} description={t("appearance.theme.customHint")}>
-        <Button onClick={() => run(appearance.importTheme())}>{t("appearance.theme.import")}</Button>
-        {theme && <Button onClick={() => run(appearance.removeTheme())}>{t("appearance.theme.remove")}</Button>}
-      </SettingsRow>
+      <ThemeTools status={status} report={setProblem} />
+      <PhotoSetting report={setProblem} />
       <SettingsRow title={t("appearance.font.title")}>
         <Select label={t("appearance.font.title")} value={prefs.font} onChange={(font) => change({ font })} options={fonts} />
       </SettingsRow>
@@ -107,6 +107,10 @@ export function AppearanceSettings() {
       </SettingsRow>
       <SwitchSetting title={t("appearance.chat.botColor")} description={t("appearance.chat.botColorHint")} checked={prefs.botColorBubbles} onChange={(botColorBubbles) => change({ botColorBubbles })} />
       <SwitchSetting title={t("appearance.spellcheck")} checked={prefs.spellcheck} onChange={(spellcheck) => change({ spellcheck })} />
+    </SettingsSection>
+    <SettingsSection title={t("shell2.download.group")}>
+      <SwitchSetting title={t("shell2.download.ask")} checked={prefs.downloadAsk} onChange={(downloadAsk) => change({ downloadAsk })} />
+      <SwitchSetting title={t("shell2.download.open")} description={t("shell2.download.openHint")} checked={prefs.downloadOpen} onChange={(downloadOpen) => change({ downloadOpen })} />
     </SettingsSection>
     <SettingsSection title={t("appearance.shortcut.group")}>
       <ShortcutRow status={status} report={setProblem} />

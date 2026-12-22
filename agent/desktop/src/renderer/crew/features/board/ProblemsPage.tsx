@@ -6,6 +6,9 @@ import { Button, EmptyState, IconButton, Menu, rectOf, Select, type Anchor, type
 import type { CrewView } from "../../slots/types.js";
 import { PageShell } from "../../workspace/PageShell.js";
 import { currentLocale, t as translate, useT } from "../../locales/use-locale.js";
+import { useCrewShell } from "../../shell.js";
+import { messageKey } from "../../../../crew-chat-branches.js";
+import { requestChat } from "../../chat/commands-bus.js";
 import { boardApi, closeBoard, problemText, shortDate, useBoardSettings, useProblems } from "./state.js";
 
 const time = (at: number) => translate("teams.problems.when", { date: shortDate(at), time: new Date(at).toLocaleTimeString(currentLocale(), { hour: "numeric", minute: "2-digit" }) });
@@ -26,6 +29,9 @@ export function ProblemsPage({ view }: { view: CrewView }) {
   const t = useT();
   const problems = useProblems() ?? [];
   const settings = useBoardSettings();
+  // With no choice made, problems go to the crew's Chief of Staff.
+  const chief = useCrewShell().crewSettings?.chiefId ?? null;
+  const chiefName = view.roster.bots.find((bot) => bot.id === chief)?.name;
   const { roster } = view;
   const [menu, setMenu] = useState<{ problem: Problem; at: Anchor } | null>(null);
   const closeMenu = useCallback(() => setMenu(null), []);
@@ -42,23 +48,37 @@ export function ProblemsPage({ view }: { view: CrewView }) {
       { id: "dismiss", label: t("teams.problems.dismiss"), run: () => act(() => boardApi.dismissProblem(problem.id)) }];
   };
 
+  /** Opens the chat of the bot the problem went to, at its report turn. */
+  function openReport(problem: Problem) {
+    const reporter = roster.bots.find((entry) => entry.id === problem.reportTo);
+    if (!reporter || !problem.reportRunId) return;
+    view.select({ kind: "bot", id: reporter.id });
+    closeBoard();
+    const key = messageKey(problem.reportRunId, "bot");
+    // The chat mounts and loads its turns first; ask again until it can scroll there.
+    for (const wait of [200, 600, 1500]) setTimeout(() => requestChat({ type: "reveal", key, conversationId: reporter.conversationId }), wait);
+  }
+
   function row(problem: Problem) {
     const bot = roster.bots.find((entry) => entry.id === problem.botId);
     const status = statusLine(problem, name);
     const live = isOpen(problem);
     const retryBlocked = problem.status === "retrying" ? t("teams.problems.retryingNow") : problem.retries >= PROBLEM_LIMITS.retries ? t("teams.problems.tried", { count: PROBLEM_LIMITS.retries }) : null;
+    const reporter = roster.bots.find((entry) => entry.id === problem.reportTo);
     const chatRecord = problem.chat.kind === "bot" ? roster.bots.find((entry) => entry.id === problem.chat.id) : roster.channels.find((entry) => entry.id === problem.chat.id);
     return <li key={problem.id} className="board-problem" data-closed={live ? undefined : ""} aria-label={`${whoName(roster, problem)}: ${problemLine(problem.error)}`}>
       {bot ? <BotAvatar bot={bot} size={32} /> : <ChannelAvatar size={32} />}
       <div className="board-problem-copy">
         <strong>{problemLine(problem.error)}</strong>
         <span className="board-meta-line">
-          {whoName(roster, problem)} · {problem.chat.kind === "channel"
+          {whoName(roster, problem)} · {problem.threadTitle ? t(`teams.problems.${problem.kind}Thread`, { title: problem.threadTitle }) : problem.chat.kind === "channel"
             ? t(`teams.problems.${problem.kind}Channel`, { name: roster.channels.find((entry) => entry.id === problem.chat.id)?.name ?? t("teams.problems.removed") })
             : t(`teams.problems.${problem.kind}Own`)}
           {problem.count > 1 ? ` · ${t("teams.problems.times", { count: problem.count })}` : ""} · {time(problem.lastAt)}
         </span>
         {status && <span className="board-meta-line" data-tone={problem.muted && live ? "problem" : undefined}>{status}</span>}
+        {reporter && problem.reportLine && <span className="board-problem-report"><span>{reporter.name}: {problem.reportLine}</span>
+          <button type="button" className="board-link" onClick={() => openReport(problem)}>{t("teams.problems.openReport")}</button></span>}
       </div>
       <div className="board-problem-actions">
         {live && <Button size="sm" disabled={!!retryBlocked} title={retryBlocked ?? undefined} onClick={() => act(() => boardApi.retryProblem(problem.id))}>
@@ -71,10 +91,10 @@ export function ProblemsPage({ view }: { view: CrewView }) {
 
   const actions = <span className="board-inline-field">{t("teams.problems.reportTo")}
     <Select variant="chip" label={t("teams.problems.reportTo")} value={settings?.reportTo ?? ""} onChange={(value) => act(() => boardApi.setSettings({ reportTo: value || null }))}
-      options={[{ value: "", label: t("teams.board.nobody") }, ...roster.bots.map((bot) => ({ value: bot.id, label: bot.name }))]} />
+      options={[{ value: "", label: chiefName ? t("teams.problems.chiefDefault", { name: chiefName }) : t("teams.board.nobody") }, ...roster.bots.map((bot) => ({ value: bot.id, label: bot.name }))]} />
   </span>;
   // Who problems go to matters once there are problems (or a choice was already made).
-  const showActions = open.length + closed.length > 0 || !!settings?.reportTo;
+  const showActions = open.length + closed.length > 0 || !!settings?.reportTo || !!chiefName;
   return <PageShell title={t("teams.problems.title")} actions={showActions ? actions : undefined} layered={!!menu} close={closeBoard} chat={view.selected}>
     {open.length ? <ol aria-label={t("teams.problems.open")}>{open.map(row)}</ol>
       : <EmptyState layout="page" icon={<CircleAlert size={20} />}>{t("teams.problems.empty")}</EmptyState>}

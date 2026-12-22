@@ -39,3 +39,20 @@ export const dayLabel = (value: string): string => day.format(new Date(`${value}
 export function openMemoryTab(tab: "memory" | "team-memory"): void {
   openProfileTab(tab);
 }
+
+/** A bot's notes file the Memory section opens at once, asked for by the chat menu's Memory. */
+let pendingNotes: { botId: string; path: string } | null = null;
+
+/** Opens a bot's Memory section on one conversation's notes (`threads/<conversation>.md`). */
+export function openConversationNotes(botId: string, conversationId: string): void {
+  pendingNotes = { botId, path: `threads/${conversationId}.md` };
+  openProfileTab("memory");
+}
+
+/** The notes file asked for this bot, once. */
+export function takePendingNotes(botId: string): string | null {
+  if (pendingNotes?.botId !== botId) return null;
+  const { path } = pendingNotes;
+  pendingNotes = null;
+  return path;
+}

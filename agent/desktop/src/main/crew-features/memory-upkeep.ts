@@ -6,6 +6,7 @@ import { localDay, redactSecrets, writeTextAtomic } from "./knowledge-io.js";
 import { MEMORY_MAX_CHARS, entriesOf, joinLines, linesOf, parseEntry } from "./memory-entries.js";
 import { ARCHIVE_FILE, MEMORY_FILE, addEntry, capacityOf, tidyFile, tidyText, type TidySummary } from "./memory-ops.js";
 import { propose } from "./memory-proposals.js";
+import { removedFacts, wasRemoved } from "./memory-forget.js";
 import { conversationsOf, recentTurns, type SessionTurn } from "./memory-sessions.js";
 import { topicSlug, type MemoryOwner, type MemoryStore } from "./memory-store.js";
 import type { CrewFeatureContext } from "./types.js";
@@ -226,8 +227,10 @@ export class MemoryUpkeep {
     const owner: MemoryOwner = { kind: "bot", id: bot.id };
     const by = { who: bot.name, source: "noticed" as const };
     let count = 0;
+    // A fact the person removed stays removed: upkeep never notices it again.
+    const removed = await removedFacts(this.ctx);
     for (const fact of facts.slice(0, 8) as Record<string, unknown>[]) {
-      if (!fact || typeof fact !== "object" || factProblem(fact, userText)) continue;
+      if (!fact || typeof fact !== "object" || factProblem(fact, userText) || wasRemoved(removed, String(fact.text))) continue;
       if (minConfidence && !(typeof fact.confidence === "number" && fact.confidence >= minConfidence)) continue;
       const text = String(fact.text).trim();
       const until = typeof fact.until === "string" && /^\d{4}-\d{2}-\d{2}$/.test(fact.until) && fact.until >= localDay() ? fact.until : undefined;

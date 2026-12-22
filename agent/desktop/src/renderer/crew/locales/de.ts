@@ -10,6 +10,15 @@ import { progressivePacks } from "./areas/progressive.js";
 import { helpShellPacks } from "./areas/help-shell.js";
 import { navigationPacks } from "./areas/navigation.js";
 import { appModelsPacks } from "./areas/app-models.js";
+import { appMenuPacks } from "./areas/app-menu.js";
+import { appearanceMorePacks } from "./areas/appearance-more.js";
+import { shell2EPacks } from "./areas/shell2-e.js";
+import { mem2Packs } from "./areas/mem2.js";
+import { shell2DPacks } from "./areas/shell2-d.js";
+import { shell2CPacks } from "./areas/shell2-c.js";
+import { shell2BPacks } from "./areas/shell2-b.js";
+import { shell2APacks } from "./areas/shell2-a.js";
+import { skills2Packs } from "./areas/skills2.js";
 import { p6MediaPacks } from "./areas/p6-media.js";
 import { browserPacks } from "./areas/browser.js";
 import { voicePacks } from "./areas/voice-packs.js";
@@ -40,6 +49,15 @@ export const de: Messages = {
   ...helpShellPacks["de"],
   ...navigationPacks["de"],
   ...appModelsPacks["de"],
+  ...appMenuPacks["de"],
+  ...appearanceMorePacks["de"],
+  ...shell2EPacks["de"],
+  ...mem2Packs["de"],
+  ...shell2DPacks["de"],
+  ...shell2CPacks["de"],
+  ...shell2BPacks["de"],
+  ...shell2APacks["de"],
+  ...skills2Packs["de"],
   ...p6MediaPacks["de"],
   ...browserPacks["de"],
   ...voicePacks["de"],

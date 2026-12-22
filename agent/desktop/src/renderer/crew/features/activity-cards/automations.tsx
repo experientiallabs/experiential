@@ -28,6 +28,9 @@ export function AutomationsCard({ bot, view }: { bot: CrewBot; view: CrewView })
   // Unnamed on purpose: the Automations page and profile tab already own a region of that name.
   return <section className="crew-bp-automations">
     <div className="crew-bp-heading"><h3>{t("rosterCross.automations")}</h3>
+      {/* The count, and the run log of this bot's automations (the page's Runs view, filtered to it). */}
+      {mine.length > 0 && <span className="crew-bp-row-meta crew-bp-count" aria-label={t("roster.automations.count", { count: mine.length })}>{mine.length}</span>}
+      {mine.length > 0 && <button type="button" className="crew-bp-link ms-auto" onClick={() => openPage({ filter: chat, view: "runs", panel: null, editing: null })}>{t("automations.page.runs")}</button>}
       <IconButton size={24} label={t("rosterCross.newAutomation")} title={t("rosterCross.newAutomation")} disabled={readOnly || !snapshot}
         icon={<Plus size={14} />} onClick={() => editor(null)} /></div>
     {error && !snapshot ? <p role="alert" className="crew-bp-empty" data-tone="danger">{t("rosterCross.loadError", { problem: error })}{" "}

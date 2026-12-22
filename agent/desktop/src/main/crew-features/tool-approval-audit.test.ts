@@ -29,7 +29,8 @@ const NEVER: Record<string, string> = {
   usage_read: "reads spend", secrets_list: "names only, never values",
   notifications_unread: "reads Crew's own notifications", notifications_mark_read: "marks Crew's own news notifications read; needs-you ones stay",
   skill_propose: "a staged change the person reviews", skill_manage: "a staged change the person reviews", skills_list: "reads skills",
-  rename_thread: "renames a Crew thread", set_main_thread: "a Crew thread setting", list_threads: "reads threads", list_models: "reads the catalog",
+  skill_teammates: "switches a shared skill for a lead's own teammates within the person's setting; the person's Off wins",
+  swarm: "its card asks first: nothing runs until the person presses Run", rename_thread: "renames a Crew thread", set_main_thread: "a Crew thread setting", list_threads: "reads threads", list_models: "reads the catalog",
   message_person: "reaches only the person, in their own Inbox",
   show_widget: "shows a widget in the chat", attach_file: "shows a file from the bot's folder", send_voice_note: "plays to the person in the chat",
   EDIT_TOOL: "edits a saved workflow in Crew",
@@ -37,14 +38,14 @@ const NEVER: Record<string, string> = {
   "AUTOMATION_TOOLS.info": "reads", "AUTOMATION_TOOLS.trigger": "schedules the bot; its runs ask as any run, and a script runs only after the person approves its source",
   "AUTOMATION_TOOLS.remove": "deletes an automation, with undo", "AUTOMATION_TOOLS.checkBack": "a follow-up turn later",
   "AUTOMATION_TOOLS.listWaits": "reads", "AUTOMATION_TOOLS.goalProgress": "a line in the chat", "AUTOMATION_TOOLS.goalDone": "ends a goal",
-  "AUTOMATION_TOOLS.cancelWait": "stops a wait",
+  "AUTOMATION_TOOLS.cancelWait": "stops a wait", "AUTOMATION_TOOLS.event": "starts the person's own event automations, which run as any run (deduplicated by id)",
   browser_request_sign_in: "raises a card; the person signs in", browser_view_picture: "reads a picture already shared",
   request_secret: "raises a secure card; the value is encrypted and never shown to the bot", request_sign_in: "raises a card",
   suggest_connector: "raises a card", show_notice: "a line in the chat",
   sandbox_exec_status: "reads", computer_displays: "reads", computer_wait: "waits", request_hand_off: "the person takes the screen", computer_view_frame: "reads a frame already captured",
-  close_thread: "a Crew thread", list_rooms: "reads", list_room_targets: "reads",
+  close_thread: "a Crew thread", list_rooms: "reads", list_room_targets: "reads", chat_folders: "the bot's own sidebar folders", report_bug: "a file in the app's own data folder, scrubbed, sent nowhere", show_draft: "a card in the transcript; nothing is sent", react: "a mark on a message in the same channel; wakes nobody",
   list_bots: "reads", list_team_setup: "reads", list_team_library: "reads",
-  start_thread: "a thread in the same channel, read by its members only", post_to_thread: "a line into the same channel",
+  start_thread: "a thread in the same channel or the bot's own chat, read by its members or the bot only", post_to_thread: "a line into the same channel",
   retry_thread: "retries a Crew thread", coordination_status: "reads",
 };
 
@@ -52,6 +53,7 @@ const NEVER: Record<string, string> = {
 const DYNAMIC: Record<string, string> = {
   RUN_TOOL: "first-use to start a run (the app then writes its saved files and runs its saved commands in the chat's folder); never to resume one",
   "AUTOMATION_TOOLS.waitUntil": "outbound for a URL (fetched from this computer), never for a file, process or teammate",
+  app_settings: "asked every time for set (it changes the app); never for reading a setting, the guide or the setup check",
 };
 
 function sources(dir: string): string[] {

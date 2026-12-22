@@ -31,6 +31,11 @@ export interface Problem {
   /** The bot the report went (or waits) to go to. */
   reportTo: string | null;
   reportedAt: number | null;
+  /** The report turn, once that bot started it, and the first line of its answer, once it ended. */
+  reportRunId?: string;
+  reportLine?: string;
+  /** For a channel thread (not the channel's main conversation): its title, so the row and report say which thread. */
+  threadTitle?: string;
 }
 export interface ProblemsFile {
   version: 1;
@@ -67,13 +72,17 @@ export function readProblems(value: unknown): ProblemsFile {
     && STATUSES.includes(entry.status as ProblemStatus)).map((entry) => ({
     ...entry, recent: Array.isArray(entry.recent) ? entry.recent.filter((at) => typeof at === "number") : [],
     count: typeof entry.count === "number" ? entry.count : 1, retries: typeof entry.retries === "number" ? entry.retries : 0,
+    ...(typeof entry.reportRunId === "string" ? { reportRunId: entry.reportRunId } : { reportRunId: undefined }),
+    ...(typeof entry.reportLine === "string" ? { reportLine: entry.reportLine.slice(0, 300) } : { reportLine: undefined }),
+    ...(typeof entry.threadTitle === "string" ? { threadTitle: entry.threadTitle.slice(0, 80) } : { threadTitle: undefined }),
   })) : [];
   const record = (field: unknown) => isObject(field) ? field : {};
   return { version: 1, problems, turns: record(stored.turns) as Record<string, number[]>, folded: record(stored.folded) as Record<string, number> };
 }
 
 /** Where a problem happened, in the words its row and report use. */
-export function locationLabel(roster: CrewRoster, chat: CrewChat): string {
+export function locationLabel(roster: CrewRoster, chat: CrewChat, threadTitle?: string): string {
+  if (threadTitle) return `in its thread #${threadTitle}`;
   if (chat.kind === "channel") return `in the channel "${roster.channels.find((entry) => entry.id === chat.id)?.name ?? "removed"}"`;
   return "in its own chat";
 }
@@ -110,7 +119,7 @@ export function reportPrompt(roster: CrewRoster, problem: Problem, folded: numbe
   const who = whoName(roster, problem);
   const lines = [
     REPORT_LEAD,
-    `${who} hit a problem ${locationLabel(roster, problem.chat)}${problem.count > 1 ? ` (${problem.count} times)` : ""}: ${withoutStatus(problem.error)}`,
+    `${who} hit a problem ${locationLabel(roster, problem.chat, problem.threadTitle)}${problem.count > 1 ? ` (${problem.count} times)` : ""}: ${withoutStatus(problem.error)}`,
     problem.lastRequest && `Its last request was: "${problem.lastRequest}"`,
     problem.lastReply && `Its last reply was: "${problem.lastReply}"`,
     problem.retries >= PROBLEM_LIMITS.retries
@@ -128,11 +137,34 @@ export class ProblemDesk {
   private readonly reportRuns = new Set<string>();
   constructor(private readonly ctx: CrewFeatureContext, private readonly settings: SettingsStore, private readonly now: () => number = Date.now,
     /** Tells the person of a new or repeated problem (`board-incidents.ts`); failures there never block the row. */
-    private readonly notify: ((problem: Problem) => Promise<void>) | null = null) {
+    private readonly notify: ((problem: Problem) => Promise<void>) | null = null,
+    /** A channel thread's title (the channels feature's), so a problem there says which thread. */
+    private readonly threadTitle: ((conversationId: string) => string | null) | null = null) {
     this.store = new JsonStore(ctx, "problems.json", readProblems, "problems", (file) => ({ problems: file.problems }));
   }
 
   isReportRun(conversationId: string): boolean { return this.reportRuns.has(conversationId); }
+
+  private mainConversation(chat: CrewChat): string | undefined {
+    const roster = this.ctx.roster();
+    return (chat.kind === "bot" ? roster.bots.find((bot) => bot.id === chat.id) : roster.channels.find((channel) => channel.id === chat.id))?.conversationId;
+  }
+
+  /** The crew's Chief of Staff, when one is set and still on the team. */
+  chief(): string | null {
+    const id = this.ctx.app.chiefOfStaff?.() ?? null;
+    return id && this.ctx.roster().bots.some((bot) => bot.id === id) ? id : null;
+  }
+
+  /** A report turn started: its problems remember the turn, so the row can open it. */
+  async reportStarted(conversationId: string, runId: string): Promise<void> {
+    if (!this.reportRuns.has(conversationId)) return;
+    const bot = this.ctx.roster().bots.find((entry) => entry.conversationId === conversationId);
+    if (!bot) return;
+    await this.store.change((file) => {
+      for (const problem of file.problems) if (problem.status === "reported" && problem.reportTo === bot.id && !problem.reportRunId) problem.reportRunId = runId;
+    });
+  }
 
   /** A run failed, stalled or could not start: one row per chat, raised again on repeats. */
   async record(input: { chat: CrewChat; conversationId: string; botId: string | null; kind: Problem["kind"]; runId: string | null; turns: Turn[]; error: string }): Promise<Problem> {
@@ -146,6 +178,8 @@ export class ProblemDesk {
         status: "open", reportTo: null, reportedAt: null,
       };
       target.kind = input.kind; target.botId = input.botId ?? target.botId; target.runId = input.runId;
+      const thread = input.conversationId !== this.mainConversation(input.chat) ? this.threadTitle?.(input.conversationId) ?? null : null;
+      target.threadTitle = thread ?? undefined;
       target.error = (facts.error ?? input.error).slice(0, 2000); target.lastRequest = facts.request; target.lastReply = facts.reply;
       target.count += 1; target.lastAt = now;
       target.recent = [...target.recent.filter((at) => now - at < PROBLEM_LIMITS.windowMs), now];
@@ -162,7 +196,8 @@ export class ProblemDesk {
       return target;
     });
     if (this.notify) await this.notify(problem).catch(() => {});
-    const { reportTo } = await this.settings.read();
+    // The person's choice, else the crew's Chief of Staff.
+    const reportTo = (await this.settings.read()).reportTo ?? this.chief();
     if (reportTo && !problem.muted && reportTo !== problem.botId) await this.report(problem.id, reportTo);
     return problem;
   }
@@ -190,6 +225,7 @@ export class ProblemDesk {
       file.folded[botId] = 0;
       file.turns[botId] = [...turns, now];
       target.status = "reported"; target.reportedAt = now;
+      target.reportRunId = undefined; target.reportLine = undefined;
       return target;
     });
     if (prompt) {
@@ -244,8 +280,17 @@ export class ProblemDesk {
   }
 
   /** A run of a chat ended: a retry that finished closes its problem. Returns whether it was a report turn. */
-  async ended(chat: CrewChat, conversationId: string, ok: boolean): Promise<boolean> {
+  async ended(chat: CrewChat, conversationId: string, ok: boolean, runId?: string): Promise<boolean> {
     const managed = this.reportRuns.delete(conversationId);
+    if (managed && runId) {
+      // The row shows the first line of what the bot answered.
+      const turns = await this.ctx.app.history?.(conversationId).catch(() => []) ?? [];
+      const reply = (turns.find((turn) => turn.id === runId)?.events ?? []).flatMap((event) => event.type === "text" ? [event.delta] : []).join("").trim();
+      const line = reply.split("\n").map((entry) => entry.trim()).find(Boolean)?.slice(0, 300);
+      await this.store.change((file) => {
+        for (const problem of file.problems) if (problem.reportRunId === runId) { if (line) problem.reportLine = line; }
+      });
+    }
     if (ok) {
       const file = await this.store.read();
       if (file.problems.some((entry) => entry.status === "retrying" && entry.chat.kind === chat.kind && entry.chat.id === chat.id)) {

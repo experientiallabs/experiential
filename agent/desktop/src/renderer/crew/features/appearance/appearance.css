@@ -76,13 +76,38 @@ main .crew-chat-column > .crew-dock { max-width: calc(var(--crew-chat-width) + 5
 :root[data-crew-chat-color="rose"] { --crew-bubble: light-dark(#f9e6eb, rgb(255 179 196 / .16)); }
 :root[data-crew-chat-color="slate"] { --crew-bubble: light-dark(#eceef1, rgb(207 213 221 / .16)); }
 
-/* Window frame: a thin top bar (macOS builds the window with its buttons inset there) and the chat on a rounded surface. */
-:root[data-crew-top-bar] .app-layout { padding-top: 28px; }
-:root[data-crew-top-bar] .app-layout::before { content: ""; position: fixed; inset: 0 0 auto; height: 28px; -webkit-app-region: drag; }
+/* Window frame: the compact frame's 40px bar (window-bar.tsx; macOS builds the window with its buttons inset there) and the chat on a rounded surface. */
 :root[data-crew-frame="compact"] .app-layout { background: var(--color-background); }
 :root[data-crew-frame="compact"] .app-layout > .sidebar { border-inline-end-color: transparent; }
 :root[data-crew-frame="compact"] .app-layout > main { min-height: 0; margin-block: 8px; margin-inline: 0 8px; overflow: hidden; border: 1px solid var(--color-line); border-radius: var(--radius-surface); background: var(--color-surface); }
-:root[data-crew-frame="compact"][data-crew-top-bar] .app-layout > main { margin-top: 0; }
 
 /* Settings. */
 .crew-appearance-recording { min-width: 120px; outline: 2px solid var(--color-accent); outline-offset: 1px; }
+.crew-theme-tokens { display: grid; grid-template-columns: repeat(auto-fill, minmax(320px, 1fr)); gap: 6px 16px; }
+.crew-theme-token { display: flex; align-items: center; gap: 8px; font-size: var(--text-meta); }
+.crew-theme-token code { flex: 0 0 150px; overflow: hidden; text-overflow: ellipsis; color: var(--color-muted); }
+.crew-theme-token input { flex: 1; min-width: 0; }
+.crew-theme-token input[aria-invalid] { border-color: var(--color-danger); }
+.crew-theme-swatch { flex: none; width: 16px; height: 16px; border-radius: 50%; border: 1px solid var(--color-line-strong); }
+.crew-photo-avatar { width: 32px; height: 32px; border-radius: 50%; object-fit: cover; }
+.crew-window-bar { position: fixed; inset-inline: 0; top: 0; z-index: 4; display: flex; align-items: center; gap: 8px; height: 40px; padding-inline: 12px; border-bottom: 1px solid var(--color-line); background: var(--color-background); -webkit-app-region: drag; }
+.crew-window-bar > * { -webkit-app-region: no-drag; }
+.crew-window-bar-title { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; text-align: center; font-size: var(--text-meta); color: var(--color-muted); -webkit-app-region: drag; }
+:root[data-crew-top-bar] .crew-window-bar { padding-inline-start: 84px; }
+:root[data-crew-frame="compact"] .crew-window { padding-top: 40px; }
+
+/* The theme browser: one picture per palette, chosen by a ring (no card borders inside the dialog). */
+.crew-palette-grid { display: flex; flex-wrap: wrap; align-items: flex-start; gap: 16px 12px; }
+.crew-palette-grid .crew-palette { display: flex; flex: 0 0 152px; margin: 0; box-shadow: none; height: auto; flex-direction: column; gap: 8px; padding: 4px; border: 0; border-radius: var(--radius-control); background: transparent; color: var(--color-ink); text-align: start; cursor: pointer; }
+.crew-palette-grid .crew-palette:hover { background: var(--color-hover); }
+.crew-palette:focus-visible { outline: 2px solid var(--color-line-focus); outline-offset: 1px; }
+.crew-palette[aria-pressed="true"] .crew-palette-preview { outline: 2px solid var(--color-accent); outline-offset: 2px; }
+.crew-palette-preview { position: relative; display: block; height: 72px; padding: 10px; border-radius: var(--radius-control); }
+.crew-palette-surface { display: flex; flex-direction: column; gap: 6px; box-sizing: border-box; height: 52px; padding: 10px; border: 1px solid; border-radius: var(--radius-control); }
+.crew-palette-text { display: block; width: 70%; height: 5px; }
+.crew-palette-text-short { width: 45%; }
+.crew-palette-dot { position: absolute; inset-inline-end: 18px; bottom: 18px; width: 14px; height: 14px; border-radius: 50%; }
+.crew-palette-name { padding-inline: 2px; font-size: var(--text-meta); }
+
+/* Settings, Models: the model families the pickers list. */
+.crew-model-families { display: flex; flex-wrap: wrap; gap: 8px 16px; max-width: 420px; margin: 0; padding: 0; border: 0; }

@@ -2,7 +2,8 @@ import { constants } from "node:fs";
 import { lstat, open, readdir } from "node:fs/promises";
 import { basename, join } from "node:path";
 import type { SkillDraft } from "../../shared.js";
-import { joinSkillFiles, parseSkillText, scanWarnings, skillText, type SkillFileText } from "./skills-text.js";
+import { joinSkillFiles, parseSkillText, scanWarnings, skillFacts, skillText, type SkillFileText } from "./skills-text.js";
+import type { SkillFacts } from "./skills-store.js";
 
 /**
  * Turns files from the computer (a picked folder, dropped files, pasted text) into skill drafts.
@@ -13,7 +14,7 @@ import { joinSkillFiles, parseSkillText, scanWarnings, skillText, type SkillFile
 /** One file offered for import. `text` is null for a file that is not UTF-8 text. */
 export interface IncomingFile { path: string; text: string | null; executable?: boolean }
 export interface LeftOut { path: string; reason: string }
-export interface ImportedSkill { draft: SkillDraft; files: string[]; warnings: string[]; source: string }
+export interface ImportedSkill { draft: SkillDraft; files: string[]; warnings: string[]; source: string; facts?: SkillFacts }
 export interface ImportResult { skills: ImportedSkill[]; leftOut: LeftOut[]; problems: string[] }
 
 const MAX_FILES = 400;
@@ -72,13 +73,16 @@ export function splitIntoSkills(files: readonly IncomingFile[], origin: string):
         references.length = 0;
       }
       const text = skillText(joined);
-      result.skills.push({ draft: joined, files: ["SKILL.md", ...references.map((file) => file.path)], warnings: scanWarnings(text), source: origin });
+      result.skills.push({ draft: joined, files: ["SKILL.md", ...references.map((file) => file.path)], warnings: scanWarnings(text), source: origin, facts: skillFacts(main.text ?? "") });
     } catch (error) {
       result.problems.push(`${label}: ${(error as Error).message}`);
     }
   }
   return result;
 }
+
+/** A plugin's manifest folder (`.claude-plugin`): the one kind of dot folder an import reads. */
+export const PLUGIN_DIR = /^\.[a-z-]*plugin$/i;
 
 /** Reads a folder from the computer without following links: at most 400 files, 8 levels and 2 MB a file. */
 export async function readFolder(folder: string): Promise<{ files: IncomingFile[]; leftOut: LeftOut[] }> {
@@ -94,7 +98,7 @@ export async function readFolder(folder: string): Promise<{ files: IncomingFile[
       const path = prefix ? `${prefix}/${entry.name}` : entry.name;
       if (entry.isSymbolicLink()) { leftOut.push({ path, reason: "a link" }); continue; }
       if (entry.isDirectory()) {
-        if (entry.name.startsWith(".") || SKIPPED_DIRS.has(entry.name)) continue;
+        if ((entry.name.startsWith(".") && !PLUGIN_DIR.test(entry.name)) || SKIPPED_DIRS.has(entry.name)) continue;
         if (depth >= MAX_DEPTH) { leftOut.push({ path, reason: "too deep" }); continue; }
         await walk(join(directory, entry.name), path, depth + 1);
         continue;

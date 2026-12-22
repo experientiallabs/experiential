@@ -39,7 +39,9 @@ test("Crew memory: a bot saves a fact, the next request loads it, Forget removes
     const errors: string[] = []; page.on("pageerror", (error) => errors.push(error.message));
     await page.getByRole("button", { name: "Create this crew" }).click();
     const sidebar = page.getByRole("navigation", { name: "Crew" });
+    // Nova is picked while the crew is being made: the window keeps it (the crew's channel does not replace it).
     await sidebar.getByRole("button", { name: "Nova", exact: true }).click();
+    await expect(page.getByRole("heading", { name: "Say hi to Nova" })).toBeVisible();
     const novaId = await page.evaluate(async () => (await window.desktop.crew.roster()).bots.find((bot) => bot.name === "Nova")!.id);
     const memoryFile = join(root, "app", "crew", "memory", "bots", novaId, "MEMORY.md");
 
@@ -54,7 +56,8 @@ test("Crew memory: a bot saves a fact, the next request loads it, Forget removes
     await input.press("Enter");
     await expect(page.getByText("Noted: tea, not coffee.")).toBeVisible({ timeout: 30_000 });
     await expect(page.getByRole("region", { name: "Tool approval" })).toHaveCount(0);
-    const cards = page.getByLabel("Memory", { exact: true });
+    // The memory cards in the transcript (the settings' Memory section carries the same name).
+    const cards = page.getByRole("log", { name: "Conversation" }).getByLabel("Memory", { exact: true });
     await expect(cards.first()).toContainText("Saved to memory");
     await expect(cards.first()).toContainText("Prefers tea over coffee");
     expect((await stat(memoryFile)).mode & 0o777).toBe(0o600);
@@ -94,7 +97,8 @@ test("Crew memory: a bot saves a fact, the next request loads it, Forget removes
     expect(systemOf(gateway.completions().at(-1)!)).not.toContain("Prefers tea over coffee");
 
     // The card's Undo refuses to take back a save that was already forgotten; Undo in Changes brings it back.
-    await cards.first().getByRole("button", { name: "Undo" }).click();
+    // The card's Undo says what it takes back, apart from the Changes list's own Undo buttons.
+    await cards.first().getByRole("button", { name: "Undo: Saved to memory" }).click();
     await expect(cards.first()).toContainText("Later changes edited the same lines");
     await page.getByRole("region", { name: "Changes" }).getByRole("button", { name: "Undo: You removed 1 line from MEMORY.md" }).click();
     await expect(notes).toContainText("Prefers tea over coffee");
@@ -128,7 +132,9 @@ test("Crew memory: upkeep proposes a fact into About you, recall comes before th
     const errors: string[] = []; page.on("pageerror", (error) => errors.push(error.message));
     await page.getByRole("button", { name: "Create this crew" }).click();
     const sidebar = page.getByRole("navigation", { name: "Crew" });
+    // Nova is picked while the crew is being made: the window keeps it (the crew's channel does not replace it).
     await sidebar.getByRole("button", { name: "Nova", exact: true }).click();
+    await expect(page.getByRole("heading", { name: "Say hi to Nova" })).toBeVisible();
     const input = page.getByRole("textbox", { name: "Message" });
     const send = async (text: string, reply: string) => {
       await input.fill(text);
@@ -140,8 +146,10 @@ test("Crew memory: upkeep proposes a fact into About you, recall comes before th
     // A turn, then an upkeep pass: the helper model's fact about the user waits for Accept.
     gateway.script([{ calls: [{ name: "memory_topic", arguments: { action: "write", name: "Clients", text: "Client terms\n- Acme pays invoices net 30\n" } }] }, { text: "Saved your client notes." }]);
     await send("I'm vegetarian. The launch codename is Bluebird. Note that Acme pays invoices net 30.", "Saved your client notes.");
+    // The finished turn joins Nova's capture queue (written when the run ends; a channel turn would not join it).
     const pending = join(root, "app", "crew", "memory", "capture-pending.json");
-    await expect.poll(async () => (await readFile(pending, "utf8").catch(() => "[]")).includes("\"botId\"")).toBe(true);
+    const novaId = await page.evaluate(async () => (await window.desktop.crew.roster()).bots.find((bot) => bot.name === "Nova")!.id);
+    await expect.poll(async () => (await readFile(pending, "utf8").catch(() => "[]")).includes(`"botId":"${novaId}"`)).toBe(true);
     const before = gateway.completions().length;
     gateway.script([{ text: JSON.stringify({ facts: [{ text: "Is vegetarian", quote: "I'm vegetarian", core: true, about_person: true }] }) }]);
     // Memory is a section of the bot's settings (the right-click menu keeps eight actions).

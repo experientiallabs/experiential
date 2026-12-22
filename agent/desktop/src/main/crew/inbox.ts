@@ -56,7 +56,7 @@ function stableId(key: string): string {
   return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20, 32)}`;
 }
 
-interface RunReading { answer: string; fresh: boolean; error: string | null }
+interface RunReading { answer: string; fresh: boolean; error: string | null; code?: string }
 
 /**
  * What waits for the user across every bot: questions bots asked, turns that failed, answers that
@@ -125,6 +125,8 @@ export class CrewInbox {
           break;
         case "error":
           reading.error = event.message;
+          // The runner's code says what went wrong in no language; the window words it in its own.
+          if (event.code) reading.code = event.code;
           break;
         case "question": {
           const seen = `${key}:question:${event.id}`;
@@ -133,6 +135,7 @@ export class CrewInbox {
           this.add({
             id: stableId(seen), kind: "asked", chat, conversationId, botId: botId(), headline: firstLine(event.question) || "A question",
             text: event.question.slice(0, MAX_TEXT), options: event.options.slice(0, 9), at: event.ts, read: false, done: false,
+            ...(reading.answer.trim() ? { context: reading.answer.trim().slice(0, MAX_TEXT) } : {}),
           });
           changed = true;
           break;
@@ -144,7 +147,7 @@ export class CrewInbox {
           if (event.status === "error") {
             this.remember(seen);
             const problem = reading.error ?? "The turn ended with an error.";
-            this.add({ id: stableId(seen), kind: "failed", chat, conversationId, botId: botId(), headline: firstLine(problem) || "The turn ended with an error.", text: problem.slice(0, MAX_TEXT), at: event.ts, read: false, done: false });
+            this.add({ id: stableId(seen), kind: "failed", chat, conversationId, botId: botId(), headline: firstLine(problem) || "The turn ended with an error.", text: problem.slice(0, MAX_TEXT), ...(reading.code ? { code: reading.code } : {}), at: event.ts, read: false, done: false });
             changed = true;
           } else if (event.status === "complete" && chat.kind === "bot" && firstLine(reading.answer)) {
             this.remember(seen);

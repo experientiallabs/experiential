@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { constants } from "node:fs";
-import { copyFile, mkdir, open, readdir, readFile, rm, stat, writeFile } from "node:fs/promises";
+import { copyFile, lstat, mkdir, open, readdir, readFile, rm, stat, writeFile } from "node:fs/promises";
 import { basename, extname, join } from "node:path";
 import type { AttachmentRef } from "../../../crew-chat-types.js";
 import { readBytes } from "../../storage.js";
@@ -32,6 +32,33 @@ export function safeName(name: unknown): string {
   const raw = typeof name === "string" ? basename(name.replace(/\\/g, "/")) : "";
   const cleaned = raw.normalize("NFC").replace(/[\p{Cc}\p{Cf}<>:"/\\|?*]/gu, "_").replace(/^\.+/, "").trim().slice(-120);
   return cleaned || "file";
+}
+
+/** Where delivered attachments live in a conversation's folder: a private folder's, then a project folder's. */
+const DELIVERED = ["attachments", join(".crew", "attachments")];
+
+/** The files delivered into these conversation folders (regular files only, never through a link). */
+export async function deliveredFiles(folders: readonly string[]): Promise<{ path: string; bytes: number }[]> {
+  const found: { path: string; bytes: number }[] = [];
+  for (const folder of new Set(folders)) {
+    for (const sub of DELIVERED) {
+      const dir = join(folder, sub);
+      const own = await lstat(dir).catch(() => null);
+      if (!own?.isDirectory()) continue;
+      for (const name of await readdir(dir).catch(() => [] as string[])) {
+        const info = await lstat(join(dir, name)).catch(() => null);
+        if (info?.isFile()) found.push({ path: join(dir, name), bytes: info.size });
+      }
+    }
+  }
+  return found;
+}
+
+/** A picked path that is not a regular file. */
+export class AttachRefused extends Error {
+  constructor(readonly file: string, readonly why: "link" | "special") {
+    super(why === "link" ? `${file} is a link to another file. Attach the file itself.` : `${file} is not a regular file.`);
+  }
 }
 
 /** Files the user chose for their next message, kept privately until the message is sent. */
@@ -90,12 +117,33 @@ export class AttachmentStaging {
     return this.ref(id, file, bytes.length, undefined, await this.thumbnail(file, bytes));
   }
 
+  /**
+   * Stages a file the user picked. Only a regular file is taken: a link (symlink) or a special file
+   * (a pipe, a device, a socket) is refused, and the open does not follow a link swapped in after the check.
+   */
   async stagePath(path: string): Promise<AttachmentRef> {
-    const info = await stat(path);
-    if (!info.isFile()) throw new Error(`${basename(path)} is not a file.`);
-    if (info.size > ATTACHMENT_BYTES) throw new Error(`${basename(path)} is larger than 25 MB.`);
-    const handle = await open(path, constants.O_RDONLY | constants.O_NONBLOCK);
-    try { return await this.stageBytes(basename(path), await readBytes(handle, info.size)); } finally { await handle.close(); }
+    const name = basename(path);
+    const link = await lstat(path);
+    if (link.isSymbolicLink()) throw new AttachRefused(name, "link");
+    if (!link.isFile()) throw new AttachRefused(name, "special");
+    if (link.size > ATTACHMENT_BYTES) throw new Error(`${name} is larger than 25 MB.`);
+    const handle = await open(path, constants.O_RDONLY | constants.O_NONBLOCK | constants.O_NOFOLLOW);
+    try {
+      const info = await handle.stat();
+      if (!info.isFile()) throw new AttachRefused(name, "special");
+      if (info.size > ATTACHMENT_BYTES) throw new Error(`${name} is larger than 25 MB.`);
+      return await this.stageBytes(name, await readBytes(handle, info.size));
+    } finally { await handle.close(); }
+  }
+
+  /** Stages each picked file; the ones refused (links, special files, too large, unreadable) are named, not thrown. */
+  async stagePaths(paths: readonly string[]): Promise<{ attached: AttachmentRef[]; refused: string[] }> {
+    const attached: AttachmentRef[] = [];
+    const refused: string[] = [];
+    for (const path of paths.slice(0, ATTACHMENTS_PER_MESSAGE)) {
+      try { attached.push(await this.stagePath(path)); } catch { refused.push(safeName(path)); }
+    }
+    return { attached, refused };
   }
 
   async stagePaste(text: unknown): Promise<AttachmentRef> {

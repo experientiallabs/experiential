@@ -104,7 +104,8 @@ test("Crew: save a finished run as a workflow, and /name runs it with the app do
     expect(JSON.stringify(gateway.completions().at(-2))).toContain('The user ran /write-the-weekly-notes. Call run_workflow now');
     expect(JSON.stringify(gateway.completions().at(-2))).toContain("- write-the-weekly-notes: Write the weekly notes");
     const card = page.getByRole("region", { name: "Run of write-the-weekly-notes" });
-    await expect(card.last()).toContainText("Finished");
+    // Every step was replayed by the app, so the run says so instead of a plain Finished.
+    await expect(card.last()).toContainText("Repeated saved steps · no AI");
     await shot(page, "run-finished-light");
     await page.emulateMedia({ colorScheme: "dark" });
     await shot(page, "run-finished-dark");

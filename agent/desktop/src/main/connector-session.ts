@@ -1,7 +1,5 @@
-import { createHash, randomUUID } from "node:crypto";
-import { mkdir, writeFile } from "node:fs/promises";
+import { createHash } from "node:crypto";
 import { untrustedData } from "../../../src/runner/untrusted.js";
-import { join } from "node:path";
 import { createMcpToolName, McpError, McpHttpError, McpTimeoutError, normalizeMcpInputSchema, toLlmContent, type McpClient, type Tool } from "@earendil-works/pi-mcp";
 import type { HostTool } from "../../../src/runner/host-tools.js";
 import { CALL_TIMEOUT, RESULT_LIMIT } from "../connector-spec.js";
@@ -9,6 +7,8 @@ import { modelImages, saveToolImages } from "./connector-images.js";
 import { schemaProblem } from "./connector-schema.js";
 import type { CallContext, ConnectorSession, ToolOutput } from "./connector-tools.js";
 import type { ConfirmTool } from "./tool-approvals.js";
+import { spilledNotice, spillResult } from "./tool-results.js";
+import { redactText } from "../redact.js";
 
 const DESCRIPTION_LIMIT = 2_000;
 const REQUEST_LIMIT = 256 * 1024;
@@ -48,10 +48,7 @@ export const withoutOutbound: ConfirmTool = async (request) => {
 
 /** Replaces every secret and address in `text`, plus anything shaped like a bearer token. */
 export function redact(text: string, secrets: readonly string[] = []): string {
-  let out = text;
-  for (const secret of [...secrets].filter(value => value && value.length >= 4).sort((a, b) => b.length - a.length)) out = out.split(secret).join("[hidden]");
-  return out.replace(/\b(Bearer|Basic)\s+[A-Za-z0-9._~+/=-]{8,}/gi, "$1 [hidden]")
-    .replace(/([?&](?:token|key|api_key|apikey|access_token|secret|sig|signature)=)[^&\s"']+/gi, "$1[hidden]");
+  return redactText(text, { mask: "[hidden]", values: secrets.map((value) => ({ value })) });
 }
 
 /** A short digest of what a tool says it does and takes: a grant holds only while it is unchanged. */
@@ -86,16 +83,12 @@ export function hostToolsOf(server: McpServerRef, listed: readonly Tool[]): { to
   return { tools, wire };
 }
 
-/** Text over the limit goes to a file the model can read back; the model gets the start and where the rest is. */
-export async function boundedText(text: string, limit: number, label: string, context?: CallContext): Promise<string> {
+/** Text over the limit is kept for `tool_result_read`; the model gets the start, the id and the next offset. */
+export async function boundedText(text: string, limit: number, _label: string, context?: CallContext): Promise<string> {
   if (!limit || text.length <= limit) return text;
   if (context?.spillDir) {
-    const folder = join(context.spillDir, "connector-results");
-    await mkdir(folder, { recursive: true, mode: 0o700 });
-    // One file per call, created new: parallel calls of the same tool never share or overwrite one.
-    const file = join(folder, `${label.replace(/[^\w-]+/g, "_").slice(0, 60)}-${Date.now().toString(36)}-${randomUUID().slice(0, 8)}.txt`);
-    await writeFile(file, text, { mode: 0o600, flag: "wx" });
-    return `${text.slice(0, limit)}\n\n[This result has ${text.length.toLocaleString("en-US")} characters. The first ${limit.toLocaleString("en-US")} are above; the whole result is saved at ${file}. Read that file in parts for the rest.]`;
+    const id = await spillResult(context.spillDir, text);
+    return `${text.slice(0, limit)}\n\n${spilledNotice(id, text.length, limit)}`;
   }
   return `${text.slice(0, limit)}\n[Result trimmed to ${limit.toLocaleString("en-US")} of ${text.length.toLocaleString("en-US")} characters]`;
 }

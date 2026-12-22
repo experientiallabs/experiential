@@ -1,7 +1,10 @@
 import { useEffect, useRef, type DragEvent, type KeyboardEvent, type MouseEvent, type ReactNode } from "react";
 import { ChevronRight, MoreHorizontal, Phone, Pin } from "lucide-react";
-import { shortTime, type CrewChatStatus } from "../shell.js";
+import { isMac, shortTime, type CrewChatStatus } from "../shell.js";
+import { shortcutFor } from "../palette/shortcuts.js";
 import { lastLineText, rowLabelSuffix, rowLine, rowMeta, rowTone } from "./model.js";
+import { rowNotes } from "../slots/sidebar.js";
+import { ThreadChipMark } from "../slots/ThreadChip.js";
 import { t, useT } from "../locales/use-locale.js";
 
 /** A name edited in place: Enter or leaving the field saves, Escape cancels. */
@@ -18,7 +21,9 @@ export function RenameField({ value, label, save, cancel }: { value: string; lab
   return <input ref={field} className="crew-sb-rename" aria-label={label} defaultValue={value} maxLength={80}
     onClick={(event) => event.stopPropagation()}
     onKeyDown={(event) => {
-      event.stopPropagation();
+      // The row's own keys (Delete, arrows) stay out of the field; a window shortcut that works while
+      // typing (Mod+L to the message box, Mod+K) still reaches the window, and leaving the field saves.
+      if (!shortcutFor(event.nativeEvent, isMac, true)) event.stopPropagation();
       if (event.key === "Enter") { event.preventDefault(); finish(true); }
       else if (event.key === "Escape") { event.preventDefault(); finish(false); }
     }}
@@ -76,7 +81,8 @@ export function ChatRow(props: RowProps) {
   const t = useT();
   const { title, status, selected, renaming, threads } = props;
   const wrap = useRef<HTMLDivElement>(null);
-  const line = rowLine(status, props.fallback);
+  const note = useRowNote(props.rowKey, status);
+  const line = note ?? rowLine(status, props.fallback);
   const openMenu = (event: MouseEvent | KeyboardEvent) => { event.preventDefault(); props.menu(menuAt(event, wrap.current!)); };
   function keys(event: KeyboardEvent) {
     if (event.key === "ContextMenu" || (event.shiftKey && event.key === "F10")) openMenu(event);
@@ -93,7 +99,7 @@ export function ChatRow(props: RowProps) {
         {renaming ? <RenameField value={title} label={t("shellui.threads.renameNamed", { name: title })} save={props.rename} cancel={props.cancelRename} /> : <strong>{title}</strong>}
         {/* A last line is drawn from an attribute so the reply's words stay the transcript's own (Find, message search, and the specs' text queries);
             screen readers hear it as the row's description. */}
-        {line === lastLineText(status) ? <span className="crew-row-last" data-line={line} /> : <span data-tone={rowTone(status, line)}>{line}</span>}
+        {line === lastLineText(status) ? <span className="crew-row-last" data-line={line} /> : <span data-tone={note ? "failed" : rowTone(status, line)}>{line}</span>}
       </span>
       <RowMeta status={status} selected={selected} pinned={props.pinned} onCall={props.onCall} />
     </button>
@@ -101,6 +107,17 @@ export function ChatRow(props: RowProps) {
     {threads && <button className="crew-sb-chevron" aria-label={t(threads.expanded ? "shellui.row.hideThreads" : "shellui.row.showThreads", { name: title })} aria-expanded={threads.expanded}
       onClick={threads.toggle}><ChevronRight size={13} /></button>}
   </div>;
+}
+
+/** A feature's note for an idle row (`rowNotes`); row keys read "bot:<id>", "channel:<id>" or "attention:<kind>:<id>". */
+function useRowNote(rowKey: string, status: CrewChatStatus): string | null {
+  const parts = rowKey.split(":");
+  const [kind, id] = parts[0] === "attention" ? [parts[1], parts[2]] : [parts[0], parts[1]];
+  const chat = { kind: kind === "channel" ? "channel" : "bot", id: id ?? "" } as const;
+  // Entries are registered once at startup, so the hooks run in the same order on every render.
+  const notes = rowNotes.entries().map((entry) => entry.useNote(chat, status.last?.at ?? null));
+  const busy = status.working || status.awaitingApproval || status.paused || status.queued || status.waiting > 0;
+  return busy || (kind !== "bot" && kind !== "channel") ? null : notes.find((note) => note) ?? null;
 }
 
 /** A row's end: its call and pin marks, then the queue behind its work or its last line's time, then the unread dot. */
@@ -137,6 +154,7 @@ export function ThreadRow({ id, title, main, pinned = false, status, selected, r
       onClick={() => { if (!renaming) open(); }} onDoubleClick={() => { if (!renaming) startRename?.(); }}
       onKeyDown={(event) => { if (event.key === "ContextMenu" || (event.shiftKey && event.key === "F10")) openMenu(event); }}>
       {renaming ? <RenameField value={title} label={t("shellui.threads.renameNamed", { name: title })} save={rename} cancel={cancelRename} /> : <span className="crew-sb-thread-title" data-main={main ? "" : undefined}>{pinned && <Pin size={11} className="crew-sb-thread-pin" aria-hidden="true" />}{title}</span>}
+      <ThreadChipMark conversationId={id} />
       <span className="crew-sb-time" data-tone={status.awaitingApproval ? "approval" : undefined}>{mark}</span>
       {status.unread && !selected && <span className="crew-unread" aria-hidden="true" />}
     </button>

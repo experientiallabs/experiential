@@ -184,6 +184,10 @@ export interface RunStep {
   handedAt?: number;
   /** A computer step: how many of its actions were done exactly, and where the exact actions stopped (the bot did the rest). */
   progress?: { done: number; total: number; stoppedAt?: { action: number; why: string } };
+  /** GP-21: the app did this step itself, exactly as saved, without the model. */
+  replayed?: boolean;
+  /** GP-21: a delegate step: how many rounds it took for every teammate's reply to meet its doneWhen. */
+  rounds?: number;
 }
 export type RunStatus = "running" | "stopped" | "finished" | "expired";
 

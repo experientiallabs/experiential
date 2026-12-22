@@ -1,8 +1,10 @@
 // First: EXP_CODE_DESKTOP_HEADLESS=1 (tests, screenshots) patches Electron before anything opens a window.
+import { recoverDamagedRoster, restoreRosterCopy } from "./crew/roster-recovery.js";
 import { headless as testWindows } from "./desktop-headless.js";
 import { app, BrowserWindow, clipboard, ClipboardItem, dialog, ipcMain, Menu, nativeImage, nativeTheme, protocol, safeStorage, session, shell, type IpcMainInvokeEvent } from "electron";
 import { readFile } from "node:fs/promises";
-import { basename, join } from "node:path";
+import { basename, dirname, join } from "node:path";
+import { localeFor } from "../renderer/crew/locales/index.js";
 import { login } from "../../../src/auth/login.js";
 import { CREW_STOP_ALL_GRACE_MS, PLAYWRIGHT_EXTENSION_URL, PLATFORM_CREDITS_URL, type AppearancePreference, type BuiltinConnectorId, type ConnectorId, type ConversationTarget, type CrewChat, type CustomServerSpec, type CrewFlags, type CrewSendOptions, type DesktopEvent, type DropEdge, type SkillDraft, type SkillRef, type SkillScope, type ToolDecision } from "../shared.js";
 import { desktopEnvironment, desktopGateway } from "./connection.js";
@@ -30,6 +32,7 @@ import { AttachmentStaging } from "./crew/chat/attachments.js";
 import { audioOnly, microphoneStatus, requestMicrophone } from "./crew-features/microphone.js";
 import { desktopVariant, variantProfileName } from "./variant.js";
 import { attachCrewShell, crewLinkIn, launchedHidden, listenForCrewLinks, type CrewShellWiring } from "./crew-features/shell/electron.js";
+import { onPointAtSomethingChanged, pointAtSomething } from "./crew-features/computer.js";
 import { attachCrewAppearance, savedWindowBounds, savedWindowFrame, type CrewAppearanceWiring } from "./crew-features/appearance/electron.js";
 import { closeShareControl } from "./crew-features/share.js";
 import { closeBotApi } from "./crew-features/botapi.js";
@@ -41,6 +44,12 @@ import { transcribe } from "./transcription.js";
 import { installSetupHost } from "./setup/host.js";
 import { osEncryption } from "./os-encryption.js";
 import { bundleOf, legacyBundleToMention, markLegacyHintShown } from "./legacy-bundle.js";
+import { appMenuTemplate } from "./app-menu.js";
+import { rendererRecovery } from "./renderer-recovery.js";
+import { recordStartupFailure, startupFailureDialog } from "./startup-failure.js";
+import { markWindowReady } from "./startup-timing.js";
+import { mergePath, readLoginPath } from "./login-path.js";
+import { runningShell } from "./crew-features/shell/index.js";
 
 const ORIGIN = "exp-code://app";
 const WINDOW_SIZE = { width: 1220, height: 840 };
@@ -78,6 +87,8 @@ let connectorCallMinutes: (() => number) | null = null;
 let stopConnectorHealth: () => void = () => {};
 let loginController: AbortController | null = null;
 let quitting = false;
+/** Builds the application menu again when its words may have changed (the shell's settings changed). */
+let rebuildMenu: () => void = () => {};
 let savingAppearance: Promise<void> = Promise.resolve();
 /** Crew's roster, once it is up (the setup import writes bots through it). */
 let setupCrew: CrewRosterStore | null = null;
@@ -153,7 +164,15 @@ async function openWindow(): Promise<void> {
   });
   crewShell?.window(window);
   crewAppearance?.window(window);
-  window.once("ready-to-show", () => { if (!startHidden) window?.show(); });
+  window.once("ready-to-show", () => { markWindowReady(); if (!startHidden) window?.show(); });
+  // A page process that dies reloads the window; one that keeps dying is left with a message (renderer-recovery.ts).
+  const shown = window;
+  const recover = rendererRecovery({
+    reload: () => { if (!shown.isDestroyed()) void shown.loadURL(`${ORIGIN}/index.html`).catch(() => {}); },
+    log: (message) => { runningShell()?.log.add("error", "window", message); process.stderr.write(`[renderer-gone] ${message}\n`); },
+    giveUp: () => { if (!headless && !shown.isDestroyed()) void dialog.showMessageBox(shown, { type: "error", message: `${appTitle} keeps closing its window`, detail: "Restart the app. If it happens again, send the diagnostics from Settings, Help." }); },
+  });
+  window.webContents.on("render-process-gone", (_event, details) => { if (details.reason !== "clean-exit") recover(details.reason); });
   await window.loadURL(`${ORIGIN}/index.html`);
 }
 /** Once per profile, says an earlier release's bundle can be deleted. Never touches that bundle. */
@@ -183,6 +202,7 @@ if (ownsLock) void app.whenReady().then(async () => {
   const credentials = new DesktopCredentials(join(app.getPath("userData"), "login.enc"), encryption);
   const emit = (event: DesktopEvent) => {
     crewShell?.observe(event);
+    if (event.type === "crew-feature" && event.feature === "shell" && event.name === "changed") rebuildMenu();
     if (window && !window.isDestroyed()) window.webContents.send("desktop:event", event);
   };
   useEnvironmentProxy();
@@ -212,7 +232,7 @@ if (ownsLock) void app.whenReady().then(async () => {
     return connectors.disconnect(id);
   });
   handle("desktop:tool-reviews", () => service.approvals.list());
-  handle("desktop:tool-decide", (id: string, decision: ToolDecision) => service.approvals.decide(id, decision));
+  handle("desktop:tool-decide", (id: string, decision: ToolDecision, via?: unknown) => service.approvals.decide(id, decision, via));
   const signedInFirst = () => { if (loginController) throw new Error("Finish signing in to Exp Desktop first."); };
   handle("desktop:connector-add-server", (spec: unknown, options: unknown) => {
     signedInFirst();
@@ -250,8 +270,11 @@ if (ownsLock) void app.whenReady().then(async () => {
   handle("desktop:browser-access", (enabled?: unknown) => browser.setting(enabled));
   handle("desktop:shell-confinement", (enabled?: unknown) => confinement.setting(enabled));
   handle("desktop:take-browser-control", (id: string) => browser.end(id));
+  handle("desktop:browser-tabs", (id: unknown) => typeof id === "string" ? browser.tabs(id) : []);
   // A Crew backup restore staged in the last session swaps in before anything reads the profile.
   if (variant === "crew") await applyStagedRestore(app.getPath("userData"));
+  // Bots' commands find the tools the person's terminal finds: the login shell's PATH (login-path.ts).
+  if (process.platform === "darwin" || process.platform === "linux") process.env.PATH = mergePath(await readLoginPath(process.env.SHELL), process.env.PATH);
   service = new DesktopService(new ConversationStore(join(app.getPath("userData"), "conversations")), join(__dirname, "runtime", "desktop-runner.mjs"), process.env, emit, () => credentials.read(), process.execPath, browser, connectors);
   service.confinement = confinement;
   await service.initialize();
@@ -303,6 +326,9 @@ if (ownsLock) void app.whenReady().then(async () => {
     });
     connectorCallMinutes = () => crew.settings().connectorCallMinutes;
     setupCrew = crew;
+    // A roster file that does not read is moved aside; the newest readable dated copy is offered in the window.
+    const crewRoot = join(app.getPath("userData"), "crew");
+    let rosterRecovery = await recoverDamagedRoster(crewRoot);
     await crew.load();
     // The chat's staged attachments: a waiting message keeps its files there until it starts.
     const staging = new AttachmentStaging(join(app.getPath("userData"), "crew", "chat", "staging"));
@@ -320,6 +346,13 @@ if (ownsLock) void app.whenReady().then(async () => {
     service.listed = (conversation) => crew.chatFor(conversation.id) !== null;
     app.on("before-quit", () => { void crew.flushRemovals(); });
     handle("desktop:crew-roster", () => crew.roster());
+    handle("desktop:crew-roster-recovery", () => rosterRecovery && { copy: rosterRecovery.copy });
+    handle("desktop:crew-roster-recovery-answer", async (name: unknown) => {
+      const offered = rosterRecovery?.copy?.name;
+      rosterRecovery = null;
+      if (typeof name === "string" && name === offered) { await restoreRosterCopy(crewRoot, name); await crew.load(); emit({ type: "crew-roster" }); }
+      return crew.roster();
+    });
     handle("desktop:crew-save-bot", (id: string | null, draft: unknown) => crew.saveBot(id, draft));
     handle("desktop:crew-duplicate-bot", (id: string) => crew.duplicateBot(id));
     handle("desktop:crew-remove-bot", (id: string) => crew.removeBot(id));
@@ -412,10 +445,6 @@ if (ownsLock) void app.whenReady().then(async () => {
         if (!bot) throw new Error("This bot no longer exists.");
         await crew.saveBot(botId, { ...bot, ...before });
       },
-      saveCopyPath: async (defaultName) => {
-        const result = await dialog.showSaveDialog(window!, { title: "Save a copy", defaultPath: join(app.getPath("downloads"), defaultName) });
-        return result.canceled ? null : result.filePath ?? null;
-      },
       copyImage: async (png) => {
         const image = nativeImage.createFromBuffer(png);
         if (image.isEmpty()) throw new Error("This picture can't be copied.");
@@ -442,6 +471,7 @@ if (ownsLock) void app.whenReady().then(async () => {
           list: (id) => service.skills.list(id), read: (id, ref) => service.skills.read(id, ref),
           add: (id, draft) => service.skills.save(id, "chat", draft, true),
           remove: (id, name) => service.skills.remove(id, { scope: "chat", name }),
+          shared: (id) => service.skills.sharedFor(id),
         },
         connectors: () => connectors.statuses(), models: async () => (await service.state()).models,
         history: (id) => service.store.history(id), activeRuns: () => service.activeState(),
@@ -471,6 +501,7 @@ if (ownsLock) void app.whenReady().then(async () => {
           try { const output = await session.call(tool, args, active, async () => true); return typeof output === "string" ? output : output.text; }
           finally { local.abort(); await session.close(); }
         },
+        copyToolGrants: (from, to, provider) => service.approvals.copyGrants(from, to, provider),
         openGitHub: async (url) => {
           if (!/^https:\/\/github\.com\/[^\s]*$/.test(url)) throw new Error("Only github.com pages open from here.");
           await shell.openExternal(url);
@@ -522,11 +553,12 @@ if (ownsLock) void app.whenReady().then(async () => {
         runSlots: () => service.slots(),
         isWorking: (id) => service.isWorking(id),
         turnLimit: (id) => crew.settings().turnLimits[id] ?? null,
+        chiefOfStaff: () => crew.settings().chiefId,
       },
       handle: (channel, action) => handle(channel, action),
       send: (chat, prompt, skill, options) => {
         if (loginController) throw new Error("Finish or cancel sign-in before sending a message.");
-        return crew.send(chat, prompt, skill, { origin: "feature", ...(options?.model ? { model: options.model } : {}) });
+        return crew.send(chat, prompt, skill, { origin: options?.handOff ? "hand-off" : "feature", ...(options?.model ? { model: options.model } : {}) });
       },
       history: (id) => service.store.history(id),
       newConversation: (project) => service.store.newConversation(project, []),
@@ -705,24 +737,43 @@ if (ownsLock) void app.whenReady().then(async () => {
     try { await connectors.reset(); await credentials.clear(); }
     finally { emit({ type: "connectors-changed" }); emit({ type: "connection-changed" }); }
   });
-  const crewMenu = crewAppearance?.menu();
-  const settingsItem = { id: "settings", label: "Settings…", accelerator: "CmdOrCtrl+,", click: () => emit({ type: "open-settings" }) };
-  const setupItems = [
-    { id: "setup-import", label: "Import…", click: () => emit({ type: "open-setup", action: "import" }) },
-    { id: "setup-export", label: "Export everything…", click: () => emit({ type: "open-setup", action: "export" }) },
-  ];
-  Menu.setApplicationMenu(Menu.buildFromTemplate([
-    ...(process.platform === "darwin" ? [{ label: appTitle, submenu: [{ role: "about" as const, label: `About ${appTitle}` }, { type: "separator" as const }, settingsItem, { type: "separator" as const }, { role: "quit" as const, label: `Quit ${appTitle}` }] },
-      { label: "File", submenu: setupItems }] : [{ label: "File", submenu: [...setupItems, { type: "separator" as const }, settingsItem, { type: "separator" as const }, { role: "quit" as const }] }]),
-    { label: "Edit", submenu: [{ role: "undo" }, { role: "redo" }, { type: "separator" }, { role: "cut" }, { role: "copy" }, { role: "paste" }, { role: "selectAll" }] },
-    ...(crewMenu ? [crewMenu.crew] : []),
-    { label: "View", submenu: [...crewMenu?.view ?? [], { role: "resetZoom" }, { role: "zoomIn" }, { role: "zoomOut" }, { role: "togglefullscreen" }] },
-  ]));
+  // The application menu in the window's language, built again when the language or Open at Login changes.
+  let menuKey = "";
+  const buildMenu = () => {
+    const shellNow = runningShell();
+    const locale = shellNow?.locale ?? "en";
+    const login = shellNow && app.isPackaged && (process.platform === "darwin" || process.platform === "linux") ? shellNow.settings.startup.openAtLogin : null;
+    const point = variant === "crew" ? pointAtSomething() : null;
+    const key = `${locale}:${login}:${point !== null}`;
+    if (key === menuKey) return;
+    menuKey = key;
+    Menu.setApplicationMenu(Menu.buildFromTemplate(appMenuTemplate({
+      platform: process.platform, locale, appTitle, development: !app.isPackaged && !headless,
+      ...(crewAppearance ? { crew: crewAppearance.menu() } : {}),
+      ...(point ? { pointAtSomething: point } : {}),
+      ...(login !== null ? { openAtLogin: { checked: login, set: (on: boolean) => void runningShell()?.changeSettings({ startup: { openAtLogin: on } }) } } : {}),
+      settings: () => emit({ type: "open-settings" }),
+      importSetup: () => emit({ type: "open-setup", action: "import" }),
+      exportSetup: () => emit({ type: "open-setup", action: "export" }),
+    })));
+  };
+  buildMenu();
+  rebuildMenu = buildMenu;
+  if (variant === "crew") onPointAtSomethingChanged(() => buildMenu());
   if (!headless) await openWindow();
   if (process.platform === "darwin" && app.isPackaged && !headless && !testWindows) void mentionLegacyBundle();
-}).catch((error: Error) => {
-  if (headless) { process.stderr.write(`Exp Desktop Crew could not start: ${error.message}\n`); app.exit(1); return; }
-  dialog.showErrorBox("Exp Desktop could not open", error.message); app.quit();
+}).catch(async (error: Error) => {
+  // A failed start is written to <data>/logs/startup.log; the dialog offers Try again, Open logs and Quit.
+  const log = await recordStartupFailure(app.getPath("userData"), error.message);
+  // A server (--crew-headless) or a test run never shows a dialog: the reason goes to stderr.
+  if (headless || testWindows) { process.stderr.write(`Exp Desktop Crew could not start: ${error.message}\n`); app.exit(1); return; }
+  const failure = startupFailureDialog(localeFor(app.getLocale()), appTitle, error.message);
+  for (;;) {
+    const choice = failure.choice((await dialog.showMessageBox(failure.options)).response);
+    if (choice === "logs") { await shell.openPath(dirname(log)); continue; }
+    if (choice === "retry") { app.relaunch(); app.exit(0); return; }
+    app.quit(); return;
+  }
 });
 app.on("second-instance", (_event, argv) => {
   if (crewShell?.secondInstance(argv)) return;

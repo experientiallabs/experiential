@@ -35,6 +35,10 @@ import { createExpCodeExtension, createIdentityExtension } from "../extension/in
 import { addConversationSection } from "../extension/prompt.js";
 import { resolveSkillsDir } from "../extension/skills.js";
 import { untrustedText } from "./untrusted-text.js";
+import { fenceAttachmentRead, inlineAttachments } from "./attachment-fence.js";
+import { listingTools } from "./listing-tools.js";
+import { withSkillInput } from "./skill-input.js";
+import { linkSafeWriteTool } from "./link-safe-write.js";
 import { confinedSpawnHook, confinementAvailable, confinementProfile, refusedShell } from "./confine.js";
 import { normalizeTodos } from "../extension/todo.js";
 import { createWebFetchTool } from "../extension/web-fetch.js";
@@ -375,11 +379,18 @@ export async function runOnce(options: RunnerOptions): Promise<RunEndStatus> {
       });
     }
     if (checkLocalTool) pi.on("tool_call", (event, ctx) => checkLocalTool(event.toolName, event.input, ctx.signal));
+    // An attached file's text reaches the model fenced as untrusted data.
+    pi.on("tool_result", (event) => fenceAttachmentRead(event, options.workDir));
     for (const tool of options.hostTools ?? []) pi.registerTool(tool);
     if (options.hostBrowser) pi.registerTool(createHostBrowserTool());
     // Pi's own file tools run with the runner's privileges; replace every one with the account's.
     if (options.account) for (const name of ["read", "bash", "write", "edit"]) pi.registerTool(tools.get(name)!);
     else if (options.processLog || options.confineShell) pi.registerTool(localBashTool(options));
+    // A local run also lists and searches its folder without a shell, and its write refuses broken links (a sandbox account keeps its own file tools only).
+    if (!options.account) {
+      for (const tool of listingTools(options.workDir)) pi.registerTool(tool);
+      pi.registerTool(linkSafeWriteTool(options.workDir));
+    }
   };
   const runnerExtension: ExtensionFactory = async (pi) => {
     await runnerToolsExtension(pi);
@@ -398,6 +409,9 @@ export async function runOnce(options: RunnerOptions): Promise<RunEndStatus> {
     // The conversation's standing instructions: a system prompt section on every run, never a
     // user or assistant message, so they hold across turns and compaction.
     if (spec.instructions) pi.on("before_agent_start", (event) => addConversationSection(event.systemPromptOptions, spec.instructions));
+    // The person's rules go with the addendum, which the prompt places ahead of the skill list.
+    const rules = spec.rules?.trim();
+    if (rules) pi.on("before_agent_start", (event) => { const options = event.systemPromptOptions; options.appendSystemPrompt = [options.appendSystemPrompt, rules].filter(Boolean).join("\n\n"); });
   };
   const hostSkills = options.skillPaths?.length
     ? loadSkills({ cwd: options.workDir, agentDir, skillPaths: options.skillPaths, includeDefaults: false })
@@ -469,6 +483,8 @@ export async function runOnce(options: RunnerOptions): Promise<RunEndStatus> {
       settingsManager,
       resourceLoader,
       thinkingLevel: "off",
+      // Pi's default selection holds only read, bash, edit and write: name the listing tools too, so a new and a resumed session offer the same list.
+      ...(options.account ? {} : { tools: listingTools(options.workDir).map((tool) => `+${tool.name}`) }),
       excludeTools: [...(spec.webSearch ? [] : ["web_search"]), ...(policy?.deny ?? [])]
     }));
     // A resumed transcript can remember a tool disappearing during a connector outage.
@@ -609,8 +625,15 @@ export async function runOnce(options: RunnerOptions): Promise<RunEndStatus> {
       case "turn_end":
         refreshFiles();
         break;
+      case "compaction_end": {
+        if (event.aborted && !event.errorMessage) break;
+        const before = event.result?.tokensBefore;
+        emit({ type: "compacted", reason: event.reason, ...(typeof before === "number" ? { tokensBefore: before } : {}), ...(event.errorMessage || !event.result ? { failed: true } : {}) });
+        break;
+      }
       case "auto_retry_start": {
         pendingError = undefined;
+        emit({ type: "retrying", attempt: event.attempt, maxAttempts: event.maxAttempts, delayMs: event.delayMs, reason: tail(event.errorMessage ?? "", 300) });
         const next = fallbacks[fallbacks.indexOf(servingModel) + 1];
         if (next !== undefined) servingModel = next;
         break;
@@ -663,6 +686,8 @@ export async function runOnce(options: RunnerOptions): Promise<RunEndStatus> {
     if (changed) saveState(statePath, state);
     for (const command of commands) {
       if (command.type === "stop") {
+        // A turn the host stopped for making no progress says so in its own log.
+        if (command.stalled !== undefined) emit({ type: "error", code: "stalled", message: `The turn made no progress for ${command.stalled} minutes and was stopped.` });
         stop("aborted");
       } else if (command.text.trim() !== "") {
         if (running && session.isStreaming) {
@@ -700,7 +725,7 @@ export async function runOnce(options: RunnerOptions): Promise<RunEndStatus> {
   const prompt = async (text: string) => {
     running = true;
     try {
-      await session.prompt(text);
+      await session.prompt(withSkillInput(text, resourceLoader.getSkills().skills));
     } finally {
       running = false;
     }
@@ -708,7 +733,7 @@ export async function runOnce(options: RunnerOptions): Promise<RunEndStatus> {
   try {
     pollInbox();
     if (endStatus === "complete" && !answered) {
-      const attachmentNote = spec.attachments.length > 0 ? `\n\n(Attached files, in the working directory: ${spec.attachments.join(", ")})` : "";
+      const attachmentNote = spec.attachments.length > 0 ? `\n\n(Attached files, in the working directory: ${spec.attachments.join(", ")})${inlineAttachments(options.workDir, spec.attachments)}` : "";
       const recalled = spec.context?.trim() ? `<context>\n${spec.context.trim()}\n</context>\n\n` : "";
       await prompt(state.promptDelivered ? RESUME_NOTE : recalled + spec.prompt + attachmentNote);
     }

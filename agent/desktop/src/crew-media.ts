@@ -3,6 +3,7 @@
  * the settings shapes, the gateway's speech voices, how a model id is classified, and the text
  * helpers read aloud uses. Pure functions only; no Electron or DOM.
  */
+import { redactText } from "./redact.js";
 
 /** The voice feature's id: its IPC channels, data folder and extensions key. */
 export const VOICE_FEATURE = "voice";
@@ -82,6 +83,8 @@ export interface MediaSettings {
   language: VoiceLanguage | null;
   /** Image model for bots and avatars; null lets each request pick the best listed one. */
   imageModel: string | null;
+  /** The image model that makes a picture when the chosen one fails; null for none. */
+  backupImageModel: string | null;
   imagesPerReply: number;
   /** Image detail for models that take one; auto leaves it to the model. */
   imageQuality: "auto" | "low" | "medium" | "high";
@@ -100,7 +103,7 @@ export interface MediaSettings {
 }
 export const DEFAULT_MEDIA_SETTINGS: MediaSettings = {
   speechModel: null, transcriptionModel: null, defaultVoice: DEFAULT_VOICE, playbackRate: 1, everyReplyNote: false, turnPause: 1.7, callIdleMinutes: 5, readTypedOnCall: true, language: null,
-  imageModel: null, imagesPerReply: 4, imageQuality: "auto", pictureModel: null, videoModel: null, clipsPerReply: 12, videoDailyCredits: 2_000, microphone: null, microphoneLabel: null, talkAnywhere: false,
+  imageModel: null, backupImageModel: null, imagesPerReply: 4, imageQuality: "auto", pictureModel: null, videoModel: null, clipsPerReply: 12, videoDailyCredits: 2_000, microphone: null, microphoneLabel: null, talkAnywhere: false,
 };
 
 /** One bot's voice and media settings: `extensions.voice` on the bot. Null fields follow the app's. */
@@ -136,7 +139,7 @@ export function checkedSettings(value: unknown): MediaSettings {
     turnPause: clampTo(TURN_PAUSES, raw.turnPause, 1.7),
     callIdleMinutes: clampTo(CALL_IDLE_MINUTES, raw.callIdleMinutes, 5), readTypedOnCall: raw.readTypedOnCall !== false,
     language: typeof raw.language === "string" && Object.hasOwn(VOICE_LANGUAGES, raw.language) ? raw.language as VoiceLanguage : null,
-    imageModel: modelId(raw.imageModel), imagesPerReply: range(raw.imagesPerReply, 1, 10, d.imagesPerReply),
+    imageModel: modelId(raw.imageModel), backupImageModel: modelId(raw.backupImageModel), imagesPerReply: range(raw.imagesPerReply, 1, 10, d.imagesPerReply),
     imageQuality: (["auto", "low", "medium", "high"] as const).find((quality) => quality === raw.imageQuality) ?? "auto",
     pictureModel: modelId(raw.pictureModel),
     videoModel: modelId(raw.videoModel), clipsPerReply: range(raw.clipsPerReply, 1, 30, d.clipsPerReply),
@@ -202,14 +205,9 @@ export function speakable(markdown: string): string {
     .trim();
 }
 
-/** Masks anything shaped like a key or token before text leaves for a voice. */
+/** Masks anything shaped like a key or token before text leaves for a voice (the one redactor, `redact.ts`). */
 export function redactSecrets(text: string): string {
-  return text
-    .replace(/\bxpl[a-z]*_[A-Za-z0-9_-]{8,}/g, "a hidden key")
-    .replace(/\b(sk|pk|rk)-[A-Za-z0-9_-]{16,}/g, "a hidden key")
-    .replace(/\b(ghp|gho|ghs|github_pat|xox[abpr])_[A-Za-z0-9_-]{16,}/g, "a hidden token")
-    .replace(/\bAKIA[0-9A-Z]{16}\b/g, "a hidden key")
-    .replace(/-----BEGIN [A-Z ]*PRIVATE KEY-----[\s\S]*?-----END [A-Z ]*PRIVATE KEY-----/g, "a hidden private key");
+  return redactText(text, { mask: "a hidden key" });
 }
 
 /** Splits text into utterances at sentence ends: a short first one, the rest up to the cap. */
@@ -281,7 +279,11 @@ export type CallEnd = "you" | "idle" | "mic-lost" | "chat-deleted";
 export const CALL_ENDS: readonly CallEnd[] = ["you", "idle", "mic-lost", "chat-deleted"];
 
 /** A voice note a bot sent, with its words (the transcript). */
-export interface VoiceNote { id: string; conversationId: string; botId: string; text: string; bytes: number; createdAt: number }
+export interface VoiceNote {
+  id: string; conversationId: string; botId: string; text: string; bytes: number; createdAt: number;
+  /** A note the app made of a whole reply (a voice note with every reply): the run it reads. */
+  runId?: string;
+}
 
 /** Clip spending: today's total (local day) and the first clip ever made, which carries the one-time notice. */
 export interface ClipSpend { day: string; usd: number; firstClip: { conversationId: string; runId: string; toolId: string } | null; counted: string[] }
@@ -355,10 +357,14 @@ export interface VoiceApi {
   testImages(): Promise<{ model: string }>;
   testVideo(): Promise<{ model: string }>;
   clipSpend(): Promise<ClipSpend>;
+  /** The voice note the app made of a reply (a voice note with every reply), or null. */
+  replyNote(conversationId: string, runId: string): Promise<VoiceNote | null>;
   /** Saves stills sampled from an attached clip beside it, for models that read pictures; returns their paths. */
   attachFrames(conversationId: string, video: string, frames: Uint8Array[]): Promise<string[]>;
   /** A widget a bot showed with show_widget. */
-  widget(id: string): Promise<{ title: string; html: string; height: number }>;
+  widget(id: string): Promise<{ title: string; html: string; height: number; replacedBy?: string; path?: string }>;
+  /** The pages (widgets) a bot showed, newest first; a widget another replaced (same app_id) is left out. */
+  pages(botId: string): Promise<{ id: string; title: string; conversationId: string; at: number; path?: string }[]>;
   calls(conversationId: string): Promise<CallRecord[]>;
   recordCall(record: CallRecord): Promise<void>;
 }

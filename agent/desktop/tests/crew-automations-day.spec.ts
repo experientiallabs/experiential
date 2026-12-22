@@ -134,3 +134,23 @@ test("Crew routines: Home's Today lists what the automations still do today, for
     await expect(region(page).getByRole("complementary", { name: "Evening wrap" })).toBeVisible();
   }, { EXP_CODE_CREW_TEST_CLOCK_OFFSET_MS: morning(), EXP_CODE_DESKTOP_DISCOVERY: "on" });
 });
+
+test("Crew routines: a goal routine in a channel is worked by its lead until the lead calls goal_done (GP-58)", async () => {
+  await withAutoApp(async ({ page, gateway }) => {
+    const roster = await page.evaluate(() => window.desktop.crew.roster());
+    const team = roster.channels.find((channel) => channel.name === "Launch team")!;
+    await auto(page, "save", null, { name: "Ship the notes", instructions: "Get the launch notes written.", chat: { kind: "channel", id: team.id },
+      schedule: { kind: "daily", time: "23:00" }, timeZone: "UTC", goal: { maxTurns: 3, maxCredits: 100, maxMinutes: 60 } });
+    await openWorkspaceEntry(page, "Automations");
+    await region(page).getByRole("button", { name: /^Ship the notes, / }).click();
+    gateway.script([{ calls: [{ name: "goal_done", arguments: { summary: "Notes written." } }] }, { text: "The notes are written." }]);
+    await region(page).getByRole("complementary", { name: "Ship the notes" }).getByRole("button", { name: "Run now" }).click();
+    await expect.poll(async () => (await snapshot(page)).goals.at(-1)?.status, { timeout: 60_000 }).toBe("done");
+    const goal = (await snapshot(page)).goals.at(-1)!;
+    expect(goal.chat).toEqual({ kind: "channel", id: team.id });
+    expect(goal.progress).toBe("Notes written.");
+    // The turn went to the channel's lead.
+    const lead = roster.bots.find((bot) => bot.id === team.leadId)!;
+    expect(JSON.stringify(gateway.completions().find((body) => JSON.stringify(body).includes("Get the launch notes written.")) ?? null)).toContain(lead.name);
+  });
+});

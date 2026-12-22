@@ -16,7 +16,7 @@ import { webhookDraft, WebhookFields, webhookForm, type WebhookForm } from "./We
 import { areaClass, ChatSelect, Dialog, Field, fieldClass, Segmented, Switch } from "./ui.js";
 import { DateTimeField, Select } from "../../ui/index.js";
 
-const KINDS = ["schedule", "webhook", "app", "arrival"] as const;
+const KINDS = ["schedule", "webhook", "app", "event", "arrival"] as const;
 /** A weekday's short name in the window's language (0 = Sunday; 2024-01-07 was a Sunday). */
 const weekdayShort = (day: number) => new Intl.DateTimeFormat(currentLocale(), { weekday: "short", timeZone: "UTC" }).format(Date.UTC(2024, 0, 7 + day));
 const DAY_ORDER = [1, 2, 3, 4, 5, 6, 0];
@@ -36,7 +36,9 @@ function ScheduleFields({ form, set, timeZone, setTimeZone, now }: { form: Sched
         options={REPEATS.map((repeat) => ({ value: repeat, label: repeatLabel(repeat) }))} /></Field>
       {form.repeat === "interval" && <Field label={t("automations.editor.everyMinutes")}><input type="number" className={fieldClass} min={5} max={10080} value={form.everyMinutes} onChange={(event) => set({ everyMinutes: Number(event.target.value) })} /></Field>}
       {form.repeat !== "cron" && <Field label={timeLabel}><DateTimeField mode="time" label={timeLabel} value={form.time} onChange={(time) => set({ time })} /></Field>}
-      {form.repeat === "monthly" && <Field label={t("automations.editor.monthDay")}><input type="number" className={fieldClass} min={1} max={31} value={form.monthDay} onChange={(event) => set({ monthDay: Number(event.target.value) })} /></Field>}
+      {/* GP-58: "Last day" is the 31st, which every month runs on its own last day. */}
+      {form.repeat === "monthly" && <Field label={t("automations.editor.monthDay")}><Select label={t("automations.editor.monthDay")} value={String(form.monthDay)} onChange={(value) => set({ monthDay: Number(value) })}
+        options={[...Array.from({ length: 30 }, (_, index) => ({ value: String(index + 1), label: String(index + 1) })), { value: "31", label: t("automations.editor.lastDay") }]} /></Field>}
       {form.repeat === "interval" && <Field label={t("automations.editor.until")}><input type="time" className={fieldClass} value={form.until} aria-label={t("automations.editor.until")} onChange={(event) => set({ until: event.target.value })} /></Field>}
       {needsDate && <Field label={dateLabel}><DateTimeField mode="date" label={dateLabel} value={form.date} onChange={(date) => set({ date })} /></Field>}
     </div>
@@ -56,6 +58,8 @@ function ScheduleFields({ form, set, timeZone, setTimeZone, now }: { form: Sched
     <Field label={t("automations.editor.timeZone")}><Select label={t("automations.editor.timeZone")} value={timeZone} onChange={setTimeZone} options={zones.map((zone) => ({ value: zone, label: zone }))} /></Field>
     {"error" in checked ? <p role="alert" className="text-xs text-danger">{checked.error}</p>
       : <p className="text-xs text-muted"><span className="font-medium text-ink">{checked.text}</span>{checked.next.length > 0 && ` · ${t("automations.editor.nextRuns", { times: checked.next.map((at) => formatInstant(at, timeZone, now)).join(", ") })}`}</p>}
+    {/* GP-19: where and when it can run, in one line. */}
+    <p data-placement-note className="text-xs text-muted">{t("automations.editor.placementNote")}</p>
   </>;
 }
 
@@ -143,6 +147,9 @@ export function AutomationEditor({ automation, preset, roster, viewerZone, now, 
   const [budget, setBudget] = useState<GoalBudget>(automation?.goal ?? DEFAULT_GOAL_BUDGET);
   const [script, setScript] = useState<ScriptForm>(() => scriptForm(automation?.script));
   const [model, setModel] = useState(automation?.model ?? "");
+  const [computer, setComputer] = useState<"" | "mac" | "sandbox">(automation?.computer ?? "");
+  const [deliver, setDeliver] = useState<"chat" | "inbox">(automation?.deliver ?? "chat");
+  const [eventName, setEventName] = useState(automation?.eventName ?? "");
   const [idleHours, setIdleHours] = useState(automation?.arrival?.idleHours ?? 4);
   const [busy, setBusy] = useState(false);
   const runner = chat ? runnerOf(roster, chat) : undefined;
@@ -150,11 +157,12 @@ export function AutomationEditor({ automation, preset, roster, viewerZone, now, 
   async function submit() {
     if (!chat) throw new Error(t("automations.editor.chooseWho"));
     const draft: AutomationDraft = { kind, name: name.trim(), instructions: instructions.trim(), chat, timeZone, overlap, continuity, runOnStartup, timeoutMinutes,
-      durationMinutes: Math.max(5, Math.min(240, Math.round(durationMinutes))), goal: goalOn ? boundedBudget(budget) : null, model: chat?.kind === "bot" && model ? model : null,
+      durationMinutes: Math.max(5, Math.min(240, Math.round(durationMinutes))), goal: goalOn ? boundedBudget(budget) : null, model: chat?.kind === "bot" && model ? model : null, deliver, computer: computer || null,
       script: script.on ? { source: script.source, tools: script.tools, args: parseArgs(script.args) } : null };
     if (script.on && !script.source.trim()) throw new Error(t("automations.editor.writeProgram"));
     if (kind === "schedule") draft.schedule = scheduleOf(form, timeZone, Date.now());
     if (kind === "webhook") draft.webhook = webhookDraft(hook);
+    if (kind === "event") draft.eventName = eventName.trim();
     if (kind === "arrival") draft.arrival = { idleHours: Math.max(1, Math.min(24, Math.round(idleHours))) };
     if (kind === "app") {
       let args: Record<string, unknown>;
@@ -176,6 +184,8 @@ export function AutomationEditor({ automation, preset, roster, viewerZone, now, 
     <Field label={t("automations.editor.name")}><input className={fieldClass} value={name} maxLength={80} required autoFocus onChange={(event) => setName(event.target.value)} placeholder={t("automations.editor.namePlaceholder")} /></Field>
     {kind === "schedule" && <ScheduleFields form={form} set={(change) => setForm((current) => ({ ...current, ...change }))} timeZone={timeZone} setTimeZone={setTimeZone} now={now} />}
     {kind === "webhook" && <WebhookFields value={hook} onChange={setHook} />}
+    {kind === "event" && <Field className="max-w-[320px]" label={t("automations.editor.eventName")}><input className={`${fieldClass} font-mono text-[12px]`} value={eventName} maxLength={64}
+      onChange={(event) => setEventName(event.target.value)} /></Field>}
     {kind === "arrival" && <Field className="max-w-[220px]" label={t("automations.editor.awayHours")}><input type="number" className={fieldClass} min={1} max={24} value={idleHours} onChange={(event) => setIdleHours(Number(event.target.value))} /></Field>}
     {kind === "app" && <AppFields chat={chat} source={app} set={(change) => setApp((current) => ({ ...current, ...change }))} />}
     <Field label={t("automations.editor.does")}><textarea className={`${areaClass()} min-h-[96px]`} required maxLength={4000} value={instructions} onChange={(event) => setInstructions(event.target.value)} placeholder={t("automations.editor.doesPlaceholder")} /></Field>
@@ -191,6 +201,10 @@ export function AutomationEditor({ automation, preset, roster, viewerZone, now, 
       <summary className="cursor-pointer py-1 text-xs font-semibold">{t("automations.editor.options")}</summary>
       <div className="mt-3 flex flex-col gap-4">
         <div className="flex flex-wrap gap-3">
+          <Field label={t("automations.editor.computer")}><Select<"" | "mac" | "sandbox"> label={t("automations.editor.computer")} value={computer} onChange={setComputer}
+            options={[{ value: "", label: t("automations.editor.computerAny") }, { value: "mac", label: t("automations.editor.computerMac") }, { value: "sandbox", label: t("automations.editor.computerSandbox") }]} /></Field>
+          <Field label={t("automations.editor.resultsGo")}><Select<"chat" | "inbox"> label={t("automations.editor.resultsGo")} value={deliver} onChange={setDeliver}
+            options={[{ value: "chat", label: t("automations.editor.deliverChat") }, { value: "inbox", label: t("automations.editor.deliverInbox") }]} /></Field>
           <Field label={t("automations.editor.ifStillWorking")}><Select<OverlapPolicy> label={t("automations.editor.ifStillWorking")} value={overlap} onChange={setOverlap}
             options={[{ value: "skip" as OverlapPolicy, label: t("automations.editor.skipThis") }, { value: "queue" as OverlapPolicy, label: t("automations.editor.runAfter") }]} /></Field>
           <Field label={t("automations.editor.stopAfter")}><input type="number" className={fieldClass} min={1} max={240} value={timeoutMinutes} onChange={(event) => setTimeoutMinutes(Number(event.target.value))} /></Field>

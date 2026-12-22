@@ -9,7 +9,11 @@ import { readFolder, readOne, splitIntoSkills, type ImportedSkill } from "./skil
  * person linked. Shown in the Finder; copying one into the library imports it for review.
  */
 
-export interface FoundSource { key: string; label: string; path: string; linked: boolean }
+export interface FoundSource {
+  key: string; label: string; path: string; linked: boolean;
+  /** A linked folder that is no longer on this computer (moved, deleted or on a drive not connected). */
+  missing?: boolean;
+}
 export interface FoundSkill extends ImportedSkill { sourceKey: string; folder: string }
 
 const MAX_PER_SOURCE = 64;
@@ -31,8 +35,25 @@ export async function foundSources(links: readonly string[], home = homedir()): 
     const info = await lstat(path).catch(() => null);
     return info?.isDirectory() ? { key: entry.key, label: entry.label, path, linked: false } : null;
   }));
-  return [...known.filter((entry): entry is FoundSource => entry !== null),
-    ...links.map((path) => ({ key: linkKey(path), label: basename(path) || path, path, linked: true }))];
+  const linked = await Promise.all(links.map(async (path) => {
+    const there = (await lstat(path).catch(() => null))?.isDirectory() === true;
+    return { key: linkKey(path), label: basename(path) || path, path, linked: true, ...(there ? {} : { missing: true }) };
+  }));
+  return [...known.filter((entry): entry is FoundSource => entry !== null), ...linked];
+}
+
+/** Skill folders a project keeps for its agents, under its working folder. */
+const PROJECT: readonly string[] = [".skills", ".exp-code/skills", ".claude/skills", ".agents/skills"];
+
+/**
+ * The skills a bot's project folder carries (`.skills/<name>/SKILL.md` and the agent folders beside
+ * it), read only like any found skill. A private folder the app made for the bot has none.
+ */
+export async function projectSkills(workspace: string): Promise<FoundSkill[]> {
+  const key = `project-${createHash("sha256").update(workspace).digest("hex").slice(0, 12)}`;
+  const skills = (await Promise.all(PROJECT.map((path) => scanSource({ key, label: basename(workspace) || workspace, path: join(workspace, path), linked: false })))).flat();
+  const seen = new Set<string>();
+  return skills.filter((skill) => !seen.has(skill.draft.name) && seen.add(skill.draft.name));
 }
 
 /** The skills of one source: its own SKILL.md, each child folder with one, and loose skill Markdown files. */

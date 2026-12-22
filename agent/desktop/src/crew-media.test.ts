@@ -44,7 +44,7 @@ describe("Crew voice vocabulary", () => {
 
   it("masks keys and tokens before text leaves for a voice", () => {
     expect(redactSecrets("key xpl_abcdefghijkl and sk-abcdefghijklmnopqrstu and ghp_abcdefghijklmnopqrstu and AKIAABCDEFGHIJKLMNOP"))
-      .toBe("key a hidden key and a hidden key and a hidden token and a hidden key");
+      .toBe("key a hidden key and a hidden key and a hidden key and a hidden key");
   });
 
   it("splits text into a short first utterance and capped ones after", () => {

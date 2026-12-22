@@ -10,6 +10,7 @@ import { DesktopSkills } from "../skills.js";
 import { ConversationStore } from "../storage.js";
 import { serviceFor, skills, type SkillsApi } from "./skills.js";
 import { scanWarnings } from "./skills-text.js";
+import { readFolder } from "./skills-import.js";
 import type { CrewFeatureContext, CrewRunPlan } from "./types.js";
 import { testServices } from "./services.js";
 import { unusedContext } from "./context.fixture.js";
@@ -18,6 +19,7 @@ import { textOf } from "./context.fixture.js";
 let root: string, store: ConversationStore, library: DesktopSkills, ctx: CrewFeatureContext, roster: CrewRoster, picked: string[];
 let history: Record<string, Turn[]> = {};
 const events: string[] = [];
+const revealed: string[] = [];
 const bot = (name: string, conversationId: string): CrewBot => ({ id: randomUUID(), name, role: "", personality: "", model: "m", color: "green", avatar: { kind: "initial" },
   pinned: false, hidden: false, unread: false, conversationId, extensions: {} } as CrewBot);
 const draft = { name: "review", description: "Review the changes.", instructions: "Report one observation." };
@@ -37,7 +39,7 @@ beforeEach(async () => {
     writeJson: async (file, value) => { await mkdir(dataDir, { recursive: true }); await writeFile(join(dataDir, file), JSON.stringify(value)); },
     roster: () => roster, setExtension: async () => {}, emit: (name) => events.push(name), send: async () => { throw new Error("unused"); },
     chatFor: (id) => { const found = roster.bots.find((entry) => entry.conversationId === id); return found ? { kind: "bot", id: found.id } : null; },
-    app: testServices({ skillLibrary: library, workingDirectory: async () => root, gateway: async () => ({ baseUrl: "http://gateway.test/v1", apiKey: "xpl_test" }), history: async (id) => history[id] ?? [], reveal: async () => {}, openPath: async () => {},
+    app: testServices({ skillLibrary: library, workingDirectory: async () => root, gateway: async () => ({ baseUrl: "http://gateway.test/v1", apiKey: "xpl_test" }), history: async (id) => history[id] ?? [], reveal: async (path: string) => { revealed.push(path); }, openPath: async () => {},
       pickFiles: async () => picked, pickSaveTarget: async () => null, confirm: async () => true }),
   };
   await skills.onReady!(ctx);
@@ -125,7 +127,12 @@ it("imports a skill folder as text only, off until reviewed", async () => {
   expect(await runSkills(nova!.conversationId)).toEqual(["deploy"]);
   await api.saveFile(`bot:${nova!.id}/deploy`, "references/extra.md", "More.");
   expect((await api.read(`bot:${nova!.id}/deploy`)).files.map((file) => file.path)).toEqual(["SKILL.md", "references/extra.md", "references/steps.md"]);
-  await expect(api.importText(`bot:${nova!.id}`, "https://github.com/x/y")).rejects.toThrow("not fetched");
+  await expect(api.importText(`bot:${nova!.id}`, "npx skills add x/y")).rejects.toThrow("Install commands are not run");
+  // The same skill again is not added twice; a different skill under the same name is refused by name.
+  const again = await api.importText(`bot:${nova!.id}`, "---\nname: notes-a\ndescription: A.\n---\n\nOne.");
+  expect(again.notice).toContain("Imported notes-a");
+  expect((await api.importText(`bot:${nova!.id}`, "---\nname: notes-a\ndescription: A.\n---\n\nOne.")).notice).toBe("notes-a already exists here.");
+  await expect(api.importText(`bot:${nova!.id}`, "---\nname: notes-a\ndescription: A.\n---\n\nTwo.")).rejects.toThrow("A different skill named notes-a is already here.");
 });
 
 it("lists skills found in other agents' folders read-only and copies them in for review", async () => {
@@ -236,6 +243,67 @@ it("imports a zip archive as text only, and stages a plugin for its own review",
   expect(await runSkills(nova!.conversationId)).toEqual(["edit", "title"]);
   await api.removePlugin("library", "writing 1.2.0");
   expect(await runSkills(nova!.conversationId)).toEqual([]);
+});
+
+it("imports a picked plugin folder as a plugin, reading its .claude-plugin manifest folder and no other dot folder", async () => {
+  const folder = join(root, "writing");
+  await mkdir(join(folder, ".claude-plugin"), { recursive: true });
+  await mkdir(join(folder, ".git"), { recursive: true });
+  for (const name of ["a", "b"]) {
+    await mkdir(join(folder, "skills", name), { recursive: true });
+    await writeFile(join(folder, "skills", name, "SKILL.md"), `---\nname: ${name}\ndescription: Skill ${name}.\n---\n\nDo ${name}.`);
+  }
+  await mkdir(join(folder, "agents"), { recursive: true });
+  await writeFile(join(folder, "agents", "x.md"), "---\nname: x\ndescription: An agent.\n---\n\nAct.");
+  await mkdir(join(folder, "commands"), { recursive: true });
+  await writeFile(join(folder, "commands", "Tidy Up.md"), "---\ndescription: Tidy the draft.\n---\n\nTidy $ARGUMENTS.");
+  await mkdir(join(folder, "hooks"), { recursive: true });
+  await writeFile(join(folder, "hooks", "hooks.json"), "{}");
+  await writeFile(join(folder, ".mcp.json"), "{}");
+  await writeFile(join(folder, ".claude-plugin", "plugin.json"), JSON.stringify({ name: "writing", version: "1.2.0" }));
+  await writeFile(join(folder, ".git", "HEAD"), "ref: refs/heads/main");
+  const read = await readFolder(folder);
+  expect(read.files.map((file) => file.path)).toEqual([".claude-plugin/plugin.json", ".mcp.json", "agents/x.md", "commands/Tidy Up.md", "hooks/hooks.json", "skills/a/SKILL.md", "skills/b/SKILL.md"]);
+  picked = [folder];
+  const staged = (await api.importFolder("library"))!.staged!;
+  expect(staged.plugin).toMatchObject({ name: "writing", version: "1.2.0" });
+  // Commands land as skills only a person runs; agents, hooks and MCP servers are named, never added.
+  expect(staged.skills.map((skill) => [skill.name, skill.command ?? false])).toEqual([["a", false], ["b", false], ["tidy-up", true]]);
+  expect(staged.notAdded).toEqual({ agents: ["agents/x.md"], hooks: ["hooks/hooks.json"], mcp: [".mcp.json"] });
+  await api.commitPlugin(staged.id, ["a", "tidy-up"]);
+  expect((await api.read("library/tidy-up")).text).toContain("disable-model-invocation: true");
+  // One bot's use of a library plugin: refused while every skill is off, then switched per bot.
+  const [nova] = roster.bots;
+  await expect(api.setPlugin("library", "writing 1.2.0", false, `bot:${nova!.id}`)).rejects.toThrow("All its skills are off");
+  await api.setOn("library/a", true, { reviewed: true });
+  await api.setPlugin("library", "writing 1.2.0", false, `bot:${nova!.id}`);
+  expect(await runSkills(nova!.conversationId)).toEqual([]);
+  await api.setPlugin("library", "writing 1.2.0", true, `bot:${nova!.id}`);
+  expect(await runSkills(nova!.conversationId)).toEqual(["a"]);
+});
+
+it("shows a library or bot skill where the app keeps it, on or off; a built-in has no folder", async () => {
+  const [nova] = roster.bots;
+  revealed.length = 0;
+  await api.create("library", { ...draft, name: "shared" });
+  await api.create(`bot:${nova!.id}`, draft);
+  await api.reveal("library/shared");
+  await api.reveal(`bot:${nova!.id}/review`);
+  await api.setOn("library/shared", false);
+  await api.reveal("library/shared");
+  expect(revealed[0]).toMatch(/shared/);
+  expect(revealed[1]).toMatch(/review/);
+  expect(revealed[2]).toBe(join(root, "crew", "skills", "off", "library", "shared.md"));
+  const builtin = (await api.snapshot()).items.find((item) => item.origin === "builtin");
+  if (builtin) await expect(api.reveal(builtin.key)).rejects.toThrow("Built-in");
+});
+
+it("stages each plugin of several dropped archives for its own review", async () => {
+  const pack = (name: string) => makeZip({ ".claude-plugin/plugin.json": JSON.stringify({ name, version: "1.0.0" }), [`skills/${name}-one/SKILL.md`]: `---\nname: ${name}-one\ndescription: One.\n---\n\nDo it.` });
+  const outcome = await api.importFiles("library", [{ path: "alpha.zip", text: null, base64: pack("alpha").toString("base64") }, { path: "beta.zip", text: null, base64: pack("beta").toString("base64") }]);
+  expect(outcome.staged?.plugin.name).toBe("alpha");
+  expect(outcome.more?.map((entry) => entry.plugin.name)).toEqual(["beta"]);
+  expect(outcome.more?.[0]?.skills.map((skill) => skill.name)).toEqual(["beta-one"]);
 });
 
 it("filters private details and matches a message to the one skill it is about", () => {

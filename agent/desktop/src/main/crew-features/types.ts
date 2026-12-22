@@ -28,7 +28,7 @@ export interface CrewFeatureContext {
   /** Sends an event to the feature's renderer module (`useCrewFeatureEvent`). */
   emit(name: string, payload?: unknown): void;
   /** Sends a message to a bot or channel as if the user typed it (a trigger, for example); `model` answers instead of the bot's own. */
-  send(chat: CrewChat, prompt: string, skill?: SkillRef, options?: { model?: string }): Promise<Conversation>;
+  send(chat: CrewChat, prompt: string, skill?: SkillRef, options?: { model?: string; handOff?: boolean }): Promise<Conversation>;
   /** Starts one member's turn in a channel with its own instructions (a feature that runs rounds). */
   runTurn(request: CrewTurnRequest): Promise<{ conversationId: string; runId: string }>;
   /** A conversation's turns, as the transcript shows them. */
@@ -51,7 +51,8 @@ export interface CrewFeatureContext {
   /** Creates (id null) or changes a channel, with the roster's own checks. */
   saveChannel(id: string | null, draft: CrewChannelDraft): Promise<CrewChannel>;
   /** Creates (id null) or changes a bot, with the roster's own checks. */
-  saveBot(id: string | null, draft: CrewBotDraft): Promise<CrewBot>;
+  /** `origin` says who made the change, for the bot's History: the person in the app unless given. */
+  saveBot(id: string | null, draft: CrewBotDraft, origin?: import("../../shared.js").CrewChangeOrigin): Promise<CrewBot>;
   /** Removes a bot after the user confirms in the app's dialog; false when they decline. */
   removeBot(id: string): Promise<boolean>;
   /**
@@ -124,7 +125,7 @@ export type CrewHandlers<Api> = {
 export type CrewHandler = (ctx: CrewFeatureContext, ...args: unknown[]) => unknown;
 
 /** How a feature tool is approved; see `CrewTool.approval`. */
-export type CrewToolApproval = "first-use" | "never" | "outbound" | "destructive";
+export type CrewToolApproval = "first-use" | "never" | "outbound" | "destructive" | "app-settings";
 
 /** A Crew feature's host module. List it once in `crew-features/index.ts`. */
 export interface CrewFeature {
@@ -147,6 +148,8 @@ export interface CrewFeature {
   holdTools?(plan: CrewRunPlan, ctx: CrewFeatureContext): ((tool: string, signal: AbortSignal) => Promise<void>) | undefined;
   /** Standing instructions added to this run, after the bot's own. */
   instructions?(plan: CrewRunPlan, ctx: CrewFeatureContext): string | undefined | Promise<string | undefined>;
+  /** The person's rules for this run, followed exactly: placed ahead of the skill list (`RunAdditions.rules`). */
+  rules?(plan: CrewRunPlan, ctx: CrewFeatureContext): string | undefined | Promise<string | undefined>;
   /**
    * Context recalled for this message (relevant memory, for example), placed before the user's
    * message in the model's input for this turn only. The system prompt stays byte-stable.

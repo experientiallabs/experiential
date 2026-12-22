@@ -1,8 +1,9 @@
 import { randomUUID } from "node:crypto";
+import { avatarsFromFiles, avatarsToFiles } from "./crew/avatar-files.js";
 import { mkdir, readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { totalmem } from "node:os";
-import { CONNECTOR_ID, CREW_FEATURE_ID, CREW_UNDO_MS, crewEfforts, crewResponders, MAX_THREAD_LIMIT, type ConnectorId, type ConnectorSelection, type Conversation, type CrewBot, type CrewBotSettings, type CrewChannel, type CrewChat, type CrewChatKind, type CrewFlags, type CrewFolder, type CrewMove, type CrewRoster, type CrewSendOptions as CrewSendMode, type CrewSettings, type CrewStagedFile, type SkillRef } from "../shared.js";
+import { CONNECTOR_ID, CREW_FEATURE_ID, CREW_UNDO_MS, crewEfforts, crewResponders, MAX_THREAD_LIMIT, type ConnectorId, type ConnectorSelection, type Conversation, type CrewBot, type CrewBotSettings, type CrewChangeOrigin, type CrewChannel, type CrewChat, type CrewChatKind, type CrewFlags, type CrewFolder, type CrewMove, type CrewRoster, type CrewSendOptions as CrewSendMode, type CrewSettings, type CrewStagedFile, type SkillRef } from "../shared.js";
 import { agentName, botInstructions, channelAgents, channelInstructions, channelSpeaker, chiefInstructions, everyBotRules } from "./crew-prompts.js";
 import { archiveRefusal } from "../crew-archive.js";
 import { checkedBot, checkedFolder, checkedSettings, checkedShared, newBotSettings, defaultBotSettings, defaultShared, ID, isExtensions, MAX_CHANNEL_MEMBERS, MAX_THREADS, migrateRoster, ROSTER_VERSION, text, type SharedSettings } from "./crew-roster.js";
@@ -29,8 +30,8 @@ export interface CrewRunPlan {
   chiefTeam?: ChiefTeamRoles;
   /** The skill the message runs, when the person chose one. */
   skill?: SkillRef;
-  /** Who started the run: a person in the app, or a feature (a trigger or schedule). */
-  origin?: "person" | "feature";
+  /** Who started the run: a person in the app, a feature (a trigger or schedule), or a teammate's hand-off (GP-20). */
+  origin?: "person" | "feature" | "hand-off";
 }
 
 /** Per-message choices of a Crew send: P2's send mode and retry id, and the message's own files, model and fork. */
@@ -43,8 +44,8 @@ export interface CrewSendOptions extends CrewSendMode {
   effort?: string;
   /** A fork of the chat's conversation to send in, instead of the conversation itself. */
   conversationId?: string;
-  /** Who started the run: a person in the app (the default), or a feature (a trigger or schedule). */
-  origin?: "person" | "feature";
+  /** Who started the run: a person in the app (the default), a feature (a trigger or schedule), or a teammate's hand-off. */
+  origin?: "person" | "feature" | "hand-off";
   /** Files still in the chat's staging folder: copied into the conversation's folder when the message starts. */
   staged?: CrewStagedFile[];
   /** Hears what the scheduler did with the message (main only; not sent over IPC). */
@@ -135,7 +136,7 @@ export interface CrewHolding {
 /** The bots' SOUL.md files and change history; set once by the soul module. */
 export interface CrewSoulHooks {
   written(bot: CrewBot): Promise<void>;
-  record(botId: string, change: { field: "instructions" | "profile" | "model" | "settings"; summary: string; before?: string }): Promise<void>;
+  record(botId: string, change: { field: "instructions" | "profile" | "model" | "settings"; summary: string; before?: string; by?: string; via?: CrewChangeOrigin["via"] }): Promise<void>;
   removed(botId: string): Promise<void>;
 }
 
@@ -184,7 +185,12 @@ export class CrewRosterStore {
   async load(): Promise<void> {
     await mkdir(this.root, { recursive: true, mode: 0o700 });
     let saved: unknown;
-    try { saved = JSON.parse(await readFile(join(this.root, "roster.json"), "utf8")); }
+    let inlinePictures = false;
+    try {
+      const text = await readFile(join(this.root, "roster.json"), "utf8");
+      inlinePictures = text.includes("\"data:image/");
+      saved = await avatarsFromFiles(this.root, JSON.parse(text));
+    }
     catch (error) {
       if ((error as NodeJS.ErrnoException).code === "ENOENT") return;
       throw error instanceof SyntaxError ? new Error("The Crew roster file is damaged. Move it aside to start a new roster.") : error;
@@ -193,7 +199,8 @@ export class CrewRosterStore {
     this.bots = roster.bots;
     this.channels = roster.channels;
     this.shared = roster.shared;
-    if ((saved as { version?: unknown }).version !== ROSTER_VERSION) await this.persist(this.bots, this.channels);
+    // An older roster kept pictures inline: written again, they move to files.
+    if ((saved as { version?: unknown }).version !== ROSTER_VERSION || inlinePictures) await this.persist(this.bots, this.channels);
     // Removals the app closed before finishing.
     try {
       const pending = JSON.parse(await readFile(join(this.root, "removed.json"), "utf8")) as unknown;
@@ -230,7 +237,8 @@ export class CrewRosterStore {
   private async persist(bots: CrewBot[], channels: CrewChannel[], shared = this.shared): Promise<void> {
     // A chief that left the roster is no chief.
     if (shared.chiefId && !bots.some((bot) => bot.id === shared.chiefId)) shared = { ...shared, chiefId: null };
-    await writeJson(join(this.root, "roster.json"), { version: ROSTER_VERSION, ...shared, bots, channels });
+    // Pictures are files beside the roster; roster.json keeps their names (crew/avatar-files.ts).
+    await writeJson(join(this.root, "roster.json"), { version: ROSTER_VERSION, ...shared, bots: await avatarsToFiles(this.root, bots), channels });
     this.bots = bots;
     this.channels = channels;
     this.shared = shared;
@@ -272,6 +280,8 @@ export class CrewRosterStore {
     if (clash) throw new Error(`${clash.name} already uses this name. Choose another name.`);
     const connectors = from ? this.host.store.get(from.conversationId).connectors ?? [] : [];
     const conversation = await this.host.store.newConversation(undefined, connectors);
+    // A new bot that works in a project folder (create_bot's cwd, a template) works there from its first message.
+    if (settings.folder.kind === "project") await this.host.store.setWorkspace?.(conversation.id, settings.folder.path);
     const bot: CrewBot = { id: randomUUID(), ...draft, pinned: false, hidden: false, unread: false, paused: false, archivedAt: null,
       conversationId: conversation.id, threads: [], folders: [], threadMeta: {}, settings, createdAt: Date.now(), extensions };
     try {
@@ -287,7 +297,7 @@ export class CrewRosterStore {
   }
 
   /** Creates (`id` null) or edits a bot. Every caller's change reaches the window (the CLI, MCP and bots' tools too). */
-  saveBot(id: string | null, value: unknown): Promise<CrewBot> {
+  saveBot(id: string | null, value: unknown, origin: CrewChangeOrigin = { by: "you", via: "app" }): Promise<CrewBot> {
     return this.change(async () => {
       // A new bot takes the new bot defaults for whatever its maker left out (model, color, effort, approval).
       const defaults = this.shared.botDefaults;
@@ -304,24 +314,24 @@ export class CrewRosterStore {
       if (updated.settings.threadLimit !== current.settings.threadLimit) queueMicrotask(() => this.scheduler?.wake());
       await this.persist(this.bots.map((bot) => bot.id === updated.id ? updated : bot), this.channels);
       await this.titled(updated.conversationId, updated.name);
-      await this.recordChanges(current, updated).catch(() => {});
+      await this.recordChanges(current, updated, origin).catch(() => {});
       return copy(updated);
     }).then((saved) => { this.host.changed?.(); return saved; });
   }
 
   /** Tells the soul module what changed: the file mirrors the instructions, and the history lists each change. */
-  private async recordChanges(before: CrewBot, after: CrewBot): Promise<void> {
+  private async recordChanges(before: CrewBot, after: CrewBot, origin: CrewChangeOrigin): Promise<void> {
     if (!this.soul) return;
     if (before.personality !== after.personality) {
       await this.soul.written(after);
-      await this.soul.record(after.id, { field: "instructions", summary: "Changed its standing instructions", before: before.personality });
+      await this.soul.record(after.id, { ...origin, field: "instructions", summary: "Changed its standing instructions", before: before.personality });
     }
     const profile = (["name", "role", "color"] as const).filter((key) => before[key] !== after[key]);
     if (profile.length || JSON.stringify(before.avatar) !== JSON.stringify(after.avatar)) {
-      await this.soul.record(after.id, { field: "profile", summary: before.name !== after.name ? `Renamed from ${before.name} to ${after.name}` : "Changed its profile" });
+      await this.soul.record(after.id, { ...origin, field: "profile", summary: before.name !== after.name ? `Renamed from ${before.name} to ${after.name}` : "Changed its profile" });
     }
-    if (before.model !== after.model) await this.soul.record(after.id, { field: "model", summary: `Model set to ${after.model}`, before: before.model });
-    if (JSON.stringify(before.settings) !== JSON.stringify(after.settings)) await this.soul.record(after.id, { field: "settings", summary: "Changed its settings" });
+    if (before.model !== after.model) await this.soul.record(after.id, { ...origin, field: "model", summary: `Model set to ${after.model}`, before: before.model });
+    if (JSON.stringify(before.settings) !== JSON.stringify(after.settings)) await this.soul.record(after.id, { ...origin, field: "settings", summary: "Changed its settings" });
   }
 
   /** Saves one change to a bot, keeping every field the patch leaves out. */
@@ -901,6 +911,7 @@ export class CrewRosterStore {
         const { more, withheld } = byName.get(agent.name) ?? {};
         return { ...agent, ...(more ? { systemPrompt: `${agent.systemPrompt}\n\n${more}` } : {}), ...(withheld?.length ? { excludeTools: withheld } : {}) };
       }) } : {}),
+      ...(extra.rules ? { rules: extra.rules } : {}),
       ...(extra.context ? { context: extra.context } : {}),
       ...(extra.tools?.length ? { tools: extra.tools } : {}),
       ...(extra.toolPolicy ? { toolPolicy: extra.toolPolicy } : {}),

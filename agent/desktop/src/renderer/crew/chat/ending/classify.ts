@@ -10,7 +10,7 @@ import { t } from "../../locales/use-locale.js";
 export type EndingKind =
   | "none" | "stopped" | "failed" | "partly_done" | "out_of_credits" | "spend_limit" | "model_unavailable"
   | "rate_limited" | "stream_dropped" | "too_large" | "max_length" | "run_limit" | "restart_limit"
-  | "interrupted" | "refused" | "form_declined" | "notice";
+  | "interrupted" | "stalled" | "refused" | "form_declined" | "notice";
 
 /** The control under the row: none, the model picker, the Credits page or a scheduled retry. */
 export type EndingFix = "switch_model" | "credits" | "retry_at";
@@ -113,8 +113,8 @@ function classifyError(error: ErrorEvent, all: string, now: number): EndingInfo 
 }
 
 /** A raw model or gateway error ("402 (invalid_request_error): ...") as the plain headline and sentence a person reads. */
-export function plainError(message: string, now = Date.now()): { title: string; cause: string } {
-  const ending = classifyError({ type: "error", message } as ErrorEvent, message, now);
+export function plainError(message: string, now = Date.now(), code?: string): { title: string; cause: string } {
+  const ending = classifyError({ type: "error", message, ...(code ? { code } : {}) } as ErrorEvent, message, now);
   return { title: ending.title, cause: ending.cause };
 }
 
@@ -138,8 +138,16 @@ export function turnEnding(turn: Pick<Turn, "events">, now = Date.now()): Ending
   const raw = errors.map((error) => error.message).join("\n\n") || null;
   const stopReason = lastStopReason(events);
   switch (end.status) {
-    case "aborted": return info("stopped", t("chatui.plan.stopped"), t("chatui.end.youStopped"), { tone: "quiet" });
+    case "aborted": {
+      // Stopped by the app for making no progress, not by the person.
+      const stalled = errors.find((error) => error.code === "stalled");
+      const minutes = stalled ? /(\d+) minutes/.exec(stalled.message)?.[1] : undefined;
+      if (stalled) return info("stalled", t("chatActions.stalledTitle"), t("chatActions.stalledCause", { minutes: minutes ?? "?" }), { tone: "quiet" });
+      return info("stopped", t("chatui.plan.stopped"), t("chatui.end.youStopped"), { tone: "quiet" });
+    }
     case "interrupted":
+      // The bot's process died on its own: a crash the person can retry, not an app restart.
+      if (errors.some((error) => error.code === "runner_exited")) return info("interrupted", t("shell2.runner.title"), t("shell2.runner.cause"), { details: raw });
       return info("interrupted", t("run.interrupted"), t("chatui.end.interruptedCause"), { tone: "quiet", details: raw });
     case "limit": {
       const ran = errors.find((error) => error.code === "run_limit" || error.code === "tool_call_limit");

@@ -415,6 +415,18 @@ describe("fleet, keys and care", () => {
     expect((await crew(fake, ["list"], "", {})).code).toBe(CREW_EXIT.timeout);
   });
 
+  it("health lists the app's scan as JSON, newest first, and says so when there is none", async () => {
+    const dir = await mkdtemp(join(tmpdir(), "cw-"));
+    expect((await crew(dir, ["health"])).stdout).toBe("No issues in the last scans.\n");
+    await mkdir(join(dir, "crew", "health"), { recursive: true });
+    const issue = { id: "retry_loop:r1:bash:abc", kind: "retry_loop", at: 1_700_000_000_000, chat: { kind: "bot", id: "b1" }, conversationId: "c1", runId: "r1", tool: "bash", count: 3 };
+    await writeFile(join(dir, "crew", "health", "issues.json"), JSON.stringify([issue]));
+    const run = await crew(dir, ["health", "--json"]);
+    expect(run.code).toBe(0);
+    expect(JSON.parse(run.stdout)).toEqual({ dataDir: dir, issues: [issue] });
+    expect((await crew(dir, ["health"])).stdout).toContain("retry_loop      bot b1  bash x3");
+  });
+
   it("checks data offline: exit 8 on a damaged roster, --fix removes what a closed app left", async () => {
     const dir = await mkdtemp(join(tmpdir(), "cw-"));
     await mkdir(join(dir, "crew", "share"), { recursive: true });

@@ -1,5 +1,5 @@
-import { crewColors, type CrewBot, type CrewChannel, type CrewRoster } from "../../shared.js";
-import { ControlError } from "./control.js";
+import { crewColors, crewEfforts, type CrewBot, type CrewChangeOrigin, type CrewChannel, type CrewEffort, type CrewRoster } from "../../shared.js";
+import { ControlError, type ControlCaller } from "./control.js";
 import { isPaused, setPaused } from "./control-holds.js";
 import {
   chatOf, conversationOf, describe, flag, number, optionalText, recordOf, resolveTarget, resolveTargets,
@@ -12,6 +12,8 @@ import { summarizeTurn } from "./transcript.js";
 export type ChatState = "working" | "waiting_on_you" | "paused" | "failed" | "idle";
 const MAX_SEARCH = 100;
 const SNIPPET = 240;
+/** Who made a change through the command line or MCP, as a bot's History names it: the person, or the bot whose run holds the key. */
+const controlOrigin = (caller: ControlCaller): CrewChangeOrigin => ({ by: caller.token?.botId ?? "you", via: "control" });
 
 /**
  * Managing the roster from scripts and MCP clients: status, bot and channel details, create,
@@ -74,10 +76,13 @@ export function fleetMethods(deps: ControlDeps): ControlMethods {
       return botView((record as { bot: CrewBot }).bot);
     } },
     threads: { access: "read", async run(params) {
-      // One conversation per bot or channel today; the list shape leaves room for more.
+      // A bot's main conversation first, then its other threads; a channel lists its own.
       const record = resolveTarget(ctx.roster(), params.target, params.kind);
-      const conversation = app.conversation(conversationOf(record));
-      return { target: describe(record), threads: [{ id: conversation.id, title: conversation.title, runs: conversation.runs.length, updatedAt: conversation.updatedAt, working: working(conversation.id), current: true, archived: false }] };
+      const ids = record.kind === "bot" ? [record.bot.conversationId, ...record.bot.threads] : [conversationOf(record)];
+      return { target: describe(record), threads: ids.map((id, index) => {
+        const conversation = app.conversation(id);
+        return { id, title: conversation.title, runs: conversation.runs.length, updatedAt: conversation.updatedAt, working: working(id), current: index === 0, archived: conversation.archived === true };
+      }) };
     } },
     "bots.create": { access: "control", async run(params) {
       const name = optionalText(params.name, "The name", 40);
@@ -87,12 +92,14 @@ export function fleetMethods(deps: ControlDeps): ControlMethods {
       const models = await app.models();
       const model = params.model === undefined ? models[0]?.id : await checkedModel(params.model);
       if (!model) throw new ControlError("unavailable", "The Crew app is signed out, so there is no model to give the bot. Sign in in the app.");
-      const draft = { name: name.trim(), role: optionalText(params.role, "The role", 80) ?? "", personality: optionalText(params.personality, "The personality", 4000) ?? "", model, color };
+      const effort = checkedEffort(params.effort);
+      const draft = { name: name.trim(), role: optionalText(params.role, "The role", 80) ?? "", personality: optionalText(params.personality, "The personality", 4000) ?? "", model, color,
+        ...(effort !== undefined ? { settings: { reasoningEffort: effort } } : {}) };
       if (flag(params.dryRun, "dryRun")) return { dryRun: true, bot: draft };
       const bot = await app.roster.saveBot(null, draft);
       return { bot: await botView(bot) };
     } },
-    "bots.update": { access: "control", async run(params) {
+    "bots.update": { access: "control", async run(params, _signal, caller) {
       const { bot } = resolveTarget(ctx.roster(), params.target, "bot") as { bot: CrewBot };
       const draft = { name: optionalText(params.name, "The name", 40) ?? bot.name, role: optionalText(params.role, "The role", 80) ?? bot.role,
         personality: optionalText(params.personality, "The personality", 4000) ?? bot.personality, model: bot.model, color: bot.color };
@@ -101,15 +108,18 @@ export function fleetMethods(deps: ControlDeps): ControlMethods {
         draft.color = params.color as CrewBot["color"];
       }
       if (flag(params.dryRun, "dryRun")) return { dryRun: true, bot: { id: bot.id, ...draft } };
-      return { bot: await botView(await app.roster.saveBot(bot.id, draft)) };
+      return { bot: await botView(await app.roster.saveBot(bot.id, draft, controlOrigin(caller))) };
     } },
-    "bots.setModel": { access: "control", async run(params) {
+    "bots.setModel": { access: "control", async run(params, _signal, caller) {
       const { bot } = resolveTarget(ctx.roster(), params.target, "bot") as { bot: CrewBot };
-      const model = await checkedModel(params.model);
+      const model = params.model === undefined && params.effort !== undefined ? bot.model : await checkedModel(params.model);
+      const effort = checkedEffort(params.effort);
       if (working(bot.conversationId)) throw new ControlError("busy", `${bot.name} is working. Change its model when it is idle.`);
-      if (flag(params.dryRun, "dryRun")) return { dryRun: true, bot: { id: bot.id, name: bot.name }, from: bot.model, to: model };
-      await app.roster.saveBot(bot.id, { name: bot.name, role: bot.role, personality: bot.personality, model, color: bot.color });
-      return { bot: { id: bot.id, name: bot.name }, from: bot.model, to: model };
+      const efforts = effort !== undefined ? { fromEffort: bot.settings.reasoningEffort, toEffort: effort } : {};
+      if (flag(params.dryRun, "dryRun")) return { dryRun: true, bot: { id: bot.id, name: bot.name }, from: bot.model, to: model, ...efforts };
+      await app.roster.saveBot(bot.id, { name: bot.name, role: bot.role, personality: bot.personality, model, color: bot.color,
+        ...(effort !== undefined ? { settings: { reasoningEffort: effort } } : {}) }, controlOrigin(caller));
+      return { bot: { id: bot.id, name: bot.name }, from: bot.model, to: model, ...efforts };
     } },
     "bots.delete": { access: "control", async run(params) {
       const records = resolveTargets(ctx.roster(), params, "bot") as { kind: "bot"; bot: CrewBot }[];
@@ -208,4 +218,12 @@ export function fleetMethods(deps: ControlDeps): ControlMethods {
       return { bot: { id: bot.id, name: bot.name }, crewControl: allowed };
     } },
   };
+}
+
+/** GP-41: --effort, one of the efforts a bot can ask for, or "default" (null: left to the model); undefined when absent. */
+function checkedEffort(value: unknown): CrewEffort | null | undefined {
+  if (value === undefined) return undefined;
+  if (value === "default") return null;
+  if (typeof value !== "string" || !(crewEfforts as readonly string[]).includes(value)) throw new ControlError("invalid", `The effort is default or one of ${crewEfforts.join(", ")}.`);
+  return value as CrewEffort;
 }

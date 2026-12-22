@@ -73,7 +73,7 @@ export function AutomationsPage({ view }: { view: CrewView }) {
     ...(snapshot ? [{ id: "storage", label: t("automations.extras.storage"), run: () => setStorage(true) }] : []),
     ...(state.view === "list" ? [{ id: "group", label: t("automations.page.groupByBot"), checked: state.grouped, run: () => setPage({ grouped: !state.grouped }) }] : []),
     ...(snapshot ? [{ kind: "separator" as const, id: "settings" },
-      { id: "awake", label: t("automations.page.keepAwakeLabel"), hint: t("automations.page.keepAwakeTitle"), checked: snapshot.settings.keepAwake, disabled: readOnly, run: () => setting({ keepAwake: !snapshot.settings.keepAwake }) },
+      { id: "awake", label: t("automations.page.keepAwakeLabel"), hint: t(snapshot.settings.keepAwake && snapshot.onBattery ? "automations.page.keepAwakeBattery" : "automations.page.keepAwakeTitle"), checked: snapshot.settings.keepAwake, disabled: readOnly, run: () => setting({ keepAwake: !snapshot.settings.keepAwake }) },
       { id: "notify", label: t("automations.page.notifyLabel"), hint: t("automations.page.notifyTitle"), checked: snapshot.settings.notify, disabled: readOnly, run: () => setting({ notify: !snapshot.settings.notify }) }] : []),
     ...(state.view === "list" && switchable.length >= 2 ? [{ kind: "separator" as const, id: "all" },
       { id: "pause-all", label: t(anyOn ? "automations.page.pauseAll" : "automations.page.resumeAll"), disabled: readOnly, run: () => void (anyOn ? pauseAll() : resumeAll()).catch(report) }] : []),
@@ -111,7 +111,7 @@ export function AutomationsPage({ view }: { view: CrewView }) {
             ? <><AutomationList entries={entries} snapshot={snapshot} view={view} grouped={state.grouped} panel={state.panel} readOnly={readOnly} filtered={!!state.query || !!state.filter} hint={setHint} />
               {/* U4: a bot's page (its panel's Automations entry) also shows its pending check-backs and waits. */}
               {state.filter && <PendingSection chat={state.filter} view={view} snapshot={snapshot} page />}</>
-            : <RunsView snapshot={snapshot} view={view} runsOf={state.runsOf} query={state.query} status={runStatus} />}
+            : <RunsView snapshot={snapshot} view={view} runsOf={state.runsOf} query={state.query} status={runStatus} chat={state.filter} />}
         </div></div>}
       {snapshot && panelEntry && <AutomationPanel key={panelEntry.id} entry={panelEntry} snapshot={snapshot} view={view} readOnly={readOnly} />}
     </div>

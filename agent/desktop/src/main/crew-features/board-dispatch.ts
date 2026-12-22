@@ -1,11 +1,12 @@
 import type { RunEndStatus } from "../../../../src/runner/protocol.js";
-import type { CrewBot, RunEvent } from "../../shared.js";
+import type { CrewBot, CrewChat, RunEvent } from "../../shared.js";
 import type { CrewFeatureContext } from "./types.js";
 import type { BoardStore, SettingsStore } from "./board-store.js";
-import { BOARD_LIMITS, addComment, column, moveCard, type BoardActor, type BoardCard, type BoardFile, type BoardStatus } from "./board-model.js";
+import { BOARD_LIMITS, addComment, column, holdOf, moveCard, type BoardActor, type BoardCard, type BoardFile, type BoardStatus } from "./board-model.js";
 import { shortId } from "./board-tools.js";
 import { pauseFor, type CapsReader } from "./board-caps.js";
 import { unattendedStop } from "../crew/automations/unattended.js";
+import { cardThreadExists, startCardThread } from "./rooms.js";
 
 export const DISPATCH = {
   /** No automatic start (or lease check) in the first two minutes after launch, except for cards assigned since. */
@@ -24,16 +25,21 @@ export function unattendedLimit(events: readonly RunEvent[], startedAt: number, 
 }
 
 /** The message a bot gets for a card: the card itself, its due date and latest comments. */
-export function workPrompt(card: BoardCard): string {
+export function workPrompt(card: BoardCard, cards: readonly BoardCard[] = []): string {
   const notes = card.comments.slice(-5).map((comment) => `- ${comment.text}`).join("\n");
+  // What the cards it waited for delivered, so the work picks up where they left off.
+  const before = card.needs.map((id) => cards.find((entry) => entry.id === id)).filter((entry): entry is BoardCard => !!entry)
+    .map((entry) => `- [${shortId(entry.id)}] ${entry.title}${entry.result ? `: ${entry.result}` : ""}`).join("\n");
   return [`Please work on this card from the team board [${shortId(card.id)}]: ${card.title}`, card.detail,
-    card.dueAt && `Due ${new Date(card.dueAt).toISOString().slice(0, 10)}.`, notes && `Latest comments:\n${notes}`,
+    card.dueAt && `Due ${new Date(card.dueAt).toISOString().slice(0, 10)}.`, before && `Done before it:\n${before}`, notes && `Latest comments:\n${notes}`,
     "Move the card as you go with board_move_card, and record what you did with board_update_card (its result)."].filter(Boolean).join("\n\n");
 }
 
 /** Whether a card may start on its own now (apart from the owner being free and the app's caps). */
-export function startable(card: BoardCard, bots: readonly CrewBot[], launchedAt: number, now: number): CrewBot | null {
+export function startable(card: BoardCard, bots: readonly CrewBot[], launchedAt: number, now: number, cards: readonly BoardCard[] = []): CrewBot | null {
   if (card.status !== "todo" || card.run || !card.autoStart || card.attempts >= BOARD_LIMITS.attempts) return null;
+  // A card that waits for others starts once they are all done.
+  if (holdOf(card, cards)) return null;
   if (card.retryAt !== null && card.retryAt > now) return null;
   if (now - launchedAt < DISPATCH.graceMs && card.assignedAt < launchedAt) return null;
   return bots.find((bot) => bot.id === card.ownerId) ?? null;
@@ -78,7 +84,7 @@ export class Dispatcher {
   private again = false;
   readonly launchedAt: number;
   constructor(private readonly ctx: CrewFeatureContext, private readonly board: BoardStore, private readonly settings: SettingsStore,
-    private readonly hooks: { tick(): Promise<void> }, private readonly now: () => number = Date.now, private readonly caps: CapsReader | null = null) {
+    private readonly hooks: { tick(): Promise<void>; refused?(bot: CrewBot, reason: string): Promise<void> }, private readonly now: () => number = Date.now, private readonly caps: CapsReader | null = null) {
     this.launchedAt = now();
   }
 
@@ -98,7 +104,20 @@ export class Dispatcher {
   }
 
   private busy(cards: BoardCard[], bot: CrewBot): boolean {
-    return (this.ctx.app.isWorking?.(bot.conversationId) ?? false) || cards.some((card) => card.run?.conversationId === bot.conversationId);
+    // A channel card runs in its own thread, so a bot's card work is counted by owner as well as by its chat.
+    return (this.ctx.app.isWorking?.(bot.conversationId) ?? false) || cards.some((card) => card.run && (card.run.conversationId === bot.conversationId || card.ownerId === bot.id));
+  }
+
+  /**
+   * Where a card's work runs: a channel card whose owner is in that channel gets a thread of its
+   * own there (made on its first start, kept for later starts); any other card runs in its owner's chat.
+   */
+  private async placeFor(card: BoardCard, bot: CrewBot): Promise<{ chat: CrewChat; conversationId: string; mention: boolean }> {
+    const own = { chat: { kind: "bot" as const, id: bot.id }, conversationId: bot.conversationId, mention: false };
+    const channel = card.channelId ? this.ctx.roster().channels.find((entry) => entry.id === card.channelId) : undefined;
+    if (!channel || (channel.leadId !== bot.id && !channel.memberIds.includes(bot.id))) return own;
+    const thread = card.threadId && await cardThreadExists(channel.id, card.threadId) ? card.threadId : await startCardThread(channel.id, card.title).catch(() => null);
+    return thread ? { chat: { kind: "channel", id: channel.id, thread }, conversationId: thread, mention: true } : own;
   }
 
   private async pass(): Promise<void> {
@@ -130,7 +149,7 @@ export class Dispatcher {
     let checked = false;
     for (const card of column(fresh, "todo")) {
       if (allowed <= 0) break;
-      const bot = startable(card, roster.bots, this.launchedAt, now);
+      const bot = startable(card, roster.bots, this.launchedAt, now, fresh);
       if (!bot || claimed.has(bot.id) || this.busy(fresh, bot)) continue;
       // Spending is checked once a pass, and only when a card would start, so an idle board never asks the gateway.
       if (!checked) { checked = true; if (await this.paused(now)) return; }
@@ -156,24 +175,36 @@ export class Dispatcher {
   /** Moves the card to Doing and sends it to its owner. A refused start backs off and tries again. */
   async launch(cardId: string, bot: CrewBot, auto: boolean): Promise<BoardCard> {
     const now = this.now();
+    let all: BoardCard[] = [];
+    const before = (await this.board.read()).cards.find((entry) => entry.id === cardId);
+    if (!before) throw new Error("No card has that id.");
+    const place = await this.placeFor(before, bot);
     const card = await this.board.change((data) => {
+      all = data.cards;
       const target = data.cards.find((entry) => entry.id === cardId);
       if (!target) throw new Error("No card has that id.");
       if (target.run) throw new Error(`${bot.name} is already working on this card.`);
       moveCard(data, target, "doing", auto ? APP : { kind: "user" }, 0, now);
-      target.run = { conversationId: bot.conversationId, startedAt: now, auto };
+      target.run = { conversationId: place.conversationId, startedAt: now, auto };
+      if (place.chat.kind === "channel") target.threadId = place.conversationId;
       if (!auto) { target.attempts = 0; target.retryAt = null; }
       return target;
     });
-    void this.ctx.send({ kind: "bot", id: bot.id }, workPrompt(card)).catch((error: Error) => this.refused(card.id, error.message.replace(/^Error: /, "")));
+    // In a channel thread the owner is named, so it is the one who answers there.
+    void this.ctx.send(place.chat, `${place.mention ? `@${bot.name} ` : ""}${workPrompt(card, all)}`).catch((error: Error) => this.refused(card.id, error.message.replace(/^Error: /, ""), bot));
     return card;
   }
 
-  private async refused(cardId: string, reason: string): Promise<void> {
+  /** A start that never began: the card waits or backs off, and the owner's chat gets a "could not start" problem. */
+  private async refused(cardId: string, reason: string, bot?: CrewBot): Promise<void> {
     const now = this.now();
+    let owner: string | null = bot?.id ?? null;
+    let refused = false;
     await this.board.change((data) => {
       const card = data.cards.find((entry) => entry.id === cardId);
       if (!card?.run || card.run.runId) return;
+      refused = true;
+      owner ??= card.ownerId;
       const auto = card.run.auto;
       card.run = null;
       addComment(card, `Could not start: ${reason}`.slice(0, BOARD_LIMITS.comment), APP, now);
@@ -184,6 +215,8 @@ export class Dispatcher {
       } else moveCard(data, card, "waiting", APP, 0, now);
     }).catch(() => {});
     this.ctx.emit("problem", { message: `Board: ${reason}` });
+    const ownerBot = refused && owner ? this.ctx.roster().bots.find((entry) => entry.id === owner) : undefined;
+    if (ownerBot) await this.hooks.refused?.(ownerBot, reason).catch(() => {});
   }
 
   /** Lease and limits: a start that never began is refused; an unattended run past its limits is stopped. */

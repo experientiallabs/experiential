@@ -138,3 +138,19 @@
 /* Show all / Show fewer and the one-thread "New thread" slot: quiet text rows in the thread list. */
 .crew-sb-more { display: flex; align-items: center; gap: 6px; width: 100%; padding: 4px 8px; border-radius: var(--radius-control); text-align: start; font-size: var(--text-meta); color: var(--color-muted); }
 .crew-sb-more:hover { background: var(--color-hover); color: var(--color-ink-soft); }
+/* A feature's word on a thread row (a board card's column): one short chip before the time. */
+.crew-thread-chip { flex: none; max-width: 40%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; padding: 0 6px; border-radius: var(--radius-control); background: var(--color-surface-subtle); color: var(--color-muted); font-size: var(--text-meta); line-height: 18px; }
+.crew-thread-chip[data-tone="working"] { color: var(--color-accent); }
+.crew-thread-chip[data-tone="problem"] { color: var(--color-danger); }
+
+/* New chat: the "To:" field beside the sidebar and the bots and channels it finds. */
+.crew-new-chat { display: flex; flex-direction: column; gap: 6px; padding: 8px; }
+.crew-new-chat-to { display: flex; align-items: center; gap: 8px; padding-inline: 4px; font-size: var(--text-meta); color: var(--color-muted); }
+.crew-new-chat-to input { flex: 1; min-width: 0; height: 30px; padding-inline: 8px; border: 1px solid var(--color-line-strong); border-radius: var(--radius-control); background: var(--color-surface); color: var(--color-ink); font-size: var(--text-body); }
+.crew-new-chat-list { display: flex; flex-direction: column; max-height: 280px; overflow-y: auto; }
+.crew-new-chat-row { display: flex; align-items: center; gap: 8px; height: 32px; padding-inline: 6px; border: 0; border-radius: var(--radius-control); background: transparent; color: var(--color-ink); text-align: start; }
+.crew-new-chat-row[aria-selected="true"] { background: var(--color-hover); }
+.crew-new-chat-name { font-size: var(--text-body); }
+.crew-new-chat-note { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--text-meta); color: var(--color-muted); }
+.crew-new-chat-hash { display: inline-flex; justify-content: center; width: 20px; color: var(--color-muted); }
+.crew-new-chat-empty { padding: 8px 6px; font-size: var(--text-meta); color: var(--color-muted); }

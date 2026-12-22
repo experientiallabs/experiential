@@ -59,6 +59,8 @@ export interface RoomRunMeta {
   reask?: boolean;
   /** How the run ended, once it did. */
   ended?: "complete" | "aborted" | "error" | "limit" | "interrupted";
+  /** When the run started (ms); older logs have none. */
+  startedAt?: number;
 }
 
 export type RoomRowKind =
@@ -74,7 +76,9 @@ export type RoomRowKind =
   | "context"
   | "closed" | "reopened"
   /** A line the person sent to steer a member that could not take it: it went as a new message instead. */
-  | "steer";
+  | "steer"
+  /** Work a bot handed over failed: the line tells the bot that handed it (its next turn reads it), not the Problems page. */
+  | "handoff_failed";
 /** A line of the channel that belongs to no run: a skip, a hold, a stop, a refused mention. */
 export interface RoomRow { id: string; at: number; kind: RoomRowKind; text: string; botId?: string }
 /** A message the user sent while the channel worked; drained as one turn when the round ends. */
@@ -162,7 +166,12 @@ export const CONTEXT_WARNING_TOKENS = 120_000;
 export const BUSY_WAIT_MS = 30 * 60_000;
 
 /** The rooms feature's renderer-facing actions (`crewFeature<RoomsApi>("rooms")`). */
+/** The marks a bot may leave on a channel message (react): words drawn as small icons, never emoji. */
+export const REACTION_MARKS = ["agree", "done", "seen", "thanks", "question", "important"] as const;
+export type ReactionMark = typeof REACTION_MARKS[number];
 export interface RoomsApi {
+  /** Bots' marks (react) on a conversation's turns: turn id, then bot id, then the mark. */
+  reactions(conversationId: string): Promise<Record<string, Record<string, ReactionMark>>>;
   /** One thread's state; the channel's main thread when `conversationId` is absent. */
   state(channelId: string, conversationId?: string): Promise<RoomState>;
   threads(channelId: string): Promise<ThreadSummary[]>;

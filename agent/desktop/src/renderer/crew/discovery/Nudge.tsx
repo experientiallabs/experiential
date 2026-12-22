@@ -41,6 +41,8 @@ export function Nudge({ id, target, when, text, action, avoid }: {
     measure();
     const observer = new ResizeObserver(measure);
     observer.observe(target);
+    // A panel opening beside the target changes what the hint must not cover: measure again when the chat column or the panel resizes.
+    for (const element of document.querySelectorAll(".app-column, #workspace-panel")) observer.observe(element);
     window.addEventListener("resize", measure);
     return () => { observer.disconnect(); window.removeEventListener("resize", measure); };
   }, [open, target]);

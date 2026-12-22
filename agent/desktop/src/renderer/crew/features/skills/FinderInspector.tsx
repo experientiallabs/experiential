@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type PointerEvent } from "react";
+import { useEffect, useRef, useState, type DragEvent, type PointerEvent } from "react";
 import { Trash2, X } from "lucide-react";
 import { originOf, problemText, skillsApi, usageLine, useSkillsData, type Snapshot } from "./api.js";
 import type { ActiveSkill } from "./Finder.js";
@@ -10,6 +10,11 @@ import { useT } from "../../locales/use-locale.js";
 import type { useSkillDialogs } from "./useSkillDialogs.js";
 import { DepartmentsPicker } from "./FinderDepartments.js";
 import { SkillName, titleOf } from "./SkillName.js";
+import { SkillFacts } from "./SkillFacts.js";
+import { hasFiles, readDrop } from "./finder-drop.js";
+
+/** Scripts and programs never join a skill: skills are instructions only. */
+const SCRIPT_FILE = /\.(?:sh|bash|zsh|py|js|mjs|cjs|ts|rb|pl|php|ps1|bat|cmd|exe|command|scpt)$/i;
 
 const WIDTH_KEY = "exp-code.skill-finder.inspector-width";
 const clampWidth = (value: number) => Math.min(640, Math.max(280, Math.round(value)));
@@ -31,6 +36,10 @@ export function FinderInspector({ item, snapshot, file, setFile, close, say, dia
   const own = !item.readOnly && (item.section ?? "own") === "own";
   const folder = snapshot.folders.find((entry) => entry.location === item.location);
   const origin = originOf(item);
+  // The plugin's skills in this folder (the library's, for a shared row), and how this bot uses them.
+  const pluginMembers = item.plugin ? snapshot.items.filter((entry) => entry.plugin === item.plugin && entry.location === item.location) : [];
+  const pluginLive = pluginMembers.some((entry) => entry.on);
+  const pluginOnHere = pluginMembers.some((entry) => entry.on && entry.availability?.find((place) => place.location === item.forLocation)?.state === "on");
   useEffect(() => { setEditing(null); }, [current]);
   useEffect(() => { if (editing !== null) editor.current?.focus(); }, [editing !== null]);
 
@@ -52,7 +61,28 @@ export function FinderInspector({ item, snapshot, file, setFile, close, say, dia
   }
   const targets = snapshot.folders.filter((entry) => !entry.readOnly && entry.location !== item.location);
 
-  return <aside className="skill-finder-inspector" style={{ width }} aria-label={t("knowledge.skills.inspector.details", { name: titleOf(item) })}>
+  // Files dropped on an open skill of one's own become its files (text only: no scripts or binaries).
+  const [dropping, setDropping] = useState(false);
+  async function dropFiles(event: DragEvent<HTMLElement>) {
+    event.preventDefault(); event.stopPropagation(); setDropping(false);
+    const dropped = await readDrop(event.dataTransfer);
+    const added: string[] = [], skipped: string[] = [];
+    for (const entry of dropped) {
+      const path = entry.path.replace(/\\/g, "/");
+      if (entry.text === null || /(^|\/)skill\.md$/i.test(path) || SCRIPT_FILE.test(path)) { skipped.push(path); continue; }
+      try { await skillsApi.saveFile(item.key, path, entry.text); added.push(path); } catch (error) { say(problemText(error), true); }
+    }
+    if (added.length) say(t("knowledge.skills.inspector.dropAdded", { list: added.join(", "), name: titleOf(item) }));
+    if (skipped.length) say(t("knowledge.skills.inspector.dropSkipped", { list: skipped.join(", ") }), true);
+  }
+  const dropProps = own ? {
+    "data-dropping": dropping ? "" : undefined,
+    onDragOver: (event: DragEvent<HTMLElement>) => { if (hasFiles(event.dataTransfer)) { event.preventDefault(); event.stopPropagation(); setDropping(true); } },
+    onDragLeave: (event: DragEvent<HTMLElement>) => { if (!event.currentTarget.contains(event.relatedTarget as Node)) setDropping(false); },
+    onDrop: (event: DragEvent<HTMLElement>) => { if (hasFiles(event.dataTransfer)) void dropFiles(event); },
+  } : {};
+
+  return <aside className="skill-finder-inspector" style={{ width }} aria-label={t("knowledge.skills.inspector.details", { name: titleOf(item) })} {...dropProps}>
     <div className="skill-finder-resize" role="separator" aria-orientation="vertical" aria-label={t("knowledge.skills.inspector.resize")} onPointerDown={resize} />
     <header className="skill-finder-inspector-head">
       <div className="min-w-0 flex-1"><h2 className="truncate"><SkillName item={item} /></h2><p className="truncate text-xs text-muted" title={item.source}>{[folder?.label, origin.label].filter((part, index, all) => part && all.indexOf(part) === index).join(" · ")}</p></div>
@@ -65,9 +95,16 @@ export function FinderInspector({ item, snapshot, file, setFile, close, say, dia
     <div className="skill-finder-inspector-body">
       <p className="text-[13px] leading-5">{item.description}</p>
       {item.usage?.count ? <p className="text-xs text-muted">{usageLine(item.usage)}</p> : null}
+      <SkillFacts item={item} />
       <Warnings warnings={item.warnings} />
+      {item.plugin && item.forLocation && pluginMembers.length > 0 && <div className="skill-finder-callout">
+        <span>{t("knowledge.skills.inspector.plugin", { plugin: item.plugin! })} {t("knowledge.skills.inspector.pluginCount", { count: pluginMembers.length })}</span>
+        <SkillSwitch on={pluginOnHere} disabled={!pluginLive} label={t("knowledge.skills.inspector.pluginForBot", { bot: snapshot.folders.find((entry) => entry.location === item.forLocation)?.label ?? "" })}
+          toggle={(on) => void run(skillsApi.setPlugin("library", item.plugin!, on, item.forLocation))} />
+        {!pluginLive && <span className="text-xs text-muted">{t("knowledge.skills.inspector.pluginAllOff")}</span>}
+      </div>}
       {item.plugin && own && <div className="skill-finder-callout">
-        <span>{t("knowledge.skills.inspector.plugin", { plugin: item.plugin! })}</span>
+        <span>{t("knowledge.skills.inspector.plugin", { plugin: item.plugin! })} {t("knowledge.skills.inspector.pluginCount", { count: pluginMembers.length })}</span>
         <span className="flex gap-2">
           <button type="button" className="button sm" onClick={() => void run(skillsApi.setPlugin(item.location, item.plugin!, !item.on))}>{t(item.on ? "knowledge.skills.inspector.pluginOff" : "knowledge.skills.inspector.pluginOn")}</button>
           <button type="button" className="button sm" data-danger="" onClick={() => dialogs.confirm(t("knowledge.skills.inspector.removePluginTitle", { plugin: item.plugin! }), t("knowledge.skills.inspector.removePluginDetail"), t("knowledge.skills.inspector.removePlugin"),

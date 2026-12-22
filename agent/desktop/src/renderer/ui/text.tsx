@@ -8,7 +8,7 @@ import { createContext, useContext } from "react";
 export interface UiWords {
   cancel: string; close: string; dismiss: string; undo: string; more: string; details: string;
   decline: string; allowOnce: string; allowForChat: string; moreWaysToAllow: string;
-  previous: string; next: string; download: string; allItems: string;
+  previous: string; next: string; download: string; allItems: string; zoomIn: string; zoomOut: string;
   /** The date and time fields: month steps, quick actions, empty-field prompts and the typed time. */
   previousMonth: string; nextMonth: string; today: string; clear: string; chooseDate: string; chooseTime: string; time: string; invalidTime: string;
   /** "2 of 5". */
@@ -37,7 +37,7 @@ export interface ModelPickerWords {
 export const englishUiWords: UiWords = {
   cancel: "Cancel", close: "Close", dismiss: "Dismiss", undo: "Undo", more: "More", details: "Details",
   decline: "Decline", allowOnce: "Allow once", allowForChat: "Allow for this chat", moreWaysToAllow: "More ways to allow",
-  previous: "Previous", next: "Next", download: "Download", allItems: "All items",
+  previous: "Previous", next: "Next", download: "Download", allItems: "All items", zoomIn: "Zoom in", zoomOut: "Zoom out",
   previousMonth: "Previous month", nextMonth: "Next month", today: "Today", clear: "Clear", chooseDate: "Choose a date", chooseTime: "Choose a time",
   time: "Time", invalidTime: "Enter a time like 09:30",
   position: (index, count) => `${index} of ${count}`,

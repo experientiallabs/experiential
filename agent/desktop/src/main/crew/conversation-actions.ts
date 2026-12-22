@@ -1,15 +1,15 @@
 import { randomUUID } from "node:crypto";
-import { writeFile } from "node:fs/promises";
+import { rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { activePath, emptyMeta, newestLeaf } from "../../crew-chat-branches.js";
 import type { AttachmentRef, ChatApi, ChatSendOptions, ConversationMeta, RunLink, SendMode, SendResult } from "../../crew-chat-types.js";
 import { conversationQueue } from "../../crew-chat-queue.js";
-import type { Conversation, CrewChat, CrewSendMode, SkillRef, Turn } from "../../shared.js";
+import type { Conversation, CrewChat, CrewQueueItem, CrewSendMode, SkillRef, Turn } from "../../shared.js";
 import type { CrewRosterStore, CrewSendOptions, CrewSendOutcome } from "../crew.js";
-import { defineCrewFeature, type CrewFeature } from "../crew-features/types.js";
+import { defineCrewFeature, type CrewFeature, type CrewFeatureContext } from "../crew-features/types.js";
 import type { DesktopService } from "../service.js";
 import { checkedId, checkedText } from "../storage.js";
-import { AttachmentStaging, STAGING_BYTES } from "./chat/attachments.js";
+import { AttachmentStaging, deliveredFiles, STAGING_BYTES } from "./chat/attachments.js";
 import { activityPart, type ActivityDeps } from "./chat/activity.js";
 import { cardsPart, type CardDeps } from "./chat/cards.js";
 import { gatewayText } from "./chat/gateway-text.js";
@@ -41,6 +41,9 @@ export interface ChatActionsDeps extends WebDeps, CardDeps, ActivityDeps {
 
 type Pending = { parent: string | null; base?: string | null; kind?: RunLink["kind"] };
 /** How a chat send asks the scheduler to treat a working conversation: Enter (auto) goes into the running turn when it can. */
+/** How many removed queue messages, and for how long, Undo can put back. */
+const REMOVED_KEPT = 50;
+const REMOVED_MS = 10 * 60_000;
 const SCHEDULER_MODE: Record<SendMode, CrewSendMode> = { auto: "steer", steer: "steer", queue: "queue", restart: "restart" };
 
 /** The chat surface's host actions: steer, queue, branches, find, export and attachments (`ChatApi`). Its queue is the run scheduler's. */
@@ -107,6 +110,8 @@ export function conversationActions(deps: ChatActionsDeps): CrewFeature {
   };
   const directory = (id: string) => service.store.directory(id);
   const queueOf = (id: string) => conversationQueue(runs.list(), id);
+  /** Messages removed from a queue, kept whole (skill, files, model, effort) for their Undo. */
+  const removed = new Map<string, { item: CrewQueueItem; at: number }>();
   const history = async (id: string): Promise<{ conversation: Conversation; turns: Turn[]; meta: ConversationMeta; path: string[] }> => {
     const conversation = service.store.get(id);
     const [turns, saved] = await Promise.all([service.store.history(id), metas.read(id)]);
@@ -187,7 +192,24 @@ export function conversationActions(deps: ChatActionsDeps): CrewFeature {
     removeQueued: async (_ctx, idValue, itemId) => {
       const id = checkedId(idValue);
       // Staged files stay for a day, so Undo can put the message back; the sweep removes them.
-      if (runs.list().some((item) => item.id === itemId && item.conversationId === id)) await runs.cancel(itemId as string);
+      const item = runs.list().find((entry) => entry.id === itemId && entry.conversationId === id);
+      if (item) {
+        await runs.cancel(item.id);
+        removed.set(item.id, { item, at: Date.now() });
+        for (const [key, kept] of removed) if (removed.size > REMOVED_KEPT || Date.now() - kept.at > REMOVED_MS) removed.delete(key);
+      }
+      return queueOf(id);
+    },
+    restoreQueued: async (_ctx, idValue, itemId) => {
+      const id = checkedId(idValue);
+      const kept = typeof itemId === "string" ? removed.get(itemId) : undefined;
+      if (!kept || kept.item.conversationId !== id || Date.now() - kept.at > REMOVED_MS) throw new Error("This message can no longer be put back.");
+      removed.delete(kept.item.id);
+      const { item } = kept;
+      // Sent again whole, as a new queued message: an idle bot answers it now, a busy one after its turn.
+      await start(item.chat, item.prompt, { mode: "queue", ...(item.staged?.length ? { attachments: item.staged } : {}), ...(item.attachments?.length ? { paths: item.attachments } : {}),
+        ...(item.model ? { model: item.model } : {}), ...(item.effort ? { effort: item.effort } : {}), ...(item.skill ? { skill: item.skill } : {}),
+        ...(item.fork ? { conversationId: item.conversationId } : {}) });
       return queueOf(id);
     },
     steerQueued: async (_ctx, idValue, itemId) => {
@@ -370,17 +392,34 @@ export function conversationActions(deps: ChatActionsDeps): CrewFeature {
       suggestions.set(id, { runId: last.id, text });
       return text;
     },
-    pickFiles: async () => {
-      const paths = await deps.openPaths();
-      return Promise.all(paths.slice(0, 20).map((path) => staging.stagePath(path)));
-    },
+    pickFiles: async () => staging.stagePaths(await deps.openPaths()),
     stageBytes: async (_ctx, name, bytes) => staging.stageBytes(name, bytes),
     stagePaste: async (_ctx, text) => staging.stagePaste(text),
     readStaged: async (_ctx, id) => staging.readText(id as string),
     discardStaged: async (_ctx, id) => staging.discard(id as string),
-    attachmentStorage: async () => ({ ...await staging.used(), max: STAGING_BYTES }),
-    clearAttachments: async () => { await staging.clear(10 * 60 * 1000); return { ...await staging.used(), max: STAGING_BYTES }; },
+    attachmentStorage: async (ctx) => attachmentUse(ctx),
+    clearAttachments: async (ctx) => {
+      // Staged files of a draft written in the last ten minutes stay; every delivered copy goes.
+      const before = await staging.used();
+      await staging.clear(10 * 60 * 1000);
+      const after = await staging.used();
+      const delivered = await deliveredFiles(await conversationFolders(ctx));
+      let removed = before.files - after.files, freed = before.bytes - after.bytes;
+      for (const file of delivered) if (await rm(file.path, { force: true }).then(() => true, () => false)) { removed += 1; freed += file.bytes; }
+      return { ...await attachmentUse(ctx), removed, freed };
+    },
   } satisfies Parameters<typeof defineCrewFeature<ChatApi>>[0]["handlers"];
+
+  /** Every conversation folder of the crew: each bot's chat and threads, and each channel's. */
+  async function conversationFolders(ctx: CrewFeatureContext): Promise<string[]> {
+    const roster = crew.roster();
+    const ids = [...roster.bots.flatMap((bot) => [bot.conversationId, ...bot.threads]), ...roster.channels.map((channel) => channel.conversationId)];
+    return (await Promise.all([...new Set(ids)].map((id) => ctx.workingDirectory(id).catch(() => null)))).filter((dir): dir is string => !!dir);
+  }
+  async function attachmentUse(ctx: CrewFeatureContext): Promise<{ bytes: number; files: number; max: number; deliveredBytes: number; deliveredFiles: number }> {
+    const delivered = await deliveredFiles(await conversationFolders(ctx));
+    return { ...await staging.used(), max: STAGING_BYTES, deliveredBytes: delivered.reduce((sum, file) => sum + file.bytes, 0), deliveredFiles: delivered.length };
+  }
 
   async function markdownOf(id: string, runId?: string): Promise<string> {
     const { conversation, turns, path } = await history(id);

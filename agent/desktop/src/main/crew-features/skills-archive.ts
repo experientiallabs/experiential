@@ -1,6 +1,7 @@
 import { basename } from "node:path";
 import { readZip } from "./files-docs.js";
 import { splitIntoSkills, textOf, type ImportedSkill, type IncomingFile, type LeftOut } from "./skills-import.js";
+import { checkDraft, scanWarnings, skillText } from "./skills-text.js";
 
 /**
  * `.zip` and `.skill` archives and plugins (a folder or archive that bundles several skills with a
@@ -39,7 +40,9 @@ export function expandArchive(name: string, bytes: Buffer): { files: IncomingFil
 }
 
 export interface PluginInfo { name: string; version?: string; description?: string; root: string }
-export interface PluginImport { plugin: PluginInfo; skills: ImportedSkill[]; leftOut: LeftOut[]; problems: string[] }
+/** Plugin parts a bot cannot use yet, by kind: they are named in the review and never added. */
+export interface PluginNotAdded { agents: string[]; hooks: string[]; mcp: string[] }
+export interface PluginImport { plugin: PluginInfo; skills: ImportedSkill[]; leftOut: LeftOut[]; problems: string[]; notAdded: PluginNotAdded }
 
 /** A plugin in the files: `.claude-plugin/plugin.json` or `plugin.json` at a folder holding skills. */
 export function findPlugin(files: readonly IncomingFile[]): PluginInfo | null {
@@ -57,10 +60,38 @@ export function findPlugin(files: readonly IncomingFile[]): PluginInfo | null {
   return null;
 }
 
-/** The skills of a plugin: every SKILL.md below its root (its manifest and other plugin parts are left out by name). */
+/** A plugin's command file (`commands/<name>.md`) as a skill only a person runs, as /name. */
+function commandSkill(file: IncomingFile, source: string): ImportedSkill {
+  const name = basename(file.path, ".md").toLowerCase().replace(/[^a-z0-9-]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 64);
+  const text = (file.text ?? "").replace(/\r\n?/g, "\n");
+  const front = /^---\n([\s\S]*?)\n---(?:\n|$)/.exec(text);
+  const body = (front ? text.slice(front[0].length) : text).trim();
+  const described = front ? /^description:\s*["']?(.+?)["']?\s*$/m.exec(front[1]!)?.[1] : undefined;
+  const description = (described ?? body.split("\n").find((line) => line.trim())?.replace(/^#+\s*/, "") ?? name).slice(0, 200);
+  const draft = checkDraft({ name, description, instructions: body || description, manualOnly: true });
+  return { draft, files: ["SKILL.md"], warnings: scanWarnings(skillText(draft)), source };
+}
+
+/**
+ * A plugin's parts: every SKILL.md below its root, and each `commands/*.md` as a skill a person runs
+ * as /name. Agents, hooks and MCP servers are named as not added; the manifest is left out.
+ */
 export function splitPlugin(files: readonly IncomingFile[], plugin: PluginInfo, source: string): PluginImport {
   const inside = (path: string) => !plugin.root || path.startsWith(`${plugin.root}/`);
-  const relevant = files.filter((file) => inside(file.path));
-  const result = splitIntoSkills(relevant.filter((file) => !/(^|\/)(?:\.[a-z-]*plugin\/)?plugin\.json$/i.test(file.path)), source);
-  return { plugin, skills: result.skills, leftOut: result.leftOut, problems: result.problems };
+  const local = (path: string) => plugin.root ? path.slice(plugin.root.length + 1) : path;
+  const notAdded: PluginNotAdded = { agents: [], hooks: [], mcp: [] };
+  const commands: ImportedSkill[] = [], problems: string[] = [], rest: IncomingFile[] = [];
+  for (const file of files.filter((entry) => inside(entry.path))) {
+    const path = local(file.path);
+    if (/^(?:\.[a-z-]*plugin\/)?plugin\.json$/i.test(path)) continue;
+    if (/^agents\//i.test(path)) notAdded.agents.push(path);
+    else if (/^hooks\//i.test(path) || /(^|\/)hooks\.json$/i.test(path)) notAdded.hooks.push(path);
+    else if (/(^|\/)\.?mcp\.json$/i.test(path)) notAdded.mcp.push(path);
+    else if (/^commands\/[^/]+\.md$/i.test(path) && file.text !== null) {
+      try { commands.push(commandSkill(file, source)); } catch (error) { problems.push(`${path}: ${(error as Error).message}`); }
+    } else rest.push(file);
+  }
+  const result = splitIntoSkills(rest, source);
+  const taken = new Set(result.skills.map((skill) => skill.draft.name));
+  return { plugin, skills: [...result.skills, ...commands.filter((skill) => !taken.has(skill.draft.name))], leftOut: result.leftOut, problems: [...result.problems, ...problems], notAdded };
 }

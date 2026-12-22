@@ -108,7 +108,7 @@ it("gives the runner the bot's media defaults and states the every-reply note in
   expect(await feature.media!({ ...planFor(nova), origin: "feature" }, ctx)).toMatchObject({ automated: true });
   const text = feature.instructions!(planFor(nova), ctx)!;
   expect(text).toContain("at most 2 images");
-  expect(text).toContain("With every reply, also call send_voice_note");
+  expect(text).toContain("The app sends the user a spoken copy of each of your replies");
   nova.extensions.voice = { voice: "zeus", voiceNotes: false };
   expect(await feature.media!(planFor(nova), ctx)).toMatchObject({ speak: false });
 });
@@ -139,7 +139,7 @@ it("keeps a record only for a call that sent something", async () => {
   expect(await feature.handlers!.calls!(ctx, conversationId)).toMatchObject([{ chatName: "Nova", runIds: ["run-1"], approvals: [{ tool: "Write file", outcome: "allowed" }] }]);
 });
 
-it("shows a picture of the bot's folder with attach_file, and refuses other files and paths outside", async () => {
+it("shows a picture of the bot's folder with attach_file, any other finished file as a card, and refuses folders and paths outside", async () => {
   const feature = createVoiceFeature(new VoiceHost(fetchImpl));
   const ctx = context();
   const nova = roster.bots[0]!;
@@ -148,7 +148,9 @@ it("shows a picture of the bot's folder with attach_file, and refuses other file
   const tool = (feature.tools!(planFor(nova), ctx) as CrewTool[]).find((entry) => entry.name === "attach_file")!;
   const call = { plan: planFor(nova), signal: new AbortController().signal };
   expect(await tool.run({ path: "chart.png" }, call)).toBe("Showing chart.png in the chat.");
-  await expect(tool.run({ path: "notes.txt" }, call)).rejects.toThrow(/shows pictures, clips and audio/);
+  expect(await tool.run({ path: "notes.txt" }, call)).toBe("Showing notes.txt as a file card in the chat.");
+  await mkdir(join(root, "work", "out"), { recursive: true });
+  await expect(tool.run({ path: "out" }, call)).rejects.toThrow(/regular file|that path is a folder/);
   await expect(tool.run({ path: "../secret.png" }, call)).rejects.toThrow(/inside this workspace|ENOENT/);
 });
 

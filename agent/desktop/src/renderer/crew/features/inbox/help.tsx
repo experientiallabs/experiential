@@ -6,6 +6,7 @@ import { resetTips } from "../../discovery/store.js";
 import { requestChat } from "../../chat/commands-bus.js";
 import { problemOf, shell } from "../shell/api.js";
 import { help } from "../help/api.js";
+import { HealthRow } from "../health/HealthDialog.js";
 
 /**
  * Settings, Help: the docs and a feedback form, that Crew sends no usage data, diagnostics to copy into a
@@ -29,6 +30,7 @@ export function HelpSettings() {
       <SettingsRow title={t("diagnostics.report")} description={t("diagnostics.reportHint")}>
         <Button onClick={() => run(() => shell.copyDiagnostics(), t("diagnostics.copied"))}>{t("help.page.copyDiagnostics")}</Button>
       </SettingsRow>
+      <HealthRow />
     </SettingsSection>
     <SettingsSection>
       <SettingsRow title={t("discovery.tipsTitle")} description={t("discovery.tipsHint")}>

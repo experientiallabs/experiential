@@ -2,7 +2,7 @@ import { readFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import type { CrewBot, Turn } from "../../shared.js";
 import type { CrewRunPlan } from "../crew.js";
-import { words } from "./memory-entries.js";
+import { shorten, words } from "./memory-entries.js";
 import type { CrewFeatureContext } from "./types.js";
 
 /**
@@ -116,19 +116,19 @@ export async function readSession(ctx: CrewFeatureContext, bot: CrewBot, convers
 
 /**
  * What the bot said lately in its other conversations: the newest reply per conversation in the
- * last two days, at most 10 lines.
+ * last two days, at most 10 lines, and which conversations they came from.
  */
-export async function recentWork(ctx: CrewFeatureContext, plan: CrewRunPlan, now = Date.now()): Promise<string> {
+export async function recentWork(ctx: CrewFeatureContext, plan: CrewRunPlan, now = Date.now()): Promise<{ text: string; from: string[] }> {
   const others = conversationsOf(ctx, plan.speaker).filter((entry) => entry.id !== plan.conversationId).map((entry) => entry.id);
-  if (!others.length) return "";
+  if (!others.length) return { text: "", from: [] };
   const turns = await recentTurns(ctx, plan.speaker, others);
   const seen = new Set<string>();
   const lines: string[] = [];
   for (const turn of turns) {
     if (now - turn.at > 2 * 86_400_000 || seen.has(turn.conversationId) || turn.speaker !== plan.speaker.name || !turn.reply.trim()) continue;
     seen.add(turn.conversationId);
-    lines.push(`- ${turn.chat}, ${when(turn.at)}: ${turn.reply.replace(/\s+/g, " ").trim().slice(0, 140)}`);
+    lines.push(`- ${turn.chat}, ${when(turn.at)}: ${shorten(turn.reply.replace(/\s+/g, " ").trim(), 140)}`);
     if (lines.length >= 10) break;
   }
-  return lines.join("\n");
+  return { text: lines.join("\n"), from: [...seen] };
 }

@@ -1,5 +1,6 @@
 import { mkdir, readFile } from "node:fs/promises";
 import { join } from "node:path";
+import { boundedText } from "../connector-session.js";
 import type { HostTool } from "../../../../src/runner/host-tools.js";
 import type { RunMediaDefaults } from "../../../../src/runner/protocol.js";
 import type { GatewayConfig } from "../../../../src/gateway/config.js";
@@ -29,7 +30,7 @@ export interface CrewFeatureApp {
   emit(event: DesktopEvent): void;
   /** Registers one trusted IPC handler. */
   handle(channel: string, action: (...args: unknown[]) => unknown): void;
-  send(chat: CrewChat, prompt: string, skill?: SkillRef, options?: { model?: string }): Promise<Conversation>;
+  send(chat: CrewChat, prompt: string, skill?: SkillRef, options?: { model?: string; handOff?: boolean }): Promise<Conversation>;
   stop?(conversationId: string): Promise<void>;
   steer?(conversationId: string, text: string): Promise<boolean>;
   working?(conversationId: string): boolean;
@@ -105,7 +106,7 @@ export class CrewFeatureHost implements CrewHooks {
       chatFor: (id) => this.app.roster.chatFor(id),
       setExtension: (chat, value) => this.app.roster.setExtension(chat, feature.id, value),
       emit: (name, payload) => this.app.emit({ type: "crew-feature", feature: feature.id, name, payload }),
-      send: (chat, prompt, skill, options) => options?.model ? this.app.send(chat, prompt, skill, options) : skill ? this.app.send(chat, prompt, skill) : this.app.send(chat, prompt),
+      send: (chat, prompt, skill, options) => options?.model || options?.handOff ? this.app.send(chat, prompt, skill, options) : skill ? this.app.send(chat, prompt, skill) : this.app.send(chat, prompt),
       runTurn: async (request) => {
         const { conversation, runId } = await this.app.roster.runTurn(request);
         return { conversationId: conversation.id, runId };
@@ -122,7 +123,7 @@ export class CrewFeatureHost implements CrewHooks {
       forkConversation: (id) => { if (!this.app.forkConversation) throw new Error("Conversations are unavailable."); return this.app.forkConversation(id); },
       deleteConversation: async (id) => { await this.app.deleteConversation?.(id); },
       saveChannel: (id, draft) => this.app.roster.saveChannel(id, draft),
-      saveBot: (id, draft) => this.app.roster.saveBot(id, draft),
+      saveBot: (id, draft, origin) => this.app.roster.saveBot(id, draft, origin),
       removeBot: (id) => this.app.roster.removeBot(id),
       app: this.app.services ?? missingServices,
       model: (id) => this.app.models?.().find((entry) => entry.id === id),
@@ -225,6 +226,7 @@ export class CrewFeatureHost implements CrewHooks {
   /** The instructions, recalled context, teammate instructions, tools, tool policy, media and model every feature adds to this run. */
   async extend(plan: CrewRunPlan): Promise<CrewRunExtras> {
     const instructions: string[] = [];
+    const rules: string[] = [];
     const context: string[] = [];
     const teammates: Record<string, string[]> = {};
     const withheld: Record<string, string[]> = {};
@@ -240,6 +242,8 @@ export class CrewFeatureHost implements CrewHooks {
       if (defaults) media = { ...media, ...defaults };
       const text = (await feature.instructions?.(plan, ctx))?.trim();
       if (text) instructions.push(text);
+      const rule = (await feature.rules?.(plan, ctx))?.trim();
+      if (rule) rules.push(rule);
       const recalled = (await feature.context?.(plan, ctx))?.trim();
       if (recalled) context.push(recalled);
       for (const teammate of plan.teammates) {
@@ -267,6 +271,7 @@ export class CrewFeatureHost implements CrewHooks {
     const gate = gates.length ? async (tool: string, signal: AbortSignal) => { for (const hold of gates) await hold(tool, signal); } : undefined;
     return {
       ...(instructions.length ? { instructions: instructions.join("\n\n") } : {}),
+      ...(rules.length ? { rules: rules.join("\n\n") } : {}),
       ...(context.length ? { context: context.join("\n\n") } : {}),
       ...(Object.keys(teammateInstructions).length ? { teammateInstructions } : {}),
       ...(Object.keys(withheld).length ? { teammateExcludedTools: withheld } : {}),
@@ -283,13 +288,13 @@ export function toolSession(feature: CrewFeature, tools: readonly CrewTool[], pl
   return {
     tools: tools.map((tool): HostTool => ({ name: tool.name, description: tool.description, schema: tool.parameters, readOnly: tool.readOnly === true })),
     close: async () => {},
-    async call(name, args, signal, confirm) {
+    async call(name, args, signal, confirm, context) {
       const tool = byName.get(name);
       if (!tool) throw new Error("This tool is unavailable.");
       const approval = typeof tool.approval === "function" ? tool.approval(args) : tool.approval ?? "first-use";
       if (approval !== "never") {
         const approved = await confirm({ provider: `crew-${feature.id}`, providerName: feature.title, account: plan.speaker.name, tool: name, arguments: args, connectionId: "crew",
-          ...(approval === "outbound" || approval === "destructive" ? { sensitive: approval } : {}) }, signal);
+          ...(approval === "outbound" || approval === "destructive" || approval === "app-settings" ? { sensitive: approval } : {}) }, signal);
         signal.throwIfAborted();
         if (!approved && tool.declined) return tool.declined(args);
         if (!approved) throw new Error("The user declined this tool request.");
@@ -297,7 +302,8 @@ export function toolSession(feature: CrewFeature, tools: readonly CrewTool[], pl
       const result = await tool.run(args, { plan, signal });
       const text = typeof result === "string" ? result : result && typeof result === "object" && typeof result.text === "string" ? result.text : null;
       if (text === null) throw new Error(`${feature.title}: the tool "${name}" returned no text.`);
-      const clipped = text.length > 40_000 ? `${text.slice(0, 40_000)}\n[Output truncated]` : text;
+      // A long answer is kept for tool_result_read; the model gets the start and how to read on.
+      const clipped = await boundedText(text, 40_000, `${feature.id}-${name}`, context);
       return typeof result === "string" ? clipped : { text: clipped, ...(result.images?.length ? { images: result.images } : {}) };
     },
   };

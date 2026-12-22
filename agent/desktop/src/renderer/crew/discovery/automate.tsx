@@ -5,9 +5,21 @@ import { openPage } from "../automations/store.js";
 import { useT } from "../locales/use-locale.js";
 import type { CrewView } from "../slots/types.js";
 import { exposed, useDiscovery } from "./store.js";
+import { LANGUAGES, packOf, type LocaleCode } from "../locales/index.js";
 
-/** Words that ask for something that repeats ("every morning", "remind me", "weekly"). English for now; other languages see the page's own New. */
-const REPEATING = /\b(every|each)\s+(day|morning|evening|night|week|weekday|month|hour|monday|tuesday|wednesday|thursday|friday|saturday|sunday)\b|\b(daily|weekly|monthly|hourly)\b|\bremind me\b/i;
+/** Languages written without spaces between words: their phrases match anywhere in the text. */
+const SPACELESS: ReadonlySet<LocaleCode> = new Set(["ja", "zh", "zh-tw", "th"]);
+const escape = (text: string) => text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+let repeating: RegExp[] | null = null;
+/**
+ * Phrases that ask for something that repeats ("every morning", "remind me", "jeden Tag", "毎朝"), from
+ * every language Crew ships (each pack's `discovery.repeatWords`), so a message is understood in the
+ * language it is written in, whatever the window's language is.
+ */
+export function repeatingPhrases(): RegExp[] {
+  return repeating ??= LANGUAGES.flatMap(({ code }) => (packOf(code)["discovery.repeatWords"] ?? "").split("|").map((word) => word.trim()).filter(Boolean)
+    .map((word) => SPACELESS.has(code) ? new RegExp(escape(word), "u") : new RegExp(`(?<![\\p{L}\\p{M}])${escape(word)}(?![\\p{L}\\p{M}])`, "iu")));
+}
 
 /** The message a turn answered, or "" (a feature's run, a teammate's). */
 export function promptOf(turn: Turn): string {
@@ -16,7 +28,8 @@ export function promptOf(turn: Turn): string {
 }
 /** Whether a finished turn asked for something repeating and did not set it up already. */
 export function asksToRepeat(turn: Turn): boolean {
-  return REPEATING.test(promptOf(turn)) && !turn.events.some((event) => event.type === "tool_end" && event.name === "trigger" && !event.isError);
+  const prompt = promptOf(turn);
+  return repeatingPhrases().some((phrase) => phrase.test(prompt)) && !turn.events.some((event) => event.type === "tool_end" && event.name === "trigger" && !event.isError);
 }
 
 /**

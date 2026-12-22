@@ -105,11 +105,16 @@ export class EventFeed {
     if (since === null) throw new ControlError("invalid", "since is a time in milliseconds.");
     const kinds = params.kinds === undefined ? undefined : Array.isArray(params.kinds) && params.kinds.every((kind) => (eventKinds as readonly unknown[]).includes(kind)) ? params.kinds as EventKind[] : null;
     if (kinds === null) throw new ControlError("invalid", `kinds are some of ${eventKinds.join(", ")}.`);
+    // GP-41: only one conversation's events (--thread) or one run's (--job).
+    const thread = params.thread === undefined ? undefined : typeof params.thread === "string" && params.thread ? params.thread : (() => { throw new ControlError("invalid", "thread is a conversation id."); })();
+    const job = params.job === undefined ? undefined : typeof params.job === "string" && params.job ? params.job : (() => { throw new ControlError("invalid", "job is a run id."); })();
+    const narrowed = !!kinds || thread !== undefined || job !== undefined;
     const waitMs = typeof params.waitMs === "number" && params.waitMs > 0 ? Math.min(params.waitMs, MAX_FEED_WAIT_MS) : 0;
     const limit = typeof params.limit === "number" && params.limit >= 1 ? Math.min(Math.floor(params.limit), MAX_PAGE) : MAX_PAGE;
     // Without a starting point a client begins at the present.
     const start = after ?? (since === undefined ? this.seq : (this.events.find((event) => event.at >= since)?.seq ?? this.seq + 1) - 1);
-    const pick = () => this.events.filter((event) => event.seq > start && (!kinds || kinds.includes(event.kind))).slice(0, limit);
+    const pick = () => this.events.filter((event) => event.seq > start && (!kinds || kinds.includes(event.kind))
+      && (thread === undefined || event.conversationId === thread) && (job === undefined || event.runId === job)).slice(0, limit);
     let found = pick();
     if (!found.length && waitMs > 0 && !signal.aborted) {
       await new Promise<void>((resolve) => {
@@ -122,7 +127,7 @@ export class EventFeed {
       found = pick();
     }
     const oldest = this.events[0]?.seq ?? this.seq + 1;
-    const last = found.at(-1)?.seq ?? Math.max(start, kinds ? this.seq : start);
+    const last = found.at(-1)?.seq ?? Math.max(start, narrowed ? this.seq : start);
     return { events: found, last, missed: start + 1 < oldest && this.seq >= oldest, settled: this.settled() };
   }
 }

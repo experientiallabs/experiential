@@ -1,9 +1,9 @@
 import { createHash } from "node:crypto";
 import type { CrewChat, SkillDraft } from "../../shared.js";
-import { foundSources, scanSource, type FoundSkill, type FoundSource } from "./skills-found.js";
+import { foundSources, projectSkills, scanSource, type FoundSkill, type FoundSource } from "./skills-found.js";
 import { readFolder } from "./skills-import.js";
 import { SkillsImporter } from "./skills-importer.js";
-import { SkillsStore, type Origin, type Place, type Stored, type Usage } from "./skills-store.js";
+import { SkillsStore, type Meta, type Origin, type Place, type Stored, type Usage } from "./skills-store.js";
 import { checkDraft, checkFilePath, checkName, joinSkillFiles, normalizeName, parseSkillText, scanWarnings, skillFiles, skillText, type SkillFileText } from "./skills-text.js";
 import type { CrewFeatureContext } from "./types.js";
 import { botOfConversation, departmentsOf, readGrants, renameGrant } from "./skills-departments.js";
@@ -30,16 +30,30 @@ export interface SkillItem {
   /** "name version" of the plugin it came with. */
   plugin?: string;
   usage?: Usage;
+  /** When it was imported, and the facts its SKILL.md frontmatter carried (version, license, compatibility, tags). */
+  importedAt?: number;
+  version?: string;
+  license?: string;
+  compatibility?: string;
+  tags?: string[];
+  /** A rule of the person's: its whole text goes into every run of its bot, to follow exactly. */
+  personRules?: boolean;
+  /** A library skill this bot has because its department was granted it: the department's name. */
+  department?: string;
   /** For a library skill: each bot's and channel's state. */
   availability?: { location: string; label: string; state: "on" | "off" | "unassigned" }[];
 }
-export interface FinderFolder { location: string; label: string; group: "library" | "bots" | "channels" | "locations"; count: number; readOnly: boolean; path?: string; linked?: boolean; botId?: string }
+export interface FinderFolder { location: string; label: string; group: "library" | "bots" | "channels" | "locations"; count: number; readOnly: boolean; path?: string; linked?: boolean; botId?: string; missing?: boolean }
 export interface Snapshot {
   folders: FinderFolder[]; items: SkillItem[]; undo: string | null;
   /** Department id -> the library skills it grants (see skills-departments.ts). */
   grants: Record<string, string[]>;
 }
-export interface BotSkills { own: SkillItem[]; library: SkillItem[]; available: { name: string; description: string }[]; builtin: SkillItem[] }
+export interface BotSkills {
+  own: SkillItem[]; library: SkillItem[]; available: { name: string; description: string }[]; builtin: SkillItem[];
+  /** Skills its project folder carries, read only (a private folder has none). */
+  project: SkillItem[];
+}
 export interface ChangeResult {
   notice: string; keys?: string[];
   /** A learned skill was enabled and the setting asks first: offer to share it with this department. */
@@ -57,6 +71,8 @@ const plural = (count: number, one: string, many = `${one}s`) => `${count} ${cou
 export class SkillsService {
   readonly store: SkillsStore;
   private found: { at: number; sources: FoundSource[]; skills: FoundSkill[] } | null = null;
+  /** The last read of each project folder's skills, by its found key. */
+  private readonly projects = new Map<string, FoundSkill[]>();
   readonly importer: SkillsImporter;
   constructor(readonly ctx: CrewFeatureContext, private readonly home?: string) { this.store = new SkillsStore(ctx); this.importer = new SkillsImporter(this); }
 
@@ -68,7 +84,7 @@ export class SkillsService {
     return { key: keyOf(place.id, name), location: place.id, name, description: stored.draft.description, origin, on: stored.on,
       reviewed: !writable || (meta?.reviewed ?? true), readOnly: !writable, warnings: scanWarnings(text), files: skillFiles(stored.draft).map((file) => file.path),
       sha: shaOf(text), ...(meta?.plugin ? { plugin: meta.plugin } : {}), ...(this.store.state.usage[name] && place.kind !== "found" ? { usage: this.store.state.usage[name] } : {}),
-      ...(meta?.source ? { source: meta.source } : {}), ...(stored.draft.manualOnly ? { manualOnly: true } : {}), ...extra };
+      ...(meta?.source ? { source: meta.source } : {}), ...(stored.draft.manualOnly ? { manualOnly: true } : {}), ...factsOf(meta), ...extra };
   }
 
   private async builtins(): Promise<SkillItem[]> {
@@ -93,36 +109,51 @@ export class SkillsService {
     await this.store.load();
     const place = this.store.placeOfChat(chat);
     if (place.kind !== "chat") throw new Error("Choose a bot or channel.");
-    const own = [...(await this.store.entries(place))].map(([name, stored]) => this.item(place, name, stored));
+    // A bot's list counts its own uses; a channel's counts every bot's.
+    const usage = (name: string) => chat.kind === "bot" ? this.store.state.botUsage[chat.id]?.[name] : this.store.state.usage[name];
+    const used = (item: SkillItem): SkillItem => { const { usage: _all, ...rest } = item; const mine = usage(item.name); return mine ? { ...rest, usage: mine } : rest; };
+    const own = [...(await this.store.entries(place))].map(([name, stored]) => used(this.item(place, name, stored)));
     const libraryPlace = this.store.writable("library");
     const off = new Set(this.store.state.off[place.conversationId] ?? []);
     const unassigned = new Set(this.store.state.unassigned[place.conversationId] ?? []);
-    const { hidden, granted } = await this.grantView(place.conversationId);
-    for (const name of granted) unassigned.delete(name);
+    // A department grant puts a skill on its bots' lists; a bot that took it off keeps it off.
+    const { hidden, granted, department } = await this.grantView(place.conversationId);
     const library: SkillItem[] = [], available: BotSkills["available"] = [];
     for (const [name, stored] of await this.store.entries(libraryPlace)) {
       if (!stored.on || hidden.has(name)) continue;
       if (unassigned.has(name)) available.push({ name, description: stored.draft.description });
-      else library.push(this.item(libraryPlace, name, { ...stored, on: !off.has(name) }));
+      else library.push(used(this.item(libraryPlace, name, { ...stored, on: !off.has(name) }, granted.has(name) && department ? { department } : {})));
     }
-    return { own: own.sort(byName), library: library.sort(byName), available: available.sort(byName), builtin: await this.builtins() };
+    return { own: own.sort(byName), library: library.sort(byName), available: available.sort(byName), builtin: await this.builtins(), project: await this.projectItems(place.conversationId) };
+  }
+
+  /** The read-only skills a conversation's project folder carries. */
+  private async projectItems(conversationId: string): Promise<SkillItem[]> {
+    const workspace = await this.ctx.workspace(conversationId).catch(() => null);
+    if (!workspace || workspace.private) return [];
+    const skills = await projectSkills(workspace.path).catch(() => []);
+    if (!skills[0]) return [];
+    this.projects.set(skills[0].sourceKey, skills);
+    const place: Place = { kind: "found", id: `found:${skills[0].sourceKey}`, label: workspace.path.split(/[\\/]/).at(-1) || workspace.path, sourceKey: skills[0].sourceKey };
+    return skills.map((skill) => this.item(place, skill.draft.name, { draft: skill.draft, on: false }, { source: skill.folder, warnings: skill.warnings, files: skill.files, origin: "project" })).sort(byName);
   }
 
   /**
    * What department grants do to one conversation's library: skills scoped to other departments
-   * (hidden) and skills its bot's department grants (on its list even if taken off).
+   * (hidden) and skills its bot's department grants (on its list unless the bot took it off).
    */
-  async grantView(conversationId: string): Promise<{ hidden: Set<string>; granted: Set<string> }> {
+  async grantView(conversationId: string): Promise<{ hidden: Set<string>; granted: Set<string>; department?: string }> {
     const grants = await readGrants(this.ctx);
     const departments = await departmentsOf(this.ctx);
     const botId = botOfConversation(this.ctx.roster(), conversationId);
     const known = new Set(departments.map((entry) => entry.id));
-    const mine = botId ? departments.find((entry) => entry.botIds.includes(botId))?.id : undefined;
+    const home = botId ? departments.find((entry) => entry.botIds.includes(botId)) : undefined;
+    const mine = home?.id;
     const granted = new Set(mine ? grants[mine] ?? [] : []);
     const hidden = new Set<string>();
     for (const [id, names] of Object.entries(grants)) if (known.has(id)) for (const name of names) if (!granted.has(name)) hidden.add(name);
     for (const name of this.store.state.deferred[conversationId] ?? []) hidden.add(name);
-    return { hidden, granted };
+    return { hidden, granted, ...(home ? { department: home.name } : {}) };
   }
 
   /** Every folder and skill the Finder shows. */
@@ -132,14 +163,14 @@ export class SkillsService {
     const folders: FinderFolder[] = [];
     const places = this.store.places();
     const library = await this.store.entries(places[0]!);
-    // Department grants decide who has a granted library skill, whatever its own switches say.
+    // Department grants decide which departments' bots have a granted library skill; a bot's own off or take-off still wins.
     const views = new Map(await Promise.all(places.flatMap((place) => place.kind === "chat" ? [this.grantView(place.conversationId).then((view) => [place.id, view] as const)] : [])));
     const stateFor = (other: Extract<Place, { kind: "chat" }>, name: string): "on" | "off" | "unassigned" => {
       const view = views.get(other.id);
       if (view?.hidden.has(name)) return "unassigned";
       if ((this.store.state.off[other.conversationId] ?? []).includes(name)) return "off";
-      if (view?.granted.has(name)) return "on";
-      return (this.store.state.unassigned[other.conversationId] ?? []).includes(name) ? "unassigned" : "on";
+      if ((this.store.state.unassigned[other.conversationId] ?? []).includes(name)) return "unassigned";
+      return "on";
     };
     for (const place of places) {
       const entries = place.kind === "library" ? library : await this.store.entries(place);
@@ -159,7 +190,7 @@ export class SkillsService {
       const place = this.store.place(`found:${source.key}`);
       const skills = found.skills.filter((skill) => skill.sourceKey === source.key);
       for (const skill of skills) items.push(this.item(place, skill.draft.name, { draft: skill.draft, on: false }, { source: skill.folder, warnings: skill.warnings, files: skill.files }));
-      folders.push({ location: place.id, label: source.label, group: "locations", count: skills.length, readOnly: true, path: source.path, linked: source.linked });
+      folders.push({ location: place.id, label: source.label, group: "locations", count: skills.length, readOnly: true, path: source.path, linked: source.linked, ...(source.missing ? { missing: true } : {}) });
     }
     return { folders, items, undo: this.store.canUndo, grants: await readGrants(this.ctx) };
   }
@@ -176,7 +207,7 @@ export class SkillsService {
     const place = this.store.place(location);
     if (place.kind === "builtin") return this.ctx.app.skillLibrary.read(null, { scope: "builtin", name });
     if (place.kind === "found") {
-      const skill = (await this.foundSkills()).skills.find((entry) => entry.sourceKey === place.sourceKey && entry.draft.name === name);
+      const skill = [...(await this.foundSkills()).skills, ...this.projects.get(place.sourceKey) ?? []].find((entry) => entry.sourceKey === place.sourceKey && entry.draft.name === name);
       if (!skill) throw new Error("This skill is no longer in that folder.");
       return skill.draft;
     }
@@ -239,7 +270,7 @@ export class SkillsService {
   }
 
   private renameSwitches(from: string, to: string): void {
-    for (const map of ["off", "unassigned"] as const) {
+    for (const map of ["off", "unassigned", "leadOff"] as const) {
       for (const [conversation, names] of Object.entries(this.store.state[map])) {
         if (names.includes(from)) { this.store.setListed(map, conversation, from, false); this.store.setListed(map, conversation, to, true); }
       }
@@ -324,6 +355,8 @@ export class SkillsService {
         if (target.kind !== "chat") throw new Error("Choose a bot.");
         this.store.setListed("off", target.conversationId, name, on !== true);
         this.store.setListed("unassigned", target.conversationId, name, false);
+        // The person's switch replaces a lead's: from now on this Off (or On) is theirs.
+        this.store.setListed("leadOff", target.conversationId, name, false);
         return { notice: `${on ? "Turned on" : "Turned off"} ${name} for ${target.label}.` };
       }
       const meta = this.store.meta(place, name);
@@ -343,7 +376,59 @@ export class SkillsService {
       await this.store.get(this.store.writable("library"), skill);
       this.store.setListed("unassigned", target.conversationId, skill, assigned !== true);
       this.store.setListed("off", target.conversationId, skill, false);
+      this.store.setListed("leadOff", target.conversationId, skill, false);
       return { notice: assigned ? `Added ${skill} to ${target.label}.` : `Took ${skill} off ${target.label}'s list. It stays in the library.` };
+    });
+  }
+
+  /**
+   * Adds library skills to several bots' lists at once, or takes them off, as one change (one Undo).
+   * Every name must be a library skill; an unknown one refuses the whole change.
+   */
+  assignMany(locations: unknown, names: unknown, assigned: unknown): Promise<ChangeResult> {
+    return this.store.mutate(assigned ? "Assign" : "Unassign", async () => {
+      if (!Array.isArray(locations) || !locations.length || locations.length > 200) throw new Error("Choose up to 200 bots.");
+      if (!Array.isArray(names) || !names.length || names.length > 200) throw new Error("Choose up to 200 skills.");
+      const skills = [...new Set(names.map(checkName))];
+      const library = await this.store.entries(this.store.writable("library"));
+      const unknown = skills.filter((name) => !library.has(name));
+      if (unknown.length) throw new Error(`The library has no skill named ${unknown.join(", ")}.`);
+      const targets = locations.map((location) => this.store.writable(location));
+      if (targets.some((target) => target.kind !== "chat")) throw new Error("Choose bots or channels.");
+      for (const target of targets as Extract<Place, { kind: "chat" }>[]) for (const skill of skills) {
+        this.store.setListed("unassigned", target.conversationId, skill, assigned !== true);
+        this.store.setListed("off", target.conversationId, skill, false);
+        this.store.setListed("leadOff", target.conversationId, skill, false);
+      }
+      const what = skills.length === 1 ? skillWords(skills[0]!) : plural(skills.length, "skill");
+      const who = targets.length === 1 ? targets[0]!.label : plural(targets.length, "bot");
+      return { notice: assigned ? `Added ${what} to ${who}.` : `Took ${what} off ${who}. ${skills.length === 1 ? "It stays" : "They stay"} in the library.` };
+    });
+  }
+
+  /**
+   * A channel's lead switches a library skill for teammates (`skill_teammates`). The person's own Off
+   * wins: a lead turns back on only what a lead turned off.
+   */
+  leadSwitch(name: string, conversationIds: readonly string[], on: boolean): Promise<string> {
+    return this.store.mutate(on ? "Lead turned on" : "Lead turned off", async () => {
+      const skill = checkName(normalizeName(name));
+      const stored = (await this.store.entries(this.store.writable("library"))).get(skill);
+      if (!stored?.on) throw new Error(`The shared library has no skill named ${skill} that is on.`);
+      const changed: string[] = [], kept: string[] = [];
+      for (const conversationId of conversationIds) {
+        const label = this.store.places().find((place) => place.kind === "chat" && place.conversationId === conversationId)?.label ?? conversationId;
+        const off = (this.store.state.off[conversationId] ?? []).includes(skill);
+        const byLead = (this.store.state.leadOff[conversationId] ?? []).includes(skill);
+        if ((this.store.state.unassigned[conversationId] ?? []).includes(skill) || (on && off && !byLead)) { kept.push(label); continue; }
+        if (on === !off) { changed.push(label); continue; }
+        this.store.setListed("off", conversationId, skill, !on);
+        this.store.setListed("leadOff", conversationId, skill, !on);
+        changed.push(label);
+      }
+      const done = changed.length ? `Turned ${skill} ${on ? "on" : "off"} for ${changed.join(", ")}.` : "";
+      const refused = kept.length ? `Left ${kept.join(", ")} as the person set it; ask the person to change that.` : "";
+      return [done, refused].filter(Boolean).join(" ");
     });
   }
 
@@ -386,6 +471,13 @@ export class SkillsService {
     if (!Array.isArray(input) || !input.length || input.length > 200) throw new Error("Choose up to 200 skills.");
     return input.map(splitKey);
   }
+}
+
+/** A skill's import date and frontmatter facts, as its item shows them. */
+function factsOf(meta: Meta | undefined): Partial<SkillItem> {
+  if (!meta) return {};
+  return { ...(meta.origin === "imported" ? { importedAt: meta.at } : {}), ...(meta.version ? { version: meta.version } : {}), ...(meta.license ? { license: meta.license } : {}),
+    ...(meta.compatibility ? { compatibility: meta.compatibility } : {}), ...(meta.tags?.length ? { tags: meta.tags } : {}), ...(meta.personRules ? { personRules: true } : {}) };
 }
 
 export const shaOf = (text: string) => createHash("sha256").update(text).digest("hex");

@@ -122,6 +122,4 @@ export interface CardsApi {
   setApprovalLevel(conversationId: string, level: ApprovalLevel, confirmed?: boolean): Promise<ApprovalSettings>;
   /** Replaces the command allowlist of a conversation. */
   setApprovalAllowlist(conversationId: string, prefixes: string[]): Promise<ApprovalSettings>;
-  /** Saves a copy of a file of the conversation's folder where the user picks. The chosen path, or null on cancel. */
-  saveFileCopy(conversationId: string, path: string): Promise<string | null>;
 }

@@ -42,7 +42,7 @@ import { onOpenProfileTab, profileRoute, profileTabs } from "./slots/profile-tab
 import { openFilePane } from "./chat/cards/index.js";
 import { ModelNames, modelNamer } from "../components/ModelPicker.js";
 import { CrewViewContext } from "./view.js";
-import { ConfirmDialog, ToastProvider, UiText, useToast, type ConfirmRequest } from "../ui/index.js";
+import { Button, ConfirmDialog, ToastProvider, UiText, useToast, type ConfirmRequest } from "../ui/index.js";
 import { useCrewUiWords } from "./ui-words.js";
 import { crewToastAnchor, watchCrewToastAnchor } from "./toast-anchor.js";
 import { composerAccessories } from "./slots/composer.js";
@@ -233,6 +233,9 @@ function CrewWindow() {
       if (problem !== "Stopped before it started.") setError(problem);
     } finally { setSending((current) => { const next = new Set(current); next.delete(key); return next; }); }
   }
+  // The view's runSkill reads the latest `send` (the chat and whether it can send now).
+  const launch = useRef(send);
+  launch.current = send;
   async function signIn() {
     setSigningIn(true); setError(null);
     try { await window.desktop.login(); setLeftAccount(false); await refresh(true); }
@@ -244,6 +247,22 @@ function CrewWindow() {
     void refresh().then(() => setSelected(chat)).catch((failure) => setError(message(failure)));
   }
   const select = useCallback((chat: CrewChat | null) => { setSelected(chat); setError(null); if (!chat) setInboxOpen(false); }, []);
+  // While the starter crew is being made: whether the person clicked or typed anywhere (a chat, a
+  // Workspace page, Settings, the Inbox), which means they moved on and stay where they went.
+  const starterMoved = useRef<(() => boolean) | null>(null);
+  function starterStarting() {
+    let moved = false;
+    const mark = () => { moved = true; };
+    window.addEventListener("pointerdown", mark, true);
+    window.addEventListener("keydown", mark, true);
+    starterMoved.current = () => { window.removeEventListener("pointerdown", mark, true); window.removeEventListener("keydown", mark, true); return moved; };
+  }
+  /** The starter crew is made: open its channel, unless the person went somewhere else meanwhile. */
+  function starterMade(chat: CrewChat) {
+    const moved = starterMoved.current?.() ?? false;
+    starterMoved.current = null;
+    void refresh().then(() => { if (!moved) setSelected(chat); }).catch((failure) => setError(message(failure)));
+  }
 
   // A channel message waiting inside its round (a member busy elsewhere) is queued too, not idle.
   const waitingTurns = useWaitingTurns();
@@ -275,7 +294,7 @@ function CrewWindow() {
   }, [roster, state.active, state.conversations, queue, cache, activity, lines]);
   const view: CrewView = useMemo(() => ({
     roster, state, selected, bot, channel, conversationId, turns, reviews: connectors.reviews, activity, select, report,
-    refresh: () => refresh(), insert: (text: string) => composer.current?.insert(text),
+    refresh: () => refresh(), insert: (text: string) => composer.current?.insert(text), runSkill: (skill: SkillRef) => void launch.current(skill),
     openSettings: (chat: CrewChat) => chat.kind === "bot" ? setEditing({ kind: "bot", bot: roster.bots.find((entry) => entry.id === chat.id) ?? null })
       : setEditing({ kind: "channel", channel: roster.channels.find((entry) => entry.id === chat.id) ?? null }),
     confirm: (request: ConfirmRequest) => new Promise<boolean>((resolve) => setAsking({ request, answer: (confirmed) => { setAsking(null); resolve(confirmed); } })),
@@ -379,14 +398,13 @@ function CrewWindow() {
     {state.connected && state.problem && <p role="alert" className="mx-6 mt-4 text-sm text-muted">{state.problem}</p>}
     {windowNotices.entries().map((notice) => <Fragment key={notice.id}>{notice.render(view)}</Fragment>)}
   </>;
-  const launch = (skill: SkillRef) => void send(skill);
   const settingsExtras = { conversation: bot ? state.conversations.find((entry) => entry.id === bot.conversationId) : undefined, connectors: connectors.rows,
-    canRun: canSend, launch, changed: (problem?: string) => problem ? setError(problem) : void refresh().catch(() => {}) };
+    changed: (problem?: string) => problem ? setError(problem) : void refresh().catch(() => {}) };
   const profile = inboxOpen ? <InboxPanel close={() => setInboxOpen(false)} />
     : bot && settingsPage?.kind === "bot" && settingsPage.id === bot.id ? <BotSettingsPanel key={`${bot.id}:${settingsPage.at}`} bot={bot} section={settingsPage.section} close={() => setSettingsPage(null)} extras={settingsExtras} />
     : bot ? <BotPanel bot={bot} tab={panelTab} setTab={setPanelTab} />
     : channel && settingsPage?.kind === "channel" && settingsPage.id === channel.id ? <ChannelSettingsPanel key={`${channel.id}:${settingsPage.at}`} channel={channel} section={settingsPage.section}
-      close={() => setSettingsPage(null)} canRun={canSend} launch={launch} />
+      close={() => setSettingsPage(null)} />
     : channel ? <ChannelProfile channel={channel} bots={roster.bots} tab={panelTab} setTab={setPanelTab} />
     : null;
   const signedOut = !state.connected && (roster.bots.length === 0 || leftAccount);
@@ -407,13 +425,15 @@ function CrewWindow() {
           : !selected && roster.bots.length > 0 ? <CrewHome openInbox={() => { setInboxOpen(true); showPanel(); }} />
           // The first-run setup stands in for the empty page; it is not drawn behind it.
           : !selected && onboardingShown ? <section className="min-h-0 flex-1" aria-hidden="true" />
-          : !selected ? <CrewEmpty models={state.models} defaultModel={defaultModel} hasBots={roster.bots.length > 0} created={(chat) => saved(chat)} failed={(problem) => setError(problem)}
+          : !selected ? <CrewEmpty models={state.models} defaultModel={defaultModel} hasBots={roster.bots.length > 0} starting={starterStarting} created={starterMade} failed={(problem) => { starterMoved.current?.(); starterMoved.current = null; setError(problem); }}
             newBot={() => setEditing({ kind: "bot", bot: null })} />
           : mainView ? mainView.render(view)
           : <ChatView key={conversationId ?? ""} chat={selected} conversationId={conversationId!} turns={turns} speakerOf={speakerOf} lead={lead}
             starting={startingHere} signingIn={signingIn} review={review ?? undefined} status={statusLine} openFile={openFile} composerRef={composer}
             notice={<>
-              {!state.connected && <p className="mb-3 text-xs text-muted">{signingIn ? t("crew.app.finishSignIn") : state.problem ?? t("crew.app.signInToConnect")}</p>}
+              {/* The engine's status: why the bots cannot reach their models, with Sign in when that is the fix. */}
+              {!state.connected && <p className="crew-status-row" role="status">{signingIn ? t("crew.app.finishSignIn") : state.problem ?? t("crew.app.signInToConnect")}
+                {!signingIn && !state.account && <Button size="sm" variant="primary" onClick={() => void signIn()}>{t("chatActions.signIn")}</Button>}</p>}
               {channel && <ChannelHolds channel={channel} />}
             </>}
             empty={<div className="mx-auto max-w-[560px] pt-[10vh] text-center">

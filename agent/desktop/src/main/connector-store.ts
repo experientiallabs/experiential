@@ -38,6 +38,8 @@ export interface RemoteRecord {
   resultLimit?: number;
   /** A custom server is off until it passes a test, or after the person turns it off. */
   enabled?: boolean;
+  /** A bot added it (the mcp_server tool): every connect checks its address is still public. The person's own edit clears it. */
+  addedBy?: "bot";
   offByUser?: boolean;
   /** The server asked to sign in again: shown as signed out until the person reconnects. */
   signedOut?: boolean;

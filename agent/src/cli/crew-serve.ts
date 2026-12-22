@@ -174,6 +174,8 @@ export const serveVerbs: Record<string, VerbAction> = {
     return code === 0 ? CREW_EXIT.ok : CREW_EXIT.failed;
   },
 
+  async start(ctx) { return serveVerbs.open!(ctx); },
+
   async open(ctx) {
     const desktop = await findDesktop(ctx.env);
     const child = spawn(desktop.command, [...desktop.args, ...testSwitches(ctx)], { env: appEnv(ctx), detached: true, stdio: "ignore" });

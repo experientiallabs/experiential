@@ -24,8 +24,27 @@ export function Warnings({ warnings }: { warnings: readonly string[] }) {
 }
 
 /** Shows the full SKILL.md before a skill is switched on. Cancel has focus: enabling is a deliberate click. */
-export function ReviewDialog({ name, source, warnings, text, enable, discard, close, title, action }: {
+/** A skill's files one after another: SKILL.md, then each reference file as its own block. */
+function SkillFileBlocks({ files, label }: { files: readonly { path: string; text: string }[]; label: string }) {
+  const t = useT();
+  // One file needs no heading of its own.
+  if (files.length === 1) return <pre className="skills-pre" tabIndex={0} aria-label={label}>{files[0]!.text}</pre>;
+  return <div className="skills-file-blocks" role="group" aria-label={label}>
+    {files.map((file) => <section key={file.path} aria-label={file.path}>
+      <h4 className="skills-file-path">{file.path}</h4>
+      <pre className="skills-pre" tabIndex={0} aria-label={t("skills2.review.file", { path: file.path })}>{file.text}</pre>
+    </section>)}
+  </div>;
+}
+
+export function ReviewDialog({ name, source, warnings, text, files, sha, parts, enable, discard, close, title, action }: {
   name: string; source?: string; warnings: readonly string[]; text: string; title?: string; action?: string;
+  /** The skill as files: shown as blocks when it carries reference files. */
+  files?: readonly { path: string; text: string }[];
+  /** The first 8 hex of the reviewed text's sha256, so the person can tell two versions apart. */
+  sha?: string;
+  /** Several skills reviewed together (a bot's batch), each with its files and warnings. */
+  parts?: readonly { name: string; files: readonly { path: string; text: string }[]; warnings: readonly string[]; sha: string }[];
   /** Without `enable` the dialog only shows the skill. */
   enable?: () => Promise<void>; discard?: () => Promise<void>; close: () => void;
 }) {
@@ -42,9 +61,16 @@ export function ReviewDialog({ name, source, warnings, text, enable, discard, cl
     <button ref={cancel} type="button" className="button" disabled={busy} onClick={close}>{t("common.cancel")}</button>
     <button type="button" className="button primary" disabled={busy} onClick={() => void act(enable)}>{action ?? t("knowledge.skills.words.enableReviewed")}</button>
   </> : <button ref={cancel} type="button" className="button" onClick={close}>{t("knowledge.skills.dialog.close")}</button>}>
-    {source && <p className="text-xs text-muted">{t("knowledge.skills.dialog.source", { source })}</p>}
-    <Warnings warnings={warnings} />
-    <pre className="skills-pre" tabIndex={0} aria-label={t("knowledge.skills.dialog.skillFile")}>{text}</pre>
+    {(source || sha) && <p className="text-xs text-muted">{[source && t("knowledge.skills.dialog.source", { source }), sha && t("skills2.review.version", { sha })].filter(Boolean).join(" · ")}</p>}
+    {parts ? parts.map((part) => <section key={part.name} className="skills-review-part" aria-label={skillWords(part.name)}>
+      <h3>{skillWords(part.name)}<span className="ms-2 text-xs font-normal text-muted">{t("skills2.review.version", { sha: part.sha })}</span></h3>
+      <Warnings warnings={part.warnings} />
+      <SkillFileBlocks files={part.files} label={t("skills2.review.files", { name: skillWords(part.name) })} />
+    </section>) : <>
+      <Warnings warnings={warnings} />
+      {files && files.length > 1 ? <SkillFileBlocks files={files} label={t("skills2.review.files", { name: skillWords(name) })} />
+        : <pre className="skills-pre" tabIndex={0} aria-label={t("knowledge.skills.dialog.skillFile")}>{text}</pre>}
+    </>}
     {problem && <p role="alert" className="text-xs text-danger">{problem}</p>}
   </SkillsDialog>;
 }
@@ -103,19 +129,22 @@ export function NewSkillDialog({ where, create, close }: { where: string; create
 export interface PluginReview {
   id: string;
   plugin: { name: string; version?: string; description?: string };
-  skills: { name: string; description: string; warnings: string[]; files: string[] }[];
+  skills: { name: string; description: string; warnings: string[]; files: string[]; command?: true }[];
   leftOut: { path: string; reason: string }[];
   problems: string[];
+  /** Plugin parts never added (agents, hooks, MCP servers), by kind. */
+  notAdded?: { agents: string[]; hooks: string[]; mcp: string[] };
 }
 
 /** A plugin bundles several skills: each is listed with its warnings and can be left out. They all start off. */
-export function PluginDialog({ review, add, close }: { review: PluginReview; add: (names: string[]) => Promise<void>; close: () => void }) {
+export function PluginDialog({ review, add, close, waiting = 0 }: { review: PluginReview; add: (names: string[]) => Promise<void>; close: () => void; waiting?: number }) {
   const t = useT();
   const cancel = useRef<HTMLButtonElement>(null);
   const [chosen, setChosen] = useState(() => new Set(review.skills.map((skill) => skill.name)));
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState("");
   const label = [review.plugin.name, review.plugin.version].filter(Boolean).join(" ");
+  const notAdded = (["agents", "hooks", "mcp"] as const).map((kind) => [kind, review.notAdded?.[kind] ?? []] as const).filter(([, paths]) => paths.length);
   async function submit() {
     setBusy(true); setProblem("");
     try { await add([...chosen]); close(); } catch (error) { setProblem(problemText(error)); setBusy(false); }
@@ -126,13 +155,21 @@ export function PluginDialog({ review, add, close }: { review: PluginReview; add
   </>}>
     {review.plugin.description && <p className="text-[13px] leading-5">{review.plugin.description}</p>}
     <p className="text-xs text-muted">{t("knowledge.skills.plugin.startsOff")}</p>
-    <div className="skills-plugin-list" role="group" aria-label={t("knowledge.skills.plugin.skills")}>
-      {review.skills.map((skill) => <Checkbox key={skill.name} className="skills-plugin-row" checked={chosen.has(skill.name)} label={skill.name}
-        onChange={(event) => { const next = new Set(chosen); if (event.target.checked) next.add(skill.name); else next.delete(skill.name); setChosen(next); }}
-        description={<>{skill.description}
-          {skill.files.length > 1 && <span className="block">{t("knowledge.skills.plugin.uses", { count: skill.files.length - 1 })}</span>}
-          {skill.warnings.length > 0 && <span className="skills-plugin-warning">{skill.warnings.join(". ")}.</span>}</>} />)}
-    </div>
+    {[{ label: t("knowledge.skills.plugin.skills"), items: review.skills.filter((skill) => !skill.command) },
+      { label: t("knowledge.skills.plugin.commands"), items: review.skills.filter((skill) => skill.command) }].filter((group) => group.items.length).map((group) =>
+      <div key={group.label} className="skills-plugin-list" role="group" aria-label={group.label}>
+        <h3 className="text-xs font-semibold text-muted">{group.label}</h3>
+        {group.items.map((skill) => <Checkbox key={skill.name} className="skills-plugin-row" checked={chosen.has(skill.name)} label={skill.command ? `/${skill.name}` : skill.name}
+          onChange={(event) => { const next = new Set(chosen); if (event.target.checked) next.add(skill.name); else next.delete(skill.name); setChosen(next); }}
+          description={<>{skill.description}
+            {skill.files.length > 1 && <span className="block">{t("knowledge.skills.plugin.uses", { count: skill.files.length - 1 })}</span>}
+            {skill.warnings.length > 0 && <span className="skills-plugin-warning">{skill.warnings.join(". ")}.</span>}</>} />)}
+      </div>)}
+    {notAdded.length > 0 && <div className="skills-plugin-list" role="group" aria-label={t("knowledge.skills.plugin.notAdded")}>
+      <h3 className="text-xs font-semibold text-muted">{t("knowledge.skills.plugin.notAdded")}</h3>
+      {notAdded.map(([kind, paths]) => <p key={kind} className="text-xs text-muted">{t(`knowledge.skills.plugin.notAdded.${kind}`, { list: paths.slice(0, 4).join(", ") })}</p>)}
+    </div>}
+    {waiting > 0 && <p className="text-xs text-muted">{t("knowledge.skills.plugin.waiting", { count: waiting })}</p>}
     {review.leftOut.length > 0 && <p className="text-xs text-muted">{t(review.leftOut.length > 5 ? "knowledge.skills.plugin.leftOutMore" : "knowledge.skills.plugin.leftOut",
       { list: review.leftOut.slice(0, 5).map((item) => `${item.path} (${item.reason})`).join(", "), count: review.leftOut.length - 5 })}</p>}
     {review.problems.length > 0 && <p className="text-xs text-danger">{t("knowledge.skills.plugin.unreadable", { list: review.problems.slice(0, 3).join("; ") })}</p>}

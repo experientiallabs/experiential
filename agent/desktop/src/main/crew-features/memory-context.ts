@@ -61,11 +61,17 @@ export function archiveCandidates(text: string, today: string): Candidate[] {
   return [...newest.values()];
 }
 
-export async function recallContext(plan: CrewRunPlan, store: MemoryStore, ctx: CrewFeatureContext): Promise<string | undefined> {
+/**
+ * The recalled text for this message, and whether any of it came from the bot's private chat with the
+ * person (a channel run then says so under its reply).
+ */
+export async function recallContext(plan: CrewRunPlan, store: MemoryStore, ctx: CrewFeatureContext): Promise<{ text: string | undefined; usedPrivate: boolean }> {
   const bot: MemoryOwner = { kind: "bot", id: plan.speaker.id };
   const parts: string[] = [];
-  const brief = await recentWork(ctx, plan).catch(() => "");
-  if (brief) parts.push("What you said lately in your other conversations:", brief);
+  const own = plan.speaker.conversationId;
+  const brief = await recentWork(ctx, plan).catch(() => ({ text: "", from: [] as string[] }));
+  let usedPrivate = brief.from.includes(own);
+  if (brief.text) parts.push("What you said lately in your other conversations:", brief.text);
   if (plan.prompt.trim().length >= MIN_MESSAGE_CHARS) {
     const today = localDay();
     const loaded = new Set(linesOf((await store.read(bot, MEMORY_FILE)).text).map((line) => parseEntry(line)?.text ?? line));
@@ -78,6 +84,7 @@ export async function recallContext(plan: CrewRunPlan, store: MemoryStore, ctx: 
     }
     const notes = rankNotes(candidates.filter((candidate) => !loaded.has(candidate.line)), plan.prompt);
     const passages = await searchSessions(ctx, plan.speaker, plan.prompt, { limit: MAX_PASSAGES, exclude: plan.conversationId }).catch(() => []);
+    if (passages.some((hit) => hit.turn.conversationId === own)) usedPrivate = true;
     const numbered = [
       ...notes.map((note) => `${note.date} · ${note.source}: ${note.line}`),
       ...passages.map((hit) => `${when(hit.turn.at)} · ${hit.turn.chat}, ${hit.turn.speaker}: ${hit.snippet}`),
@@ -86,5 +93,5 @@ export async function recallContext(plan: CrewRunPlan, store: MemoryStore, ctx: 
   }
   let text = parts.join("\n");
   if (text.length > MAX_CHARS) text = `${text.slice(0, MAX_CHARS - 1)}…`;
-  return text || undefined;
+  return { text: text || undefined, usedPrivate: !!text && usedPrivate && !!plan.channel };
 }

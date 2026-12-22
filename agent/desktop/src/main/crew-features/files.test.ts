@@ -1,12 +1,12 @@
 import { randomUUID } from "node:crypto";
-import { mkdir, mkdtemp, readFile, realpath, rm, stat, symlink, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readdir, readFile, realpath, rm, stat, symlink, utimes, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import type { Conversation, DesktopEvent } from "../../shared.js";
 import { CrewRosterStore, type CrewHost } from "../crew.js";
 import type { RunListener } from "../service.js";
-import { cleanName, cleanRelative, confined, diffSnapshots } from "./files-paths.js";
+import { cleanName, cleanRelative, confined, diffSnapshots, snapshot, unsettledPaths } from "./files-paths.js";
 import { files } from "./files.js";
 import { makePdf } from "./files.fixture.js";
 import { CrewFeatureHost } from "./host.js";
@@ -87,6 +87,25 @@ it("keeps relative paths inside the folder and refuses links out of it", async (
   await symlink(tmpdir(), join(folder, "out"));
   await expect(confined(folder, "out/secret")).rejects.toThrow(/Links/);
   expect(diffSnapshots(new Map([["a", "1:1"], ["b", "1:1"]]), new Map([["a", "2:1"], ["c", "1:1"]]))).toEqual({ created: ["c"], changed: ["a"], deleted: ["b"] });
+});
+
+it("never trusts a file written in the last two seconds as unchanged: same mtime and size, other content, counts as changed", async () => {
+  const dir = join(root, "settle");
+  await mkdir(dir, { recursive: true });
+  await writeFile(join(dir, "a.txt"), "aaaa");
+  await writeFile(join(dir, "b.txt"), "bbbb");
+  const info = await stat(join(dir, "a.txt"));
+  const before = await snapshot(dir, info.mtimeMs + 500);
+  expect([...unsettledPaths(before)].sort()).toEqual(["a.txt", "b.txt"]);
+  // A second write within the same coarse clock tick: same size, same mtime, new content.
+  await writeFile(join(dir, "a.txt"), "AAAA");
+  await utimes(join(dir, "a.txt"), info.atime, info.mtime);
+  const after = await snapshot(dir, info.mtimeMs + 10_000, unsettledPaths(before));
+  expect(diffSnapshots(before, after)).toEqual({ created: [], changed: ["a.txt"], deleted: [] });
+  // Settled on both sides: the plain stamp is trusted.
+  const settledBefore = await snapshot(dir, info.mtimeMs + 10_000);
+  expect(unsettledPaths(settledBefore).size).toBe(0);
+  expect(diffSnapshots(settledBefore, await snapshot(dir, info.mtimeMs + 20_000)).changed).toEqual([]);
 });
 
 it("credits a run's file changes to the bot that answered, in its own folder and in a channel's", async () => {
@@ -243,6 +262,29 @@ it("keeps the earlier copy of a text file a run changed, and tells shared files 
   expect(await call("changes", `bot:${nova.id}`, "draft.txt")).toBeNull();
 });
 
+it("keeps an attachment's text as sent outside the pruned copies, compares it with the bot's edit, and drops it with the bot", async () => {
+  const app = await start();
+  const nova = await roster.saveBot(null, bot("Nova"));
+  const dir = work(nova.conversationId);
+  await mkdir(join(dir, "attachments"), { recursive: true });
+  await writeFile(join(dir, "attachments", "draft.txt"), "sent\n");
+  const plan = { chat: { kind: "bot" as const, id: nova.id }, conversationId: nova.conversationId, prompt: "", speaker: nova, teammates: [] };
+  await turn(app, plan, () => writeFile(join(dir, "attachments", "draft.txt"), "edited\n"));
+  await vi.waitFor(async () => expect(await call("original", `bot:${nova.id}`, "attachments/draft.txt")).toEqual({ before: "sent\n", after: "edited\n" }));
+  // Pruning the earlier copies (300 at most) never reaches the original.
+  await rm(join(root, "crew", "files", "previous"), { recursive: true, force: true });
+  expect(await call("original", `bot:${nova.id}`, "attachments/draft.txt")).toEqual({ before: "sent\n", after: "edited\n" });
+  const listing = await call<{ files: { path: string; original?: boolean }[] }>("list", `bot:${nova.id}`);
+  expect(listing.files.find((file) => file.path === "attachments/draft.txt")?.original).toBe(true);
+  // A second run does not replace the original with the edited text.
+  await turn(app, plan, () => writeFile(join(dir, "attachments", "draft.txt"), "again\n"));
+  await vi.waitFor(async () => expect(await call("original", `bot:${nova.id}`, "attachments/draft.txt")).toEqual({ before: "sent\n", after: "again\n" }));
+  // Removing the bot drops its kept originals.
+  await new Promise((resolve) => setTimeout(resolve, 100));
+  await roster.removeBot(nova.id, true);
+  await vi.waitFor(async () => expect(await readdir(join(root, "crew", "files", "originals"))).toEqual([]));
+});
+
 it("names a bot's working folder, asks before moving it and remembers chosen folders", async () => {
   await start();
   const nova = await roster.saveBot(null, bot("Nova"));
@@ -258,4 +300,49 @@ it("names a bot's working folder, asks before moving it and remembers chosen fol
   services.workingDirectory = async (id) => work(id);
   expect((await call<{ recent: string[] }>("folderInfo", chat)).recent).toEqual([await realpath(project)]);
   await expect(call("folderInfo", { kind: "bot", id: "nope" })).rejects.toThrow(/Choose a bot/);
+});
+
+it("resolves a file a chat names: its folder's viewer inside, a path panel outside, keys refused", async () => {
+  await start();
+  const nova = await roster.saveBot(null, bot("Nova"));
+  const dir = work(nova.conversationId);
+  await writeFile(join(dir, "notes.md"), "# Notes\n");
+  await writeFile(join(root, "plan.txt"), "plan");
+  await mkdir(join(root, ".ssh"));
+  await writeFile(join(root, ".ssh", "id_rsa"), "secret");
+  expect(await call("chatFile", nova.conversationId, { kind: "bot", id: nova.id }, "notes.md")).toEqual({ kind: "inside", root: `bot:${nova.id}`, path: "notes.md" });
+  expect(await call("chatFile", nova.conversationId, null, join(dir, "notes.md"))).toEqual({ kind: "inside", root: `bot:${nova.id}`, path: "notes.md" });
+  const plan = join(await realpath(root), "plan.txt");
+  expect(await call("chatFile", nova.conversationId, null, "../../plan.txt")).toEqual({ kind: "outside", path: plan, exists: true });
+  expect(await call("chatFile", nova.conversationId, null, join(root, ".ssh", "id_rsa"))).toMatchObject({ kind: "outside", refused: true });
+  // A conversation that is not a bot's or channel's own (a thread) keeps its files under its own key.
+  const thread = randomUUID();
+  await mkdir(work(thread), { recursive: true });
+  await writeFile(join(work(thread), "a.txt"), "a");
+  expect(await call("chatFile", thread, null, "a.txt")).toEqual({ kind: "inside", root: `chat:${thread}`, path: "a.txt" });
+  expect(await call("preview", `chat:${thread}`, "a.txt")).toMatchObject({ kind: "text", text: "a" });
+
+  await call("outside", nova.conversationId, "../../plan.txt", "reveal");
+  expect(services.reveal).toHaveBeenCalledWith(plan);
+  await expect(call("outside", nova.conversationId, join(root, ".ssh", "id_rsa"), "open")).rejects.toThrow(/keys, passwords/);
+  await expect(call("outside", nova.conversationId, join(root, ".ssh", "id_rsa"), "save")).rejects.toThrow(/keys, passwords/);
+  vi.mocked(services.pickSaveTarget).mockResolvedValueOnce(join(root, "copy.txt"));
+  expect(await call("outside", nova.conversationId, "../../plan.txt", "save")).toBe(join(root, "copy.txt"));
+  expect(await readFile(join(root, "copy.txt"), "utf8")).toBe("plan");
+});
+
+it("saves a table as CSV and keeps a comment's selected words", async () => {
+  await start();
+  await mkdir(team(), { recursive: true });
+  await writeFile(join(team(), "people.tsv"), "name\tnote\nAda\tsays \"hi\", twice\n");
+  vi.mocked(services.pickSaveTarget).mockResolvedValueOnce(join(root, "people.csv"));
+  expect(await call("saveTable", "team", "people.tsv", 0)).toBe(join(root, "people.csv"));
+  expect(vi.mocked(services.pickSaveTarget).mock.calls.at(-1)?.[0]).toMatchObject({ defaultName: "people.csv" });
+  expect(await readFile(join(root, "people.csv"), "utf8")).toBe("name,note\r\nAda,\"says \"\"hi\"\", twice\"\r\n");
+  await writeFile(join(team(), "hello.md"), "# Hello\n\nFirst draft of the plan.\n");
+  const comment = await call<{ quote: string; anchor: { kind: string } }>("addComment", "team", "hello.md", 3, "Rewrite", { quote: "First draft", anchor: { kind: "passage" } });
+  expect(comment).toMatchObject({ quote: "First draft", anchor: { kind: "passage" }, line: 3 });
+  await expect(call("addComment", "team", "hello.md", null, "x", { quote: "", anchor: { kind: "passage" } })).rejects.toThrow(/Select/);
+  await expect(call("addComment", "team", "hello.md", null, "x", { quote: "a", anchor: { kind: "elsewhere" } })).rejects.toThrow(/where/);
+  expect(await call("addComment", "team", "hello.md", null, "Page note", { quote: "plan", anchor: { kind: "page", page: 2 } })).toMatchObject({ anchor: { kind: "page", page: 2 } });
 });

@@ -41,6 +41,8 @@ export interface ComputerPlatform {
   crop(frame: CapturedFrame, rect: CropRect): Promise<CapturedFrame>;
   /** Shows (or removes) the menu-bar item. */
   indicator(menu: IndicatorMenu | null): void;
+  /** A small floating pill over every app while the screen is recorded (null removes it); its Stop calls `stop`. */
+  recordingPill?(since: number | null, stop: () => void): void;
   /** The native helper (macOS), when this build has one: held keys from any app, the pointer, input. */
   helper?: NativeHelper | null;
   /** A small box next to the pointer, over every app: a question, then the reply as it streams. */

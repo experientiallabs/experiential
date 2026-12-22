@@ -1,10 +1,10 @@
 import { describe, expect, it } from "vitest";
 import type { Conversation } from "../../../shared.js";
-import { botThreads, filterThreads, olderThan30Days, oneLine, queueActions, queueReasonText, rangeSelect, recentThreads, THIRTY_DAYS_MS, threadChat, threadLimitOf, unselectableReason } from "./model.js";
+import { botThreads, filterThreads, mainThreadTitle, olderThan30Days, oneLine, queueActions, queueReasonText, rangeSelect, recentThreads, THIRTY_DAYS_MS, threadChat, threadLimitOf, unselectableReason } from "./model.js";
 
 const conversation = (id: string, title: string, updatedAt: number, archived = false) =>
   ({ id, title, updatedAt, workspace: "/tmp", runs: [], ...(archived ? { archived } : {}) }) as Conversation;
-const bot = { id: "b1", conversationId: "main", threads: ["t1", "t2", "t3", "t4"] };
+const bot = { id: "b1", name: "Ada", conversationId: "main", threads: ["t1", "t2", "t3", "t4"] };
 const conversations = [
   conversation("main", "Hello", 10), conversation("t1", "Research plan", 30), conversation("t2", "Old notes", 5, true),
   conversation("t3", "Inbox triage", 50), conversation("t4", "", 20),
@@ -42,7 +42,10 @@ describe("thread list", () => {
   it("puts the main thread first, then threads newest first, archived apart", () => {
     const { open, archived } = botThreads(bot, conversations);
     expect(open.map((row) => row.conversationId)).toEqual(["main", "t3", "t1", "t4"]);
-    expect(open[0]).toMatchObject({ title: "Main", main: true, chat: { kind: "bot", id: "b1" } });
+    // The main conversation is named by what it is about (its first message), else by the bot.
+    expect(open[0]).toMatchObject({ title: "Hello", main: true, chat: { kind: "bot", id: "b1" } });
+    expect(mainThreadTitle(bot, { title: "New conversation" })).toBe("Ada");
+    expect(mainThreadTitle(bot, undefined)).toBe("Ada");
     expect(open.find((row) => row.conversationId === "t4")?.title).toBe("New thread");
     expect(archived.map((row) => row.conversationId)).toEqual(["t2"]);
   });
@@ -57,7 +60,7 @@ describe("thread list", () => {
     const { open } = botThreads(bot, conversations);
     expect(filterThreads(open, "  ").length).toBe(4);
     expect(filterThreads(open, "PLAN res").map((row) => row.conversationId)).toEqual(["t1"]);
-    expect(filterThreads(open, "main").map((row) => row.conversationId)).toEqual(["main"]);
+    expect(filterThreads(open, "hello").map((row) => row.conversationId)).toEqual(["main"]);
   });
   it("lists recent conversations that are not working", () => {
     const { open } = botThreads(bot, conversations);

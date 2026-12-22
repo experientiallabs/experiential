@@ -22,6 +22,11 @@ function names(refs: Ref[]): string {
 
 /** The targets of a several-record verb: names, or --all. */
 function selection(ctx: Context): Record<string, unknown> {
+  const team = ctx.parsed.values.get("--team");
+  if (team !== undefined) {
+    if (ctx.parsed.bools.has("--all") || ctx.parsed.args.length > 0) throw new UsageError("name targets, --all or --team, only one.");
+    return { team };
+  }
   const all = ctx.parsed.bools.has("--all");
   if (all && ctx.parsed.args.length > 0) throw new UsageError("name targets or use --all, not both.");
   if (!all && ctx.parsed.args.length === 0) throw new UsageError("name at least one, or use --all.");
@@ -164,6 +169,7 @@ export const fleetVerbs: Record<string, VerbAction> = {
       ...(personality !== undefined ? { personality } : {}),
       ...(ctx.parsed.values.has("--model") ? { model: ctx.parsed.values.get("--model") } : {}),
       ...(ctx.parsed.values.has("--color") ? { color: ctx.parsed.values.get("--color") } : {}),
+      ...(ctx.parsed.values.has("--effort") ? { effort: ctx.parsed.values.get("--effort") } : {}),
       ...(ctx.parsed.bools.has("--dry-run") ? { dryRun: true } : {})
     };
     const result = (await call(ctx, "bots.create", params)) as { bot: { id?: string; name: string; model: string }; dryRun?: boolean };
@@ -195,10 +201,41 @@ export const fleetVerbs: Record<string, VerbAction> = {
 
   async "set-model"(ctx) {
     const model = ctx.parsed.values.get("--model");
-    if (model === undefined) throw new UsageError("name the model: --model MODEL (exp-code crew models lists them).");
-    const result = (await call(ctx, "bots.setModel", { target: ctx.parsed.args[0], model, ...(ctx.parsed.bools.has("--dry-run") ? { dryRun: true } : {}) })) as { bot: Ref; from: string; to: string; dryRun?: boolean };
+    const effort = ctx.parsed.values.get("--effort");
+    if (model === undefined && effort === undefined) throw new UsageError("name the model: --model MODEL (exp-code crew models lists them), or an --effort.");
+    const result = (await call(ctx, "bots.setModel", { target: ctx.parsed.args[0], ...(model !== undefined ? { model } : {}), ...(effort !== undefined ? { effort } : {}),
+      ...(ctx.parsed.bools.has("--dry-run") ? { dryRun: true } : {}) })) as { bot: Ref; from: string; to: string; fromEffort?: string | null; toEffort?: string | null; dryRun?: boolean };
     if (ctx.json) printJson(ctx, result);
-    else if (!ctx.quiet) ctx.io.stdout.write(`${result.dryRun === true ? "Would move" : "Moved"} ${result.bot.name} from ${result.from} to ${result.to}.\n`);
+    else if (!ctx.quiet) {
+      const head = result.dryRun === true ? "Would move" : "Moved";
+      if (result.from !== result.to) ctx.io.stdout.write(`${head} ${result.bot.name} from ${result.from} to ${result.to}.\n`);
+      if (result.toEffort !== undefined) ctx.io.stdout.write(`${result.dryRun === true ? "Would set" : "Set"} ${result.bot.name}'s effort to ${result.toEffort ?? "default"}.\n`);
+    }
+    return CREW_EXIT.ok;
+  },
+
+  async "threads archive"(ctx) { return threadArchive(ctx, true); },
+  async "threads unarchive"(ctx) { return threadArchive(ctx, false); },
+  async "threads clear"(ctx) {
+    const dryRun = ctx.parsed.bools.has("--dry-run");
+    if (!dryRun && !ctx.parsed.bools.has("--yes")) {
+      const preview = (await call(ctx, "threads.clear", { target: ctx.parsed.args[0], dryRun: true })) as { wouldDelete: { id: string; title: string }[] };
+      if (preview.wouldDelete.length) throw new UsageError(`clearing deletes ${plural(preview.wouldDelete.length, "archived thread")} (${preview.wouldDelete.map((entry) => entry.title).join(", ")}): add --yes to confirm.`);
+    }
+    const result = (await call(ctx, "threads.clear", { target: ctx.parsed.args[0], ...(dryRun ? { dryRun: true } : {}) })) as { bot: Ref; deleted?: { title: string }[]; wouldDelete?: { title: string }[] };
+    const gone = result.deleted ?? result.wouldDelete ?? [];
+    if (ctx.json) printJson(ctx, result);
+    else if (!ctx.quiet) ctx.io.stdout.write(gone.length ? `${dryRun ? "Would delete" : "Deleted"} ${gone.map((entry) => entry.title).join(", ")}.\n` : `${result.bot.name} has no archived threads.\n`);
+    return CREW_EXIT.ok;
+  },
+  async job(ctx) {
+    const job = (await call(ctx, "job", { runId: ctx.parsed.args[0] })) as { target: Ref; conversationId: string; runId: string; status: string; prompt: string; reply: string; error?: string; teammates: { agent: string; status: string }[] };
+    if (ctx.json) printJson(ctx, job);
+    else {
+      const lines = [`${job.target.name}: ${job.status}`, ...(job.teammates.length ? [`Teammates: ${job.teammates.map((part) => `${part.agent} (${part.status})`).join(", ")}`] : []),
+        ...(ctx.quiet ? [] : ["", job.reply || job.error || "(no reply yet)"])];
+      ctx.io.stdout.write(`${lines.join("\n")}\n`);
+    }
     return CREW_EXIT.ok;
   },
 
@@ -244,6 +281,9 @@ export const fleetVerbs: Record<string, VerbAction> = {
   },
 
   async events(ctx) {
+    const thread = ctx.parsed.values.get("--thread");
+    const job = ctx.parsed.values.get("--job");
+    const narrow = { ...(thread !== undefined ? { thread } : {}), ...(job !== undefined ? { job } : {}) };
     const kinds = ctx.parsed.values.get("--kind")?.split(",").map((kind) => kind.trim()).filter((kind) => kind !== "");
     if (kinds !== undefined && kinds.some((kind) => !EVENT_KINDS.includes(kind))) throw new UsageError(`--kind takes ${EVENT_KINDS.join(", ")}.`);
     const since = sinceFlag(ctx);
@@ -252,7 +292,7 @@ export const fleetVerbs: Record<string, VerbAction> = {
     let after: number | undefined;
     let first = true;
     while (!ctx.signal.aborted) {
-      const page = (await call(ctx, "events.next", { ...(after !== undefined ? { after } : since !== undefined ? { since } : {}), ...(kinds !== undefined ? { kinds } : {}), waitMs: EVENT_WAIT_MS }, EVENT_WAIT_MS)) as {
+      const page = (await call(ctx, "events.next", { ...(after !== undefined ? { after } : since !== undefined ? { since } : {}), ...(kinds !== undefined ? { kinds } : {}), ...narrow, waitMs: EVENT_WAIT_MS }, EVENT_WAIT_MS)) as {
         events: { seq: number; at: number; kind: string; target?: Ref; runId?: string; status?: string; reply?: string; clipped?: boolean; tool?: string; question?: string }[];
         last: number; missed: boolean; settled: boolean;
       };
@@ -277,3 +317,11 @@ export const fleetVerbs: Record<string, VerbAction> = {
     return ctx.signal.aborted ? CREW_EXIT.interrupted : CREW_EXIT.ok;
   }
 };
+
+/** threads archive|unarchive BOT THREAD. */
+async function threadArchive(ctx: Context, archived: boolean): Promise<number> {
+  const result = (await call(ctx, "threads.archive", { target: ctx.parsed.args[0], thread: ctx.parsed.args[1], archived })) as { bot: Ref; thread: string };
+  if (ctx.json) printJson(ctx, result);
+  else if (!ctx.quiet) ctx.io.stdout.write(`${archived ? "Archived" : "Restored"} ${result.thread} of ${result.bot.name}.\n`);
+  return CREW_EXIT.ok;
+}

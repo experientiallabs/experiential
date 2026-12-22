@@ -1,10 +1,10 @@
-import { useCallback, useState, type FormEvent } from "react";
+import { useCallback, useEffect, useState, type FormEvent } from "react";
 import { ChevronRight, FolderOpen, Trash2, X } from "lucide-react";
 import type { CrewBot } from "../../../../shared.js";
 import type { MemoryCapacity, MemoryOverview } from "../../../../main/crew-features/memory.js";
 import { useCrewView } from "../../view.js";
 import { t } from "../../locales/use-locale.js";
-import { dayLabel, memoryApi, problemOf, useMemoryChanged, type MemoryOwner } from "./api.js";
+import { dayLabel, memoryApi, problemOf, takePendingNotes, useMemoryChanged, type MemoryOwner } from "./api.js";
 import { MemoryEditor } from "./MemoryEditor.js";
 import { MemoryJournal } from "./MemoryJournal.js";
 import { InstructionHistory, UpkeepSection } from "./MemoryUpkeep.js";
@@ -12,6 +12,14 @@ import { WaitingProposals } from "./Proposals.js";
 import { useT } from "../../locales/use-locale.js";
 import { Button, Switch } from "../../../ui/index.js";
 import { NoteText } from "./NoteText.js";
+import { NotesPage } from "./NotesPage.js";
+
+/** Whether an app here opens obsidian:// links; the link is offered only then. */
+function useObsidian(): boolean {
+  const [available, setAvailable] = useState(false);
+  useEffect(() => { void memoryApi.obsidianAvailable().then(setAvailable, () => setAvailable(false)); }, []);
+  return available;
+}
 
 type Open = { path: string; title: string; readOnly?: boolean; placeholder: string };
 const NOTES_SHOWN = 8;
@@ -57,7 +65,14 @@ export function BotMemoryTab({ bot }: { bot: CrewBot }) {
   const owner: MemoryOwner = { kind: "bot", id: bot.id };
   const [data, setData] = useState<MemoryOverview | null>(null);
   const [problem, setProblem] = useState<string | null>(null);
-  const [open, setOpen] = useState<Open | null>(null);
+  // The chat menu's Memory opens straight on that conversation's notes.
+  const [open, setOpen] = useState<Open | null>(() => {
+    const path = takePendingNotes(bot.id);
+    return path ? { path, title: t("knowledge.memory.notesHere"), placeholder: t("knowledge.memory.threadPlaceholder") } : null;
+  });
+  const [tidying, setTidying] = useState(false);
+  const [page, setPage] = useState(false);
+  const obsidian = useObsidian();
   const [note, setNote] = useState("");
   const [topic, setTopic] = useState("");
   const [allNotes, setAllNotes] = useState(false);
@@ -84,6 +99,7 @@ export function BotMemoryTab({ bot }: { bot: CrewBot }) {
     });
   }
 
+  if (page && data) return <NotesPage bot={bot} topics={data.topics} back={() => { setPage(false); load(); }} />;
   if (open) return <MemoryEditor owner={owner} path={open.path} title={open.title} readOnly={open.readOnly} placeholder={open.placeholder} back={() => { setOpen(null); load(); }} />;
   if (!data) return problem ? <p role="alert" className="memory-problem">{problem}</p> : <p className="memory-empty">{t("knowledge.memory.loading")}</p>;
   const notes = allNotes ? data.entries : data.entries.slice(0, NOTES_SHOWN);
@@ -118,9 +134,15 @@ export function BotMemoryTab({ bot }: { bot: CrewBot }) {
       </ul> : <p className="memory-empty">{t("knowledge.memory.botEmpty", { bot: bot.name })}</p>}
       {data.entries.length > NOTES_SHOWN && <button type="button" className="memory-link" onClick={() => setAllNotes(!allNotes)}>{allNotes ? t("knowledge.showFewer") : t("knowledge.showAll", { count: data.entries.length })}</button>}
       <div className="memory-actions">
-        <button type="button" className="memory-link" onClick={() => setOpen({ path: "MEMORY.md", title: "MEMORY.md", placeholder: t("knowledge.memory.memoryEmptyText") })}>{t("knowledge.memory.editAsText")}</button>
+        <button type="button" className="memory-link" onClick={() => setPage(true)}>{t("knowledge.memory.editAsText")}</button>
         {data.other > 0 && <span className="memory-meta">{t("knowledge.memory.moreLines", { count: data.other })}</span>}
       </div>
+      {/* Said where the notes are, not only under Advanced: a heavy memory slows and costs every turn. */}
+      {data.heavy && <div className="memory-heavy">
+        <p className="memory-meta">{t("knowledge.memory.heavy")}</p>
+        <Button size="sm" disabled={tidying} onClick={() => { setTidying(true); void act(() => memoryApi.tidy(bot.id)).finally(() => setTidying(false)); }}>
+          {t(tidying ? "knowledge.memory.tidying" : "knowledge.memory.tidyMemory")}</Button>
+      </div>}
     </section>
 
     <WaitingProposals filter={{ target: "about", botId: bot.id }} title={t("knowledge.memory.waiting")} />
@@ -131,7 +153,6 @@ export function BotMemoryTab({ bot }: { bot: CrewBot }) {
     <section aria-label={t("knowledge.memory.loadsEachTurn")}>
       <h3>{t("knowledge.memory.loadsEachTurn")}</h3>
       <MemoryGauge capacity={data.capacity} />
-      {data.heavy && <p className="memory-meta">{t("knowledge.memory.heavy")}</p>}
     </section>
 
     <UpkeepSection bot={bot} data={data} act={act} />
@@ -160,7 +181,7 @@ export function BotMemoryTab({ bot }: { bot: CrewBot }) {
     <section aria-label={t("knowledge.memory.dailyLogs")}>
       <h3>{t("knowledge.memory.dailyLogs")}</h3>
       {data.logs.length ? <div className="memory-rows">
-        {data.logs.slice(0, 7).map((file) => <Row key={file.path} title={dayLabel(file.name)} open={() => setOpen({ path: file.path, title: t("knowledge.memory.logTitle", { date: dayLabel(file.name) }), readOnly: true, placeholder: "" })}
+        {data.logs.slice(0, 7).map((file) => <Row key={file.path} title={dayLabel(file.name)} open={() => setOpen({ path: file.path, title: t("knowledge.memory.logTitle", { date: dayLabel(file.name) }), placeholder: "" })}
           remove={() => void act(() => memoryApi.deleteFile(owner, file.path))} removeLabel={t("knowledge.memory.deleteLog", { date: dayLabel(file.name) })} />)}
       </div> : <p className="memory-empty">{t("knowledge.memory.logsEmpty", { bot: bot.name })}</p>}
     </section>
@@ -172,7 +193,10 @@ export function BotMemoryTab({ bot }: { bot: CrewBot }) {
 
     <InstructionHistory bot={bot} history={data.history} act={act} />
 
-    <button type="button" className="memory-link memory-folder" onClick={() => void act(() => memoryApi.reveal(owner))}><FolderOpen size={13} />{t("knowledge.memory.reveal")}</button>
+    <div className="memory-actions">
+      <button type="button" className="memory-link memory-folder" onClick={() => void act(() => memoryApi.reveal(owner))}><FolderOpen size={13} />{t("knowledge.memory.reveal")}</button>
+      {obsidian && <button type="button" className="memory-link" onClick={() => void act(() => memoryApi.openObsidian(owner))}>{t("mem2.memory.openObsidian")}</button>}
+    </div>
     </details>
   </div>;
 }

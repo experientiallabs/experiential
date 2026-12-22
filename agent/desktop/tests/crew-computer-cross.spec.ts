@@ -24,6 +24,8 @@ async function launch(root: string, gateway: FakeGateway): Promise<{ app: Electr
   await page.getByRole("button", { name: "Refresh connection", exact: true }).click();
   await expect(page.getByRole("heading", { name: "Build your crew" })).toBeVisible();
   await page.getByRole("button", { name: "Create this crew" }).click();
+  // The new crew opens its channel when it is made; open Nova after that, or the channel would replace it.
+  await expect(page.getByRole("heading", { name: "Launch team is ready" })).toBeVisible();
   await page.getByRole("navigation", { name: "Crew" }).getByRole("button", { name: "Nova", exact: true }).click();
   return { app, page };
 }
@@ -87,7 +89,7 @@ test("Computer across the app: starters, Bot's screen, routines, the Team map an
     await expect(page.getByRole("tab", { name: "Screen", selected: true })).toBeVisible();
 
     // Files written in this chat show in Nova's Library under "Changed in this chat".
-    await openProfileTab(page, "Files");
+    await openProfileTab(page, "Library");
     const changed = page.getByRole("region", { name: "Changed in this chat" });
     await expect(changed).toContainText("Files Nova makes or changes in this chat will show up here.");
     gateway.script([{ calls: [{ name: "write", arguments: { path: "plan.md", content: "# Plan" } }] }, { text: "Wrote the plan." }]);

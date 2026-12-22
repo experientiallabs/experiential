@@ -4,6 +4,7 @@ import {
   type AuthorizationServerMetadata, type McpOAuthServerStore, type McpOAuthSettings, type McpOAuthState, type OAuthCallbackPage, type OAuthChallenge,
   type OAuthDiscoveryState,
 } from "@earendil-works/pi-mcp/oauth";
+import { checkPublicServerUrl, type Lookup } from "./crew/public-address.js";
 import type { ConnectorSession } from "./connector-tools.js";
 import type { OpenSignIn } from "./connector-auth.js";
 import { mcpSession, redact, type McpServerRef } from "./connector-session.js";
@@ -22,6 +23,9 @@ export interface RemoteServer {
   headers?: Record<string, string>;
   /** A sign-in app registered with the server's provider, instead of registering exp-code on the fly. */
   oauthClient?: OAuthClient;
+  /** A bot added it: refuse to connect unless its address resolves to public addresses only (checked on every connect). */
+  publicOnly?: boolean;
+  lookup?: Lookup;
 }
 export interface OAuthClient { clientId: string; clientSecret?: string; scopes?: string; redirectUrl?: string }
 export interface RemoteConnection { label: string; connectionId: string }
@@ -206,6 +210,8 @@ export function isCredentialHeader(name: string): boolean {
 /** Opens a remote MCP server and exposes each of its tools as a host tool that asks before every first use. */
 export async function openRemoteSession(server: RemoteServer, ref: Omit<McpServerRef, "id" | "name" | "secrets">, store: RemoteOAuthStore, signal: AbortSignal,
   fetcher: typeof fetch = fetch, authorization: AbortSignal = signal, onChallenge: (challenge: OAuthChallenge) => void = () => {}): Promise<ConnectorSession> {
+  // A bot-added server's name could point elsewhere since it was added: check again before any request.
+  if (server.publicOnly) await checkPublicServerUrl(new URL(server.url), server.lookup);
   // A server given its own credential header authenticates with it; a 401 then means a key is wrong, not a sign-in.
   // Other headers (a tenant or routing id) leave the server's own sign-in in place.
   const keyed = Object.keys(server.headers ?? {}).some(isCredentialHeader) && !server.oauthClient;

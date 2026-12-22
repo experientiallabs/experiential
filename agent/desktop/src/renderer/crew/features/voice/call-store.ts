@@ -359,7 +359,7 @@ class Call {
     }
     this.pendingApproval = null;
     this.approvals.push({ tool: toolRequestAction(review), outcome: decision === "yes" ? "allowed" : "denied" });
-    try { await window.desktop.decideTool(review.id, decision === "yes" ? "allow-once" : "deny"); }
+    try { await window.desktop.decideTool(review.id, decision === "yes" ? "allow-once" : "deny", "voice"); }
     catch (error) { console.warn(`[voice] approval: ${problemText(error)}`); this.patch({ problem: t("voice.call.failedApproval") }); }
     this.patch({ phase: "working" });
   }

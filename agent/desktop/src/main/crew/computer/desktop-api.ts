@@ -12,6 +12,10 @@ export interface DesktopSettings {
   idleMinutes: number;
   /** Extra shared folders by desktop key (a bot id, or "shared"). */
   folders: Record<string, SharedFolder[]>;
+  /** Bots whose desktop removal started and has not finished (an app quit or crash cut it short); resumed at start. */
+  pendingRemovals?: string[];
+  /** Desktop keys the idle stop leaves running (a bot's "Keep its desktop running"). */
+  keepRunning?: string[];
 }
 
 export type DesktopState =
@@ -49,6 +53,8 @@ export interface DesktopStatus {
   foldersApplied: boolean;
   /** "Stopped after inactivity to save resources." when the idle stop stopped it. */
   note: string | null;
+  /** The idle stop leaves this desktop running. */
+  keepRunning: boolean;
   progress: DesktopProgress | null;
 }
 
@@ -103,6 +109,8 @@ export interface SandboxDesktopApi {
   /** A small picture of the desktop; null when it did not change since `since`. */
   thumbnail(botId: string, since: string | null): Promise<DesktopThumbnail | null>;
   setSettings(change: { isolation?: SandboxIsolation; idleMinutes?: number }): Promise<DesktopOverview>;
+  /** Keeps a bot's desktop running through the idle stop, or lets it stop again. */
+  setKeepRunning(botId: string, on: boolean): Promise<DesktopStatus>;
   /** Asks for a folder with the system dialog and shares it; null when the person cancels. */
   addFolder(botId: string, readOnly: boolean): Promise<DesktopStatus | null>;
   setFolderAccess(botId: string, path: string, readOnly: boolean): Promise<DesktopStatus>;

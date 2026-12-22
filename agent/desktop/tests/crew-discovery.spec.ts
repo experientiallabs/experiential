@@ -67,7 +67,7 @@ test("Crew discovery: a new person starts simple, and each surface appears when 
 
     // Day one: no Workspace row, a short "+" menu, the chat at full width, no call button, no expert rows.
     await expect(sidebar(page).getByRole("button", { name: "Workspace", exact: true })).toHaveCount(0);
-    expect(await plusMenu(page)).toEqual(["New bot", "New thread with Ada", "Templates…", "Add a place…", "Import…"]);
+    expect(await plusMenu(page)).toEqual(["New bot", "New thread with Ada", "Ready-made bots…", "Add a place…", "Templates…", "Import…"]);
     await expect(page.locator("#workspace-panel")).toBeHidden();
     await expect(page.getByRole("button", { name: "Call Ada" })).toHaveCount(0);
     await page.getByRole("button", { name: "Add", exact: true }).click();
@@ -111,7 +111,7 @@ test("Crew discovery: a new person starts simple, and each surface appears when 
     await review.getByRole("button", { name: "Allow for this chat" }).click({ timeout: 30_000 });
     await expect(page.getByText("I wrote plan.md.")).toBeVisible({ timeout: 30_000 });
     await expect(page.locator("#workspace-panel")).toBeVisible();
-    await expect(page.locator(".crew-bp-tabs").getByRole("tab", { name: "Files", exact: true })).toHaveAttribute("aria-selected", "true");
+    await expect(page.locator(".crew-bp-tabs").getByRole("tab", { name: "Library", exact: true })).toHaveAttribute("aria-selected", "true");
     await expect(page.locator(".crew-bp-body")).toContainText("plan.md");
     await page.screenshot({ path: testInfo.outputPath("panel-files.png") });
     await expect(tip).toHaveCount(0);

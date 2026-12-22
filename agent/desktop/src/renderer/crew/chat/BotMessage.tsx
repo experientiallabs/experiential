@@ -1,4 +1,4 @@
-import { Fragment, useState, type ReactNode } from "react";
+import { Fragment, useEffect, useRef, useState, type ReactNode } from "react";
 import { GitFork, Pin } from "lucide-react";
 import type { CrewBot } from "../../../shared.js";
 import { BotAvatar } from "../Avatar.js";
@@ -41,6 +41,14 @@ export function BotMessage({ runId, speaker, model, ts, running, segments, raw, 
 }) {
   const t = useT();
   const [menuAt, setMenuAt] = useState<{ x: number; y: number } | null>(null);
+  // The moment the working line becomes the reply, the reply pops once (520 ms).
+  const [pop, setPop] = useState(false);
+  const wasRunning = useRef(running);
+  useEffect(() => {
+    if (wasRunning.current && !running) { setPop(true); const timer = setTimeout(() => setPop(false), 520); wasRunning.current = running; return () => clearTimeout(timer); }
+    wasRunning.current = running;
+    return undefined;
+  }, [running]);
   const hasText = segments.some((segment) => segment.kind === "text");
   const lastText = segments.findLastIndex((segment) => segment.kind === "text");
   // Messages the user steered in before the bot wrote anything are the user's own rows, above the bot's
@@ -51,7 +59,7 @@ export function BotMessage({ runId, speaker, model, ts, running, segments, raw, 
   {segments.slice(0, leading).map((segment, index) => <div key={`lead-${index}`} className="crew-msg crew-msg-user crew-msg-in">
     <div className="crew-bubble">{segment.text}</div><p className="crew-bubble-note">{t("chatui.message.sentMidTurn")}</p>
   </div>)}
-  <div className="crew-msg crew-msg-bot crew-msg-in" data-message={`${runId}:bot`}
+  <div className="crew-msg crew-msg-bot crew-msg-in" data-message={`${runId}:bot`} data-pop={pop || undefined}
     onContextMenu={(event) => {
       if (window.getSelection()?.toString() || (event.target as HTMLElement).closest("a, button, input, textarea")) return;
       event.preventDefault();

@@ -50,13 +50,13 @@ const FAMILY_BY_TOOL: Readonly<Record<string, string>> = {
   sandbox_exec: "bash", sandbox_exec_status: "bash", host_browser: "browser", todo_write: "plan", subagent: "subagent", swarm: "subagent", ask_user: "ask",
   computer_screenshot: "screen", computer_view_frame: "screen", computer_displays: "screen", request_computer: "computer",
   computer_click: "click", computer_move: "click", computer_drag: "click", computer_scroll: "click", computer_type: "type", computer_key: "type",
-  board_list: "lookup", memory_recall: "recall", data_show: "show", show_widget: "show", show_notice: "show", crew_show_page: "show",
+  board_list: "lookup", memory_recall: "recall", data_show: "show", show_widget: "show", show_draft: "show", show_notice: "show", crew_show_page: "show",
   attach_file: "files", talk_to_bot: "team", coordinate_bots: "team", post_to_room: "team", post_to_thread: "team", message_person: "team", hand_off: "team",
   send_voice_note: "team", hello_wave: "team", manage_room: "team", room_plan: "team", start_thread: "team", close_thread: "team", retry_thread: "team",
   rename_thread: "team", set_main_thread: "team", request_credential: "request", request_secret: "request", request_hand_off: "request",
   request_connector: "request", suggest_connector: "request", request_sign_in: "request", request_login: "request", browser_request_sign_in: "request",
   skills_list: "skills", skill_manage: "skills", skill_propose: "skills", session_search: "history", session_read: "history", what_changed: "history",
-  list_threads: "history", trigger: "automation", propose_bot_deletion: "deleteBot", propose_team_memory: "memory", propose_department_memory: "memory",
+  list_threads: "history", trigger: "automation", propose_bot_deletion: "deleteBot", app_settings: "appSettings", react: "team", report_bug: "bugReport", chat_folders: "team", propose_team_memory: "memory", propose_department_memory: "memory",
 };
 const FAMILY_BY_PREFIX: readonly [string, string][] = [
   ["computer_", "computer"], ["browser_", "browser"], ["board_", "board"], ["memory_", "memory"], ["data_", "data"], ["team_files_", "files"],

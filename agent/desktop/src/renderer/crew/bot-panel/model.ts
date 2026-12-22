@@ -27,17 +27,28 @@ export function oneLine(text: string, max = 80): string {
 
 export interface ThreadRow { conversationId: string; chat: CrewChat; title: string; updatedAt: number; main: boolean; archived: boolean }
 
+/** The host's title for a conversation that has not been named yet. */
+const UNNAMED = "New conversation";
+/**
+ * A bot's main conversation by what it is about: its first message's summary (the title the host
+ * gives it), else the bot's own name. Never a bare "Main".
+ */
+export function mainThreadTitle(bot: Pick<CrewBot, "name">, conversation?: { title?: string }): string {
+  const title = conversation?.title?.trim();
+  return title && title !== UNNAMED ? title : bot.name;
+}
+
 /** The chat a bot's conversation opens: its main conversation carries no thread. */
 export function threadChat(bot: Pick<CrewBot, "id" | "conversationId">, conversationId: string): CrewChat {
   return conversationId === bot.conversationId ? { kind: "bot", id: bot.id } : { kind: "bot", id: bot.id, thread: conversationId };
 }
 
 /** A bot's conversations: the main one first, then threads newest first; archived threads apart, newest first. */
-export function botThreads(bot: Pick<CrewBot, "id" | "conversationId" | "threads">, conversations: readonly Conversation[]): { open: ThreadRow[]; archived: ThreadRow[] } {
+export function botThreads(bot: Pick<CrewBot, "id" | "name" | "conversationId" | "threads">, conversations: readonly Conversation[]): { open: ThreadRow[]; archived: ThreadRow[] } {
   const byId = new Map(conversations.map((entry) => [entry.id, entry]));
   const row = (id: string): ThreadRow => {
     const conversation = byId.get(id), main = id === bot.conversationId;
-    return { conversationId: id, chat: threadChat(bot, id), title: main ? t("shellui.threads.main") : conversation?.title?.trim() || t("shellui.threads.new"),
+    return { conversationId: id, chat: threadChat(bot, id), title: main ? mainThreadTitle(bot, conversation) : conversation?.title?.trim() || t("shellui.threads.new"),
       updatedAt: conversation?.updatedAt ?? 0, main, archived: !main && conversation?.archived === true };
   };
   const newest = (a: ThreadRow, b: ThreadRow) => b.updatedAt - a.updatedAt;

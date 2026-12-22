@@ -1,8 +1,8 @@
-import { randomUUID } from "node:crypto";
 import type { SkillDraft } from "../../shared.js";
 import type { SkillsService } from "./skills-service.js";
 import type { Stored } from "./skills-store.js";
-import { checkDraft, checkName, scanWarnings, skillText } from "./skills-text.js";
+import { createHash, randomUUID } from "node:crypto";
+import { checkDraft, checkName, scanWarnings, skillFiles, skillText, type SkillFileText } from "./skills-text.js";
 import type { CrewFeatureContext } from "./types.js";
 
 /**
@@ -29,10 +29,17 @@ export interface SkillProposal {
   reason?: string;
   createdAt: number;
   status: "waiting" | "enabled" | "discarded" | "undone";
+  /** Several proposals a bot made in one call share a batch id: one card, enabled or undone together. */
+  batch?: string;
+  /** The person's own rule, to follow exactly: once enabled its whole text goes into every run. */
+  personRules?: boolean;
+  /** Where the bot got it (a link, a document, what the person said), shown as the skill's source. */
+  source?: string;
   /** What applying it replaced, by skill name (null: it did not exist). */
   restore?: { name: string; value: Stored | null }[];
 }
-export type ProposalView = SkillProposal & { warnings: string[]; text: string };
+/** A proposal as the card and review show it: its scan, its text and files, and the first 8 hex of its text's sha256. */
+export type ProposalView = SkillProposal & { warnings: string[]; text: string; files: SkillFileText[]; sha: string };
 
 const MAX_PROPOSALS = 200;
 const queues = new WeakMap<CrewFeatureContext, Promise<unknown>>();
@@ -53,6 +60,7 @@ export const readProposals = async (ctx: CrewFeatureContext) =>
 /** Stages a proposal; a newer one for the same skill replaces a waiting older one. */
 export async function stageProposal(ctx: CrewFeatureContext, service: SkillsService, input: {
   action: ProposalAction; location: string; conversationId: string; botName: string; draft: SkillDraft; newName?: string; by: SkillProposal["by"]; reason?: string;
+  batch?: string; personRules?: boolean; source?: string;
 }): Promise<SkillProposal> {
   const place = service.store.writable(input.location);
   const existing = (await service.store.entries(place)).get(input.draft.name);
@@ -62,6 +70,7 @@ export async function stageProposal(ctx: CrewFeatureContext, service: SkillsServ
     id: randomUUID(), action: input.action === "create" && existing ? "update" : input.action, location: input.location, conversationId: input.conversationId,
     botName: input.botName, name: draft.name, description: draft.description, instructions: draft.instructions, replaces: !!existing, by: input.by,
     createdAt: Date.now(), status: "waiting", ...(input.newName ? { newName: checkName(input.newName) } : {}), ...(input.reason ? { reason: input.reason.slice(0, 300) } : {}),
+    ...(input.batch ? { batch: input.batch } : {}), ...(input.personRules ? { personRules: true } : {}), ...(input.source?.trim() ? { source: input.source.trim().slice(0, 300) } : {}),
   };
   await editProposals(ctx, (items) => {
     for (const item of items) if (item.status === "waiting" && item.location === proposal.location && item.name === proposal.name) item.status = "discarded";
@@ -71,9 +80,12 @@ export async function stageProposal(ctx: CrewFeatureContext, service: SkillsServ
   return proposal;
 }
 
+const shaOf = (text: string) => createHash("sha256").update(text).digest("hex");
+
 export function viewOf(proposal: SkillProposal): ProposalView {
-  const text = skillText({ name: proposal.name, description: proposal.description, instructions: proposal.instructions });
-  return { ...proposal, warnings: scanWarnings(text), text };
+  const draft = { name: proposal.name, description: proposal.description, instructions: proposal.instructions };
+  const text = skillText(draft);
+  return { ...proposal, warnings: scanWarnings(text), text, files: skillFiles(draft), sha: shaOf(text).slice(0, 8) };
 }
 
 /** Applies a reviewed proposal, remembering what it replaced. */
@@ -85,7 +97,8 @@ export async function applyProposal(ctx: CrewFeatureContext, service: SkillsServ
     const entries = await service.store.entries(place);
     const before = (name: string) => ({ name, value: entries.get(name) ?? null });
     const draft = { name: proposal.name, description: proposal.description, instructions: proposal.instructions };
-    const learned = { origin: "learned" as const, reviewed: true, source: proposal.by === "bot" ? `Proposed by ${proposal.botName}` : `Learned from a conversation with ${proposal.botName}`, at: Date.now() };
+    const learned = { origin: "learned" as const, reviewed: true, at: Date.now(), ...(proposal.personRules ? { personRules: true } : {}),
+      source: proposal.source ? `${proposal.source} (proposed by ${proposal.botName})` : proposal.by === "bot" ? `Proposed by ${proposal.botName}` : `Learned from a conversation with ${proposal.botName}` };
     switch (proposal.action) {
       case "create": case "update": {
         const saved = [before(proposal.name)];
@@ -134,4 +147,37 @@ export async function undoProposal(ctx: CrewFeatureContext, service: SkillsServi
   });
   await editProposals(ctx, (items) => { const item = items.find((entry) => entry.id === id); if (item) item.status = "undone"; });
   return `Undid the change to ${proposal.name}.`;
+}
+
+/** The proposals a bot made in one call, in the order it made them. */
+export async function batchOf(ctx: CrewFeatureContext, batch: unknown): Promise<SkillProposal[]> {
+  if (typeof batch !== "string" || !batch) throw new Error("Choose a batch.");
+  return (await readProposals(ctx)).filter((entry) => entry.batch === batch);
+}
+
+/** Enables (after the person reviewed them together) or discards every waiting proposal of a batch. */
+export async function decideBatch(ctx: CrewFeatureContext, service: SkillsService, batch: unknown, enable: boolean): Promise<string> {
+  const waiting = (await batchOf(ctx, batch)).filter((entry) => entry.status === "waiting");
+  if (!waiting.length) throw new Error("This batch was already decided.");
+  if (!enable) {
+    await editProposals(ctx, (items) => { for (const item of items) if (item.batch === batch && item.status === "waiting") item.status = "discarded"; });
+    return `Discarded ${waiting.length === 1 ? "1 skill" : `${waiting.length} skills`}.`;
+  }
+  const applied: string[] = [];
+  try {
+    for (const proposal of waiting) { await applyProposal(ctx, service, proposal.id); applied.push(proposal.id); }
+  } catch (error) {
+    // All or nothing: what this batch already applied goes back before the failure is reported.
+    for (const id of applied.reverse()) await undoProposal(ctx, service, id).catch(() => {});
+    throw error;
+  }
+  return `Enabled ${waiting.length === 1 ? "1 skill" : `${waiting.length} skills`}: ${waiting.map((entry) => entry.name).join(", ")}.`;
+}
+
+/** Puts back everything an enabled batch changed, newest first. */
+export async function undoBatch(ctx: CrewFeatureContext, service: SkillsService, batch: unknown): Promise<string> {
+  const enabled = (await batchOf(ctx, batch)).filter((entry) => entry.status === "enabled" && entry.restore);
+  if (!enabled.length) throw new Error("This change cannot be undone.");
+  for (const proposal of [...enabled].reverse()) await undoProposal(ctx, service, proposal.id);
+  return `Undid ${enabled.length === 1 ? "1 skill" : `${enabled.length} skills`}.`;
 }

@@ -2,7 +2,8 @@
  * `exp-code crew` verbs for access and care: login, logout, whoami, token, doctor and config.
  */
 
-import { resolve } from "node:path";
+import { readFile } from "node:fs/promises";
+import { join, resolve } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 import { BOT_REFUSAL, clientName, type CrewKeyView, type CrewScope, forgetLogin, insideBot, loginsPath, pair, resolveKey, saveLogin, savedLogin, savedLoginInfo } from "./crew-auth.js";
 import { CREW_EXIT, exitForError, parseCrewDuration, UsageError } from "./crew-args.js";
@@ -182,6 +183,17 @@ export const accessVerbs: Record<string, VerbAction> = {
     const result = (await call(ctx, "tokens.revoke", { id: ctx.parsed.args[0] })) as { revoked: CrewKeyView };
     if (ctx.json) printJson(ctx, result);
     else if (!ctx.quiet) ctx.io.stdout.write(`Revoked ${result.revoked.name} (${result.revoked.id}).\n`);
+    return CREW_EXIT.ok;
+  },
+
+  async health(ctx) {
+    // Written by the app's health scan (desktop main/crew-features/health.ts): ids, counts and how runs ended.
+    const saved = await readFile(join(ctx.dataDir, "crew", "health", "issues.json"), "utf8").then((text) => JSON.parse(text) as unknown, () => []);
+    const issues = Array.isArray(saved) ? saved.filter((issue): issue is { kind: string; at: number; tool?: string; count?: number; status?: string; credits?: number; chat: { kind: string; id: string } } =>
+      !!issue && typeof issue === "object" && typeof (issue as { kind?: unknown }).kind === "string" && typeof (issue as { at?: unknown }).at === "number") : [];
+    if (ctx.json) printJson(ctx, { dataDir: ctx.dataDir, issues });
+    else if (!issues.length) ctx.io.stdout.write("No issues in the last scans.\n");
+    else for (const issue of issues) ctx.io.stdout.write(`${new Date(issue.at).toISOString()}  ${issue.kind.padEnd(14)}  ${issue.chat.kind} ${issue.chat.id}${issue.tool ? `  ${issue.tool} x${issue.count ?? 1}` : ""}${issue.status ? `  ${issue.status}` : ""}${issue.credits !== undefined ? `  ${issue.credits} credits` : ""}\n`);
     return CREW_EXIT.ok;
   },
 

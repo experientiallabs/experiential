@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto";
+import { recordDecision } from "./crew/decisions.js";
 import { readFileSync } from "node:fs";
 import { mkdir, readFile } from "node:fs/promises";
 import { dirname } from "node:path";
@@ -258,6 +259,21 @@ export class ToolApprovals {
     await this.saveGrants();
     this.changed();
   }
+  /**
+   * D-014: copies one conversation's saved "Always allow" grants of a connector to another (one bot's
+   * to another's), skipping ones the target already holds. Returns how many it added.
+   */
+  async copyGrants(from: string, to: string, provider: string): Promise<number> {
+    const key = (grant: ToolGrant) => JSON.stringify([grant.provider, grant.connectionId, grant.tool, grant.configHash]);
+    const held = new Set(this.always.filter(grant => grant.conversationId === to).map(key));
+    const added = this.always.filter(grant => grant.conversationId === from && grant.provider === provider && !held.has(key(grant)))
+      .map(grant => ({ ...grant, id: randomUUID(), conversationId: to, createdAt: Date.now() }));
+    if (!added.length) return 0;
+    this.always = [...added, ...this.always].slice(0, MAX_GRANTS);
+    await this.saveGrants();
+    this.changed();
+    return added.length;
+  }
   /** A deleted conversation's saved grants go with it. */
   async forget(conversationId: string): Promise<void> {
     const before = this.always.length;
@@ -328,11 +344,19 @@ export class ToolApprovals {
     });
   }
 
-  /** Decide a conversation's first waiting request; each conversation answers its own requests in order. */
-  decide(id: string, decision: ToolDecision): void {
+  /** Reviews answered aloud on a call, so their settled line says so (taken once by `byVoice`). */
+  private readonly spoken = new Set<string>();
+  /** Whether this review was answered aloud on a call (asked once, when its record is written). */
+  byVoice(id: string): boolean { return this.spoken.delete(id); }
+
+  /** Decide a conversation's first waiting request; each conversation answers its own requests in order. `via` "voice": answered aloud on a call. */
+  decide(id: string, decision: ToolDecision, via?: unknown): void {
+    if (via === "voice") this.spoken.add(id);
     const target = [...this.pending.values()].find(entry => entry.review.id === id);
     const first = target && this.current(target.review.conversationId) === target.review ? target : undefined;
     if (!first) throw new Error("This review is no longer active.");
+    // Crew's decisions log (Diagnostics); nothing is recorded in the classic app.
+    recordDecision({ kind: "approval", outcome: decision });
     if (decision === "allow-once") {
       first.finish(true, "allow-once");
       this.changed();

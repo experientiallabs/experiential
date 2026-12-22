@@ -45,6 +45,12 @@ test("Crew panel hero: rename and role in place (Enter saves, Escape keeps), the
     await hero.getByRole("textbox", { name: "Edit Nova Prime's role" }).fill("Architect");
     await hero.getByRole("textbox", { name: "Edit Nova Prime's role" }).press("Enter");
     await expect.poll(async () => (await page.evaluate(() => window.desktop.crew.roster())).bots.find((bot) => bot.name === "Nova Prime")!.role).toBe("Architect");
+    // A window shortcut still works from the field: Mod+L goes to the message box, and leaving the field keeps the text.
+    await hero.getByRole("button", { name: "Edit Nova Prime's role" }).click();
+    await hero.getByRole("textbox", { name: "Edit Nova Prime's role" }).fill("Lead architect");
+    await page.keyboard.press("ControlOrMeta+L");
+    await expect(page.getByRole("textbox", { name: "Message" })).toBeFocused();
+    await expect.poll(async () => (await page.evaluate(() => window.desktop.crew.roster())).bots.find((bot) => bot.name === "Nova Prime")!.role).toBe("Lead architect");
 
     // The face opens the look picker in place.
     await hero.getByRole("button", { name: "Edit Nova Prime's avatar" }).click();

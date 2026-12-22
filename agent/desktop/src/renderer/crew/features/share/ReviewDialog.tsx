@@ -71,7 +71,7 @@ export function ReviewDialog({ token, from, view, close }: { token: string; from
             <span>{[bot.role, modelName(bot.model)].filter(Boolean).join(" · ")}</span>
             {bot.action === "rename" && <span>{t("sharing.review.renamed", { name: bot.name, source: bot.source })}</span>}
             {bot.modelNote && <span className="share-attention">{t("sharing.review.modelNote", { note: bot.modelNote, model: modelName(bot.model) })}</span>}
-            {bot.skills.length > 0 && <span>{t("sharing.review.skillList", { names: bot.skills.map((skill) => skill.name).join(", ") })}</span>}
+            {bot.skills.length > 0 && <span>{t("sharing.review.skillList", { names: bot.skills.map((skill) => skill.files.length ? t("sharing.review.skillWithFiles", { name: skill.name, files: skill.files.join(", ") }) : skill.name).join(", ") })}</span>}
             {bot.connectors.length > 0 && <span>{t("sharing.review.uses", { names: bot.connectors.map((connector) => connector.connected ? connector.name : t("sharing.review.notConnected", { name: connector.name })).join(", ") })}</span>}
           </span>
         </div>)}

@@ -3,7 +3,7 @@
  * messages, find, the chat menu, turn activity, endings, cards, reply rendering and the composer.
  * Merged into `en`; each translated pack spreads its own copy from `chatuiPacks`.
  */
-import type { LocaleCode } from "../index.js";
+import type { PackLocale } from "../index.js";
 import { chatuiPacksList } from "./chatui-packs/index.js";
 
 export const chatuiEn = {
@@ -546,6 +546,11 @@ export const chatuiEn = {
   "chatui.html.preview": "Preview",
   "chatui.html.source": "Source",
   "chatui.html.previewOf": "Preview of {label}",
+  "chatui.outside.label": "File outside this chat's folder",
+  "chatui.outside.where": "This file is outside the chat's folder.",
+  "chatui.outside.refused": "This file may hold keys, passwords or a browser's saved data, so it is not opened here.",
+  "chatui.outside.missing": "This file no longer exists.",
+  "chatui.outside.save": "Save this file",
   "chatui.html.tooLarge": "Too large to preview, shown as source",
   "chatui.link.pull": "Pull request {id}",
   "chatui.link.commit": "Commit {id}",
@@ -663,4 +668,4 @@ export const chatuiEn = {
 export type ChatuiPack = Record<keyof typeof chatuiEn, string> & { readonly [plural: `${string}.${"few" | "many"}`]: string };
 
 /** The same keys in every other language Crew ships. */
-export const chatuiPacks: Record<Exclude<LocaleCode, "en">, ChatuiPack> = chatuiPacksList;
+export const chatuiPacks: Record<PackLocale, ChatuiPack> = chatuiPacksList;

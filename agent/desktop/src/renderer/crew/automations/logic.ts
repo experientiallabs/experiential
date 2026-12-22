@@ -88,6 +88,7 @@ export function triggerPhrase(automation: Automation, viewerZone: string): strin
     case "webhook": return automation.webhook?.eventTypes.length ? t("automations.trigger.webhookTypes", { types: listText(automation.webhook.eventTypes, "disjunction") }) : t("automations.trigger.webhook");
     case "app": return automation.app ? appEventSentence(automation.app) : t("automations.trigger.app");
     case "arrival": return t("automations.trigger.arrival", { count: automation.arrival?.idleHours ?? 4 });
+    case "event": return t("automations.trigger.event", { name: automation.eventName ?? "" });
   }
 }
 /**
@@ -191,7 +192,7 @@ export function groupByChat<T extends Automation>(list: readonly T[], roster: Cr
 export const runStatusWord = (status: RunStatus): string => t(`automations.run.${status}`);
 const causeKey: Record<RunCause, string> = {
   schedule: "schedule", late: "schedule", webhook: "webhook", app: "app", manual: "manual", startup: "startup", retry: "retry",
-  "check-back": "checkBack", wait: "wait", goal: "goal", arrival: "arrival",
+  "check-back": "checkBack", wait: "wait", goal: "goal", arrival: "arrival", event: "event",
 };
 /** "by schedule", "by you": who started a run. */
 export const byCause = (cause: RunCause): string => t(`automations.by.${causeKey[cause]}`);
@@ -277,3 +278,15 @@ export function parseArgs(text: string): Record<string, string> {
   return result;
 }
 export const argsText = (args: Record<string, string>) => Object.entries(args).map(([key, value]) => `${key}=${value}`).join("\n");
+
+/**
+ * GP-19: "'Morning brief' didn't finish" for a chat whose newest finished run failed or ran out of
+ * time, until a newer line comes in there (`lastAt`, the row's newest line); null otherwise.
+ */
+export function failedRoutineNote(runs: readonly AutomationRun[], chat: CrewChat, lastAt: number | null): string | null {
+  let newest: AutomationRun | undefined;
+  for (const run of runs) if (run.endedAt !== undefined && sameChat(run.chat, chat) && run.status !== "skipped" && (!newest || run.endedAt > newest.endedAt!)) newest = run;
+  if (!newest || (newest.status !== "failed" && newest.status !== "limit")) return null;
+  if (lastAt !== null && lastAt > newest.endedAt!) return null;
+  return t("automations.preview.failed", { name: newest.name });
+}

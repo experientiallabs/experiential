@@ -9,6 +9,7 @@ import {
 import type { CrewGateway, CrewTurnRequest } from "../crew-features/types.js";
 import { memberInstructions, passed, visibleText } from "./room-prompts.js";
 import { firstLineTitle, modelTitle, RoomThreads, type ThreadHost } from "./room-threads.js";
+import { recordDecision } from "./decisions.js";
 import { routeMessage, type RouteVerdict } from "./routing.js";
 
 /** Whether a member can take a turn now: free, busy in another conversation, or out (paused, gone). */
@@ -56,6 +57,11 @@ export interface RoomLog {
 }
 type Job = { kind: "user"; item: RoomQueued; skill?: SkillRef } | { kind: "wake"; botIds: string[]; fromId: string; text: string; tasks?: Record<string, string> };
 /** One member turn's outcome. */
+/** The message a member gets for work another member handed it with coordinate_bots. */
+export const handOffPrompt = (from: string, channel: string, task: string) => `${from} handed you this in "${channel}": ${task}`;
+/** Whether a run's message was handed-over work: its failure is reported to the bot that handed it, not to Problems. */
+export const isHandOffPrompt = (prompt: string) => /^.{1,80} handed you this in "[^"]{1,200}": /s.test(prompt);
+
 export interface TurnResult { status: RunEndStatus | "skipped"; text: string; delegated: boolean; runId?: string }
 export interface MemberTurn {
   botId: string;
@@ -382,6 +388,10 @@ export class RoomEngine {
     if (!gateway) return { ids: [channel.leadId] };
     const verdict: RouteVerdict = await (this.host.route ?? routeMessage)({ gateway, model: routing.model, channelName: channel.name, members, recent: await this.context(room, channel), message: text });
     room.routingProblem = verdict.kind === "fallback" && (verdict.reason === "error" || verdict.reason === "timeout") ? "The routing model did not answer in time, so the lead answers." : undefined;
+    // Diagnostics' decisions log: who the message went to and how sure the routing model was (no text).
+    if (verdict.kind === "member") recordDecision({ kind: "route", channelId: channel.id, botId: verdict.botId, probability: verdict.probability });
+    else if (verdict.kind === "everyone") recordDecision({ kind: "route", channelId: channel.id, everyone: true, probability: verdict.probability });
+    else recordDecision({ kind: "route", channelId: channel.id, botId: channel.leadId, fallback: verdict.reason, ...verdict.probability !== undefined ? { probability: verdict.probability } : {} });
     if (verdict.kind === "member") return { ids: [verdict.botId], routed: { probability: verdict.probability } };
     if (verdict.kind === "everyone") return { ids: members.map((bot) => bot.id), routed: { probability: verdict.probability } };
     return { ids: [channel.leadId] };
@@ -451,8 +461,16 @@ export class RoomEngine {
       room.waiting = room.waiting.filter((id) => id !== botId);
       const task = job.tasks?.[botId];
       const result = await this.member(room, channel, { botId, origin: "post", fromId: job.fromId, hop: 1, brief: task ?? job.text,
-        prompt: task ? `${from?.name ?? "A teammate"} handed you this in "${channel.name}": ${task}` : `${from?.name ?? "A teammate"} posted in "${channel.name}" and mentioned you: ${job.text}` });
+        prompt: task ? handOffPrompt(from?.name ?? "A teammate", channel.name, task) : `${from?.name ?? "A teammate"} posted in "${channel.name}" and mentioned you: ${job.text}` });
       spoken.add(botId);
+      if (task && (result.status === "error" || result.status === "limit") && result.runId) {
+        // The bot that handed the work over hears why it failed (its next turn reads this line); it is not a Problems row.
+        const events = (await this.host.history(room.conversationId).catch(() => [])).find((turn) => turn.id === result.runId)?.events ?? [];
+        const error = events.findLast((event) => event.type === "error");
+        const name = this.members(channel).find((bot) => bot.id === botId)?.name ?? "A member";
+        const why = error?.type === "error" ? error.message.split("\n")[0]!.slice(0, 300) : result.status === "limit" ? "It reached its step limit before finishing." : "The run stopped with an error.";
+        this.row(room, "handoff_failed", `${name} couldn't finish what ${from?.name ?? "a teammate"} handed over: ${why}`, botId);
+      }
       await this.follow(room, channel, botId, result, 2, spoken, generation);
     }
   }
@@ -504,7 +522,7 @@ export class RoomEngine {
     }
     for (const row of room.log.rows) {
       if (row.kind === "message") lines.push({ at: row.at, text: `User: ${row.text}` });
-      if (row.kind === "posted") lines.push({ at: row.at, text: row.text });
+      if (row.kind === "posted" || row.kind === "handoff_failed") lines.push({ at: row.at, text: row.text });
     }
     return lines.sort((a, b) => a.at - b.at).map((entry) => entry.text);
   }
@@ -564,7 +582,7 @@ export class RoomEngine {
     room.current = { botId: bot.id, runId };
     turn.launched?.();
     room.log.runs[runId] = {
-      origin: turn.origin, botId: bot.id, ...(turn.fromId ? { fromId: turn.fromId } : {}), ...(turn.hop ? { hop: turn.hop } : {}),
+      origin: turn.origin, botId: bot.id, startedAt: Date.now(), ...(turn.fromId ? { fromId: turn.fromId } : {}), ...(turn.hop ? { hop: turn.hop } : {}),
       ...(turn.turn ? { turn: turn.turn, of: turn.of } : {}), ...(turn.routed ? { routed: turn.routed } : {}),
       ...(turn.goalId ? { goalId: turn.goalId } : {}), ...(turn.brief ? { brief: turn.brief.slice(0, 600) } : {}), ...(turn.reask ? { reask: true } : {}),
     };

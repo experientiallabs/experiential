@@ -42,6 +42,8 @@ export interface CrewComposerProps {
   /** The bot's own model; the message box can pick another for this chat. */
   botModel: string;
   modelName(id: string): string;
+  /** The conversation has no turn yet: a message that cannot start says the conversation could not start. */
+  fresh?: boolean;
   /** Scrolls to where a quoted passage came from (the reply strip's Jump to original message). */
   jumpToQuote?(quote: string): void;
   connected: boolean;
@@ -169,7 +171,12 @@ export function CrewComposer(props: CrewComposerProps) {
     try {
       const refs = await work();
       setDraft((current) => ({ ...current, attachments: [...current.attachments, ...refs].slice(0, 20) }));
-    } catch (error) { setProblem(problemText(error)); }
+    } catch (error) {
+      // Some picked files may have attached even though others were refused.
+      const partial = (error as { attached?: AttachmentRef[] }).attached;
+      if (partial?.length) setDraft((current) => ({ ...current, attachments: [...current.attachments, ...partial].slice(0, 20) }));
+      setProblem(problemText(error));
+    }
     finally { setAttaching((count) => count - 1); }
   }
   const attachFiles = (files: File[]) => void attach(() => Promise.all(files.map(async (file) => chatApi.stageBytes(file.name || "pasted", new Uint8Array(await file.arrayBuffer())))));
@@ -364,7 +371,11 @@ export function CrewComposer(props: CrewComposerProps) {
   // (where a bot works), "Work until done" and features' actions. Approval mode and context are chips.
   const oneLine = (entry: MenuEntry): MenuEntry => entry.kind === "separator" || entry.kind === "heading" ? entry : { ...entry, hint: undefined };
   const plusEntries: MenuEntry[] = ([
-    { id: "attach", label: t("chatui.composer.attach"), icon: <Paperclip size={15} />, run: () => void attach(() => chatApi.pickFiles()) },
+    { id: "attach", label: t("chatui.composer.attach"), icon: <Paperclip size={15} />, run: () => void attach(async () => {
+      const { attached, refused } = await chatApi.pickFiles();
+      if (refused.length) throw Object.assign(new Error(t("chatui.composer.refused", { names: refused.join(", ") })), { attached });
+      return attached;
+    }) },
     ...adding,
     { kind: "separator", id: "modes" },
     ...settingRows,
@@ -382,7 +393,7 @@ export function CrewComposer(props: CrewComposerProps) {
     onDragLeave={(event) => { if (!event.currentTarget.contains(event.relatedTarget as Node)) setDragging(false); }}
     onDrop={(event) => { if (!event.dataTransfer.files.length) return; event.preventDefault(); setDragging(false); attachFiles([...event.dataTransfer.files]); }}>
     {failed.map((entry, at) => <div key={at} role="alert" className="crew-failed">
-      <span className="min-w-0 flex-1 truncate">{t("chatui.composer.notSent", { text: entry.text, problem: entry.problem })}</span>
+      <span className="min-w-0 flex-1 truncate">{props.fresh ? t("chatActions.couldNotStart", { problem: entry.problem }) : t("chatui.composer.notSent", { text: entry.text, problem: entry.problem })}</span>
       <Button variant="ghost" size="sm" onClick={() => { setFailed((current) => current.filter((_, item) => item !== at)); void dispatch(entry.text, "auto"); }}>{t("queue.retry")}</Button>
       <IconButton size={24} label={t("chatui.question.dismiss")} icon={<X size={13} />} onClick={() => setFailed((current) => current.filter((_, item) => item !== at))} />
     </div>)}
@@ -400,7 +411,7 @@ export function CrewComposer(props: CrewComposerProps) {
         remove={(id) => {
           const item = queue.items.find((entry) => entry.id === id);
           void chatApi.removeQueued(conversationId, id).then(() => item && requestChat({ type: "toast", text: t("chatui.composer.removedQueue"), undo: () => {
-            void props.send(item.text, { mode: "queue", attachments: item.attachments, ...(item.model ? { model: item.model } : {}) }).catch((error) => setProblem(problemText(error)));
+            void chatApi.restoreQueued(conversationId, id).catch((error) => setProblem(problemText(error)));
           } }), (error) => setProblem(problemText(error)));
         }}
         steer={(id) => void chatApi.steerQueued(conversationId, id).catch((error) => setProblem(problemText(error)))}

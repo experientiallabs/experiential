@@ -23,11 +23,16 @@ export interface BotPanelProps {
   tab: string; setTab(tab: string): void;
 }
 
+/** The tab each bot's panel was last left on, kept on this computer (a convenience: none means Activity). */
+const tabKey = (botId: string) => `crew-panel-tab:${botId}`;
+function lastTab(botId: string): string | null { try { return localStorage.getItem(tabKey(botId)); } catch { return null; } }
+function keepTab(botId: string, tab: string): void { try { localStorage.setItem(tabKey(botId), tab); } catch { /* Not kept; the panel still works. */ } }
+
 /** The panel's own tabs, labelled in the window's language. */
 const builtIn = (): { id: string; label: string }[] => [
   { id: "activity", label: t("shellui.panel.tab.activity") },
   { id: "threads", label: t("shellui.panel.tab.threads") },
-  { id: "files", label: t("crew.profile.files") },
+  { id: "files", label: t("shell2.library.tab") },
 ];
 
 const sameLabel = (a: string, b: string) => a.trim().toLowerCase() === b.trim().toLowerCase();
@@ -88,6 +93,9 @@ export function BotPanel(props: BotPanelProps) {
   const current = tabs.some((item) => item.id === tab) ? tab : folding ? foldsInto(folding) ?? "activity" : "activity";
   const feature = features.find((entry) => entry.id === current);
   useEffect(() => { menu.close(); }, [bot.id]);
+  // Each bot's panel opens on the tab it was left on (Screen for one at work), also after a restart.
+  useEffect(() => { const saved = lastTab(bot.id); if (saved && saved !== tab) setTab(saved); }, [bot.id]);
+  const select = (next: string) => { keepTab(bot.id, next); setTab(next); };
 
   function escape(event: KeyboardEvent<HTMLElement>) {
     // Menus, fields and dialogs inside the panel own their Escape.
@@ -131,11 +139,11 @@ export function BotPanel(props: BotPanelProps) {
       <button type="button" className="crew-bp-link" onClick={() => void shell.run(() => crew.setFlags(chat, { paused: false }))}>{t("shellui.manage.resume")}</button>
     </p>}
     <div className="crew-bp-tabs">
-      <Tabs tabs={tabs} selected={current} onSelect={setTab} label={t("shellui.panel.sections", { name: bot.name })} idBase="crew-bp" />
+      <Tabs tabs={tabs} selected={current} onSelect={select} label={t("shellui.panel.sections", { name: bot.name })} idBase="crew-bp" />
     </div>
     <div id={tabPanelId("crew-bp", current)} role="tabpanel" aria-labelledby={tabId("crew-bp", current)} className="crew-bp-body">
       {feature ? render(feature)
-        // The Files feature's list (working folder, the bot's files 20 at a time, team files) is the Files tab.
+        // The Files feature's Library (working folder, pages, apps, the bot's files 20 at a time, team files) is the Library tab.
         : current === "files" ? <div className="crew-bp-stack">{folded("files").map(render)}</div>
         : <>
           {current === "threads" ? <ThreadsTab bot={bot} /> : <ActivityTab bot={bot} />}

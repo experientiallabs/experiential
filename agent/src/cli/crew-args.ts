@@ -44,7 +44,8 @@ const WAIT_FLAGS =
   "  --on-timeout MODE   leave (default): the run keeps going. stop: stop it.\n" +
   "  --strict            Exit 1 when a teammate's part of the job failed.\n";
 const MESSAGE_FLAGS = "  TEXT | -            The message, or - to read it from stdin.\n  --message-file FILE Read the message from a file.\n  --send-id ID        Send at most once: a retry with the same id returns the first run (8 to 80 characters).\n";
-const SELECT_FLAGS = "  --all               Every bot (or channel).\n  --yes, -y           Confirm changing several at once (required when stdin is not a terminal).\n  --dry-run           Show what would change; change nothing.\n";
+const TASK_FLAGS = "  --task new|current|ID  A bot's conversation: new starts one, current is the one used last, ID one from threads.\n  --title TEXT        Name that conversation.\n";
+const SELECT_FLAGS = "  --all               Every bot (or channel).\n  --team CHANNEL      A team: the channel's lead and members (or, for channels, that channel).\n  --yes, -y           Confirm changing several at once (required when stdin is not a terminal).\n  --dry-run           Show what would change; change nothing.\n";
 
 export const VERBS: Record<string, VerbSpec> = {
   status: { usage: "status", summary: "Show each bot and channel: working, waiting on you, paused, failed or idle.", minArgs: 0, maxArgs: 0 },
@@ -52,19 +53,20 @@ export const VERBS: Record<string, VerbSpec> = {
   "bots list": { usage: "bots [list]", summary: "List the bots.", minArgs: 0, maxArgs: 0 },
   "bots get": { usage: "bots get BOT", summary: "Show one bot: role, model, state, channels and conversations.", minArgs: 1, maxArgs: 1 },
   "bots delete": { usage: "bots delete BOT... [--yes] [--dry-run]", summary: "Delete bots with their conversations. Refuses a working bot or a channel's lead.", bools: ["--yes", "-y", "--dry-run"], minArgs: 1, maxArgs: 100, careful: true },
-  "bots pause": { usage: "bots pause BOT... | --all [--yes] [--dry-run]", summary: "Pause bots: nothing new starts until you resume them. Work already running keeps going.", details: SELECT_FLAGS, bools: ["--all", "--yes", "-y", "--dry-run"], minArgs: 0, maxArgs: 100, careful: true },
-  "bots resume": { usage: "bots resume BOT... | --all [--dry-run]", summary: "Resume paused bots.", details: SELECT_FLAGS, bools: ["--all", "--yes", "-y", "--dry-run"], minArgs: 0, maxArgs: 100 },
+  "bots pause": { usage: "bots pause BOT... | --all | --team CHANNEL [--yes] [--dry-run]", summary: "Pause bots: nothing new starts until you resume them. Work already running keeps going.", details: SELECT_FLAGS, values: ["--team"], bools: ["--all", "--yes", "-y", "--dry-run"], minArgs: 0, maxArgs: 100, careful: true },
+  "bots resume": { usage: "bots resume BOT... | --all | --team CHANNEL [--dry-run]", summary: "Resume paused bots.", details: SELECT_FLAGS, values: ["--team"], bools: ["--all", "--yes", "-y", "--dry-run"], minArgs: 0, maxArgs: 100 },
   "bots allow-control": { usage: "bots allow-control BOT", summary: "Let a bot use exp-code crew from its own runs. The app still asks you once per run.", minArgs: 1, maxArgs: 1 },
   "bots deny-control": { usage: "bots deny-control BOT", summary: "Stop a bot from using exp-code crew.", minArgs: 1, maxArgs: 1 },
   "channels list": { usage: "channels [list]", summary: "List the channels: members, lead and state.", minArgs: 0, maxArgs: 0 },
   "channels delete": { usage: "channels delete CHANNEL... [--yes] [--dry-run]", summary: "Delete channels. Their bots and the bots' own conversations stay.", bools: ["--yes", "-y", "--dry-run"], minArgs: 1, maxArgs: 100, careful: true },
-  "channels pause": { usage: "channels pause CHANNEL... | --all [--yes] [--dry-run]", summary: "Pause channels.", details: SELECT_FLAGS, bools: ["--all", "--yes", "-y", "--dry-run"], minArgs: 0, maxArgs: 100, careful: true },
-  "channels resume": { usage: "channels resume CHANNEL... | --all [--dry-run]", summary: "Resume paused channels.", details: SELECT_FLAGS, bools: ["--all", "--yes", "-y", "--dry-run"], minArgs: 0, maxArgs: 100 },
+  "channels pause": { usage: "channels pause CHANNEL... | --all | --team CHANNEL [--yes] [--dry-run]", summary: "Pause channels.", details: SELECT_FLAGS, values: ["--team"], bools: ["--all", "--yes", "-y", "--dry-run"], minArgs: 0, maxArgs: 100, careful: true },
+  "channels resume": { usage: "channels resume CHANNEL... | --all | --team CHANNEL [--dry-run]", summary: "Resume paused channels.", details: SELECT_FLAGS, values: ["--team"], bools: ["--all", "--yes", "-y", "--dry-run"], minArgs: 0, maxArgs: 100 },
   "new-bot": {
-    usage: "new-bot NAME [--role TEXT] [--personality TEXT | --personality-file FILE] [--model MODEL] [--color COLOR] [--dry-run]",
+    usage: "new-bot NAME [--role TEXT] [--personality TEXT | --personality-file FILE] [--model MODEL] [--effort EFFORT] [--color COLOR] [--dry-run]",
     summary: "Create a bot. Without --model it gets the first model in your catalog.",
+    details: "  --effort EFFORT     How hard it thinks: default, or none, minimal, low, medium, high, xhigh, max, persistent.\n",
     bools: ["--dry-run"],
-    values: ["--role", "--personality", "--personality-file", "--model", "--color"],
+    values: ["--role", "--personality", "--personality-file", "--model", "--color", "--effort"],
     minArgs: 1,
     maxArgs: 1
   },
@@ -76,7 +78,7 @@ export const VERBS: Record<string, VerbSpec> = {
     minArgs: 1,
     maxArgs: 1
   },
-  "set-model": { usage: "set-model BOT --model MODEL [--dry-run]", summary: "Change a bot's model (checked against your catalog). Refused while the bot works.", bools: ["--dry-run"], values: ["--model"], minArgs: 1, maxArgs: 1 },
+  "set-model": { usage: "set-model BOT [--model MODEL] [--effort EFFORT] [--dry-run]", summary: "Change a bot's model (checked against your catalog) or how hard it thinks (--effort default|low|...). Refused while the bot works.", bools: ["--dry-run"], values: ["--model", "--effort"], minArgs: 1, maxArgs: 1 },
   models: { usage: "models", summary: "List the models bots can use.", minArgs: 0, maxArgs: 0 },
   messages: {
     usage: "messages TARGET [--limit N]",
@@ -86,12 +88,25 @@ export const VERBS: Record<string, VerbSpec> = {
     minArgs: 1,
     maxArgs: 1
   },
-  threads: { usage: "threads TARGET", summary: "List a bot's or channel's conversations (one each today).", minArgs: 1, maxArgs: 1 },
+  threads: { usage: "threads TARGET", summary: "List a bot's conversations (its main one first, then its threads) or a channel's.", minArgs: 1, maxArgs: 1 },
+  "threads archive": { usage: "threads archive BOT THREAD", summary: "Put one of a bot's threads aside (never its main conversation).", minArgs: 2, maxArgs: 2 },
+  "threads unarchive": { usage: "threads unarchive BOT THREAD", summary: "Bring an archived thread back.", minArgs: 2, maxArgs: 2 },
+  "threads clear": { usage: "threads clear BOT [--yes] [--dry-run]", summary: "Delete a bot's archived threads with their files. Refused while one works.", bools: ["--yes", "-y", "--dry-run"], minArgs: 1, maxArgs: 1, careful: true },
+  job: { usage: "job RUN", summary: "Show one run (a job): who, its status, the prompt and reply, and the teammates it handed work to.", minArgs: 1, maxArgs: 1 },
   search: { usage: "search TEXT [--in TARGET] [--limit N]", summary: "Find messages that contain TEXT, newest first.", values: ["--in", "--limit"], minArgs: 1, maxArgs: 1 },
   send: {
-    usage: "send TARGET [TEXT | --message-file FILE | -] [--wait] [--send-id ID] [--dry-run]",
+    usage: "send TARGET [TEXT | --message-file FILE | -] [--task new|current|ID] [--title TEXT] [--wait] [--send-id ID] [--dry-run]",
     summary: "Send a message. Without --wait it prints the run id and returns at once.",
-    details: `${MESSAGE_FLAGS}  --wait              Wait for the reply and print it.\n  --dry-run           Check the target and the message; send nothing.\n${WAIT_FLAGS}`,
+    details: `${MESSAGE_FLAGS}${TASK_FLAGS}  --wait              Wait for the reply and print it.\n  --dry-run           Check the target and the message; send nothing.\n${WAIT_FLAGS}`,
+    bools: ["--wait", "--dry-run", "--strict"],
+    values: ["--message-file", "--timeout", "--on-input", "--on-timeout", "--send-id", "--task", "--title"],
+    minArgs: 1,
+    maxArgs: 2
+  },
+  "send-channel": {
+    usage: "send-channel CHANNEL [TEXT | --message-file FILE | -] [--wait] [--send-id ID] [--dry-run]",
+    summary: "Send a message to a channel (exit 7 when CHANNEL is not one). Like send otherwise.",
+    details: `${MESSAGE_FLAGS}  --wait              Wait for the reply and print it.\n  --dry-run           Check the channel and the message; send nothing.\n${WAIT_FLAGS}`,
     bools: ["--wait", "--dry-run", "--strict"],
     values: ["--message-file", "--timeout", "--on-input", "--on-timeout", "--send-id"],
     minArgs: 1,
@@ -116,11 +131,11 @@ export const VERBS: Record<string, VerbSpec> = {
     maxArgs: 2
   },
   results: {
-    usage: "results TARGET --out DIR [--max-files N] [--max-bytes SIZE] [--force]",
+    usage: "results TARGET --out DIR [--root FOLDER] [--max-files N] [--max-bytes SIZE] [--force]",
     summary: "Copy a bot's or channel's transcript and the files in its working folder into DIR (for CI artifacts).",
-    details: "  --out DIR           Where to write: DIR/transcript.md and DIR/files/.\n  --max-files N       At most N files (default 200, up to 5000).\n  --max-bytes SIZE    At most SIZE in all, like 64KB, 500MB or 2GB (default 500MB).\n  --force             Write into an existing DIR, replacing DIR/files.\n",
+    details: "  --out DIR           Where to write: DIR/transcript.md and DIR/files/.\n  --root FOLDER       Only this folder inside the working folder (like reports).\n  --max-files N       At most N files (default 200, up to 5000).\n  --max-bytes SIZE    At most SIZE in all, like 64KB, 500MB or 2GB (default 500MB).\n  --force             Write into an existing DIR, replacing DIR/files.\n",
     bools: ["--force"],
-    values: ["--out", "--max-files", "--max-bytes"],
+    values: ["--out", "--max-files", "--max-bytes", "--root"],
     minArgs: 1,
     maxArgs: 1
   },
@@ -133,15 +148,17 @@ export const VERBS: Record<string, VerbSpec> = {
     maxArgs: 1
   },
   events: {
-    usage: "events [--kind KIND,...] [--since MS] [--until-settled] [--jsonl]",
+    usage: "events [--kind KIND,...] [--thread ID] [--job RUN] [--since MS] [--until-settled] [--jsonl]",
     summary: "Follow the app's events: runs starting and ending, approvals waiting, roster changes. Ctrl-C ends it.",
     details:
       "  --kind KIND,...     Only run.started, run.ended, approval.waiting, roster.changed or conversation.deleted.\n" +
       "  --since MS          Start from events at or after this time (ms); default now.\n" +
+      "  --thread ID         Only one conversation's events (an id from threads).\n" +
+      "  --job RUN           Only one run's events.\n" +
       "  --until-settled     Return once nothing runs.\n" +
       "  --jsonl             One JSON object per line (the first says whether events were missed).\n",
     bools: ["--until-settled", "--jsonl"],
-    values: ["--kind", "--since"],
+    values: ["--kind", "--since", "--thread", "--job"],
     minArgs: 0,
     maxArgs: 0
   },
@@ -164,14 +181,16 @@ export const VERBS: Record<string, VerbSpec> = {
     maxArgs: 1
   },
   apply: {
-    usage: "apply FILE|- [--dry-run] [--check] [--enable-skills] [--prune --yes]",
+    usage: "apply FILE|- [--dry-run] [--check] [--enable-skills] [--prune --yes] [--wait-idle DUR]",
     summary: "Apply a Crew file: update the bots and channels it names and add the rest.",
     details:
       "  --dry-run           Show the plan and change nothing.\n  --check             Like --dry-run, but exit 6 when anything would change (for CI drift checks).\n" +
       "  --enable-skills     Turn on the skills the file brings (otherwise they wait for you in the app).\n" +
       "  --prune             Also remove the bots and channels the file does not name, with their conversations (needs --yes).\n" +
-      "  --yes               Confirm --prune.\n",
+      "  --yes               Confirm --prune.\n" +
+      "  --wait-idle DUR     Wait (up to DUR) until no bot works, then apply; exit 6 if they still work.\n",
     bools: ["--dry-run", "--check", "--enable-skills", "--prune", "--yes", "-y"],
+    values: ["--wait-idle"],
     minArgs: 1,
     maxArgs: 1
   },
@@ -195,6 +214,15 @@ export const VERBS: Record<string, VerbSpec> = {
   },
   "token list": { usage: "token list", summary: "List the app's keys: name, scope, when each ends and was last used.", minArgs: 0, maxArgs: 0 },
   "token revoke": { usage: "token revoke ID", summary: "End a key. Programs using it must log in again.", minArgs: 1, maxArgs: 1 },
+  health: {
+    usage: "health [--json]",
+    summary: "List what the app's health scan found in the last half hour of bot work (no message text).",
+    details: "  --json              One JSON object with the issues, newest first.\n",
+    bools: [],
+    values: [],
+    minArgs: 0,
+    maxArgs: 0
+  },
   doctor: {
     usage: "doctor [--wait DUR] | doctor --data [--fix]",
     summary: "Check the app answers, is signed in, lists models, and its roster holds together. --data checks the files offline.",
@@ -228,6 +256,7 @@ export const VERBS: Record<string, VerbSpec> = {
     maxArgs: 0
   },
   open: { usage: "open", summary: "Open the Crew app window (or bring it to the front).", minArgs: 0, maxArgs: 0 },
+  start: { usage: "start", summary: "The same as open: start the Crew app with its window.", minArgs: 0, maxArgs: 0 },
   mcp: { usage: "mcp", summary: "Run an MCP server on stdio that lets another agent talk to your Crew.", minArgs: 0, maxArgs: 0 },
   help: { usage: "help [VERB]", summary: "Show this help, or a verb's.", minArgs: 0, maxArgs: 2 }
 };
@@ -273,6 +302,8 @@ export interface ParsedArgs {
 function verbOf(argv: readonly string[]): { verb: string; words: number } {
   const first = argv[0];
   if (first === undefined || first === "-h" || first === "--help") return { verb: "help", words: 0 };
+  // threads TARGET lists; threads archive|unarchive|clear are its sub-verbs.
+  if (first === "threads" && argv[1] !== undefined && VERBS[`threads ${argv[1]}`] !== undefined) return { verb: `threads ${argv[1]}`, words: 2 };
   if (Object.hasOwn(GROUPS, first)) {
     const second = argv[1];
     if (second !== undefined && !second.startsWith("-") && VERBS[`${first} ${second}`] !== undefined) return { verb: `${first} ${second}`, words: 2 };

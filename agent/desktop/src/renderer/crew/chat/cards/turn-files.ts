@@ -14,6 +14,7 @@ const clean = (path: string) => path.replace(/^\.\//, "");
 /**
  * Files created or changed in `turn`: the difference between its last `files` listing and the
  * previous turn's, plus every path a write or edit call touched. Dot folders (secrets) never show.
+ * Files the person attached to this turn's message are theirs: they count only when the bot then wrote them.
  */
 export function turnFileChanges(turn: Turn, previous: Turn | undefined): TurnFileChange[] {
   const now = lastFiles(turn);
@@ -21,8 +22,10 @@ export function turnFileChanges(turn: Turn, previous: Turn | undefined): TurnFil
   const sizes = new Map(now?.files.map((file) => [file.path, file.size]) ?? []);
   const earlier = new Map(before?.files.map((file) => [file.path, file.size]) ?? []);
   const changes = new Map<string, TurnFileChange>();
+  const attached = new Set(turn.events.flatMap((event) => event.type === "run_start" ? event.attachments.map(clean) : []));
   // Without an earlier listing (an interrupted turn), only the paths the tools name count; the first turn has nothing before it.
   if (now && (before || !previous)) for (const [path, size] of sizes) {
+    if (attached.has(path)) continue;
     const was = earlier.get(path);
     if (was === undefined) changes.set(path, { path, size, status: "new" });
     else if (was !== size) changes.set(path, { path, size, status: "changed" });
@@ -36,7 +39,7 @@ export function turnFileChanges(turn: Turn, previous: Turn | undefined): TurnFil
     if (typeof raw !== "string" || !raw || raw.startsWith("/")) continue;
     const path = clean(raw);
     if (changes.has(path) || (now && !sizes.has(path) && !hidden(path))) continue;
-    changes.set(path, { path, size: sizes.get(path) ?? null, status: earlier.has(path) ? "changed" : before ? "new" : "changed" });
+    changes.set(path, { path, size: sizes.get(path) ?? null, status: earlier.has(path) || attached.has(path) ? "changed" : before ? "new" : "changed" });
   }
   return [...changes.values()].filter((change) => !hidden(change.path)).sort((a, b) => a.path.localeCompare(b.path));
 }

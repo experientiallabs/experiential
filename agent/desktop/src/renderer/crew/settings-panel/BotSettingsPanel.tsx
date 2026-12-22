@@ -1,5 +1,5 @@
 import { Fragment, type ReactNode } from "react";
-import type { ConnectorStatus, Conversation, CrewBot, SkillRef } from "../../../shared.js";
+import type { ConnectorStatus, Conversation, CrewBot } from "../../../shared.js";
 import { APPROVAL_LEVEL_LABELS } from "../../../crew-chat-cards-types.js";
 import { useModelName } from "../../components/ModelPicker.js";
 import { SaverProvider, useSaver } from "./controls.js";
@@ -12,7 +12,7 @@ import { EveryBotSection, FolderSection, LimitsSection, PermissionsSection, useC
 import { t, useT } from "../locales/use-locale.js";
 import { settingsSections, type SettingsSectionId } from "./sections.js";
 import { mergeSections, SectionedSettings, type SettingsPageSpec, type SettingsSpec } from "./Sectioned.js";
-import { Connectors, Skills } from "../CrewProfile.js";
+import { Connectors } from "../CrewProfile.js";
 import { profilePages } from "../slots/profile-tabs.js";
 import { useCrewView } from "../view.js";
 
@@ -62,12 +62,10 @@ export function botPages(): SettingsPageSpec[] {
   ];
 }
 
-/** What a bot's settings need from the window beyond the bot: its connected apps and its skills. */
+/** What a bot's settings need from the window beyond the bot: its connected apps. */
 export interface BotSettingsExtras {
   conversation: Conversation | undefined;
   connectors: ConnectorStatus[];
-  canRun: boolean;
-  launch(skill: SkillRef): void;
   changed(problem?: string): void;
 }
 
@@ -83,7 +81,8 @@ function Panel({ bot, section, close, extras }: { bot: CrewBot; section?: string
     identity: () => <IdentitySection />,
     instructions: () => <InstructionsSection />,
     model: () => <ModelSection keepWarmDefault={settings?.keepWarm ?? null} />,
-    skills: () => <Skills conversationId={bot.conversationId} canRun={extras.canRun} launch={extras.launch} />,
+    // The skills feature's page (merged into this section) lists and runs them.
+    skills: () => null,
     apps: () => <Connectors bot={bot} conversation={extras.conversation} rows={extras.connectors} changed={extras.changed} />,
     check: () => <CheckSection />,
     permissions: () => <PermissionsSection chiefId={settings ? settings.chiefId : undefined} chiefChanged={chiefChanged} />,

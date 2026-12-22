@@ -1,15 +1,20 @@
 import type { CrewChat, SkillDraft } from "../../shared.js";
+import { writeFile } from "node:fs/promises";
+import { writeZip } from "../crew/backup-archive.js";
 import { provideCrewSetup } from "../setup/crew-sinks.js";
 import { setupSkills } from "./skills-setup.js";
 import { localDay } from "./knowledge-io.js";
 import { LEARN_DAILY_CAP, LEARN_EVERY_MS, checkReviewSteps, digestOf, draftFromConversation, namesIn, skillsUsed, toolSteps, topicSkill } from "./skills-learn.js";
 import type { ImportOutcome } from "./skills-importer.js";
-import { applyProposal, editProposals, readProposals, stageProposal, undoProposal, viewOf, type ProposalView, type SkillProposal } from "./skills-proposals.js";
-import { SkillsService, type BotSkills, type ChangeResult, type Snapshot } from "./skills-service.js";
-import { checkName, normalizeName, parseSkillText } from "./skills-text.js";
+import { applyProposal, batchOf, decideBatch, editProposals, readProposals, stageProposal, undoBatch, undoProposal, viewOf, type ProposalView, type SkillProposal } from "./skills-proposals.js";
+import { listTool, manageTool, teammatesTool } from "./skills-tools.js";
+import { personRules } from "./skills-rules.js";
+import { SkillsService, splitKey, type BotSkills, type ChangeResult, type Snapshot } from "./skills-service.js";
+import { checkName, normalizeName } from "./skills-text.js";
 import type { CrewFeatureContext, CrewRunPlan, CrewTool } from "./types.js";
 import { SHARE_LEARNED, botOfConversation, departmentsOf, excludedWithGrants, readGrants, setGrant, type ShareLearned } from "./skills-departments.js";
 import { departmentForKey, shareWithDepartment, takeShareNote } from "./skills-share.js";
+import { TEAMMATE_SKILLS, type TeammateSkills } from "./skills-store.js";
 
 /** Bundled skills Crew does not offer by default: developer and test tools of the CLI (owner decision, 2026-12-22). */
 export const CREW_HIDDEN_BUILTINS: ReadonlySet<string> = new Set(["ci-runners-migration"]);
@@ -24,12 +29,14 @@ import { defineCrewFeature } from "./types.js";
  */
 
 export type { SkillProposal, ProposalView };
-export interface SkillsSettings { proposalsAllowed: boolean; learnAutomatically: boolean; reviewSteps: number; shareLearned: ShareLearned }
+export interface SkillsSettings { proposalsAllowed: boolean; learnAutomatically: boolean; reviewSteps: number; shareLearned: ShareLearned; teammateSkills: TeammateSkills }
 
 export interface SkillsApi {
   bot(chat: CrewChat): Promise<BotSkills & { proposals: SkillProposal[]; proposalsAllowed: boolean }>;
   snapshot(rescan?: boolean): Promise<Snapshot>;
   read(key: string): Promise<{ files: { path: string; text: string }[]; warnings: string[]; text: string }>;
+  /** Saves one skill as a `.skill` archive (its folder: SKILL.md and its references) where the person picks; the path, or null when cancelled. */
+  exportSkill(key: string): Promise<string | null>;
   create(location: string, draft: SkillDraft): Promise<ChangeResult>;
   saveFile(key: string, path: string, text: string | null, sha?: string): Promise<ChangeResult>;
   rename(key: string, name: string, sha?: string): Promise<ChangeResult>;
@@ -38,13 +45,15 @@ export interface SkillsApi {
   duplicate(key: string): Promise<ChangeResult>;
   setOn(key: string, on: boolean, options?: { forLocation?: string; reviewed?: boolean }): Promise<ChangeResult>;
   assign(location: string, name: string, assigned: boolean): Promise<ChangeResult>;
+  /** Adds library skills to several bots' lists, or takes them off, as one change with one Undo. */
+  assignMany(locations: string[], names: string[], assigned: boolean): Promise<ChangeResult>;
   useOnAllBots(key: string): Promise<ChangeResult>;
   importText(location: string, text: string): Promise<ImportOutcome>;
   importFolder(location: string): Promise<ImportOutcome | null>;
   importPicked(location: string): Promise<ImportOutcome | null>;
   importFiles(location: string, files: { path: string; text: string | null; executable?: boolean; base64?: string }[]): Promise<ImportOutcome>;
   commitPlugin(id: string, names: string[]): Promise<ChangeResult>;
-  setPlugin(location: string, plugin: string, on: boolean): Promise<ChangeResult>;
+  setPlugin(location: string, plugin: string, on: boolean, forLocation?: string): Promise<ChangeResult>;
   removePlugin(location: string, plugin: string): Promise<ChangeResult>;
   link(path?: string): Promise<ChangeResult | null>;
   unlink(location: string): Promise<ChangeResult>;
@@ -53,6 +62,10 @@ export interface SkillsApi {
   proposal(id: string): Promise<ProposalView | null>;
   decide(id: string, enable: boolean): Promise<ChangeResult>;
   undoProposal(id: string): Promise<ChangeResult>;
+  /** The proposals of one `skill_manage` batch, enabled, discarded or undone together. */
+  batch(id: string): Promise<ProposalView[]>;
+  decideBatch(id: string, enable: boolean): Promise<ChangeResult>;
+  undoBatch(id: string): Promise<ChangeResult>;
   learnNow(chat: CrewChat): Promise<ChangeResult & { proposalId?: string }>;
   settings(): Promise<SkillsSettings>;
   setSettings(settings: Partial<SkillsSettings>): Promise<SkillsSettings>;
@@ -83,8 +96,8 @@ const text = (value: unknown, label: string, max: number) => {
   if (value.length > max) throw new Error(`The skill's ${label} is longer than ${max} characters.`);
   return value.trim();
 };
-const staged = (proposal: SkillProposal, what: string) => `Staged: ${what}. Nothing changes until the person reviews it; until then the skill is not loaded. (proposal ${proposal.id})`;
-const settingsOf = (state: SkillsSettings): SkillsSettings => ({ proposalsAllowed: state.proposalsAllowed, learnAutomatically: state.learnAutomatically, reviewSteps: state.reviewSteps, shareLearned: state.shareLearned ?? "off" });
+const settingsOf = (state: SkillsSettings): SkillsSettings => ({ proposalsAllowed: state.proposalsAllowed, learnAutomatically: state.learnAutomatically, reviewSteps: state.reviewSteps, shareLearned: state.shareLearned ?? "off",
+  teammateSkills: TEAMMATE_SKILLS.includes(state.teammateSkills) ? state.teammateSkills : "ask" });
 
 /** After a learned skill of a bot is enabled: share it, offer to, or nothing, by the setting. */
 async function afterEnabled(ctx: CrewFeatureContext, proposalId: unknown, notice: string): Promise<ChangeResult> {
@@ -121,72 +134,6 @@ function proposeTool(plan: CrewRunPlan, ctx: CrewFeatureContext): CrewTool {
       const draft = { name: checkName(normalizeName(String(args.name ?? ""))), description: text(args.description, "a description", 1024), instructions: text(args.instructions, "instructions", 20_000) };
       const proposal = await stageProposal(ctx, service, { action: "create", location: `bot:${plan.speaker.id}`, conversationId: plan.conversationId, botName: plan.speaker.name, draft, by: "bot" });
       return `Proposed the skill "${draft.name}"${proposal.replaces ? " as a replacement for your current one" : ""}. It stays off and is not loaded until the person reviews and enables it. (proposal ${proposal.id})`;
-    },
-  };
-}
-
-function manageTool(plan: CrewRunPlan, ctx: CrewFeatureContext): CrewTool {
-  return {
-    name: "skill_manage",
-    description: "Change one of your own skills: update (full new SKILL.md text), patch (replace one exact, unique piece of its text), rename, enable, disable or delete. Every change is staged for the person to review; nothing changes until they approve it. Use skills_list to see your skills.",
-    approval: "never",
-    parameters: { type: "object", properties: {
-      action: { type: "string", enum: ["update", "patch", "rename", "enable", "disable", "delete"] },
-      skill_name: { type: "string" },
-      skill_md: { type: "string", description: "For update: the whole new SKILL.md, frontmatter included." },
-      old_string: { type: "string", description: "For patch: text that appears exactly once in the skill." },
-      new_string: { type: "string", description: "For patch: its replacement." },
-      new_name: { type: "string", description: "For rename." },
-    }, required: ["action", "skill_name"] },
-    run: async (args) => {
-      const service = await allowed(ctx);
-      const location = `bot:${plan.speaker.id}`;
-      const name = checkName(String(args.skill_name ?? ""));
-      const base = { location, conversationId: plan.conversationId, botName: plan.speaker.name, by: "bot" as const };
-      const current = (await service.store.entries(service.store.writable(location))).get(name);
-      if (!current) throw new Error(`You have no skill named ${name}. Use skill_propose for a new one.`);
-      switch (args.action) {
-        case "update": {
-          const draft = parseSkillText(text(args.skill_md, "SKILL.md text", 40_000));
-          if (draft.name !== name) throw new Error("Keep the name in SKILL.md; use rename to change it.");
-          return staged(await stageProposal(ctx, service, { ...base, action: "update", draft }), `an update to ${name}`);
-        }
-        case "patch": {
-          const from = text(args.old_string, "old_string", 20_000);
-          const count = current.draft.instructions.split(from).length - 1;
-          if (count !== 1) throw new Error(count ? "old_string appears more than once; include more of the text around it." : "old_string does not appear in the skill.");
-          const draft = { ...current.draft, instructions: current.draft.instructions.replace(from, () => String(args.new_string ?? "")) };
-          return staged(await stageProposal(ctx, service, { ...base, action: "update", draft }), `a change to ${name}`);
-        }
-        case "rename": return staged(await stageProposal(ctx, service, { ...base, action: "rename", draft: current.draft, newName: normalizeName(String(args.new_name ?? "")) }), `renaming ${name}`);
-        case "enable": case "disable": case "delete":
-          return staged(await stageProposal(ctx, service, { ...base, action: args.action, draft: current.draft }), `${args.action === "delete" ? "deleting" : args.action === "enable" ? "turning on" : "turning off"} ${name}`);
-        default: throw new Error("Use one of: update, patch, rename, enable, disable, delete.");
-      }
-    },
-  };
-}
-
-function listTool(plan: CrewRunPlan, ctx: CrewFeatureContext): CrewTool {
-  return {
-    name: "skills_list",
-    description: "List your skills: which are on (loaded into your runs), which are off, and skill changes waiting for the person. Optional query filters by name or description.",
-    approval: "never",
-    readOnly: true,
-    parameters: { type: "object", properties: { query: { type: "string", description: "Words to match, up to 300 characters." } } },
-    run: async (args) => {
-      const query = typeof args.query === "string" ? args.query.slice(0, 300).toLowerCase().split(/\s+/).filter(Boolean) : [];
-      const matches = (entry: { name: string; description: string }) => query.every((word) => `${entry.name} ${entry.description}`.toLowerCase().includes(word));
-      const skills = await serviceFor(ctx).botSkills({ kind: "bot", id: plan.speaker.id });
-      const line = (entry: { name: string; description: string }) => `- ${entry.name}: ${entry.description}`;
-      const sections = [
-        ["On (your own)", skills.own.filter((entry) => entry.on && matches(entry))],
-        ["On (shared library)", skills.library.filter((entry) => entry.on && matches(entry))],
-        ["Off", [...skills.own, ...skills.library].filter((entry) => !entry.on && matches(entry))],
-        ["Waiting for review", (await readProposals(ctx)).filter((entry) => entry.status === "waiting" && entry.location === `bot:${plan.speaker.id}` && matches(entry))],
-      ] as const;
-      const parts = sections.filter(([, entries]) => entries.length).map(([title, entries]) => `${title}:\n${entries.map(line).join("\n")}`);
-      return parts.length ? parts.join("\n\n") : query.length ? "No skills match." : "You have no skills yet.";
     },
   };
 }
@@ -234,6 +181,15 @@ export const skills = defineCrewFeature<SkillsApi>({
     },
     snapshot: (ctx, rescan) => serviceFor(ctx).snapshot(rescan === true),
     read: (ctx, key) => serviceFor(ctx).read(key),
+    exportSkill: async (ctx, key) => {
+      const { name } = splitKey(key);
+      const { files } = await serviceFor(ctx).read(key);
+      const path = await ctx.app.dialogs.save({ title: "Export a skill", defaultName: `${name}.skill`, filters: [{ name: "Skill", extensions: ["skill"] }] });
+      if (!path) return null;
+      // The folder layout a .skill archive carries everywhere: <name>/SKILL.md and <name>/references/....
+      await writeFile(path, writeZip(files.map((file) => ({ path: `${name}/${file.path}`, data: Buffer.from(file.text, "utf8") }))), { mode: 0o600 });
+      return path;
+    },
     create: (ctx, location, draft) => changed(ctx, serviceFor(ctx).create(location, draft as SkillDraft)),
     saveFile: (ctx, key, path, value, sha) => changed(ctx, serviceFor(ctx).saveFile(key, path, value, sha)),
     rename: (ctx, key, name, sha) => changed(ctx, serviceFor(ctx).rename(key, name, sha)),
@@ -242,13 +198,14 @@ export const skills = defineCrewFeature<SkillsApi>({
     duplicate: (ctx, key) => changed(ctx, serviceFor(ctx).duplicate(key)),
     setOn: (ctx, key, on, options) => changed(ctx, serviceFor(ctx).setOn(key, on, (options ?? {}) as { forLocation?: unknown; reviewed?: unknown })),
     assign: (ctx, location, name, assigned) => changed(ctx, serviceFor(ctx).assign(location, name, assigned)),
+    assignMany: (ctx, locations, names, assigned) => changed(ctx, serviceFor(ctx).assignMany(locations, names, assigned)),
     useOnAllBots: (ctx, key) => changed(ctx, serviceFor(ctx).useOnAllBots(key)),
     importText: (ctx, location, value) => changed(ctx, serviceFor(ctx).importer.importText(location, value)),
     importFolder: (ctx, location) => changed(ctx, serviceFor(ctx).importer.importFolder(location)),
     importPicked: (ctx, location) => changed(ctx, serviceFor(ctx).importer.importPicked(location)),
     importFiles: (ctx, location, files) => changed(ctx, serviceFor(ctx).importer.importFiles(location, files)),
     commitPlugin: (ctx, id, names) => changed(ctx, serviceFor(ctx).importer.commitPlugin(id, names)),
-    setPlugin: (ctx, location, plugin, on) => changed(ctx, serviceFor(ctx).importer.setPlugin(location, plugin, on)),
+    setPlugin: (ctx, location, plugin, on, forLocation) => changed(ctx, serviceFor(ctx).importer.setPlugin(location, plugin, on, forLocation)),
     removePlugin: (ctx, location, plugin) => changed(ctx, serviceFor(ctx).importer.removePlugin(location, plugin)),
     link: (ctx, path) => changed(ctx, serviceFor(ctx).link(path)),
     unlink: (ctx, location) => changed(ctx, serviceFor(ctx).unlink(location)),
@@ -257,7 +214,10 @@ export const skills = defineCrewFeature<SkillsApi>({
       const item = snapshot.items.find((entry) => entry.key === key);
       if (!item) throw new Error("This skill no longer exists.");
       if (item.source && snapshot.folders.find((entry) => entry.location === item.location)?.readOnly) return ctx.app.reveal(item.source);
-      throw new Error("Only skills found on this computer have a folder to show.");
+      // A library or bot skill is shown where the app keeps it; built-in skills ship inside the app.
+      if (item.location !== "library" && !item.location.startsWith("bot:") && !item.location.startsWith("channel:")) throw new Error("Built-in skills have no folder of their own to show.");
+      const store = serviceFor(ctx).store;
+      return ctx.app.reveal(await store.pathOf(store.writable(item.location), item.name));
     },
     undo: (ctx) => changed(ctx, serviceFor(ctx).undo()),
     proposal: async (ctx, id) => { const found = (await readProposals(ctx)).find((entry) => entry.id === id); return found ? viewOf(found) : null; },
@@ -272,6 +232,9 @@ export const skills = defineCrewFeature<SkillsApi>({
       return { notice: `Discarded the change to ${name}.` };
     })()),
     undoProposal: (ctx, id) => changed(ctx, undoProposal(ctx, serviceFor(ctx), id).then((notice) => ({ notice }))),
+    batch: async (ctx, id) => (await batchOf(ctx, id)).map(viewOf),
+    decideBatch: (ctx, id, enable) => changed(ctx, decideBatch(ctx, serviceFor(ctx), id, enable === true).then((notice) => ({ notice }))),
+    undoBatch: (ctx, id) => changed(ctx, undoBatch(ctx, serviceFor(ctx), id).then((notice) => ({ notice }))),
     learnNow: (ctx, chat) => changed(ctx, (async () => {
       const record = chat as CrewChat;
       const roster = ctx.roster();
@@ -289,13 +252,31 @@ export const skills = defineCrewFeature<SkillsApi>({
         if (typeof input.learnAutomatically === "boolean") state.learnAutomatically = input.learnAutomatically;
         if (steps !== undefined) state.reviewSteps = steps;
         if (SHARE_LEARNED.includes(input.shareLearned as ShareLearned)) state.shareLearned = input.shareLearned as ShareLearned;
+        if (TEAMMATE_SKILLS.includes(input.teammateSkills as TeammateSkills)) state.teammateSkills = input.teammateSkills as TeammateSkills;
       });
       return settingsOf(store.state);
     },
-    setGrant: (ctx, departmentId, name, granted) => changed(ctx, setGrant(ctx, departmentId, name, granted === true)),
+    setGrant: (ctx, departmentId, name, granted) => changed(ctx, (async () => {
+      const grants = await setGrant(ctx, departmentId, name, granted === true);
+      // Granting is the department's explicit choice: the skill goes back on its bots' lists. A bot can take it off again afterwards.
+      if (granted === true) {
+        const botIds = new Set((await departmentsOf(ctx)).find((entry) => entry.id === departmentId)?.botIds ?? []);
+        await serviceFor(ctx).store.update((state) => {
+          for (const conversationId of Object.keys(state.unassigned)) {
+            const botId = botOfConversation(ctx.roster(), conversationId);
+            if (botId && botIds.has(botId)) serviceFor(ctx).store.setListed("unassigned", conversationId, name as string, false);
+          }
+        });
+      }
+      return grants;
+    })()),
     shareWithDepartment: (ctx, key) => changed(ctx, shareWithDepartment(ctx, serviceFor(ctx), key)),
   },
-  tools: (plan, ctx) => [proposeTool(plan, ctx), manageTool(plan, ctx), listTool(plan, ctx)],
+  tools: (plan, ctx) => [proposeTool(plan, ctx), manageTool(plan, ctx, serviceFor(ctx)), listTool(plan, ctx, serviceFor(ctx)),
+    // Only a channel's lead has teammates to switch skills for.
+    ...(ctx.roster().channels.some((channel) => channel.leadId === plan.speaker.id && channel.memberIds.some((id) => id !== plan.speaker.id)) ? [teammatesTool(plan, ctx, serviceFor(ctx))] : [])],
+  /** The person's rules a bot wrote down (`person_rules`): their whole text, in every run, to follow exactly. */
+  rules: (plan, ctx) => personRules(serviceFor(ctx), plan).catch(() => undefined),
   /** Points the turn at the one enabled skill its message is clearly about (by words, no model call). */
   context: async (plan, ctx) => {
     speakers.set(plan.conversationId, plan.speaker.id);
@@ -326,9 +307,16 @@ export const skills = defineCrewFeature<SkillsApi>({
     const turn = (await ctx.app.history(run.conversationId)).find((entry) => entry.id === run.runId);
     const used = skillsUsed(turn);
     const steps = toolSteps(turn);
-    const speaker = speakers.get(run.conversationId);
+    // A bot's own chat is answered by that bot; a channel's by the member its last run planned.
+    const speaker = speakers.get(run.conversationId) ?? (run.chat?.kind === "bot" ? run.chat.id : undefined);
     await service.store.update((next) => {
-      for (const name of used) next.usage = { ...next.usage, [name]: { count: (next.usage[name]?.count ?? 0) + 1, lastAt: Date.now(), ...(speaker ? { lastBotId: speaker } : {}) } };
+      for (const name of used) {
+        next.usage = { ...next.usage, [name]: { count: (next.usage[name]?.count ?? 0) + 1, lastAt: Date.now(), ...(speaker ? { lastBotId: speaker } : {}) } };
+        if (speaker) {
+          const mine = next.botUsage?.[speaker] ?? {};
+          next.botUsage = { ...next.botUsage, [speaker]: { ...mine, [name]: { count: (mine[name]?.count ?? 0) + 1, lastAt: Date.now(), lastBotId: speaker } } };
+        }
+      }
       if (next.learnAutomatically && run.status === "complete") {
         const current = next.learn[run.conversationId] ?? { steps: 0, lastAt: 0 };
         next.learn = { ...next.learn, [run.conversationId]: { ...current, steps: current.steps + steps } };
@@ -342,6 +330,7 @@ export const skills = defineCrewFeature<SkillsApi>({
   },
   onRemoved: async (_kind, record, ctx) => {
     await serviceFor(ctx).store.forget(record.conversationId);
+    await serviceFor(ctx).store.update((state) => { const copy = { ...state.botUsage }; delete copy[record.id]; state.botUsage = copy; });
     await editProposals(ctx, (items) => { items.splice(0, items.length, ...items.filter((entry) => entry.conversationId !== record.conversationId && entry.location !== `bot:${record.id}`)); });
   },
 });

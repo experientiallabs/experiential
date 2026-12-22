@@ -1,10 +1,9 @@
 import { Fragment, useEffect, useRef, useState } from "react";
-import { MoreHorizontal, Settings } from "lucide-react";
+import { CopyPlus, MoreHorizontal, Settings } from "lucide-react";
 import type { ConnectorStatus, Conversation, CrewBot, CrewChannel, SkillRef } from "../../shared.js";
 import { openSettings, readAdvanced, useSettingsOpen } from "../components/SettingsDialog.js";
 import { ConnectorMark } from "../components/Connectors.js";
 import { ToolGrantList, useToolGrants } from "../components/ConnectorAccounts.js";
-import { SkillsPanel } from "../components/SkillsPanel.js";
 import { BotAvatar, ChannelAvatar, avatarState } from "./Avatar.js";
 import { uniqueTabs } from "./TabRow.js";
 import { Button, IconButton, Menu, Switch, tabPanelId, Tabs, useMenu, type MenuEntry } from "../ui/index.js";
@@ -14,15 +13,8 @@ import type { ProfileTabProps } from "./slots/types.js";
 import { useCrewShell, type CrewShell } from "./shell.js";
 import { useCrewView } from "./view.js";
 import { openWorkFor } from "./workspace/WorkView.js";
+import { CopyAccess } from "./features/connect/CopyAccess.js";
 import { t, useT } from "./locales/use-locale.js";
-
-/**
- * A chat's skills to run. Drawn in the Skills section of a bot's or channel's settings, which names it; the
- * section's one "Manage skills" action (the skills feature's page under it) opens the Skill Finder there.
- */
-export function Skills({ conversationId, canRun, launch }: { conversationId: string; canRun: boolean; launch: (skill: SkillRef) => void }) {
-  return <SkillsPanel key={conversationId} id={conversationId} canRun={canRun} launch={launch} managing={false} closeManager={() => {}} />;
-}
 
 /** The connected apps a bot may use, each with a Use switch; apps not connected stay in Settings. */
 export function Connectors({ bot, conversation, rows, changed }: { bot: CrewBot; conversation: Conversation | undefined; rows: ConnectorStatus[]; changed: (problem?: string) => void }) {
@@ -31,6 +23,9 @@ export function Connectors({ bot, conversation, rows, changed }: { bot: CrewBot;
   const chosen = new Set(conversation?.connectors?.map((choice) => `${choice.id}/${choice.connectionId}`) ?? []);
   const grants = useToolGrants({ conversationId: bot.conversationId });
   const [advanced] = useState(readAdvanced);
+  // D-014: copying this bot's access to one app to other bots.
+  const [copying, setCopying] = useState<ConnectorStatus | null>(null);
+  const roster = useCrewView().roster;
   const connected = rows.flatMap((row) => {
     const accounts = row.enabled === false ? [] : (row.accounts ?? []).filter((account) => !account.signedOut);
     return accounts.length ? [{ row, accounts }] : [];
@@ -62,6 +57,8 @@ export function Connectors({ bot, conversation, rows, changed }: { bot: CrewBot;
         <div className="crew-connector">
           <ConnectorMark id={row.id} name={row.name} />
           <span className="crew-connector-name">{row.name}{one && <span>{accountLine(row, one.label)}</span>}</span>
+          {accounts.some((account) => chosen.has(`${row.id}/${account.connectionId}`)) && roster.bots.length > 1 && <IconButton size={24}
+            label={t("sharing.copyAccess.open", { app: row.name })} icon={<CopyPlus size={13} />} onClick={() => setCopying(row)} />}
           {one && <Switch checked={chosen.has(`${row.id}/${one.connectionId}`)} onChange={(event) => void toggle([`${row.id}/${one.connectionId}`], event.target.checked)} label={t("crew.profile.letUse", { bot: bot.name, connector: row.name })} />}
         </div>
         {accounts.length > 1 && accounts.map((account) => <div key={account.connectionId} className="crew-connector-account">
@@ -72,6 +69,7 @@ export function Connectors({ bot, conversation, rows, changed }: { bot: CrewBot;
     }) : <p className="crew-bp-empty">{t("shellui.library.noApps")}</p>}
     <div className="mt-2"><Button size="sm" onClick={connectApp}>{t("sharing.apps.connectApp")}</Button></div>
     <ToolGrantList grants={grants} />
+    {copying && <CopyAccess bot={bot} bots={roster.bots} connector={{ id: copying.id, name: copying.name }} close={() => setCopying(null)} done={() => changed()} />}
   </div>;
 }
 

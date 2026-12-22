@@ -59,8 +59,10 @@ export function GroupedList({ groups, selected, open, empty }: { groups: ListGro
 }
 
 /** The team folder: one level at a time, with Upload (button or drop), New folder, Rename, Delete and Save a copy. */
-export function TeamList({ files, folders, folder, selected, goFolder, open, report, changed, scope, emptyText }: {
+export function TeamList({ files, folders, folder, selected, goFolder, open, report, changed, scope, emptyText, limit }: {
   files: FilesEntry[]; folders: string[]; folder: string; selected: string | null;
+  /** The team folder's room in bytes, for the usage line. */
+  limit?: number;
   /** The Files scope selector, at the start of the toolbar. */
   scope?: ReactNode;
   /** What an empty folder says instead of the usual line (a department's folder). */
@@ -118,6 +120,7 @@ export function TeamList({ files, folders, folder, selected, goFolder, open, rep
       <IconButton size={28} label={t("knowledge.files.newFolder")} title={t("knowledge.files.newFolder")} icon={<FolderPlus size={16} />} onClick={() => setMaking(true)} />
       <IconButton size={28} label={t("knowledge.files.upload")} title={t("knowledge.files.uploadHint")} icon={<Upload size={16} />} onClick={() => run(() => api.upload(folder))} />
     </div>
+    {limit !== undefined && <p className="files-meta files-usage">{t("files.teamUsed", { used: formatSize(files.reduce((sum, file) => sum + file.size, 0)), limit: formatSize(limit) })}</p>}
     {(status || dropping) && <p className="files-status" role="status">{status ?? t("knowledge.files.dropToUpload")}</p>}
     <div className="files-list-body">
       {making && <NameField initial="" label={t("knowledge.files.newFolderName")} cancel={() => setMaking(false)} save={async (name) => { await api.makeFolder(folder, name); setMaking(false); changed(); }} />}

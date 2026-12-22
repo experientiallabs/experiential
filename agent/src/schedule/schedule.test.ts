@@ -69,4 +69,10 @@ describe("cron occurrences across clock changes", () => {
     expect(week.every((time) => ![0, 6].includes(new Date(time).getUTCDay()))).toBe(true);
     expect(describeSchedule(schedule, "UTC")).toBe("Every 30 minutes, 9 AM to 12 PM on weekdays");
   });
+
+  it("names the 31st of a month as its last day (GP-58)", async () => {
+    const { describeSchedule } = await import("./schedule.js");
+    expect(describeSchedule({ kind: "monthly", time: "09:00", day: 31 }, "UTC")).toBe("Monthly on the last day at 9 AM");
+    expect(nextOccurrence({ kind: "monthly", time: "09:00", day: 31 }, "UTC", at("2027-02-01T00:00:00Z"))).toBe(at("2027-02-28T09:00:00Z"));
+  });
 });

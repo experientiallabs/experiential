@@ -26,13 +26,17 @@ export interface AppearancePrefs {
   windowFrame: WindowFrame;
   /** The accelerator that brings Crew forward from any app, or null when it is off. */
   globalShortcut: string | null;
+  /** Each download asks where to save it (the system's save dialog) instead of going to Downloads. */
+  downloadAsk: boolean;
+  /** A finished download opens in its default app instead of being shown in its folder. */
+  downloadOpen: boolean;
 }
 
 /** Control+Option+C on macOS, Ctrl+Alt+C on Linux: Electron spells both the same. */
 export const DEFAULT_GLOBAL_SHORTCUT = "Control+Alt+C";
 
 export function defaultPrefs(): AppearancePrefs {
-  return { theme: "default", botColorBubbles: false, showSteps: true, chatWidth: "standard", font: "geist", textSize: "default", spellcheck: true, windowFrame: "standard", globalShortcut: DEFAULT_GLOBAL_SHORTCUT };
+  return { theme: "default", botColorBubbles: false, showSteps: true, chatWidth: "standard", font: "geist", textSize: "default", spellcheck: true, windowFrame: "standard", globalShortcut: DEFAULT_GLOBAL_SHORTCUT, downloadAsk: false, downloadOpen: false };
 }
 
 const oneOf = <T extends string>(values: readonly T[], value: unknown, fallback: T): T => values.includes(value as T) ? value as T : fallback;
@@ -52,6 +56,8 @@ export function normalizedPrefs(value: unknown): AppearancePrefs {
     textSize: oneOf(TEXT_SIZES, saved.textSize, base.textSize),
     spellcheck: flag(saved.spellcheck, base.spellcheck),
     windowFrame: oneOf(WINDOW_FRAMES, saved.windowFrame, base.windowFrame),
+    downloadAsk: flag(saved.downloadAsk, base.downloadAsk),
+    downloadOpen: flag(saved.downloadOpen, base.downloadOpen),
     globalShortcut: saved.globalShortcut === null ? null : typeof saved.globalShortcut === "string" && saved.globalShortcut.length <= 64 ? saved.globalShortcut : base.globalShortcut,
   };
 }
@@ -70,7 +76,7 @@ export function applyPrefsChange(current: AppearancePrefs, change: unknown): App
       case "font": next.font = checked(FONTS, value); break;
       case "textSize": next.textSize = checked(TEXT_SIZES, value); break;
       case "windowFrame": next.windowFrame = checked(WINDOW_FRAMES, value); break;
-      case "botColorBubbles": case "showSteps": case "spellcheck":
+      case "botColorBubbles": case "showSteps": case "spellcheck": case "downloadAsk": case "downloadOpen":
         if (typeof value !== "boolean") throw new Error("appearance.error.invalid");
         next[key] = value; break;
       default: throw new Error("appearance.error.invalid");

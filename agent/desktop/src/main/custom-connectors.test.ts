@@ -273,3 +273,18 @@ it("signs in to an OAuth server that also takes a routing header, and treats a k
   expect(keyed).toMatchObject({ enabled: false, keysRefused: { status: 401, names: ["Authorization"] } });
   expect(server.registrations).toHaveLength(1);
 });
+
+it("checks a bot-added server's address on every connect: a name that now points into a private network is refused (GP-42)", async () => {
+  const { connectors } = await fixture();
+  let address = "93.184.216.34";
+  (connectors as unknown as { options: { lookup: unknown } }).options.lookup = async () => [{ address, family: 4 }];
+  const added = await connectors.addCustomServer({ name: "Docs", transport: "http", url: "https://mcp.docs.example/mcp" }, { enabled: false, addedBy: "bot" });
+  // Between the bot adding it and the first connect, the name moves into the network.
+  address = "10.0.0.7";
+  const tested = await connectors.test(added.id);
+  expect(tested.enabled).toBe(false);
+  expect(tested.offReason).toContain("public https address");
+  // A server the person added is never held to it.
+  const own = await connectors.addCustomServer({ name: "Mine", transport: "http", url: "https://mcp.mine.example/mcp" }, { enabled: false });
+  expect((await connectors.test(own.id)).offReason ?? "").not.toContain("public https address");
+});

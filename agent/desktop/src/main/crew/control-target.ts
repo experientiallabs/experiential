@@ -67,6 +67,13 @@ export function resolveTarget(roster: CrewRoster, target: unknown, kind?: unknow
 
 /** Several targets: a list of names, or every record of the kind with `all`. */
 export function resolveTargets(roster: CrewRoster, params: Record<string, unknown>, kind: "bot" | "channel" | undefined): Record_[] {
+  // GP-41: a team is a channel; for bots it means its lead and members, for channels the channel itself.
+  if (params.team !== undefined) {
+    if (params.all === true || (Array.isArray(params.targets) && params.targets.length)) throw new ControlError("invalid", "Name a team, targets or all, not more than one.");
+    const { channel } = resolveTarget(roster, params.team, "channel") as { channel: CrewChannel };
+    if (kind === "channel") return [{ kind: "channel", channel }];
+    return [channel.leadId, ...channel.memberIds].flatMap((id) => roster.bots.filter((bot) => bot.id === id)).map((bot) => ({ kind: "bot" as const, bot }));
+  }
   if (params.all === true) {
     if (params.targets !== undefined && !(Array.isArray(params.targets) && params.targets.length === 0)) throw new ControlError("invalid", "Name targets or say all, not both.");
     return [...(kind === "channel" ? [] : roster.bots.map((bot) => ({ kind: "bot" as const, bot }))), ...(kind === "bot" ? [] : roster.channels.map((channel) => ({ kind: "channel" as const, channel })))];

@@ -112,7 +112,7 @@ test("Crew reach: the Files tab pages a bot's files, the Workspace opens the Tea
       const folder = (await page.evaluate(() => window.desktop.state())).conversations.find((entry) => entry.id === nova.conversationId)!.workspace;
       for (let index = 1; index <= 25; index++) await writeFile(join(folder, `note-${String(index).padStart(2, "0")}.md`), `Note ${index}\n`);
       await row(page, "Nova").click();
-      await openProfileTab(page, "Files");
+      await openProfileTab(page, "Library");
       const panel = page.locator(".crew-bp-body");
       const notes = panel.locator(".files-lib-row").filter({ hasText: /^note-/ });
       await expect(notes).toHaveCount(20);

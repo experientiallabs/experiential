@@ -33,6 +33,7 @@ export async function exportResults(ctx: Context, target: Record<string, unknown
     ...target,
     ...(maxFiles !== undefined ? { maxFiles: Number.parseInt(maxFiles, 10) } : {}),
     ...(maxBytes !== undefined ? { maxBytes: parseCrewSize(maxBytes) } : {}),
+    ...(ctx.parsed.values.has("--root") ? { root: ctx.parsed.values.get("--root") } : {}),
   })) as ResultsList;
   const root = resolve(dir);
   const files = join(root, "files");

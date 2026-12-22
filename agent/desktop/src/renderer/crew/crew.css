@@ -8,6 +8,7 @@
 @import "./features/updates/updates.css";
 @import "./features/rooms/rooms.css";
 @import "./features/appearance/appearance.css";
+@import "./features/health/health.css";
 @import "./features/voice/voice.css";
 @import "./sidebar/sidebar.css";
 @import "./palette/palette.css";
@@ -310,3 +311,11 @@ button.crew-room-face:focus-visible { outline: 2px solid var(--color-accent); ou
 .crew-field-more { display: inline-flex; align-items: center; gap: 4px; align-self: flex-start; height: 28px; padding: 0 8px; margin-inline-start: -8px; border-radius: var(--radius-control); font-size: var(--text-body); color: var(--color-muted); }
 .crew-field-more:hover { background: var(--color-hover); color: var(--color-ink); }
 .crew-field-more:focus-visible { outline: var(--focus-ring-width) solid var(--color-accent); outline-offset: var(--focus-ring-offset); }
+/* A bot's show_draft: the draft edited in place before it is copied or moved to the message box. */
+.crew-draft { display: flex; flex-direction: column; gap: 8px; }
+.crew-draft-text { width: 100%; padding: 8px 10px; border: 1px solid var(--color-line-strong); border-radius: var(--radius-control); background: var(--color-surface); color: var(--color-ink); font: inherit; font-size: var(--text-body); line-height: 20px; resize: vertical; }
+.crew-draft-text:focus-visible { outline: var(--focus-ring-width) solid var(--color-accent); outline-offset: var(--focus-ring-offset); }
+.crew-plan-list { display: flex; flex-direction: column; gap: 4px; margin: 0; padding-inline-start: 20px; font-size: var(--text-body); line-height: 20px; color: var(--color-ink); }
+/* A bot's react marks under a channel message: small icon and word chips. */
+.crew-reactions { display: flex; flex-wrap: wrap; gap: 4px; margin: 4px 0 0; padding: 0; list-style: none; }
+.crew-reaction { display: inline-flex; align-items: center; gap: 4px; height: 22px; padding: 0 8px; border-radius: var(--radius-control); background: var(--color-surface-subtle); color: var(--color-ink-soft); font-size: var(--text-meta); }

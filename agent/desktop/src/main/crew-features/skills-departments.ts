@@ -10,8 +10,8 @@ import type { CrewFeatureContext } from "./types.js";
  * the skills feature's folder).
  *
  * A granted library skill is DEPARTMENT-SCOPED: it reaches the bots of the departments that hold
- * it, even where it was taken off a bot's list (unassigned), and no other bot or channel. A bot's
- * explicit "off" still wins. A channel counts as its lead's. A skill granted to no department is an
+ * it, and no other bot or channel. A bot's own choice still wins: taken off its list (unassigned)
+ * or turned off, the granted skill stays out of that bot's runs. A channel counts as its lead's. A skill granted to no department is an
  * ordinary library skill again (every bot). An unreadable or damaged file grants nothing, so the
  * library behaves as if there were no grants at all.
  */
@@ -91,7 +91,7 @@ export function excludedWithGrants(input: { off: readonly string[]; unassigned: 
     for (const name of names) {
       const granted = mine !== undefined && (input.grants[mine] ?? []).includes(name);
       if (!granted) excluded.add(name);
-      else if (!input.off.includes(name) && !(input.deferred ?? []).includes(name)) excluded.delete(name);
+      else if (!input.off.includes(name) && !input.unassigned.includes(name) && !(input.deferred ?? []).includes(name)) excluded.delete(name);
     }
   }
   return excluded;

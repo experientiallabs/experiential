@@ -1,4 +1,4 @@
-import { useState, type MouseEvent } from "react";
+import { useState, type DragEvent, type MouseEvent } from "react";
 import { ArrowDown, ArrowUp, ChevronRight, FileCode2, FileText, TriangleAlert } from "lucide-react";
 import { EmptyState } from "../../../ui/index.js";
 import type { Snapshot } from "./api.js";
@@ -13,6 +13,8 @@ interface CanvasProps {
   renaming: string | null; setSort: (sort: { key: SortKey; descending: boolean }) => void; open: (key: string) => void;
   select: (keys: Set<string>, key: string | null) => void; rename: (key: string, name: string) => void; cancelRename: () => void;
   toggle: (row: Row, on: boolean) => void; openFile: (row: Row, path: string) => void; menu: (at: { x: number; y: number }, row: Row) => void;
+  /** Dragging a row starts moving the selection (or the row) to another place. */
+  dragStart: (event: DragEvent, row: Row) => void; dragEnd: () => void;
 }
 /** "Enable weekly-report" or "Disable weekly-report here" for a skill's switch. */
 export function switchLabel(on: boolean, name: string, here: boolean): string {
@@ -27,7 +29,8 @@ export function FinderCanvas(props: CanvasProps) {
   const [expanded, setExpanded] = useState<ReadonlySet<string>>(new Set());
   if (!snapshot) return <p className="skill-finder-empty">{t("knowledge.loading")}</p>;
 
-  if (!rows.length) return <div data-empty=""><EmptyState layout="page">{query ? t("knowledge.skills.canvas.noMatch") : t("knowledge.skills.canvas.empty")}</EmptyState></div>;
+  if (!rows.length) return <div data-empty=""><EmptyState layout="page">{query ? t("knowledge.skills.canvas.noMatch") : <>
+    {location === "library" ? t("skills2.libraryEmpty") : t("knowledge.skills.canvas.empty")}<span className="skill-finder-hint">{t("mem2.finder.emptyHint")}</span></>}</EmptyState></div>;
 
   const keys = rows.map((row) => row.key);
   const click = (event: MouseEvent, row: Row) => {
@@ -45,6 +48,7 @@ export function FinderCanvas(props: CanvasProps) {
   const common = (row: Row) => ({
     "aria-selected": selected.has(row.key), "data-cut": props.cut.includes(row.key) ? "" : undefined, "data-off": row.on || row.readOnly ? undefined : "",
     onClick: (event: MouseEvent) => click(event, row), onDoubleClick: () => props.open(row.key), onContextMenu: (event: MouseEvent) => contextMenu(event, row),
+    draggable: props.renaming !== row.key, onDragStart: (event: DragEvent) => props.dragStart(event, row), onDragEnd: props.dragEnd,
   });
 
   const sortButton = (key: SortKey, label: string) => <button type="button" role="columnheader" aria-sort={sort.key === key ? (sort.descending ? "descending" : "ascending") : "none"}
