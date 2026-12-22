@@ -1,4 +1,4 @@
-import { app, dialog, type BrowserWindow, globalShortcut, Menu, screen, shell, type MenuItemConstructorOptions } from "electron";
+import { app, clipboard, dialog, type BrowserWindow, globalShortcut, Menu, screen, shell, type MenuItemConstructorOptions } from "electron";
 import { existsSync, mkdirSync, writeFileSync } from "node:fs";
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
@@ -12,6 +12,8 @@ import { normalizedPrefs, type WindowFrame } from "./prefs.js";
 import { clampBounds, parseWindowState, WINDOW_FILE, type WindowState } from "./window-state.js";
 
 const text = (key: string, vars?: Record<string, string>) => translate(runningShell()?.locale ?? "en", key, vars);
+/** Set by Save Image As: the next download of the window asks where to save. */
+let saveNextAs = false;
 
 /** `<user data>/crew/appearance/`, the feature's data folder. */
 const folder = () => join(app.getPath("userData"), "crew", "appearance");
@@ -65,6 +67,12 @@ export function attachCrewAppearance(options: { window: () => BrowserWindow | nu
       const result = window ? await dialog.showOpenDialog(window, settings) : await dialog.showOpenDialog(settings);
       return result.canceled ? null : result.filePaths[0] ?? null;
     },
+    chooseThemeSavePath: async (name) => {
+      const window = options.window();
+      const settings = { title: text("appearance.theme.exportTitle"), defaultPath: `${name.replace(/[^\p{L}\p{N} _-]/gu, "").trim() || "theme"}.json`, filters: [{ name: text("appearance.theme.fileType"), extensions: ["json"] }] };
+      const result = window ? await dialog.showSaveDialog(window, settings) : await dialog.showSaveDialog(settings);
+      return result.canceled || !result.filePath ? null : result.filePath;
+    },
     setSpellcheck: (on) => { spellcheck = on; session()?.setSpellCheckerEnabled(on); },
     setGlobalShortcut: (accelerator) => {
       if (accelerator === registered) return true;
@@ -116,6 +124,11 @@ export function attachCrewAppearance(options: { window: () => BrowserWindow | nu
             case "replace": return { label: item.label, click: () => window.webContents.replaceMisspelling(action.word) };
             case "learn": return { label: item.label, click: () => window.webContents.session.addWordToSpellCheckerDictionary(action.word) };
             case "lookUp": return { label: item.label, enabled: item.enabled, click: () => window.webContents.showDefinitionForSelection() };
+            case "openLink": return { label: item.label, click: () => void shell.openExternal(action.url) };
+            case "copyLink": return { label: item.label, click: () => clipboard.writeText(action.url) };
+            case "copyImage": return { label: item.label, click: () => window.webContents.copyImageAt(params.x, params.y) };
+            // The picture goes through the window's download, so Save As asks where (and the download rules apply).
+            case "saveImage": return { label: item.label, click: () => { saveNextAs = true; window.webContents.downloadURL(action.url); } };
           }
         };
         Menu.buildFromTemplate(items.map(toMenu)).popup({ window });
@@ -126,7 +139,9 @@ export function attachCrewAppearance(options: { window: () => BrowserWindow | nu
         if (contents !== window.webContents) { item.cancel(); return; }
         const downloads = app.getPath("downloads");
         const path = join(downloads, downloadName(item.getFilename(), (name) => existsSync(join(downloads, name))));
-        item.setSavePath(path);
+        // Save Image As: the system's save dialog picks the place (it starts at the free name in Downloads).
+        if (saveNextAs) { saveNextAs = false; item.setSaveDialogOptions({ defaultPath: path }); }
+        else item.setSavePath(path);
         item.once("done", (_done, state) => { if (state === "completed") shell.showItemInFolder(path); });
       });
     },

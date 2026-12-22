@@ -85,14 +85,21 @@ describe("preferences", () => {
 
 describe("context menu", () => {
   const base: ContextParams = { isEditable: false, selectionText: "", misspelledWord: "", dictionarySuggestions: [], editFlags: { canCut: false, canCopy: false, canPaste: false, canSelectAll: true } };
-  const labels = (params: Partial<ContextParams>, platform: NodeJS.Platform = "linux") => contextMenuItems({ ...base, ...params }, platform, (key) => key.replace("appearance.menu.", "")).map((item) => item.type === "separator" ? "-" : item.label);
+  const labels = (params: Partial<ContextParams>, platform: NodeJS.Platform = "linux") => contextMenuItems({ ...base, ...params }, platform, (key) => key.replace("appearance.menu.", "").replace("appmenu.", "")).map((item) => item.type === "separator" ? "-" : item.label);
   it("offers nothing on plain text with no selection", () => expect(labels({})).toEqual([]));
   it("offers Copy for a selection, and Look Up on macOS", () => {
     expect(labels({ selectionText: "hello" })).toEqual(["copy"]);
     expect(labels({ selectionText: "hello" }, "darwin")).toEqual(["lookUp", "-", "copy"]);
   });
   it("offers spelling fixes and editing in a field", () => {
-    expect(labels({ isEditable: true, misspelledWord: "helo", dictionarySuggestions: ["hello", "help"] })).toEqual(["hello", "help", "addToDictionary", "-", "cut", "copy", "paste", "-", "selectAll"]);
+    expect(labels({ isEditable: true, misspelledWord: "helo", dictionarySuggestions: ["hello", "help"] })).toEqual(["hello", "help", "addToDictionary", "-", "undo", "redo", "-", "cut", "copy", "paste", "pasteMatch", "-", "selectAll"]);
+  });
+  it("offers Open and Copy Link on a web link, Copy and Save Image As on a picture, never a script link", () => {
+    expect(labels({ linkURL: "https://example.com/a" })).toEqual(["openLink", "copyLink"]);
+    expect(labels({ linkURL: "javascript:alert(1)" })).toEqual([]);
+    expect(labels({ mediaType: "image", srcURL: "file:///tmp/a.png" })).toEqual(["copyImage", "saveImage"]);
+    const items = contextMenuItems({ ...base, linkURL: "https://example.com/a" }, "linux", (key) => key);
+    expect(items[1]).toMatchObject({ type: "item", action: { kind: "copyLink", url: "https://example.com/a" } });
   });
 });
 

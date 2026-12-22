@@ -7,6 +7,7 @@ import { settingsSections } from "../../slots/settings.js";
 import { applyAppearance, cachedAppearance } from "./apply.js";
 import { AppearanceBridge } from "./bridge.js";
 import { AppearanceSettings } from "./settings.js";
+import { WindowBar } from "./window-bar.js";
 
 // Paint with the last known settings before React renders; the bridge confirms them from the host.
 const cached = cachedAppearance();
@@ -18,3 +19,4 @@ registerCrewShortcut({ id: "new-channel", group: "Chats", label: "appearance.men
   accelerator: crewMenuAccelerators["new-channel"], matches: (event, mac) => mod(event, mac, false, true) && letter(event, "n"),
   run: ({ shell }) => { shell.newChannel(); return true; } });
 overlays.register({ id: "appearance-bridge", order: 2, render: (view) => <AppearanceBridge view={view} /> });
+overlays.register({ id: "appearance-window-bar", order: 3, render: (view) => <WindowBar key="appearance-window-bar" view={view} /> });

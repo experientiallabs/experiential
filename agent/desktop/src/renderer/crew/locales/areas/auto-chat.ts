@@ -1,5 +1,5 @@
 /** English text of the automation rows in a chat (task bubbles, notes, goals) and per-language packs; merged into each pack. */
-import type { LocaleCode } from "../index.js";
+import type { PackLocale } from "../index.js";
 
 export const autoChatEn = {
   "autoChat.account": "Account",
@@ -49,7 +49,7 @@ export const autoChatEn = {
 } as const;
 
 /** The same keys in every other language Crew ships. */
-export const autoChatPacks: Record<Exclude<LocaleCode, "en">, Record<keyof typeof autoChatEn, string>> = {
+export const autoChatPacks: Record<PackLocale, Record<keyof typeof autoChatEn, string>> = {
   "de": {
     "autoChat.account": "Konto",
     "autoChat.accountAutomatic": "Automatisch",

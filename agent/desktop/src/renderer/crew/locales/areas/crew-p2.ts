@@ -1,5 +1,5 @@
 /** Words Crew phase 2 added (notifications, automations, workflows, the day); merged into the Automations area's text and each pack. */
-import type { LocaleCode } from "../index.js";
+import type { PackLocale } from "../index.js";
 
 export const crewP2En = {
   "notice.needsYouTitle": "{name} needs you",
@@ -54,7 +54,7 @@ export const crewP2En = {
 
 type Pack = Record<keyof typeof crewP2En, string> & { readonly [plural: `${string}.${"few" | "many"}`]: string };
 
-export const crewP2Packs: Record<Exclude<LocaleCode, "en">, Pack> = {
+export const crewP2Packs: Record<PackLocale, Pack> = {
   "de": {
     "notice.needsYouTitle": "{name} braucht dich",
     "notice.needsYouBody": "Öffne den Chat, um zu antworten.",

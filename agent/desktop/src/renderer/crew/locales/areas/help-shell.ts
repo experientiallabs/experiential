@@ -1,5 +1,5 @@
 /** English text of the account menu's Help, updates and Sign out, the Help and About pages, places and the team map entry; per-language packs below. */
-import type { LocaleCode } from "../index.js";
+import type { PackLocale } from "../index.js";
 
 export const helpShellEn = {
   "help.menu.whatsNew": "What's new",
@@ -31,7 +31,7 @@ type Pack = Record<keyof typeof helpShellEn, string>;
 const pack = (values: readonly string[]): Pack => Object.fromEntries(Object.keys(helpShellEn).map((key, index) => [key, values[index]!])) as Pack;
 
 /** The same keys in every other language Crew ships, in the order of `helpShellEn`. */
-export const helpShellPacks: Record<Exclude<LocaleCode, "en">, Pack> = {
+export const helpShellPacks: Record<PackLocale, Pack> = {
   "de": pack(["Neuigkeiten", "Dokumentation", "Feedback senden", "Alle Hilfe", "Nach Updates suchen", "Update verfügbar", "Abmelden", "Zurück",
     "Abmelden?", "Deine Bots laufen auf diesem Computer weiter. Melde dich wieder an, um ihnen neue Arbeit zu geben.",
     "So funktioniert Crew, Schritt für Schritt.", "Öffnen", "Melde ein Problem oder wünsch dir etwas.", "Nutzungsdaten", "Crew sendet keine Nutzungsdaten.", "Diagnose kopieren",

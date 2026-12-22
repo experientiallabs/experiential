@@ -1,5 +1,5 @@
-/** English text of the roster's guards: Archive's reasons, a bot deletion's own card, and per-language packs. */
-import type { LocaleCode } from "../index.js";
+/** English text of the roster's guards: Archive's reasons, a bot deletion's own card, a row queued behind work; and per-language packs. */
+import type { PackLocale } from "../index.js";
 
 export const rosterGuardsEn = {
   "roster.archive.leads": "Leads {channels}",
@@ -33,7 +33,7 @@ const pack = (leads: string, last: string, title: string, because: string, asks:
 });
 
 /** The same keys in every other language Crew ships. */
-export const rosterGuardsPacks: Record<Exclude<LocaleCode, "en">, Pack> = {
+export const rosterGuardsPacks: Record<PackLocale, Pack> = {
   "de": pack("Leitet {channels}", "Dein einziger aktiver Bot", "{name} löschen?", "{bot} fragt, weil: {reason}", "{bot} möchte ihn löschen.", "Behalten", "Löschen", "einen Bot löschen", "Fragt, ob ein Bot gelöscht wird", "Hat gefragt, ob ein Bot gelöscht wird", stop(["Alle Arbeit stoppen", "Stoppt jetzt jeden Zug und jede Kanalrunde. Kein Bot wird pausiert, wartende Nachrichten bleiben.", "Gestoppt: {count}", "{name} arbeitet. Stoppe zuerst seine Arbeit oder archiviere ihn stattdessen.", "Stattdessen archivieren", "Alle löschen", "{count} archivierte Bots löschen?", "Ihre Chats und Dateien verschwinden nach einigen Sekunden; bis dahin holt Rückgängig sie zurück.", "{count} Bots gelöscht"])),
   "es": pack("Dirige {channels}", "Tu único bot activo", "¿Eliminar a {name}?", "{bot} lo pide porque: {reason}", "{bot} pide eliminarlo.", "Conservar", "Eliminar", "eliminar un bot", "Pidiendo eliminar un bot", "Pidió eliminar un bot", stop(["Detener todo el trabajo", "Detiene ahora cada turno y ronda de canal. Ningún bot queda en pausa y los mensajes en espera se mantienen.", "Detenidos: {count}", "{name} está trabajando. Detén su trabajo primero o archívalo en su lugar.", "Archivar en su lugar", "Eliminar todos", "¿Eliminar {count} bots archivados?", "Sus chats y archivos se van en unos segundos; Deshacer los recupera hasta entonces.", "{count} bots eliminados"])),
   "fa": pack("سرپرست {channels}", "تنها بات فعال شما", "{name} حذف شود؟", "{bot} می‌خواهد چون: {reason}", "{bot} می‌خواهد آن را حذف کند.", "نگه دار", "حذف", "یک بات را حذف کند", "درخواست حذف یک بات", "درخواست حذف یک بات داد", stop(["توقف همه کارها", "همین حالا هر نوبت و دور کانال را متوقف می‌کند. هیچ باتی مکث نمی‌شود و پیام‌های در انتظار می‌مانند.", "متوقف‌شده: {count}", "{name} در حال کار است. ابتدا کارش را متوقف کنید یا به جای آن بایگانی کنید.", "به جای آن بایگانی کن", "حذف همه", "{count} بات بایگانی‌شده حذف شود؟", "گفتگوها و فایل‌هایشان پس از چند ثانیه حذف می‌شوند؛ تا آن زمان واگرد آن‌ها را برمی‌گرداند.", "{count} بات حذف شد"])),

@@ -17,6 +17,7 @@ import { uk } from "./uk.js";
 import { vi } from "./vi.js";
 import { zh } from "./zh.js";
 import { zhTw } from "./zh-tw.js";
+import { nl } from "./nl.js";
 
 /** Every key Crew can show. English is the source; each other pack has exactly the same keys (checked by tsc). */
 export type MessageKey = keyof typeof en;
@@ -44,12 +45,18 @@ export const LANGUAGES = [
   { code: "ko", name: "한국어" },
   { code: "zh", name: "简体中文" },
   { code: "zh-tw", name: "繁體中文" },
+  { code: "nl", name: "Nederlands" },
 ] as const;
 export type LocaleCode = typeof LANGUAGES[number]["code"];
+/**
+ * The languages an area file (`areas/*.ts`) carries a pack for. Dutch is one flat pack (`nl/`): a key
+ * added later goes to `nl/late.ts` beside the area's own packs.
+ */
+export type PackLocale = Exclude<LocaleCode, "en" | "nl">;
 /** "system" follows the computer's language. */
 export type LanguagePreference = "system" | LocaleCode;
 
-const packs: Record<LocaleCode, Messages> = { en, de, es, fa, fr, hi, id, it, ja, ko, pl, "pt-br": ptBr, ru, th, tr, uk, vi, zh, "zh-tw": zhTw };
+const packs: Record<LocaleCode, Messages> = { en, de, es, fa, fr, hi, id, it, ja, ko, pl, "pt-br": ptBr, ru, th, tr, uk, vi, zh, "zh-tw": zhTw, nl };
 
 export function isLocaleCode(value: unknown): value is LocaleCode {
   return typeof value === "string" && Object.hasOwn(packs, value);

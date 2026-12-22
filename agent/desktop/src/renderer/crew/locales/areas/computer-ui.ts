@@ -1,5 +1,5 @@
 /** English text of the computer, screen and browser surfaces' docked asks, menus and plain failure lines; the other languages are in `computer-ui-packs.ts`. */
-import type { LocaleCode } from "../index.js";
+import type { PackLocale } from "../index.js";
 
 export const computerUiEn = {
   "computer.dock.needsYou": "{name} needs you",
@@ -27,4 +27,4 @@ export const computerUiEn = {
 
 /** One language's copy of these keys. */
 export type ComputerUiPack = Record<keyof typeof computerUiEn, string>;
-export type ComputerUiLocale = Exclude<LocaleCode, "en">;
+export type ComputerUiLocale = PackLocale;
