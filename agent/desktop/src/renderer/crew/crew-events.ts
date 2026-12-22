@@ -1,4 +1,5 @@
 import type { RunEvent } from "../../shared.js";
+import { withoutRepeats } from "../../../../src/subagent/repeats.js";
 
 export type DelegationStatus = "working" | "done" | "failed";
 /** One task a lead handed a teammate through the subagent tool, with the teammate's answer so far. */
@@ -40,7 +41,8 @@ export function delegations(events: readonly RunEvent[]): Delegation[] {
   const calls = new Map<string, { tasks: SubagentTask[]; output: string; finished: boolean; failed: boolean }>();
   for (const event of events) {
     if (event.type === "tool_start" && event.name === "subagent") {
-      const tasks = Array.isArray(event.args.tasks) ? event.args.tasks as SubagentTask[] : [];
+      // A task repeated for the same teammate runs once (the runner drops it), so it gets no card.
+      const tasks = Array.isArray(event.args.tasks) ? withoutRepeats(event.args.tasks as SubagentTask[]) : [];
       calls.set(event.id, { tasks, output: "", finished: false, failed: false });
     }
     if (event.type !== "tool_update" && event.type !== "tool_end") continue;

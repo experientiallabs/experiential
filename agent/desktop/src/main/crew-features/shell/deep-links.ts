@@ -93,7 +93,21 @@ export type LinkTarget =
   | { app: string }
   | { problem: "link.botGone" | "link.channelGone" | "link.threadGone" | "link.installRefused"; fallback?: CrewChat };
 
-export function resolveCrewLink(link: CrewLink, roster: CrewRoster): LinkTarget {
+/** The chat a conversation belongs to from the roster alone: a bot's or channel's main conversation, or a bot's thread. */
+export function rosterChatFor(roster: CrewRoster, conversationId: string): CrewChat | null {
+  const bot = roster.bots.find((entry) => entry.conversationId === conversationId);
+  if (bot) return { kind: "bot", id: bot.id };
+  const owner = roster.bots.find((entry) => entry.threads.includes(conversationId));
+  if (owner) return { kind: "bot", id: owner.id, thread: conversationId };
+  const channel = roster.channels.find((entry) => entry.conversationId === conversationId);
+  return channel ? { kind: "channel", id: channel.id } : null;
+}
+
+/**
+ * What a link opens. `chatFor` names a conversation's chat, threads included (the app's own lookup,
+ * which also knows a channel's threads); without it the roster alone is read.
+ */
+export function resolveCrewLink(link: CrewLink, roster: CrewRoster, chatFor: (conversationId: string) => CrewChat | null = (id) => rosterChatFor(roster, id)): LinkTarget {
   switch (link.kind) {
     case "settings": return { settings: link.section };
     case "install": return "refused" in link ? { problem: "link.installRefused" } : { install: "url" in link ? { url: link.url } : { template: link.template } };
@@ -101,9 +115,8 @@ export function resolveCrewLink(link: CrewLink, roster: CrewRoster): LinkTarget 
     case "bot": return roster.bots.some((bot) => bot.id === link.id) ? { open: { kind: "bot", id: link.id } } : { problem: "link.botGone" };
     case "channel": return roster.channels.some((channel) => channel.id === link.id) ? { open: { kind: "channel", id: link.id } } : { problem: "link.channelGone" };
     case "thread": {
-      const bot = roster.bots.find((entry) => entry.conversationId === link.conversationId);
-      const channel = roster.channels.find((entry) => entry.conversationId === link.conversationId);
-      const found: CrewChat | null = bot ? { kind: "bot", id: bot.id } : channel ? { kind: "channel", id: channel.id } : null;
+      // A bot's or channel's thread opens that thread, never only its owner (E-066).
+      const found = chatFor(link.conversationId);
       // A link that names its owner is checked strictly: a thread of someone else opens nothing.
       if (found && (!link.owner || link.owner === found.id)) return { open: found };
       const owner = link.owner ? roster.bots.find((entry) => entry.id === link.owner) ?? roster.channels.find((entry) => entry.id === link.owner) : undefined;

@@ -82,6 +82,14 @@ export function notifyCrew(notice: CrewNotice): FeedEntry | null {
 }
 
 /**
+ * B10: another feature tells the person how this run ended (the automations engine names the
+ * routine), so the shell's own done or failed notice for it is skipped: one banner, one feed entry.
+ */
+export function claimRunNotice(runId: string): void {
+  instance?.claimRunNotice(runId);
+}
+
+/**
  * Why a new message to this bot or channel would be held now (paused, or over a usage cap), or null.
  * Other Crew features call this, as they call `notifyCrew`; null before the shell starts.
  */

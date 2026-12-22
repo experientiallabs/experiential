@@ -96,7 +96,7 @@ export function useCopied(): [string | null, (key: string, text: string | Promis
   const timer = useRef<ReturnType<typeof setTimeout>>(undefined);
   useEffect(() => () => clearTimeout(timer.current), []);
   return [copied, async (key, text) => {
-    await navigator.clipboard.writeText(await text);
+    await window.desktop.copyText(await text);
     setCopied(key);
     clearTimeout(timer.current);
     timer.current = setTimeout(() => setCopied(null), 2000);

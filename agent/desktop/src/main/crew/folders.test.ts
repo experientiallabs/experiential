@@ -23,3 +23,23 @@ describe("thread folder order (N-152)", () => {
     await expect(folders.moveFolder("b", "a", 1.5)).rejects.toThrow(/Invalid move/);
   });
 });
+
+describe("pinned and done threads", () => {
+  it("pins and marks a thread done, and new activity brings a done thread back", async () => {
+    const bot = { id: "b", folders: [], threads: ["t1"], threadMeta: {} } as unknown as CrewBot;
+    const roster = {
+      bot: () => bot,
+      chatFor: (id: string) => id === "t1" ? { kind: "bot", id: "b", thread: "t1" } : null,
+      updateBot: async (_id: string, change: (bot: CrewBot) => void) => { change(bot); },
+    } as unknown as CrewRosterStore;
+    const folders = new CrewFolders({ roster } as unknown as FolderHost);
+    const chat = { kind: "bot" as const, id: "b", thread: "t1" };
+    await folders.setThreadMeta(chat, { pinned: true, done: true });
+    expect(bot.threadMeta.t1).toEqual({ pinned: true, done: true });
+    await expect(folders.setThreadMeta(chat, { pinned: "yes" })).rejects.toThrow(/Invalid thread setting/);
+    await folders.activity("t1");
+    expect(bot.threadMeta.t1).toEqual({ pinned: true });
+    await folders.setThreadMeta(chat, { pinned: false });
+    expect(bot.threadMeta.t1).toBeUndefined();
+  });
+});

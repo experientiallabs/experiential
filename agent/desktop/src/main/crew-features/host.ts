@@ -286,8 +286,9 @@ export function toolSession(feature: CrewFeature, tools: readonly CrewTool[], pl
       const approval = typeof tool.approval === "function" ? tool.approval(args) : tool.approval ?? "first-use";
       if (approval !== "never") {
         const approved = await confirm({ provider: `crew-${feature.id}`, providerName: feature.title, account: plan.speaker.name, tool: name, arguments: args, connectionId: "crew",
-          ...(approval === "outbound" ? { sensitive: "outbound" as const } : {}) }, signal);
+          ...(approval === "outbound" || approval === "destructive" ? { sensitive: approval } : {}) }, signal);
         signal.throwIfAborted();
+        if (!approved && tool.declined) return tool.declined(args);
         if (!approved) throw new Error("The user declined this tool request.");
       }
       const result = await tool.run(args, { plan, signal });

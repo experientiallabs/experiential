@@ -1,6 +1,6 @@
 // First: EXP_CODE_DESKTOP_HEADLESS=1 (tests, screenshots) patches Electron before anything opens a window.
 import { headless as testWindows } from "./desktop-headless.js";
-import { app, BrowserWindow, clipboard, dialog, ipcMain, Menu, nativeTheme, protocol, safeStorage, session, shell, type IpcMainInvokeEvent } from "electron";
+import { app, BrowserWindow, clipboard, ClipboardItem, dialog, ipcMain, Menu, nativeImage, nativeTheme, protocol, safeStorage, session, shell, type IpcMainInvokeEvent } from "electron";
 import { readFile } from "node:fs/promises";
 import { basename, join } from "node:path";
 import { login } from "../../../src/auth/login.js";
@@ -363,7 +363,9 @@ if (ownsLock) void app.whenReady().then(async () => {
       reveal: (path) => shell.showItemInFolder(path),
       chooseFolder: async () => {
         const result = await dialog.showOpenDialog(window!, { properties: ["openDirectory", "createDirectory"] });
-        return result.canceled ? null : result.filePaths[0] ?? null;
+        const chosen = result.canceled ? null : result.filePaths[0] ?? null;
+        // A place is a project folder: registered from this native picker, so a thread can start in it.
+        return chosen === null ? null : (await service.store.openProject(chosen)).workspace;
       },
       gateway: async () => {
         const gateway = desktopGateway(process.env, await credentials.read());
@@ -407,6 +409,11 @@ if (ownsLock) void app.whenReady().then(async () => {
       saveCopyPath: async (defaultName) => {
         const result = await dialog.showSaveDialog(window!, { title: "Save a copy", defaultPath: join(app.getPath("downloads"), defaultName) });
         return result.canceled ? null : result.filePath ?? null;
+      },
+      copyImage: async (png) => {
+        const image = nativeImage.createFromBuffer(png);
+        if (image.isEmpty()) throw new Error("This picture can't be copied.");
+        await clipboard.write([new ClipboardItem({ "image/png": new Blob([new Uint8Array(image.toPNG())], { type: "image/png" }) })]);
       },
       saveFileAs: async (defaultName) => {
         const result = await dialog.showSaveDialog(window!, { title: "Save", defaultPath: join(app.getPath("downloads"), defaultName) });
@@ -682,6 +689,14 @@ if (ownsLock) void app.whenReady().then(async () => {
       }, { noBrowser: false });
       if (code !== 0) throw new Error(error);
     } finally { loginController = null; emit({ type: "connectors-changed" }); }
+  });
+  // Sign out keeps the bots and their work: a run already going finishes with the key it started with.
+  handle("desktop:logout", async () => {
+    if (loginController) throw new Error("Finish or cancel sign-in first.");
+    browser.endAll();
+    service.approvals.clear();
+    try { await connectors.reset(); await credentials.clear(); }
+    finally { emit({ type: "connectors-changed" }); emit({ type: "connection-changed" }); }
   });
   const crewMenu = crewAppearance?.menu();
   const settingsItem = { id: "settings", label: "Settings…", accelerator: "CmdOrCtrl+,", click: () => emit({ type: "open-settings" }) };

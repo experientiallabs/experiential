@@ -29,7 +29,7 @@ export function crewSettingsPages(): SettingsPageSpec[] {
     { id: "page-setup", label: t("setup.section"), group: usage, parts: ["crew-setup"] },
     { id: "page-help", label: t("tour.help"), group: help, parts: ["crew-help"] },
     // Version, updates, release notes and legal: one About page, never under Account.
-    { id: "page-about", label: t("settings.about"), group: help, parts: ["about", "crew-updates"] },
+    { id: "page-about", label: t("settings.about"), group: help, parts: ["about", "crew-updates", "crew-about-links"] },
     { id: "page-diagnostics", label: t("section.diagnostics"), group: help, parts: ["crew-diagnostics"] },
   ];
 }

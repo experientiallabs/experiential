@@ -210,7 +210,7 @@ export function automationTools(plan: CrewRunPlan, store: AutomationStore, host:
         const automation = owned(args.trigger_id);
         const line = sentence(automation, host.roster());
         const undo = await host.remove(automation.id);
-        return `Deleted: ${line}\n${RESULT_KEYS.automation}: ${automation.id}\n${RESULT_KEYS.undo}: ${undo}`;
+        return `Deleted: ${line}\n${RESULT_KEYS.automation}: ${automation.id}\n${RESULT_KEYS.name}: ${automation.name}\n${RESULT_KEYS.undo}: ${undo}`;
       },
     },
     {

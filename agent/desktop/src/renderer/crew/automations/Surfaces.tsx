@@ -7,10 +7,10 @@ import type { CrewView } from "../slots/types.js";
 import { Button } from "../../ui/index.js";
 import { useCrewFeatureEvent } from "../view.js";
 import { AutomationsPage } from "./AutomationsPage.js";
-import { GoalList } from "./Goals.js";
+import { PendingSection } from "./Pending.js";
 import { problemText, sameChat, statusOf, localTriggerPhrase } from "./logic.js";
 import { act, api, closePage, openPage, useAutomations, usePage, useToastBridge } from "./store.js";
-import { LinkButton, StatusDot, Switch, ToolRow } from "./ui.js";
+import { StatusDot, Switch, ToolRow } from "./ui.js";
 
 /** A bot's or channel's automations and pending check-backs, in its profile. */
 export function ProfileTab({ chat, view }: { chat: CrewChat; view: CrewView }) {
@@ -18,8 +18,6 @@ export function ProfileTab({ chat, view }: { chat: CrewChat; view: CrewView }) {
   const { snapshot } = useAutomations();
   if (!snapshot) return <p className="text-xs text-muted">{t("autoChat.loading")}</p>;
   const mine = snapshot.automations.filter((entry) => sameChat(entry.chat, chat));
-  const waits = snapshot.waits.filter((wait) => sameChat(wait.chat, chat));
-  const goals = snapshot.goals.filter((goal) => sameChat(goal.chat, chat) && (goal.status === "working" || (goal.endedAt ?? 0) > snapshot.now - 24 * 3_600_000));
   const report = (error: unknown) => view.report(problemText(error));
   return <>
     <section>
@@ -35,16 +33,7 @@ export function ProfileTab({ chat, view }: { chat: CrewChat; view: CrewView }) {
       </div>) : <p className="text-xs text-muted">{t("automations.surfaces.none")}</p>}
       <Button size="sm" className="mt-2" disabled={!!snapshot.problem} onClick={() => openPage({ filter: chat, editing: { kind: "new", chat } })}>{t("automations.newAutomation")}</Button>
     </section>
-    {(waits.length > 0 || goals.length > 0) && <section>
-      <h3>{t("automations.surfaces.pending")}</h3>
-      {goals.length > 0 && <GoalList goals={goals} view={view} now={snapshot.now} timeZone={snapshot.timeZone} compact />}
-      {waits.map((wait) => <div key={wait.id} className="flex items-baseline gap-2 py-1 text-xs">
-        <span className="min-w-0 flex-1"><span className="block truncate">{wait.label}</span>
-          <span className="block text-meta text-muted">{wait.condition.kind === "time" ? t("automations.surfaces.checksBack", { time: formatInstant(wait.condition.at, snapshot.timeZone, snapshot.now) })
-            : t("automations.surfaces.givesUp", { time: formatInstant(wait.endsAt, snapshot.timeZone, snapshot.now) })}{wait.problem ? ` · ${wait.problem}` : ""}</span></span>
-        <LinkButton onClick={() => void act(() => api.cancelWait(wait.id)).catch(report)}>{t("common.cancel")}</LinkButton>
-      </div>)}
-    </section>}
+    <PendingSection chat={chat} view={view} snapshot={snapshot} />
   </>;
 }
 

@@ -1,4 +1,4 @@
-import type { ConnectorId, Conversation, SkillRef } from "./shared.js";
+import type { ConnectorId, Conversation, SkillRef, ToolSensitivity } from "./shared.js";
 import type { ApprovalLevel } from "./crew-chat-cards-types.js";
 
 export const crewColors = ["green", "blue", "violet", "amber", "rose", "slate", "teal", "coral", "cyan", "pink", "lime", "indigo"] as const;
@@ -110,8 +110,11 @@ export const CHECK_WORK_FIXES = 2;
 export interface CrewThreadFolder { id: string; name: string; icon: string }
 /** A snoozed thread leaves the sidebar until a time, or until something new happens in it. */
 export type CrewSnooze = { until: number } | { untilActivity: true; since: number };
-/** What the user set on one thread of a bot: its folder and snooze. */
-export interface CrewThreadMeta { folder?: string; snooze?: CrewSnooze }
+/**
+ * What the user set on one thread of a bot: its folder and snooze, whether it is pinned (first in its
+ * list) and whether it is done (it leaves the open list until something new happens in it).
+ */
+export interface CrewThreadMeta { folder?: string; snooze?: CrewSnooze; pinned?: true; done?: true }
 /** Settings for every bot. */
 export interface CrewSettings {
   /** Rules every bot reads before each message, beside its own instructions. */
@@ -176,7 +179,7 @@ export interface CrewInboxItem {
   options?: string[];
   reviewId?: string;
   /** For `approval`: which tool asks and from where, for the card's mark (never shown as text). */
-  request?: { provider: string; tool: string; sensitive?: "outbound" | "outside-workspace" };
+  request?: { provider: string; tool: string; sensitive?: ToolSensitivity };
   at: number;
   read: boolean;
   done: boolean;
@@ -339,7 +342,7 @@ export interface CrewApi {
   /** Moves a folder `by` places (negative: up), clamped to the bot's folder list. */
   moveFolder(botId: string, folderId: string, by: number): Promise<void>;
   /** Files a thread in a folder (null: no folder) and snoozes it (null: stop snoozing). */
-  setThreadMeta(chat: CrewChat, meta: { folder?: string | null; snooze?: CrewSnooze | null }): Promise<void>;
+  setThreadMeta(chat: CrewChat, meta: { folder?: string | null; snooze?: CrewSnooze | null; pinned?: boolean; done?: boolean }): Promise<void>;
   archiveThreads(chats: CrewChat[]): Promise<number>;
   /** Deletes several threads after one confirmation; resolves to how many were deleted. */
   deleteThreads(chats: CrewChat[]): Promise<number>;

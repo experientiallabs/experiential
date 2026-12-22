@@ -3,7 +3,10 @@ import { reportReviewPacks } from "./areas/report-review.js";
 import { securityPacks } from "./areas/security.js";
 import { autoChatPacks } from "./areas/auto-chat.js";
 import { queuePacks } from "./areas/queue.js";
+import { rosterGuardsPacks } from "./areas/roster-guards.js";
+import { chatActionsPacks } from "./areas/chat-actions.js";
 import { progressivePacks } from "./areas/progressive.js";
+import { helpShellPacks } from "./areas/help-shell.js";
 import { p6MediaPacks } from "./areas/p6-media.js";
 import { browserPacks } from "./areas/browser.js";
 import { voicePacks } from "./areas/voice-packs.js";
@@ -27,7 +30,10 @@ export const zhTw: Messages = {
   ...securityPacks["zh-tw"],
   ...autoChatPacks["zh-tw"],
   ...queuePacks["zh-tw"],
+  ...rosterGuardsPacks["zh-tw"],
+  ...chatActionsPacks["zh-tw"],
   ...progressivePacks["zh-tw"],
+  ...helpShellPacks["zh-tw"],
   ...p6MediaPacks["zh-tw"],
   ...browserPacks["zh-tw"],
   ...voicePacks["zh-tw"],
@@ -406,7 +412,6 @@ export const zhTw: Messages = {
   "crew.editor.whoAnswers": "由誰回覆",
   "crew.editor.sharedInstructions": "共用指示",
   "crew.editor.instructionsPlaceholder": "我們將在三月推出一款筆記 App。回答請保持簡短。",
-  "crew.editor.folderKept": "{folder}。頻道會保留建立時所用的資料夾。",
   "crew.editor.usePrivateFolder": "使用私人資料夾",
   "crew.editor.chooseProjectFolder": "選擇專案資料夾",
 

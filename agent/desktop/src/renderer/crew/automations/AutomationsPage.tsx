@@ -9,6 +9,7 @@ import { AutomationPanel } from "./AutomationPanel.js";
 import { CalendarView } from "./CalendarView.js";
 import { NewAutomation } from "./NewAutomation.js";
 import { HealthDialog, LowCredits, StorageDialog } from "./PageExtras.js";
+import { PendingSection } from "./Pending.js";
 import { filterAutomations, problemText } from "./logic.js";
 import { act, api, closePage, setPage, showToast, useAutomations, usePage, type PageView } from "./store.js";
 import { ChatSelect, LinkButton, MoreMenu, Segmented } from "./ui.js";
@@ -101,7 +102,9 @@ export function AutomationsPage({ view }: { view: CrewView }) {
         : state.view === "calendar" ? <CalendarView view={view} snapshot={snapshot} entries={entries} filter={state.filter} />
         : <div className="min-h-0 min-w-0 flex-1 overflow-y-auto px-6 pb-8 pt-4 [scrollbar-gutter:stable]"><div className="max-w-[720px]">
           {state.view === "list"
-            ? <AutomationList entries={entries} snapshot={snapshot} view={view} grouped={state.grouped} panel={state.panel} readOnly={readOnly} filtered={!!state.query || !!state.filter} hint={setHint} />
+            ? <><AutomationList entries={entries} snapshot={snapshot} view={view} grouped={state.grouped} panel={state.panel} readOnly={readOnly} filtered={!!state.query || !!state.filter} hint={setHint} />
+              {/* U4: a bot's page (its panel's Automations entry) also shows its pending check-backs and waits. */}
+              {state.filter && <PendingSection chat={state.filter} view={view} snapshot={snapshot} page />}</>
             : <RunsView snapshot={snapshot} view={view} runsOf={state.runsOf} query={state.query} status={runStatus} />}
         </div></div>}
       {snapshot && panelEntry && <AutomationPanel key={panelEntry.id} entry={panelEntry} snapshot={snapshot} view={view} readOnly={readOnly} />}
