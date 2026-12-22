@@ -20,7 +20,14 @@ async function copyPicture(url: string): Promise<void> {
     image.onerror = () => reject(new Error("unreadable"));
     image.src = url;
   });
-  await navigator.clipboard.write([new ClipboardItem({ "image/png": png })]);
+  // Through the app: the window session may not write the clipboard itself.
+  const data = await new Promise<string>((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve(String(reader.result));
+    reader.onerror = () => reject(new Error("unreadable"));
+    reader.readAsDataURL(png);
+  });
+  await webApi.copyImage(data);
 }
 
 /**

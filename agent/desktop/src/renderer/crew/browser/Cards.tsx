@@ -89,7 +89,7 @@ function CardBody({ botId, card }: { botId: string; card: BrowserCard }) {
     case "select": return <SelectCard card={card} choose={(values) => void answer({ accept: values !== null, ...(values ? { values } : {}) })} />;
     case "copied": return <div className="bb-card-row">
       <span className="min-w-0 flex-1">{title}<span className="bb-card-text block truncate">{card.text}</span></span>
-      <button type="button" className="button sm" onClick={() => void navigator.clipboard.writeText(card.text).then(() => answer({ accept: true }), () => setProblem(t("browser.card.copyFailed")))}>{t("browser.card.copy")}</button>
+      <button type="button" className="button sm" onClick={() => void window.desktop.copyText(card.text).then(() => answer({ accept: true }), () => setProblem(t("browser.card.copyFailed")))}>{t("browser.card.copy")}</button>
       {dismiss}
     </div>;
     case "download": return <div className="bb-card-row">
