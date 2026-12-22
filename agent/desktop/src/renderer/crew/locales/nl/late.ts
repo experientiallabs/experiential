@@ -744,4 +744,5 @@ export const nlLate: Record<string, string> = {
   "knowledge.skills.inspector.pluginAllOff": "Al zijn vaardigheden staan uit. Zet er eerst een aan.",
   "knowledge.skills.inspector.dropAdded": "{list} toegevoegd aan {name}.",
   "knowledge.skills.inspector.dropSkipped": "{list} weggelaten: alleen tekstbestanden horen bij een vaardigheid.",
+  "knowledge.memory.undoCard": "Ongedaan maken: {label}",
 };

@@ -118,3 +118,28 @@ test("Crew: a new bot with no models says to sign in, and cannot be created", as
     await app?.close(); await gateway.close(); await rm(root, { recursive: true, force: true });
   }
 });
+
+test("Crew: a bot opened while the ready crew is being made stays open when the crew's channel is ready", async () => {
+  const root = await mkdtemp(join(tmpdir(), "exp-desktop-crew-pick-"));
+  const gateway = await startFakeGateway([], MODELS);
+  let app: ElectronApplication | undefined;
+  try {
+    let page: Page;
+    ({ app, page } = await launchCrew(root, gateway, (next) => expect(next.getByRole("heading", { name: "Build your crew" })).toBeVisible()));
+    await page.getByRole("button", { name: "Create this crew" }).click();
+    await sidebar(page).getByRole("button", { name: "Nova", exact: true }).click();
+    await expect(sidebar(page).getByRole("button", { name: "Launch team", exact: true })).toBeVisible();
+    // The channel arrived after Nova was opened: Nova stays.
+    await page.waitForTimeout(1_000);
+    await expect(page.getByRole("heading", { name: "Say hi to Nova" })).toBeVisible();
+    // Left alone, the ready crew opens its channel.
+    await app.close(); app = undefined;
+    const fresh = await mkdtemp(join(tmpdir(), "exp-desktop-crew-pick-2-"));
+    ({ app, page } = await launchCrew(fresh, gateway, (next) => expect(next.getByRole("heading", { name: "Build your crew" })).toBeVisible()));
+    await page.getByRole("button", { name: "Create this crew" }).click();
+    await expect(page.getByRole("heading", { name: "Launch team is ready" })).toBeVisible();
+    await rm(fresh, { recursive: true, force: true }).catch(() => {});
+  } finally {
+    await app?.close(); await gateway.close(); await rm(root, { recursive: true, force: true });
+  }
+});

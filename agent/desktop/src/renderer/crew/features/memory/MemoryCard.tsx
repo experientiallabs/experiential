@@ -46,7 +46,7 @@ export function MemoryCard({ tool, running }: { tool: ToolView; running: boolean
   return <div className="memory-card" aria-label={t("knowledge.memory.card")}>
     <span className="memory-card-label">{state === "undone" ? t("knowledge.memory.undone", { label: result!.label.toLowerCase() }) : result!.label}</span>
     {result!.text && <span className="memory-card-text" title={result!.text}>{result!.text}</span>}
-    {change && state !== "gone" && state !== "undone" && <CardLink disabled={state === "undoing"} onClick={() => void undo()}>{t(state === "undoing" ? "knowledge.undoing" : "knowledge.undo")}</CardLink>}
+    {change && state !== "gone" && state !== "undone" && <CardLink disabled={state === "undoing"} label={t("knowledge.memory.undoCard", { label: result!.label })} onClick={() => void undo()}>{t(state === "undoing" ? "knowledge.undoing" : "knowledge.undo")}</CardLink>}
     {problem && <span role="alert" className="memory-problem">{problem}</span>}
   </div>;
 }
