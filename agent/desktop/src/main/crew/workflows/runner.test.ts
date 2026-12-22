@@ -118,4 +118,29 @@ describe("workflow runner", () => {
     expect(ruleHolds({ step: "s1", path: "missing", op: "exists" }, outputs)).toBe(false);
     expect(ruleHolds({ step: "s2", op: "exists" }, outputs)).toBeUndefined();
   });
+
+  it("replays file and shell steps itself and hands the bot only the rest (GP-21)", async () => {
+    let now = 1_000_000;
+    const store = new WorkflowStore(memoryFiles(), () => now);
+    const done: string[] = [];
+    const runner = new WorkflowRunner({ store, now: () => now, changed: () => {}, replay: async (step) => { done.push(step.kind === "file" ? step.path : step.command); return { ok: true, output: "ok" }; } });
+    await store.save(checkWorkflow({ version: 1, name: "notes", summary: "Notes", inputs: [], steps: [
+      { id: "s1", label: "Plan", kind: "file", path: "plan.md", content: "# Plan" },
+      { id: "s2", label: "Count", kind: "shell", command: "wc -l plan.md" },
+      { id: "s3", label: "Sum up", kind: "ai", instruction: "Sum it up" },
+      { id: "s4", label: "Notes", kind: "file", path: "notes.md", content: { $step: "s3" } },
+    ] }), true);
+    const first = await runner.start("notes", undefined, call);
+    expect(done).toEqual(["plan.md", "wc -l plan.md"]);
+    expect(first).toContain("[s3]");
+    expect(first).not.toContain("[s4]");
+    const finished = await runner.resume(tokenOf(first), '{"steps":[{"id":"s3","ok":true,"output":"short"}]}');
+    expect(done).toEqual(["plan.md", "wc -l plan.md", "notes.md"]);
+    expect(finished).toContain("finished: 4 of 4 steps done");
+    // A failed replay stops the run there and hands it back.
+    const failing = new WorkflowRunner({ store, now: () => now, changed: () => {}, replay: async () => ({ ok: false, error: "disk full" }) });
+    const stopped = await failing.start("notes", undefined, call);
+    expect(stopped).toContain("stopped at s1 (Plan): disk full");
+    now += 1;
+  });
 });
