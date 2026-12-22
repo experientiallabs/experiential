@@ -6,7 +6,8 @@ import type { CrewView } from "../slots/types.js";
 import { t, useT } from "../locales/use-locale.js";
 import { RunLine } from "./AutomationPanel.js";
 import { GoalList } from "./Goals.js";
-import { chatName, groupByChat, localTriggerPhrase, problemText, runStatusWord, statusLine, statusOf, statusWord, type Entry } from "./logic.js";
+import { chatName, groupByChat, localTriggerPhrase, problemText, runStatusWord, sameChat, statusLine, statusOf, statusWord, type Entry } from "./logic.js";
+import type { CrewChat } from "../../../shared.js";
 import { act, api, closePage, forgetPausedByAll, setPage } from "./store.js";
 import { LinkButton, Switch } from "./ui.js";
 import { Button, EmptyState, Select } from "../../ui/index.js";
@@ -84,12 +85,14 @@ export function RunStatusFilter({ status, setStatus }: { status: StatusFilter; s
   return <Select<StatusFilter> variant="chip" label={t("automations.list.status")} value={status} onChange={setStatus} options={STATUS_FILTERS.map((value) => ({ value, label: filterLabel(value) }))} />;
 }
 
-export function RunsView({ snapshot, view, runsOf, query, status }: { snapshot: AutomationsSnapshot; view: CrewView; runsOf: string | null; query: string; status: StatusFilter }) {
+export function RunsView({ snapshot, view, runsOf, query, status, chat = null }: { snapshot: AutomationsSnapshot; view: CrewView; runsOf: string | null; query: string; status: StatusFilter; chat?: CrewChat | null }) {
   const t = useT();
   const [shown, setShown] = useState(50);
   const text = query.trim().toLowerCase();
   // Goal turns are listed under Goals above; one goal can take a hundred turns.
-  const runs = snapshot.runs.filter((run) => (runsOf ? run.automationId === runsOf : run.cause !== "goal")
+  // A bot's or channel's run log (its panel's Runs link): only the runs of its own automations.
+  const ofChat = chat && !runsOf ? new Set(snapshot.automations.filter((entry) => sameChat(entry.chat, chat)).map((entry) => entry.id)) : null;
+  const runs = snapshot.runs.filter((run) => (runsOf ? run.automationId === runsOf : run.cause !== "goal") && (!ofChat || ofChat.has(run.automationId))
     && (status === "all" || (status === "problems" ? ["failed", "limit", "refused", "missed"].includes(run.status) : run.status === status))
     && (!text || `${run.name} ${run.summary ?? ""} ${run.detail ?? ""}`.toLowerCase().includes(text)))
     .sort((a, b) => (b.startedAt ?? b.dueAt) - (a.startedAt ?? a.dueAt));

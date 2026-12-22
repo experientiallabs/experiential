@@ -13,6 +13,7 @@ import type { CrewView } from "../../slots/types.js";
 import { useCrewFeatureEvent } from "../../view.js";
 import { BoardPage } from "./BoardPage.js";
 import { ProblemsPage } from "./ProblemsPage.js";
+import "./inbox-cards.js";
 import { t as translate, useT } from "../../locales/use-locale.js";
 import { Button, Card, EmptyState, Select, SettingsRow, SettingsSection, Switch } from "../../../ui/index.js";
 import { boardApi, cardByShortId, openBoard, openProblems, problemText, statusLabel, useBoardCards, useBoardPage, useBoardSettings, useProblems } from "./state.js";

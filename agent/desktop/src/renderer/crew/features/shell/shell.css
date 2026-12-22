@@ -136,3 +136,9 @@
 .crew-usage-share-bar { display: block; height: 4px; overflow: hidden; background: var(--color-surface-subtle); }
 .crew-usage-share-bar > i { display: block; height: 100%; background: var(--color-accent); }
 .crew-usage-share-figure { font-variant-numeric: tabular-nums; }
+.crew-usage-heat { display: flex; flex-direction: column; gap: 2px; }
+.crew-usage-heat-row { display: grid; grid-template-columns: 40px repeat(24, minmax(0, 1fr)); gap: 2px; align-items: center; }
+.crew-usage-heat-day { color: var(--color-muted); font-size: var(--text-meta); }
+.crew-usage-heat-row > i { display: block; height: 12px; border-radius: var(--radius-control); background: color-mix(in srgb, var(--color-accent) var(--heat), var(--color-surface-subtle)); }
+.crew-usage-heat-row > i[data-empty] { background: var(--color-surface-subtle); }
+.crew-usage-group > th, .crew-usage-group > td { padding-top: 12px; font-weight: 600; }

@@ -159,8 +159,6 @@ function CrewWindow() {
   const channelSpeakers = conversationId ? speakers[conversationId] ?? {} : {};
   const speakerOf = (runId: string) => roster.bots.find((entry) => entry.id === channelSpeakers[runId]) ?? lead;
 
-  // The chat the window opened on its own (none was open), as opposed to one the person chose.
-  const autoPicked = useRef<CrewChat | null>(null);
   const refresh = useCallback(async (refreshConnection = false) => {
     try {
       const [next, crew, waiting, settings] = await Promise.all([window.desktop.state(refreshConnection), window.desktop.crew.roster(), window.desktop.crew.queue(), window.desktop.crew.settings()]);
@@ -168,12 +166,8 @@ function CrewWindow() {
       const usable = (chat: CrewChat) => chat.kind === "bot" ? crew.bots.some((entry) => entry.id === chat.id && entry.archivedAt === null && (!chat.thread || entry.conversationId === chat.thread || entry.threads.includes(chat.thread)))
         : crew.channels.some((entry) => entry.id === chat.id);
       const firstBot = crew.bots.find((entry) => entry.archivedAt === null);
-      setSelected((current) => {
-        if (current && usable(current)) return current;
-        const picked: CrewChat | null = crew.channels[0] ? { kind: "channel", id: crew.channels[0].id } : firstBot ? { kind: "bot", id: firstBot.id } : null;
-        autoPicked.current = picked;
-        return picked;
-      });
+      setSelected((current) => current && usable(current) ? current
+        : crew.channels[0] ? { kind: "channel", id: crew.channels[0].id } : firstBot ? { kind: "bot", id: firstBot.id } : null);
     } finally { setChecking(false); }
   }, []);
   const loadSpeakers = useCallback(async (chat: CrewChannel) => {
@@ -249,10 +243,22 @@ function CrewWindow() {
     setEditing(null);
     void refresh().then(() => setSelected(chat)).catch((failure) => setError(message(failure)));
   }
-  const select = useCallback((chat: CrewChat | null) => { autoPicked.current = null; setSelected(chat); setError(null); if (!chat) setInboxOpen(false); }, []);
-  /** The starter crew is made: open its channel, unless the person opened another page meanwhile (the window's own pick does not count). */
+  const select = useCallback((chat: CrewChat | null) => { setSelected(chat); setError(null); if (!chat) setInboxOpen(false); }, []);
+  // While the starter crew is being made: whether the person clicked or typed anywhere (a chat, a
+  // Workspace page, Settings, the Inbox), which means they moved on and stay where they went.
+  const starterMoved = useRef<(() => boolean) | null>(null);
+  function starterStarting() {
+    let moved = false;
+    const mark = () => { moved = true; };
+    window.addEventListener("pointerdown", mark, true);
+    window.addEventListener("keydown", mark, true);
+    starterMoved.current = () => { window.removeEventListener("pointerdown", mark, true); window.removeEventListener("keydown", mark, true); return moved; };
+  }
+  /** The starter crew is made: open its channel, unless the person went somewhere else meanwhile. */
   function starterMade(chat: CrewChat) {
-    void refresh().then(() => setSelected((current) => !current || current === autoPicked.current ? chat : current)).catch((failure) => setError(message(failure)));
+    const moved = starterMoved.current?.() ?? false;
+    starterMoved.current = null;
+    void refresh().then(() => { if (!moved) setSelected(chat); }).catch((failure) => setError(message(failure)));
   }
 
   // A channel message waiting inside its round (a member busy elsewhere) is queued too, not idle.
@@ -417,7 +423,7 @@ function CrewWindow() {
           : !selected && roster.bots.length > 0 ? <CrewHome openInbox={() => { setInboxOpen(true); showPanel(); }} />
           // The first-run setup stands in for the empty page; it is not drawn behind it.
           : !selected && onboardingShown ? <section className="min-h-0 flex-1" aria-hidden="true" />
-          : !selected ? <CrewEmpty models={state.models} defaultModel={defaultModel} hasBots={roster.bots.length > 0} created={starterMade} failed={(problem) => setError(problem)}
+          : !selected ? <CrewEmpty models={state.models} defaultModel={defaultModel} hasBots={roster.bots.length > 0} starting={starterStarting} created={starterMade} failed={(problem) => { starterMoved.current?.(); starterMoved.current = null; setError(problem); }}
             newBot={() => setEditing({ kind: "bot", bot: null })} />
           : mainView ? mainView.render(view)
           : <ChatView key={conversationId ?? ""} chat={selected} conversationId={conversationId!} turns={turns} speakerOf={speakerOf} lead={lead}
