@@ -25,6 +25,8 @@ const CALLS_PER_WEBHOOK = 100;
 const UNDO_MS = 10 * 60_000;
 export const DEFAULT_SETTINGS: AutomationSettings = { keepAwake: false, webhookPort: 0, notify: true, reclaim: "report", reclaimIdleDays: 7 };
 const EVENTS_PER_AUTOMATION = 50;
+/** GP-20: the shortest time between two progress-only writes of goals.json. */
+export const PROGRESS_WRITE_MS = 5_000;
 const MAX_GOALS = 200;
 export const sourceHash = (source: string) => createHash("sha256").update(source).digest("hex");
 
@@ -158,9 +160,23 @@ export class AutomationStore {
     return this.queue(() => this.files.writeJson("events.json", { events: this.appEvents }));
   }
   saveGoals(): Promise<void> {
+    if (this.goalsTimer) { clearTimeout(this.goalsTimer); this.goalsTimer = null; }
+    this.goalsWrittenAt = Date.now();
     this.goals = this.goals.slice(-MAX_GOALS);
     return this.queue(() => this.files.writeJson("goals.json", { goals: this.goals }));
   }
+  /**
+   * GP-20: a progress note (goal_progress, said every turn) writes goals.json at most once per
+   * PROGRESS_WRITE_MS; the last note always lands, and any full save in between takes it along.
+   */
+  saveGoalsSoon(): void {
+    if (this.goalsTimer) return;
+    const wait = Math.max(0, this.goalsWrittenAt + PROGRESS_WRITE_MS - Date.now());
+    this.goalsTimer = setTimeout(() => { this.goalsTimer = null; void this.saveGoals().catch(() => {}); }, wait);
+    this.goalsTimer.unref?.();
+  }
+  private goalsTimer: ReturnType<typeof setTimeout> | null = null;
+  private goalsWrittenAt = 0;
   saveReclaim(): Promise<void> {
     return this.queue(() => this.files.writeJson("reclaim.json", { report: this.reclaim }));
   }
