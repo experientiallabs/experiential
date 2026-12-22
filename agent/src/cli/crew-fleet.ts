@@ -22,6 +22,11 @@ function names(refs: Ref[]): string {
 
 /** The targets of a several-record verb: names, or --all. */
 function selection(ctx: Context): Record<string, unknown> {
+  const team = ctx.parsed.values.get("--team");
+  if (team !== undefined) {
+    if (ctx.parsed.bools.has("--all") || ctx.parsed.args.length > 0) throw new UsageError("name targets, --all or --team, only one.");
+    return { team };
+  }
   const all = ctx.parsed.bools.has("--all");
   if (all && ctx.parsed.args.length > 0) throw new UsageError("name targets or use --all, not both.");
   if (!all && ctx.parsed.args.length === 0) throw new UsageError("name at least one, or use --all.");
@@ -164,6 +169,7 @@ export const fleetVerbs: Record<string, VerbAction> = {
       ...(personality !== undefined ? { personality } : {}),
       ...(ctx.parsed.values.has("--model") ? { model: ctx.parsed.values.get("--model") } : {}),
       ...(ctx.parsed.values.has("--color") ? { color: ctx.parsed.values.get("--color") } : {}),
+      ...(ctx.parsed.values.has("--effort") ? { effort: ctx.parsed.values.get("--effort") } : {}),
       ...(ctx.parsed.bools.has("--dry-run") ? { dryRun: true } : {})
     };
     const result = (await call(ctx, "bots.create", params)) as { bot: { id?: string; name: string; model: string }; dryRun?: boolean };
@@ -195,10 +201,16 @@ export const fleetVerbs: Record<string, VerbAction> = {
 
   async "set-model"(ctx) {
     const model = ctx.parsed.values.get("--model");
-    if (model === undefined) throw new UsageError("name the model: --model MODEL (exp-code crew models lists them).");
-    const result = (await call(ctx, "bots.setModel", { target: ctx.parsed.args[0], model, ...(ctx.parsed.bools.has("--dry-run") ? { dryRun: true } : {}) })) as { bot: Ref; from: string; to: string; dryRun?: boolean };
+    const effort = ctx.parsed.values.get("--effort");
+    if (model === undefined && effort === undefined) throw new UsageError("name the model: --model MODEL (exp-code crew models lists them), or an --effort.");
+    const result = (await call(ctx, "bots.setModel", { target: ctx.parsed.args[0], ...(model !== undefined ? { model } : {}), ...(effort !== undefined ? { effort } : {}),
+      ...(ctx.parsed.bools.has("--dry-run") ? { dryRun: true } : {}) })) as { bot: Ref; from: string; to: string; fromEffort?: string | null; toEffort?: string | null; dryRun?: boolean };
     if (ctx.json) printJson(ctx, result);
-    else if (!ctx.quiet) ctx.io.stdout.write(`${result.dryRun === true ? "Would move" : "Moved"} ${result.bot.name} from ${result.from} to ${result.to}.\n`);
+    else if (!ctx.quiet) {
+      const head = result.dryRun === true ? "Would move" : "Moved";
+      if (result.from !== result.to) ctx.io.stdout.write(`${head} ${result.bot.name} from ${result.from} to ${result.to}.\n`);
+      if (result.toEffort !== undefined) ctx.io.stdout.write(`${result.dryRun === true ? "Would set" : "Set"} ${result.bot.name}'s effort to ${result.toEffort ?? "default"}.\n`);
+    }
     return CREW_EXIT.ok;
   },
 

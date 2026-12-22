@@ -14,6 +14,8 @@ export interface BotApiDoorDeps {
   store: BotApiStore;
   /** A bot exists and has its API on. */
   takesCalls(botId: string): boolean;
+  /** GP-41: a bot exists here (its API may be off); absent, every unknown bot reads as not found. */
+  exists?(botId: string): boolean;
   post(botId: string, input: PostInput, signal: AbortSignal): Promise<DoorAnswer>;
   get(botId: string, input: GetInput): Promise<DoorAnswer>;
   now?: () => number;
@@ -138,7 +140,8 @@ export class BotApiDoor {
     const method = request.method ?? "GET";
     if (method !== "POST" && method !== "GET") return none(problem(405, "The Bot API takes POST and GET.", { allow: "POST, GET" }));
     const botId = match[1]!;
-    if (!this.deps.takesCalls(botId)) return none(problem(404, "No bot here takes API calls at this address."));
+    // GP-41: a bot whose API was turned off says so, so an old key's caller knows to ask for it back.
+    if (!this.deps.takesCalls(botId)) return none(this.deps.exists?.(botId) ? problem(403, "The Bot API is off for this bot.") : problem(404, "No bot here takes API calls at this address."));
     const logged = (answer: DoorAnswer, bytes = 0) => ({ answer, bytes, botId });
     const auth = request.headers.authorization ?? "";
     const key = /^Bearer\s+(\S+)$/i.exec(auth)?.[1] ?? "";

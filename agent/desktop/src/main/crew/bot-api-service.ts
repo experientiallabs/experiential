@@ -81,6 +81,7 @@ export class BotApiService {
     this.door = new BotApiDoor({
       store: this.store,
       takesCalls: (botId) => this.bot(botId) !== undefined && this.store.settings(botId)?.enabled === true,
+      exists: (botId) => this.bot(botId) !== undefined,
       post: (botId, input, signal) => this.post(botId, input, signal),
       get: (botId, input) => this.get(botId, input),
     });

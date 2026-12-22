@@ -648,9 +648,13 @@ another folder. Sign-in, credentials, connectors, skills, tool approvals and the
   `set-model`, `send`, `wait`, `run`, `interrupt`, `events`, `search`, `doctor`, `config backups|restore`
   and more) and exit codes: 0 done, 1 failed or stopped, 2 usage, 3 waits for your input, 4 log in
   again or timed out, 5 not allowed or not reachable, 6 busy, 7 not found, 8 `doctor --data` found a
-  problem, 130 interrupted. A paused bot or channel starts no run from anywhere until resumed. The
+  problem, 130 interrupted. `send --task new|current|ID [--title TEXT]` picks which of a bot's
+  conversations a message goes to (`threads BOT` lists them); `send-channel` sends only to a channel;
+  `bots pause|resume --team CHANNEL` acts on that channel's lead and members; `new-bot` and `set-model`
+  take `--effort`. A Bot API turned off answers 403 "The Bot API is off for this bot". A paused bot or channel starts no run from anywhere until resumed. The
   roster is backed up to `crew/backups/` after every change (the newest 20). `exp-code crew mcp` is a
-  stdio MCP server with a bounded tool set (health, bots, channels, models, messages, send, wait,
+  stdio MCP server with a bounded tool set (health, bots, channels, models, messages, send (to a new,
+  current or named conversation of a bot), a bot's conversations, wait,
   interrupt, search, create and edit bots and channels, set a model, export); Settings → Sharing shows
   its configuration. `--data-dir` (or `EXP_CODE_DESKTOP_DATA`) picks the app's profile.
 - **Where the CLI keeps its key.** A bot's shell runs as you, so it can read any file the CLI can,
