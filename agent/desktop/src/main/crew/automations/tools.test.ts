@@ -68,7 +68,9 @@ describe("automation tools", () => {
     await new Promise((resolve) => setTimeout(resolve, 0));
     expect(host.sent[0]!.prompt).toContain("See if the build passed");
     expect(store.runs.at(-1)).toMatchObject({ cause: "check-back" });
-    await expect(call("check_back", { in_minutes: 169 * 60, note: "x" })).rejects.toThrow(/168 hours/);
+    // GP-20: up to 90 days, dated beyond a week; past that refused.
+    expect(await call("check_back", { in_minutes: 129_600, note: "In three months" })).toMatch(/^Will check back [A-Z][a-z]{2} \d{1,2}, \d{4}/);
+    await expect(call("check_back", { in_minutes: 129_601, note: "x" })).rejects.toThrow(/90 days/);
   });
 
   it("waits for a file, then times out another wait", async () => {
@@ -90,10 +92,26 @@ describe("automation tools", () => {
     expect(await call("list_waits", {})).toBe("No open waits.");
   });
 
-  it("caps waits at ten per bot", async () => {
+  it("waits on threads' requests: one follow-up when they succeed, none when one fails (D-040)", async () => {
+    const { store, host, waits, call } = await setup();
+    await call("wait_until", { label: "Research done", kind: "request", threads: ["thread-aaaa-1"], until: "succeeded" });
+    await waits.runEnded("thread-aaaa-1", "r1", "complete");
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(host.sent).toHaveLength(1);
+    expect(host.sent[0]!.prompt).toContain('The wait "Research done" is over');
+    expect(store.waits).toEqual([]);
+    await waits.runEnded("thread-aaaa-1", "r2", "complete");
+    expect(host.sent).toHaveLength(1);
+    await call("wait_until", { label: "Both", kind: "request", threads: ["thread-bbbb-1", "thread-cccc-1"], until: "succeeded", mode: "all" });
+    await waits.runEnded("thread-bbbb-1", "r3", "error");
+    expect(store.waits).toEqual([]);
+    expect(host.sent).toHaveLength(1);
+  });
+
+  it("caps check-backs at ten per chat", async () => {
     const { call } = await setup();
     for (let index = 0; index < 10; index += 1) await call("check_back", { in_minutes: 60 + index, note: `n${index}` });
-    await expect(call("check_back", { in_minutes: 90, note: "x" })).rejects.toThrow(/10 open waits/);
+    await expect(call("check_back", { in_minutes: 90, note: "x" })).rejects.toThrow(/10 check-backs/);
   });
 
   it("maps weekday names and tells the bot its automations", async () => {

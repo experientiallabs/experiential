@@ -1,15 +1,16 @@
 import { randomUUID } from "node:crypto";
 import { copyFile, mkdir, readFile, rm, stat, writeFile } from "node:fs/promises";
 import { basename, extname, join } from "node:path";
-import { BrowserWindow, clipboard, ClipboardItem, dialog, nativeImage, Notification } from "electron";
+import { BrowserWindow, clipboard, ClipboardItem, dialog, nativeImage, Notification, screen } from "electron";
 import { sniffMime } from "../../../../src/media/files.js";
 import {
   checkedBotVoice, checkedSettings, DEFAULT_MEDIA_SETTINGS, effectiveVoice, MAX_ATTACHED_IMAGE_BYTES, MAX_ATTACHED_IMAGES, MAX_VOICE_NOTE_CHARS, redactSecrets, VOICE_FEATURE,
-  type BotVoice, type CallRecord, type MediaSettings, type VoiceApi, type VoiceNote,
+  type BotVoice, CALL_ENDS, checkedTalkPanel, type CallRecord, type MediaSettings, type VoiceApi, type VoiceNote,
 } from "../../crew-media.js";
 import { microphoneStatus, openMicrophoneSettings, requestMicrophone } from "./microphone.js";
 import { defineCrewFeature, type CrewFeatureContext, type CrewRunPlan, type CrewTool } from "./types.js";
 import { TalkKeyListener } from "./voice-talk-key.js";
+import { TalkPanel } from "./voice-talk-panel.js";
 import { avatarDataUrl, bytesOf, ID, MAX_CALLS, MAX_MEDIA_BYTES, MEDIA_TYPES, text, VoiceHost } from "./voice-host.js";
 import { countClips, mediaHandlers, pictureModel, runMedia, widgetTool } from "./voice-media.js";
 
@@ -69,6 +70,10 @@ export function createVoiceFeature(host = new VoiceHost()) {
       requestMicrophone: () => requestMicrophone(),
       openMicrophoneSettings: () => openMicrophoneSettings(),
       talkKeyAvailable: () => talkListener.available(),
+      talkPanel: async (_ctx, view, lingerMs) => {
+        const lingering = typeof lingerMs === "number" && Number.isFinite(lingerMs) ? Math.min(60_000, Math.max(0, lingerMs)) : undefined;
+        await talkPanel.show(view === null ? null : checkedTalkPanel(view), lingering);
+      },
       readMedia: async (ctx, conversationId, path) => {
         const file = await host.file(ctx, conversationId, path);
         if ((await stat(file)).size > MAX_MEDIA_BYTES) throw new Error("This file is too large to show here. Use Show in folder.");
@@ -120,8 +125,9 @@ export function createVoiceFeature(host = new VoiceHost()) {
       recordCall: async (ctx, value) => {
         const record = value as CallRecord;
         if (!record || typeof record.conversationId !== "string" || !ID.test(record.conversationId) || !ctx.chatFor(record.conversationId)) throw new Error("That chat no longer exists.");
-        // A call that never connected leaves no record.
-        if (!Array.isArray(record.runIds) || record.runIds.length === 0) return;
+        // A call that never connected leaves no record; one that ended by itself (silence, a lost microphone) does.
+        const ended = CALL_ENDS.find((reason) => reason === record.ended);
+        if (!Array.isArray(record.runIds) || (record.runIds.length === 0 && (ended === undefined || ended === "you"))) return;
         const clean: CallRecord = {
           id: randomUUID(), conversationId: record.conversationId, chatName: String(record.chatName ?? "").slice(0, 80),
           startedAt: Number(record.startedAt) || Date.now(), endedAt: Number(record.endedAt) || Date.now(),
@@ -129,6 +135,8 @@ export function createVoiceFeature(host = new VoiceHost()) {
           requests: (Array.isArray(record.requests) ? record.requests : []).filter((entry): entry is string => typeof entry === "string").map((entry) => entry.slice(0, 2_000)).slice(0, 200),
           approvals: (Array.isArray(record.approvals) ? record.approvals : []).flatMap((entry: { tool?: unknown; outcome?: unknown }) =>
             typeof entry?.tool === "string" && (entry.outcome === "allowed" || entry.outcome === "denied") ? [{ tool: entry.tool.slice(0, 120), outcome: entry.outcome as "allowed" | "denied" }] : []).slice(0, 100),
+          ...(ended && ended !== "you" ? { ended } : {}),
+          ...(ended === "idle" && typeof record.idleMinutes === "number" && Number.isInteger(record.idleMinutes) && record.idleMinutes > 0 && record.idleMinutes <= 60 ? { idleMinutes: record.idleMinutes } : {}),
         };
         const file = `calls-${record.conversationId}.json`;
         await ctx.writeJson(file, [...await ctx.readJson<CallRecord[]>(file, []), clean].slice(-MAX_CALLS));
@@ -221,6 +229,15 @@ let talkTarget: CrewFeatureContext | null = null;
 export function talkKeyChanged(state: "down" | "up"): void {
   talkTarget?.emit("talk-key", { state });
 }
+/** The talk panel at the bottom of the screen; clicking it brings the app forward on the chat it talked to. */
+const talkPanel = new TalkPanel(() => ({
+  createWindow: (options) => new BrowserWindow(options),
+  workArea: () => screen.getDisplayNearestPoint(screen.getCursorScreenPoint()).workArea,
+}), () => {
+  const window = BrowserWindow.getAllWindows().find((entry) => entry.title !== "Talk");
+  window?.show(); window?.focus();
+  talkTarget?.emit("talk-open", {});
+});
 /** The native helper's held Control+Shift drives the talk key while Settings > Voice says so. */
 const talkListener = new TalkKeyListener(talkKeyChanged);
 export { mediaInstructions, VoiceHost };

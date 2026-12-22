@@ -21,6 +21,17 @@ describe("runScript", () => {
     expect(await runScript({ source: `return false;`, tools: [], args: {} }, dir)).toMatchObject({ run: false });
   });
 
+  it("hears the event and keeps its state between runs (D-041)", async () => {
+    const source = `const type = JSON.parse(event).type; state.seen = [...new Set([...(state.seen ?? []), type])]; return state.seen.length >= 2 ? "Both arrived" : false;`;
+    const first = await runScript({ source, tools: [], args: {} }, dir, undefined, { event: JSON.stringify({ type: "e1" }) });
+    expect(first).toMatchObject({ run: false, state: { seen: ["e1"] } });
+    const again = await runScript({ source, tools: [], args: {} }, dir, undefined, { event: JSON.stringify({ type: "e1" }), state: first.state });
+    expect(again).toMatchObject({ run: false });
+    const second = await runScript({ source, tools: [], args: {} }, dir, undefined, { event: JSON.stringify({ type: "e2" }), state: again.state });
+    expect(second).toMatchObject({ run: true, note: "Both arrived", state: { seen: ["e1", "e2"] } });
+    await expect(runScript({ source: `state.big = "x".repeat(70000); return false;`, tools: [], args: {} }, dir)).rejects.toThrow(/64 KB/);
+  });
+
   it("reports a program's own error", async () => {
     await expect(runScript({ source: `throw new Error("nope")`, tools: [], args: {} }, dir)).rejects.toThrow(/failed: nope/);
   });

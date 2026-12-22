@@ -1,3 +1,5 @@
+import { copyFile } from "node:fs/promises";
+import { join } from "node:path";
 import { AppEventPoller } from "../crew/automations/app-events.js";
 import { provideCrewSetup } from "../setup/crew-sinks.js";
 import { AutomationEngine, conversationOf } from "../crew/automations/engine.js";
@@ -25,6 +27,8 @@ export interface AutomationsTestApi { testAdvanceClock(ms: number): Promise<numb
 interface Running {
   store: AutomationStore; engine: AutomationEngine; webhooks: WebhookListener; waits: WaitWatcher; apps: AppEventPoller; goals: GoalManager; reclaimer: Reclaimer;
   tools: ToolHost; system: AutomationSystem; offset: number;
+  /** Reads unreadable files again; starts the work once they read. */
+  recheck(): Promise<void>;
 }
 let running: Running | null = null;
 let starting: Promise<Running> | null = null;
@@ -36,7 +40,12 @@ function state(): Running {
 
 async function start(ctx: CrewFeatureContext): Promise<Running> {
   const system = await loadSystem();
-  const store = new AutomationStore(ctx, system.box ?? plainBox);
+  const files = { readJson: ctx.readJson.bind(ctx), writeJson: ctx.writeJson.bind(ctx), copyAside: async (file: string) => {
+    const name = `${file}.unreadable-${new Date().toISOString().replace(/[:.]/g, "-")}`;
+    await copyFile(join(ctx.dataDir, file), join(ctx.dataDir, name));
+    return name;
+  } };
+  const store = new AutomationStore(files, system.box ?? plainBox);
   await store.load();
   // A test build may start with the clock moved forward, as if the app had been closed that long.
   const offset = process.env.EXP_CODE_CREW_TEST_CLOCK === "1" ? Number(process.env.EXP_CODE_CREW_TEST_CLOCK_OFFSET_MS ?? 0) || 0 : 0;
@@ -47,7 +56,7 @@ async function start(ctx: CrewFeatureContext): Promise<Running> {
   const roster = () => ctx.roster();
   // Unattended runs tell the person through Crew's one notification path (its rules, banner and feed);
   // the Automations page's switch turns routine notices off. Without the shell (tests), the system banner.
-  const notifyRun = (title: string, body: string, chat: CrewChat, kind: "done" | "needs-you" | "failed" = "done") => {
+  const notifyRun = (title: string, body: string, chat: CrewChat, kind: "done" | "needs-you" | "failed" | "info" = "done") => {
     if (!store.settings.notify) return;
     if (runningShell()) notifyCrew({ kind, title, body: body || title, chat });
     else system.notify(title, body, () => ctx.emit("open-chat", chat));
@@ -81,7 +90,7 @@ async function start(ctx: CrewFeatureContext): Promise<Running> {
     notify: (title, body, chat, kind) => notifyRun(title, body, chat, kind) });
   const reclaimer = new Reclaimer(store, { now, roster, changed, workspace: (id) => ctx.workspace(id), working: (id) => ctx.working(id) });
   const webhooks = new WebhookListener(store, engine, now, changed, (automation) => conversationOf(roster(), automation.chat) !== null);
-  const waits = new WaitWatcher(store, engine, { now, roster, working: (id) => ctx.working(id), changed, report });
+  const waits = new WaitWatcher(store, engine, { now, roster, working: (id) => ctx.working(id), changed, report, notify: (title, body, chat, kind) => notifyRun(title, body, chat, kind) });
   const apps = new AppEventPoller(store, engine, { now, roster, changed, connectorSessions: (id, signal) => ctx.connectorSessions(id, signal) });
   const afterChange = async () => { changed(); await engine.tick(); };
   const tools: ToolHost = {
@@ -96,7 +105,8 @@ async function start(ctx: CrewFeatureContext): Promise<Running> {
     runNow: async (automation) => { await engine.fire(automation, "manual", now()); },
   };
   Object.assign(self, { store, engine, webhooks, waits, apps, tools, system, goals, reclaimer });
-  if (!store.problem) {
+  // GP-20: unreadable files leave the page read-only; they are read again each minute, and work starts once they read.
+  const begin = async () => {
     await goals.recover();
     reclaimer.start();
     // Files of automations deleted more than a day ago (past any undo) are removed.
@@ -106,7 +116,18 @@ async function start(ctx: CrewFeatureContext): Promise<Running> {
     waits.start();
     apps.start();
     system.onWake(() => { void engine.tick(); void waits.tick(); void apps.tick(); });
-  }
+  };
+  self.recheck = async () => {
+    if (!store.problem) return;
+    await store.load();
+    if (store.problem) return;
+    clearInterval(recheckTimer);
+    await begin();
+    changed();
+  };
+  let recheckTimer: ReturnType<typeof setInterval> | undefined;
+  if (!store.problem) await begin();
+  else { recheckTimer = setInterval(() => void self.recheck().catch(() => {}), 60_000); recheckTimer.unref?.(); }
   return self;
 }
 
@@ -250,6 +271,7 @@ export const automations = defineCrewFeature<AutomationsApi & AutomationsTestApi
       if (typeof ms !== "number" || !Number.isFinite(ms) || ms < 0) throw new Error("Move the clock forward.");
       const current = state();
       current.offset += ms;
+      await current.recheck();
       await current.engine.tick();
       await current.waits.tick();
       await current.apps.tick();
@@ -266,6 +288,7 @@ export const automations = defineCrewFeature<AutomationsApi & AutomationsTestApi
   onRunEvents: (run, events) => { running?.engine.runEvents(run.conversationId, run.runId, events); },
   onRunEnd: async (run) => {
     await running?.engine.runEnded(run.conversationId, run.runId, run.status);
+    await running?.waits.runEnded(run.conversationId, run.runId, run.status).catch(() => {});
     void running?.waits.tick();
   },
   async onRemoved(kind, record, ctx) {

@@ -38,9 +38,11 @@ export function createMediaTools(gateway: GatewayConfig, options: MediaToolsOpti
     files: options.files ?? localMediaFileOperations,
     cwd: options.cwd,
     fetch: options.fetch,
-    defaults: options.defaults
+    defaults: options.defaults,
+    made: { images: 0, clips: 0 }
   };
-  return [createGenerateImageTool(deps), createEditImageTool(deps), createSpeakTool(deps), createTranscribeTool(deps), createGenerateVideoTool(deps)] as unknown as ToolDefinition[];
+  const speak = options.defaults?.speak === false ? [] : [createSpeakTool(deps)];
+  return [createGenerateImageTool(deps), createEditImageTool(deps), ...speak, createTranscribeTool(deps), createGenerateVideoTool(deps)] as unknown as ToolDefinition[];
 }
 
 export { MediaCatalog } from "./catalog.js";

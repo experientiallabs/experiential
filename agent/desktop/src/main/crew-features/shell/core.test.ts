@@ -203,3 +203,24 @@ it("charges a teammate's delegated work to the teammate, caps a channel, and kee
   expect(banners.some((title) => title.includes("Team"))).toBe(true);
 });
 
+
+it("tells the person about a waiting card, says a reply's first paragraph, and lets a bot mark only news as read (GP-06)", async () => {
+  const { shell, banners } = await setup();
+  const chat = { kind: "bot" as const, id: BOT };
+  shell.runStarted(chat, CONVERSATION, "run-1");
+  shell.observe({ type: "events", conversationId: CONVERSATION, runId: "run-1", index: 0, events: [{ seq: 1, ts: 0, type: "tool_start", id: "t1", name: "request_login", args: { site: "https://a.com", why: "To read the invoices." } }] });
+  shell.runEnded(chat, CONVERSATION, "run-1", "complete");
+  expect(banners).toEqual(["Ada needs you"]);
+  shell.runStarted(chat, CONVERSATION, "run-2");
+  shell.observe({ type: "events", conversationId: CONVERSATION, runId: "run-2", index: 1, events: [{ seq: 1, ts: 0, type: "text", delta: "**Done.** Here:\n```js\nx()\n```" }] });
+  shell.runEnded(chat, CONVERSATION, "run-2", "complete");
+  const feed = shell.notifier.feed();
+  expect(feed.map((entry) => [entry.kind, entry.body])).toEqual([["done", "Done. Here:"], ["needs-you", "To read the invoices."]]);
+  expect(shell.notifier.markReadBy(feed.map((entry) => entry.id))).toBe(1);
+  expect(shell.notifier.feed().map((entry) => entry.read)).toEqual([true, false]);
+  // With the feed off, banners still show and nothing is kept.
+  await shell.changeSettings({ notifications: { ...shell.settings.notifications, feed: false } });
+  shell.notifier.notify({ kind: "info", title: "Note", body: "x" });
+  expect(banners.at(-1)).toBe("Note");
+  expect(shell.notifier.feed()).toHaveLength(2);
+});

@@ -1,10 +1,13 @@
 import { useEffect, useState } from "react";
-import { PLAYBACK_RATES, TURN_PAUSES, VOICE_LANGUAGES, type MediaSettings, type VoiceLanguage } from "../../../../crew-media.js";
+import { CALL_IDLE_MINUTES, PLAYBACK_RATES, TURN_PAUSES, VOICE_LANGUAGES, type MediaSettings, type VoiceLanguage } from "../../../../crew-media.js";
 import { SettingsGroup, SettingsRow } from "../../../components/SettingsSections.js";
 import { useModelName } from "../../../components/ModelPicker.js";
 import { Button, creditsLabel, Select, Switch as UiSwitch, useUiText } from "../../../ui/index.js";
 import { problemText, saveSettings, useMediaCatalog, useMediaSettings, voiceApi } from "./api.js";
 import { VoicePicker } from "./VoicePicker.js";
+import type { CrewView } from "../../slots/types.js";
+import { botVoiceOf } from "./api.js";
+import { useMicrophones } from "./microphone.js";
 import { useT } from "../../locales/use-locale.js";
 
 export const rateLabel = (rate: number) => `${rate}×`;
@@ -29,17 +32,19 @@ function useSave(): [(patch: Partial<MediaSettings>) => void, string | null] {
   return [(patch) => { setProblem(null); void saveSettings(patch).catch((error) => { console.warn(`[voice] save settings: ${problemText(error)}`); setProblem(problemText(error)); }); }, problem];
 }
 
-function ModelChoice({ label, value, models, automatic, onChange }: { label: string; value: string | null; models: string[] | undefined; automatic: string; onChange: (value: string | null) => void }) {
+function ModelChoice({ label, value, models, automatic, onChange, perSecond }: { label: string; value: string | null; models: string[] | undefined; automatic: string; onChange: (value: string | null) => void; perSecond?: Record<string, number> }) {
   const modelName = useModelName();
   const t = useT();
+  const words = useUiText();
   const listed = models ?? [];
-  const options = [{ value: "", label: automatic }, ...listed.map((id) => ({ value: id, label: modelName(id) })),
+  const priced = (id: string) => perSecond?.[id] === undefined ? modelName(id) : `${modelName(id)} · ${t("voice.settings.perSecond", { amount: creditsLabel(perSecond[id]!, undefined, words) })}`;
+  const options = [{ value: "", label: automatic }, ...listed.map((id) => ({ value: id, label: priced(id) })),
     ...(value && !listed.includes(value) ? [{ value, label: t("voice.common.notAvailable", { model: modelName(value) }) }] : [])];
   return <Choice label={label} value={value ?? ""} options={options} onChange={(next) => onChange(next === "" ? null : next)} />;
 }
 
 /** Settings > Voice: the voice model and default voice, speed, voice notes and calls. */
-export function VoiceSettings() {
+export function VoiceSettings({ view }: { view?: CrewView }) {
   const settings = useMediaSettings();
   const { catalog, problem } = useMediaCatalog();
   const [save, saveProblem] = useSave();
@@ -52,7 +57,7 @@ export function VoiceSettings() {
       <SettingsRow title={t("voice.settings.voiceModel")} description={t("voice.settings.voiceModelHint")}>
         <ModelChoice label={t("voice.settings.voiceModel")} value={settings.speechModel} models={catalog?.speech} automatic={t("voice.common.automatic")} onChange={(speechModel) => save({ speechModel })} />
       </SettingsRow>
-      <SettingsRow title={t("voice.picker.default")} description={t("voice.settings.defaultVoiceHint")}>
+      <SettingsRow title={t("voice.picker.default")} description={defaultVoiceLine(settings, view, t)}>
         <VoicePicker value={settings.defaultVoice} allowNone onChange={(defaultVoice) => save({ defaultVoice })} />
       </SettingsRow>
       <SettingsRow title={t("voice.bot.speed")}>
@@ -73,16 +78,46 @@ export function VoiceSettings() {
       <SettingsRow title={t("voice.settings.pause")} description={t("voice.settings.pauseHint")}>
         <Choice label={t("voice.settings.pause")} value={settings.turnPause} options={TURN_PAUSES.map((pause) => ({ value: pause, label: t("voice.common.seconds", { seconds: pause }) }))} onChange={(turnPause) => save({ turnPause })} />
       </SettingsRow>
+      <SettingsRow title={t("voice.settings.callIdle")} description={t("voice.settings.callIdleHint")}>
+        <Choice label={t("voice.settings.callIdle")} value={settings.callIdleMinutes}
+          options={CALL_IDLE_MINUTES.map((minutes) => ({ value: minutes, label: minutes ? t("voice.settings.minutes", { minutes }) : t("voice.settings.never") }))} onChange={(callIdleMinutes) => save({ callIdleMinutes })} />
+      </SettingsRow>
+      <SettingsRow title={t("voice.settings.readTyped")} description={t("voice.settings.readTypedHint")}>
+        <Switch label={t("voice.settings.readTyped")} checked={settings.readTypedOnCall} onChange={(readTypedOnCall) => save({ readTypedOnCall })} />
+      </SettingsRow>
       <SettingsRow title={t("voice.settings.check")} description={t("voice.settings.checkHint")}>
         <TestButton run={() => voiceApi.testVoice().then((result) => t("voice.ui.voiceWorks", { heard: result.heard || t("voice.ui.nothing") }))} />
       </SettingsRow>
       <SettingsRow title={t("voice.settings.microphone")} description={t("voice.settings.microphoneHint")}>
-        <Button size="sm" onClick={() => void voiceApi.openMicrophoneSettings()}>{t("voice.settings.openSystem")}</Button>
+        <span className="flex flex-wrap items-center justify-end gap-2">
+          <MicrophoneChoice settings={settings} save={save} />
+          <Button size="sm" onClick={() => void voiceApi.openMicrophoneSettings()}>{t("voice.settings.openSystem")}</Button>
+        </span>
       </SettingsRow>
       <TalkAnywhereRow on={settings.talkAnywhere} save={save} />
     </SettingsGroup>
     {saveProblem && <p role="alert" className="text-xs text-danger">{t("voice.ui.saveFailed")}</p>}
   </div>;
+}
+
+/** Who the default voice reaches: every bot, or all but those with their own voice (named); none when it is cleared. */
+function defaultVoiceLine(settings: MediaSettings, view: CrewView | undefined, t: ReturnType<typeof useT>): string {
+  if (!settings.defaultVoice) return t("voice.settings.noDefaultHint");
+  if (!view) return t("voice.settings.defaultVoiceHint");
+  const own = view.roster.bots.filter((bot) => botVoiceOf(bot).voice);
+  return own.length ? t("voice.settings.ownKeep", { names: new Intl.ListFormat(undefined, { type: "conjunction" }).format(own.map((bot) => bot.name)) }) : t("voice.settings.everyBot");
+}
+
+/** Which microphone records: System default first, then this computer's microphones; a chosen one that is unplugged stays listed as not connected. */
+function MicrophoneChoice({ settings, save }: { settings: MediaSettings; save: (patch: Partial<MediaSettings>) => void }) {
+  const t = useT();
+  const devices = useMicrophones();
+  const options = [{ value: "", label: t("voice.settings.systemDefault") },
+    ...(devices ?? []).map((device, index) => ({ value: device.deviceId, label: device.label || t("voice.settings.micNumber", { number: index + 1 }) })),
+    ...(devices && settings.microphone && !devices.some((device) => device.deviceId === settings.microphone)
+      ? [{ value: settings.microphone, label: t("voice.settings.micDisconnected", { name: settings.microphoneLabel || t("voice.settings.microphone") }) }] : [])];
+  return <Choice label={t("voice.settings.microphone")} value={settings.microphone ?? ""} options={options}
+    onChange={(id) => save(id ? { microphone: id, microphoneLabel: devices?.find((device) => device.deviceId === id)?.label || null } : { microphone: null, microphoneLabel: null })} />;
 }
 
 /** The talk key from any app, heard by the native key helper; without it, the app window's own keys say what still works. */
@@ -91,7 +126,7 @@ function TalkAnywhereRow({ on, save }: { on: boolean; save: (patch: Partial<Medi
   const [available, setAvailable] = useState<boolean | null>(null);
   useEffect(() => { void voiceApi.talkKeyAvailable().then(setAvailable, () => setAvailable(false)); }, []);
   const title = t("voice.talkAnywhere.title");
-  return <SettingsRow title={title} description={available === false ? t("voice.talkAnywhere.unavailable") : t("voice.talkAnywhere.description")}>
+  return <SettingsRow title={title} description={available === false ? t("voice.talkAnywhere.unavailable") : t("voice.talk.describe")}>
     <Switch label={title} checked={on && available !== false} disabled={available !== true} onChange={(talkAnywhere) => save({ talkAnywhere })} />
   </SettingsRow>;
 }
@@ -142,7 +177,7 @@ export function MediaGenerationSettings() {
     <SettingsGroup title={t("voice.mediaSettings.clips")}>
       <StatusRow title={t("voice.ui.status")} value={status(catalog?.video)} />
       <SettingsRow title={t("voice.bot.videoModel")}>
-        <ModelChoice label={t("voice.bot.videoModel")} value={settings.videoModel} models={catalog?.video} automatic={t("voice.common.automatic")} onChange={(videoModel) => save({ videoModel })} />
+        <ModelChoice label={t("voice.bot.videoModel")} value={settings.videoModel} models={catalog?.video} perSecond={catalog?.videoCreditsPerSecond} automatic={t("voice.common.automatic")} onChange={(videoModel) => save({ videoModel })} />
       </SettingsRow>
       <SettingsRow title={t("voice.mediaSettings.clipsPerReply")}>
         <Choice label={t("voice.mediaSettings.clipsPerReply")} value={settings.clipsPerReply} options={count(30)} onChange={(clipsPerReply) => save({ clipsPerReply })} />

@@ -28,6 +28,9 @@ export type FakeTurn =
       promptTokens?: number;
       /** Stream the text (and reasoning), then drop the connection before the turn ends. */
       dropAfterContent?: boolean;
+      /** Stream the text as these pieces (their concatenation should equal `text`), `pieceGapMs` apart. */
+      pieces?: string[];
+      pieceGapMs?: number;
     }
   | { calls: { name: string; arguments: Record<string, unknown> }[]; reasoning?: string; reasoningField?: ReasoningField; delayMs?: number; dropAfterContent?: boolean; cost?: number }
   | { status: number; error: string; headers?: Record<string, string> };
@@ -90,7 +93,7 @@ function turnChunks(turn: Exclude<FakeTurn, { status: number }>, index: number):
     for (const word of words) chunks.push({ ...base, choices: [{ index: 0, delta: { role: "assistant", [field]: word } }] });
   }
   if ("text" in turn) {
-    if (turn.text !== "") chunks.push({ ...base, choices: [{ index: 0, delta: { role: "assistant", content: turn.text } }] });
+    for (const piece of turn.pieces ?? (turn.text !== "" ? [turn.text] : [])) chunks.push({ ...base, choices: [{ index: 0, delta: { role: "assistant", content: piece } }] });
     chunks.push({ ...base, choices: [{ index: 0, delta: {}, finish_reason: turn.finishReason ?? "stop" }] });
   } else {
     turn.calls.forEach((call, i) => {
@@ -171,6 +174,16 @@ export async function startFakeGateway(initial: FakeTurn[] = [], initialModels: 
         });
         for (const chunk of chunks) response.write(`data: ${JSON.stringify(chunk)}\n\n`);
         setTimeout(() => response.socket?.destroy(), 20);
+        return;
+      }
+      if ("pieceGapMs" in turn && turn.pieceGapMs) {
+        // A reply that arrives over time: each piece of text a gap after the last.
+        response.writeHead(200, { "content-type": "text/event-stream", "cache-control": "no-cache" });
+        for (const chunk of turnChunks(turn, served)) {
+          if ((chunk as { choices: { delta?: { content?: string } }[] }).choices[0]?.delta?.content) await new Promise((resolve) => setTimeout(resolve, turn.pieceGapMs));
+          response.write(`data: ${JSON.stringify(chunk)}\n\n`);
+        }
+        response.end("data: [DONE]\n\n");
         return;
       }
       sse(response, turnChunks(turn, served));

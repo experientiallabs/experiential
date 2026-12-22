@@ -104,11 +104,13 @@ it("gives the runner the bot's media defaults and states the every-reply note in
   await feature.handlers!.saveSettings!(ctx, { everyReplyNote: true, imagesPerReply: 2 });
   const nova = roster.bots[0]!;
   nova.extensions.voice = { voice: "zeus", imageModel: "flux-pro" };
-  expect(await feature.media!(planFor(nova), ctx)).toEqual({ image: "flux-pro", speech: "aura-2", transcription: "nova-3", voice: "zeus", videoBudgetUsd: 20 });
+  expect(await feature.media!(planFor(nova), ctx)).toEqual({ image: "flux-pro", speech: "aura-2", transcription: "nova-3", voice: "zeus", videoBudgetUsd: 20, imagesPerReply: 2, clipsPerReply: 12, speak: true });
   expect(await feature.media!({ ...planFor(nova), origin: "feature" }, ctx)).toMatchObject({ automated: true });
   const text = feature.instructions!(planFor(nova), ctx)!;
   expect(text).toContain("at most 2 images");
   expect(text).toContain("With every reply, also call send_voice_note");
+  nova.extensions.voice = { voice: "zeus", voiceNotes: false };
+  expect(await feature.media!(planFor(nova), ctx)).toMatchObject({ speak: false });
 });
 
 it("holds pasted images for the next message, within the limits, and names them to the bot", async () => {

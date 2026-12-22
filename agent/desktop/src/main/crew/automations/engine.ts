@@ -55,6 +55,10 @@ interface Pending { run: AutomationRun; prompt: string; onEnd?: (outcome: RunOut
 interface Watched extends UnattendedTally {
   run: AutomationRun; reply: string;
   limit?: string; lost?: boolean; timer?: ReturnType<typeof setTimeout>; onEnd?: (outcome: RunOutcome) => void; budget?: RunBudget;
+  /** The run's own time limit stopped it (GP-19: the automation then needs the person). */
+  timedOut?: boolean;
+  /** Its time limit in minutes, also judged on the engine's clock at each check (a sleep or a test clock). */
+  minutes?: number;
   /** While the engine's send has not returned: a send that never returns is judged lost too (B11). */
   sending?: boolean;
   /** The run's last error event (a model call refused for credits, a sign-in that lapsed). */
@@ -68,6 +72,13 @@ const LATE_MS = 2 * 60_000;
 const NOTHING_NEW = "NOTHING NEW";
 const MAX_PENDING = 20;
 export { LOST_TURN_MS };
+/** GP-20: a failure that passes on its own (a rate limit, an overloaded or stalled model) gets one quick retry first. */
+export const QUICK_RETRY_MS = 15_000;
+export function passingProblem(message: string): "rate-limit" | "stall" | null {
+  if (/\b429\b|rate.?limit|too many requests/i.test(message)) return "rate-limit";
+  if (/overloaded|\b50[23]\b|stalled|no progress/i.test(message)) return "stall";
+  return null;
+}
 /** Minutes before each retry after a failed run; after the last one the automation needs the user. */
 export const RETRY_BACKOFF_MINUTES = [2, 10, 30] as const;
 
@@ -179,6 +190,9 @@ export class AutomationEngine {
     // A run with no news for a long time is lost: stop it, and its automation retries.
     const launching = [...this.launching.values()].filter((entry) => entry.sending);
     for (const watched of [...this.watched.values(), ...launching]) {
+      if (!watched.limit && watched.minutes && watched.run.startedAt !== undefined && now - watched.run.startedAt >= watched.minutes * 60_000) {
+        watched.timedOut = true; this.limit(watched, outOfTime(watched.minutes)); continue;
+      }
       const lost = watched.limit ? null : lostStop(watched, now);
       if (lost) { watched.lost = true; this.limit(watched, lost.detail); }
     }
@@ -254,7 +268,19 @@ export class AutomationEngine {
     const own = queue.filter((entry) => entry.run.automationId === automation.id).length;
     const busy = this.host.working(conversationId) || queue.length > 0;
     if (busy && automation.overlap === "skip" && cause !== "manual" && cause !== "webhook" && cause !== "app") {
+      // GP-20: skips in a row are one counted row; a bot busy past an hour turns it into Missed.
+      const last = this.store.runs.findLast((entry) => entry.automationId === automation.id);
+      if (last?.skippedCount && (last.status === "skipped" || last.status === "missed")) {
+        last.skippedCount += 1;
+        const long = dueAt - last.dueAt > 60 * 60_000;
+        last.status = long ? "missed" : "skipped";
+        last.detail = long ? `Missed ${last.skippedCount} scheduled runs: the bot was busy for over an hour.` : `Skipped ${last.skippedCount} scheduled runs: the bot was still working.`;
+        await this.store.saveRuns();
+        this.host.changed();
+        return last;
+      }
       const run = this.record({ automation, cause, dueAt, status: "skipped", detail: "Skipped: the bot was still working." });
+      run.skippedCount = 1;
       await this.store.saveRuns();
       this.host.changed();
       return run;
@@ -265,6 +291,7 @@ export class AutomationEngine {
     const run = this.record({ automation, cause, dueAt, status: "queued", ...(busy ? { detail: "Waiting for the bot to finish its current work." } : {}) });
     if (cause === "app" && event) run.events = 1;
     if (previous?.cutOff) run.pickedUp = previous.cutOff;
+    if (previous?.quickRetry) run.retriedAfter = previous.quickRetry;
     this.describe(automation, run, event);
     if (automation.goal && this.host.startGoal) {
       run.status = "running";
@@ -335,6 +362,7 @@ export class AutomationEngine {
     const watched: Watched = { run, ...emptyTally(this.host.now()), reply: "", ...(onEnd ? { onEnd } : {}), ...(budget ? { budget } : {}) };
     this.launching.set(conversationId, watched);
     const automation = this.store.automations.find((entry) => entry.id === run.automationId);
+    watched.minutes = Math.min(automation?.timeoutMinutes ?? 60, budget?.maxMinutes ?? Infinity, UNATTENDED_LIMITS.maxMinutes);
     run.status = "running";
     run.startedAt = this.host.now();
     delete run.detail;
@@ -361,6 +389,8 @@ export class AutomationEngine {
           return;
         }
         if (prepared.note) prompt = `${prompt}\n\n${prepared.note}`;
+        // D-041: the state its program kept is saved before the model runs.
+        if (automation.script) await this.store.saveAutomations();
       }
       const before = this.host.lastRun?.(conversationId);
       watched.sending = true;
@@ -381,8 +411,8 @@ export class AutomationEngine {
           return;
         }
       }
-      const minutes = Math.min(automation?.timeoutMinutes ?? 60, budget?.maxMinutes ?? Infinity, UNATTENDED_LIMITS.maxMinutes);
-      watched.timer = setTimeout(() => this.limit(watched, outOfTime(minutes)), minutes * 60_000);
+      const minutes = watched.minutes!;
+      watched.timer = setTimeout(() => { watched.timedOut = !watched.limit; this.limit(watched, outOfTime(minutes)); }, minutes * 60_000);
       watched.timer.unref?.();
     } catch (error) {
       this.launching.delete(conversationId);
@@ -489,15 +519,25 @@ export class AutomationEngine {
         run.status = "failed";
         // B12: an error the person must act on (credits, sign-in, a connector) says so: Needs you, no retry.
         run.detail = status === "interrupted" ? "The run was interrupted." : watched.error && needsFor(watched.error) ? watched.error : "The run ended with an error.";
+        const passing = watched.error ? passingProblem(watched.error) : null;
+        if (passing) run.quickRetry = passing;
       }
       if (automation) {
         if (run.status === "done") { automation.failures = 0; delete automation.needs; await this.store.saveAutomations(); }
+        else if (run.status === "limit" && watched.timedOut && !automation.needs) {
+          // GP-19: out of time is the person's call (a longer limit, or a smaller task); no retry.
+          automation.needs = { reason: "timed-out", detail: run.detail ?? "", since: this.host.now() };
+          this.host.notify?.(`${automation.name} needs you`, run.detail ?? "", automation.chat, "needs-you");
+          await this.store.saveAutomations();
+        }
         else if (run.status === "failed") {
           await this.failed(automation, run.detail ?? "The run failed.");
           // Spaced retries: 2, 10 and 30 minutes; after that the automation waits for the user.
+          // The first failure from a passing problem tries again in 15 seconds instead.
+          const quick = run.quickRetry && automation.failures === 1;
           const delay = RETRY_BACKOFF_MINUTES[automation.failures - 1];
           if (delay !== undefined && automation.enabled && !automation.needs) {
-            automation.retryAt = this.host.now() + delay * 60_000;
+            automation.retryAt = this.host.now() + (quick ? QUICK_RETRY_MS : delay * 60_000);
             run.detail = `${run.detail} Retrying at ${formatInstant(automation.retryAt, automation.timeZone, this.host.now())}.`;
             await this.store.saveAutomations();
           }
@@ -505,7 +545,7 @@ export class AutomationEngine {
       }
       watched.onEnd?.({ run, status: run.status, reply, credits: watched.credits, runId });
       if (run.status === "done" && reply !== NOTHING_NEW) this.host.notify?.(`${run.name} finished`, run.summary ?? "", run.chat);
-      if (run.status === "limit" || (run.status === "failed" && !automation?.needs)) this.host.notify?.(`${run.name} could not finish`, run.detail ?? "", run.chat, "failed");
+      if ((run.status === "limit" && !watched.timedOut) || (run.status === "failed" && !automation?.needs)) this.host.notify?.(`${run.name} could not finish`, run.detail ?? "", run.chat, "failed");
       await this.store.saveRuns();
       this.host.changed();
     }
@@ -562,7 +602,9 @@ export class AutomationEngine {
   private awake(): void {
     if (!this.host.keepAwake) return;
     const now = this.host.now();
-    const soon = this.store.automations.some((automation) => (this.nextAt(automation, now) ?? Infinity) - now < 60 * 60_000);
+    // A-1187: a check-back or wait due within the hour holds the computer awake as a schedule does.
+    const soon = this.store.automations.some((automation) => (this.nextAt(automation, now) ?? Infinity) - now < 60 * 60_000)
+      || this.store.waits.some((wait) => (wait.condition.kind === "time" ? wait.condition.at : wait.endsAt) - now < 60 * 60_000);
     this.host.keepAwake(this.store.settings.keepAwake && (soon || this.watched.size > 0 || this.pending.size > 0));
   }
 

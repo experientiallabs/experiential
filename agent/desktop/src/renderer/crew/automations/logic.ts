@@ -138,7 +138,7 @@ export const statusWord = (status: Status): string => t(`automations.status.${st
 
 const needsKeys: Record<NeedsReason, string> = {
   "sign-in": "automations.needs.signIn", credits: "automations.needs.credits", reconnect: "automations.needs.reconnect",
-  approval: "automations.needs.approval", failing: "automations.needs.failing",
+  approval: "automations.needs.approval", failing: "automations.needs.failing", "timed-out": "automations.needs.timedOut", "app-refused": "automations.needs.appRefused",
 };
 export function needsText(needs: NonNullable<Automation["needs"]>): string {
   const reason = t(needsKeys[needs.reason]);

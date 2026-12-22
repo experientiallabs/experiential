@@ -14,13 +14,24 @@ import type { ToolMedia, ToolProgress } from "../runner/protocol.js";
 import { videoSecondUsd } from "./catalog.js";
 import { saveOutput, saveWorkingOrOutput, slugFromPrompt, sniffMime } from "./files.js";
 import { MediaCallError, redact } from "./gateway.js";
-import { cwdOf, mediaFailure, type MediaToolDeps, type MediaToolDetails, othersLine, saveAsTarget } from "./tools.js";
+import { checkReplyLimit, countMade, cwdOf, mediaFailure, type MediaToolDeps, type MediaToolDetails, othersLine, saveAsTarget } from "./tools.js";
 
 /** The refusal in a run no person started (a trigger or schedule). */
 export const AUTOMATED_VIDEO_REFUSAL = "Videos are made only in chats a person started.";
 
 /** Video sizes the gateway's videos contract renders (engine `VIDEO_SIZES`). */
 export const VIDEO_SIZES = ["1280x720", "720x1280", "1920x1080", "1080x1920", "854x480", "480x854"] as const;
+/** Aspect ratios and resolutions, as people name them: a pair picks one of the sizes. */
+export const VIDEO_ASPECTS = ["16:9", "9:16"] as const;
+export const VIDEO_RESOLUTIONS = ["480p", "720p", "1080p"] as const;
+const SIZE_OF: Record<(typeof VIDEO_ASPECTS)[number], Record<(typeof VIDEO_RESOLUTIONS)[number], (typeof VIDEO_SIZES)[number]>> = {
+  "16:9": { "480p": "854x480", "720p": "1280x720", "1080p": "1920x1080" },
+  "9:16": { "480p": "480x854", "720p": "720x1280", "1080p": "1080x1920" },
+};
+/** The size a request names: `size` wins; else its aspect and resolution (16:9 and 720p when left out). */
+export function videoSize(size: (typeof VIDEO_SIZES)[number] | undefined, aspect?: (typeof VIDEO_ASPECTS)[number], resolution?: (typeof VIDEO_RESOLUTIONS)[number]): (typeof VIDEO_SIZES)[number] {
+  return size ?? SIZE_OF[aspect ?? "16:9"][resolution ?? "720p"];
+}
 /** Clip lengths every video family accepts (Veo: 4, 6 or 8). */
 export const VIDEO_SECONDS = [4, 6, 8] as const;
 export const MAX_VIDEO_PROMPT_CHARS = 4_000;
@@ -126,7 +137,9 @@ export function createGenerateVideoTool(deps: MediaToolDeps, options: VideoToolO
       prompt: Type.String({ description: "What happens in the clip: subject, action, camera movement, setting, style" }),
       model: Type.Optional(Type.String({ description: "A catalog model id for video generation. Leave it out to use the best available one." })),
       seconds: Type.Optional(Type.Number({ description: "Clip length in seconds: 4, 6 or 8 (default 4)" })),
-      size: Type.Optional(literalUnion(VIDEO_SIZES, { description: "Width x height (default 1280x720 landscape; 720x1280 portrait)" })),
+      size: Type.Optional(literalUnion(VIDEO_SIZES, { description: "Width x height (default 1280x720 landscape; 720x1280 portrait). Wins over aspect and resolution." })),
+      aspect: Type.Optional(literalUnion(VIDEO_ASPECTS, { description: "Aspect ratio: 16:9 landscape (default) or 9:16 portrait" })),
+      resolution: Type.Optional(literalUnion(VIDEO_RESOLUTIONS, { description: "480p, 720p (default) or 1080p" })),
       quote: Type.Optional(Type.Boolean({ description: "Answer the price and settings only; make nothing" })),
       save_as: Type.Optional(Type.String({ description: "Save as a working file at this new .mp4 path in the working directory instead of generated/" }))
     }),
@@ -137,12 +150,13 @@ export function createGenerateVideoTool(deps: MediaToolDeps, options: VideoToolO
         if (params.prompt.length > MAX_VIDEO_PROMPT_CHARS) throw new MediaCallError(`Video prompts are limited to ${MAX_VIDEO_PROMPT_CHARS} characters.`, 0);
         const quote = params.quote === true;
         if (!quote && deps.defaults?.automated === true) throw new MediaCallError(AUTOMATED_VIDEO_REFUSAL, 0);
+        if (!quote) checkReplyLimit(deps, "clips", 1);
         const cwd = cwdOf(deps, ctx);
         const target = quote ? undefined : await saveAsTarget(deps, cwd, params.save_as, ["mp4"]);
         const chosen = await deps.catalog.choose("video", params.model, signal, deps.defaults?.video);
         model = chosen.model;
         const seconds = clipSeconds(params.seconds);
-        const size = params.size ?? "1280x720";
+        const size = videoSize(params.size, params.aspect, params.resolution);
         const perSecond = videoSecondUsd(await deps.catalog.videoSecondRates(model, signal), size);
         const estimate = perSecond === undefined ? undefined : perSecond * seconds;
         const budget = deps.defaults?.videoBudgetUsd;
@@ -175,6 +189,8 @@ export function createGenerateVideoTool(deps: MediaToolDeps, options: VideoToolO
           throw error;
         }
         let job = parseVideoJob(raw);
+        // A submitted clip counts toward the reply's limit even if it never finishes (it may still be billed).
+        countMade(deps, "clips", 1);
         const startedAt = now();
         const waitMs = options.waitMs ?? VIDEO_WAIT_MS;
         while (job.status === "queued" || job.status === "in_progress") {

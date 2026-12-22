@@ -15,7 +15,8 @@ import { timelineSources, turnDecorations } from "../slots/turns.js";
 import { promptRenderers } from "../slots/prompts.js";
 import { messageFooters } from "../slots/messages.js";
 import { emptyStates } from "../slots/empty.js";
-import { messageMenuEntries, useMessageMenusVersion } from "../slots/message-menu.js";
+import { messageMenuEntries } from "../slots/message-menu.js";
+import { useTranscriptVersion } from "../slots/refresh.js";
 import type { MessageMenuProps } from "../slots/types.js";
 import { useCrewView } from "../view.js";
 import { useCrewShell } from "../shell.js";
@@ -81,7 +82,7 @@ export function Transcript(props: TranscriptProps) {
   const t = useT();
   const crew = useCrewView();
   const shell = useCrewShell();
-  useMessageMenusVersion();
+  useTranscriptVersion();
   const scroller = useRef<HTMLDivElement>(null);
   const follow = useRef(true);
   const [atEnd, setAtEnd] = useState(true);
@@ -194,6 +195,8 @@ export function Transcript(props: TranscriptProps) {
   const [contextClosed, setContextClosed] = useState(false);
   useEffect(() => setContextClosed(false), [conversationId, props.seenBefore]);
   const firstUnread = props.seenBefore ? shown[shown.findIndex((turn) => turn.id === props.seenBefore) + 1] : undefined;
+  // GP-06: how many replies came while the person was away, said once under "New" when there are several.
+  const missed = props.seenBefore ? shown.length - shown.findIndex((turn) => turn.id === props.seenBefore) - 1 : 0;
   const unreadPrompt = firstUnread && promptOf(firstUnread).text.trim() ? promptOf(firstUnread).text : null;
   const sourceKey = unreadPrompt && firstUnread ? messageKey(firstUnread.id, "user") : null;
   // Whether the message the new replies answer shows on screen; until measured, it counts as shown (no flash of the card).
@@ -302,6 +305,7 @@ export function Transcript(props: TranscriptProps) {
               react={react(userKey, runId)} openFile={props.openFile} mentions={mentions} openQuote={(quote) => revealQuote(quote, runId)} />)}
             {/* "New" sits at the first reply that came while the person was away (their own message above it is not news). */}
             {unread && !hideReply && <div className="crew-new-divider" role="separator" aria-label={t("inbox.newReplies")}><span>{t("chatui.transcript.new")}</span></div>}
+            {unread && !hideReply && missed >= 3 && <p className="crew-missed-note" role="note" aria-label={t("inbox.missedTitle")}>{t("inbox.missed", { count: missed })}</p>}
             {!hideReply && <BotMessage runId={runId} speaker={props.speakerOf(runId)} model={answeredOn(turn, props.speakerOf(runId))} ts={turn.events.find((event) => event.type === "text" || event.type === "tool_start")?.ts ?? time}
               running={running} segments={segments} raw={raw.has(runId)}
               activity={props.renderActivity(turn, running)} cards={props.renderCards(turn, running)}

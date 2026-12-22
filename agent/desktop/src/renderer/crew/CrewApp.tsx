@@ -57,6 +57,10 @@ import "./features/index.js";
 import { registerWorkspaceCommands } from "./workspace/index.js";
 import { usePanelExposure } from "./discovery/panel.js";
 import { CrewAccountMenu } from "./features/help/account.js";
+import { HistoryButtons } from "./features/navigation/parts.js";
+import { IconColumn } from "./sidebar/IconColumn.js";
+import { rememberedTab, rememberTab } from "./panel-memory.js";
+import { toggleSidebarIcons } from "../components/sidebar-layout.js";
 import { currentLocale, useT } from "./locales/use-locale.js";
 
 registerWorkspaceCommands();
@@ -96,7 +100,12 @@ function CrewWindow() {
   const [editing, setEditing] = useState<{ kind: "bot"; bot: CrewBot | null } | { kind: "channel"; channel: CrewChannel | null } | null>(null);
   const [queue, setQueue] = useState<CrewQueueItem[]>([]);
   const [dialog, setDialog] = useState<"palette" | "shortcuts" | "gallery" | "archived" | null>(null);
-  const [panelTab, setPanelTab] = useState<string>("activity");
+  const [panelTab, setPanelTabState] = useState<string>("activity");
+  // Each bot or channel reopens on the panel tab it had last (panel-memory.ts).
+  const panelOwner = useRef("");
+  // A tab asked for while another chat opens (the threads menu item) wins over the one remembered.
+  const askedTab = useRef<{ tab: string; at: number } | null>(null);
+  const setPanelTab = useCallback((tab: string) => { setPanelTabState(tab); if (panelOwner.current) rememberTab(panelOwner.current, tab); }, []);
   // The settings of a bot or channel shown in the right panel; `at` reopens a section asked for again.
   const [settingsPage, setSettingsPage] = useState<{ kind: CrewChatKind; id: string; section?: string; at: number } | null>(null);
   const [renaming, setRenaming] = useState<string | null>(null);
@@ -198,6 +207,13 @@ function CrewWindow() {
   }, [selected, openRecord?.unread, running]);
   // Another chat's settings close when the open bot or channel changes; its panel opens on Activity.
   const openId = bot?.id ?? channel?.id;
+  useEffect(() => {
+    panelOwner.current = openId ? `${bot ? "bot" : "channel"}:${openId}` : "";
+    const asked = askedTab.current;
+    askedTab.current = null;
+    if (asked && Date.now() - asked.at < 1000) setPanelTab(asked.tab);
+    else if (openId) setPanelTabState(rememberedTab(panelOwner.current) ?? "activity");
+  }, [openId]);
   useEffect(() => { setSettingsPage((page) => page && page.id !== openId ? null : page); }, [openId]);
   const report = useCallback((problem: string) => setError(problem), []);
   /** Runs one of the bot's skills from its profile. */
@@ -273,7 +289,7 @@ function CrewWindow() {
     openGallery: () => setDialog("gallery"), openArchived: () => setDialog("archived"),
     openSettings: (botId, section) => { setSelected((current) => current?.kind === "bot" && current.id === botId ? current : { kind: "bot", id: botId }); setSettingsPage({ kind: "bot", id: botId, ...(section ? { section } : {}), at: Date.now() }); showPanel(); },
     openChannelSettings: (channelId, section) => { setSelected((current) => current?.kind === "channel" && current.id === channelId ? current : { kind: "channel", id: channelId }); setSettingsPage({ kind: "channel", id: channelId, ...(section ? { section } : {}), at: Date.now() }); showPanel(); },
-    openPanel: (tab) => { setSettingsPage(null); setPanelTab(tab); showPanel(); },
+    openPanel: (tab) => { setSettingsPage(null); askedTab.current = { tab, at: Date.now() }; setPanelTab(tab); showPanel(); },
     newBot: (folder) => { setNewBotFolder(folder); setEditing({ kind: "bot", bot: null }); },
     newChannel: () => roster.bots.filter((entry) => entry.archivedAt === null).length < 2 ? setError(t("crew.app.needTwoBots")) : setEditing({ kind: "channel", channel: null }),
     newThread: (botId) => run(async () => { const chat = await window.desktop.crew.newThread(botId); setSelected(chat); composer.current?.focus(); }),
@@ -284,7 +300,8 @@ function CrewWindow() {
     }),
     removeChannel: (target) => void run(() => window.desktop.crew.removeChannel(target.id)),
     toast, run,
-    toggleSidebar: () => document.getElementById("conversation-sidebar-toggle")?.click(),
+    // Cmd/Ctrl+\: the sidebar's icon column and back (the header's toggle still hides it).
+    toggleSidebar: () => { if (document.getElementById("conversation-sidebar-toggle")?.getAttribute("aria-expanded") === "false") document.getElementById("conversation-sidebar-toggle")?.click(); else toggleSidebarIcons(); },
     focusComposer: () => composer.current?.focus(),
     reveal: (hit) => {
       if (hit.chat) setSelected(hit.chat.kind === "bot" && hit.chat.thread === roster.bots.find((entry) => entry.id === hit.chat!.id)?.conversationId ? { kind: "bot", id: hit.chat.id } : hit.chat);
@@ -325,7 +342,7 @@ function CrewWindow() {
     onRefresh: () => void refresh(true).catch((failure) => setError(message(failure))),
     onOpenCredits: () => void window.desktop.openCredits().catch(() => setError(t("crew.app.openCreditsFailed"))), text: accountWords() };
   const navigation = <>
-    <div className="flex items-center gap-2 px-2 py-3"><BrandMark /><span className="text-[13px] font-semibold">Exp Desktop</span><span className="text-[13px] text-muted">Crew</span></div>
+    <div className="flex items-center gap-2 px-2 py-3"><BrandMark /><span className="whitespace-nowrap text-[13px] font-semibold">Exp Desktop</span><span className="text-[13px] text-muted">Crew</span><HistoryButtons /></div>
     <CrewSidebar />
     {/* One account row; credits and the daily plan show on its hover (the one place they live). */}
     <CrewAccountMenu {...accountProps} signOut={async () => { await window.desktop.logout(); setLeftAccount(true); setSelected(null); await refresh(); }} peek={!signingIn && (state.connected || state.account) ? (open) => <AccountUsageCard key={state.account?.label} open={open}
@@ -372,8 +389,9 @@ function CrewWindow() {
     <CrewViewContext.Provider value={view}><CrewShellContext.Provider value={shell}><CrewPlaceProvider>
       <div className="crew-window">
       <PlacesRail />
-      <DesktopLayout navigation={navigation} heading={heading} notices={notices} workspace={profile} revealWorkspace={reveal} rightHeld={panelHeld}>
-        {signedOut ? <WelcomeScreen checking={checking} signingIn={signingIn} problem={state.problem} signIn={() => void signIn()} cancel={() => void window.desktop.cancelLogin()} retry={() => { setChecking(true); void refresh(true).catch((failure) => setError(message(failure))); }} />
+      <DesktopLayout navigation={navigation} iconNavigation={<IconColumn />} heading={heading} notices={notices} workspace={profile} revealWorkspace={reveal} rightHeld={panelHeld}>
+        {signedOut ? <WelcomeScreen checking={checking} signingIn={signingIn} problem={state.problem} signIn={() => void signIn()}
+          reset={state.loginUnreadable ? () => void window.desktop.logout().then(() => refresh(true)).catch((failure) => setError(message(failure))) : undefined} cancel={() => void window.desktop.cancelLogin()} retry={() => { setChecking(true); void refresh(true).catch((failure) => setError(message(failure))); }} />
           : !selected && roster.bots.length > 0 ? <CrewHome openInbox={() => { setInboxOpen(true); showPanel(); }} />
           // The first-run setup stands in for the empty page; it is not drawn behind it.
           : !selected && onboardingShown ? <section className="min-h-0 flex-1" aria-hidden="true" />
@@ -393,7 +411,7 @@ function CrewWindow() {
             </div>} />}
       </DesktopLayout>
       </div>
-      <SettingsHost {...accountProps} connectors={connectors.rows} connectorProblem={connectors.problem} conversations={[]} onAction={async () => {}}
+      <SettingsHost {...accountProps} models={state.models.length} connectors={connectors.rows} connectorProblem={connectors.problem} conversations={[]} onAction={async () => {}}
         extraSections={settingsSections.entries().map((entry) => ({ id: `crew-${entry.id}`, label: entry.label, render: () => entry.render(view), rows: entry.rows?.(), advanced: entry.advanced }))} words={settingsWords()} hiddenSections={["archived"]} pages={crewSettingsPages()} />
       {editing?.kind === "bot" && <BotEditor bot={editing.bot} folder={editing.bot ? undefined : newBotFolder} models={state.models} promotionStatus={state.promotionStatus} defaultModel={defaultModel}
         close={() => setEditing(null)} saved={(next) => saved({ kind: "bot", id: next.id })} />}

@@ -328,6 +328,7 @@ summary::-webkit-details-marker { display: none; }
 .account-menu { position: absolute; z-index: 5; bottom: calc(100% + 4px); inset-inline: 0; padding: 4px; border: 1px solid var(--color-line-strong); background: var(--color-surface); border-radius: var(--radius-control); box-shadow: var(--shadow-popover); }
 .account-menu button { display: flex; width: 100%; align-items: center; gap: 9px; padding: 8px 10px; border-radius: var(--radius-control); font-size: var(--text-meta); text-align: start; }
 .account-menu svg { color: var(--color-muted); }
+.settings-scope { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--text-meta); color: var(--color-muted); }
 .account-menu-rule { margin: 4px 6px; border: 0; border-top: 1px solid var(--color-line); }
 .account-menu-mark { flex: none; width: 6px; height: 6px; border-radius: 50%; background: var(--color-accent); }
 .account-menu-back { color: var(--color-muted); }

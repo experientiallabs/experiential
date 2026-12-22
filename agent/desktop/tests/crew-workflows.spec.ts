@@ -25,7 +25,7 @@ async function launchCrew(root: string, gateway: FakeGateway): Promise<{ app: El
   return { app, page };
 }
 
-test("Crew: save a finished run as a workflow, run it with /name, stop at a failed step and go on", async ({}, testInfo) => {
+test("Crew: save a finished run as a workflow, and /name runs it with the app doing its saved steps", async ({}, testInfo) => {
   const root = await mkdtemp(join(tmpdir(), "exp-desktop-crew-"));
   const gateway = await startFakeGateway([], MODELS);
   let app: ElectronApplication | undefined;
@@ -97,38 +97,15 @@ test("Crew: save a finished run as a workflow, run it with /name, stop at a fail
     await row.click();
     await expect(input).toHaveValue(/^\/write-the-weekly-notes ?$/);
     await input.press("Enter");
+    // Starting a run is allowed once per chat; the app then writes both saved files itself.
+    await page.getByRole("region", { name: "Tool approval" }).getByRole("button", { name: "Allow for this chat" }).click({ timeout: 30_000 });
     await expect(page.getByText("I have the steps.")).toBeVisible({ timeout: 30_000 });
     // The host told the bot directly to call the tool for this /name.
     expect(JSON.stringify(gateway.completions().at(-2))).toContain('The user ran /write-the-weekly-notes. Call run_workflow now');
     expect(JSON.stringify(gateway.completions().at(-2))).toContain("- write-the-weekly-notes: Write the weekly notes");
-    const token = await page.evaluate(async () => (await window.desktop.crew.invoke("workflows", "runs", "write-the-weekly-notes") as { token: string }[])[0]!.token);
     const card = page.getByRole("region", { name: "Run of write-the-weekly-notes" });
-    await expect(card).toContainText("Waiting to go on");
-
-    gateway.script([
-      { calls: [{ name: "run_workflow", arguments: { resume: token, response: JSON.stringify({ steps: [{ id: "s1", ok: true }, { id: "s2", ok: true, seconds: 999 }] }) } }] },
-      { text: "The second step failed." },
-    ]);
-    await input.fill("Go");
-    await input.press("Enter");
-    await expect(page.getByText("The second step failed.")).toBeVisible({ timeout: 30_000 });
-    const stopped = card.last();
-    await expect(stopped).toContainText("Stopped at a failed step");
-    await expect(stopped).toContainText("Took longer than 60 s");
-    await shot(page, "run-stopped-light");
-    await stopped.getByRole("button", { name: "Go on" }).click();
-    await expect(input).toHaveValue(new RegExp(`resume run ${token}`));
-    // S14: the sent bubble names the step, never the run token.
-
-    gateway.script([
-      { calls: [{ name: "run_workflow", arguments: { resume: token, response: JSON.stringify({ steps: [{ id: "s2", ok: true, seconds: 2 }] }) } }] },
-      { text: "All done now." },
-    ]);
-    await input.press("Enter");
-    await expect(page.getByText("All done now.")).toBeVisible({ timeout: 30_000 });
-    await expect(page.locator(".crew-bubble", { hasText: "Continue from Write notes.md" })).toBeVisible();
-    await expect(page.getByText(token)).toHaveCount(0);
     await expect(card.last()).toContainText("Finished");
+    await shot(page, "run-finished-light");
     await page.emulateMedia({ colorScheme: "dark" });
     await shot(page, "run-finished-dark");
     await page.emulateMedia({ colorScheme: "light" });

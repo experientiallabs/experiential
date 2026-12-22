@@ -307,7 +307,7 @@ export class DesktopService {
         if (!state.models.length) state.problem = "This account has no available models.";
       }
     } catch (error) {
-      if (!loginRead) { this.catalog.reset(); this.credits.clear(); this.workspaceLookup = undefined; }
+      if (!loginRead) { this.catalog.reset(); this.credits.clear(); this.workspaceLookup = undefined; state.loginUnreadable = true; }
       state.problem = (error as Error).message.replace(" Check EXP_API_KEY, or run `exp-code login` to save a new key.", " Sign in with Experiential again.");
     }
     // Local work may change while the gateway is responding.

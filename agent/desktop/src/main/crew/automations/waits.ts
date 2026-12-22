@@ -6,7 +6,7 @@ import type { CrewChat, CrewRoster } from "../../../crew-types.js";
 import { conversationOf, type AutomationEngine } from "./engine.js";
 import { formatInstant } from "./schedule.js";
 import type { AutomationStore } from "./store.js";
-import { WAIT_LIMITS, type Wait, type WaitCondition } from "./types.js";
+import { CHECK_BACK_LIMITS, WAIT_LIMITS, type Wait, type WaitCondition } from "./types.js";
 
 /** How each wait kind is checked. Injected for tests. */
 export interface WaitProbes {
@@ -38,6 +38,18 @@ const HOUR = 60 * 60_000;
 /** URLs are checked at most every two minutes; files, processes and conversations every 30 seconds. */
 const SLOW_MS = 2 * 60_000;
 
+/** Whether a request wait holds, cannot hold any more (a request it needed failed), or still waits. */
+export function requestVerdict(condition: Extract<WaitCondition, { kind: "request" }>): "held" | "failed" | "waiting" {
+  const outcomes = condition.targets.map((target) => condition.ended?.[target.conversationId]);
+  const good = (outcome: "succeeded" | "failed" | undefined) => outcome !== undefined && (condition.until === "settled" || outcome === "succeeded");
+  if (condition.mode === "any") {
+    if (outcomes.some(good)) return "held";
+    return outcomes.every((outcome) => outcome !== undefined) ? "failed" : "waiting";
+  }
+  if (outcomes.every(good)) return "held";
+  return outcomes.some((outcome) => outcome !== undefined && !good(outcome)) ? "failed" : "waiting";
+}
+
 /** Checks a wait from a tool call, or throws a readable error. */
 export function checkedCondition(input: Record<string, unknown>, roster: CrewRoster): WaitCondition {
   switch (input.kind) {
@@ -64,7 +76,14 @@ export function checkedCondition(input: Record<string, unknown>, roster: CrewRos
       if (!bot) throw new Error("Name the bot whose current work to wait for.");
       return { kind: "conversation", botId: bot.id };
     }
-    default: throw new Error("Choose what to wait for: url, file, process or conversation.");
+    case "request": {
+      const ids = (Array.isArray(input.threads) ? input.threads : [input.thread]).filter((id): id is string => typeof id === "string" && /^[\w-]{8,80}$/.test(id));
+      if (!ids.length || ids.length > 10) throw new Error("Name one to ten threads (their ids) whose requests to wait for.");
+      const runId = typeof input.run_id === "string" && ids.length === 1 ? input.run_id : undefined;
+      return { kind: "request", targets: [...new Set(ids)].map((conversationId) => ({ conversationId, ...(runId ? { runId } : {}) })),
+        until: input.until === "settled" ? "settled" : "succeeded", mode: input.mode === "any" ? "any" : "all" };
+    }
+    default: throw new Error("Choose what to wait for: url, file, process, conversation or request.");
   }
 }
 
@@ -75,6 +94,7 @@ export function describeCondition(condition: WaitCondition, roster: CrewRoster):
     case "file": return `${condition.path} exists`;
     case "process": return `process ${condition.pid ?? condition.name} ends`;
     case "conversation": return `${roster.bots.find((bot) => bot.id === condition.botId)?.name ?? "the bot"} finishes its current work`;
+    case "request": return `${condition.mode === "any" && condition.targets.length > 1 ? "one of " : ""}${condition.targets.length === 1 ? "the request in thread" : `the requests in ${condition.targets.length} threads`} ${condition.until === "settled" ? "ends" : "succeeds"}`;
   }
 }
 
@@ -87,6 +107,8 @@ export class WaitWatcher {
 
   constructor(private readonly store: AutomationStore, private readonly engine: AutomationEngine, private readonly host: {
     now(): number; roster(): CrewRoster; working(conversationId: string): boolean; changed(): void; report(problem: string): void;
+    /** GP-06: tells the person a wait is over (info), or that its follow-up could not start. */
+    notify?(title: string, body: string, chat: CrewChat, kind: "info" | "failed"): void;
   }, private readonly probes: WaitProbes = localProbes) {}
 
   start(): void {
@@ -99,12 +121,17 @@ export class WaitWatcher {
   async add(input: { chat: CrewChat; botId: string; label: string; condition: WaitCondition; followUp: string; hours: number }): Promise<Wait> {
     const label = input.label.trim().slice(0, 120);
     if (!label) throw new Error("Name what you are waiting for.");
-    if (!(input.hours >= WAIT_LIMITS.minHours && input.hours <= WAIT_LIMITS.maxHours)) throw new Error(`A wait lasts from one minute to ${WAIT_LIMITS.maxHours} hours.`);
+    const checkBack = input.condition.kind === "time";
+    const maxHours = checkBack ? CHECK_BACK_LIMITS.maxDays * 24 : WAIT_LIMITS.maxHours;
+    if (!(input.hours >= WAIT_LIMITS.minHours && input.hours <= maxHours)) throw new Error(checkBack ? `Check back between one minute and ${CHECK_BACK_LIMITS.maxDays} days from now.` : `A wait lasts from one minute to ${WAIT_LIMITS.maxHours} hours.`);
+    if (checkBack && this.store.waits.filter((wait) => wait.condition.kind === "time" && wait.chat.kind === input.chat.kind && wait.chat.id === input.chat.id).length >= CHECK_BACK_LIMITS.perChat) {
+      throw new Error(`This chat already has ${CHECK_BACK_LIMITS.perChat} check-backs. Cancel one first.`);
+    }
     if (this.store.waits.filter((wait) => wait.botId === input.botId).length >= WAIT_LIMITS.perBot) throw new Error(`This bot already has ${WAIT_LIMITS.perBot} open waits. Cancel one first.`);
     if (this.store.waits.length >= WAIT_LIMITS.total) throw new Error(`There are already ${WAIT_LIMITS.total} open waits. Cancel one first.`);
     const now = this.host.now();
     const endsAt = input.condition.kind === "time" ? input.condition.at : now + Math.round(input.hours * HOUR);
-    if (input.condition.kind === "time" && (endsAt <= now || endsAt > now + WAIT_LIMITS.maxHours * HOUR)) throw new Error(`Check back between one minute and ${WAIT_LIMITS.maxHours} hours from now.`);
+    if (checkBack && (endsAt <= now || endsAt > now + maxHours * HOUR)) throw new Error(`Check back between one minute and ${CHECK_BACK_LIMITS.maxDays} days from now.`);
     const wait: Wait = { id: randomUUID(), chat: input.chat, botId: input.botId, label, condition: input.condition, followUp: input.followUp.trim().slice(0, 2000), createdAt: now, endsAt, checks: 0 };
     this.store.waits.push(wait);
     await this.store.saveWaits();
@@ -132,7 +159,31 @@ export class WaitWatcher {
         const id = conversationOf(this.host.roster(), { kind: "bot", id: condition.botId });
         return !id || !this.host.working(id);
       }
+      case "request": return requestVerdict(condition) === "held";
     }
+  }
+
+  /**
+   * D-040: a run ended; a request wait naming its conversation hears how. One that holds starts its
+   * follow-up now; a `succeeded` wait whose request failed ends without a turn.
+   */
+  async runEnded(conversationId: string, runId: string, status: string): Promise<void> {
+    let changed = false;
+    for (const wait of [...this.store.waits]) {
+      const condition = wait.condition;
+      if (condition.kind !== "request") continue;
+      const target = condition.targets.find((entry) => entry.conversationId === conversationId && (!entry.runId || entry.runId === runId));
+      if (!target || condition.ended?.[target.conversationId] || this.checking.has(wait.id)) continue;
+      condition.ended = { ...condition.ended, [target.conversationId]: status === "complete" ? "succeeded" : "failed" };
+      changed = true;
+      const verdict = requestVerdict(condition);
+      if (verdict === "held") await this.finish(wait, true, this.host.now());
+      else if (verdict === "failed") {
+        this.store.waits = this.store.waits.filter((entry) => entry.id !== wait.id);
+        this.host.notify?.("Wait ended", `${wait.label}: a request it waited for did not succeed.`, wait.chat, "info");
+      }
+    }
+    if (changed) { await this.store.saveWaits(); this.host.changed(); }
   }
 
   /** Checks each open wait that is due for a check, and starts the follow-up of those that hold or ended. */
@@ -173,6 +224,9 @@ export class WaitWatcher {
     const prompt = [head, wait.followUp ? `Your note: ${wait.followUp}` : "", "Nobody is watching this turn. Tell the user what changed, or reply only NOTHING NEW."].filter(Boolean).join("\n\n");
     this.store.waits = this.store.waits.filter((entry) => entry.id !== wait.id);
     const run = await this.engine.followUp({ id: wait.id, name: wait.label, chat: wait.chat, cause: check ? "check-back" : "wait", dueAt: now, prompt });
-    if (!run) this.host.report(`The follow-up for "${wait.label}" could not start: its bot no longer exists.`);
+    if (!run) {
+      this.host.report(`The follow-up for "${wait.label}" could not start: its bot no longer exists.`);
+      this.host.notify?.("Couldn't start a follow-up", wait.label, wait.chat, "failed");
+    } else if (!check) this.host.notify?.(held ? "Wait is over" : "Wait timed out", `${wait.label}: ${describeCondition(wait.condition, roster)}`, wait.chat, "info");
   }
 }

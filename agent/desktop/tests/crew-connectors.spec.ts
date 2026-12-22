@@ -79,6 +79,8 @@ test("Crew connectors: add a command server and a keyed URL server, fix keys, sw
     const errors: string[] = []; page.on("pageerror", (error) => errors.push(error.message));
     await page.getByRole("button", { name: "Create this crew" }).click();
     const sidebar = page.getByRole("navigation", { name: "Crew" });
+    // The starter flow opens its chats while it makes the crew; open the Workspace once it is done.
+    await expect(sidebar.getByRole("button", { name: "Launch team", exact: true })).toBeVisible();
     await openWorkspaceEntry(page, "Apps");
     await page.getByRole("region", { name: "Apps", exact: true }).getByRole("button", { name: "Connect an app…" }).click();
     const panel = page.getByRole("tabpanel", { name: "Connectors" });
