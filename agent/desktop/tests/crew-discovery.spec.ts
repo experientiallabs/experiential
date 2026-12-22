@@ -146,6 +146,16 @@ test("Crew discovery: a new person starts simple, and each surface appears when 
     await sidebar(page).getByRole("button", { name: "Home", exact: true }).click();
     await expect(page.locator("[data-next='channel']")).toContainText("Put Ada and Bo in one channel");
     await expect.poll(() => plusMenu(page)).toContain("New channel");
+    // The new channel asks for a name and its bots; the rest waits behind More.
+    await page.locator("[data-next='channel']").getByRole("button", { name: "New channel" }).click();
+    const channelDialog = page.getByRole("dialog", { name: "New channel" });
+    await expect(channelDialog.getByText("Who answers")).toHaveCount(0);
+    await page.screenshot({ path: testInfo.outputPath("new-channel.png") });
+    await channelDialog.getByRole("button", { name: "More", exact: true }).click();
+    await expect(channelDialog.getByText("Who answers")).toBeVisible();
+    await expect(channelDialog.getByRole("button", { name: "More", exact: true })).toHaveCount(0);
+    await page.keyboard.press("Escape");
+    await expect(channelDialog).toHaveCount(0);
     await page.locator("[data-next='channel']").getByRole("button", { name: "Not now" }).click();
     await expect(page.locator("[data-next='channel']")).toHaveCount(0);
 

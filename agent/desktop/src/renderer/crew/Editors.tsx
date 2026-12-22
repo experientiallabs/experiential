@@ -1,3 +1,4 @@
+import { ChevronDown } from "lucide-react";
 import { useEffect, useState, type ReactNode } from "react";
 import { Button, Dialog, Select, type SelectOption } from "../ui/index.js";
 import { crewColors, type CrewBot, type CrewBotDraft, type CrewFolder, type CrewChannel, type CrewChannelDraft, type CrewResponder, type DesktopModel, type PromotionStatus } from "../../shared.js";
@@ -132,6 +133,7 @@ export function ChannelEditor({ channel, bots, close, saved }: {
     ? { name: channel.name, leadId: channel.leadId, memberIds: [...channel.memberIds], instructions: channel.instructions, folder: channel.folder, responder: channel.responder }
     : { name: "", leadId: bots[0]?.id ?? "", memberIds: bots.slice(1).map((bot) => bot.id), instructions: "", folder: { kind: "private" }, responder: "lead" });
   const [busy, setBusy] = useState(false);
+  const [more, setMore] = useState(false);
   const set = (change: Partial<typeof draft>) => setDraft((current) => ({ ...current, ...change }));
   async function submit() {
     setBusy(true);
@@ -155,6 +157,9 @@ export function ChannelEditor({ channel, bots, close, saved }: {
         <BotAvatar bot={bot} size={24} /><span>{bot.name}</span><span className="text-meta text-muted">{bot.role}</span>
       </label>)}</div>
     </fieldset>
+    {/* A first channel needs a name and its bots; who answers, shared instructions and the folder wait behind More. */}
+    {!channel && !more && <button type="button" className="crew-field-more" aria-expanded={false} onClick={() => setMore(true)}>{t("ui.more")}<ChevronDown size={14} aria-hidden="true" /></button>}
+    {(channel || more) && <>
     <div className="crew-field">{t("crew.editor.whoAnswers")}
       <Select<CrewResponder> label={t("crew.editor.whoAnswers")} value={draft.responder} onChange={(responder) => set({ responder })}
         options={responders.map((option) => ({ value: option.value, label: t(option.label), hint: t(option.hint) }))} />
@@ -170,5 +175,6 @@ export function ChannelEditor({ channel, bots, close, saved }: {
           <Button size="sm" onClick={() => void chooseFolder()}>{t("crew.editor.chooseProjectFolder")}</Button>
         </div>}
     </div>
+    </>}
   </CrewDialog>;
 }
