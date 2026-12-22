@@ -146,6 +146,8 @@ export interface CrewFeature {
   holdTools?(plan: CrewRunPlan, ctx: CrewFeatureContext): ((tool: string, signal: AbortSignal) => Promise<void>) | undefined;
   /** Standing instructions added to this run, after the bot's own. */
   instructions?(plan: CrewRunPlan, ctx: CrewFeatureContext): string | undefined | Promise<string | undefined>;
+  /** The person's rules for this run, followed exactly: placed ahead of the skill list (`RunAdditions.rules`). */
+  rules?(plan: CrewRunPlan, ctx: CrewFeatureContext): string | undefined | Promise<string | undefined>;
   /**
    * Context recalled for this message (relevant memory, for example), placed before the user's
    * message in the model's input for this turn only. The system prompt stays byte-stable.

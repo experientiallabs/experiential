@@ -18,6 +18,7 @@ import { shell2DPacks } from "./areas/shell2-d.js";
 import { shell2CPacks } from "./areas/shell2-c.js";
 import { shell2BPacks } from "./areas/shell2-b.js";
 import { shell2APacks } from "./areas/shell2-a.js";
+import { skills2Packs } from "./areas/skills2.js";
 import { p6MediaPacks } from "./areas/p6-media.js";
 import { browserPacks } from "./areas/browser.js";
 import { voicePacks } from "./areas/voice-packs.js";
@@ -56,6 +57,7 @@ export const ko: Messages = {
   ...shell2CPacks["ko"],
   ...shell2BPacks["ko"],
   ...shell2APacks["ko"],
+  ...skills2Packs["ko"],
   ...p6MediaPacks["ko"],
   ...browserPacks["ko"],
   ...voicePacks["ko"],

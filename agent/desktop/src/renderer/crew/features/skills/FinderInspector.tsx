@@ -10,6 +10,7 @@ import { useT } from "../../locales/use-locale.js";
 import type { useSkillDialogs } from "./useSkillDialogs.js";
 import { DepartmentsPicker } from "./FinderDepartments.js";
 import { SkillName, titleOf } from "./SkillName.js";
+import { SkillFacts } from "./SkillFacts.js";
 
 const WIDTH_KEY = "exp-code.skill-finder.inspector-width";
 const clampWidth = (value: number) => Math.min(640, Math.max(280, Math.round(value)));
@@ -65,6 +66,7 @@ export function FinderInspector({ item, snapshot, file, setFile, close, say, dia
     <div className="skill-finder-inspector-body">
       <p className="text-[13px] leading-5">{item.description}</p>
       {item.usage?.count ? <p className="text-xs text-muted">{usageLine(item.usage)}</p> : null}
+      <SkillFacts item={item} />
       <Warnings warnings={item.warnings} />
       {item.plugin && own && <div className="skill-finder-callout">
         <span>{t("knowledge.skills.inspector.plugin", { plugin: item.plugin! })}</span>

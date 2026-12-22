@@ -8,7 +8,7 @@ import { closeSidePane, sidePanes, useSidePane } from "../slots/side-panes.js";
 import { slashCommands } from "../slots/slash.js";
 import type { ComposerChipItem, SlashCommandItem } from "../slots/types.js";
 import { SidePaneFrame } from "./SidePaneFrame.js";
-import { useCrewView } from "../view.js";
+import { useCrewFeatureEvent, useCrewView } from "../view.js";
 import { useCrewShell } from "../shell.js";
 import { openThread, threadActions } from "./thread-actions.js";
 import { ThreadTabs } from "./ThreadTabs.js";
@@ -92,7 +92,10 @@ export function CrewChat(props: CrewChatProps) {
   const lastRun = path.at(-1) ?? null;
 
   useEffect(() => { setFinding(false); setFork(null); }, [conversationId]);
-  useEffect(() => { void window.desktop.skills(conversationId).then(setSkills, () => setSkills([])); }, [conversationId, running]);
+  // A skill written or switched in the Skills section is a /command at once, not after the next run.
+  const [skillsChanged, setSkillsChanged] = useState(0);
+  useCrewFeatureEvent("skills", "changed", () => setSkillsChanged((value) => value + 1));
+  useEffect(() => { void window.desktop.skills(conversationId).then(setSkills, () => setSkills([])); }, [conversationId, running, skillsChanged]);
   useEffect(() => { void chatApi.context(conversationId).then(setContext, () => {}); }, [conversationId, running, pathKey]);
   // The "New" divider marks the first reply the user had not seen when they opened the chat.
   useEffect(() => { if (loaded) setSeenBefore(meta.lastSeen && meta.lastSeen !== lastRun ? meta.lastSeen : null); }, [loaded, conversationId]);

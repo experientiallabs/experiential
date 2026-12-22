@@ -101,7 +101,7 @@ test("Crew team tools: a lead's change to a teammate's skill waits for review un
     await say(page, "Turn off Orin's weekly report", "Asked to turn it off.");
     await anyRow(page, "Orin").click();
     await openBotSettings(page, "Skills");
-    await expect(page.locator("aside.crew-settings").getByText("1 proposal is waiting for review.")).toBeVisible();
+    await expect(page.locator("aside.crew-settings").getByRole("region", { name: "Skill proposals (1)" })).toBeVisible();
 
     // No: the lead is told it may not.
     await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0]!.webContents.send("desktop:event", { type: "open-settings" }));

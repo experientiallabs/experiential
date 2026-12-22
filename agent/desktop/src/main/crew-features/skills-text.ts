@@ -1,6 +1,7 @@
 import { parse } from "yaml";
 import { skillCategory, type SkillDraft } from "../../shared.js";
 import { markdown } from "../skills.js";
+import type { SkillFacts } from "./skills-store.js";
 
 /**
  * SKILL.md text for the Crew skills feature: parsing pasted or edited text, the reference files a
@@ -85,4 +86,27 @@ const SCANS: readonly [RegExp, string][] = [
 /** Plain warnings shown before a skill is enabled. Never a silent rejection: the person decides. */
 export function scanWarnings(text: string): string[] {
   return SCANS.filter(([pattern]) => pattern.test(text)).map(([, warning]) => warning);
+}
+
+const factText = (value: unknown, max: number) => typeof value === "string" || typeof value === "number" ? String(value).trim().slice(0, max) || undefined : undefined;
+
+/**
+ * The facts a SKILL.md frontmatter carries beyond name and description (top level or under
+ * `metadata`): version, license, compatibility and tags. Unreadable frontmatter carries none.
+ */
+export function skillFacts(input: string): SkillFacts {
+  const match = /^---\n([\s\S]*?)\n---(?:\n|$)/.exec(input.replace(/^\uFEFF/, "").replace(/\r\n?/g, "\n"));
+  if (!match) return {};
+  let data: Record<string, unknown>;
+  try { data = (parse(match[1]!, { maxAliasCount: 0 }) ?? {}) as Record<string, unknown>; } catch { return {}; }
+  if (typeof data !== "object" || Array.isArray(data)) return {};
+  const nested = (typeof data.metadata === "object" && data.metadata && !Array.isArray(data.metadata) ? data.metadata : {}) as Record<string, unknown>;
+  const pick = (key: string) => data[key] ?? nested[key];
+  const rawTags = pick("tags");
+  const tags = [...new Set((Array.isArray(rawTags) ? rawTags : typeof rawTags === "string" ? rawTags.split(",") : [])
+    .map((tag) => factText(tag, 32)?.toLowerCase()).filter((tag): tag is string => !!tag))].slice(0, 12);
+  // YAML reads `version: 2.0` as the number 2: a numeric version keeps the text as written.
+  const written = /^\s*version:\s*["']?([^"'#\n]+?)["']?\s*$/m.exec(match[1]!)?.[1];
+  const version = factText(typeof pick("version") === "number" && written ? written : pick("version"), 32), license = factText(pick("license"), 80), compatibility = factText(pick("compatibility"), 200);
+  return { ...(version ? { version } : {}), ...(license ? { license } : {}), ...(compatibility ? { compatibility } : {}), ...(tags.length ? { tags } : {}) };
 }

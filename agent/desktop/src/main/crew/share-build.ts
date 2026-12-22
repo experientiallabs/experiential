@@ -2,7 +2,7 @@ import { crewAgentName, type ConnectorStatus, type CrewBot, type CrewChannel, ty
 import { skillFiles } from "../crew-features/skills-text.js";
 import { CUSTOM_CONNECTOR_ID } from "../../connector-directory.js";
 import type { CrewAppServices } from "../crew-features/services.js";
-import { defaultNotes, scrubFile, type CrewFile, type CrewFileBot, type CrewFileKind } from "./share-format.js";
+import { defaultNotes, MAX_SKILLS_PER_BOT, scrubFile, type CrewFile, type CrewFileBot, type CrewFileKind } from "./share-format.js";
 
 /** What to export: one bot, one channel with its bots, or the whole roster (or chosen parts of it). */
 export type ExportTarget =
@@ -10,12 +10,17 @@ export type ExportTarget =
   | { kind: "channel"; id: string }
   | { kind: "team"; name?: string; botIds?: string[]; channelIds?: string[] };
 
-/** A bot's file entry: its profile, its own skills, and the connectors it uses (ids only). */
+/**
+ * A bot's file entry: its profile, its skills (its own, then the shared library skills it uses, so
+ * the bot works the same wherever it is imported), and the connectors it uses (ids only).
+ */
 async function fileBot(bot: CrewBot, app: CrewAppServices): Promise<CrewFileBot> {
   const conversation = app.conversation(bot.conversationId);
   const own = (await app.skills.list(bot.conversationId)).filter((skill) => skill.scope === "chat");
+  const shared = (await app.skills.shared?.(bot.conversationId) ?? []).filter((skill) => !own.some((entry) => entry.name === skill.name));
   const skills: SkillDraft[] = [];
-  for (const skill of own) skills.push(await app.skills.read(bot.conversationId, skill));
+  // A file holds a bot's first MAX_SKILLS_PER_BOT skills; its own come first.
+  for (const skill of [...own, ...shared].slice(0, MAX_SKILLS_PER_BOT)) skills.push(await app.skills.read(bot.conversationId, skill));
   return { name: bot.name, role: bot.role, personality: bot.personality, color: bot.color, model: bot.model,
     // Only connectors anyone can connect travel: a custom server's id names this computer's own setup.
     connectors: [...new Set((conversation.connectors ?? []).map((account) => account.id).filter((id) => !CUSTOM_CONNECTOR_ID.test(id)))], skills };

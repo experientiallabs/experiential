@@ -46,6 +46,7 @@ const ORIGIN: Record<SkillItem["origin"], { label: string; hint: string }> = {
   library: { label: "knowledge.skills.origin.library", hint: "knowledge.skills.origin.libraryHint" },
   builtin: { label: "knowledge.skills.origin.builtin", hint: "knowledge.skills.origin.builtinHint" },
   found: { label: "knowledge.skills.origin.found", hint: "knowledge.skills.origin.foundHint" },
+  project: { label: "skills2.origin.project", hint: "skills2.origin.projectHint" },
 };
 export const originOf = (item: Pick<SkillItem, "origin">) => ({ label: t(ORIGIN[item.origin].label), hint: t(ORIGIN[item.origin].hint) });
 

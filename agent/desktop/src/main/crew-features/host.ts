@@ -223,6 +223,7 @@ export class CrewFeatureHost implements CrewHooks {
   /** The instructions, recalled context, teammate instructions, tools, tool policy, media and model every feature adds to this run. */
   async extend(plan: CrewRunPlan): Promise<CrewRunExtras> {
     const instructions: string[] = [];
+    const rules: string[] = [];
     const context: string[] = [];
     const teammates: Record<string, string[]> = {};
     const withheld: Record<string, string[]> = {};
@@ -238,6 +239,8 @@ export class CrewFeatureHost implements CrewHooks {
       if (defaults) media = { ...media, ...defaults };
       const text = (await feature.instructions?.(plan, ctx))?.trim();
       if (text) instructions.push(text);
+      const rule = (await feature.rules?.(plan, ctx))?.trim();
+      if (rule) rules.push(rule);
       const recalled = (await feature.context?.(plan, ctx))?.trim();
       if (recalled) context.push(recalled);
       for (const teammate of plan.teammates) {
@@ -265,6 +268,7 @@ export class CrewFeatureHost implements CrewHooks {
     const gate = gates.length ? async (tool: string, signal: AbortSignal) => { for (const hold of gates) await hold(tool, signal); } : undefined;
     return {
       ...(instructions.length ? { instructions: instructions.join("\n\n") } : {}),
+      ...(rules.length ? { rules: rules.join("\n\n") } : {}),
       ...(context.length ? { context: context.join("\n\n") } : {}),
       ...(Object.keys(teammateInstructions).length ? { teammateInstructions } : {}),
       ...(Object.keys(withheld).length ? { teammateExcludedTools: withheld } : {}),

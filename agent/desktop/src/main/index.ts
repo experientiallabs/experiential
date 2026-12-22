@@ -471,6 +471,7 @@ if (ownsLock) void app.whenReady().then(async () => {
           list: (id) => service.skills.list(id), read: (id, ref) => service.skills.read(id, ref),
           add: (id, draft) => service.skills.save(id, "chat", draft, true),
           remove: (id, name) => service.skills.remove(id, { scope: "chat", name }),
+          shared: (id) => service.skills.sharedFor(id),
         },
         connectors: () => connectors.statuses(), models: async () => (await service.state()).models,
         history: (id) => service.store.history(id), activeRuns: () => service.activeState(),

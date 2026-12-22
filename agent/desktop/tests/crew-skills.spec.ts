@@ -66,7 +66,7 @@ test("Crew skills: a proposed skill stays out of every run until it is reviewed,
 
     // The Skills tab shows the waiting proposal; review and enable it from the card.
     await openBotSettings(page, "Skills");
-    await expect(page.getByText("1 proposal is waiting for review.")).toBeVisible();
+    await expect(page.getByRole("region", { name: "Skill proposals (1)" })).toBeVisible();
     await card.getByRole("button", { name: "Review" }).click();
     const review = page.getByRole("dialog", { name: "Review Weekly report before enabling" });
     await expect(review).toContainText("Write three bullets.");
@@ -144,7 +144,7 @@ test("Crew skills: an automatic learning pass drafts a disabled proposal, and a 
     ]);
     await send("Check the release", "Checked the release three ways.");
     await openBotSettings(page, "Skills");
-    await expect(page.getByText("1 proposal is waiting for review.")).toBeVisible({ timeout: 30_000 });
+    await expect(page.getByRole("region", { name: "Skill proposals (1)" })).toBeVisible({ timeout: 30_000 });
     const review = gateway.completions().slice(before).at(-1)!;
     expect(review.model).toBe("experiential-small");
     expect(JSON.stringify(review.messages)).toContain("Check the release");
@@ -152,7 +152,7 @@ test("Crew skills: an automatic learning pass drafts a disabled proposal, and a 
     gateway.script([{ text: "Plain reply." }]);
     await send("Anything else?", "Plain reply.");
     expect(systemOf(gateway.completions().at(-1)!)).not.toContain("release-check");
-    await page.getByRole("button", { name: "Review release-check" }).click();
+    await page.getByRole("button", { name: "Review Release check" }).click();
     const dialog = page.getByRole("dialog", { name: "Review Release check before enabling" });
     await expect(dialog).toContainText("Run the checks.");
     await page.screenshot({ path: testInfo.outputPath("skills-learned-review.png") });

@@ -409,6 +409,9 @@ export async function runOnce(options: RunnerOptions): Promise<RunEndStatus> {
     // The conversation's standing instructions: a system prompt section on every run, never a
     // user or assistant message, so they hold across turns and compaction.
     if (spec.instructions) pi.on("before_agent_start", (event) => addConversationSection(event.systemPromptOptions, spec.instructions));
+    // The person's rules go with the addendum, which the prompt places ahead of the skill list.
+    const rules = spec.rules?.trim();
+    if (rules) pi.on("before_agent_start", (event) => { const options = event.systemPromptOptions; options.appendSystemPrompt = [options.appendSystemPrompt, rules].filter(Boolean).join("\n\n"); });
   };
   const hostSkills = options.skillPaths?.length
     ? loadSkills({ cwd: options.workDir, agentDir, skillPaths: options.skillPaths, includeDefaults: false })

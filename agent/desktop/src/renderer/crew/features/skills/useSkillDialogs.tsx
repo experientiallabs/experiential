@@ -41,9 +41,9 @@ export function useSkillDialogs(notice: (text: string) => void) {
     /** Shows a skill; an unreviewed one asks to be reviewed and enabled, `forLocation` switches a library skill for one bot. */
     async view(item: Pick<SkillItem, "key" | "name" | "origin" | "reviewed" | "on" | "readOnly" | "source">, review = false, forLocation?: string) {
       try {
-        const { text, warnings } = await skillsApi.read(item.key);
+        const { text, warnings, files } = await skillsApi.read(item.key);
         const enable = review ? async () => { notice((await skillsApi.setOn(item.key, true, { reviewed: true, ...(forLocation ? { forLocation } : {}) })).notice); } : undefined;
-        setDialog(<ReviewDialog key={item.key} name={titleOf(item)} source={item.source} warnings={warnings} text={text} enable={enable} close={close} />);
+        setDialog(<ReviewDialog key={item.key} name={titleOf(item)} source={item.source} warnings={warnings} text={text} files={files} enable={enable} close={close} />);
       } catch (error) { report(error); }
     },
     async proposal(id: string) {
@@ -55,8 +55,19 @@ export function useSkillDialogs(notice: (text: string) => void) {
           ? t(found.reason ? "knowledge.skills.proposal.byBotReason" : "knowledge.skills.proposal.byBot", { bot: found.botName, reason: found.reason ?? "" })
           : t(found.reason ? "knowledge.skills.proposal.draftedReason" : "knowledge.skills.proposal.drafted", { bot: found.botName, reason: found.reason ?? "" });
         const words = proposalWords(found);
-        setDialog(<ReviewDialog key={id} name={found.name} title={words.title} action={words.action} source={source} warnings={found.warnings} text={found.text}
+        setDialog(<ReviewDialog key={id} name={found.name} title={words.title} action={words.action} source={found.source ? `${source} (${found.source})` : source} warnings={found.warnings} text={found.text} files={found.files} sha={found.sha}
           enable={async () => enabled(await skillsApi.decide(id, true))} discard={async () => notice((await skillsApi.decide(id, false)).notice)} close={close} />);
+      } catch (error) { report(error); }
+    },
+    /** Several skills a bot proposed in one call: reviewed together, enabled or discarded together. */
+    async batch(id: string) {
+      try {
+        const items = await skillsApi.batch(id);
+        const waiting = items.filter((item) => item.status === "waiting");
+        if (!waiting.length) return notice(t("skills2.batch.decided"));
+        setDialog(<ReviewDialog key={id} name={waiting[0]!.name} title={t("skills2.batch.reviewTitle", { count: waiting.length, bot: waiting[0]!.botName })} action={t("skills2.batch.enableAll", { count: waiting.length })}
+          source={t("knowledge.skills.proposal.byBot", { bot: waiting[0]!.botName })} warnings={[]} text="" parts={waiting.map((item) => ({ name: item.name, files: item.files, warnings: item.warnings, sha: item.sha }))}
+          enable={async () => notice((await skillsApi.decideBatch(id, true)).notice)} discard={async () => notice((await skillsApi.decideBatch(id, false)).notice)} close={close} />);
       } catch (error) { report(error); }
     },
     paste(location: string) {

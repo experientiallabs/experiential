@@ -108,6 +108,17 @@ export class DesktopSkills {
     }));
   }
 
+  /** The app library's skills one conversation's runs load: its Crew exclusions applied. */
+  async sharedFor(id: string): Promise<SkillSummary[]> {
+    const off = await this.appFilter(id);
+    return (await this.list(id)).filter((entry) => entry.scope === "app" && !off.has(entry.name));
+  }
+
+  /** Where a skill's file is, for a bot told where to read it. */
+  async pathOf(id: string | null, ref: SkillRef): Promise<string> {
+    return (await this.find(id, ref)).path;
+  }
+
   async read(id: string | null, ref: SkillRef): Promise<SkillDraft> {
     return readSkillFile((await this.find(id, ref)).path);
   }
