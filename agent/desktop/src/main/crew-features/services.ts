@@ -23,7 +23,7 @@ export interface CrewAppServices extends CrewRosterServices {
   /** The app's version, as `exp-code --version` prints it. */
   version: string;
   /** Creates and edits bots and channels, with the same checks as the editors. */
-  roster: Pick<CrewRosterStore, "saveBot" | "saveChannel" | "setConnectors" | "speakers" | "removeBot" | "removeChannel" | "newThread" | "renameThread">;
+  roster: Pick<CrewRosterStore, "saveBot" | "saveChannel" | "setConnectors" | "speakers" | "removeBot" | "removeChannel" | "newThread" | "renameThread" | "archiveThread" | "deleteThread">;
   conversation(id: string): Conversation;
   skills: {
     /** A conversation's skills with the app's and the built-in ones; `null` lists only the app's and the built-in ones. */

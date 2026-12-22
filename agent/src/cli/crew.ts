@@ -10,7 +10,7 @@
 
 import { resolve } from "node:path";
 import { accessVerbs } from "./crew-access.js";
-import { CREW_EXIT, crewHelp, exitForError, parseCrewArgs, UsageError, VERBS, type ParsedArgs } from "./crew-args.js";
+import { CREW_EXIT, crewHelp, exitForError, parseCrewArgs, parseCrewDuration, UsageError, VERBS, type ParsedArgs } from "./crew-args.js";
 import { type CrewApplyResult, CrewControlError, type CrewPlannedItem, type CrewList, type CrewMessages, type CrewModels, type CrewTurnSummary, type CrewWaitOutcome, resolveCrewDataDir } from "./crew-client.js";
 import {
   call,
@@ -217,7 +217,10 @@ const TALK_VERBS: Record<string, VerbAction> = {
         return CREW_EXIT.usage;
       }
     }
-    const answer = (await call(ctx, "apply", { markdown, dryRun, enableSkills: ctx.parsed.bools.has("--enable-skills"), ...(prune ? { prune: true } : {}) })) as CrewApplyResult;
+    const waitIdle = ctx.parsed.values.get("--wait-idle");
+    const waitIdleMs = waitIdle === undefined || dryRun ? undefined : parseCrewDuration(waitIdle);
+    const answer = (await call(ctx, "apply", { markdown, dryRun, enableSkills: ctx.parsed.bools.has("--enable-skills"), ...(prune ? { prune: true } : {}), ...(waitIdleMs !== undefined ? { waitIdleMs } : {}) },
+      waitIdleMs)) as CrewApplyResult;
     const items = [...answer.plan.bots.map((item) => ({ kind: "bot", item })), ...answer.plan.channels.map((item) => ({ kind: "channel", item })),
       ...(answer.plan.removals ?? []).map((entry) => ({ kind: entry.kind, item: { action: "remove", name: entry.name, source: entry.name } as CrewPlannedItem }))];
     const changes = items.filter(({ item }) => item.action !== "unchanged").length;

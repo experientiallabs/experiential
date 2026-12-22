@@ -1,8 +1,8 @@
 import { expect, test, type ElectronApplication } from "@playwright/test";
-import { readFile } from "node:fs/promises";
+import { readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { openWorkspaceEntry } from "./crew-helpers.js";
-import { clearClipboard, clipboard, sidebar, withAutoApp } from "./crew-auto-helpers.js";
+import { clearClipboard, clipboard, invoke, sidebar, withAutoApp } from "./crew-auto-helpers.js";
 
 test.setTimeout(180_000);
 const toolResults = (body: unknown) => JSON.stringify((body as { messages: { role: string; content: unknown }[] }).messages.filter((message) => message.role === "tool"));
@@ -68,5 +68,28 @@ test("Crew sharing: an export card whose save fails says why with Try again, whi
     await card.getByRole("alert").getByRole("button", { name: "Try again" }).click();
     await expect(card.getByRole("alert")).toHaveCount(0);
     await expect.poll(() => readFile(good, "utf8").catch(() => "")).toContain("Nova");
+  });
+});
+
+test("Crew sharing: a skill's reference files travel in the Crew file, and the import review lists them (GP-43)", async () => {
+  await withAutoApp(async ({ app, page, root }) => {
+    const file = join(root, "pdf-desk.crew.md");
+    const instructions = "Use the forms guide.\n\n<!-- file: reference.md -->\n# Reference\nField names.\n<!-- end file -->\n\n<!-- file: scripts/fill.py -->\nprint('fill')\n<!-- end file -->";
+    await writeFile(file, ["---", "format: exp-crew", "version: 1", "kind: bot", "name: Paige", "bots:", "  - name: Paige", "    color: blue", "    skills:", "      - name: pdf-tools",
+      "        description: Fill PDF forms.", "        instructions: |-", ...instructions.split("\n").map((line) => `          ${line}`), "---", ""].join("\n"));
+    await app.evaluate(({ dialog }, path) => {
+      dialog.showOpenDialog = (async () => ({ canceled: false, filePaths: [path] })) as unknown as typeof dialog.showOpenDialog;
+    }, file);
+    await sidebar(page).getByRole("button", { name: "New", exact: true }).click();
+    await page.getByRole("menuitem", { name: "Import…" }).click();
+    await page.getByRole("dialog", { name: "Import" }).getByRole("button", { name: /Crew file…/ }).click();
+    const review = page.getByRole("dialog", { name: "Review Paige" });
+    await expect(review.getByRole("region", { name: "Bots" })).toContainText("Skills: pdf-tools (with reference.md, scripts/fill.py)");
+    await review.getByRole("button", { name: "Add bot" }).click();
+    await page.getByRole("dialog", { name: "Added to your crew" }).getByRole("button", { name: "Open Paige" }).click();
+    // The skill arrived with its files (it waits, off, until turned on).
+    const paige = (await page.evaluate(() => window.desktop.crew.roster())).bots.find((bot) => bot.name === "Paige")!;
+    const pending = await invoke(page, "share", "pendingSkills", paige.id);
+    expect(JSON.stringify(pending)).toContain("<!-- file: scripts/fill.py -->");
   });
 });

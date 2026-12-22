@@ -129,4 +129,5 @@ export const hi: CrewP2Pack = {
   "sharing.preset.skillsAdded": "{name} के पास प्रीसेट के कौशल हैं: {count}।",
   "sharing.menu.templates": "टेम्पलेट…",
   "sharing.menu.readyMadeBots": "तैयार बॉट…",
+  "sharing.review.skillWithFiles": "{name} ({files} के साथ)",
 };

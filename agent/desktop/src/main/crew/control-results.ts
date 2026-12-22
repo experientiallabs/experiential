@@ -18,7 +18,7 @@ export interface ResultFile { path: string; size: number }
  * The regular files under a working folder, newest last, within the limits. Links, devices and
  * anything past the depth limit are left out; `skipped` says how many files the limits dropped.
  */
-export async function listResults(root: string, maxFiles: number, maxBytes: number): Promise<{ files: ResultFile[]; skipped: number; bytes: number }> {
+export async function listResults(root: string, maxFiles: number, maxBytes: number, under = ""): Promise<{ files: ResultFile[]; skipped: number; bytes: number }> {
   const files: (ResultFile & { mtime: number })[] = [];
   let skipped = 0;
   async function walk(folder: string, depth: number): Promise<void> {
@@ -32,7 +32,7 @@ export async function listResults(root: string, maxFiles: number, maxBytes: numb
       }
     }
   }
-  await walk(root, 0);
+  await walk(under ? join(root, ...under.split("/")) : root, 0);
   const kept: ResultFile[] = [];
   let bytes = 0;
   for (const file of files.sort((a, b) => a.path.localeCompare(b.path))) {
@@ -74,7 +74,15 @@ export function resultsMethods(deps: ControlDeps): ControlMethods {
       const maxFiles = number(params.maxFiles, DEFAULT_MAX_FILES, MAX_FILES, "The file limit");
       const maxBytes = number(params.maxBytes, DEFAULT_MAX_BYTES, MAX_BYTES, "The byte limit");
       const folder = await ctx.app.workingDirectory(conversationOf(record));
-      const listed = await listResults(folder, maxFiles, maxBytes);
+      // GP-41: --root names one folder inside the working folder; paths stay relative to the working folder.
+      const root = params.root === undefined ? "" : typeof params.root === "string" && params.root && !params.root.includes("\0") && !params.root.split("/").some((part) => part === ".." || part === "")
+        ? params.root.replace(/\/+$/, "") : (() => { throw new ControlError("invalid", "The root is a folder inside the working folder, like reports or out/site."); })();
+      if (root) {
+        const base = await realpath(folder);
+        const inside = await realpath(join(base, ...root.split("/"))).catch(() => "");
+        if (inside !== join(base, ...root.split("/")) || !(await lstat(inside)).isDirectory()) throw new ControlError("not_found", `There is no folder ${root} in the working folder.`);
+      }
+      const listed = await listResults(folder, maxFiles, maxBytes, root);
       const { markdown } = await deps.transcript(record.kind === "bot" ? { kind: "bot", id: record.bot.id } : { kind: "channel", id: record.channel.id });
       return { target: describe(record), transcript: markdown, ...listed };
     } },

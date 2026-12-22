@@ -88,7 +88,11 @@ export const VERBS: Record<string, VerbSpec> = {
     minArgs: 1,
     maxArgs: 1
   },
-  threads: { usage: "threads TARGET", summary: "List a bot's or channel's conversations (one each today).", minArgs: 1, maxArgs: 1 },
+  threads: { usage: "threads TARGET", summary: "List a bot's conversations (its main one first, then its threads) or a channel's.", minArgs: 1, maxArgs: 1 },
+  "threads archive": { usage: "threads archive BOT THREAD", summary: "Put one of a bot's threads aside (never its main conversation).", minArgs: 2, maxArgs: 2 },
+  "threads unarchive": { usage: "threads unarchive BOT THREAD", summary: "Bring an archived thread back.", minArgs: 2, maxArgs: 2 },
+  "threads clear": { usage: "threads clear BOT [--yes] [--dry-run]", summary: "Delete a bot's archived threads with their files. Refused while one works.", bools: ["--yes", "-y", "--dry-run"], minArgs: 1, maxArgs: 1, careful: true },
+  job: { usage: "job RUN", summary: "Show one run (a job): who, its status, the prompt and reply, and the teammates it handed work to.", minArgs: 1, maxArgs: 1 },
   search: { usage: "search TEXT [--in TARGET] [--limit N]", summary: "Find messages that contain TEXT, newest first.", values: ["--in", "--limit"], minArgs: 1, maxArgs: 1 },
   send: {
     usage: "send TARGET [TEXT | --message-file FILE | -] [--task new|current|ID] [--title TEXT] [--wait] [--send-id ID] [--dry-run]",
@@ -127,11 +131,11 @@ export const VERBS: Record<string, VerbSpec> = {
     maxArgs: 2
   },
   results: {
-    usage: "results TARGET --out DIR [--max-files N] [--max-bytes SIZE] [--force]",
+    usage: "results TARGET --out DIR [--root FOLDER] [--max-files N] [--max-bytes SIZE] [--force]",
     summary: "Copy a bot's or channel's transcript and the files in its working folder into DIR (for CI artifacts).",
-    details: "  --out DIR           Where to write: DIR/transcript.md and DIR/files/.\n  --max-files N       At most N files (default 200, up to 5000).\n  --max-bytes SIZE    At most SIZE in all, like 64KB, 500MB or 2GB (default 500MB).\n  --force             Write into an existing DIR, replacing DIR/files.\n",
+    details: "  --out DIR           Where to write: DIR/transcript.md and DIR/files/.\n  --root FOLDER       Only this folder inside the working folder (like reports).\n  --max-files N       At most N files (default 200, up to 5000).\n  --max-bytes SIZE    At most SIZE in all, like 64KB, 500MB or 2GB (default 500MB).\n  --force             Write into an existing DIR, replacing DIR/files.\n",
     bools: ["--force"],
-    values: ["--out", "--max-files", "--max-bytes"],
+    values: ["--out", "--max-files", "--max-bytes", "--root"],
     minArgs: 1,
     maxArgs: 1
   },
@@ -144,15 +148,17 @@ export const VERBS: Record<string, VerbSpec> = {
     maxArgs: 1
   },
   events: {
-    usage: "events [--kind KIND,...] [--since MS] [--until-settled] [--jsonl]",
+    usage: "events [--kind KIND,...] [--thread ID] [--job RUN] [--since MS] [--until-settled] [--jsonl]",
     summary: "Follow the app's events: runs starting and ending, approvals waiting, roster changes. Ctrl-C ends it.",
     details:
       "  --kind KIND,...     Only run.started, run.ended, approval.waiting, roster.changed or conversation.deleted.\n" +
       "  --since MS          Start from events at or after this time (ms); default now.\n" +
+      "  --thread ID         Only one conversation's events (an id from threads).\n" +
+      "  --job RUN           Only one run's events.\n" +
       "  --until-settled     Return once nothing runs.\n" +
       "  --jsonl             One JSON object per line (the first says whether events were missed).\n",
     bools: ["--until-settled", "--jsonl"],
-    values: ["--kind", "--since"],
+    values: ["--kind", "--since", "--thread", "--job"],
     minArgs: 0,
     maxArgs: 0
   },
@@ -175,14 +181,16 @@ export const VERBS: Record<string, VerbSpec> = {
     maxArgs: 1
   },
   apply: {
-    usage: "apply FILE|- [--dry-run] [--check] [--enable-skills] [--prune --yes]",
+    usage: "apply FILE|- [--dry-run] [--check] [--enable-skills] [--prune --yes] [--wait-idle DUR]",
     summary: "Apply a Crew file: update the bots and channels it names and add the rest.",
     details:
       "  --dry-run           Show the plan and change nothing.\n  --check             Like --dry-run, but exit 6 when anything would change (for CI drift checks).\n" +
       "  --enable-skills     Turn on the skills the file brings (otherwise they wait for you in the app).\n" +
       "  --prune             Also remove the bots and channels the file does not name, with their conversations (needs --yes).\n" +
-      "  --yes               Confirm --prune.\n",
+      "  --yes               Confirm --prune.\n" +
+      "  --wait-idle DUR     Wait (up to DUR) until no bot works, then apply; exit 6 if they still work.\n",
     bools: ["--dry-run", "--check", "--enable-skills", "--prune", "--yes", "-y"],
+    values: ["--wait-idle"],
     minArgs: 1,
     maxArgs: 1
   },
@@ -248,6 +256,7 @@ export const VERBS: Record<string, VerbSpec> = {
     maxArgs: 0
   },
   open: { usage: "open", summary: "Open the Crew app window (or bring it to the front).", minArgs: 0, maxArgs: 0 },
+  start: { usage: "start", summary: "The same as open: start the Crew app with its window.", minArgs: 0, maxArgs: 0 },
   mcp: { usage: "mcp", summary: "Run an MCP server on stdio that lets another agent talk to your Crew.", minArgs: 0, maxArgs: 0 },
   help: { usage: "help [VERB]", summary: "Show this help, or a verb's.", minArgs: 0, maxArgs: 2 }
 };
@@ -293,6 +302,8 @@ export interface ParsedArgs {
 function verbOf(argv: readonly string[]): { verb: string; words: number } {
   const first = argv[0];
   if (first === undefined || first === "-h" || first === "--help") return { verb: "help", words: 0 };
+  // threads TARGET lists; threads archive|unarchive|clear are its sub-verbs.
+  if (first === "threads" && argv[1] !== undefined && VERBS[`threads ${argv[1]}`] !== undefined) return { verb: `threads ${argv[1]}`, words: 2 };
   if (Object.hasOwn(GROUPS, first)) {
     const second = argv[1];
     if (second !== undefined && !second.startsWith("-") && VERBS[`${first} ${second}`] !== undefined) return { verb: `${first} ${second}`, words: 2 };
