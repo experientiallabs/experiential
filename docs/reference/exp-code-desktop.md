@@ -537,9 +537,10 @@ another folder. Sign-in, credentials, connectors, skills, tool approvals and the
   Spending opens its trace, a timeline of model responses, tools and each teammate's work. A credit or
   plan limit shows as a card in the chat; the header shows the chat's credits and the message box a ring
   for the day's plan usage. A notice appears when the disk holding Crew's data is nearly full.
-- **Inbox, tour and shortcuts.** Recent notifications are in the Inbox (Cmd/Ctrl+Shift+I); a chat opened
-  with replies you have not seen shows a **New** line above the first. A short tour shows Crew's parts
-  once (Settings → Help replays it and lists the shortcuts; so does Cmd/Ctrl+/). The Crew menu has New
+- **Inbox, tips and shortcuts.** Recent notifications are in the Inbox (Cmd/Ctrl+Shift+I); a chat opened
+  with replies you have not seen shows a **New** line above the first. There is no tour: a one-line tip
+  shows once beside what it is about, when it helps (Settings → Help shows the tips again and lists the
+  shortcuts; so does Cmd/Ctrl+/). The Crew menu has New
   bot (Cmd/Ctrl+N), New channel (Cmd/Ctrl+Alt+N), Go to bot 1 to 9 (Cmd/Ctrl+1 to 9), previous and next
   chat (Cmd/Ctrl+Shift+[ and ]) and the Inbox; the View menu has the sidebar (Cmd/Ctrl+\), Find in
   conversation (Cmd/Ctrl+F) and Keyboard shortcuts; a global shortcut (Control+Option+C, or Ctrl+Alt+C on Linux) brings Crew forward.
@@ -567,7 +568,18 @@ another folder. Sign-in, credentials, connectors, skills, tool approvals and the
   fails on hard-coded English under `renderer/crew/` and on a pack missing a key or a placeholder.
 - **First run and diagnostics.** On an empty profile Crew asks your name (bots use it), helps make a
   first bot or the ready crew, and sets notifications and keep-awake, then opens the chat
-  (`EXP_CODE_DESKTOP_ONBOARDING=off` skips it). **Settings → Diagnostics** copies or saves a bug-report
+  (`EXP_CODE_DESKTOP_ONBOARDING=off` skips it).
+- **Progressive exposure.** A new profile starts with the basics: talk to a bot, approve, see what
+  changed. Each surface appears the first time it can mean something, from facts in your own data: the
+  right panel opens on Files after a bot's first real work; the call button, New automation and Work
+  until done after a first reply; New channel at two bots; departments at five; a Workspace page once
+  you reach it or once something is in it (the hub's **Show all** lists the rest). Home suggests one next
+  step at a time. Cmd/Ctrl+K reaches every page and keeps it from then on, and **Settings → General →
+  Show all features** shows everything at once. Expert rows (security reports, the command allowlist,
+  the inspector, compact context) need Advanced mode. The state is one local file per profile
+  (`discovery.json`, `main/crew-features/discovery.ts`); profiles from before keep every surface.
+  `EXP_CODE_DESKTOP_ONBOARDING=off` shows everything with no tips; `EXP_CODE_DESKTOP_DISCOVERY=on`
+  keeps the staged model on such an install (tests) and `=all` shows everything. **Settings → Diagnostics** copies or saves a bug-report
   file (versions, settings, recent runs and the log; no messages, files, names or secrets) and opens
   Crew's data folder. `EXP_CODE_DESKTOP_NOTIFICATIONS=record` keeps banners in the app for tests.
 - **Sharing and templates.** A bot, a channel or the whole team travels as one *Crew file*: Markdown
