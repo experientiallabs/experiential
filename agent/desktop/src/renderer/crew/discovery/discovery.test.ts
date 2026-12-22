@@ -69,7 +69,7 @@ describe("Make it an automation", () => {
   it("understands a repeating request in every language Crew ships, whatever the window's language", async () => {
     const { asksToRepeat } = await import("./automate.js");
     for (const text of ["Schick mir jeden Morgen die Nachrichten", "Envíame las noticias cada mañana", "هر روز اخبار را بفرست", "Envoie-moi les nouvelles chaque matin",
-      "मुझे हर सुबह खबरें भेजो", "Kirim berita setiap pagi", "Mandami le notizie ogni mattina", "毎朝ニュースを送って", "매일 아침 뉴스를 보내줘", "Wysyłaj mi wiadomości codziennie",
+      "मुझे हर सुबह खबरें भेजो", "Kirim berita setiap pagi", "Mandami le notizie ogni mattina", "毎朝ニュースを送って", "매일 아침 뉴스를 보내줘", "Wysyłaj mi wiadomości codziennie", "Stuur me elke ochtend het nieuws",
       "Me mande as notícias todo dia", "Присылай новости каждое утро", "ส่งข่าวให้ฉันทุกเช้า", "Bana her sabah haberleri gönder", "Надсилай новини щоранку", "Gửi tin tức cho tôi mỗi sáng",
       "每天早上给我发新闻", "每天早上給我發新聞", "Send me the news every morning"]) expect(asksToRepeat(turn(text)), text).toBe(true);
     for (const text of ["Was ist das?", "Qu'est-ce que c'est ?", "これは何ですか", "Сделай отчёт", "dailymotion link please", "Everyday items list"]) expect(asksToRepeat(turn(text)), text).toBe(false);

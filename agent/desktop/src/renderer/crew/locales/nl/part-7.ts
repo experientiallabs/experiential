@@ -255,7 +255,7 @@ export const nlPart7: Record<string, string> = {
   "shellui.account.cancelSignIn": "Inloggen annuleren",
   "shellui.account.signIn": "Inloggen",
   "shellui.account.refreshConnection": "Verbinding vernieuwen",
-  "shellui.account.connected": "Externe gateway verbonden",
+  "shellui.account.connected": "Verbonden met Experiential",
   "shellui.account.notConnected": "Niet verbonden",
   "shellui.account.connectedShort": "Verbonden",
   "shellui.nav.helpGroup": "Help en info",
