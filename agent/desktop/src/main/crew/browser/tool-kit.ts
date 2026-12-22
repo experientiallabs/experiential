@@ -18,6 +18,8 @@ export interface BrowserToolsDeps {
   stepped(record: FrameRecord): void;
   /** True while bot screenshots wait out the minute after the user typed a password. */
   secretCooldown(): boolean;
+  /** False keeps no step pictures in the chat (the bot's Record browser steps is off); the model still sees what it asked to. */
+  recordSteps?: boolean;
   /** Whether the user saved a login for this host (browser_fill_login can sign in without them). */
   savedLogin?(host: string): Promise<boolean>;
   settleMs?: number;
@@ -146,7 +148,7 @@ export async function step(plan: CrewRunPlan, deps: BrowserToolsDeps, tool: stri
       const shot = await current.screenshot({ type: "jpeg", quality: 70, scale: "css", timeout: 8000 }).catch(() => null);
       if (shot) {
         const size = current.viewportSize() ?? { width: 1280, height: 800 };
-        const record = await deps.evidence.record(plan.conversationId, { botId: bot.id, tool, url: current.url(), summary }, { data: shot, ...size }, caption);
+        const record = deps.recordSteps === false ? null : await deps.evidence.record(plan.conversationId, { botId: bot.id, tool, url: current.url(), summary }, { data: shot, ...size }, caption);
         if (record) { deps.stepped(record); parts.push(`Step ${record.id}.`); }
         if (options.image && !deps.secretCooldown()) image = [{ data: shot.toString("base64"), mimeType: "image/jpeg" }];
       }

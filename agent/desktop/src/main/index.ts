@@ -250,6 +250,7 @@ if (ownsLock) void app.whenReady().then(async () => {
   handle("desktop:browser-access", (enabled?: unknown) => browser.setting(enabled));
   handle("desktop:shell-confinement", (enabled?: unknown) => confinement.setting(enabled));
   handle("desktop:take-browser-control", (id: string) => browser.end(id));
+  handle("desktop:browser-tabs", (id: unknown) => typeof id === "string" ? browser.tabs(id) : []);
   // A Crew backup restore staged in the last session swaps in before anything reads the profile.
   if (variant === "crew") await applyStagedRestore(app.getPath("userData"));
   service = new DesktopService(new ConversationStore(join(app.getPath("userData"), "conversations")), join(__dirname, "runtime", "desktop-runner.mjs"), process.env, emit, () => credentials.read(), process.execPath, browser, connectors);

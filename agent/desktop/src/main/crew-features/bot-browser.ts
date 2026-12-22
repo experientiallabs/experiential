@@ -171,6 +171,7 @@ export function createBotBrowserFeature(options: BotBrowserOptions = {}): CrewFe
         folder, evidence: store,
         stepped: (record: FrameRecord) => context?.emit("step", record),
         secretCooldown: () => { const key = all.keyOf(plan.speaker); return key ? all.inCooldown(key) : false; },
+        recordSteps: extension.recordSteps !== false,
         ...(options.settleMs !== undefined ? { settleMs: options.settleMs } : {}),
       };
       // Saved logins live in the shell's vault; without the shell (another window) there is nothing to fill.
@@ -239,6 +240,8 @@ export function createBotBrowserFeature(options: BotBrowserOptions = {}): CrewFe
         const next: BotBrowserExtension = { ...current };
         if (input.enabled !== undefined) { if (typeof input.enabled !== "boolean") throw new Error("Invalid change."); next.enabled = input.enabled; }
         if (input.extensions !== undefined) { if (typeof input.extensions !== "boolean") throw new Error("Invalid change."); if (input.extensions) next.extensions = true; else delete next.extensions; }
+        const steps = (change as { recordSteps?: unknown }).recordSteps;
+        if (steps !== undefined) { if (typeof steps !== "boolean") throw new Error("Invalid change."); if (steps) delete next.recordSteps; else next.recordSteps = false; }
         if (input.profile !== undefined) {
           if (!isProfileChoice(input.profile) || (input.profile.startsWith("p-") && !need().profiles.find(input.profile))) throw new Error("Choose a browser profile.");
           if (input.profile !== current.profile && botRunning(bot.id)) throw new Error("Stop this bot's turn before switching browser profiles.");

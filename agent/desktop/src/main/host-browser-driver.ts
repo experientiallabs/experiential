@@ -4,6 +4,8 @@ import type { HostBrowserAction } from "../../../src/runner/host-browser-protoco
 
 export interface HostBrowserSession {
   act(action: HostBrowserAction, signal: AbortSignal): Promise<string>;
+  /** The tabs shared with this chat now: their address's site and title, for the app's list. */
+  tabs?(): Promise<{ site: string; title: string }[]>;
   disconnect(): Promise<void>;
 }
 /** Browser messages that are safe to include in a local transcript and model request. */
@@ -173,6 +175,12 @@ export async function connectHostBrowser(onDisconnect: () => void, signal: Abort
 
     return {
       disconnect: () => browser.close(),
+      async tabs() {
+        return Promise.all(sharedPages().map(async (page) => {
+          const url = page.url();
+          return { site: isNewTab(url) ? "" : new URL(url).host, title: (await page.title().catch(() => "")).replace(/[\p{Cc}\p{Cf}]/gu, " ").trim().slice(0, 160) };
+        }));
+      },
       async act(action, signal) {
         signal.throwIfAborted();
         if (action.action === "list_tabs") return listTabs(action.offset ?? 0, signal);

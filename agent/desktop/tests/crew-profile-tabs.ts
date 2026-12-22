@@ -41,7 +41,8 @@ async function openSettingsSection(page: Page, section?: string): Promise<void> 
   const search = settings.getByRole("combobox", { name: "Search settings" });
   await search.fill(section);
   await search.press("Enter");
-  await settings.getByRole("region", { name: section, exact: true }).waitFor();
+  // The first match is the section itself (a live view inside it, such as the browser, may share its name).
+  await settings.getByRole("region", { name: section, exact: true }).first().waitFor();
 }
 
 /** The open bot's settings, at a section ("Overview", "Voice", "Tools", "Skills", "Memory", "Connectors", "API", "Sharing", "Usage", ...). */

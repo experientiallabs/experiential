@@ -321,6 +321,8 @@ export interface DesktopApi {
   /** "Keep commands in the chat's folder": reads it, or turns it on or off. */
   shellConfinement(enabled?: boolean): Promise<{ enabled: boolean; available: boolean }>;
   takeBrowserControl(conversationId: string): Promise<void>;
+  /** The tabs a chat holds in the user's Chrome now (site and title). */
+  browserTabs(conversationId: string): Promise<{ site: string; title: string }[]>;
   state(refreshConnection?: boolean): Promise<DesktopState>;
   accountUsage(): Promise<AccountUsage>;
   openBrowserExtension(): Promise<void>;

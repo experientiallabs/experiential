@@ -5,6 +5,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { startFakeGateway, type FakeGateway } from "../../src/testing/fake-gateway.js";
 import { allowWhenAsked, botChromium, BROWSER_MODELS, launchBrowserCrew, openNovaBrowser, sendMessage, startTestSite } from "./crew-browser-helpers.js";
+import { openBotSettings } from "./crew-profile-tabs.js";
 
 let server: Server;
 let site: string;
@@ -178,5 +179,32 @@ test("Bot browser: Point at page draws with the pen, undoes and clears, and atta
     await expect(page.getByText("I see the circled heading.")).toBeVisible({ timeout: 30_000 });
     expect(JSON.stringify(gateway.completions().at(-1)!.messages)).toMatch(/my drawing is picture f-[a-z0-9]+-[a-f0-9]{8}/);
     await expect(chip).toHaveCount(0);
+  });
+});
+
+test("Bot browser: with Record browser steps off, a bot's steps leave no pictures in the chat; on again, they do", async () => {
+  test.setTimeout(120_000);
+  await withBrowserCrew({}, async (page, gateway) => {
+    await openNovaBrowser(page, site);
+    await openBotSettings(page, "Browser");
+    const record = page.getByRole("switch", { name: "Record browser steps" });
+    await expect(record).toBeChecked();
+    await record.click();
+    await expect(record).not.toBeChecked();
+    // The steps card still lists what the bot did; only its pictures are left out.
+    const pictures = page.getByRole("region", { name: "Browser steps" }).getByRole("button", { name: /^Open picture/ });
+    gateway.script([{ calls: [{ name: "browser_click", arguments: { selector: "h1", target: "heading" } }] }, { text: "Clicked without a picture." }]);
+    await sendMessage(page, "Click the heading");
+    await allowWhenAsked(page);
+    await expect(page.getByText("Clicked without a picture.")).toBeVisible({ timeout: 30_000 });
+    await expect(page.getByRole("region", { name: "Browser steps" })).toContainText("heading");
+    await expect(pictures).toHaveCount(0);
+    expect(JSON.stringify(gateway.completions().at(-1)!.messages)).not.toMatch(/Step f-/);
+    await record.click();
+    await expect(record).toBeChecked();
+    gateway.script([{ calls: [{ name: "browser_click", arguments: { selector: "h1", target: "heading" } }] }, { text: "Clicked with a picture." }]);
+    await sendMessage(page, "Click it again");
+    await expect(page.getByText("Clicked with a picture.")).toBeVisible({ timeout: 30_000 });
+    await expect(pictures).toHaveCount(1);
   });
 });

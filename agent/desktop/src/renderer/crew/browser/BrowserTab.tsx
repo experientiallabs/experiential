@@ -20,6 +20,15 @@ function YourChrome({ bot, view }: { bot: CrewBot; view: CrewView }) {
   useEffect(() => { void window.desktop.browserAccess().then(setEnabled, () => setEnabled(false)); }, []);
   useEffect(() => window.desktop.onEvent((event) => { if (event.type === "browser-chats") setChats(event.chats); }), []);
   const connected = chats.includes(bot.conversationId);
+  // The tabs it holds in your Chrome now, read again while connected (they change as tabs move in and out of its group).
+  const [tabs, setTabs] = useState<{ site: string; title: string }[]>([]);
+  useEffect(() => {
+    if (!connected) { setTabs([]); return; }
+    const read = () => void window.desktop.browserTabs(bot.conversationId).then(setTabs, () => setTabs([]));
+    read();
+    const timer = setInterval(read, 3000);
+    return () => clearInterval(timer);
+  }, [connected, bot.conversationId]);
   async function turn(on: boolean) {
     setProblem("");
     try { setEnabled(await window.desktop.browserAccess(on)); } catch (error) { setProblem((error as Error).message); }
@@ -32,6 +41,9 @@ function YourChrome({ bot, view }: { bot: CrewBot; view: CrewView }) {
       {enabled && connected && <button type="button" className="button sm" onClick={() => void window.desktop.takeBrowserControl(bot.conversationId).then(() => setChats((list) => list.filter((id) => id !== bot.conversationId)), (error: Error) => setProblem(error.message))}><Hand size={13} aria-hidden />{t("browser.takeControl")}</button>}
       {enabled && <button type="button" className="button sm" onClick={() => void window.desktop.openBrowserExtension().catch(() => setProblem(t("browser.chrome.storeFailed")))}>{t("browser.chrome.getExtension")}<ArrowUpRight size={13} aria-hidden /></button>}
     </div>
+    {tabs.length > 0 && <ul className="bb-held-tabs" aria-label={t("browser.chrome.heldTabs", { name: bot.name })}>
+      {tabs.map((tab, index) => <li key={index}><span className="min-w-0 flex-1 truncate">{tab.title || tab.site || t("browser.newTab")}</span>{tab.site && <span className="text-muted">{tab.site}</span>}</li>)}
+    </ul>}
     <p className="screen-note">{connected ? t("browser.chrome.connectedNote") : t("browser.chrome.note", { name: bot.name })}</p>
     {problem && <p role="alert" className="bb-problem">{problem}</p>}
   </section>;
@@ -65,6 +77,10 @@ export function BrowserTab({ bot, view }: { bot: CrewBot; view: CrewView }) {
       <SettingsRow title={t("browser.profile.where", { name: bot.name })}>
         <ProfileChooser bot={bot} target={target} overview={overview} locked={working ? t("browser.tab.locked") : null} report={view.report} changed={() => void reload()} />
       </SettingsRow>
+      {builtIn && target.enabled && <SettingsRow title={t("browser.tab.recordSteps")} description={t("browser.tab.recordStepsLine")}>
+        <Switch label={t("browser.tab.recordSteps")} checked={target.recordSteps}
+          onChange={(event) => void browserApi.setBot(bot.id, { recordSteps: event.target.checked }).then(reload, (error: Error) => view.report(error.message))} />
+      </SettingsRow>}
       {builtIn && target.enabled && <SettingsRow title={target.sharedWith.length > 0 ? t("browser.tab.extensionsShared") : t("browser.tab.extensions")}>
         <Switch label={t("browser.tab.extensions")} checked={target.extensions}
           onChange={(event) => void browserApi.setBot(bot.id, { extensions: event.target.checked }).then(reload, (error: Error) => view.report(error.message))} />

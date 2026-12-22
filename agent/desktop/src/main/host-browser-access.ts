@@ -10,7 +10,12 @@ interface Grant {
   turn: AbortSignal;
   browser?: HostBrowserSession;
   busy: boolean;
+  /** The person allowed this chat; an idle detach keeps the permission, only the connection goes. */
+  approved?: boolean;
+  idle?: ReturnType<typeof setTimeout>;
 }
+/** A chat's Chrome connection detaches after this long without a browser action (Chrome shows it is controlled meanwhile). */
+export const IDLE_DETACH_MS = 30_000;
 
 export class HostBrowserAccess {
   enabled = false;
@@ -21,7 +26,24 @@ export class HostBrowserAccess {
   private settingRevision = 0;
   private closed = false;
 
-  constructor(private path: string, private approve: Approval, private connect: Connect, private changed: () => void) {}
+  constructor(private path: string, private approve: Approval, private connect: Connect, private changed: () => void, private idleMs = IDLE_DETACH_MS) {}
+
+  /** The tabs a chat holds in the user's Chrome now (empty when it holds none). */
+  async tabs(chat: string): Promise<{ site: string; title: string }[]> {
+    return await this.grants.get(chat)?.browser?.tabs?.().catch(() => []) ?? [];
+  }
+  /** Lets go of Chrome after a quiet spell; the chat keeps its permission and reconnects on its next action. */
+  private detachLater(chat: string, grant: Grant): void {
+    if (grant.idle) clearTimeout(grant.idle);
+    grant.idle = setTimeout(() => {
+      if (this.grants.get(chat) !== grant || grant.busy || !grant.browser) return;
+      const browser = grant.browser;
+      grant.browser = undefined;
+      void this.track(browser.disconnect().catch(() => {}));
+      this.changed();
+    }, this.idleMs);
+    grant.idle.unref?.();
+  }
 
   async initialize(): Promise<void> {
     try { this.enabled = JSON.parse(await readFile(this.path, "utf8")) === true; }
@@ -53,6 +75,7 @@ export class HostBrowserAccess {
     const grant = this.grants.get(chat);
     if (!grant) return;
     this.grants.delete(chat);
+    if (grant.idle) clearTimeout(grant.idle);
     this.denied.add(grant.turn);
     grant.controller.abort();
     if (grant.browser) void this.track(grant.browser.disconnect().catch(() => {}));
@@ -81,9 +104,10 @@ export class HostBrowserAccess {
     const signal = AbortSignal.any([lease.controller.signal, turn]);
     try {
       if (!lease.browser) {
-        const allowed = await this.approve(title, signal);
+        const allowed = lease.approved === true || await this.approve(title, signal);
         signal.throwIfAborted();
         if (!allowed) throw new BrowserNotice("The user declined browser access for this chat.");
+        lease.approved = true;
         const opened = await this.connect(() => {
           if (this.grants.get(chat) === lease) this.end(chat);
         }, signal, title);
@@ -93,6 +117,7 @@ export class HostBrowserAccess {
       }
       const text = await lease.browser.act(action, signal);
       signal.throwIfAborted();
+      this.detachLater(chat, lease);
       return text;
     } catch (error) {
       if (signal.aborted) throw new Error("Browser action stopped.");
@@ -101,7 +126,7 @@ export class HostBrowserAccess {
       throw new Error(lease.browser ? "The browser action could not finish. Read the page again." : "Could not connect to Chrome. Check Browser access in Settings.");
     } finally {
       lease.busy = false;
-      if (!lease.browser && this.grants.get(chat) === lease) this.end(chat);
+      if (!lease.browser && !lease.approved && this.grants.get(chat) === lease) this.end(chat);
     }
   }
   async close(): Promise<void> {

@@ -26,6 +26,7 @@ const api: DesktopApi = {
   browserAccess: (enabled) => ipcRenderer.invoke("desktop:browser-access", enabled),
   shellConfinement: (enabled) => ipcRenderer.invoke("desktop:shell-confinement", enabled),
   takeBrowserControl: (id) => ipcRenderer.invoke("desktop:take-browser-control", id),
+  browserTabs: (id) => ipcRenderer.invoke("desktop:browser-tabs", id),
   state: (refreshConnection = false) => ipcRenderer.invoke("desktop:state", refreshConnection),
   accountUsage: () => ipcRenderer.invoke("desktop:account-usage"),
   openBrowserExtension: () => ipcRenderer.invoke("desktop:open-browser-extension"),
