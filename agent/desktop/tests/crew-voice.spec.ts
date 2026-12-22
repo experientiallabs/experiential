@@ -221,17 +221,40 @@ test("Crew voice: dictation fills the message box, and a take-turns call sends t
     const input = page.getByRole("textbox", { name: "Message" });
     await feedMicrophone(page, clip);
 
-    // Dictation: record, stop, and the transcript lands in the draft.
-    await composerAction(page, "Start dictation");
+    // Dictation with the keys: Cmd+D (Ctrl+D) starts, the same keys stop, and the transcript lands in the draft.
+    await input.click();
+    await page.keyboard.press("ControlOrMeta+d");
     await expect(page.getByRole("button", { name: "Stop dictation" })).toBeVisible();
     await page.screenshot({ path: testInfo.outputPath("dictation-light.png") });
     await page.waitForTimeout(1_500);
-    await page.getByRole("button", { name: "Stop dictation" }).click();
+    await page.keyboard.press("ControlOrMeta+d");
+    await expect(page.getByRole("button", { name: "Stop dictation" })).toHaveCount(0, { timeout: 15_000 });
     await expect(input).toHaveValue("Summarize the release notes", { timeout: 15_000 });
     const upload = gateway.requests.find((entry) => entry.path === "/v1/audio/transcriptions")!;
     expect(String(upload.body)).toContain('name="model"\r\n\r\nnova-3');
     expect(String(upload.body)).toContain("audio/wav");
     await input.fill("");
+    // The "+" menu's Start dictation and the stop button do the same.
+    await composerAction(page, "Start dictation");
+    await expect(page.getByRole("button", { name: "Stop dictation" })).toBeVisible();
+    await page.waitForTimeout(1_200);
+    await page.getByRole("button", { name: "Stop dictation" }).click();
+    await expect(input).toHaveValue("Summarize the release notes", { timeout: 15_000 });
+    await input.fill("");
+
+    // A refused microphone is one toast, which its Dismiss closes; the next recording works again.
+    await page.evaluate(() => {
+      const real = navigator.mediaDevices.getUserMedia.bind(navigator.mediaDevices);
+      (window as unknown as { __realMicrophone: typeof real }).__realMicrophone = real;
+      navigator.mediaDevices.getUserMedia = async () => { throw new DOMException("denied", "NotAllowedError"); };
+    });
+    await page.keyboard.press("ControlOrMeta+d");
+    const refused = page.locator(".ui-toast").filter({ hasText: /The microphone couldn't start|needs Microphone access/ });
+    await expect(refused).toHaveCount(1, { timeout: 10_000 });
+    await expect(page.getByRole("button", { name: "Stop dictation" })).toHaveCount(0);
+    await refused.getByRole("button", { name: "Dismiss" }).click();
+    await expect(refused).toHaveCount(0);
+    await page.evaluate(() => { navigator.mediaDevices.getUserMedia = (window as unknown as { __realMicrophone: typeof navigator.mediaDevices.getUserMedia }).__realMicrophone; });
 
     // A call: the heard turn is sent as the message, and the reply is spoken.
     said = "What should I work on today";
@@ -246,6 +269,16 @@ test("Crew voice: dictation fills the message box, and a take-turns call sends t
     await page.emulateMedia({ colorScheme: "dark" });
     await page.screenshot({ path: testInfo.outputPath("call-bar-dark.png") });
     await page.emulateMedia({ colorScheme: "light" });
+    // Mute: the call stops hearing (the phase says so) until Unmute.
+    await bar.getByRole("button", { name: "Mute", exact: true }).click();
+    await expect(bar.getByRole("button", { name: "Unmute", exact: true })).toHaveAttribute("aria-pressed", "true");
+    await expect(bar).toContainText("Muted");
+    const heardBefore = gateway.requests.filter((entry) => entry.path === "/v1/audio/transcriptions").length;
+    await page.waitForTimeout(5_000);
+    expect(gateway.requests.filter((entry) => entry.path === "/v1/audio/transcriptions").length).toBe(heardBefore);
+    await bar.getByRole("button", { name: "Unmute", exact: true }).click();
+    await expect(bar.getByRole("button", { name: "Mute", exact: true })).not.toHaveAttribute("aria-pressed", "true");
+    await expect(bar).not.toContainText("Muted");
     await bar.getByRole("button", { name: "Hang up on Nova" }).click();
     await expect(bar).toHaveCount(0);
 
@@ -364,6 +397,10 @@ test("Crew media: working files, a widget, a clip with its cost and the first-cl
     const card = page.getByRole("figure", { name: /Generated clip/ });
     await expect(card).toContainText("about 20 credits");
     await expect(card.getByText("about 20 credits")).toHaveAttribute("title", /Bots stop at 2,000 credits of clips a day/);
+    // The first clip any bot makes carries the one note on what clips cost; the quote above did not count.
+    const firstClip = page.getByText(/^Clips cost credits\. Bots stop at 2,000 credits of clips a day/);
+    await expect(card.getByText(/^Clips cost credits\. Bots stop at 2,000 credits of clips a day/)).toBeVisible({ timeout: 15_000 });
+    await expect(firstClip).toHaveCount(1);
     // A clip is read only on request.
     await card.getByRole("button", { name: "Load video" }).click();
     await expect(card.getByRole("button", { name: "Load video" })).toHaveCount(0);
@@ -471,6 +508,114 @@ test("Crew voice: a call in a channel thread talks in that thread", async ({}, t
       return JSON.stringify(await window.desktop.history(channel.conversationId));
     });
     expect(main).not.toContain(said);
+    expect(errors).toEqual([]);
+  } finally {
+    await app?.close(); await gateway.close(); await rm(root, { recursive: true, force: true });
+  }
+});
+
+test("Crew voice: with No default voice, a bot without its own voice asks for one to call, to read aloud, and a channel call names its silent members", async () => {
+  test.setTimeout(120_000);
+  const root = await mkdtemp(join(tmpdir(), "exp-desktop-crew-voice-"));
+  const audio = join(root, "quiet.wav");
+  await writeFile(audio, wav(0, 2));
+  const gateway = await startFakeGateway([], MODELS);
+  serveMedia(gateway, () => "");
+  let app: ElectronApplication | undefined;
+  try {
+    const launched = await launchCrew(root, gateway, audio);
+    app = launched.app;
+    const page = launched.page;
+    const errors: string[] = []; page.on("pageerror", (error) => errors.push(error.message));
+
+    // Settings > Voice and media > Default voice: No default voice.
+    await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0]!.webContents.send("desktop:event", { type: "open-settings" }));
+    const dialog = page.getByRole("dialog", { name: "Settings", exact: true });
+    await dialog.getByRole("tablist", { name: "Settings sections" }).getByRole("tab", { name: "Voice and media" }).click();
+    await dialog.getByRole("button", { name: /^Voice: / }).click();
+    await page.getByRole("listbox", { name: "Voice" }).getByRole("button", { name: "No default voice", exact: true }).click();
+    await expect(dialog.getByRole("button", { name: "Voice: No default voice" })).toBeVisible();
+    await expect.poll(() => page.evaluate(async () => (await window.desktop.crew.invoke("voice", "settings") as { defaultVoice: string | null }).defaultVoice)).toBeNull();
+    await page.keyboard.press("Escape");
+    await expect(dialog).toHaveCount(0);
+
+    // Read this aloud on Nova's reply points to where a voice is picked.
+    gateway.script([{ text: "A reply to read." }]);
+    const input = page.getByRole("textbox", { name: "Message" });
+    await input.fill("hi");
+    await input.press("Enter");
+    const reply = page.locator(".crew-msg-bot").last();
+    await expect(reply).toContainText("A reply to read.", { timeout: 30_000 });
+    await reply.hover();
+    await reply.getByRole("button", { name: "More actions" }).click();
+    await page.getByRole("menuitem", { name: "Read this aloud" }).click();
+    await expect(page.getByText(/^Pick a voice/)).toBeVisible();
+    expect(bodies(gateway, "/v1/audio/speech")).toHaveLength(0);
+
+    // Calling Nova asks for a voice first.
+    await page.getByRole("button", { name: "Call Nova" }).click();
+    const setup = page.getByRole("dialog", { name: "Give Nova a voice" });
+    await expect(setup).toBeVisible();
+    await setup.getByRole("button", { name: "Close voice set-up" }).click();
+    await expect(setup).toHaveCount(0);
+    await expect(page.getByRole("region", { name: "Call with Nova" })).toHaveCount(0);
+
+    // A channel call needs every member to have a voice.
+    await page.getByRole("navigation", { name: "Crew" }).getByRole("button", { name: "Launch team", exact: true }).click();
+    await page.getByRole("button", { name: "Launch team menu", exact: true }).click();
+    await page.getByRole("menuitem", { name: "Call Launch team" }).click();
+    await expect(page.getByText("Give every channel member a voice before starting a channel call.")).toBeVisible();
+    expect(errors).toEqual([]);
+  } finally {
+    await app?.close(); await gateway.close(); await rm(root, { recursive: true, force: true });
+  }
+});
+
+test("Crew media: a generated GIF offers no Copy image (the clipboard takes stills); a still picture keeps it", async () => {
+  const root = await mkdtemp(join(tmpdir(), "exp-desktop-crew-voice-"));
+  const audio = join(root, "quiet.wav");
+  await writeFile(audio, wav(0, 2));
+  const gateway = await startFakeGateway([], MODELS);
+  serveMedia(gateway, () => "");
+  let app: ElectronApplication | undefined;
+  try {
+    const launched = await launchCrew(root, gateway, audio);
+    app = launched.app;
+    const page = launched.page;
+    const errors: string[] = []; page.on("pageerror", (error) => errors.push(error.message));
+    const input = page.getByRole("textbox", { name: "Message" });
+    const ask = async (text: string, turns: FakeTurnList, done: string) => {
+      gateway.script(turns);
+      await input.fill(text);
+      await input.press("Enter");
+      await expect.poll(async () => { await allowIfAsked(page); return page.getByTestId("rich-markdown").getByText(done).count(); }, { timeout: 30_000 }).toBe(1);
+    };
+    await ask("Draw a hand", [{ calls: [{ name: "generate_image", arguments: { prompt: "a hand" } }] }, { text: "Drawn." }], "Drawn.");
+    await ask("Animate it", [{ calls: [{ name: "generate_image", arguments: { prompt: "a waving hand", format: "gif", frames: 4 } }] }, { text: "Animated." }], "Animated.");
+    const cards = page.getByRole("figure", { name: /^Generated image/ });
+    await expect(cards).toHaveCount(2);
+    const still = cards.first(), gif = cards.last();
+    await expect(gif).toContainText("4 frames");
+
+    // The card's More menu.
+    await gif.hover();
+    await gif.getByRole("button", { name: "More" }).click();
+    await expect(page.getByRole("menuitem", { name: "Download" })).toBeVisible();
+    await expect(page.getByRole("menuitem", { name: "Copy image" })).toHaveCount(0);
+    await page.keyboard.press("Escape");
+    await still.hover();
+    await still.getByRole("button", { name: "More" }).click();
+    await expect(page.getByRole("menuitem", { name: "Copy image" })).toBeVisible();
+    await page.keyboard.press("Escape");
+
+    // The full view: the still has Copy image, the GIF beside it does not.
+    await still.getByRole("button", { name: /^Open / }).click();
+    const viewer = page.locator("dialog.ui-media");
+    await expect(viewer.getByRole("button", { name: "Copy image" })).toBeVisible();
+    await viewer.getByRole("button", { name: "Next" }).click();
+    await expect(viewer.locator(".ui-media-count")).toHaveText(/^2 of 2$/);
+    await expect(viewer.getByRole("button", { name: "Copy image" })).toHaveCount(0);
+    await page.keyboard.press("Escape");
     expect(errors).toEqual([]);
   } finally {
     await app?.close(); await gateway.close(); await rm(root, { recursive: true, force: true });

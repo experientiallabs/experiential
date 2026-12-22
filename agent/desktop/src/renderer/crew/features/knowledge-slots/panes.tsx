@@ -8,7 +8,7 @@ import { closeSidePane, openSidePane, sidePanes } from "../../slots/side-panes.j
 import type { SidePaneProps } from "../../slots/types.js";
 import { crewFeature } from "../../view.js";
 import { Viewer, ViewerBoundary } from "../files/viewers.js";
-import { problemText, voiceApi } from "../voice/api.js";
+import { canCopyImage, problemText, voiceApi } from "../voice/api.js";
 import { chatMedia, openViewer, useMediaUrl, type MediaItem } from "../voice/media-store.js";
 
 const files = crewFeature<FilesApi>("files");
@@ -106,7 +106,7 @@ sidePanes.register({
       {list.length > 1 && <span className="crew-card-meta me-1 shrink-0" aria-live="polite">{t("attach.position", { index: index + 1, total: list.length })}</span>}
       <IconButton label={t("attach.openOriginal")} icon={<ExternalLink size={15} />} onClick={() => void attachments.open(conversationId, item.path).catch(report)} />
       <IconButton label={t("knowledge.media.fullView")} icon={<Maximize2 size={15} />} onClick={() => { closeSidePane(conversationId, "media"); openViewer(conversationId, list, item.path); }} />
-      {item.kind === "image" && <IconButton label={t("knowledge.media.copy")} icon={<Copy size={15} />} onClick={() => void voiceApi.copyImage(conversationId, item.path).catch(report)} />}
+      {canCopyImage(item) && <IconButton label={t("knowledge.media.copy")} icon={<Copy size={15} />} onClick={() => void voiceApi.copyImage(conversationId, item.path).catch(report)} />}
       <IconButton label={t("knowledge.media.download")} icon={<Download size={15} />} onClick={() => void voiceApi.saveMedia(conversationId, item.path).catch(report)} />
     </>;
   },
