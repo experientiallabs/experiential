@@ -154,6 +154,14 @@ export class RoomEngine {
     this.persist(room);
   }
 
+  /**
+   * Channel conversations whose message waits to be answered: a member's turn waits for it to finish
+   * elsewhere, or messages queue behind the round. For the sidebar's "Queued".
+   */
+  waitingConversations(): string[] {
+    return [...this.rooms.values()].filter((room) => room.busy.length > 0 || room.log.queue.length > 0).map((room) => room.conversationId);
+  }
+
   async state(channelId: string, conversationId?: string): Promise<RoomState> {
     const channel = this.channel(channelId);
     const room = await this.room(channelId, conversationId);
@@ -481,7 +489,7 @@ export class RoomEngine {
         await new Promise((resolve) => setTimeout(resolve, BUSY_POLL_MS));
         state = await ask();
       }
-    } finally { room.busy = room.busy.filter((entry) => entry.botId !== bot.id); }
+    } finally { room.busy = room.busy.filter((entry) => entry.botId !== bot.id); this.host.changed(room.channelId); }
     if (state === "free") return generation === room.generation;
     if (state === "busy" && generation === room.generation) this.row(room, "busy", `${bot.name} stayed busy for ${Math.round(BUSY_WAIT_MS / 60_000)} minutes, so it was skipped this round.`, bot.id);
     return false;

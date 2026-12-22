@@ -37,6 +37,7 @@ import { ChannelHolds } from "./channel/Holds.js";
 import "./channel/TurnSettings.js";
 import { CrewEmpty } from "./CrewEmpty.js";
 import { useOnboardingShown } from "./features/shell/onboarding.js";
+import { useWaitingTurns } from "./features/rooms/waiting.js";
 import { onOpenProfileTab, profileRoute, profileTabs } from "./slots/profile-tabs.js";
 import { openFilePane } from "./chat/cards/index.js";
 import { ModelNames, modelNamer } from "../components/ModelPicker.js";
@@ -220,15 +221,18 @@ function CrewWindow() {
   }
   const select = useCallback((chat: CrewChat | null) => { setSelected(chat); setError(null); if (!chat) setInboxOpen(false); }, []);
 
+  // A channel message waiting inside its round (a member busy elsewhere) is queued too, not idle.
+  const waitingTurns = useWaitingTurns();
   const activity = useCallback((chat: CrewChat): CrewActivity => {
     const ids = chatConversations(roster, chat);
     return {
       working: state.active.some((run) => ids.includes(run.conversationId)),
-      queued: state.queued.some((entry) => !!entry.conversationId && ids.includes(entry.conversationId)) || queue.some((item) => ids.includes(item.conversationId) && item.reason !== "failed" && item.reason !== "stopped"),
+      queued: state.queued.some((entry) => !!entry.conversationId && ids.includes(entry.conversationId)) || queue.some((item) => ids.includes(item.conversationId) && item.reason !== "failed" && item.reason !== "stopped")
+        || ids.some((id) => waitingTurns.has(id)),
       awaitingApproval: connectors.reviews.some((entry) => ids.includes(entry.conversationId)),
       unread: !chat.thread && recordOf(roster, chat)?.unread === true,
     };
-  }, [roster, state.active, state.queued, queue, connectors.reviews]);
+  }, [roster, state.active, state.queued, queue, connectors.reviews, waitingTurns]);
   const status = useCallback((chat: CrewChat): CrewChatStatus => {
     const ids = chatConversations(roster, chat);
     const record = recordOf(roster, chat);

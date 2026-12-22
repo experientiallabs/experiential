@@ -1,7 +1,7 @@
 import { useEffect, useRef, type DragEvent, type KeyboardEvent, type MouseEvent, type ReactNode } from "react";
 import { ChevronRight, MoreHorizontal } from "lucide-react";
 import { shortTime, type CrewChatStatus } from "../shell.js";
-import { rowLabelSuffix, rowLine } from "./model.js";
+import { rowLabelSuffix, rowLine, rowTone } from "./model.js";
 import { t, useT } from "../locales/use-locale.js";
 
 /** A name edited in place: Enter or leaving the field saves, Escape cancels. */
@@ -84,7 +84,7 @@ export function ChatRow(props: RowProps) {
       {props.avatar}
       <span className="crew-row-copy">
         {renaming ? <RenameField value={title} label={t("shellui.threads.renameNamed", { name: title })} save={props.rename} cancel={props.cancelRename} /> : <strong>{title}</strong>}
-        <span data-tone={status.awaitingApproval ? "approval" : status.failed && line === t("shellui.row.failed") ? "failed" : undefined}>{line}</span>
+        <span data-tone={rowTone(status, line)}>{line}</span>
       </span>
       {status.unread && !selected && <span className="crew-sb-meta" aria-hidden="true"><span className="crew-unread" /></span>}
     </button>
