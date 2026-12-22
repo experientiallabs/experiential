@@ -128,7 +128,7 @@ export class SkillsImporter {
         const existing = here.get(skill.draft.name);
         if (existing) { (skillText(existing.draft) === skillText(skill.draft) ? same : conflicts).push(skill.draft.name); continue; }
         await this.service.store.put(place, skill.draft.name, { draft: skill.draft, on: false });
-        this.service.store.setMeta(place, skill.draft.name, meta);
+        this.service.store.setMeta(place, skill.draft.name, { ...skill.facts, ...meta });
         added.push(skill.draft.name);
       }
       return { added, same, conflicts };

@@ -20,9 +20,15 @@ export type Place =
   | { kind: "builtin"; id: "builtin"; label: string }
   | { kind: "chat"; id: PlaceId; label: string; chat: CrewChat; conversationId: string }
   | { kind: "found"; id: PlaceId; label: string; sourceKey: string };
-export type Origin = "own" | "learned" | "imported" | "library" | "builtin" | "found";
+export type Origin = "own" | "learned" | "imported" | "library" | "builtin" | "found" | "project";
 
-export interface Meta { origin?: "learned" | "imported"; reviewed: boolean; source?: string; at: number; plugin?: string }
+/** Facts a skill's SKILL.md frontmatter carries beyond its name and description, kept from its import. */
+export interface SkillFacts { version?: string; license?: string; compatibility?: string; tags?: string[] }
+export interface Meta extends SkillFacts {
+  origin?: "learned" | "imported"; reviewed: boolean; source?: string; at: number; plugin?: string;
+  /** The person's own rule, written down by a bot: its whole text goes into every run before the skill list, to follow exactly. */
+  personRules?: boolean;
+}
 export interface Usage { count: number; lastAt: number; lastBotId?: string }
 export const TEAMMATE_SKILLS = ["yes", "ask", "no"] as const;
 export type TeammateSkills = typeof TEAMMATE_SKILLS[number];
@@ -31,6 +37,8 @@ export interface SkillsState {
   /** Library skills switched off for one conversation, and ones taken off its list. */
   off: Record<string, string[]>;
   unassigned: Record<string, string[]>;
+  /** Of `off`, the ones a channel's lead turned off (the rest are the person's, which a lead never turns back on). */
+  leadOff: Record<string, string[]>;
   /** Per slot ("library" or a conversation id), per skill name. */
   meta: Record<string, Record<string, Meta>>;
   links: string[];
@@ -43,6 +51,8 @@ export interface SkillsState {
   learnDaily: { day: string; count: number };
   /** Uses per skill name: launches and reads of its file. */
   usage: Record<string, Usage>;
+  /** The same uses per bot (bot id, then skill name), so a bot's own list says what it used. */
+  botUsage: Record<string, Record<string, Usage>>;
   /** A bot's learned skill, once enabled: kept to the bot, offered to its department, or shared at once. */
   shareLearned: "off" | "ask" | "auto";
   /** Whether a channel's lead may change its teammates' skills: at once, as a proposal the person reviews, or never. */
@@ -54,8 +64,8 @@ export interface SkillsState {
   deferred: Record<string, string[]>;
   shareNotes: Record<string, string[]>;
 }
-export const EMPTY_STATE: SkillsState = { version: 1, off: {}, unassigned: {}, meta: {}, links: [], proposalsAllowed: true,
-  learnAutomatically: false, reviewSteps: 10, learn: {}, learnDaily: { day: "", count: 0 }, usage: {}, shareLearned: "off", teammateSkills: "ask", deferred: {}, shareNotes: {} };
+export const EMPTY_STATE: SkillsState = { version: 1, off: {}, unassigned: {}, leadOff: {}, meta: {}, links: [], proposalsAllowed: true,
+  learnAutomatically: false, reviewSteps: 10, learn: {}, learnDaily: { day: "", count: 0 }, usage: {}, botUsage: {}, shareLearned: "off", teammateSkills: "ask", deferred: {}, shareNotes: {} };
 
 export interface Stored { draft: SkillDraft; on: boolean }
 type Writable = Extract<Place, { kind: "library" | "chat" }>;
@@ -92,7 +102,7 @@ export class SkillsStore {
       try {
         const result = await action();
         await this.saveState();
-        const switches = (state: SkillsState) => JSON.stringify([state.off, state.unassigned, state.meta, state.links]);
+        const switches = (state: SkillsState) => JSON.stringify([state.off, state.unassigned, state.leadOff, state.meta, state.links]);
         if (this.change.touched.length || switches(this.change.state) !== switches(this.state)) {
           this.history.push(this.change);
           if (this.history.length > UNDO_DEPTH) this.history.shift();
@@ -111,7 +121,7 @@ export class SkillsStore {
       if (!last) return null;
       for (const entry of [...last.touched].reverse()) await this.writeSlot(entry.place, entry.name, entry.before);
       // Settings and counters keep their current values; only the skills' own switches go back.
-      this.state = { ...this.state, off: last.state.off, unassigned: last.state.unassigned, meta: last.state.meta, links: last.state.links };
+      this.state = { ...this.state, off: last.state.off, unassigned: last.state.unassigned, leadOff: last.state.leadOff, meta: last.state.meta, links: last.state.links };
       await this.saveState();
       return last.label;
     });
@@ -207,7 +217,7 @@ export class SkillsStore {
   excludedFor(conversationId: string): Set<string> {
     return new Set([...this.state.off[conversationId] ?? [], ...this.state.unassigned[conversationId] ?? []]);
   }
-  setListed(map: "off" | "unassigned" | "deferred" | "shareNotes", conversationId: string, name: string, present: boolean): void {
+  setListed(map: "off" | "unassigned" | "leadOff" | "deferred" | "shareNotes", conversationId: string, name: string, present: boolean): void {
     const names = new Set(this.state[map][conversationId] ?? []);
     if (present) names.add(name); else names.delete(name);
     this.state[map] = { ...this.state[map], [conversationId]: [...names].sort() };
@@ -224,7 +234,7 @@ export class SkillsStore {
   async forget(conversationId: string): Promise<void> {
     await this.load();
     await rm(join(this.ctx.dataDir, "off", conversationId), { recursive: true, force: true });
-    for (const map of ["off", "unassigned", "meta", "learn", "deferred", "shareNotes"] as const) { const copy = { ...this.state[map] }; delete copy[conversationId]; this.state[map] = copy as never; }
+    for (const map of ["off", "unassigned", "leadOff", "meta", "learn", "deferred", "shareNotes"] as const) { const copy = { ...this.state[map] }; delete copy[conversationId]; this.state[map] = copy as never; }
     await this.saveState();
   }
 }

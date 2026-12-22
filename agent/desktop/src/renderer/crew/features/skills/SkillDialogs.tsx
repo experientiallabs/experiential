@@ -24,8 +24,25 @@ export function Warnings({ warnings }: { warnings: readonly string[] }) {
 }
 
 /** Shows the full SKILL.md before a skill is switched on. Cancel has focus: enabling is a deliberate click. */
-export function ReviewDialog({ name, source, warnings, text, enable, discard, close, title, action }: {
+/** A skill's files one after another: SKILL.md, then each reference file as its own block. */
+function SkillFileBlocks({ files, label }: { files: readonly { path: string; text: string }[]; label: string }) {
+  const t = useT();
+  return <div className="skills-file-blocks" role="group" aria-label={label}>
+    {files.map((file) => <section key={file.path} aria-label={file.path}>
+      <h4 className="skills-file-path">{file.path}</h4>
+      <pre className="skills-pre" tabIndex={0} aria-label={t("skills2.review.file", { path: file.path })}>{file.text}</pre>
+    </section>)}
+  </div>;
+}
+
+export function ReviewDialog({ name, source, warnings, text, files, sha, parts, enable, discard, close, title, action }: {
   name: string; source?: string; warnings: readonly string[]; text: string; title?: string; action?: string;
+  /** The skill as files: shown as blocks when it carries reference files. */
+  files?: readonly { path: string; text: string }[];
+  /** The first 8 hex of the reviewed text's sha256, so the person can tell two versions apart. */
+  sha?: string;
+  /** Several skills reviewed together (a bot's batch), each with its files and warnings. */
+  parts?: readonly { name: string; files: readonly { path: string; text: string }[]; warnings: readonly string[]; sha: string }[];
   /** Without `enable` the dialog only shows the skill. */
   enable?: () => Promise<void>; discard?: () => Promise<void>; close: () => void;
 }) {
@@ -42,9 +59,16 @@ export function ReviewDialog({ name, source, warnings, text, enable, discard, cl
     <button ref={cancel} type="button" className="button" disabled={busy} onClick={close}>{t("common.cancel")}</button>
     <button type="button" className="button primary" disabled={busy} onClick={() => void act(enable)}>{action ?? t("knowledge.skills.words.enableReviewed")}</button>
   </> : <button ref={cancel} type="button" className="button" onClick={close}>{t("knowledge.skills.dialog.close")}</button>}>
-    {source && <p className="text-xs text-muted">{t("knowledge.skills.dialog.source", { source })}</p>}
-    <Warnings warnings={warnings} />
-    <pre className="skills-pre" tabIndex={0} aria-label={t("knowledge.skills.dialog.skillFile")}>{text}</pre>
+    {(source || sha) && <p className="text-xs text-muted">{[source && t("knowledge.skills.dialog.source", { source }), sha && t("skills2.review.version", { sha })].filter(Boolean).join(" · ")}</p>}
+    {parts ? parts.map((part) => <section key={part.name} className="skills-review-part" aria-label={skillWords(part.name)}>
+      <h3>{skillWords(part.name)}<span className="ms-2 text-xs font-normal text-muted">{t("skills2.review.version", { sha: part.sha })}</span></h3>
+      <Warnings warnings={part.warnings} />
+      <SkillFileBlocks files={part.files} label={t("skills2.review.files", { name: skillWords(part.name) })} />
+    </section>) : <>
+      <Warnings warnings={warnings} />
+      {files && files.length > 1 ? <SkillFileBlocks files={files} label={t("skills2.review.files", { name: skillWords(name) })} />
+        : <pre className="skills-pre" tabIndex={0} aria-label={t("knowledge.skills.dialog.skillFile")}>{text}</pre>}
+    </>}
     {problem && <p role="alert" className="text-xs text-danger">{problem}</p>}
   </SkillsDialog>;
 }

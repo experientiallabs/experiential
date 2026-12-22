@@ -27,7 +27,7 @@ export function FinderCanvas(props: CanvasProps) {
   const [expanded, setExpanded] = useState<ReadonlySet<string>>(new Set());
   if (!snapshot) return <p className="skill-finder-empty">{t("knowledge.loading")}</p>;
 
-  if (!rows.length) return <div data-empty=""><EmptyState layout="page">{query ? t("knowledge.skills.canvas.noMatch") : t("knowledge.skills.canvas.empty")}</EmptyState></div>;
+  if (!rows.length) return <div data-empty=""><EmptyState layout="page">{query ? t("knowledge.skills.canvas.noMatch") : location === "library" ? t("skills2.libraryEmpty") : t("knowledge.skills.canvas.empty")}</EmptyState></div>;
 
   const keys = rows.map((row) => row.key);
   const click = (event: MouseEvent, row: Row) => {

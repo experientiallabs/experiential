@@ -33,6 +33,8 @@ export interface CrewAppServices extends CrewRosterServices {
     add(conversationId: string, draft: SkillDraft): Promise<void>;
     /** Removes one of a conversation's own skills. */
     remove(conversationId: string, name: string): Promise<void>;
+    /** The shared library's skills a conversation's runs load (what is off or taken off its list left out). */
+    shared?(conversationId: string): Promise<SkillSummary[]>;
   };
   connectors(): Promise<ConnectorStatus[]>;
   /** The account's gateway models; empty when signed out. */
@@ -87,7 +89,7 @@ export interface CrewAppServices extends CrewRosterServices {
   /** The signed-in gateway (root, key, trace headers), or null when the user is signed out. */
   gateway(): Promise<CrewGateway | null>;
   /** The skill libraries themselves (per conversation, app-wide and built in), for the skills feature; `skills` above is a chat's own. */
-  skillLibrary: Pick<DesktopSkills, "list" | "read" | "save" | "remove" | "excludeAppSkills" | "hideBuiltins">;
+  skillLibrary: Pick<DesktopSkills, "list" | "read" | "pathOf" | "save" | "remove" | "excludeAppSkills" | "hideBuiltins">;
   /** Shows a file or folder in the system file manager. */
   reveal(path: string): Promise<void>;
   /** Opens a file with its default app (a PDF in the system viewer, for example). */

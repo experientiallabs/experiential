@@ -17,6 +17,7 @@ import { shell2DPacks } from "./areas/shell2-d.js";
 import { shell2CPacks } from "./areas/shell2-c.js";
 import { shell2BPacks } from "./areas/shell2-b.js";
 import { shell2APacks } from "./areas/shell2-a.js";
+import { skills2Packs } from "./areas/skills2.js";
 import { p6MediaPacks } from "./areas/p6-media.js";
 import { browserPacks } from "./areas/browser.js";
 import { voicePacks } from "./areas/voice-packs.js";
@@ -54,6 +55,7 @@ export const zhTw: Messages = {
   ...shell2CPacks["zh-tw"],
   ...shell2BPacks["zh-tw"],
   ...shell2APacks["zh-tw"],
+  ...skills2Packs["zh-tw"],
   ...p6MediaPacks["zh-tw"],
   ...browserPacks["zh-tw"],
   ...voicePacks["zh-tw"],

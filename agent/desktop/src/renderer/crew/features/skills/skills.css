@@ -20,8 +20,10 @@
 /* The Skills tab of a bot's profile */
 .skills-tab { display: flex; flex-direction: column; gap: 16px; }
 .skills-tab section h3 { margin-bottom: 4px; }
-.skills-proposals { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; padding: 8px 12px; border-radius: var(--radius-surface); background: var(--color-surface-subtle); font-size: var(--text-meta); }
-.skills-proposals > span { flex-basis: 100%; }
+.skills-proposals { display: flex; flex-direction: column; gap: 2px; padding: 8px 12px; border-radius: var(--radius-surface); background: var(--color-surface-subtle); font-size: var(--text-meta); }
+.skills-proposal-row { display: flex; align-items: center; gap: 12px; min-width: 0; min-height: 24px; }
+.skills-hint { margin-bottom: 4px; font-size: var(--text-meta); line-height: 16px; color: var(--color-muted); }
+.skills-row-warn { font-size: var(--text-meta); line-height: 16px; color: var(--color-danger); }
 .skills-notice { display: flex; align-items: center; gap: 4px; font-size: var(--text-meta); line-height: 18px; color: var(--color-muted); }
 .skills-notice .icon-button { margin-inline-start: auto; padding: 2px 6px; }
 .skills-row { display: flex; align-items: center; gap: 4px; min-width: 0; padding-block: 4px; padding-inline: 0 4px; border-radius: var(--radius-control); }
@@ -44,6 +46,14 @@ button.skills-row { width: 100%; padding: 4px 8px; }
 .skills-card-head { display: flex; align-items: baseline; gap: 8px; min-width: 0; font-size: var(--text-body); }
 .skills-card-head strong { font-weight: 600; }
 .skills-card-kind { font-size: var(--text-meta); color: var(--color-muted); }
+.skills-card-sha { font-family: var(--font-mono); font-size: var(--text-meta); color: var(--color-muted-2); }
+.skills-batch-list { display: flex; flex-direction: column; gap: 2px; margin: 4px 0; font-size: var(--text-meta); }
+.skills-batch-list li { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.skills-file-blocks { display: flex; flex-direction: column; gap: 8px; }
+.skills-file-path { margin-bottom: 4px; font-family: var(--font-mono); font-size: var(--text-meta); font-weight: 500; color: var(--color-muted); }
+.skills-review-part { display: flex; flex-direction: column; gap: 8px; }
+.skills-review-part + .skills-review-part { padding-top: 12px; border-top: 1px solid var(--color-line); }
+.skills-review-part h3 { font-size: var(--text-body); font-weight: 600; }
 .skills-card-description { font-size: var(--text-meta); line-height: 18px; color: var(--color-muted); }
 
 /* Settings */
@@ -122,3 +132,13 @@ section[aria-label="Available to"] .skill-finder-tree-row { font-family: var(--f
 /* A skill's command id beside its display name, in Advanced mode only (N7); it gives way before the name does. */
 .skill-id { flex: 0 1000 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; margin-inline-start: 6px; font-family: var(--font-mono); font-size: var(--text-meta); font-weight: 400; color: var(--color-muted-2); white-space: nowrap; }
 .skill-finder-name .skill-id { margin-inline-start: 0; }
+
+/* Skill Finder: tag chips, a linked folder that is gone, and a skill's facts in the inspector */
+.skill-finder-tags { display: flex; flex-wrap: wrap; gap: 4px; padding: 8px 16px 0; }
+.skill-finder-tag { height: 24px; padding: 0 8px; border-radius: var(--radius-control); background: var(--color-surface-subtle); font-size: var(--text-meta); color: var(--color-muted); }
+.skill-finder-tag:hover { background: var(--color-hover); color: var(--color-ink); }
+.skill-finder-tag[aria-pressed="true"] { background: var(--color-selected); color: var(--color-ink); font-weight: 500; }
+.skill-finder-missing { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 8px 16px 0; padding: 8px 12px; border-radius: var(--radius-control); background: color-mix(in srgb, var(--color-danger) 8%, var(--color-surface)); font-size: var(--text-meta); }
+.skill-finder-facts { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 2px 12px; font-size: var(--text-meta); }
+.skill-finder-facts dt { color: var(--color-muted); }
+.skill-finder-facts dd { min-width: 0; overflow-wrap: anywhere; }
