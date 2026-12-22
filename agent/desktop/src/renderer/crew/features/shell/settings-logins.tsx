@@ -68,7 +68,7 @@ function LoginForm({ view, editing, done }: { view: CrewView; editing: LoginInfo
       <input value={also} spellCheck={false} maxLength={600} placeholder={EXAMPLE_HOST} onChange={(event) => setAlso(event.target.value)} />
     </label>
     <LoginBots view={view} value={bots} onChange={setBots} />
-    <p className="crew-field-hint">{t("shell2.vault.limits")}</p>
+    <p className="crew-field-hint text-[12px]">{t("shell2.vault.limits")}</p>
     {problem && <p role="alert" className="connector-problem">{problem}</p>}
     <div className="crew-shell-form-actions">
       <Button type="submit" variant="primary" disabled={saving}>{t("logins.save")}</Button>
