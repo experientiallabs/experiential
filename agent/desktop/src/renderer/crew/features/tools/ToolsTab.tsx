@@ -118,6 +118,11 @@ export function ToolsTab({ bot, view }: { bot: CrewBot; view: CrewView }) {
             onChange={(event) => setGroup(group.id, event.target.checked)} />
         </label>)}
         <Limit settings={settings} disabled={saving} save={save} />
+        <label className="tools-row">
+          <span className="tools-row-copy"><strong>{t("approvals.sendBehalf")}</strong><span>{settings.sendWithoutAsking ? t("approvals.sendBehalf.auto") : t("approvals.sendBehalf.ask")}</span></span>
+          <Switch label={t("approvals.sendBehalf.switch")} checked={settings.sendWithoutAsking === true} disabled={saving}
+            onChange={(event) => { const { sendWithoutAsking: _, ...rest } = settings; void save(event.target.checked ? { ...rest, sendWithoutAsking: true } : rest); }} />
+        </label>
       </div>
       {/* How many tools its last message listed, in tokens: technical detail, Advanced mode only (S16). */}
       {advanced && <div className="mt-2"><Budget overview={overview} /></div>}

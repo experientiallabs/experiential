@@ -1,7 +1,7 @@
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { X } from "lucide-react";
 import type { CrewBot, CrewChannel, CrewChat, CrewChatKind, CrewFolder, CrewQueueItem, CrewRoster, CrewSendMode, CrewSettings, DesktopState, SkillRef, Turn } from "../../shared.js";
-import { mergeTurns } from "../events.js";
+import { mergeTurns, withApproval } from "../events.js";
 import { DesktopLayout } from "../components/DesktopLayout.js";
 import { BrandMark } from "../components/BrandMark.js";
 import { AccountMenu } from "../components/AccountMenu.js";
@@ -166,6 +166,7 @@ function CrewWindow() {
       if (event.type === "crew-roster") void refresh().catch((failure) => setError(message(failure)));
       if (event.type === "crew-queue") setQueue(event.items);
       if (event.type === "events") setCache((current) => ({ ...current, [event.conversationId]: mergeTurns(current[event.conversationId] ?? [], [{ id: event.runId, index: event.index, events: event.events }]) }));
+      if (event.type === "approval-settled") setCache((current) => ({ ...current, [event.conversationId]: withApproval(current[event.conversationId] ?? [], event.runId, event.record) }));
       if (event.type === "state") {
         const ended = runCount.current > event.active.length;
         runCount.current = event.active.length;
@@ -332,7 +333,8 @@ function CrewWindow() {
       <span className="flex min-w-0 flex-1 items-center gap-2">
         <ChatHeading bot={bot} channel={channel} turns={turns} />
         {bot && selected?.thread && selected.thread !== bot.conversationId && <><span aria-hidden="true" className="text-line-strong">/</span>
-          <span className="truncate text-[13px]">{state.conversations.find((entry) => entry.id === selected.thread)?.title ?? t("shellui.app.thread")}</span></>}
+          <span className="truncate text-[13px]">{state.conversations.find((entry) => entry.id === selected.thread)?.title ?? t("shellui.app.thread")}</span>
+          <button type="button" className="crew-head-back" onClick={() => select({ kind: "bot", id: bot.id })}>{t("chatActions.backToMain")}</button></>}
         {bot && bot.id === chiefId && <ChiefLabel />}
         <span className="order-last flex shrink-0 items-center gap-1"><span id={FIND_SLOT_ID} className="contents" />{headerActions.entries().map((action) => <Fragment key={action.id}>{action.render(view)}</Fragment>)}</span>
       </span>

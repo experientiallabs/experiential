@@ -5,6 +5,7 @@ import { tmpdir } from "node:os";
 import { isAbsolute, join, relative, sep } from "node:path";
 import { parseRunEvent, SESSION_FILE } from "../../../src/runner/protocol.js";
 import { sidebarOrder } from "../conversation-order.js";
+import { readApprovalRecords } from "./approval-records.js";
 import { CONNECTOR_ID, MAX_CHAT_CONNECTORS, type ConnectorSelection, type Conversation, type DropEdge, type FilePreview, type OpenedProject, type Turn } from "../shared.js";
 
 const ID = /^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/;
@@ -466,7 +467,8 @@ export class ConversationStore {
         // A retried turn names the failed one it answers again (written by the service, `rerun.json`).
         const retryOf = await readFile(join(this.runDirectory(id, runId), "rerun.json"), "utf8")
           .then((text) => (JSON.parse(text) as { retryOf?: unknown }).retryOf, () => null);
-        turns.push({ id: runId, index, events, ...typeof retryOf === "string" ? { retryOf } : {} });
+        const approvals = await readApprovalRecords(this.runDirectory(id, runId));
+        turns.push({ id: runId, index, events, ...typeof retryOf === "string" ? { retryOf } : {}, ...approvals.length ? { approvals } : {} });
       } catch (error) {
         turns.push({ id: runId, index, events: [], loadError: (error as NodeJS.ErrnoException).code === "ENOENT" ? undefined : (error as Error).message });
       }

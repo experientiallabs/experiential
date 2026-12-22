@@ -3,6 +3,7 @@ import { reportReviewPacks } from "./areas/report-review.js";
 import { securityPacks } from "./areas/security.js";
 import { autoChatPacks } from "./areas/auto-chat.js";
 import { queuePacks } from "./areas/queue.js";
+import { chatActionsPacks } from "./areas/chat-actions.js";
 import { progressivePacks } from "./areas/progressive.js";
 import { p6MediaPacks } from "./areas/p6-media.js";
 import { browserPacks } from "./areas/browser.js";
@@ -27,6 +28,7 @@ export const id: Messages = {
   ...securityPacks["id"],
   ...autoChatPacks["id"],
   ...queuePacks["id"],
+  ...chatActionsPacks["id"],
   ...progressivePacks["id"],
   ...p6MediaPacks["id"],
   ...browserPacks["id"],
