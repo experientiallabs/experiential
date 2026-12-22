@@ -1,8 +1,10 @@
 /**
- * Runs a saved workflow through the bot that called `run_workflow`. The runner never executes a
- * step itself: it hands the bot the next steps, written out exactly, and the bot does them with its
- * own tools (so the usual approvals apply), then resumes with what came back. The runner keeps the
- * state: which steps are done, which case a decision took, checks, limits and pauses.
+ * Runs a saved workflow for the bot that called `run_workflow`. GP-21: the steps the host can do
+ * exactly (writing a file, running a command) it replays itself, without the model, once the person
+ * allowed the run; the rest (judgement, decisions, apps, the browser, teammates) it hands the bot,
+ * written out exactly, and the bot resumes with what came back. The first failure stops the run and
+ * hands it back. The runner keeps the state: which steps are done, which case a decision took,
+ * checks, limits and pauses.
  */
 import { stepNeeds } from "./format.js";
 import { scrubText } from "./scrub.js";
@@ -10,11 +12,19 @@ import type { WorkflowStore } from "./store.js";
 import { token } from "./store.js";
 import { LIMITS, RUN_TOOL, timeoutOf, type Ref, type Rule, type RunRecord, type RunStep, type Step, type Value, type Workflow } from "./types.js";
 
+/** A step the host replays, with its values filled in: a file to write or a command to run. */
+export type ReplayStep =
+  | { kind: "file"; path: string; content: string }
+  | { kind: "shell"; command: string; cwd?: string; env: Record<string, string>; timeoutSeconds: number };
+export interface ReplayResult { ok: boolean; output?: string; error?: string; seconds?: number }
+
 export interface RunnerDeps {
   store: WorkflowStore;
   now(): number;
   /** The run changed: the run card rereads it. */
   changed(run: RunRecord): void;
+  /** GP-21: does a file or shell step exactly in the run's chat folder. Without it every step goes to the bot. */
+  replay?(step: ReplayStep, call: RunCall): Promise<ReplayResult>;
 }
 export interface RunCall { conversationId: string; botId: string }
 interface StepResult {
@@ -67,6 +77,35 @@ function resolve(value: Value, run: RunRecord): string {
   if ("$arg" in value) return run.args[value.$arg] ?? "";
   const found = outputAt(outputsOf(run).get(value.$step), value.path);
   return found === undefined ? `(the output of ${value.$step})` : typeof found === "string" ? found : JSON.stringify(found);
+}
+
+/** The step with its values filled in when the host can replay it exactly; null when it goes to the bot. */
+function replayOf(step: Step, run: RunRecord): ReplayStep | null {
+  if (step.judgement) return null;
+  switch (step.kind) {
+    case "file": return { kind: "file", path: resolve(step.path, run), content: resolve(step.content, run) };
+    case "shell": return { kind: "shell", command: step.command, ...(step.cwd ? { cwd: step.cwd } : {}), env: { ...run.args }, timeoutSeconds: timeoutOf(step) ?? 300 };
+    default: return null;
+  }
+}
+
+/** The next step to do (deciding by rules and skipping cases not taken), or null when none is ready. */
+function nextStep(run: RunRecord, workflow: Workflow): Step | null {
+  for (const step of workflow.steps) {
+    const state = run.steps.find((item) => item.id === step.id);
+    if (!state || FINAL.has(state.state)) continue;
+    if (step.when) {
+      const chosen = run.chosen[step.when.decide];
+      if (chosen === undefined) return null;
+      if (chosen !== step.when.case) { state.state = "not-taken"; continue; }
+    }
+    if (step.kind === "decide") {
+      const chosen = decideByRules(step, run);
+      if (chosen !== null) { take(run, workflow, step, chosen); continue; }
+    }
+    return step;
+  }
+  return null;
 }
 
 /** One step, written out for the bot to do exactly. */
@@ -125,8 +164,11 @@ function take(run: RunRecord, workflow: Workflow, decide: Extract<Step, { kind: 
   if (!workflow.steps.some((step) => step.when?.decide === decide.id && step.when.case === chosen)) run.unsavedCase = { decide: decide.id, case: chosen };
 }
 
-/** Hands out the next steps, up to a decision the bot must make or a step that needs an output not reported yet. */
-function advance(run: RunRecord, workflow: Workflow, now: number): string {
+/**
+ * Hands out the next steps, up to a decision the bot must make, a step that needs an output not
+ * reported yet, or (with `replaying`) a step the host does itself.
+ */
+function advance(run: RunRecord, workflow: Workflow, now: number, replaying = false): string {
   const batch: Step[] = [];
   for (const step of workflow.steps) {
     const state = run.steps.find((item) => item.id === step.id);
@@ -137,6 +179,7 @@ function advance(run: RunRecord, workflow: Workflow, now: number): string {
       if (chosen !== step.when.case) { state.state = "not-taken"; continue; }
     }
     if (stepNeeds(step).some((id) => batch.some((item) => item.id === id))) break;
+    if (replaying && batch.length && replayOf(step, run)) break;
     if (step.kind === "decide") {
       if (batch.length) break;
       const chosen = decideByRules(step, run);
@@ -238,7 +281,7 @@ export class WorkflowRunner {
       status: "running", startedAt: now, updatedAt: now, activeMs: 0, args, savedInputs,
       steps: workflow.steps.map((step) => ({ id: step.id, state: "waiting" })), chosen: {},
     };
-    const text = advance(run, workflow, now);
+    const text = await this.drive(run, workflow, now);
     await this.save(run);
     return text;
   }
@@ -274,34 +317,61 @@ export class WorkflowRunner {
       }
       const result = results.find((item) => item.id === step.id);
       if (!result) break;
-      const wasFailed = state.state === "failed";
-      record(run, state, result.output);
-      if (step.kind === "computer") state.progress = computerProgress(step.actions.length, result);
-      let failure = result.ok ? undefined : trimError(result.error ?? result.output ?? "The step failed.");
-      const late = limit !== undefined && ((result.seconds ?? 0) > limit
-        || (!wasFailed && state.handedAt !== undefined && Number.isFinite(budget) && now - state.handedAt > budget * 1_000));
-      if (!failure && late) failure = `Took longer than ${limit} s`;
-      const rule = step.check?.rule;
-      if (!failure && rule) {
-        const holds = ruleHolds({ ...rule, step: rule.step || step.id }, new Map([...outputsOf(run), [step.id, state.output ?? ""]]));
-        state.check = { passed: holds === true, text: ruleText(rule) };
-        if (holds !== true) failure = `Check failed: ${ruleText(rule)}`;
-      } else if (step.check?.words) state.check = { passed: !failure, text: step.check.words };
-      if (failure) {
-        Object.assign(state, { state: "failed", error: failure });
-        run.status = "stopped";
-        run.stoppedAt = step.id;
-        for (const later of run.steps) if (later.state === "handed") later.state = "waiting";
-        await this.save(run);
-        return `${this.header(run)} stopped at ${step.id} (${step.label}): ${failure}\nTell the user what failed. To go on after fixing the cause, call ${RUN_TOOL} with resume "${run.token}" and the result of ${step.id}.`;
-      }
-      state.state = "done";
-      delete state.error;
-      if (wasFailed) run.recovered = { step: step.id, ...(result.fix && (result.fix.command || result.fix.instruction) ? { fix: result.fix } : {}) };
+      const stopped = await this.settle(run, step, state, result, now, limit, budget);
+      if (stopped) return stopped;
     }
-    const text = advance(run, workflow, now);
+    const text = await this.drive(run, workflow, now);
     await this.save(run);
     return text;
+  }
+
+  /**
+   * Records one step's result: its output, a computer step's progress, its time limit and its check.
+   * A failure stops the run and returns what to tell the bot; null when the step is done.
+   */
+  private async settle(run: RunRecord, step: Step, state: RunStep, result: StepResult, now: number, limit: number | undefined, budget: number): Promise<string | null> {
+    const wasFailed = state.state === "failed";
+    record(run, state, result.output);
+    if (step.kind === "computer") state.progress = computerProgress(step.actions.length, result);
+    let failure = result.ok ? undefined : trimError(result.error ?? result.output ?? "The step failed.");
+    const late = limit !== undefined && ((result.seconds ?? 0) > limit
+      || (!wasFailed && state.handedAt !== undefined && Number.isFinite(budget) && now - state.handedAt > budget * 1_000));
+    if (!failure && late) failure = `Took longer than ${limit} s`;
+    const rule = step.check?.rule;
+    if (!failure && rule) {
+      const holds = ruleHolds({ ...rule, step: rule.step || step.id }, new Map([...outputsOf(run), [step.id, state.output ?? ""]]));
+      state.check = { passed: holds === true, text: ruleText(rule) };
+      if (holds !== true) failure = `Check failed: ${ruleText(rule)}`;
+    } else if (step.check?.words) state.check = { passed: !failure, text: step.check.words };
+    if (failure) {
+      Object.assign(state, { state: "failed", error: failure });
+      run.status = "stopped";
+      run.stoppedAt = step.id;
+      for (const later of run.steps) if (later.state === "handed") later.state = "waiting";
+      await this.save(run);
+      return `${this.header(run)} stopped at ${step.id} (${step.label}): ${failure}\nTell the user what failed. To go on after fixing the cause, call ${RUN_TOOL} with resume "${run.token}" and the result of ${step.id}.`;
+    }
+    state.state = "done";
+    delete state.error;
+    if (wasFailed) run.recovered = { step: step.id, ...(result.fix && (result.fix.command || result.fix.instruction) ? { fix: result.fix } : {}) };
+    return null;
+  }
+
+  /** GP-21: replays the steps the host can do exactly, one by one, then hands the bot what is left. */
+  private async drive(run: RunRecord, workflow: Workflow, now: number): Promise<string> {
+    const replay = this.deps.replay;
+    if (!replay) return advance(run, workflow, now);
+    for (;;) {
+      const step = nextStep(run, workflow);
+      const exact = step ? replayOf(step, run) : null;
+      if (!step || !exact) return advance(run, workflow, now, true);
+      const state = run.steps.find((item) => item.id === step.id)!;
+      Object.assign(state, { state: "handed", handedAt: this.deps.now() });
+      this.deps.changed(run);
+      const outcome = await replay(exact, { conversationId: run.conversationId, botId: run.botId }).catch((error: Error) => ({ ok: false, error: error.message }) as ReplayResult);
+      const stopped = await this.settle(run, step, state, { id: step.id, ...outcome }, this.deps.now(), timeoutOf(step), timeoutOf(step) ?? Infinity);
+      if (stopped) return stopped;
+    }
   }
 
   private header(run: RunRecord): string { return `Run ${run.token} of "${run.name}"`; }

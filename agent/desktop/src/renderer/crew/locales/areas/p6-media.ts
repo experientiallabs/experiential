@@ -4,7 +4,6 @@ import { p6MediaPacksLate } from "./p6-media-packs.js";
 
 export const p6MediaEn = {
   "voice.talkAnywhere.title": "Talk from any app",
-  "voice.talkAnywhere.description": "Hold Control and Shift in any app to talk on a call, or to dictate into the open chat. Let go to send.",
   "voice.talkAnywhere.unavailable": "This computer has no key helper, so other apps can't send the talk key. In the app window, dictate with the microphone button and use the call's own talk keys.",
   "voice.toolImage": "Image from {source}: {name}",
   "logins.title": "Logins",
@@ -62,7 +61,6 @@ export type P6MediaPack = Record<keyof typeof p6MediaEn, string>;
 export const p6MediaPacks: Record<PackLocale, P6MediaPack> = {
   "de": {
     "voice.talkAnywhere.title": "Aus jeder App sprechen",
-    "voice.talkAnywhere.description": "Halte Ctrl und Umschalt in einer beliebigen App gedrückt, um in einem Anruf zu sprechen oder in den offenen Chat zu diktieren. Loslassen sendet.",
     "voice.talkAnywhere.unavailable": "Dieser Computer hat keinen Tastenhelfer, daher können andere Apps die Sprechtaste nicht senden. Diktiere im App-Fenster mit der Mikrofontaste und nutze die Sprechtasten des Anrufs.",
     "voice.toolImage": "Bild von {source}: {name}",
     "logins.title": "Anmeldungen",
@@ -115,7 +113,6 @@ export const p6MediaPacks: Record<PackLocale, P6MediaPack> = {
   },
   "es": {
     "voice.talkAnywhere.title": "Hablar desde cualquier app",
-    "voice.talkAnywhere.description": "Mantén Control y Mayúsculas en cualquier app para hablar en una llamada o dictar en el chat abierto. Suelta para enviar.",
     "voice.talkAnywhere.unavailable": "Este equipo no tiene el asistente de teclas, así que otras apps no pueden enviar la tecla para hablar. En la ventana de la app, dicta con el botón del micrófono y usa las teclas para hablar de la llamada.",
     "voice.toolImage": "Imagen de {source}: {name}",
     "logins.title": "Inicios de sesión",
@@ -168,7 +165,6 @@ export const p6MediaPacks: Record<PackLocale, P6MediaPack> = {
   },
   "fa": {
     "voice.talkAnywhere.title": "صحبت از هر برنامه‌ای",
-    "voice.talkAnywhere.description": "در هر برنامه‌ای Control و Shift را نگه دارید تا در تماس صحبت کنید یا در گفتگوی باز دیکته کنید. برای ارسال رها کنید.",
     "voice.talkAnywhere.unavailable": "این رایانه دستیار کلید ندارد، پس برنامه‌های دیگر نمی‌توانند کلید صحبت را بفرستند. در پنجره برنامه با دکمه میکروفون دیکته کنید و از کلیدهای صحبت خود تماس استفاده کنید.",
     "voice.toolImage": "تصویر از {source}: {name}",
     "logins.title": "ورودها",
@@ -221,7 +217,6 @@ export const p6MediaPacks: Record<PackLocale, P6MediaPack> = {
   },
   "fr": {
     "voice.talkAnywhere.title": "Parler depuis n'importe quelle app",
-    "voice.talkAnywhere.description": "Maintenez Contrôle et Maj dans n'importe quelle app pour parler pendant un appel ou dicter dans la conversation ouverte. Relâchez pour envoyer.",
     "voice.talkAnywhere.unavailable": "Cet ordinateur n'a pas l'assistant de touches, donc les autres apps ne peuvent pas envoyer la touche pour parler. Dans la fenêtre de l'app, dictez avec le bouton du micro et utilisez les touches de l'appel.",
     "voice.toolImage": "Image de {source} : {name}",
     "logins.title": "Identifiants",
@@ -274,7 +269,6 @@ export const p6MediaPacks: Record<PackLocale, P6MediaPack> = {
   },
   "hi": {
     "voice.talkAnywhere.title": "किसी भी ऐप से बोलें",
-    "voice.talkAnywhere.description": "किसी भी ऐप में Control और Shift दबाए रखें, ताकि कॉल पर बोल सकें या खुली चैट में बोलकर लिख सकें। भेजने के लिए छोड़ दें।",
     "voice.talkAnywhere.unavailable": "इस कंप्यूटर में की हेल्पर नहीं है, इसलिए दूसरे ऐप बोलने की की नहीं भेज सकते। ऐप विंडो में माइक्रोफ़ोन बटन से बोलकर लिखें और कॉल की अपनी बोलने की कीज़ इस्तेमाल करें।",
     "voice.toolImage": "{source} से चित्र: {name}",
     "logins.title": "लॉगिन",
@@ -327,7 +321,6 @@ export const p6MediaPacks: Record<PackLocale, P6MediaPack> = {
   },
   "id": {
     "voice.talkAnywhere.title": "Bicara dari aplikasi mana pun",
-    "voice.talkAnywhere.description": "Tahan Control dan Shift di aplikasi mana pun untuk bicara dalam panggilan atau mendikte ke chat yang terbuka. Lepaskan untuk mengirim.",
     "voice.talkAnywhere.unavailable": "Komputer ini tidak punya pembantu tombol, jadi aplikasi lain tidak bisa mengirim tombol bicara. Di jendela aplikasi, dikte dengan tombol mikrofon dan gunakan tombol bicara panggilan.",
     "voice.toolImage": "Gambar dari {source}: {name}",
     "logins.title": "Login",
@@ -380,7 +373,6 @@ export const p6MediaPacks: Record<PackLocale, P6MediaPack> = {
   },
   "it": {
     "voice.talkAnywhere.title": "Parla da qualsiasi app",
-    "voice.talkAnywhere.description": "Tieni premuti Control e Maiusc in qualsiasi app per parlare in una chiamata o dettare nella chat aperta. Rilascia per inviare.",
     "voice.talkAnywhere.unavailable": "Questo computer non ha l'assistente tasti, quindi le altre app non possono inviare il tasto per parlare. Nella finestra dell'app, detta con il pulsante del microfono e usa i tasti per parlare della chiamata.",
     "voice.toolImage": "Immagine da {source}: {name}",
     "logins.title": "Accessi",
@@ -433,7 +425,6 @@ export const p6MediaPacks: Record<PackLocale, P6MediaPack> = {
   },
   "ja": {
     "voice.talkAnywhere.title": "どのアプリからでも話す",
-    "voice.talkAnywhere.description": "どのアプリでも Control と Shift を押し続けると、通話で話したり開いているチャットに音声入力したりできます。離すと送信します。",
     "voice.talkAnywhere.unavailable": "このコンピュータにはキーヘルパーがないため、ほかのアプリからトークキーを送れません。アプリのウインドウでマイクボタンで音声入力し、通話のトークキーを使ってください。",
     "voice.toolImage": "{source} からの画像: {name}",
     "logins.title": "ログイン情報",
@@ -486,7 +477,6 @@ export const p6MediaPacks: Record<PackLocale, P6MediaPack> = {
   },
   "ko": {
     "voice.talkAnywhere.title": "어느 앱에서나 말하기",
-    "voice.talkAnywhere.description": "어느 앱에서든 Control과 Shift를 누르고 있으면 통화에서 말하거나 열린 채팅에 받아쓸 수 있습니다. 놓으면 보냅니다.",
     "voice.talkAnywhere.unavailable": "이 컴퓨터에는 키 도우미가 없어 다른 앱에서 말하기 키를 보낼 수 없습니다. 앱 창에서 마이크 버튼으로 받아쓰고 통화의 말하기 키를 사용하세요.",
     "voice.toolImage": "{source}의 이미지: {name}",
     "logins.title": "로그인",

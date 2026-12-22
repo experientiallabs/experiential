@@ -38,6 +38,8 @@ export const crewP2En = {
   "automations.editor.fieldValue": "Field {n} value",
   "automations.editor.removeField": "Remove field {n}",
   "automations.editor.addField": "Add a field",
+  "automations.run.retriedRate": "Retried after a rate limit",
+  "automations.run.retriedStall": "Retried after a stall",
 } as const;
 
 type Pack = Record<keyof typeof crewP2En, string> & { readonly [plural: `${string}.${"few" | "many"}`]: string };
@@ -80,6 +82,8 @@ export const crewP2Packs: Record<PackLocale, Pack> = {
     "automations.editor.fieldValue": "Wert von Feld {n}",
     "automations.editor.removeField": "Feld {n} entfernen",
     "automations.editor.addField": "Feld hinzufügen",
+    "automations.run.retriedRate": "Nach einem Ratenlimit erneut versucht",
+    "automations.run.retriedStall": "Nach einem Hänger erneut versucht",
   },
   "es": {
     "notice.needsYouTitle": "{name} te necesita",
@@ -118,6 +122,8 @@ export const crewP2Packs: Record<PackLocale, Pack> = {
     "automations.editor.fieldValue": "Valor del campo {n}",
     "automations.editor.removeField": "Quitar el campo {n}",
     "automations.editor.addField": "Añadir un campo",
+    "automations.run.retriedRate": "Reintentado tras un límite de frecuencia",
+    "automations.run.retriedStall": "Reintentado tras un bloqueo",
   },
   "fr": {
     "notice.needsYouTitle": "{name} a besoin de vous",
@@ -156,6 +162,8 @@ export const crewP2Packs: Record<PackLocale, Pack> = {
     "automations.editor.fieldValue": "Valeur du champ {n}",
     "automations.editor.removeField": "Retirer le champ {n}",
     "automations.editor.addField": "Ajouter un champ",
+    "automations.run.retriedRate": "Relancé après une limite de débit",
+    "automations.run.retriedStall": "Relancé après un blocage",
   },
   "it": {
     "notice.needsYouTitle": "{name} ha bisogno di te",
@@ -194,6 +202,8 @@ export const crewP2Packs: Record<PackLocale, Pack> = {
     "automations.editor.fieldValue": "Valore del campo {n}",
     "automations.editor.removeField": "Rimuovi il campo {n}",
     "automations.editor.addField": "Aggiungi un campo",
+    "automations.run.retriedRate": "Ripetuto dopo un limite di frequenza",
+    "automations.run.retriedStall": "Ripetuto dopo un blocco",
   },
   "pt-br": {
     "notice.needsYouTitle": "{name} precisa de você",
@@ -232,6 +242,8 @@ export const crewP2Packs: Record<PackLocale, Pack> = {
     "automations.editor.fieldValue": "Valor do campo {n}",
     "automations.editor.removeField": "Remover o campo {n}",
     "automations.editor.addField": "Adicionar um campo",
+    "automations.run.retriedRate": "Repetido após um limite de taxa",
+    "automations.run.retriedStall": "Repetido após um travamento",
   },
   "pl": {
     "notice.needsYouTitle": "{name} potrzebuje Ciebie",
@@ -270,6 +282,8 @@ export const crewP2Packs: Record<PackLocale, Pack> = {
     "automations.editor.fieldValue": "Wartość pola {n}",
     "automations.editor.removeField": "Usuń pole {n}",
     "automations.editor.addField": "Dodaj pole",
+    "automations.run.retriedRate": "Ponowione po limicie zapytań",
+    "automations.run.retriedStall": "Ponowione po zawieszeniu",
   },
   "tr": {
     "notice.needsYouTitle": "{name} sana ihtiyaç duyuyor",
@@ -308,6 +322,8 @@ export const crewP2Packs: Record<PackLocale, Pack> = {
     "automations.editor.fieldValue": "Alan {n} değeri",
     "automations.editor.removeField": "Alan {n} kaldır",
     "automations.editor.addField": "Alan ekle",
+    "automations.run.retriedRate": "Hız sınırından sonra yeniden denendi",
+    "automations.run.retriedStall": "Takılmadan sonra yeniden denendi",
   },
   "ru": {
     "notice.needsYouTitle": "{name} ждёт вас",
@@ -346,6 +362,8 @@ export const crewP2Packs: Record<PackLocale, Pack> = {
     "automations.editor.fieldValue": "Значение поля {n}",
     "automations.editor.removeField": "Удалить поле {n}",
     "automations.editor.addField": "Добавить поле",
+    "automations.run.retriedRate": "Повторено после ограничения частоты",
+    "automations.run.retriedStall": "Повторено после зависания",
   },
   "uk": {
     "notice.needsYouTitle": "{name} чекає на вас",
@@ -384,6 +402,8 @@ export const crewP2Packs: Record<PackLocale, Pack> = {
     "automations.editor.fieldValue": "Значення поля {n}",
     "automations.editor.removeField": "Прибрати поле {n}",
     "automations.editor.addField": "Додати поле",
+    "automations.run.retriedRate": "Повторено після обмеження частоти",
+    "automations.run.retriedStall": "Повторено після зависання",
   },
   "fa": {
     "notice.needsYouTitle": "{name} به شما نیاز دارد",
@@ -422,6 +442,8 @@ export const crewP2Packs: Record<PackLocale, Pack> = {
     "automations.editor.fieldValue": "مقدار فیلد {n}",
     "automations.editor.removeField": "حذف فیلد {n}",
     "automations.editor.addField": "افزودن فیلد",
+    "automations.run.retriedRate": "پس از محدودیت نرخ دوباره امتحان شد",
+    "automations.run.retriedStall": "پس از گیر کردن دوباره امتحان شد",
   },
   "hi": {
     "notice.needsYouTitle": "{name} को आपकी ज़रूरत है",
@@ -460,6 +482,8 @@ export const crewP2Packs: Record<PackLocale, Pack> = {
     "automations.editor.fieldValue": "फ़ील्ड {n} का मान",
     "automations.editor.removeField": "फ़ील्ड {n} हटाएं",
     "automations.editor.addField": "फ़ील्ड जोड़ें",
+    "automations.run.retriedRate": "रेट सीमा के बाद फिर कोशिश की",
+    "automations.run.retriedStall": "अटकने के बाद फिर कोशिश की",
   },
   "th": {
     "notice.needsYouTitle": "{name} ต้องการคุณ",
@@ -498,6 +522,8 @@ export const crewP2Packs: Record<PackLocale, Pack> = {
     "automations.editor.fieldValue": "ค่าของช่อง {n}",
     "automations.editor.removeField": "ลบช่อง {n}",
     "automations.editor.addField": "เพิ่มช่อง",
+    "automations.run.retriedRate": "ลองใหม่หลังติดขีดจำกัดอัตรา",
+    "automations.run.retriedStall": "ลองใหม่หลังค้าง",
   },
   "vi": {
     "notice.needsYouTitle": "{name} cần bạn",
@@ -536,6 +562,8 @@ export const crewP2Packs: Record<PackLocale, Pack> = {
     "automations.editor.fieldValue": "Giá trị trường {n}",
     "automations.editor.removeField": "Xóa trường {n}",
     "automations.editor.addField": "Thêm trường",
+    "automations.run.retriedRate": "Đã thử lại sau giới hạn tần suất",
+    "automations.run.retriedStall": "Đã thử lại sau khi bị treo",
   },
   "id": {
     "notice.needsYouTitle": "{name} membutuhkanmu",
@@ -574,6 +602,8 @@ export const crewP2Packs: Record<PackLocale, Pack> = {
     "automations.editor.fieldValue": "Nilai kolom {n}",
     "automations.editor.removeField": "Hapus kolom {n}",
     "automations.editor.addField": "Tambah kolom",
+    "automations.run.retriedRate": "Dicoba lagi setelah batas laju",
+    "automations.run.retriedStall": "Dicoba lagi setelah macet",
   },
   "ja": {
     "notice.needsYouTitle": "{name}があなたを待っています",
@@ -612,6 +642,8 @@ export const crewP2Packs: Record<PackLocale, Pack> = {
     "automations.editor.fieldValue": "フィールド {n} の値",
     "automations.editor.removeField": "フィールド {n} を削除",
     "automations.editor.addField": "フィールドを追加",
+    "automations.run.retriedRate": "レート制限のあと再試行しました",
+    "automations.run.retriedStall": "停止のあと再試行しました",
   },
   "ko": {
     "notice.needsYouTitle": "{name}이(가) 기다리고 있어요",
@@ -650,6 +682,8 @@ export const crewP2Packs: Record<PackLocale, Pack> = {
     "automations.editor.fieldValue": "필드 {n} 값",
     "automations.editor.removeField": "필드 {n} 삭제",
     "automations.editor.addField": "필드 추가",
+    "automations.run.retriedRate": "속도 제한 후 다시 시도함",
+    "automations.run.retriedStall": "멈춘 뒤 다시 시도함",
   },
   "zh": {
     "notice.needsYouTitle": "{name} 需要你",
@@ -688,6 +722,8 @@ export const crewP2Packs: Record<PackLocale, Pack> = {
     "automations.editor.fieldValue": "字段 {n} 的值",
     "automations.editor.removeField": "移除字段 {n}",
     "automations.editor.addField": "添加字段",
+    "automations.run.retriedRate": "在速率限制后重试",
+    "automations.run.retriedStall": "在卡住后重试",
   },
   "zh-tw": {
     "notice.needsYouTitle": "{name} 需要你",
@@ -726,5 +762,7 @@ export const crewP2Packs: Record<PackLocale, Pack> = {
     "automations.editor.fieldValue": "欄位 {n} 的值",
     "automations.editor.removeField": "移除欄位 {n}",
     "automations.editor.addField": "新增欄位",
+    "automations.run.retriedRate": "在速率限制後重試",
+    "automations.run.retriedStall": "在卡住後重試",
   },
 };

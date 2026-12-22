@@ -74,6 +74,18 @@ async function attach(view: CrewView, files: File[]) {
   }
 }
 
+/**
+ * Attaches a picture already in the chat (Edit image on a picture card): it goes with the next
+ * message like a pasted one, and the message box takes focus for what to change.
+ */
+export async function attachChatPicture(view: CrewView, path: string): Promise<void> {
+  const conversationId = view.conversationId;
+  if (!conversationId) return;
+  const { bytes, mimeType } = await voiceApi.readMedia(conversationId, path);
+  await attach(view, [new File([new Uint8Array(bytes)], path.split("/").at(-1) ?? "picture", { type: mimeType || "image/png" })]);
+  document.querySelector<HTMLTextAreaElement>("textarea[aria-label=Message]")?.focus();
+}
+
 /** "Attach pictures or clips" in the message box's "+" menu, and paste or drop of pictures into the message box. */
 export function AttachButton({ view }: { view: CrewView }) {
   const input = useRef<HTMLInputElement>(null);
