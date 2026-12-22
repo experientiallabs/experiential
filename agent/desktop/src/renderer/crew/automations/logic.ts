@@ -87,6 +87,7 @@ export function triggerPhrase(automation: Automation, viewerZone: string): strin
     }
     case "webhook": return automation.webhook?.eventTypes.length ? t("automations.trigger.webhookTypes", { types: listText(automation.webhook.eventTypes, "disjunction") }) : t("automations.trigger.webhook");
     case "app": return automation.app ? appEventSentence(automation.app) : t("automations.trigger.app");
+    case "arrival": return t("automations.trigger.arrival", { count: automation.arrival?.idleHours ?? 4 });
   }
 }
 /**
@@ -190,7 +191,7 @@ export function groupByChat<T extends Automation>(list: readonly T[], roster: Cr
 export const runStatusWord = (status: RunStatus): string => t(`automations.run.${status}`);
 const causeKey: Record<RunCause, string> = {
   schedule: "schedule", late: "schedule", webhook: "webhook", app: "app", manual: "manual", startup: "startup", retry: "retry",
-  "check-back": "checkBack", wait: "wait", goal: "goal",
+  "check-back": "checkBack", wait: "wait", goal: "goal", arrival: "arrival",
 };
 /** "by schedule", "by you": who started a run. */
 export const byCause = (cause: RunCause): string => t(`automations.by.${causeKey[cause]}`);

@@ -11,7 +11,8 @@ import { LOST_TURN_MS, UNATTENDED_LIMITS, countEvent, countStop, emptyTally, los
 export interface EngineHost {
   now(): number;
   roster(): CrewRoster;
-  send(chat: CrewChat, prompt: string): Promise<Conversation>;
+  /** `model`: the routine's own model, instead of the bot's (GP-58). */
+  send(chat: CrewChat, prompt: string, model?: string): Promise<Conversation>;
   /** The conversation's newest run id: a send that only queued (the bot is paused, busy or at its thread limit) adds none. */
   lastRun?(conversationId: string): string | undefined;
   stop(conversationId: string): Promise<void>;
@@ -91,7 +92,7 @@ export function chatName(roster: CrewRoster, chat: CrewChat): string {
 }
 const causeText: Record<RunCause, string> = {
   schedule: "on schedule", late: "late", webhook: "by a webhook call", app: "by an app event", manual: "run now by the user",
-  startup: "at app start", retry: "retrying after a failure", "check-back": "checking back as planned", wait: "a wait ended", goal: "working toward a goal",
+  startup: "at app start", arrival: "when the user came back to the app", retry: "retrying after a failure", "check-back": "checking back as planned", wait: "a wait ended", goal: "working toward a goal",
 };
 /** Maps a failed start to the reason the user must act, if it is one. */
 export function needsFor(message: string): NeedsReason | null {
@@ -394,7 +395,7 @@ export class AutomationEngine {
       }
       const before = this.host.lastRun?.(conversationId);
       watched.sending = true;
-      const conversation = await this.host.send(run.chat, prompt).finally(() => { watched.sending = false; });
+      const conversation = await this.host.send(run.chat, prompt, automation?.model).finally(() => { watched.sending = false; });
       run.conversationId = conversation.id;
       const runId = conversation.runs.at(-1);
       // A send the run scheduler queued returns the conversation as it was: the run is claimed when it starts (runStarted).

@@ -10,11 +10,13 @@ export interface AutomationSystem {
   onWake(listener: () => void): void;
   /** A system notification, unless the app window has focus. Clicking it calls `opened`. */
   notify(title: string, body: string, opened: () => void): void;
+  /** GP-58: calls `listener` when the app window gains (true) or loses (false) focus. */
+  onFocus(listener: (focused: boolean) => void): void;
   /** Asks the user for files; empty when cancelled. */
   chooseFiles(title: string): Promise<string[]>;
 }
 
-const none: AutomationSystem = { box: null, keepAwake: () => {}, onWake: () => {}, notify: () => {}, chooseFiles: async () => [] };
+const none: AutomationSystem = { box: null, keepAwake: () => {}, onWake: () => {}, onFocus: () => {}, notify: () => {}, chooseFiles: async () => [] };
 
 /** Electron's power, notification and encryption APIs, loaded only inside the app. */
 export async function loadSystem(): Promise<AutomationSystem> {
@@ -39,6 +41,11 @@ export async function loadSystem(): Promise<AutomationSystem> {
     onWake(listener) {
       powerMonitor.on("resume", listener);
       powerMonitor.on("unlock-screen", listener);
+    },
+    onFocus(listener) {
+      const watch = (window: InstanceType<typeof BrowserWindow>) => { window.on("focus", () => listener(true)); window.on("blur", () => listener(false)); };
+      for (const window of BrowserWindow.getAllWindows()) watch(window);
+      app.on("browser-window-created", (_event, window) => watch(window));
     },
     async chooseFiles(title) {
       const window = BrowserWindow.getFocusedWindow() ?? BrowserWindow.getAllWindows()[0];

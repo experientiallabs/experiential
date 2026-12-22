@@ -86,6 +86,7 @@ export function draftFromArgs(args: Record<string, unknown>, now: number): Autom
 export function sentence(automation: Automation, roster: CrewRoster): string {
   const who = (automation.chat.kind === "bot" ? roster.bots.find((bot) => bot.id === automation.chat.id)?.name : roster.channels.find((channel) => channel.id === automation.chat.id)?.name) ?? "A deleted bot";
   const when = automation.kind === "schedule" && automation.schedule ? describeSchedule(automation.schedule, automation.timeZone)
+    : automation.kind === "arrival" ? `When the user comes back after ${automation.arrival?.idleHours ?? 4} hours away`
     : automation.kind === "webhook" ? `When its webhook is called${automation.webhook?.eventTypes.length ? ` (${automation.webhook.eventTypes.join(", ")})` : ""}`
     : automation.app ? appEventSentence(automation.app) : "When an app changes";
   return `${when}, ${who}: ${automation.name}`;
