@@ -732,4 +732,5 @@ export const nlLate: Record<string, string> = {
   "discovery.seeMemory": "Geheugen bekijken",
   "discovery.connectApp": "{app} koppelen",
   "discovery.repeatWords": "elke dag|elke ochtend|elke avond|elke nacht|elke week|elke werkdag|elke maand|elk uur|elke maandag|elke dinsdag|elke woensdag|elke donderdag|elke vrijdag|elke zaterdag|elke zondag|dagelijks|wekelijks|maandelijks|ieder uur|herinner me",
+  "knowledge.memory.undoCard": "Ongedaan maken: {label}",
 };
