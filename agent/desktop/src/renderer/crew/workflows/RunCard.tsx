@@ -65,6 +65,7 @@ function Row({ step, state, record, indent, live = 0 }: { step: Step; state: Row
       {state === "skipped" && <span className="text-meta text-muted">{t("automations.workflows.skipped")}</span>}
       {state === "not-taken" && <span className="text-meta text-muted">{t("automations.workflows.notThisTime")}</span>}
       {step.judgement && <JudgementTag />}
+      {(record?.rounds ?? 0) > 1 && <span className="text-meta text-muted">{t("automations.workflows.roundsCount", { count: record!.rounds! })}</span>}
       {step.kind === "computer" && <ActionProgress step={step} state={state} record={record} live={live} />}
     </div>
     {step.kind === "computer" && record?.progress?.stoppedAt && state !== "running" && <StoppedLine stoppedAt={record.progress.stoppedAt} />}
@@ -140,7 +141,9 @@ export function RunCard({ tool, toolId, turn, running, view }: { tool: ToolView;
 
   const done = run.steps.filter((step) => step.state === "done").length;
   const stopped = run.status === "stopped";
-  const status = t(stopped ? "automations.workflows.stoppedFailed" : run.status === "finished" ? "automations.workflows.finished" : run.status === "expired" ? "automations.workflows.expired" : running ? "automations.workflows.running" : "automations.workflows.waitingGoOn");
+  // GP-21: a run the app did entirely itself says so.
+  const exact = run.status === "finished" && run.steps.some((step) => step.replayed) && run.steps.every((step) => step.state !== "done" || step.replayed);
+  const status = t(stopped ? "automations.workflows.stoppedFailed" : exact ? "automations.workflows.exactReplay" : run.status === "finished" ? "automations.workflows.finished" : run.status === "expired" ? "automations.workflows.expired" : running ? "automations.workflows.running" : "automations.workflows.waitingGoOn");
   const pill = stopped ? t("automations.workflows.stopped") : run.status === "running" && running ? t("automations.workflows.runningCount", { count: done }) : stepsText(workflow.steps.length);
   const failedStep = workflow.steps.find((step) => step.id === run.stoppedAt);
   // Offered only for a fix it can keep (a command fix belongs to a shell step).
