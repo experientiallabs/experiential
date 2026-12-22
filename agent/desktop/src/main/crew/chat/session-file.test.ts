@@ -3,7 +3,7 @@ import { appendFile, mkdtemp, readFile, rm, stat, writeFile } from "node:fs/prom
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { BRANCH_MARKER, continueFrom, hasEntry, sessionLeaf, sessionPath } from "./session-file.js";
+import { BRANCH_MARKER, continueFrom, hasEntry, sessionLeaf, sessionPath, toolResultText } from "./session-file.js";
 
 let directory: string;
 beforeEach(async () => { directory = await mkdtemp(join(tmpdir(), "crew-session-")); });
@@ -114,5 +114,15 @@ describe("continueFrom", () => {
     const id = await continueFrom(directory, "a1");
     expect(await sessionLeaf(directory)).toBe(id);
     expect(modelTexts()).toEqual(["first question", "first answer"]);
+  });
+});
+
+describe("toolResultText", () => {
+  it("reads the whole text of one tool call's result, and null for an unknown call", async () => {
+    const result = { type: "message", id: "r1", parentId: null, timestamp: ts,
+      message: { role: "toolResult", toolCallId: "call_1", toolName: "read", content: [{ type: "text", text: "a".repeat(9000) }, { type: "text", text: "end" }], isError: false, timestamp: 3 } };
+    await writeFile(sessionPath(directory), `${JSON.stringify(result)}\n`);
+    expect(await toolResultText(directory, "call_1")).toBe(`${"a".repeat(9000)}\nend`);
+    expect(await toolResultText(directory, "call_2")).toBeNull();
   });
 });

@@ -750,4 +750,8 @@ export const nlLate: Record<string, string> = {
   "chatui.composer.nextUpOnly": "Hierna: je bericht",
   "chatui.composer.nextUp": "Hierna: je bericht, daarna nog {count}",
   "teams.dept.addBotsTo": "Bots toevoegen aan of verwijderen uit {name}",
+  "chatui.threadRef.title": "Threads",
+  "chatui.threadRef.open": "#{title} openen",
+  "chatui.threadRef.gone": "Die thread is gearchiveerd of verwijderd.",
+  "chatui.step.loadFull": "Volledig resultaat laden",
 };

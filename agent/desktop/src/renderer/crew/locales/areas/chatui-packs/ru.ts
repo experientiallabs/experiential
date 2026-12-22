@@ -683,4 +683,8 @@ export const ru: ChatuiPack = {
   "chatui.composer.contextMenu": "Контекст",
   "chatui.composer.tokensOf": "{tokens} из {window} токенов",
   "chatui.composer.tokens": "Токенов: {count}",
+  "chatui.threadRef.title": "Ветки",
+  "chatui.threadRef.open": "Открыть #{title}",
+  "chatui.threadRef.gone": "Эта ветка архивирована или удалена.",
+  "chatui.step.loadFull": "Загрузить весь результат",
 };

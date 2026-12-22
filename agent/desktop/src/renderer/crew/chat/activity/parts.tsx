@@ -1,6 +1,6 @@
 import { TeammateQuestion } from "../cards/index.js";
 import type { TeammateQuestion as TeammateQuestionInfo } from "./handoffs.js";
-import { useState, type ReactNode } from "react";
+import { useContext, useState, type ReactNode } from "react";
 import { Check, ChevronRight, Circle, LoaderCircle, Minus, X } from "lucide-react";
 import type { CrewBot } from "../../../../shared.js";
 import { Markdown } from "../../../components/Markdown.js";
@@ -10,6 +10,8 @@ import type { HandoffUsage } from "./handoffs.js";
 import { PLAN_STATE_WORDS, PLAN_STEP_WORDS, type PlanStepState, type PlanView } from "./plan.js";
 import { formatElapsed, outputTail, STATUS_WORDS, type Step, type StepStatus } from "./steps.js";
 import { useT } from "../../locales/use-locale.js";
+import { CrewViewContext } from "../../view.js";
+import { chatApi, problemText } from "../useConversation.js";
 import { Card } from "../../../ui/index.js";
 
 const PLAN_PREVIEW = 5;
@@ -55,6 +57,29 @@ function inputText(step: Step): string {
   return JSON.stringify(step.args, null, 2);
 }
 
+/**
+ * A step's result: its last 4,000 characters, and on request the whole of a longer one, read from the
+ * conversation's model transcript (a step's event keeps only the tail).
+ */
+function StepOutput({ id, output, failed }: { id: string; output: string; failed: boolean }) {
+  const t = useT();
+  const conversationId = useContext(CrewViewContext)?.conversationId ?? null;
+  const [full, setFull] = useState<string | null>(null);
+  const [problem, setProblem] = useState<string | null>(null);
+  const long = output.replace(/\s+$/, "").length > RESULT_PREVIEW;
+  const load = () => {
+    setProblem(null);
+    if (!conversationId) { setFull(output); return; }
+    void chatApi.toolResult(conversationId, id).then((text) => setFull(text ?? output), (error: Error) => setProblem(problemText(error)));
+  };
+  return <>
+    <pre data-tone={failed ? "danger" : undefined}>{full !== null ? full.replace(/\s+$/, "") : outputTail(output, RESULT_PREVIEW)}</pre>
+    {long && full === null && <button type="button" className="crew-act-more" onClick={load}>{t("chatui.step.loadFull")}</button>}
+    {problem && <p role="alert" className="text-xs text-danger">{problem}</p>}
+  </>;
+}
+const RESULT_PREVIEW = 4000;
+
 export function StepRow({ step, running }: { step: Step; running: boolean }) {
   const t = useT();
   return <details className="crew-step" data-status={step.status}>
@@ -72,7 +97,7 @@ export function StepRow({ step, running }: { step: Step; running: boolean }) {
       <Detail label={t("chatui.step.detail.tool")}><code>{step.tool}</code></Detail>
       <Detail label={t("chatui.step.detail.input")}><pre>{inputText(step)}</pre></Detail>
       <Detail label={t("chatui.step.detail.result")}>{step.output.trim()
-        ? <pre data-tone={step.status === "failed" ? "danger" : undefined}>{outputTail(step.output, 4000)}</pre>
+        ? <StepOutput id={step.id} output={step.output} failed={step.status === "failed"} />
         : <p className="text-muted">{step.status === "running" ? t("chatui.step.waiting") : t("chatui.step.noOutput")}</p>}</Detail>
     </div>
   </details>;

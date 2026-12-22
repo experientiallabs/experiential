@@ -657,4 +657,8 @@ export const hi: ChatuiPack = {
   "chatui.composer.contextMenu": "संदर्भ",
   "chatui.composer.tokensOf": "{window} में से {tokens} टोकन",
   "chatui.composer.tokens": "{count} टोकन",
+  "chatui.threadRef.title": "थ्रेड",
+  "chatui.threadRef.open": "#{title} खोलें",
+  "chatui.threadRef.gone": "वह थ्रेड संग्रहीत या हटाया जा चुका है।",
+  "chatui.step.loadFull": "पूरा परिणाम लोड करें",
 };

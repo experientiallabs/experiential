@@ -683,4 +683,8 @@ export const pl: ChatuiPack = {
   "chatui.composer.contextMenu": "Kontekst",
   "chatui.composer.tokensOf": "{tokens} z {window} tokenów",
   "chatui.composer.tokens": "Tokeny: {count}",
+  "chatui.threadRef.title": "Wątki",
+  "chatui.threadRef.open": "Otwórz #{title}",
+  "chatui.threadRef.gone": "Ten wątek został zarchiwizowany lub usunięty.",
+  "chatui.step.loadFull": "Wczytaj pełny wynik",
 };

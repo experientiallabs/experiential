@@ -104,6 +104,8 @@ export interface ChatApi {
   send(chat: CrewChat, prompt: string, options?: ChatSendOptions): Promise<SendResult>;
   queue(conversationId: string): Promise<ConversationQueue>;
   removeQueued(conversationId: string, id: string): Promise<ConversationQueue>;
+  /** The whole result of a tool call (a step's event keeps only its last part); null when it is not kept. */
+  toolResult(conversationId: string, toolCallId: string): Promise<string | null>;
   /** Puts a message removed with removeQueued back (Undo), whole: it is sent again as a newly queued message. */
   restoreQueued(conversationId: string, id: string): Promise<ConversationQueue>;
   /** Moves a queued message into the running turn. */

@@ -39,15 +39,15 @@ export function indentList(value: string, caret: number, outdent: boolean): Edit
   return { value: `${value.slice(0, lineStart)}  ${value.slice(lineStart)}`, caret: caret + 2 };
 }
 
-/** The `/command` or `@name` the caret is typing, with where it starts. */
-export type Trigger = { kind: "slash" | "mention"; query: string; start: number; atStart: boolean };
+/** The `/command`, `@name` or `#thread` the caret is typing, with where it starts. */
+export type Trigger = { kind: "slash" | "mention" | "thread"; query: string; start: number; atStart: boolean };
 
 export function triggerAt(value: string, caret: number): Trigger | null {
   const before = value.slice(0, caret);
-  const match = /(^|\s)([/@])([\p{L}\p{N}_.-]*)$/u.exec(before);
+  const match = /(^|\s)([/@#])([\p{L}\p{N}_.-]*)$/u.exec(before);
   if (!match) return null;
   const start = before.length - match[2]!.length - match[3]!.length;
-  return { kind: match[2] === "/" ? "slash" : "mention", query: match[3]!, start, atStart: start === 0 };
+  return { kind: match[2] === "/" ? "slash" : match[2] === "#" ? "thread" : "mention", query: match[3]!, start, atStart: start === 0 };
 }
 
 /** Replaces the trigger with `text` and a space. */

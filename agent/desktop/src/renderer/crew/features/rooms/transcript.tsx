@@ -36,7 +36,8 @@ function AfterTurn({ props }: { props: TurnProps }) {
   // "Picked automatically (90%) → Wren": one phrase, one arrow.
   return <p className="crew-room-line crew-room-after">
     {meta?.routed && <span title={t("teams.transcript.routedHint")}>{t("teams.transcript.routed", { percent: Math.round(meta.routed.probability * 100) })}</span>}
-    {names.length > 0 && <span>→ {new Intl.ListFormat(currentLocale(), { style: "narrow", type: "unit" }).format(names as string[])}</span>}
+    {/* "Orin → Wren": who the reply named, after who wrote it. */}
+    {names.length > 0 && <span>{botOf(props.view, meta?.botId)?.name ?? ""} → {new Intl.ListFormat(currentLocale(), { style: "narrow", type: "unit" }).format(names as string[])}</span>}
   </p>;
 }
 

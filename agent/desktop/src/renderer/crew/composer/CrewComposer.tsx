@@ -1,6 +1,6 @@
 import { useEffect, useImperativeHandle, useMemo, useRef, useState, type ClipboardEvent, type DragEvent, type KeyboardEvent, type ReactNode, type Ref, type RefObject } from "react";
 import { mentionPattern as createMentionPattern } from "./mentions.js";
-import { ArrowUp, AtSign, ChevronDown, Clock, CornerDownRight, Paperclip, Plus, Square, Target, X } from "lucide-react";
+import { ArrowUp, AtSign, ChevronDown, Clock, CornerDownRight, MessageSquare, Paperclip, Plus, Square, Target, X } from "lucide-react";
 import type { AttachmentRef, ChatSendOptions, ConversationQueue, SendMode } from "../../../crew-chat-types.js";
 import type { DesktopModel, SkillSummary } from "../../../shared.js";
 import { Button, IconButton, Menu, MOD, useMenu, type MenuEntry } from "../../ui/index.js";
@@ -23,6 +23,7 @@ import { Nudge } from "../discovery/Nudge.js";
 import { useChatEffort } from "./chat-effort.js";
 import { CitationChips } from "./Citations.js";
 import { withCitations, type Citation } from "../chat/message-model.js";
+import { threadReference, type ThreadRef } from "./thread-refs.js";
 
 export interface ComposerHandle {
   focus(): void; insert(text: string): void; setText(text: string): void; reply(quote: string): void;
@@ -35,6 +36,8 @@ export interface CrewComposerProps {
   draftKey: string;
   conversationId: string | null;
   name: string;
+  /** The chat's other threads, which "#" references (none: "#" is plain text). */
+  threadRefs?: ThreadRef[];
   /** Bots that can be mentioned with @ (a channel's members). */
   mentionable: { name: string; handle: string; role: string }[];
   skills: SkillSummary[];
@@ -256,6 +259,10 @@ export function CrewComposer(props: CrewComposerProps) {
       const edit = applyTrigger(draft.text, trigger, caret, text);
       setText(edit.value, edit.caret); setTrigger(null);
     };
+    if (trigger.kind === "thread") {
+      return (props.threadRefs ?? []).filter((ref) => ref.title.toLowerCase().includes(query))
+        .map((ref): Suggestion => ({ id: `thread-${ref.id}`, label: `#${ref.title}`, icon: <MessageSquare size={15} />, run: insert(threadReference(ref)) }));
+    }
     if (trigger.kind === "mention") {
       if (props.mentionMenu === false) return [];
       const rows: Suggestion[] = props.mentionable.map((bot) => ({ id: bot.handle, label: bot.name, hint: bot.role || `@${bot.handle}`, icon: <AtSign size={15} />, run: insert(`@${bot.handle}`) }));
@@ -399,7 +406,7 @@ export function CrewComposer(props: CrewComposerProps) {
     </div>)}
     {props.above}
     {props.addons?.({ input: field, value: draft.text, setValue: (text) => setText(text) })}
-    {trigger && (suggestions.length > 0 || (trigger.kind === "mention" && props.mentionMenu !== false)) && <SuggestList title={trigger.kind === "slash" ? t("chatui.composer.commands") : t("chatui.composer.mention")} items={suggestions} index={index} setIndex={setIndex}
+    {trigger && (suggestions.length > 0 || (trigger.kind === "mention" && props.mentionMenu !== false)) && <SuggestList title={trigger.kind === "slash" ? t("chatui.composer.commands") : trigger.kind === "thread" ? t("chatui.threadRef.title") : t("chatui.composer.mention")} items={suggestions} index={index} setIndex={setIndex}
       empty={trigger.kind === "mention" ? t("chatui.composer.noOne", { query: trigger.query }) : undefined} />}
     <div className="crew-composer" data-dragging={dragging || undefined}>
       {dragging && <div className="crew-drop" aria-hidden="true">{t("chatui.composer.drop")}</div>}

@@ -657,4 +657,8 @@ export const ptbr: ChatuiPack = {
   "chatui.composer.contextMenu": "Contexto",
   "chatui.composer.tokensOf": "{tokens} de {window} tokens",
   "chatui.composer.tokens": "{count} tokens",
+  "chatui.threadRef.title": "Conversas",
+  "chatui.threadRef.open": "Abrir #{title}",
+  "chatui.threadRef.gone": "Essa conversa foi arquivada ou excluída.",
+  "chatui.step.loadFull": "Carregar o resultado completo",
 };

@@ -177,3 +177,8 @@ button.crew-quote:hover { color: var(--color-ink); }
 .crew-user-picture { display: grid; place-items: center; width: 96px; height: 96px; overflow: hidden; border-radius: var(--radius-control); background: var(--color-surface-subtle); color: var(--color-muted); }
 .crew-user-picture img { width: 100%; height: 100%; object-fit: cover; }
 .crew-event-line { margin: 4px 0; font-size: var(--text-meta); line-height: 18px; color: var(--color-muted); }
+
+/* A "#thread" reference in a message: a quiet inline control that opens the thread. */
+.crew-thread-ref { display: inline-flex; align-items: center; gap: 4px; height: 22px; padding: 0 6px; margin-inline: 1px; vertical-align: baseline; border-radius: var(--radius-control); background: var(--color-hover); font-size: var(--text-meta); color: var(--color-accent); }
+.crew-thread-ref:hover:not(:disabled) { background: var(--color-accent-soft); }
+.crew-thread-ref:disabled { color: var(--color-muted); cursor: default; }

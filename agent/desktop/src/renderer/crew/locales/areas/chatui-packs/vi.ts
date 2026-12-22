@@ -657,4 +657,8 @@ export const vi: ChatuiPack = {
   "chatui.composer.contextMenu": "Ngữ cảnh",
   "chatui.composer.tokensOf": "{tokens} trên {window} token",
   "chatui.composer.tokens": "{count} token",
+  "chatui.threadRef.title": "Chuỗi",
+  "chatui.threadRef.open": "Mở #{title}",
+  "chatui.threadRef.gone": "Chuỗi đó đã được lưu trữ hoặc xóa.",
+  "chatui.step.loadFull": "Tải toàn bộ kết quả",
 };

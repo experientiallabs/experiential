@@ -657,4 +657,8 @@ export const fr: ChatuiPack = {
   "chatui.composer.contextMenu": "Contexte",
   "chatui.composer.tokensOf": "{tokens} sur {window} jetons",
   "chatui.composer.tokens": "{count} jetons",
+  "chatui.threadRef.title": "Fils",
+  "chatui.threadRef.open": "Ouvrir #{title}",
+  "chatui.threadRef.gone": "Ce fil a été archivé ou supprimé.",
+  "chatui.step.loadFull": "Charger le résultat complet",
 };

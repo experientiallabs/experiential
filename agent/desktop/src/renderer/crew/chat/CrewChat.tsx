@@ -1,4 +1,6 @@
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { threadsOf } from "../sidebar/model.js";
+import { threadRefLink } from "../composer/thread-refs.js";
 import { crewAgentName, type CrewBot, type CrewChat as CrewChatRef, type SkillSummary, type ToolApproval, type Turn } from "../../../shared.js";
 import type { ChatSendOptions } from "../../../crew-chat-types.js";
 import { useModelName } from "../../components/ModelPicker.js";
@@ -241,6 +243,9 @@ export function CrewChat(props: CrewChatProps) {
     return model?.contextWindow ?? null;
   })();
   const percent = contextWindow && context.tokens ? Math.min(100, Math.round((context.tokens / contextWindow) * 100)) : null;
+  // "#" in a bot's chat references its other threads.
+  const threadRefs = view.bot ? threadsOf(view.bot, view.state.conversations).filter((entry) => entry.id !== conversationId)
+    .map((entry) => ({ id: entry.id, title: entry.title, link: threadRefLink(view.bot!.id, entry.id) })) : undefined;
   const mentionable = view.channel ? view.roster.bots.filter((bot) => bot.id === view.channel!.leadId || view.channel!.memberIds.includes(bot.id))
     .map((bot) => ({ name: bot.name, handle: crewAgentName(bot), role: bot.role })) : [];
   const review = props.review;
@@ -291,7 +296,7 @@ export function CrewChat(props: CrewChatProps) {
         {props.notice}
         <CrewComposer ref={props.composerRef} draftKey={conversationId} conversationId={conversationId} name={view.bot?.name ?? view.channel?.name ?? t("crew.app.theChannel")}
           jumpToQuote={(quote) => transcript.current?.revealQuote(quote)} fresh={!path.length}
-          mentionable={mentionable} skills={skills} models={view.state.models} botModel={lead?.model ?? ""} modelName={modelName}
+          mentionable={mentionable} threadRefs={threadRefs} skills={skills} models={view.state.models} botModel={lead?.model ?? ""} modelName={modelName}
           connected={view.state.connected && !props.signingIn} working={working} running={running} steersByDefault={chat.kind !== "channel"}
           queue={queue} context={{ percent, tokens: context.tokens, window: contextWindow }}
           send={send} startGoal={startGoal} stop={() => act(() => window.desktop.stop(conversationId))} editLast={() => transcript.current?.editLast() ?? false} command={command}

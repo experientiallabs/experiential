@@ -657,4 +657,8 @@ export const ko: ChatuiPack = {
   "chatui.composer.contextMenu": "컨텍스트",
   "chatui.composer.tokensOf": "{window} 토큰 중 {tokens}",
   "chatui.composer.tokens": "{count} 토큰",
+  "chatui.threadRef.title": "스레드",
+  "chatui.threadRef.open": "#{title} 열기",
+  "chatui.threadRef.gone": "그 스레드는 보관되었거나 삭제되었습니다.",
+  "chatui.step.loadFull": "전체 결과 불러오기",
 };

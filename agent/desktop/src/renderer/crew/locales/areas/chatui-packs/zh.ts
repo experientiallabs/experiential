@@ -657,4 +657,8 @@ export const zh: ChatuiPack = {
   "chatui.composer.contextMenu": "上下文",
   "chatui.composer.tokensOf": "{tokens}/{window} 个 token",
   "chatui.composer.tokens": "{count} 个 token",
+  "chatui.threadRef.title": "话题",
+  "chatui.threadRef.open": "打开 #{title}",
+  "chatui.threadRef.gone": "这个话题已归档或删除。",
+  "chatui.step.loadFull": "加载完整结果",
 };
