@@ -62,5 +62,5 @@ settingsSections.register({ id: "media", get label() { return t("voice.mediaSect
 
 overlays.register({ id: "voice-viewer", render: (view) => <MediaViewer view={view} /> });
 overlays.register({ id: "voice-auto-read", render: (view) => <AutoRead view={view} /> });
-overlays.register({ id: "voice-talk-key", render: () => <TalkKey /> });
+overlays.register({ id: "voice-talk-key", render: (view) => <TalkKey view={view} /> });
 sidebarSections.register({ id: "voice-call", order: 10, render: (view) => <CallPresence view={view} /> });

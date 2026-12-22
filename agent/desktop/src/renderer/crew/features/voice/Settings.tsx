@@ -126,7 +126,7 @@ function TalkAnywhereRow({ on, save }: { on: boolean; save: (patch: Partial<Medi
   const [available, setAvailable] = useState<boolean | null>(null);
   useEffect(() => { void voiceApi.talkKeyAvailable().then(setAvailable, () => setAvailable(false)); }, []);
   const title = t("voice.talkAnywhere.title");
-  return <SettingsRow title={title} description={available === false ? t("voice.talkAnywhere.unavailable") : t("voice.talkAnywhere.description")}>
+  return <SettingsRow title={title} description={available === false ? t("voice.talkAnywhere.unavailable") : t("voice.talk.describe")}>
     <Switch label={title} checked={on && available !== false} disabled={available !== true} onChange={(talkAnywhere) => save({ talkAnywhere })} />
   </SettingsRow>;
 }

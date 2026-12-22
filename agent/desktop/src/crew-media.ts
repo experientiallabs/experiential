@@ -302,6 +302,25 @@ export interface MediaCatalogView {
   problem: string | null;
 }
 
+/** What the talk panel shows, already in the window's language: who, what it is doing, what was heard, the answer so far. */
+export interface TalkPanelView {
+  name: string;
+  phase: string;
+  heard?: string;
+  answer?: string;
+  /** The panel's accessible name: what clicking it does. */
+  open: string;
+  /** Listening or working (the dot is lit). */
+  live: boolean;
+}
+const panelText = (value: unknown, limit: number) => typeof value === "string" ? value.slice(0, limit) : "";
+/** A talk panel view from the renderer, bounded; null when it is not one. */
+export function checkedTalkPanel(value: unknown): TalkPanelView | null {
+  if (!value || typeof value !== "object") return null;
+  const raw = value as Record<string, unknown>;
+  return { name: panelText(raw.name, 80), phase: panelText(raw.phase, 120), heard: panelText(raw.heard, 500), answer: panelText(raw.answer, 2_000), open: panelText(raw.open, 120), live: raw.live === true };
+}
+
 /** The voice feature's renderer-facing API (`crewFeature<VoiceApi>("voice")`). */
 export interface VoiceApi {
   catalog(): Promise<MediaCatalogView>;
@@ -317,6 +336,8 @@ export interface VoiceApi {
   openMicrophoneSettings(): Promise<void>;
   /** Whether the talk key can be heard in other apps on this computer (the native key helper is there). */
   talkKeyAvailable(): Promise<boolean>;
+  /** Shows the talk panel (null hides it); `lingerMs` hides it that long after this view. */
+  talkPanel(view: TalkPanelView | null, lingerMs?: number): Promise<void>;
   /** A file of a chat's folder, for media cards and the viewer (images, audio, clips). */
   readMedia(conversationId: string, path: string): Promise<{ bytes: Uint8Array; mimeType: string }>;
   saveMedia(conversationId: string, path: string): Promise<boolean>;
