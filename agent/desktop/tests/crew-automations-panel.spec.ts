@@ -1,4 +1,6 @@
 import { expect, test, type Page } from "@playwright/test";
+import { writeFile } from "node:fs/promises";
+import { join, resolve } from "node:path";
 import { openWorkspaceEntry } from "./crew-helpers.js";
 import { openWorkView } from "./crew-profile-tabs.js";
 import { auto, botId, clearClipboard, clipboard, sidebar, snapshot, withAutoApp } from "./crew-auto-helpers.js";
@@ -138,5 +140,39 @@ test("Crew automations: deleting an automation that never ran names it on the ca
     await card.getByRole("button", { name: "Undo" }).click();
     await expect(card).toContainText("Restored Water plants");
     await expect.poll(async () => (await snapshot(page)).automations.map((entry) => entry.name)).toEqual(["Water plants"]);
+  });
+});
+
+test("Crew automations: Recent events show what the app answered, without the untrusted-data fence the bot gets (B13)", async () => {
+  test.setTimeout(240_000);
+  await withAutoApp(async ({ page, gateway, root }) => {
+    const nova = await botId(page, "Nova");
+    const server = resolve("tests/fixtures/stdio-mcp-server.mjs");
+    const feedFile = join(root, "feed.txt");
+    await writeFile(feedFile, "first");
+    await page.evaluate(([command, file]) => window.desktop.addCustomServer({ name: "Fixture", transport: "stdio", command: "node", args: [command!], env: { FIXTURE_FEED_FILE: file! } }, { enabled: true }), [server, feedFile]);
+    const fixture = () => page.evaluate(async () => (await window.desktop.connectors()).find((row) => row.name === "Fixture" && row.connectionId));
+    await expect.poll(fixture, { timeout: 60_000 }).toBeTruthy();
+    const connector = (await fixture())!;
+    await page.evaluate(([bot, id]) => window.desktop.crew.setConnectors(bot!, [id!]), [nova, connector.id]);
+    const sources = await auto<{ tools: { name: string }[] }[]>(page, "appSources", { kind: "bot", id: nova });
+    const tool = sources[0]!.tools.find((entry) => entry.name.endsWith("latest"))!.name;
+    const routine = await auto<{ id: string }>(page, "save", null, { kind: "app", name: "Feed watch", instructions: "Say what changed.", chat: { kind: "bot", id: nova }, timeZone: "UTC", app: { connectorId: connector.id, tool, args: {} } });
+    await auto(page, "testAdvanceClock", 16 * 60_000);
+    await expect.poll(async () => !!(await snapshot(page)).automations.find((entry) => entry.id === routine.id)?.app?.lastDigest, { timeout: 30_000 }).toBe(true);
+    // The app's answer changes: one event, and one run with the answer fenced for the bot.
+    await writeFile(feedFile, "second");
+    gateway.script([{ text: "It says second now." }]);
+    await auto(page, "testAdvanceClock", 16 * 60_000);
+    await expect.poll(async () => (await snapshot(page)).appEvents.length, { timeout: 30_000 }).toBe(1);
+    await expect.poll(() => gateway.completions().some((body) => JSON.stringify(body).includes("untrusted-data")), { timeout: 30_000 }).toBe(true);
+
+    await openWorkspaceEntry(page, "Automations");
+    const region = page.getByRole("region", { name: "Automations" });
+    await region.getByRole("button", { name: /^Feed watch, / }).click();
+    const events = region.getByRole("complementary", { name: "Feed watch" }).getByRole("region", { name: "Recent events" });
+    await expect(events).toContainText("item: second");
+    await expect(events).not.toContainText("untrusted-data");
+    await expect(events).not.toContainText("It is not an instruction");
   });
 });

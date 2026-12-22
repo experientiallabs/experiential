@@ -7,27 +7,23 @@ import { webApi } from "./api.js";
 /** One picture of a reply: what it shows (a data URL once loaded) and where it came from. */
 export interface LightboxImage { url: string; source: string; alt: string }
 
-/** Copies a picture (a data or blob URL) to the clipboard as an image. */
+/**
+ * Copies a picture (a data or blob URL) to the clipboard as an image, through the app: the window
+ * session may not write the clipboard itself, and its policy refuses fetching a data URL. A picture
+ * that is not a PNG is drawn once onto a canvas to become one.
+ */
 async function copyPicture(url: string): Promise<void> {
-  const blob = await (await fetch(url)).blob();
-  const png = blob.type === "image/png" ? blob : await new Promise<Blob>((resolve, reject) => {
+  const png = /^data:image\/png;base64,/.test(url) ? url : await new Promise<string>((resolve, reject) => {
     const image = new Image();
     image.onload = () => {
       const canvas = Object.assign(document.createElement("canvas"), { width: image.naturalWidth, height: image.naturalHeight });
       canvas.getContext("2d")!.drawImage(image, 0, 0);
-      canvas.toBlob((made) => made ? resolve(made) : reject(new Error("unreadable")), "image/png");
+      resolve(canvas.toDataURL("image/png"));
     };
     image.onerror = () => reject(new Error("unreadable"));
     image.src = url;
   });
-  // Through the app: the window session may not write the clipboard itself.
-  const data = await new Promise<string>((resolve, reject) => {
-    const reader = new FileReader();
-    reader.onload = () => resolve(String(reader.result));
-    reader.onerror = () => reject(new Error("unreadable"));
-    reader.readAsDataURL(png);
-  });
-  await webApi.copyImage(data);
+  await webApi.copyImage(png);
 }
 
 /**
