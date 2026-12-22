@@ -19,6 +19,7 @@ import { dedupePacks } from "./areas/dedupe.js";
 import { knowledgePanesPacks } from "./areas/knowledge-panes.js";
 import { knowledgePacks } from "./areas/knowledge-packs.js";
 import { automationsPacks } from "./areas/automations-packs.js";
+import { setupPacks } from "./areas/setup-packs.js";
 
 export const zhTw: Messages = {
   ...reportReviewPacks["zh-tw"],
@@ -40,6 +41,7 @@ export const zhTw: Messages = {
   ...knowledgePanesPacks["zh-tw"],
   ...knowledgePacks["zh-tw"],
   ...automationsPacks["zh-tw"],
+  ...setupPacks["zh-tw"],
   "common.back": "返回",
   "common.cancel": "取消",
   "common.continue": "繼續",
@@ -230,8 +232,6 @@ export const zhTw: Messages = {
   "link.installRefused": "無法開啟此安裝連結。只有指向公開位址的 https 連結才能安裝 Crew 檔案。",
   "link.installFailed": "無法開啟此連結中的 Crew 檔案。{problem}",
   "link.appGone": "該 app 已不在這裡。",
-  "onboarding.importTitle": "從你的 AI app 匯入",
-  "onboarding.importLine": "這台電腦上的其他 AI app 有技能和 MCP 伺服器。選擇要複製到 Crew 的內容；你選擇之前不會加入任何內容。伺服器匯入後為關閉狀態。",
   "appearance.frame.group": "視窗",
   "appearance.frame.title": "視窗邊框",
   "appearance.frame.hint": "精簡模式會把聊天顯示在圓角面板上。",
@@ -282,7 +282,6 @@ export const zhTw: Messages = {
   "onboarding.botRole": "角色",
   "onboarding.botRolePlaceholder": "工程師、研究員、作家...",
   "onboarding.botModel": "模型",
-  "onboarding.botColor": "顏色",
   "onboarding.createBot": "建立機器人",
   "onboarding.createCrew": "建立團隊",
   "onboarding.permissionsTitle": "隨時掌握狀況",

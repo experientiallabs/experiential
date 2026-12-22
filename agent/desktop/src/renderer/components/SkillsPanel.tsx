@@ -5,6 +5,7 @@ import { SkillEditor } from "./SkillEditor.js";
 import { useBackdropClose } from "./dialog-backdrop.js";
 import { skillWords } from "../../skill-title.js";
 import { t, useT } from "../crew/locales/use-locale.js";
+import { Switch } from "../ui/index.js";
 
 /** The built-in skills with a title and description of their own, in the window's language (`classic.skills.builtin.<name>.*`). */
 const builtins = new Set(["charts", "ci-runners-migration", "data-analysis", "docx", "pdf", "pptx", "xlsx"]);
@@ -86,6 +87,10 @@ export function SkillManager({ id, items, copies, changed, close }: {
   const [edit, setEdit] = useState<Item | "new" | null>(null);
   const lastControl = useRef("new");
   const backdrop = useBackdropClose(() => dialog.current?.close());
+  // All-chat skills an import brought in start off; the switch turns one on for every chat.
+  const [off, setOff] = useState<Set<string> | null>(null);
+  useEffect(() => { void window.desktop.setup.skillsOff().then((names) => setOff(new Set(names)), () => setOff(new Set())); }, []);
+  async function setOn(name: string, on: boolean) { setOff(new Set(await window.desktop.setup.setSkillOn(name, on))); changed(); }
   useEffect(() => {
     const node = dialog.current;
     if (!node) return;
@@ -106,12 +111,13 @@ export function SkillManager({ id, items, copies, changed, close }: {
           const ref = `skill-${skill.scope}-${skill.name}`;
           const copy = copies.has(skill.name);
           // The name stays the title (plus scope when copies share it); the description is read as a description.
-          return <li key={`${skill.scope}/${skill.name}`}>
+          return <li key={`${skill.scope}/${skill.name}`} className={skill.scope === "app" ? "skill-manage-switchable" : undefined}>
             <button data-skill={`${skill.scope}/${skill.name}`} onClick={() => openEditor(skill)}
               aria-labelledby={copy ? `${ref}-title ${ref}-scope` : `${ref}-title`} aria-describedby={skill.description ? `${ref}-description` : undefined}>
               <span className="skill-manage-copy"><span id={`${ref}-title`}>{skill.title}</span>{skill.description && <span id={`${ref}-description`} className="skill-manage-description">{skill.description}</span>}</span>
               {(skill.scope !== "builtin" || copy) && <small id={`${ref}-scope`}>{scopeLabel(skill.scope)}</small>}
             </button>
+            {skill.scope === "app" && off && <Switch label={t("setup.skills.use", { name: skill.title })} checked={!off.has(skill.name)} onChange={(event) => void setOn(skill.name, event.target.checked)} />}
           </li>;
         })}</ul>
       </section>)}</div>

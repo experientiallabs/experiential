@@ -19,6 +19,7 @@ import { dedupePacks } from "./areas/dedupe.js";
 import { knowledgePanesPacks } from "./areas/knowledge-panes.js";
 import { knowledgePacks } from "./areas/knowledge-packs.js";
 import { automationsPacks } from "./areas/automations-packs.js";
+import { setupPacks } from "./areas/setup-packs.js";
 
 export const de: Messages = {
   ...reportReviewPacks["de"],
@@ -40,6 +41,7 @@ export const de: Messages = {
   ...knowledgePanesPacks["de"],
   ...knowledgePacks["de"],
   ...automationsPacks["de"],
+  ...setupPacks["de"],
   "common.back": "Zurück",
   "common.cancel": "Abbrechen",
   "common.continue": "Weiter",
@@ -230,8 +232,6 @@ export const de: Messages = {
   "link.installRefused": "Dieser Installationslink kann nicht geöffnet werden. Nur https-Links zu einer öffentlichen Adresse können eine Crew-Datei installieren.",
   "link.installFailed": "Die Crew-Datei aus diesem Link konnte nicht geöffnet werden. {problem}",
   "link.appGone": "Diese App ist nicht mehr da.",
-  "onboarding.importTitle": "Aus deinen KI-Apps übernehmen",
-  "onboarding.importLine": "Andere KI-Apps auf diesem Computer haben Skills und MCP-Server. Wähle aus, was in Crew kopiert wird; vorher wird nichts hinzugefügt. Server kommen ausgeschaltet an.",
   "appearance.frame.group": "Fenster",
   "appearance.frame.title": "Fensterrahmen",
   "appearance.frame.hint": "Kompakt zeigt den Chat auf einer abgerundeten Fläche.",
@@ -282,7 +282,6 @@ export const de: Messages = {
   "onboarding.botRole": "Rolle",
   "onboarding.botRolePlaceholder": "Entwickler, Rechercheur, Autor...",
   "onboarding.botModel": "Modell",
-  "onboarding.botColor": "Farbe",
   "onboarding.createBot": "Bot erstellen",
   "onboarding.createCrew": "Crew erstellen",
   "onboarding.permissionsTitle": "Bleib auf dem Laufenden",

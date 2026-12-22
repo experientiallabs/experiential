@@ -19,6 +19,7 @@ import { dedupePacks } from "./areas/dedupe.js";
 import { knowledgePanesPacks } from "./areas/knowledge-panes.js";
 import { knowledgePacks } from "./areas/knowledge-packs.js";
 import { automationsPacks } from "./areas/automations-packs.js";
+import { setupPacks } from "./areas/setup-packs.js";
 
 export const id: Messages = {
   ...reportReviewPacks["id"],
@@ -40,6 +41,7 @@ export const id: Messages = {
   ...knowledgePanesPacks["id"],
   ...knowledgePacks["id"],
   ...automationsPacks["id"],
+  ...setupPacks["id"],
   "common.back": "Kembali",
   "common.cancel": "Batal",
   "common.continue": "Lanjutkan",
@@ -230,8 +232,6 @@ export const id: Messages = {
   "link.installRefused": "Tautan instal ini tidak dapat dibuka. Hanya tautan https ke alamat publik yang dapat menginstal file Crew.",
   "link.installFailed": "Tidak dapat membuka file Crew dari tautan ini. {problem}",
   "link.appGone": "Aplikasi itu sudah tidak ada.",
-  "onboarding.importTitle": "Bawa dari aplikasi AI Anda",
-  "onboarding.importLine": "Aplikasi AI lain di komputer ini memiliki skill dan server MCP. Pilih yang akan disalin ke Crew; tidak ada yang ditambahkan sebelum Anda memilih. Server masuk dalam keadaan mati.",
   "appearance.frame.group": "Jendela",
   "appearance.frame.title": "Bingkai jendela",
   "appearance.frame.hint": "Ringkas menampilkan chat di permukaan bersudut bulat.",
@@ -282,7 +282,6 @@ export const id: Messages = {
   "onboarding.botRole": "Peran",
   "onboarding.botRolePlaceholder": "Engineer, peneliti, penulis...",
   "onboarding.botModel": "Model",
-  "onboarding.botColor": "Warna",
   "onboarding.createBot": "Buat bot",
   "onboarding.createCrew": "Buat crew",
   "onboarding.permissionsTitle": "Tetap terhubung",

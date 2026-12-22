@@ -19,6 +19,7 @@ import { dedupePacks } from "./areas/dedupe.js";
 import { knowledgePanesPacks } from "./areas/knowledge-panes.js";
 import { knowledgePacks } from "./areas/knowledge-packs.js";
 import { automationsPacks } from "./areas/automations-packs.js";
+import { setupPacks } from "./areas/setup-packs.js";
 
 export const hi: Messages = {
   ...reportReviewPacks["hi"],
@@ -40,6 +41,7 @@ export const hi: Messages = {
   ...knowledgePanesPacks["hi"],
   ...knowledgePacks["hi"],
   ...automationsPacks["hi"],
+  ...setupPacks["hi"],
   "common.back": "वापस",
   "common.cancel": "रद्द करें",
   "common.continue": "जारी रखें",
@@ -230,8 +232,6 @@ export const hi: Messages = {
   "link.installRefused": "यह इंस्टॉल लिंक नहीं खुल सकता। केवल किसी सार्वजनिक पते के https लिंक ही Crew फ़ाइल इंस्टॉल कर सकते हैं।",
   "link.installFailed": "इस लिंक से Crew फ़ाइल नहीं खुल सकी। {problem}",
   "link.appGone": "वह ऐप अब यहाँ नहीं है।",
-  "onboarding.importTitle": "अपने AI ऐप्स से लाएँ",
-  "onboarding.importLine": "इस कंप्यूटर के दूसरे AI ऐप्स में स्किल और MCP सर्वर हैं। चुनें कि Crew में क्या कॉपी हो; आपके चुनने तक कुछ नहीं जुड़ता। सर्वर बंद स्थिति में आते हैं।",
   "appearance.frame.group": "विंडो",
   "appearance.frame.title": "विंडो फ़्रेम",
   "appearance.frame.hint": "कॉम्पैक्ट चैट को गोल किनारों वाली सतह पर दिखाता है।",
@@ -282,7 +282,6 @@ export const hi: Messages = {
   "onboarding.botRole": "भूमिका",
   "onboarding.botRolePlaceholder": "इंजीनियर, शोधकर्ता, लेखक...",
   "onboarding.botModel": "मॉडल",
-  "onboarding.botColor": "रंग",
   "onboarding.createBot": "बॉट बनाएँ",
   "onboarding.createCrew": "क्रू बनाएँ",
   "onboarding.permissionsTitle": "जानकारी में रहें",

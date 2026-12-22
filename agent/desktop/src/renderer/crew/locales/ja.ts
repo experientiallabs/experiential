@@ -19,6 +19,7 @@ import { dedupePacks } from "./areas/dedupe.js";
 import { knowledgePanesPacks } from "./areas/knowledge-panes.js";
 import { knowledgePacks } from "./areas/knowledge-packs.js";
 import { automationsPacks } from "./areas/automations-packs.js";
+import { setupPacks } from "./areas/setup-packs.js";
 
 export const ja: Messages = {
   ...reportReviewPacks["ja"],
@@ -40,6 +41,7 @@ export const ja: Messages = {
   ...knowledgePanesPacks["ja"],
   ...knowledgePacks["ja"],
   ...automationsPacks["ja"],
+  ...setupPacks["ja"],
   "common.back": "戻る",
   "common.cancel": "キャンセル",
   "common.continue": "続ける",
@@ -230,8 +232,6 @@ export const ja: Messages = {
   "link.installRefused": "このインストールリンクは開けません。Crew ファイルをインストールできるのは、公開アドレスへの https リンクだけです。",
   "link.installFailed": "このリンクの Crew ファイルを開けませんでした。{problem}",
   "link.appGone": "そのアプリはもうありません。",
-  "onboarding.importTitle": "ほかの AI アプリから取り込む",
-  "onboarding.importLine": "このコンピュータのほかの AI アプリにスキルと MCP サーバーがあります。Crew にコピーするものを選んでください。選ぶまで何も追加されません。サーバーはオフの状態で追加されます。",
   "appearance.frame.group": "ウインドウ",
   "appearance.frame.title": "ウインドウの枠",
   "appearance.frame.hint": "コンパクトではチャットを角の丸い面に表示します。",
@@ -282,7 +282,6 @@ export const ja: Messages = {
   "onboarding.botRole": "役割",
   "onboarding.botRolePlaceholder": "エンジニア、リサーチャー、ライター…",
   "onboarding.botModel": "モデル",
-  "onboarding.botColor": "色",
   "onboarding.createBot": "ボットを作成",
   "onboarding.createCrew": "クルーを作成",
   "onboarding.permissionsTitle": "最新の状況を把握",

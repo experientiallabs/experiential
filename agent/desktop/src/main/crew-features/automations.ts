@@ -1,4 +1,5 @@
 import { AppEventPoller } from "../crew/automations/app-events.js";
+import { provideCrewSetup } from "../setup/crew-sinks.js";
 import { AutomationEngine, conversationOf } from "../crew/automations/engine.js";
 import { GoalManager } from "../crew/automations/goals.js";
 import { healthReport } from "../crew/automations/health.js";
@@ -124,6 +125,19 @@ export const automations = defineCrewFeature<AutomationsApi & AutomationsTestApi
   async onReady(ctx) {
     starting ??= start(ctx);
     running = await starting;
+    provideCrewSetup("automations", {
+      // An imported automation always arrives paused: the person turns it on after reading it.
+      addPaused: async (draft, { replace }) => {
+        const { store } = state();
+        const now = Date.now();
+        const existing = replace ? store.automations.find((entry) => entry.name.toLowerCase() === (draft.name ?? "").toLowerCase()) : undefined;
+        if (existing) await store.update(existing.id, { ...draft, enabled: false }, ctx.roster(), now);
+        else await store.create({ ...draft, enabled: false }, ctx.roster(), "user", now);
+        ctx.emit(AUTOMATION_EVENTS.changed);
+      },
+      list: () => state().store.automations.filter((entry) => entry.kind === "schedule").map((entry) => ({ name: entry.name, botId: entry.chat.kind === "bot" ? entry.chat.id : null,
+        instructions: entry.instructions, ...(entry.schedule ? { schedule: entry.schedule } : {}), timeZone: entry.timeZone })),
+    });
   },
   handlers: {
     snapshot: () => {

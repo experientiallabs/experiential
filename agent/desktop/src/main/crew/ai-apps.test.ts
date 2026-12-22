@@ -81,6 +81,6 @@ describe("other AI apps on this computer", () => {
     expect(result.toolsAdded).toEqual(["docs", "fs"]);
     expect(result.skipped).toEqual([
       { name: "plan", reason: "Something different here has this name." }, { name: "search", reason: "Already here." }, { name: "gone", reason: "No longer found on this computer." }]);
-    expect(added).toMatchObject([{ spec: { name: "docs", headers: { Authorization: "Bearer abc" } }, options: { enabled: false } }, { spec: { name: "fs", command: "npx" }, options: { enabled: false } }]);
+    expect(added).toMatchObject([{ spec: { name: "docs", headers: { Authorization: "" } }, options: { enabled: false } }, { spec: { name: "fs", command: "npx" }, options: { enabled: false } }]);
   });
 });

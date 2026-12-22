@@ -19,6 +19,7 @@ import { dedupePacks } from "./areas/dedupe.js";
 import { knowledgePanesPacks } from "./areas/knowledge-panes.js";
 import { knowledgePacks } from "./areas/knowledge-packs.js";
 import { automationsPacks } from "./areas/automations-packs.js";
+import { setupPacks } from "./areas/setup-packs.js";
 
 export const uk: Messages = {
   ...reportReviewPacks["uk"],
@@ -40,6 +41,7 @@ export const uk: Messages = {
   ...knowledgePanesPacks["uk"],
   ...knowledgePacks["uk"],
   ...automationsPacks["uk"],
+  ...setupPacks["uk"],
   "common.back": "Назад",
   "common.cancel": "Скасувати",
   "common.continue": "Продовжити",
@@ -234,8 +236,6 @@ export const uk: Messages = {
   "link.installRefused": "Це посилання встановлення не можна відкрити. Встановити файл Crew можуть лише посилання https на публічну адресу.",
   "link.installFailed": "Не вдалося відкрити файл Crew за цим посиланням. {problem}",
   "link.appGone": "Цього застосунку більше немає.",
-  "onboarding.importTitle": "Перенести з ваших ШІ-застосунків",
-  "onboarding.importLine": "Інші ШІ-застосунки на цьому комп'ютері мають навички та MCP-сервери. Виберіть, що скопіювати в Crew; без вашого вибору нічого не додасться. Сервери додаються вимкненими.",
   "appearance.frame.group": "Вікно",
   "appearance.frame.title": "Рамка вікна",
   "appearance.frame.hint": "Компактна показує чат на заокругленій поверхні.",
@@ -290,7 +290,6 @@ export const uk: Messages = {
   "onboarding.botRole": "Роль",
   "onboarding.botRolePlaceholder": "Інженер, дослідник, автор...",
   "onboarding.botModel": "Модель",
-  "onboarding.botColor": "Колір",
   "onboarding.createBot": "Створити бота",
   "onboarding.createCrew": "Створити команду",
   "onboarding.permissionsTitle": "Будьте в курсі",

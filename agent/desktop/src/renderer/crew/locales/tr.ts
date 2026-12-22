@@ -19,6 +19,7 @@ import { dedupePacks } from "./areas/dedupe.js";
 import { knowledgePanesPacks } from "./areas/knowledge-panes.js";
 import { knowledgePacks } from "./areas/knowledge-packs.js";
 import { automationsPacks } from "./areas/automations-packs.js";
+import { setupPacks } from "./areas/setup-packs.js";
 
 export const tr: Messages = {
   ...reportReviewPacks["tr"],
@@ -40,6 +41,7 @@ export const tr: Messages = {
   ...knowledgePanesPacks["tr"],
   ...knowledgePacks["tr"],
   ...automationsPacks["tr"],
+  ...setupPacks["tr"],
   "common.back": "Geri",
   "common.cancel": "İptal",
   "common.continue": "Devam",
@@ -230,8 +232,6 @@ export const tr: Messages = {
   "link.installRefused": "Bu kurulum bağlantısı açılamıyor. Yalnızca herkese açık bir adrese giden https bağlantıları Crew dosyası kurabilir.",
   "link.installFailed": "Bu bağlantıdaki Crew dosyası açılamadı. {problem}",
   "link.appGone": "Bu uygulama artık yok.",
-  "onboarding.importTitle": "Yapay zekâ uygulamalarınızdan getirin",
-  "onboarding.importLine": "Bu bilgisayardaki diğer yapay zekâ uygulamalarında beceriler ve MCP sunucuları var. Crew'a neyin kopyalanacağını seçin; siz seçmeden hiçbir şey eklenmez. Sunucular kapalı olarak gelir.",
   "appearance.frame.group": "Pencere",
   "appearance.frame.title": "Pencere çerçevesi",
   "appearance.frame.hint": "Kompakt, sohbeti yuvarlak köşeli bir yüzeyde gösterir.",
@@ -282,7 +282,6 @@ export const tr: Messages = {
   "onboarding.botRole": "Rol",
   "onboarding.botRolePlaceholder": "Mühendis, araştırmacı, yazar...",
   "onboarding.botModel": "Model",
-  "onboarding.botColor": "Renk",
   "onboarding.createBot": "Bot oluştur",
   "onboarding.createCrew": "Ekip oluştur",
   "onboarding.permissionsTitle": "Haberdar ol",

@@ -70,14 +70,15 @@ export function scrubFile(file: CrewFile): { file: CrewFile; count: number } {
 
 type Raw = Record<string, unknown>;
 class CrewFileError extends Error {}
-const fail = (message: string): never => { throw new CrewFileError(message); };
-const isObject = (value: unknown): value is Raw => !!value && typeof value === "object" && !Array.isArray(value);
+/** Throws an error a person can act on (`isCrewFileError`); shared with the setup file (main/setup/setup-file.ts). */
+export const fail = (message: string): never => { throw new CrewFileError(message); };
+export const isObject = (value: unknown): value is Raw => !!value && typeof value === "object" && !Array.isArray(value);
 
-function onlyKeys(value: Raw, allowed: readonly string[], where: string): void {
+export function onlyKeys(value: Raw, allowed: readonly string[], where: string): void {
   const extra = Object.keys(value).find((key) => !allowed.includes(key));
   if (extra !== undefined) fail(`${where} has an unknown field "${extra}".`);
 }
-function str(value: unknown, limit: number, where: string, required = true): string {
+export function str(value: unknown, limit: number, where: string, required = true): string {
   if (value === undefined || value === null) return required ? fail(`${where} is missing.`) : "";
   if (typeof value !== "string" || value.includes("\0")) return fail(`${where} must be text.`);
   const text = value.trim();
@@ -85,14 +86,14 @@ function str(value: unknown, limit: number, where: string, required = true): str
   if (text.length > limit) fail(`${where} is longer than ${limit.toLocaleString("en-US")} characters.`);
   return text;
 }
-function list(value: unknown, limit: number, where: string): unknown[] {
+export function list(value: unknown, limit: number, where: string): unknown[] {
   if (value === undefined || value === null) return [];
   if (!Array.isArray(value)) return fail(`${where} must be a list.`);
   if (value.length > limit) fail(`${where} has more than ${limit} entries.`);
   return value;
 }
 
-function checkSkill(value: unknown, where: string): CrewFileSkill {
+export function checkSkill(value: unknown, where: string): CrewFileSkill {
   if (!isObject(value)) return fail(`${where} must be a mapping.`);
   onlyKeys(value, ["name", "description", "instructions", "category", "manual"], where);
   const name = str(value.name, 64, `${where} name`);
@@ -122,7 +123,7 @@ function checkBot(value: unknown, index: number): CrewFileBot {
     color: color as CrewColor, ...(model ? { model } : {}), connectors: [...new Set(connectors)], skills };
 }
 
-function checkChannel(value: unknown, index: number, bots: ReadonlyMap<string, string>): CrewFileChannel {
+export function checkChannel(value: unknown, index: number, bots: ReadonlyMap<string, string>): CrewFileChannel {
   const where = `Channel ${index + 1}`;
   if (!isObject(value)) return fail(`${where} must be a mapping.`);
   onlyKeys(value, ["name", "lead", "members", "responder", "instructions"], where);

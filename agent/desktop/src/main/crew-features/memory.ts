@@ -1,4 +1,6 @@
 import { readdir, rm } from "node:fs/promises";
+import { provideCrewSetup } from "../setup/crew-sinks.js";
+import { setupMemory } from "./memory-setup.js";
 import { join } from "node:path";
 import type { CrewBot } from "../../shared.js";
 import { localDay } from "./knowledge-io.js";
@@ -326,6 +328,7 @@ export const memory = defineCrewFeature<MemoryApi>({
   context: async (plan, ctx) => (memoryEnabled(plan.speaker) ? recallContext(plan, storeOf(ctx), ctx) : undefined),
   teammateInstructions: async (plan, teammate, ctx) => (memoryEnabled(teammate) ? teammateMemory(plan, teammate, storeOf(ctx)) : undefined),
   onReady: async (ctx) => {
+    provideCrewSetup("memory", setupMemory(storeOf(ctx)));
     for (const bot of ctx.roster().bots) await snapshot(ctx, bot).catch(() => false);
     upkeepOf(ctx).start();
   },

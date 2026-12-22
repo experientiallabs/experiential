@@ -150,6 +150,8 @@ export class DesktopService {
   readonly approvals: ToolApprovals;
   /** The opt-in confinement of shell commands to the chat's folder; set by the app after construction. */
   confinement?: ShellConfinement;
+  /** The classic app's "Your instructions": read for every run and placed ahead of the run's own. */
+  standingInstructions?: () => Promise<string>;
   constructor(
     readonly store: ConversationStore,
     private runner: string,
@@ -369,7 +371,7 @@ export class DesktopService {
       const directory = this.store.runDirectory(id, runId);
       await mkdir(directory, { recursive: true, mode: 0o700 });
       const spec: RunInput = { runId, sessionId: id, model, prompt, attachments: [...additions?.attachments ?? []], vision: selected.vision === true, reasoningEffort: additions?.reasoningEffort ?? null, webSearch: true, gatewayBaseUrl: gateway.baseUrl, callbackUrl: null, eventsUrl: null, restored: false,
-        instructions: additions?.instructions ? `${additions.instructions}\n\n${BROWSER_INSTRUCTIONS}` : BROWSER_INSTRUCTIONS,
+        instructions: [(await this.standingInstructions?.().catch(() => ""))?.trim(), additions?.instructions, BROWSER_INSTRUCTIONS].filter(Boolean).join("\n\n"),
         ...(additions?.agents?.length ? { agents: additions.agents } : {}),
         ...(additions?.toolPolicy ? { toolPolicy: additions.toolPolicy } : {}),
         ...(additions?.media ? { media: additions.media } : {}),

@@ -19,6 +19,7 @@ import { dedupePacks } from "./areas/dedupe.js";
 import { knowledgePanesPacks } from "./areas/knowledge-panes.js";
 import { knowledgePacks } from "./areas/knowledge-packs.js";
 import { automationsPacks } from "./areas/automations-packs.js";
+import { setupPacks } from "./areas/setup-packs.js";
 
 export const vi: Messages = {
   ...reportReviewPacks["vi"],
@@ -40,6 +41,7 @@ export const vi: Messages = {
   ...knowledgePanesPacks["vi"],
   ...knowledgePacks["vi"],
   ...automationsPacks["vi"],
+  ...setupPacks["vi"],
   "common.back": "Quay lại",
   "common.cancel": "Hủy",
   "common.continue": "Tiếp tục",
@@ -230,8 +232,6 @@ export const vi: Messages = {
   "link.installRefused": "Không thể mở liên kết cài đặt này. Chỉ liên kết https tới địa chỉ công khai mới cài được tệp Crew.",
   "link.installFailed": "Không mở được tệp Crew từ liên kết này. {problem}",
   "link.appGone": "Ứng dụng đó không còn ở đây.",
-  "onboarding.importTitle": "Mang từ các ứng dụng AI của bạn",
-  "onboarding.importLine": "Các ứng dụng AI khác trên máy này có kỹ năng và máy chủ MCP. Chọn những gì sẽ sao chép vào Crew; không có gì được thêm cho tới khi bạn chọn. Máy chủ được thêm ở trạng thái tắt.",
   "appearance.frame.group": "Cửa sổ",
   "appearance.frame.title": "Khung cửa sổ",
   "appearance.frame.hint": "Gọn hiển thị cuộc trò chuyện trên một bề mặt bo góc.",
@@ -282,7 +282,6 @@ export const vi: Messages = {
   "onboarding.botRole": "Vai trò",
   "onboarding.botRolePlaceholder": "Kỹ sư, nhà nghiên cứu, người viết...",
   "onboarding.botModel": "Mô hình",
-  "onboarding.botColor": "Màu",
   "onboarding.createBot": "Tạo bot",
   "onboarding.createCrew": "Tạo đội",
   "onboarding.permissionsTitle": "Luôn nắm tình hình",

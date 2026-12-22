@@ -19,6 +19,7 @@ import { dedupePacks } from "./areas/dedupe.js";
 import { knowledgePanesPacks } from "./areas/knowledge-panes.js";
 import { knowledgePacks } from "./areas/knowledge-packs.js";
 import { automationsPacks } from "./areas/automations-packs.js";
+import { setupPacks } from "./areas/setup-packs.js";
 
 export const fr: Messages = {
   ...reportReviewPacks["fr"],
@@ -40,6 +41,7 @@ export const fr: Messages = {
   ...knowledgePanesPacks["fr"],
   ...knowledgePacks["fr"],
   ...automationsPacks["fr"],
+  ...setupPacks["fr"],
   "common.back": "Retour",
   "common.cancel": "Annuler",
   "common.continue": "Continuer",
@@ -230,8 +232,6 @@ export const fr: Messages = {
   "link.installRefused": "Ce lien d'installation ne peut pas être ouvert. Seuls les liens https vers une adresse publique peuvent installer un fichier Crew.",
   "link.installFailed": "Impossible d'ouvrir le fichier Crew de ce lien. {problem}",
   "link.appGone": "Cette app n'existe plus.",
-  "onboarding.importTitle": "Importer depuis vos apps d'IA",
-  "onboarding.importLine": "D'autres apps d'IA de cet ordinateur ont des compétences et des serveurs MCP. Choisissez ce qui est copié dans Crew ; rien n'est ajouté avant. Les serveurs arrivent désactivés.",
   "appearance.frame.group": "Fenêtre",
   "appearance.frame.title": "Cadre de la fenêtre",
   "appearance.frame.hint": "Compact affiche la discussion sur une surface arrondie.",
@@ -282,7 +282,6 @@ export const fr: Messages = {
   "onboarding.botRole": "Rôle",
   "onboarding.botRolePlaceholder": "Ingénieur, chercheur, rédacteur...",
   "onboarding.botModel": "Modèle",
-  "onboarding.botColor": "Couleur",
   "onboarding.createBot": "Créer le bot",
   "onboarding.createCrew": "Créer l'équipe",
   "onboarding.permissionsTitle": "Restez informé",

@@ -19,6 +19,7 @@ import { dedupePacks } from "./areas/dedupe.js";
 import { knowledgePanesPacks } from "./areas/knowledge-panes.js";
 import { knowledgePacks } from "./areas/knowledge-packs.js";
 import { automationsPacks } from "./areas/automations-packs.js";
+import { setupPacks } from "./areas/setup-packs.js";
 
 export const ko: Messages = {
   ...reportReviewPacks["ko"],
@@ -40,6 +41,7 @@ export const ko: Messages = {
   ...knowledgePanesPacks["ko"],
   ...knowledgePacks["ko"],
   ...automationsPacks["ko"],
+  ...setupPacks["ko"],
   "common.back": "뒤로",
   "common.cancel": "취소",
   "common.continue": "계속",
@@ -230,8 +232,6 @@ export const ko: Messages = {
   "link.installRefused": "이 설치 링크는 열 수 없습니다. 공개 주소로 가는 https 링크만 Crew 파일을 설치할 수 있습니다.",
   "link.installFailed": "이 링크의 Crew 파일을 열지 못했습니다. {problem}",
   "link.appGone": "그 앱은 더 이상 없습니다.",
-  "onboarding.importTitle": "다른 AI 앱에서 가져오기",
-  "onboarding.importLine": "이 컴퓨터의 다른 AI 앱에 스킬과 MCP 서버가 있습니다. Crew로 복사할 항목을 고르세요. 고르기 전에는 아무것도 추가되지 않습니다. 서버는 꺼진 상태로 추가됩니다.",
   "appearance.frame.group": "창",
   "appearance.frame.title": "창 테두리",
   "appearance.frame.hint": "컴팩트는 채팅을 둥근 모서리 표면에 보여 줍니다.",
@@ -282,7 +282,6 @@ export const ko: Messages = {
   "onboarding.botRole": "역할",
   "onboarding.botRolePlaceholder": "엔지니어, 리서처, 작가...",
   "onboarding.botModel": "모델",
-  "onboarding.botColor": "색상",
   "onboarding.createBot": "봇 만들기",
   "onboarding.createCrew": "크루 만들기",
   "onboarding.permissionsTitle": "놓치지 않기",

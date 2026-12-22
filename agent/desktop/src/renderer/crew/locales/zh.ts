@@ -19,6 +19,7 @@ import { dedupePacks } from "./areas/dedupe.js";
 import { knowledgePanesPacks } from "./areas/knowledge-panes.js";
 import { knowledgePacks } from "./areas/knowledge-packs.js";
 import { automationsPacks } from "./areas/automations-packs.js";
+import { setupPacks } from "./areas/setup-packs.js";
 
 export const zh: Messages = {
   ...reportReviewPacks["zh"],
@@ -40,6 +41,7 @@ export const zh: Messages = {
   ...knowledgePanesPacks["zh"],
   ...knowledgePacks["zh"],
   ...automationsPacks["zh"],
+  ...setupPacks["zh"],
   "common.back": "返回",
   "common.cancel": "取消",
   "common.continue": "继续",
@@ -230,8 +232,6 @@ export const zh: Messages = {
   "link.installRefused": "无法打开此安装链接。只有指向公开地址的 https 链接才能安装 Crew 文件。",
   "link.installFailed": "无法打开此链接中的 Crew 文件。{problem}",
   "link.appGone": "该应用已不存在。",
-  "onboarding.importTitle": "从你的 AI 应用导入",
-  "onboarding.importLine": "这台电脑上的其他 AI 应用有技能和 MCP 服务器。选择要复制到 Crew 的内容；你选择之前不会添加任何内容。服务器导入后处于关闭状态。",
   "appearance.frame.group": "窗口",
   "appearance.frame.title": "窗口边框",
   "appearance.frame.hint": "紧凑模式将聊天显示在圆角面板上。",
@@ -282,7 +282,6 @@ export const zh: Messages = {
   "onboarding.botRole": "角色",
   "onboarding.botRolePlaceholder": "工程师、研究员、写作者…",
   "onboarding.botModel": "模型",
-  "onboarding.botColor": "颜色",
   "onboarding.createBot": "创建机器人",
   "onboarding.createCrew": "创建团队",
   "onboarding.permissionsTitle": "随时掌握动态",

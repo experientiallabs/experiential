@@ -19,6 +19,7 @@ import { dedupePacks } from "./areas/dedupe.js";
 import { knowledgePanesPacks } from "./areas/knowledge-panes.js";
 import { knowledgePacks } from "./areas/knowledge-packs.js";
 import { automationsPacks } from "./areas/automations-packs.js";
+import { setupPacks } from "./areas/setup-packs.js";
 
 export const pl: Messages = {
   ...reportReviewPacks["pl"],
@@ -40,6 +41,7 @@ export const pl: Messages = {
   ...knowledgePanesPacks["pl"],
   ...knowledgePacks["pl"],
   ...automationsPacks["pl"],
+  ...setupPacks["pl"],
   "common.back": "Wstecz",
   "common.cancel": "Anuluj",
   "common.continue": "Dalej",
@@ -234,8 +236,6 @@ export const pl: Messages = {
   "link.installRefused": "Nie można otworzyć tego linku instalacyjnego. Plik Crew mogą instalować tylko linki https do publicznego adresu.",
   "link.installFailed": "Nie udało się otworzyć pliku Crew z tego linku. {problem}",
   "link.appGone": "Tej aplikacji już nie ma.",
-  "onboarding.importTitle": "Przenieś z innych aplikacji AI",
-  "onboarding.importLine": "Inne aplikacje AI na tym komputerze mają umiejętności i serwery MCP. Wybierz, co skopiować do Crew; nic nie zostanie dodane bez Twojego wyboru. Serwery trafiają wyłączone.",
   "appearance.frame.group": "Okno",
   "appearance.frame.title": "Ramka okna",
   "appearance.frame.hint": "Kompaktowa pokazuje czat na zaokrąglonej powierzchni.",
@@ -290,7 +290,6 @@ export const pl: Messages = {
   "onboarding.botRole": "Rola",
   "onboarding.botRolePlaceholder": "Inżynier, badacz, autor...",
   "onboarding.botModel": "Model",
-  "onboarding.botColor": "Kolor",
   "onboarding.createBot": "Utwórz bota",
   "onboarding.createCrew": "Utwórz ekipę",
   "onboarding.permissionsTitle": "Bądź na bieżąco",

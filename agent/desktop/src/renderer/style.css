@@ -12,6 +12,7 @@
 @import "./crew/features/localapps/localapps.css";
 @import "./crew/features/knowledge.css";
 @import "./ui/ui.css";
+@import "./components/setup/setup.css";
 @import "./crew/features/report-review/report-review.css";
 @font-face { font-family: Geist; font-style: normal; font-weight: 100 900; font-display: swap; src: url("/fonts/geist.woff2") format("woff2"); }
 @font-face { font-family: "Geist Mono"; font-style: normal; font-weight: 100 900; font-display: swap; src: url("/fonts/geist-mono.woff2") format("woff2"); }
@@ -259,6 +260,8 @@ summary::-webkit-details-marker { display: none; }
 .skill-manage-list button { display: flex; width: 100%; align-items: baseline; justify-content: space-between; gap: 8px; border-radius: var(--radius-control); padding: 7px 8px; text-align: start; font-size: var(--text-body); }
 .skill-manage-list button:hover { background: var(--color-hover); }
 .skill-manage-list small { flex: none; color: var(--color-muted); }
+.skill-manage-switchable { display: flex; align-items: center; gap: 8px; }
+.skill-manage-switchable > button { flex: 1; min-width: 0; }
 .skill-dialog { margin: auto; width: min(470px, calc(100vw - 40px)); max-height: calc(100vh - 48px); overflow-y: auto; border: 1px solid var(--color-line-strong); border-radius: var(--radius-surface); background: var(--color-surface); color: var(--color-ink); box-shadow: var(--shadow-overlay); }
 .skill-dialog::backdrop { background: var(--color-scrim); }
 .skill-dialog-header { justify-content: flex-start; padding: 12px 20px; border-bottom: 1px solid var(--color-line); }

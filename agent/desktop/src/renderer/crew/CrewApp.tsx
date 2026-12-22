@@ -36,6 +36,7 @@ import { ChiefBadge, ChiefLabel } from "./ChiefBadge.js";
 import { ChannelHolds } from "./channel/Holds.js";
 import "./channel/TurnSettings.js";
 import { CrewEmpty } from "./CrewEmpty.js";
+import { useOnboardingShown } from "./features/shell/onboarding.js";
 import { onOpenProfileTab, profileRoute, profileTabs } from "./slots/profile-tabs.js";
 import { openFilePane } from "./chat/cards/index.js";
 import { ModelNames, modelNamer } from "../components/ModelPicker.js";
@@ -84,6 +85,7 @@ export function CrewApp() {
 
 function CrewWindow() {
   const t = useT();
+  const onboardingShown = useOnboardingShown();
   const [state, setState] = useState<DesktopState>(emptyState);
   const [roster, setRoster] = useState<CrewRoster>(emptyRoster);
   const [selected, setSelected] = useState<CrewChat | null>(null);
@@ -363,6 +365,8 @@ function CrewWindow() {
       <DesktopLayout navigation={navigation} heading={heading} notices={notices} workspace={profile} revealWorkspace={reveal}>
         {signedOut ? <WelcomeScreen checking={checking} signingIn={signingIn} problem={state.problem} signIn={() => void signIn()} cancel={() => void window.desktop.cancelLogin()} retry={() => { setChecking(true); void refresh(true).catch((failure) => setError(message(failure))); }} />
           : !selected && roster.bots.length > 0 ? <CrewHome openInbox={() => { setInboxOpen(true); showPanel(); }} />
+          // The first-run setup stands in for the empty page; it is not drawn behind it.
+          : !selected && onboardingShown ? <section className="min-h-0 flex-1" aria-hidden="true" />
           : !selected ? <CrewEmpty models={state.models} defaultModel={defaultModel} hasBots={roster.bots.length > 0} created={(chat) => saved(chat)} failed={(problem) => setError(problem)}
             newBot={() => setEditing({ kind: "bot", bot: null })} />
           : mainView ? mainView.render(view)

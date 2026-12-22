@@ -1,0 +1,96 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://experientiallabs.ai/schemas/exp-crew.setup.v2.json",
+  "title": "Exp Desktop setup file (exp-crew version 2, kind setup)",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["format", "version", "kind"],
+  "properties": {
+    "format": { "const": "exp-crew" },
+    "version": { "const": 2 },
+    "kind": { "const": "setup" },
+    "name": { "type": "string", "maxLength": 60 },
+    "person": { "type": "string", "maxLength": 20000 },
+    "instructions": { "type": "string", "maxLength": 50000 },
+    "bots": { "type": "array", "maxItems": 64, "items": { "$ref": "#/$defs/bot" } },
+    "skills": { "type": "array", "maxItems": 200, "items": { "$ref": "#/$defs/skill" } },
+    "connectors": { "type": "array", "maxItems": 64, "items": { "$ref": "#/$defs/connector" } },
+    "automations": { "type": "array", "maxItems": 100, "items": { "$ref": "#/$defs/automation" } },
+    "channels": { "type": "array", "maxItems": 32, "items": { "$ref": "#/$defs/channel" } },
+    "settings": { "type": "object", "additionalProperties": false, "properties": { "appearance": { "enum": ["system", "light", "dark"] } } }
+  },
+  "$defs": {
+    "bot": {
+      "type": "object", "additionalProperties": false, "required": ["name"],
+      "properties": {
+        "name": { "type": "string", "minLength": 1, "maxLength": 40 },
+        "role": { "type": "string", "maxLength": 80 },
+        "personality": { "type": "string", "maxLength": 24000 },
+        "color": { "enum": ["green", "blue", "violet", "amber", "rose", "slate", "teal", "coral", "cyan", "pink", "lime", "indigo"] },
+        "model": { "type": "string", "maxLength": 512 },
+        "connectors": { "type": "array", "maxItems": 20, "items": { "type": "string", "pattern": "^[a-z][a-z0-9_-]{0,31}$" } },
+        "skills": { "type": "array", "maxItems": 24, "items": { "$ref": "#/$defs/skill" } },
+        "memory": {
+          "type": "object", "additionalProperties": false,
+          "properties": {
+            "main": { "type": "string", "maxLength": 64000 },
+            "topics": { "type": "array", "maxItems": 50, "items": { "type": "object", "additionalProperties": false, "required": ["name", "text"],
+              "properties": { "name": { "type": "string", "maxLength": 60 }, "text": { "type": "string", "maxLength": 32000 } } } }
+          }
+        }
+      }
+    },
+    "skill": {
+      "type": "object", "additionalProperties": false, "required": ["name", "description", "instructions"],
+      "properties": {
+        "name": { "type": "string", "maxLength": 64, "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$" },
+        "description": { "type": "string", "minLength": 1, "maxLength": 1024 },
+        "instructions": { "type": "string", "minLength": 1, "maxLength": 20000 },
+        "category": { "enum": ["coding", "documents-data"] },
+        "manual": { "type": "boolean" }
+      }
+    },
+    "connector": {
+      "type": "object", "additionalProperties": false, "required": ["name"],
+      "description": "Exactly one of catalog, url or command. Never a value: needs lists the names of keys or tokens to fill in. An assistant's answer may not use command.",
+      "properties": {
+        "name": { "type": "string", "pattern": "^[a-z][a-z0-9_-]{0,31}$" },
+        "catalog": { "type": "string", "maxLength": 32 },
+        "url": { "type": "string", "maxLength": 2048, "pattern": "^https://|^http://(localhost|127\\.0\\.0\\.1)" },
+        "transport": { "enum": ["http", "sse"] },
+        "command": { "type": "string", "maxLength": 1024 },
+        "args": { "type": "array", "maxItems": 32, "items": { "type": "string", "maxLength": 1024 } },
+        "needs": { "type": "array", "maxItems": 32, "items": { "type": "string", "pattern": "^[A-Za-z_][A-Za-z0-9_-]*$" } }
+      }
+    },
+    "automation": {
+      "type": "object", "additionalProperties": false, "required": ["name", "bot", "instructions"],
+      "properties": {
+        "name": { "type": "string", "maxLength": 80 },
+        "bot": { "type": "string", "maxLength": 40 },
+        "instructions": { "type": "string", "maxLength": 8000 },
+        "timeZone": { "type": "string", "maxLength": 64 },
+        "schedule": {
+          "oneOf": [
+            { "type": "object", "additionalProperties": false, "required": ["kind", "time"], "properties": { "kind": { "enum": ["daily", "weekdays"] }, "time": { "$ref": "#/$defs/time" } } },
+            { "type": "object", "additionalProperties": false, "required": ["kind", "time", "days"], "properties": { "kind": { "const": "weekly" }, "time": { "$ref": "#/$defs/time" },
+              "days": { "type": "array", "minItems": 1, "maxItems": 7, "items": { "type": "integer", "minimum": 0, "maximum": 6 } } } },
+            { "type": "object", "additionalProperties": false, "required": ["kind", "everyMinutes"], "properties": { "kind": { "const": "interval" }, "everyMinutes": { "type": "integer", "minimum": 5, "maximum": 44640 } } },
+            { "type": "object", "additionalProperties": false, "required": ["kind", "expression"], "properties": { "kind": { "const": "cron" }, "expression": { "type": "string", "maxLength": 120 } } }
+          ]
+        }
+      }
+    },
+    "channel": {
+      "type": "object", "additionalProperties": false, "required": ["name", "lead", "members"],
+      "properties": {
+        "name": { "type": "string", "maxLength": 60 },
+        "lead": { "type": "string", "maxLength": 40 },
+        "members": { "type": "array", "minItems": 1, "maxItems": 8, "items": { "type": "string", "maxLength": 40 } },
+        "responder": { "enum": ["lead", "everyone", "mentioned", "auto"] },
+        "instructions": { "type": "string", "maxLength": 4000 }
+      }
+    },
+    "time": { "type": "string", "pattern": "^([01][0-9]|2[0-3]):[0-5][0-9]$" }
+  }
+}

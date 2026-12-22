@@ -15,6 +15,9 @@ import { reconcileSelection, type View } from "./selection.js";
 import { chatsDraft, useComposerDrafts } from "./composer-drafts.js";
 import { useConnectors } from "./components/Connectors.js";
 import { WelcomeScreen } from "./components/WelcomeScreen.js";
+import { ClassicInstructions } from "./components/setup/ClassicInstructions.js";
+import { ClassicSetupHost } from "./components/setup/ClassicSetupHost.js";
+import { ImportExportSettings } from "./components/setup/ImportExportSettings.js";
 import { WorkspacePanel } from "./components/WorkspacePanel.js";
 import { useBackdropClose } from "./components/dialog-backdrop.js";
 import { SettingsHost } from "./components/SettingsDialog.js";
@@ -407,7 +410,12 @@ export function App() {
           </div>
       </>}
     </DesktopLayout>
-    <SettingsHost {...accountProps} connectors={connectors.rows} connectorProblem={connectors.problem} conversations={state.conversations} onAction={changeConversation} words={settingsWords()} />
+    <SettingsHost {...accountProps} connectors={connectors.rows} connectorProblem={connectors.problem} conversations={state.conversations} onAction={changeConversation} words={settingsWords()}
+      extraSections={[
+        { id: "personalization", label: t("setup.instructions.section"), render: () => <ClassicInstructions />, rows: [t("setup.instructions.title")] },
+        { id: "setup", label: t("setup.section"), render: () => <ImportExportSettings memory={false} restart />, rows: [t("setup.settings.import"), t("setup.settings.export"), t("setup.settings.restart")] },
+      ]} />
+    <ClassicSetupHost signedIn={showChat} />
     {previewPath && <dialog ref={previewDialog} aria-label={t("classic.app.preview", { path: previewPath })} className="preview-modal" {...previewBackdrop} onClose={() => { setPreviewPath(null); previewRequest.current += 1; }}>
       <header className="flex items-center gap-3 border-b border-line p-4"><span className="min-w-0 flex-1 truncate text-sm font-medium">{previewPath}</span><button className="button" onClick={() => { if (selectedId) void window.desktop.reveal(selectedId, previewPath).catch((failure: Error) => setPreviewError(failure.message)); }}>{t("classic.app.showInFolder")}</button><button aria-label={t("classic.app.closePreview")} className="icon-button" onClick={() => { setPreviewPath(null); previewRequest.current += 1; }}><X size={18} /></button></header>
       <div className="min-h-0 flex-1 overflow-auto p-5">{previewError ? <p role="alert" className="text-sm text-muted">{previewError}</p> : preview?.image ? <img className="mx-auto max-h-full max-w-full" src={preview.image} alt={preview.path} /> : preview?.text !== undefined ? <pre className="whitespace-pre-wrap break-words text-xs leading-6">{preview.text}</pre> : <p className="text-sm text-muted">{t("classic.app.loadingPreview")}</p>}</div>

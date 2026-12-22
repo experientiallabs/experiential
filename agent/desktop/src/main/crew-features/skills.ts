@@ -1,4 +1,6 @@
 import type { CrewChat, SkillDraft } from "../../shared.js";
+import { provideCrewSetup } from "../setup/crew-sinks.js";
+import { setupSkills } from "./skills-setup.js";
 import { localDay } from "./knowledge-io.js";
 import { LEARN_DAILY_CAP, LEARN_EVERY_MS, checkReviewSteps, digestOf, draftFromConversation, namesIn, skillsUsed, toolSteps, topicSkill } from "./skills-learn.js";
 import type { ImportOutcome } from "./skills-importer.js";
@@ -304,6 +306,7 @@ export const skills = defineCrewFeature<SkillsApi>({
   },
   onReady: (ctx) => {
     const store = serviceFor(ctx).store;
+    provideCrewSetup("skills", setupSkills(serviceFor(ctx)));
     // Department grants scope library skills (skills-departments.ts); an unreadable grants file changes nothing.
     ctx.app.skillLibrary.excludeAppSkills(async (conversationId) => {
       const state = await store.load();

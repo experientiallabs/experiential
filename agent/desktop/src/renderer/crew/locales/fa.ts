@@ -19,6 +19,7 @@ import { dedupePacks } from "./areas/dedupe.js";
 import { knowledgePanesPacks } from "./areas/knowledge-panes.js";
 import { knowledgePacks } from "./areas/knowledge-packs.js";
 import { automationsPacks } from "./areas/automations-packs.js";
+import { setupPacks } from "./areas/setup-packs.js";
 
 export const fa: Messages = {
   ...reportReviewPacks["fa"],
@@ -40,6 +41,7 @@ export const fa: Messages = {
   ...knowledgePanesPacks["fa"],
   ...knowledgePacks["fa"],
   ...automationsPacks["fa"],
+  ...setupPacks["fa"],
   "common.back": "بازگشت",
   "common.cancel": "لغو",
   "common.continue": "ادامه",
@@ -230,8 +232,6 @@ export const fa: Messages = {
   "link.installRefused": "این پیوند نصب باز نمی‌شود. فقط پیوندهای https به یک نشانی عمومی می‌توانند فایل Crew نصب کنند.",
   "link.installFailed": "فایل Crew از این پیوند باز نشد. {problem}",
   "link.appGone": "آن برنامه دیگر اینجا نیست.",
-  "onboarding.importTitle": "آوردن از برنامه‌های هوش مصنوعی شما",
-  "onboarding.importLine": "برنامه‌های هوش مصنوعی دیگر روی این رایانه مهارت و سرور MCP دارند. انتخاب کنید چه چیزی به Crew کپی شود؛ تا انتخاب نکنید چیزی اضافه نمی‌شود. سرورها خاموش اضافه می‌شوند.",
   "appearance.frame.group": "پنجره",
   "appearance.frame.title": "قاب پنجره",
   "appearance.frame.hint": "فشرده گفتگو را روی سطحی با گوشه‌های گرد نشان می‌دهد.",
@@ -282,7 +282,6 @@ export const fa: Messages = {
   "onboarding.botRole": "نقش",
   "onboarding.botRolePlaceholder": "مهندس، پژوهشگر، نویسنده...",
   "onboarding.botModel": "مدل",
-  "onboarding.botColor": "رنگ",
   "onboarding.createBot": "ساخت بات",
   "onboarding.createCrew": "ساخت خدمه",
   "onboarding.permissionsTitle": "در جریان بمانید",

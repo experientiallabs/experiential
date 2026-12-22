@@ -139,6 +139,7 @@ test("Crew shell: first-run setup walks the name, a first bot and permissions, t
   try {
     ({ app } = await launch(root, gateway, { env: { EXP_CODE_DESKTOP_TOUR: "off" } }));
     const page = await app.firstWindow();
+    await page.getByRole("dialog", { name: "How do you want to start?" }).getByRole("button", { name: "Start fresh" }).click();
     const dialog = page.getByRole("dialog", { name: "Welcome to Crew" });
     await expect(dialog).toBeVisible();
     await page.screenshot({ path: testInfo.outputPath("crew-onboarding-name-light.png") });

@@ -19,6 +19,7 @@ import { dedupePacks } from "./areas/dedupe.js";
 import { knowledgePanesPacks } from "./areas/knowledge-panes.js";
 import { knowledgePacks } from "./areas/knowledge-packs.js";
 import { automationsPacks } from "./areas/automations-packs.js";
+import { setupPacks } from "./areas/setup-packs.js";
 
 export const ru: Messages = {
   ...reportReviewPacks["ru"],
@@ -40,6 +41,7 @@ export const ru: Messages = {
   ...knowledgePanesPacks["ru"],
   ...knowledgePacks["ru"],
   ...automationsPacks["ru"],
+  ...setupPacks["ru"],
   "common.back": "Назад",
   "common.cancel": "Отмена",
   "common.continue": "Продолжить",
@@ -234,8 +236,6 @@ export const ru: Messages = {
   "link.installRefused": "Эту ссылку установки нельзя открыть. Установить файл Crew могут только ссылки https на публичный адрес.",
   "link.installFailed": "Не удалось открыть файл Crew по этой ссылке. {problem}",
   "link.appGone": "Этого приложения больше нет.",
-  "onboarding.importTitle": "Перенести из ваших ИИ-приложений",
-  "onboarding.importLine": "В других ИИ-приложениях на этом компьютере есть навыки и MCP-серверы. Выберите, что скопировать в Crew; без вашего выбора ничего не добавится. Серверы добавляются выключенными.",
   "appearance.frame.group": "Окно",
   "appearance.frame.title": "Рамка окна",
   "appearance.frame.hint": "Компактная показывает чат на скруглённой поверхности.",
@@ -290,7 +290,6 @@ export const ru: Messages = {
   "onboarding.botRole": "Роль",
   "onboarding.botRolePlaceholder": "Инженер, исследователь, автор...",
   "onboarding.botModel": "Модель",
-  "onboarding.botColor": "Цвет",
   "onboarding.createBot": "Создать бота",
   "onboarding.createCrew": "Создать команду",
   "onboarding.permissionsTitle": "Будьте в курсе",

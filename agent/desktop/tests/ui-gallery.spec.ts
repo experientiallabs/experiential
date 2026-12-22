@@ -31,7 +31,7 @@ test.beforeAll(async () => {
 </head><body><div id="root"></div><script type="module" src="gallery.js"></script></body></html>`);
   await mkdir(out, { recursive: true });
   app = await electron.launch({ args: [join(work, "main.cjs"), "--use-mock-keychain"], env: {
-    PATH: process.env.PATH ?? "/usr/bin:/bin", HOME: work, TMPDIR: tmpdir(), EXP_CODE_DESKTOP_HEADLESS: "1", EXP_UI_GALLERY_PAGE: pagePath,
+    PATH: process.env.PATH ?? "/usr/bin:/bin", HOME: work, TMPDIR: tmpdir(), EXP_CODE_DESKTOP_HEADLESS: "1", EXP_CODE_DESKTOP_ONBOARDING: "off", EXP_UI_GALLERY_PAGE: pagePath,
   } });
   page = await app.firstWindow();
 });

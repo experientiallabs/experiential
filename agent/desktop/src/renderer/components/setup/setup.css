@@ -1,0 +1,40 @@
+/* The setup import (components/setup): one list of choices, a prompt and its answer, a review. Tokens only. */
+.setup-list { display: flex; flex-direction: column; margin: 0 -8px; }
+.setup-row { display: flex; align-items: center; gap: 12px; width: 100%; min-height: 40px; padding: 8px; border-radius: var(--radius-control);
+  text-align: start; font-size: var(--text-ui); line-height: var(--text-ui--line-height); color: var(--color-ink); }
+.setup-row:hover:not(:disabled), .setup-row:focus-visible { background: var(--color-hover); }
+.setup-row:disabled { color: var(--color-muted); cursor: default; }
+.setup-row-label { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.setup-row-meta { flex: none; max-width: 45%; margin-inline-start: auto; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  font-size: var(--text-meta); line-height: var(--text-meta--line-height); color: var(--color-muted); }
+.setup-row-chevron { flex: none; color: var(--color-muted); }
+.setup-row[aria-expanded="true"] .setup-row-chevron { rotate: 180deg; }
+.setup-row-meta + .setup-row-chevron { margin-inline-start: 0; }
+.setup-row-label + .setup-row-chevron { margin-inline-start: auto; }
+.setup-sub { display: flex; flex-direction: column; padding-inline-start: 16px; }
+.setup-divider { height: 1px; margin: 4px 8px; background: var(--color-line); }
+.setup-line { margin: 0; font-size: var(--text-body); line-height: var(--text-body--line-height); color: var(--color-muted); }
+.setup-prompt { max-height: 160px; overflow: auto; margin: 8px 0 12px; padding: 8px 12px; border-radius: var(--radius-control); background: var(--color-surface-subtle);
+  font-family: var(--font-mono); font-size: var(--text-meta); line-height: var(--text-meta--line-height); white-space: pre-wrap; color: var(--color-ink-soft); }
+.setup-answer { display: block; width: 100%; min-height: 140px; margin-top: 6px; padding: 8px 12px; border: 1px solid var(--color-line-strong); border-radius: var(--radius-control);
+  background: var(--color-surface); font-family: var(--font-mono); font-size: var(--text-meta); resize: vertical; color: var(--color-ink); }
+.setup-answer:focus { outline: none; border-color: var(--color-line-focus); }
+.setup-answer[data-dragging] { border-color: var(--color-accent); background: var(--color-accent-soft); }
+.setup-group + .setup-group { margin-top: 12px; padding-top: 12px; border-top: 1px solid var(--color-line); }
+.setup-group-head { display: flex; align-items: center; gap: 8px; font-weight: 600; }
+.setup-items { display: flex; flex-direction: column; padding-inline-start: 24px; }
+.setup-item { display: flex; align-items: center; gap: 12px; min-height: 32px; }
+.setup-item .ui-check { min-width: 0; flex: 1; }
+.setup-item .ui-check-label { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.setup-item-detail { color: var(--color-muted); font-weight: 400; }
+.setup-item-tag { flex: none; font-size: var(--text-meta); color: var(--color-muted); }
+.setup-item-tag[data-warn] { color: var(--color-warning); }
+.setup-notes { display: flex; flex-direction: column; gap: 4px; margin-top: 12px; }
+.setup-problem { margin: 8px 0 0; font-size: var(--text-body); color: var(--color-danger); }
+.setup-done { display: flex; flex-direction: column; gap: 4px; }
+.setup-connect { display: flex; align-items: center; gap: 12px; min-height: 36px; }
+.setup-connect > span { min-width: 0; flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.setup-instructions { display: block; width: 100%; min-height: 180px; padding: 8px 12px; border: 1px solid var(--color-line-strong); border-radius: var(--radius-control);
+  background: var(--color-surface); font-size: var(--text-body); line-height: var(--text-body--line-height); color: var(--color-ink); resize: vertical; }
+.setup-instructions:focus { outline: none; border-color: var(--color-line-focus); }
+.crew-field-error { display: block; margin-top: 4px; font-size: var(--text-meta); line-height: var(--text-meta--line-height); font-weight: 400; color: var(--color-danger); }

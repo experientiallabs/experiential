@@ -19,6 +19,7 @@ import { dedupePacks } from "./areas/dedupe.js";
 import { knowledgePanesPacks } from "./areas/knowledge-panes.js";
 import { knowledgePacks } from "./areas/knowledge-packs.js";
 import { automationsPacks } from "./areas/automations-packs.js";
+import { setupPacks } from "./areas/setup-packs.js";
 
 export const th: Messages = {
   ...reportReviewPacks["th"],
@@ -40,6 +41,7 @@ export const th: Messages = {
   ...knowledgePanesPacks["th"],
   ...knowledgePacks["th"],
   ...automationsPacks["th"],
+  ...setupPacks["th"],
   "common.back": "ย้อนกลับ",
   "common.cancel": "ยกเลิก",
   "common.continue": "ดำเนินการต่อ",
@@ -230,8 +232,6 @@ export const th: Messages = {
   "link.installRefused": "เปิดลิงก์ติดตั้งนี้ไม่ได้ เฉพาะลิงก์ https ไปยังที่อยู่สาธารณะเท่านั้นที่ติดตั้งไฟล์ Crew ได้",
   "link.installFailed": "เปิดไฟล์ Crew จากลิงก์นี้ไม่ได้ {problem}",
   "link.appGone": "แอปนั้นไม่อยู่ที่นี่แล้ว",
-  "onboarding.importTitle": "นำเข้าจากแอป AI ของคุณ",
-  "onboarding.importLine": "แอป AI อื่นในคอมพิวเตอร์นี้มีสกิลและเซิร์ฟเวอร์ MCP เลือกสิ่งที่จะคัดลอกเข้า Crew ระบบจะไม่เพิ่มอะไรจนกว่าคุณจะเลือก เซิร์ฟเวอร์จะถูกเพิ่มในสถานะปิด",
   "appearance.frame.group": "หน้าต่าง",
   "appearance.frame.title": "กรอบหน้าต่าง",
   "appearance.frame.hint": "แบบกะทัดรัดแสดงแชทบนพื้นผิวมุมโค้ง",
@@ -282,7 +282,6 @@ export const th: Messages = {
   "onboarding.botRole": "บทบาท",
   "onboarding.botRolePlaceholder": "วิศวกร นักวิจัย นักเขียน...",
   "onboarding.botModel": "โมเดล",
-  "onboarding.botColor": "สี",
   "onboarding.createBot": "สร้างบอท",
   "onboarding.createCrew": "สร้างทีม",
   "onboarding.permissionsTitle": "ติดตามได้ตลอด",

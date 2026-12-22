@@ -8,6 +8,7 @@ import type { CustomServerSpec } from "../../connector-spec.js";
 import { builtinConnectorIds, type SkillDraft } from "../../shared.js";
 import { parseSkillMarkdown } from "../skills.js";
 import { readBytes } from "../storage.js";
+import { scrubSecrets } from "../../../../src/runner/secret-scrub.js";
 import { jsonMember, parseToml, relaxedJson } from "./ai-apps-parse.js";
 
 /**
@@ -62,7 +63,7 @@ export function aiAppPaths({ home, platform, env }: Machine): { skills: SkillRoo
  * Whether `path` is reached without crossing a link: every part below the home folder (and the
  * path itself) must be a real file or folder. Paths outside the home folder are refused.
  */
-async function noLinks(home: string, path: string): Promise<boolean> {
+export async function noLinks(home: string, path: string): Promise<boolean> {
   const rel = relative(home, path);
   if (!rel || rel.startsWith("..") || isAbsolute(rel)) return false;
   let at = home;
@@ -75,8 +76,8 @@ async function noLinks(home: string, path: string): Promise<boolean> {
 }
 
 const decoder = new TextDecoder("utf-8", { fatal: true });
-/** A regular file with no other hard link, of at most `max` bytes, as text; null otherwise. */
-async function readText(home: string, path: string, max: number): Promise<string | null> {
+/** A regular file with no other hard link, of at most `max` bytes, as text; null otherwise. Shared with the setup sources (main/setup). */
+export async function readText(home: string, path: string, max: number): Promise<string | null> {
   if (!await noLinks(home, path)) return null;
   let file;
   try { file = await open(path, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK); } catch { return null; }
@@ -130,8 +131,8 @@ export function importedServerName(raw: string): string {
   return RESERVED.has(named) ? `mcp-${named}`.slice(0, 32) : named;
 }
 
-/** An app's entry in the shape a pasted `mcpServers` block has. Token variables stay unresolved. */
-function pasteEntry(app: AiApp, raw: Record<string, unknown>): Record<string, unknown> {
+/** An app's entry in the shape a pasted `mcpServers` block has. Token variables stay unresolved. Shared with the setup sources. */
+export function pasteEntry(app: AiApp, raw: Record<string, unknown>): Record<string, unknown> {
   const headers = app === "codex" ? raw.http_headers : raw.headers;
   const strings = (value: unknown) => isRecord(value) ? Object.fromEntries(Object.entries(value).filter(([, item]) => ["string", "number", "boolean"].includes(typeof item)).map(([key, item]) => [key, String(item)])) : undefined;
   const url = typeof raw.httpUrl === "string" ? raw.httpUrl : typeof raw.url === "string" ? raw.url : undefined;
@@ -157,6 +158,30 @@ async function toolEntries(home: string, tool: ToolFile): Promise<Record<string,
 
 export interface FoundTool { app: AiApp; name: string; where: string; spec: CustomServerSpec; identity: string; missing: string[] }
 
+/** The spec with every env and header value blank, secret-shaped args and URL query values removed; `missing` names every blanked value. */
+export function withoutValues(spec: CustomServerSpec, missing: readonly string[] = []): { spec: CustomServerSpec; missing: string[]; removed: number } {
+  const names = new Set(missing);
+  let removed = 0;
+  const blank = (values: Record<string, string> | undefined) => {
+    if (!values) return undefined;
+    for (const [name, value] of Object.entries(values)) { names.add(name); if (value) removed++; }
+    return Object.fromEntries(Object.keys(values).map((name) => [name, ""]));
+  };
+  const headers = blank(spec.headers);
+  const env = blank(spec.env);
+  const args = spec.args?.map((arg) => { const clean = scrubSecrets(arg); removed += clean.count; return clean.count ? "" : arg; });
+  let url = spec.url;
+  if (url) {
+    try {
+      const parsed = new URL(url);
+      for (const key of [...parsed.searchParams.keys()]) if (/key|token|secret|auth|password|sig/i.test(key)) { parsed.searchParams.set(key, ""); names.add(key); removed++; }
+      if (parsed.username || parsed.password) { parsed.username = ""; parsed.password = ""; removed++; }
+      url = parsed.toString();
+    } catch { /* parsePaste already checked it */ }
+  }
+  return { spec: { ...spec, ...(headers ? { headers } : {}), ...(env ? { env } : {}), ...(args ? { args } : {}), ...(url ? { url } : {}) }, missing: [...names], removed };
+}
+
 const identityOf = (spec: CustomServerSpec) => spec.transport === "stdio" ? `command ${JSON.stringify([spec.command, ...(spec.args ?? [])])}` : `url ${spec.url}`;
 
 /** Every server the apps list, normalized; a server two apps list (same address or command) is kept once. */
@@ -171,7 +196,8 @@ export async function findTools(machine: Machine): Promise<FoundTool[]> {
       const name = importedServerName(rawName);
       const parsed = parsePaste(JSON.stringify({ mcpServers: { [name]: pasteEntry(tool.app, raw) } }));
       if ("error" in parsed) continue;
-      const { spec, missing } = parsed.servers[0]!;
+      // Values never come along: an env or header value is a key or a token more often than not. Names stay, to fill in.
+      const { spec, missing } = withoutValues(parsed.servers[0]!.spec, parsed.servers[0]!.missing);
       const identity = identityOf(spec);
       if (names.has(spec.name) || identities.has(identity)) continue;
       names.add(spec.name);

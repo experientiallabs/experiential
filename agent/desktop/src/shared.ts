@@ -4,6 +4,7 @@ import type { CrewApi, CrewInboxItem, CrewPlaces, CrewQueueItem } from "./crew-t
 import type { HomeFacts } from "./home.js";
 import type { ConnectorTransport, CustomServerSpec } from "./connector-spec.js";
 import type { CapabilityChange, ToolChanges } from "./connector-capabilities.js";
+import type { SetupApi } from "./main/setup/service.js";
 
 export * from "./crew-types.js";
 
@@ -224,6 +225,8 @@ export interface DesktopState extends RunSlots {
 export type DesktopEvent =
   | { type: "connectors-changed" }
   | { type: "open-settings" }
+  /** File menu: open the setup import, or export everything. */
+  | { type: "open-setup"; action: "import" | "export" }
   | { type: "tool-review" }
   | { type: "browser-chats"; chats: string[] }
   | { type: "events"; conversationId: string; runId: string; index: number; events: RunEvent[]; retryOf?: string }
@@ -329,6 +332,14 @@ export interface DesktopApi {
   preview(id: string, path: string): Promise<FilePreview>;
   reveal(id: string, path: string): Promise<void>;
   copyText(text: string): Promise<void>;
+  /** Bringing a setup in and exporting it (both variants); the classic app's instructions and skill switches. */
+  setup: SetupApi & {
+    /** The classic app's "Your instructions"; with a value, saves it. */
+    instructions(value?: string): Promise<string>;
+    /** Shared skills switched off in the classic app. */
+    skillsOff(): Promise<string[]>;
+    setSkillOn(name: string, on: boolean): Promise<string[]>;
+  };
   onEvent(callback: (event: DesktopEvent) => void): () => void;
   crew: CrewApi;
 }

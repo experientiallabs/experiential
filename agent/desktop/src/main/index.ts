@@ -38,6 +38,7 @@ import { applyStagedRestore } from "./crew/backup-restore.js";
 import { localAppSchemePrivileges, serveLocalAppFrames } from "./crew/local-apps-electron.js";
 import { configureChatApps } from "./crew/local-apps-mcp.js";
 import { transcribe } from "./transcription.js";
+import { installSetupHost } from "./setup/host.js";
 import { osEncryption } from "./os-encryption.js";
 import { bundleOf, legacyBundleToMention, markLegacyHintShown } from "./legacy-bundle.js";
 
@@ -78,6 +79,8 @@ let stopConnectorHealth: () => void = () => {};
 let loginController: AbortController | null = null;
 let quitting = false;
 let savingAppearance: Promise<void> = Promise.resolve();
+/** Crew's roster, once it is up (the setup import writes bots through it). */
+let setupCrew: CrewRosterStore | null = null;
 
 function isAppearance(value: unknown): value is AppearancePreference {
   return value === "system" || value === "light" || value === "dark";
@@ -299,6 +302,7 @@ if (ownsLock) void app.whenReady().then(async () => {
       working: (id) => service.isWorking(id),
     });
     connectorCallMinutes = () => crew.settings().connectorCallMinutes;
+    setupCrew = crew;
     await crew.load();
     // The chat's staged attachments: a waiting message keeps its files there until it starts.
     const staging = new AttachmentStaging(join(app.getPath("userData"), "crew", "chat", "staging"));
@@ -554,11 +558,7 @@ if (ownsLock) void app.whenReady().then(async () => {
   } catch {
     // A missing or unreadable preference leaves the app following the OS.
   }
-  handle("desktop:appearance", async (preference?: unknown) => {
-    if (preference === undefined) {
-      await savingAppearance;
-      return nativeTheme.themeSource;
-    }
+  const setAppearance = async (preference: unknown) => {
     if (!isAppearance(preference)) throw new Error("Choose System, Light, or Dark.");
     const change = savingAppearance.then(async () => {
       await writeJson(appearancePath, preference);
@@ -567,7 +567,16 @@ if (ownsLock) void app.whenReady().then(async () => {
     savingAppearance = change.catch(() => {});
     await change;
     return preference;
+  };
+  handle("desktop:appearance", async (preference?: unknown) => {
+    if (preference === undefined) {
+      await savingAppearance;
+      return nativeTheme.themeSource;
+    }
+    return setAppearance(preference);
   });
+  installSetupHost({ handle, variant, userData: app.getPath("userData"), service, connectors, crew: setupCrew, window: () => window,
+    appearance: () => nativeTheme.themeSource, setAppearance, onboardingOff: process.env.EXP_CODE_DESKTOP_ONBOARDING === "off" });
   handle("desktop:state", (refreshConnection = false) => service.state(refreshConnection === true));
   handle("desktop:account-usage", () => service.accountUsage());
   handle("desktop:open-browser-extension", () => shell.openExternal(PLAYWRIGHT_EXTENSION_URL));
@@ -676,8 +685,13 @@ if (ownsLock) void app.whenReady().then(async () => {
   });
   const crewMenu = crewAppearance?.menu();
   const settingsItem = { id: "settings", label: "Settings…", accelerator: "CmdOrCtrl+,", click: () => emit({ type: "open-settings" }) };
+  const setupItems = [
+    { id: "setup-import", label: "Import…", click: () => emit({ type: "open-setup", action: "import" }) },
+    { id: "setup-export", label: "Export everything…", click: () => emit({ type: "open-setup", action: "export" }) },
+  ];
   Menu.setApplicationMenu(Menu.buildFromTemplate([
-    ...(process.platform === "darwin" ? [{ label: appTitle, submenu: [{ role: "about" as const, label: `About ${appTitle}` }, { type: "separator" as const }, settingsItem, { type: "separator" as const }, { role: "quit" as const, label: `Quit ${appTitle}` }] }] : [{ label: "File", submenu: [settingsItem, { type: "separator" as const }, { role: "quit" as const }] }]),
+    ...(process.platform === "darwin" ? [{ label: appTitle, submenu: [{ role: "about" as const, label: `About ${appTitle}` }, { type: "separator" as const }, settingsItem, { type: "separator" as const }, { role: "quit" as const, label: `Quit ${appTitle}` }] },
+      { label: "File", submenu: setupItems }] : [{ label: "File", submenu: [...setupItems, { type: "separator" as const }, settingsItem, { type: "separator" as const }, { role: "quit" as const }] }]),
     { label: "Edit", submenu: [{ role: "undo" }, { role: "redo" }, { type: "separator" }, { role: "cut" }, { role: "copy" }, { role: "paste" }, { role: "selectAll" }] },
     ...(crewMenu ? [crewMenu.crew] : []),
     { label: "View", submenu: [...crewMenu?.view ?? [], { role: "resetZoom" }, { role: "zoomIn" }, { role: "zoomOut" }, { role: "togglefullscreen" }] },

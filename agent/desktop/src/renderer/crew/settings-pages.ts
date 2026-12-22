@@ -26,6 +26,7 @@ export function crewSettingsPages(): SettingsPageSpec[] {
     { id: "page-sharing", label: t("sharing.tab.label"), group: connections, parts: ["crew-share"] },
     { id: "page-usage", label: t("shellui.nav.usage"), group: usage, parts: ["crew-spending", "crew-insights"] },
     { id: "page-privacy", label: t("shellui.nav.privacy"), group: usage, parts: ["crew-secrets", "crew-backup", "crew-storage"] },
+    { id: "page-setup", label: t("setup.section"), group: usage, parts: ["crew-setup"] },
     { id: "page-help", label: t("tour.help"), group: help, parts: ["crew-help"] },
     // Version, updates, release notes and legal: one About page, never under Account.
     { id: "page-about", label: t("settings.about"), group: help, parts: ["about", "crew-updates"] },

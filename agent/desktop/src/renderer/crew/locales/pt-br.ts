@@ -19,6 +19,7 @@ import { dedupePacks } from "./areas/dedupe.js";
 import { knowledgePanesPacks } from "./areas/knowledge-panes.js";
 import { knowledgePacks } from "./areas/knowledge-packs.js";
 import { automationsPacks } from "./areas/automations-packs.js";
+import { setupPacks } from "./areas/setup-packs.js";
 
 export const ptBr: Messages = {
   ...reportReviewPacks["pt-br"],
@@ -40,6 +41,7 @@ export const ptBr: Messages = {
   ...knowledgePanesPacks["pt-br"],
   ...knowledgePacks["pt-br"],
   ...automationsPacks["pt-br"],
+  ...setupPacks["pt-br"],
   "common.back": "Voltar",
   "common.cancel": "Cancelar",
   "common.continue": "Continuar",
@@ -230,8 +232,6 @@ export const ptBr: Messages = {
   "link.installRefused": "Não é possível abrir este link de instalação. Só links https para um endereço público podem instalar um arquivo do Crew.",
   "link.installFailed": "Não foi possível abrir o arquivo do Crew deste link. {problem}",
   "link.appGone": "Esse app não existe mais.",
-  "onboarding.importTitle": "Trazer dos seus apps de IA",
-  "onboarding.importLine": "Outros apps de IA deste computador têm habilidades e servidores MCP. Escolha o que copiar para o Crew; nada é adicionado antes disso. Os servidores chegam desligados.",
   "appearance.frame.group": "Janela",
   "appearance.frame.title": "Moldura da janela",
   "appearance.frame.hint": "Compacta mostra a conversa numa superfície arredondada.",
@@ -282,7 +282,6 @@ export const ptBr: Messages = {
   "onboarding.botRole": "Função",
   "onboarding.botRolePlaceholder": "Engenheiro, pesquisador, redator...",
   "onboarding.botModel": "Modelo",
-  "onboarding.botColor": "Cor",
   "onboarding.createBot": "Criar bot",
   "onboarding.createCrew": "Criar crew",
   "onboarding.permissionsTitle": "Fique por dentro",
