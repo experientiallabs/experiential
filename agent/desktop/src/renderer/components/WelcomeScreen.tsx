@@ -2,7 +2,9 @@ import { ArrowUpRight, LoaderCircle } from "lucide-react";
 import { BrandMark } from "./BrandMark.js";
 import { useT } from "../crew/locales/use-locale.js";
 
-export function WelcomeScreen({ checking, signingIn, problem, signIn, cancel, retry }: {
+export function WelcomeScreen({ checking, signingIn, problem, signIn, cancel, retry, reset }: {
+  /** Offered when the saved sign-in cannot be unlocked: forgets it, so signing in starts clean. */
+  reset?: () => void;
   checking: boolean;
   signingIn: boolean;
   problem: string | null;
@@ -22,6 +24,7 @@ export function WelcomeScreen({ checking, signingIn, problem, signIn, cancel, re
         <button className="button" onClick={cancel}>{t("common.cancel")}</button>
       </> : <div className="space-y-2">
         {problem && <button className="button primary w-full" onClick={retry}>{t("classic.welcome.retry")}</button>}
+        {problem && reset && <button className="button w-full" onClick={reset}>{t("models.resetSignIn")}</button>}
         <button className={`button w-full ${problem ? "" : "primary"}`} onClick={signIn}>{t("classic.welcome.signInWith")}<ArrowUpRight size={16} /></button>
       </div>}
     </div>

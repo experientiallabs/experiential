@@ -41,3 +41,15 @@ it("splits a chat's goals into shown and dismissed, newest first", () => {
   expect(shown.map((entry) => entry.id)).toEqual(["3", "1"]);
   expect(dismissed.map((entry) => entry.id)).toEqual(["2"]);
 });
+
+it("leaves out an unattended turn that only said NOTHING NEW (GP-20)", async () => {
+  const { nothingNew } = await import("./chat-model.js");
+  const turn = (prompt: string, reply: string) => ({ id: "r", index: 0, events: [
+    { seq: 1, ts: 0, type: "run_start", runId: "r", model: "m", prompt, attachments: [], restored: false },
+    { seq: 2, ts: 0, type: "text", delta: reply },
+  ] }) as never;
+  expect(nothingNew(turn("Automation \"A\".\n\nNobody is watching this run.", "NOTHING NEW"), false)).toBe(true);
+  expect(nothingNew(turn("Automation \"A\".\n\nNobody is watching this run.", "NOTHING NEW"), true)).toBe(false);
+  expect(nothingNew(turn("Hello", "NOTHING NEW"), false)).toBe(false);
+  expect(nothingNew(turn("Automation \"A\".\n\nNobody is watching this run.", "One new item."), false)).toBe(false);
+});

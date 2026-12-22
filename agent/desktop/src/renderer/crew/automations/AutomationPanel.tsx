@@ -21,7 +21,8 @@ export function RunLine({ run, view, timeZone, now }: { run: AutomationRun; view
   const t = useT();
   const when = formatInstant(run.startedAt ?? run.dueAt, timeZone, now);
   const tone = runFailed(run) ? "text-danger" : runOk(run) ? "text-ink" : "text-muted";
-  const extra = [run.cause !== "schedule" ? byCause(run.cause) : "", run.cause === "late" ? t("automations.run.late", { time: formatInstant(run.dueAt, timeZone, now) }) : "",
+  const extra = [run.cause !== "schedule" && !run.retriedAfter ? byCause(run.cause) : "",
+    run.retriedAfter ? t(run.retriedAfter === "rate-limit" ? "automations.run.retriedRate" : "automations.run.retriedStall") : "", run.cause === "late" ? t("automations.run.late", { time: formatInstant(run.dueAt, timeZone, now) }) : "",
     run.events && run.events > 1 ? t("automations.run.appEvents", { count: run.events }) : "", run.startedAt && run.endedAt ? durationText(run.endedAt - run.startedAt) : "",
     run.credits ? creditsText(run.credits) : ""].filter(Boolean).join(" · ");
   const body = <>

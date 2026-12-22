@@ -7,6 +7,8 @@ import { DEFAULT_GOAL_BUDGET, GOAL_LIMITS, MAX_PAYLOAD_FILTERS, type AppEventRec
 export interface JsonFiles {
   readJson<T>(file: string, fallback: T): Promise<T>;
   writeJson(file: string, value: unknown): Promise<void>;
+  /** GP-20: keeps a copy of a file that could not be read beside it, before anything can overwrite it. Returns the copy's name. */
+  copyAside?(file: string): Promise<string | null>;
 }
 /** Protects webhook secrets at rest where the OS offers it. */
 export interface SecretBox { seal(value: string): string; open(value: string): string }
@@ -63,9 +65,16 @@ export class AutomationStore {
 
   constructor(private readonly files: JsonFiles, private readonly box: SecretBox = plainBox) {}
 
+  /** The file `load` was reading when it failed, and whether its copy is already aside. */
+  private reading = "";
+  private asideFor: string | null = null;
+
   async load(): Promise<void> {
+    this.problem = null;
+    const files = this.files;
+    const reader: JsonFiles = { ...files, readJson: (file, fallback) => { this.reading = file; return files.readJson(file, fallback); } };
     try {
-      const saved = await this.files.readJson<{ version?: number; automations?: Automation[]; settings?: Partial<AutomationSettings>; missed?: number }>("automations.json", {});
+      const saved = await reader.readJson<{ version?: number; automations?: Automation[]; settings?: Partial<AutomationSettings>; missed?: number }>("automations.json", {});
       if (saved.version !== undefined && saved.version > STORE_VERSION) throw new Error("Automations were saved by a newer version of the app.");
       this.automations = Array.isArray(saved.automations) ? saved.automations : [];
       // A webhook saved with the one-field filter of earlier builds keeps it as a list of one.
@@ -75,18 +84,24 @@ export class AutomationStore {
       }
       this.settings = { ...DEFAULT_SETTINGS, ...saved.settings };
       this.missed = typeof saved.missed === "number" ? saved.missed : 0;
-      this.runs = (await this.files.readJson<{ runs?: AutomationRun[] }>("runs.json", {})).runs ?? [];
-      const calls = await this.files.readJson<{ calls?: WebhookCall[]; deliveries?: string[] }>("calls.json", {});
+      this.runs = (await reader.readJson<{ runs?: AutomationRun[] }>("runs.json", {})).runs ?? [];
+      const calls = await reader.readJson<{ calls?: WebhookCall[]; deliveries?: string[] }>("calls.json", {});
       this.calls = calls.calls ?? [];
       this.deliveries = calls.deliveries ?? [];
-      this.waits = (await this.files.readJson<{ waits?: Wait[] }>("waits.json", {})).waits ?? [];
-      this.secrets = (await this.files.readJson<{ secrets?: Record<string, string> }>("secrets.json", {})).secrets ?? {};
-      this.appEvents = (await this.files.readJson<{ events?: AppEventRecord[] }>("events.json", {})).events ?? [];
-      this.goals = (await this.files.readJson<{ goals?: GoalRun[] }>("goals.json", {})).goals ?? [];
-      this.reclaim = (await this.files.readJson<{ report?: ReclaimReport | null }>("reclaim.json", {})).report ?? null;
+      this.waits = (await reader.readJson<{ waits?: Wait[] }>("waits.json", {})).waits ?? [];
+      this.secrets = (await reader.readJson<{ secrets?: Record<string, string> }>("secrets.json", {})).secrets ?? {};
+      this.appEvents = (await reader.readJson<{ events?: AppEventRecord[] }>("events.json", {})).events ?? [];
+      this.goals = (await reader.readJson<{ goals?: GoalRun[] }>("goals.json", {})).goals ?? [];
+      this.reclaim = (await reader.readJson<{ report?: ReclaimReport | null }>("reclaim.json", {})).report ?? null;
       for (const automation of this.automations) automation.durationMinutes ??= 30;
     } catch (error) {
       this.problem = `Automations could not be read: ${(error as Error).message}`;
+      // The unreadable file is copied aside once, so a repair (or a person) can still read it.
+      if (this.asideFor !== this.reading && this.files.copyAside) {
+        this.asideFor = this.reading;
+        const copy = await this.files.copyAside(this.reading).catch(() => null);
+        if (copy) this.problem = `${this.problem} A copy is kept as ${copy}.`;
+      }
     }
   }
 

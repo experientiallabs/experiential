@@ -21,6 +21,7 @@ import { overlays } from "../slots/overlays.js";
 import { profileTabs } from "../slots/profile-tabs.js";
 import { newItems, workspaceEntries } from "../slots/workspace.js";
 import { turnDecorations } from "../slots/turns.js";
+import { nothingNew } from "../automations/chat-model.js";
 
 workspaceEntries.register({ id: "automations", order: 25, label: () => t("automations.title"), description: () => t("ui.wsAutomations"),
   useDetail: () => { const on = useAutomations().snapshot?.automations.filter((entry) => entry.enabled).length ?? 0; return on ? t("ui.wsActive", { count: on }) : null; }, icon: <Zap size={16} />, open: () => openAutomations(),
@@ -48,3 +49,5 @@ headerActions.register({ id: "automations-goals", order: 91, render: (view) => <
 // One goal concept: a bot's "Work until done" and /goal start a goal here; a channel keeps its own "Finish together".
 composerGoals.register({ id: "automations-goal", applies: ({ chat }) => chat.kind === "bot", start: async (text, { chat }) => { await act(() => api.startGoal(chat, text)); } });
 turnDecorations.register({ id: "automations-note", above: ({ turn }) => <AutomationNote turn={turn} /> });
+// GP-20: an unattended run with nothing new posts nothing; its run row says "Nothing new".
+turnDecorations.register({ id: "automations-nothing-new", hidePrompt: ({ turn, running }) => nothingNew(turn, running), hideReply: ({ turn, running }) => nothingNew(turn, running) });

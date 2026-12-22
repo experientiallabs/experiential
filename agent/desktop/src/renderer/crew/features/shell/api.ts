@@ -14,14 +14,15 @@ let last: ShellStatus | null = null;
 export function lastShellStatus(): ShellStatus | null { return last; }
 
 /** The shell's status, read again whenever the host says it changed. */
-export function useShellStatus(): { status: ShellStatus | null; reload: () => void } {
+export function useShellStatus(): { status: ShellStatus | null; reload: () => void; failed: boolean } {
   const [status, setStatus] = useState<ShellStatus | null>(null);
-  const reload = useCallback(() => { void shell.status().then((next) => { last = next; setStatus(next); }, () => {}); }, []);
+  const [failed, setFailed] = useState(false);
+  const reload = useCallback(() => { void shell.status().then((next) => { last = next; setStatus(next); setFailed(false); }, () => setFailed(true)); }, []);
   useEffect(reload, [reload]);
   useCrewFeatureEvent(SHELL, "changed", reload);
   // A run starting or ending changes spend and holds too.
   useEffect(() => window.desktop.onEvent((event) => { if (event.type === "state" || event.type === "crew-roster") reload(); }), [reload]);
-  return { status, reload };
+  return { status, reload, failed };
 }
 
 /** Credits as people read them: the ui layer's one formatter. */

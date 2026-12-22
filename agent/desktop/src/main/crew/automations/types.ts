@@ -79,6 +79,8 @@ export type NeedsReason = "sign-in" | "credits" | "reconnect" | "approval" | "fa
 
 export interface Automation {
   id: string;
+  /** D-041: what its program kept between runs (at most 64 KB as JSON). */
+  scriptState?: Record<string, unknown>;
   kind: AutomationKind;
   /** Short title, such as "Morning inbox summary". */
   name: string;
@@ -162,6 +164,12 @@ export interface AutomationRun {
   cutOff?: "restart" | "lost";
   /** A-1124: set on a run skipped because its bot was paused or over a usage cap. */
   hold?: RunHold;
+  /** GP-20: a run that failed on a passing problem (a rate limit, a stall): the next try comes in 15 seconds. */
+  quickRetry?: "rate-limit" | "stall";
+  /** GP-20: the passing problem the run before it hit; the run row says "Retried after ...". */
+  retriedAfter?: "rate-limit" | "stall";
+  /** GP-20: busy skips in a row folded into this one row. */
+  skippedCount?: number;
 }
 
 /** Why the app would not let a bot work when a run came due (the Crew shell's pause and spend caps). */
@@ -227,7 +235,13 @@ export type WaitCondition =
   | { kind: "url"; url: string; text?: string }
   | { kind: "file"; path: string }
   | { kind: "process"; pid?: number; name?: string }
-  | { kind: "conversation"; botId: string };
+  | { kind: "conversation"; botId: string }
+  /**
+   * D-040: the requests (runs) of up to ten conversations, such as threads this bot started: each target's
+   * next run to end (or the named run). `succeeded` needs them to finish without an error; `settled` any end.
+   * `all` waits for every target, `any` for the first. `ended` keeps the outcomes heard so far.
+   */
+  | { kind: "request"; targets: { conversationId: string; runId?: string }[]; until: "settled" | "succeeded"; mode: "all" | "any"; ended?: Record<string, "succeeded" | "failed"> };
 
 /** A check-back (`time`) or a wait: one follow-up turn in the same chat when it holds or times out. */
 export interface Wait {
@@ -251,6 +265,8 @@ export interface Wait {
 /** Limits on runs nobody watches live in ./unattended.ts (the one implementation). */
 export { UNATTENDED_LIMITS } from "./unattended.js";
 export const WAIT_LIMITS = { perBot: 10, total: 50, minHours: 1 / 60, maxHours: 168 } as const;
+/** GP-20: a check-back may be up to 90 days away, at most ten open per chat. */
+export const CHECK_BACK_LIMITS = { maxDays: 90, perChat: 10 } as const;
 /** Missed occurrences newer than this run late on catch-up; older ones are only logged. */
 export const CATCH_UP_WINDOW_MS = 12 * 60 * 60 * 1000;
 

@@ -1,5 +1,6 @@
 import { expCodeUserAgent } from "../../../../src/user-agent.js";
 import type { CrewGateway } from "./types.js";
+import { appHelperModel } from "./app-models.js";
 
 /**
  * One background model call through our gateway (memory upkeep, skill learning, extract, decide):
@@ -50,7 +51,8 @@ export async function gatewayModels(gateway: CrewGateway, options: { signal?: Ab
  */
 export async function helperModel(gateway: CrewGateway, preferred: string | undefined, fallback: string | undefined, options: { signal?: AbortSignal; fetch?: typeof globalThis.fetch } = {}): Promise<string> {
   const listed = await gatewayModels(gateway, options);
-  for (const wanted of [preferred, HELPER_MODEL, fallback]) if (wanted && listed.includes(wanted)) return wanted;
+  // The caller's own choice, then the helper model chosen in Settings, then the built-in fast one.
+  for (const wanted of [preferred, appHelperModel(), HELPER_MODEL, fallback]) if (wanted && listed.includes(wanted)) return wanted;
   if (!listed[0]) throw new Error("No model is available on your account right now.");
   return listed[0];
 }

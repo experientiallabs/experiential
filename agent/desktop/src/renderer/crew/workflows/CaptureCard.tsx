@@ -103,6 +103,8 @@ export function CaptureCard({ event, turn, running, view }: { event: Extract<Run
       rememberSave(key, record);
       setSaved(record);
       resetCloses();
+      // GP-21: a summary the person did not edit is replaced by the helper model's one line.
+      if (summary === null && !choices) void api.polishSummary(result.name).then((polished) => { if (polished) setSummary(polished); }, () => undefined);
     } catch (error) {
       const text = problemText(error) || t("automations.workflows.saveFailed");
       if (choices) throw new Error(text);

@@ -8,6 +8,7 @@ import { archiveRefusal } from "../crew-archive.js";
 import { checkedBot, checkedFolder, checkedSettings, checkedShared, defaultBotSettings, defaultShared, ID, isExtensions, MAX_CHANNEL_MEMBERS, MAX_THREADS, migrateRoster, ROSTER_VERSION, text, type SharedSettings } from "./crew-roster.js";
 import type { RunAdditions } from "./service.js";
 import { checkedId, writeJson } from "./storage.js";
+import { appBackupModel } from "./crew-features/app-models.js";
 
 export { MAX_CHANNEL_MEMBERS };
 
@@ -885,7 +886,8 @@ export class CrewRosterStore {
       ...(extra.toolPolicy ? { toolPolicy: extra.toolPolicy } : {}),
       ...(extra.media ? { media: extra.media } : {}),
       reasoningEffort: plan.speaker.settings.reasoningEffort,
-      fallbackModels: plan.speaker.settings.fallbackModels.filter((model) => model !== plan.speaker.model),
+      // The bot's own backups, then the app-wide backup (Settings, Bots and chat).
+      fallbackModels: [...new Set([...plan.speaker.settings.fallbackModels, ...appBackupModel() ? [appBackupModel()!] : []])].filter((model) => model !== plan.speaker.model),
       ...(options.warm ? { warm: true } : {}),
       ...(extra.gate ? { gate: extra.gate } : {}),
     };

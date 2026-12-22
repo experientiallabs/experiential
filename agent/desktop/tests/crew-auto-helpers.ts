@@ -10,8 +10,9 @@ import { MODELS } from "./crew-helpers.js";
 /** One Crew window on the automations test clock, the starter crew made, banners recorded. */
 export interface AutoApp { app: ElectronApplication; page: Page; gateway: FakeGateway; root: string; errors: string[] }
 
-export async function withAutoApp(work: (ctx: AutoApp) => Promise<void>, env: Record<string, string> = {}): Promise<void> {
+export async function withAutoApp(work: (ctx: AutoApp) => Promise<void>, env: Record<string, string> = {}, before?: (root: string) => Promise<void>): Promise<void> {
   const root = await mkdtemp(join(tmpdir(), "exp-crew-autofix-"));
+  await before?.(root);
   const gateway = await startFakeGateway([], MODELS);
   let app: ElectronApplication | undefined;
   try {

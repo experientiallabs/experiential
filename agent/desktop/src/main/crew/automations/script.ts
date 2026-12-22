@@ -3,15 +3,18 @@ import { Worker } from "node:worker_threads";
 import type { ScriptSettings } from "./types.js";
 
 /** What a program decided: run the model (with an optional note for it) or not. */
-export interface ScriptResult { run: boolean; note?: string; output: string }
+export interface ScriptResult { run: boolean; note?: string; output: string; /** D-041: what the program kept for its next run. */ state?: Record<string, unknown> }
+/** D-041: the most a program's kept state may hold, as JSON. */
+export const STATE_BYTES = 64 * 1024;
 
 const TOTAL_MS = 120_000;
 const SHELL_MS = 60_000;
 const OUTPUT = 64_000;
 
 /**
- * The worker's side. The program is the body of an async function with `args`, `shell`, `fetchText`
- * and `log` in scope; each tool call goes to the parent, which checks it against the declared list.
+ * The worker's side. The program is the body of an async function with `args`, `shell`, `fetchText`,
+ * `log`, `event` (the webhook or app event that started the run, or null) and `state` (an object the
+ * program may change; it is kept for the next run) in scope; each tool call goes to the parent, which checks it against the declared list.
  * A worker is not a security boundary: the user approves each program's exact source before it runs.
  */
 const WORKER = `
@@ -23,8 +26,9 @@ const log = (...items) => parentPort.postMessage({ type: "log", text: items.map(
 const shell = (command) => call("shell", String(command));
 const fetchText = (url) => call("fetch", String(url));
 const AsyncFunction = Object.getPrototypeOf(async function () {}).constructor;
-new AsyncFunction("args", "shell", "fetchText", "log", workerData.source)(Object.freeze({ ...workerData.args }), shell, fetchText, log)
-  .then((value) => parentPort.postMessage({ type: "done", value: value === undefined ? null : JSON.parse(JSON.stringify(value)) }),
+const state = workerData.state && typeof workerData.state === "object" ? workerData.state : {};
+new AsyncFunction("args", "shell", "fetchText", "log", "event", "state", workerData.source)(Object.freeze({ ...workerData.args }), shell, fetchText, log, workerData.event ?? null, state)
+  .then((value) => parentPort.postMessage({ type: "done", value: value === undefined ? null : JSON.parse(JSON.stringify(value)), state: JSON.parse(JSON.stringify(state)) }),
     (error) => parentPort.postMessage({ type: "failed", error: String(error && error.message || error) }));
 `;
 
@@ -54,18 +58,22 @@ export function decision(value: unknown): { run: boolean; note?: string } {
 }
 
 /** Runs a routine's program in a worker with the tools it declared, in the bot's folder. */
-export function runScript(script: ScriptSettings, cwd: string, signal?: AbortSignal): Promise<ScriptResult> {
+export function runScript(script: ScriptSettings, cwd: string, signal?: AbortSignal, input: { event?: string | null; state?: Record<string, unknown> } = {}): Promise<ScriptResult> {
   return new Promise((resolve, reject) => {
-    const worker = new Worker(WORKER, { eval: true, workerData: { source: script.source, args: script.args }, env: {}, resourceLimits: { maxOldGenerationSizeMb: 128 } });
+    const worker = new Worker(WORKER, { eval: true, workerData: { source: script.source, args: script.args, event: input.event ?? null, state: input.state ?? {} }, env: {}, resourceLimits: { maxOldGenerationSizeMb: 128 } });
     let output = "";
     const append = (text: string) => { output = `${output}${text}\n`.slice(-OUTPUT); };
     const finish = (action: () => void) => { clearTimeout(timer); signal?.removeEventListener("abort", abort); void worker.terminate(); action(); };
     const timer = setTimeout(() => finish(() => reject(new Error("The program ran longer than two minutes."))), TOTAL_MS);
     const abort = () => finish(() => reject(new Error("The program was stopped.")));
     signal?.addEventListener("abort", abort, { once: true });
-    worker.on("message", (message: { type: string; id?: number; tool?: string; input?: string; text?: string; value?: unknown; error?: string }) => {
+    worker.on("message", (message: { type: string; id?: number; tool?: string; input?: string; text?: string; value?: unknown; error?: string; state?: Record<string, unknown> }) => {
       if (message.type === "log") append(message.text ?? "");
-      else if (message.type === "done") finish(() => resolve({ ...decision(message.value), output: output.trim() }));
+      else if (message.type === "done") {
+        const kept = message.state && JSON.stringify(message.state).length <= STATE_BYTES ? message.state : undefined;
+        if (message.state && !kept) { finish(() => reject(new Error("The program kept more than 64 KB of state."))); return; }
+        finish(() => resolve({ ...decision(message.value), output: output.trim(), ...(kept ? { state: kept } : {}) }));
+      }
       else if (message.type === "failed") finish(() => reject(new Error(`The program failed: ${message.error}`)));
       else if (message.type === "call") {
         const reply = (ok: boolean, value: unknown) => worker.postMessage(ok ? { id: message.id, ok, value } : { id: message.id, ok, error: String(value) });
