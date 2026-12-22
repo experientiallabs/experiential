@@ -514,7 +514,7 @@ export class CrewShell {
   private followLink(url: string): void {
     const link = parseCrewLink(url);
     if (!link) return;
-    const target = resolveCrewLink(link, this.ctx.roster());
+    const target = resolveCrewLink(link, this.ctx.roster(), (id) => this.ctx.chatFor(id));
     this.log.add("info", "link", `Opened a ${link.kind} link.`);
     if ("open" in target) this.ctx.emit("open", target.open);
     else if ("settings" in target) this.ctx.emit("settings", target.settings ?? null);
