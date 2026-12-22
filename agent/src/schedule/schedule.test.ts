@@ -5,7 +5,7 @@
  */
 
 import { describe, expect, it } from "vitest";
-import { nextOccurrence, occurrences, wallClock } from "./schedule.js";
+import { formatInstant, nextOccurrence, occurrences, wallClock } from "./schedule.js";
 
 const NY = "America/New_York";
 const BERLIN = "Europe/Berlin";
@@ -51,5 +51,11 @@ describe("cron occurrences across clock changes", () => {
 
   it("finds the next run of a rare schedule", () => {
     expect(nextOccurrence(cron("0 0 29 2 *"), "UTC", at("2026-03-01T00:00:00Z"))).toBe(at("2028-02-29T00:00:00Z"));
+  });
+
+  it("says the year of a date in another calendar year (yearly previews)", () => {
+    const now = at("2026-12-22T10:00:00Z");
+    expect(formatInstant(at("2027-01-15T11:00:00Z"), "UTC", now)).toBe("Jan 15, 2027, 11:00 AM");
+    expect(formatInstant(at("2026-12-30T11:00:00Z"), "UTC", now)).toBe("Dec 30, 11:00 AM");
   });
 });
