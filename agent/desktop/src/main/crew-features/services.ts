@@ -74,7 +74,7 @@ export interface CrewAppServices extends CrewRosterServices {
    * without connecting; `test: true` connects and turns it on once it answers (a failed test leaves
    * it saved but off, with the reason on the status).
    */
-  addCustomServer(spec: CustomServerSpec, options: { enabled: boolean; test?: boolean }): Promise<ConnectorStatus>;
+  addCustomServer(spec: CustomServerSpec, options: { enabled: boolean; test?: boolean; addedBy?: "bot" }): Promise<ConnectorStatus>;
   /** True when the app runs without a window (`exp-code crew serve`): nobody can answer a question. */
   headless?: boolean;
   /**

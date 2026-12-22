@@ -45,10 +45,13 @@ export function isPrivateAddress(address: string): boolean {
  * Throws unless `url` is https and every address its host resolves to is public. Names that only
  * mean this computer or a local network (localhost, *.local, *.internal) are refused before asking DNS.
  */
+/** The refusal itself, so a connect that hits it can say so on the server's row. */
+export class PublicAddressError extends Error {}
+
 export async function checkPublicServerUrl(url: URL, lookup: Lookup = systemLookup): Promise<void> {
   const host = url.hostname.replace(/^\[|\]$/g, "");
-  const refuse = () => new Error(`A bot can add only a server at a public https address, and ${url.host} is on this computer or a private network. Add it yourself in Settings, Connectors.`);
-  if (url.protocol !== "https:") throw new Error("A bot can add only a server at an https address. Add any other yourself in Settings, Connectors.");
+  const refuse = () => new PublicAddressError(`A bot can add only a server at a public https address, and ${url.host} is on this computer or a private network. Add it yourself in Settings, Connectors.`);
+  if (url.protocol !== "https:") throw new PublicAddressError("A bot can add only a server at an https address. Add any other yourself in Settings, Connectors.");
   if (isIP(host)) { if (isPrivateAddress(host)) throw refuse(); return; }
   if (/^(?:localhost|.*\.(?:localhost|local|internal|lan|home\.arpa))$/i.test(host)) throw refuse();
   let addresses: { address: string }[];

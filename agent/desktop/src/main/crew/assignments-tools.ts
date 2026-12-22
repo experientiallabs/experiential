@@ -6,7 +6,7 @@ import { CREDENTIAL_ID, handleOf, type CredentialVault } from "./credential-vaul
 import { checkPublicServerUrl, type Lookup } from "./public-address.js";
 
 /** The connector directory's add, when the app has it; an added server is saved switched off. */
-export type AddCustomServer = (spec: CustomServerSpec, options: { enabled: boolean }) => Promise<unknown>;
+export type AddCustomServer = (spec: CustomServerSpec, options: { enabled: boolean; addedBy?: "bot" }) => Promise<unknown>;
 
 const text = (value: unknown, field: string, limit: number): string => {
   if (typeof value !== "string" || !value.trim()) throw new Error(`Give "${field}".`);
@@ -129,6 +129,6 @@ async function addServer(plan: CrewRunPlan, args: Record<string, unknown>, add: 
     await checkPublicServerUrl(parsed, lookup);
     spec = { name, transport, url, ...(args.headers ? { headers: await resolve(stringMap(args.headers, "headers")) } : {}) };
   }
-  await add(spec, { enabled: false });
+  await add(spec, { enabled: false, addedBy: "bot" });
   return `Added the MCP server "${name}". It is saved turned off: ask the user to turn it on in Settings, Connectors.`;
 }

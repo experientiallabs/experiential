@@ -12,7 +12,7 @@ const bot = (id: string, name: string): CrewBot => ({ id, name, role: "", person
 function setup(prompt = "Please add the linear server at https://mcp.linear.app/sse") {
   const skills: SkillSummary[] = [{ scope: "builtin", name: "pdf", description: "Read PDF files" }];
   const drafts = new Map<string, SkillDraft>();
-  const added: { spec: CustomServerSpec; enabled: boolean }[] = [];
+  const added: { spec: CustomServerSpec; enabled: boolean; addedBy?: string }[] = [];
   let vaultFile: unknown = null;
   const encryption = { available: async () => true, encrypt: async (value: string) => Buffer.from(`enc:${value}`), decrypt: async (value: Buffer) => value.toString().slice(4) };
   const app = {
@@ -31,7 +31,7 @@ function setup(prompt = "Please add the linear server at https://mcp.linear.app/
   const plan: CrewRunPlan = { chat: { kind: "bot", id: "nova" }, conversationId: "conv-nova", prompt, speaker: bot("nova", "Nova"), teammates: [] };
   // The public-address check resolves names: a fake DNS keeps the tests offline (internal.example is private).
   const lookup = async (host: string) => [{ address: host === "internal.example" ? "10.1.2.3" : "93.184.216.34", family: 4 }];
-  const tools = assignmentTools(plan, { app, book, vault, lookup, addCustomServer: async (spec, options) => { added.push({ spec, enabled: options.enabled }); } });
+  const tools = assignmentTools(plan, { app, book, vault, lookup, addCustomServer: async (spec, options) => { added.push({ spec, enabled: options.enabled, addedBy: options.addedBy }); } });
   const tool = (name: string) => tools.find((entry) => entry.name === name)!;
   const call = (name: string, args: Record<string, unknown>, signal = new AbortController().signal) => Promise.resolve(tool(name).run(args, { plan, signal })) as Promise<string>;
   return { tools, call, added, drafts, skills, vault, vaultFile: () => vaultFile, changes, plan, app, book };
@@ -66,7 +66,7 @@ describe("assignment tools", () => {
     expect(answer).toContain("credential:linear_key");
     expect(answer).not.toContain("lin_secret_123");
     expect(await call("mcp_server", { action: "add", name: "Linear", transport: "sse", url: "https://mcp.linear.app/sse", headers: { Authorization: "Bearer {{credential:linear_key}}" } })).toContain("saved turned off");
-    expect(added).toEqual([{ spec: { name: "Linear", transport: "sse", url: "https://mcp.linear.app/sse", headers: { Authorization: "Bearer lin_secret_123" } }, enabled: false }]);
+    expect(added).toEqual([{ spec: { name: "Linear", transport: "sse", url: "https://mcp.linear.app/sse", headers: { Authorization: "Bearer lin_secret_123" } }, enabled: false, addedBy: "bot" }]);
     await expect(call("mcp_server", { action: "add", name: "L", transport: "sse", url: "https://mcp.linear.app/sse", headers: { A: "{{credential:missing}}" } })).rejects.toThrow('No saved credential "missing"');
     expect(await call("mcp_server", { action: "list" })).toContain("Linear (custom): not connected");
   });
