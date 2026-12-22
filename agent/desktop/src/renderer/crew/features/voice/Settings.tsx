@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { PLAYBACK_RATES, TURN_PAUSES, VOICE_LANGUAGES, type MediaSettings, type VoiceLanguage } from "../../../../crew-media.js";
+import { CALL_IDLE_MINUTES, PLAYBACK_RATES, TURN_PAUSES, VOICE_LANGUAGES, type MediaSettings, type VoiceLanguage } from "../../../../crew-media.js";
 import { SettingsGroup, SettingsRow } from "../../../components/SettingsSections.js";
 import { useModelName } from "../../../components/ModelPicker.js";
 import { Button, creditsLabel, Select, Switch as UiSwitch, useUiText } from "../../../ui/index.js";
@@ -73,6 +73,13 @@ export function VoiceSettings() {
       </SettingsRow>
       <SettingsRow title={t("voice.settings.pause")} description={t("voice.settings.pauseHint")}>
         <Choice label={t("voice.settings.pause")} value={settings.turnPause} options={TURN_PAUSES.map((pause) => ({ value: pause, label: t("voice.common.seconds", { seconds: pause }) }))} onChange={(turnPause) => save({ turnPause })} />
+      </SettingsRow>
+      <SettingsRow title={t("voice.settings.callIdle")} description={t("voice.settings.callIdleHint")}>
+        <Choice label={t("voice.settings.callIdle")} value={settings.callIdleMinutes}
+          options={CALL_IDLE_MINUTES.map((minutes) => ({ value: minutes, label: minutes ? t("voice.settings.minutes", { minutes }) : t("voice.settings.never") }))} onChange={(callIdleMinutes) => save({ callIdleMinutes })} />
+      </SettingsRow>
+      <SettingsRow title={t("voice.settings.readTyped")} description={t("voice.settings.readTypedHint")}>
+        <Switch label={t("voice.settings.readTyped")} checked={settings.readTypedOnCall} onChange={(readTypedOnCall) => save({ readTypedOnCall })} />
       </SettingsRow>
       <SettingsRow title={t("voice.settings.check")} description={t("voice.settings.checkHint")}>
         <TestButton run={() => voiceApi.testVoice().then((result) => t("voice.ui.voiceWorks", { heard: result.heard || t("voice.ui.nothing") }))} />

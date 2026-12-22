@@ -19,6 +19,8 @@ export interface RecorderEvents {
   speech?(): void;
   /** Quiet lasted `pause` seconds after speech: the turn is over. */
   silence?(): void;
+  /** The microphone stopped by itself (unplugged, or access taken away) while recording. */
+  lost?(): void;
 }
 
 /** Why a microphone could not start, in words the user can act on. */
@@ -64,6 +66,7 @@ export class Recorder {
       throw error;
     }
     this.stream = await openMicrophone({ channelCount: 1, echoCancellation: true, noiseSuppression: true });
+    for (const track of this.stream.getAudioTracks()) track.addEventListener("ended", () => { if (this.stream) this.events.lost?.(); }, { once: true });
     this.context = new AudioContext();
     const source = this.context.createMediaStreamSource(this.stream);
     this.processor = this.context.createScriptProcessor(4096, 1, 1);

@@ -11,6 +11,8 @@ export const VOICE_FEATURE = "voice";
 export const PLAYBACK_RATES = [0.75, 1, 1.25, 1.5, 1.75, 2] as const;
 /** How long a quiet pause ends your turn in a take-turns call, in seconds. */
 export const TURN_PAUSES = [1.2, 1.7, 2.5, 3.5] as const;
+/** Minutes of silence before a call hangs up by itself; 0 never does. */
+export const CALL_IDLE_MINUTES = [1, 2, 5, 10, 15, 30, 0] as const;
 /** The longest note send_voice_note speaks. */
 export const MAX_VOICE_NOTE_CHARS = 1_000;
 /** One speech request's text: Deepgram's Aura lanes take 2,000 characters; we stay well under. */
@@ -72,6 +74,10 @@ export interface MediaSettings {
   everyReplyNote: boolean;
   /** The quiet that ends your turn in a call, in seconds. */
   turnPause: number;
+  /** A call hangs up after this many minutes with nothing said by either side; 0 never. */
+  callIdleMinutes: number;
+  /** On a call, replies to messages you type are read aloud too (off: only spoken turns are). */
+  readTypedOnCall: boolean;
   /** The language you speak; null leaves it to the model (Deepgram defaults to English). */
   language: VoiceLanguage | null;
   /** Image model for bots and avatars; null lets each request pick the best listed one. */
@@ -93,7 +99,7 @@ export interface MediaSettings {
   talkAnywhere: boolean;
 }
 export const DEFAULT_MEDIA_SETTINGS: MediaSettings = {
-  speechModel: null, transcriptionModel: null, defaultVoice: DEFAULT_VOICE, playbackRate: 1, everyReplyNote: false, turnPause: 1.7, language: null,
+  speechModel: null, transcriptionModel: null, defaultVoice: DEFAULT_VOICE, playbackRate: 1, everyReplyNote: false, turnPause: 1.7, callIdleMinutes: 5, readTypedOnCall: true, language: null,
   imageModel: null, imagesPerReply: 4, imageQuality: "auto", pictureModel: null, videoModel: null, clipsPerReply: 12, videoDailyCredits: 2_000, microphone: null, microphoneLabel: null, talkAnywhere: false,
 };
 
@@ -128,6 +134,7 @@ export function checkedSettings(value: unknown): MediaSettings {
     defaultVoice: raw.defaultVoice === null ? null : isVoice(raw.defaultVoice) ? raw.defaultVoice : d.defaultVoice,
     playbackRate: clampTo(PLAYBACK_RATES, raw.playbackRate, 1), everyReplyNote: raw.everyReplyNote === true,
     turnPause: clampTo(TURN_PAUSES, raw.turnPause, 1.7),
+    callIdleMinutes: clampTo(CALL_IDLE_MINUTES, raw.callIdleMinutes, 5), readTypedOnCall: raw.readTypedOnCall !== false,
     language: typeof raw.language === "string" && Object.hasOwn(VOICE_LANGUAGES, raw.language) ? raw.language as VoiceLanguage : null,
     imageModel: modelId(raw.imageModel), imagesPerReply: range(raw.imagesPerReply, 1, 10, d.imagesPerReply),
     imageQuality: (["auto", "low", "medium", "high"] as const).find((quality) => quality === raw.imageQuality) ?? "auto",
@@ -264,7 +271,14 @@ export interface CallRecord {
   runIds: string[];
   requests: string[];
   approvals: { tool: string; outcome: "allowed" | "denied" }[];
+  /** Why the call ended when you did not hang up: minutes of silence, the microphone was lost, or the chat was deleted. */
+  ended?: CallEnd;
+  /** The minutes of silence that ended an idle call. */
+  idleMinutes?: number;
 }
+/** How a call ended. "you": you hung up, said goodbye or left its chat. */
+export type CallEnd = "you" | "idle" | "mic-lost" | "chat-deleted";
+export const CALL_ENDS: readonly CallEnd[] = ["you", "idle", "mic-lost", "chat-deleted"];
 
 /** A voice note a bot sent, with its words (the transcript). */
 export interface VoiceNote { id: string; conversationId: string; botId: string; text: string; bytes: number; createdAt: number }
