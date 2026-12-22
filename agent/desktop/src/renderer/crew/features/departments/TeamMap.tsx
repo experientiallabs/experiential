@@ -27,22 +27,26 @@ function savedGeneral(): Point | null {
 
 function BotCard({ bot, department, chief, view, ringed, flashing, dragging, onPointerDown, arrange, open, linked, choose }: {
   bot: CrewBot; department: Department | null; chief: boolean; view: CrewView; ringed: boolean; flashing: boolean; dragging: boolean;
-  onPointerDown: (event: ReactPointerEvent) => void; arrange: (delta: number) => void; open: () => void;
+  onPointerDown: (event: ReactPointerEvent) => void; arrange: (delta: number) => void;
+  /** A click on the card (`face`: pressed on the face, which shows hand-offs instead of the bot's settings). */
+  open: (face: boolean) => void;
   /** Connected to the chosen card by a hand-off. */
   linked: boolean; choose: () => void;
 }) {
   const t = useT();
   const modelName = useModelName();
+  // The card captures the pointer while pressed (so it can be dragged), which sends the click to the card: remember where the press began.
+  const onFace = useRef(false);
   const activity = view.activity({ kind: "bot", id: bot.id });
   const status: { text: string; dot: Status } | null = department?.paused ? { text: t("teams.dept.paused"), dot: "off" } : activity.awaitingApproval ? { text: t("teams.map.waitingForYou"), dot: "waiting" }
     : activity.working ? { text: t("run.running"), dot: "working" } : activity.queued ? { text: t("crew.sidebar.lineQueued"), dot: "off" } : null;
   return <div className="crew-map-card" data-bot-id={bot.id} data-linked={linked ? "" : undefined} onFocus={choose} data-ringed={ringed ? "" : undefined} data-flash={flashing ? "" : undefined} data-dragging={dragging ? "" : undefined}
     tabIndex={0} aria-label={t("teams.map.cardLabel", { details: [bot.name, ...chief ? [t("teams.map.deptChief")] : [], ...status ? [status.text] : []].join(", ") })}
-    onPointerDown={onPointerDown} onClick={open}
-    onKeyDown={(event) => { if (event.key === "Enter" && event.target === event.currentTarget) { event.preventDefault(); open(); } if (event.altKey && (event.key === "ArrowUp" || event.key === "ArrowDown")) { event.preventDefault(); event.stopPropagation(); arrange(event.key === "ArrowUp" ? -1 : 1); } }}>
+    onPointerDown={(event) => { onFace.current = !!(event.target as Element).closest(".crew-map-face"); onPointerDown(event); }} onClick={() => open(onFace.current)}
+    onKeyDown={(event) => { if (event.key === "Enter" && event.target === event.currentTarget) { event.preventDefault(); open(false); } if (event.altKey && (event.key === "ArrowUp" || event.key === "ArrowDown")) { event.preventDefault(); event.stopPropagation(); arrange(event.key === "ArrowUp" ? -1 : 1); } }}>
     <div className="flex items-center gap-3">
       <button type="button" className="crew-map-face" aria-label={t("teams.map.showHandOffs", { name: bot.name })}
-        onPointerDown={(event) => event.stopPropagation()} onClick={(event) => { event.stopPropagation(); choose(); }}><BotAvatar bot={bot} size={36} /></button>
+        onClick={(event) => { event.stopPropagation(); choose(); }}><BotAvatar bot={bot} size={36} /></button>
       <div className="min-w-0 flex-1">
         <strong className="block truncate text-[13px] font-semibold">{bot.name}</strong>
         <span className="block truncate text-xs text-muted">{chief ? (department ? t("teams.map.chiefOf", { name: department.name }) : t("teams.dept.chief")) : bot.role || t("crew.thread.bot")}</span>
@@ -248,7 +252,7 @@ export function TeamMap({ view, list, announce, live }: { view: CrewView; list: 
               onPointerDown={(event) => { begin("card", bot.id, { x: 0, y: 0 })(event); setDrag({ botId: bot.id, from: tile.id, at: { x: event.clientX, y: event.clientY }, over: tile.id }); }}
               arrange={(delta) => arrange(tile, bot.id, delta)}
               linked={linked.has(bot.id)} choose={() => setChosen(bot.id)}
-              open={() => { if (!dragged.current) view.openSettings({ kind: "bot", id: bot.id }); dragged.current = false; }} />)
+              open={(face) => { if (!dragged.current) { if (face) setChosen(bot.id); else view.openSettings({ kind: "bot", id: bot.id }); } dragged.current = false; }} />)
               : <p className="px-1 py-6 text-center text-xs text-muted">{tile.department ? t("teams.map.dragHere") : t("teams.map.allHoused")}</p>}
           </div>
         </section>)}
