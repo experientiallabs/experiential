@@ -731,7 +731,7 @@ export const nlLate: Record<string, string> = {
   "discovery.remembered": "{name} onthoudt dit.",
   "discovery.seeMemory": "Geheugen bekijken",
   "discovery.connectApp": "{app} koppelen",
-  "discovery.repeatWords": "elke dag|elke ochtend|elke avond|elke nacht|elke week|elke werkdag|elke maand|elk uur|elke maandag|elke dinsdag|elke woensdag|elke donderdag|elke vrijdag|elke zaterdag|elke zondag|dagelijks|wekelijks|maandelijks|ieder uur|herinner me",
+  "discovery.repeatWords": "elke dag|elke ochtend|elke avond|elke nacht|elke week|elke werkdag|elke maand|elk uur|elke maandag|elke dinsdag|elke woensdag|elke donderdag|elke vrijdag|elke zaterdag|elke zondag|dagelijks|wekelijks|maandelijks|ieder uur|iedere dag|iedere ochtend|iedere week|herinner me|herinner mij",
   "knowledge.skills.plugin.commands": "Opdrachten: alleen een persoon voert deze uit, als /naam",
   "knowledge.skills.plugin.notAdded": "Niet toegevoegd: bots kunnen deze nog niet gebruiken",
   "knowledge.skills.plugin.notAdded.agents": "Agents: {list}",
