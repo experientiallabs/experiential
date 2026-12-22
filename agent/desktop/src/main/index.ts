@@ -46,6 +46,7 @@ import { bundleOf, legacyBundleToMention, markLegacyHintShown } from "./legacy-b
 import { appMenuTemplate } from "./app-menu.js";
 import { rendererRecovery } from "./renderer-recovery.js";
 import { recordStartupFailure, startupFailureDialog } from "./startup-failure.js";
+import { markWindowReady } from "./startup-timing.js";
 import { mergePath, readLoginPath } from "./login-path.js";
 import { runningShell } from "./crew-features/shell/index.js";
 
@@ -162,7 +163,7 @@ async function openWindow(): Promise<void> {
   });
   crewShell?.window(window);
   crewAppearance?.window(window);
-  window.once("ready-to-show", () => { if (!startHidden) window?.show(); });
+  window.once("ready-to-show", () => { markWindowReady(); if (!startHidden) window?.show(); });
   // A page process that dies reloads the window; one that keeps dying is left with a message (renderer-recovery.ts).
   const shown = window;
   const recover = rendererRecovery({

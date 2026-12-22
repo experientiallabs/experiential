@@ -17,9 +17,9 @@ const env = (root: string, gatewayUrl: string) => ({
   EXP_CODE_HOME: join(root, "config"), EXP_CODE_DESKTOP_DATA: join(root, "app"), EXP_CODE_DESKTOP_GATEWAY_URL: gatewayUrl,
   EXP_CODE_DESKTOP_VARIANT: "crew", EXP_CODE_DESKTOP_ONBOARDING: "off",
 });
-async function launch(root: string, gatewayUrl: string): Promise<{ app: ElectronApplication; page: Page }> {
+async function launch(root: string, gatewayUrl: string, discovery = false): Promise<{ app: ElectronApplication; page: Page }> {
   const saved = await holdTestCredentials(root);
-  const app = await electron.launch({ chromiumSandbox: true, args: [resolve("."), "--use-mock-keychain"], env: env(root, gatewayUrl) });
+  const app = await electron.launch({ chromiumSandbox: true, args: [resolve("."), "--use-mock-keychain"], env: { ...env(root, gatewayUrl), ...discovery ? { EXP_CODE_DESKTOP_DISCOVERY: "on" } : {} } });
   await installTestEncryption(app, root, saved ?? encryptTestCredentials({ hostedKey: "xpl_crew_test_only", baseUrl: gatewayUrl, savedAt: new Date().toISOString(), keyName: "test" }));
   const page = await app.firstWindow();
   await page.getByRole("button", { name: "Refresh connection", exact: true }).click();
@@ -147,6 +147,30 @@ test("Crew pictures: a bot's picture is a file beside the roster, and it still s
     await app.close();
     ({ app, page } = await launch(root, gateway.baseUrl));
     await expect(page.getByRole("navigation", { name: "Crew" }).getByRole("button", { name: "Nova", exact: true }).locator("img")).toBeVisible({ timeout: 20_000 });
+  } finally {
+    await app?.close(); await gateway.close();
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
+test("Crew new profile (features shown as they become useful): the theme browser, downloads, model families and the health check are reachable in Settings", async () => {
+  test.setTimeout(120_000);
+  const root = await mkdtemp(join(tmpdir(), "exp-crew-shell2-fresh-"));
+  const models = [...MODELS, { id: "gpt-5.6-luna", object: "model", created: 0, owned_by: "exp" }];
+  const gateway = await startFakeGateway([], models);
+  let app: ElectronApplication | undefined;
+  try {
+    let page: Page;
+    ({ app, page } = await launch(root, gateway.baseUrl, true));
+    await starterCrew(page);
+    await openSettings(app);
+    const panel = settings(page).getByRole("tabpanel");
+    await expect(panel.getByRole("button", { name: "Browse", exact: true })).toBeVisible();
+    await expect(panel.getByRole("switch", { name: "Ask where to save each file" })).toBeVisible();
+    await settings(page).getByRole("tab", { name: /^Chat/ }).first().click();
+    await expect(panel.getByRole("checkbox", { name: "GPT" })).toBeVisible();
+    await settings(page).getByRole("tab", { name: "Help", exact: true }).click();
+    await expect(panel.getByText("Health check", { exact: true })).toBeVisible();
   } finally {
     await app?.close(); await gateway.close();
     await rm(root, { recursive: true, force: true });

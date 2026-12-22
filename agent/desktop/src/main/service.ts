@@ -1,4 +1,5 @@
 import { spawn, type ChildProcess } from "node:child_process";
+import { runnerPids } from "./runner-processes.js";
 import type { ShellConfinement } from "./shell-confinement.js";
 import { scrubSecrets } from "../../../src/runner/secret-scrub.js";
 import { randomUUID } from "node:crypto";
@@ -460,7 +461,10 @@ export class DesktopService {
       child.once("disconnect", () => run.toolsAbort.abort());
       if (!run.warm) this.notify((listener) => listener.started?.({ conversationId: id, runId }));
       child.once("error", () => this.emit({ type: "error", message: "Exp Desktop could not start. Rebuild the desktop app and try again." }));
+      const pid = child.pid;
+      if (pid && !run.warm) runnerPids.set(pid, id);
       child.once("close", (code: number | null, signal: NodeJS.Signals | null) => {
+        if (pid) runnerPids.delete(pid);
         run.exit = { code, signal };
         toolsAbort.abort();
         void this.finish(run).catch((error: Error) => this.emit({ type: "error", message: error.message })).finally(done);

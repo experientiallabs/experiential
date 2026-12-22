@@ -8,6 +8,7 @@
 @import "./features/updates/updates.css";
 @import "./features/rooms/rooms.css";
 @import "./features/appearance/appearance.css";
+@import "./features/health/health.css";
 @import "./features/voice/voice.css";
 @import "./sidebar/sidebar.css";
 @import "./palette/palette.css";

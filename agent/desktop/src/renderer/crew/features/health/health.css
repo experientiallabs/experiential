@@ -1,0 +1,11 @@
+/* Crew health: the scan's issues (Help) and the processes table (Diagnostics). */
+.crew-health-list { display: flex; flex-direction: column; margin: 0; padding: 0; list-style: none; }
+.crew-health-issue { display: flex; align-items: center; gap: 12px; padding-block: 10px; border-bottom: 1px solid var(--color-line); }
+.crew-health-issue:last-child { border-bottom: 0; }
+.crew-health-copy { display: flex; flex: 1; min-width: 0; flex-direction: column; gap: 2px; }
+.crew-health-title { font-weight: 500; }
+.crew-health-detail { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--text-meta); color: var(--color-muted); }
+.crew-health-table { width: 100%; border-collapse: collapse; font-size: var(--text-meta); font-variant-numeric: tabular-nums; }
+.crew-health-table th { padding-block: 6px; color: var(--color-muted); font-weight: 500; text-align: start; }
+.crew-health-table td { padding-block: 6px; border-top: 1px solid var(--color-line); }
+.crew-health-table :is(th, td):not(:first-child) { text-align: end; }
