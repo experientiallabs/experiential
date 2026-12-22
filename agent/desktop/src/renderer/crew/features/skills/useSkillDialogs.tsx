@@ -60,7 +60,7 @@ export function useSkillDialogs(notice: (text: string) => void) {
       } catch (error) { report(error); }
     },
     paste(location: string) {
-      setDialog(<PromptDialog title={t("knowledge.skills.paste.title")} label={t("knowledge.skills.paste.label")} multiline action={t("knowledge.skills.paste.action")}
+      setDialog(<PromptDialog title={t("knowledge.skills.paste.title")} label={t("shell2.skills.pasteLabel")} multiline action={t("knowledge.skills.paste.action")}
         busyAction={t("knowledge.skills.paste.busy")} placeholder={t("knowledge.skills.paste.placeholder")}
         run={async (value) => imported(await skillsApi.importText(location, value))} close={close} />);
     },

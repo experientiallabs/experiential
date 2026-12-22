@@ -5,6 +5,8 @@ import { ARCHIVE, expandArchive, findPlugin, splitPlugin, type PluginImport } fr
 import { describeLeftOut, readFolder, splitIntoSkills, type ImportedSkill, type IncomingFile, type LeftOut } from "./skills-import.js";
 import type { ChangeResult, SkillsService } from "./skills-service.js";
 import type { Meta } from "./skills-store.js";
+import { fetchSkillLink, skillLink } from "./skills-fetch.js";
+import { skillText } from "./skills-text.js";
 
 /**
  * Bringing skills in from this computer: pasted SKILL.md, a folder, dropped files, picked files and
@@ -29,14 +31,22 @@ const PICKED = ["md", "markdown", "txt", "json", "yaml", "yml", "zip", "skill"];
 
 export class SkillsImporter {
   private readonly staged = new Map<string, { at: number; location: string; source: string; result: PluginImport }>();
-  constructor(private readonly service: SkillsService) {}
+  constructor(private readonly service: SkillsService, private readonly fetcher: typeof fetch = (...args) => fetch(...args)) {}
 
-  /** Pasted SKILL.md text. Links are refused: nothing is fetched from the network. */
-  importText(location: unknown, text: unknown): Promise<ImportOutcome> {
-    if (typeof text !== "string" || !text.trim()) return Promise.reject(new Error("Paste the text of a SKILL.md."));
+  /**
+   * Pasted SKILL.md text, or a link to one (O-2): an https file, a GitHub file or folder page, or
+   * `owner/repo`. A link is fetched here with the local import's limits and lands off like any import.
+   * An install command (`npx ...`) is never run.
+   */
+  async importText(location: unknown, text: unknown): Promise<ImportOutcome> {
+    if (typeof text !== "string" || !text.trim()) throw new Error("Paste the text of a SKILL.md, or a link to one.");
     const trimmed = text.trim();
-    if (/^(?:https?:\/\/|npx\s|[\w.-]+\/[\w.-]+$)/i.test(trimmed)) {
-      return Promise.reject(new Error("Links are not fetched: everything stays on this computer. Paste the SKILL.md text, or import its folder or archive."));
+    if (/^npx\s/i.test(trimmed)) throw new Error("Install commands are not run. Paste the SKILL.md text or a link to it.");
+    const link = skillLink(trimmed);
+    if (link) {
+      this.service.store.writable(location);
+      const fetched = await fetchSkillLink(link, this.fetcher);
+      return this.bring(location, fetched.files, fetched.source, fetched.leftOut);
     }
     return this.bring(location, [{ path: "SKILL.md", text: trimmed }], "Pasted");
   }
@@ -99,24 +109,39 @@ export class SkillsImporter {
     }
     const result = splitIntoSkills(files, source);
     if (!result.skills.length) throw new Error(result.problems[0] ?? "No SKILL.md found. A skill is a folder or archive with a SKILL.md, or a Markdown file with name and description frontmatter.");
-    const added = await this.land(place.id, result.skills, { origin: "imported", reviewed: false, source, at: Date.now() });
-    const head = added.length === 1 ? `Imported ${added[0]}, off until you review it.` : `Imported ${added.length} skills, off until you review them.`;
-    return { notice: [head, describeLeftOut([...earlier, ...result.leftOut]), result.problems.length ? `Not imported: ${result.problems.slice(0, 3).join("; ")}.` : ""].filter(Boolean).join(" "),
-      keys: added.map((name) => `${place.id}/${name}`) };
+    const outcome = await this.land(place.id, result.skills, { origin: "imported", reviewed: false, source, at: Date.now() });
+    return SkillsImporter.landed(place.id, outcome, (added) => added.length === 1 ? `Imported ${added[0]}, off until you review it.` : `Imported ${added.length} skills, off until you review them.`,
+      [describeLeftOut([...earlier, ...result.leftOut]), result.problems.length ? `Not imported: ${result.problems.slice(0, 3).join("; ")}.` : ""]);
   }
 
-  private land(location: string, skills: readonly ImportedSkill[], meta: Meta): Promise<string[]> {
+  /**
+   * Adds skills, off. A skill already here with the same text is not added twice (`same`); one with
+   * the same name and different text is refused (`conflicts`) instead of landing under another name,
+   * so two versions of one skill never sit side by side unnoticed.
+   */
+  private land(location: string, skills: readonly ImportedSkill[], meta: Meta): Promise<{ added: string[]; same: string[]; conflicts: string[] }> {
     return this.service.store.mutate("Import", async () => {
       const place = this.service.store.writable(location);
-      const added: string[] = [];
+      const here = await this.service.store.entries(place);
+      const added: string[] = [], same: string[] = [], conflicts: string[] = [];
       for (const skill of skills) {
-        const name = await this.service.store.freeName(place, skill.draft.name);
-        await this.service.store.put(place, name, { draft: { ...skill.draft, name }, on: false });
-        this.service.store.setMeta(place, name, meta);
-        added.push(name);
+        const existing = here.get(skill.draft.name);
+        if (existing) { (skillText(existing.draft) === skillText(skill.draft) ? same : conflicts).push(skill.draft.name); continue; }
+        await this.service.store.put(place, skill.draft.name, { draft: skill.draft, on: false });
+        this.service.store.setMeta(place, skill.draft.name, meta);
+        added.push(skill.draft.name);
       }
-      return added;
+      return { added, same, conflicts };
     });
+  }
+
+  /** What an import says: what landed (off), what was already here, and what clashes with a skill of the same name. */
+  private static landed(location: string, outcome: { added: string[]; same: string[]; conflicts: string[] }, head: (added: string[]) => string, extra: string[] = []): ChangeResult {
+    const { added, same, conflicts } = outcome;
+    const clash = conflicts.length ? `A different skill named ${conflicts.join(", ")} is already here. Rename one of them, then import again.` : "";
+    if (!added.length && conflicts.length) throw new Error(clash);
+    const already = same.length ? `${same.join(", ")} ${same.length === 1 ? "already exists" : "already exist"} here.` : "";
+    return { notice: [added.length ? head(added) : "", already, clash, ...extra].filter(Boolean).join(" "), keys: [...added, ...same].map((name) => `${location}/${name}`) };
   }
 
   /** Adds the chosen skills of a staged plugin. They start off; each is enabled after its own review. */
@@ -127,9 +152,9 @@ export class SkillsImporter {
     const skills = entry.result.skills.filter((skill) => chosen.has(skill.draft.name));
     if (!skills.length) throw new Error("Choose at least one skill of the plugin.");
     const label = [entry.result.plugin.name, entry.result.plugin.version].filter(Boolean).join(" ");
-    const added = await this.land(entry.location, skills, { origin: "imported", reviewed: false, source: entry.source, plugin: label, at: Date.now() });
+    const outcome = await this.land(entry.location, skills, { origin: "imported", reviewed: false, source: entry.source, plugin: label, at: Date.now() });
     this.staged.delete(id as string);
-    return { notice: `Added the plugin ${label}: ${added.length === 1 ? "1 skill" : `${added.length} skills`}, off until you review them.`, keys: added.map((name) => `${entry.location}/${name}`) };
+    return SkillsImporter.landed(entry.location, outcome, (added) => `Added the plugin ${label}: ${added.length === 1 ? "1 skill" : `${added.length} skills`}, off until you review them.`);
   }
 
   /** Turns every skill of a plugin on or off in one place. Turning on needs each skill reviewed first. */

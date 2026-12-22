@@ -637,4 +637,20 @@ export const nlLate: Record<string, string> = {
   "crew.rosterRecovery.restore": "Kopie terugzetten",
   "crew.rosterRecovery.startEmpty": "Leeg beginnen",
   "crew.rosterRecovery.noCopy": "Je crewlijst kon niet worden gelezen en geen bewaarde kopie is leesbaar. Het beschadigde bestand is ernaast bewaard.",
+  // shell2-e
+  "shell2.skills.export": "Exporteer als .skill-bestand",
+  "shell2.skills.exported": "{name} geëxporteerd.",
+  "shell2.skills.pasteLabel": "SKILL.md-tekst of een link",
+  // Knowledge keys merged without Dutch
+  "knowledge.skills.tab.run": "Voer {name} uit",
+  "knowledge.skills.tab.runHint": "Voer het nu uit in deze chat",
+  "knowledge.memory.whatItRemembers": "Wat het onthoudt",
+  "knowledge.memory.rememberOff": "Uit",
+  "knowledge.memory.nothingYet": "Nog niets",
+  "knowledge.memory.noteCount.one": "{count} notitie",
+  "knowledge.memory.noteCount.other": "{count} notities",
+  "knowledge.memory.tidyMemory": "Ruim geheugen op",
+  "knowledge.memory.noteChanged": "Deze notitie is veranderd terwijl je hem bewerkte.",
+  "knowledge.memory.reloadLatest": "Laad de nieuwste",
+  "knowledge.memory.keepMine": "Houd de mijne",
 };
