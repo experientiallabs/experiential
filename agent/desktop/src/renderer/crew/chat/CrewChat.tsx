@@ -11,6 +11,7 @@ import { SidePaneFrame } from "./SidePaneFrame.js";
 import { useCrewView } from "../view.js";
 import { useCrewShell } from "../shell.js";
 import { openThread, threadActions } from "./thread-actions.js";
+import { ThreadTabs } from "./ThreadTabs.js";
 import { CrewComposer, type ComposerHandle } from "../composer/CrewComposer.js";
 import { preparedPrompt, type CommandContext } from "../composer/commands.js";
 import { TurnActivity } from "./activity/TurnActivity.js";
@@ -227,6 +228,7 @@ export function CrewChat(props: CrewChatProps) {
       data-finding={searchAll ? "" : undefined}>
       {finding && <FindBar conversationId={conversationId} root={column} close={() => { setFinding(false); props.composerRef.current?.focus(); }}
         onSearch={setSearchAll} openBranch={(runId) => act(() => chatApi.switchBranch(conversationId, runId))} />}
+      {view.bot && !view.channel && <ThreadTabs bot={view.bot} view={view} />}
       <div className="px-7"><div className="mx-auto max-w-[760px]"><PendingCards conversationId={conversationId} botName={name} /></div></div>
       <Transcript ref={transcript} chat={chat} conversationId={conversationId} turns={turns} path={path} meta={meta} speakerOf={props.speakerOf}
         activeRunId={activeRunId} busy={working} showAll={searchAll} seenBefore={seenBefore}

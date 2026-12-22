@@ -17,6 +17,7 @@ export type DepartmentDialog =
   | { kind: "rename"; id: string }
   | { kind: "delete"; id: string }
   | { kind: "move-bot"; botId: string }
+  | { kind: "also-leads"; botId: string }
   | { kind: "confirm-move"; botId: string; to: string }
   | { kind: "new-bot"; id: string }
   | { kind: "coordination" }

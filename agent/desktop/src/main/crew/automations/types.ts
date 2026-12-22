@@ -11,15 +11,18 @@ export const AUTOMATIONS_FEATURE = "automations";
 /** When a schedule fires: agent/src/schedule/schedule.ts, shared with the exp-code crons. */
 export type { Schedule, ScheduleKind } from "../../../../../src/schedule/schedule.js";
 
-/** Only a body that passes this test starts a run: the value at a dotted path equals the given text. */
+/** One field a body must carry: the value at a dotted path equals the given text. */
 export interface PayloadFilter { path: string; equals: string }
+/** At most this many fields in a webhook's filter; a body must match every one. */
+export const MAX_PAYLOAD_FILTERS = 10;
 
 export interface WebhookSettings {
   /** Random path token: `http://127.0.0.1:<port>/hooks/<token>`. */
   token: string;
   /** Only these event types start a run (from `X-GitHub-Event`, `X-Event-Type` or the body's `type`); empty = any. */
   eventTypes: string[];
-  payloadFilter?: PayloadFilter;
+  /** Only a body matching every one of these starts a run. */
+  payloadFilters?: PayloadFilter[];
   /** At most this many runs wait behind a busy bot; later calls are refused with 429. */
   maxPending: number;
   /** A short preview of the last accepted body. */
@@ -71,7 +74,8 @@ export type AutomationKind = "schedule" | "webhook" | "app";
 /** What to do when a run is due while the previous one still works. */
 export type OverlapPolicy = "skip" | "queue";
 /** Why an automation cannot run until the user acts. */
-export type NeedsReason = "sign-in" | "credits" | "reconnect" | "approval" | "failing";
+/** Why an automation waits for the person. `timed-out`: a run hit its time limit; `app-refused`: its app keeps answering with an error. */
+export type NeedsReason = "sign-in" | "credits" | "reconnect" | "approval" | "failing" | "timed-out" | "app-refused";
 
 export interface Automation {
   id: string;
@@ -291,7 +295,7 @@ export interface AutomationDraft {
   chat?: CrewChat;
   schedule?: Schedule;
   timeZone?: string;
-  webhook?: { eventTypes?: string[]; payloadFilter?: PayloadFilter | null; maxPending?: number };
+  webhook?: { eventTypes?: string[]; payloadFilters?: PayloadFilter[] | null; maxPending?: number };
   /** `connectionId`: the account to check; null or absent picks the bot's first account. */
   app?: { connectorId: string; tool: string; args?: Record<string, unknown>; everyMinutes?: number; connectionId?: string | null; accountLabel?: string };
   enabled?: boolean;

@@ -164,6 +164,20 @@ function MoveBot({ list, bot }: { list: Department[]; bot: CrewBot }) {
   </FormDialog>;
 }
 
+/** The other departments a bot is also in charge of, besides its own (N-910). */
+function AlsoLeads({ list, bot }: { list: Department[]; bot: CrewBot }) {
+  const t = useT();
+  const others = list.filter((entry) => !entry.botIds.includes(bot.id));
+  const [chosen, setChosen] = useState(() => new Set(others.filter((entry) => entry.alsoLedBy?.includes(bot.id)).map((entry) => entry.id)));
+  const toggle = (id: string, on: boolean) => setChosen((current) => { const next = new Set(current); if (on) next.add(id); else next.delete(id); return next; });
+  return <FormDialog title={t("chatActions.alsoLeadsTitle", { name: bot.name })} action={t("chatActions.alsoLeadsSave")}
+    submit={async () => { await api.setAlsoLeads(bot.id, [...chosen]); await reload(); }}>
+    <div className="flex flex-col gap-2" role="group" aria-label={t("chatActions.alsoLeadsTitle", { name: bot.name })}>
+      {others.map((entry) => <Checkbox key={entry.id} label={entry.name} checked={chosen.has(entry.id)} onChange={(event) => toggle(entry.id, event.target.checked)} />)}
+    </div>
+  </FormDialog>;
+}
+
 /** A drag on the team map asks before it moves a bot, with the app's one confirm dialog. */
 function ConfirmMove({ bot, to, announce, view }: { bot: CrewBot; to: Department; announce: (text: string) => void; view: CrewView }) {
   const t = useT();
@@ -211,6 +225,7 @@ export function DepartmentDialogs({ view, list, dialog, announce }: { view: Crew
     case "template": return department ? <SaveTemplate view={view} department={department} /> : null;
     case "coordination": return <CoordinationDialog view={view} list={list} />;
     case "move-bot": return bot ? <MoveBot list={list} bot={bot} /> : null;
+    case "also-leads": return bot ? <AlsoLeads list={list} bot={bot} /> : null;
     case "confirm-move": {
       const to = list.find((entry) => entry.id === dialog.to);
       return bot && to ? <ConfirmMove bot={bot} to={to} announce={announce} view={view} /> : null;

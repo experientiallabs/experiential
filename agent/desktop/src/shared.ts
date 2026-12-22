@@ -125,6 +125,8 @@ export interface ToolApproval extends ToolRequest {
   conversationTitle: string;
   /** Present when this tool may be always allowed: what the grant covers. */
   alwaysAllow?: "bot" | "conversation";
+  /** At "Review for me": why the review asked the person instead of letting the call run. */
+  autoReview?: string;
 }
 /** `allow-turn`: this call and the same tool's later calls in this turn (one request), never a sensitive one. */
 export type ToolDecision = "allow-chat" | "allow-once" | "allow-turn" | "allow-always" | "deny";

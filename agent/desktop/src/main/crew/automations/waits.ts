@@ -87,6 +87,8 @@ export class WaitWatcher {
 
   constructor(private readonly store: AutomationStore, private readonly engine: AutomationEngine, private readonly host: {
     now(): number; roster(): CrewRoster; working(conversationId: string): boolean; changed(): void; report(problem: string): void;
+    /** GP-06: tells the person a wait is over (info), or that its follow-up could not start. */
+    notify?(title: string, body: string, chat: CrewChat, kind: "info" | "failed"): void;
   }, private readonly probes: WaitProbes = localProbes) {}
 
   start(): void {
@@ -173,6 +175,9 @@ export class WaitWatcher {
     const prompt = [head, wait.followUp ? `Your note: ${wait.followUp}` : "", "Nobody is watching this turn. Tell the user what changed, or reply only NOTHING NEW."].filter(Boolean).join("\n\n");
     this.store.waits = this.store.waits.filter((entry) => entry.id !== wait.id);
     const run = await this.engine.followUp({ id: wait.id, name: wait.label, chat: wait.chat, cause: check ? "check-back" : "wait", dueAt: now, prompt });
-    if (!run) this.host.report(`The follow-up for "${wait.label}" could not start: its bot no longer exists.`);
+    if (!run) {
+      this.host.report(`The follow-up for "${wait.label}" could not start: its bot no longer exists.`);
+      this.host.notify?.("Couldn't start a follow-up", wait.label, wait.chat, "failed");
+    } else if (!check) this.host.notify?.(held ? "Wait is over" : "Wait timed out", `${wait.label}: ${describeCondition(wait.condition, roster)}`, wait.chat, "info");
   }
 }

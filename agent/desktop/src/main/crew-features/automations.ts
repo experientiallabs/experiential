@@ -47,7 +47,7 @@ async function start(ctx: CrewFeatureContext): Promise<Running> {
   const roster = () => ctx.roster();
   // Unattended runs tell the person through Crew's one notification path (its rules, banner and feed);
   // the Automations page's switch turns routine notices off. Without the shell (tests), the system banner.
-  const notifyRun = (title: string, body: string, chat: CrewChat, kind: "done" | "needs-you" | "failed" = "done") => {
+  const notifyRun = (title: string, body: string, chat: CrewChat, kind: "done" | "needs-you" | "failed" | "info" = "done") => {
     if (!store.settings.notify) return;
     if (runningShell()) notifyCrew({ kind, title, body: body || title, chat });
     else system.notify(title, body, () => ctx.emit("open-chat", chat));
@@ -81,7 +81,7 @@ async function start(ctx: CrewFeatureContext): Promise<Running> {
     notify: (title, body, chat, kind) => notifyRun(title, body, chat, kind) });
   const reclaimer = new Reclaimer(store, { now, roster, changed, workspace: (id) => ctx.workspace(id), working: (id) => ctx.working(id) });
   const webhooks = new WebhookListener(store, engine, now, changed, (automation) => conversationOf(roster(), automation.chat) !== null);
-  const waits = new WaitWatcher(store, engine, { now, roster, working: (id) => ctx.working(id), changed, report });
+  const waits = new WaitWatcher(store, engine, { now, roster, working: (id) => ctx.working(id), changed, report, notify: (title, body, chat, kind) => notifyRun(title, body, chat, kind) });
   const apps = new AppEventPoller(store, engine, { now, roster, changed, connectorSessions: (id, signal) => ctx.connectorSessions(id, signal) });
   const afterChange = async () => { changed(); await engine.tick(); };
   const tools: ToolHost = {

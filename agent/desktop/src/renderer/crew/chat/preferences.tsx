@@ -14,9 +14,11 @@ export interface ChatPreferences {
   suggestReplies: boolean;
   /** What the send key does while the bot works: steer the running turn, or queue for after it. Mod+Enter does the other. */
   whileWorking: "steer" | "queue";
+  /** A bot's threads as tabs over its chat. */
+  threadTabs: boolean;
 }
 const KEY = "crew-chat-preferences";
-const DEFAULTS: ChatPreferences = { sendKey: "enter", suggestReplies: false, whileWorking: "steer" };
+const DEFAULTS: ChatPreferences = { sendKey: "enter", suggestReplies: false, whileWorking: "steer", threadTabs: false };
 const listeners = new Set<() => void>();
 let current: ChatPreferences | null = null;
 
@@ -25,7 +27,7 @@ export function chatPreferences(): ChatPreferences {
   try {
     const saved = JSON.parse(localStorage.getItem(KEY) ?? "{}") as Partial<ChatPreferences>;
     current = { sendKey: saved.sendKey === "mod-enter" ? "mod-enter" : "enter", suggestReplies: saved.suggestReplies === true,
-      whileWorking: saved.whileWorking === "queue" ? "queue" : "steer" };
+      whileWorking: saved.whileWorking === "queue" ? "queue" : "steer", threadTabs: saved.threadTabs === true };
   } catch { current = { ...DEFAULTS }; }
   return current;
 }
@@ -68,6 +70,7 @@ function ChatSettings() {
   const t = useT();
   const preferences = useChatPreferences();
   const suggestId = useId();
+  const tabsId = useId();
   const mod = /Mac/.test(navigator.platform) ? "⌘" : "Ctrl";
   return <SettingsSection>
     <SettingsRow title={t("chatui.settings.sendWith")} description={t("chatui.settings.sendWithHint")}>
@@ -81,9 +84,12 @@ function ChatSettings() {
     <SettingsRow title={t("chatui.settings.suggest")} description={t("chatui.settings.suggestHint")} controlId={suggestId}>
       <Switch id={suggestId} checked={preferences.suggestReplies} onChange={(event) => setChatPreferences({ suggestReplies: event.target.checked })} />
     </SettingsRow>
+    <SettingsRow title={t("chatActions.threadTabs")} description={t("chatActions.threadTabsHint")} controlId={tabsId}>
+      <Switch id={tabsId} checked={preferences.threadTabs} onChange={(event) => setChatPreferences({ threadTabs: event.target.checked })} />
+    </SettingsRow>
     <ShowSteps />
     <AttachmentStorage />
   </SettingsSection>;
 }
 
-settingsSections.register({ id: "chat", order: 10, get label() { return t("chatui.settings.section"); }, rows: () => [t("chatui.settings.sendWith"), t("nav.whileWorking"), t("chatui.settings.suggest"), t("appearance.chat.showSteps"), t("chatui.settings.attachments")], render: () => <ChatSettings /> });
+settingsSections.register({ id: "chat", order: 10, get label() { return t("chatui.settings.section"); }, rows: () => [t("chatui.settings.sendWith"), t("nav.whileWorking"), t("chatui.settings.suggest"), t("chatActions.threadTabs"), t("appearance.chat.showSteps"), t("chatui.settings.attachments")], render: () => <ChatSettings /> });

@@ -39,7 +39,7 @@ describe("WebhookListener", () => {
   });
 
   it("refuses and records a wrong secret, a bad signature, a duplicate delivery and a filtered event", async () => {
-    const { store, host, url, secret } = await setup({ webhook: { eventTypes: ["push"], payloadFilter: { path: "ref", equals: "refs/heads/main" } } });
+    const { store, host, url, secret } = await setup({ webhook: { eventTypes: ["push"], payloadFilters: [{ path: "ref", equals: "refs/heads/main" }] } });
     expect((await post(url, "{}", { authorization: "Bearer nope" })).status).toBe(401);
     expect((await post(url, "{}", { "x-hub-signature-256": "sha256=00" })).status).toBe(401);
     const body = JSON.stringify({ ref: "refs/heads/main" });
@@ -65,6 +65,25 @@ describe("WebhookListener", () => {
     expect(store.runs).toEqual([]);
     answering = true;
     expect((await post(url, "{}", { authorization: `Bearer ${secret}` })).status).toBe(202);
+  });
+
+  it("takes ten calls a minute and turns the eleventh away (GP-19)", async () => {
+    const { store, url, secret, host } = await setup({ webhook: { eventTypes: ["nothing"] } });
+    for (let call = 0; call < 10; call++) expect((await post(url, "{}", { authorization: `Bearer ${secret}` })).status).toBe(202);
+    expect((await post(url, "{}", { authorization: `Bearer ${secret}` })).status).toBe(429);
+    expect(store.calls.at(-1)).toMatchObject({ outcome: "too-many", status: 429 });
+    host.advance(60_000);
+    expect((await post(url, "{}", { authorization: `Bearer ${secret}` })).status).toBe(202);
+  });
+
+  it("filters on every field of a payload filter (GP-19)", async () => {
+    const { store, url, secret } = await setup({ webhook: { payloadFilters: [{ path: "action", equals: "opened" }, { path: "repo.name", equals: "app" }] } });
+    const call = (body: unknown) => post(url, JSON.stringify(body), { authorization: `Bearer ${secret}` });
+    await call({ action: "opened", repo: { name: "other" } });
+    expect(store.calls.at(-1)).toMatchObject({ outcome: "filtered" });
+    expect(store.runs).toEqual([]);
+    await call({ action: "opened", repo: { name: "app" } });
+    expect(store.calls.at(-1)).toMatchObject({ outcome: "accepted" });
   });
 
   it("sends a test call through itself", async () => {

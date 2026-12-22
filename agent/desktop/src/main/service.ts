@@ -21,6 +21,7 @@ import type { DesktopConnectors } from "./connectors.js";
 import { serveDesktopTools, type ConnectorSession, type ToolGate } from "./connector-tools.js";
 import { ToolApprovals } from "./tool-approvals.js";
 import { appendApprovalRecord, approvalRecord } from "./approval-records.js";
+import { gatewayReviewer } from "./auto-review.js";
 import type { HostBrowserAccess } from "./host-browser-access.js";
 import { runEnding, waitForPreviousRunner } from "./recovery.js";
 import { checkedText, ConversationStore, writeJson } from "./storage.js";
@@ -168,6 +169,8 @@ export class DesktopService {
     this.limit = runLimit(env);
     // Per-chat approval levels and allowlists are kept beside the conversations.
     this.approvals = new ToolApprovals(() => this.emit({ type: "tool-review" }), { file: join(dirname(store.root), "tool-approvals.json") });
+    // "Review for me" asks the fast helper model through the person's own gateway.
+    this.approvals.reviewer = gatewayReviewer(async () => desktopGateway(this.env, await this.credentials()) ?? null, () => undefined);
   }
   /** Also lists conversations that have not run yet but belong to someone (Crew's new threads). */
   listed: ((conversation: Conversation) => boolean) | null = null;

@@ -1,6 +1,6 @@
 import { useSyncExternalStore } from "react";
 import { toolRequestAction } from "../../../../connector-writes.js";
-import { hangUpPhrase, spokenDecision, type CallRecord } from "../../../../crew-media.js";
+import { hangUpPhrase, spokenDecision, type CallEnd, type CallRecord } from "../../../../crew-media.js";
 import { crewAgentName, type CrewBot, type CrewChat, type DesktopEvent, type RunEvent, type ToolApproval } from "../../../../shared.js";
 import type { CrewView } from "../../slots/types.js";
 import { botVoiceOf, currentSettings, loadSettings, problemText, voiceApi } from "./api.js";
@@ -8,6 +8,7 @@ import { microphoneProblem, Recorder } from "./recorder.js";
 import { mark } from "./probe.js";
 import { speaker } from "./speaker.js";
 import { t } from "../../locales/use-locale.js";
+import { requestChat } from "../../chat/commands-bus.js";
 
 /** What the call bar offers beside a problem: sign in, the voice settings, the system microphone setting, try the microphone again, call again. */
 export type CallFix = "sign-in" | "voice-settings" | "mic-settings" | "retry-mic" | "call-again";
@@ -34,12 +35,24 @@ export interface CallSnapshot {
   fix?: CallFix;
   /** Who is speaking or working in a channel call. */
   speakerName: string | null;
+  /** The call checks what it needs (sign-in, voice models) before the microphone opens. */
+  checking?: boolean;
+  /** Nothing has been said on the call yet: the strip says where your voice goes. */
+  fresh?: boolean;
 }
 
 /** Seconds between spoken progress notes while a bot works. */
 const NARRATE_EVERY_MS = 12_000;
 /** The longest single spoken turn. */
 const TURN_SECONDS = 60;
+/** Tools that wait for something only the person may enter (a login, a key, a connection): a call never reads or takes them aloud. */
+const CREDENTIAL_TOOLS = new Set(["request_login", "request_secret", "request_credential", "request_connector", "request_sign_in", "browser_request_sign_in"]);
+/** "Everyone, ..." (or "everybody") at the start of a spoken turn in a channel call. */
+const EVERYONE = /^(every(one|body)|all of you)\b[,:]?\s*/i;
+/** How often the call checks for silence (idle hang-up). */
+const IDLE_CHECK_MS = 1000;
+/** Spoken words compared without case, accents or punctuation. */
+const plain = (text: string) => text.normalize("NFKD").replace(/[\u0300-\u036f]/g, "").toLowerCase().replace(/[^\p{L}\p{N}]+/gu, " ").trim();
 
 const NARRATION: Record<string, string> = {
   bash: "running a command", read: "reading a file", write: "writing a file", edit: "editing a file", grep: "searching the files", find: "looking for files",
@@ -68,6 +81,13 @@ class Call {
   private approvals: CallRecord["approvals"] = [];
   private lastNarration = 0;
   private generation = 0;
+  /** When anyone last said anything (you, or the bot speaking or working), for the idle hang-up. */
+  private lastActivity = 0;
+  private idleTimer: ReturnType<typeof setInterval> | null = null;
+  /** The choices of a question the bot just asked aloud: the next spoken turn that names one answers it. */
+  private pendingOptions: string[] | null = null;
+  /** Runs whose credential request was already said aloud. */
+  private credentialSaid = new Set<string>();
 
   subscribe = (listener: () => void) => { this.listeners.add(listener); return () => this.listeners.delete(listener); };
   get = () => this.state;
@@ -83,6 +103,9 @@ class Call {
   update(view: CrewView) {
     this.view = view;
     if (!this.state) return;
+    const chat = this.state.chat;
+    const exists = chat.kind === "bot" ? view.roster.bots.some((bot) => bot.id === chat.id) : view.roster.channels.some((entry) => entry.id === chat.id);
+    if (!exists) { void this.hangUp("chat-deleted"); return; }
     if (view.conversationId !== this.state.conversationId) { void this.hangUp(); return; }
     const review = view.reviews.find((entry) => entry.conversationId === this.state!.conversationId && !this.asked.has(entry.id));
     if (review) { this.asked.add(review.id); void this.askApproval(review); }
@@ -110,18 +133,21 @@ class Call {
     }
     this.view = view;
     this.generation += 1;
-    Object.assign(this, { runs: [], requests: [], approvals: [], pendingApproval: null, lastNarration: 0 });
-    this.runEvents.clear(); this.spokenRuns.clear(); this.asked.clear(); this.speakerOf.clear();
+    Object.assign(this, { runs: [], requests: [], approvals: [], pendingApproval: null, pendingOptions: null, lastNarration: 0, lastActivity: Date.now() });
+    this.runEvents.clear(); this.spokenRuns.clear(); this.asked.clear(); this.speakerOf.clear(); this.credentialSaid.clear();
     // A channel call talks in the open thread, so the call follows the thread shown.
     const conversationId = chat.kind === "channel" && chat.thread ? chat.thread : record.conversationId;
-    this.state = { chat, conversationId, name: record.name, phase: "connecting", muted: false, holding: false, caption: "", startedAt: Date.now(), level: 0, problem: null, speakerName: null };
+    this.state = { chat, conversationId, name: record.name, phase: "connecting", muted: false, holding: false, caption: "", startedAt: Date.now(), level: 0, problem: null, speakerName: null, checking: true, fresh: true };
     this.patch({});
     // What a call needs, checked before the microphone opens: a call that cannot start says why, with its fix.
     const blocked = await callBlocker(view, record.name);
-    if (blocked) { if (this.state?.conversationId === conversationId) this.patch(blocked); return; }
+    if (this.state?.conversationId !== conversationId) return;
+    if (blocked) { this.patch({ ...blocked, checking: false }); return; }
+    this.patch({ checking: false });
     const recorder = new Recorder({
       level: (level) => { if (this.state && Math.abs(level - this.state.level) > 0.04) this.patch({ level }); },
-      speech: () => { if (this.state?.phase === "listening") this.patch({ phase: "hearing" }); },
+      speech: () => { this.lastActivity = Date.now(); if (this.state?.phase === "listening") this.patch({ phase: "hearing" }); },
+      lost: () => { void this.hangUp("mic-lost"); },
       silence: () => { if (this.state && !this.state.holding && (this.state.phase === "hearing" || this.state.phase === "listening" || this.state.phase === "approval")) void this.endTurn(); },
     });
     recorder.pause = settings.turnPause;
@@ -137,7 +163,26 @@ class Call {
       return;
     }
     this.stopEvents = window.desktop.onEvent((event) => this.event(event));
+    this.watchIdle();
+    // A channel call starts by saying how to direct a turn.
+    if (chat.kind === "channel") {
+      const channel = view.roster.channels.find((entry) => entry.id === chat.id);
+      const members = view.roster.bots.filter((bot) => channel && [channel.leadId, ...channel.memberIds].includes(bot.id));
+      await this.say(t("voice.call.groupPrompt", { names: members.map((bot) => bot.name).join(", ") }), this.botFor(), true);
+    }
     this.listen();
+  }
+
+  /** Hangs up after the minutes of silence set in Settings > Voice and media (none while the bot works, speaks or waits for an answer). */
+  private watchIdle() {
+    if (this.idleTimer) clearInterval(this.idleTimer);
+    this.idleTimer = setInterval(() => {
+      const state = this.state, minutes = currentSettings().callIdleMinutes;
+      if (!state || !minutes) return;
+      if (state.phase !== "listening" && state.phase !== "connecting") { this.lastActivity = Date.now(); return; }
+      if (state.holding || speaker.speaking()) { this.lastActivity = Date.now(); return; }
+      if (Date.now() - this.lastActivity >= minutes * 60_000) void this.hangUp("idle");
+    }, IDLE_CHECK_MS);
   }
 
   /** Tries the microphone again after it failed to start. */
@@ -175,6 +220,7 @@ class Call {
     if (!recorder || !state) return;
     const audio = recorder.heard() ? recorder.take() : null;
     if (!audio) { this.listen(); return; }
+    this.lastActivity = Date.now();
     mark("turn-ended");
     recorder.setMuted(true);
     const generation = this.generation;
@@ -191,25 +237,34 @@ class Call {
     if (generation !== this.generation) return;
     mark("transcribed", text);
     if (!text.trim()) { this.listen(); return; }
-    this.patch({ caption: text, problem: null, fix: undefined });
+    this.patch({ caption: text, problem: null, fix: undefined, fresh: false });
     if (hangUpPhrase(text)) { await this.hangUp(); return; }
     if (this.pendingApproval) { await this.answerApproval(text); return; }
-    await this.send(text);
+    // A question the bot asked with choices: naming one answers with that choice, as a click on the card would.
+    const options = this.pendingOptions;
+    this.pendingOptions = null;
+    const said = plain(text);
+    const chosen = options?.find((option) => plain(option) === said) ?? options?.find((option) => plain(option) && ` ${said} `.includes(` ${plain(option)} `));
+    await this.send(chosen ?? text);
   }
 
   private async send(text: string): Promise<void> {
     const state = this.state, view = this.view;
     if (!state || !view) return;
-    // In a channel, "Atlas, ..." directs the turn to that member.
+    // In a channel, "Atlas, ..." directs the turn to that member and "everyone, ..." to every member.
     let message = text;
+    let working: string | null = null;
     if (state.chat.kind === "channel") {
       const channel = view.roster.channels.find((entry) => entry.id === state.chat.id);
       const members = view.roster.bots.filter((bot) => channel && [channel.leadId, ...channel.memberIds].includes(bot.id));
       const named = members.find((bot) => new RegExp(`^${bot.name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}\\b[,:]?`, "i").test(text.trim()));
-      if (named) message = `@${crewAgentName(named)} ${text}`;
+      if (EVERYONE.test(text.trim())) message = `${members.map((bot) => `@${crewAgentName(bot)}`).join(" ")} ${text.trim().replace(EVERYONE, "")}`;
+      else if (named) message = `@${crewAgentName(named)} ${text}`;
+      working = (named ?? members.find((bot) => bot.id === channel?.leadId))?.name ?? null;
     }
     this.requests.push(text);
-    this.patch({ phase: "working" });
+    this.lastActivity = Date.now();
+    this.patch({ phase: "working", speakerName: working });
     try {
       const conversation = await window.desktop.crew.send(state.chat, message);
       const runId = conversation.runs.at(-1);
@@ -225,13 +280,28 @@ class Call {
 
   private event(event: DesktopEvent) {
     const state = this.state;
-    if (!state || event.type !== "events" || event.conversationId !== state.conversationId || !this.runs.includes(event.runId)) return;
+    if (!state || event.type !== "events" || event.conversationId !== state.conversationId) return;
+    // A message typed during the call: its reply is read too, unless Settings > Voice and media says only spoken turns.
+    if (!this.runs.includes(event.runId)) {
+      if (!currentSettings().readTypedOnCall || !event.events.some((entry) => entry.type === "run_start")) return;
+      this.runs.push(event.runId);
+      if (state.phase === "listening" || state.phase === "hearing") this.patch({ phase: "working" });
+    }
+    this.lastActivity = Date.now();
     const store = this.runEvents.get(event.runId) ?? new Map<number, RunEvent>();
     this.runEvents.set(event.runId, store);
     for (const entry of event.events) {
       if (store.has(entry.seq)) continue;
       store.set(entry.seq, entry);
       if (entry.type === "text" && ![...store.values()].some((other) => other.type === "text" && other.seq < entry.seq)) mark("reply-started", event.runId);
+      if (entry.type === "tool_start" && CREDENTIAL_TOOLS.has(entry.name) && !this.credentialSaid.has(event.runId)) {
+        // A login, key or connection is entered on the chat's card, never by voice.
+        this.credentialSaid.add(event.runId);
+        const bot = this.botFor(event.runId);
+        if (speaker.speaking()) speaker.stop();
+        void this.say(t("voice.call.credential", { name: bot?.name ?? state.name }), bot, true).then(() => { if (this.state?.phase === "speaking") this.patch({ phase: "working" }); });
+        continue;
+      }
       if (entry.type === "tool_start" && state.phase === "working" && Date.now() - this.lastNarration > NARRATE_EVERY_MS && !speaker.speaking()) {
         this.lastNarration = Date.now();
         const doing = NARRATION[entry.name];
@@ -258,8 +328,10 @@ class Call {
     const end = events.findLast((event) => event.type === "run_end");
     const spoken = [text, question && question.type === "question" ? `${question.question} ${question.options.length ? `You can say: ${question.options.join(", ")}.` : ""}` : ""]
       .filter(Boolean).join("\n\n") || (end && end.type === "run_end" && end.status !== "complete" ? "I couldn't finish that. The details are in the chat." : "");
+    this.pendingOptions = question && question.type === "question" && question.options.length ? [...question.options] : null;
     if (speaker.speaking()) speaker.stop();
     await this.say(spoken, this.botFor(runId));
+    this.lastActivity = Date.now();
     if (this.state) this.listen();
   }
 
@@ -312,11 +384,13 @@ class Call {
   }
   clearProblem() { this.patch({ problem: null, fix: undefined }); }
 
-  async hangUp(): Promise<void> {
+  /** Ends the call; `reason` says why when you did not (silence, the microphone, the chat deleted), in a notice and on its record. */
+  async hangUp(reason: CallEnd = "you"): Promise<void> {
     const state = this.state;
     if (!state) return;
     this.generation += 1;
     this.state = null;
+    if (this.idleTimer) { clearInterval(this.idleTimer); this.idleTimer = null; }
     for (const listener of this.listeners) listener();
     speaker.stop();
     this.recorder?.stop();
@@ -324,13 +398,24 @@ class Call {
     this.stopEvents?.();
     this.stopEvents = null;
     const record: CallRecord = { id: "", conversationId: state.conversationId, chatName: state.name, startedAt: state.startedAt, endedAt: Date.now(),
-      runIds: [...this.runs], requests: [...this.requests], approvals: [...this.approvals] };
-    try { await voiceApi.recordCall(record); } catch { /* The record is a convenience; the messages are in the chat. */ }
-    recordsChanged();
+      runIds: [...this.runs], requests: [...this.requests], approvals: [...this.approvals], ...(reason !== "you" ? { ended: reason } : {}),
+      ...(reason === "idle" ? { idleMinutes: currentSettings().callIdleMinutes } : {}) };
+    const notice = endNotice(record);
+    if (notice) requestChat({ type: "toast", text: notice, key: "voice-call-ended" });
+    else if (reason === "chat-deleted") requestChat({ type: "toast", text: t("voice.call.endedDeleted"), key: "voice-call-ended" });
+    if (reason !== "chat-deleted") try { await voiceApi.recordCall(record); } catch { /* The record is a convenience; the messages are in the chat. */ }
+    recordsChanged(state.conversationId);
   }
 }
 
 export const call = new Call();
+
+/** The line a call that ended by itself leaves: after minutes of silence, or when the microphone stopped. Null when you hung up. */
+export function endNotice(record: Pick<CallRecord, "ended" | "idleMinutes">): string | null {
+  if (record.ended === "idle") return t("voice.call.endedIdle", { count: record.idleMinutes ?? currentSettings().callIdleMinutes });
+  if (record.ended === "mic-lost") return t("voice.call.endedMic");
+  return null;
+}
 
 /**
  * The global talk key (a native helper reports the hold and release of a key held in any app).
@@ -347,7 +432,14 @@ export function useCall(): CallSnapshot | null { return useSyncExternalStore(cal
 /** Call records changed: rows in the transcript reread them. */
 const recordListeners = new Set<() => void>();
 let recordVersion = 0;
-function recordsChanged() { recordVersion += 1; for (const listener of recordListeners) listener(); }
+const recordChangeHooks = new Set<(conversationId: string) => void>();
+/** Runs `hook` with the chat whose call records changed (the transcript's quiet-call rows). */
+export function onRecordsChanged(hook: (conversationId: string) => void): void { recordChangeHooks.add(hook); }
+function recordsChanged(conversationId?: string) {
+  recordVersion += 1;
+  for (const listener of recordListeners) listener();
+  if (conversationId) for (const hook of recordChangeHooks) hook(conversationId);
+}
 export function useRecordVersion(): number {
   return useSyncExternalStore((listener) => { recordListeners.add(listener); return () => recordListeners.delete(listener); }, () => recordVersion);
 }

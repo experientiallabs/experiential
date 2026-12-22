@@ -150,3 +150,43 @@ test("Crew chat header and approvals for a new profile (staged surfaces on): thr
     await app?.close(); await gateway.close(); await rm(root, { recursive: true, force: true });
   }
 });
+
+test("Crew chat header: thread tabs (Settings, Chat) and the tag that says where the chat works", async () => {
+  test.setTimeout(120_000);
+  await withCrew(async (page, gateway, app) => {
+    // The pill says the conversation works in the bot's private folder.
+    await expect(pill(page)).toContainText("Private");
+    await expect(page.locator(".crew-head-tag")).toHaveAttribute("title", "Works in its own private folder");
+    gateway.script([{ text: "Main reply." }]);
+    await say(page, "hello");
+    await expect(page.getByText("Main reply.")).toBeVisible({ timeout: 30_000 });
+    await idle(page);
+    await newThread(page, gateway, "tab job");
+    // Off by default: no tabs.
+    await expect(page.getByRole("tablist", { name: "Threads of Nova" })).toHaveCount(0);
+
+    await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0]!.webContents.send("desktop:event", { type: "open-settings" }));
+    const dialog = page.getByRole("dialog", { name: "Settings", exact: true });
+    await dialog.getByRole("tab", { name: "Chat", exact: true }).click();
+    await dialog.getByRole("switch", { name: "Thread tabs" }).check();
+    await page.keyboard.press("Escape");
+
+    const tabs = page.getByRole("tablist", { name: "Threads of Nova" });
+    await expect(tabs.getByRole("tab", { name: "tab job" })).toHaveAttribute("aria-selected", "true");
+    await tabs.getByRole("tab", { name: "Main" }).click();
+    await expect(page.getByText("Main reply.")).toBeVisible();
+    await expect(tabs.getByRole("tab", { name: "Main" })).toHaveAttribute("aria-selected", "true");
+    await tabs.getByRole("tab", { name: "tab job" }).click();
+    await expect(page.getByText("Reply to tab job.")).toBeVisible();
+
+    // Hide a tab: it leaves the strip (and the strip goes with one thread left); + starts a new thread.
+    await tabs.getByRole("button", { name: "Hide tab job" }).click();
+    await expect(page.getByText("Main reply.")).toBeVisible();
+    await expect(tabs).toHaveCount(0);
+    await newThread(page, gateway, "another job");
+    await expect(tabs.getByRole("tab", { name: "another job" })).toHaveAttribute("aria-selected", "true");
+    await expect(tabs.getByRole("tab", { name: "tab job" })).toHaveCount(0);
+    await tabs.getByRole("button", { name: "New thread" }).click();
+    await expect(header(page)).toContainText("New conversation");
+  });
+});

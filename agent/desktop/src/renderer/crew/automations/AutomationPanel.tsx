@@ -73,12 +73,13 @@ function WebhookCard({ entry, snapshot, report }: { entry: Entry; snapshot: Auto
       <IconButton label={reveal ? t("automations.panel.hideSecret") : t("automations.panel.showSecret")} icon={reveal ? <EyeOff size={15} /> : <Eye size={15} />} onClick={() => setReveal(!reveal)} />
       <IconButton label={copied === "secret" ? t("automations.copied") : t("automations.panel.copySecret")} icon={copied === "secret" ? <Check size={15} /> : <Copy size={15} />} onClick={() => run(() => copy("secret", secret))} />
     </div>}
+    {address && secret !== null && <p className="text-meta text-muted">{t("automations.panel.bearerHelp")}</p>}
     {confirm && <p className="flex flex-wrap items-center gap-2 text-xs">{t("automations.panel.replaceWarning")}
       <LinkButton tone="danger" onClick={() => run(async () => { const next = await act(() => api.rotateSecret(entry.id)); setConfirm(false); setSecret(next); await copy("secret", next); setNote(t("automations.panel.replaced")); })}>{t("automations.panel.replace")}</LinkButton>
       <LinkButton onClick={() => setConfirm(false)}>{t("common.cancel")}</LinkButton></p>}
     {note && <p role="status" className="text-xs text-muted">{note}</p>}
-    {(hook.eventTypes.length > 0 || hook.payloadFilter) && <p className="text-xs text-muted">{[hook.eventTypes.length > 0 ? t("automations.panel.onlyAccepts", { types: hook.eventTypes.join(", ") }) : "",
-      hook.payloadFilter ? t("automations.panel.onlyWhen", { path: hook.payloadFilter.path, value: hook.payloadFilter.equals }) : ""].filter(Boolean).join(" ")}</p>}
+    {(hook.eventTypes.length > 0 || hook.payloadFilters?.length) && <p className="text-xs text-muted">{[hook.eventTypes.length > 0 ? t("automations.panel.onlyAccepts", { types: hook.eventTypes.join(", ") }) : "",
+      ...(hook.payloadFilters ?? []).map((filter) => t("automations.panel.onlyWhen", { path: filter.path, value: filter.equals }))].filter(Boolean).join(" ")}</p>}
     {hook.lastBody && <div className="text-xs"><p className="mb-1 text-muted">{t("automations.panel.lastReceived", { time: hook.lastReceivedAt ? formatInstant(hook.lastReceivedAt, snapshot.timeZone, snapshot.now) : "" })}</p>
       <pre className="max-h-32 overflow-auto whitespace-pre-wrap break-all rounded-control bg-surface-subtle p-2 font-mono text-meta">{hook.lastBody}</pre></div>}
     <section aria-label={t("automations.panel.recentCalls")} className="mt-2 flex flex-col">
@@ -125,6 +126,7 @@ export function AutomationPanel({ entry, snapshot, view, readOnly }: { entry: En
   const report = (error: unknown) => view.report(problemText(error));
   const waitingReview = statusOf(entry) === "running" && view.reviews.find((review) => review.conversationId === recordOf(view.roster, entry.chat)?.conversationId);
   const close = () => setPage({ panel: null });
+  const liveRun = runs.find((run) => run.status === "running");
   return <>
   {/* Under 970px the panel floats over the list or grid; the scrim closes it. */}
   <div aria-hidden="true" className="absolute inset-0 z-10 hidden bg-scrim max-[970px]:block" onClick={close} />
@@ -136,7 +138,9 @@ export function AutomationPanel({ entry, snapshot, view, readOnly }: { entry: En
     </header>
     <div className="flex min-h-0 flex-1 flex-col gap-5 overflow-y-auto px-5 py-4">
       <div className="flex items-start gap-2 text-xs"><StatusDot status={statusOf(entry)} /><span className={`leading-[18px] ${entry.needs ? "text-warning" : ""}`}>{statusLine(entry, timeZone, now)}</span></div>
-      {waitingReview && <p className="text-xs">{t("automations.panel.waitingApproval", { tool: waitingReview.tool })} <LinkButton tone="accent" onClick={() => { view.select(entry.chat); closePage(); }}>{t("automations.fix.approval")}</LinkButton></p>}
+      {waitingReview && <p className="text-xs">{t("automations.panel.waitingApproval", { tool: waitingReview.tool })} <LinkButton tone="accent" onClick={() => { view.select(entry.chat); closePage(); }}>{t("automations.fix.approval")}</LinkButton>
+        {/* GP-19: or end the run that waits, without answering. */}
+        {liveRun && <LinkButton tone="danger" onClick={() => void act(() => api.stopRun(liveRun.id)).catch(report)}>{t("automations.panel.cancelRun")}</LinkButton>}</p>}
       <dl>
         <Row label={t("automations.panel.when")}>{localTriggerPhrase(entry, timeZone, now)}</Row>
         <Row label={t("automations.panel.who")}>{chatName(view.roster, entry.chat)}{runner && <span className="text-muted"> · <ModelName id={runner.model} /></span>}</Row>

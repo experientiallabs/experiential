@@ -1,5 +1,6 @@
 /** English text of the Automations page, its chat cards and goals, and saved workflows; packs in automations-packs-*.ts. */
 import { automationsUiEn } from "./automations-ui.js";
+import { crewP2En } from "./crew-p2.js";
 
 /** The keys every `automations-packs-*.ts` pack carries. */
 export const automationsBaseEn = {
@@ -508,4 +509,4 @@ export const automationsBaseEn = {
 } as const;
 
 /** All of the area's English text: the base keys plus the ui-layer keys (`automations-ui.ts`). */
-export const automationsEn = { ...automationsBaseEn, ...automationsUiEn } as const;
+export const automationsEn = { ...automationsBaseEn, ...automationsUiEn, ...crewP2En } as const;
