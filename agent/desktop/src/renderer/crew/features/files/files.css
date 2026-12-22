@@ -166,3 +166,10 @@
 .files-lib-text { display: flex; flex-direction: column; min-width: 0; }
 .files-lib-row[data-thumb] { flex-direction: row; align-items: center; gap: 8px; }
 .files-lib-thumb { flex: none; width: 32px; height: 32px; border-radius: var(--radius-control); object-fit: cover; background: var(--color-surface-subtle); }
+
+/* Every bot's library: one section per bot, separated by a hairline. */
+.files-every { display: flex; flex-direction: column; }
+.files-every-bot { display: flex; flex-direction: column; gap: 8px; padding-block: 16px; border-top: 1px solid var(--color-line); }
+.files-every-bot:first-child { padding-top: 0; border-top: 0; }
+.files-every-name { display: flex; align-items: center; gap: 8px; margin: 0; font-size: var(--text-body); font-weight: 600; }
+.files-lib-head { gap: 12px; }

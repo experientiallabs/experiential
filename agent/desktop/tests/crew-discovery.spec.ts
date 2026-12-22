@@ -111,7 +111,7 @@ test("Crew discovery: a new person starts simple, and each surface appears when 
     await review.getByRole("button", { name: "Allow for this chat" }).click({ timeout: 30_000 });
     await expect(page.getByText("I wrote plan.md.")).toBeVisible({ timeout: 30_000 });
     await expect(page.locator("#workspace-panel")).toBeVisible();
-    await expect(page.locator(".crew-bp-tabs").getByRole("tab", { name: "Files", exact: true })).toHaveAttribute("aria-selected", "true");
+    await expect(page.locator(".crew-bp-tabs").getByRole("tab", { name: "Library", exact: true })).toHaveAttribute("aria-selected", "true");
     await expect(page.locator(".crew-bp-body")).toContainText("plan.md");
     await page.screenshot({ path: testInfo.outputPath("panel-files.png") });
     await expect(tip).toHaveCount(0);

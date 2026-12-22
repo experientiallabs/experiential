@@ -2,13 +2,14 @@ import { _electron as electron, expect, test, type ElectronApplication, type Pag
 import { execFileSync, spawn } from "node:child_process";
 import { createServer } from "node:http";
 import { createRequire } from "node:module";
-import { mkdtemp, readdir, readFile, rm } from "node:fs/promises";
+import { mkdir, mkdtemp, readdir, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { startFakeGateway } from "../../src/testing/fake-gateway.js";
 import { encryptTestCredentials, holdTestCredentials, installTestEncryption } from "./credentials.js";
 import { idle, say, withCrew } from "./crew-chat-helpers.js";
-import { MODELS, newFromMenu, rosterPath, starterCrew } from "./crew-helpers.js";
+import { MODELS, newFromMenu, rosterPath, runPaletteCommand, starterCrew } from "./crew-helpers.js";
+import { openProfileTab } from "./crew-profile-tabs.js";
 
 const PNG = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8/x8AAwMCAO+ip1sAAAAASUVORK5CYII=";
 const env = (root: string, gatewayUrl: string) => ({
@@ -153,7 +154,7 @@ test("Crew pictures: a bot's picture is a file beside the roster, and it still s
   }
 });
 
-test("Crew new profile (features shown as they become useful): the theme browser, downloads, model families and the health check are reachable in Settings", async () => {
+test("Crew new profile (features shown as they become useful): the theme browser, downloads, model families and the health check are reachable in Settings, every bot's library from the palette", async () => {
   test.setTimeout(120_000);
   const root = await mkdtemp(join(tmpdir(), "exp-crew-shell2-fresh-"));
   const models = [...MODELS, { id: "gpt-5.6-luna", object: "model", created: 0, owned_by: "exp" }];
@@ -171,6 +172,10 @@ test("Crew new profile (features shown as they become useful): the theme browser
     await expect(panel.getByRole("checkbox", { name: "GPT" })).toBeVisible();
     await settings(page).getByRole("tab", { name: "Help", exact: true }).click();
     await expect(panel.getByText("Health check", { exact: true })).toBeVisible();
+    // Every bot's library: from the palette once there are two bots (the starter crew has three).
+    await page.keyboard.press("Escape");
+    await runPaletteCommand(page, "Every bot's library");
+    await expect(page.getByRole("dialog", { name: "Every bot's library" })).toBeVisible();
   } finally {
     await app?.close(); await gateway.close();
     await rm(root, { recursive: true, force: true });
@@ -202,5 +207,40 @@ test("Crew New: New chat finds a bot as you type and Enter opens it; a new chann
     const channel = await page.evaluate(async () => (await window.desktop.crew.roster()).channels.find((entry) => entry.name === "Nova, Orin")!);
     const bots = await page.evaluate(async () => (await window.desktop.crew.roster()).bots);
     expect([channel.leadId, ...channel.memberIds].map((id) => bots.find((bot) => bot.id === id)!.name).sort()).toEqual(["Nova", "Orin"]);
+  });
+});
+
+test("Crew library: a bot's Library tab holds its apps and files, and Every bot's library lists each bot's, opening rows in place", async () => {
+  test.setTimeout(120_000);
+  await withCrew(async (page, _gateway, app) => {
+    // Setup: a file in Nova's and Orin's folders, and a page of Nova's saved as an app.
+    await page.evaluate(async () => {
+      const bots = (await window.desktop.crew.roster()).bots;
+      const nova = bots.find((bot) => bot.name === "Nova")!, orin = bots.find((bot) => bot.name === "Orin")!;
+      return { nova: nova.id, orin: orin.id };
+    }).then(async ({ nova, orin }) => {
+      const folder = (id: string) => page.evaluate((bot) => window.desktop.crew.invoke("files", "folderInfo", { kind: "bot", id: bot }) as Promise<{ path: string }>, id);
+      const [novaDir, orinDir] = [(await folder(nova)).path, (await folder(orin)).path];
+      await mkdir(join(novaDir, "site"), { recursive: true });
+      await writeFile(join(novaDir, "site", "index.html"), "<!doctype html><title>Board</title><h1>Board</h1>");
+      await writeFile(join(orinDir, "report.md"), "# Findings");
+      await page.evaluate((bot) => window.desktop.crew.invoke("localapps", "save", { kind: "bot", id: bot }, "site/index.html"), nova);
+    });
+    await openProfileTab(page, "Library");
+    await expect(page.getByRole("region", { name: "Apps", exact: true }).getByRole("button", { name: /, Open app$/ })).toHaveCount(1);
+    await page.getByRole("button", { name: "Every bot's library" }).click();
+    const dialog = page.getByRole("dialog", { name: "Every bot's library" });
+    await expect(dialog.getByRole("region", { name: "Nova", exact: true })).toBeVisible();
+    await expect(dialog.getByRole("region", { name: "Orin", exact: true })).toContainText("report.md");
+    await expect(dialog.getByRole("region", { name: "Wren", exact: true })).toContainText("Files Wren makes or changes show up here.");
+    // A row acts like it does in the bot's own Library, and the dialog gets out of the way.
+    await dialog.getByRole("region", { name: "Nova", exact: true }).getByRole("button", { name: /, Open app$/ }).click();
+    await expect(dialog).toHaveCount(0);
+    await expect.poll(() => app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().length)).toBe(2);
+    // The palette reaches it too.
+    await runPaletteCommand(page, "Every bot's library");
+    await expect(page.getByRole("dialog", { name: "Every bot's library" })).toBeVisible();
+    await page.getByRole("dialog", { name: "Every bot's library" }).getByRole("button", { name: "Done" }).click();
+    await expect(page.getByRole("dialog", { name: "Every bot's library" })).toHaveCount(0);
   });
 });

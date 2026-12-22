@@ -48,7 +48,7 @@ test("Crew library: Pages and Apps groups, thumbnails, Show in chat, a live page
       return { id: bot.id, dir: info.path };
     });
     await writeFile(join(nova.dir, "chart.png"), PNG);
-    await openProfileTab(page, "Files");
+    await openProfileTab(page, "Library");
     const changed = page.getByRole("region", { name: "Changed in this chat" });
     await expect(changed.getByRole("button", { name: "made-by-shell.txt" })).toBeVisible();
     const pages = page.getByRole("region", { name: "Pages", exact: true });
