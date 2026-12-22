@@ -272,6 +272,8 @@ export class CrewRosterStore {
     if (clash) throw new Error(`${clash.name} already uses this name. Choose another name.`);
     const connectors = from ? this.host.store.get(from.conversationId).connectors ?? [] : [];
     const conversation = await this.host.store.newConversation(undefined, connectors);
+    // A new bot that works in a project folder (create_bot's cwd, a template) works there from its first message.
+    if (settings.folder.kind === "project") await this.host.store.setWorkspace?.(conversation.id, settings.folder.path);
     const bot: CrewBot = { id: randomUUID(), ...draft, pinned: false, hidden: false, unread: false, paused: false, archivedAt: null,
       conversationId: conversation.id, threads: [], folders: [], threadMeta: {}, settings, createdAt: Date.now(), extensions };
     try {

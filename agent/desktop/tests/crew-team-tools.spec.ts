@@ -174,3 +174,37 @@ test("Crew team tools: a draft is edited in its card and moved to the message bo
     expect(errors).toEqual([]);
   });
 });
+
+test("Crew team tools: a bot's quiet mark shows under the message, and create_bot works in a project folder the person chose", async () => {
+  await withCrew(async ({ page, gateway, errors }) => {
+    await anyRow(page, "Launch team").click();
+    gateway.script([{ calls: [{ name: "react", arguments: { mark: "agree" } }] }, { text: "" }]);
+    const input = page.getByRole("textbox", { name: "Message" });
+    await input.fill("We ship on Friday.");
+    await input.press("Enter");
+    const marks = page.getByRole("main").getByRole("list", { name: "Marks" });
+    await expect(marks).toContainText("Nova: Agreed", { timeout: 30_000 });
+    await idle(page);
+
+    // A project folder the person gave Orin; the lead's new bot may work there, and nowhere else.
+    const folder = await mkdtemp(join(tmpdir(), "exp-desktop-crew-cwd-"));
+    try {
+      await page.evaluate(async (path) => {
+        const orin = (await window.desktop.crew.roster()).bots.find((bot) => bot.name === "Orin")!;
+        await window.desktop.crew.setFolder({ kind: "bot", id: orin.id }, { kind: "project", path });
+      }, folder);
+      gateway.script([{ calls: [{ name: "create_bot", arguments: { name: "Pax", role: "Site builder", cwd: "/etc" } }] },
+        { calls: [{ name: "create_bot", arguments: { name: "Pax", role: "Site builder", cwd: folder } }] }, { text: "Pax works in the site folder." }]);
+      await input.fill("Make a site builder in the site folder");
+      await input.press("Enter");
+      await page.getByRole("region", { name: "Tool approval" }).getByRole("button", { name: "Allow for this chat" }).click();
+      await expect(page.getByRole("main").getByText("Pax works in the site folder.")).toBeVisible({ timeout: 30_000 });
+      await idle(page);
+      const tools = gateway.completions().flatMap((request) => (request.messages as { role: string; content: unknown }[]).filter((entry) => entry.role === "tool").map((entry) => JSON.stringify(entry.content)));
+      expect(tools.some((entry) => entry.includes("Use a folder the person already gave a bot or channel"))).toBe(true);
+      const pax = (await roster(page)).bots.find((bot) => bot.name === "Pax")!;
+      expect(pax.settings.folder).toEqual({ kind: "project", path: folder });
+    } finally { await rm(folder, { recursive: true, force: true }); }
+    expect(errors).toEqual([]);
+  });
+});

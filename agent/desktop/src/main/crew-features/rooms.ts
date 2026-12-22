@@ -1,4 +1,5 @@
 import { stat } from "node:fs/promises";
+import { reactionsOf } from "../crew/reactions.js";
 import { dirname } from "node:path";
 import { readDepartmentsFile } from "./departments.js";
 import { ID } from "../crew-roster.js";
@@ -95,6 +96,7 @@ export const rooms = defineCrewFeature<RoomsApi>({
   handlers: {
     state: (ctx, channelId, conversationId) => roomsOf(ctx).state(checkedId(channelId), optionalId(conversationId)),
     waiting: (ctx) => roomsOf(ctx).waitingConversations(),
+    reactions: (ctx, conversationId) => reactionsOf(ctx, conversationId),
     threads: (ctx, channelId) => {
       const rooms = roomsOf(ctx);
       return rooms.threads.summaries(channelOf(ctx, channelId), (id) => ({ ...rooms.origins(id), ...(rooms.working(id) ? { working: rooms.working(id) } : {}) }));
