@@ -1,5 +1,6 @@
 import type { PackLocale } from "../index.js";
 import type { teamsEn } from "./teams.js";
+import { teamsLivePacks, type TeamsLivePack } from "./teams-live.js";
 import { pack as xde } from "./teams-packs-de.js";
 import { pack as xes } from "./teams-packs-es.js";
 import { pack as xfa } from "./teams-packs-fa.js";
@@ -21,8 +22,8 @@ import { pack as xzhtw } from "./teams-packs-zh-tw.js";
 
 /** One language's text for every key of `teamsEn`, plus the extra plural forms (`.few`, `.many`) its language needs. */
 export type TeamsPack = Record<keyof typeof teamsEn, string> & { readonly [plural: `${string}.${"few" | "many"}`]: string };
-/** The teams area's text in each translated language; every pack spreads its own. */
-export const teamsPacks: Record<PackLocale, TeamsPack> = {
+/** The teams area's own text in each translated language. */
+const ownPacks: Record<PackLocale, TeamsPack> = {
   "de": xde,
   "es": xes,
   "fa": xfa,
@@ -42,3 +43,5 @@ export const teamsPacks: Record<PackLocale, TeamsPack> = {
   "zh": xzh,
   "zh-tw": xzhtw,
 };
+/** The teams area's text in each translated language, with the live line's (teams-live.ts); every pack spreads its own. */
+export const teamsPacks = Object.fromEntries(Object.entries(ownPacks).map(([code, pack]) => [code, { ...pack, ...teamsLivePacks[code as PackLocale] }])) as Record<PackLocale, TeamsPack & TeamsLivePack>;
