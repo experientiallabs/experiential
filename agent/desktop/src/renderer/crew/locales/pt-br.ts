@@ -5,6 +5,7 @@ import { autoChatPacks } from "./areas/auto-chat.js";
 import { queuePacks } from "./areas/queue.js";
 import { rosterGuardsPacks } from "./areas/roster-guards.js";
 import { progressivePacks } from "./areas/progressive.js";
+import { helpShellPacks } from "./areas/help-shell.js";
 import { p6MediaPacks } from "./areas/p6-media.js";
 import { browserPacks } from "./areas/browser.js";
 import { voicePacks } from "./areas/voice-packs.js";
@@ -30,6 +31,7 @@ export const ptBr: Messages = {
   ...queuePacks["pt-br"],
   ...rosterGuardsPacks["pt-br"],
   ...progressivePacks["pt-br"],
+  ...helpShellPacks["pt-br"],
   ...p6MediaPacks["pt-br"],
   ...browserPacks["pt-br"],
   ...voicePacks["pt-br"],

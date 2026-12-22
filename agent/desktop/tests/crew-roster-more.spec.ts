@@ -1,5 +1,5 @@
 import { expect, test, type ElectronApplication, type Page } from "@playwright/test";
-import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, realpath, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { startFakeGateway } from "../../src/testing/fake-gateway.js";
@@ -178,9 +178,18 @@ test("Crew: thread folders and snooze, bulk delete, a local place and a shape av
     const folderPath = join(root, "site");
     await mkdir(folderPath, { recursive: true });
     await app.evaluate(({ dialog }, path) => { dialog.showOpenDialog = (async () => ({ canceled: false, filePaths: [path] })) as never; }, folderPath);
-    const added = await page.evaluate(() => window.desktop.crew.addPlace());
-    expect(added).toMatchObject({ kind: "project", name: "site" });
-    await page.evaluate(({ id, path }) => window.desktop.crew.patchBot(id, { settings: { folder: { kind: "project", path } } }), { id: nova, path: folderPath });
+    // Added the way a person does: New > Add a place…, choose the folder, Create.
+    await page.getByRole("navigation", { name: "Crew" }).getByRole("button", { name: "New", exact: true }).click();
+    await page.getByRole("menuitem", { name: "Add a place…" }).click();
+    const adding = page.getByRole("dialog", { name: "Add a folder on this computer" });
+    await adding.getByRole("button", { name: "Choose folder" }).click();
+    await adding.getByRole("button", { name: "Create" }).click();
+    await expect(adding).toHaveCount(0);
+    // A new place opens at once; its tile again shows every place.
+    await page.getByRole("navigation", { name: "Places" }).getByRole("button", { name: /^site/ }).click();
+    const added = (await page.evaluate(() => window.desktop.crew.places())).places.find((place) => place.kind === "project");
+    expect(added).toMatchObject({ kind: "project", name: "site", path: await realpath(folderPath) });
+    await page.evaluate(({ id, path }) => window.desktop.crew.patchBot(id, { settings: { folder: { kind: "project", path } } }), { id: nova, path: added!.path! });
     await page.reload();
     const places = page.getByRole("navigation", { name: "Places" });
     await expect(places.getByRole("button", { name: /^site/ })).toBeVisible();
