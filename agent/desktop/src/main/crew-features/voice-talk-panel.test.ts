@@ -15,7 +15,7 @@ function fakeWindow() {
 it("shows at the bottom center without focus, renders text as data, hides after its linger and opens the chat from its link", async () => {
   vi.useFakeTimers();
   const { window, navigate } = fakeWindow();
-  const create = vi.fn(() => window as unknown as TalkWindow);
+  const create = vi.fn((_options: Record<string, unknown>) => window as unknown as TalkWindow);
   const opened = vi.fn();
   const panel = new TalkPanel(() => ({ createWindow: create, workArea: () => ({ x: 0, y: 0, width: 1000, height: 800 }) }), opened);
   await panel.show({ name: "Nova", phase: "Listening", open: "Open the chat with Nova", live: true });
