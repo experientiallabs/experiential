@@ -145,17 +145,27 @@ export function teamTools(plan: CrewRunPlan, ctx: CrewFeatureContext, engine: Ro
     },
     {
       name: "create_bot",
-      description: "For a channel's lead: adds a specialist bot to the user's crew now. The user reviews it first and can remove it later.",
-      parameters: { type: "object", required: ["name", "role"], properties: {
+      description: "For a channel's lead: adds a specialist bot to the user's crew now. The user sees it at once with Undo, and can remove it later. copy_from_bot_id starts it from another bot's role, instructions, model and settings; what you give replaces those.",
+      parameters: { type: "object", required: ["name"], properties: {
         name: { type: "string" }, role: { type: "string" }, instructions: { type: "string", description: "Its personality and standing instructions." },
         model: { type: "string", description: "A model id from list_models; your own model when absent." },
+        copy_from_bot_id: { type: "string", description: "A bot's id or name to copy from." },
       } },
       run: async (args) => {
-        const index = ctx.roster().bots.length % crewColors.length;
-        const bot = await ctx.saveBot(null, { name: text(args.name, "The name", 40), role: text(args.role, "The role", 80),
-          personality: typeof args.instructions === "string" ? args.instructions.trim().slice(0, 4000) : "",
-          model: typeof args.model === "string" && args.model.trim() ? args.model.trim() : speaker.model, color: crewColors[index]! });
-        return `Created ${bot.name} (id ${bot.id}). Add it to a channel with manage_room to work with it.`;
+        const roster = ctx.roster();
+        const source = args.copy_from_bot_id === undefined ? undefined : botByName(roster.bots, args.copy_from_bot_id);
+        if (args.copy_from_bot_id !== undefined && !source) throw new Error("There is no bot by that name to copy from.");
+        const index = roster.bots.length % crewColors.length;
+        const given = (value: unknown, limit: number) => typeof value === "string" && value.trim() ? value.trim().slice(0, limit) : undefined;
+        const role = given(args.role, 80) ?? source?.role;
+        if (role === undefined) throw new Error("Give the new bot a role, or copy_from_bot_id.");
+        const bot = await ctx.saveBot(null, { name: text(args.name, "The name", 40), role,
+          personality: given(args.instructions, 4000) ?? source?.personality ?? "",
+          model: given(args.model, 512) ?? source?.model ?? speaker.model, color: crewColors[index]!,
+          ...(source ? { settings: structuredClone(source.settings) } : {}) }, { by: speaker.id, via: "tool" });
+        // The window shows "Created <name>" with Undo, like the deletion card's toast.
+        ctx.emit("bot-created", { id: bot.id, name: bot.name });
+        return `Created ${bot.name} (id ${bot.id})${source ? `, copied from ${source.name}` : ""}. Add it to a channel with manage_room to work with it.`;
       },
     },
     {

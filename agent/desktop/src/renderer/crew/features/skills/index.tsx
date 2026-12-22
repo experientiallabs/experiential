@@ -60,6 +60,7 @@ chatMenuItems.register({ id: "skills-save", order: 60, group: "share", get label
   const result = await skillsApi.learnNow(chat);
   if (!result.proposalId) view.report(result.notice);
 } });
-settingsSections.register({ id: "skills", get label() { return translate("knowledge.skills.settings.section"); }, render: () => <SkillsSettings /> });
+settingsSections.register({ id: "skills", get label() { return translate("knowledge.skills.settings.section"); },
+  rows: () => [translate("knowledge.skills.settings.propose"), translate("knowledge.skills.settings.learn"), translate("roster.skills.teammates")], render: () => <SkillsSettings /> });
 overlays.register({ id: "skill-finder", render: () => <SkillFinder /> });
 paletteCommands.register({ id: "skills", order: 20, label: () => t("palette.skills"), keywords: () => [t("palette.skillsKeyword")], run: () => openFinder() });
