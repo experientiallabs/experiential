@@ -133,8 +133,8 @@ export interface ChatApi {
   context(conversationId: string): Promise<ContextUse>;
   /** A short next message the user might send after the latest reply, or null. One small model call per reply. */
   suggest(chat: CrewChat): Promise<string | null>;
-  /** Opens a file picker and stages the chosen files. */
-  pickFiles(): Promise<AttachmentRef[]>;
+  /** Opens a file picker and stages the chosen regular files; links and special files are refused by name. */
+  pickFiles(): Promise<{ attached: AttachmentRef[]; refused: string[] }>;
   /** Stages bytes the user dropped or pasted. */
   stageBytes(name: string, bytes: Uint8Array): Promise<AttachmentRef>;
   /** Stages a long paste as a text file. */

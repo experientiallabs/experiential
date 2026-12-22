@@ -1,3 +1,4 @@
+import { execFileSync } from "node:child_process";
 import { mkdir, mkdtemp, rm, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -33,6 +34,16 @@ describe("attachments", () => {
     expect(await resolveInside(root, "escape.txt")).toBeNull();
     expect(await resolveInside(root, ".secret")).toBeNull();
     expect(await resolveInside(root, "missing.md")).toBeNull();
+  });
+
+  it("refuses a link even to a file inside the folder, a linked folder on the way, and a special file", async () => {
+    await symlink(join(root, "notes.md"), join(root, "alias.md"));
+    await symlink(join(root, "out"), join(root, "linked"));
+    execFileSync("mkfifo", [join(root, "pipe")]);
+    expect(await resolveInside(root, "alias.md")).toBeNull();
+    expect(await resolveInside(root, "linked/chart.png")).toBeNull();
+    expect(await resolveInside(root, "pipe")).toBeNull();
+    expect(await resolveInside(root, "out")).toMatchObject({ path: "out" });
   });
 
   it("describes files once each, and a folder's first entries", async () => {

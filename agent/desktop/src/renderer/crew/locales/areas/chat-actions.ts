@@ -110,6 +110,7 @@ export const chatActionsEn = {
   "chatActions.stalledCause": "No progress for {minutes} min, so the app stopped this turn.",
   "chatActions.openPicture": "Open {name}",
   "chatActions.couldNotStart": "Couldn't start this conversation: {problem}",
+  "chatui.composer.refused": "Not attached: {names}. Links and special files can't be attached; attach the file itself.",
 } as const;
 
 /** The same keys in every other language Crew ships. */
@@ -224,6 +225,7 @@ export const chatActionsPacks: Record<Exclude<LocaleCode, "en">, Record<keyof ty
     "chatActions.stalledCause": "{minutes} Minuten ohne Fortschritt, daher hat die App diesen Zug angehalten.",
     "chatActions.openPicture": "{name} öffnen",
     "chatActions.couldNotStart": "Diese Unterhaltung konnte nicht starten: {problem}",
+    "chatui.composer.refused": "Nicht angehängt: {names}. Verknüpfungen und Sonderdateien können nicht angehängt werden; hänge die Datei selbst an.",
   },
   "es": {
     "approvals.turn": "Permitir en esta solicitud",
@@ -335,6 +337,7 @@ export const chatActionsPacks: Record<Exclude<LocaleCode, "en">, Record<keyof ty
     "chatActions.stalledCause": "Sin avances durante {minutes} minutos, así que la app detuvo este turno.",
     "chatActions.openPicture": "Abrir {name}",
     "chatActions.couldNotStart": "No se pudo iniciar esta conversación: {problem}",
+    "chatui.composer.refused": "No adjuntado: {names}. No se pueden adjuntar enlaces ni archivos especiales; adjunta el archivo en sí.",
   },
   "fa": {
     "approvals.turn": "برای این درخواست اجازه بده",
@@ -446,6 +449,7 @@ export const chatActionsPacks: Record<Exclude<LocaleCode, "en">, Record<keyof ty
     "chatActions.stalledCause": "{minutes} دقیقه پیشرفتی نبود، پس برنامه این نوبت را متوقف کرد.",
     "chatActions.openPicture": "باز کردن {name}",
     "chatActions.couldNotStart": "این گفتگو شروع نشد: {problem}",
+    "chatui.composer.refused": "پیوست نشد: {names}. پیوندها و فایل‌های ویژه پیوست نمی‌شوند؛ خود فایل را پیوست کنید.",
   },
   "fr": {
     "approvals.turn": "Autoriser pour cette demande",
@@ -557,6 +561,7 @@ export const chatActionsPacks: Record<Exclude<LocaleCode, "en">, Record<keyof ty
     "chatActions.stalledCause": "Aucun progrès pendant {minutes} minutes, l'app a donc arrêté ce tour.",
     "chatActions.openPicture": "Ouvrir {name}",
     "chatActions.couldNotStart": "Impossible de démarrer cette conversation : {problem}",
+    "chatui.composer.refused": "Non joint : {names}. Les liens et fichiers spéciaux ne peuvent pas être joints ; joignez le fichier lui-même.",
   },
   "hi": {
     "approvals.turn": "इस अनुरोध के लिए अनुमति दें",
@@ -668,6 +673,7 @@ export const chatActionsPacks: Record<Exclude<LocaleCode, "en">, Record<keyof ty
     "chatActions.stalledCause": "{minutes} मिनट तक कोई प्रगति नहीं, इसलिए ऐप ने यह टर्न रोक दिया।",
     "chatActions.openPicture": "{name} खोलें",
     "chatActions.couldNotStart": "यह बातचीत शुरू नहीं हो सकी: {problem}",
+    "chatui.composer.refused": "संलग्न नहीं: {names}. लिंक और विशेष फ़ाइलें संलग्न नहीं हो सकतीं; फ़ाइल को ही संलग्न करें.",
   },
   "id": {
     "approvals.turn": "Izinkan untuk permintaan ini",
@@ -779,6 +785,7 @@ export const chatActionsPacks: Record<Exclude<LocaleCode, "en">, Record<keyof ty
     "chatActions.stalledCause": "Tidak ada kemajuan selama {minutes} menit, jadi aplikasi menghentikan giliran ini.",
     "chatActions.openPicture": "Buka {name}",
     "chatActions.couldNotStart": "Percakapan ini tidak dapat dimulai: {problem}",
+    "chatui.composer.refused": "Tidak dilampirkan: {names}. Tautan dan file khusus tidak bisa dilampirkan; lampirkan file aslinya.",
   },
   "it": {
     "approvals.turn": "Consenti per questa richiesta",
@@ -890,6 +897,7 @@ export const chatActionsPacks: Record<Exclude<LocaleCode, "en">, Record<keyof ty
     "chatActions.stalledCause": "Nessun progresso per {minutes} minuti, quindi l'app ha fermato questo turno.",
     "chatActions.openPicture": "Apri {name}",
     "chatActions.couldNotStart": "Impossibile avviare questa conversazione: {problem}",
+    "chatui.composer.refused": "Non allegato: {names}. Collegamenti e file speciali non possono essere allegati; allega il file vero e proprio.",
   },
   "ja": {
     "approvals.turn": "このリクエスト中は許可",
@@ -1001,6 +1009,7 @@ export const chatActionsPacks: Record<Exclude<LocaleCode, "en">, Record<keyof ty
     "chatActions.stalledCause": "{minutes} 分間進展がなかったため、アプリがこのターンを止めました。",
     "chatActions.openPicture": "{name} を開く",
     "chatActions.couldNotStart": "この会話を始められませんでした: {problem}",
+    "chatui.composer.refused": "添付されませんでした: {names}。リンクや特殊ファイルは添付できません。ファイル本体を添付してください。",
   },
   "ko": {
     "approvals.turn": "이 요청 동안 허용",
@@ -1112,6 +1121,7 @@ export const chatActionsPacks: Record<Exclude<LocaleCode, "en">, Record<keyof ty
     "chatActions.stalledCause": "{minutes}분 동안 진전이 없어 앱이 이 턴을 멈췄습니다.",
     "chatActions.openPicture": "{name} 열기",
     "chatActions.couldNotStart": "이 대화를 시작하지 못했습니다: {problem}",
+    "chatui.composer.refused": "첨부되지 않음: {names}. 링크와 특수 파일은 첨부할 수 없습니다. 파일 자체를 첨부하세요.",
   },
   "pl": {
     "approvals.turn": "Zezwól na to żądanie",
@@ -1223,6 +1233,7 @@ export const chatActionsPacks: Record<Exclude<LocaleCode, "en">, Record<keyof ty
     "chatActions.stalledCause": "Brak postępu przez {minutes} min, więc aplikacja zatrzymała tę turę.",
     "chatActions.openPicture": "Otwórz {name}",
     "chatActions.couldNotStart": "Nie udało się rozpocząć tej rozmowy: {problem}",
+    "chatui.composer.refused": "Nie dołączono: {names}. Nie można dołączać linków ani plików specjalnych; dołącz sam plik.",
   },
   "pt-br": {
     "approvals.turn": "Permitir nesta solicitação",
@@ -1334,6 +1345,7 @@ export const chatActionsPacks: Record<Exclude<LocaleCode, "en">, Record<keyof ty
     "chatActions.stalledCause": "Sem progresso por {minutes} minutos, então o app parou este turno.",
     "chatActions.openPicture": "Abrir {name}",
     "chatActions.couldNotStart": "Não foi possível iniciar esta conversa: {problem}",
+    "chatui.composer.refused": "Não anexado: {names}. Links e arquivos especiais não podem ser anexados; anexe o próprio arquivo.",
   },
   "ru": {
     "approvals.turn": "Разрешить для этого запроса",
@@ -1445,6 +1457,7 @@ export const chatActionsPacks: Record<Exclude<LocaleCode, "en">, Record<keyof ty
     "chatActions.stalledCause": "Нет прогресса {minutes} мин, поэтому приложение остановило этот ход.",
     "chatActions.openPicture": "Открыть {name}",
     "chatActions.couldNotStart": "Не удалось начать этот разговор: {problem}",
+    "chatui.composer.refused": "Не прикреплено: {names}. Ссылки и специальные файлы нельзя прикрепить; прикрепите сам файл.",
   },
   "th": {
     "approvals.turn": "อนุญาตสำหรับคำขอนี้",
@@ -1556,6 +1569,7 @@ export const chatActionsPacks: Record<Exclude<LocaleCode, "en">, Record<keyof ty
     "chatActions.stalledCause": "ไม่มีความคืบหน้า {minutes} นาที แอปจึงหยุดรอบนี้",
     "chatActions.openPicture": "เปิด {name}",
     "chatActions.couldNotStart": "เริ่มการสนทนานี้ไม่ได้: {problem}",
+    "chatui.composer.refused": "ไม่ได้แนบ: {names} ไม่สามารถแนบลิงก์และไฟล์พิเศษได้ ให้แนบตัวไฟล์เอง",
   },
   "tr": {
     "approvals.turn": "Bu istek için izin ver",
@@ -1667,6 +1681,7 @@ export const chatActionsPacks: Record<Exclude<LocaleCode, "en">, Record<keyof ty
     "chatActions.stalledCause": "{minutes} dakika ilerleme olmadığından uygulama bu turu durdurdu.",
     "chatActions.openPicture": "{name} aç",
     "chatActions.couldNotStart": "Bu konuşma başlatılamadı: {problem}",
+    "chatui.composer.refused": "Eklenmedi: {names}. Bağlantılar ve özel dosyalar eklenemez; dosyanın kendisini ekleyin.",
   },
   "uk": {
     "approvals.turn": "Дозволити для цього запиту",
@@ -1778,6 +1793,7 @@ export const chatActionsPacks: Record<Exclude<LocaleCode, "en">, Record<keyof ty
     "chatActions.stalledCause": "Немає поступу {minutes} хв, тому застосунок зупинив цей хід.",
     "chatActions.openPicture": "Відкрити {name}",
     "chatActions.couldNotStart": "Не вдалося почати цю розмову: {problem}",
+    "chatui.composer.refused": "Не прикріплено: {names}. Посилання та спеціальні файли не можна прикріпити; прикріпіть сам файл.",
   },
   "vi": {
     "approvals.turn": "Cho phép trong yêu cầu này",
@@ -1889,6 +1905,7 @@ export const chatActionsPacks: Record<Exclude<LocaleCode, "en">, Record<keyof ty
     "chatActions.stalledCause": "Không có tiến triển trong {minutes} phút nên ứng dụng đã dừng lượt này.",
     "chatActions.openPicture": "Mở {name}",
     "chatActions.couldNotStart": "Không thể bắt đầu cuộc trò chuyện này: {problem}",
+    "chatui.composer.refused": "Chưa đính kèm: {names}. Không thể đính kèm liên kết và tệp đặc biệt; hãy đính kèm chính tệp đó.",
   },
   "zh": {
     "approvals.turn": "本次请求内允许",
@@ -2000,6 +2017,7 @@ export const chatActionsPacks: Record<Exclude<LocaleCode, "en">, Record<keyof ty
     "chatActions.stalledCause": "{minutes} 分钟没有进展，应用已停止本轮。",
     "chatActions.openPicture": "打开 {name}",
     "chatActions.couldNotStart": "无法开始此对话：{problem}",
+    "chatui.composer.refused": "未附加：{names}。无法附加链接和特殊文件，请附加文件本身。",
   },
   "zh-tw": {
     "approvals.turn": "本次請求內允許",
@@ -2111,5 +2129,6 @@ export const chatActionsPacks: Record<Exclude<LocaleCode, "en">, Record<keyof ty
     "chatActions.stalledCause": "{minutes} 分鐘沒有進展，應用已停止本輪。",
     "chatActions.openPicture": "開啟 {name}",
     "chatActions.couldNotStart": "無法開始此對話：{problem}",
+    "chatui.composer.refused": "未附加：{names}。無法附加連結和特殊檔案，請附加檔案本身。",
   },
 };

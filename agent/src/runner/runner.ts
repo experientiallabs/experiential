@@ -35,6 +35,7 @@ import { createExpCodeExtension, createIdentityExtension } from "../extension/in
 import { addConversationSection } from "../extension/prompt.js";
 import { resolveSkillsDir } from "../extension/skills.js";
 import { untrustedText } from "./untrusted-text.js";
+import { fenceAttachmentRead } from "./attachment-fence.js";
 import { confinedSpawnHook, confinementAvailable, confinementProfile, refusedShell } from "./confine.js";
 import { normalizeTodos } from "../extension/todo.js";
 import { createWebFetchTool } from "../extension/web-fetch.js";
@@ -375,6 +376,8 @@ export async function runOnce(options: RunnerOptions): Promise<RunEndStatus> {
       });
     }
     if (checkLocalTool) pi.on("tool_call", (event, ctx) => checkLocalTool(event.toolName, event.input, ctx.signal));
+    // An attached file's text reaches the model fenced as untrusted data.
+    pi.on("tool_result", (event) => fenceAttachmentRead(event, options.workDir));
     for (const tool of options.hostTools ?? []) pi.registerTool(tool);
     if (options.hostBrowser) pi.registerTool(createHostBrowserTool());
     // Pi's own file tools run with the runner's privileges; replace every one with the account's.

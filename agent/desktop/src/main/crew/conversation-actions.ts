@@ -369,10 +369,7 @@ export function conversationActions(deps: ChatActionsDeps): CrewFeature {
       suggestions.set(id, { runId: last.id, text });
       return text;
     },
-    pickFiles: async () => {
-      const paths = await deps.openPaths();
-      return Promise.all(paths.slice(0, 20).map((path) => staging.stagePath(path)));
-    },
+    pickFiles: async () => staging.stagePaths(await deps.openPaths()),
     stageBytes: async (_ctx, name, bytes) => staging.stageBytes(name, bytes),
     stagePaste: async (_ctx, text) => staging.stagePaste(text),
     readStaged: async (_ctx, id) => staging.readText(id as string),

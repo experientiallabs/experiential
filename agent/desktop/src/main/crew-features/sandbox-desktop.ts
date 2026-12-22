@@ -92,6 +92,8 @@ export function createSandboxDesktopFeature(options: SandboxDesktopOptions = {})
         openPath: async (path) => (await electron()).openPath(path),
       });
       manager.load(await ctx.readJson<Partial<DesktopSettings>>("settings.json", {}));
+      // A bot deleted while the app quit or crashed mid-removal: finish taking its desktop away.
+      if (manager.current.pendingRemovals?.length) void manager.resumeRemovals().catch(() => {});
       const check = options.idleCheckMs ?? 30_000;
       timer = setInterval(() => void manager?.idleTick().catch(() => {}), check);
       timer.unref?.();

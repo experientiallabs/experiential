@@ -393,17 +393,42 @@ export class DesktopManager {
     await this.deps.openPath(folder);
   }
 
-  /** A bot was removed: its own desktop and saved data go with it. */
+  /**
+   * A bot was removed: its own desktop and saved data go with it. A receipt is saved first, so a
+   * removal cut short (the app quit or crashed) is finished by `resumeRemovals` at the next start.
+   */
   async botRemoved(botId: string): Promise<void> {
+    const pending = new Set(this.settings.pendingRemovals ?? []);
+    if (!pending.has(botId)) await this.commit({ ...this.current, pendingRemovals: [...pending, botId] });
     const container = sandboxName(botId);
     const facts = await this.deps.host.inspect(container).catch(() => null);
-    if (facts?.labels["exp-code.crew"] !== "1") return;
-    this.deps.viewers.close(botId);
-    this.deps.relay.revokeTarget(container);
-    await this.deps.host.lifecycle(container, "rm");
-    await this.deps.host.removeVolume(homeVolume(botId));
+    if (facts?.labels["exp-code.crew"] === "1") {
+      this.deps.viewers.close(botId);
+      this.deps.relay.revokeTarget(container);
+      await this.deps.host.lifecycle(container, "rm");
+      await this.deps.host.removeVolume(homeVolume(botId));
+    } else if (!facts) {
+      // The container is gone; an interrupted removal may have left its home volume.
+      await this.deps.host.removeVolume(homeVolume(botId)).catch(() => {});
+    }
     const next = this.current;
     delete next.folders[botId];
+    next.pendingRemovals = (next.pendingRemovals ?? []).filter((id) => id !== botId);
+    if (next.pendingRemovals.length === 0) delete next.pendingRemovals;
+    await this.commit(next);
+  }
+
+  /** Finishes removals an earlier run started and did not finish. Returns the bots whose removal finished. */
+  async resumeRemovals(): Promise<string[]> {
+    const done: string[] = [];
+    for (const botId of this.settings.pendingRemovals ?? []) {
+      if (this.deps.botName(botId)) continue;
+      try { await this.botRemoved(botId); done.push(botId); } catch { /* the receipt stays for the next start */ }
+    }
+    return done;
+  }
+
+  private async commit(next: DesktopSettings): Promise<void> {
     await this.deps.save(next);
     this.settings = next;
   }
