@@ -73,3 +73,12 @@ describe("announcement", () => {
     expect(announcement({ events: events([run(), say("hi")]) }, "Nova")).toBeNull();
   });
 });
+
+it("says a turn the app stopped for making no progress stalled, never that the person stopped it", () => {
+  const ending = turnEnding({ events: [
+    { seq: 1, ts: 1, type: "error", code: "stalled", message: "The turn made no progress for 20 minutes and was stopped." },
+    { seq: 2, ts: 2, type: "run_end", status: "aborted", turns: 0, costUsd: 0, durationMs: 0 },
+  ] });
+  expect(ending.kind).toBe("stalled");
+  expect(ending.cause).toContain("20");
+});

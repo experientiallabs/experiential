@@ -60,6 +60,13 @@ function PointAndAsk({ conversationId, chat, name, displayId }: { conversationId
     return { x: Math.max(0, Math.min(capture!.width, (event.clientX - box.left) * scale)), y: Math.max(0, Math.min(capture!.height, (event.clientY - box.top) * scale)) };
   };
   const toView = (value: number) => image.current && capture ? value * image.current.getBoundingClientRect().width / capture.width : 0;
+  /** The picture goes with the next message as a chip; more can be added before it is sent. */
+  async function add() {
+    if (!capture) return;
+    setSending(true); setProblem("");
+    try { await computerApi.addPoint(chat, capture.id, region); ref.current?.close(); }
+    catch (error) { setProblem((error as Error).message); setSending(false); }
+  }
   async function ask() {
     if (!capture || !question.trim()) return;
     setSending(true); setProblem("");
@@ -82,6 +89,7 @@ function PointAndAsk({ conversationId, chat, name, displayId }: { conversationId
     </div>
     <form className="screen-point-ask" onSubmit={(event) => { event.preventDefault(); void ask(); }}>
       <input aria-label={t("browser.point.question")} placeholder={region ? t("browser.point.placeholder", { name }) : t("browser.point.hint")} value={question} autoFocus onChange={(event) => setQuestion(event.target.value)} />
+      <Button type="button" disabled={!capture || sending} onClick={() => void add()}>{t("computer.point.add")}</Button>
       <Button type="submit" variant="primary" disabled={!capture || !question.trim() || sending}>{t("browser.point.ask")}</Button>
     </form>
     {problem && capture && <p role="alert" className="px-4 pb-3 text-xs text-danger">{problem}</p>}

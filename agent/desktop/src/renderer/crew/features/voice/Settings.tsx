@@ -162,6 +162,9 @@ export function MediaGenerationSettings() {
       <SettingsRow title={t("voice.bot.imageModel")} description={t("voice.mediaSettings.imageModelHint")}>
         <ModelChoice label={t("voice.bot.imageModel")} value={settings.imageModel} models={catalog?.image} automatic={t("voice.common.automatic")} onChange={(imageModel) => save({ imageModel })} />
       </SettingsRow>
+      <SettingsRow title={t("voice.settings.backupImage")} description={t("voice.settings.backupImageHint")}>
+        <ModelChoice label={t("voice.settings.backupImage")} value={settings.backupImageModel} models={catalog?.image} automatic={t("voice.picker.none")} onChange={(backupImageModel) => save({ backupImageModel })} />
+      </SettingsRow>
       <SettingsRow title={t("voice.mediaSettings.detail")} description={t("voice.mediaSettings.detailHint")}>
         <Choice label={t("voice.mediaSettings.imageDetail")} value={settings.imageQuality} onChange={(imageQuality) => save({ imageQuality })}
           options={[{ value: "auto", label: t("voice.common.automatic") }, { value: "low", label: t("voice.mediaSettings.low") }, { value: "medium", label: t("voice.mediaSettings.medium") }, { value: "high", label: t("voice.mediaSettings.high") }]} />

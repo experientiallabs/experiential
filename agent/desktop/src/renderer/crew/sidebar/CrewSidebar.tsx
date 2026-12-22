@@ -13,7 +13,7 @@ import { BotThreads } from "./BotThreads.js";
 import { FolderDialog, type FolderDialogProps } from "./FolderDialog.js";
 import { foldersOf } from "./folders.js";
 import { botMenu, channelMenu, rename, type FolderDeps } from "./menus.js";
-import { channelMembers, dropEdge, dropMove, listedBots, positionAfter, searchRoster, stepMove, threadsOf } from "./model.js";
+import { channelMembers, dropEdge, dropMove, listedBots, positionAfter, queuedChip, searchRoster, sectionMark, stepMove, threadsOf } from "./model.js";
 import { NewMenu } from "./NewMenu.js";
 import { PinnedTiles } from "./PinnedTiles.js";
 import { ChatRow, type DropMark } from "./Rows.js";
@@ -28,6 +28,7 @@ import { botGroups } from "../slots/workspace.js";
 import { closeWorkspace, openWorkspace, useWorkspaceOpen, useWorkspacePageOpen } from "../workspace/index.js";
 import { useDiscovery, useRosterUnlocks } from "../discovery/store.js";
 import { workspaceRowShows } from "../discovery/gates.js";
+import { useCall } from "../features/voice/call-store.js";
 
 const EXPANDED_KEY = "crew.sidebar.expanded";
 function loadExpanded(): Set<string> {
@@ -68,6 +69,9 @@ export function CrewSidebar(): JSX.Element {
   const searchField = useRef<HTMLInputElement>(null);
   const folders: FolderDeps = { editFolder: (bot, folder, file) => setFolderDialog({ bot, folder, file }) };
   const deps = { view, shell, folders };
+  // The chat a call is open with shows a call mark on its row until the call ends.
+  const call = useCall();
+  const onCall = (chat: { kind: "bot" | "channel"; id: string }) => !!call && call.chat.kind === chat.kind && call.chat.id === chat.id;
 
   // Time labels age while nothing else changes.
   useEffect(() => { const timer = setInterval(() => tick((count) => count + 1), 60_000); return () => clearInterval(timer); }, []);
@@ -149,14 +153,15 @@ export function CrewSidebar(): JSX.Element {
     const listed = matched ? threads.filter((entry) => entry.main || matched.has(entry.id)) : threads;
     return <Fragment key={bot.id}>
       <ChatRow rowKey={`bot:${bot.id}`} title={bot.name} fallback={[note, bot.role || modelName(bot.model)].filter(Boolean).join(" · ")} status={status}
-        avatar={<span className="relative flex"><BotAvatar bot={bot} size={24} state={status.paused ? undefined : avatarState(status)} />{bot.id === chiefId && <ChiefBadge size={12} />}</span>}
+        tooltip={t("chatActions.rowModel", { name: bot.name, model: modelName(bot.model) })}
+        avatar={<span className="relative flex" title={t("roster.row.model", { model: modelName(bot.model) })}><BotAvatar bot={bot} size={24} state={status.paused ? undefined : avatarState(status)} />{bot.id === chiefId && <ChiefBadge size={12} />}</span>}
         selected={selected?.kind === "bot" && selected.id === bot.id && !open} dimmed={bot.hidden}
         renaming={shell.renaming === bot.id} rename={saveName({ kind: "bot", bot })} cancelRename={renameDone} startRename={() => shell.setRenaming(bot.id)}
         open={() => go(chat)} menu={openMenu(t("crew.sidebar.actions", { name: bot.name }), () => botMenu(bot, status, deps))}
         step={(delta) => { const move = stepMove("bot", botIds, bot.id, delta); if (move && !result) finishMove(move, botIds, bot.name); }}
-        threads={nested ? { expanded: open, toggle: () => toggle(bot.id) } : undefined}
+        threads={nested ? { expanded: open, toggle: () => toggle(bot.id) } : undefined} pinned={bot.pinned} onCall={onCall(chat)}
         drop={markOf("bot", bot.id)} drag={dragHandlers("bot", bot.id, bot.name, botIds)} />
-      {open && <BotThreads bot={bot} entries={listed} searching={!!matched} view={view} shell={shell} folders={folders} openMenu={openMenu}
+      {open && <BotThreads bot={bot} entries={listed} collapse={() => { if (expanded.has(bot.id)) toggle(bot.id); requestAnimationFrame(() => document.querySelector<HTMLElement>(`[data-crew-row="bot:${bot.id}"]`)?.focus()); }} searching={!!matched} view={view} shell={shell} folders={folders} openMenu={openMenu}
         saveName={(target) => saveName({ kind: "thread", chat: target })} cancelRename={renameDone} />}
     </Fragment>;
   }
@@ -169,9 +174,18 @@ export function CrewSidebar(): JSX.Element {
     return <ChatRow key={channel.id} rowKey={`channel:${channel.id}`} title={channel.name} fallback={members === channel.name ? "" : members} status={status}
       avatar={<ChannelAvatar size={24} state={avatarState(status)} />} selected={sameChat(selected, chat)}
       renaming={shell.renaming === channel.id} rename={saveName({ kind: "channel", channel })} cancelRename={renameDone} startRename={() => shell.setRenaming(channel.id)}
-      open={() => go(chat)} menu={openMenu(t("crew.sidebar.actions", { name: channel.name }), () => channelMenu(channel, deps))}
+      open={() => go(chat)} menu={openMenu(t("crew.sidebar.actions", { name: channel.name }), () => channelMenu(channel, deps))} onCall={onCall(chat)}
       step={(delta) => { const move = stepMove("channel", channelIds, channel.id, delta); if (move && !result) finishMove(move, channelIds, channel.name); }}
       drop={markOf("channel", channel.id)} drag={dragHandlers("channel", channel.id, channel.name, channelIds)} />;
+  }
+
+  /** A Needs you row: opens the chat; it leaves the list once the person answers. */
+  function attentionRow(chat: { kind: "bot" | "channel"; id: string }, title: string, avatar: ReactNode): ReactNode {
+    const none = () => {};
+    return <ChatRow key={`${chat.kind}:${chat.id}`} rowKey={`attention:${chat.kind}:${chat.id}`} title={title} fallback="" status={shell.status(chat)} avatar={avatar} label={t("roster.needsYou.open", { name: title })}
+      selected={false} renaming={false} rename={none} cancelRename={none} startRename={none} open={() => go(chat)}
+      menu={openMenu(t("crew.sidebar.actions", { name: title }), () => chat.kind === "bot" ? botMenu(roster.bots.find((bot) => bot.id === chat.id)!, shell.status(chat), deps) : channelMenu(roster.channels.find((channel) => channel.id === chat.id)!, deps))}
+      step={none} drop={undefined} drag={{ start: (event) => event.preventDefault(), end: none, over: none, leave: none, land: none }} />;
   }
 
   // A pinned face dropped anywhere on the bot list (not on a row) unpins it.
@@ -185,6 +199,11 @@ export function CrewSidebar(): JSX.Element {
     },
   };
   const nothing = !!result && !shownBots.length && !shownChannels.length;
+  const botStatuses = shownBots.map((bot) => shell.status({ kind: "bot", id: bot.id }));
+  const channelStatuses = shownChannels.map((channel) => shell.status({ kind: "channel", id: channel.id }));
+  // Needs you: every bot and channel waiting on the person (an approval), in sidebar order, above the lists.
+  const needsYou = result ? [] : [...shownBots.flatMap((bot, index) => botStatuses[index]!.awaitingApproval ? [{ kind: "bot" as const, bot }] : []),
+    ...shownChannels.flatMap((channel, index) => channelStatuses[index]!.awaitingApproval ? [{ kind: "channel" as const, channel }] : [])];
   return <nav className="sidebar-navigation crew-sb" aria-label="Crew">
     <div className="crew-sb-top">
       <label className="crew-sb-search">
@@ -206,7 +225,11 @@ export function CrewSidebar(): JSX.Element {
     <div className="crew-sb-list">
       {!result && <PinnedTiles bots={visible.filter((bot) => bot.pinned)} dropping={draggingBot} />}
       {nothing && !searchable(query) && <p className="crew-sb-empty">{t("shellui.sidebar.noMatch", { query: query.trim() })}</p>}
-      {(shownBots.length > 0 || (!result && hidden.length > 0)) && <Section title={t("crew.sidebar.bots")}>
+      {needsYou.length > 0 && <Section title={t("roster.needsYou")}>
+        {needsYou.map((entry) => entry.kind === "bot" ? attentionRow({ kind: "bot", id: entry.bot.id }, entry.bot.name, <BotAvatar bot={entry.bot} size={24} state="approval" />)
+          : attentionRow({ kind: "channel", id: entry.channel.id }, entry.channel.name, <ChannelAvatar size={24} state="approval" />))}
+      </Section>}
+      {(shownBots.length > 0 || (!result && hidden.length > 0)) && <Section title={t("crew.sidebar.bots")} collapse={result ? undefined : { id: "bots", mark: sectionMark(botStatuses), chip: queuedChip(botStatuses) }}>
         <div className="flex flex-col gap-0.5" {...listDrop}>
           {!result && botGroups.entries().map((group) => <Fragment key={group.id}>{group.render(view, (id, note) => {
             const bot = shownBots.find((entry) => entry.id === id);
@@ -218,7 +241,7 @@ export function CrewSidebar(): JSX.Element {
         {!result && hidden.length > 0 && <button className="crew-hidden-toggle" aria-expanded={showHidden} onClick={() => setShowHidden(!showHidden)}>
           {showHidden ? t("crew.sidebar.hideHidden") : t("crew.sidebar.hiddenBots", { count: hidden.length })}</button>}
       </Section>}
-      {shownChannels.length > 0 && <Section title={t("crew.sidebar.channels")}>
+      {shownChannels.length > 0 && <Section title={t("crew.sidebar.channels")} collapse={result ? undefined : { id: "channels", mark: sectionMark(channelStatuses), chip: queuedChip(channelStatuses) }}>
         {shownChannels.map(channelRow)}
       </Section>}
       {sidebarSections.entries().map((section) => <Fragment key={section.id}>{section.render(view)}</Fragment>)}

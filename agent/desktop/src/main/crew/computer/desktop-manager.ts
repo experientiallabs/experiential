@@ -32,6 +32,8 @@ export interface DesktopManagerDeps {
   pickFolder(): Promise<string | null>;
   openPath(path: string): Promise<void>;
   now?: () => number;
+  /** One minute of the idle setting, in ms (tests shorten it). */
+  minuteMs?: number;
   dockerfile?: string;
   readyWaitMs?: number;
   pollMs?: number;
@@ -134,7 +136,7 @@ export class DesktopManager {
     const base: DesktopStatus = {
       key, container, isolation: this.settings.isolation, runtime: runtime && { name: runtime.name, version: runtime.version }, imageBuilt: false,
       image: this.image, baseImage: DESKTOP_BASE_IMAGE, state: "not-created", ready: false, inUse: this.inUse(key), viewerOpen: this.deps.viewers.isOpen(key),
-      problems: [], folder, folders, foldersApplied: true, note: this.notes.get(key) ?? null, progress: this.busy.get(key)?.progress ?? null,
+      problems: [], folder, folders, foldersApplied: true, note: this.notes.get(key) ?? null, keepRunning: this.settings.keepRunning?.includes(key) === true, progress: this.busy.get(key)?.progress ?? null,
     };
     if (!runtime) return base;
     base.imageBuilt = await this.deps.host.imageExists(this.image);
@@ -343,6 +345,18 @@ export class DesktopManager {
     return { dataUrl: `data:${frame.mimeType};base64,${frame.data.toString("base64")}`, width: frame.width, height: frame.height, hash };
   }
 
+  async setKeepRunning(botId: string, on: boolean): Promise<DesktopStatus> {
+    const key = this.keyFor(botId);
+    const next = this.current;
+    const kept = new Set(next.keepRunning ?? []);
+    if (on) kept.add(key); else kept.delete(key);
+    next.keepRunning = [...kept];
+    await this.deps.save(next);
+    this.settings = next;
+    this.changed(key);
+    return this.status(botId);
+  }
+
   async setSettings(change: { isolation?: unknown; idleMinutes?: unknown }): Promise<DesktopOverview> {
     const next = this.current;
     if (change.isolation !== undefined) {
@@ -412,7 +426,7 @@ export class DesktopManager {
   async idleTick(): Promise<string[]> {
     if (!await this.deps.host.detect()) return [];
     const stopped: string[] = [];
-    const window = this.settings.idleMinutes * 60_000;
+    const window = this.settings.idleMinutes * (this.deps.minuteMs ?? 60_000);
     for (const container of await this.deps.host.list().catch(() => [])) {
       const facts = await this.deps.host.inspect(container).catch(() => null);
       const key = facts?.labels["exp-code.crew.key"];
@@ -420,7 +434,7 @@ export class DesktopManager {
       if (this.inUse(key) || this.busy.has(key)) { this.touch(key); continue; }
       const last = this.lastUse.get(key);
       if (last === undefined) { this.touch(key); continue; }
-      if (this.now() - last < window) continue;
+      if (this.now() - last < window || this.settings.keepRunning?.includes(key)) continue;
       try {
         await this.deps.host.lifecycle(container, "stop");
         this.notes.set(key, IDLE_NOTE);

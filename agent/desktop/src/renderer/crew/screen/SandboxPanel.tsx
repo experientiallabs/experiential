@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import { Check, Copy, MoreHorizontal, X } from "lucide-react";
-import { Button, ConfirmDialog, Dialog, IconButton, Menu, Select, StatusDot, useMenu, useToast, type MenuEntry } from "../../ui/index.js";
+import { Button, ConfirmDialog, Dialog, IconButton, Menu, Select, StatusDot, Switch, useMenu, useToast, type MenuEntry } from "../../ui/index.js";
 import type { DesktopAction, DesktopOverview, DesktopProgress, DesktopState, DesktopStatus, SandboxDesktopApi } from "../../../main/crew/computer/desktop-api.js";
 import { t, useT } from "../locales/use-locale.js";
 import { crewFeature, useCrewFeatureEvent } from "../view.js";
@@ -172,6 +172,11 @@ export function SandboxPanel({ botId, botName }: { botId: string; botName: strin
         </StatusDot>
       </div>
       {status.note && !running && <p className="screen-note">{status.note}</p>}
+      <label className="screen-switch-row">
+        <span className="min-w-0 flex-1"><span className="block truncate text-[13px] font-medium">{t("computer.desktop.keepRunning", { name: botName })}</span><span className="block truncate text-[12px] text-muted">{t("computer.desktop.keepRunningLine")}</span></span>
+        <Switch checked={status.keepRunning} label={t("computer.desktop.keepRunning", { name: botName })}
+          onChange={(event) => void desktopApi.setKeepRunning(botId, event.target.checked).then(setStatus, (error: Error) => setProblem(error.message))} />
+      </label>
       {status.problems.map((line) => <p key={line} className="screen-problem" role="alert">{line}</p>)}
       <Thumbnail botId={botId} botName={botName} live={running && status.ready} open={() => void open()} />
       <div className="screen-toolbar">
@@ -223,4 +228,20 @@ function SharedFolders({ status, botId, report }: { status: DesktopStatus; botId
     </ul>}
     {!status.foldersApplied && <p className="screen-note">{t("browser.screen.folders.apply")}</p>}
   </section>;
+}
+
+const SETTING_UP = new Set(["building", "creating", "starting", "restarting"]);
+/**
+ * In a bot's chat while its private desktop is being made or started: one quiet line, "Setting up
+ * Nova's desktop", until the desktop answers. Nothing once it runs.
+ */
+export function DesktopSettingUp({ botId, botName }: { botId: string; botName: string }) {
+  const t = useT();
+  const [status, setStatus] = useState<DesktopStatus | null>(null);
+  const load = useCallback(() => void desktopApi.status(botId).then(setStatus, () => setStatus(null)), [botId]);
+  useEffect(() => { setStatus(null); load(); }, [load]);
+  useCrewFeatureEvent(SANDBOX_DESKTOP, "status", load);
+  useCrewFeatureEvent(SANDBOX_DESKTOP, "progress", load);
+  if (!status || !(SETTING_UP.has(status.state) || (status.state === "running" && !status.ready) || status.progress)) return null;
+  return <div className="sandbox-setting-up" role="status"><StatusDot status="working">{t("computer.desktop.settingUp", { name: botName })}</StatusDot></div>;
 }

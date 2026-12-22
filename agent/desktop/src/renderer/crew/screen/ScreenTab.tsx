@@ -4,6 +4,7 @@ import type { CrewBot } from "../../../shared.js";
 import { useModelName } from "../../components/ModelPicker.js";
 import { Button, Select, StatusDot, Switch } from "../../ui/index.js";
 import { extensionOf, useCrewFeatureEvent, useCrewView } from "../view.js";
+import { useCrewShell } from "../shell.js";
 import { PermissionRows } from "./PermissionRows.js";
 import { LocalApps } from "./LocalApps.js";
 import { ShowAndTell } from "./ShowAndTell.js";
@@ -14,6 +15,9 @@ import { SavedStepsList } from "./SavedSteps.js";
 import { ScreenRoutines } from "./Routines.js";
 import { ScreenView } from "./ScreenView.js";
 import { clock, COMPUTER, computerApi, useComputer, useFrames } from "./state.js";
+
+/** Bots whose access card was put away with Not now, for this session. */
+const accessLater = new Set<string>();
 
 export const placeOf = (bot: CrewBot | undefined): ComputerPlace => extensionOf<ComputerExtension>(bot, COMPUTER)?.place ?? "off";
 
@@ -31,6 +35,7 @@ export function ScreenTab({ bot, report }: { bot: CrewBot; report: (problem: str
   const t = useT();
   const { overview, reload, problem } = useComputer();
   const view = useCrewView();
+  const shell = useCrewShell();
   const modelName = useModelName();
   const model = view.state.models.find((entry) => entry.id === bot.model);
   const [current, setCurrent] = useState(overview);
@@ -43,6 +48,7 @@ export function ScreenTab({ bot, report }: { bot: CrewBot; report: (problem: str
   const loadActivity = () => void computerApi.activity().then((list) => setActivity(list.filter((entry) => entry.botId === bot.id).slice(0, 6)), () => {});
   useEffect(loadActivity, [bot.id]);
   useCrewFeatureEvent(COMPUTER, "control", loadActivity);
+  const [later, setLater] = useState(accessLater.has(bot.id));
   const saved = placeOf(bot);
   // Shown at once; the roster catches up a moment later.
   const [chosen, setChosen] = useState<ComputerPlace | null>(null);
@@ -58,9 +64,11 @@ export function ScreenTab({ bot, report }: { bot: CrewBot; report: (problem: str
   const onMac = place === "mac" || place === "auto";
   const turnOn = () => void computerApi.setSettings({ enabled: true }).then(setCurrent, (error: Error) => report(error.message));
   const status = !onMac ? null
-    : !current.permissions.supported ? <StatusDot status="waiting">{place === "mac" ? t("browser.screen.tab.notAvailable") : t("browser.screen.tab.sandboxOnly")}</StatusDot>
+    : !current.permissions.supported ? <><StatusDot status="waiting">{place === "mac" ? t("browser.screen.tab.notAvailable") : t("browser.screen.tab.sandboxOnly")}</StatusDot>
+      {place === "mac" && <Button size="sm" onClick={() => void choose("sandbox")}>{t("computer.fix.useSandbox")}</Button>}</>
     : !current.settings.enabled ? <><span className="screen-works-notice">{t("browser.screen.tab.offInSettings")}</span><Button size="sm" onClick={turnOn}>{t("browser.screen.tab.turnOn")}</Button></>
-    : !macReady ? <StatusDot status="waiting">{t("browser.screen.tab.needsPermission")}</StatusDot>
+    : !macReady ? <><StatusDot status="waiting">{t("browser.screen.tab.needsPermission")}</StatusDot>
+      {later && <button type="button" className="screen-link" onClick={() => { accessLater.delete(bot.id); setLater(false); }}>{t("computer.permission.setUp")}</button>}</>
     : place === "mac" ? <StatusDot status="on">{t("browser.screen.tab.ready")}</StatusDot> : null;
   const shellOn = extensionOf<ComputerExtension>(bot, COMPUTER)?.shell !== false;
   const where = t("browser.screen.tab.where", { name: bot.name });
@@ -75,10 +83,11 @@ export function ScreenTab({ bot, report }: { bot: CrewBot; report: (problem: str
     </section>
     {place !== "off" && model?.vision === false && <div className="screen-callout" role="note">
       <span className="min-w-0 flex-1">{allowBlind ? t("browser.screen.tab.blindAllowed", { model: modelName(bot.model), name: bot.name }) : t("browser.screen.tab.blind", { model: modelName(bot.model), name: bot.name })}</span>
+      <Button size="sm" onClick={() => shell.openSettings(bot.id, "model")}>{t("computer.fix.chooseModel")}</Button>
       <Button size="sm" onClick={() => void computerApi.setVisionOverride(bot.conversationId, !allowBlind).then(() => setAllowBlind(!allowBlind), (error: Error) => report(error.message))}>{allowBlind ? t("browser.screen.tab.withhold") : t("browser.screen.tab.allow")}</Button>
     </div>}
-    {onMac && current.settings.enabled && !macReady && <section aria-label={t("browser.screen.tab.access")}>
-      <PermissionRows overview={current} changed={(next) => { setCurrent(next); void reload(); }} />
+    {onMac && current.settings.enabled && !macReady && !later && <section aria-label={t("browser.screen.tab.access")}>
+      <PermissionRows overview={current} changed={(next) => { setCurrent(next); void reload(); }} dismiss={() => { accessLater.add(bot.id); setLater(true); }} />
     </section>}
     {(place === "sandbox" || place === "auto") && <SandboxPanel botId={bot.id} botName={bot.name} />}
     {(place === "mac" || place === "auto" || frames.length > 0) && <ScreenView overview={current} conversationId={bot.conversationId} frames={frames} botName={bot.name} botId={bot.id}

@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { Conversation, CrewBot, CrewChannel } from "../../../shared.js";
 import type { CrewChatStatus } from "../shell.js";
-import { channelMembers, dropEdge, dropMove, listedBots, positionAfter, rowLabelSuffix, rowLine, rowTone, searchRoster, stepMove, threadsOf } from "./model.js";
+import { channelMembers, dropEdge, dropMove, listedBots, positionAfter, rowLabelSuffix, rowLine, rowMeta, rowTone, searchRoster, stepMove, threadsOf } from "./model.js";
 
 const idle: CrewChatStatus = { working: false, queued: false, awaitingApproval: false, unread: false, paused: false, archived: false, failed: false, step: null, waiting: 0, updatedAt: null };
 const bot = (id: string, name: string, extra: Partial<CrewBot> = {}): CrewBot => ({
@@ -16,16 +16,18 @@ describe("rowLine", () => {
     const all = { ...idle, awaitingApproval: true, working: true, step: "Running a command", queued: true, waiting: 2, paused: true, failed: true };
     expect(rowLine(all, "Researcher")).toBe("Waiting for approval");
     expect(rowLine({ ...all, awaitingApproval: false }, "Researcher")).toBe("Pausing");
-    // A message queued behind the work is named beside it, never hidden by it.
-    expect(rowLine({ ...all, awaitingApproval: false, paused: false }, "Researcher")).toBe("Running a command · Queued");
-    expect(rowLine({ ...all, awaitingApproval: false, paused: false, step: null }, "Researcher")).toBe("Working · Queued");
-    expect(rowLine({ ...idle, working: true, step: "Running a command" }, "Researcher")).toBe("Running a command");
+    expect(rowLine({ ...all, awaitingApproval: false, paused: false }, "Researcher")).toBe("Running a command");
+    expect(rowLine({ ...all, awaitingApproval: false, paused: false, step: null }, "Researcher")).toBe("Working");
     expect(rowLine({ ...all, awaitingApproval: false, paused: false, working: false }, "Researcher")).toBe("Queued");
     expect(rowLine({ ...idle, waiting: 3, paused: true }, "Researcher")).toBe("Paused");
     expect(rowLine({ ...idle, waiting: 3 }, "Researcher")).toBe("3 waiting");
     expect(rowLine({ ...idle, paused: true, failed: true }, "Researcher")).toBe("Paused");
     expect(rowLine({ ...idle, failed: true }, "Researcher")).toBe("Failed");
     expect(rowLine(idle, "Researcher")).toBe("Researcher");
+    // Idle with a last line: the reply, or the person's own message.
+    expect(rowLine({ ...idle, last: { from: "bot", text: "Hi there", at: 1, unread: false } }, "Researcher")).toBe("Hi there");
+    expect(rowLine({ ...idle, last: { from: "you", text: "Draft it", at: 1, unread: false } }, "Researcher")).toBe("You: Draft it");
+    expect(rowLine({ ...idle, working: true, last: { from: "bot", text: "Hi there", at: 1, unread: false } }, "Researcher")).toBe("Working");
   });
   it("names a row by its most pressing state", () => {
     expect(rowLabelSuffix({ ...idle, awaitingApproval: true, working: true })).toBe(", waiting for your approval");
@@ -35,6 +37,15 @@ describe("rowLine", () => {
     expect(rowLabelSuffix({ ...idle, working: true, waiting: 1 })).toBe(", working, queued");
     expect(rowLabelSuffix({ ...idle, queued: true })).toBe(", queued");
     expect(rowLabelSuffix(idle)).toBe("");
+  });
+});
+
+describe("rowMeta", () => {
+  it("names a queue behind the work, else the last line's time", () => {
+    expect(rowMeta({ ...idle, working: true, waiting: 2 })).toEqual({ text: "2 queued", queued: true });
+    expect(rowMeta({ ...idle, working: true, queued: true })).toEqual({ text: "1 queued", queued: true });
+    expect(rowMeta({ ...idle, last: { from: "bot", text: "x", at: 1_000_000 - 120_000, unread: false } }, 1_000_000)).toEqual({ text: "2m", queued: false });
+    expect(rowMeta(idle)).toEqual({ text: "", queued: false });
   });
 });
 

@@ -1,5 +1,5 @@
 import type { Conversation, CrewBot, CrewChannel, CrewChatKind, CrewMove, CrewRoster } from "../../../shared.js";
-import type { CrewChatStatus } from "../shell.js";
+import { shortTime, type CrewChatStatus } from "../shell.js";
 import { t } from "../locales/use-locale.js";
 
 /** The second line of a row: what needs the person first, then what the bot is doing, then who it is. */
@@ -7,12 +7,27 @@ export function rowLine(status: CrewChatStatus, fallback: string): string {
   if (status.awaitingApproval) return t("crew.sidebar.lineApproval");
   // Pause wins over work: a turn that is still finishing reads "Pausing", never "Working" beside "Paused".
   if (status.paused) return status.working ? t("shellui.row.pausing") : t("shellui.app.paused");
-  // Work shown alone would hide a message waiting behind it: the line names both.
-  if (status.working) return status.queued || status.waiting > 0 ? t("roster.row.workingQueued", { step: status.step || t("shellui.status.working") }) : status.step || t("shellui.status.working");
+  if (status.working) return status.step || t("shellui.status.working");
   if (status.queued) return t("crew.sidebar.lineQueued");
   if (status.waiting > 0) return t("shellui.app.waiting", { count: status.waiting });
   if (status.failed) return t("shellui.row.failed");
-  return fallback;
+  // Idle: the last thing said here (the reply, or the person's own message), else who the bot is.
+  return lastLineText(status) ?? fallback;
+}
+
+/** The row's last line in words ("You: ..." for the person's own message), or null when none is known. */
+export function lastLineText(status: CrewChatStatus): string | null {
+  if (!status.last) return null;
+  return status.last.from === "you" ? t("roster.row.you", { text: status.last.text }) : status.last.text;
+}
+
+/**
+ * The row's quiet right-hand mark: while it works with a message queued behind the work, how many
+ * wait (work never hides the queue); otherwise when its last line came in.
+ */
+export function rowMeta(status: CrewChatStatus, now = Date.now()): { text: string; queued: boolean } {
+  if (status.working && (status.queued || status.waiting > 0)) return { text: t("roster.row.queuedCount", { count: Math.max(1, status.waiting) }), queued: true };
+  return { text: status.last ? shortTime(status.last.at, now) : "", queued: false };
 }
 
 /**
@@ -24,6 +39,24 @@ export function rowTone(status: CrewChatStatus, line: string): "approval" | "fai
   if (status.paused) return undefined;
   if (status.failed && line === t("shellui.row.failed")) return "failed";
   return !status.working && (status.queued || status.waiting > 0) ? "queued" : undefined;
+}
+
+/**
+ * A folded section's one label for what is going on inside: waiting for the person first, then
+ * working, then unread replies; none when all is quiet.
+ */
+export function sectionMark(statuses: readonly CrewChatStatus[]): string | undefined {
+  const count = (test: (status: CrewChatStatus) => boolean) => statuses.filter(test).length;
+  const waiting = count((status) => status.awaitingApproval), working = count((status) => status.working), unread = count((status) => status.unread);
+  if (waiting) return t("roster.section.waiting", { count: waiting });
+  if (working) return t("roster.section.working", { count: working });
+  if (unread) return t("roster.section.unread", { count: unread });
+  return undefined;
+}
+/** The folded section's chip for messages queued to start inside it ("Queued · 2"), or none. */
+export function queuedChip(statuses: readonly CrewChatStatus[]): string | undefined {
+  const queued = statuses.reduce((sum, status) => sum + (status.paused ? 0 : Math.max(status.waiting, status.queued ? 1 : 0)), 0);
+  return queued ? t("roster.section.queuedChip", { count: queued }) : undefined;
 }
 
 /** The words a row's accessible name adds to the record's name ("Nova, working"). */

@@ -193,7 +193,6 @@ export const shelluiKo: ShelluiPack = {
   "shellui.gallery.categories": "카테고리",
   "shellui.gallery.tabLabel": "{category} 준비된 봇",
   "shellui.gallery.addNamed": "{name} 추가",
-  "shellui.gallery.adding": "추가 중...",
   "shellui.gallery.add": "추가",
   "shellui.gallery.noMatch": "일치하는 준비된 봇이 없습니다",
   "shellui.settings.section.overview": "개요",

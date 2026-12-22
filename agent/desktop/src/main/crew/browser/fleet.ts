@@ -80,7 +80,7 @@ export class BrowserFleet {
     const title = extension.profile === "chrome" ? "Your Chrome" : extension.profile === "temporary" ? "Temporary browser" : shared ? `Browser profile: ${shared.name}` : `${bot.name}'s own browser`;
     const session = key ? this.sessions.get(key) : undefined;
     return {
-      botId: bot.id, key, enabled: extension.enabled && this.deps.settings().enabled, profile: extension.profile, title, extensions: extension.extensions === true,
+      botId: bot.id, key, enabled: extension.enabled && this.deps.settings().enabled, profile: extension.profile, title, extensions: extension.extensions === true, recordSteps: extension.recordSteps !== false,
       sharedWith: key ? this.botsOn(key).filter((entry) => entry.id !== bot.id).map((entry) => entry.name) : [],
       state: session ? session.state() : null, folder: this.folderOf(bot.id),
     };

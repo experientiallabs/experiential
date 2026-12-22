@@ -3,6 +3,7 @@ import { dirname } from "node:path";
 import type { CredentialEncryption } from "../../credentials.js";
 import { writeJson } from "../../storage.js";
 import { checkedSource, PasswordManagers, type SecretSource } from "./password-managers.js";
+import { redactText } from "../../../redact.js";
 
 export type { SecretSource };
 
@@ -70,12 +71,7 @@ function spellings(value: string): string[] {
  * one value inside another stays hidden.
  */
 export function redact(text: string, secrets: ReadonlyArray<{ name: string; value: string }>): string {
-  const forms = secrets.filter((secret) => secret.value.length >= 4)
-    .flatMap((secret) => spellings(secret.value).map((form) => ({ name: secret.name, form })))
-    .sort((a, b) => b.form.length - a.form.length);
-  let result = text;
-  for (const { name, form } of forms) result = result.split(form).join(`[${name}]`);
-  return result;
+  return redactText(text, { mask: "[secret removed]", values: secrets.flatMap((secret) => spellings(secret.value).map((value) => ({ value, label: secret.name }))) });
 }
 
 /**

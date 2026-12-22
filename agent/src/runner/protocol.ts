@@ -114,6 +114,8 @@ export interface RunMediaDefaults {
   imagesPerReply?: number;
   /** The most clips one reply may make. */
   clipsPerReply?: number;
+  /** The image model a picture is made with when the default one fails (the agent named no model). */
+  imageBackup?: string;
   /** False leaves out the `speak` tool (the bot's voice notes are off). */
   speak?: boolean;
 }
@@ -260,7 +262,8 @@ export type RunEventType = RunEventBody["type"];
  * Appended by the control plane to inbox.jsonl. A `requestId` makes the command idempotent: a
  * repeated id is ignored, including across runner restarts.
  */
-export type InboxCommand = { type: "steer"; text: string; requestId?: string } | { type: "stop"; requestId?: string };
+/** `stalled`: the host stops a turn that made no progress for this many minutes; the run says so before it ends. */
+export type InboxCommand = { type: "steer"; text: string; requestId?: string } | { type: "stop"; requestId?: string; stalled?: number };
 
 /** status.json: the run's lifecycle, read by the control plane to decide whether a run is alive. */
 export interface RunStatus {

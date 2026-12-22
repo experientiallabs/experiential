@@ -9,10 +9,10 @@ export function initials(name: string): string {
   return ([...name.trim()][0] ?? "").toUpperCase();
 }
 
-export type AvatarState = "working" | "queued" | "approval";
+export type AvatarState = "working" | "queued" | "approval" | "failed";
 /** The status dot for a chat's activity; unread is shown beside the row instead. */
-export function avatarState(activity: CrewActivity | undefined): AvatarState | undefined {
-  return activity?.awaitingApproval ? "approval" : activity?.working ? "working" : activity?.queued ? "queued" : undefined;
+export function avatarState(activity: (CrewActivity & { failed?: boolean }) | undefined): AvatarState | undefined {
+  return activity?.awaitingApproval ? "approval" : activity?.working ? "working" : activity?.queued ? "queued" : activity?.failed ? "failed" : undefined;
 }
 
 function Status({ state }: { state?: AvatarState }) {

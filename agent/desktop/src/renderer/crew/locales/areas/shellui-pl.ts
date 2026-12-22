@@ -197,7 +197,6 @@ export const shelluiPl: ShelluiPack = {
   "shellui.gallery.categories": "Kategorie",
   "shellui.gallery.tabLabel": "Gotowe boty: {category}",
   "shellui.gallery.addNamed": "Dodaj: {name}",
-  "shellui.gallery.adding": "Dodawanie...",
   "shellui.gallery.add": "Dodaj",
   "shellui.gallery.noMatch": "Brak pasujących gotowych botów",
   "shellui.settings.section.overview": "Przegląd",

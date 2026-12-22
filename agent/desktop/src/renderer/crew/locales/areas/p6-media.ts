@@ -1,5 +1,5 @@
 /** English text of the talk key, connector pictures and saved logins; merged into `en` (see ../en.ts). */
-import type { LocaleCode } from "../index.js";
+import type { PackLocale } from "../index.js";
 import { p6MediaPacksLate } from "./p6-media-packs.js";
 
 export const p6MediaEn = {
@@ -58,7 +58,7 @@ export const p6MediaEn = {
 export type P6MediaPack = Record<keyof typeof p6MediaEn, string>;
 
 /** The same keys in every other language Crew ships. */
-export const p6MediaPacks: Record<Exclude<LocaleCode, "en">, P6MediaPack> = {
+export const p6MediaPacks: Record<PackLocale, P6MediaPack> = {
   "de": {
     "voice.talkAnywhere.title": "Aus jeder App sprechen",
     "voice.talkAnywhere.unavailable": "Dieser Computer hat keinen Tastenhelfer, daher können andere Apps die Sprechtaste nicht senden. Diktiere im App-Fenster mit der Mikrofontaste und nutze die Sprechtasten des Anrufs.",

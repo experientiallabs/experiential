@@ -16,7 +16,7 @@ import { AutoRead } from "./AutoRead.js";
 import { BotMediaModels, BotVoiceTab } from "./BotVoiceTab.js";
 import { CallBar, CallButton, CallPresence, CallRecordRow, ComposerCall, forgetQuietCalls, quietCallRows, TalkKey } from "./Call.js";
 import { DictationButton } from "./Dictation.js";
-import { AttachedFileCard, MediaToolCard, ToolImagesCard, VoiceNoteCard, WidgetCard, WorkingFiles } from "./MediaCards.js";
+import { AttachedFileCard, MediaToolCard, ReplyVoiceNote, ToolImagesCard, VoiceNoteCard, WidgetCard, WorkingFiles } from "./MediaCards.js";
 import { PictureModelNote } from "./PictureModelNote.js";
 import { MediaViewer } from "./MediaViewer.js";
 import { MediaGenerationSettings, VoiceSettings } from "./Settings.js";
@@ -38,6 +38,7 @@ messageRenderers.register(eventRenderer({ id: "voice-tool-images", event: "tool_
 messageFooters.register({ id: "voice-read-aloud", render: ({ turn, running, speaker, view }) =>
   <>
     <WorkingFiles turn={turn} running={running} view={view} />
+    {!running && <ReplyVoiceNote turn={turn} view={view} />}
     <PictureModelNote turn={turn} speaker={speaker} />
     <div className="crew-message-footer">
       {!running && <SpeakButton id={`read-${turn.id}`} />}

@@ -342,4 +342,23 @@ describe("Crew roster", () => {
     await store.runTurn({ channelId: team.id, speakerId: orin.id, prompt: "again", instructions: "Round instructions." });
     expect(host.send.mock.lastCall![4].instructions).not.toContain("You were stopped");
   });
+  it("gives a new bot the new bot defaults for what its maker left out, and keeps what it gave", async () => {
+    const store = new CrewRosterStore(root, host);
+    await store.saveSettings({ ...store.settings(), botDefaults: { model: "experiential-small", reasoningEffort: "high", color: "rose", approval: { level: "edits", allowlist: ["npm test"] } } });
+    const ivy = await store.saveBot(null, { name: "Ivy", role: "", personality: "", model: "" });
+    expect(ivy).toMatchObject({ model: "experiential-small", color: "rose", settings: { reasoningEffort: "high", approval: { level: "edits", allowlist: ["npm test"] } } });
+    const own = await store.saveBot(null, { ...bot("Own"), settings: { approval: { level: "ask" } } });
+    expect(own).toMatchObject({ model: "experiential-large", color: "green", settings: { reasoningEffort: "high", approval: { level: "ask" } } });
+    await expect(store.saveSettings({ ...store.settings(), botDefaults: { ...store.settings().botDefaults, approval: { level: "everything" } } })).rejects.toThrow(/asks before/);
+  });
+  it("refuses to delete a working bot (stop its work or archive it), but undoes the app's own work at once", async () => {
+    const busy = new Set<string>();
+    const store = new CrewRosterStore(root, { ...host, working: (id) => busy.has(id) });
+    const nova = await store.saveBot(null, bot("Nova"));
+    busy.add(nova.conversationId);
+    await expect(store.removeBot(nova.id)).rejects.toThrow("Nova is working. Stop its work first, or archive it instead.");
+    expect(store.roster().bots.map((entry) => entry.name)).toEqual(["Nova"]);
+    busy.clear();
+    expect(await store.removeBot(nova.id)).toBe(true);
+  });
 });

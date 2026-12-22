@@ -118,7 +118,7 @@ export async function startCrewServices(deps: CrewWiringDeps): Promise<CrewRoste
   const watchdog = new CrewWatchdog({
     limitMinutes: (id) => { const settings = crew.settings(); return settings.turnLimits[id] ?? (crew.chatFor(id)?.kind === "channel" ? settings.groupTurnMinutes : settings.stallMinutes); },
     waitingForUser: (id) => service.approvals.current(id) !== null,
-    stop: (id) => service.stop(id),
+    stop: (id, minutes) => service.stop(id, { stalled: minutes }),
     stopped: (id, minutes) => {
       const chat = crew.chatFor(id);
       const speaker = chat && (chat.kind === "bot" ? bot(chat.id) : undefined);
@@ -200,8 +200,8 @@ export async function startCrewServices(deps: CrewWiringDeps): Promise<CrewRoste
   handle("desktop:crew-reveal-soul", async (id: string) => { await soul.written(record(id)); soul.reveal(id); });
   handle("desktop:crew-bot-history", (id: string) => soul.history(checkedId(id)));
   handle("desktop:crew-undo-change", async (id: string, changeId: string, revision: string) => {
-    const personality = await soul.undo(record(id), changeId, revision);
-    await crew.patchBot(id, { personality });
+    const undone = await soul.undo(record(id), changeId, revision);
+    await crew.patchBot(id, undone.field === "model" ? { model: undone.before } : { personality: undone.before });
   });
   handle("desktop:crew-prompt-preview", (id: string) => {
     const subject = record(id);

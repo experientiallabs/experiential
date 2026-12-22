@@ -31,7 +31,8 @@ export interface ShellPlatform {
   windowFocused(): boolean;
   onWindowFocus(listener: () => void): void;
   /** Stops one conversation's run. */
-  stop(conversationId: string): Promise<void>;
+  /** Stops a run; `graceMs` is how long the runner gets after being asked before it is signalled. */
+  stop(conversationId: string, graceMs?: number): Promise<void>;
   /** Conversations with a run in progress or waiting for a slot. */
   working(): string[];
   slots(): { active: number; queued: number; limit: number };

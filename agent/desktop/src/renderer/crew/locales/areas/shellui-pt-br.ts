@@ -193,7 +193,6 @@ export const shelluiPtBr: ShelluiPack = {
   "shellui.gallery.categories": "Categorias",
   "shellui.gallery.tabLabel": "Bots prontos: {category}",
   "shellui.gallery.addNamed": "Adicionar {name}",
-  "shellui.gallery.adding": "Adicionando...",
   "shellui.gallery.add": "Adicionar",
   "shellui.gallery.noMatch": "Nenhum bot pronto corresponde",
   "shellui.settings.section.overview": "Visão geral",

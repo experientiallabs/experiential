@@ -55,6 +55,9 @@ function PointAtPage({ botId, name, select }: { botId: string; name: string; sel
   const [sending, setSending] = useState(false);
   const start = useRef<{ x: number; y: number } | null>(null);
   const image = useRef<HTMLImageElement>(null);
+  // Box marks a part (the default); Pen draws on the picture, which can go with the message as a drawing.
+  const [tool, setTool] = useState<"box" | "pen">("box");
+  const [strokes, setStrokes] = useState<{ x: number; y: number }[][]>([]);
   useEffect(() => { void browserApi.pointCapture(botId).then(setCapture, (error: Error) => setProblem(error.message)); }, [botId]);
   const toPage = (event: ReactPointerEvent) => {
     const box = image.current!.getBoundingClientRect();
@@ -67,6 +70,36 @@ function PointAtPage({ botId, name, select }: { botId: string; name: string; sel
     setSending(true); setProblem("");
     try { await browserApi.ask({ kind: "bot", id: botId }, capture.id, region, question); ref.current?.close(); }
     catch (error) { setProblem((error as Error).message); setSending(false); }
+  }
+  /** The picture with the drawing on it, as a PNG (base64), at the picture's own size. */
+  async function drawingPng(): Promise<string> {
+    const picture = new Image();
+    picture.src = capture!.dataUrl;
+    await picture.decode();
+    const canvas = document.createElement("canvas");
+    canvas.width = capture!.width; canvas.height = capture!.height;
+    const paint = canvas.getContext("2d")!;
+    paint.drawImage(picture, 0, 0, canvas.width, canvas.height);
+    paint.strokeStyle = getComputedStyle(document.documentElement).getPropertyValue("--color-danger").trim() || "red";
+    paint.lineWidth = Math.max(3, canvas.width / 300); paint.lineCap = "round"; paint.lineJoin = "round";
+    for (const stroke of strokes) { paint.beginPath(); stroke.forEach((point, index) => index ? paint.lineTo(point.x, point.y) : paint.moveTo(point.x, point.y)); paint.stroke(); }
+    const blob = await new Promise<Blob>((resolve, reject) => canvas.toBlob((value) => value ? resolve(value) : reject(new Error("unreadable")), "image/png"));
+    const bytes = new Uint8Array(await blob.arrayBuffer());
+    let text = "";
+    for (let index = 0; index < bytes.length; index += 0x8000) text += String.fromCharCode(...bytes.subarray(index, index + 0x8000));
+    return btoa(text);
+  }
+  /** Puts the drawing in the bot's message box as a chip (a picture of its own the bot can view). */
+  async function attachDrawing() {
+    if (!capture || !strokes.length) return;
+    setSending(true); setProblem("");
+    try {
+      const chat = { kind: "bot" as const, id: botId };
+      const text = await browserApi.drawingNote(chat, capture.id, await drawingPng());
+      addPagePick(chat, { spot: false, drawing: true, text });
+      select(chat);
+      ref.current?.close();
+    } catch (error) { setProblem((error as Error).message); setSending(false); }
   }
   /** Keeps the pick as a chip in the bot's message box instead of asking now. */
   async function pick() {
@@ -85,11 +118,31 @@ function PointAtPage({ botId, name, select }: { botId: string; name: string; sel
       <strong className="flex-1">{t("browser.point.title", { name })}</strong>
       <IconButton label={t("browser.close")} icon={<X size={16} />} onClick={() => ref.current?.close()} />
     </header>
+    {capture && <div className="screen-draw-tools" role="toolbar" aria-label={t("browser.draw.tools")}>
+      <Button size="sm" variant={tool === "box" ? "primary" : "ghost"} aria-pressed={tool === "box"} onClick={() => setTool("box")}>{t("browser.draw.box")}</Button>
+      <Button size="sm" variant={tool === "pen" ? "primary" : "ghost"} aria-pressed={tool === "pen"} onClick={() => setTool("pen")}>{t("browser.draw.pen")}</Button>
+      <span className="flex-1" />
+      <Button size="sm" variant="ghost" disabled={!strokes.length} onClick={() => setStrokes((list) => list.slice(0, -1))}>{t("browser.draw.undo")}</Button>
+      <Button size="sm" variant="ghost" disabled={!strokes.length} onClick={() => setStrokes([])}>{t("browser.draw.clear")}</Button>
+      <Button size="sm" disabled={!strokes.length || sending} onClick={() => void attachDrawing()}>{t("browser.draw.attach")}</Button>
+    </div>}
     <div className="screen-viewer-body">
-      {capture ? <div className="screen-point" onPointerDown={(event) => { event.currentTarget.setPointerCapture(event.pointerId); start.current = toPage(event); setRegion({ ...start.current, width: 0, height: 0 }); }}
-        onPointerMove={(event) => { if (!start.current) return; const at = toPage(event); setRegion({ x: Math.min(at.x, start.current.x), y: Math.min(at.y, start.current.y), width: Math.abs(at.x - start.current.x), height: Math.abs(at.y - start.current.y) }); }}
+      {capture ? <div className="screen-point" data-tool={tool} onPointerDown={(event) => {
+          event.currentTarget.setPointerCapture(event.pointerId);
+          start.current = toPage(event);
+          if (tool === "pen") setStrokes((list) => [...list, [start.current!]]); else setRegion({ ...start.current, width: 0, height: 0 });
+        }}
+        onPointerMove={(event) => {
+          if (!start.current) return;
+          const at = toPage(event);
+          if (tool === "pen") { setStrokes((list) => [...list.slice(0, -1), [...(list.at(-1) ?? []), at]]); return; }
+          setRegion({ x: Math.min(at.x, start.current.x), y: Math.min(at.y, start.current.y), width: Math.abs(at.x - start.current.x), height: Math.abs(at.y - start.current.y) });
+        }}
         onPointerUp={() => { start.current = null; }}>
         <img ref={image} src={capture.dataUrl} alt={t("browser.point.alt")} draggable={false} />
+        {strokes.length > 0 && <svg className="screen-draw" viewBox={`0 0 ${capture.width} ${capture.height}`} aria-hidden="true">
+          {strokes.map((stroke, index) => <polyline key={index} points={stroke.map((point) => `${point.x},${point.y}`).join(" ")} />)}
+        </svg>}
         {region && <span className="screen-point-mark" data-spot={region.width < 4 && region.height < 4 || undefined}
           style={{ left: toView(region.x), top: toView(region.y), width: Math.max(toView(region.width), 10), height: Math.max(toView(region.height), 10) }} />}
       </div> : <span className="text-xs text-muted">{problem || t("browser.point.capturing")}</span>}

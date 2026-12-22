@@ -1,4 +1,4 @@
-import type { LocaleCode } from "../index.js";
+import type { PackLocale } from "../index.js";
 import type { ShelluiPack } from "./shellui.js";
 import { shelluiDe } from "./shellui-de.js";
 import { shelluiEs } from "./shellui-es.js";
@@ -22,7 +22,7 @@ import { classicPacks } from "./classic-packs.js";
 import type { ClassicPack } from "./classic-packs/types.js";
 
 /** The shell's text in each translated language, one file per language, with the classic variant's (`classic-packs`); every pack spreads its own. */
-export const shelluiPacks: Record<Exclude<LocaleCode, "en">, ShelluiPack & ClassicPack> = {
+export const shelluiPacks: Record<PackLocale, ShelluiPack & ClassicPack> = {
   "de": { ...shelluiDe, ...classicPacks["de"] },
   "es": { ...shelluiEs, ...classicPacks["es"] },
   "fa": { ...shelluiFa, ...classicPacks["fa"] },

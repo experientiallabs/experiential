@@ -5,7 +5,7 @@ import { t } from "../locales/use-locale.js";
 import { composerChips } from "../slots/composer.js";
 
 /** A part of a bot's page the person picked, waiting in that chat's message box as a chip. */
-export interface PagePick { id: string; chatKey: string; spot: boolean; text: string }
+export interface PagePick { id: string; chatKey: string; spot: boolean; text: string; drawing?: boolean }
 
 let picks: PagePick[] = [];
 const listeners = new Set<() => void>();
@@ -25,7 +25,7 @@ const drop = (id: string) => set(picks.filter((entry) => entry.id !== id));
 composerChips.register({ id: "browser-picks", use: ({ chat }) => {
   const all = useSyncExternalStore((listener) => { listeners.add(listener); return () => { listeners.delete(listener); }; }, () => picks, () => picks);
   return all.filter((pick) => pick.chatKey === keyOf(chat)).map((pick) => ({
-    key: `pick-${pick.id}`, label: pick.spot ? t("browser.pick.spot") : t("browser.pick.area"), title: t("browser.pick.title"), text: pick.text,
+    key: `pick-${pick.id}`, label: pick.drawing ? t("browser.pick.drawing") : pick.spot ? t("browser.pick.spot") : t("browser.pick.area"), title: t("browser.pick.title"), text: pick.text,
     icon: <Crosshair size={12} aria-hidden="true" />, remove: () => drop(pick.id), sent: () => drop(pick.id),
   }));
 } });
