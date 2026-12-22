@@ -204,6 +204,8 @@ it("treats a start that never began as refused, and stops an unattended run past
   await kick();
   await vi.waitFor(async () => expect(await only()).toMatchObject({ status: "todo", attempts: 1, run: null }));
   expect((await only()).comments.at(-1)?.text).toBe("Could not start: Sign in first.");
+  // The owner's chat gets a "could not start" problem row.
+  await vi.waitFor(async () => expect(await api.problems()).toEqual([expect.objectContaining({ kind: "start", botId: "nova", error: "Sign in first.", chat: { kind: "bot", id: "nova" } })]));
   clock += DISPATCH.backoffMs;
   await kick();
   await runStart("conv-nova", "run-9");

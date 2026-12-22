@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from "vitest";
 import type { CrewBot, CrewChannel, CrewRoster } from "../../shared.js";
 import type { CrewFeatureContext, CrewRunPlan } from "../crew-features/types.js";
 import type { RoomEngine } from "./rooms.js";
-import { teamTools } from "./team-tools.js";
+import { newestRun, teamTools } from "./team-tools.js";
 import { botFields } from "../../crew-bot.fixture.js";
 
 const id = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, "0")}`;
@@ -37,5 +37,16 @@ describe("team tools", () => {
     expect([...team.tools.keys()]).toEqual(expect.arrayContaining(["create_bot", "manage_room", "start_thread", "list_threads", "post_to_thread", "retry_thread"]));
     expect(await team.run("propose_model", { model_selection: "experiential-small", reason: "cheaper", for_bot_id: "Ben" })).toBe("Ben now runs on experiential-small.");
     expect(team.ctx.saveBot).toHaveBeenCalledWith(id(2), expect.objectContaining({ model: "experiential-small", name: "Ben" }));
+  });
+  it("judges retry_thread by the newest run, by start time", async () => {
+    const failed = { origin: "user", botId: id(2), ended: "error", startedAt: 1 } as const;
+    const retried = { origin: "mention", botId: id(2), ended: "complete", startedAt: 2 } as const;
+    expect(newestRun([retried, failed])).toBe(retried);
+    expect(newestRun([failed, { ...retried, startedAt: undefined }])).toBe(failed);
+    const team = setup();
+    vi.mocked(team.engine.runs).mockResolvedValueOnce({ b: retried, a: failed });
+    await expect(team.run("retry_thread", { thread_id: id(30) })).rejects.toThrow("That thread's last turn did not fail.");
+    vi.mocked(team.engine.runs).mockResolvedValueOnce({ a: failed });
+    expect(await team.run("retry_thread", { thread_id: id(30) })).toBe("Retrying it.");
   });
 });

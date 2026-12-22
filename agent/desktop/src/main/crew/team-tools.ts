@@ -1,6 +1,7 @@
 import { crewAgentName, crewColors, type CrewBot, type CrewChannel } from "../../shared.js";
 import { parseMentions } from "../../crew-mentions.js";
 import type { CrewFeatureContext, CrewRunPlan, CrewTool } from "../crew-features/types.js";
+import type { RoomRunMeta } from "../../crew-rooms.js";
 import type { RoomEngine } from "./rooms.js";
 import { starterBots } from "../../renderer/crew/starters.js";
 
@@ -10,6 +11,11 @@ const text = (value: unknown, label: string, limit: number) => {
   if (typeof value !== "string" || !value.trim() || value.length > limit) throw new Error(`${label} must be 1 to ${limit.toLocaleString()} characters.`);
   return value.trim();
 };
+/** The run that started last: by start time where the log has one, else the later in the log. */
+export function newestRun(runs: readonly RoomRunMeta[]): RoomRunMeta | undefined {
+  return runs.reduce<RoomRunMeta | undefined>((newest, run) => !newest || (run.startedAt ?? 0) >= (newest.startedAt ?? 0) ? run : newest, undefined);
+}
+
 function botByName(bots: readonly CrewBot[], value: unknown): CrewBot | undefined {
   if (typeof value !== "string") return undefined;
   const wanted = value.replace(/^@/, "").trim();
@@ -237,7 +243,7 @@ export function teamTools(plan: CrewRunPlan, ctx: CrewFeatureContext, engine: Ro
       run: async (args) => {
         if (here.leadId !== speaker.id) throw new Error("Only the channel's lead can retry a thread.");
         const id = thread(args.thread_id);
-        const last = Object.values(await engine.runs(here.id, id)).at(-1);
+        const last = newestRun(Object.values(await engine.runs(here.id, id)));
         if (!last || last.ended === "complete") throw new Error("That thread's last turn did not fail.");
         if ((retried.get(id) ?? 0) >= 2) throw new Error("This thread was retried twice already. Ask the user.");
         retried.set(id, (retried.get(id) ?? 0) + 1);

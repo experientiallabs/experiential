@@ -26,11 +26,14 @@ export function MemoryEditor({ owner, path, title, readOnly, placeholder, back, 
   dirtyRef.current = dirty;
   const baseHash = useRef<string | null>(null);
   baseHash.current = file?.hash ?? null;
+  /** The version this editor last wrote: its own `changed` event is never read as someone else's change. */
+  const written = useRef<string | null>(null);
 
   const load = useCallback(() => {
     void memoryApi.read(owner, path).then((next) => {
       // While the person has unsaved edits, a newer version on disk is a conflict to resolve, never a silent base swap.
-      if (dirtyRef.current) setConflict((current) => (next.hash === baseHash.current ? null : next.hash === current?.hash ? current : next));
+      if (next.hash === written.current) { if (!dirtyRef.current) { setFile(next); setDraft(null); } }
+      else if (dirtyRef.current) setConflict((current) => (next.hash === baseHash.current ? null : next.hash === current?.hash ? current : next));
       else { setFile(next); setDraft(null); }
       setProblem(null);
     }, (error) => setProblem(problemOf(error)));
@@ -44,7 +47,10 @@ export function MemoryEditor({ owner, path, title, readOnly, placeholder, back, 
     setSaving(true); setProblem(null);
     try {
       const result = await memoryApi.save(owner, path, draft, (over ?? file).hash);
-      if (result.ok) { setFile({ text: draft, hash: result.hash, exists: true }); setDraft(null); setConflict(null); setSaved(true); }
+      if (result.ok) {
+        // Settled before the next render, so a `changed` event for this write that lands first reads as current.
+        written.current = result.hash; dirtyRef.current = false; baseHash.current = result.hash;
+        setFile({ text: draft, hash: result.hash, exists: true }); setDraft(null); setConflict(null); setSaved(true); }
       else setConflict(result.current);
     } catch (error) { setProblem(problemOf(error)); }
     finally { setSaving(false); }

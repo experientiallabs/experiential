@@ -78,7 +78,7 @@ export class Dispatcher {
   private again = false;
   readonly launchedAt: number;
   constructor(private readonly ctx: CrewFeatureContext, private readonly board: BoardStore, private readonly settings: SettingsStore,
-    private readonly hooks: { tick(): Promise<void> }, private readonly now: () => number = Date.now, private readonly caps: CapsReader | null = null) {
+    private readonly hooks: { tick(): Promise<void>; refused?(bot: CrewBot, reason: string): Promise<void> }, private readonly now: () => number = Date.now, private readonly caps: CapsReader | null = null) {
     this.launchedAt = now();
   }
 
@@ -165,15 +165,20 @@ export class Dispatcher {
       if (!auto) { target.attempts = 0; target.retryAt = null; }
       return target;
     });
-    void this.ctx.send({ kind: "bot", id: bot.id }, workPrompt(card)).catch((error: Error) => this.refused(card.id, error.message.replace(/^Error: /, "")));
+    void this.ctx.send({ kind: "bot", id: bot.id }, workPrompt(card)).catch((error: Error) => this.refused(card.id, error.message.replace(/^Error: /, ""), bot));
     return card;
   }
 
-  private async refused(cardId: string, reason: string): Promise<void> {
+  /** A start that never began: the card waits or backs off, and the owner's chat gets a "could not start" problem. */
+  private async refused(cardId: string, reason: string, bot?: CrewBot): Promise<void> {
     const now = this.now();
+    let owner: string | null = bot?.id ?? null;
+    let refused = false;
     await this.board.change((data) => {
       const card = data.cards.find((entry) => entry.id === cardId);
       if (!card?.run || card.run.runId) return;
+      refused = true;
+      owner ??= card.ownerId;
       const auto = card.run.auto;
       card.run = null;
       addComment(card, `Could not start: ${reason}`.slice(0, BOARD_LIMITS.comment), APP, now);
@@ -184,6 +189,8 @@ export class Dispatcher {
       } else moveCard(data, card, "waiting", APP, 0, now);
     }).catch(() => {});
     this.ctx.emit("problem", { message: `Board: ${reason}` });
+    const ownerBot = refused && owner ? this.ctx.roster().bots.find((entry) => entry.id === owner) : undefined;
+    if (ownerBot) await this.hooks.refused?.(ownerBot, reason).catch(() => {});
   }
 
   /** Lease and limits: a start that never began is refused; an unattended run past its limits is stopped. */
