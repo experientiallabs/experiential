@@ -200,8 +200,8 @@ export async function startCrewServices(deps: CrewWiringDeps): Promise<CrewRoste
   handle("desktop:crew-reveal-soul", async (id: string) => { await soul.written(record(id)); soul.reveal(id); });
   handle("desktop:crew-bot-history", (id: string) => soul.history(checkedId(id)));
   handle("desktop:crew-undo-change", async (id: string, changeId: string, revision: string) => {
-    const personality = await soul.undo(record(id), changeId, revision);
-    await crew.patchBot(id, { personality });
+    const undone = await soul.undo(record(id), changeId, revision);
+    await crew.patchBot(id, undone.field === "model" ? { model: undone.before } : { personality: undone.before });
   });
   handle("desktop:crew-prompt-preview", (id: string) => {
     const subject = record(id);

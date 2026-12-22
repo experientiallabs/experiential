@@ -95,7 +95,10 @@ export interface CrewBotSettings {
   checkWork: CrewCheckWork;
   /** Keep the model's prompt cache warm on idle threads with a big context: the app default, on or off. */
   keepWarm: "default" | "on" | "off";
+  /** One line about the bot (at most `MAX_BLURB` characters), shown with it in rosters and to other bots. */
+  blurb?: string;
 }
+export const MAX_BLURB = 140;
 /** Check before done: up to `CHECK_WORK_ROUNDS` checks and `CHECK_WORK_FIXES` fixes per answer. */
 export interface CrewCheckWork {
   enabled: boolean;
@@ -155,7 +158,7 @@ export interface CrewSoul {
   /** Changes when the saved instructions change; undo and file choices name the revision they apply to. */
   revision: string;
 }
-/** One change to a bot, newest first in `botHistory`. Instruction changes can be undone. */
+/** One change to a bot, newest first in `botHistory`. Instruction and model changes can be undone. */
 export interface CrewBotChange { id: string; at: number; summary: string; field: "instructions" | "profile" | "model" | "settings"; undoable: boolean }
 /** One section of what a bot reads before each message. */
 export interface CrewPromptSection { label: string; text: string }

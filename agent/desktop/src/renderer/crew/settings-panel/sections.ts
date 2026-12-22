@@ -17,7 +17,7 @@ export interface SearchableSection<I extends string> {
 export type SettingsSection = SearchableSection<SettingsSectionId>;
 
 export const settingsSections: readonly SettingsSection[] = [
-  { id: "identity", get label() { return t("shellui.settings.section.identity"); }, get rows() { return [t("shellui.settings.row.avatar"), t("shellui.settings.row.name"), t("shellui.settings.row.role"), t("shellui.settings.row.color")]; }, keywords: ["picture", "photo", "image", "title", "job", "look"] },
+  { id: "identity", get label() { return t("shellui.settings.section.identity"); }, get rows() { return [t("shellui.settings.row.avatar"), t("shellui.settings.row.name"), t("shellui.settings.row.role"), t("roster.overview.blurb"), t("shellui.settings.row.color")]; }, keywords: ["picture", "photo", "image", "title", "job", "look"] },
   { id: "instructions", get label() { return t("shellui.settings.section.instructions"); }, get rows() { return [t("shellui.settings.row.standingInstructions"), t("shellui.settings.row.replyStyle"), t("shellui.settings.row.recentInstructionChanges")]; }, keywords: ["soul", "soul.md", "personality", "prompt", "system", "undo", "brief", "detailed", "length", "preview", "tokens", "bytes"] },
   { id: "model", get label() { return t("shellui.settings.section.model"); }, get rows() { return [t("shellui.settings.row.model"), t("shellui.settings.row.reasoningEffort"), t("shellui.settings.row.backupModels"), t("shellui.settings.row.keepPromptCacheWarm")]; }, keywords: ["thinking", "effort", "fallback", "llm", "cache", "warm"] },
   { id: "skills", get label() { return t("crew.profile.skills"); }, rows: [], keywords: ["abilities", "run", "manage"] },

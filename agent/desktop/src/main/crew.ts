@@ -316,7 +316,7 @@ export class CrewRosterStore {
     if (profile.length || JSON.stringify(before.avatar) !== JSON.stringify(after.avatar)) {
       await this.soul.record(after.id, { field: "profile", summary: before.name !== after.name ? `Renamed from ${before.name} to ${after.name}` : "Changed its profile" });
     }
-    if (before.model !== after.model) await this.soul.record(after.id, { field: "model", summary: `Model set to ${after.model}` });
+    if (before.model !== after.model) await this.soul.record(after.id, { field: "model", summary: `Model set to ${after.model}`, before: before.model });
     if (JSON.stringify(before.settings) !== JSON.stringify(after.settings)) await this.soul.record(after.id, { field: "settings", summary: "Changed its settings" });
   }
 

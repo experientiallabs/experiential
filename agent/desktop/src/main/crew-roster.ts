@@ -1,6 +1,6 @@
 import { ALLOWLIST_LIMIT, APPROVAL_LEVELS, type ApprovalLevel } from "../crew-chat-cards-types.js";
 import { checkedAllowlist } from "./tool-approvals.js";
-import { crewColors, crewEfforts, crewFaces, crewFinishes, crewInks, crewReplyStyles, crewResponders, crewShapes, CREW_FEATURE_ID, MAX_FALLBACK_MODELS, MAX_SOUL_BYTES, MAX_THREAD_LIMIT, type CrewAvatar, type CrewBotDefaults, type CrewColor, type CrewThreadFolder, type CrewThreadMeta, type CrewBot, type CrewBotDraft, type CrewBotSettings, type CrewChannel, type CrewExtensions, type CrewFolder, type CrewRoster } from "../shared.js";
+import { crewColors, crewEfforts, crewFaces, crewFinishes, crewInks, crewReplyStyles, crewResponders, crewShapes, CREW_FEATURE_ID, MAX_BLURB, MAX_FALLBACK_MODELS, MAX_SOUL_BYTES, MAX_THREAD_LIMIT, type CrewAvatar, type CrewBotDefaults, type CrewColor, type CrewThreadFolder, type CrewThreadMeta, type CrewBot, type CrewBotDraft, type CrewBotSettings, type CrewChannel, type CrewExtensions, type CrewFolder, type CrewRoster } from "../shared.js";
 
 /** The roster file's current format. Every older format has a migration below. */
 export const ROSTER_VERSION = 5;
@@ -234,6 +234,11 @@ export function checkedSettings(value: unknown, current: CrewBotSettings = defau
     if (typeof merged.enabled !== "boolean" || (merged.checker !== "model" && !(typeof merged.checker === "string" && ID.test(merged.checker)))
       || (merged.model !== null && (typeof merged.model !== "string" || !merged.model.trim() || merged.model.length > 512))) throw new Error("Invalid check before done setting.");
     next.checkWork = { enabled: merged.enabled, checker: merged.checker, model: merged.model };
+  }
+  if (draft.blurb !== undefined) {
+    const line = typeof draft.blurb === "string" ? draft.blurb.replace(/\s+/g, " ").trim() : null;
+    if (line === null || line.length > MAX_BLURB) throw new Error(`A blurb is one line of at most ${MAX_BLURB} characters.`);
+    if (line) next.blurb = line; else delete next.blurb;
   }
   if (draft.keepWarm !== undefined) {
     if (!["default", "on", "off"].includes(draft.keepWarm as string)) throw new Error("Choose Same as Settings, On or Off.");
