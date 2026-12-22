@@ -1,6 +1,7 @@
 import { useEffect, useRef, type DragEvent, type KeyboardEvent, type MouseEvent, type ReactNode } from "react";
 import { ChevronRight, MoreHorizontal, Phone, Pin } from "lucide-react";
-import { shortTime, type CrewChatStatus } from "../shell.js";
+import { isMac, shortTime, type CrewChatStatus } from "../shell.js";
+import { shortcutFor } from "../palette/shortcuts.js";
 import { lastLineText, rowLabelSuffix, rowLine, rowMeta, rowTone } from "./model.js";
 import { rowNotes } from "../slots/sidebar.js";
 import { t, useT } from "../locales/use-locale.js";
@@ -19,7 +20,9 @@ export function RenameField({ value, label, save, cancel }: { value: string; lab
   return <input ref={field} className="crew-sb-rename" aria-label={label} defaultValue={value} maxLength={80}
     onClick={(event) => event.stopPropagation()}
     onKeyDown={(event) => {
-      event.stopPropagation();
+      // The row's own keys (Delete, arrows) stay out of the field; a window shortcut that works while
+      // typing (Mod+L to the message box, Mod+K) still reaches the window, and leaving the field saves.
+      if (!shortcutFor(event.nativeEvent, isMac, true)) event.stopPropagation();
       if (event.key === "Enter") { event.preventDefault(); finish(true); }
       else if (event.key === "Escape") { event.preventDefault(); finish(false); }
     }}

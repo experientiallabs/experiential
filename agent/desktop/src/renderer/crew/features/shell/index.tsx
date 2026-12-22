@@ -11,6 +11,7 @@ import { problemOf, shell } from "./api.js";
 import { ShellBridge } from "./bridge.js";
 import { ShellLinks } from "./links.js";
 import { BotUsageTab, ChannelAlertsTab, HeldRow } from "./chat-controls.js";
+import { BotHistoryTab, BotVaultTab } from "./bot-tabs.js";
 import { LoginRequestCard } from "./login-card.js";
 import { Onboarding } from "./onboarding.js";
 import { DiagnosticsSettings } from "./settings-diagnostics.js";
@@ -18,6 +19,7 @@ import { NotificationSettings } from "./settings-notifications.js";
 import { SecretsSettings } from "./settings-secrets.js";
 import { SpendingSettings } from "./settings-spending.js";
 import { LanguageSettings, NameSettings, PauseSettings, SystemSettings } from "./settings-system.js";
+import "./inbox-logins.js";
 
 /** An entry whose label is read when drawn, so it follows the window's language. */
 function labeled<E extends { label: string }>(key: string, entry: Omit<E, "label">): E {
@@ -38,9 +40,11 @@ settingsSections.register(labeled<SettingsSectionEntry>("section.system", { id: 
 settingsSections.register(labeled<SettingsSectionEntry>("system.name", { id: "name", rows: () => [t("system.name")], order: 13, render: () => <NameSettings /> }));
 settingsSections.register(labeled<SettingsSectionEntry>("system.bots", { id: "pause", rows: () => [t("system.pauseAll")], order: 15, render: () => <PauseSettings /> }));
 settingsSections.register(labeled<SettingsSectionEntry>("section.language", { id: "language", rows: () => (["language.title"] as const).map((key) => t(key)), order: 14, render: () => <LanguageSettings /> }));
-settingsSections.register(labeled<SettingsSectionEntry>("section.diagnostics", { id: "diagnostics", advanced: true, rows: () => (["diagnostics.report","diagnostics.data","diagnostics.log","diagnostics.version"] as const).map((key) => t(key)), order: 90, render: () => <DiagnosticsSettings /> }));
+settingsSections.register(labeled<SettingsSectionEntry>("section.diagnostics", { id: "diagnostics", advanced: true, rows: () => [...(["diagnostics.report","diagnostics.data","diagnostics.log","diagnostics.version"] as const).map((key) => t(key)), t("roster.reports.title")], order: 90, render: () => <DiagnosticsSettings /> }));
 
 profileTabs.register(labeled<ProfileTab>("tab.usage", { id: "shell-usage", order: 82, appliesTo: ["bot"], place: "settings", render: ({ bot }) => bot ? <BotUsageTab bot={bot} /> : null }));
+profileTabs.register(labeled<ProfileTab>("roster.vault.tab", { id: "shell-vault", order: 83, appliesTo: ["bot"], place: "settings", keywords: () => [t("roster.vault.secrets"), t("roster.vault.logins")], render: ({ bot }) => bot ? <BotVaultTab bot={bot} /> : null }));
+profileTabs.register(labeled<ProfileTab>("roster.history.tab", { id: "shell-history", order: 84, appliesTo: ["bot"], place: "settings", render: ({ bot, view }) => bot ? <BotHistoryTab bot={bot} view={view} /> : null }));
 profileTabs.register(labeled<ProfileTab>("tab.usage", { id: "shell-alerts", order: 80, appliesTo: ["channel"], place: "settings", render: ({ channel }) => channel ? <ChannelAlertsTab channel={channel} /> : null }));
 
 composerAccessories.register({ id: "shell-held", order: 5, render: ({ chat, view }) => <HeldRow chat={chat} view={view} /> });

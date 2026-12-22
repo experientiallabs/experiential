@@ -120,7 +120,7 @@ export class CrewFeatureHost implements CrewHooks {
       forkConversation: (id) => { if (!this.app.forkConversation) throw new Error("Conversations are unavailable."); return this.app.forkConversation(id); },
       deleteConversation: async (id) => { await this.app.deleteConversation?.(id); },
       saveChannel: (id, draft) => this.app.roster.saveChannel(id, draft),
-      saveBot: (id, draft) => this.app.roster.saveBot(id, draft),
+      saveBot: (id, draft, origin) => this.app.roster.saveBot(id, draft, origin),
       removeBot: (id) => this.app.roster.removeBot(id),
       app: this.app.services ?? missingServices,
       model: (id) => this.app.models?.().find((entry) => entry.id === id),
@@ -286,7 +286,7 @@ export function toolSession(feature: CrewFeature, tools: readonly CrewTool[], pl
       const approval = typeof tool.approval === "function" ? tool.approval(args) : tool.approval ?? "first-use";
       if (approval !== "never") {
         const approved = await confirm({ provider: `crew-${feature.id}`, providerName: feature.title, account: plan.speaker.name, tool: name, arguments: args, connectionId: "crew",
-          ...(approval === "outbound" || approval === "destructive" ? { sensitive: approval } : {}) }, signal);
+          ...(approval === "outbound" || approval === "destructive" || approval === "app-settings" ? { sensitive: approval } : {}) }, signal);
         signal.throwIfAborted();
         if (!approved && tool.declined) return tool.declined(args);
         if (!approved) throw new Error("The user declined this tool request.");

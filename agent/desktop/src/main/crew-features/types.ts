@@ -49,7 +49,8 @@ export interface CrewFeatureContext {
   /** Creates (id null) or changes a channel, with the roster's own checks. */
   saveChannel(id: string | null, draft: CrewChannelDraft): Promise<CrewChannel>;
   /** Creates (id null) or changes a bot, with the roster's own checks. */
-  saveBot(id: string | null, draft: CrewBotDraft): Promise<CrewBot>;
+  /** `origin` says who made the change, for the bot's History: the person in the app unless given. */
+  saveBot(id: string | null, draft: CrewBotDraft, origin?: import("../../shared.js").CrewChangeOrigin): Promise<CrewBot>;
   /** Removes a bot after the user confirms in the app's dialog; false when they decline. */
   removeBot(id: string): Promise<boolean>;
   /**
@@ -122,7 +123,7 @@ export type CrewHandlers<Api> = {
 export type CrewHandler = (ctx: CrewFeatureContext, ...args: unknown[]) => unknown;
 
 /** How a feature tool is approved; see `CrewTool.approval`. */
-export type CrewToolApproval = "first-use" | "never" | "outbound" | "destructive";
+export type CrewToolApproval = "first-use" | "never" | "outbound" | "destructive" | "app-settings";
 
 /** A Crew feature's host module. List it once in `crew-features/index.ts`. */
 export interface CrewFeature {

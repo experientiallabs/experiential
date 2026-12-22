@@ -104,6 +104,12 @@ it("tells other features why a chat would hold a message, with the cap behind it
   expect(hold?.cap?.resetsAt).toBeGreaterThan(Date.now());
   // The same decision the scheduler asks for a message.
   expect(shell.capped(plan("x"))).toBe(true);
+  // "Unattended only": the person's message goes; a routine (a feature's run) still waits and its hold still reads.
+  await shell.changeSettings({ capStops: "unattended" });
+  expect(shell.capped({ ...plan("mine"), origin: "person" })).toBe(false);
+  expect(shell.capped({ ...plan("routine"), origin: "feature" })).toBe(true);
+  expect(shell.holdFor(chat)).toMatchObject({ reason: "cap" });
+  await shell.changeSettings({ capStops: "everything" });
   await shell.setPaused(BOT, true);
   expect(shell.holdFor(chat)).toEqual({ reason: "paused" });
   expect(shell.holdFor({ kind: "bot", id: "missing" })).toBeNull();

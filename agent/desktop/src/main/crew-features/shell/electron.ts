@@ -158,6 +158,7 @@ export function attachCrewShell(options: { window: () => BrowserWindow | null; s
       return result.canceled ? null : result.filePaths[0] ?? null;
     },
     openPath: async (path) => { await mkdir(path, { recursive: true, mode: 0o700 }); const problem = await shell.openPath(path); if (problem) throw new Error(problem); },
+    revealPath: (path) => shell.showItemInFolder(path),
     openSystemNotificationSettings: async () => {
       if (process.platform === "darwin") await shell.openExternal("x-apple.systempreferences:com.apple.Notifications-Settings.extension");
       else throw new Error("Open your desktop's notification settings to allow Exp Desktop Crew.");

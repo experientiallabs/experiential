@@ -152,6 +152,7 @@ export function ApprovalCard({ review, position, botName, focusComposer, decide,
       // An outbound action needs no note: its verb and "Allow once" already say it is asked each time.
       notes={[...review.sensitive === "outside-workspace" ? [t("security.approval.outside")] : [],
         ...review.sensitive === "destructive" && !deletion ? [t("approvals.destructive")] : [],
+        ...review.sensitive === "app-settings" ? [t("roster.approval.appSettings")] : [],
         ...review.autoReview ? [t("approvals.autoAsked", { reason: review.autoReview })] : [],
         ...review.serverSaysReadOnly && review.sensitive === "outbound" ? [t("security.approval.serverClaim")] : []]}
       onceOnly={!!review.sensitive}
