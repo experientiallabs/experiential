@@ -4,6 +4,7 @@ import { Button, Menu, Select, useToast, type Anchor } from "../../../ui/index.j
 import { menuEntries, type SkillMenuAction } from "./menu-entries.js";
 import { closeFinder, problemText, skillsApi, useFinderState, useSkillsData, type SkillItem, type Snapshot } from "./api.js";
 import { FinderCanvas } from "./FinderCanvas.js";
+import { FinderFolders, folderRows } from "./FinderFolders.js";
 import { FinderInspector } from "./FinderInspector.js";
 import { hasFiles, readDrop } from "./finder-drop.js";
 import { folderOf, rowsAt, titleAt, type Row, type SortKey } from "./finder-model.js";
@@ -45,7 +46,7 @@ function FinderPage({ start }: { start: string }) {
   const toast = useToast();
   const { data: snapshot, reload } = useSkillsData(() => skillsApi.snapshot(false), []);
   const { list: departments } = useDepartments();
-  const [show, setShow] = useState(start === "root" ? "all" : start);
+  const [show, setShow] = useState(start);
   const [query, setQuery] = useState("");
   const [inspector, setInspector] = useState(() => remembered("inspector", "open") !== "closed");
   const [selected, setSelected] = useState<Set<string>>(new Set());
@@ -180,6 +181,7 @@ function FinderPage({ start }: { start: string }) {
 
   const folders = snapshot?.folders ?? [];
   const showOptions = [
+    { value: "root", label: t("knowledge.skills.finder.allFolders") },
     { value: "all", label: t("ui.skillsAll") },
     ...folders.filter((entry) => entry.group === "library").map((entry) => ({ value: entry.location, label: entry.label })),
     ...departments.map((department) => ({ value: `dept:${department.id}`, label: department.name })),
@@ -205,7 +207,7 @@ function FinderPage({ start }: { start: string }) {
         onDrop={(event) => void onDrop(event)}
         onContextMenu={(event) => { if (event.target === event.currentTarget || (event.target as HTMLElement).closest("[data-empty]")) { event.preventDefault(); addMenu({ x: event.clientX, y: event.clientY }); } }}
         onClick={(event) => { if (event.target === event.currentTarget) setSelected(new Set()); }}>
-        <FinderCanvas snapshot={snapshot} location={show} rows={rows} query={query} selected={selected} anchor={anchor} cut={cut} sort={sort}
+        {show === "root" && !query.trim() && snapshot ? <FinderFolders rows={folderRows(snapshot, departments)} open={setShow} /> : <FinderCanvas snapshot={snapshot} location={show} rows={rows} query={query} selected={selected} anchor={anchor} cut={cut} sort={sort}
           renaming={renaming} setSort={setSort} open={openSkill}
           select={(keys, key) => {
             setSelected(keys); setAnchor(key);
@@ -219,7 +221,7 @@ function FinderPage({ start }: { start: string }) {
             void act(skillsApi.setOn(row.key, on, row.forLocation ? { forLocation: row.forLocation } : {}), false);
           }}
           openFile={(_row, path) => { setFile(path); setInspector(true); }}
-          menu={rowMenu} />
+          menu={rowMenu} />}
         {dropping && <div className="skill-finder-drop" aria-hidden="true">{t("knowledge.skills.finder.dropInto", { name: titleAt(snapshot, target) })}</div>}
       </div>
       {inspector && active && snapshot && <FinderInspector key={active.key} item={active} file={file} setFile={setFile} snapshot={snapshot} close={() => { setInspector(false); remember("inspector", "closed"); }}

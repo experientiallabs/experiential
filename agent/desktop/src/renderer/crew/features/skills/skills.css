@@ -71,6 +71,10 @@ button.skills-row { width: 100%; padding: 4px 8px; }
 .skill-finder-chevron svg { transition: transform 120ms; }
 .skill-finder-chevron[aria-expanded="true"] svg { transform: rotate(90deg); }
 .skill-finder-section { padding: 12px 8px 4px; font-size: var(--text-meta); font-weight: 600; color: var(--color-muted); }
+.skill-finder-folders { display: flex; flex-direction: column; padding: 8px 16px 24px; }
+.skill-finder-folder { display: flex; align-items: center; gap: 8px; width: 100%; min-height: 32px; padding: 4px 8px; border-radius: var(--radius-control); font-size: var(--text-body); text-align: start; }
+.skill-finder-folder:hover { background: var(--color-hover); }
+.skill-finder-folder:focus-visible { background: var(--color-selected); outline: none; }
 .skill-finder-file { display: flex; align-items: center; gap: 6px; padding-block: 4px; padding-inline: 46px 8px; border-radius: var(--radius-control); font-family: var(--font-mono); font-size: var(--text-meta); color: var(--color-muted); cursor: default; }
 .skill-finder-file:hover { background: var(--color-hover); color: var(--color-ink); }
 .skill-finder-rename { width: 100%; max-width: 240px; padding: 2px 6px; border: 1px solid var(--color-accent); border-radius: var(--radius-control); background: var(--color-surface); font-size: var(--text-body); outline: none; }
