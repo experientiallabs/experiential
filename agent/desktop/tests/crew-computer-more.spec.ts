@@ -174,3 +174,23 @@ test("Private desktop: the chat says it is setting up the desktop, and a desktop
     await expect(page.getByRole("region", { name: "Private desktop" }).getByText("Running", { exact: true })).toBeVisible();
   });
 });
+
+test("Show and tell: a floating pill shows while recording, with its time and a Stop that ends the recording", async () => {
+  test.setTimeout(120_000);
+  await withCrew(() => ({}), async (page, gateway, app) => {
+    await worksOn(page, /^This Mac/);
+    await page.locator("aside.crew-settings").getByRole("region", { name: "Screen", exact: true }).getByRole("button", { name: "Turn on" }).click();
+    await openProfileTab(page, "Screen");
+    const section = page.getByRole("region", { name: "Show and tell" });
+    await section.getByRole("button", { name: "Record" }).click();
+    await expect(section.getByRole("button", { name: "Stop recording" })).toBeVisible();
+    let pill: Page | undefined;
+    await expect.poll(async () => { for (const window of app.windows()) if (await window.title().catch(() => "") === "Recording") pill = window; return !!pill; }, { timeout: 15_000 }).toBe(true);
+    await expect.poll(() => app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().find((window) => window.title === "Recording")?.isVisible() ?? false)).toBe(true);
+    await expect(pill!.getByRole("status")).toHaveText(/^Recording 0:0[1-9]$/, { timeout: 10_000 });
+    gateway.script([{ text: "Got the recording." }]);
+    await pill!.getByRole("button", { name: "Stop" }).click();
+    await expect(section.getByRole("button", { name: "Record" })).toBeVisible({ timeout: 30_000 });
+    await expect.poll(() => app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().some((window) => window.title === "Recording" && !window.isDestroyed()))).toBe(false);
+  });
+});

@@ -74,6 +74,7 @@ export function ScreenView({ overview, conversationId, frames, botName, botId, c
       </button> : <span className="screen-frame-empty">{screenOk ? t("browser.screen.screen.noPicture") : t("browser.screen.screen.allow")}</span>}
     </div>
     {status && <p className="screen-status truncate" aria-live="polite" title={status}>{status}</p>}
+    {watching && !live.frame && !live.problem && <p className="screen-status" role="status">{t("computer.phase.capturing")}</p>}
     {live.problem && <p role="alert" className="screen-problem">{t("computer.screen.liveFailed")} <button type="button" className="screen-link" onClick={live.retry}>{t("browser.retry")}</button></p>}
     <div className="screen-toolbar">
       <Button size="sm" disabled={!screenOk} aria-pressed={watching} icon={watching ? <EyeOff size={13} /> : <Eye size={13} />} onClick={() => setWatching(!watching)}>

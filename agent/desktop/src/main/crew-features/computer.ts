@@ -12,7 +12,7 @@ import { PendingPoints, type PointKind } from "../crew/computer/points.js";
 import type { CrewRunPlan, CrewTool } from "./types.js";
 import type { ComputerPlatform, IndicatorMenu, PointerBox } from "../crew/computer/platform.js";
 import { LocalSandboxes } from "../crew/computer/sandbox.js";
-import { COMPUTER_PLACES, displaysOf, type ComputerPlace } from "../crew/computer/types.js";
+import { COMPUTER_PLACES, displaysOf, permissionsReady, type ComputerPlace } from "../crew/computer/types.js";
 import { computerTools, frameViewer } from "../crew/computer-tools.js";
 import { sandboxDesktopDriver } from "./sandbox-desktop.js";
 import { defineCrewFeature, type CrewFeature, type CrewFeatureContext } from "./types.js";
@@ -107,9 +107,20 @@ export function createComputerFeature(options: ComputerFeatureOptions = {}): Cre
     saveActivity = setTimeout(() => { void context?.writeJson("activity.json", entries).catch(() => {}); }, 500);
   });
 
-  /** The menu-bar item: who uses the screen, and the stop switch, from any app. */
+  /** A bot that could not use this Mac, and why, until the person acts on it or access is granted. */
+  let blocked: { botName: string; botId: string; reason: string } | null = null;
+  /** The menu-bar item: who uses the screen, and the stop switch, from any app; or why a bot could not use it, with the fix. */
   function indicatorFor(state: ComputerControlState): IndicatorMenu | null {
     const user = state.busy?.botName ?? state.waiting[0]?.botName ?? state.handOffs[0]?.botName;
+    if (!state.taken && !user && !recording && blocked) {
+      const why = blocked;
+      const title = `${why.botName} can't use this Mac`;
+      return { title, items: [
+        { label: title, enabled: false }, { label: why.reason, enabled: false },
+        { label: "Open its Screen tab to allow it", action: () => { blocked = null; platform?.indicator(indicatorFor(control.state())); platform?.focusApp(); context?.emit("open-chat", { kind: "bot", id: why.botId }); context?.emit("open-screen", null); } },
+        { label: "Dismiss", action: () => { blocked = null; platform?.indicator(indicatorFor(control.state())); } },
+      ] };
+    }
     if (!state.taken && !user && !recording) return null;
     const title = recording ? "Recording" : state.taken ? "You have the screen" : `${user} is using this Mac`;
     return { title, items: [
@@ -206,7 +217,10 @@ export function createComputerFeature(options: ComputerFeatureOptions = {}): Cre
     const { platform: os } = need();
     let displays: ReturnType<typeof displaysOf> = [];
     try { displays = displaysOf(os.driver); } catch { /* A platform without a screen lists none. */ }
-    return { settings, permissions: await os.driver.permissions(), control: control.state(), shortcut: { accelerator: STOP_SHORTCUT, registered: shortcutRegistered }, driver: os.driver.kind, displays, platform: process.platform === "darwin" || process.platform === "linux" ? process.platform : "other" };
+    const permissions = await os.driver.permissions();
+    // Access granted since a bot was refused: the menu-bar note goes.
+    if (blocked && permissionsReady(permissions)) { blocked = null; os.indicator(indicatorFor(control.state())); }
+    return { settings, permissions, control: control.state(), shortcut: { accelerator: STOP_SHORTCUT, registered: shortcutRegistered }, driver: os.driver.kind, displays, platform: process.platform === "darwin" || process.platform === "linux" ? process.platform : "other" };
   }
   async function screenAllowed(): Promise<void> {
     const permissions = await need().platform.driver.permissions();
@@ -263,7 +277,7 @@ export function createComputerFeature(options: ComputerFeatureOptions = {}): Cre
             }
             await ctx.send(target.chat, `${request}\n\n(I recorded what I did, one picture a second, oldest first: ${list.map((frame) => frame.id).join(", ")}. See them with computer_view_frame.${extra})`);
           },
-          recordingChanged: (on) => { recording = on; os.indicator(indicatorFor(control.state())); ctx.emit("recording", on); },
+          recordingChanged: (on) => { recording = on; os.indicator(indicatorFor(control.state())); os.recordingPill?.(on ? Date.now() : null, () => void stopRecording()); ctx.emit("recording", on); },
           report: (problem) => ctx.emit("problem", problem),
         });
         applyAnywhere();
@@ -303,6 +317,7 @@ export function createComputerFeature(options: ComputerFeatureOptions = {}): Cre
         sandboxFolder: (botId: string) => sandboxFolder(ctx, botId),
         pointed: (at: { x: number; y: number }, name: string) => platform?.showPointer(at, name),
         displayFor: (botId: string) => displayOf(ctx.roster().bots.find((entry) => entry.id === botId)),
+        blocked: (botName: string, reason: string) => { blocked = { botName, botId: plan.speaker.id, reason }; platform?.indicator(indicatorFor(control.state())); },
         framed: (record: Parameters<typeof ctx.emit>[1]) => ctx.emit("frame", record),
         ...(options.settleMs !== undefined ? { settleMs: options.settleMs } : {}),
         desktop: { driver: () => (options.desktopDriver ?? sandboxDesktopDriver)(plan.speaker.id), control: desktopControl(plan.speaker.id) },
