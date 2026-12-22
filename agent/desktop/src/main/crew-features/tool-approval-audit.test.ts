@@ -29,6 +29,7 @@ const NEVER: Record<string, string> = {
   usage_read: "reads spend", secrets_list: "names only, never values",
   notifications_unread: "reads Crew's own notifications", notifications_mark_read: "marks Crew's own news notifications read; needs-you ones stay",
   skill_propose: "a staged change the person reviews", skill_manage: "a staged change the person reviews", skills_list: "reads skills",
+  skill_teammates: "switches a shared skill for a lead's own teammates within the person's setting; the person's Off wins",
   swarm: "its card asks first: nothing runs until the person presses Run", rename_thread: "renames a Crew thread", set_main_thread: "a Crew thread setting", list_threads: "reads threads", list_models: "reads the catalog",
   message_person: "reaches only the person, in their own Inbox",
   show_widget: "shows a widget in the chat", attach_file: "shows a file from the bot's folder", send_voice_note: "plays to the person in the chat",

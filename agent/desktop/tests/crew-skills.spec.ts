@@ -152,7 +152,7 @@ test("Crew skills: an automatic learning pass drafts a disabled proposal, and a 
     gateway.script([{ text: "Plain reply." }]);
     await send("Anything else?", "Plain reply.");
     expect(systemOf(gateway.completions().at(-1)!)).not.toContain("release-check");
-    await page.getByRole("button", { name: "Review release-check" }).click();
+    await page.getByRole("button", { name: "Review Release check" }).click();
     const dialog = page.getByRole("dialog", { name: "Review Release check before enabling" });
     await expect(dialog).toContainText("Run the checks.");
     await page.screenshot({ path: testInfo.outputPath("skills-learned-review.png") });

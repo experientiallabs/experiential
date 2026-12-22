@@ -708,4 +708,9 @@ export const nlLate: Record<string, string> = {
   "skills2.assignAll": "Voeg toe aan elke bot",
   "skills2.unassignAll": "Haal van elke bot af",
   "skills2.folderGone": "{name} staat niet meer op deze computer. De skills ervan zijn verborgen tot hij terug is.",
+  // progressive exposure keys merged without Dutch
+  "discovery.remembered": "{name} onthoudt dit.",
+  "discovery.seeMemory": "Bekijk geheugen",
+  "discovery.connectApp": "Verbind {app}",
+  "discovery.repeatWords": "elke dag|elke ochtend|elke avond|elke nacht|elke week|elke werkdag|elke maand|elk uur|elke maandag|elke dinsdag|elke woensdag|elke donderdag|elke vrijdag|elke zaterdag|elke zondag|dagelijks|wekelijks|maandelijks|ieder uur|herinner me",
 };
