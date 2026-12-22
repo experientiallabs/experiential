@@ -670,7 +670,11 @@ another folder. Sign-in, credentials, connectors, skills, tool approvals and the
   problem, 130 interrupted. `send --task new|current|ID [--title TEXT]` picks which of a bot's
   conversations a message goes to (`threads BOT` lists them); `send-channel` sends only to a channel;
   `bots pause|resume --team CHANNEL` acts on that channel's lead and members; `new-bot` and `set-model`
-  take `--effort`. A Bot API turned off answers 403 "The Bot API is off for this bot". A paused bot or channel starts no run from anywhere until resumed. The
+  take `--effort`. `threads archive|unarchive BOT THREAD` puts a thread aside and back, `threads clear BOT
+  --yes` deletes the archived ones; `job RUN` shows one run with the teammates it handed work to;
+  `events --thread ID|--job RUN` follows one conversation or run; `results --root FOLDER` copies one
+  folder of the working folder; `apply --wait-idle DUR` waits until no bot works before applying;
+  `start` is `open`. A Bot API turned off answers 403 "The Bot API is off for this bot". A paused bot or channel starts no run from anywhere until resumed. The
   roster is backed up to `crew/backups/` after every change (the newest 20). `exp-code crew mcp` is a
   stdio MCP server with a bounded tool set (health, bots, channels, models, messages, send (to a new,
   current or named conversation of a bot), a bot's conversations, wait,

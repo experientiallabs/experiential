@@ -17,6 +17,8 @@ export const MAX_BOTS = 32;
 export const MAX_CHANNELS = 16;
 export const MAX_SKILLS_PER_BOT = 24;
 export const MAX_CONNECTORS_PER_BOT = 20;
+/** The most reference files one skill carries besides its SKILL.md. */
+export const MAX_SKILL_FILES = 30;
 const MAX_CHANNEL_MEMBERS = 7;
 const SKILL_NAME = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
 
@@ -100,7 +102,11 @@ export function checkSkill(value: unknown, where: string): CrewFileSkill {
   if (!SKILL_NAME.test(name)) fail(`${where} name must be lowercase letters, numbers and hyphens.`);
   const category = value.category === undefined ? undefined : skillCategory(value.category) ?? fail(`${where} has an unknown category.`);
   if (value.manual !== undefined && typeof value.manual !== "boolean") fail(`${where} manual must be true or false.`);
-  return { name, description: str(value.description, 1024, `${where} description`), instructions: str(value.instructions, 20_000, `${where} instructions`),
+  const instructions = str(value.instructions, 20_000, `${where} instructions`);
+  // A skill's reference files travel inside its instructions (`<!-- file: path -->` blocks); at most 30, refused by name.
+  const files = [...instructions.matchAll(/<!-- file: ([^\n>]+?) -->/g)].map((match) => match[1]!);
+  if (files.length > MAX_SKILL_FILES) fail(`${where} carries more than ${MAX_SKILL_FILES} files: ${files[MAX_SKILL_FILES]} is one too many.`);
+  return { name, description: str(value.description, 1024, `${where} description`), instructions,
     ...(category ? { category } : {}), ...(value.manual === true ? { manualOnly: true as const } : {}) };
 }
 

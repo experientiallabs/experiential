@@ -130,6 +130,7 @@ export const crewP2En = {
   "sharing.preset.skillsAdded": "{name} has the preset's skills: {count}.",
   "sharing.menu.templates": "Templates…",
   "sharing.menu.readyMadeBots": "Ready-made bots…",
+  "sharing.review.skillWithFiles": "{name} (with {files})",
 } as const;
 
 export type CrewP2Pack = Record<keyof typeof crewP2En, string> & { readonly [plural: `${string}.${"few" | "many"}`]: string };
