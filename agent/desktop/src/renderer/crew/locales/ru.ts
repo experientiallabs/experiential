@@ -422,7 +422,6 @@ export const ru: Messages = {
   "crew.editor.whoAnswers": "Кто отвечает",
   "crew.editor.sharedInstructions": "Общие инструкции",
   "crew.editor.instructionsPlaceholder": "В марте мы запускаем приложение для заметок. Отвечайте кратко.",
-  "crew.editor.folderKept": "{folder}. Канал сохраняет папку, с которой был создан.",
   "crew.editor.usePrivateFolder": "Использовать личную папку",
   "crew.editor.chooseProjectFolder": "Выбрать папку проекта",
 

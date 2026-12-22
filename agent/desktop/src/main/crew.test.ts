@@ -88,7 +88,7 @@ describe("Crew roster", () => {
     await expect(store.saveBot(null, { ...bot("Lin"), color: "magenta" })).rejects.toThrow(/Choose one of the bot colors/);
     await expect(store.saveChannel(null, { name: "Solo", leadId: nova.id, memberIds: [] })).rejects.toThrow(/at least one member/);
     const channel = await store.saveChannel(null, { name: "Launch", leadId: nova.id, memberIds: [orin.id] });
-    await expect(store.saveChannel(channel.id, { ...channel, folder: { kind: "project", path: "/tmp" } })).rejects.toThrow(/keeps the folder/);
+    await expect(store.saveChannel(channel.id, { ...channel, folder: { kind: "project", path: "/tmp" } })).rejects.toThrow(/Room settings/);
     expect(conversations.size).toBe(3);
   });
 

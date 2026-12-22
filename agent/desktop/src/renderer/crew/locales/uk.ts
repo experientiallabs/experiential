@@ -422,7 +422,6 @@ export const uk: Messages = {
   "crew.editor.whoAnswers": "Хто відповідає",
   "crew.editor.sharedInstructions": "Спільні інструкції",
   "crew.editor.instructionsPlaceholder": "У березні ми запускаємо застосунок для нотаток. Відповідайте коротко.",
-  "crew.editor.folderKept": "{folder}. Канал зберігає теку, з якою його створено.",
   "crew.editor.usePrivateFolder": "Використати приватну теку",
   "crew.editor.chooseProjectFolder": "Вибрати теку проєкту",
 

@@ -406,7 +406,6 @@ export const fr: Messages = {
   "crew.editor.whoAnswers": "Qui répond",
   "crew.editor.sharedInstructions": "Instructions partagées",
   "crew.editor.instructionsPlaceholder": "Nous lançons une app de prise de notes en mars. Réponses courtes.",
-  "crew.editor.folderKept": "{folder}. Un canal garde le dossier avec lequel il a été créé.",
   "crew.editor.usePrivateFolder": "Utiliser un dossier privé",
   "crew.editor.chooseProjectFolder": "Choisir le dossier du projet",
 

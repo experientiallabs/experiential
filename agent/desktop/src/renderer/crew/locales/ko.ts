@@ -406,7 +406,6 @@ export const ko: Messages = {
   "crew.editor.whoAnswers": "답하는 멤버",
   "crew.editor.sharedInstructions": "공유 지침",
   "crew.editor.instructionsPlaceholder": "3월에 메모 앱을 출시합니다. 답은 짧게 해 주세요.",
-  "crew.editor.folderKept": "{folder}. 채널은 만들 때의 폴더를 계속 사용합니다.",
   "crew.editor.usePrivateFolder": "비공개 폴더 사용",
   "crew.editor.chooseProjectFolder": "프로젝트 폴더 선택",
 

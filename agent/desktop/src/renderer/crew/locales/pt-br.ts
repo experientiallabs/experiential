@@ -406,7 +406,6 @@ export const ptBr: Messages = {
   "crew.editor.whoAnswers": "Quem responde",
   "crew.editor.sharedInstructions": "Instruções compartilhadas",
   "crew.editor.instructionsPlaceholder": "Vamos lançar um app de notas em março. Respostas curtas.",
-  "crew.editor.folderKept": "{folder}. Um canal mantém a pasta com que foi criado.",
   "crew.editor.usePrivateFolder": "Usar uma pasta privada",
   "crew.editor.chooseProjectFolder": "Escolher pasta do projeto",
 

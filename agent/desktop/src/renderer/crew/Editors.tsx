@@ -168,7 +168,7 @@ export function ChannelEditor({ channel, bots, close, saved }: {
       <textarea value={draft.instructions} maxLength={4000} onChange={(event) => set({ instructions: event.target.value })} placeholder={t("crew.editor.instructionsPlaceholder")} />
     </label>
     <div className="crew-field">{t("crew.profile.folder")}
-      {channel ? <span className="crew-field-hint">{t("crew.editor.folderKept", { folder: draft.folder.kind === "project" ? draft.folder.path : t("crew.privateFolder") })}</span>
+      {channel ? <span className="crew-field-hint" title={draft.folder.kind === "project" ? draft.folder.path : undefined}>{draft.folder.kind === "project" ? draft.folder.path : t("crew.privateFolder")}</span>
         : <div className="flex items-center gap-2">
           <span className="min-w-0 flex-1 truncate font-normal text-muted" title={draft.folder.kind === "project" ? draft.folder.path : undefined}>{draft.folder.kind === "project" ? draft.folder.path : t("crew.privateFolder")}</span>
           {draft.folder.kind === "project" && <Button size="sm" onClick={() => set({ folder: { kind: "private" } })}>{t("crew.editor.usePrivateFolder")}</Button>}
