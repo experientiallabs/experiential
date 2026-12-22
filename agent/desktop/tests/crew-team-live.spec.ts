@@ -174,10 +174,12 @@ test("Crew channels: the members editor refuses a stale save and gives focus bac
     await expect(dialog.getByRole("alert")).toHaveText("Members changed while you edited. Review and save again.");
     await shots(app, page, "members-changed");
     expect(await channelOf(page, "Launch team")).toMatchObject({ memberIds: channel.memberIds.slice(0, 1) });
-    // Saving again (after reviewing) goes through, against the members as they are now.
+    // The members the person did not touch now show as they are; saving again keeps that change and the new name.
+    await expect(dialog.getByRole("checkbox")).toHaveCount(2);
+    await expect(dialog.getByRole("checkbox").nth(1)).not.toBeChecked();
     await dialog.getByRole("button", { name: "Save" }).click();
     await expect(dialog).toHaveCount(0);
-    await expect.poll(async () => (await page.evaluate(async () => (await window.desktop.crew.roster()).channels.map((entry) => entry.name)))).toContain("Launch crew");
+    await expect.poll(() => channelOf(page, "Launch crew").then((entry) => entry?.memberIds)).toEqual(channel.memberIds.slice(0, 1));
 
     // Copy conversation ID from the channel menu.
     await sidebar(page).getByRole("button", { name: "Launch crew", exact: true }).click({ button: "right" });

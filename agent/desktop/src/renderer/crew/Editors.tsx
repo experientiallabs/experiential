@@ -184,9 +184,13 @@ export function ChannelEditor({ channel, bots, close, saved }: {
     try { saved(await window.desktop.crew.saveChannel(channel?.id ?? null, next)); }
     catch (error) {
       if (!channel || !(error as Error).message.includes(CREW_MEMBERS_CHANGED)) throw error;
-      // The person's own picks stay; the next Save is checked against the channel as it is now.
+      // Members the person did not touch show as they are now; picks they made stay. The next Save is checked against the channel as it is now.
       const now = (await window.desktop.crew.roster()).channels.find((entry) => entry.id === channel.id);
-      if (now) setExpected({ leadId: now.leadId, memberIds: [...now.memberIds] });
+      if (now) {
+        const untouched = expected && draft.leadId === expected.leadId && [...draft.memberIds].sort().join() === [...expected.memberIds].sort().join();
+        if (untouched) set({ leadId: now.leadId, memberIds: [...now.memberIds] });
+        setExpected({ leadId: now.leadId, memberIds: [...now.memberIds] });
+      }
       throw new Error(t("teams.channel.membersChanged"));
     } finally { setBusy(false); }
   }
