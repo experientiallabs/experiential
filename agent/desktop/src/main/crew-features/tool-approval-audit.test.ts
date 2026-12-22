@@ -27,6 +27,7 @@ const NEVER: Record<string, string> = {
   propose_team_memory: "a proposal the person reviews", session_search: "reads transcripts", session_read: "reads transcripts",
   crew_share: "export returns text; import only opens the person's review of a link they typed",
   usage_read: "reads spend", secrets_list: "names only, never values",
+  notifications_unread: "reads Crew's own notifications", notifications_mark_read: "marks Crew's own news notifications read; needs-you ones stay",
   skill_propose: "a staged change the person reviews", skill_manage: "a staged change the person reviews", skills_list: "reads skills",
   rename_thread: "renames a Crew thread", set_main_thread: "a Crew thread setting", list_threads: "reads threads", list_models: "reads the catalog",
   message_person: "reaches only the person, in their own Inbox",

@@ -14,6 +14,8 @@
 /* The one "New" divider: centered, in the accent, at the first unread reply. */
 .crew-new-divider { display: flex; align-items: center; gap: 12px; font-size: var(--text-meta); font-weight: 600; color: var(--color-accent); }
 .crew-new-divider::before, .crew-new-divider::after { content: ""; flex: 1; height: 1px; background: color-mix(in srgb, var(--color-accent) 45%, transparent); }
+/* GP-06: one centered line under "New" naming how many replies came while the person was away. */
+.crew-missed-note { margin: -8px 0 0; text-align: center; font-size: var(--text-meta); color: var(--color-muted); }
 .crew-fresh-divider { display: flex; align-items: center; gap: 8px; margin: 24px 0; font-size: var(--text-meta); color: var(--color-muted); }
 .crew-fresh-divider::before, .crew-fresh-divider::after { content: ""; flex: 1; height: 1px; background: var(--color-line); }
 .crew-jump-row { display: flex; flex: none; justify-content: center; padding-top: 4px; }

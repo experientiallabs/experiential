@@ -562,7 +562,9 @@ export class AutomationEngine {
   private awake(): void {
     if (!this.host.keepAwake) return;
     const now = this.host.now();
-    const soon = this.store.automations.some((automation) => (this.nextAt(automation, now) ?? Infinity) - now < 60 * 60_000);
+    // A-1187: a check-back or wait due within the hour holds the computer awake as a schedule does.
+    const soon = this.store.automations.some((automation) => (this.nextAt(automation, now) ?? Infinity) - now < 60 * 60_000)
+      || this.store.waits.some((wait) => (wait.condition.kind === "time" ? wait.condition.at : wait.endsAt) - now < 60 * 60_000);
     this.host.keepAwake(this.store.settings.keepAwake && (soon || this.watched.size > 0 || this.pending.size > 0));
   }
 

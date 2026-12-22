@@ -183,6 +183,18 @@ describe("AutomationEngine", () => {
     engine.close();
   });
 
+  it("keeps the computer awake for a check-back due within the hour (A-1187)", async () => {
+    const { store, host, engine } = await setup();
+    store.settings.keepAwake = true;
+    store.waits.push({ id: "w", chat, botId: nova.id, label: "Look again", condition: { kind: "time", at: host.now() + 30 * 60_000 }, followUp: "", createdAt: host.now(), endsAt: host.now() + 30 * 60_000, checks: 0 });
+    await engine.tick();
+    expect(host.keepAwake).toHaveBeenLastCalledWith(true);
+    store.waits = [];
+    await engine.tick();
+    expect(host.keepAwake).toHaveBeenLastCalledWith(false);
+    engine.close();
+  });
+
   it("picks up runs the app was closed during", async () => {
     const { files, store, host } = await setup();
     const { automation } = await store.create({ name: "Cut", instructions: "x", chat, schedule: { kind: "daily", time: "23:00" }, timeZone: "UTC" }, roster, "user", host.now());
