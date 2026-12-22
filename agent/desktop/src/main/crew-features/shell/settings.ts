@@ -11,7 +11,7 @@ export interface SpendCap { credits: number; period: CapPeriod }
 
 /** App-wide Crew settings, kept in `crew/shell/settings.json`. */
 export interface ShellSettings {
-  notifications: { enabled: boolean; sound: boolean; done: boolean; needsYou: boolean; failed: boolean; spend: boolean };
+  notifications: { enabled: boolean; sound: boolean; done: boolean; needsYou: boolean; failed: boolean; spend: boolean; feed: boolean };
   startup: { openAtLogin: boolean; tray: boolean; closeToTray: boolean };
   power: { keepAwake: boolean; onBattery: boolean };
   language: LanguagePreference;
@@ -34,7 +34,7 @@ export interface ShellExtension {
 }
 
 export const defaultSettings = (): ShellSettings => ({
-  notifications: { enabled: true, sound: true, done: true, needsYou: true, failed: true, spend: true },
+  notifications: { enabled: true, sound: true, done: true, needsYou: true, failed: true, spend: true, feed: true },
   startup: { openAtLogin: false, tray: true, closeToTray: false },
   power: { keepAwake: true, onBattery: false },
   language: "system",

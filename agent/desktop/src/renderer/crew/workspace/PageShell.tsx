@@ -3,6 +3,7 @@ import { ArrowLeft } from "lucide-react";
 import { IconButton } from "../../ui/index.js";
 import { useT } from "../locales/use-locale.js";
 import { cameFromWorkspace, claimPage, takeFromWorkspace, openWorkspace, pageMounted, useNewestPage, useWorkspaceOpen } from "./store.js";
+import { pageShown } from "../features/navigation/history.js";
 
 export interface ChatArea { left: number; top: number; width: number; height: number }
 
@@ -71,6 +72,8 @@ export function PageShell({ title, label, titleNote, tools, actions, notice, clo
   const workspaceOpen = useWorkspaceOpen();
   const back = () => { const returning = fromWorkspace; closing.current(); if (returning) openWorkspace(); };
   useEffect(() => inWorkspace ? pageMounted() : undefined, [inWorkspace]);
+  // Back and Forward know the page (the Workspace index is a launcher, not a place to return to).
+  useEffect(() => inWorkspace ? pageShown(label ?? title, () => closing.current()) : undefined, []);
   // One page at a time: a page opened after this one closes it.
   const mine = useRef(0);
   const newest = useNewestPage();

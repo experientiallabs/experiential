@@ -13,7 +13,8 @@ import { PendingSection } from "./Pending.js";
 import { filterAutomations, problemText } from "./logic.js";
 import { act, api, closePage, setPage, showToast, useAutomations, usePage, type PageView } from "./store.js";
 import { ChatSelect, LinkButton, MoreMenu, Segmented } from "./ui.js";
-import { Button, type MenuEntry } from "../../ui/index.js";
+import { Button, Select, type MenuEntry } from "../../ui/index.js";
+import { useDepartments } from "../features/departments/store.js";
 import { PageShell } from "../workspace/PageShell.js";
 
 const VIEWS: readonly PageView[] = ["list", "calendar", "runs"];
@@ -38,7 +39,10 @@ export function AutomationsPage({ view }: { view: CrewView }) {
   }, [state.panel]);
 
   const readOnly = !!snapshot?.problem;
-  const entries = snapshot ? filterAutomations(snapshot.automations, { query: state.query, chat: state.filter }, view.roster) : [];
+  const departments = useDepartments().list;
+  const department = departments.length > 1 ? departments.find((entry) => entry.id === state.department) : undefined;
+  const entries = snapshot ? filterAutomations(snapshot.automations, { query: state.query, chat: state.filter }, view.roster)
+    .filter((entry) => !department || department.botIds.includes(entry.chat.kind === "bot" ? entry.chat.id : view.roster.channels.find((channel) => channel.id === entry.chat.id)?.leadId ?? "")) : [];
   const panelEntry = snapshot?.automations.find((entry) => entry.id === state.panel);
   const editing = state.editing;
   const editEntry = editing?.kind === "editor" && editing.id ? snapshot?.automations.find((entry) => entry.id === editing.id) ?? null : null;
@@ -81,6 +85,8 @@ export function AutomationsPage({ view }: { view: CrewView }) {
       {state.query && <button type="button" aria-label={t("automations.page.clearSearch")} onClick={() => setPage({ query: "" })}><X size={13} /></button>}
     </label>
     <ChatSelect variant="chip" roster={view.roster} label={t("automations.page.botOrChannel")} value={state.filter} all={t("automations.page.allChats")} onChange={(chat) => setPage({ filter: chat })} />
+    {departments.length > 1 && <Select variant="chip" label={t("automations.page.department")} value={department?.id ?? ""} onChange={(id) => setPage({ department: id || null })}
+      options={[{ value: "", label: t("automations.page.allDepartments") }, ...departments.map((entry) => ({ value: entry.id, label: entry.name }))]} />}
     {state.view === "runs" && <RunStatusFilter status={runStatus} setStatus={setRunStatus} />}
   </>;
   const actions = <>

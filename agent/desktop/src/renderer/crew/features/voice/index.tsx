@@ -10,6 +10,7 @@ import { profileTabs } from "../../slots/profile-tabs.js";
 import { settingsSections } from "../../slots/settings.js";
 import { sidebarSections } from "../../slots/sidebar.js";
 import { t } from "../../locales/use-locale.js";
+import { caps, letter, mod, registerCrewShortcut } from "../../palette/shortcuts.js";
 import { AttachButton, AttachmentStrip } from "./Attachments.js";
 import { AutoRead } from "./AutoRead.js";
 import { BotMediaModels, BotVoiceTab } from "./BotVoiceTab.js";
@@ -64,3 +65,11 @@ overlays.register({ id: "voice-viewer", render: (view) => <MediaViewer view={vie
 overlays.register({ id: "voice-auto-read", render: (view) => <AutoRead view={view} /> });
 overlays.register({ id: "voice-talk-key", render: (view) => <TalkKey view={view} /> });
 sidebarSections.register({ id: "voice-call", order: 10, render: (view) => <CallPresence view={view} /> });
+
+// While a call is on: mute or unmute, and hang up. Without a call the press is left alone.
+registerCrewShortcut({ id: "call-mute", group: "Chats", label: "nav.shortcutMute", keys: caps(["Mod", "Shift", "M"]),
+  matches: (event, mac) => mod(event, mac, true) && letter(event, "m"),
+  run: () => { const state = call.get(); if (!state) return false; call.setMuted(!state.muted); return true; } });
+registerCrewShortcut({ id: "call-hang-up", group: "Chats", label: "nav.shortcutHangUp", keys: caps(["Mod", "Shift", "H"]),
+  matches: (event, mac) => mod(event, mac, true) && letter(event, "h"),
+  run: () => { if (!call.get()) return false; void call.hangUp(); return true; } });

@@ -46,9 +46,13 @@ describe("crew shortcut registry", () => {
     expect(id(cmd("k", { altKey: true }), true)).toBeUndefined();
   });
 
-  it("matches Ctrl+Tab on every platform, also while typing", () => {
-    expect(id(press("Tab", { ctrlKey: true }), true, true)).toBe("next-chat");
-    expect(id(press("Tab", { ctrlKey: true, shiftKey: true }), false)).toBe("previous-chat");
+  it("leaves Ctrl+Tab to the open bot's threads (navigation), not chat cycling", async () => {
+    expect(id(press("Tab", { ctrlKey: true }), true, true)).toBeUndefined();
+    await import("../features/navigation/index.js");
+    expect(id(press("Tab", { ctrlKey: true }), true, true)).toBe("next-thread");
+    expect(id(press("Tab", { ctrlKey: true, shiftKey: true }), false)).toBe("previous-thread");
+    expect(id(cmd("[", { code: "BracketLeft" }), true)).toBe("history-back");
+    expect(id(ctrl("]", { code: "BracketRight" }), false)).toBe("history-forward");
     expect(id(press("Tab"), true)).toBeUndefined();
   });
 
