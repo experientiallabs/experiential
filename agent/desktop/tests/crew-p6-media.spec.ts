@@ -243,3 +243,75 @@ test("Crew logins: Settings > Secrets > Logins, the request_login card, and brow
     await app?.close(); await gateway.close(); server.close(); if (!process.env.KEEP_ROOT) await rm(root, { recursive: true, force: true });
   }
 });
+
+test("Crew vault: a login limited to one bot is refused to another and filled for it; search and the Logins / Keys filter", async () => {
+  test.skip(!executable, "Needs Playwright's Chromium (npx playwright install chromium).");
+  test.setTimeout(200_000);
+  const posted: string[] = [];
+  const server: Server = createServer(async (request, response) => {
+    if (request.method === "POST") { let body = ""; for await (const chunk of request) body += chunk; posted.push(body); response.writeHead(200, { "content-type": "text/html" }).end("<title>Signed in</title>"); return; }
+    response.writeHead(200, { "content-type": "text/html" }).end(`<title>Sign in</title><form method="post" action="/login"><input name="email" type="email" autocomplete="username"><input name="password" type="password"><button>Sign in</button></form>`);
+  });
+  await new Promise<void>((done) => server.listen(0, "127.0.0.1", done));
+  const site = `http://127.0.0.1:${(server.address() as { port: number }).port}`;
+  const root = await mkdtemp(join(tmpdir(), "exp-crew-vault-"));
+  const gateway = await startFakeGateway([], MODELS);
+  let app: ElectronApplication | undefined;
+  try {
+    const launched = await launch(root, gateway);
+    app = launched.app;
+    const page = launched.page;
+    await openSettings(app, page, "Privacy and data");
+    const addLogin = async (address: string, user: string, onlyFor?: string) => {
+      await page.getByRole("button", { name: "Add login" }).click();
+      const add = page.getByRole("form", { name: "Add a login" });
+      await add.getByLabel("Sign-in page address").fill(address);
+      await add.getByLabel("Username or email").fill(user);
+      await add.getByLabel("Password", { exact: true }).fill("pass-for-tests-1");
+      if (onlyFor) { await add.getByRole("radio", { name: "Only some bots" }).check(); await add.getByRole("checkbox", { name: onlyFor }).check(); }
+      await add.getByRole("button", { name: "Save login" }).click();
+      await expect(add).toHaveCount(0);
+    };
+    await addLogin(`${site}/login`, "ana@example.com", "Orin");
+    await addLogin("https://github.com/login", "ana");
+    const list = page.getByRole("list", { name: "Logins" });
+    await expect(list.getByRole("listitem").filter({ hasText: "127.0.0.1" })).toContainText("Orin");
+    // Search narrows the one list; the Keys filter leaves the logins out.
+    await page.getByRole("searchbox", { name: "Search the vault" }).fill("git");
+    await expect(list.getByRole("listitem")).toHaveCount(1);
+    await expect(list.getByRole("listitem")).toContainText("github.com");
+    await page.getByRole("radio", { name: "Keys" }).click();
+    await expect(list).toHaveCount(0);
+    await page.getByRole("radio", { name: "All" }).click();
+    await page.getByRole("searchbox", { name: "Search the vault" }).fill("");
+    await page.keyboard.press("Escape");
+
+    // Nova (not allowed) is refused with a clear reason; nothing reaches the page.
+    await page.getByRole("navigation", { name: "Crew" }).getByRole("button", { name: "Nova", exact: true }).click();
+    await openBotSettings(page, "Browser");
+    await page.getByRole("switch", { name: "Give Nova a built-in browser" }).check();
+    await page.evaluate(() => window.desktop.crew.invoke("bot-browser", "setSettings", { allowLocal: true }));
+    gateway.script([{ calls: [{ name: "browser_open", arguments: { url: `${site}/login` } }] }, { calls: [{ name: "browser_fill_login", arguments: {} }] }, { text: "Not allowed." }]);
+    await send(page, "Sign in");
+    const review = page.getByRole("region", { name: "Tool approval" });
+    await review.getByRole("button", { name: "Allow for this chat" }).click({ timeout: 30_000 });
+    await review.getByRole("button", { name: "Allow for this chat" }).click({ timeout: 30_000 });
+    await expect(page.getByText("Not allowed.")).toBeVisible({ timeout: 60_000 });
+    expect(JSON.stringify(gateway.completions().at(-1)!.messages)).toContain("the user has not allowed you to use it");
+    expect(posted).toHaveLength(0);
+
+    // Allowed for Nova too, the same fill signs in.
+    await openSettings(app, page, "Privacy and data");
+    const row = page.getByRole("list", { name: "Logins" }).getByRole("listitem").filter({ hasText: "127.0.0.1" });
+    await row.getByRole("button", { name: "Change" }).click();
+    await page.getByRole("form", { name: /^Change the login for 127\.0\.0\.1/ }).getByRole("checkbox", { name: "Nova" }).check();
+    await page.getByRole("form", { name: /^Change the login for 127\.0\.0\.1/ }).getByRole("button", { name: "Save login" }).click();
+    await page.keyboard.press("Escape");
+    gateway.script([{ calls: [{ name: "browser_open", arguments: { url: `${site}/login` } }] }, { calls: [{ name: "browser_fill_login", arguments: {} }] }, { text: "Signed in now." }]);
+    await send(page, "Sign in again");
+    await expect(page.getByText("Signed in now.")).toBeVisible({ timeout: 60_000 });
+    await expect.poll(() => posted.length).toBe(1);
+  } finally {
+    await app?.close(); await gateway.close(); server.close(); await rm(root, { recursive: true, force: true });
+  }
+});

@@ -14,6 +14,8 @@ case "$1" in
   --version) echo 2.30.0 ;;
   whoami) echo "URL: example" ;;
   read) if [ "$2" = "op://Work/GitHub/token" ]; then echo "${VALUE}"; else echo "[ERROR] no such item" >&2; exit 1; fi ;;
+  vault) echo '[{"id":"v1","name":"Work"},{"id":"v2","name":"Personal"}]' ;;
+  item) if [ "$2" = "list" ]; then echo '[{"id":"i1","title":"GitHub"},{"id":"i2","title":"Stripe"}]'; else echo '{"id":"i1","title":"GitHub","fields":[{"id":"f1","label":"username","value":"ana"},{"id":"f2","label":"token","value":"never-shown"}]}'; fi ;;
   *) exit 2 ;;
 esac
 `;
@@ -91,7 +93,16 @@ test("Crew secrets: password manager states, a 1Password secret, and a bot comma
     await form.getByRole("textbox", { name: "Secret reference" }).fill("op://Work");
     await form.getByRole("button", { name: "Save secret" }).click();
     await expect(form.getByRole("alert")).toHaveText("A 1Password reference looks like op://vault/item/field.");
-    await form.getByRole("textbox", { name: "Secret reference" }).fill("op://Work/GitHub/token");
+    // Picked from lists instead of typed: vault, item, field (names only; no value reaches the window).
+    const pick = async (label: string, option: string) => {
+      await form.getByRole("button", { name: new RegExp(`^${label}`) }).click();
+      await page.getByRole("menuitemcheckbox", { name: option }).or(page.getByRole("menuitem", { name: option })).first().click();
+    };
+    await pick("Vault", "Work");
+    await pick("Item", "GitHub");
+    await pick("Field", "token");
+    await expect(form.getByRole("textbox", { name: "Secret reference" })).toHaveValue("op://Work/GitHub/token");
+    expect(await page.content()).not.toContain("never-shown");
     await form.getByRole("button", { name: "Save secret" }).click();
     const list = page.getByRole("list", { name: "Secrets for your bots" });
     await expect(list).toContainText("GITHUB_TOKEN");

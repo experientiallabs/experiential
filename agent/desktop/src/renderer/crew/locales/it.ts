@@ -12,6 +12,7 @@ import { navigationPacks } from "./areas/navigation.js";
 import { appModelsPacks } from "./areas/app-models.js";
 import { appMenuPacks } from "./areas/app-menu.js";
 import { appearanceMorePacks } from "./areas/appearance-more.js";
+import { shell2CPacks } from "./areas/shell2-c.js";
 import { shell2BPacks } from "./areas/shell2-b.js";
 import { shell2APacks } from "./areas/shell2-a.js";
 import { p6MediaPacks } from "./areas/p6-media.js";
@@ -46,6 +47,7 @@ export const it: Messages = {
   ...appModelsPacks["it"],
   ...appMenuPacks["it"],
   ...appearanceMorePacks["it"],
+  ...shell2CPacks["it"],
   ...shell2BPacks["it"],
   ...shell2APacks["it"],
   ...p6MediaPacks["it"],

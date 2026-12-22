@@ -166,10 +166,18 @@ export function ChannelEditor({ channel, bots, close, saved }: {
     : { name: "", leadId: bots[0]?.id ?? "", memberIds: bots.slice(1).map((bot) => bot.id), instructions: "", folder: { kind: "private" }, responder: "lead" });
   const [busy, setBusy] = useState(false);
   const [more, setMore] = useState(false);
+  const [problem, setProblem] = useState("");
+  // A new channel: the ticked bots (every bot at first), its name from them unless one is typed, and its lead one of them.
+  const [picked, setPicked] = useState<string[]>(() => bots.map((bot) => bot.id));
+  const autoName = bots.filter((bot) => picked.includes(bot.id)).map((bot) => bot.name).join(", ").slice(0, 60);
+  const lead = picked.includes(draft.leadId) ? draft.leadId : picked[0] ?? "";
   const set = (change: Partial<typeof draft>) => setDraft((current) => ({ ...current, ...change }));
   async function submit() {
+    if (!channel && !picked.length) { setProblem(t("shell2.channel.pickOne")); return; }
+    const next = channel ? { ...draft, memberIds: draft.memberIds.filter((id) => id !== draft.leadId) }
+      : { ...draft, name: draft.name.trim() || autoName, leadId: lead, memberIds: picked.filter((id) => id !== lead) };
     setBusy(true);
-    try { saved(await window.desktop.crew.saveChannel(channel?.id ?? null, { ...draft, memberIds: draft.memberIds.filter((id) => id !== draft.leadId) })); }
+    try { saved(await window.desktop.crew.saveChannel(channel?.id ?? null, next)); }
     finally { setBusy(false); }
   }
   async function chooseFolder() {
@@ -177,6 +185,7 @@ export function ChannelEditor({ channel, bots, close, saved }: {
     if (opened) set({ folder: { kind: "project", path: opened.workspace } });
   }
   return <CrewDialog title={channel ? t("crew.editor.editNamed", { name: channel.name }) : t("crew.sidebar.newChannel")} action={channel ? t("common.save") : t("crew.editor.createChannel")} close={close} submit={submit} busy={busy} dirty={!!draft.name.trim() || !!draft.instructions.trim()}>
+    {channel ? <>
     <label className="crew-field">{t("crew.editor.channelName")}<input value={draft.name} maxLength={60} required autoFocus onChange={(event) => set({ name: event.target.value })} placeholder={t("crew.editor.channelNamePlaceholder")} /></label>
     <div className="crew-field">{t("crew.editor.lead")}
       <Select label={t("crew.editor.lead")} value={draft.leadId} onChange={(leadId) => set({ leadId })}
@@ -189,6 +198,22 @@ export function ChannelEditor({ channel, bots, close, saved }: {
         <BotAvatar bot={bot} size={24} /><span>{bot.name}</span><span className="text-meta text-muted">{bot.role}</span>
       </label>)}</div>
     </fieldset>
+    </> : <>
+    {/* A new channel starts from who is in it: tick the bots, and the name follows them unless one is typed. */}
+    <fieldset className="crew-field"><legend className="mb-1.5">{t("shell2.channel.who")}</legend>
+      <div className="crew-members">{bots.map((bot) => <label key={bot.id}>
+        <input type="checkbox" className="ui-check-box" checked={picked.includes(bot.id)}
+          onChange={(event) => setPicked(event.target.checked ? [...picked, bot.id] : picked.filter((id) => id !== bot.id))} />
+        <BotAvatar bot={bot} size={24} /><span>{bot.name}</span><span className="text-meta text-muted">{bot.role}</span>
+      </label>)}</div>
+    </fieldset>
+    <label className="crew-field">{t("crew.editor.channelName")}<input value={draft.name} maxLength={60} onChange={(event) => set({ name: event.target.value })} placeholder={autoName || t("crew.editor.channelNamePlaceholder")} /></label>
+    {picked.length > 1 && <div className="crew-field">{t("crew.editor.lead")}
+      <Select label={t("crew.editor.lead")} value={lead} onChange={(leadId) => set({ leadId })}
+        options={bots.filter((bot) => picked.includes(bot.id)).map((bot) => ({ value: bot.id, label: bot.name, ...(bot.role ? { hint: bot.role } : {}) }))} />
+    </div>}
+    {problem && <p role="alert" className="connector-problem">{problem}</p>}
+    </>}
     {/* A first channel needs a name and its bots; who answers, shared instructions and the folder wait behind More. */}
     {!channel && !more && <button type="button" className="crew-field-more" aria-expanded={false} onClick={() => setMore(true)}>{t("ui.more")}<ChevronDown size={14} aria-hidden="true" /></button>}
     {(channel || more) && <>

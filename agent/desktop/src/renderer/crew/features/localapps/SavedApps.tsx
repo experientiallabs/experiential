@@ -42,6 +42,10 @@ function AppCardView({ app, view, report }: { app: LocalAppCard; view: CrewView;
   const entries: MenuEntry[] = [
     { id: "open", label: t("voice.apps.openWindow"), run: () => void api.open(app.id).catch((error) => report(messageOf(error))) },
     ...(app.chatExists ? [{ id: "chat", label: t("voice.common.goToChat"), run: goToChat }] : []),
+    // A launcher on the desktop that opens this app (its Crew link).
+    app.onDesktop
+      ? { id: "desktop", label: t("shell2.apps.removeDesktop"), run: () => void api.removeFromDesktop(app.id).then(() => { void reloadApps(); toast.push(t("shell2.apps.removedDesktop", { name: app.name })); }, (error) => report(messageOf(error))) }
+      : { id: "desktop", label: t("shell2.apps.addDesktop"), run: () => void api.addToDesktop(app.id).then(() => { void reloadApps(); toast.push(t("shell2.apps.addedDesktop", { name: app.name })); }, (error) => report(messageOf(error))) },
     { kind: "separator", id: "sep" },
     { id: "rename", label: t("voice.common.rename"), run: () => setRenaming(true) },
     { id: "remove", label: t("common.remove"), danger: true, run: remove },

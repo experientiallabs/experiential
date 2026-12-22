@@ -8,7 +8,7 @@ import { join, resolve } from "node:path";
 import { startFakeGateway } from "../../src/testing/fake-gateway.js";
 import { encryptTestCredentials, holdTestCredentials, installTestEncryption } from "./credentials.js";
 import { idle, say, withCrew } from "./crew-chat-helpers.js";
-import { MODELS, rosterPath, starterCrew } from "./crew-helpers.js";
+import { MODELS, newFromMenu, rosterPath, starterCrew } from "./crew-helpers.js";
 
 const PNG = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8/x8AAwMCAO+ip1sAAAAASUVORK5CYII=";
 const env = (root: string, gatewayUrl: string) => ({
@@ -175,4 +175,32 @@ test("Crew new profile (features shown as they become useful): the theme browser
     await app?.close(); await gateway.close();
     await rm(root, { recursive: true, force: true });
   }
+});
+
+test("Crew New: New chat finds a bot as you type and Enter opens it; a new channel named from the bots ticked", async () => {
+  test.setTimeout(120_000);
+  await withCrew(async (page) => {
+    const sidebar = page.getByRole("navigation", { name: "Crew" });
+    await newFromMenu(page, "New chat");
+    const to = page.getByRole("combobox", { name: "To" });
+    await to.fill("or");
+    await expect(page.getByRole("listbox", { name: "New chat" }).getByRole("option")).toHaveCount(1);
+    await to.press("Enter");
+    await expect(to).toHaveCount(0);
+    await expect(page.locator("main > header")).toContainText("Orin");
+    // Arrows move; Escape closes without opening anything.
+    await newFromMenu(page, "New chat");
+    await page.getByRole("combobox", { name: "To" }).press("Escape");
+    await expect(page.getByRole("combobox", { name: "To" })).toHaveCount(0);
+
+    await newFromMenu(page, "New channel");
+    const dialog = page.getByRole("dialog", { name: "New channel" });
+    await dialog.getByRole("checkbox", { name: /Wren/ }).uncheck();
+    await expect(dialog.getByRole("textbox", { name: "Channel name" })).toHaveAttribute("placeholder", "Nova, Orin");
+    await dialog.getByRole("button", { name: "Create channel" }).click();
+    await expect(sidebar.getByRole("button", { name: "Nova, Orin", exact: true })).toBeVisible();
+    const channel = await page.evaluate(async () => (await window.desktop.crew.roster()).channels.find((entry) => entry.name === "Nova, Orin")!);
+    const bots = await page.evaluate(async () => (await window.desktop.crew.roster()).bots);
+    expect([channel.leadId, ...channel.memberIds].map((id) => bots.find((bot) => bot.id === id)!.name).sort()).toEqual(["Nova", "Orin"]);
+  });
 });

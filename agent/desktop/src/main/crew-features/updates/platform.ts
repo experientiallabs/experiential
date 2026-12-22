@@ -19,6 +19,8 @@ export interface UpdatesPlatform {
   openPath(path: string): Promise<void>;
   /** Starts this executable again and quits the running one. */
   relaunch(executable: string): void;
+  /** Keeps the computer from sleeping while an update downloads (true), then lets it (false). */
+  holdAwake?(on: boolean): void;
 }
 
 let current: UpdatesPlatform | null = null;

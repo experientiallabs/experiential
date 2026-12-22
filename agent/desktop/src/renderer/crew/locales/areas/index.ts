@@ -38,6 +38,7 @@ import { navigationEn } from "./navigation.js";
 import { appModelsEn } from "./app-models.js";
 import { appMenuEn } from "./app-menu.js";
 import { appearanceMoreEn } from "./appearance-more.js";
+import { shell2CEn } from "./shell2-c.js";
 import { shell2BEn } from "./shell2-b.js";
 import { shell2AEn } from "./shell2-a.js";
-export const areasEn = { ...updatesEn, ...insightsEn, ...secretsEn, ...inboxEn, ...appearanceEn, ...moreEn, ...roomsHeadEn, ...autoChatEn, ...chatSlotsEn, ...queueEn, ...rosterGuardsEn, ...rosterRowsEn, ...chatActionsEn, ...progressiveEn, ...dedupeEn, ...p6MediaEn, ...knowledgePanesEn, ...knowledgeEn, ...browserEn, ...voiceEn, ...mediaUiEn, ...automationsEn, ...sharingEn, ...teamsEn, ...rosterCrossEn, ...chatuiEn, ...computerCrossEn, ...shelluiEn, ...uiEn, ...reportReviewEn, ...securityEn, ...classicEn, ...classicSettingsEn, ...setupEn, ...helpShellEn, ...navigationEn, ...appModelsEn, ...appMenuEn, ...appearanceMoreEn, ...shell2AEn, ...shell2BEn } as const;
+export const areasEn = { ...updatesEn, ...insightsEn, ...secretsEn, ...inboxEn, ...appearanceEn, ...moreEn, ...roomsHeadEn, ...autoChatEn, ...chatSlotsEn, ...queueEn, ...rosterGuardsEn, ...rosterRowsEn, ...chatActionsEn, ...progressiveEn, ...dedupeEn, ...p6MediaEn, ...knowledgePanesEn, ...knowledgeEn, ...browserEn, ...voiceEn, ...mediaUiEn, ...automationsEn, ...sharingEn, ...teamsEn, ...rosterCrossEn, ...chatuiEn, ...computerCrossEn, ...shelluiEn, ...uiEn, ...reportReviewEn, ...securityEn, ...classicEn, ...classicSettingsEn, ...setupEn, ...helpShellEn, ...navigationEn, ...appModelsEn, ...appMenuEn, ...appearanceMoreEn, ...shell2AEn, ...shell2BEn, ...shell2CEn } as const;

@@ -1,5 +1,5 @@
 import { _electron as electron, expect, test, type ElectronApplication, type Frame, type Page } from "@playwright/test";
-import { mkdir, mkdtemp, rm } from "node:fs/promises";
+import { mkdir, mkdtemp, readdir, readFile, rm } from "node:fs/promises";
 import { homedir, tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { startFakeGateway, type FakeGateway } from "../../src/testing/fake-gateway.js";
@@ -176,6 +176,57 @@ test("Crew local apps: save a page a bot wrote, open it sandboxed in its own win
     await page.getByRole("button", { name: "Undo" }).click();
     await expect(saved.getByRole("button", { name: "Open Family budget" })).toBeVisible();
     expect(errors).toEqual([]);
+  } finally {
+    await app?.close(); await gateway.close(); await rm(root, { recursive: true, force: true });
+  }
+});
+
+test("Crew local apps: an app's window reopens at the size it was left, and Add to desktop writes a launcher that Remove deletes", async () => {
+  test.setTimeout(120_000);
+  const root = await mkdtemp(join(tmpdir(), "exp-crew-apps-desk-"));
+  const gateway = await startFakeGateway([], MODELS);
+  let app: ElectronApplication | undefined;
+  try {
+    const launched = await launchCrew(root, gateway, (page) => expect(page.getByRole("heading", { name: "Build your crew" })).toBeVisible());
+    app = launched.app;
+    const page = launched.page;
+    await page.getByRole("button", { name: "Create this crew" }).click();
+    await page.getByRole("navigation", { name: "Crew" }).getByRole("button", { name: "Nova", exact: true }).click();
+    gateway.script([{ calls: [{ name: "write", arguments: { path: "board/index.html", content: pageV1 } }] }, { text: "Wrote it." }]);
+    const input = page.getByRole("textbox", { name: "Message" });
+    await input.fill("Write the board");
+    await input.press("Enter");
+    await page.getByRole("region", { name: "Tool approval" }).getByRole("button", { name: "Allow for this chat" }).click({ timeout: 30_000 });
+    await expect(page.getByText("Wrote it.")).toBeVisible({ timeout: 30_000 });
+    // Setup: save the page as an app.
+    await page.evaluate(async () => {
+      const nova = (await window.desktop.crew.roster()).bots.find((bot) => bot.name === "Nova")!;
+      await window.desktop.crew.invoke("localapps", "save", { kind: "bot", id: nova.id }, "board/index.html");
+    });
+    const desktop = join(root, "Desktop");
+    await mkdir(desktop, { recursive: true });
+    await app.evaluate(({ app: electronApp }, folder) => electronApp.setPath("desktop", folder), desktop);
+    await openWorkspaceEntry(page, "Apps");
+    const saved = page.getByRole("region", { name: "Apps", exact: true }).getByRole("region", { name: "Saved apps" });
+    const menu = async (item: string) => { await saved.getByRole("button", { name: "More for Budget board" }).click(); await page.getByRole("menuitem", { name: item }).click(); };
+
+    // Its own window, resized and closed, opens again at that size.
+    const own = (title: string) => app!.evaluate(({ BrowserWindow }, name) => { const window = BrowserWindow.getAllWindows().find((entry) => entry.getTitle() === name); return window ? window.getSize() : null; }, title);
+    await menu("Open in its own window");
+    await expect.poll(() => own("Budget board")).toEqual([1040, 760]);
+    await app.evaluate(({ BrowserWindow }) => { const window = BrowserWindow.getAllWindows().find((entry) => entry.getTitle() === "Budget board")!; window.setSize(900, 600); window.close(); });
+    await expect.poll(() => own("Budget board")).toBeNull();
+    await menu("Open in its own window");
+    await expect.poll(() => own("Budget board")).toEqual([900, 600]);
+
+    // Add to desktop: one launcher whose target is the app's link; Remove deletes it.
+    await menu("Add to desktop");
+    await expect.poll(() => readdir(desktop)).toHaveLength(1);
+    const [file] = await readdir(desktop);
+    const id = await page.evaluate(async () => ((await window.desktop.crew.invoke("localapps", "list")) as { id: string }[])[0]!.id);
+    expect(await readFile(join(desktop, file!), "utf8")).toContain(`exp-crew://app/${id}`);
+    await menu("Remove from desktop");
+    await expect.poll(() => readdir(desktop)).toEqual([]);
   } finally {
     await app?.close(); await gateway.close(); await rm(root, { recursive: true, force: true });
   }
