@@ -94,3 +94,8 @@ export function threadName(thread: { title: string; firstLine?: string; main?: b
 
 /** Whether a channel is a bot-to-bot conversation. */
 export const isDm = (channel: { extensions: Record<string, unknown> }) => (channel.extensions.rooms as { dm?: boolean } | undefined)?.dm === true;
+/** A channel's one-line description (Room settings), or "" without one. */
+export const description = (channel: { extensions: Record<string, unknown> }) => {
+  const value = (channel.extensions.rooms as { description?: unknown } | undefined)?.description;
+  return typeof value === "string" ? value : "";
+};

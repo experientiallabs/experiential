@@ -300,7 +300,12 @@ export interface CrewRoster { bots: CrewBot[]; channels: CrewChannel[] }
 export type CrewBotDraft = Pick<CrewBot, "name" | "role" | "personality" | "model" | "color"> & { avatar?: CrewAvatar; settings?: Partial<CrewBotSettings> };
 /** One change to a bot, saved as it is made (bot settings save each field on its own). */
 export type CrewBotPatch = Partial<Pick<CrewBot, "name" | "role" | "personality" | "model" | "color" | "avatar">> & { settings?: Partial<CrewBotSettings> };
-export type CrewChannelDraft = Pick<CrewChannel, "name" | "leadId" | "memberIds"> & Partial<Pick<CrewChannel, "instructions" | "folder" | "responder">>;
+export type CrewChannelDraft = Pick<CrewChannel, "name" | "leadId" | "memberIds"> & Partial<Pick<CrewChannel, "instructions" | "folder" | "responder">> & {
+  /** Who was in the channel when the editor opened: the save is refused (CREW_MEMBERS_CHANGED) when that changed meanwhile. */
+  expected?: Pick<CrewChannel, "leadId" | "memberIds">;
+};
+/** The refusal of a channel save whose members changed while the person edited them. */
+export const CREW_MEMBERS_CHANGED = "Members changed while you edited. Review and save again.";
 export type CrewChatKind = "bot" | "channel";
 /** A bot or channel; `thread` names one of its other conversations (a bot's thread, or a channel's thread kept by the rooms feature) (its main one when absent). */
 export type CrewChat = { kind: CrewChatKind; id: string; thread?: string };

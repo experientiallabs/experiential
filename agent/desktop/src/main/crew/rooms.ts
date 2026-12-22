@@ -3,7 +3,7 @@ import type { RunEndStatus } from "../../../../src/runner/protocol.js";
 import { crewAgentName, type CrewBot, type CrewChannel, type CrewRoster, type SkillRef, type Turn } from "../../shared.js";
 import { parseMentions, addressableText, type MentionTarget } from "../../crew-mentions.js";
 import {
-  BUSY_WAIT_MS, CONTEXT_WARNING_TOKENS, COALESCE_MS, DEFAULT_ROOM_SETTINGS, type RoomThread, GOAL_COMMAND, MAX_HOPS, MAX_TURNS_PER_MEMBER, type GoalRun, type RoomQueued, type RoomRow, type RoomRowKind,
+  BUSY_WAIT_MS, CONTEXT_WARNING_TOKENS, COALESCE_MS, DEFAULT_ROOM_SETTINGS, type RoomThread, GOAL_COMMAND, MAX_DESCRIPTION, MAX_HOPS, MAX_TURNS_PER_MEMBER, type GoalRun, type RoomQueued, type RoomRow, type RoomRowKind,
   type RoomRunMeta, type RoomSettings, type RoomState, type RoutingSettings,
 } from "../../crew-rooms.js";
 import type { CrewGateway, CrewTurnRequest } from "../crew-features/types.js";
@@ -692,6 +692,11 @@ export class RoomEngine {
       holds = [...new Set(change.holds)];
     }
     const next: RoomSettings = { ...settings, turns, timeoutMinutes, holds };
+    if (change.description !== undefined) {
+      if (typeof change.description !== "string" || change.description.trim().length > MAX_DESCRIPTION) throw new Error(`A description is at most ${MAX_DESCRIPTION} characters.`);
+      const description = change.description.replace(/\s+/g, " ").trim();
+      if (description) next.description = description; else delete next.description;
+    }
     await this.host.saveSettings(channelId, next);
     this.host.changed(channelId);
     return next;

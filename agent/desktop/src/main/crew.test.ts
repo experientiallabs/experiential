@@ -3,7 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { randomUUID } from "node:crypto";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import type { ConnectorSelection, Conversation } from "../shared.js";
+import { CREW_MEMBERS_CHANGED, type ConnectorSelection, type Conversation } from "../shared.js";
 import { CrewRosterStore, type CrewHost } from "./crew.js";
 import { agentName, botInstructions, channelAgents, channelInstructions, mentions } from "./crew-prompts.js";
 
@@ -90,6 +90,21 @@ describe("Crew roster", () => {
     const channel = await store.saveChannel(null, { name: "Launch", leadId: nova.id, memberIds: [orin.id] });
     await expect(store.saveChannel(channel.id, { ...channel, folder: { kind: "project", path: "/tmp" } })).rejects.toThrow(/Room settings/);
     expect(conversations.size).toBe(3);
+  });
+
+  it("refuses a channel save whose members changed since the editor opened, and saves against the current ones", async () => {
+    const store = new CrewRosterStore(root, host);
+    const nova = await store.saveBot(null, bot("Nova"));
+    const orin = await store.saveBot(null, bot("Orin"));
+    const wren = await store.saveBot(null, bot("Wren"));
+    const channel = await store.saveChannel(null, { name: "Launch", leadId: nova.id, memberIds: [orin.id] });
+    const opened = { leadId: channel.leadId, memberIds: [...channel.memberIds] };
+    await store.saveChannel(channel.id, { ...channel, memberIds: [orin.id, wren.id] });
+    await expect(store.saveChannel(channel.id, { ...channel, name: "Launch 2", expected: opened })).rejects.toThrow(CREW_MEMBERS_CHANGED);
+    expect(store.roster().channels[0]).toMatchObject({ name: "Launch", memberIds: [orin.id, wren.id] });
+    const saved = await store.saveChannel(channel.id, { ...channel, name: "Launch 2", memberIds: [wren.id, orin.id], expected: { leadId: nova.id, memberIds: [wren.id, orin.id] } });
+    expect(saved).toMatchObject({ name: "Launch 2" });
+    expect(saved).not.toHaveProperty("expected");
   });
 
   it("sends a direct message as the bot, and a channel message as its responder with the others as agents", async () => {

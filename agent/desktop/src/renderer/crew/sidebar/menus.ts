@@ -111,6 +111,9 @@ export function channelMenu(channel: CrewChannel, deps: Deps): MenuAction[] {
     readItem(chat, channel.unread, deps),
     { id: "rename", label: t("shellui.menu.rename"), separated: true, shortcut: RENAME_KEY, run: () => shell.setRenaming(channel.id) },
     { id: "settings", label: t("shellui.menu.settings"), run: () => shell.openChannelSettings(channel.id) },
+    // A channel's description is a Room setting; its conversation ID is what Help and the CLI ask for.
+    { id: "description", label: t("teams.channel.editDescription"), run: () => shell.openChannelSettings(channel.id, "rooms") },
+    { id: "copy-id", label: t("shellui.menu.copyId"), run: () => void shell.run(() => window.desktop.copyText(channel.conversationId)) },
     ...(features.length ? [{ id: "more", label: t("shellui.profile.more"), run: () => {}, submenu: features }] : []),
     { id: "remove", label: t("shellui.menu.delete"), danger: true, run: () => shell.removeChannel(channel) },
   ];
