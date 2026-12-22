@@ -258,6 +258,21 @@ export class ToolApprovals {
     await this.saveGrants();
     this.changed();
   }
+  /**
+   * D-014: copies one conversation's saved "Always allow" grants of a connector to another (one bot's
+   * to another's), skipping ones the target already holds. Returns how many it added.
+   */
+  async copyGrants(from: string, to: string, provider: string): Promise<number> {
+    const key = (grant: ToolGrant) => JSON.stringify([grant.provider, grant.connectionId, grant.tool, grant.configHash]);
+    const held = new Set(this.always.filter(grant => grant.conversationId === to).map(key));
+    const added = this.always.filter(grant => grant.conversationId === from && grant.provider === provider && !held.has(key(grant)))
+      .map(grant => ({ ...grant, id: randomUUID(), conversationId: to, createdAt: Date.now() }));
+    if (!added.length) return 0;
+    this.always = [...added, ...this.always].slice(0, MAX_GRANTS);
+    await this.saveGrants();
+    this.changed();
+    return added.length;
+  }
   /** A deleted conversation's saved grants go with it. */
   async forget(conversationId: string): Promise<void> {
     const before = this.always.length;

@@ -1,5 +1,5 @@
 import { connectorDirectory, directoryConnector } from "../../connector-directory.js";
-import type { ConnectorStatus, CrewChat } from "../../shared.js";
+import type { ConnectorStatus, CrewChat, CrewRoster } from "../../shared.js";
 import { defineCrewFeature } from "./types.js";
 
 /** The first line of a request_connector result: the card the transcript draws. */
@@ -16,6 +16,14 @@ export interface ConnectCardData {
 }
 
 const MAX_RELATED = 3;
+
+/** D-014: how copying one app's access went for one bot. */
+export interface AccessCopy { botId: string; result: "copied" | "busy" | "missing"; tools: number }
+export interface ConnectApi {
+  /** Gives each bot in `to` the app accounts and "Always allow" tools `from` has for `connector`; a bot that is working is left for later. */
+  copyAccess(from: string, connector: string, to: string[]): Promise<AccessCopy[]>;
+}
+const botOf = (roster: CrewRoster, id: unknown) => typeof id === "string" ? roster.bots.find((bot) => bot.id === id) : undefined;
 
 /** The connector a request names: an exact id or name, else the best match in names and descriptions. */
 export function findConnector(rows: readonly ConnectorStatus[], query: string): ConnectorStatus | undefined {
@@ -37,9 +45,30 @@ export function findConnector(rows: readonly ConnectorStatus[], query: string): 
  * Lets a bot ask for an app it needs: a card in the chat runs the app's usual connect flow, gives
  * the bot access, and continues the conversation. The bot never sees a sign-in or a key.
  */
-export const connect = defineCrewFeature({
+export const connect = defineCrewFeature<ConnectApi>({
   id: "connect",
   title: "Connect apps",
+  handlers: {
+    copyAccess: async (ctx, from, connector, to) => {
+      const source = botOf(ctx.roster(), from);
+      if (!source) throw new Error("That bot no longer exists.");
+      if (typeof connector !== "string" || !Array.isArray(to) || to.length > 50) throw new Error("Choose an app and the bots to copy it to.");
+      const keys = (ctx.app.conversation(source.conversationId).connectors ?? []).filter((entry) => entry.id === connector).map((entry) => `${entry.id}/${entry.connectionId}`);
+      if (!keys.length) throw new Error(`${source.name} has no access to this app to copy.`);
+      const results: AccessCopy[] = [];
+      for (const id of new Set(to)) {
+        const bot = botOf(ctx.roster(), id);
+        if (!bot || bot.id === source.id) { results.push({ botId: String(id), result: "missing", tools: 0 }); continue; }
+        // A bot in the middle of a turn keeps the tools it started with; the person copies again later.
+        if (ctx.working(bot.conversationId)) { results.push({ botId: bot.id, result: "busy", tools: 0 }); continue; }
+        const current = (ctx.app.conversation(bot.conversationId).connectors ?? []).map((entry) => `${entry.id}/${entry.connectionId}`);
+        await ctx.app.roster.setConnectors(bot.id, [...new Set([...current, ...keys])]);
+        const tools = await ctx.app.copyToolGrants?.(source.conversationId, bot.conversationId, connector) ?? 0;
+        results.push({ botId: bot.id, result: "copied", tools });
+      }
+      return results;
+    },
+  },
   tools: (plan, ctx) => [{
     name: "request_connector",
     description: "Ask the user to connect an app (GitHub, Slack, Linear, Notion, a mail or calendar server, and others in the app's connector directory) "

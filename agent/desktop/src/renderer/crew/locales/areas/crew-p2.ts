@@ -109,6 +109,21 @@ export const crewP2En = {
   "automations.settings.open": "Open",
   "automations.settings.noWebhooks": "No webhook starts this bot's runs.",
   "automations.settings.noWaits": "Nothing to check back on.",
+  "sharing.copyAccess.open": "Copy {app} access to other bots",
+  "sharing.copyAccess.title": "Copy {app} access",
+  "sharing.copyAccess.lede": "Give these bots the {app} accounts and always-allowed tools {bot} has.",
+  "sharing.copyAccess.copy": "Copy",
+  "sharing.copyAccess.done": "Done",
+  "sharing.copyAccess.results": "Results",
+  "sharing.copyAccess.copied": "Copied to {bot}.",
+  "sharing.copyAccess.copiedTools": "Copied to {bot}, with always-allowed tools: {count}.",
+  "sharing.copyAccess.busy": "{bot} is working. Copy again when it is done.",
+  "sharing.copyAccess.missing": "A bot was not found.",
+  "connectors.row.noBot": "No bot uses it yet",
+  "connectors.row.onlyFor": "Only for {bot}",
+  "connectors.row.usedBy": "Used by {names}",
+  "connectors.row.usedByCount": "Used by {count} bots",
+  "connectors.row.local": "Runs on this computer · {who}",
 } as const;
 
 export type CrewP2Pack = Record<keyof typeof crewP2En, string> & { readonly [plural: `${string}.${"few" | "many"}`]: string };

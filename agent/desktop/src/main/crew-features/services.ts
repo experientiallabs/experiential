@@ -56,6 +56,8 @@ export interface CrewAppServices extends CrewRosterServices {
    * user's behalf, for an action the user started in the window. Throws when it is not connected.
    */
   callConnectorTool(connector: string, tool: string, args: Record<string, unknown>, signal?: AbortSignal): Promise<string>;
+  /** D-014: copies one conversation's "Always allow" grants of a connector to another; returns how many were added. Absent in tests that do not need it. */
+  copyToolGrants?(from: string, to: string, provider: string): Promise<number>;
   /** Opens an https://github.com/ page in the user's browser. */
   openGitHub(url: string): Promise<void>;
   /** The app's own skill library (every bot and channel uses it). Absent in hosts built without it (tests). */
