@@ -53,3 +53,90 @@ test("Bot browser: an unused browser closes after the idle time set in Settings,
     await expect(live).toHaveAttribute("alt", "Live page: Start", { timeout: 20_000 });
   });
 });
+
+/** Records every text the control line shows and whether the bot's pointer mark appeared, from now on. */
+async function recordControl(page: Page): Promise<() => Promise<{ states: string[]; cursor: boolean }>> {
+  await page.evaluate(() => {
+    const seen = { states: [] as string[], cursor: false };
+    (window as unknown as { __control: typeof seen }).__control = seen;
+    const check = () => {
+      const text = document.querySelector(".bb-control-status")?.textContent ?? "";
+      if (text && seen.states.at(-1) !== text) seen.states.push(text);
+      if (document.querySelector(".bb-cursor")) seen.cursor = true;
+    };
+    new MutationObserver(check).observe(document.body, { subtree: true, childList: true, characterData: true });
+  });
+  return () => page.evaluate(() => (window as unknown as { __control: { states: string[]; cursor: boolean } }).__control);
+}
+
+test("Bot browser: the bot holds control while it acts, its pointer shows where it clicks, and Take control waits for its step", async () => {
+  test.setTimeout(150_000);
+  await withBrowserCrew({}, async (page, gateway) => {
+    const { browser, status } = await openNovaBrowser(page, site);
+    // Typing the address held the browser for a moment; it comes back by itself.
+    await expect(status).toHaveText("Watching", { timeout: 15_000 });
+    const recorded = await recordControl(page);
+
+    // A click: the bot holds the browser and its pointer marks the spot.
+    gateway.script([{ calls: [{ name: "browser_click", arguments: { selector: "h1", target: "heading" } }] }, { text: "Clicked it." }]);
+    await sendMessage(page, "Click the heading");
+    await allowWhenAsked(page);
+    await expect(page.getByTestId("rich-markdown").getByText("Clicked it.")).toBeVisible({ timeout: 30_000 });
+    const clicked = await recorded();
+    expect(clicked.cursor).toBe(true);
+    expect(clicked.states).toContain("Nova has control");
+    await expect(status).toHaveText("Watching");
+
+    // Take control during the bot's eight second wait: it waits for the step, then the person holds the browser.
+    gateway.script([{ calls: [{ name: "browser_wait", arguments: { ms: 8000 } }] }, { text: "Clicked and waited." }]);
+    await sendMessage(page, "Now wait a little");
+    await allowWhenAsked(page, 3000);
+    await expect(status).toHaveText("Nova has control", { timeout: 30_000 });
+    await browser.getByRole("button", { name: "Take control" }).click();
+    await expect(status).toHaveText("Waiting for Nova to finish...", { timeout: 10_000 });
+    await expect(page.getByTestId("rich-markdown").getByText("Clicked and waited.")).toHaveCount(0);
+    await expect(status).toHaveText("You have control. It goes back to Nova after 5 minutes without input.", { timeout: 20_000 });
+    await expect(page.getByTestId("rich-markdown").getByText("Clicked and waited.")).toBeVisible({ timeout: 20_000 });
+    const { states } = await recorded();
+    expect(states.indexOf("Nova has control")).toBeGreaterThanOrEqual(0);
+    expect(states.indexOf("Waiting for Nova to finish...")).toBeGreaterThan(states.indexOf("Nova has control"));
+    await browser.getByRole("button", { name: "Hand back" }).click();
+    await expect(status).toHaveText("Watching");
+  });
+});
+
+test("Bot browser: a wait that starts while the person holds the browser takes control once they hand it back", async () => {
+  test.setTimeout(150_000);
+  await withBrowserCrew({}, async (page, gateway) => {
+    const { browser, status } = await openNovaBrowser(page, site);
+    await browser.getByRole("button", { name: "Take control" }).click();
+    await expect(status).toHaveText(/^You have control/);
+    gateway.script([{ calls: [{ name: "browser_wait", arguments: { ms: 8000 } }] }, { text: "Done waiting here." }]);
+    await sendMessage(page, "Wait a little");
+    await allowWhenAsked(page, 5000);
+    await expect.poll(() => gateway.requests.filter((entry) => entry.path === "/v1/chat/completions").length, { timeout: 15_000 }).toBeGreaterThanOrEqual(1);
+    await page.waitForTimeout(1500);
+    await browser.getByRole("button", { name: "Hand back" }).click();
+    await expect(status).toHaveText("Nova has control", { timeout: 10_000 });
+    await expect(page.getByTestId("rich-markdown").getByText("Done waiting here.")).toBeVisible({ timeout: 20_000 });
+    await expect(status).toHaveText("Watching");
+  });
+});
+
+test("Bot browser: the live picture's description follows the page's title as it changes", async () => {
+  test.setTimeout(120_000);
+  await withBrowserCrew({}, async (page) => {
+    const { browser, live } = await openNovaBrowser(page, site);
+    const address = browser.getByRole("textbox", { name: "Search or enter address" });
+    await address.fill(`${site}/text`);
+    await address.press("Enter");
+    await expect(live).toHaveAttribute("alt", "Live page: Text", { timeout: 20_000 });
+    // The person takes the browser, clicks the field and types: the page sets its title to the text.
+    await browser.getByRole("button", { name: "Take control" }).click();
+    const box = await live.boundingBox();
+    await page.mouse.click(box!.x + 60, box!.y + 40);
+    await page.keyboard.type("Draft one");
+    await expect(live).toHaveAttribute("alt", "Live page: Draft one", { timeout: 15_000 });
+    await expect(browser.getByRole("button", { name: "Browser tabs: Draft one" })).toBeVisible();
+  });
+});

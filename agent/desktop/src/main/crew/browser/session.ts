@@ -402,6 +402,7 @@ export class BrowserSession {
         this.lastFrame = Date.now();
         this.latest = { key: this.key, data: event.data, width: Math.round(event.metadata.deviceWidth), height: Math.round(event.metadata.deviceHeight), at: Date.now() };
         this.deps.frame(this.latest);
+        this.retitle(page);
       };
       if (this.trailing) clearTimeout(this.trailing);
       const wait = FRAME_INTERVAL_MS - (Date.now() - this.lastFrame);
@@ -410,6 +411,15 @@ export class BrowserSession {
     this.castListener = listener;
     cdp.on("Page.screencastFrame", listener);
     await cdp.send("Page.startScreencast", { format: "jpeg", quality: 72, maxWidth: 1920, maxHeight: 1920, everyNthFrame: 1 }).catch(() => {});
+  }
+  /** A page can change its title without navigating (typing, a chat count): the tab and the live picture follow. */
+  private retitle(page: Page): void {
+    const tab = this.tabs.get(page);
+    if (!tab || tab.loading) return;
+    void page.title().then((title) => {
+      const next = title.slice(0, 200);
+      if (next !== tab.title) { tab.title = next; this.emit(); }
+    }, () => {});
   }
   private async stopCast(): Promise<void> {
     const page = this.castPage;

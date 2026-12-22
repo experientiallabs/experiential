@@ -25,7 +25,7 @@ export function botChromium(): string | null {
 export async function startTestSite(): Promise<{ server: Server; url: string }> {
   const server = createServer((request, response) => {
     const page = (title: string, body: string) => { response.writeHead(200, { "content-type": "text/html" }); response.end(`<title>${title}</title><body style="font: 32px sans-serif; padding: 32px">${body}</body>`); };
-    if (request.url === "/text") return page("Text", "<input id=\"f\" style=\"font-size: 32px\" oninput=\"document.title = this.value\">");
+    if (request.url === "/text") return page("Text", "<input id=\"f\" style=\"font-size: 32px; width: 90vw; height: 60vh\" oninput=\"document.title = this.value\">");
     page("Start", "<h1 style=\"margin: 0\">Hello from the start page</h1>");
   });
   await new Promise<void>((done) => server.listen(0, "127.0.0.1", done));

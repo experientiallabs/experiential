@@ -21,6 +21,8 @@ interface Request { id: string; botName: string; reason: string; done: (handled:
  */
 export class BrowserControl {
   private busy: ActionMeta | null = null;
+  /** Read-only actions running beside the user's hold: once the hold ends they still hold the browser. */
+  private readers: ActionMeta[] = [];
   private queue: Promise<unknown> = Promise.resolve();
   private holding: "no" | "taking" | "kept" | "soft" = "no";
   private slowTake = false;
@@ -36,13 +38,15 @@ export class BrowserControl {
   view(): ControlView {
     const request = this.requests[0];
     const base: ControlView = this.holding === "kept" || this.holding === "soft" ? { state: "user", kept: this.holding === "kept" }
-      : this.holding === "taking" ? { state: this.slowTake ? "waiting" : "taking", ...(this.busy ? { botName: this.busy.botName } : {}) }
-      : this.busy ? { state: "bot", botName: this.busy.botName, action: this.busy.action }
+      : this.holding === "taking" ? { state: this.slowTake ? "waiting" : "taking", ...(this.acting ? { botName: this.acting.botName } : {}) }
+      : this.acting ? { state: "bot", botName: this.acting.botName, action: this.acting.action }
       : { state: this.connecting ? "connecting" : "idle" };
     return request ? { ...base, request: { id: request.id, botName: request.botName, reason: request.reason } } : base;
   }
   get userHolds(): boolean { return this.holding === "kept" || this.holding === "soft"; }
-  get botBusy(): boolean { return this.busy !== null; }
+  get botBusy(): boolean { return this.acting !== null; }
+  /** The bot action holding the browser: a write action, else a read-only one (a wait) still running. */
+  private get acting(): ActionMeta | null { return this.busy ?? this.readers[0] ?? null; }
   private emit(): void { this.changed(this.view()); }
 
   /**
@@ -50,7 +54,14 @@ export class BrowserControl {
    * Hand back; then they report `paused` without acting, since the page may have changed.
    */
   async run<T>(meta: ActionMeta, signal: AbortSignal, work: (signal: AbortSignal) => Promise<T>): Promise<{ ok: T } | { paused: true }> {
-    if (meta.readOnly && this.userHolds) return { ok: await work(signal) };
+    if (meta.readOnly && this.userHolds) {
+      // It runs beside the hold (it changes nothing), and holds the browser if the hold ends first.
+      this.readers.push(meta);
+      try { return { ok: await work(signal) }; } finally {
+        this.readers = this.readers.filter((entry) => entry !== meta);
+        this.settled();
+      }
+    }
     let release!: () => void;
     const turn = new Promise<void>((resolve) => { release = resolve; });
     const previous = this.queue;
@@ -68,16 +79,21 @@ export class BrowserControl {
       this.emit();
       try { return { ok: await work(signal) }; } finally {
         this.busy = null;
-        if (this.holding === "taking") this.grant("kept");
-        else this.emit();
+        this.settled();
       }
     } finally { release(); }
+  }
+
+  /** A bot action ended: a waiting take is granted once no other bot action runs. */
+  private settled(): void {
+    if (this.holding === "taking" && !this.acting) this.grant("kept");
+    else this.emit();
   }
 
   /** The user takes control; resolves once they hold it (after the running action ends). */
   async take(kind: "kept" | "soft" = "kept"): Promise<void> {
     if (this.userHolds) { if (kind === "kept") this.holding = "kept"; this.touch(); this.emit(); return; }
-    if (!this.busy) { this.grant(kind); return; }
+    if (!this.acting) { this.grant(kind); return; }
     if (this.holding !== "taking") {
       this.holding = "taking";
       this.slowTake = false;
