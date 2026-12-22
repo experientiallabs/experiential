@@ -12,7 +12,7 @@ const SKIPPED = new Set(["node_modules", "__pycache__"]);
 export async function listWorkFiles(workDir: string): Promise<AgentFile[]> {
   const files: AgentFile[] = [];
   async function walk(directory: string, depth: number): Promise<void> {
-    if (depth > MAX_DEPTH || files.length >= MAX_LISTED_FILES) return;
+    if (depth > MAX_DEPTH) return;
     let entries;
     try {
       entries = await readdir(directory, { withFileTypes: true });
@@ -20,6 +20,7 @@ export async function listWorkFiles(workDir: string): Promise<AgentFile[]> {
       return;
     }
     for (const entry of entries) {
+      if (files.length >= MAX_LISTED_FILES) return;
       if (entry.name.startsWith(".") || SKIPPED.has(entry.name)) continue;
       const path = join(directory, entry.name);
       if (entry.isDirectory()) await walk(path, depth + 1);
@@ -30,7 +31,6 @@ export async function listWorkFiles(workDir: string): Promise<AgentFile[]> {
         } catch {
           continue;
         }
-        if (files.length >= MAX_LISTED_FILES) return;
       }
     }
   }
