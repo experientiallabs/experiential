@@ -60,6 +60,8 @@ export interface ShellApi {
   removeLoginTotp(id: string): Promise<LoginInfo>;
   /** Bots' requests to save a login, waiting on a card in this chat. */
   loginRequests(conversationId: string): Promise<LoginRequest[]>;
+  /** Every waiting login request, for the Inbox's Sign-ins. */
+  allLoginRequests(): Promise<LoginRequest[]>;
   answerLoginRequest(id: string, draft: { username?: string; password: string; totpKey?: string; exactHost?: boolean }): Promise<LoginInfo>;
   declineLoginRequest(id: string): Promise<void>;
 }
@@ -156,7 +158,8 @@ export const shellFeature = defineCrewFeature<ShellApi>({
     saveLogin: async (_ctx, draft) => { const info = await shell().logins.save(draft); shell().log.add("info", "vault", `Saved a login for ${info.host}.`); return info; },
     removeLogin: async (_ctx, id) => { await shell().logins.remove(id); shell().log.add("info", "vault", "Deleted a login."); },
     removeLoginTotp: (_ctx, id) => shell().logins.removeTotp(id),
-    loginRequests: (_ctx, conversationId) => loginRequests.list(conversationId),
+    loginRequests: (_ctx, conversationId) => loginRequests.list(typeof conversationId === "string" ? conversationId : null),
+    allLoginRequests: () => loginRequests.list(),
     answerLoginRequest: async (_ctx, id, draft) => { const info = await loginRequests.submit(id, draft); shell().log.add("info", "vault", `Saved a login for ${info.host} from a chat.`); return info; },
     declineLoginRequest: (_ctx, id) => { loginRequests.decline(id); },
   },

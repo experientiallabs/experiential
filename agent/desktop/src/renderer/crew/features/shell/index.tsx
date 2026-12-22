@@ -18,6 +18,7 @@ import { NotificationSettings } from "./settings-notifications.js";
 import { SecretsSettings } from "./settings-secrets.js";
 import { SpendingSettings } from "./settings-spending.js";
 import { LanguageSettings, NameSettings, PauseSettings, SystemSettings } from "./settings-system.js";
+import "./inbox-logins.js";
 
 /** An entry whose label is read when drawn, so it follows the window's language. */
 function labeled<E extends { label: string }>(key: string, entry: Omit<E, "label">): E {
