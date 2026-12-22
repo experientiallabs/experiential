@@ -1,4 +1,7 @@
 import { readFile } from "node:fs/promises";
+import { dirname } from "node:path";
+import { appTools } from "./app-tools.js";
+import { listBugReports, reportPath, type BugReport } from "./reports.js";
 import type { CrewChat } from "../../../shared.js";
 import { defineCrewFeature, type CrewFeatureContext } from "../types.js";
 import { CrewShell, type ChatHold, type HeldMessage, type ShellStatus } from "./core.js";
@@ -51,6 +54,10 @@ export interface ShellApi {
   exportDiagnostics(): Promise<string | null>;
   copyDiagnostics(): Promise<void>;
   openDataFolder(): Promise<void>;
+  /** Bug reports bots saved on this computer (report_bug), newest first. */
+  bugReports(): Promise<BugReport[]>;
+  /** Shows one bug report in the system's file manager. */
+  revealBugReport(name: string): Promise<void>;
   finishOnboarding(input: { userName?: string; notifications?: boolean; openAtLogin?: boolean; keepAwake?: boolean }): Promise<void>;
   /** 1Password and Bitwarden: installed, signed in, unlocked. */
   passwordManagers(): Promise<import("./password-managers.js").ManagerStatus[]>;
@@ -157,6 +164,12 @@ export const shellFeature = defineCrewFeature<ShellApi>({
     exportDiagnostics: () => shell().exportDiagnostics(),
     copyDiagnostics: async () => shell().platform.copy(JSON.stringify(await shell().diagnostics(), null, 2)),
     openDataFolder: (ctx) => shell().platform.openPath(ctx.dataDir),
+    bugReports: (ctx) => listBugReports(ctx.dataDir),
+    revealBugReport: async (ctx, name) => {
+      const path = reportPath(ctx.dataDir, name);
+      const platform = shell().platform;
+      if (platform.revealPath) platform.revealPath(path); else await platform.openPath(dirname(path));
+    },
     finishOnboarding: (_ctx, input) => shell().finishOnboarding(input),
     passwordManagers: () => shell().vault.managers.status(),
     unlockBitwarden: async (_ctx, password) => { const state = await shell().vault.managers.unlockBitwarden(password); shell().log.add("info", "vault", "Unlocked Bitwarden for 30 minutes."); return state; },
@@ -177,8 +190,9 @@ export const shellFeature = defineCrewFeature<ShellApi>({
     const lines = [name ? `The person you work for goes by ${name}.` : "", instance?.teammateNotes(plan) ?? ""].filter(Boolean);
     return lines.length ? lines.join("\n") : undefined;
   },
-  tools: (plan) => [
+  tools: (plan, ctx) => [
     loginRequests.tool(),
+    ...appTools(plan, ctx, shell),
     {
       name: "notifications_unread", readOnly: true, approval: "never",
       description: "List the person's unread notifications in Crew (replies in other chats, requests waiting on them, failures, spend caps), newest first, with their ids. Use it when they ask what they missed.",

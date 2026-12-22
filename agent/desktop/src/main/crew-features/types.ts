@@ -123,7 +123,7 @@ export type CrewHandlers<Api> = {
 export type CrewHandler = (ctx: CrewFeatureContext, ...args: unknown[]) => unknown;
 
 /** How a feature tool is approved; see `CrewTool.approval`. */
-export type CrewToolApproval = "first-use" | "never" | "outbound" | "destructive";
+export type CrewToolApproval = "first-use" | "never" | "outbound" | "destructive" | "app-settings";
 
 /** A Crew feature's host module. List it once in `crew-features/index.ts`. */
 export interface CrewFeature {

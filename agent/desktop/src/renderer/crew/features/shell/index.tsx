@@ -40,7 +40,7 @@ settingsSections.register(labeled<SettingsSectionEntry>("section.system", { id: 
 settingsSections.register(labeled<SettingsSectionEntry>("system.name", { id: "name", rows: () => [t("system.name")], order: 13, render: () => <NameSettings /> }));
 settingsSections.register(labeled<SettingsSectionEntry>("system.bots", { id: "pause", rows: () => [t("system.pauseAll")], order: 15, render: () => <PauseSettings /> }));
 settingsSections.register(labeled<SettingsSectionEntry>("section.language", { id: "language", rows: () => (["language.title"] as const).map((key) => t(key)), order: 14, render: () => <LanguageSettings /> }));
-settingsSections.register(labeled<SettingsSectionEntry>("section.diagnostics", { id: "diagnostics", advanced: true, rows: () => (["diagnostics.report","diagnostics.data","diagnostics.log","diagnostics.version"] as const).map((key) => t(key)), order: 90, render: () => <DiagnosticsSettings /> }));
+settingsSections.register(labeled<SettingsSectionEntry>("section.diagnostics", { id: "diagnostics", advanced: true, rows: () => [...(["diagnostics.report","diagnostics.data","diagnostics.log","diagnostics.version"] as const).map((key) => t(key)), t("roster.reports.title")], order: 90, render: () => <DiagnosticsSettings /> }));
 
 profileTabs.register(labeled<ProfileTab>("tab.usage", { id: "shell-usage", order: 82, appliesTo: ["bot"], place: "settings", render: ({ bot }) => bot ? <BotUsageTab bot={bot} /> : null }));
 profileTabs.register(labeled<ProfileTab>("roster.vault.tab", { id: "shell-vault", order: 83, appliesTo: ["bot"], place: "settings", keywords: () => [t("roster.vault.secrets"), t("roster.vault.logins")], render: ({ bot }) => bot ? <BotVaultTab bot={bot} /> : null }));

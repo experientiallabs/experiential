@@ -43,6 +43,8 @@ export interface ShellPlatform {
   chooseSavePath(defaultName: string, filters: Array<{ name: string; extensions: string[] }>): Promise<string | null>;
   chooseOpenPath(filters: Array<{ name: string; extensions: string[] }>): Promise<string | null>;
   openPath(path: string): Promise<void>;
+  /** Shows a file in the system's file manager; without it the file's folder opens. */
+  revealPath?(path: string): void;
   openSystemNotificationSettings(): Promise<void>;
   copy(text: string): void;
   about(): { version: string; electron: string; chrome: string; node: string; platform: string };
