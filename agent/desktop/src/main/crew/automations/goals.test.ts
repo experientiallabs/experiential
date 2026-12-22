@@ -71,7 +71,16 @@ describe("GoalManager", () => {
     expect(host.sent).toHaveLength(1);
   });
 
-  it("marks goals the last session left working as cut off", async () => {
+  it("picks up a goal the last session left working within its budget (GP-58)", async () => {
+    const { goals, store, host } = await setup();
+    store.goals.push({ id: "g2", chat, conversationId: "conv-Nova", goal: "Ship it", status: "working", budget: { maxTurns: 5, maxCredits: 100, maxMinutes: 600 }, turns: 1, credits: 2, startedAt: host.now(), runIds: [] });
+    await goals.recover();
+    expect(store.goals[0]!.status).toBe("working");
+    await goals.resume(); await settle();
+    expect(host.sent.at(-1)!.prompt).toContain("Pick it up where you were.");
+  });
+
+  it("marks goals the last session left working past their budget as cut off", async () => {
     const { goals, store } = await setup();
     store.goals.push({ id: "g", chat, conversationId: "conv-Nova", goal: "x", status: "working", budget: { maxTurns: 1, maxCredits: 1, maxMinutes: 1 }, turns: 0, credits: 0, startedAt: 0, runIds: [] });
     await goals.recover();

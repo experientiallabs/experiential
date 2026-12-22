@@ -1,5 +1,5 @@
 /** Transcript cards: the trigger card, the deleted card, check-back and wait lines, and the routine run strip. */
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { Zap } from "lucide-react";
 import type { RunEvent, Turn } from "../../../shared.js";
 import type { ToolView } from "../../events.js";
@@ -106,16 +106,20 @@ export function WaitLine({ tool, toolId, turn, kind }: { tool: ToolView; toolId:
  * went (status, time taken, credits), when it runs next, and a retry when one is due. Goal turns
  * get the goal strip instead.
  */
-export function RunHeader({ turn }: { event: RunEvent; turn: Turn }) {
+export function RunHeader({ turn, view, running }: { event: RunEvent; turn: Turn; view?: CrewView; running?: boolean }) {
   const t = useT();
   const { snapshot } = useAutomations();
   const visible = useRunCards();
+  const [report, setReport] = useState(false);
   const run = snapshot?.runs.find((entry) => entry.runId === turn.id);
+  // GP-20: a finished run read in its chat is seen; the Automations page marks the ones not seen yet.
+  useEffect(() => { if (run && !run.seen && run.endedAt) void api.markSeen([run.id]).catch(() => undefined); }, [run?.id, run?.seen, run?.endedAt]);
   if (!run || !snapshot || !visible || run.cause === "goal" || goalOfTurn(snapshot.goals, turn.id)) return null;
   const { timeZone, now } = snapshot;
   const entry = snapshot.automations.find((item) => item.id === run.automationId);
   const status = run.startedAt && run.endedAt ? t("automations.run.statusTook", { status: runStatusWord(run.status), duration: durationText(run.endedAt - run.startedAt) }) : runStatusWord(run.status);
   const bad = runFailed(run) || run.status === "stopped";
+  const waiting = !!view?.reviews.some((review) => review.conversationId === run.conversationId);
   const facts = [ranByCause(run.cause, formatInstant(run.startedAt ?? run.dueAt, timeZone, now)),
     run.cause === "late" ? t("automations.run.late", { time: formatInstant(run.dueAt, timeZone, now) }) : "",
     run.events && run.events > 1 ? t("automations.run.appEvents", { count: run.events }) : "",
@@ -126,7 +130,18 @@ export function RunHeader({ turn }: { event: RunEvent; turn: Turn }) {
       <span>· {facts.join(" · ")}</span>
       <span className={bad ? "text-danger" : run.status === "done" ? "text-ink-soft" : ""}>· {status}</span>
       {entry && <CardLink onClick={() => openPage({ panel: entry.id })}>{t("automations.open")}</CardLink>}
+      {/* GP-20: the run's facts in full; the approval it waits on; every run of this automation. */}
+      <CardLink onClick={() => setReport(!report)}>{t(report ? "automations.card.hideReport" : "automations.card.showReport")}</CardLink>
+      {running && waiting && <CardLink onClick={() => document.querySelector("[aria-label='Tool approval']")?.scrollIntoView({ block: "center" })}>{t("automations.card.review")}</CardLink>}
+      <CardLink onClick={() => openPage({ view: "runs", runsOf: run.automationId, panel: null })}>{t("automations.card.runLogs")}</CardLink>
     </div>
+    {report && <dl className="mt-1 grid grid-cols-[auto_1fr] gap-x-3 gap-y-0.5 text-muted" aria-label={t("automations.card.report")}>
+      <dt>{t("automations.card.reportStatus")}</dt><dd className="text-ink">{status}</dd>
+      <dt>{t("automations.card.reportStarted")}</dt><dd className="text-ink">{formatInstant(run.startedAt ?? run.dueAt, timeZone, now)}</dd>
+      {run.summary && <><dt>{t("automations.card.reportSummary")}</dt><dd className="text-ink">{run.summary}</dd></>}
+      {run.detail && <><dt>{t("automations.card.reportDetail")}</dt><dd className="text-ink">{run.detail}</dd></>}
+      <dt>{t("automations.card.reportCredits")}</dt><dd className="text-ink">{creditsText(run.credits ?? 0)}</dd>
+    </dl>}
     {bad && run.detail && <p className="mt-0.5 text-danger">{run.detail}</p>}
     {run.scriptOutput && <p className="mt-0.5 line-clamp-2 font-mono text-meta text-muted" title={run.scriptOutput}>{run.scriptOutput}</p>}
     {entry?.retryAt && entry.retryAt > now ? <p className="mt-0.5 text-muted">{t("automations.card.retryingAt", { time: formatInstant(entry.retryAt, timeZone, now) })}</p>

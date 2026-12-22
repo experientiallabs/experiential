@@ -21,15 +21,31 @@ export class GoalManager {
     now(): number; roster(): CrewRoster; changed(): void; stop(conversationId: string): Promise<void>; notify?(title: string, body: string, chat: CrewChat, kind?: "done" | "needs-you" | "failed"): void;
   }) {}
 
-  /** Goals the last session left working were cut off when the app closed. */
+  /**
+   * Goals the last session left working: once the engine runs, each one within its budget picks up
+   * where it was with a new turn (GP-58); one past its turns, credits or minutes ends as cut off.
+   */
   async recover(): Promise<void> {
     let changed = false;
     for (const goal of this.store.goals) {
       if (goal.status !== "working") continue;
-      goal.status = "failed"; goal.endedAt = this.host.now(); goal.detail = "The app closed while it worked."; changed = true;
+      const { maxTurns, maxCredits, maxMinutes } = goal.budget;
+      const spent = goal.turns >= maxTurns || goal.credits >= maxCredits || (this.host.now() - goal.startedAt) / 60_000 >= maxMinutes;
+      if (spent) { goal.status = "failed"; goal.endedAt = this.host.now(); goal.detail = "The app closed while it worked."; changed = true; continue; }
+      this.resuming.add(goal.id);
     }
     if (changed) await this.store.saveGoals();
   }
+  /** Starts the turns `recover` kept for after the engine started. */
+  async resume(): Promise<void> {
+    for (const id of [...this.resuming]) {
+      this.resuming.delete(id);
+      const goal = this.store.goals.find((entry) => entry.id === id);
+      if (goal?.status === "working") await this.turn(goal, `The app restarted while you worked toward this goal. Pick it up where you were. The goal: ${goal.goal}`);
+    }
+    this.host.changed();
+  }
+  private readonly resuming = new Set<string>();
 
   working(conversationId: string): GoalRun | undefined {
     return this.store.goals.find((goal) => goal.status === "working" && goal.conversationId === conversationId);
@@ -66,7 +82,7 @@ export class GoalManager {
         "End each turn by calling goal_progress with one line on where you are. When the goal is fully done, call goal_done with a short summary. If you are blocked on something only the user can decide, call goal_done and say what is needed."].join("\n");
     }
     const minutes = Math.round((this.host.now() - goal.startedAt) / 60_000);
-    return [`Keep working toward the goal: ${goal.goal}`, "",
+    return [opening ?? `Keep working toward the goal: ${goal.goal}`, "",
       `Turn ${goal.turns + 1} of ${maxTurns}; ${Math.round(goal.credits)} of ${maxCredits} credits and ${minutes} of ${maxMinutes} minutes used.`,
       goal.progress ? `Where you were: ${goal.progress}` : "", "Call goal_done when it is done."].filter(Boolean).join("\n");
   }

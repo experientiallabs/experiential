@@ -117,7 +117,7 @@ export function handOffTool(plan: CrewRunPlan, ctx: CrewFeatureContext, departme
       if (pausedBotIds(list).has(target.id)) return `Couldn't reach ${target.name}: its department is paused.`;
       const entry: HandOff = { id: randomUUID(), fromId: plan.speaker.id, toId: target.id, task: task.slice(0, 600), at: Date.now(), state: "working" };
       try {
-        const conversation = await ctx.send({ kind: "bot", id: target.id }, `${plan.speaker.name} handed you this task:\n\n${task}`);
+        const conversation = await ctx.send({ kind: "bot", id: target.id }, `${plan.speaker.name} handed you this task:\n\n${task}`, undefined, { handOff: true });
         entry.runId = conversation.runs.at(-1);
       } catch (error) {
         return `Couldn't reach ${target.name}: ${(error as Error).message.replace(/\.$/, "")}.`;

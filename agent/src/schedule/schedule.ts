@@ -231,7 +231,8 @@ export function describeSchedule(schedule: Schedule, timeZone: string): string {
       if (days.length === 7) return `Every day at ${clock(schedule.time)}`;
       return `Every ${list(days.map((day) => WEEKDAY_NAMES[day]!))} at ${clock(schedule.time)}`;
     }
-    case "monthly": return `Monthly on the ${ordinal(schedule.day)} at ${clock(schedule.time)}`;
+    // The 31st runs on every month's last day (a shorter month fires on its last), so it reads that way.
+    case "monthly": return `Monthly on the ${schedule.day === 31 ? "last day" : ordinal(schedule.day)} at ${clock(schedule.time)}`;
     case "yearly": return `Every year on ${MONTH_NAMES[schedule.month - 1]} ${schedule.day} at ${clock(schedule.time)}`;
     case "cron": return describeCron(schedule.expression);
   }

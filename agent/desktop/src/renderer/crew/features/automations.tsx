@@ -42,7 +42,7 @@ messageRenderers.register(toolRenderer({ id: "automations-check-back", tool: AUT
 messageRenderers.register(toolRenderer({ id: "automations-wait", tool: AUTOMATION_TOOLS.waitUntil,
   render: ({ tool, toolId, turn }) => <WaitLine tool={tool} toolId={toolId} turn={turn} kind="wait" /> }));
 promptRenderers.register({ id: "automations-request", render: ({ turn, prompt, bubble }) => <RunPrompt turn={turn} prompt={prompt} bubble={bubble} /> });
-messageRenderers.register(eventRenderer({ id: "automations-run", event: "run_start", render: ({ event, turn }) => <RunHeader event={event} turn={turn} /> }));
+messageRenderers.register(eventRenderer({ id: "automations-run", event: "run_start", render: ({ event, turn, view, running }) => <RunHeader event={event} turn={turn} view={view} running={running} /> }));
 messageRenderers.register(eventRenderer({ id: "automations-goal", event: "run_start", render: ({ turn, view }) => <GoalStrip turn={turn} view={view} /> }));
 headerActions.register({ id: "automations-goal", order: 90, render: (view) => <GoalHeader key="automations-goal" view={view} /> });
 headerActions.register({ id: "automations-goals", order: 91, render: (view) => <GoalsButton key="automations-goals" view={view} /> });
