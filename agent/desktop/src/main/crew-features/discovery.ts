@@ -88,10 +88,9 @@ const TOOL_UNLOCKS: Record<string, FeatureId> = {
   request_connector: "connectors",
 };
 
-/** Surfaces a run's events reach: a written file, a card, an automation, a failed run, a first real reply. */
+/** Surfaces a run's events reach: a written file, a card, an automation, a failed run. */
 export function unlocksFromEvents(events: readonly RunEvent[]): FeatureId[] {
   const found = new Set<FeatureId>();
-  let replied = false;
   for (const event of events) {
     switch (event.type) {
       case "tool_end": {
@@ -100,16 +99,16 @@ export function unlocksFromEvents(events: readonly RunEvent[]): FeatureId[] {
         break;
       }
       case "files": if (event.files.length > 0) found.add("files"); break;
-      case "text": if (event.delta.trim()) replied = true; break;
-      case "run_end":
-        if (event.status === "error") found.add("problems");
-        // A first real reply opens the call button and New automation.
-        if (event.status === "complete" && replied) found.add("first-reply");
-        break;
+      case "run_end": if (event.status === "error") found.add("problems"); break;
       default: break;
     }
   }
   return [...found];
+}
+
+/** Whether these events carry words of a reply (a first real reply opens the call button and New automation once its run completes). */
+export function hasReplyText(events: readonly RunEvent[]): boolean {
+  return events.some((event) => event.type === "text" && event.delta.trim() !== "");
 }
 
 /** Surfaces the roster alone opens: a channel once two bots can share one, departments once there are five. */
@@ -155,6 +154,8 @@ export interface DiscoveryApi {
 }
 
 let current: Promise<DiscoveryState> | null = null;
+/** Runs that have said something so far; a run's events arrive in batches, its end separately. */
+const replied = new Set<string>();
 let writing: Promise<void> = Promise.resolve();
 
 function load(ctx: CrewFeatureContext): Promise<DiscoveryState> {
@@ -210,14 +211,20 @@ export const discovery = defineCrewFeature<DiscoveryApi>({
   },
   // Writes the file on the first start, while the roster still says whether this profile is new.
   onReady: async (ctx) => { await commit(ctx, (state) => ({ ...state })); },
-  onRunEvents: async (_run, events, ctx) => {
+  onRunEvents: async (run, events, ctx) => {
+    if (hasReplyText(events)) replied.add(run.runId);
     const ids = unlocksFromEvents(events);
     if (ids.length) await unlockAll(ctx, ids);
+  },
+  onRunEnd: async (run, ctx) => {
+    const said = replied.delete(run.runId);
+    if (said && run.status === "complete") await unlockAll(ctx, ["first-reply"]);
   },
 });
 
 /** For tests: forgets the loaded state. */
 export function resetDiscoveryForTests(): void {
   current = null;
+  replied.clear();
   writing = Promise.resolve();
 }

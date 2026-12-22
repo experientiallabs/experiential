@@ -7,13 +7,13 @@ import { encryptTestCredentials, holdTestCredentials, installTestEncryption } fr
 import { MODELS } from "./crew-helpers.js";
 
 /** Crew with the staged model on (`EXP_CODE_DESKTOP_DISCOVERY=on`): what a new person sees, and how each surface appears. */
-async function launchFresh(root: string, gateway: FakeGateway): Promise<{ app: ElectronApplication; page: Page }> {
+async function launchFresh(root: string, gateway: FakeGateway, setup = false): Promise<{ app: ElectronApplication; page: Page }> {
   const saved = await holdTestCredentials(root);
   const app = await electron.launch({ chromiumSandbox: true, args: [resolve("."), "--use-mock-keychain"], env: {
     PATH: process.env.PATH ?? "/usr/bin:/bin", EXP_CODE_DESKTOP_HEADLESS: "1", HOME: root, TMPDIR: tmpdir(),
     ...(process.env.DISPLAY ? { DISPLAY: process.env.DISPLAY } : {}), ...(process.env.XAUTHORITY ? { XAUTHORITY: process.env.XAUTHORITY } : {}),
     EXP_CODE_HOME: join(root, "config"), EXP_CODE_DESKTOP_DATA: join(root, "app"), EXP_CODE_DESKTOP_GATEWAY_URL: gateway.baseUrl,
-    EXP_CODE_DESKTOP_VARIANT: "crew", EXP_CODE_DESKTOP_NOTIFICATIONS: "record", EXP_CODE_DESKTOP_ONBOARDING: "off", EXP_CODE_DESKTOP_DISCOVERY: "on" } });
+    EXP_CODE_DESKTOP_VARIANT: "crew", EXP_CODE_DESKTOP_NOTIFICATIONS: "record", ...(setup ? {} : { EXP_CODE_DESKTOP_ONBOARDING: "off" }), EXP_CODE_DESKTOP_DISCOVERY: "on" } });
   await installTestEncryption(app, root, saved ?? encryptTestCredentials({ hostedKey: "xpl_crew_test_only", baseUrl: gateway.baseUrl, savedAt: new Date().toISOString(), keyName: "test" }));
   const page = await app.firstWindow();
   await page.getByRole("button", { name: "Refresh connection", exact: true }).click();
@@ -250,6 +250,34 @@ test("Crew discovery: a message that asks for something repeating offers to make
     await send(page, "Thanks");
     await expect(page.getByText("Sure.")).toBeVisible({ timeout: 30_000 });
     await expect(action).toHaveCount(0);
+  } finally {
+    await app?.close(); await gateway.close(); await rm(root, { recursive: true, force: true });
+  }
+});
+
+test("Crew discovery: first-run setup passes what it made (the ready crew opens channels) and starts no tour", async ({}, testInfo) => {
+  const root = await mkdtemp(join(tmpdir(), "exp-desktop-crew-discovery-setup-"));
+  const gateway = await startFakeGateway([], MODELS);
+  let app: ElectronApplication | undefined;
+  try {
+    let page: Page;
+    ({ app, page } = await launchFresh(root, gateway, true));
+    await page.getByRole("dialog", { name: "How do you want to start?" }).getByRole("button", { name: "Start fresh" }).click();
+    await page.getByRole("dialog", { name: "Welcome to Crew" }).getByRole("button", { name: "Continue" }).click();
+    const first = page.getByRole("dialog", { name: "Your first bot" });
+    await first.getByRole("radio", { name: /A ready crew/ }).check();
+    await first.getByRole("button", { name: /Create/ }).click();
+    await page.getByRole("dialog", { name: "Stay in the loop" }).getByRole("button", { name: "Start chatting" }).click();
+    await expect(page.getByRole("dialog")).toHaveCount(0);
+    await expect(sidebar(page).getByRole("button", { name: "Launch team", exact: true })).toBeVisible();
+    const saved = await discoveryFile(root);
+    expect(saved.showAll).toBe(false);
+    expect(Object.keys(saved.unlocked as object)).toContain("channels");
+    expect(await plusMenu(page)).toContain("New channel");
+    // No tour and no spotlight after setup: the window is ready to use.
+    await page.waitForTimeout(1_200);
+    await expect(page.getByRole("group", { name: "Tour of Crew" })).toHaveCount(0);
+    await page.screenshot({ path: testInfo.outputPath("after-setup-crew.png") });
   } finally {
     await app?.close(); await gateway.close(); await rm(root, { recursive: true, force: true });
   }

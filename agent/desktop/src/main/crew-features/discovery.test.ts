@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it } from "vitest";
 import type { RunEvent } from "../../../../src/runner/protocol.js";
 import type { CrewBot, CrewRoster } from "../../shared.js";
 import { unusedContext } from "./context.fixture.js";
-import { discovery, discoveryMode, unlockKinds, discoveryOf, emptyDiscovery, resetDiscoveryForTests, unlocksFromEvents, unlocksFromRoster, withUnlocked, type DiscoveryView } from "./discovery.js";
+import { discovery, discoveryMode, hasReplyText, unlockKinds, discoveryOf, emptyDiscovery, resetDiscoveryForTests, unlocksFromEvents, unlocksFromRoster, withUnlocked, type DiscoveryView } from "./discovery.js";
 import type { CrewFeatureContext } from "./types.js";
 
 const at = (n: number) => ({ seq: n, ts: n });
@@ -41,7 +41,7 @@ describe("discovery state", () => {
     expect(discoveryMode({ EXP_CODE_DESKTOP_DISCOVERY: "all" })).toBe("all");
   });
 
-  it("unlocks from what a run did: files, cards, automations, a failure, a first real reply", () => {
+  it("unlocks from what a run did: files, cards, automations, a failure", () => {
     const events: RunEvent[] = [
       { ...at(1), type: "tool_end", id: "a", name: "write", isError: false, output: "", durationMs: 1 },
       { ...at(2), type: "tool_end", id: "b", name: "board_add_card", isError: true, output: "", durationMs: 1 },
@@ -49,10 +49,10 @@ describe("discovery state", () => {
       { ...at(4), type: "text", delta: "Done." },
       { ...at(5), type: "run_end", status: "complete", turns: 1, costUsd: 0, durationMs: 1 },
     ];
-    expect(unlocksFromEvents(events).sort()).toEqual(["automations", "files", "first-reply"]);
+    expect(unlocksFromEvents(events).sort()).toEqual(["automations", "files"]);
     expect(unlocksFromEvents([{ ...at(1), type: "run_end", status: "error", turns: 0, costUsd: 0, durationMs: 1 }])).toEqual(["problems"]);
-    // A run that only used tools and said nothing is not a first reply.
-    expect(unlocksFromEvents([{ ...at(1), type: "text", delta: "  " }, { ...at(2), type: "run_end", status: "complete", turns: 1, costUsd: 0, durationMs: 1 }])).toEqual([]);
+    expect(hasReplyText(events)).toBe(true);
+    expect(hasReplyText([{ ...at(1), type: "text", delta: "  " }])).toBe(false);
   });
 
   it("opens channels at two active bots and departments at five", () => {
@@ -121,6 +121,21 @@ describe("discovery feature", () => {
   it("unlocks channels from the roster when the window reads the state", async () => {
     const { call } = harness([bot("a"), bot("b")], { version: 1, showAll: false, unlocked: {}, nudges: {}, dismissedNext: [] });
     expect((await call("state")).unlocked.channels).toBeTruthy();
+  });
+
+  it("opens the first-reply surfaces when a run that said something completes, across batches", async () => {
+    const { ctx, call } = harness();
+    const run = { runId: "r1" } as never;
+    await discovery.onRunEvents!(run, [{ ...at(1), type: "text", delta: "Hi" }], ctx);
+    expect((await call("state")).unlocked["first-reply"]).toBeUndefined();
+    await discovery.onRunEnd!({ runId: "r1", status: "complete" } as never, ctx);
+    expect((await call("state")).unlocked["first-reply"]).toBeTruthy();
+    resetDiscoveryForTests();
+    const quiet = harness();
+    await discovery.onRunEnd!({ runId: "r2", status: "complete" } as never, quiet.ctx);
+    await discovery.onRunEvents!({ runId: "r3" } as never, [{ ...at(1), type: "text", delta: "Hi" }], quiet.ctx);
+    await discovery.onRunEnd!({ runId: "r3", status: "aborted" } as never, quiet.ctx);
+    expect((await quiet.call("state")).unlocked["first-reply"]).toBeUndefined();
   });
 
   it("unlocks from a run's events", async () => {
