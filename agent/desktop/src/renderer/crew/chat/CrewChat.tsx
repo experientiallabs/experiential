@@ -272,7 +272,7 @@ export function CrewChat(props: CrewChatProps) {
       <div className="crew-dock mx-auto w-full max-w-[816px] shrink-0 px-7 pb-5 pt-3">
         {props.notice}
         <CrewComposer ref={props.composerRef} draftKey={conversationId} conversationId={conversationId} name={view.bot?.name ?? view.channel?.name ?? t("crew.app.theChannel")}
-          jumpToQuote={(quote) => transcript.current?.revealQuote(quote)}
+          jumpToQuote={(quote) => transcript.current?.revealQuote(quote)} fresh={!path.length}
           mentionable={mentionable} skills={skills} models={view.state.models} botModel={lead?.model ?? ""} modelName={modelName}
           connected={view.state.connected && !props.signingIn} working={working} running={running}
           queue={queue} context={{ percent, tokens: context.tokens, window: contextWindow }}

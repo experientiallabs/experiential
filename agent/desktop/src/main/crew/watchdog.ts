@@ -10,7 +10,8 @@ export interface WatchdogHost {
   limitMinutes(conversationId: string): number;
   /** The conversation waits for the user (a tool approval): its clock does not run. */
   waitingForUser(conversationId: string): boolean;
-  stop(conversationId: string): Promise<void>;
+  /** Stops a turn that made no progress for `minutes`. */
+  stop(conversationId: string, minutes: number): Promise<void>;
   /** Tells the user a turn was stopped. */
   stopped(conversationId: string, minutes: number): void;
   now?(): number;
@@ -59,7 +60,7 @@ export class CrewWatchdog {
       const allowed = watch.tools.size ? Math.max(limit, TOOL_SILENT_MINUTES) : limit;
       if (now - watch.lastProgress < allowed * 60_000) return;
       watch.stopping = true;
-      await this.host.stop(conversationId).catch(() => { watch.stopping = false; });
+      await this.host.stop(conversationId, allowed).catch(() => { watch.stopping = false; });
       if (watch.stopping) this.host.stopped(conversationId, allowed);
     }));
   }

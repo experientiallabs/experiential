@@ -96,6 +96,10 @@ export function Transcript(props: TranscriptProps) {
   const hiddenCount = onScreen.length - shown.length;
 
   useEffect(() => { setLimit(WINDOW); setEditing(null); follow.current = true; setAtEnd(true); }, [conversationId]);
+  // A reply right after the same bot's reply, with no message of the person's between (a goal's next turn,
+  // a channel member woken again), joins it: no second avatar or head. Whether a prompt shows is up to the
+  // features that draw prompts, so the joining is read from what was drawn.
+  useLayoutEffect(() => { joinConsecutive(scroller.current); });
   useLayoutEffect(() => {
     const element = scroller.current;
     if (element && follow.current) element.scrollTop = element.scrollHeight;
@@ -292,7 +296,7 @@ export function Transcript(props: TranscriptProps) {
           {/* After a summary, a new chat costs less than carrying the summary along. */}
           {fresh && meta.summaries[runId] && crew.bot && latestFresh === runId && <p className="crew-fresh-offer">
             {t("chatActions.newChatSaves")}<button type="button" className="crew-card-link" onClick={() => void shell.newThread(crew.bot!.id)}>{t("chatActions.newChat")}</button></p>}
-          <MessageBoundary text={`${prompt.text}\n\n${reply}`}><article className="crew-row-gap crew-turn space-y-4" data-testid="turn" data-latest={latest || undefined} aria-label={t("chatui.transcript.messageN", { n: position + 1 })}>
+          <MessageBoundary text={`${prompt.text}\n\n${reply}`}><article className="crew-row-gap crew-turn space-y-4" data-testid="turn" data-latest={latest || undefined} data-speaker={props.speakerOf(runId)?.id} aria-label={t("chatui.transcript.messageN", { n: position + 1 })}>
             {turn.loadError && <p role="alert" className="text-sm text-muted">{turn.loadError}</p>}
             {marks.map((mark) => mark.above ? <Fragment key={`above-${mark.id}`}>{mark.above(markProps)}</Fragment> : null)}
             {/* Features may draw a prompt they own (an automation's request) instead of the usual message. */}
@@ -339,4 +343,18 @@ function answeredOn(turn: Turn, speaker: CrewBot | undefined): string | undefine
   const start = turn.events.find((event) => event.type === "run_start");
   const model = start?.type === "run_start" ? start.model : undefined;
   return model && speaker && model !== speaker.model ? model : undefined;
+}
+
+/** Marks each bot reply that follows the same bot's reply with nothing of the person's between them. */
+function joinConsecutive(root: HTMLElement | null): void {
+  if (!root) return;
+  let previous: string | null = null;
+  for (const turn of root.querySelectorAll<HTMLElement>("article[data-testid='turn']")) {
+    const reply = turn.querySelector<HTMLElement>(".crew-msg-bot");
+    const asked = turn.querySelector("[data-message$=':user'], .crew-msg-user") !== null;
+    const speaker = turn.dataset.speaker ?? null;
+    const joined = !!reply && !asked && speaker !== null && speaker === previous;
+    if (reply) { if (joined) reply.dataset.continued = ""; else delete reply.dataset.continued; }
+    previous = reply ? speaker : asked ? null : previous;
+  }
 }

@@ -74,7 +74,7 @@ export function RecentConversations({ view }: { view: CrewView }) {
 const sameChat = (a: CrewChat | null, b: CrewChat) => !!a && a.kind === b.kind && a.id === b.id && (a.thread ?? "") === (b.thread ?? "");
 
 /** Endings that leave a job unfinished: it failed, was stopped or cut off, or the connection dropped. */
-const UNFINISHED: ReadonlySet<EndingKind> = new Set(["stopped", "failed", "interrupted", "stream_dropped", "out_of_credits", "spend_limit", "model_unavailable",
+const UNFINISHED: ReadonlySet<EndingKind> = new Set(["stopped", "stalled", "failed", "interrupted", "stream_dropped", "out_of_credits", "spend_limit", "model_unavailable",
   "rate_limited", "too_large", "restart_limit", "run_limit"]);
 interface Job { chat: CrewChat; conversationId: string; title: string; reason: string; lastRun: string | null }
 

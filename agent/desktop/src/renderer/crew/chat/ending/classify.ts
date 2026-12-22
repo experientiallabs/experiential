@@ -10,7 +10,7 @@ import { t } from "../../locales/use-locale.js";
 export type EndingKind =
   | "none" | "stopped" | "failed" | "partly_done" | "out_of_credits" | "spend_limit" | "model_unavailable"
   | "rate_limited" | "stream_dropped" | "too_large" | "max_length" | "run_limit" | "restart_limit"
-  | "interrupted" | "refused" | "form_declined" | "notice";
+  | "interrupted" | "stalled" | "refused" | "form_declined" | "notice";
 
 /** The control under the row: none, the model picker, the Credits page or a scheduled retry. */
 export type EndingFix = "switch_model" | "credits" | "retry_at";
@@ -138,7 +138,13 @@ export function turnEnding(turn: Pick<Turn, "events">, now = Date.now()): Ending
   const raw = errors.map((error) => error.message).join("\n\n") || null;
   const stopReason = lastStopReason(events);
   switch (end.status) {
-    case "aborted": return info("stopped", t("chatui.plan.stopped"), t("chatui.end.youStopped"), { tone: "quiet" });
+    case "aborted": {
+      // Stopped by the app for making no progress, not by the person.
+      const stalled = errors.find((error) => error.code === "stalled");
+      const minutes = stalled ? /(\d+) minutes/.exec(stalled.message)?.[1] : undefined;
+      if (stalled) return info("stalled", t("chatActions.stalledTitle"), t("chatActions.stalledCause", { minutes: minutes ?? "?" }), { tone: "quiet" });
+      return info("stopped", t("chatui.plan.stopped"), t("chatui.end.youStopped"), { tone: "quiet" });
+    }
     case "interrupted":
       return info("interrupted", t("run.interrupted"), t("chatui.end.interruptedCause"), { tone: "quiet", details: raw });
     case "limit": {

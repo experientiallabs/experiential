@@ -641,7 +641,7 @@ export class DesktopService {
   /** The signed-in gateway, for host modules that call it directly (a summary, a transcription). */
   gatewayConnection() { return this.gateway(); }
   /** Stops a conversation's run, or withdraws its start while it waits for a slot. Without an id, stops every run. */
-  async stop(conversationId?: string): Promise<void> {
+  async stop(conversationId?: string, options: { stalled?: number } = {}): Promise<void> {
     if (conversationId === undefined) {
       await Promise.all([...this.active.keys(), ...this.waiting.flatMap((waiter) => waiter.entry.conversationId ?? [])].map((id) => this.stop(id)));
       return;
@@ -660,7 +660,7 @@ export class DesktopService {
       run.stopTimer = setTimeout(() => this.kill(run, "SIGKILL"), 1500);
     }, 8000);
     try {
-      await appendFile(join(run.directory, "inbox.jsonl"), `${JSON.stringify({ type: "stop", requestId: randomUUID() })}\n`, { mode: 0o600 });
+      await appendFile(join(run.directory, "inbox.jsonl"), `${JSON.stringify({ type: "stop", requestId: randomUUID(), ...options.stalled ? { stalled: options.stalled } : {} })}\n`, { mode: 0o600 });
       // The runner reads the stop now, before the cancelled tools answer on the same pipe.
       if (run.child.connected) run.child.send({ kind: "inbox-nudge" }, () => {});
     } catch {
