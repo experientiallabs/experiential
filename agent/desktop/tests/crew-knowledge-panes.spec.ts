@@ -98,12 +98,12 @@ test("Crew bot panel: what it is doing in the panel, configuration in its settin
     const panel = page.getByRole("complementary", { name: "Nova panel" });
     await expect(panel).toBeVisible();
     // The panel is about what the bot is doing: Activity, Threads and Files, nothing behind More.
-    await expect(panel.getByRole("tab")).toHaveText(["Activity", "Threads", "Files"]);
+    await expect(panel.getByRole("tab")).toHaveText(["Activity", "Threads", "Library"]);
     await expect(panel.locator(".ui-tab-more:not([tabindex='-1'])")).toHaveCount(0);
     await shot(page, "profile-tabs-light");
 
     // Files holds the Files feature's library (working folder, team files).
-    await openProfileTab(page, "Files");
+    await openProfileTab(page, "Library");
     await expect(panel.getByText("Can edit team files")).toBeVisible();
 
     // Configuration lives in the bot's settings, a few pages of sections; skills among them.
