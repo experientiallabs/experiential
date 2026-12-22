@@ -251,3 +251,16 @@ it("a question from beside the pointer shows the bot's reply in the same box as 
   await vi.waitFor(() => expect(platform.boxes[0]!.updates.at(-1)).toMatchObject({ status: "Done", done: true }));
   await call("setSettings", { pointAnywhere: false, enabled: false });
 });
+
+it("says in the menu bar why a bot could not use this Mac, with the fix, until access is granted", async () => {
+  const { call, bot, platform, app, plan } = await start(false);
+  await call("setSettings", { enabled: true });
+  await call("setPlace", bot.id, "mac");
+  const tools = (await app.extend(plan(roster.roster().bots[0]!))).tools!;
+  await expect(tools[0]!.call("computer_screenshot", {}, new AbortController().signal, async () => true)).rejects.toThrow(/needs Screen Recording/);
+  const menu = platform.menus.at(-1)!;
+  expect(menu.title).toBe("Nova can't use this Mac");
+  expect(menu.items.map((item) => item.label)).toEqual(["Nova can't use this Mac", "Screen Recording isn't allowed for this app.", "Open its Screen tab to allow it", "Dismiss"]);
+  menu.items.find((item) => item.label === "Dismiss")!.action!();
+  expect(platform.menus.at(-1)).toBeNull();
+});

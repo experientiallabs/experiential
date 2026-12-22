@@ -5,6 +5,8 @@
 export interface AppearancePlatform {
   /** An open dialog for a theme file; the chosen path or null. */
   chooseThemeFile(): Promise<string | null>;
+  /** A save dialog for exporting a theme; the chosen path or null. */
+  chooseThemeSavePath(name: string): Promise<string | null>;
   setSpellcheck(on: boolean): void;
   /**
    * Makes `accelerator` the shortcut that shows Crew from any app, replacing the previous one, or

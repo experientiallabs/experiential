@@ -56,8 +56,8 @@ export function settingsPages(sections: readonly SettingsSpec[], groups: readonl
  */
 export function SectionedSettings({ title, sections, pages: groups, section, close, header }: {
   title: string; sections: readonly SettingsSpec[]; pages?: readonly SettingsPageSpec[]; section?: string; close(): void;
-  /** Drawn under the title on the list, above the search (a bot's two-line summary). */
-  header?: ReactNode;
+  /** Drawn under the title on the list, above the search (a bot's overview); a function gets the way to open a section. */
+  header?: ReactNode | ((open: (section: string) => void) => ReactNode);
 }) {
   const t = useT();
   const pages = settingsPages(sections, groups);
@@ -191,7 +191,7 @@ export function SectionedSettings({ title, sections, pages: groups, section, clo
         })}
       </div>
     </> : <>
-      {header && <div className="crew-settings-intro">{header}</div>}
+      {header && <div className="crew-settings-intro">{typeof header === "function" ? header((id) => show(id, false)) : header}</div>}
       <div className="crew-settings-search">
         <Search size={14} aria-hidden="true" />
         <input ref={search} type="search" role="combobox" aria-label={t("shellui.settings.search")} placeholder={t("shellui.settings.search")} value={query}

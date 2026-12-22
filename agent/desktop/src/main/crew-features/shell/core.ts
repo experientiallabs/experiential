@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { join } from "node:path";
 import type { RunEndStatus, RunEvent } from "../../../../../src/runner/protocol.js";
-import { crewAgentName, type CrewBot, type CrewChannel, type CrewChat, type DesktopEvent, type SkillRef } from "../../../shared.js";
+import { CREW_STOP_ALL_GRACE_MS, crewAgentName, type CrewBot, type CrewChannel, type CrewChat, type DesktopEvent, type SkillRef } from "../../../shared.js";
 import { approvalPhrase } from "../../../renderer/crew/tool-phrase.js";
 import { bannerText, cardAsk } from "./banner-text.js";
 import { resolveLocale, translate, type LocaleCode, type MessageKey, type Vars } from "../../../renderer/crew/locales/index.js";
@@ -271,6 +271,15 @@ export class CrewShell {
     this.changed();
     return stopped;
   }
+  /** Stop all work (the tray): every Crew run stops now; no bot is paused, and waiting messages stay. */
+  async stopAll(): Promise<number> {
+    const roster = this.ctx.roster();
+    const crew = new Set([...roster.bots.flatMap((bot) => [bot.conversationId, ...bot.threads]), ...roster.channels.map((channel) => channel.conversationId), ...this.speakers.keys()]);
+    const working = this.platform.working().filter((id) => crew.has(id));
+    await Promise.all(working.map((id) => this.platform.stop(id, CREW_STOP_ALL_GRACE_MS)));
+    this.log.add("info", "pause", `Stopped all work (${working.length}).`);
+    return working.length;
+  }
   /** Pause every bot (the roster's `pauseAll`), from settings, the tray or a menu. */
   async setPausedAll(paused: unknown): Promise<number> {
     if (typeof paused !== "boolean") throw new Error("Invalid pause.");
@@ -521,6 +530,7 @@ export class CrewShell {
         case "open": this.platform.showWindow(); break;
         case "chat": this.openChat(action.chat); break;
         case "pause-all": await this.setPausedAll(action.paused); break;
+        case "stop-all": await this.stopAll(); break;
         case "keep-awake": await this.changeSettings({ power: { keepAwake: action.on } }); this.updatePower(); break;
         case "open-at-login": await this.changeSettings({ startup: { openAtLogin: action.on } }); break;
         case "settings": this.platform.showWindow(); this.platform.emit({ type: "open-settings" }); break;

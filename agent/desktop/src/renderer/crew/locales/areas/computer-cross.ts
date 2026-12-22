@@ -1,5 +1,5 @@
 /** English text of computer use across the app (chat starters, page picks, hand-offs, routines, saved steps, the map); the other languages are in `computer-cross-packs-*.ts`. */
-import type { LocaleCode } from "../index.js";
+import type { PackLocale } from "../index.js";
 
 const computerCrossBaseEn = {
   "starters.label": "Ways to start",
@@ -17,6 +17,16 @@ const computerCrossBaseEn = {
   "starters.automate.text": "Every weekday morning, ",
   "browser.pick.add": "Add to message",
   "browser.pick.area": "Area",
+  "browser.pick.drawing": "Drawing",
+  "browser.draw.box": "Box",
+  "browser.draw.pen": "Pen",
+  "browser.draw.undo": "Undo",
+  "browser.draw.clear": "Clear",
+  "browser.draw.attach": "Attach drawing",
+  "browser.draw.tools": "Drawing tools",
+  "browser.chrome.heldTabs": "Tabs {name} holds in your Chrome",
+  "browser.tab.recordSteps": "Record browser steps",
+  "browser.tab.recordStepsLine": "Keep a picture of each step in the chat.",
   "browser.pick.spot": "Spot",
   "browser.pick.title": "The part of the page you picked goes with your next message",
   "files.changedHere.title": "Changed in this chat",
@@ -73,7 +83,7 @@ const computerCrossBaseEn = {
 
 /** One language's copy of these keys; Polish, Russian and Ukrainian add their extra plural forms. */
 export type ComputerCrossPack = Record<keyof typeof computerCrossBaseEn, string> & Record<string, string>;
-export type ComputerCrossLocale = Exclude<LocaleCode, "en">;
+export type ComputerCrossLocale = PackLocale;
 
 import { computerCrossPacks1 } from "./computer-cross-packs-1.js";
 import { computerCrossPacks2 } from "./computer-cross-packs-2.js";

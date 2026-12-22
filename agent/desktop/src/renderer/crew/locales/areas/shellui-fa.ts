@@ -193,7 +193,6 @@ export const shelluiFa: ShelluiPack = {
   "shellui.gallery.categories": "دسته‌ها",
   "shellui.gallery.tabLabel": "بات‌های آماده {category}",
   "shellui.gallery.addNamed": "افزودن {name}",
-  "shellui.gallery.adding": "در حال افزودن...",
   "shellui.gallery.add": "افزودن",
   "shellui.gallery.noMatch": "هیچ بات آماده‌ای پیدا نشد",
   "shellui.settings.section.overview": "نمای کلی",

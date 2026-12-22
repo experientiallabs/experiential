@@ -1,5 +1,5 @@
 /** English text of the helper and backup models, settings page scope lines, loading failures, the account glance and resetting a locked sign-in; per-language packs below. */
-import type { LocaleCode } from "../index.js";
+import type { PackLocale } from "../index.js";
 
 export const appModelsEn = {
   "models.section": "Models",
@@ -27,7 +27,7 @@ type Pack = Record<keyof typeof appModelsEn, string>;
 const pack = (values: readonly string[]): Pack => Object.fromEntries(Object.keys(appModelsEn).map((key, index) => [key, values[index]!])) as Pack;
 
 /** The same keys in every other language Crew ships, in the order of `appModelsEn`. */
-export const appModelsPacks: Record<Exclude<LocaleCode, "en">, Pack> = {
+export const appModelsPacks: Record<PackLocale, Pack> = {
   "de": pack(["Modelle", "Hilfsmodell", "Für Titel, Weiterleitung, Gedächtnis und andere Arbeit im Hintergrund.", "Eingebaut ({model})", "Testen", "Wird getestet…", "Funktioniert",
     "Ersatzmodell", "Ein Durchlauf wechselt dorthin, wenn sein eigenes Modell ausfällt. Die eigenen Ersatzmodelle eines Bots kommen zuerst.", "Keins",
     "Auf diesem Computer gespeichert", "Gilt für jeden Bot", "Wird geladen…", "Diese Einstellungen wurden nicht geladen.", "Modelle", "{count} bereit", "Apps", "{count} verbunden", "Gespeicherte Anmeldung zurücksetzen"]),

@@ -89,8 +89,9 @@ export interface CalendarBand { key: string; day: number; automationId: string; 
 
 /** A schedule that fires more than about once an hour on average is drawn as a band. */
 export function isDense(schedule: Schedule, timeZone: string, from: number): boolean {
-  if (schedule.kind === "interval") return schedule.everyMinutes < 60;
-  if (schedule.kind !== "cron") return false;
+  // An interval kept to a few active hours (GP-58) is judged by how often it really runs, as a cron is.
+  if (schedule.kind === "interval" && !schedule.from && !schedule.to && !schedule.days) return schedule.everyMinutes < 60;
+  if (schedule.kind !== "cron" && schedule.kind !== "interval") return false;
   return occurrences(schedule, timeZone, from, from + 24 * HOUR, 25).length > 24;
 }
 

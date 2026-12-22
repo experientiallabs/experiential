@@ -20,11 +20,13 @@ import { useCrewFeatureEvent } from "../view.js";
 import { t as translate, useT } from "../locales/use-locale.js";
 import { chatMenuItems } from "../slots/chat-menu.js";
 import { composerAccessories, composerBanners } from "../slots/composer.js";
+import { PointChips } from "../screen/PointChips.js";
+import { DesktopSettingUp } from "../screen/SandboxPanel.js";
 import { useComposerMenu } from "../composer/accessory-menu.js";
 import { headerActions } from "../slots/header.js";
 import { messageRenderers, toolRenderer } from "../slots/messages.js";
 import { overlays } from "../slots/overlays.js";
-import { profileTabs } from "../slots/profile-tabs.js";
+import { openProfileTab, profileTabs } from "../slots/profile-tabs.js";
 import { settingsSections } from "../slots/settings.js";
 import type { CrewView } from "../slots/types.js";
 import type { CrewChat } from "../../../shared.js";
@@ -49,11 +51,18 @@ function FocusReport({ view }: { view: CrewView }) {
   useCrewFeatureEvent(COMPUTER, "problem", (payload) => view.report(String(payload)));
   // "Open in app" from the box beside the pointer opens that chat.
   useCrewFeatureEvent(COMPUTER, "open-chat", (payload) => { if (payload && typeof payload === "object") view.select(payload as CrewChat); });
+  // The menu-bar note's fix: the bot's Screen tab, where access is allowed.
+  useCrewFeatureEvent(COMPUTER, "open-screen", () => { setTimeout(() => openProfileTab("screen"), 50); });
   return null;
 }
 overlays.register({ id: "computer", render: (view) => <><FocusReport view={view} /><ScreenOverlayHost /></> });
 // A hand-off request, or the screen held by the person, docks above the message box with the approvals.
 composerBanners.register({ id: "computer-dock", order: 5, render: () => <ScreenDock /> });
+// While a bot's private desktop is being made or started, its chat says so above the message box.
+composerBanners.register({ id: "computer-desktop-setup", order: 6, render: ({ view }) => view.bot && !view.channel && (placeOf(view.bot) === "sandbox" || placeOf(view.bot) === "auto")
+  ? <DesktopSettingUp key={view.bot.id} botId={view.bot.id} botName={view.bot.name} /> : null });
+// Screen pictures added to the next message: chips inside the message box, beside attached pictures.
+composerBanners.register({ id: "computer-points", order: 25, inside: true, render: ({ view }) => <PointChips view={view} /> });
 settingsSections.register({ id: "computer", get label() { return translate("voice.features.computerUse"); }, render: () => <ComputerSettings /> });
 
 function PointButton({ view }: { view: CrewView }) {

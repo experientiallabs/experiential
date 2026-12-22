@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { CrewBot, CrewInboxItem, CrewRoster } from "../../../shared.js";
-import { answerText, approvalItems, chatOfConversation, conversationRows, groupItems, matchesSearch, nextAfter, reasonWord, waitingItems } from "./model.js";
+import { answerText, approvalItems, chatOfConversation, conversationRows, groupItems, itemWords, matchesSearch, nextAfter, reasonWord, waitingItems } from "./model.js";
 
 const item = (patch: Partial<CrewInboxItem>): CrewInboxItem => ({
   id: "i", kind: "asked", chat: { kind: "bot", id: "b1" }, conversationId: "c1", botId: "b1", headline: "Which plan?", text: "Which plan?", at: 1, read: false, done: false, ...patch,
@@ -64,5 +64,20 @@ describe("inbox model", () => {
     const rows = conversationRows(roster, [{ id: "t1", title: "Research", workspace: "", updatedAt: 10, runs: [] }], (chat) => chat.thread ? "working" : "read");
     expect(rows.map((row) => row.title)).toEqual(["Research", "#ops", "Ada"]);
     expect(rows.find((row) => row.conversationId === "t1")?.status).toBe("working");
+  });
+});
+
+describe("a failed turn in the Inbox", () => {
+  it("is worded by the window from its code, in the window's language, with the host's words as details", async () => {
+    const { setLocale } = await import("../locales/use-locale.js");
+    const failed = { kind: "failed" as const, headline: "Insufficient credits to run this model.", text: "Insufficient credits to run this model.", code: "insufficient_credits" };
+    setLocale("en");
+    const english = itemWords(failed);
+    setLocale("de");
+    const german = itemWords(failed);
+    setLocale("en");
+    expect(german.headline).not.toBe(english.headline);
+    expect(german.details).toBe("Insufficient credits to run this model.");
+    expect(itemWords({ kind: "failed", headline: "The turn ended with an error.", text: "The turn ended with an error." }).details).toBe("The turn ended with an error.");
   });
 });

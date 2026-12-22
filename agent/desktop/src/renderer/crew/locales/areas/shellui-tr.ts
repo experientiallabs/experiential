@@ -193,7 +193,6 @@ export const shelluiTr: ShelluiPack = {
   "shellui.gallery.categories": "Kategoriler",
   "shellui.gallery.tabLabel": "{category} hazır botları",
   "shellui.gallery.addNamed": "{name} ekle",
-  "shellui.gallery.adding": "Ekleniyor...",
   "shellui.gallery.add": "Ekle",
   "shellui.gallery.noMatch": "Eşleşen hazır bot yok",
   "shellui.settings.section.overview": "Genel bakış",

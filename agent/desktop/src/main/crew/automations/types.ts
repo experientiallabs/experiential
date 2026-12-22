@@ -70,7 +70,12 @@ export const GOAL_LIMITS: GoalBudget = { maxTurns: 100, maxCredits: 5000, maxMin
 /** A file the user attached to a routine; copied into the bot's folder (`automation-files/`) before each run. */
 export interface AttachmentRef { name: string; bytes: number }
 
-export type AutomationKind = "schedule" | "webhook" | "app";
+/** `arrival` (GP-58): the first time the person comes back to the app after some hours away, at most once a day. */
+export type AutomationKind = "schedule" | "webhook" | "app" | "arrival" | "event";
+/** GP-20: event routines answer a named event (from the automation_event tool or a loopback POST to /events/<name>). */
+export const EVENT_LIMITS = { dedupeDays: 7, queue: 32 } as const;
+/** When an arrival routine fires: after this many hours away (1..24); `lastDay` is the local day it last fired. */
+export interface ArrivalSettings { idleHours: number; lastDay?: string }
 /** What to do when a run is due while the previous one still works. */
 export type OverlapPolicy = "skip" | "queue";
 /** Why an automation cannot run until the user acts. */
@@ -79,6 +84,15 @@ export type NeedsReason = "sign-in" | "credits" | "reconnect" | "approval" | "fa
 
 export interface Automation {
   id: string;
+  /** GP-58: the model its runs use instead of the bot's own. */
+  model?: string;
+  arrival?: ArrivalSettings;
+  /** GP-20: the event an `event` automation answers, like "deploy.done". */
+  eventName?: string;
+  /** GP-58: where a run's result also goes; `inbox` posts it to the person's Inbox beside the chat. */
+  deliver?: "inbox";
+  /** GP-58: the computer its runs use when they need one: the person's Mac or the bot's private sandbox. */
+  computer?: "mac" | "sandbox";
   /** D-041: what its program kept between runs (at most 64 KB as JSON). */
   scriptState?: Record<string, unknown>;
   kind: AutomationKind;
@@ -123,7 +137,7 @@ export interface Automation {
 
 export type RunStatus = "queued" | "running" | "done" | "failed" | "stopped" | "limit" | "missed" | "skipped" | "refused";
 /** `check-back` and `wait`: a follow-up turn a bot asked for; its `automationId` is the wait's id. `goal`: a goal the user started in chat; its `automationId` is the goal's id. */
-export type RunCause = "schedule" | "late" | "webhook" | "app" | "manual" | "startup" | "retry" | "check-back" | "wait" | "goal";
+export type RunCause = "schedule" | "late" | "webhook" | "app" | "manual" | "startup" | "retry" | "check-back" | "wait" | "goal" | "arrival" | "event";
 
 /** One fire of an automation, kept in the history (newest 50 per automation, 1000 in all). */
 export interface AutomationRun {
@@ -168,6 +182,8 @@ export interface AutomationRun {
   quickRetry?: "rate-limit" | "stall";
   /** GP-20: the passing problem the run before it hit; the run row says "Retried after ...". */
   retriedAfter?: "rate-limit" | "stall";
+  /** GP-20: the person read this finished run in its chat. */
+  seen?: boolean;
   /** GP-20: busy skips in a row folded into this one row. */
   skippedCount?: number;
 }
@@ -232,10 +248,15 @@ export interface WebhookCall {
 /** What a waiting bot watches for. No model call happens until it holds or the wait ends. */
 export type WaitCondition =
   | { kind: "time"; at: number }
-  | { kind: "url"; url: string; text?: string }
-  | { kind: "file"; path: string }
-  | { kind: "process"; pid?: number; name?: string }
+  /** GP-20: `missing` waits for the address to stop answering (or stop showing `text`). */
+  | { kind: "url"; url: string; text?: string; missing?: boolean }
+  /** GP-20: `missing` waits for it to go; `changed` for its modified time to move from `baseline`. */
+  | { kind: "file"; path: string; missing?: boolean; changed?: boolean; baseline?: number | null }
+  /** GP-20: `running` waits for the process to start instead of to end. */
+  | { kind: "process"; pid?: number; name?: string; running?: boolean }
   | { kind: "conversation"; botId: string }
+  /** GP-20: any conversation (a thread) has nothing running. */
+  | { kind: "thread"; conversationId: string }
   /**
    * D-040: the requests (runs) of up to ten conversations, such as threads this bot started: each target's
    * next run to end (or the named run). `succeeded` needs them to finish without an error; `settled` any end.
@@ -322,6 +343,12 @@ export interface AutomationDraft {
   durationMinutes?: number;
   /** Null removes it. */
   goal?: GoalBudget | null;
+  /** GP-58: a model for this routine's runs; null goes back to the bot's own. */
+  model?: string | null;
+  arrival?: { idleHours: number };
+  eventName?: string;
+  deliver?: "chat" | "inbox";
+  computer?: "mac" | "sandbox" | null;
   /** Null removes it. A changed source needs approval again unless the user saved it. */
   script?: { source: string; tools: ScriptSettings["tools"]; args?: Record<string, string> } | null;
 }
@@ -341,6 +368,12 @@ export interface AutomationsApi {
   /** Pauses or resumes every automation in `ids`. */
   setAllEnabled(ids: string[], enabled: boolean): Promise<void>;
   runNow(id: string): Promise<AutomationRun>;
+  /** GP-20: the secret a loopback POST to /events/<name> carries. */
+  eventsSecret(): Promise<string>;
+  /** GP-20: the person read these finished runs. */
+  markSeen(runIds: string[]): Promise<void>;
+  /** GP-58: checks an app-event routine's app now; says whether it found something new. */
+  syncNow(id: string): Promise<"baseline" | "event" | "same">;
   /** Deletes it and returns an undo token (valid for ten minutes). */
   remove(id: string): Promise<string>;
   undo(token: string): Promise<void>;
@@ -384,7 +417,7 @@ export interface AutomationsApi {
  */
 export const RESULT_KEYS = { automation: "automation_id", wait: "wait_id", undo: "undo_token", goal: "goal_id", name: "automation_name" } as const;
 /** Tool names, for chat cards. */
-export const AUTOMATION_TOOLS = { info: "trigger_info", trigger: "trigger", remove: "delete_trigger", waitUntil: "wait_until", listWaits: "list_waits", cancelWait: "cancel_wait", checkBack: "check_back", goalDone: "goal_done", goalProgress: "goal_progress" } as const;
+export const AUTOMATION_TOOLS = { info: "trigger_info", trigger: "trigger", remove: "delete_trigger", waitUntil: "wait_until", listWaits: "list_waits", cancelWait: "cancel_wait", checkBack: "check_back", goalDone: "goal_done", goalProgress: "goal_progress", event: "automation_event" } as const;
 
 /** Events the host emits (`useCrewFeatureEvent("automations", name, ...)`). */
 export const AUTOMATION_EVENTS = { changed: "changed", open: "open" } as const;

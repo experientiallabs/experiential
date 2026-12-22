@@ -28,6 +28,8 @@ export interface ComputerToolsDeps {
   pointed?(at: Point, botName: string): void;
   /** The display the bot looks at unless it names one (its Screen tab choice). */
   displayFor?(botId: string): string | undefined;
+  /** A bot could not use this Mac, and why (the menu-bar item says so, with the one fix). */
+  blocked?(botName: string, reason: string): void;
 }
 
 const number = (value: unknown, name: string): number => {
@@ -67,7 +69,10 @@ export function computerTools(plan: CrewRunPlan, deps: ComputerToolsDeps, place:
     const driver = deps.driver();
     const permissions = await driver.permissions();
     if (!permissions.supported) throw new Error(permissions.problem ?? "Computer use works on macOS and Linux (X11) only.");
-    if (!permissionsReady(permissions)) throw new Error(permissions.problem ?? "Computer use needs Screen Recording and Accessibility for this app. Ask the user to allow them in the bot's Screen tab.");
+    if (!permissionsReady(permissions)) {
+      deps.blocked?.(bot.name, permissions.screen !== "granted" ? "Screen Recording isn't allowed for this app." : "Accessibility isn't allowed for this app.");
+      throw new Error(permissions.problem ?? "Computer use needs Screen Recording and Accessibility for this app. Ask the user to allow them in the bot's Screen tab.");
+    }
     return driver;
   }
   async function picture(driver: ComputerDriver, caption: string, signal: AbortSignal, displayId?: string): Promise<{ record: FrameRecord; unchanged: boolean; image: CrewToolResult["images"] }> {
@@ -126,6 +131,33 @@ export function computerTools(plan: CrewRunPlan, deps: ComputerToolsDeps, place:
         const timeout = Math.min(600, Math.max(1, typeof args.timeout_seconds === "number" ? args.timeout_seconds : 120));
         const result = await deps.sandboxes.run(bot.id, command, timeout * 1000, signal);
         return `${result.output || "(no output)"}\n[exit code ${result.code}]`;
+      },
+    }, {
+      name: "sandbox_copy",
+      description: "Copy a file or folder between your own folder (the sandbox's /work) and the rest of your private sandbox, such as its desktop (~/Desktop). to_sandbox copies from your folder to a sandbox path; to_folder copies a sandbox path into your folder.",
+      parameters: { type: "object", properties: {
+        direction: { type: "string", enum: ["to_sandbox", "to_folder"] },
+        from: { type: "string", description: "to_sandbox: a path inside your folder; to_folder: an absolute sandbox path or one under ~" },
+        to: { type: "string", description: "to_sandbox: an absolute sandbox path or one under ~ (default ~/Desktop); to_folder: a path inside your folder (default its top)" },
+      }, required: ["direction", "from"], additionalProperties: false },
+      async run(args, { signal }) {
+        const inFolder = (value: unknown, name: string) => {
+          const path = typeof value === "string" ? value.trim().replace(/^\.\//, "") : "";
+          if (!path || path.startsWith("/") || path.split("/").includes("..") || path.length > 1000) throw new Error(`${name} must be a path inside your folder, without "..".`);
+          return `/work/${path}`;
+        };
+        const inSandbox = (value: unknown, name: string) => {
+          const path = typeof value === "string" ? value.trim() : "";
+          if (!/^(\/|~\/|~$)/.test(path) || path.length > 1000) throw new Error(`${name} must be an absolute sandbox path or one under ~.`);
+          return path.startsWith("~") ? `"$HOME"${quote(path.slice(1))}` : quote(path);
+        };
+        const out = args.direction === "to_folder";
+        if (!out && args.direction !== "to_sandbox") throw new Error("direction is to_sandbox or to_folder.");
+        const from = out ? inSandbox(args.from, "from") : quote(inFolder(args.from, "from"));
+        const to = out ? quote(args.to === undefined ? "/work/" : inFolder(args.to, "to")) : args.to === undefined ? `"$HOME"/Desktop/` : inSandbox(args.to, "to");
+        const result = await deps.sandboxes.run(bot.id, `mkdir -p "$(dirname -- ${to})" && cp -R -- ${from} ${to}`, 60_000, signal);
+        if (result.code !== 0) throw new Error(result.output.trim().slice(0, 400) || "The copy did not finish.");
+        return `Copied ${String(args.from)} ${out ? "into your folder" : "into the sandbox"}${args.to === undefined ? "" : ` at ${String(args.to)}`}.`;
       },
     }, {
       name: "sandbox_exec_status", readOnly: true, approval: "never",

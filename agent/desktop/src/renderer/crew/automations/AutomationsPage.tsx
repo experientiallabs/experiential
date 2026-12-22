@@ -119,6 +119,6 @@ export function AutomationsPage({ view }: { view: CrewView }) {
     {health && <HealthDialog close={() => setHealth(false)} open={(id) => setPage({ panel: id, view: "list" })} />}
     {editing?.kind === "new" && <NewAutomation view={view} preset={editing.chat} text={editing.text} />}
     {editing?.kind === "editor" && snapshot && (editing.id === null || editEntry) && <AutomationEditor key={editing.id ?? "new"} automation={editEntry} preset={editing.preset}
-      roster={view.roster} viewerZone={snapshot.timeZone} now={snapshot.now} close={() => setPage({ editing: null })} />}
+      roster={view.roster} viewerZone={snapshot.timeZone} now={snapshot.now} close={() => setPage({ editing: null })} models={view.state.models} promotionStatus={view.state.promotionStatus} />}
   </PageShell>;
 }

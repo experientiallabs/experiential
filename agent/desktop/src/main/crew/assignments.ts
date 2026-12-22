@@ -62,6 +62,8 @@ export class AssignmentBook {
   /** Admission batches waiting for their call to start: conversation, then batches in order. */
   private batches = new Map<string, Assignment[][]>();
   private calls = new Map<string, Assignment[]>();
+  /** Calls the run's events started before their review reached the book, by run: the review then admits them as they are. */
+  private unreviewed = new Map<string, Assignment[][]>();
   /** Why the app stopped a run itself, so its cascade names it. */
   private stopping = new Map<string, string>();
   /** Reports handed to a conversation's next run, marked reported once it starts. */
@@ -119,6 +121,10 @@ export class AssignmentBook {
   async review(run: HandOffRun, tool: string, args: Record<string, unknown>): Promise<Admission> {
     if (tool !== "subagent") return { ok: true };
     const tasks = handOffTasks(args);
+    // The run's log was read up to this call first (its start included): the call is already on record.
+    const early = this.unreviewed.get(run.runId) ?? [];
+    const recorded = early.findIndex((batch) => sameTasks(batch, tasks));
+    if (recorded >= 0) { early.splice(recorded, 1); return { ok: true }; }
     const byAgent = new Map(run.teammates?.map((bot) => [bot.agent, bot]));
     const assignees = tasks.map((task) => {
       const bot = task.agent ? byAgent.get(task.agent.toLowerCase()) : undefined;
@@ -164,10 +170,11 @@ export class AssignmentBook {
         const at = queue.findIndex((batch) => batch[0]?.runId === runId && sameTasks(batch, tasks));
         let batch = at >= 0 ? queue.splice(at, 1)[0]! : null;
         if (!batch && run && tasks.length) {
-          // No review reached the book (the call skipped it): record the hand-off all the same.
+          // No review reached the book yet (the call skipped it, or its review comes after the log was read up to it): record it now.
           await this.review(run, "subagent", event.args);
           const latest = this.batches.get(conversationId) ?? [];
           batch = latest.pop() ?? null;
+          if (batch) this.unreviewed.set(runId, [...this.unreviewed.get(runId) ?? [], batch]);
         }
         if (!batch) continue;
         for (const record of batch) { record.callId = event.id; advance(record, "working", now); }
@@ -227,6 +234,7 @@ export class AssignmentBook {
     const why = this.stopping.get(runId);
     this.stopping.delete(runId);
     this.batches.delete(conversationId);
+    this.unreviewed.delete(runId);
     let changed = false;
     for (const record of this.records) {
       if (record.conversationId !== conversationId || isTerminal(record.status)) continue;

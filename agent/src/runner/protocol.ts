@@ -114,6 +114,8 @@ export interface RunMediaDefaults {
   imagesPerReply?: number;
   /** The most clips one reply may make. */
   clipsPerReply?: number;
+  /** The image model a picture is made with when the default one fails (the agent named no model). */
+  imageBackup?: string;
   /** False leaves out the `speak` tool (the bot's voice notes are off). */
   speak?: boolean;
 }

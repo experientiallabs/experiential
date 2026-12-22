@@ -101,6 +101,11 @@ describe("links", () => {
     expect(resolveCrewLink({ kind: "bot", id: CHANNEL }, roster())).toEqual({ problem: "link.botGone" });
     expect(resolveCrewLink({ kind: "thread", conversationId: CONVERSATION }, roster())).toEqual({ open: { kind: "bot", id: BOT } });
     expect(resolveCrewLink({ kind: "thread", conversationId: CONVERSATION, owner: CHANNEL }, roster())).toEqual({ problem: "link.threadGone", fallback: { kind: "channel", id: CHANNEL } });
+    // A bot's own thread opens that thread.
+    const THREAD = "55555555-5555-4555-8555-555555555555";
+    const withThread = roster();
+    withThread.bots[0]!.threads = [THREAD];
+    expect(resolveCrewLink({ kind: "thread", conversationId: THREAD, owner: BOT }, withThread)).toEqual({ open: { kind: "bot", id: BOT, thread: THREAD } });
   });
   it("opens a bot's or a channel's thread itself, and still refuses another owner's thread (E-066)", () => {
     const THREAD = "55555555-5555-4555-8555-555555555555", ROOM_THREAD = "66666666-6666-4666-8666-666666666666";
@@ -160,6 +165,8 @@ describe("tray, power and diagnostics", () => {
     expect(items.filter((item) => item.type !== "separator" && item.action?.kind === "chat")).toHaveLength(1);
     expect(items.some((item) => item.type !== "separator" && item.action?.kind === "open-at-login")).toBe(false);
     expect(items.find((item) => item.type !== "separator" && item.action?.kind === "pause-all")).toMatchObject({ label: "tray.pauseAll", action: { paused: true } });
+    // Stop all work shows only while something runs.
+    expect(items.some((item) => item.type !== "separator" && item.action?.kind === "stop-all")).toBe(items.some((item) => item.type === "normal" && item.label.startsWith("tray.rowWorking")));
   });
   it("keeps awake only while working, and on battery only when allowed", () => {
     const hold = vi.fn();

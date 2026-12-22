@@ -9,6 +9,8 @@ import { useInbox } from "./store.js";
 import { t, useT } from "../locales/use-locale.js";
 import { useHomeFacts } from "../../home-facts.js";
 import { HomeNext } from "../discovery/HomeNext.js";
+import { HomeToday } from "../automations/HomeToday.js";
+import { DayCard } from "../automations/DayCard.js";
 
 /** The time-of-day greeting in the window's language, with the person's first name when it is known. */
 function greeting(name: string | null, now = new Date()): string {
@@ -83,6 +85,8 @@ export function CrewHome({ openInbox }: { openInbox: () => void }) {
       </div>}
 
       <HomeNext view={view} />
+      <HomeToday view={view} />
+      <DayCard view={view} />
 
       {working.length > 0 && <div className="crew-home-block">
         <div className="crew-home-blockhead"><h2>{t("shellui.home.workingNow")}</h2></div>

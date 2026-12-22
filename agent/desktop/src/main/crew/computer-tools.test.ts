@@ -142,3 +142,16 @@ it("drops a picture taken while the user took the screen, and runs sandbox jobs 
   await tools.get("sandbox_exec_status")!.run({ job: "job-abc123" }, { plan, signal: signal() });
   await expect(tools.get("sandbox_exec_status")!.run({ job: "x; rm -rf /" }, { plan, signal: signal() })).rejects.toThrow(/Give a job id/);
 });
+
+it("copies between the bot's folder and the rest of its sandbox, refusing paths that leave the folder", async () => {
+  const { deps, sandboxes } = setup();
+  const tools = new Map(computerTools(plan, deps, "sandbox").map((tool) => [tool.name, tool]));
+  const copy = tools.get("sandbox_copy")!;
+  expect(await copy.run({ direction: "to_sandbox", from: "report.pdf" }, { plan, signal: signal() })).toBe("Copied report.pdf into the sandbox.");
+  const calls = (sandboxes.run as unknown as { mock: { calls: string[][] } }).mock.calls;
+  expect(calls.at(-1)![1]).toBe(`mkdir -p "$(dirname -- "$HOME"/Desktop/)" && cp -R -- '/work/report.pdf' "$HOME"/Desktop/`);
+  expect(await copy.run({ direction: "to_folder", from: "~/Downloads/data.csv", to: "inbox/data.csv" }, { plan, signal: signal() })).toBe("Copied ~/Downloads/data.csv into your folder at inbox/data.csv.");
+  expect(calls.at(-1)![1]).toBe(`mkdir -p "$(dirname -- '/work/inbox/data.csv')" && cp -R -- "$HOME"'/Downloads/data.csv' '/work/inbox/data.csv'`);
+  await expect(copy.run({ direction: "to_sandbox", from: "../secret" }, { plan, signal: signal() })).rejects.toThrow(/inside your folder/);
+  await expect(copy.run({ direction: "to_folder", from: "relative/path" }, { plan, signal: signal() })).rejects.toThrow(/absolute sandbox path/);
+});

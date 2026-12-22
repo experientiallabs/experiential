@@ -102,3 +102,6 @@ textarea.bb-input { resize: vertical; font: inherit; font-size: var(--text-body)
 .bb-live[data-mode="max"] .bb-native { aspect-ratio: auto; height: 100%; align-self: stretch; }
 .bb-live[data-mode="max"] .bb-stage:has(.bb-native) { place-items: stretch; }
 .bb-native .bb-problem { padding: 12px; }
+/* The tabs a bot holds in the user's Chrome: plain rows, title then site. */
+.bb-held-tabs { margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; }
+.bb-held-tabs li { display: flex; align-items: center; gap: 8px; min-height: 28px; font-size: var(--text-meta); }

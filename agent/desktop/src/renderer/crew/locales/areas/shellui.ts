@@ -191,7 +191,6 @@ export const shelluiEn = {
   "shellui.gallery.categories": "Categories",
   "shellui.gallery.tabLabel": "{category} ready-made bots",
   "shellui.gallery.addNamed": "Add {name}",
-  "shellui.gallery.adding": "Adding...",
   "shellui.gallery.add": "Add",
   "shellui.gallery.noMatch": "No ready-made bots match",
   "shellui.settings.section.overview": "Overview",

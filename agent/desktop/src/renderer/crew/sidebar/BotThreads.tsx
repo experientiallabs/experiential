@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState, type DragEvent, type KeyboardEvent, type MouseEvent } from "react";
+import { rowsApi } from "../features/rows/store.js";
 import { ChevronRight, MoreHorizontal, Plus } from "lucide-react";
 import type { CrewBot, CrewChat, CrewThreadFolder } from "../../../shared.js";
 import type { MenuAction } from "../ChatMenu.js";
@@ -14,6 +15,8 @@ import { dropEdge } from "./model.js";
 import { t, useT } from "../locales/use-locale.js";
 
 export interface BotThreadsProps {
+  /** Folds the bot's threads back under its row (Left in the list). */
+  collapse(): void;
   bot: CrewBot;
   /** The bot's threads the sidebar lists (search may have narrowed them). */
   entries: ThreadEntry[];
@@ -30,11 +33,14 @@ export interface BotThreadsProps {
 const marksSuffix = (marks: { waiting: boolean; working: boolean; unread: boolean }) =>
   `${marks.waiting ? t("shellui.row.labelWaiting") : ""}${marks.working ? t("crew.sidebar.labelWorking") : ""}${marks.unread ? t("crew.sidebar.labelNewReply") : ""}`;
 
+/** Loose threads shown under a bot before Show all. */
+export const THREAD_CAP = 6;
+
 // One collapsed set for every bot, read once and shared by every list.
 let collapsedStore: Set<string> | null = null;
 
 /** A bot's threads under its row: loose threads first, then its folders; snoozed threads left out until they wake. */
-export function BotThreads({ bot, entries, searching, view, shell, folders, openMenu, saveName, cancelRename }: BotThreadsProps) {
+export function BotThreads({ bot, entries, searching, view, shell, folders, openMenu, saveName, cancelRename, collapse }: BotThreadsProps) {
   const t = useT();
   const [collapsed, setCollapsed] = useState(() => (collapsedStore ??= loadCollapsed()));
   const [, wake] = useState(0);
@@ -51,6 +57,10 @@ export function BotThreads({ bot, entries, searching, view, shell, folders, open
   const groups = grouped.folders;
   const pinnedFirst = (list: ThreadEntry[]) => [...list.filter((entry) => entry.main), ...list.filter((entry) => !entry.main && metaOf(bot, entry.id).pinned), ...list.filter((entry) => !entry.main && !metaOf(bot, entry.id).pinned)];
   const loose = pinnedFirst(grouped.loose);
+  // Past six loose threads the rest wait behind Show all (the open one stays).
+  const [showAll, setShowAll] = useState(false);
+  const capped = !searching && !showAll && loose.length > THREAD_CAP;
+  const listed = capped ? [...loose.slice(0, THREAD_CAP), ...loose.slice(THREAD_CAP).filter(isOpen)] : loose;
 
   // Re-render when the next timed snooze ends.
   const soonest = nextWake(entries.map((entry) => metaOf(bot, entry.id)), now);
@@ -130,9 +140,10 @@ export function BotThreads({ bot, entries, searching, view, shell, folders, open
   function row(entry: ThreadEntry) {
     const target = threadChat(bot, entry);
     const folder = metaOf(bot, entry.id).folder ?? null;
-    return <ThreadRow key={entry.id} title={entry.title} main={entry.main} pinned={!entry.main && metaOf(bot, entry.id).pinned === true} status={shell.status(target)}
+    return <ThreadRow key={entry.id} id={entry.id} title={entry.title} main={entry.main} pinned={!entry.main && metaOf(bot, entry.id).pinned === true} status={shell.status(target)}
       selected={isOpen(entry) || (entry.main && sameChat(selected, { kind: "bot", id: bot.id, thread: bot.conversationId }))}
       renaming={shell.renaming === entry.id} rename={saveName({ kind: "bot", id: bot.id, thread: entry.id })} cancelRename={cancelRename}
+      startRename={entry.main ? undefined : () => shell.setRenaming(entry.id)}
       open={() => view.select(target)} menu={openMenu(t("crew.sidebar.actions", { name: entry.main ? t("shellui.row.mainThread") : entry.title }), threadMenu(bot, entry, { view, shell, folders }))}
       drag={entry.main ? undefined : {
         start: (event) => { startThreadDrag(event, { botId: bot.id, conversationId: entry.id, folder }); setDragged({ folder }); },
@@ -145,7 +156,10 @@ export function BotThreads({ bot, entries, searching, view, shell, folders, open
     const move = (by: -1 | 1) => () => saveOrder(folder.id, by);
     return [
       { id: "settings", label: t("shellui.folders.settings"), run: () => folders.editFolder(bot, folder) },
-      { id: "read", label: t("shellui.folders.markRead"), run: () => void shell.run(async () => { for (const chat of unread) await window.desktop.crew.markRead(chat); }) },
+      { id: "read", label: t("shellui.folders.markRead"), run: () => void shell.run(async () => {
+        await rowsApi.read(unread.flatMap((chat) => chat.thread ? [chat.thread] : []));
+        for (const chat of unread) await window.desktop.crew.markRead(chat);
+      }) },
       ...(index > 0 ? [{ id: "up", label: t("shellui.folders.moveUp"), separated: true, run: move(-1) }] : []),
       ...(index < groups.length - 1 ? [{ id: "down", label: t("shellui.folders.moveDown"), separated: index === 0, run: move(1) }] : []),
     ];
@@ -171,9 +185,43 @@ export function BotThreads({ bot, entries, searching, view, shell, folders, open
     };
   }
 
-  return <div className="crew-sb-threads" role="group" aria-label={t("shellui.folders.threadsOf", { name: bot.name })}>
+  /** Tree keys: Up/Down/Home/End move between the bot's rows, Left folds them back into the bot, F2 renames, Delete archives (with Undo). */
+  function treeKeys(event: KeyboardEvent<HTMLDivElement>) {
+    if (shell.renaming || event.altKey || event.metaKey || event.ctrlKey) return;
+    const rows = [...event.currentTarget.querySelectorAll<HTMLElement>(".crew-sb-thread-button, .crew-sb-folder-button")];
+    const at = rows.indexOf(document.activeElement as HTMLElement);
+    if (at < 0) return;
+    const focus = (index: number) => { event.preventDefault(); rows[Math.max(0, Math.min(rows.length - 1, index))]?.focus(); };
+    const entry = shown.find((item) => (rows[at]!.dataset.thread ?? "") === item.id);
+    switch (event.key) {
+      case "ArrowDown": focus(at + 1); return;
+      case "ArrowUp": focus(at - 1); return;
+      case "Home": focus(0); return;
+      case "End": focus(rows.length - 1); return;
+      case "ArrowLeft": event.preventDefault(); collapse(); return;
+      case "F2": if (entry && !entry.main) { event.preventDefault(); shell.setRenaming(entry.id); } return;
+      case "Delete": case "Backspace": {
+        if (!entry || entry.main) return;
+        event.preventDefault();
+        const chat: CrewChat = { kind: "bot", id: bot.id, thread: entry.id };
+        void shell.run(async () => {
+          await window.desktop.crew.archiveThread(chat, true);
+          if (sameChat(view.selected, chat)) view.select({ kind: "bot", id: bot.id });
+          shell.toast(t("shellui.menu.archivedBot", { name: entry.title }), () => shell.run(() => window.desktop.crew.archiveThread(chat, false)));
+        }).then(() => rows[at + 1]?.isConnected ? rows[at + 1]!.focus() : rows[at - 1]?.focus());
+        return;
+      }
+    }
+  }
+
+  return <div className="crew-sb-threads" role="group" aria-label={t("shellui.folders.threadsOf", { name: bot.name })} onKeyDown={treeKeys}>
     <p className="sr-only" aria-live="polite">{announcement}</p>
-    {loose.map(row)}
+    {listed.map(row)}
+    {capped && <button type="button" className="crew-sb-more" onClick={() => setShowAll(true)}>{t("roster.threads.showAll", { count: loose.length })}</button>}
+    {showAll && loose.length > THREAD_CAP && !searching && <button type="button" className="crew-sb-more" onClick={() => setShowAll(false)}>{t("roster.threads.showFewer")}</button>}
+    {/* With one thread besides Main, the next one is a row away. */}
+    {!searching && loose.filter((entry) => !entry.main).length === 1 && !groups.length && <button type="button" className="crew-sb-more" onClick={() => void shell.newThread(bot.id)}>
+      <Plus size={12} aria-hidden="true" />{t("shellui.threads.new")}</button>}
     {dragged?.folder && <div className="crew-sb-unfile" data-over={over === "" ? "" : undefined} {...dropTarget(null)}>{t("shellui.folders.removeFrom")}</div>}
     {groups.map(({ folder, threads }, index) => {
       const open = searching ? threads.length > 0 : !collapsed.has(key(folder));

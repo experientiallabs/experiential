@@ -37,7 +37,7 @@ const NEVER: Record<string, string> = {
   "AUTOMATION_TOOLS.info": "reads", "AUTOMATION_TOOLS.trigger": "schedules the bot; its runs ask as any run, and a script runs only after the person approves its source",
   "AUTOMATION_TOOLS.remove": "deletes an automation, with undo", "AUTOMATION_TOOLS.checkBack": "a follow-up turn later",
   "AUTOMATION_TOOLS.listWaits": "reads", "AUTOMATION_TOOLS.goalProgress": "a line in the chat", "AUTOMATION_TOOLS.goalDone": "ends a goal",
-  "AUTOMATION_TOOLS.cancelWait": "stops a wait",
+  "AUTOMATION_TOOLS.cancelWait": "stops a wait", "AUTOMATION_TOOLS.event": "starts the person's own event automations, which run as any run (deduplicated by id)",
   browser_request_sign_in: "raises a card; the person signs in", browser_view_picture: "reads a picture already shared",
   request_secret: "raises a secure card; the value is encrypted and never shown to the bot", request_sign_in: "raises a card",
   suggest_connector: "raises a card", show_notice: "a line in the chat",

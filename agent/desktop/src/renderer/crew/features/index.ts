@@ -39,6 +39,7 @@ import "./report-review/index.js";
 import "./confine.js";
 import "./setup/index.js";
 import "./discovery.js";
+import "./bot-defaults.js";
 import "./help/index.js";
 import "./places/index.js";
 import "./navigation/index.js";

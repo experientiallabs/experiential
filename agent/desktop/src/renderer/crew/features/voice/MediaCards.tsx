@@ -258,6 +258,31 @@ function FailedLine({ tool, line }: { tool: ToolView; line: string }) {
   return <p className="crew-media-line text-muted" role="alert">{line}</p>;
 }
 
+/** The voice note the app made of a reply (a voice note with every reply), under that reply. */
+export function ReplyVoiceNote({ turn, view }: { turn: Turn; view: CrewView }) {
+  const t = useT();
+  const conversationId = view.conversationId;
+  const [state, setState] = useState<{ note: VoiceNote; url: string } | null>(null);
+  const [made, setMade] = useState(0);
+  useCrewFeatureEvent(VOICE_FEATURE, "notes", (payload) => { if ((payload as { runId?: string }).runId === turn.id) setMade((value) => value + 1); });
+  useEffect(() => {
+    if (!conversationId) return;
+    let current = true, url: string | null = null;
+    void voiceApi.replyNote(conversationId, turn.id).then(async (note) => {
+      if (!note || !current) return;
+      const { audio, mimeType } = await voiceApi.voiceNote(note.id);
+      url = blobUrl(audio, mimeType);
+      if (current) setState({ note, url });
+    }).catch(() => {});
+    return () => { current = false; if (url) URL.revokeObjectURL(url); };
+  }, [conversationId, turn.id, made]);
+  if (!state) return null;
+  return <Card padding="compact" className="crew-media crew-voice-note" aria-label={t("voice.media.note")}>
+    <AudioPlayer src={state.url} label={t("voice.media.voiceNote")} />
+    <Transcript text={state.note.text} />
+  </Card>;
+}
+
 /** A voice note a bot sent: a player with its words under a Transcript toggle. */
 export function VoiceNoteCard({ tool, running }: { tool: ToolView; running: boolean }) {
   const id = /Voice note ([0-9a-f-]{36}) attached/.exec(tool.output)?.[1];

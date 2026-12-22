@@ -4,11 +4,14 @@ import { securityPacks } from "./areas/security.js";
 import { autoChatPacks } from "./areas/auto-chat.js";
 import { queuePacks } from "./areas/queue.js";
 import { rosterGuardsPacks } from "./areas/roster-guards.js";
+import { rosterRowsPacks } from "./areas/roster-rows.js";
 import { chatActionsPacks } from "./areas/chat-actions.js";
 import { progressivePacks } from "./areas/progressive.js";
 import { helpShellPacks } from "./areas/help-shell.js";
 import { navigationPacks } from "./areas/navigation.js";
 import { appModelsPacks } from "./areas/app-models.js";
+import { appMenuPacks } from "./areas/app-menu.js";
+import { appearanceMorePacks } from "./areas/appearance-more.js";
 import { p6MediaPacks } from "./areas/p6-media.js";
 import { browserPacks } from "./areas/browser.js";
 import { voicePacks } from "./areas/voice-packs.js";
@@ -33,11 +36,14 @@ export const tr: Messages = {
   ...autoChatPacks["tr"],
   ...queuePacks["tr"],
   ...rosterGuardsPacks["tr"],
+  ...rosterRowsPacks["tr"],
   ...chatActionsPacks["tr"],
   ...progressivePacks["tr"],
   ...helpShellPacks["tr"],
   ...navigationPacks["tr"],
   ...appModelsPacks["tr"],
+  ...appMenuPacks["tr"],
+  ...appearanceMorePacks["tr"],
   ...p6MediaPacks["tr"],
   ...browserPacks["tr"],
   ...voicePacks["tr"],

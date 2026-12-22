@@ -21,11 +21,12 @@ const api: DesktopApi = {
   cancelConnect: id => ipcRenderer.invoke("desktop:connector-cancel", id),
   disconnect: id => ipcRenderer.invoke("desktop:connector-disconnect", id),
   toolReviews: () => ipcRenderer.invoke("desktop:tool-reviews"),
-  decideTool: (id, decision) => ipcRenderer.invoke("desktop:tool-decide", id, decision),
+  decideTool: (id, decision, via) => ipcRenderer.invoke("desktop:tool-decide", id, decision, via),
   appearance: (preference) => ipcRenderer.invoke("desktop:appearance", preference),
   browserAccess: (enabled) => ipcRenderer.invoke("desktop:browser-access", enabled),
   shellConfinement: (enabled) => ipcRenderer.invoke("desktop:shell-confinement", enabled),
   takeBrowserControl: (id) => ipcRenderer.invoke("desktop:take-browser-control", id),
+  browserTabs: (id) => ipcRenderer.invoke("desktop:browser-tabs", id),
   state: (refreshConnection = false) => ipcRenderer.invoke("desktop:state", refreshConnection),
   accountUsage: () => ipcRenderer.invoke("desktop:account-usage"),
   openBrowserExtension: () => ipcRenderer.invoke("desktop:open-browser-extension"),
@@ -136,6 +137,7 @@ const api: DesktopApi = {
     steerQueued: (id) => ipcRenderer.invoke("desktop:crew-steer-queued", id),
     retryQueued: (id) => ipcRenderer.invoke("desktop:crew-retry-queued", id),
     stopBot: (id) => ipcRenderer.invoke("desktop:crew-stop-bot", id),
+    stopAll: () => ipcRenderer.invoke("desktop:crew-stop-all"),
     // One generic door for every feature, so preload never changes per feature. The host registers
     // only the handlers its features declared; any other channel is refused there.
     invoke: (feature, name, ...args) => {

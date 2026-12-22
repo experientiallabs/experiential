@@ -5,7 +5,7 @@ import { totalmem } from "node:os";
 import { CONNECTOR_ID, CREW_FEATURE_ID, CREW_UNDO_MS, crewEfforts, crewResponders, MAX_THREAD_LIMIT, type ConnectorId, type ConnectorSelection, type Conversation, type CrewBot, type CrewBotSettings, type CrewChannel, type CrewChat, type CrewChatKind, type CrewFlags, type CrewFolder, type CrewMove, type CrewRoster, type CrewSendOptions as CrewSendMode, type CrewSettings, type CrewStagedFile, type SkillRef } from "../shared.js";
 import { agentName, botInstructions, channelAgents, channelInstructions, channelSpeaker, chiefInstructions, everyBotRules } from "./crew-prompts.js";
 import { archiveRefusal } from "../crew-archive.js";
-import { checkedBot, checkedFolder, checkedSettings, checkedShared, defaultBotSettings, defaultShared, ID, isExtensions, MAX_CHANNEL_MEMBERS, MAX_THREADS, migrateRoster, ROSTER_VERSION, text, type SharedSettings } from "./crew-roster.js";
+import { checkedBot, checkedFolder, checkedSettings, checkedShared, newBotSettings, defaultBotSettings, defaultShared, ID, isExtensions, MAX_CHANNEL_MEMBERS, MAX_THREADS, migrateRoster, ROSTER_VERSION, text, type SharedSettings } from "./crew-roster.js";
 import type { RunAdditions } from "./service.js";
 import { checkedId, writeJson } from "./storage.js";
 import { appBackupModel } from "./crew-features/app-models.js";
@@ -29,8 +29,8 @@ export interface CrewRunPlan {
   chiefTeam?: ChiefTeamRoles;
   /** The skill the message runs, when the person chose one. */
   skill?: SkillRef;
-  /** Who started the run: a person in the app, or a feature (a trigger or schedule). */
-  origin?: "person" | "feature";
+  /** Who started the run: a person in the app, a feature (a trigger or schedule), or a teammate's hand-off (GP-20). */
+  origin?: "person" | "feature" | "hand-off";
 }
 
 /** Per-message choices of a Crew send: P2's send mode and retry id, and the message's own files, model and fork. */
@@ -43,8 +43,8 @@ export interface CrewSendOptions extends CrewSendMode {
   effort?: string;
   /** A fork of the chat's conversation to send in, instead of the conversation itself. */
   conversationId?: string;
-  /** Who started the run: a person in the app (the default), or a feature (a trigger or schedule). */
-  origin?: "person" | "feature";
+  /** Who started the run: a person in the app (the default), a feature (a trigger or schedule), or a teammate's hand-off. */
+  origin?: "person" | "feature" | "hand-off";
   /** Files still in the chat's staging folder: copied into the conversation's folder when the message starts. */
   staged?: CrewStagedFile[];
   /** Hears what the scheduler did with the message (main only; not sent over IPC). */
@@ -289,9 +289,12 @@ export class CrewRosterStore {
   /** Creates (`id` null) or edits a bot. Every caller's change reaches the window (the CLI, MCP and bots' tools too). */
   saveBot(id: string | null, value: unknown): Promise<CrewBot> {
     return this.change(async () => {
-      const draft = checkedBot(value);
-      const settings = (value as { settings?: unknown }).settings;
-      if (id === null) return this.createBot(draft, {}, undefined, checkedSettings(settings));
+      // A new bot takes the new bot defaults for whatever its maker left out (model, color, effort, approval).
+      const defaults = this.shared.botDefaults;
+      const given = (value ?? {}) as { model?: unknown; color?: unknown; settings?: unknown };
+      const draft = checkedBot(id === null ? { ...given, model: given.model || defaults.model || given.model, color: given.color ?? defaults.color ?? given.color } : value);
+      const settings = given.settings;
+      if (id === null) return this.createBot(draft, {}, undefined, newBotSettings(settings, defaults));
       const current = this.bot(checkedId(id));
       const clash = this.bots.find((bot) => bot.id !== current.id && agentName(bot) === agentName(draft));
       if (clash) throw new Error(`${clash.name} already uses this name. Choose another name.`);
@@ -317,7 +320,7 @@ export class CrewRosterStore {
     if (profile.length || JSON.stringify(before.avatar) !== JSON.stringify(after.avatar)) {
       await this.soul.record(after.id, { field: "profile", summary: before.name !== after.name ? `Renamed from ${before.name} to ${after.name}` : "Changed its profile" });
     }
-    if (before.model !== after.model) await this.soul.record(after.id, { field: "model", summary: `Model set to ${after.model}` });
+    if (before.model !== after.model) await this.soul.record(after.id, { field: "model", summary: `Model set to ${after.model}`, before: before.model });
     if (JSON.stringify(before.settings) !== JSON.stringify(after.settings)) await this.soul.record(after.id, { field: "settings", summary: "Changed its settings" });
   }
 
@@ -350,6 +353,9 @@ export class CrewRosterStore {
   async removeBot(id: string, confirmed = false): Promise<boolean> {
     const removed = await this.change(async () => {
       const bot = this.bot(checkedId(id));
+      // A working bot is stopped by the person first (its turns, channel rounds and computer use go with
+      // its work); deleting never stops it silently. The app's own undo (confirmed) is not asked.
+      if (!confirmed && this.isWorking(bot)) throw new Error(`${bot.name} is working. Stop its work first, or archive it instead.`);
       const leads = this.channels.filter((channel) => channel.leadId === bot.id);
       if (leads.length) throw new Error(`${bot.name} leads ${leads.map((channel) => `“${channel.name}”`).join(", ")}. Choose another lead or remove the channel first.`);
       const index = this.bots.indexOf(bot);
@@ -366,6 +372,13 @@ export class CrewRosterStore {
     if (confirmed) { clearTimeout(this.removing.get(removed.id)?.timer); await this.purge(removed.id); }
     this.host.changed?.();
     return true;
+  }
+  /** Whether a bot runs now: in one of its own conversations, or as the member answering in a channel. */
+  isWorking(bot: CrewBot): boolean {
+    const working = this.host.working;
+    if (!working) return false;
+    return this.conversationsOf(bot).some((conversation) => working(conversation))
+      || [...this.answering].some(([conversation, speaker]) => speaker === bot.id && working(conversation));
   }
   private savePending(): Promise<void> {
     return writeJson(join(this.root, "removed.json"), [...this.removing.values()].flatMap(({ bot }) => [bot.conversationId, ...bot.threads]));
@@ -476,7 +489,7 @@ export class CrewRosterStore {
         throw error;
       }
       return { kind: "bot" as const, id: bot.id, thread: conversation.id };
-    });
+    }).then((chat) => { this.host.changed?.(); return chat; });
   }
   async renameThread(chat: CrewChat, title: unknown): Promise<void> {
     const { conversationId } = this.thread(chat);
@@ -515,8 +528,8 @@ export class CrewRosterStore {
   /** Saves rules for every bot, turn limits and cache warming; `turnLimits` and `chiefId` have their own calls. */
   saveSettings(value: unknown): Promise<CrewSettings> {
     return this.change(async () => {
-      const { rules, groupTurnMinutes, stallMinutes, keepWarm, connectorCallMinutes } = (value ?? {}) as Partial<CrewSettings>;
-      await this.persist(this.bots, this.channels, checkedShared({ rules, groupTurnMinutes, stallMinutes, keepWarm, connectorCallMinutes }, this.bots, this.shared));
+      const { rules, groupTurnMinutes, stallMinutes, keepWarm, connectorCallMinutes, botDefaults } = (value ?? {}) as Partial<CrewSettings>;
+      await this.persist(this.bots, this.channels, checkedShared({ rules, groupTurnMinutes, stallMinutes, keepWarm, connectorCallMinutes, botDefaults }, this.bots, this.shared));
       return this.settings();
     });
   }

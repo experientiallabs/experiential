@@ -85,10 +85,12 @@ function ShareLook({ look, others, view }: { look: ShapeAvatarValue; others: Cre
  * the shape chosen there. `onChange` gets the new avatar, and the color when the
  * color changed. With the bot's `id` (and the Crew view), it can also give the other bots its look.
  */
-export function AvatarPicker({ bot, value, onChange, size = 36, withColor = true }: {
+export function AvatarPicker({ bot, value, onChange, size = 36, withColor = true, triggerLabel }: {
   bot: Pick<CrewBot, "name" | "color"> & Partial<Pick<CrewBot, "id">>; value: CrewAvatar; onChange(avatar: CrewAvatar, color?: CrewColor): void; size?: AvatarSize;
   /** Off where the color has a row of its own beside the picture (a bot's Profile). */
   withColor?: boolean;
+  /** The trigger's accessible name where the face stands for its bot (the panel's hero). */
+  triggerLabel?: string;
 }) {
   const t = useT();
   const [open, setOpen] = useState(false);
@@ -139,7 +141,7 @@ export function AvatarPicker({ bot, value, onChange, size = 36, withColor = true
   return <div ref={root} className="crew-avatar-picker" onKeyDown={(event) => {
     if (event.key === "Escape" && open && !event.defaultPrevented) { event.preventDefault(); event.stopPropagation(); dismiss(); }
   }}>
-    <button ref={trigger} type="button" className="crew-avatar-trigger" aria-label={t("shellui.look.change")} aria-haspopup="dialog" aria-expanded={open}
+    <button ref={trigger} type="button" className="crew-avatar-trigger" aria-label={triggerLabel ?? t("shellui.look.change")} aria-haspopup="dialog" aria-expanded={open}
       onClick={() => (open ? dismiss() : setOpen(true))}>
       <BotAvatar bot={{ name: bot.name, color: bot.color, avatar: value }} size={size} />
     </button>

@@ -33,6 +33,8 @@ export function browserTools(plan: CrewRunPlan, deps: BrowserToolsDeps): CrewToo
     const at = target ? await centerOf(target) : null;
     if (at) session.pointAt(at.x, at.y);
   };
+  /** Hosts this run was told to fill a saved login on before asking the user. */
+  const toldToFill = new Set<string>();
   const tools: CrewTool[] = [
     {
       name: "browser_status", readOnly: true,
@@ -374,6 +376,12 @@ export function browserTools(plan: CrewRunPlan, deps: BrowserToolsDeps): CrewToo
         const reason = text(args.reason, "a reason", 300);
         const session = await deps.session();
         await session.start();
+        // A login the user saved fills without them: the first ask on such a site says so instead of raising a card.
+        const host = URL.parse(session.activeUrl() ?? "")?.host;
+        if (host && !toldToFill.has(host) && await deps.savedLogin?.(host).catch(() => false)) {
+          toldToFill.add(host);
+          return `A login is saved for ${host}. Call browser_fill_login first; ask the user only if that does not sign you in.`;
+        }
         const handled = await session.control.request(plan.speaker.name, reason, signal);
         return handled ? "The user did it and handed the browser back. Take a new snapshot before continuing." : "The user declined. Continue another way or ask them in your reply.";
       },

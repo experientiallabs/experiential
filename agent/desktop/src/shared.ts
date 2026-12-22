@@ -142,6 +142,8 @@ export interface ApprovalRecord {
   arguments: Record<string, unknown>;
   outcome: ApprovalOutcome;
   at: number;
+  /** Answered aloud on a voice call. */
+  byVoice?: true;
 }
 export type SkillScope = "chat" | "app" | "builtin";
 export const skillCategories = { coding: "Coding", "documents-data": "Document processing" } as const;
@@ -315,12 +317,14 @@ export interface DesktopApi {
   disconnect(id: ConnectorId): Promise<void>;
   /** Every tool request waiting for a decision, oldest first, across conversations. */
   toolReviews(): Promise<ToolApproval[]>;
-  decideTool(id: string, decision: ToolDecision): Promise<void>;
+  decideTool(id: string, decision: ToolDecision, via?: "voice"): Promise<void>;
   appearance(preference?: AppearancePreference): Promise<AppearancePreference>;
   browserAccess(enabled?: boolean): Promise<boolean>;
   /** "Keep commands in the chat's folder": reads it, or turns it on or off. */
   shellConfinement(enabled?: boolean): Promise<{ enabled: boolean; available: boolean }>;
   takeBrowserControl(conversationId: string): Promise<void>;
+  /** The tabs a chat holds in the user's Chrome now (site and title). */
+  browserTabs(conversationId: string): Promise<{ site: string; title: string }[]>;
   state(refreshConnection?: boolean): Promise<DesktopState>;
   accountUsage(): Promise<AccountUsage>;
   openBrowserExtension(): Promise<void>;

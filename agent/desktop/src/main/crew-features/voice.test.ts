@@ -108,7 +108,7 @@ it("gives the runner the bot's media defaults and states the every-reply note in
   expect(await feature.media!({ ...planFor(nova), origin: "feature" }, ctx)).toMatchObject({ automated: true });
   const text = feature.instructions!(planFor(nova), ctx)!;
   expect(text).toContain("at most 2 images");
-  expect(text).toContain("With every reply, also call send_voice_note");
+  expect(text).toContain("The app sends the user a spoken copy of each of your replies");
   nova.extensions.voice = { voice: "zeus", voiceNotes: false };
   expect(await feature.media!(planFor(nova), ctx)).toMatchObject({ speak: false });
 });

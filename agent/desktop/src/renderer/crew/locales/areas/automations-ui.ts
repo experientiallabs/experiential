@@ -1,5 +1,5 @@
 /** Words the Automations area added with the shared ui layer (Tools group, health facts, goal group, workflow rows); merged into `automationsEn` and each pack. */
-import type { LocaleCode } from "../index.js";
+import type { PackLocale } from "../index.js";
 
 export const automationsUiEn = {
   "automations.tools": "Tools",
@@ -20,7 +20,7 @@ export const automationsUiEn = {
 
 type Pack = Record<keyof typeof automationsUiEn, string> & { readonly [plural: `${string}.${"few" | "many"}`]: string };
 
-export const automationsUiPacks: Record<Exclude<LocaleCode, "en">, Pack> = {
+export const automationsUiPacks: Record<PackLocale, Pack> = {
   de: {
     "automations.tools": "Werkzeuge", "automations.goals.turnsCount.one": "{count} Runde", "automations.goals.turnsCount.other": "{count} Runden",
     "automations.health.done": "Diese Woche erledigt", "automations.health.failed": "Fehlgeschlagen", "automations.health.missed": "Verpasst", "automations.health.waits": "Offene Wartezeiten",

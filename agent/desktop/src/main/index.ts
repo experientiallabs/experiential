@@ -4,7 +4,7 @@ import { app, BrowserWindow, clipboard, ClipboardItem, dialog, ipcMain, Menu, na
 import { readFile } from "node:fs/promises";
 import { basename, join } from "node:path";
 import { login } from "../../../src/auth/login.js";
-import { PLAYWRIGHT_EXTENSION_URL, PLATFORM_CREDITS_URL, type AppearancePreference, type BuiltinConnectorId, type ConnectorId, type ConversationTarget, type CrewChat, type CustomServerSpec, type CrewFlags, type CrewSendOptions, type DesktopEvent, type DropEdge, type SkillDraft, type SkillRef, type SkillScope, type ToolDecision } from "../shared.js";
+import { CREW_STOP_ALL_GRACE_MS, PLAYWRIGHT_EXTENSION_URL, PLATFORM_CREDITS_URL, type AppearancePreference, type BuiltinConnectorId, type ConnectorId, type ConversationTarget, type CrewChat, type CustomServerSpec, type CrewFlags, type CrewSendOptions, type DesktopEvent, type DropEdge, type SkillDraft, type SkillRef, type SkillScope, type ToolDecision } from "../shared.js";
 import { desktopEnvironment, desktopGateway } from "./connection.js";
 import { DesktopCredentials, type CredentialEncryption } from "./credentials.js";
 import { addUrlServer, DesktopConnectors } from "./connectors.js";
@@ -41,6 +41,10 @@ import { transcribe } from "./transcription.js";
 import { installSetupHost } from "./setup/host.js";
 import { osEncryption } from "./os-encryption.js";
 import { bundleOf, legacyBundleToMention, markLegacyHintShown } from "./legacy-bundle.js";
+import { appMenuTemplate } from "./app-menu.js";
+import { rendererRecovery } from "./renderer-recovery.js";
+import { mergePath, readLoginPath } from "./login-path.js";
+import { runningShell } from "./crew-features/shell/index.js";
 
 const ORIGIN = "exp-code://app";
 const WINDOW_SIZE = { width: 1220, height: 840 };
@@ -78,6 +82,8 @@ let connectorCallMinutes: (() => number) | null = null;
 let stopConnectorHealth: () => void = () => {};
 let loginController: AbortController | null = null;
 let quitting = false;
+/** Builds the application menu again when its words may have changed (the shell's settings changed). */
+let rebuildMenu: () => void = () => {};
 let savingAppearance: Promise<void> = Promise.resolve();
 /** Crew's roster, once it is up (the setup import writes bots through it). */
 let setupCrew: CrewRosterStore | null = null;
@@ -154,6 +160,14 @@ async function openWindow(): Promise<void> {
   crewShell?.window(window);
   crewAppearance?.window(window);
   window.once("ready-to-show", () => { if (!startHidden) window?.show(); });
+  // A page process that dies reloads the window; one that keeps dying is left with a message (renderer-recovery.ts).
+  const shown = window;
+  const recover = rendererRecovery({
+    reload: () => { if (!shown.isDestroyed()) void shown.loadURL(`${ORIGIN}/index.html`).catch(() => {}); },
+    log: (message) => { runningShell()?.log.add("error", "window", message); process.stderr.write(`[renderer-gone] ${message}\n`); },
+    giveUp: () => { if (!headless && !shown.isDestroyed()) void dialog.showMessageBox(shown, { type: "error", message: `${appTitle} keeps closing its window`, detail: "Restart the app. If it happens again, send the diagnostics from Settings, Help." }); },
+  });
+  window.webContents.on("render-process-gone", (_event, details) => { if (details.reason !== "clean-exit") recover(details.reason); });
   await window.loadURL(`${ORIGIN}/index.html`);
 }
 /** Once per profile, says an earlier release's bundle can be deleted. Never touches that bundle. */
@@ -183,6 +197,7 @@ if (ownsLock) void app.whenReady().then(async () => {
   const credentials = new DesktopCredentials(join(app.getPath("userData"), "login.enc"), encryption);
   const emit = (event: DesktopEvent) => {
     crewShell?.observe(event);
+    if (event.type === "crew-feature" && event.feature === "shell" && event.name === "changed") rebuildMenu();
     if (window && !window.isDestroyed()) window.webContents.send("desktop:event", event);
   };
   useEnvironmentProxy();
@@ -212,7 +227,7 @@ if (ownsLock) void app.whenReady().then(async () => {
     return connectors.disconnect(id);
   });
   handle("desktop:tool-reviews", () => service.approvals.list());
-  handle("desktop:tool-decide", (id: string, decision: ToolDecision) => service.approvals.decide(id, decision));
+  handle("desktop:tool-decide", (id: string, decision: ToolDecision, via?: unknown) => service.approvals.decide(id, decision, via));
   const signedInFirst = () => { if (loginController) throw new Error("Finish signing in to Exp Desktop first."); };
   handle("desktop:connector-add-server", (spec: unknown, options: unknown) => {
     signedInFirst();
@@ -250,8 +265,11 @@ if (ownsLock) void app.whenReady().then(async () => {
   handle("desktop:browser-access", (enabled?: unknown) => browser.setting(enabled));
   handle("desktop:shell-confinement", (enabled?: unknown) => confinement.setting(enabled));
   handle("desktop:take-browser-control", (id: string) => browser.end(id));
+  handle("desktop:browser-tabs", (id: unknown) => typeof id === "string" ? browser.tabs(id) : []);
   // A Crew backup restore staged in the last session swaps in before anything reads the profile.
   if (variant === "crew") await applyStagedRestore(app.getPath("userData"));
+  // Bots' commands find the tools the person's terminal finds: the login shell's PATH (login-path.ts).
+  if (process.platform === "darwin" || process.platform === "linux") process.env.PATH = mergePath(await readLoginPath(process.env.SHELL), process.env.PATH);
   service = new DesktopService(new ConversationStore(join(app.getPath("userData"), "conversations")), join(__dirname, "runtime", "desktop-runner.mjs"), process.env, emit, () => credentials.read(), process.execPath, browser, connectors);
   service.confinement = confinement;
   await service.initialize();
@@ -347,6 +365,12 @@ if (ownsLock) void app.whenReady().then(async () => {
     handle("desktop:crew-cancel-queued", (id: string) => runs.cancel(id));
     handle("desktop:crew-steer-queued", (id: string) => runs.steer(id));
     handle("desktop:crew-retry-queued", (id: string) => runs.retry(id));
+    // Stop all work: every Crew run now; nothing is paused, and each stopped conversation's queue waits for the next send.
+    handle("desktop:crew-stop-all", async () => {
+      const running = service.activeState().filter((run) => crew.chatFor(run.conversationId));
+      await Promise.all(running.map((run) => service.stop(run.conversationId, CREW_STOP_ALL_GRACE_MS)));
+      return running.length;
+    });
     handle("desktop:crew-stop-bot", async (id: string) => {
       const bot = crew.bot(id);
       await runs.halt(bot.id);
@@ -518,9 +542,9 @@ if (ownsLock) void app.whenReady().then(async () => {
         turnLimit: (id) => crew.settings().turnLimits[id] ?? null,
       },
       handle: (channel, action) => handle(channel, action),
-      send: (chat, prompt, skill) => {
+      send: (chat, prompt, skill, options) => {
         if (loginController) throw new Error("Finish or cancel sign-in before sending a message.");
-        return crew.send(chat, prompt, skill, { origin: "feature" });
+        return crew.send(chat, prompt, skill, { origin: options?.handOff ? "hand-off" : "feature", ...(options?.model ? { model: options.model } : {}) });
       },
       history: (id) => service.store.history(id),
       newConversation: (project) => service.store.newConversation(project, []),
@@ -698,19 +722,26 @@ if (ownsLock) void app.whenReady().then(async () => {
     try { await connectors.reset(); await credentials.clear(); }
     finally { emit({ type: "connectors-changed" }); emit({ type: "connection-changed" }); }
   });
-  const crewMenu = crewAppearance?.menu();
-  const settingsItem = { id: "settings", label: "Settings…", accelerator: "CmdOrCtrl+,", click: () => emit({ type: "open-settings" }) };
-  const setupItems = [
-    { id: "setup-import", label: "Import…", click: () => emit({ type: "open-setup", action: "import" }) },
-    { id: "setup-export", label: "Export everything…", click: () => emit({ type: "open-setup", action: "export" }) },
-  ];
-  Menu.setApplicationMenu(Menu.buildFromTemplate([
-    ...(process.platform === "darwin" ? [{ label: appTitle, submenu: [{ role: "about" as const, label: `About ${appTitle}` }, { type: "separator" as const }, settingsItem, { type: "separator" as const }, { role: "quit" as const, label: `Quit ${appTitle}` }] },
-      { label: "File", submenu: setupItems }] : [{ label: "File", submenu: [...setupItems, { type: "separator" as const }, settingsItem, { type: "separator" as const }, { role: "quit" as const }] }]),
-    { label: "Edit", submenu: [{ role: "undo" }, { role: "redo" }, { type: "separator" }, { role: "cut" }, { role: "copy" }, { role: "paste" }, { role: "selectAll" }] },
-    ...(crewMenu ? [crewMenu.crew] : []),
-    { label: "View", submenu: [...crewMenu?.view ?? [], { role: "resetZoom" }, { role: "zoomIn" }, { role: "zoomOut" }, { role: "togglefullscreen" }] },
-  ]));
+  // The application menu in the window's language, built again when the language or Open at Login changes.
+  let menuKey = "";
+  const buildMenu = () => {
+    const shellNow = runningShell();
+    const locale = shellNow?.locale ?? "en";
+    const login = shellNow && app.isPackaged && (process.platform === "darwin" || process.platform === "linux") ? shellNow.settings.startup.openAtLogin : null;
+    const key = `${locale}:${login}`;
+    if (key === menuKey) return;
+    menuKey = key;
+    Menu.setApplicationMenu(Menu.buildFromTemplate(appMenuTemplate({
+      platform: process.platform, locale, appTitle, development: !app.isPackaged && !headless,
+      ...(crewAppearance ? { crew: crewAppearance.menu() } : {}),
+      ...(login !== null ? { openAtLogin: { checked: login, set: (on: boolean) => void runningShell()?.changeSettings({ startup: { openAtLogin: on } }) } } : {}),
+      settings: () => emit({ type: "open-settings" }),
+      importSetup: () => emit({ type: "open-setup", action: "import" }),
+      exportSetup: () => emit({ type: "open-setup", action: "export" }),
+    })));
+  };
+  buildMenu();
+  rebuildMenu = buildMenu;
   if (!headless) await openWindow();
   if (process.platform === "darwin" && app.isPackaged && !headless && !testWindows) void mentionLegacyBundle();
 }).catch((error: Error) => {

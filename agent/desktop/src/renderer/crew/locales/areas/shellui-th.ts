@@ -193,7 +193,6 @@ export const shelluiTh: ShelluiPack = {
   "shellui.gallery.categories": "หมวดหมู่",
   "shellui.gallery.tabLabel": "บอทสำเร็จรูปหมวด {category}",
   "shellui.gallery.addNamed": "เพิ่ม {name}",
-  "shellui.gallery.adding": "กำลังเพิ่ม...",
   "shellui.gallery.add": "เพิ่ม",
   "shellui.gallery.noMatch": "ไม่มีบอทสำเร็จรูปที่ตรงกัน",
   "shellui.settings.section.overview": "ภาพรวม",

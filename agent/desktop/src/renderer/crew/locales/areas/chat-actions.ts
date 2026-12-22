@@ -1,5 +1,5 @@
 /** English text of chat thread actions (header menu, commands) and approval choices, with per-language packs; merged into each pack. */
-import type { LocaleCode } from "../index.js";
+import type { PackLocale } from "../index.js";
 
 export const chatActionsEn = {
   "approvals.turn": "Allow for this request",
@@ -125,7 +125,7 @@ export const chatActionsEn = {
 } as const;
 
 /** The same keys in every other language Crew ships. */
-export const chatActionsPacks: Record<Exclude<LocaleCode, "en">, Record<keyof typeof chatActionsEn, string>> = {
+export const chatActionsPacks: Record<PackLocale, Record<keyof typeof chatActionsEn, string>> = {
   "de": {
     "approvals.turn": "Für diese Anfrage erlauben",
     "approvals.status.turn": "Für diese Anfrage freigegeben",
