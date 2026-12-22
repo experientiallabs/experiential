@@ -6,6 +6,7 @@ import type { CrewView } from "../../slots/types.js";
 import { memoryApi, problemOf, when } from "./api.js";
 import { Button, Select, SettingsRow, SettingsSection, Switch as UiSwitch } from "../../../ui/index.js";
 import { t as translate, useT } from "../../locales/use-locale.js";
+import { technicalNow } from "../../discovery/gates.js";
 
 type Act = (action: () => Promise<unknown>) => Promise<void>;
 
@@ -77,10 +78,11 @@ export function MemorySettings({ view }: { view: CrewView }) {
     try { setSettings(await memoryApi.setSettings(next)); } catch (error) { setProblem(problemOf(error)); }
   }
   return <SettingsSection>
-    <SettingsRow title={t("knowledge.memory.upkeepModel")} description={t("knowledge.memory.automaticDetail")} controlId="memory-upkeep-model">
+    {/* The model upkeep runs on is an expert choice (Advanced mode). */}
+    {technicalNow() && <SettingsRow title={t("knowledge.memory.upkeepModel")} description={t("knowledge.memory.automaticDetail")} controlId="memory-upkeep-model">
       <Select id="memory-upkeep-model" label={t("knowledge.memory.upkeepModel")} value={settings?.model ?? ""} disabled={!settings} onChange={(value) => void change({ model: value || null })}
         options={[{ value: "", label: t("knowledge.memory.automatic") }, ...view.state.models.map((model) => ({ value: model.id, label: modelName(model.id) }))]} />
-    </SettingsRow>
+    </SettingsRow>}
     <SettingsRow title={t("knowledge.memory.groups")} description={t("knowledge.memory.groupsDetail")} controlId="memory-learn-groups">
       <UiSwitch id="memory-learn-groups" checked={settings?.learnFromGroups === true} disabled={!settings} onChange={(event) => void change({ learnFromGroups: event.target.checked })} />
     </SettingsRow>

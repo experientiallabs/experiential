@@ -20,7 +20,7 @@ test("local file work, isolated rendering, cancellation, errors, and restart", a
     await installTestEncryption(application, root, saved ?? encryptTestCredentials({ hostedKey: "xpl_desktop_test_only", baseUrl: gateway.baseUrl, savedAt: new Date().toISOString(), keyName: "test" }));
     const page = await application.firstWindow();
     await page.getByRole("button", { name: "Refresh connection", exact: true }).click();
-    await expect(page.getByTitle("Remote gateway connected", { exact: true })).toBeVisible();
+    await expect(page.getByTitle("Connected to Experiential", { exact: true })).toBeVisible();
     return page;
   };
   try {

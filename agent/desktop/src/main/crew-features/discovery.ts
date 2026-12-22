@@ -13,8 +13,8 @@ export const FEATURE_IDS = ["files", "board", "problems", "automations", "workfl
   "channels", "departments", "first-reply", "goals", "memory", "connectors"] as const;
 export type FeatureId = typeof FEATURE_IDS[number];
 
-/** One-time hints, each shown once at its moment. */
-export const NUDGE_IDS = ["call", "queue"] as const;
+/** One-time hints, each shown once at its moment (memory and connect are lines under a reply, kept until acted on or closed). */
+export const NUDGE_IDS = ["call", "queue", "memory", "connect"] as const;
 export type NudgeId = typeof NUDGE_IDS[number];
 
 /** Home's Next suggestions, in the order they are offered. */

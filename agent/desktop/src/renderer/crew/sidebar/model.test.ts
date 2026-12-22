@@ -54,7 +54,8 @@ describe("threads and search", () => {
   const conversations = [conversation("t1", "Pricing study"), conversation("t2", "Old notes", true), conversation("t3", ""), conversation("c-main", "Release plan")];
 
   it("lists the main conversation first and leaves archived threads out", () => {
-    expect(threadsOf(nova, conversations)).toEqual([{ id: "n-main", title: "Main", main: true, updatedAt: 0 }, { id: "t1", title: "Pricing study", main: false, updatedAt: 0 }, { id: "t3", title: "New thread", main: false, updatedAt: 0 }]);
+    // A main conversation with no messages yet goes by the bot's name.
+    expect(threadsOf(nova, conversations)).toEqual([{ id: "n-main", title: "Nova", main: true, updatedAt: 0 }, { id: "t1", title: "Pricing study", main: false, updatedAt: 0 }, { id: "t3", title: "New thread", main: false, updatedAt: 0 }]);
   });
   it("matches names, roles, channel and thread titles, ignoring case and accents", () => {
     const roster = { bots: [nova, orin], channels: [channel] };

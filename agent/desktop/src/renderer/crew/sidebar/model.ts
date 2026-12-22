@@ -1,6 +1,7 @@
 import type { Conversation, CrewBot, CrewChannel, CrewChatKind, CrewMove, CrewRoster } from "../../../shared.js";
 import type { CrewChatStatus } from "../shell.js";
 import { t } from "../locales/use-locale.js";
+import { mainThreadTitle } from "../bot-panel/model.js";
 
 /** The second line of a row: what needs the person first, then what the bot is doing, then who it is. */
 export function rowLine(status: CrewChatStatus, fallback: string): string {
@@ -38,12 +39,12 @@ export function rowLabelSuffix(status: CrewChatStatus): string {
 /** One of a bot's conversations as the sidebar lists it. */
 export interface ThreadEntry { id: string; title: string; main: boolean; updatedAt: number }
 
-/** A bot's conversations: the main one first ("Main"), then its threads, archived ones left out. */
+/** A bot's conversations: the main one first (named by what it is about), then its threads, archived ones left out. */
 export function threadsOf(bot: CrewBot, conversations: readonly Conversation[]): ThreadEntry[] {
   const byId = new Map(conversations.map((conversation) => [conversation.id, conversation]));
   const rest = bot.threads.filter((id) => id !== bot.conversationId && !byId.get(id)?.archived)
     .map((id) => ({ id, title: byId.get(id)?.title.trim() || t("shellui.threads.new"), main: false, updatedAt: byId.get(id)?.updatedAt ?? 0 }));
-  return [{ id: bot.conversationId, title: t("shellui.threads.main"), main: true, updatedAt: byId.get(bot.conversationId)?.updatedAt ?? 0 }, ...rest];
+  return [{ id: bot.conversationId, title: mainThreadTitle(bot, byId.get(bot.conversationId)), main: true, updatedAt: byId.get(bot.conversationId)?.updatedAt ?? 0 }, ...rest];
 }
 
 /** What a search leaves: matching bots and channels, and for each bot the threads whose titles match. */

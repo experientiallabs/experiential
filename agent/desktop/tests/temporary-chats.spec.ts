@@ -23,7 +23,7 @@ test("starts project-free chats from the composer and the Chats heading in separ
     const storage = await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0]!.webContents.session.getStoragePath());
     expect(storage && (await realpath(storage)).startsWith(await realpath(join(root, "app")) + sep)).toBe(true);
     await page.getByRole("button", { name: "Refresh connection" }).click();
-    await expect(page.getByTitle("Remote gateway connected", { exact: true })).toBeVisible();
+    await expect(page.getByTitle("Connected to Experiential", { exact: true })).toBeVisible();
     return page;
   };
   try {

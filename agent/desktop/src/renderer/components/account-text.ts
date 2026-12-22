@@ -18,7 +18,7 @@ export const englishAccountText = {
   signIn: "Sign in",
   refreshConnection: "Refresh connection",
   /** The full sentence: the status line's tooltip and the account menu's first line. */
-  connected: "Remote gateway connected",
+  connected: "Connected to Experiential",
   /** The footer's own status word beside the dot; it never truncates mid-word. */
   connectedShort: "Connected",
   notConnected: "Not connected",

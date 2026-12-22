@@ -7,6 +7,7 @@ import { Button, IconButton, Select, SettingsRow, SettingsSection } from "../../
 import { messageOf } from "./ShareDialog.js";
 import { openShareFromSettings } from "./store.js";
 import { t, useT } from "../../locales/use-locale.js";
+import { technicalNow } from "../../discovery/gates.js";
 
 const api = crewFeature<ShareApi>("share");
 
@@ -102,11 +103,14 @@ export function SharingSettings({ view }: { view: CrewView }) {
         </div>
       </SettingsRow>
     </SettingsSection>
+    {/* Scripts, the command line and their keys are for people who write code: Advanced mode. */}
+    {technicalNow() && <>
     <SettingsSection title={t("sharing.settings.scripts")} description={info?.running ? t("sharing.settings.scriptsLine") : t("sharing.settings.scriptsOff")}>
       {info && <SettingsRow title={t("sharing.settings.mcp")} stack>
         <CopyBlock collapsed label={t("sharing.settings.mcpLabel")} copyLabel={t("sharing.settings.copyMcp")} text={info.mcpConfig} />
       </SettingsRow>}
     </SettingsSection>
     {info?.running && <ControlSection view={view} info={info} />}
+    </>}
   </div>;
 }

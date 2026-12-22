@@ -14,6 +14,7 @@ import { KeyCaps } from "./ShortcutSheet.js";
 import { openHit, useMessageSearch, type SearchShell } from "../search/hits.js";
 import { HitSnippet, useHitRows } from "../search/MessageResults.js";
 import { t, useT } from "../locales/use-locale.js";
+import { mainThreadTitle } from "../bot-panel/model.js";
 
 interface PaletteItem extends PaletteEntry {
   detail?: string;
@@ -52,7 +53,7 @@ function paletteItems(view: CrewView, shell: CrewShell, returnFocus: HTMLElement
       const record = conversation(id);
       if (record?.archived) continue;
       const main = id === bot.conversationId;
-      items.push({ id: `conversation:${id}`, group: "Conversations", queryOnly: true, label: main ? t("shellui.threads.main") : record?.title || t("shellui.threads.new"),
+      items.push({ id: `conversation:${id}`, group: "Conversations", queryOnly: true, label: main ? mainThreadTitle(bot, record) : record?.title || t("shellui.threads.new"),
         detail: bot.name, keywords: [bot.name, ...(main && record?.title ? [record.title] : [])], recency: record?.updatedAt, avatar: <BotAvatar bot={bot} size={24} />,
         run: open(main ? { kind: "bot", id: bot.id } : { kind: "bot", id: bot.id, thread: id }) });
     }
