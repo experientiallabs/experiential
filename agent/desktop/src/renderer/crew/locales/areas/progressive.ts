@@ -33,6 +33,7 @@ export const progressiveEn = {
   "voice.call.voiceSettings": "Voice settings",
   "voice.call.openSystemSettings": "Open System Settings",
   "voice.call.callAgain": "Call again",
+  "discovery.makeAutomation": "Make it an automation",
 } as const;
 
 /** The same keys in every other language Crew ships. */
@@ -69,6 +70,7 @@ export const progressivePacks: Record<Exclude<LocaleCode, "en">, Record<keyof ty
     "voice.call.voiceSettings": "Spracheinstellungen",
     "voice.call.openSystemSettings": "Systemeinstellungen öffnen",
     "voice.call.callAgain": "Erneut anrufen",
+    "discovery.makeAutomation": "Als Automatisierung einrichten",
   },
   "es": {
     "discovery.showAllPages": "Mostrar todo",
@@ -102,6 +104,7 @@ export const progressivePacks: Record<Exclude<LocaleCode, "en">, Record<keyof ty
     "voice.call.voiceSettings": "Ajustes de voz",
     "voice.call.openSystemSettings": "Abrir Ajustes del Sistema",
     "voice.call.callAgain": "Volver a llamar",
+    "discovery.makeAutomation": "Convertirlo en automatización",
   },
   "fa": {
     "discovery.showAllPages": "نمایش همه",
@@ -135,6 +138,7 @@ export const progressivePacks: Record<Exclude<LocaleCode, "en">, Record<keyof ty
     "voice.call.voiceSettings": "تنظیمات صدا",
     "voice.call.openSystemSettings": "باز کردن تنظیمات سیستم",
     "voice.call.callAgain": "تماس دوباره",
+    "discovery.makeAutomation": "تبدیل به خودکارسازی",
   },
   "fr": {
     "discovery.showAllPages": "Tout afficher",
@@ -168,6 +172,7 @@ export const progressivePacks: Record<Exclude<LocaleCode, "en">, Record<keyof ty
     "voice.call.voiceSettings": "Réglages de la voix",
     "voice.call.openSystemSettings": "Ouvrir les Réglages Système",
     "voice.call.callAgain": "Rappeler",
+    "discovery.makeAutomation": "En faire une automatisation",
   },
   "hi": {
     "discovery.showAllPages": "सब दिखाएं",
@@ -201,6 +206,7 @@ export const progressivePacks: Record<Exclude<LocaleCode, "en">, Record<keyof ty
     "voice.call.voiceSettings": "आवाज़ सेटिंग्स",
     "voice.call.openSystemSettings": "सिस्टम सेटिंग्स खोलें",
     "voice.call.callAgain": "फिर से कॉल करें",
+    "discovery.makeAutomation": "इसे ऑटोमेशन बनाएं",
   },
   "id": {
     "discovery.showAllPages": "Tampilkan semua",
@@ -234,6 +240,7 @@ export const progressivePacks: Record<Exclude<LocaleCode, "en">, Record<keyof ty
     "voice.call.voiceSettings": "Pengaturan suara",
     "voice.call.openSystemSettings": "Buka Pengaturan Sistem",
     "voice.call.callAgain": "Panggil lagi",
+    "discovery.makeAutomation": "Jadikan otomatisasi",
   },
   "it": {
     "discovery.showAllPages": "Mostra tutto",
@@ -267,6 +274,7 @@ export const progressivePacks: Record<Exclude<LocaleCode, "en">, Record<keyof ty
     "voice.call.voiceSettings": "Impostazioni voce",
     "voice.call.openSystemSettings": "Apri Impostazioni di Sistema",
     "voice.call.callAgain": "Richiama",
+    "discovery.makeAutomation": "Rendila un'automazione",
   },
   "ja": {
     "discovery.showAllPages": "すべて表示",
@@ -300,6 +308,7 @@ export const progressivePacks: Record<Exclude<LocaleCode, "en">, Record<keyof ty
     "voice.call.voiceSettings": "音声設定",
     "voice.call.openSystemSettings": "システム設定を開く",
     "voice.call.callAgain": "かけ直す",
+    "discovery.makeAutomation": "自動化にする",
   },
   "ko": {
     "discovery.showAllPages": "모두 보기",
@@ -333,6 +342,7 @@ export const progressivePacks: Record<Exclude<LocaleCode, "en">, Record<keyof ty
     "voice.call.voiceSettings": "음성 설정",
     "voice.call.openSystemSettings": "시스템 설정 열기",
     "voice.call.callAgain": "다시 걸기",
+    "discovery.makeAutomation": "자동화로 만들기",
   },
   "pl": {
     "discovery.showAllPages": "Pokaż wszystko",
@@ -366,6 +376,7 @@ export const progressivePacks: Record<Exclude<LocaleCode, "en">, Record<keyof ty
     "voice.call.voiceSettings": "Ustawienia głosu",
     "voice.call.openSystemSettings": "Otwórz Ustawienia systemowe",
     "voice.call.callAgain": "Zadzwoń ponownie",
+    "discovery.makeAutomation": "Zrób z tego automatyzację",
   },
   "pt-br": {
     "discovery.showAllPages": "Mostrar tudo",
@@ -399,6 +410,7 @@ export const progressivePacks: Record<Exclude<LocaleCode, "en">, Record<keyof ty
     "voice.call.voiceSettings": "Configurações de voz",
     "voice.call.openSystemSettings": "Abrir Ajustes do Sistema",
     "voice.call.callAgain": "Ligar de novo",
+    "discovery.makeAutomation": "Transformar em automação",
   },
   "ru": {
     "discovery.showAllPages": "Показать всё",
@@ -432,6 +444,7 @@ export const progressivePacks: Record<Exclude<LocaleCode, "en">, Record<keyof ty
     "voice.call.voiceSettings": "Настройки голоса",
     "voice.call.openSystemSettings": "Открыть Системные настройки",
     "voice.call.callAgain": "Позвонить снова",
+    "discovery.makeAutomation": "Сделать автоматизацией",
   },
   "th": {
     "discovery.showAllPages": "แสดงทั้งหมด",
@@ -465,6 +478,7 @@ export const progressivePacks: Record<Exclude<LocaleCode, "en">, Record<keyof ty
     "voice.call.voiceSettings": "การตั้งค่าเสียง",
     "voice.call.openSystemSettings": "เปิดการตั้งค่าระบบ",
     "voice.call.callAgain": "โทรอีกครั้ง",
+    "discovery.makeAutomation": "ทำเป็นงานอัตโนมัติ",
   },
   "tr": {
     "discovery.showAllPages": "Tümünü göster",
@@ -498,6 +512,7 @@ export const progressivePacks: Record<Exclude<LocaleCode, "en">, Record<keyof ty
     "voice.call.voiceSettings": "Ses ayarları",
     "voice.call.openSystemSettings": "Sistem Ayarları'nı aç",
     "voice.call.callAgain": "Yeniden ara",
+    "discovery.makeAutomation": "Otomasyona dönüştür",
   },
   "uk": {
     "discovery.showAllPages": "Показати все",
@@ -531,6 +546,7 @@ export const progressivePacks: Record<Exclude<LocaleCode, "en">, Record<keyof ty
     "voice.call.voiceSettings": "Налаштування голосу",
     "voice.call.openSystemSettings": "Відкрити Системні параметри",
     "voice.call.callAgain": "Зателефонувати знову",
+    "discovery.makeAutomation": "Зробити автоматизацією",
   },
   "vi": {
     "discovery.showAllPages": "Hiện tất cả",
@@ -564,6 +580,7 @@ export const progressivePacks: Record<Exclude<LocaleCode, "en">, Record<keyof ty
     "voice.call.voiceSettings": "Cài đặt giọng nói",
     "voice.call.openSystemSettings": "Mở Cài đặt hệ thống",
     "voice.call.callAgain": "Gọi lại",
+    "discovery.makeAutomation": "Biến thành tự động hóa",
   },
   "zh": {
     "discovery.showAllPages": "显示全部",
@@ -597,6 +614,7 @@ export const progressivePacks: Record<Exclude<LocaleCode, "en">, Record<keyof ty
     "voice.call.voiceSettings": "语音设置",
     "voice.call.openSystemSettings": "打开系统设置",
     "voice.call.callAgain": "重新呼叫",
+    "discovery.makeAutomation": "设为自动化",
   },
   "zh-tw": {
     "discovery.showAllPages": "顯示全部",
@@ -630,5 +648,6 @@ export const progressivePacks: Record<Exclude<LocaleCode, "en">, Record<keyof ty
     "voice.call.voiceSettings": "語音設定",
     "voice.call.openSystemSettings": "打開系統設定",
     "voice.call.callAgain": "重新撥打",
+    "discovery.makeAutomation": "設為自動化",
   },
 };

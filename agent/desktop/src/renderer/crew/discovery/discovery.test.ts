@@ -52,3 +52,18 @@ describe("Home's next step", () => {
     expect(nextStep(state({ hintsOff: true }), roster([bot("Ava")]), words)).toBeNull();
   });
 });
+
+describe("Make it an automation", () => {
+  const turn = (prompt: string, tools: string[] = []) => ({ id: "t", index: 0, events: [
+    { seq: 1, ts: 1, type: "run_start", runId: "r", model: "m", prompt, attachments: [], restored: false },
+    ...tools.map((name, index) => ({ seq: index + 2, ts: 2, type: "tool_end", id: String(index), name, isError: false, output: "", durationMs: 1 })),
+  ] }) as never;
+  it("follows a message that asks for something repeating, until the bot set it up itself", async () => {
+    const { asksToRepeat } = await import("./automate.js");
+    expect(asksToRepeat(turn("Send me the news every morning"))).toBe(true);
+    expect(asksToRepeat(turn("remind me to call Sam"))).toBe(true);
+    expect(asksToRepeat(turn("a weekly summary please"))).toBe(true);
+    expect(asksToRepeat(turn("What is everything about?"))).toBe(false);
+    expect(asksToRepeat(turn("Send me the news every morning", ["trigger"]))).toBe(false);
+  });
+});

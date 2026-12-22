@@ -214,6 +214,37 @@ test("Crew discovery: a message sent into a working bot teaches Tab once; Show t
   }
 });
 
+test("Crew discovery: a message that asks for something repeating offers to make it an automation, written already", async ({}, testInfo) => {
+  const root = await mkdtemp(join(tmpdir(), "exp-desktop-crew-discovery-automate-"));
+  const gateway = await startFakeGateway([], MODELS);
+  let app: ElectronApplication | undefined;
+  try {
+    let page: Page;
+    ({ app, page } = await launchFresh(root, gateway));
+    await expect(page.getByRole("heading", { name: "Build your crew" })).toBeVisible();
+    await newBot(page, "Ada");
+    await sidebar(page).getByRole("button", { name: "Ada", exact: true }).click();
+    gateway.script([{ text: "Here is today's news." }]);
+    await send(page, "Send me the news every morning");
+    await expect(page.getByText("Here is today's news.")).toBeVisible({ timeout: 30_000 });
+    const action = page.getByRole("button", { name: "Make it an automation" });
+    await expect(action).toBeVisible();
+    await page.screenshot({ path: testInfo.outputPath("make-automation.png") });
+    await action.click();
+    const dialog = page.getByRole("dialog", { name: "What should happen?" });
+    await expect(dialog.getByRole("textbox")).toHaveValue("Send me the news every morning");
+    await expect(dialog.getByRole("button", { name: "Set it up" })).toBeEnabled();
+    await page.keyboard.press("Escape");
+    // A message that repeats nothing offers nothing.
+    gateway.script([{ text: "Sure." }]);
+    await send(page, "Thanks");
+    await expect(page.getByText("Sure.")).toBeVisible({ timeout: 30_000 });
+    await expect(action).toHaveCount(0);
+  } finally {
+    await app?.close(); await gateway.close(); await rm(root, { recursive: true, force: true });
+  }
+});
+
 test("Crew calls: a call that cannot start says why in one line, with its fix", async ({}, testInfo) => {
   const root = await mkdtemp(join(tmpdir(), "exp-desktop-crew-call-blocked-"));
   // No speech or transcription models on this account.
