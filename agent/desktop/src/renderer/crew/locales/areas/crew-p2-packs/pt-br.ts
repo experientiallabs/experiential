@@ -129,4 +129,5 @@ export const ptBr: CrewP2Pack = {
   "sharing.preset.skillsAdded": "{name} tem as habilidades da predefinição: {count}.",
   "sharing.menu.templates": "Modelos…",
   "sharing.menu.readyMadeBots": "Bots prontos…",
+  "sharing.review.skillWithFiles": "{name} (com {files})",
 };

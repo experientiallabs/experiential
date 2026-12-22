@@ -448,4 +448,5 @@ export const nlLate: Record<string, string> = {
   "voice.media.widgetReplaced": "{title}: een nieuwere versie staat hieronder.",
   "chat.storage.attachments": "Bijlagen in berichten: {size} ({count} bestanden). Wis ze in Instellingen, Chat.",
   "chat.storage.attachmentsLabel": "Bijlagen",
+  "sharing.review.skillWithFiles": "{name} (met {files})",
 };

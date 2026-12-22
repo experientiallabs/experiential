@@ -129,4 +129,5 @@ export const uk: CrewP2Pack = {
   "sharing.preset.skillsAdded": "У {name} навички з пресету: {count}.",
   "sharing.menu.templates": "Шаблони…",
   "sharing.menu.readyMadeBots": "Готові боти…",
+  "sharing.review.skillWithFiles": "{name} (з файлами: {files})",
 };

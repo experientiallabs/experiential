@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { checkCrewFile, crewFileName, parseCrewFile, renderCrewFile, scrubSecrets, SECRET_PLACEHOLDER, type CrewFile } from "./share-format.js";
 import { builtinTemplates } from "./templates.js";
+import { joinSkillFiles, skillFiles } from "../crew-features/skills-text.js";
 
 const team: CrewFile = {
   kind: "team", name: "Launch team", description: "Ships things.", notes: "# Launch team\n\nNotes for people.",
@@ -18,6 +19,18 @@ describe("Crew files", () => {
     expect(text.startsWith("---\nformat: exp-crew\nversion: 1\nkind: team\n")).toBe(true);
     expect(text).toContain("personality: |-\n      You write code.\n      You test it.");
     expect(parseCrewFile(text)).toEqual(team);
+  });
+
+  it("keeps a skill's reference files through export and import, and refuses a 31st file by name (GP-43)", () => {
+    const skill = joinSkillFiles({ name: "pdf-tools", description: "Fill PDF forms.", instructions: "Use the forms guide." },
+      [{ path: "reference.md", text: "# Reference\nField names." }, { path: "scripts/fill.py", text: "print('fill')" }]);
+    const file: CrewFile = { ...team, bots: [{ ...team.bots[0]!, skills: [skill] }, team.bots[1]!] };
+    const back = parseCrewFile(renderCrewFile(file));
+    expect(skillFiles(back.bots[0]!.skills[0]!).map((entry) => [entry.path, entry.text])).toEqual([
+      ["SKILL.md", expect.stringContaining("Use the forms guide.")], ["reference.md", "# Reference\nField names."], ["scripts/fill.py", "print('fill')"]]);
+    const many = joinSkillFiles({ name: "many", description: "Many files.", instructions: "Read them." }, Array.from({ length: 31 }, (_, index) => ({ path: `f${index + 1}.md`, text: "x" })));
+    const tooMany = { ...team, bots: [{ ...team.bots[0]!, skills: [many] }, team.bots[1]!] };
+    expect(() => parseCrewFile(renderCrewFile(tooMany))).toThrow("carries more than 30 files: f31.md is one too many.");
   });
 
   it("refuses unknown fields, newer versions, broken references and the wrong kind", () => {
