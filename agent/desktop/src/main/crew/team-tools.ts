@@ -11,9 +11,14 @@ const text = (value: unknown, label: string, limit: number) => {
   if (typeof value !== "string" || !value.trim() || value.length > limit) throw new Error(`${label} must be 1 to ${limit.toLocaleString()} characters.`);
   return value.trim();
 };
-/** The run that started last: by start time where the log has one, else the later in the log. */
+/**
+ * A thread's last finished turn: the ended run that started last (by start time where the log has
+ * one, else the later in the log). A run still going, such as the lead's own turn asking from inside
+ * the thread, is not its last turn.
+ */
 export function newestRun(runs: readonly RoomRunMeta[]): RoomRunMeta | undefined {
-  return runs.reduce<RoomRunMeta | undefined>((newest, run) => !newest || (run.startedAt ?? 0) >= (newest.startedAt ?? 0) ? run : newest, undefined);
+  return runs.filter((run) => run.ended !== undefined)
+    .reduce<RoomRunMeta | undefined>((newest, run) => !newest || (run.startedAt ?? 0) >= (newest.startedAt ?? 0) ? run : newest, undefined);
 }
 
 function botByName(bots: readonly CrewBot[], value: unknown): CrewBot | undefined {
