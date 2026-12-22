@@ -237,7 +237,14 @@ function CrewWindow() {
     setEditing(null);
     void refresh().then(() => setSelected(chat)).catch((failure) => setError(message(failure)));
   }
-  const select = useCallback((chat: CrewChat | null) => { setSelected(chat); setError(null); if (!chat) setInboxOpen(false); }, []);
+  // When the person picks a chat themselves (sidebar, palette), and when the ready crew started being made.
+  const pickedAt = useRef(0), crewStartedAt = useRef(0);
+  const select = useCallback((chat: CrewChat | null) => { pickedAt.current = Date.now(); setSelected(chat); setError(null); if (!chat) setInboxOpen(false); }, []);
+  /** The ready crew opens its channel once it is made, unless the person opened one of its bots while it was being made. */
+  function crewCreated(chat: CrewChat) {
+    if (pickedAt.current > crewStartedAt.current) { void refresh().catch((failure) => setError(message(failure))); return; }
+    saved(chat);
+  }
 
   // A channel message waiting inside its round (a member busy elsewhere) is queued too, not idle.
   const waitingTurns = useWaitingTurns();
@@ -395,7 +402,7 @@ function CrewWindow() {
           : !selected && roster.bots.length > 0 ? <CrewHome openInbox={() => { setInboxOpen(true); showPanel(); }} />
           // The first-run setup stands in for the empty page; it is not drawn behind it.
           : !selected && onboardingShown ? <section className="min-h-0 flex-1" aria-hidden="true" />
-          : !selected ? <CrewEmpty models={state.models} defaultModel={defaultModel} hasBots={roster.bots.length > 0} created={(chat) => saved(chat)} failed={(problem) => setError(problem)}
+          : !selected ? <CrewEmpty models={state.models} defaultModel={defaultModel} hasBots={roster.bots.length > 0} started={() => { crewStartedAt.current = Date.now(); }} created={crewCreated} failed={(problem) => setError(problem)}
             newBot={() => setEditing({ kind: "bot", bot: null })} />
           : mainView ? mainView.render(view)
           : <ChatView key={conversationId ?? ""} chat={selected} conversationId={conversationId!} turns={turns} speakerOf={speakerOf} lead={lead}
