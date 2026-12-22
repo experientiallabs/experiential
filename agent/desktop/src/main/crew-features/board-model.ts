@@ -59,6 +59,10 @@ export interface BoardCard {
   assignedAt: number;
   /** The conversation whose question the card waits on: the person's reply there resumes it. */
   awaiting: string | null;
+  /** Cards that must be done before this one starts (ids, at most 10, never a loop). */
+  needs: string[];
+  /** Short words that group cards (at most 12). */
+  labels: string[];
   createdAt: number;
   updatedAt: number;
 }
@@ -68,6 +72,9 @@ export const BOARD_LIMITS = {
   title: 120, detail: 4000, result: 2000, comment: 2000, comments: 100, history: 100, open: 200, done: 300, versions: 10,
   /** Automatic starts that may fail before the card stops and waits for the person. */
   attempts: 3, laters: 20, laterMinutes: 1440,
+  needs: 10, labels: 12, label: 30,
+  /** Cards one board_add_card call may add. */
+  batch: 15,
 } as const;
 
 /** A move the state machine refuses. The message starts with the code bots and tests read. */
@@ -107,6 +114,62 @@ export const cardDetail = (value: unknown) => text(value, BOARD_LIMITS.detail, "
 export const cardResult = (value: unknown) => text(value, BOARD_LIMITS.result, "The result");
 export const commentText = (value: unknown) => text(value, BOARD_LIMITS.comment, "A comment", true);
 
+/** Labels as typed: trimmed, without duplicates (any case), at most 12 of up to 30 characters. */
+export function cardLabels(value: unknown): string[] {
+  if (value === undefined || value === null) return [];
+  if (!Array.isArray(value)) throw new BoardError("board_bad_input", "Labels must be a list of words.");
+  const out: string[] = [];
+  for (const entry of value) {
+    const label = text(entry, BOARD_LIMITS.label, "A label", true);
+    if (!out.some((seen) => seen.toLowerCase() === label.toLowerCase())) out.push(label);
+  }
+  if (out.length > BOARD_LIMITS.labels) throw new BoardError("board_bad_input", `A card has at most ${BOARD_LIMITS.labels} labels.`);
+  return out;
+}
+
+/**
+ * Sets what `card` waits for: existing cards, at most 10, never itself and never a loop (a card that
+ * already waits, directly or not, for this one).
+ */
+export function setNeeds(board: BoardFile, card: BoardCard, ids: readonly string[]): void {
+  const unique = [...new Set(ids)];
+  if (unique.length > BOARD_LIMITS.needs) throw new BoardError("board_bad_input", `A card waits for at most ${BOARD_LIMITS.needs} cards.`);
+  for (const id of unique) {
+    if (id === card.id) throw new BoardError("board_bad_input", "A card cannot wait for itself.");
+    if (!board.cards.some((entry) => entry.id === id)) throw new BoardError("board_not_found", "A card it waits for does not exist.");
+    if (waitsFor(board, id, card.id)) {
+      const title = board.cards.find((entry) => entry.id === id)!.title;
+      throw new BoardError("board_bad_input", `"${title}" already waits for "${card.title}", so "${card.title}" cannot wait for it.`);
+    }
+  }
+  card.needs = unique;
+}
+
+/** Whether `from` waits, directly or through other cards, for `target`. */
+export function waitsFor(board: BoardFile, from: string, target: string): boolean {
+  const seen = new Set<string>();
+  const stack = [from];
+  while (stack.length) {
+    const id = stack.pop()!;
+    if (id === target) return true;
+    if (seen.has(id)) continue;
+    seen.add(id);
+    stack.push(...board.cards.find((entry) => entry.id === id)?.needs ?? []);
+  }
+  return false;
+}
+
+/**
+ * What holds a card back: the first card it waits for that is not done. "blocked" when that card is
+ * stuck (waiting on the person, or set aside), "waiting" while it is still to do or in progress.
+ */
+export function holdOf(card: BoardCard, cards: readonly BoardCard[]): { kind: "waiting" | "blocked"; card: BoardCard } | null {
+  const open = card.needs.map((id) => cards.find((entry) => entry.id === id)).filter((entry): entry is BoardCard => !!entry && entry.status !== "done");
+  const stuck = open.find((entry) => entry.status === "waiting" || entry.status === "later");
+  if (stuck) return { kind: "blocked", card: stuck };
+  return open[0] ? { kind: "waiting", card: open[0] } : null;
+}
+
 const isActor = (value: unknown): value is BoardActor => {
   const actor = value as BoardActor | null;
   return !!actor && typeof actor === "object" && (actor.kind === "user" || actor.kind === "app" || (actor.kind === "bot" && typeof actor.id === "string"));
@@ -140,6 +203,8 @@ export function readCard(value: unknown): BoardCard | null {
     attempts: finite(value.attempts, 0), retryAt: optionalTime(value.retryAt), laterUntil: optionalTime(value.laterUntil),
     laterNote: typeof value.laterNote === "string" ? value.laterNote.slice(0, BOARD_LIMITS.comment) : "", laterCount: finite(value.laterCount, 0),
     autoStart: value.autoStart === true, assignedAt: finite(value.assignedAt, finite(value.createdAt, now)), awaiting: optionalId(value.awaiting),
+    needs: Array.isArray(value.needs) ? [...new Set(value.needs.filter((id): id is string => typeof id === "string" && !!id && id !== value.id))].slice(0, BOARD_LIMITS.needs) : [],
+    labels: Array.isArray(value.labels) ? value.labels.filter((label): label is string => typeof label === "string" && !!label.trim()).map((label) => label.trim().slice(0, BOARD_LIMITS.label)).slice(0, BOARD_LIMITS.labels) : [],
     createdAt: finite(value.createdAt, now), updatedAt: finite(value.updatedAt, now),
   };
 }
@@ -149,6 +214,8 @@ export function readBoard(value: unknown): BoardFile {
   if (!isObject(value) || !Array.isArray(value.cards)) return { version: 1, cards: [] };
   const seen = new Set<string>();
   const cards = value.cards.map(readCard).filter((card): card is BoardCard => !!card && !seen.has(card.id) && !!seen.add(card.id));
+  // A card waits only for cards that still exist.
+  for (const card of cards) card.needs = card.needs.filter((id) => seen.has(id));
   return { version: 1, cards };
 }
 
@@ -157,7 +224,7 @@ export function column(cards: readonly BoardCard[], status: BoardStatus): BoardC
   return cards.filter((card) => card.status === status).sort((a, b) => a.order - b.order || a.createdAt - b.createdAt);
 }
 
-export interface NewCard { title: string; detail: string; status: BoardStatus; ownerId: string | null; channelId: string | null; dueAt?: number | null; review?: boolean; autoStart?: boolean }
+export interface NewCard { title: string; detail: string; status: BoardStatus; ownerId: string | null; channelId: string | null; dueAt?: number | null; review?: boolean; autoStart?: boolean; labels?: string[] }
 
 /** Adds a card at the end of its column. Refuses past 200 open cards; drops the oldest finished ones past 300. */
 export function addCard(board: BoardFile, draft: NewCard, by: BoardActor, now = Date.now()): BoardCard {
@@ -169,7 +236,7 @@ export function addCard(board: BoardFile, draft: NewCard, by: BoardActor, now = 
     id: randomUUID(), title: draft.title, detail: draft.detail, status: draft.status, ownerId: draft.ownerId, channelId: draft.channelId,
     createdBy: by, comments: [], history: [{ by, from: null, to: draft.status, at: now }], order: (last?.order ?? -1) + 1,
     result: "", resultBy: null, resultAt: null, versions: [], run: null, dueAt: draft.dueAt ?? null, review: draft.review ?? true, attempts: 0, retryAt: null,
-    laterUntil: null, laterNote: "", laterCount: 0, autoStart: (draft.autoStart ?? true) && !!draft.ownerId, assignedAt: now, awaiting: null, createdAt: now, updatedAt: now,
+    laterUntil: null, laterNote: "", laterCount: 0, autoStart: (draft.autoStart ?? true) && !!draft.ownerId, assignedAt: now, awaiting: null, needs: [], labels: draft.labels ?? [], createdAt: now, updatedAt: now,
   };
   board.cards.push(card);
   return card;

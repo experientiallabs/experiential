@@ -1,5 +1,14 @@
 /** Dutch text of keys added after the Dutch pack was first written (an area file's `PackLocale` packs leave Dutch out). */
 export const nlLate: Record<string, string> = {
+  "teams.board.waitingFor": "Wacht op {title}",
+  "teams.board.blockedBy": "Geblokkeerd door {title}",
+  "teams.board.waitFor": "Wachten op",
+  "teams.board.addWait": "Kaart toevoegen om op te wachten",
+  "teams.board.stopWaiting": "Niet meer wachten op {title}",
+  "teams.board.removedCard": "Een verwijderde kaart",
+  "teams.board.labels": "Labels",
+  "teams.board.labelsHint": "Woorden gescheiden door komma's, zoals ontwerp, lancering",
+  "teams.problems.openReport": "Rapport openen",
   "chatui.outside.label": "Bestand buiten de map van deze chat",
   "chatui.outside.where": "Dit bestand staat buiten de map van de chat.",
   "chatui.outside.refused": "Dit bestand kan sleutels, wachtwoorden of opgeslagen browsergegevens bevatten, dus het wordt hier niet geopend.",

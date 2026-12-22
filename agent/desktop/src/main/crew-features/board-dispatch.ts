@@ -2,7 +2,7 @@ import type { RunEndStatus } from "../../../../src/runner/protocol.js";
 import type { CrewBot, RunEvent } from "../../shared.js";
 import type { CrewFeatureContext } from "./types.js";
 import type { BoardStore, SettingsStore } from "./board-store.js";
-import { BOARD_LIMITS, addComment, column, moveCard, type BoardActor, type BoardCard, type BoardFile, type BoardStatus } from "./board-model.js";
+import { BOARD_LIMITS, addComment, column, holdOf, moveCard, type BoardActor, type BoardCard, type BoardFile, type BoardStatus } from "./board-model.js";
 import { shortId } from "./board-tools.js";
 import { pauseFor, type CapsReader } from "./board-caps.js";
 import { unattendedStop } from "../crew/automations/unattended.js";
@@ -24,16 +24,21 @@ export function unattendedLimit(events: readonly RunEvent[], startedAt: number, 
 }
 
 /** The message a bot gets for a card: the card itself, its due date and latest comments. */
-export function workPrompt(card: BoardCard): string {
+export function workPrompt(card: BoardCard, cards: readonly BoardCard[] = []): string {
   const notes = card.comments.slice(-5).map((comment) => `- ${comment.text}`).join("\n");
+  // What the cards it waited for delivered, so the work picks up where they left off.
+  const before = card.needs.map((id) => cards.find((entry) => entry.id === id)).filter((entry): entry is BoardCard => !!entry)
+    .map((entry) => `- [${shortId(entry.id)}] ${entry.title}${entry.result ? `: ${entry.result}` : ""}`).join("\n");
   return [`Please work on this card from the team board [${shortId(card.id)}]: ${card.title}`, card.detail,
-    card.dueAt && `Due ${new Date(card.dueAt).toISOString().slice(0, 10)}.`, notes && `Latest comments:\n${notes}`,
+    card.dueAt && `Due ${new Date(card.dueAt).toISOString().slice(0, 10)}.`, before && `Done before it:\n${before}`, notes && `Latest comments:\n${notes}`,
     "Move the card as you go with board_move_card, and record what you did with board_update_card (its result)."].filter(Boolean).join("\n\n");
 }
 
 /** Whether a card may start on its own now (apart from the owner being free and the app's caps). */
-export function startable(card: BoardCard, bots: readonly CrewBot[], launchedAt: number, now: number): CrewBot | null {
+export function startable(card: BoardCard, bots: readonly CrewBot[], launchedAt: number, now: number, cards: readonly BoardCard[] = []): CrewBot | null {
   if (card.status !== "todo" || card.run || !card.autoStart || card.attempts >= BOARD_LIMITS.attempts) return null;
+  // A card that waits for others starts once they are all done.
+  if (holdOf(card, cards)) return null;
   if (card.retryAt !== null && card.retryAt > now) return null;
   if (now - launchedAt < DISPATCH.graceMs && card.assignedAt < launchedAt) return null;
   return bots.find((bot) => bot.id === card.ownerId) ?? null;
@@ -130,7 +135,7 @@ export class Dispatcher {
     let checked = false;
     for (const card of column(fresh, "todo")) {
       if (allowed <= 0) break;
-      const bot = startable(card, roster.bots, this.launchedAt, now);
+      const bot = startable(card, roster.bots, this.launchedAt, now, fresh);
       if (!bot || claimed.has(bot.id) || this.busy(fresh, bot)) continue;
       // Spending is checked once a pass, and only when a card would start, so an idle board never asks the gateway.
       if (!checked) { checked = true; if (await this.paused(now)) return; }
@@ -156,7 +161,9 @@ export class Dispatcher {
   /** Moves the card to Doing and sends it to its owner. A refused start backs off and tries again. */
   async launch(cardId: string, bot: CrewBot, auto: boolean): Promise<BoardCard> {
     const now = this.now();
+    let all: BoardCard[] = [];
     const card = await this.board.change((data) => {
+      all = data.cards;
       const target = data.cards.find((entry) => entry.id === cardId);
       if (!target) throw new Error("No card has that id.");
       if (target.run) throw new Error(`${bot.name} is already working on this card.`);
@@ -165,7 +172,7 @@ export class Dispatcher {
       if (!auto) { target.attempts = 0; target.retryAt = null; }
       return target;
     });
-    void this.ctx.send({ kind: "bot", id: bot.id }, workPrompt(card)).catch((error: Error) => this.refused(card.id, error.message.replace(/^Error: /, "")));
+    void this.ctx.send({ kind: "bot", id: bot.id }, workPrompt(card, all)).catch((error: Error) => this.refused(card.id, error.message.replace(/^Error: /, "")));
     return card;
   }
 
