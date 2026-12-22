@@ -33,6 +33,8 @@ export interface RowProps {
   rowKey: string;
   title: string;
   fallback: string;
+  /** The row's hover text (a bot's model). */
+  tooltip?: string;
   avatar: ReactNode;
   status: CrewChatStatus;
   selected: boolean;
@@ -80,7 +82,7 @@ export function ChatRow(props: RowProps) {
     draggable={!renaming} onDragStart={props.drag.start} onDragEnd={props.drag.end} onDragOver={props.drag.over} onDragLeave={props.drag.leave} onDrop={props.drag.land}
     onContextMenu={openMenu}>
     <button className="crew-row" data-crew-row={props.rowKey} data-hidden={props.dimmed ? "" : undefined} aria-current={selected ? "page" : undefined}
-      aria-label={`${title}${rowLabelSuffix(status)}`} onClick={() => { if (!renaming) props.open(); }} onKeyDown={keys}>
+      aria-label={`${title}${rowLabelSuffix(status)}`} title={props.tooltip} onClick={() => { if (!renaming) props.open(); }} onKeyDown={keys}>
       {props.avatar}
       <span className="crew-row-copy">
         {renaming ? <RenameField value={title} label={t("shellui.threads.renameNamed", { name: title })} save={props.rename} cancel={props.cancelRename} /> : <strong>{title}</strong>}

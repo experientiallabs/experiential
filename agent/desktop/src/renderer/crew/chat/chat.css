@@ -147,3 +147,4 @@ button.crew-quote:hover { color: var(--color-ink); }
 .crew-thread-tab:hover .crew-thread-tab-hide, .crew-thread-tab:focus-within .crew-thread-tab-hide { display: inline-flex; align-items: center; }
 .crew-thread-tab-new { flex: none; }
 .crew-head-tag { flex: none; max-width: 140px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; padding: 0 6px; border-radius: var(--radius-control); background: var(--color-hover); font-size: var(--text-meta); line-height: 20px; color: var(--color-muted); }
+.crew-msg-head .crew-msg-model { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 220px; }

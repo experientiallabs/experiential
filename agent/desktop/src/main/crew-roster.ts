@@ -175,7 +175,7 @@ export function checkedSettings(value: unknown, current: CrewBotSettings = defau
   const draft = value as Partial<Record<keyof CrewBotSettings, unknown>>;
   const next = { ...current };
   if (draft.reasoningEffort !== undefined) {
-    if (draft.reasoningEffort !== null && !crewEfforts.includes(draft.reasoningEffort as never)) throw new Error("Choose Auto, Low, Medium or High effort.");
+    if (draft.reasoningEffort !== null && !crewEfforts.includes(draft.reasoningEffort as never)) throw new Error("Choose Auto or one of the efforts the model offers.");
     next.reasoningEffort = draft.reasoningEffort as CrewBotSettings["reasoningEffort"];
   }
   if (draft.fallbackModels !== undefined) {

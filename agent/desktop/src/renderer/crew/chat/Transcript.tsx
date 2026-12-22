@@ -290,7 +290,7 @@ export function Transcript(props: TranscriptProps) {
               }} />)}
             {/* "New" sits at the first reply that came while the person was away (their own message above it is not news). */}
             {unread && !hideReply && <div className="crew-new-divider" role="separator" aria-label={t("inbox.newReplies")}><span>{t("chatui.transcript.new")}</span></div>}
-            {!hideReply && <BotMessage runId={runId} speaker={props.speakerOf(runId)} ts={turn.events.find((event) => event.type === "text" || event.type === "tool_start")?.ts ?? time}
+            {!hideReply && <BotMessage runId={runId} speaker={props.speakerOf(runId)} model={answeredOn(turn, props.speakerOf(runId))} ts={turn.events.find((event) => event.type === "text" || event.type === "tool_start")?.ts ?? time}
               running={running} segments={segments} raw={raw.has(runId)}
               activity={props.renderActivity(turn, running)} cards={props.renderCards(turn, running)}
               footer={messageFooters.entries().map((entry) => <Fragment key={`footer-${entry.id}`}>{entry.render({ turn, text: reply, running, speaker: props.speakerOf(runId), view: crew })}</Fragment>)}
@@ -316,4 +316,11 @@ export function Transcript(props: TranscriptProps) {
     {/* Its own row under the conversation, just above the message box: it never covers a line of text. */}
     {!atEnd && onScreen.length > 0 && <div className="crew-jump-row"><button type="button" className="crew-jump" onClick={scrollToEnd}><ArrowDown size={14} aria-hidden="true" />{t("chatui.transcript.jump")}</button></div>}
   </div>;
+}
+
+/** The model a turn ran on, when it differs from its bot's own (the head names it then). */
+function answeredOn(turn: Turn, speaker: CrewBot | undefined): string | undefined {
+  const start = turn.events.find((event) => event.type === "run_start");
+  const model = start?.type === "run_start" ? start.model : undefined;
+  return model && speaker && model !== speaker.model ? model : undefined;
 }

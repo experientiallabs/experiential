@@ -20,6 +20,7 @@ import { ModelPicker } from "../../components/ModelPicker.js";
 import { composerMenuItems } from "../slots/composer.js";
 import { exposed, useDiscovery } from "../discovery/store.js";
 import { Nudge } from "../discovery/Nudge.js";
+import { useChatEffort } from "./chat-effort.js";
 
 export interface ComposerHandle { focus(): void; insert(text: string): void; setText(text: string): void; reply(quote: string): void }
 
@@ -131,6 +132,13 @@ export function CrewComposer(props: CrewComposerProps) {
   }));
 
   const chosenModel = model && props.models.some((entry) => entry.id === model) ? model : null;
+  const chatEffort = useChatEffort(draftKey, props.models.find((entry) => entry.id === (chosenModel ?? props.botModel)), working);
+  // "Switch them too" in a bot's settings clears the chats' own models.
+  useEffect(() => {
+    const reread = () => { try { setModel(localStorage.getItem(`crew-model:${draftKey}`)); } catch { setModel(null); } };
+    window.addEventListener("crew-chat-models", reread);
+    return () => window.removeEventListener("crew-chat-models", reread);
+  }, [draftKey]);
   const placeholder = (attaching ? t("chatui.composer.attaching") : draft.goal ? t("chatui.composer.goalPlaceholder", { name: props.name })
     : draft.reply ? t("chatui.composer.reply") : props.suggestion && !working ? t("chatui.composer.suggestion", { text: props.suggestion }) : running ? t("discovery.composerWorking", { name: props.name }) : working ? t("chatui.composer.workingQueue", { name: props.name }) : props.idlePlaceholder ?? t("chatui.composer.message", { name: props.name }));
 
@@ -193,7 +201,7 @@ export function CrewComposer(props: CrewComposerProps) {
     const goal = sent.goal ? `${body}\n\n(Work until this goal is complete. Keep going without asking me unless you are blocked, and say "Goal complete" when it is done.)` : body;
     setDraft(() => emptyDraft()); setTrigger(null); setProblem(null);
     try {
-      await props.send(goal, { mode, attachments: sent.attachments, ...(chosenModel ? { model: chosenModel } : {}), ...(skill ? { skill } : {}) });
+      await props.send(goal, { mode, attachments: sent.attachments, ...(chosenModel ? { model: chosenModel } : {}), ...(chatEffort.effort ? { effort: chatEffort.effort } : {}), ...(skill ? { skill } : {}) });
       for (const chip of sentChips) chip.sent?.();
     } catch (error) {
       const message = problemText(error);
@@ -326,6 +334,7 @@ export function CrewComposer(props: CrewComposerProps) {
     ...adding,
     { kind: "separator", id: "modes" },
     ...settingRows,
+    ...(chatEffort.entry ? [chatEffort.entry] : []),
     // "Work until done" once the person has seen a bot answer (discovery); /goal reaches it any time.
     ...(goalShown || draft.goal ? [{ id: "goal", label: t("chatui.composer.goal"), icon: <Target size={15} />, checked: draft.goal, run: () => setDraft((current) => ({ ...current, goal: !current.goal })) }] : []),
     // Rows other features add (Review security reports...), after the composer's own.
@@ -390,8 +399,10 @@ export function CrewComposer(props: CrewComposerProps) {
         <IconButton label={t("chatui.composer.add")} title={t("chatui.composer.addHint")} icon={<Plus size={16} />} aria-expanded={!!plus.anchor} onClick={(event) => toggleAbove(plus, event.currentTarget)} />
         {draft.goal && <span className="crew-mode-chip"><Target size={13} aria-hidden="true" />{t("chatui.composer.goal")}
           <button type="button" aria-label={t("chatui.composer.goalOff")} onClick={() => setDraft((current) => ({ ...current, goal: false }))}><X size={12} /></button></span>}
-        <span title={chosenModel ? t("chatui.composer.ownModel") : t("chatui.composer.usesModel", { name: props.name })}>
-          <ModelPicker models={props.models} promotionStatus="ready" value={chosenModel ?? ""} onChange={(id) => pickModel(id || null)} disabled={!props.models.length}
+        {chatEffort.chip}
+        {/* The model is the turn's: it is locked while this chat's turn runs. */}
+        <span title={running ? t("chatActions.modelLocked") : chosenModel ? t("chatui.composer.ownModel") : t("chatui.composer.usesModel", { name: props.name })}>
+          <ModelPicker models={props.models} promotionStatus="ready" value={chosenModel ?? ""} onChange={(id) => pickModel(id || null)} disabled={!props.models.length || running}
             inherit={{ label: t("chatui.composer.botModel", { name: props.name }), model: props.botModel }} side="above" variant="chip" triggerClassName="crew-chip model-trigger" label={t("chatui.composer.model")} /></span>
         {context.percent !== null && context.percent > 0 && <ContextRing percent={context.percent} expanded={!!gauge.anchor} onClick={(event) => toggleAbove(gauge, event.currentTarget)} />}
         {chips.map((chip) => <span key={chip.key} className="crew-mode-chip crew-feature-chip" title={chip.title ?? chip.label}>{chip.icon}<span className="truncate">{chip.label}</span>

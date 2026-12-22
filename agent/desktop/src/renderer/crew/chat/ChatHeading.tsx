@@ -15,6 +15,7 @@ import { requestChat } from "./commands-bus.js";
 import { chatApi, problemText, useConversation } from "./useConversation.js";
 import { useT } from "../locales/use-locale.js";
 import { technicalNow } from "../discovery/gates.js";
+import { useModelName } from "../../components/ModelPicker.js";
 import { botThreads } from "../bot-panel/model.js";
 import { metaOf } from "../sidebar/folders.js";
 import { openThread, threadActions } from "./thread-actions.js";
@@ -39,6 +40,7 @@ export function ChatHeading({ bot, channel, turns }: { bot?: CrewBot; channel?: 
   const [inspecting, setInspecting] = useState(false);
   const [name, setName] = useState("");
   const pill = useMenu(), pin = useMenu();
+  const modelName = useModelName();
   const { places } = useCrewPlace();
   // Where this conversation works: the bot's own private folder, or a project folder of the person's.
   const place = placeOfWorkspace(view.state.conversations.find((entry) => entry.id === conversationId)?.workspace, places);
@@ -73,6 +75,7 @@ export function ChatHeading({ bot, channel, turns }: { bot?: CrewBot; channel?: 
     { kind: "separator", id: "s2" },
     ...(bot ? [{ id: "rename", label: t("shellui.menu.rename"), run: () => { setName(bot.name); setRenaming(true); } }] : []),
     { id: "settings", label: t("shellui.menu.settings"), run: () => bot ? shell.openSettings(bot.id) : channel && shell.openChannelSettings(channel.id) },
+    ...(bot ? [{ id: "model", label: t("chatActions.modelItem", { model: modelName(bot.model) }), run: () => shell.openSettings(bot.id, "model") }] : []),
     ...(has ? [{ kind: "separator" as const, id: "s3" },
       { id: "activity", label: t("chatui.heading.activity"), run: () => openActivityPanel(conversationId!) },
       ...(technicalNow() ? [{ id: "inspect", label: t("chatui.inspector.title"), run: () => setInspecting(true) }] : [])] : []),
