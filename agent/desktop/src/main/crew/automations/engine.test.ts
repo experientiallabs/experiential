@@ -195,6 +195,23 @@ describe("AutomationEngine", () => {
     engine.close();
   });
 
+  it("needs the person when a run runs out of its own time: no retry, Run now clears it (GP-19)", async () => {
+    const { store, host, engine } = await setup();
+    const { automation } = await store.create({ name: "Long", instructions: "x", chat, schedule: { kind: "daily", time: "23:00" }, timeZone: "UTC", timeoutMinutes: 5 }, roster, "user", host.now());
+    await engine.fire(automation, "manual", host.now()); await settle();
+    engine.runEvents("conv-Nova", "run-1", [{ seq: 1, ts: 0, type: "text", delta: "working" }]);
+    host.advance(5 * 60_000);
+    await engine.tick();
+    expect(host.stop).toHaveBeenCalledWith("conv-Nova");
+    host.busy.clear();
+    await engine.runEnded("conv-Nova", "run-1", "aborted");
+    expect(store.runs.at(-1)).toMatchObject({ status: "limit", detail: expect.stringMatching(/^Stopped after 5 minutes/) });
+    expect(store.get(automation.id)).toMatchObject({ needs: { reason: "timed-out" } });
+    expect(store.get(automation.id).retryAt).toBeUndefined();
+    expect(host.notify).toHaveBeenCalledWith("Long needs you", expect.stringMatching(/^Stopped after 5 minutes/), chat, "needs-you");
+    engine.close();
+  });
+
   it("picks up runs the app was closed during", async () => {
     const { files, store, host } = await setup();
     const { automation } = await store.create({ name: "Cut", instructions: "x", chat, schedule: { kind: "daily", time: "23:00" }, timeZone: "UTC" }, roster, "user", host.now());
