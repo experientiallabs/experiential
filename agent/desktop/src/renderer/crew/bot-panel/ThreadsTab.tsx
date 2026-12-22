@@ -60,7 +60,8 @@ function Row({ bot, row, snoozed, line }: { bot: CrewBot; row: ThreadRow; snooze
       : <button type="button" className="crew-bp-row" aria-current={sameChat(view.selected, row.chat) ? "page" : undefined} onClick={() => view.select(row.chat)}>
         <span className="crew-bp-row-copy">
           <span className="crew-bp-row-title">{row.title}</span>
-          {line && <span className="crew-bp-row-line">{line.from === "you" ? t("roster.row.you", { text: line.text }) : line.text}</span>}
+          {/* Drawn from an attribute, like the sidebar's last line: the words stay the transcript's own. */}
+          {line && <span className="crew-bp-row-line" data-line={line.from === "you" ? t("roster.row.you", { text: line.text }) : line.text} />}
         </span>
         {status.working && <span className="crew-bp-dot" aria-hidden="true" />}
         <span className="crew-bp-row-meta">{stateText(status, row)}</span>

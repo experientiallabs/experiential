@@ -1,7 +1,7 @@
 import { useEffect, useRef, type DragEvent, type KeyboardEvent, type MouseEvent, type ReactNode } from "react";
 import { ChevronRight, MoreHorizontal, Phone, Pin } from "lucide-react";
 import { shortTime, type CrewChatStatus } from "../shell.js";
-import { rowLabelSuffix, rowLine, rowMeta, rowTone } from "./model.js";
+import { lastLineText, rowLabelSuffix, rowLine, rowMeta, rowTone } from "./model.js";
 import { t, useT } from "../locales/use-locale.js";
 
 /** A name edited in place: Enter or leaving the field saves, Escape cancels. */
@@ -89,7 +89,8 @@ export function ChatRow(props: RowProps) {
       {props.avatar}
       <span className="crew-row-copy">
         {renaming ? <RenameField value={title} label={t("shellui.threads.renameNamed", { name: title })} save={props.rename} cancel={props.cancelRename} /> : <strong>{title}</strong>}
-        <span data-tone={rowTone(status, line)}>{line}</span>
+        {/* A last line is drawn from an attribute: the reply's words stay the transcript's own (find, search, tests), and the row's name is its label. */}
+        {line === lastLineText(status) ? <span className="crew-row-last" data-line={line} /> : <span data-tone={rowTone(status, line)}>{line}</span>}
       </span>
       <RowMeta status={status} selected={selected} pinned={props.pinned} onCall={props.onCall} />
     </button>

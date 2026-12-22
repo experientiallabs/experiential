@@ -42,6 +42,7 @@
 .crew-row-copy > span[data-tone="failed"] { color: var(--color-danger); }
 /* Queued starts by itself (accent); paused keeps the muted line until the person resumes. */
 .crew-row-copy > span[data-tone="queued"] { color: var(--color-accent); }
+.crew-row-last::before { content: attr(data-line); }
 .crew-sb-meta { display: flex; flex: none; align-items: center; justify-content: flex-end; gap: 6px; }
 .crew-sb-mark { display: grid; place-items: center; color: var(--color-muted); }
 .crew-sb-time[data-tone="queued"] { color: var(--color-accent); }

@@ -12,8 +12,13 @@ export function rowLine(status: CrewChatStatus, fallback: string): string {
   if (status.waiting > 0) return t("shellui.app.waiting", { count: status.waiting });
   if (status.failed) return t("shellui.row.failed");
   // Idle: the last thing said here (the reply, or the person's own message), else who the bot is.
-  if (status.last) return status.last.from === "you" ? t("roster.row.you", { text: status.last.text }) : status.last.text;
-  return fallback;
+  return lastLineText(status) ?? fallback;
+}
+
+/** The row's last line in words ("You: ..." for the person's own message), or null when none is known. */
+export function lastLineText(status: CrewChatStatus): string | null {
+  if (!status.last) return null;
+  return status.last.from === "you" ? t("roster.row.you", { text: status.last.text }) : status.last.text;
 }
 
 /**
