@@ -80,7 +80,8 @@ def load_router(
         environment: Optional credential mapping used during runtime client construction.
         runtime_catalog: Optional explicit runtime catalog for deterministic applications.
         decision_sink: Optional aggregate-safe routing-decision recorder.
-        ghost: Whether completed traffic must bypass durable journal and replay state.
+        ghost: Compatibility flag that leaves project journals disabled. Gateway accounting
+            and request replay stay active.
 
     Returns:
         Official OpenAI client backed by the verified local router and selected traffic mode.
