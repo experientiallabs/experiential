@@ -435,7 +435,8 @@ export class DesktopService {
       const explicitToolSelection = Boolean(additions?.toolPolicy?.allow);
       // Long results are kept in the conversation's folder for tool_result_read, which every run gets.
       const conversationFolder = dirname(dirname(directory));
-      const served = [...applyToolPolicy(sessions, additions?.toolPolicy), toolResultsSession(conversationFolder)];
+      // First, so connectors added later append after it and a chat's tool list keeps its order.
+      const served = [toolResultsSession(conversationFolder), ...applyToolPolicy(sessions, additions?.toolPolicy)];
       serveDesktopTools(child, explicitToolSelection ? capHostTools(served) : served, workspace, async (request, signal) => {
         if (request.provider === "local") {
           // Listeners judge a tool call against everything the run did before it (an earlier hand-off's
