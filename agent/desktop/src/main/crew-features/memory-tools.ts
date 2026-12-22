@@ -7,6 +7,7 @@ import type { CrewFeatureContext, CrewTool } from "./types.js";
 import { TEAM_KINDS, type TeamKind } from "./memory-entries.js";
 import { propose, teamLine } from "./memory-proposals.js";
 import { formatHits, readSession, searchSessions } from "./memory-sessions.js";
+import { forgetIn, forgetPlaces, forgiveRemoved, rememberRemoved } from "./memory-forget.js";
 
 /**
  * The memory tools a bot gets and the memory block of its standing instructions. The tool list is
@@ -69,6 +70,7 @@ export function memoryTools(plan: CrewRunPlan, store: MemoryStore, ctx: CrewFeat
       const signature = {};
       switch (action) {
         case "add": {
+          await forgiveRemoved(ctx, text);
           const result = await addEntry(store, place.owner, place.path, { text, ...(until ? { until } : {}), ...signature }, by);
           changed(place.owner);
           if (!result.row) return `Already in ${place.label}; nothing changed.`;
@@ -82,9 +84,22 @@ export function memoryTools(plan: CrewRunPlan, store: MemoryStore, ctx: CrewFeat
           return `Updated ${place.label}: ${result.line}${changeMarker(place.owner, result.row)}`;
         }
         case "remove": {
-          const result = await removeEntries(store, place.owner, place.path, oldText ?? text, by);
+          const phrase = oldText ?? text;
+          let main: { row: JournalRow | null; removed: string[] } = { row: null, removed: [] };
+          let missing: Error | null = null;
+          try { main = await removeEntries(store, place.owner, place.path, phrase, by); }
+          catch (error) { if (/^No entry matches/.test((error as Error).message)) missing = error as Error; else throw error; }
+          // Forget reaches the bot's topics and archive too, and About the user from its own direct chat.
+          const elsewhere = place.path === MEMORY_FILE ? await forgetIn(store, await forgetPlaces(store, bot, plan.chat.kind === "bot"), phrase, by) : { hits: [], tooMany: [] };
+          if (missing && !elsewhere.hits.length) throw missing;
+          await rememberRemoved(ctx, [...main.removed, ...elsewhere.hits.flatMap((hit) => hit.removed)]);
           changed(place.owner);
-          return `Forgot from ${place.label}: ${result.removed.join(" / ")}${changeMarker(place.owner, result.row)}`;
+          if (elsewhere.hits.some((hit) => hit.owner.kind === "person")) changed(PERSON);
+          const places = [...(main.removed.length ? [place.label] : []), ...elsewhere.hits.map((hit) => hit.label)];
+          const lines = [...main.removed, ...elsewhere.hits.flatMap((hit) => hit.removed)];
+          const first = main.row ? { owner: place.owner, row: main.row } : elsewhere.hits.find((hit) => hit.row) ?? null;
+          const skipped = elsewhere.tooMany.length ? `\nLeft ${elsewhere.tooMany.join(", ")} alone: too many lines match; quote more of the note.` : "";
+          return `Forgot from ${places.join(", ")}: ${lines.join(" / ")}${skipped}${first ? changeMarker(first.owner, first.row) : ""}`;
         }
         case "prefer": {
           const result = await addEntry(store, PERSON, ABOUT_FILE, { text: text.slice(0, 300), by: who }, by);

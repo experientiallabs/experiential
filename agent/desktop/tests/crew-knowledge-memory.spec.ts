@@ -15,21 +15,29 @@ test("the memory editor keeps its own Overwrite with mine as saved, and a concur
     await row(page, "Nova").click();
     const nova = await botNamed(page, "Nova");
     await openBotSettings(page, "Memory");
-    await page.getByRole("button", { name: "Edit as text" }).click();
-    const area = page.getByRole("textbox", { name: "MEMORY.md text" });
+    // A topic opens in the file editor with an explicit Save (Edit as text is the autosaved page).
+    await page.locator(".memory-advanced > summary").click();
+    await page.getByRole("textbox", { name: "New topic name" }).fill("Clients");
+    await page.getByRole("region", { name: "Topics" }).getByRole("button", { name: "Add" }).click();
+    const area = page.getByRole("textbox", { name: "Topic clients text" });
     await area.fill("Mine wins\n");
     // Another writer (the bot, a second window) changes the file meanwhile.
-    await page.evaluate((id) => window.desktop.crew.invoke("memory", "add", { kind: "bot", id }, "Written elsewhere"), nova.id);
-    const notice = page.getByRole("alert").filter({ hasText: "MEMORY.md changed while you were editing." });
+    const elsewhere = (text: string) => page.evaluate(async ({ id, text }) => {
+      const owner = { kind: "bot" as const, id };
+      const file = await window.desktop.crew.invoke("memory", "read", owner, "topics/clients.md") as { text: string; hash: string };
+      await window.desktop.crew.invoke("memory", "save", owner, "topics/clients.md", `${file.text}${text}\n`, file.hash);
+    }, { id: nova.id, text });
+    await elsewhere("Written elsewhere");
+    const notice = page.getByRole("alert").filter({ hasText: "Topic clients changed while you were editing." });
     await page.getByRole("button", { name: "Save", exact: true }).click();
     await notice.getByRole("button", { name: "Overwrite with mine" }).click();
     await expect(page.locator(".memory-editor [role=status]")).toHaveText("Saved");
     await page.waitForTimeout(800);
     await expect(notice).toHaveCount(0);
-    expect(await read(join(mem, "bots", nova.id, "MEMORY.md"))).toBe("Mine wins\n");
+    expect(await read(join(mem, "bots", nova.id, "topics", "clients.md"))).toBe("Mine wins\n");
     // Reload keeps the draft below so nothing is lost.
     await area.fill("Second draft\n");
-    await page.evaluate((id) => window.desktop.crew.invoke("memory", "add", { kind: "bot", id }, "Second outside write"), nova.id);
+    await elsewhere("Second outside write");
     await page.getByRole("button", { name: "Save", exact: true }).click();
     await notice.getByRole("button", { name: "Reload" }).click();
     await expect(area).toHaveValue(/Second outside write/);

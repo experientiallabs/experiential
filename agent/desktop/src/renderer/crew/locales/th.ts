@@ -13,6 +13,7 @@ import { appModelsPacks } from "./areas/app-models.js";
 import { appMenuPacks } from "./areas/app-menu.js";
 import { appearanceMorePacks } from "./areas/appearance-more.js";
 import { shell2EPacks } from "./areas/shell2-e.js";
+import { mem2Packs } from "./areas/mem2.js";
 import { shell2DPacks } from "./areas/shell2-d.js";
 import { shell2CPacks } from "./areas/shell2-c.js";
 import { shell2BPacks } from "./areas/shell2-b.js";
@@ -50,6 +51,7 @@ export const th: Messages = {
   ...appMenuPacks["th"],
   ...appearanceMorePacks["th"],
   ...shell2EPacks["th"],
+  ...mem2Packs["th"],
   ...shell2DPacks["th"],
   ...shell2CPacks["th"],
   ...shell2BPacks["th"],

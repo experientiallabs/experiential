@@ -8,9 +8,11 @@ import { Button } from "../../../ui/index.js";
 /**
  * One memory file as text: Save writes it only if nobody changed it since it was read. On a
  * conflict the person picks Reload (their draft stays below, so nothing is lost) or Overwrite.
+ * With `autosave` it saves itself 700 ms after typing stops and when the field loses focus; a
+ * conflict then loads the newer version and keeps the person's text below it.
  */
-export function MemoryEditor({ owner, path, title, readOnly, placeholder, back, showTitle = true }: {
-  owner: MemoryOwner; path: string; title: string; readOnly?: boolean; placeholder: string; back?: () => void; showTitle?: boolean;
+export function MemoryEditor({ owner, path, title, readOnly, placeholder, back, showTitle = true, autosave = false, rows }: {
+  owner: MemoryOwner; path: string; title: string; readOnly?: boolean; placeholder: string; back?: () => void; showTitle?: boolean; autosave?: boolean; rows?: number;
 }) {
   const t = useT();
   const [file, setFile] = useState<FileRead | null>(null);
@@ -40,21 +42,32 @@ export function MemoryEditor({ owner, path, title, readOnly, placeholder, back, 
   }, [owner.kind, owner.kind === "person" ? "" : owner.id, path]);
   useMemoryChanged(owner, load);
   useEffect(load, [load]);
-  useEffect(() => { if (saved) { const timer = setTimeout(() => setSaved(false), 1200); return () => clearTimeout(timer); } }, [saved]);
+  useEffect(() => { if (saved && !autosave) { const timer = setTimeout(() => setSaved(false), 1200); return () => clearTimeout(timer); } }, [saved, autosave]);
 
   async function save(over?: FileRead) {
     if (!file || draft === null) return;
     setSaving(true); setProblem(null);
     try {
-      const result = await memoryApi.save(owner, path, draft, (over ?? file).hash);
+      // The text the version was read from: a daily log adds lines appended since then instead of a conflict.
+      const result = await memoryApi.save(owner, path, draft, (over ?? file).hash, (over ?? file).text);
       if (result.ok) {
         // Settled before the next render, so a `changed` event for this write that lands first reads as current.
         written.current = result.hash; dirtyRef.current = false; baseHash.current = result.hash;
-        setFile({ text: draft, hash: result.hash, exists: true }); setDraft(null); setConflict(null); setSaved(true); }
+        setFile({ text: result.text ?? draft, hash: result.hash, exists: true }); setDraft(null); setConflict(null); setSaved(true); }
+      else if (autosave) { setKept(draft); setFile(result.current); setDraft(null); setConflict(null); }
       else setConflict(result.current);
     } catch (error) { setProblem(problemOf(error)); }
     finally { setSaving(false); }
   }
+  // Autosave: 700 ms after the last keystroke (and on blur, below).
+  const saveRef = useRef(save);
+  saveRef.current = save;
+  useEffect(() => {
+    if (!autosave || !dirty || saving) return;
+    const timer = setTimeout(() => void saveRef.current(), 700);
+    return () => clearTimeout(timer);
+  }, [autosave, draft, saving]);
+
   function reload() {
     if (!conflict) return;
     setKept(draft); setFile(conflict); setDraft(null); setConflict(null);
@@ -74,9 +87,11 @@ export function MemoryEditor({ owner, path, title, readOnly, placeholder, back, 
       </div>
     </div>}
     <textarea ref={area} className="memory-textarea" aria-label={t("knowledge.memory.textOf", { title })} value={value} readOnly={readOnly} placeholder={placeholder} spellCheck
-      disabled={!file} onChange={(event) => { setDraft(event.target.value); setSaved(false); }}
+      disabled={!file} rows={rows} onChange={(event) => { setDraft(event.target.value); setSaved(false); }}
+      onBlur={() => { if (autosave && dirty && !saving) void save(); }}
       onKeyDown={(event) => { if ((event.metaKey || event.ctrlKey) && event.key === "s") { event.preventDefault(); void save(); } }} />
-    {!readOnly && (dirty || saving || saved) && <div className="memory-editor-actions">
+    {autosave && !readOnly && <p className="memory-meta memory-autosave" role="status">{saving ? t("knowledge.memory.savingFile") : saved ? t("knowledge.memory.saved") : dirty ? t("knowledge.memory.unsaved") : ""}</p>}
+    {!autosave && !readOnly && (dirty || saving || saved) && <div className="memory-editor-actions">
       {(dirty || saving) && <>
         <Button size="sm" variant="primary" disabled={!dirty || saving} onClick={() => void save()}>{saving ? t("knowledge.memory.savingFile") : t("common.save")}</Button>
         <Button size="sm" disabled={saving} onClick={() => { setDraft(null); setConflict(null); }}>{t("knowledge.memory.discardChanges")}</Button>
