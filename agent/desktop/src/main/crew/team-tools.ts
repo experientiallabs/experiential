@@ -3,6 +3,7 @@ import { parseMentions } from "../../crew-mentions.js";
 import type { CrewFeatureContext, CrewRunPlan, CrewTool } from "../crew-features/types.js";
 import type { RoomEngine } from "./rooms.js";
 import { starterBots } from "../../renderer/crew/starters.js";
+import { builtinTemplates } from "./templates.js";
 
 const clip = (value: string, limit: number) => value.length > limit ? `${value.slice(0, limit - 1)}…` : value;
 const describe = (bot: CrewBot) => `${bot.name} (id ${bot.id}, @${crewAgentName(bot)})${bot.role.trim() ? `: ${bot.role.trim()}` : ""}${bot.settings.blurb ? ` (${bot.settings.blurb})` : ""}, model ${bot.model}`;
@@ -112,9 +113,11 @@ export function teamTools(plan: CrewRunPlan, ctx: CrewFeatureContext, engine: Ro
     },
     {
       name: "list_team_library", readOnly: true, approval: "never",
-      description: "For a channel's lead: ready-made bots you can add with create_bot or propose_team_setup.",
+      description: "For a channel's lead: ready-made bots you can add with create_bot or propose_team_setup, and the ready-made teams the user can install from Templates.",
       parameters: { type: "object", properties: {} },
-      run: () => starterBots.map((entry) => `- ${entry.name}, ${entry.role}: ${entry.personality}`).join("\n"),
+      // GP-43: the bundled teams too, so a lead can point the user at one (Templates installs it after review).
+      run: () => ["Bots:", ...starterBots.map((entry) => `- ${entry.name}, ${entry.role}: ${entry.personality}`), "", "Teams (the user installs one from + > Templates):",
+        ...builtinTemplates.filter((entry) => entry.file.kind === "team").map((entry) => `- ${entry.file.name}: ${entry.file.description} (${entry.file.bots.map((bot) => bot.name).join(", ")})`)].join("\n"),
     },
     {
       name: "propose_team_setup",

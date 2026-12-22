@@ -562,7 +562,6 @@ export const shelluiId: ShelluiPack = {
   "shellui.menu.settings": "Pengaturan…",
   "shellui.menu.rename": "Ganti nama…",
   "shellui.menu.delete": "Hapus…",
-  "shellui.new.templates": "Templat…",
   "shellui.menu.moveToFolder": "Pindahkan ke folder",
   "shellui.menu.snooze": "Tunda",
   "shellui.menu.noFolder": "Tanpa folder",

@@ -562,7 +562,6 @@ export const shelluiJa: ShelluiPack = {
   "shellui.menu.settings": "設定…",
   "shellui.menu.rename": "名前を変更…",
   "shellui.menu.delete": "削除…",
-  "shellui.new.templates": "テンプレート…",
   "shellui.menu.moveToFolder": "フォルダに移動",
   "shellui.menu.snooze": "スヌーズ",
   "shellui.menu.noFolder": "フォルダなし",

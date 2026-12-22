@@ -103,11 +103,13 @@ export function BotEditor({ bot, folder, preset, note, models, promotionStatus, 
         if (bot) throw error;
         throw new Error(t("roster.create.failed", { problem: (error as Error).message.replace(/^Error invoking remote method '[^']+': (Error: )?/, "") }));
       }
-      if (!bot && savedPreset?.skills.length) await share.applyPreset(created.id, savedPreset.id);
+      // GP-43: the skills a saved preset brings are named in a toast once they are in place.
+      const presetSkills = !bot && savedPreset?.skills.length ? await share.applyPreset(created.id, savedPreset.id) : 0;
       if (!bot && preset?.asks) await crewFeature<StartersApi>(STARTERS_FEATURE).setStarters(created.id, preset.asks);
       saved(created);
       // A new bot says how it asks before acting, which the new bot defaults may have set.
       if (!bot) shell.toast(t("roster.create.done", { name: created.name, level: t(`chatui.approvalLevel.${created.settings.approval.level}`) }));
+      if (presetSkills > 0) shell.toast(t("sharing.preset.skillsAdded", { name: created.name, count: presetSkills }));
     } finally { setBusy(false); }
   }
   // Random name: a short name no bot in the crew uses yet.

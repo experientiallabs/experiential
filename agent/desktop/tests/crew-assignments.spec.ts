@@ -15,7 +15,7 @@ async function launchCrew(root: string, gateway: FakeGateway, ready: (page: Page
     env: { PATH: process.env.PATH ?? "/usr/bin:/bin", EXP_CODE_DESKTOP_HEADLESS: "1", HOME: root, TMPDIR: tmpdir(),
       ...(process.env.DISPLAY ? { DISPLAY: process.env.DISPLAY } : {}), ...(process.env.XAUTHORITY ? { XAUTHORITY: process.env.XAUTHORITY } : {}),
       EXP_CODE_HOME: join(root, "config"), EXP_CODE_DESKTOP_DATA: join(root, "app"), EXP_CODE_DESKTOP_GATEWAY_URL: gateway.baseUrl,
-      EXP_CODE_DESKTOP_VARIANT: "crew", EXP_CODE_DESKTOP_ONBOARDING: "off" },
+      EXP_CODE_DESKTOP_VARIANT: "crew", EXP_CODE_DESKTOP_ONBOARDING: "off", EXP_CODE_CREW_TEST_HOSTS: "mcp.docs.example=93.184.216.34,docs.internal-corp.example=10.20.0.4" },
   });
   await installTestEncryption(app, root, saved ?? encryptTestCredentials({ hostedKey: "xpl_crew_test_only", baseUrl: gateway.baseUrl, savedAt: new Date().toISOString(), keyName: "test" }));
   const page = await app.firstWindow();
@@ -147,6 +147,17 @@ test("Crew assignments: hand-offs are recorded, a teammate's question reaches th
     expect(docs).toBeTruthy();
     expect(docs).toMatchObject({ enabled: false });
     await shots(app, page, "mcp-added");
+
+    // A server the user named that resolves inside a private network is refused for the bot; nothing is saved.
+    gateway.script([
+      { calls: [{ name: "mcp_server", arguments: { action: "add", name: "Corp docs", transport: "http", url: "https://docs.internal-corp.example/mcp" } }] },
+      { text: "That one has to be added by you." },
+    ]);
+    await input.fill("Add the docs server at https://docs.internal-corp.example/mcp");
+    await input.press("Enter");
+    await expect(page.getByText("That one has to be added by you.")).toBeVisible({ timeout: 30_000 });
+    expect(toolResults(gateway.completions().at(-1))).toContain("A bot can add only a server at a public https address");
+    expect(await page.evaluate(async () => (await window.desktop.connectors()).some((entry) => entry.name === "Corp docs"))).toBe(false);
 
     expect(errors).toEqual([]);
   } finally {

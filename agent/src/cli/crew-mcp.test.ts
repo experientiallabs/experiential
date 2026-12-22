@@ -110,7 +110,7 @@ describe("crew mcp", () => {
     const tools = await client.listTools();
     expect(tools.map((tool) => tool.name)).toEqual([
       "get_system_health", "list_bots", "list_channels", "list_available_models", "get_bot_messages", "get_channel_messages", "send_bot_message", "send_channel_message",
-      "wait_for_conversation", "interrupt_conversation", "search_messages", "create_bot", "update_bot_profile", "set_bot_model", "create_channel", "update_channel", "export_crew_file"
+      "list_bot_conversations", "wait_for_conversation", "interrupt_conversation", "search_messages", "create_bot", "update_bot_profile", "set_bot_model", "create_channel", "update_channel", "export_crew_file"
     ]);
     expect(tools.find((tool) => tool.name === "export_crew_file")?.annotations?.readOnlyHint).toBe(true);
     expect(tools.find((tool) => tool.name === "send_bot_message")?.annotations).toMatchObject({ readOnlyHint: false, openWorldHint: true });

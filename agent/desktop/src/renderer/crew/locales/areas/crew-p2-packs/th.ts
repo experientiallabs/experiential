@@ -123,4 +123,10 @@ export const th: CrewP2Pack = {
   "connectors.row.usedBy": "ใช้โดย {names}",
   "connectors.row.usedByCount": "ใช้โดยบอต {count} ตัว",
   "connectors.row.local": "ทำงานบนคอมพิวเตอร์เครื่องนี้ · {who}",
+  "sharing.menu.copyConversation": "คัดลอกบทสนทนาเป็น Markdown",
+  "sharing.menu.copiedConversation": "คัดลอกบทสนทนาเป็น Markdown แล้ว",
+  "sharing.card.tryAgain": "ลองอีกครั้ง",
+  "sharing.preset.skillsAdded": "{name} มีทักษะจากค่าที่ตั้งไว้: {count}",
+  "sharing.menu.templates": "เทมเพลต…",
+  "sharing.menu.readyMadeBots": "บอตสำเร็จรูป…",
 };

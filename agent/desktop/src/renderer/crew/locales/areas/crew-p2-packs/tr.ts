@@ -123,4 +123,10 @@ export const tr: CrewP2Pack = {
   "connectors.row.usedBy": "Kullananlar: {names}",
   "connectors.row.usedByCount": "{count} bot kullanıyor",
   "connectors.row.local": "Bu bilgisayarda çalışır · {who}",
+  "sharing.menu.copyConversation": "Konuşmayı Markdown olarak kopyala",
+  "sharing.menu.copiedConversation": "Konuşma Markdown olarak kopyalandı.",
+  "sharing.card.tryAgain": "Yeniden dene",
+  "sharing.preset.skillsAdded": "{name} hazır ayarın becerilerine sahip: {count}.",
+  "sharing.menu.templates": "Şablonlar…",
+  "sharing.menu.readyMadeBots": "Hazır botlar…",
 };

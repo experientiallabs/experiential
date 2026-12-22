@@ -123,4 +123,10 @@ export const ja: CrewP2Pack = {
   "connectors.row.usedBy": "使用中: {names}",
   "connectors.row.usedByCount": "{count} 個のボットが使用中",
   "connectors.row.local": "このコンピュータで実行 · {who}",
+  "sharing.menu.copyConversation": "会話を Markdown でコピー",
+  "sharing.menu.copiedConversation": "会話を Markdown でコピーしました。",
+  "sharing.card.tryAgain": "再試行",
+  "sharing.preset.skillsAdded": "{name} にプリセットのスキルが入りました: {count}。",
+  "sharing.menu.templates": "テンプレート…",
+  "sharing.menu.readyMadeBots": "既製のボット…",
 };

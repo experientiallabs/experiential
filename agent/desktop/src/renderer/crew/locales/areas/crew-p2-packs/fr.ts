@@ -123,4 +123,10 @@ export const fr: CrewP2Pack = {
   "connectors.row.usedBy": "Utilisé par {names}",
   "connectors.row.usedByCount": "Utilisé par {count} bots",
   "connectors.row.local": "S'exécute sur cet ordinateur · {who}",
+  "sharing.menu.copyConversation": "Copier la conversation en Markdown",
+  "sharing.menu.copiedConversation": "Conversation copiée en Markdown.",
+  "sharing.card.tryAgain": "Réessayer",
+  "sharing.preset.skillsAdded": "{name} a les compétences du préréglage : {count}.",
+  "sharing.menu.templates": "Modèles…",
+  "sharing.menu.readyMadeBots": "Bots prêts à l'emploi…",
 };

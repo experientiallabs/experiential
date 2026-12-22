@@ -600,7 +600,6 @@ export const shelluiRu: ShelluiPack = {
   "shellui.menu.settings": "Настройки…",
   "shellui.menu.rename": "Переименовать…",
   "shellui.menu.delete": "Удалить…",
-  "shellui.new.templates": "Шаблоны…",
   "shellui.menu.moveToFolder": "Переместить в папку",
   "shellui.menu.snooze": "Отложить",
   "shellui.menu.noFolder": "Без папки",

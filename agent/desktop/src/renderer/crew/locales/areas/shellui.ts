@@ -560,7 +560,6 @@ export const shelluiEn = {
   "shellui.menu.settings": "Settings…",
   "shellui.menu.rename": "Rename…",
   "shellui.menu.delete": "Delete…",
-  "shellui.new.templates": "Templates…",
   "shellui.menu.moveToFolder": "Move to folder",
   "shellui.menu.snooze": "Snooze",
   "shellui.menu.noFolder": "No folder",

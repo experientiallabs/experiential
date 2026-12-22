@@ -46,6 +46,18 @@ afterEach(async () => {
   await rm(dir, { recursive: true, force: true });
 });
 
+describe("BotApiDoor when the API is off (GP-41)", () => {
+  it("answers 403 for a bot that exists with its API off, and 404 for one that does not", async () => {
+    await listen({ exists: (id) => id === BOT });
+    await store.setEnabled(BOT, false);
+    const off = await call();
+    expect(off.status).toBe(403);
+    expect(((await off.json()) as { error: string }).error).toBe("The Bot API is off for this bot.");
+    const unknown = await call({ url: base.replace(BOT, "nobody-here") });
+    expect(unknown.status).toBe(404);
+  });
+});
+
 describe("BotApiStore", () => {
   it("keeps only a hash, accepts the current key and refuses old ones", async () => {
     expect(key.startsWith(BOT_API_KEY_PREFIX)).toBe(true);

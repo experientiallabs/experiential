@@ -41,7 +41,8 @@ export function NewMenu({ archived }: { archived: number }) {
     ...(exposed(discovery, "channels") ? [{ id: "channel", label: t("crew.sidebar.newChannel"), run: shell.newChannel }] : []),
     ...(bot ? [{ id: "thread", label: t("shellui.new.threadWith", { name: bot.name }), shortcut: keysOf("new-thread"), run: () => void shell.newThread(bot.id) }] : []),
     ...features.filter((item) => item.order < BRING_IN_ORDER).map((item) => item.action),
-    { id: "gallery", label: t("shellui.new.templates"), separated: true, run: shell.openGallery },
+    // GP-43: the bot gallery says what it is; "Templates…" (the share feature's item) opens the one Templates page.
+    { id: "gallery", label: t("sharing.menu.readyMadeBots"), separated: true, run: shell.openGallery },
     ...bringIn,
     ...(archived > 0 ? [{ id: "archived", label: t("shellui.new.archivedCount", { count: archived }), separated: true, run: shell.openArchived }] : []),
   ];

@@ -562,7 +562,6 @@ export const shelluiTr: ShelluiPack = {
   "shellui.menu.settings": "Ayarlar…",
   "shellui.menu.rename": "Yeniden adlandır…",
   "shellui.menu.delete": "Sil…",
-  "shellui.new.templates": "Şablonlar…",
   "shellui.menu.moveToFolder": "Klasöre taşı",
   "shellui.menu.snooze": "Ertele",
   "shellui.menu.noFolder": "Klasör yok",
