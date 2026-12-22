@@ -1,4 +1,5 @@
 import { crewAgentName, type CrewBot, type CrewChannel, type CrewRoster } from "../../shared.js";
+import { reactTool } from "./reactions.js";
 import { parseMentions } from "../../crew-mentions.js";
 import type { CrewFeatureContext, CrewRunPlan, CrewTool } from "../crew-features/types.js";
 import type { RoomEngine } from "./rooms.js";
@@ -70,7 +71,7 @@ export function roomTools(plan: CrewRunPlan, ctx: CrewFeatureContext, engine: Ro
   }];
   const here = plan.channel;
   return [
-    talk,
+    talk, reactTool(plan, ctx),
     {
       name: "close_thread", approval: "never",
       description: "Closes this thread when your turn ends, once its work is finished. A person's next message reopens it.",

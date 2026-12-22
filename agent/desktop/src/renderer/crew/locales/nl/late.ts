@@ -475,4 +475,12 @@ export const nlLate: Record<string, string> = {
   "roster.plan.notApplied": "Niet toegepast",
   "roster.plan.applied": "Toegepast",
   "roster.plan.waiting": "Wacht op jou",
+  "roster.react.label": "Markeringen",
+  "roster.react.by": "{name} markeerde het: {mark}",
+  "roster.react.agree": "Akkoord",
+  "roster.react.done": "Klaar",
+  "roster.react.seen": "Gezien",
+  "roster.react.thanks": "Bedankt",
+  "roster.react.question": "Heeft een vraag",
+  "roster.react.important": "Belangrijk",
 };
