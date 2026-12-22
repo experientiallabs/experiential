@@ -13,9 +13,9 @@ export function CitationChips({ citations, change }: { citations: readonly Citat
   if (!citations.length) return null;
   const entry = editing === null ? null : citations[editing];
   return <div className="crew-citations" role="list" aria-label={t("chatActions.citations")}>
-    {citations.map((citation, index) => <span key={index} role="listitem" className="crew-mode-chip crew-citation-chip">
-      <button type="button" className="min-w-0 truncate" title={citation.quote} aria-label={t("chatActions.citationEdit", { quote: short(citation.quote) })} onClick={() => setEditing(index)}>
-        <Quote size={12} aria-hidden="true" className="me-1 inline" />{short(citation.quote)}{citation.comment ? <span className="text-muted"> · {short(citation.comment)}</span> : null}
+    {citations.map((citation, index) => <span key={index} role="listitem" className="crew-mode-chip crew-citation-draft">
+      <button type="button" title={citation.quote} aria-label={t("chatActions.citationEdit", { quote: short(citation.quote) })} onClick={() => setEditing(index)}>
+        <Quote size={12} aria-hidden="true" className="flex-none" /><span className="min-w-0 truncate">{short(citation.quote)}{citation.comment ? <span className="text-muted"> · {short(citation.comment)}</span> : null}</span>
       </button>
       <button type="button" aria-label={t("chatActions.citationRemove", { quote: short(citation.quote) })} onClick={() => change(citations.filter((_, at) => at !== index))}><X size={12} /></button>
     </span>)}

@@ -13,7 +13,6 @@ import type { CrewView } from "../../slots/types.js";
 import { useCrewShell } from "../../shell.js";
 import { useCrewFeatureEvent } from "../../view.js";
 import { t, useT } from "../../locales/use-locale.js";
-import "./swarm.css";
 
 /** The latest progress of each swarm, by conversation and task, kept while the window is open. */
 const seen = new Map<string, SwarmProgress>();
