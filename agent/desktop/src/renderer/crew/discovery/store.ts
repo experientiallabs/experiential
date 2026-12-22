@@ -15,17 +15,23 @@ let state: DiscoveryView | null = null;
 let started = false;
 const listeners = new Set<() => void>();
 function set(next: DiscoveryView): void { state = next; for (const listener of listeners) listener(); }
-function start(): void {
+/** Starts reading the state (the first subscriber does; tests call it directly). */
+export function start(): void {
   if (started || typeof window === "undefined" || !window.desktop?.crew) return;
   started = true;
   window.desktop.onEvent((event: DesktopEvent) => {
     if (event.type === "crew-feature" && event.feature === "discovery" && event.name === "changed" && event.payload) set(event.payload as DiscoveryView);
+    // Not read yet (the host was not ready, and a page may hold the window's timers): any event from the host asks again.
+    else if (!state && !loading) load(0);
   });
   load(0);
 }
 /** Reads the state, again a little later if the host was not ready (its features load after the window): never left unread. */
+let loading = false;
 function load(attempt: number): void {
-  void discoveryApi.state().then(set, () => { if (attempt < 40) setTimeout(() => load(attempt + 1), Math.min(2_000, 100 * 2 ** attempt)); });
+  loading = true;
+  void discoveryApi.state().then((next) => { loading = false; set(next); },
+    () => { loading = false; if (attempt < 40) setTimeout(() => { if (!state) load(attempt + 1); }, Math.min(2_000, 100 * 2 ** attempt)); });
 }
 function subscribe(listener: () => void): () => void { start(); listeners.add(listener); return () => { listeners.delete(listener); }; }
 
