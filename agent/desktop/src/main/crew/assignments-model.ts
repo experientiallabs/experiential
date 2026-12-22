@@ -126,17 +126,18 @@ export function clip(text: string, limit = RESULT_CHARS): string {
 }
 
 /** One task of a subagent call, as the lead wrote it. */
-export interface HandOffTask { task: string; agent: string | null; name: string | null }
+/** `answer`: the lead's own answer to the question this teammate asked it (the task is handed back with it). */
+export interface HandOffTask { task: string; agent: string | null; name: string | null; answer: string | null }
 
 /** Reads a subagent call's arguments; tasks that are not objects with a task text are left out. */
 export function handOffTasks(args: Record<string, unknown>): HandOffTask[] {
   if (!Array.isArray(args.tasks)) return [];
   return args.tasks.flatMap((entry): HandOffTask[] => {
     if (!entry || typeof entry !== "object") return [];
-    const { task, agent, name } = entry as Record<string, unknown>;
+    const { task, agent, name, answer } = entry as Record<string, unknown>;
     if (typeof task !== "string") return [];
     const text = (value: unknown) => typeof value === "string" && value.trim() ? value.trim() : null;
-    return [{ task, agent: text(agent), name: text(name) }];
+    return [{ task, agent: text(agent), name: text(name), answer: text(answer) }];
   });
 }
 
@@ -155,7 +156,8 @@ export interface HandOffRequest {
   requester: { botId: string; name: string };
   /** The requester's depth: 0 for a bot the user (or a trigger) talks to. */
   depth: number;
-  tasks: { task: string; assignee: Assignment["assignee"] }[];
+  /** `answer`: the lead hands a teammate's task back with its own answer to the teammate's question. */
+  tasks: { task: string; assignee: Assignment["assignee"]; answer?: string | null }[];
   /** Agent names the requester may hand work to (its teammates), when it is in a channel. */
   teammates: readonly string[] | null;
 }
@@ -173,7 +175,7 @@ export function admit(request: HandOffRequest, open: readonly Assignment[], runC
     if (!request.tasks.length) return { ok: true };
     if (request.depth + 1 > limits.maxDepth) return { ok: false, reason: "Teammates cannot hand work on. Do the task yourself." };
     const seen = new Set<string>();
-    for (const { task, assignee } of request.tasks) {
+    for (const { task, assignee, answer } of request.tasks) {
       if (assignee.botId && assignee.botId === request.requester.botId) return { ok: false, reason: `${request.requester.name} cannot hand work to itself. Do it yourself or hand it to a teammate.` };
       if (request.teammates && assignee.agent && !request.teammates.includes(assignee.agent.toLowerCase())) {
         return { ok: false, reason: `"${assignee.agent}" is not a teammate here. Teammates: ${request.teammates.join(", ") || "none"}.` };
@@ -182,9 +184,10 @@ export function admit(request: HandOffRequest, open: readonly Assignment[], runC
       const who = assignee.botId ?? `label:${assignee.name.toLowerCase()}`;
       if (seen.has(`${who}\n${key}`)) return { ok: false, reason: `The same task is handed to ${assignee.name} twice in this call. Send it once.` };
       seen.add(`${who}\n${key}`);
-      // A question waiting in this chat is continued by handing the task back, not duplicated.
+      // A question waiting in this chat (or one the lead answers itself in this run) is continued by handing the task back, not duplicated.
       const twin = open.find((record) => !isTerminal(record.status) && record.key === key
         && !(record.status === "waiting" && record.conversationId === request.conversationId)
+        && !(record.status === "needs_input" && answer && record.conversationId === request.conversationId && record.runId === request.runId)
         && (record.assignee.botId ?? `label:${record.assignee.name.toLowerCase()}`) === who
         && (record.conversationId === request.conversationId || key.length >= SAME_REQUEST_CHARS));
       if (twin) {

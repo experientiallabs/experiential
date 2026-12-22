@@ -122,16 +122,18 @@ export class AssignmentBook {
     const byAgent = new Map(run.teammates?.map((bot) => [bot.agent, bot]));
     const assignees = tasks.map((task) => {
       const bot = task.agent ? byAgent.get(task.agent.toLowerCase()) : undefined;
-      return { task: task.task, assignee: { botId: bot?.botId ?? null, name: bot?.name ?? task.agent ?? task.name ?? "Helper", agent: task.agent } };
+      return { task: task.task, answer: task.answer, assignee: { botId: bot?.botId ?? null, name: bot?.name ?? task.agent ?? task.name ?? "Helper", agent: task.agent } };
     });
     const runCount = this.records.filter((record) => record.runId === run.runId).length;
     const verdict = admit({ chat: run.chat, conversationId: run.conversationId, runId: run.runId, requester: run.requester, depth: 0, tasks: assignees,
       teammates: run.teammates ? run.teammates.map((bot) => bot.agent) : null }, this.records, runCount, this.limits);
     if (!verdict.ok) return verdict;
     const now = this.host.now();
-    const batch = assignees.map(({ task, assignee }, index): Assignment => {
-      // Handing a task back to a teammate whose question waits here continues that assignment.
-      const parent = this.records.find((record) => record.conversationId === run.conversationId && record.status === "waiting"
+    const batch = assignees.map(({ task, answer, assignee }, index): Assignment => {
+      // Handing a task back to a teammate whose question waits here continues that assignment: the user's
+      // answer (waiting), or the lead's own answer in the run where the question came (needs_input).
+      const parent = this.records.find((record) => record.conversationId === run.conversationId
+        && (record.status === "waiting" || (record.status === "needs_input" && answer !== null && record.runId === run.runId))
         && (record.assignee.botId ?? record.assignee.name) === (assignee.botId ?? assignee.name));
       const record: Assignment = {
         id: `as-${this.host.id()}`, rootId: run.runId, parentId: parent?.id ?? null, depth: 1, origin: "person",
@@ -139,7 +141,8 @@ export class AssignmentBook {
         requester: run.requester, assignee, task, key: normalizeTask(task), status: "queued", createdAt: now, reported: false,
         events: [{ at: now, status: "queued" }],
       };
-      if (parent && advance(parent, "done", now, { outcome: `answered; continued as ${record.id}` })) parent.reported = true;
+      const answeredBy = parent?.status === "needs_input" ? `answered by ${run.requester.name}` : "answered";
+      if (parent && advance(parent, "done", now, { outcome: `${answeredBy}; continued as ${record.id}` })) parent.reported = true;
       return record;
     });
     this.records.push(...batch);
