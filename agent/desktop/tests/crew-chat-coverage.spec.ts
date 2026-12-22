@@ -128,7 +128,7 @@ test("Crew channel: start_thread opens a new thread with the lead's line, and no
   });
 });
 
-test("Crew chat: a turn cut by the app dying says it was interrupted when the app restarted", async () => {
+test("Crew chat: a turn cut by quitting the app says it was interrupted when the app restarted, not that you stopped it", async () => {
   test.setTimeout(150_000);
   const root = await mkdtemp(join(tmpdir(), "exp-desktop-crew-restart-"));
   const gateway = await startFakeGateway([], MODELS);
@@ -139,10 +139,8 @@ test("Crew chat: a turn cut by the app dying says it was interrupted when the ap
     gateway.script([{ text: "Never finishes.", delayMs: 120_000 }]);
     await say(launched.page, "Start a long job");
     await expect(launched.page.getByRole("button", { name: "Stop", exact: true }).first()).toBeVisible({ timeout: 15_000 });
-    // The app dies mid-turn (a crash or a forced quit), so nothing stops the turn on its way out.
-    const pid = app.process().pid!;
-    process.kill(pid, "SIGKILL");
-    await expect.poll(() => { try { process.kill(pid, 0); return true; } catch { return false; } }).toBe(false);
+    // A normal quit mid-turn: the person did not stop the turn, so it reads as interrupted.
+    await app.close();
 
     // Reopened on the same data: the turn ended as interrupted and says why.
     const saved = await holdTestCredentials(root);
@@ -156,6 +154,7 @@ test("Crew chat: a turn cut by the app dying says it was interrupted when the ap
     // The row's name carries its state ("Nova, new reply"), so it is found by its start.
     await sidebar(page).getByRole("button", { name: /^Nova(,|$)/ }).first().click();
     await expect(page.getByText("This turn was interrupted when the app restarted. Review its work before continuing.")).toBeVisible({ timeout: 30_000 });
+    await expect(page.getByText("You stopped this.")).toHaveCount(0);
     await idle(page);
   } finally {
     await app?.close(); await gateway.close(); await rm(root, { recursive: true, force: true });

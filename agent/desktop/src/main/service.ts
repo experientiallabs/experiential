@@ -671,7 +671,13 @@ export class DesktopService {
     this.credits.clear();
     for (const waiter of this.waiting.splice(0)) waiter.reject(new Error("The app is closing."));
     await Promise.all([this.catalog.close(), ...this.starting, this.browser?.close()]);
+    // A quit is not the person stopping the turn: the runner ends it as interrupted (SIGTERM), not aborted.
     const runs = [...this.active.values()];
-    await Promise.all(runs.map(async (run) => { await this.stop(run.conversationId); await run.done; }));
+    await Promise.all(runs.map(async (run) => {
+      run.toolsAbort.abort();
+      this.kill(run, "SIGTERM");
+      const force = setTimeout(() => this.kill(run, "SIGKILL"), 8000);
+      try { await run.done; } finally { clearTimeout(force); }
+    }));
   }
 }
