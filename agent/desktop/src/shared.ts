@@ -245,6 +245,8 @@ export interface DesktopState extends RunSlots {
   models: DesktopModel[];
   promotionStatus: PromotionStatus;
   problem: string | null;
+  /** The saved sign-in exists but cannot be read or unlocked here; signing out (resetting it) lets the person sign in again. */
+  loginUnreadable?: boolean;
 }
 export type DesktopEvent =
   | { type: "connectors-changed" }
