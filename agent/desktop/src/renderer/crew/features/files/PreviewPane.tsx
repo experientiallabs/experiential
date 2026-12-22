@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type MouseEvent, type RefObject } from "react";
 import { ExternalLink, FolderOpen, MessageSquarePlus, MoreHorizontal, RotateCw, X } from "lucide-react";
 import type { CrewChat } from "../../../../shared.js";
+import type { BoardApi } from "../../../../main/crew-features/board.js";
 import type { FilesApi, FilesChanges, FilesCommentAnchor, FilesEntry, FilesPreview, FilesRootKey } from "../../../../main/crew-features/files-types.js";
 import { Button, IconButton, Menu, rectOf, type MenuEntry, type Rect } from "../../../ui/index.js";
 import { crewFeature, useCrewFeatureEvent } from "../../view.js";
@@ -11,6 +12,7 @@ import { useT } from "../../locales/use-locale.js";
 
 const api = crewFeature<FilesApi>("files");
 type BoardCardSummary = { id: string; title: string; status: string };
+const boardApi = crewFeature<BoardApi>("board");
 
 /** The line a selection inside the line-numbered viewer starts on. */
 function selectedLine(container: HTMLElement | null): number | null {
@@ -155,15 +157,14 @@ export function PreviewPane({ root, path, entry, target, chatKey, close, report,
     { id: "copy", label: t("knowledge.files.copyPath"), run: () => act(async () => { await window.desktop.copyText(await api.fullPath(root, path)); setNotice(t("knowledge.files.pathCopied")); }) },
     { id: "save", label: t("knowledge.files.saveCopy"), run: () => act(async () => { const saved = await api.download(root, path); if (saved) setNotice(t("knowledge.files.savedTo", { path: saved })); }) },
     ...(root === "team" ? [{ kind: "separator" as const, id: "attach-separator" }, { id: "attach", label: t("knowledge.files.attach"), run: () => act(async () => {
-      const board = await window.desktop.crew.invoke("board", "list") as { cards: BoardCardSummary[] };
-      const cards = board.cards.filter((card) => card.status !== "done");
+      const cards: BoardCardSummary[] = (await boardApi.list()).filter((card) => card.status !== "done");
       if (!cards.length) { setNotice(t("knowledge.files.noCards")); return; }
       setMenu({ at: menuAt.current, cards });
     }) }] : []),
   ];
   const attach = (card: BoardCardSummary) => act(async () => {
     const text = entry ? t("knowledge.files.boardCommentVersion", { path, date: new Date(entry.modified).toLocaleString() }) : t("knowledge.files.boardComment", { path });
-    await window.desktop.crew.invoke("board", "comment", card.id, text);
+    await boardApi.comment(card.id, text);
     setNotice(t("knowledge.files.attached", { title: card.title }));
   });
 

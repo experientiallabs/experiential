@@ -1,4 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
+import { untrustedData } from "../../../../src/runner/untrusted.js";
 import type { CrewRoster } from "../../shared.js";
 import { CalendarPoller, calendarSources, EMPTY_FEED, meetingsIn, pollArgs, readFeed, startingNow, type CalendarFeed, type CalendarMeeting } from "./meetings-calendar.js";
 import type { CrewConnectorSession } from "./types.js";
@@ -59,6 +60,11 @@ describe("the poller", () => {
     expect(fake.close).toHaveBeenCalled();
     expect(saved()).toMatchObject({ lastPolledAt: NOW, problem: null });
     expect(await instance.tick(true)).toEqual([]);
+    expect(offered).toHaveLength(1);
+  });
+  it("reads an answer the connector fenced as untrusted data", async () => {
+    const { instance, offered } = poller({}, () => untrustedData("Calendar", events));
+    expect((await instance.tick()).map((meeting) => meeting.title)).toEqual(["Weekly sync"]);
     expect(offered).toHaveLength(1);
   });
   it("waits for its interval, stays quiet when off, and records a problem instead of throwing", async () => {

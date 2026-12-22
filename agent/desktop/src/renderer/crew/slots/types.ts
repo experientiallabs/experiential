@@ -1,5 +1,5 @@
 import type { ReactNode, RefObject } from "react";
-import type { CrewBot, CrewChannel, CrewChat, CrewChatKind, CrewRoster, DesktopState, RunEvent, RunEventType, ToolApproval, Turn } from "../../../shared.js";
+import type { CrewBot, CrewChannel, CrewChat, CrewChatKind, CrewRoster, DesktopState, RunEvent, RunEventType, SkillRef, ToolApproval, Turn } from "../../../shared.js";
 import type { ToolView } from "../../events.js";
 import type { ConfirmRequest } from "../../ui/index.js";
 
@@ -35,6 +35,8 @@ export interface CrewView {
   report(problem: string): void;
   /** Appends text to the open chat's message box. */
   insert(text: string): void;
+  /** Runs one of the open chat's skills now, as a message of its own (the bot settings' Run). */
+  runSkill?(skill: SkillRef): void;
   /** Opens a bot's or channel's settings (its editor), from anywhere: a face, a map card. */
   openSettings(chat: CrewChat): void;
   /** Asks before an action with the app's own dialog; resolves true when confirmed. */

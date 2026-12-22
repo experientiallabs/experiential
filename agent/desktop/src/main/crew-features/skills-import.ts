@@ -80,6 +80,9 @@ export function splitIntoSkills(files: readonly IncomingFile[], origin: string):
   return result;
 }
 
+/** A plugin's manifest folder (`.claude-plugin`): the one kind of dot folder an import reads. */
+export const PLUGIN_DIR = /^\.[a-z-]*plugin$/i;
+
 /** Reads a folder from the computer without following links: at most 400 files, 8 levels and 2 MB a file. */
 export async function readFolder(folder: string): Promise<{ files: IncomingFile[]; leftOut: LeftOut[] }> {
   const files: IncomingFile[] = [];
@@ -94,7 +97,7 @@ export async function readFolder(folder: string): Promise<{ files: IncomingFile[
       const path = prefix ? `${prefix}/${entry.name}` : entry.name;
       if (entry.isSymbolicLink()) { leftOut.push({ path, reason: "a link" }); continue; }
       if (entry.isDirectory()) {
-        if (entry.name.startsWith(".") || SKIPPED_DIRS.has(entry.name)) continue;
+        if ((entry.name.startsWith(".") && !PLUGIN_DIR.test(entry.name)) || SKIPPED_DIRS.has(entry.name)) continue;
         if (depth >= MAX_DEPTH) { leftOut.push({ path, reason: "too deep" }); continue; }
         await walk(join(directory, entry.name), path, depth + 1);
         continue;

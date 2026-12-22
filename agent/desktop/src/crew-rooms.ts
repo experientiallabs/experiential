@@ -59,6 +59,8 @@ export interface RoomRunMeta {
   reask?: boolean;
   /** How the run ended, once it did. */
   ended?: "complete" | "aborted" | "error" | "limit" | "interrupted";
+  /** When the run started (ms); older logs have none. */
+  startedAt?: number;
 }
 
 export type RoomRowKind =
