@@ -91,6 +91,7 @@ button.skills-row { width: 100%; padding: 4px 8px; }
 .skill-finder-empty { display: flex; height: 100%; flex-direction: column; align-items: center; justify-content: center; gap: 8px; padding: 32px; font-size: var(--text-body); text-align: center; color: var(--color-muted); }
 .skill-finder-drop { position: absolute; inset: 8px; display: grid; place-items: center; border-radius: var(--radius-surface); background: color-mix(in srgb, var(--color-accent-soft) 85%, transparent); outline: 2px dashed var(--color-accent); outline-offset: -2px; font-size: var(--text-body); font-weight: 500; pointer-events: none; }
 .skill-finder-inspector { position: relative; display: flex; flex: none; flex-direction: column; min-width: 0; border-inline-start: 1px solid var(--color-line); background: var(--color-surface); }
+.skill-finder-inspector[data-dropping] { outline: 2px dashed var(--color-accent); outline-offset: -2px; }
 .skill-finder-resize { position: absolute; inset-block: 0; inset-inline-start: -4px; z-index: 2; width: 8px; cursor: col-resize; touch-action: none; }
 .skill-finder-resize::after { content: ""; position: absolute; inset-block: 0; inset-inline-start: 3px; width: 2px; }
 .skill-finder-resize:hover::after { background: var(--color-line-focus); }

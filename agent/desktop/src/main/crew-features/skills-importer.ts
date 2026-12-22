@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { readFile, stat } from "node:fs/promises";
 import { basename } from "node:path";
-import { ARCHIVE, expandArchive, findPlugin, splitPlugin, type PluginImport } from "./skills-archive.js";
+import { ARCHIVE, expandArchive, findPlugin, splitPlugin, type PluginImport, type PluginNotAdded } from "./skills-archive.js";
 import { describeLeftOut, readFolder, splitIntoSkills, type ImportedSkill, type IncomingFile, type LeftOut } from "./skills-import.js";
 import type { ChangeResult, SkillsService } from "./skills-service.js";
 import type { Meta } from "./skills-store.js";
@@ -19,11 +19,14 @@ export interface StagedPlugin {
   id: string;
   location: string;
   plugin: { name: string; version?: string; description?: string };
-  skills: { name: string; description: string; warnings: string[]; files: string[] }[];
+  /** `command`: a plugin command, a skill only a person runs as /name. */
+  skills: { name: string; description: string; warnings: string[]; files: string[]; command?: true }[];
   leftOut: LeftOut[];
   problems: string[];
+  notAdded: PluginNotAdded;
 }
-export type ImportOutcome = ChangeResult & { staged?: StagedPlugin };
+/** `more`: further plugins of the same import (several archives at once), reviewed one after another. */
+export type ImportOutcome = ChangeResult & { staged?: StagedPlugin; more?: StagedPlugin[] };
 
 const STAGE_MS = 30 * 60_000;
 const MAX_BYTES = 16 * 1024 * 1024;
@@ -64,7 +67,7 @@ export class SkillsImporter {
     this.service.store.writable(location);
     const paths = await this.service.ctx.app.pickFiles({ title: "Import skills", multiple: true, filters: [{ name: "Skills and archives", extensions: PICKED }] });
     if (!paths.length) return null;
-    const files: IncomingFile[] = [];
+    const files: IncomingFile[] = [], archives: { name: string; files: IncomingFile[] }[] = [];
     const leftOut: LeftOut[] = [];
     let total = 0;
     for (const path of paths.slice(0, 50)) {
@@ -72,24 +75,41 @@ export class SkillsImporter {
       total += info.size;
       if (!info.isFile() || info.size > MAX_BYTES || total > 4 * MAX_BYTES) { leftOut.push({ path: basename(path), reason: "too large" }); continue; }
       const bytes = await readFile(path);
-      if (ARCHIVE.test(path)) { const expanded = expandArchive(basename(path), bytes); files.push(...expanded.files); leftOut.push(...expanded.leftOut); }
+      if (ARCHIVE.test(path)) { const expanded = expandArchive(basename(path), bytes); archives.push({ name: basename(path), files: expanded.files }); leftOut.push(...expanded.leftOut); }
       else files.push({ path: basename(path), text: new TextDecoder().decode(bytes) });
     }
-    return this.bring(location, files, paths.length === 1 ? basename(paths[0]!) : "Picked files", leftOut);
+    return this.bringEach(location, files, archives, paths.length === 1 ? basename(paths[0]!) : "Picked files", leftOut);
   }
 
   /** Dropped files; archives arrive as base64 and are read in memory. */
   importFiles(location: unknown, input: unknown, source = "Dropped files"): Promise<ImportOutcome> {
-    const files: IncomingFile[] = [];
+    const files: IncomingFile[] = [], archives: { name: string; files: IncomingFile[] }[] = [];
     const leftOut: LeftOut[] = [];
     for (const file of checkIncoming(input)) {
       if (file.base64 !== undefined && ARCHIVE.test(file.path)) {
         const expanded = expandArchive(basename(file.path), Buffer.from(file.base64, "base64"));
-        files.push(...expanded.files.map((entry) => ({ ...entry, path: file.path.includes("/") ? `${file.path.replace(/\/[^/]*$/, "")}/${entry.path}` : entry.path })));
+        archives.push({ name: basename(file.path), files: expanded.files.map((entry) => ({ ...entry, path: file.path.includes("/") ? `${file.path.replace(/\/[^/]*$/, "")}/${entry.path}` : entry.path })) });
         leftOut.push(...expanded.leftOut);
       } else files.push({ path: file.path, text: file.text, executable: file.executable });
     }
-    return this.bring(location, files, source, leftOut);
+    return this.bringEach(location, files, archives, source, leftOut);
+  }
+
+  /**
+   * One archive (or none) is one import, as before. Several archives are imported one by one, so
+   * each plugin among them gets its own review; the first opens and the rest queue behind it.
+   */
+  private async bringEach(location: unknown, files: IncomingFile[], archives: { name: string; files: IncomingFile[] }[], source: string, leftOut: LeftOut[]): Promise<ImportOutcome> {
+    if (archives.length <= 1) return this.bring(location, [...files, ...archives.flatMap((archive) => archive.files)], source, leftOut);
+    const outcomes: ImportOutcome[] = [], problems: string[] = [];
+    for (const [index, group] of [...(files.length ? [{ name: source, files }] : []), ...archives].entries()) {
+      try { outcomes.push(await this.bring(location, group.files, group.name, index === 0 ? leftOut : [])); }
+      catch (error) { problems.push(`${group.name}: ${(error as Error).message}`); }
+    }
+    if (!outcomes.length) throw new Error(problems.join(" "));
+    const staged = outcomes.flatMap((outcome) => outcome.staged ? [outcome.staged] : []);
+    return { notice: [...outcomes.map((outcome) => outcome.notice), ...problems].filter(Boolean).join(" "), keys: outcomes.flatMap((outcome) => outcome.keys ?? []),
+      ...(staged.length ? { staged: staged[0], ...(staged.length > 1 ? { more: staged.slice(1) } : {}) } : {}) };
   }
 
   /** A plugin is staged for its own review; anything else lands now, off. */
@@ -104,8 +124,8 @@ export class SkillsImporter {
       for (const [key, entry] of this.staged) if (Date.now() - entry.at > STAGE_MS) this.staged.delete(key);
       this.staged.set(id, { at: Date.now(), location: place.id, source, result });
       return { notice: "", staged: { id, location: place.id, plugin: { name: plugin.name, ...(plugin.version ? { version: plugin.version } : {}), ...(plugin.description ? { description: plugin.description } : {}) },
-        skills: result.skills.map((skill) => ({ name: skill.draft.name, description: skill.draft.description, warnings: skill.warnings, files: skill.files })),
-        leftOut: result.leftOut, problems: result.problems } };
+        skills: result.skills.map((skill) => ({ name: skill.draft.name, description: skill.draft.description, warnings: skill.warnings, files: skill.files, ...(skill.draft.manualOnly ? { command: true as const } : {}) })),
+        leftOut: result.leftOut, problems: result.problems, notAdded: result.notAdded } };
     }
     const result = splitIntoSkills(files, source);
     if (!result.skills.length) throw new Error(result.problems[0] ?? "No SKILL.md found. A skill is a folder or archive with a SKILL.md, or a Markdown file with name and description frontmatter.");
@@ -157,11 +177,25 @@ export class SkillsImporter {
     return SkillsImporter.landed(entry.location, outcome, (added) => `Added the plugin ${label}: ${added.length === 1 ? "1 skill" : `${added.length} skills`}, off until you review them.`);
   }
 
-  /** Turns every skill of a plugin on or off in one place. Turning on needs each skill reviewed first. */
-  setPlugin(location: unknown, plugin: unknown, on: unknown): Promise<ChangeResult> {
+  /**
+   * Turns every skill of a plugin on or off in one place. Turning on needs each skill reviewed first.
+   * With `forLocation` (a library plugin, one bot or channel), it is that bot's use of the plugin.
+   */
+  setPlugin(location: unknown, plugin: unknown, on: unknown, forLocation?: unknown): Promise<ChangeResult> {
     return this.service.store.mutate(on ? "Turn plugin on" : "Turn plugin off", async () => {
       const place = this.service.store.writable(location);
       const members = await this.members(place.id, plugin);
+      if (forLocation !== undefined && place.kind === "library") {
+        const target = this.service.store.writable(forLocation);
+        if (target.kind !== "chat") throw new Error("Choose a bot.");
+        const live = members.filter(({ stored }) => stored.on);
+        if (!live.length) throw new Error("All its skills are off. Turn one on first.");
+        for (const { name } of live) {
+          this.service.store.setListed("off", target.conversationId, name, on !== true);
+          this.service.store.setListed("leadOff", target.conversationId, name, false);
+        }
+        return { notice: `${on ? "Turned on" : "Turned off"} the plugin ${plugin as string} for ${target.label}.` };
+      }
       if (on === true && members.some(({ name }) => !this.service.store.meta(place, name)?.reviewed)) throw new Error("Review each of its skills before turning the plugin on.");
       for (const { name, stored } of members) await this.service.store.put(place, name, { draft: stored.draft, on: on === true });
       return { notice: `${on ? "Turned on" : "Turned off"} the plugin ${plugin as string}.` };

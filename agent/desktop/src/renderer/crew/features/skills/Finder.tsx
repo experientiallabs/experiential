@@ -200,7 +200,7 @@ function FinderPage({ start }: { start: string }) {
       ] : []),
       // A skill found on this computer is read only here: a copy in the library can be used and edited.
       ...(row.origin === "found" ? [{ id: "add-library", label: t("knowledge.skills.inspector.addToLibrary"), run: () => transfer(keys, "library", "copy") }] : []),
-      ...(row.origin === "found" ? [{ id: "reveal", label: t("knowledge.skills.menu.reveal"), run: () => void skillsApi.reveal(row.key).catch((error) => say(problemText(error), { error: true })) }] : []),
+      ...(row.origin !== "builtin" ? [{ id: "reveal", label: t("knowledge.skills.menu.reveal"), run: () => void skillsApi.reveal(row.key).catch((error) => say(problemText(error), { error: true })) }] : []),
       ...(own ? [{ id: "remove", label: t("common.remove"), danger: true, separated: true, shortcut: isMac ? "⌫" : "Del", run: () => remove(keys) }] : []),
     ] });
   }
