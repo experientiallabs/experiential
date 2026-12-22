@@ -56,10 +56,16 @@ test("Crew usage: a period picks the runs it counts, the CSV holds only them, an
       gateway.script([{ text: `Reply ${word}.`, cost: 0.02 }]);
       await say(launched.page, `Message ${index + 1}`, `Reply ${word}.`);
     }
+    // The ledger is written a moment after each charge: wait until all three are on disk.
+    let path: string | null = null;
+    await expect.poll(async () => {
+      path = await ledgerPath(join(root, "app"));
+      if (!path) return 0;
+      return (JSON.parse(await readFile(path, "utf8")) as { runs: Array<{ credits: number }> }).runs.reduce((sum, run) => sum + run.credits, 0);
+    }).toBeCloseTo(6);
     await app.close();
     app = undefined;
     // The three runs move to yesterday; a fourth comes today.
-    const path = await ledgerPath(join(root, "app"));
     if (!path) throw new Error("No spend ledger.");
     const ledger = JSON.parse(await readFile(path, "utf8")) as { runs: Array<{ startedAt: number; endedAt?: number }> };
     expect(ledger.runs).toHaveLength(3);
