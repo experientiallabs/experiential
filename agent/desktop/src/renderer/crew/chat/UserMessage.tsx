@@ -5,6 +5,7 @@ import { Button, Menu, type MenuEntry } from "../../ui/index.js";
 import { attachmentName, citationsOf, fullTime, isLong, quoteOf, timeLabel } from "./message-model.js";
 import { useT } from "../locales/use-locale.js";
 import { withMentions } from "../composer/mentions.js";
+import { withThreadRefs } from "../composer/thread-refs.js";
 import { useMediaUrl } from "../features/voice/media-store.js";
 import { useCrewView } from "../view.js";
 
@@ -106,7 +107,7 @@ export function UserMessage({ runId, text, parts, attachments, ts, pinned, react
 
           {quote && (openQuote ? <button type="button" className="crew-quote" title={t("chatui.message.goToSource")} onClick={() => openQuote(quote)}>{quote}</button>
             : <span className="crew-quote" title={quote}>{quote}</span>)}
-          {withMentions(body, mentions)}
+          {withThreadRefs(body, (part) => withMentions(part, mentions))}
           {cited.citations.length > 0 && <span className="crew-citations crew-citations-below" role="list" aria-label={t("chatActions.citations")}>
             {cited.citations.map((citation, at) => <button key={at} type="button" role="listitem" className="crew-citation-chip"
               title={`${citation.quote}${citation.comment ? `\n${citation.comment}` : ""}`} aria-label={t("chatActions.citationGo", { quote: citation.quote.slice(0, 60) })}

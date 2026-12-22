@@ -662,6 +662,12 @@ export const chatuiEn = {
   "chatui.composer.contextMenu": "Context",
   "chatui.composer.tokensOf": "{tokens} of {window} tokens",
   "chatui.composer.tokens": "{count} tokens",
+  "chatui.threadRef.title": "Threads",
+  "chatui.threadRef.open": "Open #{title}",
+  "chatui.threadRef.gone": "That thread was archived or deleted.",
+  "chatui.step.loadFull": "Load full result",
+  "chatui.end.continue": "Continue",
+  "chatui.end.continuePrompt": "Continue where you left off.",
 } as const;
 
 /** One language's text for every key of `chatuiEn`, plus the `.few` / `.many` plural forms its language needs. */

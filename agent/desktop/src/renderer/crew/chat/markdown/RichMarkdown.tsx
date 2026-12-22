@@ -1,4 +1,5 @@
 import katex from "katex";
+import { parseThreadLink, ThreadRefLink } from "../../composer/thread-refs.js";
 import { Children, isValidElement, memo, useMemo, useRef, type ReactElement, type ReactNode } from "react";
 import ReactMarkdown, { defaultUrlTransform, type Components, type UrlTransform } from "react-markdown";
 import remarkGfm from "remark-gfm";
@@ -91,6 +92,8 @@ function components(options: { onInsert?(text: string): void; onOpenFile?(path: 
     },
     a({ href, children }) {
       if (settingsLinkSection(href ?? "")) return <SettingsLink href={href!}>{children}</SettingsLink>;
+      // A "#thread" reference (a bot quoting one, or the person's own): opens that thread in place.
+      if (parseThreadLink(href ?? "")) return <ThreadRefLink title={nodeText(children).replace(/^#/, "")} link={href!} />;
       return <WebLink href={href ?? ""}>{children}</WebLink>;
     },
     img({ src, alt }) {
@@ -133,6 +136,7 @@ export function prepare(markdown: string): string {
 export const urlTransform: UrlTransform = (url, key) => {
   if (key === "src" && /^data:image\/(png|jpe?g|gif|webp|avif);base64,[a-z0-9+/=\s]+$/i.test(url)) return url;
   if (key === "href" && SETTINGS_LINK.test(url.trim())) return url.trim();
+  if (key === "href" && parseThreadLink(url.trim())) return url.trim();
   return defaultUrlTransform(url);
 };
 

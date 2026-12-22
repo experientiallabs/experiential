@@ -60,7 +60,7 @@ export function CrewSidebar(): JSX.Element {
   const [showHidden, setShowHidden] = useState(false);
   const [expanded, setExpanded] = useState(loadExpanded);
   const [menu, setMenu] = useState<{ label: string; at: { x: number; y: number }; actions: MenuAction[] } | null>(null);
-  const [drop, setDrop] = useState<{ key: string; edge: "before" | "after" } | null>(null);
+  const [drop, setDrop] = useState<{ key: string; edge: "before" | "after" | "onto" } | null>(null);
   const [draggingBot, setDraggingBot] = useState(false);
   const [announcement, setAnnouncement] = useState("");
   const [folderDialog, setFolderDialog] = useState<Omit<FolderDialogProps, "close"> | null>(null);
@@ -106,6 +106,12 @@ export function CrewSidebar(): JSX.Element {
 
   function dragHandlers(kind: CrewChatKind, id: string, name: string, ids: string[]) {
     const key = `${kind}:${id}`;
+    // The middle half of a bot row means "group with this bot" when a group offers it.
+    const groupPlace = (box: DOMRect, y: number): "onto" | null => {
+      const source = dragging();
+      if (kind !== "bot" || source?.from !== "row" || y < box.top + box.height / 4 || y > box.bottom - box.height / 4) return null;
+      return botGroups.entries().some((group) => group.botDrop?.onto(source.id, id)) ? "onto" : null;
+    };
     const accepts = () => { const source = dragging(); return !result && !!source && source.kind === kind && !(source.from === "row" && source.id === id); };
     return {
       start: (event: DragEvent) => { if (result) return event.preventDefault(); startDrag(event, { kind, id, from: "row" }); setDraggingBot(kind === "bot"); },
@@ -114,7 +120,7 @@ export function CrewSidebar(): JSX.Element {
         if (!accepts()) return;
         event.preventDefault(); event.stopPropagation();
         const box = event.currentTarget.getBoundingClientRect();
-        const edge = dropEdge(box.top, box.height, event.clientY);
+        const edge = groupPlace(box, event.clientY) ?? dropEdge(box.top, box.height, event.clientY);
         setDrop((current) => current?.key === key && current.edge === edge ? current : { key, edge });
       },
       leave: (event: DragEvent) => { if (!event.currentTarget.contains(event.relatedTarget as Node | null)) setDrop((current) => current?.key === key ? null : current); },
@@ -126,6 +132,8 @@ export function CrewSidebar(): JSX.Element {
         const box = event.currentTarget.getBoundingClientRect();
         const edge = dropEdge(box.top, box.height, event.clientY);
         const moved = roster.bots.find((bot) => bot.id === source.id)?.name ?? name;
+        // A bot dropped on a bot: a group (departments) may take it (onto the middle: a new group; into another group: a move).
+        if (kind === "bot" && source.from === "row" && botGroups.entries().some((group) => group.botDrop?.land(source.id, id, groupPlace(box, event.clientY) ?? edge, view))) return;
         if (source.from === "tile") {
           const unpin = () => window.desktop.crew.setFlags({ kind: "bot", id: source.id }, { pinned: false });
           if (source.id === id) void shell.run(unpin);

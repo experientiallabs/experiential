@@ -481,4 +481,5 @@ export const teamsEn = {
   "teams.transcript.queuedMessages": "Queued messages",
   "teams.room.tab": "Room",
   "teams.rooms.placeholder.dm": "Reply here to continue the bot-to-bot conversation",
+  "teams.dept.addBotsTo": "Add or remove bots in {name}",
 } as const;

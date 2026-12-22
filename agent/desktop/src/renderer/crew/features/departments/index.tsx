@@ -6,9 +6,9 @@ import { paletteCommands } from "../../slots/palette.js";
 import { botGroups, newItems, workspaceEntries } from "../../slots/workspace.js";
 import type { CrewView } from "../../slots/types.js";
 import { DepartmentDialogs } from "./dialogs.js";
-import { DepartmentGroups } from "./DepartmentGroups.js";
+import { DepartmentGroups, droppedOrder } from "./DepartmentGroups.js";
 import { TeamMap } from "./TeamMap.js";
-import { act, api, current, departmentOf, openDialog, openTeamMap, reload, useDepartments } from "./store.js";
+import { act, api, current, departmentOf, openDialog, openTeamMap, reload, setRenaming, unusedName, useDepartments } from "./store.js";
 
 export { openTeamMap } from "./store.js";
 import { useCrewFeatureEvent } from "../../view.js";
@@ -34,6 +34,33 @@ botGroups.register({
   id: "departments",
   useClaimed: () => new Set(useDepartments().list.flatMap((department) => department.botIds)),
   render: (view, row) => <DepartmentGroups key="departments" view={view} row={row} />,
+  botDrop: {
+    // Two bots outside any department make a new one: drop one on the middle of the other.
+    onto: (sourceId, targetId) => sourceId !== targetId && !departmentOf(current().list, sourceId) && !departmentOf(current().list, targetId),
+    land: (sourceId, targetId, place, view) => {
+      const { list } = current();
+      const from = departmentOf(list, sourceId), to = departmentOf(list, targetId);
+      if (place === "onto" && !from && !to && sourceId !== targetId) {
+        void act(async () => {
+          const made = await api.create(unusedName(list, t("ui.newDepartment")), [targetId, sourceId]);
+          await reload();
+          setRenaming(made.id);
+        }, view.report);
+        return true;
+      }
+      // Within one department: its own order (the chief stays first).
+      if (from && to && from.id === to.id) {
+        const ids = place === "onto" ? null : droppedOrder(from.botIds, sourceId, targetId, place);
+        if (ids) void act(async () => { await api.arrange(from.id, ids); await reload(); }, view.report);
+        return true;
+      }
+      // Onto a bot of another department: into that department, after the map's confirm.
+      if (to && to.id !== from?.id) { openDialog({ kind: "confirm-move", botId: sourceId, to: to.id }); return true; }
+      // Out of its department beside a bot that has none: it leaves the department and lands there.
+      if (from && !to) void act(async () => { await api.release([sourceId]); await reload(); }, view.report);
+      return false;
+    },
+  },
 });
 newItems.register({ id: "department", order: 30, label: () => t("ui.newDepartment"), run: () => openDialog({ kind: "create" }) });
 paletteCommands.register({ id: "team-map", order: 40, label: () => t("teams.dept.map"), run: () => openTeamMap() });

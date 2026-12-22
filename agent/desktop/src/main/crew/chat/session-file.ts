@@ -93,3 +93,14 @@ export async function continueFrom(directory: string, parent: string | null, sum
   await appendFile(path, `${torn ? "\n" : ""}${lines.map((line) => JSON.stringify(line)).join("\n")}\n`, { mode: 0o600 });
   return note?.id ?? marker.id;
 }
+
+/**
+ * The whole result of one tool call as the model received it (events carry only its tail): the text
+ * parts of the session's tool result entry for `toolCallId`, newest first. Null when none is kept.
+ */
+export async function toolResultText(directory: string, toolCallId: string): Promise<string | null> {
+  const entries = await readEntries(sessionPath(directory)) as (Entry & { message?: { role?: unknown; toolCallId?: unknown; content?: unknown } })[];
+  const found = entries.findLast((entry) => entry.type === "message" && entry.message?.role === "toolResult" && entry.message.toolCallId === toolCallId);
+  if (!found || !Array.isArray(found.message!.content)) return null;
+  return (found.message!.content as { type?: unknown; text?: unknown }[]).flatMap((part) => part.type === "text" && typeof part.text === "string" ? [part.text] : []).join("\n");
+}

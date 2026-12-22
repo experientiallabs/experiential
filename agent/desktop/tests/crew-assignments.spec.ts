@@ -26,6 +26,7 @@ async function launchCrew(root: string, gateway: FakeGateway, ready: (page: Page
 
 interface Record { id: string; status: string; outcome?: string; parentId: string | null; question?: string; assignee: { name: string }; task: string }
 const assignments = (page: Page, conversationId: string) => page.evaluate((id) => window.desktop.crew.invoke("assignments", "list", id), conversationId) as Promise<Record[]>;
+const systemOf = (body: unknown) => JSON.stringify((body as { messages: { role: string; content: unknown }[] }).messages.filter((message) => message.role === "system"));
 const toolResults = (body: unknown) => JSON.stringify((body as { messages: { role: string; content: unknown }[] }).messages.filter((message) => message.role === "tool"));
 
 /** Light and dark, at the default width and at the 780px minimum. */
@@ -165,7 +166,7 @@ test("Crew assignments: hand-offs are recorded, a teammate's question reaches th
   }
 });
 
-test("Crew assignments: a teammate's question the lead answers itself shows as Picked by the lead, and nothing waits for the user", async () => {
+test("Crew assignments: at Full access the lead answers its teammate's question itself, shown as Picked by the lead, and nothing waits for the user", async () => {
   const root = await mkdtemp(join(tmpdir(), "exp-crew-assign-pick-"));
   const gateway = await startFakeGateway([], MODELS);
   let app: ElectronApplication | undefined;
@@ -177,6 +178,11 @@ test("Crew assignments: a teammate's question the lead answers itself shows as P
     await page.getByRole("button", { name: "Create this crew" }).click();
     await page.getByRole("navigation", { name: "Crew" }).getByRole("button", { name: "Launch team", exact: true }).click();
     const team = await page.evaluate(async () => (await window.desktop.crew.roster()).channels.find((channel) => channel.name === "Launch team")!.conversationId);
+    // Nova works at Full access: its teammates' work needs no approval strip, and it may decide their questions.
+    await page.evaluate(async () => {
+      const nova = (await window.desktop.crew.roster()).bots.find((bot) => bot.name === "Nova")!;
+      await window.desktop.crew.patchBot(nova.id, { settings: { approval: { level: "full", allowlist: [] } } });
+    });
     // Orin asks; the lead decides itself in the same run and hands the task back with its answer.
     gateway.script([
       { calls: [{ name: "subagent", arguments: { tasks: [{ task: "Name the launch.", agent: "orin" }] } }] },
@@ -189,9 +195,9 @@ test("Crew assignments: a teammate's question the lead answers itself shows as P
     const input = page.getByRole("textbox", { name: "Message" });
     await input.fill("Name our launch");
     await input.press("Enter");
-    const review = page.getByRole("region", { name: "Tool approval" });
-    await review.getByRole("button", { name: "Allow for this chat" }).click({ timeout: 30_000 });
     await expect(page.getByText("Orin named the launch Comet.")).toBeVisible({ timeout: 30_000 });
+    await expect(page.getByRole("region", { name: "Tool approval" })).toHaveCount(0);
+    expect(systemOf(gateway.completions()[0]!)).toContain("you work at Full access, so when a teammate stops to ask");
     await expect.poll(() => page.evaluate(async () => (await window.desktop.state()).active.length), { timeout: 30_000 }).toBe(0);
     const first = page.getByRole("region", { name: "Handed to Orin" }).first();
     const question = first.getByRole("group", { name: "Orin's question" });
@@ -203,6 +209,8 @@ test("Crew assignments: a teammate's question the lead answers itself shows as P
     expect(records.map((record) => record.status)).toEqual(["done", "done"]);
     expect(records[0]!.outcome).toBe(`answered by Nova; continued as ${records[1]!.id}`);
     expect(records[1]!.parentId).toBe(records[0]!.id);
+    // Its history: asked, then answered by the requester, then done.
+    expect((records[0] as unknown as { events: { status: string; note?: string }[] }).events.map((event) => event.status)).toEqual(["queued", "working", "needs_input", "done"]);
     // Change puts a reply to the lead in the message box.
     await question.getByRole("button", { name: "Change" }).click();
     await expect(input).toHaveValue(/For Orin's question \("Which name should we use\?"\), use this answer instead: /);

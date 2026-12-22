@@ -25,8 +25,9 @@ export type DepartmentDialog =
   | { kind: "bulk"; id: string }
   | { kind: "memory"; id: string };
 
-interface Snapshot { list: Department[]; loaded: boolean; dialog: DepartmentDialog | null; map: boolean; problem: string | null }
-let snapshot: Snapshot = { list: [], loaded: false, dialog: null, map: false, problem: null };
+/** `renaming`: the department whose sidebar header shows its name field. */
+interface Snapshot { list: Department[]; loaded: boolean; dialog: DepartmentDialog | null; map: boolean; problem: string | null; renaming: string | null }
+let snapshot: Snapshot = { list: [], loaded: false, dialog: null, map: false, problem: null, renaming: null };
 const listeners = new Set<() => void>();
 let listening = false;
 
@@ -57,6 +58,7 @@ export const openDialog = (dialog: DepartmentDialog | null) => set({ dialog });
 export const setMap = (map: boolean) => set({ map });
 /** Opens the team map over the window (the palette and a bot-group menu call this). */
 export const openTeamMap = () => setMap(true);
+export const setRenaming = (renaming: string | null) => set({ renaming });
 export const setProblem = (problem: string | null) => set({ problem });
 
 /** Runs a host action and reports its failure in the window's error strip. */
@@ -79,4 +81,11 @@ export async function openGroupChat(key: string, view: { refresh(): Promise<void
   view.select({ kind: "channel", id: result.channelId });
   setMap(false);
   if (result.left) view.report(t("teams.dept.leftOut", { count: result.left }));
+}
+
+/** "New department", or "New department 2" (3, ...) when that name is taken. */
+export function unusedName(list: readonly Department[], base: string): string {
+  const taken = new Set(list.map((entry) => entry.name.trim().toLocaleLowerCase()));
+  if (!taken.has(base.toLocaleLowerCase())) return base;
+  for (let count = 2; ; count++) if (!taken.has(`${base} ${count}`.toLocaleLowerCase())) return `${base} ${count}`;
 }

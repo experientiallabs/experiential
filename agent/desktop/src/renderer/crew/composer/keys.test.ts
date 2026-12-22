@@ -53,6 +53,10 @@ describe("triggerAt", () => {
     expect(triggerAt("please /sum", 11)).toEqual({ kind: "slash", query: "sum", start: 7, atStart: false });
     expect(triggerAt("/", 1)).toEqual({ kind: "slash", query: "", start: 0, atStart: true });
   });
+  it("finds a thread reference after #", () => {
+    expect(triggerAt("see #pri", 8)).toEqual({ kind: "thread", query: "pri", start: 4, atStart: false });
+    expect(triggerAt("# heading", 9)).toBeNull();
+  });
   it("finds a mention", () => {
     expect(triggerAt("hey @no", 7)).toEqual({ kind: "mention", query: "no", start: 4, atStart: false });
     expect(triggerAt("@Zoë", 4)).toEqual({ kind: "mention", query: "Zoë", start: 0, atStart: true });

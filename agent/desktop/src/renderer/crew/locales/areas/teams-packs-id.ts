@@ -483,4 +483,5 @@ export const pack: TeamsPack = {
   "teams.transcript.queuedMessages": "Pesan antrean",
   "teams.room.tab": "Ruang",
   "teams.rooms.placeholder.dm": "Balas di sini untuk melanjutkan percakapan antarbot",
+  "teams.dept.addBotsTo": "Tambah atau hapus bot di {name}",
 };

@@ -30,8 +30,8 @@ export function RenameField({ value, label, save, cancel }: { value: string; lab
     onBlur={() => finish(true)} />;
 }
 
-/** Where a dragged row would land, drawn as a bar above or below this row. */
-export type DropMark = "before" | "after" | undefined;
+/** Where a dragged row would land, drawn as a bar above or below this row, or `onto` it (a tint: the two group together). */
+export type DropMark = "before" | "after" | "onto" | undefined;
 
 export interface RowProps {
   /** `bot:<id>` or `channel:<id>`: finds the row again after it moves. */

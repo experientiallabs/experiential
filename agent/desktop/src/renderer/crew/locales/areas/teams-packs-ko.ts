@@ -483,4 +483,5 @@ export const pack: TeamsPack = {
   "teams.transcript.queuedMessages": "대기 중인 메시지",
   "teams.room.tab": "방",
   "teams.rooms.placeholder.dm": "여기에 답장하면 봇끼리의 대화를 이어갈 수 있습니다",
+  "teams.dept.addBotsTo": "{name}에 봇 추가 또는 제거",
 };
