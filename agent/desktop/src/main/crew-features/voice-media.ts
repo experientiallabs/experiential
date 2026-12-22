@@ -49,10 +49,11 @@ export async function runMedia(host: VoiceHost, plan: CrewRunPlan, ctx: CrewFeat
   const spend = await clipSpend(ctx);
   return {
     ...(settings.imageQuality !== "auto" ? { imageQuality: settings.imageQuality } : {}),
-    ...(plan.origin === "feature" ? { automated: true } : {}),
+    ...(plan.origin && plan.origin !== "person" ? { automated: true } : {}),
     videoBudgetUsd: Math.max(0, settings.videoDailyCredits / 100 - spend.usd),
     // Settings > Images and video's per-reply limits, enforced by the tools (not only asked of the model).
     imagesPerReply: settings.imagesPerReply, clipsPerReply: settings.clipsPerReply,
+    ...(settings.backupImageModel ? { imageBackup: settings.backupImageModel } : {}),
     // speak is a voice note by another name: offered only while the bot may send voice notes.
     speak: host.botVoice(plan.speaker).voiceNotes,
   };

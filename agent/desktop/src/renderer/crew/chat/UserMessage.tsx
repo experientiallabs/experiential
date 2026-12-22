@@ -5,6 +5,20 @@ import { Button, Menu, type MenuEntry } from "../../ui/index.js";
 import { attachmentName, citationsOf, fullTime, isLong, quoteOf, timeLabel } from "./message-model.js";
 import { useT } from "../locales/use-locale.js";
 import { withMentions } from "../composer/mentions.js";
+import { useMediaUrl } from "../features/voice/media-store.js";
+import { useCrewView } from "../view.js";
+
+const PICTURE = /\.(png|jpe?g|gif|webp)$/i;
+
+/** A picture the person attached, as a thumbnail that opens it. */
+function PictureThumb({ path, open }: { path: string; open(): void }) {
+  const t = useT();
+  const { conversationId } = useCrewView();
+  const { url } = useMediaUrl(conversationId, path);
+  return <button type="button" className="crew-user-picture" title={path} aria-label={t("chatActions.openPicture", { name: attachmentName(path) })} onClick={open}>
+    {url ? <img src={url} alt="" /> : <FileText size={14} aria-hidden="true" />}
+  </button>;
+}
 
 /** "Previous version" / "Next version" with the index, under a message that has several versions. */
 export function BranchNav({ index, count, go, busy }: { index: number; count: number; go(index: number): void; busy: boolean }) {
@@ -78,7 +92,9 @@ export function UserMessage({ runId, text, parts, attachments, ts, pinned, react
       setMenuAt({ x: event.clientX, y: event.clientY });
     }}>
     {attachments.length > 0 && <div className="mb-2 flex max-w-[80%] flex-wrap justify-end gap-2" aria-label={t("chatui.message.attachments", { count: attachments.length })}>
-      {attachments.map((path) => <button key={path} type="button" className="crew-file-chip" title={path} onClick={() => openFile(path)}>
+      {/* Pictures as a small gallery first, other files as chips after them. */}
+      {attachments.filter((path) => PICTURE.test(path)).map((path) => <PictureThumb key={path} path={path} open={() => openFile(path)} />)}
+      {attachments.filter((path) => !PICTURE.test(path)).map((path) => <button key={path} type="button" className="crew-file-chip" title={path} onClick={() => openFile(path)}>
         <FileText size={14} aria-hidden="true" /><span className="truncate">{attachmentName(path)}</span>
       </button>)}
     </div>}
@@ -87,16 +103,17 @@ export function UserMessage({ runId, text, parts, attachments, ts, pinned, react
         const cited = citationsOf(part);
         const { quote, body } = quoteOf(cited.body);
         return <div key={index} className="crew-bubble" data-clipped={isLong(body) && !expanded ? "" : undefined}>
-          {cited.citations.length > 0 && <span className="crew-citations" role="list" aria-label={t("chatActions.citations")}>
+
+          {quote && (openQuote ? <button type="button" className="crew-quote" title={t("chatui.message.goToSource")} onClick={() => openQuote(quote)}>{quote}</button>
+            : <span className="crew-quote" title={quote}>{quote}</span>)}
+          {withMentions(body, mentions)}
+          {cited.citations.length > 0 && <span className="crew-citations crew-citations-below" role="list" aria-label={t("chatActions.citations")}>
             {cited.citations.map((citation, at) => <button key={at} type="button" role="listitem" className="crew-citation-chip"
               title={`${citation.quote}${citation.comment ? `\n${citation.comment}` : ""}`} aria-label={t("chatActions.citationGo", { quote: citation.quote.slice(0, 60) })}
               onClick={() => openQuote ? openQuote(citation.quote) : undefined}>
               <Quote size={12} aria-hidden="true" className="flex-none" /><span className="truncate">{citation.quote}</span>
             </button>)}
           </span>}
-          {quote && (openQuote ? <button type="button" className="crew-quote" title={t("chatui.message.goToSource")} onClick={() => openQuote(quote)}>{quote}</button>
-            : <span className="crew-quote" title={quote}>{quote}</span>)}
-          {withMentions(body, mentions)}
         </div>;
       })}</div>}
     {!editing && long && <button type="button" className="mt-1 text-[12px] text-muted hover:text-ink" onClick={() => setExpanded(!expanded)}>{expanded ? t("chatui.message.showLess") : t("chatui.message.showFull")}</button>}

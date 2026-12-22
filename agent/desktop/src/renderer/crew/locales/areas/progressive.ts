@@ -1,5 +1,5 @@
 /** English text of progressive exposure (Show all features, tips, Home's Next) and of a call that cannot start; per-language packs below. */
-import type { LocaleCode } from "../index.js";
+import type { PackLocale } from "../index.js";
 
 export const progressiveEn = {
   "discovery.showAllPages": "Show all",
@@ -37,7 +37,7 @@ export const progressiveEn = {
 } as const;
 
 /** The same keys in every other language Crew ships. */
-export const progressivePacks: Record<Exclude<LocaleCode, "en">, Record<keyof typeof progressiveEn, string>> = {
+export const progressivePacks: Record<PackLocale, Record<keyof typeof progressiveEn, string>> = {
   "de": {
     "discovery.showAllPages": "Alle anzeigen",
     "discovery.tipsTitle": "Tipps",

@@ -10,6 +10,8 @@ import { progressivePacks } from "./areas/progressive.js";
 import { helpShellPacks } from "./areas/help-shell.js";
 import { navigationPacks } from "./areas/navigation.js";
 import { appModelsPacks } from "./areas/app-models.js";
+import { appMenuPacks } from "./areas/app-menu.js";
+import { appearanceMorePacks } from "./areas/appearance-more.js";
 import { p6MediaPacks } from "./areas/p6-media.js";
 import { browserPacks } from "./areas/browser.js";
 import { voicePacks } from "./areas/voice-packs.js";
@@ -40,6 +42,8 @@ export const tr: Messages = {
   ...helpShellPacks["tr"],
   ...navigationPacks["tr"],
   ...appModelsPacks["tr"],
+  ...appMenuPacks["tr"],
+  ...appearanceMorePacks["tr"],
   ...p6MediaPacks["tr"],
   ...browserPacks["tr"],
   ...voicePacks["tr"],

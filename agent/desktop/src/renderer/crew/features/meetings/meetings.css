@@ -105,3 +105,6 @@
 .meetings-plan-history strong { font-weight: 600; color: var(--color-ink); }
 .meetings-side-prompt { display: flex; flex-direction: column; gap: 8px; margin: 0 0 4px; padding: 8px; border-radius: var(--radius-control); background: var(--color-hover); font-size: var(--text-meta); color: var(--color-ink); }
 .meetings-side-prompt-actions { display: flex; gap: 8px; }
+
+/* A recording started from a chat: one row above its message box. */
+.meetings-chat-card { display: flex; align-items: center; gap: 8px; padding: 8px 12px; margin-bottom: 8px; border: 1px solid var(--color-line); border-radius: var(--radius-surface); background: var(--color-surface); font-size: var(--text-body); }

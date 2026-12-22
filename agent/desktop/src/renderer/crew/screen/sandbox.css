@@ -33,3 +33,6 @@
 .sandbox-inventory-row { display: flex; align-items: center; gap: 12px; min-height: 48px; padding: 8px 0; border-bottom: 1px solid var(--color-line); }
 .sandbox-inventory-row:last-child { border-bottom: 0; }
 .sandbox-two { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding-top: 8px; border-top: 1px solid var(--color-line); }
+
+/* "Setting up Nova's desktop" above the message box: one quiet line. */
+.sandbox-setting-up { padding: 4px 4px 8px; font-size: var(--text-meta); color: var(--color-muted); }

@@ -2,6 +2,7 @@ import { createHmac, randomUUID, timingSafeEqual } from "node:crypto";
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
 import type { AddressInfo } from "node:net";
 import type { AutomationEngine } from "./engine.js";
+import type { EventBus } from "./events.js";
 import type { AutomationStore } from "./store.js";
 import type { Automation, PayloadFilter, WebhookCall } from "./types.js";
 
@@ -69,7 +70,23 @@ export class WebhookListener {
   /** When each webhook was called in the last minute, for the rate limit. */
   private readonly recentCalls = new Map<string, number[]>();
   constructor(private readonly store: AutomationStore, private readonly engine: AutomationEngine, private readonly now: () => number, private readonly changed: () => void,
-    private readonly answers: (automation: Automation) => boolean = () => true) {}
+    private readonly answers: (automation: Automation) => boolean = () => true, private readonly events?: EventBus) {}
+
+  /** GP-20: POST /events/<name> with the events secret: every event automation of that name runs; an `id` is taken once in seven days. */
+  private async event(request: IncomingMessage, response: ServerResponse, name: string): Promise<void> {
+    if (request.method !== "POST") return this.answer(response, 405, { error: "Send a POST request." });
+    const raw = await this.read(request);
+    if (!raw) return this.answer(response, 413, { error: "The body is larger than 256 KB." });
+    const bearer = header(request, "authorization")?.replace(/^Bearer\s+/i, "") ?? "";
+    if (!bearer || !equal(bearer, await this.store.eventsSecret())) return this.answer(response, 401, { error: "Send the events secret." });
+    let body: unknown = raw.toString("utf8");
+    try { body = JSON.parse(body as string); } catch { /* a plain text event */ }
+    const id = header(request, "idempotency-key") ?? (typeof body === "object" && body !== null && typeof (body as { id?: unknown }).id === "string" ? (body as { id: string }).id : undefined);
+    const result = await this.events!.emit(name, { ...(id ? { id } : {}), data: body });
+    if (result.duplicate) return this.answer(response, 200, { accepted: false, reason: "This event was already received." });
+    if (!result.started && result.full) return this.answer(response, 429, { error: "Too many runs are waiting for this event. Try again later." });
+    return this.answer(response, 202, { accepted: true, started: result.started });
+  }
 
   get base(): string | null {
     const address = this.server?.address() as AddressInfo | null | undefined;
@@ -136,6 +153,8 @@ export class WebhookListener {
     const match = /^\/hooks\/([a-f0-9]{32})$/.exec(url.pathname);
     // Browsers on this machine must not be able to post into a bot from a web page.
     if (header(request, "origin") || header(request, "sec-fetch-site")) return this.answer(response, 403, { error: "Webhooks do not accept calls from web pages." });
+    const named = /^\/events\/([A-Za-z0-9][A-Za-z0-9._-]{0,63})$/.exec(url.pathname);
+    if (named && this.events) return this.event(request, response, named[1]!);
     const automation = match ? this.store.automations.find((entry) => entry.kind === "webhook" && entry.webhook?.token === match[1]) : undefined;
     if (!automation?.webhook || !this.answers(automation)) return this.answer(response, 404, { error: "No webhook has this address." });
     if (request.method !== "POST") return this.answer(response, 405, { error: "Send a POST request." });

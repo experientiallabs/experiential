@@ -7,6 +7,7 @@ import { useCrewShell } from "../../shell.js";
 import { useCrewView } from "../../view.js";
 import { act, problemOf, requestReleaseNotes, updates, useUpdateStatus } from "../updates/api.js";
 import { help } from "./api.js";
+import { useProfilePhoto } from "../appearance/photo.js";
 
 type Props = Omit<ComponentProps<typeof AccountMenu>, "items" | "endItems" | "backLabel" | "markLabel"> & {
   /** Signs out after the person confirms; the window then shows the sign-in screen. */
@@ -43,5 +44,6 @@ export function CrewAccountMenu({ signOut, ...props }: Props) {
   const endItems: AccountMenuItem[] = props.connected || props.account ? [{ id: "sign-out", label: t("help.menu.signOut"), icon: <LogOut size={15} />,
     onSelect: () => void view.confirm({ title: t("help.signOut.title"), body: t("help.signOut.body"), action: t("help.menu.signOut") })
       .then((confirmed) => confirmed ? signOut() : undefined).catch((error) => view.report(problemOf(error))) }] : [];
-  return <AccountMenu {...props} items={items} endItems={endItems} backLabel={t("help.menu.back")} markLabel={t("help.menu.updateOffered")} />;
+  const photo = useProfilePhoto();
+  return <AccountMenu {...props} avatar={photo} items={items} endItems={endItems} backLabel={t("help.menu.back")} markLabel={t("help.menu.updateOffered")} />;
 }

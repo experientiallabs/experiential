@@ -118,7 +118,7 @@ export async function startCrewServices(deps: CrewWiringDeps): Promise<CrewRoste
   const watchdog = new CrewWatchdog({
     limitMinutes: (id) => { const settings = crew.settings(); return settings.turnLimits[id] ?? (crew.chatFor(id)?.kind === "channel" ? settings.groupTurnMinutes : settings.stallMinutes); },
     waitingForUser: (id) => service.approvals.current(id) !== null,
-    stop: (id) => service.stop(id),
+    stop: (id, minutes) => service.stop(id, { stalled: minutes }),
     stopped: (id, minutes) => {
       const chat = crew.chatFor(id);
       const speaker = chat && (chat.kind === "bot" ? bot(chat.id) : undefined);

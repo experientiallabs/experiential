@@ -179,6 +179,8 @@ export const voiceEn = {
   "voice.settings.ownKeep": "Bots with their own voice keep it: {names}.",
   "voice.settings.noDefaultHint": "Bots without their own voice stay silent until you pick one.",
   "voice.settings.perSecond": "{amount} a second",
+  "voice.settings.backupImage": "Backup image model",
+  "voice.settings.backupImageHint": "Makes the picture when the image model fails.",
   "voice.call.allSettings": "All voice settings",
   "voice.talk.listening": "Listening",
   "voice.talk.answered": "Answered",
@@ -408,6 +410,10 @@ export const voiceEn = {
   "voice.meetings.ended.maxLength": "Recording stopped at the 4 hour limit.",
   "voice.meetings.micDenied": "Crew can't use the microphone yet. Import a recording instead.",
   "voice.meetings.nothingRecorded": "Nothing was recorded.",
+  "voice.meetings.recordHere": "Record meeting notes",
+  "voice.meetings.card": "Meeting recording",
+  "voice.meetings.transcribing": "Transcribing...",
+  "voice.meetings.transcribeFailed": "Transcription failed",
 
   // Local apps and pages.
   "voice.apps.pages": "Pages",

@@ -248,3 +248,20 @@ describe("per-reply limits", () => {
     expect(gateway.calls).toHaveLength(2);
   });
 });
+
+describe("backup image model", () => {
+  it("makes the picture with the backup model when the default fails, but not when the agent named a model", async () => {
+    const gateway = fakeGateway((_url, init) => {
+      const body = JSON.parse(String(init.body)) as { model: string };
+      return body.model === "grok-imagine-image" ? b64(PNG) : Response.json({ error: { message: "upstream down" } }, { status: 502 });
+    });
+    const tool = createGenerateImageTool(deps(gateway.fetch, { image: "gpt-image-2", imageBackup: "grok-imagine-image" }));
+    const made = await tool.execute("1", { prompt: "a lighthouse" }, undefined, undefined, undefined as never);
+    expect(made.isError).toBeUndefined();
+    expect(text(made)).toContain("gpt-image-2 could not make it, so the backup image model grok-imagine-image did.");
+    expect(gateway.calls.map((call) => (call.body as { model: string }).model)).toEqual(["gpt-image-2", "grok-imagine-image"]);
+    const named = await tool.execute("2", { prompt: "a lighthouse", model: "gpt-image-2" }, undefined, undefined, undefined as never);
+    expect(named.isError).toBe(true);
+    expect(gateway.calls).toHaveLength(3);
+  });
+});

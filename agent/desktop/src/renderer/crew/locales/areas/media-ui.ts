@@ -1,4 +1,4 @@
-import type { LocaleCode } from "../index.js";
+import type { PackLocale } from "../index.js";
 
 /** English text of the voice and media screens' shared-layer pass: statuses, quotes, the call strip, the viewer. */
 export const mediaUiEn = {
@@ -35,7 +35,7 @@ export const mediaUiEn = {
 type MediaUiPack = Record<keyof typeof mediaUiEn, string>;
 
 /** The same text in each translated language. */
-export const mediaUiPacks: Record<Exclude<LocaleCode, "en">, MediaUiPack> = {
+export const mediaUiPacks: Record<PackLocale, MediaUiPack> = {
   "de": {
     "voice.ui.about": "etwa {amount}",
     "voice.ui.clipLimit": "Bots hören bei {amount} für Clips pro Tag auf. Ändern unter Einstellungen > Bilder und Video",

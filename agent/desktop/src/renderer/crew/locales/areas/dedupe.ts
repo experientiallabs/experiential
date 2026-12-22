@@ -1,5 +1,5 @@
 /** English text of the window's one shortcut registry, its sheet and Help, and per-language packs; merged into each pack. */
-import type { LocaleCode } from "../index.js";
+import type { PackLocale } from "../index.js";
 
 export const dedupeEn = {
   "shortcuts.group.navigation": "Navigation",
@@ -24,7 +24,7 @@ export const dedupeEn = {
   "shortcuts.or": "or",
 } as const;
 
-export const dedupePacks: Record<Exclude<LocaleCode, "en">, Record<keyof typeof dedupeEn, string>> = {
+export const dedupePacks: Record<PackLocale, Record<keyof typeof dedupeEn, string>> = {
   "de": {
     "shortcuts.group.navigation": "Navigation",
     "shortcuts.group.chats": "Chats",

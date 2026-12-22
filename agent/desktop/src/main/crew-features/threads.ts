@@ -1,6 +1,15 @@
 import type { CrewBot, CrewChat } from "../../shared.js";
 import { botThreadTools } from "./thread-tools.js";
 import { defineCrewFeature, type CrewFeatureContext, type CrewRunPlan, type CrewTool } from "./types.js";
+import { decidePlan, MAX_PARALLEL, plansOf, proposePlan, runPooled, saveParallel, savedParallel, type SwarmPlan } from "./swarm-plans.js";
+
+/** What the chat's swarm card calls: the plans waiting in a conversation, and Run or Cancel on one. */
+export interface ThreadsApi {
+  plans(conversationId: string): Promise<SwarmPlan[]>;
+  decide(id: string, decision: { run: boolean; items?: string[]; instructions?: string; parallel?: number }): Promise<void>;
+}
+/** How many parts run at once when the person has not chosen. */
+const DEFAULT_PARALLEL = 3;
 
 export const MAX_TITLE = 80;
 export const SWARM_MIN = 2;
@@ -105,7 +114,7 @@ export function swarmPrompt(task: string, instructions: string, item: string, in
 /** One swarm part as the chat's swarm card shows it. */
 export interface SwarmPart { item: string; conversationId?: string; status: "starting" | "working" | "done" | "failed" }
 /** What the "swarm" event tells the card: the parts of the swarm running in a conversation. */
-export interface SwarmProgress { conversationId: string; task: string; botId: string; parts: SwarmPart[] }
+export interface SwarmProgress { conversationId: string; task: string; botId: string; parallel: number; parts: SwarmPart[] }
 
 function swarm(plan: CrewRunPlan, ctx: CrewFeatureContext, started: Set<string>): CrewTool {
   return {
@@ -118,21 +127,25 @@ function swarm(plan: CrewRunPlan, ctx: CrewFeatureContext, started: Set<string>)
       instructions: { type: "string", description: "What every part must do and how to answer." },
       items: { type: "array", items: { type: "string" }, minItems: SWARM_MIN, maxItems: SWARM_MAX, description: "One entry per part." },
     }, ["task", "instructions", "items"]),
-    approval: "first-use",
+    // The card's Run, Edit and Cancel are the approval: nothing starts until the person runs it.
+    approval: "never",
     run: async (args, { signal }) => {
       const task = text(args, "task", 2_000)!;
-      const instructions = text(args, "instructions", 8_000)!;
-      const raw = args.items;
-      if (!Array.isArray(raw) || raw.some((item) => typeof item !== "string" || !item.trim())) throw new Error("items must be a list of non-empty texts.");
-      const items = (raw as string[]).map((item) => item.trim());
-      if (items.length < SWARM_MIN || items.length > SWARM_MAX) throw new Error(`Give ${SWARM_MIN} to ${SWARM_MAX} items.`);
-      if (items.some((item) => item.length > 4_000)) throw new Error("Each item must be at most 4,000 characters.");
+      const proposed = checkedParts(args.items, text(args, "instructions", 8_000)!);
       const botId = plan.speaker.id;
+      const { decision } = await proposePlan(ctx, { conversationId: plan.conversationId, botId, task, instructions: proposed.instructions, items: proposed.items,
+        parallel: await savedParallel(ctx, botId, DEFAULT_PARALLEL) }, signal);
+      if (!decision.run) throw new Error("The person cancelled the swarm. Ask what they would like instead.");
+      // Run as the person left it: their parts, their instructions, how many at once (kept for next time).
+      const { items, instructions } = checkedParts(decision.items ?? proposed.items, typeof decision.instructions === "string" && decision.instructions.trim() ? decision.instructions.trim() : proposed.instructions);
+      const parallel = typeof decision.parallel === "number" && Number.isInteger(decision.parallel) && decision.parallel >= 1 && decision.parallel <= MAX_PARALLEL
+        ? decision.parallel : DEFAULT_PARALLEL;
+      await saveParallel(ctx, botId, parallel);
       // The chat's swarm card follows each part: its thread, then whether it finished.
       const progress: SwarmPart[] = items.map((item) => ({ item, status: "starting" }));
-      const report = () => ctx.emit("swarm", { conversationId: plan.conversationId, task, botId, parts: progress.map((part) => ({ ...part })) } satisfies SwarmProgress);
+      const report = () => ctx.emit("swarm", { conversationId: plan.conversationId, task, botId, parallel, parts: progress.map((part) => ({ ...part })) } satisfies SwarmProgress);
       report();
-      const parts = await Promise.allSettled(items.map(async (item, index) => {
+      const parts = await runPooled(items.map((item, index) => async () => {
         const chat = await ctx.app.newThread(botId);
         const conversationId = chat.thread ?? ctx.roster().bots.find((bot) => bot.id === botId)?.conversationId;
         if (!conversationId) throw new Error("The new thread has no conversation.");
@@ -157,7 +170,7 @@ function swarm(plan: CrewRunPlan, ctx: CrewFeatureContext, started: Set<string>)
           report();
           throw error;
         } finally { signal.removeEventListener("abort", forward); }
-      }));
+      }), parallel);
       if (signal.aborted) throw new Error("The swarm was stopped.");
       return parts.map((part, index) => {
         const answer = part.status === "fulfilled"
@@ -167,6 +180,16 @@ function swarm(plan: CrewRunPlan, ctx: CrewFeatureContext, started: Set<string>)
       }).join("\n\n");
     },
   };
+}
+
+/** A swarm's parts and shared instructions, checked: 2 to 8 non-empty parts of at most 4,000 characters. */
+function checkedParts(raw: unknown, instructions: string): { items: string[]; instructions: string } {
+  if (!Array.isArray(raw) || raw.some((item) => typeof item !== "string" || !item.trim())) throw new Error("items must be a list of non-empty texts.");
+  const items = (raw as string[]).map((item) => item.trim());
+  if (items.length < SWARM_MIN || items.length > SWARM_MAX) throw new Error(`Give ${SWARM_MIN} to ${SWARM_MAX} items.`);
+  if (items.some((item) => item.length > 4_000)) throw new Error("Each item must be at most 4,000 characters.");
+  if (instructions.length > 8_000) throw new Error("The instructions are longer than 8,000 characters.");
+  return { items, instructions };
 }
 
 function listModels(plan: CrewRunPlan, ctx: CrewFeatureContext): CrewTool {
@@ -219,9 +242,13 @@ const swarmThreads = new Set<string>();
 const reportingThreads = new Set<string>();
 
 /** Thread tools for bots: rename and choose threads, swarm, list models, and message the person. */
-export const threads = defineCrewFeature({
+export const threads = defineCrewFeature<ThreadsApi>({
   id: "threads",
   title: "Threads",
+  handlers: {
+    plans: async (_ctx, conversationId) => plansOf(String(conversationId)),
+    decide: async (_ctx, id, decision) => decidePlan(id, decision),
+  },
   tools: (plan, ctx) => {
     if (plan.chat.kind !== "bot") return [listModels(plan, ctx), messagePerson(plan, ctx)];
     return [

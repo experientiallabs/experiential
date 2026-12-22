@@ -13,9 +13,12 @@ import type { RunnerState } from "./state.js";
 /** Parse one inbox line, or null for anything that is not a known command. */
 export function parseInboxCommand(line: string): InboxCommand | null {
   try {
-    const value = JSON.parse(line) as { type?: unknown; text?: unknown; requestId?: unknown };
+    const value = JSON.parse(line) as { type?: unknown; text?: unknown; requestId?: unknown; stalled?: unknown };
     const requestId = typeof value.requestId === "string" && value.requestId !== "" ? value.requestId : undefined;
-    if (value.type === "stop") return requestId === undefined ? { type: "stop" } : { type: "stop", requestId };
+    if (value.type === "stop") {
+      const stalled = typeof value.stalled === "number" && Number.isFinite(value.stalled) && value.stalled > 0 ? Math.round(value.stalled) : undefined;
+      return { type: "stop", ...requestId === undefined ? {} : { requestId }, ...stalled === undefined ? {} : { stalled } };
+    }
     if (value.type === "steer" && typeof value.text === "string") {
       return requestId === undefined ? { type: "steer", text: value.text } : { type: "steer", text: value.text, requestId };
     }

@@ -1,3 +1,4 @@
+import { existsSync } from "node:fs";
 import { encodePng } from "./png.js";
 import type { CapturedFrame, ComputerDriver, DisplayInfo, ComputerPermissions, MouseButton, ParsedKeys, Point, Size } from "./types.js";
 
@@ -37,7 +38,11 @@ export class StubComputerDriver implements ComputerDriver {
   constructor(private granted = true, private actionDelayMs = 0) {}
 
   async permissions(): Promise<ComputerPermissions> {
-    return { supported: true, screen: this.granted ? "granted" : "denied", accessibility: this.granted };
+    // A test grants access "in System Settings" by creating the file EXP_STUB_COMPUTER_GRANT names.
+    const grant = process.env.EXP_STUB_COMPUTER_GRANT;
+    if (!this.granted && grant && existsSync(grant)) this.granted = true;
+    return this.granted ? { supported: true, screen: "granted", accessibility: true }
+      : { supported: true, screen: "denied", accessibility: false, detail: "The simulated screen reports that Screen Recording and Accessibility were not granted." };
   }
   async requestAccess(): Promise<void> {}
   screenSize(): Size { return SCREEN; }

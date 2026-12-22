@@ -28,7 +28,7 @@ export interface CrewFeatureContext {
   /** Sends an event to the feature's renderer module (`useCrewFeatureEvent`). */
   emit(name: string, payload?: unknown): void;
   /** Sends a message to a bot or channel as if the user typed it (a trigger, for example); `model` answers instead of the bot's own. */
-  send(chat: CrewChat, prompt: string, skill?: SkillRef, options?: { model?: string }): Promise<Conversation>;
+  send(chat: CrewChat, prompt: string, skill?: SkillRef, options?: { model?: string; handOff?: boolean }): Promise<Conversation>;
   /** Starts one member's turn in a channel with its own instructions (a feature that runs rounds). */
   runTurn(request: CrewTurnRequest): Promise<{ conversationId: string; runId: string }>;
   /** A conversation's turns, as the transcript shows them. */

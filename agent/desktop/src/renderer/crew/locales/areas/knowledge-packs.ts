@@ -1,4 +1,4 @@
-import type { LocaleCode } from "../index.js";
+import type { PackLocale } from "../index.js";
 import type { KnowledgePack } from "./knowledge-packs/types.js";
 import { knowledgeDe } from "./knowledge-packs/de.js";
 import { knowledgeEs } from "./knowledge-packs/es.js";
@@ -20,6 +20,6 @@ import { knowledgeZh } from "./knowledge-packs/zh.js";
 import { knowledgeZhTw } from "./knowledge-packs/zh-tw.js";
 
 /** The knowledge features' text in each translated language (one file per language); every pack spreads its own. */
-export const knowledgePacks: Record<Exclude<LocaleCode, "en">, KnowledgePack> = {
+export const knowledgePacks: Record<PackLocale, KnowledgePack> = {
   "de": knowledgeDe, "es": knowledgeEs, "fa": knowledgeFa, "fr": knowledgeFr, "hi": knowledgeHi, "id": knowledgeId, "it": knowledgeIt, "ja": knowledgeJa, "ko": knowledgeKo, "pl": knowledgePl, "pt-br": knowledgePtBr, "ru": knowledgeRu, "th": knowledgeTh, "tr": knowledgeTr, "uk": knowledgeUk, "vi": knowledgeVi, "zh": knowledgeZh, "zh-tw": knowledgeZhTw,
 };

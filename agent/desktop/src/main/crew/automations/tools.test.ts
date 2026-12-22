@@ -108,6 +108,30 @@ describe("automation tools", () => {
     expect(host.sent).toHaveLength(1);
   });
 
+  it("waits for a URL to stop answering, a file to change, a process to start and a thread to finish (GP-20)", async () => {
+    let up = true, mtime = 1, running = false;
+    const { store, host, waits, call } = await setup({ url: async () => up, mtime: async () => mtime, process: async () => running });
+    await call("wait_until", { label: "Site down", kind: "url-missing", url: "https://example.com" });
+    await call("wait_until", { label: "Log moved", kind: "file-changed", path: "/tmp/log.txt" });
+    await call("wait_until", { label: "Build starts", kind: "process-running", process: "make" });
+    await call("wait_until", { label: "Thread done", kind: "thread-idle", thread: "thread-aaaa-1" });
+    host.busy.add("thread-aaaa-1");
+    host.busy.add("conv-Nova");
+    await waits.tick();
+    expect(store.waits.map((wait) => wait.label)).toEqual(["Site down", "Log moved", "Build starts", "Thread done"]);
+    up = false; mtime = 2; running = true; host.busy.delete("thread-aaaa-1");
+    host.advance(3 * 60_000);
+    await waits.tick();
+    expect(store.waits).toEqual([]);
+  });
+
+  it("refuses a check-back in a turn a teammate handed over (GP-20)", async () => {
+    const { store, toolHost } = await setup();
+    const handed: CrewRunPlan = { chat: { kind: "bot", id: nova.id }, conversationId: nova.conversationId, prompt: "Orin handed you this task", speaker: nova, teammates: [], origin: "hand-off" };
+    const tool = automationTools(handed, store, toolHost).find((entry) => entry.name === "check_back")!;
+    await expect(Promise.resolve(tool.run({ in_minutes: 60, note: "x" }, { plan: handed, signal: new AbortController().signal }))).rejects.toThrow(/handed to you by a teammate/);
+  });
+
   it("caps check-backs at ten per chat", async () => {
     const { call } = await setup();
     for (let index = 0; index < 10; index += 1) await call("check_back", { in_minutes: 60 + index, note: `n${index}` });

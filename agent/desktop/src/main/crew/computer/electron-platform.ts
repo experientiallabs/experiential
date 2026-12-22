@@ -68,12 +68,47 @@ function pointerBox({ at, title, placeholder, note }: { at: { x: number; y: numb
   };
 }
 
+const PILL_PAGE = `<!doctype html><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'">
+<title>Recording</title><style>
+:root{color-scheme:light dark;--ink:light-dark(#0a0a0a,#f2f2f2);--muted:light-dark(#6b6e6b,#b3b3b3);--surface:light-dark(#fff,#1a1a1a);--line:light-dark(#e0e0e0,rgb(255 255 255/.24));--danger:light-dark(#c0362c,#f0675c);--hover:light-dark(#efefef,rgb(255 255 255/.07))}
+html,body{margin:0;height:100%;background:transparent;font:13px -apple-system,system-ui,sans-serif;color:var(--ink);overflow:hidden}
+main{box-sizing:border-box;height:100%;display:flex;align-items:center;gap:8px;padding:0 6px 0 12px;border:1px solid var(--line);border-radius:10px;background:var(--surface);-webkit-app-region:drag}
+i{width:8px;height:8px;border-radius:50%;background:var(--danger)}span{flex:1;font-variant-numeric:tabular-nums}
+button{-webkit-app-region:no-drag;border:1px solid var(--line);border-radius:6px;background:transparent;color:inherit;height:24px;padding:0 10px;font:inherit;font-size:12px}button:hover{background:var(--hover)}
+</style><main><i></i><span id="time" role="status">Recording 0:00</span><button id="stop" type="button">Stop</button></main>
+<script>let since=Date.now();window.start=(at)=>{since=at};const tick=()=>{const s=Math.max(0,Math.floor((Date.now()-since)/1000));document.getElementById("time").textContent="Recording "+Math.floor(s/60)+":"+String(s%60).padStart(2,"0")};setInterval(tick,500);tick();
+document.getElementById("stop").onclick=()=>{document.title="stop:"+Date.now()};</script>`;
+let pill: BrowserWindow | null = null;
+/**
+ * The pill while the screen is recorded: a small window at the top of the screen over every app, with
+ * the time and Stop. No Node or preload: Stop sets the page title, which the main process reads.
+ */
+function recordingPill(since: number | null, stop: () => void): void {
+  if (since === null) { if (pill && !pill.isDestroyed()) pill.close(); pill = null; return; }
+  if (pill && !pill.isDestroyed()) { void pill.webContents.executeJavaScript(`window.start(${since})`).catch(() => {}); return; }
+  const area = screen.getDisplayNearestPoint(screen.getCursorScreenPoint()).workArea;
+  const window = new BrowserWindow({ title: "Recording", width: 200, height: 40, x: Math.round(area.x + (area.width - 200) / 2), y: area.y + 12,
+    frame: false, transparent: true, resizable: false, focusable: false, skipTaskbar: true, show: false, alwaysOnTop: true, fullscreenable: false,
+    webPreferences: { sandbox: true, contextIsolation: true, nodeIntegration: false, spellcheck: false } });
+  pill = window;
+  window.setAlwaysOnTop(true, "screen-saver");
+  window.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: true });
+  window.webContents.on("will-navigate", (event) => event.preventDefault());
+  window.webContents.setWindowOpenHandler(() => ({ action: "deny" }));
+  window.on("page-title-updated", (event, title) => { event.preventDefault(); if (title.startsWith("stop:")) stop(); });
+  void window.loadURL(`data:text/html;charset=utf-8,${encodeURIComponent(PILL_PAGE)}`).then(() => {
+    if (window.isDestroyed()) return;
+    void window.webContents.executeJavaScript(`window.start(${since})`).catch(() => {});
+    window.showInactive();
+  });
+}
+
 /** The real platform: Electron's main-process APIs. The only computer module that imports Electron. */
 export function electronPlatform(env: NodeJS.ProcessEnv): ComputerPlatform {
   const stub = stubDriverFor(env);
   // A stub screen never registers a real global shortcut or holds the display awake, and records a
   // drawn picture and a tone instead of the screen and the microphone.
-  if (stub) return { ...memoryPlatform(stub), recordScreen: (options) => recordScreen({ ...options, synthetic: true }) };
+  if (stub) return { ...memoryPlatform(stub), recordScreen: (options) => recordScreen({ ...options, synthetic: true }), recordingPill };
   const helper = process.platform === "darwin" ? nativeHelper() : null;
   const driver = process.platform === "darwin" ? new MacComputerDriver({
     desktopCapturer, systemPreferences, screen, clipboard,
@@ -88,6 +123,7 @@ export function electronPlatform(env: NodeJS.ProcessEnv): ComputerPlatform {
   return {
     driver, helper,
     pointerBox: (options) => pointerBox(options),
+    recordingPill,
     recordScreen: (options) => recordScreen({ ...options, synthetic: false }),
     focusApp: () => { const main = BrowserWindow.getAllWindows().find((entry) => entry.getTitle().startsWith("exp-code")); if (main) { if (main.isMinimized()) main.restore(); main.show(); main.focus(); } },
     registerShortcut: (accelerator, action) => globalShortcut.register(accelerator, action),
