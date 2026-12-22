@@ -477,6 +477,8 @@ export async function runOnce(options: RunnerOptions): Promise<RunEndStatus> {
       settingsManager,
       resourceLoader,
       thinkingLevel: "off",
+      // Pi's default selection holds only read, bash, edit and write: name the listing tools too, so a new and a resumed session offer the same list.
+      ...(options.account ? {} : { tools: listingTools(options.workDir).map((tool) => `+${tool.name}`) }),
       excludeTools: [...(spec.webSearch ? [] : ["web_search"]), ...(policy?.deny ?? [])]
     }));
     // A resumed transcript can remember a tool disappearing during a connector outage.
