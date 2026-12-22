@@ -6,7 +6,10 @@ import { useSaver } from "./controls.js";
 import { byteLength, formatCount, reachLines, relativeTime, tokenEstimate } from "./overview-lines.js";
 import { useCrewShell } from "../shell.js";
 import { useAutomations } from "../automations/store.js";
-import { useT } from "../locales/use-locale.js";
+import { shell as shellApi, useShellStatus } from "../features/shell/api.js";
+import { placeOf } from "../screen/ScreenTab.js";
+import { Switch } from "../../ui/index.js";
+import { t, useT } from "../locales/use-locale.js";
 
 /** Reads a host value for a bot, again whenever `key` changes; `undefined` while loading, `null` on failure. */
 function useHost<T>(read: () => Promise<T>, key: unknown): T | null | undefined {
@@ -35,6 +38,13 @@ export function BotOverview({ open, close }: { open(section: string): void; clos
   const selections = state.conversations.find((conversation) => conversation.id === bot.conversationId)?.connectors ?? [];
   const apps = [...new Set(selections.map((selection) => connectors?.find((entry) => entry.id === selection.id)?.name ?? selection.id))];
   const automations = (snapshot?.automations ?? []).filter((entry) => entry.chat.kind === "bot" && entry.chat.id === bot.id);
+  // Skills it learned (its own chat skills) count as what it does, beside its automations.
+  const learned = (useHost(() => window.desktop.skills(bot.conversationId), bot.conversationId) ?? []).filter((skill) => skill.scope === "chat");
+  const does = [...automations.map((entry) => entry.name), ...learned.map((skill) => skill.name)];
+  const webhooks = automations.filter((entry) => !!entry.webhook).length;
+  const { status } = useShellStatus();
+  const notify = status?.bots[bot.id]?.notify ?? "all";
+  const place = placeOf(bot);
   const head = bot.personality.trim().split("\n")[0]!.trim();
   const reach = reachLines(bot, apps, state.browserChats.includes(bot.conversationId));
   const wont = [
@@ -71,14 +81,31 @@ export function BotOverview({ open, close }: { open(section: string): void; clos
     </section>}
     <dl className="crew-overview-lines">
       <dt>{t("roster.overview.does")}</dt>
-      <dd aria-label={t("roster.overview.does")}>{automations.length ? automations.map((entry) => entry.name).join(", ") : t("shellui.overview.doesEmpty")}</dd>
+      <dd aria-label={t("roster.overview.does")}>{does.length ? does.join(", ") : t("shellui.overview.doesEmpty")}</dd>
       <dt>{t("roster.overview.canReach")}</dt>
       <dd aria-label={t("roster.overview.canReach")}>{reach.length ? reach.join(" · ") : t("shellui.overview.reachEmpty")}</dd>
       <dt>{t("roster.overview.wont")}</dt>
       <dd aria-label={t("roster.overview.wont")}>{wont.length ? wont.join(" ") : t("shellui.overview.wontEmpty")}</dd>
+      {/* Where it works on a computer (Screen), how it reaches other programs (Bot API, webhooks), whether it notifies you. */}
+      <dt>{t("roster.overview.where")}</dt>
+      <dd aria-label={t("roster.overview.where")}><button type="button" className="crew-settings-link" onClick={() => open("screen")}>{placeTitle(place)}</button></dd>
+      <dt>{t("roster.overview.connect")}</dt>
+      <dd aria-label={t("roster.overview.connect")}>
+        <button type="button" className="crew-settings-link" onClick={() => open("botapi")}>{t("sharing.botapi.tab")}</button>
+        {" · "}{t("roster.overview.webhooks", { count: webhooks })}
+      </dd>
+      <dt><label htmlFor={`${bot.id}-notify`}>{t("roster.overview.notify")}</label></dt>
+      <dd><Switch id={`${bot.id}-notify`} checked={notify !== "off"} onChange={(event) => void shell.run(async () => {
+        await shellApi.setNotify({ kind: "bot", id: bot.id }, event.target.checked ? "all" : "off");
+      })} /></dd>
     </dl>
     <RecentChanges />
   </div>;
+}
+
+/** Where a bot works on a computer, in the Screen section's own words. */
+function placeTitle(place: ReturnType<typeof placeOf>): string {
+  return place === "auto" ? t("browser.screen.tab.auto") : t(`browser.screen.pin.${place}`);
 }
 
 /** Every recent change to the bot (instructions, profile, model, settings), three at first; Undo where the change allows it. */

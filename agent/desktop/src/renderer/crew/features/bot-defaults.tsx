@@ -1,7 +1,8 @@
 import { useId, useState } from "react";
-import { crewColors, crewEfforts, type CrewBotDefaults, type CrewColor, type CrewEffort } from "../../../shared.js";
+import { crewColors, crewEfforts, type CrewBot, type CrewBotDefaults, type CrewColor, type CrewEffort } from "../../../shared.js";
 import { APPROVAL_LEVELS, type ApprovalLevel } from "../../../crew-chat-cards-types.js";
-import { Select, SettingsRow, SettingsSection as SettingsGroup } from "../../ui/index.js";
+import { Button, Select, SettingsRow, SettingsSection as SettingsGroup } from "../../ui/index.js";
+import { emptyStates } from "../slots/empty.js";
 import { useModelName } from "../../components/ModelPicker.js";
 import { settingsSections } from "../slots/settings.js";
 import type { CrewView } from "../slots/types.js";
@@ -67,3 +68,20 @@ function BotDefaultsSettings({ view }: { view: CrewView }) {
 // Beside Settings > Bots (pause), the defaults every new bot starts from.
 settingsSections.register({ id: "bot-defaults", order: 16, get label() { return t("roster.defaults.section"); },
   rows: () => [t("roster.defaults.section"), t("crew.editor.model"), t("chatui.approvalLevel.label")], render: (view) => <BotDefaultsSettings view={view} /> });
+
+/** R-035: under a new bot's empty chat, while it has no role and no instructions, a way to set it up with its help. */
+function SetupCard({ bot, view }: { bot: CrewBot; view: CrewView }) {
+  const t = useT();
+  const shell = useCrewShell();
+  if (bot.role.trim() || bot.personality.trim()) return null;
+  const busy = view.activity({ kind: "bot", id: bot.id }).working;
+  return <section className="crew-setup-card" aria-label={t("roster.setupCard.title", { name: bot.name })}>
+    <h3>{t("roster.setupCard.title", { name: bot.name })}</h3>
+    <p>{t("shellui.overview.setupHint")}</p>
+    <div className="crew-setup-card-actions">
+      <Button size="sm" variant="primary" disabled={busy} onClick={() => void shell.run(() => window.desktop.crew.send({ kind: "bot", id: bot.id }, t("shellui.overview.setupMessage")))}>{t("roster.overview.setupWith")}</Button>
+      <Button size="sm" onClick={() => shell.openSettings(bot.id)}>{t("shellui.panel.settings")}</Button>
+    </div>
+  </section>;
+}
+emptyStates.register({ id: "bot-setup", order: 5, appliesTo: ["bot"], render: ({ bot, view }) => bot ? <SetupCard bot={bot} view={view} /> : null });

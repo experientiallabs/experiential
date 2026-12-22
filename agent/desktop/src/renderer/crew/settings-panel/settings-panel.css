@@ -159,3 +159,9 @@
 .crew-overview-lines dd { color: var(--color-muted); }
 .crew-overview-changes ul { display: flex; flex-direction: column; gap: 2px; }
 .crew-overview-changes li { display: flex; align-items: baseline; gap: 8px; font-size: var(--text-meta); }
+
+/* R-035: a new bot's setup card under its empty chat; one surface, no inner box. */
+.crew-setup-card { display: flex; flex-direction: column; gap: 6px; width: 100%; max-width: 520px; margin: 0 auto; padding: 16px; border-radius: var(--radius-surface); background: var(--color-surface-subtle); }
+.crew-setup-card h3 { font-size: var(--text-body); font-weight: 600; color: var(--color-ink); }
+.crew-setup-card p { font-size: var(--text-meta); color: var(--color-muted); }
+.crew-setup-card-actions { display: flex; gap: 8px; margin-top: 4px; }

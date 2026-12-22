@@ -106,3 +106,35 @@ test("Crew bot overview: recent changes list the model and the role, Undo brings
     expect(errors).toEqual([]);
   });
 });
+
+test("Crew bot overview: a new bot's setup card, learned skills under Does, Where it works, Connect, and the notify switch", async () => {
+  await withCrew(async ({ page, gateway, errors }) => {
+    await page.evaluate(() => window.desktop.crew.saveBot(null, { name: "Ivy", role: "", personality: "", model: "experiential-large", color: "green" }));
+    await page.reload();
+    await anyRow(page, "Ivy").click();
+    // Under the new bot's empty chat: a card to set it up with its help.
+    const card = page.getByRole("region", { name: "Set up Ivy" });
+    await expect(card).toBeVisible();
+    gateway.script([{ text: "Tell me what you need." }]);
+    await card.getByRole("button", { name: "Set up with the bot" }).click();
+    await expect(page.getByRole("main").getByText("Tell me what you need.")).toBeVisible({ timeout: 30_000 });
+    await idle(page);
+    expect(JSON.stringify(gateway.completions().at(-1)!.messages)).toContain(SETUP);
+
+    // A learned skill shows under Does; Where it works opens the Screen section; the notify switch turns its notices off.
+    const ivy = (await roster(page)).bots.find((bot) => bot.name === "Ivy")!;
+    await page.evaluate((id) => window.desktop.saveSkill(id, "chat", { name: "weekly-digest", description: "Sums up the week", instructions: "Sum up the week." }, true), ivy.conversationId);
+    await openBotSettings(page);
+    const settings = page.locator("aside.crew-settings");
+    await expect(settings.getByLabel("Does", { exact: true })).toContainText("weekly-digest");
+    await expect(settings.getByLabel("Connect", { exact: true })).toContainText("Webhooks: 0");
+    const notify = settings.getByRole("switch", { name: "Notify me" }).or(settings.getByRole("checkbox", { name: "Notify me" })).first();
+    await expect(notify).toBeChecked();
+    await notify.click();
+    await expect(notify).not.toBeChecked();
+    await expect.poll(async () => (await page.evaluate(() => window.desktop.crew.invoke("shell", "status")) as { bots: Record<string, { notify: string }> }).bots[ivy.id]!.notify).toBe("off");
+    await settings.getByLabel("Where it works", { exact: true }).getByRole("button").click();
+    await expect(settings.getByRole("region", { name: "Screen", exact: true })).toBeVisible();
+    expect(errors).toEqual([]);
+  });
+});
