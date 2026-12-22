@@ -14,7 +14,7 @@
 import { describe, expect, it } from "vitest";
 import type { RunEvent } from "../../../../src/runner/protocol.js";
 import { admit, advance, DEFAULT_LIMITS, replay, type Assignment } from "./assignments-model.js";
-import { AssignmentBook, type BookHost, type HandOffRun } from "./assignments.js";
+import { AssignmentBook, questionGoesToPerson, teammateQuestionRule, type BookHost, type HandOffRun } from "./assignments.js";
 
 function harness(limits: BookHost["limits"] = {}) {
   let saved: unknown = null;
@@ -139,6 +139,25 @@ describe("assignments", () => {
     expect(second).toMatchObject({ parentId: first!.id, status: "working" });
     await book.runEnded("conv-1", "run-1", "complete");
     expect(book.all().some((record) => record.status === "waiting")).toBe(false);
+  });
+
+  it("a lead below Full access may not answer its teammate's question: the hand-back is refused and the question waits for the person", async () => {
+    const { book } = harness();
+    const asking: HandOffRun = { ...run(), requesterLevel: "ask" };
+    await started(book, call(["orin", "Name the launch"]), "call-1", asking);
+    await book.events(asking, "conv-1", "run-1", [event({ type: "tool_end", id: "call-1", name: "subagent", isError: false,
+      output: section(1, "orin", "needs_input", "Two names.\nNEEDS INPUT: Which name?\nDefault: Comet", "Question: Which name?\nDefault: Comet"), durationMs: 1 })]);
+    const verdict = await book.review(asking, "subagent", { tasks: [{ agent: "orin", task: "Name the launch", answer: "Comet" }] });
+    expect(verdict).toEqual({ ok: false, reason: questionGoesToPerson("Nova", "Orin", "ask") });
+    await book.runEnded("conv-1", "run-1", "complete");
+    expect(book.all().map((record) => record.status)).toEqual(["waiting"]);
+    // Handing a task to the teammate without an answer is still a plain hand-off.
+    expect(await book.review({ ...asking, runId: "run-2" }, "subagent", call(["ada", "Check the numbers"]))).toEqual({ ok: true });
+  });
+
+  it("tells a lead how to treat teammate questions by its level", () => {
+    expect(teammateQuestionRule("full")).toContain("decide it yourself");
+    for (const level of ["ask", "edits", "auto"] as const) expect(teammateQuestionRule(level)).toContain("the person answers it on the question card");
   });
 
   it("a call whose start is read before its review is admitted once, not refused as its own twin", async () => {

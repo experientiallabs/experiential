@@ -657,4 +657,10 @@ export const ja: ChatuiPack = {
   "chatui.composer.contextMenu": "コンテキスト",
   "chatui.composer.tokensOf": "{window} トークン中 {tokens}",
   "chatui.composer.tokens": "{count} トークン",
+  "chatui.threadRef.title": "スレッド",
+  "chatui.threadRef.open": "#{title} を開く",
+  "chatui.threadRef.gone": "そのスレッドはアーカイブまたは削除されました。",
+  "chatui.step.loadFull": "結果をすべて読み込む",
+  "chatui.end.continue": "続ける",
+  "chatui.end.continuePrompt": "中断したところから続けてください。",
 };

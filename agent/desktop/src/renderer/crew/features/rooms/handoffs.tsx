@@ -41,6 +41,8 @@ function HandoffCard({ item, record, view, running, conversationId, lead, asked,
   const name = teammate?.name ?? item.agent;
   const pending = view.reviews.some((review) => review.conversationId === conversationId);
   const state = record?.record ? recordState(record.status, pending) : handoffState(item, running, pending);
+  // A hand-back the app refused (a lead below Full access may not answer for the person) picked nothing: the question still waits.
+  const chosen = record?.record && (record.status === "waiting" || record.status === "needs_input") ? undefined : picked;
   const criteria = doneWhen(item.task);
   const reply = record?.record ? record.answer : item.answer;
   const files = filesIn(reply);
@@ -63,8 +65,8 @@ function HandoffCard({ item, record, view, running, conversationId, lead, asked,
     {open && <Exchange lead={record?.record?.requester.name ?? lead?.name ?? view.bot?.name ?? ""} name={name} task={item.task} state={state} {...record ? { record } : {}} tools={tools} answer={answer} {...problem ? { problem } : {}} />}
     {files.length > 0 && <p className="crew-handoff-meta">{t("teams.handoff.files", { files: files.join(", ") })}</p>}
     {/* A question the lead answers ("Picked by Nova: ...", or waiting for its pick); a question for you has the answer box. */}
-    {asked || (picked && record?.question)
-      ? <TeammateQuestion question={{ question: asked?.question ?? record!.question!, options: asked?.options ?? [], ...picked ? { answer: picked } : {} }}
+    {asked || (chosen && record?.question)
+      ? <TeammateQuestion question={{ question: asked?.question ?? record!.question!, options: asked?.options ?? [], ...chosen ? { answer: chosen } : {} }}
         teammate={name} handle={item.agent} lead={record?.record?.requester.name ?? lead?.name ?? view.bot?.name ?? ""} running={running} />
       : record?.question && record.record && <Question item={record} view={view} busy={busy} />}
     {state === "failed" && problem && <Problem text={problem} />}

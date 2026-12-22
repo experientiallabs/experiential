@@ -171,8 +171,25 @@
 .crew-dept-dot[data-color="amber"] { --avatar: var(--avatar-amber); }
 .crew-dept-dot[data-color="rose"] { --avatar: var(--avatar-rose); }
 .crew-dept-dot[data-color="slate"] { --avatar: var(--avatar-slate); }
+.crew-dept-dot[data-color="teal"] { --avatar: var(--avatar-teal); }
+.crew-dept-dot[data-color="coral"] { --avatar: var(--avatar-coral); }
+.crew-dept-dot[data-color="cyan"] { --avatar: var(--avatar-cyan); }
+.crew-dept-dot[data-color="pink"] { --avatar: var(--avatar-pink); }
+.crew-dept-dot[data-color="lime"] { --avatar: var(--avatar-lime); }
+.crew-dept-dot[data-color="indigo"] { --avatar: var(--avatar-indigo); }
 .crew-dept-head { display: flex; align-items: center; gap: 8px; width: 100%; min-width: 0; padding-block: 6px; padding-inline: 8px 32px; border-radius: var(--radius-control); text-align: start; font-size: var(--text-body); font-weight: 600; color: var(--color-ink); }
 .crew-dept-head:hover { background: var(--color-hover); }
+.crew-dept-wrap .crew-dept-head { padding-inline-end: 60px; }
+.crew-dept-head[data-editing] { padding-inline-end: 8px; }
+/* The header's + and ... show on hover or focus, at the header's line. */
+.crew-dept-actions { position: absolute; inset-inline-end: 6px; top: 16px; translate: 0 -50%; display: flex; gap: 2px; opacity: 0; }
+.crew-row-wrap:hover > .crew-dept-actions, .crew-row-wrap:focus-within > .crew-dept-actions { opacity: 1; }
+/* A dragged bot over a header: the header tints. A dragged department: a straight bar where it lands. */
+.crew-dept-drop { position: relative; }
+.crew-dept-drop[data-drop="into"] > .crew-dept-head { background: var(--color-accent-soft); }
+.crew-dept-drop[data-drop="before"]::after, .crew-dept-drop[data-drop="after"]::after { content: ""; position: absolute; inset-inline: 8px; height: 2px; background: var(--color-accent); pointer-events: none; }
+.crew-dept-drop[data-drop="before"]::after { top: -2px; }
+.crew-dept-drop[data-drop="after"]::after { bottom: -2px; }
 .crew-dept-chevron { flex: none; color: var(--color-muted); transition: rotate .15s ease; }
 .crew-dept-head[aria-expanded="true"] .crew-dept-chevron { rotate: var(--disclosure-turn); }
 .crew-dept-count { flex: none; font-size: var(--text-meta); font-variant-numeric: tabular-nums; font-weight: 400; color: var(--color-muted); }

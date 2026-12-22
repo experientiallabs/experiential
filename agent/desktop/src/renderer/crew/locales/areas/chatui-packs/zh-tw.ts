@@ -657,4 +657,10 @@ export const zhtw: ChatuiPack = {
   "chatui.composer.contextMenu": "脈絡",
   "chatui.composer.tokensOf": "{tokens}/{window} 個 token",
   "chatui.composer.tokens": "{count} 個 token",
+  "chatui.threadRef.title": "討論串",
+  "chatui.threadRef.open": "開啟 #{title}",
+  "chatui.threadRef.gone": "這個討論串已封存或刪除。",
+  "chatui.step.loadFull": "載入完整結果",
+  "chatui.end.continue": "繼續",
+  "chatui.end.continuePrompt": "從你停下的地方繼續。",
 };

@@ -657,4 +657,10 @@ export const id: ChatuiPack = {
   "chatui.composer.contextMenu": "Konteks",
   "chatui.composer.tokensOf": "{tokens} dari {window} token",
   "chatui.composer.tokens": "{count} token",
+  "chatui.threadRef.title": "Utas",
+  "chatui.threadRef.open": "Buka #{title}",
+  "chatui.threadRef.gone": "Utas itu sudah diarsipkan atau dihapus.",
+  "chatui.step.loadFull": "Muat hasil lengkap",
+  "chatui.end.continue": "Lanjutkan",
+  "chatui.end.continuePrompt": "Lanjutkan dari bagian terakhir.",
 };

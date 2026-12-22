@@ -657,4 +657,10 @@ export const tr: ChatuiPack = {
   "chatui.composer.contextMenu": "Bağlam",
   "chatui.composer.tokensOf": "{tokens} / {window} token",
   "chatui.composer.tokens": "{count} token",
+  "chatui.threadRef.title": "Konular",
+  "chatui.threadRef.open": "#{title} aç",
+  "chatui.threadRef.gone": "Bu konu arşivlendi veya silindi.",
+  "chatui.step.loadFull": "Sonucun tamamını yükle",
+  "chatui.end.continue": "Devam et",
+  "chatui.end.continuePrompt": "Kaldığın yerden devam et.",
 };

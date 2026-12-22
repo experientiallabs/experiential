@@ -483,4 +483,5 @@ export const pack: TeamsPack = {
   "teams.transcript.queuedMessages": "Sıradaki mesajlar",
   "teams.room.tab": "Oda",
   "teams.rooms.placeholder.dm": "Botlar arasındaki sohbeti sürdürmek için buradan yanıtla",
+  "teams.dept.addBotsTo": "{name} içinde bot ekle veya çıkar",
 };

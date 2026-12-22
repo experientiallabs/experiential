@@ -541,4 +541,5 @@ export const pack: TeamsPack = {
   "teams.transcript.queuedMessages": "Wiadomości w kolejce",
   "teams.room.tab": "Pokój",
   "teams.rooms.placeholder.dm": "Odpowiedz tutaj, aby kontynuować rozmowę między botami",
+  "teams.dept.addBotsTo": "Dodaj lub usuń boty w {name}",
 };

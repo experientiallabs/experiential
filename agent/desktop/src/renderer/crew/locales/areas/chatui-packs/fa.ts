@@ -657,4 +657,10 @@ export const fa: ChatuiPack = {
   "chatui.composer.contextMenu": "زمینه",
   "chatui.composer.tokensOf": "{tokens} از {window} توکن",
   "chatui.composer.tokens": "{count} توکن",
+  "chatui.threadRef.title": "رشته‌ها",
+  "chatui.threadRef.open": "باز کردن #{title}",
+  "chatui.threadRef.gone": "آن رشته بایگانی یا حذف شده است.",
+  "chatui.step.loadFull": "بارگیری نتیجه کامل",
+  "chatui.end.continue": "ادامه",
+  "chatui.end.continuePrompt": "از همان جایی که ماندی ادامه بده.",
 };

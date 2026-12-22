@@ -483,4 +483,5 @@ export const pack: TeamsPack = {
   "teams.transcript.queuedMessages": "Messaggi in coda",
   "teams.room.tab": "Stanza",
   "teams.rooms.placeholder.dm": "Rispondi qui per continuare la conversazione tra bot",
+  "teams.dept.addBotsTo": "Aggiungi o rimuovi bot in {name}",
 };

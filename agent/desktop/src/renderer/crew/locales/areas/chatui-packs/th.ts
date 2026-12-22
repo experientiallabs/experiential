@@ -657,4 +657,10 @@ export const th: ChatuiPack = {
   "chatui.composer.contextMenu": "บริบท",
   "chatui.composer.tokensOf": "{tokens} จาก {window} โทเค็น",
   "chatui.composer.tokens": "{count} โทเค็น",
+  "chatui.threadRef.title": "เธรด",
+  "chatui.threadRef.open": "เปิด #{title}",
+  "chatui.threadRef.gone": "เธรดนั้นถูกเก็บถาวรหรือลบแล้ว",
+  "chatui.step.loadFull": "โหลดผลลัพธ์ทั้งหมด",
+  "chatui.end.continue": "ทำต่อ",
+  "chatui.end.continuePrompt": "ทำต่อจากจุดที่หยุดไว้",
 };

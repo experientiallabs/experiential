@@ -657,4 +657,10 @@ export const it: ChatuiPack = {
   "chatui.composer.contextMenu": "Contesto",
   "chatui.composer.tokensOf": "{tokens} di {window} token",
   "chatui.composer.tokens": "{count} token",
+  "chatui.threadRef.title": "Thread",
+  "chatui.threadRef.open": "Apri #{title}",
+  "chatui.threadRef.gone": "Quel thread è stato archiviato o eliminato.",
+  "chatui.step.loadFull": "Carica il risultato completo",
+  "chatui.end.continue": "Continua",
+  "chatui.end.continuePrompt": "Riprendi da dove ti eri fermato.",
 };

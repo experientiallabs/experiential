@@ -60,6 +60,8 @@
 .crew-sb-row[data-drop]::after { content: ""; position: absolute; inset-inline-start: 8px; inset-inline-end: 8px; height: 2px; background: var(--color-accent); pointer-events: none; }
 .crew-sb-row[data-drop="before"]::after { top: -2px; }
 .crew-sb-row[data-drop="after"]::after { bottom: -2px; }
+.crew-sb-row[data-drop="onto"]::after { display: none; }
+.crew-sb-row[data-drop="onto"] > .crew-row { background: var(--color-accent-soft); }
 .crew-sb-row[draggable="true"] { -webkit-user-drag: element; }
 
 /* Threads under a bot, behind one straight guide line. */

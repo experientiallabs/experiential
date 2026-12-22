@@ -45,9 +45,11 @@ function RetryAt({ at, retry }: { at: number; retry(): void }) {
  * the one fix that helps), partly done, or cut short. Nothing for a clean finish. Retry shows only
  * on the latest turn with nothing sent after it, so a conversation never shows two.
  */
-export function TurnEnding({ turn, latest, laterMessages, speakerName, retry, switchModel, models, openCredits }: {
+export function TurnEnding({ turn, latest, laterMessages, speakerName, retry, switchModel, models, openCredits, continueRun }: {
   turn: Turn; latest: boolean; laterMessages: boolean; speakerName: string; retry(): void; switchModel(model: string): void;
   models: DesktopModel[]; openCredits(): void;
+  /** A turn that ran out of steps picks up where it stopped (one click, a new message that says so). */
+  continueRun?(): void;
 }) {
   const t = useT();
   const modelName = useModelName();
@@ -60,13 +62,15 @@ export function TurnEnding({ turn, latest, laterMessages, speakerName, retry, sw
   // An older failure is history: one quiet line, no controls.
   const tone = current ? ending.tone : "quiet";
   const showRetry = current && ending.retryable && ending.fix !== "retry_at";
+  const showContinue = current && ending.kind === "run_limit" && !!continueRun;
   return <div className="crew-end" data-kind={ending.kind} data-tone={tone} role={tone === "danger" ? "alert" : undefined}>
     <p className="crew-end-line"><strong>{t("chatui.end.title", { title: ending.title })}</strong> {cause}</p>
     {ending.details && ending.details !== cause && <details className="crew-end-details">
       <summary><ChevronRight size={12} aria-hidden="true" className="crew-end-chevron" />{t("chatui.handoff.details")}</summary>
       <pre>{ending.details}</pre>
     </details>}
-    {current && (showRetry || ending.fix) && <div className="crew-end-actions">
+    {current && (showRetry || ending.fix || showContinue) && <div className="crew-end-actions">
+      {showContinue && <Button size="sm" onClick={continueRun}>{t("chatui.end.continue")}</Button>}
       {showRetry && <Button size="sm" onClick={retry}>{t("queue.retry")}</Button>}
       {ending.fix === "switch_model" && <Button size="sm" aria-expanded={picking} onClick={() => setPicking(!picking)}>{t("chatui.rescue.switch")}</Button>}
       {ending.fix === "credits" && <Button size="sm" onClick={openCredits}>{t("chatui.end.openCredits")}</Button>}

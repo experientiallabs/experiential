@@ -16,7 +16,7 @@ import { gatewayText } from "./chat/gateway-text.js";
 import type { ChatPart } from "./chat/parts.js";
 import { webPart, type WebDeps } from "./chat/web.js";
 import { ConversationMetaStore } from "./chat/meta.js";
-import { continueFrom, sessionLeaf } from "./chat/session-file.js";
+import { continueFrom, sessionLeaf, toolResultText } from "./chat/session-file.js";
 import { findInTurns, latestContext, runWords, transcriptMarkdown } from "./chat/transcript.js";
 import { migrateChatQueues } from "./chat/queue-migration.js";
 import type { CrewRuns } from "./scheduler.js";
@@ -189,6 +189,11 @@ export function conversationActions(deps: ChatActionsDeps): CrewFeature {
       return start(chat, text, options);
     },
     queue: async (_ctx, id) => queueOf(checkedId(id)),
+    // "Load full result": the whole text of a tool result whose event kept only the tail.
+    toolResult: async (_ctx, idValue, callId) => {
+      if (typeof callId !== "string" || !/^[\w.:-]{1,200}$/.test(callId)) throw new Error("That tool call is not known.");
+      return toolResultText(directory(checkedId(idValue)), callId);
+    },
     removeQueued: async (_ctx, idValue, itemId) => {
       const id = checkedId(idValue);
       // Staged files stay for a day, so Undo can put the message back; the sweep removes them.
