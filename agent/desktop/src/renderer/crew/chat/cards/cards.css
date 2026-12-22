@@ -50,9 +50,6 @@
 .crew-file-pane-status { padding: 8px 16px; font-size: var(--text-meta); color: var(--color-muted); border-bottom: 1px solid var(--color-line); overflow-wrap: anywhere; }
 .crew-file-pane-body { flex: 1; min-height: 0; overflow: auto; padding: 16px; }
 .crew-side-pane-body { display: flex; flex: 1; min-height: 0; flex-direction: column; overflow: auto; }
-.crew-file-table { border-collapse: collapse; font-size: var(--text-meta); }
-.crew-file-table th, .crew-file-table td { padding: 4px 8px; border: 1px solid var(--color-line); text-align: start; white-space: nowrap; max-width: 320px; overflow: hidden; text-overflow: ellipsis; }
-.crew-file-table th { position: sticky; top: -16px; background: var(--color-surface-subtle); font-weight: 600; }
 
 @media (prefers-reduced-motion: reduce) {
   .crew-card-link svg, .crew-turn-file-actions { transition: none; }

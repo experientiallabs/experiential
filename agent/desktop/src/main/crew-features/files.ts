@@ -6,6 +6,8 @@ import { cleanName, cleanRelative, confined, diffSnapshots, snapshot, walk } fro
 import { readDepartmentsFile } from "./departments.js";
 import { departmentFolderPath } from "../../crew-departments.js";
 import { previewFile } from "./files-preview.js";
+import { locate } from "./files-outside.js";
+import { tableCsv } from "./files-docs.js";
 import { FilesStore } from "./files-store.js";
 import { teamTools } from "./files-team-tools.js";
 import { FILES_FEATURE, type FilesActivity, type FilesApi, type FilesBotExtension, type FilesEntry, type FilesLibraryGroup, type FilesRootKey } from "./files-types.js";
@@ -21,7 +23,7 @@ import { defineCrewFeature, type CrewFeatureContext } from "./types.js";
 const MB = 1024 * 1024;
 export const UPLOAD_LIMIT = 100 * MB;
 export const TEAM_LIMIT = 5 * 1024 * MB;
-const ROOT = /^(team|bot:[0-9a-f-]{36}|channel:[0-9a-f-]{36})$/;
+const ROOT = /^(team|bot:[0-9a-f-]{36}|channel:[0-9a-f-]{36}|chat:[0-9a-f-]{36})$/;
 /** Names an interpreter or the system would run on a double click: saved and opened as text instead. */
 const RUNNABLE = /\.(sh|bash|zsh|command|tool|bat|cmd|ps1|psm1|vbs|vbe|js|jse|wsf|wsh|hta|exe|msi|scr|com|app|jar|py|pyw|rb|pl|php|scpt|applescript|desktop|lnk|reg)$/i;
 
@@ -51,7 +53,8 @@ export async function folderOf(ctx: CrewFeatureContext, root: FilesRootKey): Pro
     await mkdir(dir, { recursive: true, mode: 0o700 });
     return { dir, label: "Team files" };
   }
-  const [kind, id] = root.split(":") as ["bot" | "channel", string];
+  const [kind, id] = root.split(":") as ["bot" | "channel" | "chat", string];
+  if (kind === "chat") return { dir: await ctx.app.workingDirectory(id), label: "This chat" };
   const roster = ctx.roster();
   const record = kind === "bot" ? roster.bots.find((bot) => bot.id === id) : roster.channels.find((channel) => channel.id === id);
   if (!record) throw new Error(`This ${kind} no longer exists.`);
@@ -68,6 +71,7 @@ const lastOf = (last: FilesActivity) => ({ action: last.action, by: last.by, at:
 function conversationOf(ctx: CrewFeatureContext, root: FilesRootKey): string | null {
   if (root === "team") return null;
   const [kind, id] = root.split(":");
+  if (kind === "chat") return id!;
   const roster = ctx.roster();
   return (kind === "bot" ? roster.bots.find((bot) => bot.id === id) : roster.channels.find((channel) => channel.id === id))?.conversationId ?? null;
 }
@@ -144,6 +148,34 @@ async function library(ctx: CrewFeatureContext, botId: unknown): Promise<FilesLi
   }
   return groups;
 }
+
+const CONVERSATION = /^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/;
+function conversationKey(value: unknown): string {
+  if (typeof value !== "string" || !CONVERSATION.test(value)) throw new Error("Unknown conversation.");
+  return value;
+}
+function namedPath(value: unknown): string {
+  if (typeof value !== "string" || !value.trim() || value.length > 4096 || value.includes("\0")) throw new Error("Choose a file.");
+  return value.trim();
+}
+
+/** The folder a conversation's files live in: its bot's or channel's when it works there, else the conversation's own. */
+async function chatRoot(ctx: CrewFeatureContext, conversationId: string, chat: unknown, dir: string): Promise<FilesRootKey> {
+  const roster = ctx.roster();
+  const bot = roster.bots.find((entry) => entry.conversationId === conversationId);
+  if (bot) return `bot:${bot.id}`;
+  const channel = roster.channels.find((entry) => entry.conversationId === conversationId);
+  if (channel) return `channel:${channel.id}`;
+  const which = chat as { kind?: unknown; id?: unknown } | null;
+  if (which && (which.kind === "bot" || which.kind === "channel") && typeof which.id === "string") {
+    const root = rootKey(`${which.kind}:${which.id}`);
+    const folder = await folderOf(ctx, root).catch(() => null);
+    if (folder && folder.dir === dir) return root;
+  }
+  return `chat:${conversationId}`;
+}
+
+const REFUSED = "This file may hold keys, passwords or a browser's saved data, so it is not opened here.";
 
 export const files = defineCrewFeature<FilesApi>({
   id: FILES_FEATURE,
@@ -278,9 +310,47 @@ export const files = defineCrewFeature<FilesApi>({
       return target;
     },
     comments: async (ctx, root) => storeOf(ctx).comments(root === null ? null : rootKey(root)),
-    addComment: async (ctx, root, path, line, text) => {
+    addComment: async (ctx, root, path, line, text, selection) => {
       const file = await fileIn(ctx, rootKey(root), path);
-      return storeOf(ctx).addComment(rootKey(root), file.path, typeof line === "number" ? line : null, text);
+      const comment = await storeOf(ctx).addComment(rootKey(root), file.path, typeof line === "number" ? line : null, text, selection);
+      ctx.emit("comments", { root: rootKey(root) });
+      return comment;
+    },
+    chatFile: async (ctx, conversationId, chat, path) => {
+      const id = conversationKey(conversationId);
+      const dir = await ctx.app.workingDirectory(id);
+      const found = await locate(namedPath(path), dir);
+      if (found.inside !== null && !found.refused) return { kind: "inside", root: await chatRoot(ctx, id, chat, dir), path: found.inside };
+      return { kind: "outside", path: found.path, exists: found.exists, ...(found.refused ? { refused: true as const } : {}) };
+    },
+    outside: async (ctx, conversationId, path, action) => {
+      const found = await locate(namedPath(path), await ctx.app.workingDirectory(conversationKey(conversationId)));
+      if (found.refused) throw new Error(REFUSED);
+      if (!found.exists) throw new Error("This file no longer exists.");
+      switch (action) {
+        case "reveal": await ctx.app.reveal(found.path); return null;
+        case "open":
+          if (RUNNABLE.test(found.path)) throw new Error("This kind of file could run a program. Use Show in folder instead.");
+          await ctx.app.openPath(found.path); return null;
+        case "save": {
+          const name = basename(found.path);
+          const target = await ctx.app.pickSaveTarget({ title: "Save this file", defaultName: RUNNABLE.test(name) ? `${name}.txt` : name });
+          if (!target) return null;
+          await copyFile(found.path, target);
+          return target;
+        }
+        default: throw new Error("Unknown action.");
+      }
+    },
+    saveTable: async (ctx, root, path, sheet) => {
+      const file = await fileIn(ctx, rootKey(root), path);
+      const preview = await previewFile(file.absolute, file.path, typeof sheet === "number" ? sheet : 0);
+      if (preview.kind !== "table") throw new Error("This file is not a table.");
+      const stem = basename(file.path).replace(/\.[^.]+$/, "");
+      const target = await ctx.app.pickSaveTarget({ title: "Save as CSV", defaultName: `${preview.sheet ? `${stem} - ${preview.sheet}` : stem}.csv` });
+      if (!target) return null;
+      await writeBytesAtomic(target, Buffer.from(tableCsv(preview.table.rows), "utf8"));
+      return target;
     },
     setComment: async (ctx, id, state) => {
       if (state !== "open" && state !== "inserted" && state !== "resolved") throw new Error("Unknown comment state.");

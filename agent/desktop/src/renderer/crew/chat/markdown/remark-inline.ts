@@ -1,5 +1,5 @@
 import type { Parent, PhrasingContent, Root, RootContent } from "mdast";
-import { localPath, tokenizeInline, type InlineToken } from "./text.js";
+import { bareFileName, localPath, tokenizeInline, type InlineToken } from "./text.js";
 
 /** Class names the inline pass puts on spans; RichMarkdown's `span` renderer reads them. */
 export const INLINE_CLASS = { spoiler: "md-spoiler", mention: "md-mention", sha: "md-sha", path: "md-path", codePath: "md-code-path" } as const;
@@ -33,7 +33,7 @@ function walk(node: Parent, options: { botNames: string[]; paths: boolean }): vo
       changed = true;
       continue;
     }
-    if (child.type === "inlineCode" && options.paths && localPath(child.value)) {
+    if (child.type === "inlineCode" && options.paths && (localPath(child.value) || bareFileName(child.value))) {
       child.data = { ...child.data, hProperties: { className: [INLINE_CLASS.codePath] } };
     }
     if (!SKIP.has(child.type) && "children" in child) walk(child as Parent, options);

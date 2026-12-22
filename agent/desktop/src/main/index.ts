@@ -430,10 +430,6 @@ if (ownsLock) void app.whenReady().then(async () => {
         if (!bot) throw new Error("This bot no longer exists.");
         await crew.saveBot(botId, { ...bot, ...before });
       },
-      saveCopyPath: async (defaultName) => {
-        const result = await dialog.showSaveDialog(window!, { title: "Save a copy", defaultPath: join(app.getPath("downloads"), defaultName) });
-        return result.canceled ? null : result.filePath ?? null;
-      },
       copyImage: async (png) => {
         const image = nativeImage.createFromBuffer(png);
         if (image.isEmpty()) throw new Error("This picture can't be copied.");

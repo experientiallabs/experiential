@@ -1,6 +1,6 @@
 import { deflateSync } from "node:zlib";
 import { expect, it } from "vitest";
-import { docxBlocks, parseDelimited, pdfText, readZip, sniffDelimiter, xlsxSheet, xmlText, TABLE_ROWS } from "./files-docs.js";
+import { docxBlocks, parseDelimited, tableCsv, pdfText, readZip, sniffDelimiter, xlsxSheet, xmlText, TABLE_ROWS } from "./files-docs.js";
 import { makeDocx, makePdf, makeXlsx, makeZip } from "./files.fixture.js";
 
 it("parses CSV with quotes, doubled quotes, newlines in cells and CRLF", () => {
@@ -46,6 +46,8 @@ it("counts a PDF's pages and reads its text from compressed content streams", ()
   expect(pdf.pages).toBe(2);
   expect(pdf.text).toContain("Quarterly report\nRevenue grew (a lot)");
   expect(pdf.text).toContain("Page two text");
+  // Each page's text, in page order, for Page N of M.
+  expect(pdf.pageTexts).toEqual(["Quarterly report\nRevenue grew (a lot)", "Page two text"]);
   expect(() => pdfText(Buffer.from("hello"))).toThrow(/not a PDF/);
 });
 
@@ -55,4 +57,9 @@ it("maps hex strings through a ToUnicode CMap", () => {
   const stream = (data: Buffer) => Buffer.concat([Buffer.from(`<< /Filter /FlateDecode /Length ${data.length} >>\nstream\n`), data, Buffer.from("\nendstream\n")]);
   const pdf = Buffer.concat([Buffer.from("%PDF-1.5\n1 0 obj\n<< /Type /Page >>\nendobj\n2 0 obj\n"), stream(cmap), Buffer.from("endobj\n3 0 obj\n"), stream(content), Buffer.from("endobj\n")]);
   expect(pdfText(pdf)).toEqual({ pages: 1, text: "Hi" });
+});
+
+it("writes rows as CSV, quoting what needs it", () => {
+  expect(tableCsv([["a", "b,c"], ["say \"hi\"", "line\nbreak"]])).toBe('a,"b,c"\r\n"say ""hi""","line\nbreak"\r\n');
+  expect(tableCsv([])).toBe("");
 });

@@ -16,7 +16,6 @@ import "./FilePane.js";
 import { SidePaneFrame } from "../SidePaneFrame.js";
 import { sidePanes } from "../../slots/side-panes.js";
 import { FILE_PANE } from "./turn-files.js";
-import { parseTable } from "./table.js";
 import { turnFileChanges } from "./turn-files.js";
 import "./register.js";
 
@@ -96,16 +95,12 @@ it("lists the files a turn created or changed, hiding dot folders", () => {
   expect(messageRenderers.entries().filter((item) => "tool" in item).map((item) => "tool" in item && item.tool)).toEqual(expect.arrayContaining(["request_secret", "request_sign_in", "suggest_connector", "show_notice"]));
 });
 
-it("parses tables within the preview limits and draws the file pane", () => {
-  expect(parseTable("a,b\n\"1,5\",\"say \"\"hi\"\"\"\n", ",")).toEqual({ rows: [["a", "b"], ["1,5", "say \"hi\""]], columns: 2 });
-  expect(parseTable("a\tb\r\n1\t2", "\t")).toEqual({ rows: [["a", "b"], ["1", "2"]], columns: 2 });
-  expect(parseTable(Array.from({ length: 201 }, () => "x").join(","), ",")).toEqual({ tooLarge: "This table has more than 200 columns." });
-  expect(parseTable("x\n".repeat(100_002), ",")).toMatchObject({ tooLarge: expect.stringContaining("100,000 rows") });
+it("draws the file pane beside the chat with its own close and resize", () => {
   const pane = sidePanes.entries().find((entry) => entry.id === FILE_PANE)!;
   const props = { chat: { kind: "bot" as const, id: "b" }, conversationId: "c", payload: { path: "out/report.csv" }, view: {} as CrewView, close: () => {} };
   const html = renderToStaticMarkup(<SidePaneFrame pane={pane} props={props} />);
   expect(html).toContain("aria-label=\"report.csv\"");
-  for (const label of ["Save a copy", "Show in folder", "Close preview", "Resize panel"]) expect(html).toContain(label);
+  for (const label of ["Close preview", "Resize panel", "Loading"]) expect(html).toContain(label);
 });
 
 const multi = [{ question: "Which plan?", options: ["Basic", "Pro"] }, { question: "Which regions?", options: ["EU", "US"], multiple: true }];
