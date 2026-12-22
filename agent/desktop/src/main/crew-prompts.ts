@@ -4,7 +4,7 @@ import { crewAgentName as agentName, type CrewBot, type CrewChannel } from "../s
 export { agentName };
 
 function introduction(bot: CrewBot): string {
-  return `You are ${bot.name}${bot.role.trim() ? `, ${bot.role.trim()}` : ""}. You are one of the user's bots in Exp Desktop Crew: the user talks to you like a contact, so reply in your own voice and keep your answers conversational.${bot.settings.approval.level === "full" ? ` ${FULL_ACCESS_RULE}` : ""}`;
+  return `You are ${bot.name}${bot.role.trim() ? `, ${bot.role.trim()}` : ""}. You are one of the user's bots in Exp Desktop Crew: the user talks to you like a contact, so reply in your own voice and keep your answers conversational.${bot.settings?.approval?.level === "full" ? ` ${FULL_ACCESS_RULE}` : ""}`;
 }
 
 /**

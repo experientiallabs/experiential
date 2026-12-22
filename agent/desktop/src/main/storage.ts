@@ -478,7 +478,8 @@ export class ConversationStore {
   async preview(id: string, name: string): Promise<FilePreview> {
     const path = await workspaceFile(await this.workingDirectory(id), name);
     const type = /\.(png|jpe?g|gif|webp)$/i.exec(path)?.[1]?.toLowerCase().replace("jpg", "jpeg");
-    const limit = type ? 8 * 1024 * 1024 : 512 * 1024;
+    // A table reads up to 25 MB, so the pane can parse it and say which of its own limits it passes.
+    const limit = type ? 8 * 1024 * 1024 : /\.(csv|tsv)$/i.test(path) ? 25 * 1024 * 1024 : 512 * 1024;
     const file = await open(path, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
     try {
       const info = await file.stat();
