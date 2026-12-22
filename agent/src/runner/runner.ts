@@ -36,6 +36,8 @@ import { addConversationSection } from "../extension/prompt.js";
 import { resolveSkillsDir } from "../extension/skills.js";
 import { untrustedText } from "./untrusted-text.js";
 import { listingTools } from "./listing-tools.js";
+import { withSkillInput } from "./skill-input.js";
+import { linkSafeWriteTool } from "./link-safe-write.js";
 import { confinedSpawnHook, confinementAvailable, confinementProfile, refusedShell } from "./confine.js";
 import { normalizeTodos } from "../extension/todo.js";
 import { createWebFetchTool } from "../extension/web-fetch.js";
@@ -381,8 +383,11 @@ export async function runOnce(options: RunnerOptions): Promise<RunEndStatus> {
     // Pi's own file tools run with the runner's privileges; replace every one with the account's.
     if (options.account) for (const name of ["read", "bash", "write", "edit"]) pi.registerTool(tools.get(name)!);
     else if (options.processLog || options.confineShell) pi.registerTool(localBashTool(options));
-    // A local run also lists and searches its folder without a shell (a sandbox account keeps its own file tools only).
-    if (!options.account) for (const tool of listingTools(options.workDir)) pi.registerTool(tool);
+    // A local run also lists and searches its folder without a shell, and its write refuses broken links (a sandbox account keeps its own file tools only).
+    if (!options.account) {
+      for (const tool of listingTools(options.workDir)) pi.registerTool(tool);
+      pi.registerTool(linkSafeWriteTool(options.workDir));
+    }
   };
   const runnerExtension: ExtensionFactory = async (pi) => {
     await runnerToolsExtension(pi);
@@ -703,7 +708,7 @@ export async function runOnce(options: RunnerOptions): Promise<RunEndStatus> {
   const prompt = async (text: string) => {
     running = true;
     try {
-      await session.prompt(text);
+      await session.prompt(withSkillInput(text, resourceLoader.getSkills().skills));
     } finally {
       running = false;
     }
