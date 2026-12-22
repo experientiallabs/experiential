@@ -241,6 +241,7 @@ export const pack: TeamsPack = {
   "teams.board.labels": "Label",
   "teams.board.labelsHint": "Kata dipisahkan koma, misalnya desain, peluncuran",
   "teams.problems.openReport": "Buka laporan",
+  "teams.problems.chiefDefault": "Kepala Staf ({name})",
   "teams.board.none": "Tidak ada",
   "teams.board.addCard": "Tambah kartu",
   "teams.board.cardTitle": "Judul",

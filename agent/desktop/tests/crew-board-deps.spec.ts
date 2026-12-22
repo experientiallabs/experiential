@@ -119,6 +119,8 @@ test("Crew problems: the Chief of Staff gets the report by default and the row o
     const problems = page.getByRole("region", { name: "Problems to look at" });
     const problem = problems.getByRole("listitem", { name: /^Wren: The model rejected this request/ });
     await expect(problem).toContainText("Nova: Wren's model refused it.", { timeout: 30_000 });
+    // With no choice made, the page says problems go to the Chief of Staff.
+    await expect(problems.getByRole("button", { name: "Report problems to" })).toContainText("Chief of Staff (Nova)");
     await problem.getByRole("button", { name: "Open report" }).click();
     await expect(problems).toHaveCount(0);
     await expect(page.getByRole("heading", { name: "Nova", exact: false }).first()).toBeVisible();

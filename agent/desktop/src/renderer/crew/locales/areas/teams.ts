@@ -239,6 +239,7 @@ export const teamsEn = {
   "teams.board.labels": "Labels",
   "teams.board.labelsHint": "Words separated by commas, like design, launch",
   "teams.problems.openReport": "Open report",
+  "teams.problems.chiefDefault": "Chief of Staff ({name})",
   "teams.board.none": "None",
   "teams.board.addCard": "Add card",
   "teams.board.cardTitle": "Title",

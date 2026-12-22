@@ -1,5 +1,6 @@
 /** Dutch text of keys added after the Dutch pack was first written (an area file's `PackLocale` packs leave Dutch out). */
 export const nlLate: Record<string, string> = {
+  "teams.problems.chiefDefault": "Stafchef ({name})",
   "teams.board.waitingFor": "Wacht op {title}",
   "teams.board.blockedBy": "Geblokkeerd door {title}",
   "teams.board.waitFor": "Wachten op",

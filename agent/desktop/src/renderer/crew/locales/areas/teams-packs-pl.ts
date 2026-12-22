@@ -263,6 +263,7 @@ export const pack: TeamsPack = {
   "teams.board.labels": "Etykiety",
   "teams.board.labelsHint": "Słowa oddzielone przecinkami, np. projekt, premiera",
   "teams.problems.openReport": "Otwórz raport",
+  "teams.problems.chiefDefault": "Szef sztabu ({name})",
   "teams.board.none": "Brak",
   "teams.board.addCard": "Dodaj kartę",
   "teams.board.cardTitle": "Tytuł",

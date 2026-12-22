@@ -263,6 +263,7 @@ export const pack: TeamsPack = {
   "teams.board.labels": "Метки",
   "teams.board.labelsHint": "Слова через запятую, например дизайн, запуск",
   "teams.problems.openReport": "Открыть отчёт",
+  "teams.problems.chiefDefault": "Руководитель аппарата ({name})",
   "teams.board.none": "Нет",
   "teams.board.addCard": "Добавить карточку",
   "teams.board.cardTitle": "Название",

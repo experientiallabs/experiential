@@ -241,6 +241,7 @@ export const pack: TeamsPack = {
   "teams.board.labels": "ラベル",
   "teams.board.labelsHint": "カンマ区切りの単語（例: デザイン, リリース）",
   "teams.problems.openReport": "報告を開く",
+  "teams.problems.chiefDefault": "幕僚長（{name}）",
   "teams.board.none": "なし",
   "teams.board.addCard": "カードを追加",
   "teams.board.cardTitle": "タイトル",

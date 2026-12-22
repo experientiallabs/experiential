@@ -6,6 +6,7 @@ import { Button, EmptyState, IconButton, Menu, rectOf, Select, type Anchor, type
 import type { CrewView } from "../../slots/types.js";
 import { PageShell } from "../../workspace/PageShell.js";
 import { currentLocale, t as translate, useT } from "../../locales/use-locale.js";
+import { useCrewShell } from "../../shell.js";
 import { messageKey } from "../../../../crew-chat-branches.js";
 import { requestChat } from "../../chat/commands-bus.js";
 import { boardApi, closeBoard, problemText, shortDate, useBoardSettings, useProblems } from "./state.js";
@@ -28,6 +29,9 @@ export function ProblemsPage({ view }: { view: CrewView }) {
   const t = useT();
   const problems = useProblems() ?? [];
   const settings = useBoardSettings();
+  // With no choice made, problems go to the crew's Chief of Staff.
+  const chief = useCrewShell().crewSettings?.chiefId ?? null;
+  const chiefName = view.roster.bots.find((bot) => bot.id === chief)?.name;
   const { roster } = view;
   const [menu, setMenu] = useState<{ problem: Problem; at: Anchor } | null>(null);
   const closeMenu = useCallback(() => setMenu(null), []);
@@ -87,10 +91,10 @@ export function ProblemsPage({ view }: { view: CrewView }) {
 
   const actions = <span className="board-inline-field">{t("teams.problems.reportTo")}
     <Select variant="chip" label={t("teams.problems.reportTo")} value={settings?.reportTo ?? ""} onChange={(value) => act(() => boardApi.setSettings({ reportTo: value || null }))}
-      options={[{ value: "", label: t("teams.board.nobody") }, ...roster.bots.map((bot) => ({ value: bot.id, label: bot.name }))]} />
+      options={[{ value: "", label: chiefName ? t("teams.problems.chiefDefault", { name: chiefName }) : t("teams.board.nobody") }, ...roster.bots.map((bot) => ({ value: bot.id, label: bot.name }))]} />
   </span>;
   // Who problems go to matters once there are problems (or a choice was already made).
-  const showActions = open.length + closed.length > 0 || !!settings?.reportTo;
+  const showActions = open.length + closed.length > 0 || !!settings?.reportTo || !!chiefName;
   return <PageShell title={t("teams.problems.title")} actions={showActions ? actions : undefined} layered={!!menu} close={closeBoard} chat={view.selected}>
     {open.length ? <ol aria-label={t("teams.problems.open")}>{open.map(row)}</ol>
       : <EmptyState layout="page" icon={<CircleAlert size={20} />}>{t("teams.problems.empty")}</EmptyState>}

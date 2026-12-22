@@ -241,6 +241,7 @@ export const pack: TeamsPack = {
   "teams.board.labels": "标签",
   "teams.board.labelsHint": "用逗号分隔的词，例如 设计, 发布",
   "teams.problems.openReport": "打开报告",
+  "teams.problems.chiefDefault": "幕僚长（{name}）",
   "teams.board.none": "无",
   "teams.board.addCard": "添加卡片",
   "teams.board.cardTitle": "标题",

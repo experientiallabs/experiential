@@ -241,6 +241,7 @@ export const pack: TeamsPack = {
   "teams.board.labels": "लेबल",
   "teams.board.labelsHint": "कॉमा से अलग शब्द, जैसे डिज़ाइन, लॉन्च",
   "teams.problems.openReport": "रिपोर्ट खोलें",
+  "teams.problems.chiefDefault": "चीफ़ ऑफ़ स्टाफ़ ({name})",
   "teams.board.none": "कोई नहीं",
   "teams.board.addCard": "कार्ड जोड़ें",
   "teams.board.cardTitle": "शीर्षक",

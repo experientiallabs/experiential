@@ -241,6 +241,7 @@ export const pack: TeamsPack = {
   "teams.board.labels": "라벨",
   "teams.board.labelsHint": "쉼표로 구분한 단어 (예: 디자인, 출시)",
   "teams.problems.openReport": "보고 열기",
+  "teams.problems.chiefDefault": "비서실장 ({name})",
   "teams.board.none": "없음",
   "teams.board.addCard": "카드 추가",
   "teams.board.cardTitle": "제목",

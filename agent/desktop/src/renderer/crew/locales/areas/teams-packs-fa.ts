@@ -241,6 +241,7 @@ export const pack: TeamsPack = {
   "teams.board.labels": "برچسب‌ها",
   "teams.board.labelsHint": "واژه‌ها با ویرگول جدا شوند، مثل طراحی، انتشار",
   "teams.problems.openReport": "باز کردن گزارش",
+  "teams.problems.chiefDefault": "رئیس دفتر ({name})",
   "teams.board.none": "هیچ",
   "teams.board.addCard": "افزودن کارت",
   "teams.board.cardTitle": "عنوان",

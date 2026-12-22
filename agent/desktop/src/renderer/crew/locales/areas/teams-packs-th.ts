@@ -241,6 +241,7 @@ export const pack: TeamsPack = {
   "teams.board.labels": "ป้ายกำกับ",
   "teams.board.labelsHint": "คำที่คั่นด้วยจุลภาค เช่น ออกแบบ, เปิดตัว",
   "teams.problems.openReport": "เปิดรายงาน",
+  "teams.problems.chiefDefault": "หัวหน้าเจ้าหน้าที่ ({name})",
   "teams.board.none": "ไม่มี",
   "teams.board.addCard": "เพิ่มการ์ด",
   "teams.board.cardTitle": "ชื่อเรื่อง",

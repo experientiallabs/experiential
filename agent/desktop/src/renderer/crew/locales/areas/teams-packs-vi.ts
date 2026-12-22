@@ -241,6 +241,7 @@ export const pack: TeamsPack = {
   "teams.board.labels": "Nhãn",
   "teams.board.labelsHint": "Các từ cách nhau bằng dấu phẩy, như thiết kế, ra mắt",
   "teams.problems.openReport": "Mở báo cáo",
+  "teams.problems.chiefDefault": "Chánh văn phòng ({name})",
   "teams.board.none": "Không có",
   "teams.board.addCard": "Thêm thẻ",
   "teams.board.cardTitle": "Tiêu đề",

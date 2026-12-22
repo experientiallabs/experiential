@@ -241,6 +241,7 @@ export const pack: TeamsPack = {
   "teams.board.labels": "Etiketler",
   "teams.board.labelsHint": "Virgülle ayrılmış kelimeler, örneğin tasarım, lansman",
   "teams.problems.openReport": "Raporu aç",
+  "teams.problems.chiefDefault": "Kurmay başkanı ({name})",
   "teams.board.none": "Yok",
   "teams.board.addCard": "Kart ekle",
   "teams.board.cardTitle": "Başlık",

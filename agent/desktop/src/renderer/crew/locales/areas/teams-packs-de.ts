@@ -241,6 +241,7 @@ export const pack: TeamsPack = {
   "teams.board.labels": "Labels",
   "teams.board.labelsHint": "Wörter durch Kommas getrennt, etwa Design, Start",
   "teams.problems.openReport": "Bericht öffnen",
+  "teams.problems.chiefDefault": "Stabschef ({name})",
   "teams.board.none": "Keins",
   "teams.board.addCard": "Karte hinzufügen",
   "teams.board.cardTitle": "Titel",

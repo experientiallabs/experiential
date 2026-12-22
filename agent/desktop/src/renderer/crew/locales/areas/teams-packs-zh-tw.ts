@@ -241,6 +241,7 @@ export const pack: TeamsPack = {
   "teams.board.labels": "標籤",
   "teams.board.labelsHint": "以逗號分隔的詞，例如 設計, 發布",
   "teams.problems.openReport": "開啟報告",
+  "teams.problems.chiefDefault": "幕僚長（{name}）",
   "teams.board.none": "無",
   "teams.board.addCard": "新增卡片",
   "teams.board.cardTitle": "標題",

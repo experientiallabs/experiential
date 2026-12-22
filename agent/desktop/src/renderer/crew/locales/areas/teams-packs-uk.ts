@@ -263,6 +263,7 @@ export const pack: TeamsPack = {
   "teams.board.labels": "Мітки",
   "teams.board.labelsHint": "Слова через кому, наприклад дизайн, запуск",
   "teams.problems.openReport": "Відкрити звіт",
+  "teams.problems.chiefDefault": "Керівник штабу ({name})",
   "teams.board.none": "Немає",
   "teams.board.addCard": "Додати картку",
   "teams.board.cardTitle": "Назва",
