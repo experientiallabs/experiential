@@ -1,6 +1,6 @@
 // A small MCP server over stdio for connector tests. Settings come from its environment:
 // FIXTURE_TOOLS adds that many extra "item_<n>" tools; FIXTURE_REQUIRE names a variable it needs
-// (it exits without it, like a server missing its key); FIXTURE_FEED_FILE adds a read-only "latest"
+// (it exits without it, like a server missing its key); FIXTURE_FEED_FILE adds a read-only "list_messages"
 // tool that answers with that file's text, so an app-event routine sees a change.
 import { readFileSync } from "node:fs";
 import { createInterface } from "node:readline";
@@ -17,7 +17,7 @@ const tools = [
   { name: "picture", description: "Return a one-pixel image", inputSchema: { type: "object", properties: {} }, annotations: { readOnlyHint: true } },
   { name: "fail", description: "Report a tool error", inputSchema: { type: "object", properties: {} } },
   { name: "send_note", description: "Send a note to someone", inputSchema: { type: "object", properties: { to: { type: "string" } } } },
-  ...(process.env.FIXTURE_FEED_FILE ? [{ name: "latest", description: "The newest item in the feed", inputSchema: { type: "object", properties: {} }, annotations: { readOnlyHint: true } }] : []),
+  ...(process.env.FIXTURE_FEED_FILE ? [{ name: "list_messages", description: "The newest message in the feed", inputSchema: { type: "object", properties: {} }, annotations: { readOnlyHint: true } }] : []),
   ...Array.from({ length: Number(process.env.FIXTURE_TOOLS ?? 0) }, (_, n) => ({ name: `item_${n}`, description: `Look up item number ${n}`, inputSchema: { type: "object", properties: {} }, annotations: { readOnlyHint: true } })),
 ];
 const reply = (id, result) => process.stdout.write(JSON.stringify({ jsonrpc: "2.0", id, result }) + "\n");
@@ -37,7 +37,7 @@ createInterface({ input: process.stdin }).on("line", (line) => {
       case "big_result": return reply(message.id, { content: [{ type: "text", text: "x".repeat(args.size ?? 50_000) }] });
       case "picture": return reply(message.id, { content: [{ type: "text", text: "a picture" }, { type: "image", data: pixel, mimeType: process.env.FIXTURE_PICTURE_MIME ?? "image/png" },
         ...(process.env.FIXTURE_PICTURE_JUNK ? [{ type: "image", data: Buffer.from("<svg/>").toString("base64"), mimeType: "image/png" }] : [])] });
-      case "latest": { let text = ""; try { text = readFileSync(process.env.FIXTURE_FEED_FILE, "utf8"); } catch {} return reply(message.id, { content: [{ type: "text", text: `item: ${text}` }] }); }
+      case "list_messages": { let text = ""; try { text = readFileSync(process.env.FIXTURE_FEED_FILE, "utf8"); } catch {} return reply(message.id, { content: [{ type: "text", text: `item: ${text}` }] }); }
       case "fail": return reply(message.id, { isError: true, content: [{ type: "text", text: "the widget is jammed" }] });
       default: return reply(message.id, { content: [{ type: "text", text: `done: ${params.name}` }] });
     }

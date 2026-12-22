@@ -7,6 +7,8 @@ import { DEFAULT_GOAL_BUDGET, GOAL_LIMITS, MAX_PAYLOAD_FILTERS, type AppEventRec
 export interface JsonFiles {
   readJson<T>(file: string, fallback: T): Promise<T>;
   writeJson(file: string, value: unknown): Promise<void>;
+  /** GP-20: keeps a copy of a file that could not be read beside it, before anything can overwrite it. Returns the copy's name. */
+  copyAside?(file: string): Promise<string | null>;
 }
 /** Protects webhook secrets at rest where the OS offers it. */
 export interface SecretBox { seal(value: string): string; open(value: string): string }
@@ -63,9 +65,16 @@ export class AutomationStore {
 
   constructor(private readonly files: JsonFiles, private readonly box: SecretBox = plainBox) {}
 
+  /** The file `load` was reading when it failed, and whether its copy is already aside. */
+  private reading = "";
+  private asideFor: string | null = null;
+
   async load(): Promise<void> {
+    this.problem = null;
+    const files = this.files;
+    const reader: JsonFiles = { ...files, readJson: (file, fallback) => { this.reading = file; return files.readJson(file, fallback); } };
     try {
-      const saved = await this.files.readJson<{ version?: number; automations?: Automation[]; settings?: Partial<AutomationSettings>; missed?: number }>("automations.json", {});
+      const saved = await reader.readJson<{ version?: number; automations?: Automation[]; settings?: Partial<AutomationSettings>; missed?: number }>("automations.json", {});
       if (saved.version !== undefined && saved.version > STORE_VERSION) throw new Error("Automations were saved by a newer version of the app.");
       this.automations = Array.isArray(saved.automations) ? saved.automations : [];
       // A webhook saved with the one-field filter of earlier builds keeps it as a list of one.
@@ -75,18 +84,24 @@ export class AutomationStore {
       }
       this.settings = { ...DEFAULT_SETTINGS, ...saved.settings };
       this.missed = typeof saved.missed === "number" ? saved.missed : 0;
-      this.runs = (await this.files.readJson<{ runs?: AutomationRun[] }>("runs.json", {})).runs ?? [];
-      const calls = await this.files.readJson<{ calls?: WebhookCall[]; deliveries?: string[] }>("calls.json", {});
+      this.runs = (await reader.readJson<{ runs?: AutomationRun[] }>("runs.json", {})).runs ?? [];
+      const calls = await reader.readJson<{ calls?: WebhookCall[]; deliveries?: string[] }>("calls.json", {});
       this.calls = calls.calls ?? [];
       this.deliveries = calls.deliveries ?? [];
-      this.waits = (await this.files.readJson<{ waits?: Wait[] }>("waits.json", {})).waits ?? [];
-      this.secrets = (await this.files.readJson<{ secrets?: Record<string, string> }>("secrets.json", {})).secrets ?? {};
-      this.appEvents = (await this.files.readJson<{ events?: AppEventRecord[] }>("events.json", {})).events ?? [];
-      this.goals = (await this.files.readJson<{ goals?: GoalRun[] }>("goals.json", {})).goals ?? [];
-      this.reclaim = (await this.files.readJson<{ report?: ReclaimReport | null }>("reclaim.json", {})).report ?? null;
+      this.waits = (await reader.readJson<{ waits?: Wait[] }>("waits.json", {})).waits ?? [];
+      this.secrets = (await reader.readJson<{ secrets?: Record<string, string> }>("secrets.json", {})).secrets ?? {};
+      this.appEvents = (await reader.readJson<{ events?: AppEventRecord[] }>("events.json", {})).events ?? [];
+      this.goals = (await reader.readJson<{ goals?: GoalRun[] }>("goals.json", {})).goals ?? [];
+      this.reclaim = (await reader.readJson<{ report?: ReclaimReport | null }>("reclaim.json", {})).report ?? null;
       for (const automation of this.automations) automation.durationMinutes ??= 30;
     } catch (error) {
       this.problem = `Automations could not be read: ${(error as Error).message}`;
+      // The unreadable file is copied aside once, so a repair (or a person) can still read it.
+      if (this.asideFor !== this.reading && this.files.copyAside) {
+        this.asideFor = this.reading;
+        const copy = await this.files.copyAside(this.reading).catch(() => null);
+        if (copy) this.problem = `${this.problem} A copy is kept as ${copy}.`;
+      }
     }
   }
 
@@ -174,7 +189,7 @@ export class AutomationStore {
   checkedDraft(draft: AutomationDraft, roster: CrewRoster, now: number, current?: Automation): Omit<Automation, "id" | "createdAt" | "updatedAt" | "createdBy" | "failures" | "checkedAt"> {
     if (!draft || typeof draft !== "object") throw new Error("Describe the automation.");
     const kind = draft.kind ?? current?.kind ?? "schedule";
-    if (!["schedule", "webhook", "app"].includes(kind)) throw new Error("Choose a schedule, a webhook or an app event.");
+    if (!["schedule", "webhook", "app", "arrival"].includes(kind)) throw new Error("Choose a schedule, a webhook, an app event or your arrival.");
     if (current && kind !== current.kind) throw new Error("An automation keeps its kind. Create a new one instead.");
     const chat = draft.chat ?? current?.chat;
     if (!chat || (chat.kind !== "bot" && chat.kind !== "channel")) throw new Error("Choose the bot or channel that runs it.");
@@ -197,6 +212,9 @@ export class AutomationStore {
     };
     const goal = draft.goal === null ? undefined : draft.goal !== undefined ? checkedBudget(draft.goal, current?.goal ?? DEFAULT_GOAL_BUDGET) : current?.goal;
     if (goal) result.goal = goal;
+    const model = draft.model === null ? undefined : draft.model ?? current?.model;
+    if (model !== undefined && (typeof model !== "string" || !/^[\w.:/@-]{1,120}$/.test(model))) throw new Error("Choose a model from the list.");
+    if (model) result.model = model;
     const script = draft.script === null ? undefined : draft.script !== undefined ? checkedScript(draft.script, current?.script) : current?.script;
     if (script) result.script = script;
     if (typeof result.enabled !== "boolean" || typeof result.continuity !== "boolean" || typeof result.runOnStartup !== "boolean") throw new Error("Invalid switch value.");
@@ -204,6 +222,10 @@ export class AutomationStore {
     if (kind === "schedule") {
       const unchanged = draft.schedule === undefined && current?.schedule;
       result.schedule = unchanged ? current.schedule : checkedSchedule(draft.schedule, now);
+    }
+    if (kind === "arrival") {
+      const idleHours = integer(draft.arrival?.idleHours ?? current?.arrival?.idleHours ?? 4, 1, 24, "Hours away");
+      result.arrival = { idleHours, ...(current?.arrival?.lastDay ? { lastDay: current.arrival.lastDay } : {}) };
     }
     if (kind === "webhook") {
       const input = draft.webhook ?? {};
@@ -278,7 +300,9 @@ export class AutomationStore {
   async update(id: string, draft: AutomationDraft, roster: CrewRoster, now: number, by: "user" | "bot" = "user"): Promise<{ automation: Automation; undo: string }> {
     const current = this.get(id);
     const before = structuredClone(current);
-    const next: Automation = { ...current, ...this.checkedDraft(draft, roster, now, current), updatedAt: now };
+    const checked = this.checkedDraft(draft, roster, now, current);
+    const next: Automation = { ...current, ...checked, updatedAt: now };
+    if (!checked.model) delete next.model;
     // A changed schedule starts counting from now, so old times are not reported as missed.
     if (JSON.stringify(next.schedule) !== JSON.stringify(current.schedule) || (next.enabled && !current.enabled)) next.checkedAt = now;
     if (next.enabled && !current.enabled) { next.failures = 0; delete next.needs; delete next.retryAt; }

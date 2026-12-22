@@ -52,7 +52,7 @@ export function serveMedia(gateway: FakeGateway, transcript: () => string) {
 export const bodies = (gateway: FakeGateway, path: string) => gateway.requests.filter((entry) => entry.path === path).map((entry) => entry.body as Record<string, unknown>);
 
 /** Launches Crew with a fake microphone; `fresh` makes the starter crew, otherwise the crew from the last launch opens. */
-export async function launchCrew(root: string, gateway: FakeGateway, audio: string, fresh = true): Promise<{ app: ElectronApplication; page: Page }> {
+export async function launchCrew(root: string, gateway: FakeGateway, audio: string, fresh = true, env: Record<string, string> = {}): Promise<{ app: ElectronApplication; page: Page }> {
   const saved = await holdTestCredentials(root);
   // Chromium hears a recorded clip instead of a microphone.
   const fake = ["--use-mock-keychain", "--use-fake-device-for-media-stream", "--use-fake-ui-for-media-stream", `--use-file-for-fake-audio-capture=${audio}`];
@@ -61,7 +61,7 @@ export async function launchCrew(root: string, gateway: FakeGateway, audio: stri
     env: { PATH: process.env.PATH ?? "/usr/bin:/bin", EXP_CODE_DESKTOP_HEADLESS: "1", HOME: root, TMPDIR: tmpdir(),
       ...(process.env.DISPLAY ? { DISPLAY: process.env.DISPLAY } : {}), ...(process.env.XAUTHORITY ? { XAUTHORITY: process.env.XAUTHORITY } : {}),
       EXP_CODE_HOME: join(root, "config"), EXP_CODE_DESKTOP_DATA: join(root, "app"), EXP_CODE_DESKTOP_GATEWAY_URL: gateway.baseUrl,
-      EXP_CODE_DESKTOP_VARIANT: "crew", EXP_CODE_DESKTOP_ONBOARDING: "off" },
+      EXP_CODE_DESKTOP_VARIANT: "crew", EXP_CODE_DESKTOP_ONBOARDING: "off", ...env },
   });
   await installTestEncryption(app, root, saved ?? encryptTestCredentials({ hostedKey: "xpl_crew_test_only", baseUrl: gateway.baseUrl, savedAt: new Date().toISOString(), keyName: "test" }));
   const page = await app.firstWindow();

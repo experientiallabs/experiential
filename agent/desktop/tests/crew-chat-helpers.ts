@@ -25,8 +25,11 @@ export async function launchCrew(root: string, gateway: FakeGateway): Promise<{ 
   await page.getByRole("button", { name: "Refresh connection", exact: true }).click();
   await expect(page.getByRole("heading", { name: "Build your crew" })).toBeVisible();
   await page.getByRole("button", { name: "Create this crew" }).click();
-  await page.getByRole("navigation", { name: "Crew" }).getByRole("button", { name: "Nova", exact: true }).click();
-  await expect(page.getByRole("heading", { name: "Say hi to Nova" })).toBeVisible();
+  // The new crew opens its channel first; a click that lands while it is still opening is repeated.
+  await expect(async () => {
+    await page.getByRole("navigation", { name: "Crew" }).getByRole("button", { name: "Nova", exact: true }).click();
+    await expect(page.getByRole("heading", { name: "Say hi to Nova" })).toBeVisible({ timeout: 2_000 });
+  }).toPass({ timeout: 20_000 });
   return { app, page };
 }
 

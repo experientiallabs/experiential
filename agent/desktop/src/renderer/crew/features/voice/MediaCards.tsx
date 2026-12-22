@@ -13,6 +13,7 @@ import { openMediaBeside } from "../knowledge-slots/panes.js";
 import { chatMedia, mediaOf, openViewer, progressOf, useMediaUrl, type MediaItem } from "./media-store.js";
 import { parseClipQuote, sizeLabel } from "./quote.js";
 import { callActive } from "./call-store.js";
+import { attachChatPicture } from "./Attachments.js";
 
 const fileName = (path: string) => path.split("/").at(-1) ?? path;
 /** Before a player knows its length: a placeholder in the shape of "0:00". */
@@ -66,7 +67,8 @@ function Actions({ view, item, edit }: { view: CrewView; item: MediaItem; edit?:
       run: () => void voiceApi.copyImage(conversationId, item.path).then(() => toast.push(t("voice.viewer.copied")), () => view.report(t("voice.media.copyFailed"))) }] : []),
     { id: "download", label: item.kind === "video" ? t("voice.media.downloadClip") : t("voice.common.download"), icon: <Download size={16} />,
       run: () => void voiceApi.saveMedia(conversationId, item.path).then((saved) => { if (saved) toast.push(t("voice.viewer.downloaded")); }, report) },
-    ...(edit ? [{ id: "edit", label: t("voice.media.editImage"), icon: <Pencil size={16} />, run: () => view.insert(t("voice.media.editPrompt", { path: item.path })) }] : []),
+    // Edit image puts the picture itself on the next message; the bot reads it from attachments/.
+    ...(edit ? [{ id: "edit", label: t("voice.media.editImage"), icon: <Pencil size={16} />, run: () => void attachChatPicture(view, item.path).catch(report) }] : []),
     { id: "reveal", label: t("voice.common.showInFolder"), icon: <FolderOpen size={16} />, run: () => void window.desktop.reveal(conversationId, item.path).catch(report) },
   ];
   return <div className="crew-media-actions">

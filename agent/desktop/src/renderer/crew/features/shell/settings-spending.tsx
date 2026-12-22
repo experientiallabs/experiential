@@ -8,6 +8,7 @@ import { useT } from "../../locales/use-locale.js";
 import type { CrewView } from "../../slots/types.js";
 import { useCrewFeatureEvent } from "../../view.js";
 import { formatCredits, formatTime, problemOf, shell, SHELL, useShellStatus } from "./api.js";
+import { SettingsLoading } from "../../../components/SettingsLoading.js";
 import { CapBar, CapSummary, Select } from "./controls.js";
 import { TraceDialog } from "../insights/TraceDialog.js";
 import { changeFromPrevious, periodRange, sharesOf, spendPeriods, totalsOf, type ShareRow, type SpendPeriod } from "./spend-period.js";
@@ -24,8 +25,8 @@ export function capWords(t: T, status: CapStatus, stops: CapStops): string {
 /** Settings > Usage: a period's spend (totals, by bot, by model, runs, CSV), then the caps and what they stop. */
 export function SpendingSettings({ view }: { view: CrewView }) {
   const t = useT();
-  const { status } = useShellStatus();
-  if (!status) return null;
+  const { status, failed, reload } = useShellStatus();
+  if (!status) return <SettingsLoading failed={failed} retry={reload} />;
   const stops = status.settings.capStops;
   const stopOptions: Array<{ value: CapStops; label: string }> = [{ value: "everything", label: t("roster.usage.stopsEverything") }, { value: "unattended", label: t("roster.usage.stopsUnattended") }];
   return <>

@@ -19,6 +19,20 @@ interface Reading {
   requests: string[];
   done: () => void;
   stopped: boolean;
+  /** More parts may still come (a reply read while it streams). */
+  open?: boolean;
+  /** Playback reached the last part while more may come: the next part resumes it. */
+  waiting?: boolean;
+  /** Starts playback again once a part arrives. */
+  resume?: () => void;
+}
+
+/** A reading that grows while the text streams: `add` the text so far, `end` when it is complete. */
+export interface StreamingReading { add(markdown: string): void; end(markdown: string): void }
+/** The text up to the last finished block (a paragraph, or a line of a list), and the rest still coming. */
+export function finishedBlocks(markdown: string): string {
+  const cut = markdown.lastIndexOf("\n\n");
+  return cut < 0 ? "" : markdown.slice(0, cut);
 }
 
 /**
@@ -47,13 +61,46 @@ class Speaker {
    * Another sound playing stops first.
    */
   speak(key: string, markdown: string, options: { botId?: string; voice?: string; rate: number; raw?: boolean }): Promise<void> {
-    this.stop();
-    pauseOtherMedia(null);
     const said = options.raw ? markdown : speakable(markdown);
     const parts = utterances(redactSecrets(said));
-    if (parts.length === 0) return Promise.resolve();
+    if (parts.length === 0) { this.stop(); return Promise.resolve(); }
+    return this.read(key, parts, options, false);
+  }
+
+  /**
+   * Reads a reply while it streams: each finished block is spoken as soon as it arrives, the rest
+   * when the reply ends. Starting another sound stops it like any reading.
+   */
+  stream(key: string, options: { botId?: string; voice?: string; rate: number }): StreamingReading {
+    let spoken = "";
+    let reading: Reading | null = null;
+    const push = (text: string, last: boolean) => {
+      const fresh = text.slice(spoken.length);
+      spoken = text;
+      const parts = fresh.trim() ? utterances(redactSecrets(speakable(fresh))) : [];
+      if (!reading) {
+        if (!parts.length && last) return;
+        if (!parts.length) return;
+        void this.read(key, parts, options, !last);
+        reading = this.reading;
+        return;
+      }
+      if (reading.stopped) return;
+      reading.parts.push(...parts);
+      if (last) reading.open = false;
+      if (reading.waiting && (parts.length || last)) { reading.waiting = false; reading.resume?.(); }
+    };
+    return {
+      add: (markdown) => { const done = finishedBlocks(markdown); if (done.length > spoken.length) push(done, false); },
+      end: (markdown) => push(markdown, true),
+    };
+  }
+
+  private read(key: string, parts: string[], options: { botId?: string; voice?: string; rate: number }, open: boolean): Promise<void> {
+    this.stop();
+    pauseOtherMedia(null);
     return new Promise<void>((resolve) => {
-      const reading: Reading = { key, parts, next: 0, pending: new Map(), requests: [], done: resolve, stopped: false };
+      const reading: Reading = { key, parts, next: 0, pending: new Map(), requests: [], done: resolve, stopped: false, open };
       this.reading = reading;
       this.set({ key, state: "preparing", problem: null, failed: null });
       const render = (index: number) => {
@@ -67,7 +114,10 @@ class Speaker {
       };
       const play = async () => {
         if (reading.stopped || this.reading !== reading) return;
-        if (reading.next >= parts.length) { this.finish(reading); return; }
+        if (reading.next >= parts.length) {
+          if (reading.open) { reading.waiting = true; return; }
+          this.finish(reading); return;
+        }
         for (let index = reading.next; index < reading.next + PREFETCH; index += 1) render(index);
         let url: string;
         try { url = await reading.pending.get(reading.next)!; }
@@ -92,6 +142,7 @@ class Speaker {
           if (!reading.stopped && (error as Error).name !== "AbortError") { this.set({ problem: t("voice.speak.cannotPlay"), failed: key }); this.finish(reading); }
         }
       };
+      reading.resume = () => void play();
       void play();
     });
   }

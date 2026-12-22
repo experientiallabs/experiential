@@ -21,7 +21,8 @@ export function RunLine({ run, view, timeZone, now }: { run: AutomationRun; view
   const t = useT();
   const when = formatInstant(run.startedAt ?? run.dueAt, timeZone, now);
   const tone = runFailed(run) ? "text-danger" : runOk(run) ? "text-ink" : "text-muted";
-  const extra = [run.cause !== "schedule" ? byCause(run.cause) : "", run.cause === "late" ? t("automations.run.late", { time: formatInstant(run.dueAt, timeZone, now) }) : "",
+  const extra = [run.cause !== "schedule" && !run.retriedAfter ? byCause(run.cause) : "",
+    run.retriedAfter ? t(run.retriedAfter === "rate-limit" ? "automations.run.retriedRate" : "automations.run.retriedStall") : "", run.cause === "late" ? t("automations.run.late", { time: formatInstant(run.dueAt, timeZone, now) }) : "",
     run.events && run.events > 1 ? t("automations.run.appEvents", { count: run.events }) : "", run.startedAt && run.endedAt ? durationText(run.endedAt - run.startedAt) : "",
     run.credits ? creditsText(run.credits) : ""].filter(Boolean).join(" · ");
   const body = <>
@@ -143,7 +144,7 @@ export function AutomationPanel({ entry, snapshot, view, readOnly }: { entry: En
         {liveRun && <LinkButton tone="danger" onClick={() => void act(() => api.stopRun(liveRun.id)).catch(report)}>{t("automations.panel.cancelRun")}</LinkButton>}</p>}
       <dl>
         <Row label={t("automations.panel.when")}>{localTriggerPhrase(entry, timeZone, now)}</Row>
-        <Row label={t("automations.panel.who")}>{chatName(view.roster, entry.chat)}{runner && <span className="text-muted"> · <ModelName id={runner.model} /></span>}</Row>
+        <Row label={t("automations.panel.who")}>{chatName(view.roster, entry.chat)}{runner && <span className="text-muted"> · <ModelName id={entry.model ?? runner.model} /></span>}</Row>
         <Row label={t("automations.panel.does")}><span className="whitespace-pre-wrap">{entry.instructions}</span></Row>
         {/* Every time here is the viewer's own (S33); the zone the schedule keeps is set and shown in the editor. */}
         {entry.kind === "app" && entry.app && <Row label={t("automations.panel.checks")}>{t("automations.panel.checksText", { app: entry.app.connectorName, tool: entry.app.tool, count: entry.app.everyMinutes })}

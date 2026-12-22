@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Mic, MicOff, Phone, PhoneOff, Square } from "lucide-react";
 import { clock, VOICE_OPTIONS, type CallRecord } from "../../../../crew-media.js";
 import type { CrewBot, Turn } from "../../../../shared.js";
@@ -10,6 +10,7 @@ import { openSettings } from "../../../components/SettingsDialog.js";
 import { useExposed } from "../../discovery/store.js";
 import { Nudge } from "../../discovery/Nudge.js";
 import { dictation } from "./Dictation.js";
+import { talkTurn } from "./talk-turn.js";
 import { Section } from "../../CrewSidebar.js";
 import { useCrewFeatureEvent } from "../../view.js";
 import { sameChat } from "../../shell.js";
@@ -17,6 +18,7 @@ import { closeWorkspace, useWorkspaceOpen, useWorkspacePageOpen } from "../../wo
 import { VoicePicker } from "./VoicePicker.js";
 import { useT } from "../../locales/use-locale.js";
 import { useComposerMenu } from "../../composer/accessory-menu.js";
+import { openProfileTab } from "../../slots/profile-tabs.js";
 import { refreshTranscript } from "../../slots/refresh.js";
 
 const PHASES: Record<CallPhase, string> = {
@@ -94,10 +96,14 @@ function VoiceSetup({ bot, close, startCall }: { bot: CrewBot; close: () => void
   useEffect(() => { if (problem) console.warn(`[voice] catalog: ${problem}`); }, [problem]);
   const start = () => { if (!voice) return; void voiceApi.saveBotVoice(bot.id, { voice }).then(startCall, (error) => console.warn(`[voice] save voice: ${String(error)}`)); };
   return <Dialog title={t("voice.call.giveVoice", { name: bot.name })} onClose={close} closeLabel={t("voice.call.closeSetup")}
-    footer={<><Button onClick={close}>{t("common.cancel")}</Button><Button variant="primary" disabled={!ready} onClick={start}>{t("voice.call.start")}</Button></>}>
+    footer={<><button type="button" className="crew-voice-link me-auto" onClick={() => { close(); openProfileTab("voice"); }}>{t("voice.call.allSettings")}</button>
+      <Button onClick={close}>{t("common.cancel")}</Button><Button variant="primary" disabled={!ready} onClick={start}>{t("voice.call.start")}</Button></>}>
     {!catalog && !problem ? <p className="text-sm text-muted">{t("voice.call.loadingSettings")}</p>
       : problem || !catalog?.speech.length ? <p role="alert" className="text-sm text-muted">{t("voice.settings.noModel")}</p>
-        : <VoicePicker value={voice} name={bot.name} onChange={(next) => setVoice(next)} />}
+        : <>
+          <VoicePicker value={voice} name={bot.name} onChange={(next) => setVoice(next)} />
+          {ready && <p className="text-sm text-muted" role="status">{t("voice.call.voiceReady", { name: bot.name })}</p>}
+        </>}
   </Dialog>;
 }
 
@@ -222,6 +228,7 @@ function CallSheet({ record, close }: { record: CallRecord; close: () => void })
   const started = new Intl.DateTimeFormat(undefined, { dateStyle: "medium", timeStyle: "short" }).format(record.startedAt);
   return <Dialog title={t("voice.call.with", { name: record.chatName })} onClose={close} closeLabel={t("voice.common.close")}>
     <p className="crew-sheet-meta">{t("voice.ui.callFacts", { started, length: clock((record.endedAt - record.startedAt) / 1000) })}{endNotice(record) ? ` · ${endNotice(record)}` : ""}</p>
+    <p className="text-sm text-muted">{t("voice.call.kept", { name: record.chatName })}</p>
     {record.requests.length === 0 ? <p className="text-sm text-muted">{t("voice.call.nothingAsked")}</p>
       : <section><h3 className="crew-sheet-heading">{t("voice.call.asked")}</h3><ul className="crew-sheet-list">{record.requests.map((request, index) => <li key={index}>{request}</li>)}</ul></section>}
     {record.approvals.length > 0 && <section><h3 className="crew-sheet-heading">{t("voice.call.approvals")}</h3><ul className="crew-sheet-list">{record.approvals.map((entry, index) =>
@@ -252,12 +259,15 @@ export function CallPresence({ view }: { view: CrewView }) {
   </Section>;
 }
 
-/** Listens for the global talk key the native helper reports. */
-export function TalkKey() {
+/** Listens for the global talk key the native helper reports, and for a click on the talk panel (open its chat). */
+export function TalkKey({ view }: { view: CrewView }) {
+  const latest = useRef(view);
+  latest.current = view;
   useCrewFeatureEvent("voice", "talk-key", (payload) => {
     const state = (payload as { state?: unknown }).state;
-    if (state === "down" || state === "up") talkKey(state, { start: () => void dictation.start(), stop: () => void dictation.stop() });
+    if (state === "down" || state === "up") talkKey(state, { down: () => void talkTurn.down(latest.current), up: () => void talkTurn.up(latest.current) });
   });
+  useCrewFeatureEvent("voice", "talk-open", () => { if (talkTurn.chat) { closeWorkspace(); latest.current.select(talkTurn.chat); } });
   return null;
 }
 

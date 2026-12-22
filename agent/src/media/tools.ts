@@ -24,6 +24,7 @@ import {
   workspacePath
 } from "./files.js";
 import { MEDIA_CALL_TIMEOUT_MS, MediaCallError, type MediaGateway, readBounded } from "./gateway.js";
+import { audioSeconds } from "./audio-length.js";
 import { encodeGif } from "./gif.js";
 import { decodePng, isPng, PngError, pngHasAlpha, type RgbaImage } from "./png.js";
 import { GIF_FRAME_MS, GIF_FRAMES, pictureSize, type SheetLayout, sheetLayout, sheetPrompt, sliceSheet } from "./sprite.js";
@@ -51,6 +52,21 @@ export interface MediaToolDeps {
   fetch?: typeof globalThis.fetch;
   /** The host's default models and voice, used when the agent names none and the listing offers them. */
   defaults?: RunMediaDefaults;
+  /** What this reply made so far, for the host's per-reply limits (one set of tools serves one reply). */
+  made?: { images: number; clips: number };
+}
+
+/** Refuses a request that would take this reply past its limit of pictures or clips; `count` is what it would add. */
+export function checkReplyLimit(deps: MediaToolDeps, kind: "images" | "clips", count: number): void {
+  const limit = kind === "images" ? deps.defaults?.imagesPerReply : deps.defaults?.clipsPerReply;
+  const made = deps.made?.[kind] ?? 0;
+  if (limit === undefined || made + count <= limit) return;
+  const noun = kind === "images" ? (limit === 1 ? "picture" : "pictures") : (limit === 1 ? "clip" : "clips");
+  throw new MediaCallError(`This reply may make at most ${limit} ${noun} (Settings > Images and video), and ${made} ${made === 1 ? "is" : "are"} made already. Answer with what you have, or ask the user to raise the limit.`, 0);
+}
+/** Counts what a reply made toward its limits. */
+export function countMade(deps: MediaToolDeps, kind: "images" | "clips", count: number): void {
+  if (deps.made) deps.made[kind] += count;
 }
 
 /** The details every media tool returns: the model used and the files it produced. */
@@ -267,6 +283,7 @@ export function createGenerateImageTool(deps: MediaToolDeps) {
         const n = Math.min(MAX_IMAGES, Math.max(1, Math.round(params.n ?? 1)));
         if (gif && n > 1) throw new MediaCallError("An animated GIF is made one at a time; leave n out.", 0);
         if (params.save_as !== undefined && n > 1) throw new MediaCallError("save_as names one file; ask for n 1, or leave save_as out.", 0);
+        checkReplyLimit(deps, "images", n);
         const target = await saveAsTarget(deps, cwd, params.save_as, gif ? ["gif"] : PICTURE_EXTS);
         const references = params.references ?? [];
         if (params.references !== undefined && (references.length < 1 || references.length > MAX_REFERENCES)) {
@@ -302,6 +319,7 @@ export function createGenerateImageTool(deps: MediaToolDeps) {
         const { media, note } = await savePictures(deps, cwd, slugFromPrompt(params.prompt, gif ? "animation" : "image"), made, model, target);
         const what = gif ? `the ${made[0]!.frames}-frame GIF` : media.length === 1 ? "the image" : `${media.length} images`;
         const skipped = params.quality !== undefined && params.quality !== "auto" && !controls ? ` (${model} takes no quality setting, so it was left out.)` : "";
+        countMade(deps, "images", media.length);
         return { content: [{ type: "text", text: savedText(media, what, model, chosen.others, note + skipped) }], details: { model, media } as MediaToolDetails };
       } catch (error) {
         return mediaFailure(error, model);
@@ -333,6 +351,7 @@ export function createEditImageTool(deps: MediaToolDeps) {
       try {
         if (deps.defaults?.automated === true) throw new MediaCallError(AUTOMATED_IMAGE_REFUSAL, 0);
         const cwd = cwdOf(deps, ctx);
+        checkReplyLimit(deps, "images", 1);
         const input = await readPicture(deps, cwd, params.path);
         const target = await saveAsTarget(deps, cwd, params.save_as, PICTURE_EXTS);
         let mask: { bytes: Uint8Array; relative: string } | undefined;
@@ -365,6 +384,7 @@ export function createEditImageTool(deps: MediaToolDeps) {
         const produced = await imagesFromAnswer(answer, deps.fetch ?? globalThis.fetch, signal);
         const stem = slugFromPrompt(`${fileStem(input.relative)}-edited`, "edited");
         const { media, note } = await savePictures(deps, cwd, stem, picturesOf(target === undefined ? produced : produced.slice(0, 1), params.size), model, target);
+        countMade(deps, "images", media.length);
         return { content: [{ type: "text", text: savedText(media, "the edited image", model, chosen.others, note) }], details: { model, media } as MediaToolDetails };
       } catch (error) {
         return mediaFailure(error, model);
@@ -409,8 +429,9 @@ export function createSpeakTool(deps: MediaToolDeps) {
           target === undefined
             ? { path: await saveOutput(deps.files, cwd, stem, sniffed.ext, answer.bytes), working: false, note: "" }
             : await saveWorkingOrOutput(deps.files, cwd, target, sniffed.ext, stem, answer.bytes);
-        const media: ToolMedia[] = [{ kind: "audio", path: saved.path, mimeType: sniffed.mime, bytes: answer.bytes.byteLength, model, voice, ...(saved.working ? { working: true } : {}) }];
-        return { content: [{ type: "text", text: savedText(media, "the speech", model, chosen.others, saved.note) }], details: { model, media } as MediaToolDetails };
+        const seconds = audioSeconds(answer.bytes);
+        const media: ToolMedia[] = [{ kind: "audio", path: saved.path, mimeType: sniffed.mime, bytes: answer.bytes.byteLength, model, voice, ...(seconds !== null ? { seconds } : {}), ...(saved.working ? { working: true } : {}) }];
+        return { content: [{ type: "text", text: savedText(media, "the speech", model, chosen.others, `${seconds !== null ? ` It runs ${seconds} s.` : ""}${saved.note}`) }], details: { model, media } as MediaToolDetails };
       } catch (error) {
         return mediaFailure(error, model);
       }

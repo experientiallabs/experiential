@@ -153,6 +153,7 @@ export function CrewSidebar(): JSX.Element {
     const listed = matched ? threads.filter((entry) => entry.main || matched.has(entry.id)) : threads;
     return <Fragment key={bot.id}>
       <ChatRow rowKey={`bot:${bot.id}`} title={bot.name} fallback={[note, bot.role || modelName(bot.model)].filter(Boolean).join(" · ")} status={status}
+        tooltip={t("chatActions.rowModel", { name: bot.name, model: modelName(bot.model) })}
         avatar={<span className="relative flex" title={t("roster.row.model", { model: modelName(bot.model) })}><BotAvatar bot={bot} size={24} state={status.paused ? undefined : avatarState(status)} />{bot.id === chiefId && <ChiefBadge size={12} />}</span>}
         selected={selected?.kind === "bot" && selected.id === bot.id && !open} dimmed={bot.hidden}
         renaming={shell.renaming === bot.id} rename={saveName({ kind: "bot", bot })} cancelRename={renameDone} startRename={() => shell.setRenaming(bot.id)}

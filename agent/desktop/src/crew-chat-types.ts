@@ -18,6 +18,8 @@ export interface ChatSendOptions {
   attachments?: AttachmentRef[];
   /** A gateway model that answers this message instead of the bot's own. */
   model?: string;
+  /** A reasoning effort for this message instead of the bot's own (the chat's effort chip). */
+  effort?: string;
   skill?: SkillRef;
   /** A fork of the chat's conversation to send in (the fork panel). */
   conversationId?: string;

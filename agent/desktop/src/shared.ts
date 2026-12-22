@@ -203,6 +203,10 @@ export interface DesktopModel {
   vision?: boolean;
   /** Whether the model calls tools, when the catalog says. */
   tools?: boolean;
+  /** Whether the model reasons, when the gateway listing says. */
+  reasoning?: boolean;
+  /** The reasoning efforts its route takes (`supported_reasoning_efforts`), when the listing says. */
+  reasoningEfforts?: string[];
 }
 export interface DailyModelAllowance {
   used: number;
@@ -245,6 +249,8 @@ export interface DesktopState extends RunSlots {
   models: DesktopModel[];
   promotionStatus: PromotionStatus;
   problem: string | null;
+  /** The saved sign-in exists but cannot be read or unlocked here; signing out (resetting it) lets the person sign in again. */
+  loginUnreadable?: boolean;
 }
 export type DesktopEvent =
   | { type: "connectors-changed" }

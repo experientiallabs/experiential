@@ -118,7 +118,7 @@ export function conversationActions(deps: ChatActionsDeps): CrewFeature {
    * turn, or waits in the scheduler's queue with its staged files (delivered when it starts). `link`
    * records where the run sits among the conversation's branches.
    */
-  async function start(chat: CrewChat, text: string, options: { attachments?: AttachmentRef[]; paths?: string[]; model?: string; skill?: SkillRef; conversationId?: string; mode?: SendMode; sendId?: string }, link?: Pending): Promise<SendResult> {
+  async function start(chat: CrewChat, text: string, options: { attachments?: AttachmentRef[]; paths?: string[]; model?: string; effort?: string; skill?: SkillRef; conversationId?: string; mode?: SendMode; sendId?: string }, link?: Pending): Promise<SendResult> {
     const id = options.conversationId ?? conversationOf(chat);
     if (link) pending.set(id, link);
     const heard: { outcome: CrewSendOutcome } = { outcome: { delivered: "started" } };
@@ -126,7 +126,7 @@ export function conversationActions(deps: ChatActionsDeps): CrewFeature {
       mode: SCHEDULER_MODE[options.mode ?? "auto"],
       ...(options.sendId ? { sendId: options.sendId } : {}),
       ...(options.paths?.length ? { attachments: options.paths } : {}), ...(options.attachments?.length ? { staged: options.attachments } : {}),
-      ...(options.model ? { model: options.model } : {}), ...(options.conversationId ? { conversationId: options.conversationId } : {}),
+      ...(options.model ? { model: options.model } : {}), ...(options.effort ? { effort: options.effort } : {}), ...(options.conversationId ? { conversationId: options.conversationId } : {}),
       outcome: (result) => { heard.outcome = result; },
     };
     try {

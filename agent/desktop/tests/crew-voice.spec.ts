@@ -245,6 +245,7 @@ test("Crew voice: a voice note card, and an approval answered aloud on a call", 
     await page.getByRole("button", { name: "Hang up on Nova" }).first().click();
     await page.getByRole("button", { name: /^Call with Nova, / }).click();
     await expect(page.getByRole("dialog", { name: "Call with Nova" })).toContainText("Allowed: Write file");
+    await expect(page.getByRole("dialog", { name: "Call with Nova" })).toContainText("Kept: your requests and Nova's answers. Nothing else said on the call is kept.");
     await page.screenshot({ path: testInfo.outputPath("call-sheet-approval-light.png") });
     expect(errors).toEqual([]);
   } finally {

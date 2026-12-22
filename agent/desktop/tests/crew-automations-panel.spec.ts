@@ -156,7 +156,7 @@ test("Crew automations: Recent events show what the app answered, without the un
     const connector = (await fixture())!;
     await page.evaluate(([bot, id]) => window.desktop.crew.setConnectors(bot!, [id!]), [nova, connector.id]);
     const sources = await auto<{ tools: { name: string }[] }[]>(page, "appSources", { kind: "bot", id: nova });
-    const tool = sources[0]!.tools.find((entry) => entry.name.endsWith("latest"))!.name;
+    const tool = sources[0]!.tools.find((entry) => entry.name.endsWith("list_messages"))!.name;
     const routine = await auto<{ id: string }>(page, "save", null, { kind: "app", name: "Feed watch", instructions: "Say what changed.", chat: { kind: "bot", id: nova }, timeZone: "UTC", app: { connectorId: connector.id, tool, args: {} } });
     await auto(page, "testAdvanceClock", 16 * 60_000);
     await expect.poll(async () => !!(await snapshot(page)).automations.find((entry) => entry.id === routine.id)?.app?.lastDigest, { timeout: 30_000 }).toBe(true);

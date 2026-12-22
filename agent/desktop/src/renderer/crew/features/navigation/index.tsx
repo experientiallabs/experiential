@@ -5,7 +5,8 @@ import { profileTabs } from "../../slots/profile-tabs.js";
 import { sidebarSections } from "../../slots/sidebar.js";
 import { caps, ctrlTab, mod, registerCrewShortcut, type ShortcutRun } from "../../palette/shortcuts.js";
 import { goBack, goForward } from "./history.js";
-import { HistoryRecorder, RecentConversations, UnfinishedJobs } from "./parts.js";
+import { HistoryRecorder, RecentConversations, SidebarSetting, UnfinishedJobs } from "./parts.js";
+import { settingsSections } from "../../slots/settings.js";
 
 overlays.register({ id: "navigation-history", order: 0, render: (view) => <HistoryRecorder key="navigation-history" view={view} /> });
 sidebarSections.register({ id: "recent-conversations", order: 5, render: (view) => <RecentConversations key="recent-conversations" view={view} /> });
@@ -34,3 +35,5 @@ registerCrewShortcut({ id: "next-thread", group: "Navigation", label: "nav.short
   matches: (event) => ctrlTab(event, false), run: (context) => stepThread(context, 1) });
 registerCrewShortcut({ id: "previous-thread", group: "Navigation", label: "nav.shortcutPreviousThread", keys: caps(["Ctrl", "Shift", "Tab"]),
   matches: (event) => ctrlTab(event, true), run: (context) => stepThread(context, -1) });
+
+settingsSections.register({ id: "sidebar", order: 14, get label() { return t("nav.sidebar"); }, rows: () => [t("nav.sidebar")], render: () => <SidebarSetting /> });

@@ -5,12 +5,38 @@ import { ModelPicker, useModelName } from "../../components/ModelPicker.js";
 import { useCrewView } from "../view.js";
 import { Row, SectionError, useSaver } from "./controls.js";
 import { Segmented, Select } from "../../ui/index.js";
+import { effortsFor } from "../../../model-efforts.js";
 import { t, useT } from "../locales/use-locale.js";
 
-const effortValues = ["auto", "low", "medium", "high"] as const;
-type EffortChoice = typeof effortValues[number];
-/** The effort choices, labelled in the window's language. */
-const efforts = () => effortValues.map((value) => ({ value, label: t(`shellui.effort.${value}`) }));
+type EffortChoice = "auto" | CrewEffort;
+/** An effort's name in the window's language. */
+export function effortLabel(value: EffortChoice): string {
+  return ["auto", "low", "medium", "high"].includes(value) ? t(`shellui.effort.${value}`) : t(`chatActions.effort.${value}`);
+}
+/** Auto and the efforts the model offers, labelled in the window's language. */
+export const effortChoices = (model: DesktopModel | undefined) => (["auto", ...effortsFor(model)] as EffortChoice[]).map((value) => ({ value, label: effortLabel(value) }));
+
+const CHAT_MODEL = "crew-model:";
+/** The bot's threads (its main conversation too) that use a model of their own, chosen in the message box. */
+function ownModelThreads(conversationIds: readonly string[], model: string): string[] {
+  try { return conversationIds.filter((id) => { const own = localStorage.getItem(`${CHAT_MODEL}${id}`); return !!own && own !== model; }); } catch { return []; }
+}
+
+/** "N threads use their own model." with Switch them too, which makes them follow the bot's model again. */
+function ThreadModels({ conversationIds, model }: { conversationIds: string[]; model: string }) {
+  const t = useT();
+  const [, redraw] = useState(0);
+  const own = ownModelThreads(conversationIds, model);
+  if (!own.length) return null;
+  return <p className="crew-settings-note" role="status">
+    {t("chatActions.threadModels", { count: own.length })}{" "}
+    <button type="button" className="crew-card-link" onClick={() => {
+      try { for (const id of own) localStorage.removeItem(`${CHAT_MODEL}${id}`); } catch { /* Nothing kept to clear. */ }
+      window.dispatchEvent(new Event("crew-chat-models"));
+      redraw((count) => count + 1);
+    }}>{t("chatActions.switchThreads")}</button>
+  </p>;
+}
 
 /** A ModelPicker that opens as soon as it appears and reports when it closes: the "Add backup model" step. */
 export function AddModel({ models, promotionStatus, add, done }: { models: DesktopModel[]; promotionStatus: PromotionStatus; add(id: string): void; done(): void }) {
@@ -89,15 +115,20 @@ export function ModelSection({ keepWarmDefault }: { keepWarmDefault: boolean | n
   const t = useT();
   const { bot, patch } = useSaver();
   const { state } = useCrewView();
-  const effort: EffortChoice = bot.settings.reasoningEffort ?? "auto";
+  const model = state.models.find((entry) => entry.id === bot.model);
+  const choices = effortChoices(model);
+  // A saved effort the model does not take runs as Auto, and shows so.
+  const effort: EffortChoice = choices.some((choice) => choice.value === bot.settings.reasoningEffort) ? bot.settings.reasoningEffort! : "auto";
+  const chooseEffort = (choice: EffortChoice) => void patch("model", { settings: { reasoningEffort: choice === "auto" ? null : choice } });
   return <>
     <Row label={t("shellui.settings.row.model")}>
       <ModelPicker models={state.models} promotionStatus={state.promotionStatus} value={bot.model} disabled={!state.models.length}
         onChange={(model) => void patch("model", { model, settings: { fallbackModels: bot.settings.fallbackModels.filter((id) => id !== model) } })} />
     </Row>
+    <ThreadModels conversationIds={[bot.conversationId, ...bot.threads]} model={bot.model} />
     <Row label={t("shellui.settings.row.reasoningEffort")}>
-      <Segmented label={t("shellui.settings.row.reasoningEffort")} options={efforts()} value={effort}
-        onChange={(choice) => void patch("model", { settings: { reasoningEffort: choice === "auto" ? null : choice as CrewEffort } })} />
+      {choices.length <= 4 ? <Segmented label={t("shellui.settings.row.reasoningEffort")} options={choices} value={effort} onChange={chooseEffort} />
+        : <Select label={t("shellui.settings.row.reasoningEffort")} value={effort} options={choices} onChange={(value) => chooseEffort(value as EffortChoice)} />}
     </Row>
     <Backups />
     <KeepWarmRow appDefault={keepWarmDefault} />
