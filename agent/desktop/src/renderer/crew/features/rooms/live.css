@@ -23,3 +23,5 @@
 .crew-room-description { min-width: 0; max-width: 320px; color: var(--color-muted); font-size: var(--text-meta); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .crew-room-description-input { width: 100%; height: 32px; padding: 0 12px; border: 1px solid var(--color-line-strong); border-radius: var(--radius-control); background: var(--color-surface); color: var(--color-ink); font: inherit; font-size: var(--text-body); }
 .crew-room-description-input:focus-visible { outline: 2px solid var(--color-line-focus); outline-offset: 0; }
+/* A member working in another chat: dimmed in this channel's faces, its title says where. */
+.crew-room-face[data-state="elsewhere"] { opacity: .6; }

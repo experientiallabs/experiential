@@ -19,6 +19,7 @@ describe("room faces", () => {
   });
   it("keeps the lead first without a room state", () => {
     expect(faces(channelMembers(channel, [d, c, b, a]), null).map((face) => face.bot.id)).toEqual(["a", "b", "c", "d"]);
+    expect(faces(channelMembers(channel, [d, c, b, a]), null, new Set(["b"])).find((face) => face.bot.id === "b")).toMatchObject({ state: "elsewhere", title: "Orin is working in another chat" });
   });
 });
 

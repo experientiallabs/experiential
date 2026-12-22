@@ -790,4 +790,5 @@ export const nlLate: Record<string, string> = {
   "teams.feed.filterAll": "Alle",
   "teams.feed.filterPinned": "Vastgezet",
   "teams.feed.noPinned": "Geen vastgezette gesprekken.",
+  "teams.rooms.faceElsewhere": "{name} werkt in een ander gesprek",
 };

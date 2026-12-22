@@ -38,6 +38,7 @@ export const teamsLivePackList: Record<PackLocale, TeamsLivePack> = {
     "teams.feed.filterAll": "Alle",
     "teams.feed.filterPinned": "Angeheftet",
     "teams.feed.noPinned": "Keine angehefteten Threads.",
+    "teams.rooms.faceElsewhere": "{name} arbeitet in einem anderen Chat",
   },
   "es": {
     "teams.live.region": "Actividad del equipo",
@@ -74,6 +75,7 @@ export const teamsLivePackList: Record<PackLocale, TeamsLivePack> = {
     "teams.feed.filterAll": "Todos",
     "teams.feed.filterPinned": "Fijados",
     "teams.feed.noPinned": "No hay hilos fijados.",
+    "teams.rooms.faceElsewhere": "{name} está trabajando en otro chat",
   },
   "fa": {
     "teams.live.region": "فعالیت تیم",
@@ -110,6 +112,7 @@ export const teamsLivePackList: Record<PackLocale, TeamsLivePack> = {
     "teams.feed.filterAll": "همه",
     "teams.feed.filterPinned": "سنجاق‌شده",
     "teams.feed.noPinned": "رشتهٔ سنجاق‌شده‌ای نیست.",
+    "teams.rooms.faceElsewhere": "{name} در گفت‌وگوی دیگری کار می‌کند",
   },
   "fr": {
     "teams.live.region": "Activité de l'équipe",
@@ -146,6 +149,7 @@ export const teamsLivePackList: Record<PackLocale, TeamsLivePack> = {
     "teams.feed.filterAll": "Tous",
     "teams.feed.filterPinned": "Épinglés",
     "teams.feed.noPinned": "Aucun fil épinglé.",
+    "teams.rooms.faceElsewhere": "{name} travaille dans une autre discussion",
   },
   "hi": {
     "teams.live.region": "टीम की गतिविधि",
@@ -182,6 +186,7 @@ export const teamsLivePackList: Record<PackLocale, TeamsLivePack> = {
     "teams.feed.filterAll": "सभी",
     "teams.feed.filterPinned": "पिन किए गए",
     "teams.feed.noPinned": "कोई पिन किया गया थ्रेड नहीं।",
+    "teams.rooms.faceElsewhere": "{name} किसी दूसरी चैट में काम कर रहा है",
   },
   "id": {
     "teams.live.region": "Aktivitas tim",
@@ -218,6 +223,7 @@ export const teamsLivePackList: Record<PackLocale, TeamsLivePack> = {
     "teams.feed.filterAll": "Semua",
     "teams.feed.filterPinned": "Disematkan",
     "teams.feed.noPinned": "Tidak ada utas yang disematkan.",
+    "teams.rooms.faceElsewhere": "{name} sedang bekerja di obrolan lain",
   },
   "it": {
     "teams.live.region": "Attività del team",
@@ -254,6 +260,7 @@ export const teamsLivePackList: Record<PackLocale, TeamsLivePack> = {
     "teams.feed.filterAll": "Tutte",
     "teams.feed.filterPinned": "Fissate",
     "teams.feed.noPinned": "Nessuna discussione fissata.",
+    "teams.rooms.faceElsewhere": "{name} sta lavorando in un'altra chat",
   },
   "ja": {
     "teams.live.region": "チームの動き",
@@ -290,6 +297,7 @@ export const teamsLivePackList: Record<PackLocale, TeamsLivePack> = {
     "teams.feed.filterAll": "すべて",
     "teams.feed.filterPinned": "ピン留め",
     "teams.feed.noPinned": "ピン留めしたスレッドはありません。",
+    "teams.rooms.faceElsewhere": "{name} は別のチャットで作業中です",
   },
   "ko": {
     "teams.live.region": "팀 활동",
@@ -326,6 +334,7 @@ export const teamsLivePackList: Record<PackLocale, TeamsLivePack> = {
     "teams.feed.filterAll": "전체",
     "teams.feed.filterPinned": "고정됨",
     "teams.feed.noPinned": "고정된 스레드가 없습니다.",
+    "teams.rooms.faceElsewhere": "{name}이(가) 다른 채팅에서 작업 중입니다",
   },
   "pl": {
     "teams.live.region": "Aktywność zespołu",
@@ -362,6 +371,7 @@ export const teamsLivePackList: Record<PackLocale, TeamsLivePack> = {
     "teams.feed.filterAll": "Wszystkie",
     "teams.feed.filterPinned": "Przypięte",
     "teams.feed.noPinned": "Brak przypiętych wątków.",
+    "teams.rooms.faceElsewhere": "{name} pracuje w innym czacie",
   },
   "pt-br": {
     "teams.live.region": "Atividade da equipe",
@@ -398,6 +408,7 @@ export const teamsLivePackList: Record<PackLocale, TeamsLivePack> = {
     "teams.feed.filterAll": "Todas",
     "teams.feed.filterPinned": "Fixadas",
     "teams.feed.noPinned": "Nenhuma conversa fixada.",
+    "teams.rooms.faceElsewhere": "{name} está trabalhando em outro chat",
   },
   "ru": {
     "teams.live.region": "Работа команды",
@@ -434,6 +445,7 @@ export const teamsLivePackList: Record<PackLocale, TeamsLivePack> = {
     "teams.feed.filterAll": "Все",
     "teams.feed.filterPinned": "Закреплённые",
     "teams.feed.noPinned": "Нет закреплённых веток.",
+    "teams.rooms.faceElsewhere": "{name} работает в другом чате",
   },
   "th": {
     "teams.live.region": "กิจกรรมของทีม",
@@ -470,6 +482,7 @@ export const teamsLivePackList: Record<PackLocale, TeamsLivePack> = {
     "teams.feed.filterAll": "ทั้งหมด",
     "teams.feed.filterPinned": "ปักหมุด",
     "teams.feed.noPinned": "ไม่มีเธรดที่ปักหมุด",
+    "teams.rooms.faceElsewhere": "{name} กำลังทำงานในแชตอื่น",
   },
   "tr": {
     "teams.live.region": "Ekip etkinliği",
@@ -506,6 +519,7 @@ export const teamsLivePackList: Record<PackLocale, TeamsLivePack> = {
     "teams.feed.filterAll": "Tümü",
     "teams.feed.filterPinned": "Sabitlenmiş",
     "teams.feed.noPinned": "Sabitlenmiş konu yok.",
+    "teams.rooms.faceElsewhere": "{name} başka bir sohbette çalışıyor",
   },
   "uk": {
     "teams.live.region": "Робота команди",
@@ -542,6 +556,7 @@ export const teamsLivePackList: Record<PackLocale, TeamsLivePack> = {
     "teams.feed.filterAll": "Усі",
     "teams.feed.filterPinned": "Закріплені",
     "teams.feed.noPinned": "Немає закріплених гілок.",
+    "teams.rooms.faceElsewhere": "{name} працює в іншому чаті",
   },
   "vi": {
     "teams.live.region": "Hoạt động của nhóm",
@@ -578,6 +593,7 @@ export const teamsLivePackList: Record<PackLocale, TeamsLivePack> = {
     "teams.feed.filterAll": "Tất cả",
     "teams.feed.filterPinned": "Đã ghim",
     "teams.feed.noPinned": "Không có chuỗi nào được ghim.",
+    "teams.rooms.faceElsewhere": "{name} đang làm việc trong cuộc trò chuyện khác",
   },
   "zh": {
     "teams.live.region": "团队动态",
@@ -614,6 +630,7 @@ export const teamsLivePackList: Record<PackLocale, TeamsLivePack> = {
     "teams.feed.filterAll": "全部",
     "teams.feed.filterPinned": "已置顶",
     "teams.feed.noPinned": "没有置顶的话题。",
+    "teams.rooms.faceElsewhere": "{name} 正在另一个聊天中工作",
   },
   "zh-tw": {
     "teams.live.region": "團隊動態",
@@ -650,5 +667,6 @@ export const teamsLivePackList: Record<PackLocale, TeamsLivePack> = {
     "teams.feed.filterAll": "全部",
     "teams.feed.filterPinned": "已釘選",
     "teams.feed.noPinned": "沒有釘選的討論串。",
+    "teams.rooms.faceElsewhere": "{name} 正在另一個聊天中工作",
   },
 };
