@@ -1,4 +1,7 @@
 import { readFile } from "node:fs/promises";
+import { dirname } from "node:path";
+import { appTools } from "./app-tools.js";
+import { listBugReports, reportPath, type BugReport } from "./reports.js";
 import type { CrewChat } from "../../../shared.js";
 import { defineCrewFeature, type CrewFeatureContext } from "../types.js";
 import { CrewShell, type ChatHold, type HeldMessage, type ShellStatus } from "./core.js";
@@ -37,7 +40,10 @@ export interface ShellApi {
   ready(): Promise<void>;
   copyLink(chat: CrewChat): Promise<string>;
   runs(limit: number): Promise<RunRecord[]>;
-  exportSpend(): Promise<string | null>;
+  /** Saves the run list as CSV: every run, or those that started in `[since, until)`. */
+  exportSpend(since?: number, until?: number): Promise<string | null>;
+  /** Runs that started in `[since, until)`, newest first, for the Usage page's period. */
+  runsBetween(since: number, until: number): Promise<RunRecord[]>;
   secrets(): Promise<SecretInfo[]>;
   saveSecret(draft: SecretDraft): Promise<SecretInfo>;
   removeSecret(name: string): Promise<void>;
@@ -48,6 +54,10 @@ export interface ShellApi {
   exportDiagnostics(): Promise<string | null>;
   copyDiagnostics(): Promise<void>;
   openDataFolder(): Promise<void>;
+  /** Bug reports bots saved on this computer (report_bug), newest first. */
+  bugReports(): Promise<BugReport[]>;
+  /** Shows one bug report in the system's file manager. */
+  revealBugReport(name: string): Promise<void>;
   finishOnboarding(input: { userName?: string; notifications?: boolean; openAtLogin?: boolean; keepAwake?: boolean }): Promise<void>;
   /** 1Password and Bitwarden: installed, signed in, unlocked. */
   passwordManagers(): Promise<import("./password-managers.js").ManagerStatus[]>;
@@ -62,6 +72,8 @@ export interface ShellApi {
   removeLoginTotp(id: string): Promise<LoginInfo>;
   /** Bots' requests to save a login, waiting on a card in this chat. */
   loginRequests(conversationId: string): Promise<LoginRequest[]>;
+  /** Every waiting login request, for the Inbox's Sign-ins. */
+  allLoginRequests(): Promise<LoginRequest[]>;
   answerLoginRequest(id: string, draft: { username?: string; password: string; totpKey?: string; exactHost?: boolean }): Promise<LoginInfo>;
   declineLoginRequest(id: string): Promise<void>;
 }
@@ -130,7 +142,11 @@ export const shellFeature = defineCrewFeature<ShellApi>({
     ready: () => shell().ready(),
     copyLink: (_ctx, chat) => shell().copyLink(chatOf(chat)),
     runs: (_ctx, limit) => shell().ledger.recent(typeof limit === "number" && limit > 0 ? Math.min(limit, 500) : 50),
-    exportSpend: () => shell().exportSpend(),
+    exportSpend: (_ctx, since, until) => shell().exportSpend(typeof since === "number" ? since : 0, typeof until === "number" ? until : Number.POSITIVE_INFINITY),
+    runsBetween: (_ctx, since, until) => {
+      if (typeof since !== "number" || typeof until !== "number" || !(since <= until)) throw new Error("Choose a period.");
+      return shell().ledger.between(since, until);
+    },
     secrets: () => shell().vault.list(),
     saveSecret: async (_ctx, draft) => { const info = await shell().vault.save(draft); shell().log.add("info", "vault", `Saved secret ${info.name}.`); return info; },
     removeSecret: async (_ctx, name) => { await shell().vault.remove(name); shell().log.add("info", "vault", "Removed a secret."); },
@@ -150,6 +166,12 @@ export const shellFeature = defineCrewFeature<ShellApi>({
     exportDiagnostics: () => shell().exportDiagnostics(),
     copyDiagnostics: async () => shell().platform.copy(JSON.stringify(await shell().diagnostics(), null, 2)),
     openDataFolder: (ctx) => shell().platform.openPath(ctx.dataDir),
+    bugReports: (ctx) => listBugReports(ctx.dataDir),
+    revealBugReport: async (ctx, name) => {
+      const path = reportPath(ctx.dataDir, name);
+      const platform = shell().platform;
+      if (platform.revealPath) platform.revealPath(path); else await platform.openPath(dirname(path));
+    },
     finishOnboarding: (_ctx, input) => shell().finishOnboarding(input),
     passwordManagers: () => shell().vault.managers.status(),
     unlockBitwarden: async (_ctx, password) => { const state = await shell().vault.managers.unlockBitwarden(password); shell().log.add("info", "vault", "Unlocked Bitwarden for 30 minutes."); return state; },
@@ -159,7 +181,8 @@ export const shellFeature = defineCrewFeature<ShellApi>({
     saveLogin: async (_ctx, draft) => { const info = await shell().logins.save(draft); shell().log.add("info", "vault", `Saved a login for ${info.host}.`); return info; },
     removeLogin: async (_ctx, id) => { await shell().logins.remove(id); shell().log.add("info", "vault", "Deleted a login."); },
     removeLoginTotp: (_ctx, id) => shell().logins.removeTotp(id),
-    loginRequests: (_ctx, conversationId) => loginRequests.list(conversationId),
+    loginRequests: (_ctx, conversationId) => loginRequests.list(typeof conversationId === "string" ? conversationId : null),
+    allLoginRequests: () => loginRequests.list(),
     answerLoginRequest: async (_ctx, id, draft) => { const info = await loginRequests.submit(id, draft); shell().log.add("info", "vault", `Saved a login for ${info.host} from a chat.`); return info; },
     declineLoginRequest: (_ctx, id) => { loginRequests.decline(id); },
   },
@@ -170,8 +193,9 @@ export const shellFeature = defineCrewFeature<ShellApi>({
     const lines = [name ? `The person you work for goes by ${name}.` : "", instance?.teammateNotes(plan) ?? ""].filter(Boolean);
     return lines.length ? lines.join("\n") : undefined;
   },
-  tools: (plan) => [
+  tools: (plan, ctx) => [
     loginRequests.tool(),
+    ...appTools(plan, ctx, shell),
     {
       name: "notifications_unread", readOnly: true, approval: "never",
       description: "List the person's unread notifications in Crew (replies in other chats, requests waiting on them, failures, spend caps), newest first, with their ids. Use it when they ask what they missed.",

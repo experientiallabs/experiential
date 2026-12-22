@@ -107,6 +107,14 @@ describe("SOUL.md mirror", () => {
 });
 
 describe("history", () => {
+  it("keeps who made a change and through what", async () => {
+    const ada = bot("x");
+    await store.record(ada.id, { field: "instructions", summary: "Edited", before: "old", by: "bot-2", via: "tool" });
+    await store.record(ada.id, { field: "model", summary: "Model" });
+    const [model, instructions] = await store.history(ada.id);
+    expect(instructions).toMatchObject({ by: "bot-2", via: "tool", undoable: true });
+    expect(model).not.toHaveProperty("by");
+  });
   it("keeps changes newest first, at most MAX_HISTORY", async () => {
     const ada = bot("x");
     for (let index = 0; index < MAX_HISTORY + 5; index += 1) await store.record(ada.id, { field: "model", summary: `Change ${index}` });

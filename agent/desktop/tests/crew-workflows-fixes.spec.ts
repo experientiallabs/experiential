@@ -195,7 +195,7 @@ test("Crew workflows: /name replays the saved writes without the model, then one
     await input.press("Enter");
     await page.getByRole("region", { name: "Tool approval" }).getByRole("button", { name: "Allow for this chat" }).click({ timeout: 30_000 });
     await expect(page.getByText("Both files are written again.")).toBeVisible({ timeout: 30_000 });
-    await expect(page.getByRole("region", { name: `Run of ${name}` }).last()).toContainText("Finished");
+    await expect(page.getByRole("region", { name: `Run of ${name}` }).last()).toContainText("Repeated saved steps · no AI");
     // The call to run the workflow, then the summary turn: no completion for the steps themselves.
     expect(gateway.completions().length - before).toBe(2);
     expect(JSON.stringify(gateway.completions().at(-1)!.messages)).toContain("finished: 2 of 2 steps done");

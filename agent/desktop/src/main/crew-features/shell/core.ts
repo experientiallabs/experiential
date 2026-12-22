@@ -202,6 +202,8 @@ export class CrewShell {
   }
   /** True when a spend cap (the answering bot's, the app's, or its channel's) keeps this message waiting in the run scheduler's queue. */
   capped(plan: CrewRunPlan): boolean {
+    // "Unattended only": the person's own message goes even over a cap; routines and hand-offs wait.
+    if (this.settings.capStops === "unattended" && plan.origin === "person") return false;
     return (this.capReasonFor(plan.speaker.id) ?? (plan.chat.kind === "channel" ? this.channelHoldReason(plan.chat.id) : null)) !== null;
   }
   /** A run is about to start for this plan: who answers its conversation (for notices, approvals and Stop). */
@@ -335,7 +337,7 @@ export class CrewShell {
     if ((change as Record<string, unknown>).pausedAll !== undefined) { await this.setPausedAll(next.pausedAll); return { ...this.settings, pausedAll: this.allPaused() }; }
     await this.saveSettings(next);
     if (next.startup.openAtLogin !== before.startup.openAtLogin && this.platform.loginSupported()) this.platform.setOpenAtLogin(next.startup.openAtLogin);
-    if (JSON.stringify(next.appCap) !== JSON.stringify(before.appCap)) this.release();
+    if (JSON.stringify(next.appCap) !== JSON.stringify(before.appCap) || next.capStops !== before.capStops) this.release();
     this.changed();
     return this.settings;
   }
@@ -407,7 +409,7 @@ export class CrewShell {
           this.notifier.notify({ kind: "needs-you", chat, title: this.t("notice.needsYouTitle", { name: this.speakerName(chat, conversationId) }), body: ask || this.t("notice.needsYouBody") });
         }
       }
-      else if (event.type === "turn") charged = this.ledger.charge(runId, event.costUsd, event.model) || charged;
+      else if (event.type === "turn") charged = this.ledger.charge(runId, event.costUsd, event.model, undefined, true, event.inputTokens + event.cachedInputTokens + event.outputTokens) || charged;
       else if (event.type === "tool_end" && event.spend?.length) {
         // A teammate's delegated work is charged to the teammate, not to the bot that handed it over.
         const bots = this.ctx.roster().bots;
@@ -647,11 +649,12 @@ export class CrewShell {
     this.log.add("info", "diagnostics", "Exported a diagnostics file.");
     return path;
   }
-  async exportSpend(): Promise<string | null> {
+  /** The run list as a CSV file: every run, or the runs that started in `[since, until)`. */
+  async exportSpend(since = 0, until = Number.POSITIVE_INFINITY): Promise<string | null> {
     const path = await this.platform.chooseSavePath("crew-spending.csv", [{ name: "CSV", extensions: ["csv"] }]);
     if (!path) return null;
     const { writeFile } = await import("node:fs/promises");
-    await writeFile(path, this.ledger.csv((id) => this.botName(id)), { mode: 0o600 });
+    await writeFile(path, this.ledger.csv((id) => this.botName(id), since, until), { mode: 0o600 });
     return path;
   }
 }

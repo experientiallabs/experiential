@@ -1,5 +1,5 @@
-import { crewColors, type CrewBot, type CrewChannel, type CrewRoster } from "../../shared.js";
-import { ControlError } from "./control.js";
+import { crewColors, type CrewBot, type CrewChangeOrigin, type CrewChannel, type CrewRoster } from "../../shared.js";
+import { ControlError, type ControlCaller } from "./control.js";
 import { isPaused, setPaused } from "./control-holds.js";
 import {
   chatOf, conversationOf, describe, flag, number, optionalText, recordOf, resolveTarget, resolveTargets,
@@ -12,6 +12,8 @@ import { summarizeTurn } from "./transcript.js";
 export type ChatState = "working" | "waiting_on_you" | "paused" | "failed" | "idle";
 const MAX_SEARCH = 100;
 const SNIPPET = 240;
+/** Who made a change through the command line or MCP, as a bot's History names it: the person, or the bot whose run holds the key. */
+const controlOrigin = (caller: ControlCaller): CrewChangeOrigin => ({ by: caller.token?.botId ?? "you", via: "control" });
 
 /**
  * Managing the roster from scripts and MCP clients: status, bot and channel details, create,
@@ -92,7 +94,7 @@ export function fleetMethods(deps: ControlDeps): ControlMethods {
       const bot = await app.roster.saveBot(null, draft);
       return { bot: await botView(bot) };
     } },
-    "bots.update": { access: "control", async run(params) {
+    "bots.update": { access: "control", async run(params, _signal, caller) {
       const { bot } = resolveTarget(ctx.roster(), params.target, "bot") as { bot: CrewBot };
       const draft = { name: optionalText(params.name, "The name", 40) ?? bot.name, role: optionalText(params.role, "The role", 80) ?? bot.role,
         personality: optionalText(params.personality, "The personality", 4000) ?? bot.personality, model: bot.model, color: bot.color };
@@ -101,14 +103,14 @@ export function fleetMethods(deps: ControlDeps): ControlMethods {
         draft.color = params.color as CrewBot["color"];
       }
       if (flag(params.dryRun, "dryRun")) return { dryRun: true, bot: { id: bot.id, ...draft } };
-      return { bot: await botView(await app.roster.saveBot(bot.id, draft)) };
+      return { bot: await botView(await app.roster.saveBot(bot.id, draft, controlOrigin(caller))) };
     } },
-    "bots.setModel": { access: "control", async run(params) {
+    "bots.setModel": { access: "control", async run(params, _signal, caller) {
       const { bot } = resolveTarget(ctx.roster(), params.target, "bot") as { bot: CrewBot };
       const model = await checkedModel(params.model);
       if (working(bot.conversationId)) throw new ControlError("busy", `${bot.name} is working. Change its model when it is idle.`);
       if (flag(params.dryRun, "dryRun")) return { dryRun: true, bot: { id: bot.id, name: bot.name }, from: bot.model, to: model };
-      await app.roster.saveBot(bot.id, { name: bot.name, role: bot.role, personality: bot.personality, model, color: bot.color });
+      await app.roster.saveBot(bot.id, { name: bot.name, role: bot.role, personality: bot.personality, model, color: bot.color }, controlOrigin(caller));
       return { bot: { id: bot.id, name: bot.name }, from: bot.model, to: model };
     } },
     "bots.delete": { access: "control", async run(params) {

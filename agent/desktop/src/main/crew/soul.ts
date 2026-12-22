@@ -132,11 +132,12 @@ export class CrewSoulStore {
   }
 
   /** Records a change, newest first. Only the latest `MAX_UNDOABLE` instruction changes keep their previous text. */
-  record(botId: string, change: { field: CrewBotChange["field"]; summary: string; before?: string }): Promise<void> {
+  record(botId: string, change: { field: CrewBotChange["field"]; summary: string; before?: string; by?: string; via?: CrewBotChange["via"] }): Promise<void> {
     return this.serial(async () => {
       const folder = this.folder(botId);
       const undoable = (change.field === "instructions" || change.field === "model") && change.before !== undefined;
-      const entry: SavedChange = { id: randomUUID(), at: Date.now(), summary: change.summary, field: change.field, undoable };
+      const entry: SavedChange = { id: randomUUID(), at: Date.now(), summary: change.summary, field: change.field, undoable,
+        ...(change.by ? { by: change.by } : {}), ...(change.via ? { via: change.via } : {}) };
       if (undoable) entry.before = change.before;
       let kept = 0;
       const list = [entry, ...await this.changes(botId)].slice(0, MAX_HISTORY).map((item) => {

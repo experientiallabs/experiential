@@ -1,12 +1,21 @@
 import { describe, expect, it } from "vitest";
 import { checkWorkflow } from "./format.js";
-import { shaOf, WorkflowStore } from "./store.js";
+import { shaOf, STEPS_FILE, WorkflowStore } from "./store.js";
 import { memoryFiles } from "./testing.js";
 import type { RunRecord } from "./types.js";
 
 const flow = (name: string) => checkWorkflow({ version: 1, name, summary: `Do ${name}`, inputs: [], steps: [{ id: "s1", label: "x", kind: "shell", command: "make" }] });
 
 describe("workflow store", () => {
+  it("keeps a readable steps file beside the JSON on every change, undo included (GP-21)", async () => {
+    const text = new Map<string, string>();
+    const store = new WorkflowStore({ ...memoryFiles(), writeText: async (file, value) => { text.set(file, value); } });
+    const { undo } = await store.save(flow("build"), false);
+    expect(text.get(STEPS_FILE)).toContain("## /build");
+    expect(text.get(STEPS_FILE)).toContain("1. [shell] Run make");
+    await store.undo(undo);
+    expect(text.get(STEPS_FILE)).not.toContain("## /build");
+  });
   it("saves, names uniquely, and refuses a chosen name that is taken", async () => {
     const store = new WorkflowStore(memoryFiles());
     expect((await store.save(flow("build"), false)).workflow.name).toBe("build");

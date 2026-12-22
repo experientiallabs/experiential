@@ -18,13 +18,21 @@ export interface RunRecord {
    * of the work handed to it. Absent on runs saved before the split (all of it is `botId`'s).
    */
   byBot?: Record<string, number>;
+  /** Credits by the model that answered. Absent on runs saved before the split (all of it is `models[0]`'s). */
+  byModel?: Record<string, number>;
   /** Model responses in the run. */
   turns: number;
+  /** Tokens of the answering bot's own responses, input and output. Absent on runs saved before tokens were kept. */
+  tokens?: number;
   /** The models that answered, as the gateway named them. */
   models: string[];
 }
 /** What one bot used in each window. */
-export interface BotSpend { botId: string; today: number; month: number; total: number; runs: number }
+export interface BotSpend {
+  botId: string; today: number; month: number; total: number; runs: number;
+  /** This month's model responses and tokens of the bot's own runs (a teammate's delegated share has no count). */
+  turns: number; tokens: number;
+}
 /** Where a cap stands. `resetsAt` is null for an all-time cap. */
 export interface CapStatus { cap: SpendCap; spent: number; reached: boolean; ratio: number; resetsAt: number | null }
 
@@ -84,10 +92,11 @@ export class SpendLedger {
    * One charge in dollars as the gateway reports it: a model response of the answering bot, or (with
    * `botId` and `turn: false`) a teammate's delegated task.
    */
-  charge(runId: string, costUsd: number | null, model?: string, botId?: string, turn = true): boolean {
+  charge(runId: string, costUsd: number | null, model?: string, botId?: string, turn = true, tokens = 0): boolean {
     const run = this.byRun.get(runId);
     if (!run) return false;
     if (turn) run.turns += 1;
+    if (tokens > 0) run.tokens = (run.tokens ?? 0) + tokens;
     if (model && !run.models.includes(model)) run.models = [...run.models, model].slice(-8);
     if (typeof costUsd === "number" && Number.isFinite(costUsd) && costUsd > 0) {
       const credits = costUsd * 100;
@@ -96,6 +105,7 @@ export class SpendLedger {
       const byBot = run.byBot ??= {};
       const bot = botId ?? run.botId;
       byBot[bot] = round((byBot[bot] ?? 0) + credits);
+      if (model) { const byModel = run.byModel ??= {}; byModel[model] = round((byModel[model] ?? 0) + credits); }
     }
     return true;
   }
@@ -106,6 +116,8 @@ export class SpendLedger {
   }
   run(runId: string): RunRecord | undefined { return this.byRun.get(runId); }
   recent(limit = 200): RunRecord[] { return this.runs.slice(-limit).reverse(); }
+  /** Runs that started in `[since, until)`, newest first. */
+  between(since: number, until: number): RunRecord[] { return this.runs.filter((run) => run.startedAt >= since && run.startedAt < until).reverse(); }
 
   /** Credits used since `since`: by one bot (its own share of every run), or by every bot when `botId` is null. */
   spent(botId: string | null, since: number): number {
@@ -139,14 +151,19 @@ export class SpendLedger {
   }
   spendByBot(botIds: string[], now: number): BotSpend[] {
     const today = periodStart("day", now), month = periodStart("month", now);
-    return botIds.map((botId) => ({ botId, today: this.spent(botId, today), month: this.spent(botId, month), total: this.spent(botId, 0),
-      runs: this.runs.filter((run) => run.botId === botId || (run.byBot?.[botId] ?? 0) > 0).length }));
+    return botIds.map((botId) => {
+      const own = this.runs.filter((run) => run.botId === botId && run.startedAt >= month);
+      return { botId, today: this.spent(botId, today), month: this.spent(botId, month), total: this.spent(botId, 0),
+        runs: this.runs.filter((run) => run.botId === botId || (run.byBot?.[botId] ?? 0) > 0).length,
+        turns: own.reduce((sum, run) => sum + run.turns, 0), tokens: own.reduce((sum, run) => sum + (run.tokens ?? 0), 0) };
+    });
   }
-  /** The run list as CSV, newest last, for a spreadsheet. */
-  csv(names: (botId: string) => string): string {
+  /** The run list as CSV, newest last, for a spreadsheet: every run, or those that started in `[since, until)`. */
+  csv(names: (botId: string) => string, since = 0, until = Number.POSITIVE_INFINITY): string {
     const quote = (value: string) => /[",\n]/.test(value) ? `"${value.replace(/"/g, '""')}"` : value;
     const rows = [["started", "ended", "bot", "kind", "status", "credits", "responses", "models"].join(",")];
     for (const run of this.runs) {
+      if (run.startedAt < since || run.startedAt >= until) continue;
       rows.push([new Date(run.startedAt).toISOString(), run.endedAt ? new Date(run.endedAt).toISOString() : "", quote(names(run.botId)), run.chat.kind,
         run.status ?? "running", run.credits.toFixed(4), String(run.turns), quote(run.models.join(" "))].join(","));
     }

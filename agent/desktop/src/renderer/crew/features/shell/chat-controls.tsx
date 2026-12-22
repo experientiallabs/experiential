@@ -6,8 +6,9 @@ import { openSettings } from "../../../components/SettingsDialog.js";
 import { useT } from "../../locales/use-locale.js";
 import type { CrewView } from "../../slots/types.js";
 import { Button, Credits } from "../../../ui/index.js";
-import { formatCredits, problemOf, shell, useShellStatus } from "./api.js";
+import { problemOf, shell, useShellStatus } from "./api.js";
 import { CapBar, CapEditor, Select } from "./controls.js";
+import { capWords } from "./settings-spending.js";
 
 const holdKey: Record<HoldReason, string> = { "all-paused": "hold.allPaused", paused: "hold.paused", cap: "hold.cap", "app-cap": "hold.appCap", "channel-cap": "hold.channelCap" };
 
@@ -24,11 +25,14 @@ export function BotUsageTab({ bot }: { bot: CrewBot }) {
       <div><dt>{t("spend.today")}</dt><dd><Credits credits={entry.spend.today} /></dd></div>
       <div><dt>{t("spend.month")}</dt><dd><Credits credits={entry.spend.month} /></dd></div>
       <div><dt>{t("spend.total")}</dt><dd><Credits credits={entry.spend.total} /></dd></div>
+      <div><dt>{t("roster.usage.turnsMonth")}</dt><dd>{entry.spend.turns.toLocaleString()}</dd></div>
+      <div><dt>{t("roster.usage.tokensMonth")}</dt><dd>{entry.spend.tokens.toLocaleString()}</dd></div>
     </dl>
+    <button type="button" className="crew-settings-link self-start" onClick={() => openSettings("crew-spending")}>{t("roster.usage.allBots")}</button>
     <section aria-label={t("spend.capOf", { name: bot.name })}>
       <h3>{t("tab.cap")}</h3>
       {entry.cap && <div className="crew-shell-capline"><CapBar ratio={entry.cap.ratio} label={t("spend.capOf", { name: bot.name })} />
-        <span>{t(entry.cap.reached ? "spend.capReached" : "spend.capUsed", { used: formatCredits(entry.cap.spent), cap: formatCredits(entry.cap.cap.credits) })}</span></div>}
+        <span>{capWords(t, entry.cap, status.settings.capStops)}</span></div>}
       <CapEditor label={t("spend.capOf", { name: bot.name })} cap={entry.cap?.cap ?? null} save={(cap) => shell.setCap(bot.id, cap)} />
     </section>
     <section aria-label={t("tab.notifications")}>
@@ -57,7 +61,7 @@ export function ChannelAlertsTab({ channel }: { channel: CrewChannel }) {
       <h3>{t("tab.cap")}</h3>
       <p className="crew-shell-hint">{t("channelCap.hint")}</p>
       {cap && <div className="crew-shell-capline"><CapBar ratio={cap.ratio} label={t("spend.capOf", { name: channel.name })} />
-        <span>{t(cap.reached ? "spend.capReached" : "spend.capUsed", { used: formatCredits(cap.spent), cap: formatCredits(cap.cap.credits) })}</span></div>}
+        <span>{capWords(t, cap, status.settings.capStops)}</span></div>}
       <CapEditor label={t("spend.capOf", { name: channel.name })} cap={cap?.cap ?? null} save={(next) => shell.setChannelCap(channel.id, next)} />
     </section>
     <section aria-label={t("tab.notifications")}>

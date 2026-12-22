@@ -67,9 +67,6 @@ let writing: Promise<unknown> = Promise.resolve();
 const locale = () => runningShell()?.locale ?? "en";
 const text = (key: string, vars?: Record<string, string>) => translate(locale(), key, vars);
 
-/** The saved preferences, for the window's Electron side (downloads read them as each one starts). */
-export function appearancePrefs(): AppearancePrefs { return prefs; }
-
 /** Sends a menu command to the window (`index`: the bot number for `jump`). Ignored before Crew's features start. */
 export function crewCommand(name: CrewCommand, index?: number): void {
   context?.emit("command", { name, index });
@@ -101,6 +98,24 @@ function registerShortcut(): void {
   const accelerator = prefs.globalShortcut;
   const ok = platform.setGlobalShortcut(accelerator);
   shortcutProblem = ok || !accelerator ? null : text("appearance.shortcut.taken", { shortcut: accelerator });
+}
+
+/** The preferences now, for a bot's app_settings tool and the window's downloads (read as each one starts). */
+export function appearancePrefs(): AppearancePrefs { return prefs; }
+/**
+ * A change from outside the window (a bot's app_settings, after the person allowed it): saved like
+ * the window's own, and sent to the window, which applies it at once.
+ */
+export async function changeAppearance(change: Partial<Omit<AppearancePrefs, "globalShortcut">>): Promise<AppearancePrefs> {
+  const ctx = context;
+  if (!ctx) throw new Error("Crew's appearance is not available yet.");
+  await guarded(async () => {
+    const next = applyPrefsChange(prefs, change);
+    if (next.theme === "custom" && !theme) throw new Error("appearance.error.noTheme");
+    await save(ctx, next);
+  });
+  ctx.emit("changed", status());
+  return prefs;
 }
 
 export const appearanceFeature = defineCrewFeature<AppearanceApi>({

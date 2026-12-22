@@ -92,11 +92,13 @@ test("Crew insights: a run's trace with a teammate lane, the Insights page, the 
     // Insights: the last 30 days' credits from the ledger.
     await settings.getByRole("tab", { name: "Usage", exact: true }).click();
     // One stat row (Spending's) and one table (Recent runs) on the Usage page.
-    await expect(settings.getByRole("group", { name: "Credits used by all bots" })).toContainText("5");
+    await expect(settings.getByRole("group", { name: "Credits used in this period" })).toContainText("5");
     await expect(settings.getByRole("group", { name: "Last 30 days" })).toHaveCount(0);
     // Spending lists each bot; Insights does not repeat it (round 5 S38).
     await expect(settings.getByRole("region", { name: "Insights" }).getByRole("region", { name: "By bot" })).toHaveCount(0);
-    await expect(settings.getByRole("region", { name: "Insights" }).getByRole("region", { name: "By model" })).toBeVisible();
+    // By model follows the Usage page's period; Insights does not repeat it.
+    await expect(settings.getByRole("group", { name: "By model" })).toBeVisible();
+    await expect(settings.getByRole("region", { name: "Insights" }).getByRole("region", { name: "By model" })).toHaveCount(0);
     await expect(settings.getByRole("region", { name: "Most expensive runs" })).toHaveCount(0);
     await page.screenshot({ path: testInfo.outputPath("insights-page-light.png") });
     await page.keyboard.press("Escape");

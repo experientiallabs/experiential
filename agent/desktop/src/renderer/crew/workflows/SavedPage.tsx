@@ -15,7 +15,7 @@ import type { CrewView } from "../slots/types.js";
 import { runCommand } from "./command.js";
 import { api, closePage, openPage, problemText, showToast, usePage, useToastBridge, useWorkflows } from "./store.js";
 import { useT } from "../locales/use-locale.js";
-import { LinkButton, stepsText } from "./ui.js";
+import { LinkButton, StepMarks, stepsText } from "./ui.js";
 
 /** The bot a run goes to: the one that made it, else the first visible bot. */
 export function runnerBot(view: CrewView, item: WorkflowSummary): CrewBot | undefined {
@@ -99,7 +99,7 @@ function Row({ item, view, runOpen }: { item: WorkflowSummary; view: CrewView; r
         <p className="truncate text-[13px] font-medium leading-[18px]" title={item.summary}>{item.summary}</p>
         {renaming ? <input autoFocus aria-label={t("automations.editor.name")} className={`${fieldClass} mt-0.5 h-6! font-mono text-[12px]!`} value={name} maxLength={LIMITS.nameLength}
           onChange={(event) => setName(event.target.value.toLowerCase().replace(/[^a-z0-9-]/g, "-"))} onKeyDown={renameKeys} onBlur={() => void commitRename()} />
-          : <p className="truncate text-xs text-muted">{stepsText(item.steps)}{item.madeBy ? ` · ${t("automations.workflows.madeBy", { name: item.madeBy.name })}` : ""}</p>}
+          : <p className="truncate text-xs text-muted">{stepsText(item.steps)}<StepMarks kinds={item.kinds} />{item.madeBy ? ` · ${t("automations.workflows.madeBy", { name: item.madeBy.name })}` : ""}</p>}
       </div>
       <Button size="sm" icon={<Play size={13} />} aria-expanded={item.inputs.length ? running : undefined} onClick={() => void run()}>{t("automations.workflows.run")}</Button>
       <MoreMenu label={t("automations.workflows.moreFor", { name: item.name })} entries={menu} />
@@ -150,7 +150,7 @@ export function ProfileTab({ bot, view }: { bot: CrewBot | undefined; view: Crew
       <div className="flex items-center gap-2">
         <button type="button" className="flex min-w-0 flex-1 items-center gap-2 rounded-control py-1 text-start hover:bg-hover" aria-expanded={open === item.name} onClick={() => toggle(item.name)}>
           <ChevronRight size={13} className={`shrink-0 text-muted transition-transform ${open === item.name ? "rotate-(--disclosure-turn)" : ""}`} />
-          <span className="min-w-0 flex-1"><span className="block truncate text-[13px] font-medium">{item.summary}</span><span className="block truncate text-xs text-muted">{stepsText(item.steps)}</span></span>
+          <span className="min-w-0 flex-1"><span className="block truncate text-[13px] font-medium">{item.summary}</span><span className="block truncate text-xs text-muted">{stepsText(item.steps)}<StepMarks kinds={item.kinds} /></span></span>
         </button>
         <IconButton label={t("automations.workflows.runName", { name: item.name })} title={t("automations.workflows.run")} icon={<Play size={13} />}
           onClick={() => { if (item.inputs.length) openPage(item.name); else if (bot) void send(view, bot, runCommand(item.name, {})).catch((error) => view.report(problemText(error))); }} />

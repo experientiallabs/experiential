@@ -1,6 +1,7 @@
 import { Fragment, useMemo, useRef, useState, type KeyboardEvent } from "react";
 import { CheckCheck, Search, X } from "lucide-react";
-import { Badge, IconButton } from "../../ui/index.js";
+import { Badge, IconButton, Segmented } from "../../ui/index.js";
+import { FilterBar, headline, itemPasses, NO_FILTER, type InboxFilter } from "./filters.js";
 import { useCrewView } from "../view.js";
 import { InboxReading } from "./InboxReading.js";
 import { InboxThreads } from "./InboxThreads.js";
@@ -20,11 +21,15 @@ export function InboxPanel({ close }: { close: () => void }) {
   const view = useCrewView();
   const items = useInbox();
   const [query, setQuery] = useState("");
+  const [tab, setTab] = useState<"all" | "mine">("all");
+  const [filter, setFilter] = useState<InboxFilter>(NO_FILTER);
   const [opened, setOpened] = useState<string | null>(null);
   const search = useRef<HTMLInputElement>(null);
   const list = useRef<HTMLDivElement>(null);
-  const shown = useMemo(() => items.filter((item) => matchesSearch(item, query, { sender: senderName(view, item), conversation: chatTitle(view, item.chat) })),
-    [items, query, view]);
+  const shown = useMemo(() => items.filter((item) => itemPasses(item, filter) && matchesSearch(item, query, { sender: senderName(view, item), conversation: chatTitle(view, item.chat) })),
+    [items, query, view, filter]);
+  // A status of work (working, waiting) is about conversations: the things for you step aside.
+  const workStatus = filter.status === "working" || filter.status === "waiting";
   const groups = groupItems(shown);
   const waiting = waitingItems(items).length;
   const sections = inboxSections.entries();
@@ -64,26 +69,32 @@ export function InboxPanel({ close }: { close: () => void }) {
         onClick={() => { inboxActions.readAll(); for (const section of sections) section.markAllRead?.(); }} />}
       <IconButton label={t("crew.editor.close")} icon={<X size={15} />} onClick={close} />
     </header>
+    {/* What waits on you, in one line: how many things, or all clear. */}
+    <p className="crew-inbox-headline" role="status">{headline(waiting)}</p>
     {current && index >= 0
       ? <InboxReading item={current} index={index} total={ids.length} back={back} settled={settled}
         go={(by) => { const id = ids[index + by]; if (id) setOpened(id); }} />
       : <div ref={list} className="crew-inbox-scroll">
+        {/* All, or My work: only what waits on you. */}
+        <Segmented<"all" | "mine"> size="sm" label={t("roster.inbox.view")} value={tab} onChange={setTab}
+          options={[{ value: "all", label: t("roster.inbox.all") }, { value: "mine", label: t("roster.inbox.mine") }]} />
         <label className="crew-inbox-search">
           <Search size={14} aria-hidden="true" />
           <input ref={search} type="search" aria-label={t("shellui.inbox.search")} placeholder={t("shellui.inbox.search")} value={query} onChange={(event) => setQuery(event.target.value)} />
         </label>
+        <FilterBar roster={view.roster} filter={filter} change={setFilter} />
         {query && !shown.length
           ? <p className="crew-inbox-empty">{t("shellui.inbox.noMatch")}</p>
           : <>
-            <section className="crew-inbox-section" aria-label={t("shellui.inbox.forYou")}>
+            {!workStatus && <section className="crew-inbox-section" aria-label={t("shellui.inbox.forYou")}>
               <h3 className="crew-inbox-label">{t("shellui.inbox.forYou")}</h3>
               {groups.forYou.length
                 ? <ul className="crew-inbox-list">{groups.forYou.map((item) => <InboxItemRow key={item.id} item={item} open={() => setOpened(item.id)} reply={() => setOpened(item.id)} />)}</ul>
                 : <p className="crew-inbox-empty">{t("shellui.inbox.caughtUp")}</p>}
-            </section>
+            </section>}
           </>}
-        {sections.map((section) => <Fragment key={section.id}>{section.render({ view, query, close })}</Fragment>)}
-        {!query && <InboxThreads done={groups.done} openItem={setOpened} />}
+        {!filter.who && !workStatus && sections.filter((section) => (tab === "all" && !filter.status) || section.waitsOnYou).map((section) => <Fragment key={section.id}>{section.render({ view, query, close })}</Fragment>)}
+        {tab === "all" && !query && filter.status !== "needs" && <InboxThreads done={groups.done.filter((item) => itemPasses(item, filter))} openItem={setOpened} filter={filter} />}
       </div>}
   </aside>;
 }
