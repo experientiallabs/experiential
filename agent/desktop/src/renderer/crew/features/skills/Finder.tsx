@@ -74,7 +74,11 @@ function FinderPage({ start }: { start: string }) {
 
   useEffect(() => { setSelected(new Set()); setAnchor(null); setRenaming(null); }, [show]);
   // The Finder takes the keys from the start: Cmd F searches skills and Cmd N makes one, not the chat's.
-  useEffect(() => { body.current?.focus(); }, []);
+  // The body mounts once the page's frame is placed, so it takes focus as it attaches.
+  const attachBody = (node: HTMLDivElement | null) => {
+    if (node && !body.current && !node.contains(document.activeElement)) node.focus();
+    body.current = node;
+  };
 
   const openSkill = (key: string) => { setSelected(new Set([key])); setAnchor(key); setFile("SKILL.md"); setInspector(true); remember("inspector", "open"); };
   async function act(work: Promise<{ notice: string; keys?: string[] } | null>, select = true) {
@@ -200,7 +204,7 @@ function FinderPage({ start }: { start: string }) {
   </>;
   const actions = <Button size="sm" variant="primary" icon={<Plus size={14} />} aria-haspopup="menu" onClick={(event) => addMenu(event.currentTarget.getBoundingClientRect())}>{t("knowledge.add")}</Button>;
   return <PageShell title={t("knowledge.skills.finder.title")} tools={tools} actions={actions} width="full" scroll={false} close={closeFinder}>
-    <div ref={body} className="skill-finder-body" tabIndex={-1} onKeyDown={onKeyDown}>
+    <div ref={attachBody} className="skill-finder-body" tabIndex={-1} onKeyDown={onKeyDown}>
       <div className="skill-finder-canvas" data-dropping={dropping ? "" : undefined}
         onDragOver={(event) => { if (hasFiles(event.dataTransfer)) { event.preventDefault(); setDropping(true); } }}
         onDragLeave={(event) => { if (!event.currentTarget.contains(event.relatedTarget as Node)) setDropping(false); }}
