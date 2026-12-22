@@ -342,7 +342,7 @@ export function talkKey(state: "down" | "up", dictate: { start(): void; stop(): 
   if (state === "down") dictate.start(); else dictate.stop();
 }
 export const callActive = () => call.active();
-export function useCall(): CallSnapshot | null { return useSyncExternalStore(call.subscribe, call.get); }
+export function useCall(): CallSnapshot | null { return useSyncExternalStore(call.subscribe, call.get, () => null); }
 
 /** Call records changed: rows in the transcript reread them. */
 const recordListeners = new Set<() => void>();

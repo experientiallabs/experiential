@@ -42,7 +42,9 @@
 .crew-row-copy > span[data-tone="failed"] { color: var(--color-danger); }
 /* Queued starts by itself (accent); paused keeps the muted line until the person resumes. */
 .crew-row-copy > span[data-tone="queued"] { color: var(--color-accent); }
-.crew-sb-meta { display: flex; flex: none; align-items: center; justify-content: flex-end; }
+.crew-sb-meta { display: flex; flex: none; align-items: center; justify-content: flex-end; gap: 6px; }
+.crew-sb-mark { display: grid; place-items: center; color: var(--color-muted); }
+.crew-sb-time[data-tone="queued"] { color: var(--color-accent); }
 .crew-sb-time { font-size: var(--text-meta); line-height: 16px; color: var(--color-muted); white-space: nowrap; font-variant-numeric: tabular-nums; }
 .crew-sb-time[data-tone="approval"] { color: var(--color-warning); }
 .crew-row-wrap:is(:hover, :focus-within) .crew-sb-meta, .crew-row-wrap:is(:hover, :focus-within) > button > .crew-sb-time { opacity: 0; }
@@ -115,3 +117,14 @@
 .crew-sb-home-row[aria-current="page"] { background: var(--color-selected); color: var(--color-ink); font-weight: 500; }
 .crew-sb-home-row svg { color: var(--color-muted); }
 .crew-section .ui-empty { padding: 4px 8px; font-size: var(--text-meta); line-height: 16px; }
+
+/* Section headings fold their section: the chevron shows on hover or while folded; a folded one says what is going on inside. */
+.crew-section-toggle { display: flex; align-items: center; gap: 4px; min-height: 24px; padding: 0 4px; margin-inline-start: -4px; border-radius: var(--radius-control); font: inherit; color: inherit; }
+.crew-section-toggle:hover { background: var(--color-hover); color: var(--color-ink-soft); }
+.crew-section-toggle svg { opacity: 0; transition: rotate 150ms ease; }
+.crew-section-toggle svg[data-open] { rotate: var(--disclosure-turn); }
+.crew-section-toggle:is(:hover, :focus-visible) svg, .crew-section[data-folded] .crew-section-toggle svg { opacity: 1; }
+.crew-section-mark { font-weight: 400; color: var(--color-muted); }
+.crew-section-chip { display: inline-flex; margin: 2px 0 4px; padding: 2px 8px; border-radius: var(--radius-control); background: var(--color-accent-soft); font-size: var(--text-meta); line-height: 16px; color: var(--color-accent); }
+.crew-section-chip:hover { background: var(--color-hover-strong); }
+@media (prefers-reduced-motion: reduce) { .crew-section-toggle svg { transition: none; } }

@@ -472,7 +472,7 @@ export class CrewRosterStore {
         throw error;
       }
       return { kind: "bot" as const, id: bot.id, thread: conversation.id };
-    });
+    }).then((chat) => { this.host.changed?.(); return chat; });
   }
   async renameThread(chat: CrewChat, title: unknown): Promise<void> {
     const { conversationId } = this.thread(chat);

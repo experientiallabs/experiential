@@ -38,6 +38,7 @@ import "./channel/TurnSettings.js";
 import { CrewEmpty } from "./CrewEmpty.js";
 import { useOnboardingShown } from "./features/shell/onboarding.js";
 import { useWaitingTurns } from "./features/rooms/waiting.js";
+import { newestLine, rowsApi, useRowLines } from "./features/rows/store.js";
 import { onOpenProfileTab, profileRoute, profileTabs } from "./slots/profile-tabs.js";
 import { openFilePane } from "./chat/cards/index.js";
 import { ModelNames, modelNamer } from "../components/ModelPicker.js";
@@ -128,6 +129,8 @@ function CrewWindow() {
   const composer = useRef<ComposerHandle>(null);
   const runCount = useRef(0);
   const conversationId = openConversation(roster, selected);
+  // Each conversation's last line and unread reply (a thread's unread is its own, not its bot's).
+  const lines = useRowLines();
   const bot = selected?.kind === "bot" ? roster.bots.find((entry) => entry.id === selected.id) : undefined;
   const channel = selected?.kind === "channel" ? roster.channels.find((entry) => entry.id === selected.id) : undefined;
   const lead = bot ?? roster.bots.find((entry) => entry.id === channel?.leadId);
@@ -194,6 +197,8 @@ function CrewWindow() {
   useEffect(() => {
     if (selected && openRecord?.unread && !running) void window.desktop.crew.markRead(selected).then(() => window.desktop.crew.roster()).then(setRoster).catch(() => {});
   }, [selected, openRecord?.unread, running]);
+  const openUnread = !!conversationId && lines[conversationId]?.unread === true;
+  useEffect(() => { if (conversationId && openUnread && !running) void rowsApi.read([conversationId]).catch(() => {}); }, [conversationId, openUnread, running]);
   // Another chat's settings close when the open bot or channel changes; its panel opens on Activity.
   const openId = bot?.id ?? channel?.id;
   useEffect(() => { setSettingsPage((page) => page && page.id !== openId ? null : page); }, [openId]);
@@ -230,9 +235,9 @@ function CrewWindow() {
       queued: state.queued.some((entry) => !!entry.conversationId && ids.includes(entry.conversationId)) || queue.some((item) => ids.includes(item.conversationId) && item.reason !== "failed" && item.reason !== "stopped")
         || ids.some((id) => waitingTurns.has(id)),
       awaitingApproval: connectors.reviews.some((entry) => ids.includes(entry.conversationId)),
-      unread: !chat.thread && recordOf(roster, chat)?.unread === true,
+      unread: chat.thread ? lines[chat.thread]?.unread === true : recordOf(roster, chat)?.unread === true,
     };
-  }, [roster, state.active, state.queued, queue, connectors.reviews, waitingTurns]);
+  }, [roster, state.active, state.queued, queue, connectors.reviews, waitingTurns, lines]);
   const status = useCallback((chat: CrewChat): CrewChatStatus => {
     const ids = chatConversations(roster, chat);
     const record = recordOf(roster, chat);
@@ -245,9 +250,10 @@ function CrewWindow() {
       failed: !running && ids.some((id) => lastTurnFailed(cache[id] ?? [])),
       step: running ? workingStep(cache[running.conversationId]?.find((turn) => turn.id === running.runId)) : null,
       waiting: queue.filter((item) => ids.includes(item.conversationId)).length,
+      last: newestLine(lines, ids),
       updatedAt: updated.length ? Math.max(...updated) : null,
     };
-  }, [roster, state.active, state.conversations, queue, cache, activity]);
+  }, [roster, state.active, state.conversations, queue, cache, activity, lines]);
   const view: CrewView = useMemo(() => ({
     roster, state, selected, bot, channel, conversationId, turns, reviews: connectors.reviews, activity, select, report,
     refresh: () => refresh(), insert: (text: string) => composer.current?.insert(text),

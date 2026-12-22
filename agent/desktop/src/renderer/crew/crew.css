@@ -44,6 +44,7 @@
 .crew-avatar-status[data-state="working"] { animation: crew-pulse 1.4s ease-in-out infinite; }
 .crew-avatar-status[data-state="approval"] { background: var(--color-warning); }
 .crew-avatar-status[data-state="queued"] { background: var(--color-muted); }
+.crew-avatar-status[data-state="failed"] { background: var(--color-danger); }
 @keyframes crew-pulse { 50% { opacity: .35; } }
 @media (prefers-reduced-motion: reduce) { .crew-avatar-status[data-state="working"] { animation: none; } }
 

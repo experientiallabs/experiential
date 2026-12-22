@@ -44,6 +44,8 @@ export function workingStep(turn: Turn | undefined): string {
     else if (event.type === "thinking") last = "thinking";
   }
   const tool = [...open.values()].at(-1);
+  // A hand-off holds the turn until the teammate answers: the bot waits, it is not doing the work.
+  if (tool?.name === "subagent") return t("roster.row.waitingTeammate");
   if (tool) return describeTool(tool.name, tool.args);
   return last === "text" ? t("shellui.status.writing") : last === "thinking" ? t("shellui.status.thinking") : t("shellui.status.working");
 }

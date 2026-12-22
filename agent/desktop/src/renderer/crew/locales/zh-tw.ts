@@ -4,6 +4,7 @@ import { securityPacks } from "./areas/security.js";
 import { autoChatPacks } from "./areas/auto-chat.js";
 import { queuePacks } from "./areas/queue.js";
 import { rosterGuardsPacks } from "./areas/roster-guards.js";
+import { rosterRowsPacks } from "./areas/roster-rows.js";
 import { progressivePacks } from "./areas/progressive.js";
 import { p6MediaPacks } from "./areas/p6-media.js";
 import { browserPacks } from "./areas/browser.js";
@@ -29,6 +30,7 @@ export const zhTw: Messages = {
   ...autoChatPacks["zh-tw"],
   ...queuePacks["zh-tw"],
   ...rosterGuardsPacks["zh-tw"],
+  ...rosterRowsPacks["zh-tw"],
   ...progressivePacks["zh-tw"],
   ...p6MediaPacks["zh-tw"],
   ...browserPacks["zh-tw"],

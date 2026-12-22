@@ -1,6 +1,7 @@
 import { createContext, useContext } from "react";
 import type { CrewBot, CrewChat, CrewChannel, CrewFolder, CrewQueueItem, CrewSearchHit, CrewSettings } from "../../shared.js";
 import type { CrewActivity } from "./slots/types.js";
+import type { RowLine } from "../../crew-rows.js";
 import { t } from "./locales/use-locale.js";
 
 /** The right-hand panel's own tabs for a bot; features add more (`profileTabs` with `place: "panel"`). */
@@ -18,6 +19,8 @@ export interface CrewChatStatus extends CrewActivity {
   waiting: number;
   /** When the chat last changed (epoch ms), for the row's time label. */
   updatedAt: number | null;
+  /** The newest last line of its conversations (the bot's reply, or the person's message), when known. */
+  last?: RowLine | null;
 }
 
 /**

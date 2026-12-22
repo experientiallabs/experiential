@@ -1,7 +1,7 @@
 import { useEffect, useRef, type DragEvent, type KeyboardEvent, type MouseEvent, type ReactNode } from "react";
-import { ChevronRight, MoreHorizontal } from "lucide-react";
+import { ChevronRight, MoreHorizontal, Phone, Pin } from "lucide-react";
 import { shortTime, type CrewChatStatus } from "../shell.js";
-import { rowLabelSuffix, rowLine, rowTone } from "./model.js";
+import { rowLabelSuffix, rowLine, rowMeta, rowTone } from "./model.js";
 import { t, useT } from "../locales/use-locale.js";
 
 /** A name edited in place: Enter or leaving the field saves, Escape cancels. */
@@ -47,6 +47,11 @@ export interface RowProps {
   /** Alt+Up/Down. */
   step(delta: -1 | 1): void;
   threads?: { expanded: boolean; toggle(): void };
+  /** Quiet marks at the row's end: pinned, and a call in progress with it. */
+  pinned?: boolean;
+  onCall?: boolean;
+  /** The row's accessible name instead of its title and state (a Needs you row says what it opens). */
+  label?: string;
   drop: DropMark;
   drag: {
     start(event: DragEvent): void; end(): void;
@@ -80,18 +85,31 @@ export function ChatRow(props: RowProps) {
     draggable={!renaming} onDragStart={props.drag.start} onDragEnd={props.drag.end} onDragOver={props.drag.over} onDragLeave={props.drag.leave} onDrop={props.drag.land}
     onContextMenu={openMenu}>
     <button className="crew-row" data-crew-row={props.rowKey} data-hidden={props.dimmed ? "" : undefined} aria-current={selected ? "page" : undefined}
-      aria-label={`${title}${rowLabelSuffix(status)}`} onClick={() => { if (!renaming) props.open(); }} onKeyDown={keys}>
+      aria-label={props.label ?? `${title}${rowLabelSuffix(status)}`} onClick={() => { if (!renaming) props.open(); }} onKeyDown={keys}>
       {props.avatar}
       <span className="crew-row-copy">
         {renaming ? <RenameField value={title} label={t("shellui.threads.renameNamed", { name: title })} save={props.rename} cancel={props.cancelRename} /> : <strong>{title}</strong>}
         <span data-tone={rowTone(status, line)}>{line}</span>
       </span>
-      {status.unread && !selected && <span className="crew-sb-meta" aria-hidden="true"><span className="crew-unread" /></span>}
+      <RowMeta status={status} selected={selected} pinned={props.pinned} onCall={props.onCall} />
     </button>
     <button className="crew-row-more icon-button" aria-label={t("crew.sidebar.actions", { name: title })} aria-haspopup="menu" onClick={openMenu}><MoreHorizontal size={14} /></button>
     {threads && <button className="crew-sb-chevron" aria-label={t(threads.expanded ? "shellui.row.hideThreads" : "shellui.row.showThreads", { name: title })} aria-expanded={threads.expanded}
       onClick={threads.toggle}><ChevronRight size={13} /></button>}
   </div>;
+}
+
+/** A row's end: its call and pin marks, then the queue behind its work or its last line's time, then the unread dot. */
+function RowMeta({ status, selected, pinned, onCall }: { status: CrewChatStatus; selected: boolean; pinned?: boolean; onCall?: boolean }) {
+  const meta = rowMeta(status);
+  const unread = status.unread && !selected;
+  if (!meta.text && !unread && !pinned && !onCall) return null;
+  return <span className="crew-sb-meta">
+    {onCall && <span className="crew-sb-mark" role="img" aria-label={t("roster.row.onCall")} title={t("roster.row.onCall")}><Phone size={12} aria-hidden="true" /></span>}
+    {pinned && <span className="crew-sb-mark" role="img" aria-label={t("roster.row.pinned")} title={t("roster.row.pinned")}><Pin size={12} aria-hidden="true" /></span>}
+    {meta.text && <span className="crew-sb-time" data-tone={meta.queued ? "queued" : undefined}>{meta.text}</span>}
+    {unread && <span className="crew-unread" aria-hidden="true" />}
+  </span>;
 }
 
 /** One of a bot's conversations under its row. */
