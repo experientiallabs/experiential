@@ -85,6 +85,10 @@ export interface Automation {
   /** GP-58: the model its runs use instead of the bot's own. */
   model?: string;
   arrival?: ArrivalSettings;
+  /** GP-58: where a run's result also goes; `inbox` posts it to the person's Inbox beside the chat. */
+  deliver?: "inbox";
+  /** GP-58: the computer its runs use when they need one: the person's Mac or the bot's private sandbox. */
+  computer?: "mac" | "sandbox";
   /** D-041: what its program kept between runs (at most 64 KB as JSON). */
   scriptState?: Record<string, unknown>;
   kind: AutomationKind;
@@ -331,6 +335,8 @@ export interface AutomationDraft {
   /** GP-58: a model for this routine's runs; null goes back to the bot's own. */
   model?: string | null;
   arrival?: { idleHours: number };
+  deliver?: "chat" | "inbox";
+  computer?: "mac" | "sandbox" | null;
   /** Null removes it. A changed source needs approval again unless the user saved it. */
   script?: { source: string; tools: ScriptSettings["tools"]; args?: Record<string, string> } | null;
 }
@@ -350,6 +356,8 @@ export interface AutomationsApi {
   /** Pauses or resumes every automation in `ids`. */
   setAllEnabled(ids: string[], enabled: boolean): Promise<void>;
   runNow(id: string): Promise<AutomationRun>;
+  /** GP-58: checks an app-event routine's app now; says whether it found something new. */
+  syncNow(id: string): Promise<"baseline" | "event" | "same">;
   /** Deletes it and returns an undo token (valid for ten minutes). */
   remove(id: string): Promise<string>;
   undo(token: string): Promise<void>;

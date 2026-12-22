@@ -212,6 +212,12 @@ export class AutomationStore {
     };
     const goal = draft.goal === null ? undefined : draft.goal !== undefined ? checkedBudget(draft.goal, current?.goal ?? DEFAULT_GOAL_BUDGET) : current?.goal;
     if (goal) result.goal = goal;
+    const computer = draft.computer === null ? undefined : draft.computer ?? current?.computer;
+    if (computer !== undefined && computer !== "mac" && computer !== "sandbox") throw new Error("Choose this Mac or the sandbox.");
+    if (computer) result.computer = computer;
+    const deliver = draft.deliver ?? current?.deliver ?? "chat";
+    if (deliver !== "chat" && deliver !== "inbox") throw new Error("Choose where the result goes.");
+    if (deliver === "inbox") result.deliver = "inbox";
     const model = draft.model === null ? undefined : draft.model ?? current?.model;
     if (model !== undefined && (typeof model !== "string" || !/^[\w.:/@-]{1,120}$/.test(model))) throw new Error("Choose a model from the list.");
     if (model) result.model = model;
@@ -303,6 +309,8 @@ export class AutomationStore {
     const checked = this.checkedDraft(draft, roster, now, current);
     const next: Automation = { ...current, ...checked, updatedAt: now };
     if (!checked.model) delete next.model;
+    if (!checked.deliver) delete next.deliver;
+    if (!checked.computer) delete next.computer;
     // A changed schedule starts counting from now, so old times are not reported as missed.
     if (JSON.stringify(next.schedule) !== JSON.stringify(current.schedule) || (next.enabled && !current.enabled)) next.checkedAt = now;
     if (next.enabled && !current.enabled) { next.failures = 0; delete next.needs; delete next.retryAt; }

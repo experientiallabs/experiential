@@ -67,6 +67,12 @@ async function start(ctx: CrewFeatureContext): Promise<Running> {
     lastRun: (id) => { try { return ctx.app.conversation(id).runs.at(-1); } catch { return undefined; } }, stop: (id) => ctx.stop(id), working: (id) => ctx.working(id),
     notify: (title, body, chat, kind) => notifyRun(title, body, chat, kind),
     claimNotice: (runId) => { if (runningShell()) claimRunNotice(runId); },
+    deliver: async (automation, run, reply) => {
+      const roster = ctx.roster();
+      const botId = automation.chat.kind === "bot" ? automation.chat.id : roster.channels.find((channel) => channel.id === automation.chat.id)?.leadId;
+      if (!botId || !run.conversationId) return;
+      await ctx.app.postInbox({ kind: "messaged", chat: automation.chat, conversationId: run.conversationId, botId, headline: `${automation.name}: ${reply.split("\n").find((line) => line.trim())!.trim()}`.slice(0, 200), text: reply });
+    },
     keepAwake: (on) => system.keepAwake(on),
     // A-1124: a bot the Crew shell pauses or caps skips its due runs instead of piling them up.
     hold: (chat) => {
@@ -116,6 +122,7 @@ async function start(ctx: CrewFeatureContext): Promise<Running> {
     void removeOrphanAttachments(ctx.dataDir, new Set(store.automations.map((entry) => entry.id)), now() - 86_400_000).catch(() => {});
     await webhooks.start();
     await engine.start();
+    await goals.resume();
     waits.start();
     apps.start();
     system.onWake(() => { void engine.tick(); void waits.tick(); void apps.tick(); });
@@ -198,6 +205,12 @@ export const automations = defineCrewFeature<AutomationsApi & AutomationsTestApi
       const automation = store.get(id);
       if (automation.needs) { delete automation.needs; automation.failures = 0; await store.saveAutomations(); }
       return engine.fire(automation, "manual", tools.now());
+    },
+    syncNow: (_ctx, id) => {
+      const { store, apps } = state();
+      const automation = store.get(String(id));
+      if (automation.kind !== "app") throw new Error("Only an app-event automation checks an app.");
+      return apps.poll(automation);
     },
     remove: (_ctx, id) => state().tools.remove(String(id)),
     undo: async (_ctx, token) => { await state().store.undo(token); await state().tools.changed(); },

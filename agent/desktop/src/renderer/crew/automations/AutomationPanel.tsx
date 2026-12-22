@@ -148,11 +148,14 @@ export function AutomationPanel({ entry, snapshot, view, readOnly }: { entry: En
         <Row label={t("automations.panel.does")}><span className="whitespace-pre-wrap">{entry.instructions}</span></Row>
         {/* Every time here is the viewer's own (S33); the zone the schedule keeps is set and shown in the editor. */}
         {entry.kind === "app" && entry.app && <Row label={t("automations.panel.checks")}>{t("automations.panel.checksText", { app: entry.app.connectorName, tool: entry.app.tool, count: entry.app.everyMinutes })}
-          <span className="block text-muted">{entry.app.lastPolledAt ? t("automations.panel.lastChecked", { time: formatInstant(entry.app.lastPolledAt, timeZone, now) }) : t("automations.panel.waitingFirstLine")}</span></Row>}
+          <span className="block text-muted">{entry.app.lastPolledAt ? t("automations.panel.lastChecked", { time: formatInstant(entry.app.lastPolledAt, timeZone, now) }) : t("automations.panel.waitingFirstLine")}
+            {/* GP-58: check the app now instead of waiting for the next poll. */}
+            {!readOnly && <> <LinkButton onClick={() => void act(() => api.syncNow(entry.id)).catch(report)}>{t("automations.panel.checkNow")}</LinkButton></>}</span></Row>}
         <Row label={t("automations.panel.ifStill")}>{t(entry.overlap === "skip" ? "automations.panel.skipNew" : "automations.editor.runAfter")}</Row>
         <Row label={t("automations.panel.stopsAfter")}>{t("automations.panel.minutes", { count: entry.timeoutMinutes })}{entry.durationMinutes ? <span className="text-muted"> · {t("automations.panel.takesAbout", { count: entry.durationMinutes })}</span> : null}</Row>
         {entry.goal && <Row label={t("automations.panel.worksUntilDone")}>{t("automations.panel.budget", { turns: entry.goal.maxTurns, credits: entry.goal.maxCredits, minutes: entry.goal.maxMinutes })}</Row>}
         {entry.retryAt && entry.retryAt > now && <Row label={t("automations.panel.retry")}>{formatInstant(entry.retryAt, timeZone, now)}{entry.failures > 0 ? <span className="text-muted"> · {t("automations.panel.failedTimes", { count: entry.failures })}</span> : null}</Row>}
+        {entry.deliver === "inbox" && <Row label={t("automations.panel.results")}>{t("automations.editor.deliverInbox")}</Row>}
         {(entry.continuity || entry.runOnStartup) && <Row label={t("automations.panel.also")}>{[entry.continuity && t("automations.panel.remembers"), entry.runOnStartup && t("automations.panel.runsAtStartup")].filter(Boolean).join(" · ")}</Row>}
       </dl>
       {entry.script && <ScriptSection entry={entry} readOnly={readOnly} />}
