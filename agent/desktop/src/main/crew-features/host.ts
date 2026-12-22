@@ -120,7 +120,7 @@ export class CrewFeatureHost implements CrewHooks {
       forkConversation: (id) => { if (!this.app.forkConversation) throw new Error("Conversations are unavailable."); return this.app.forkConversation(id); },
       deleteConversation: async (id) => { await this.app.deleteConversation?.(id); },
       saveChannel: (id, draft) => this.app.roster.saveChannel(id, draft),
-      saveBot: (id, draft) => this.app.roster.saveBot(id, draft),
+      saveBot: (id, draft, origin) => this.app.roster.saveBot(id, draft, origin),
       removeBot: (id) => this.app.roster.removeBot(id),
       app: this.app.services ?? missingServices,
       model: (id) => this.app.models?.().find((entry) => entry.id === id),

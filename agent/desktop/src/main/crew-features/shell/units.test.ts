@@ -59,9 +59,16 @@ describe("spend ledger", () => {
     expect(periodEnd("total", now)).toBeNull();
     expect(ledger.end("r1", "complete", now + 1000)?.status).toBe("complete");
     expect(ledger.csv(() => "Ada, the bot")).toContain('"Ada, the bot",bot,complete,5.5000,3,m');
+    expect(ledger.run("r1")?.byModel).toEqual({ m: 5.5 });
+    // A period: only the runs that started inside it, in the list and the CSV.
+    ledger.begin({ runId: "r2", conversationId: CONVERSATION, chat: { kind: "bot", id: BOT }, botId: BOT, startedAt: now + 86_400_000 });
+    expect(ledger.between(now + 1, now + 2 * 86_400_000).map((run) => run.runId)).toEqual(["r2"]);
+    expect(ledger.csv(() => "Ada", now + 1).split("\n").filter(Boolean)).toHaveLength(2);
     const reloaded = new SpendLedger();
     reloaded.load(JSON.parse(JSON.stringify(ledger.data())));
     expect(reloaded.spent(null, 0)).toBe(5.5);
+    expect(normalizedSettings({ capStops: "unattended" }).capStops).toBe("unattended");
+    expect(normalizedSettings({ capStops: "sometimes" }).capStops).toBe("everything");
   });
 });
 

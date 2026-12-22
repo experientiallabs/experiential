@@ -49,7 +49,8 @@ export interface CrewFeatureContext {
   /** Creates (id null) or changes a channel, with the roster's own checks. */
   saveChannel(id: string | null, draft: CrewChannelDraft): Promise<CrewChannel>;
   /** Creates (id null) or changes a bot, with the roster's own checks. */
-  saveBot(id: string | null, draft: CrewBotDraft): Promise<CrewBot>;
+  /** `origin` says who made the change, for the bot's History: the person in the app unless given. */
+  saveBot(id: string | null, draft: CrewBotDraft, origin?: import("../../shared.js").CrewChangeOrigin): Promise<CrewBot>;
   /** Removes a bot after the user confirms in the app's dialog; false when they decline. */
   removeBot(id: string): Promise<boolean>;
   /**

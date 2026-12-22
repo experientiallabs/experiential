@@ -37,7 +37,10 @@ export interface ShellApi {
   ready(): Promise<void>;
   copyLink(chat: CrewChat): Promise<string>;
   runs(limit: number): Promise<RunRecord[]>;
-  exportSpend(): Promise<string | null>;
+  /** Saves the run list as CSV: every run, or those that started in `[since, until)`. */
+  exportSpend(since?: number, until?: number): Promise<string | null>;
+  /** Runs that started in `[since, until)`, newest first, for the Usage page's period. */
+  runsBetween(since: number, until: number): Promise<RunRecord[]>;
   secrets(): Promise<SecretInfo[]>;
   saveSecret(draft: SecretDraft): Promise<SecretInfo>;
   removeSecret(name: string): Promise<void>;
@@ -130,7 +133,11 @@ export const shellFeature = defineCrewFeature<ShellApi>({
     ready: () => shell().ready(),
     copyLink: (_ctx, chat) => shell().copyLink(chatOf(chat)),
     runs: (_ctx, limit) => shell().ledger.recent(typeof limit === "number" && limit > 0 ? Math.min(limit, 500) : 50),
-    exportSpend: () => shell().exportSpend(),
+    exportSpend: (_ctx, since, until) => shell().exportSpend(typeof since === "number" ? since : 0, typeof until === "number" ? until : Number.POSITIVE_INFINITY),
+    runsBetween: (_ctx, since, until) => {
+      if (typeof since !== "number" || typeof until !== "number" || !(since <= until)) throw new Error("Choose a period.");
+      return shell().ledger.between(since, until);
+    },
     secrets: () => shell().vault.list(),
     saveSecret: async (_ctx, draft) => { const info = await shell().vault.save(draft); shell().log.add("info", "vault", `Saved secret ${info.name}.`); return info; },
     removeSecret: async (_ctx, name) => { await shell().vault.remove(name); shell().log.add("info", "vault", "Removed a secret."); },

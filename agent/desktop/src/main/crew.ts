@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto";
 import { mkdir, readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { totalmem } from "node:os";
-import { CONNECTOR_ID, CREW_FEATURE_ID, CREW_UNDO_MS, crewResponders, MAX_THREAD_LIMIT, type ConnectorId, type ConnectorSelection, type Conversation, type CrewBot, type CrewBotSettings, type CrewChannel, type CrewChat, type CrewChatKind, type CrewFlags, type CrewFolder, type CrewMove, type CrewRoster, type CrewSendOptions as CrewSendMode, type CrewSettings, type CrewStagedFile, type SkillRef } from "../shared.js";
+import { CONNECTOR_ID, CREW_FEATURE_ID, CREW_UNDO_MS, crewResponders, MAX_THREAD_LIMIT, type ConnectorId, type ConnectorSelection, type Conversation, type CrewBot, type CrewBotSettings, type CrewChangeOrigin, type CrewChannel, type CrewChat, type CrewChatKind, type CrewFlags, type CrewFolder, type CrewMove, type CrewRoster, type CrewSendOptions as CrewSendMode, type CrewSettings, type CrewStagedFile, type SkillRef } from "../shared.js";
 import { agentName, botInstructions, channelAgents, channelInstructions, channelSpeaker, chiefInstructions, everyBotRules } from "./crew-prompts.js";
 import { archiveRefusal } from "../crew-archive.js";
 import { checkedBot, checkedFolder, checkedSettings, checkedShared, newBotSettings, defaultBotSettings, defaultShared, ID, isExtensions, MAX_CHANNEL_MEMBERS, MAX_THREADS, migrateRoster, ROSTER_VERSION, text, type SharedSettings } from "./crew-roster.js";
@@ -131,7 +131,7 @@ export interface CrewHolding {
 /** The bots' SOUL.md files and change history; set once by the soul module. */
 export interface CrewSoulHooks {
   written(bot: CrewBot): Promise<void>;
-  record(botId: string, change: { field: "instructions" | "profile" | "model" | "settings"; summary: string; before?: string }): Promise<void>;
+  record(botId: string, change: { field: "instructions" | "profile" | "model" | "settings"; summary: string; before?: string; by?: string; via?: CrewChangeOrigin["via"] }): Promise<void>;
   removed(botId: string): Promise<void>;
 }
 
@@ -283,7 +283,7 @@ export class CrewRosterStore {
   }
 
   /** Creates (`id` null) or edits a bot. Every caller's change reaches the window (the CLI, MCP and bots' tools too). */
-  saveBot(id: string | null, value: unknown): Promise<CrewBot> {
+  saveBot(id: string | null, value: unknown, origin: CrewChangeOrigin = { by: "you", via: "app" }): Promise<CrewBot> {
     return this.change(async () => {
       // A new bot takes the new bot defaults for whatever its maker left out (model, color, effort, approval).
       const defaults = this.shared.botDefaults;
@@ -300,24 +300,24 @@ export class CrewRosterStore {
       if (updated.settings.threadLimit !== current.settings.threadLimit) queueMicrotask(() => this.scheduler?.wake());
       await this.persist(this.bots.map((bot) => bot.id === updated.id ? updated : bot), this.channels);
       await this.titled(updated.conversationId, updated.name);
-      await this.recordChanges(current, updated).catch(() => {});
+      await this.recordChanges(current, updated, origin).catch(() => {});
       return copy(updated);
     }).then((saved) => { this.host.changed?.(); return saved; });
   }
 
   /** Tells the soul module what changed: the file mirrors the instructions, and the history lists each change. */
-  private async recordChanges(before: CrewBot, after: CrewBot): Promise<void> {
+  private async recordChanges(before: CrewBot, after: CrewBot, origin: CrewChangeOrigin): Promise<void> {
     if (!this.soul) return;
     if (before.personality !== after.personality) {
       await this.soul.written(after);
-      await this.soul.record(after.id, { field: "instructions", summary: "Changed its standing instructions", before: before.personality });
+      await this.soul.record(after.id, { ...origin, field: "instructions", summary: "Changed its standing instructions", before: before.personality });
     }
     const profile = (["name", "role", "color"] as const).filter((key) => before[key] !== after[key]);
     if (profile.length || JSON.stringify(before.avatar) !== JSON.stringify(after.avatar)) {
-      await this.soul.record(after.id, { field: "profile", summary: before.name !== after.name ? `Renamed from ${before.name} to ${after.name}` : "Changed its profile" });
+      await this.soul.record(after.id, { ...origin, field: "profile", summary: before.name !== after.name ? `Renamed from ${before.name} to ${after.name}` : "Changed its profile" });
     }
-    if (before.model !== after.model) await this.soul.record(after.id, { field: "model", summary: `Model set to ${after.model}`, before: before.model });
-    if (JSON.stringify(before.settings) !== JSON.stringify(after.settings)) await this.soul.record(after.id, { field: "settings", summary: "Changed its settings" });
+    if (before.model !== after.model) await this.soul.record(after.id, { ...origin, field: "model", summary: `Model set to ${after.model}`, before: before.model });
+    if (JSON.stringify(before.settings) !== JSON.stringify(after.settings)) await this.soul.record(after.id, { ...origin, field: "settings", summary: "Changed its settings" });
   }
 
   /** Saves one change to a bot, keeping every field the patch leaves out. */

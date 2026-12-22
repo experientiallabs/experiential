@@ -36,6 +36,6 @@ describe("team tools", () => {
     const team = setup();
     expect([...team.tools.keys()]).toEqual(expect.arrayContaining(["create_bot", "manage_room", "start_thread", "list_threads", "post_to_thread", "retry_thread"]));
     expect(await team.run("propose_model", { model_selection: "experiential-small", reason: "cheaper", for_bot_id: "Ben" })).toBe("Ben now runs on experiential-small.");
-    expect(team.ctx.saveBot).toHaveBeenCalledWith(id(2), expect.objectContaining({ model: "experiential-small", name: "Ben" }));
+    expect(team.ctx.saveBot).toHaveBeenCalledWith(id(2), expect.objectContaining({ model: "experiential-small", name: "Ben" }), { by: id(1), via: "tool" });
   });
 });

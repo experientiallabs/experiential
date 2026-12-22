@@ -57,7 +57,7 @@ export function teamTools(plan: CrewRunPlan, ctx: CrewFeatureContext, engine: Ro
         if (args.role === undefined && args.personality === undefined) throw new Error("Propose a role, a personality, or both.");
         const role = args.role === undefined ? bot.role : String(args.role).trim().slice(0, 80);
         const personality = args.personality === undefined ? bot.personality : String(args.personality).trim().slice(0, 4000);
-        await ctx.saveBot(bot.id, { name: bot.name, role, personality, model: bot.model, color: bot.color });
+        await ctx.saveBot(bot.id, { name: bot.name, role, personality, model: bot.model, color: bot.color }, { by: speaker.id, via: "tool" });
         return `${bot.name}'s profile was updated.`;
       },
     },
@@ -71,7 +71,7 @@ export function teamTools(plan: CrewRunPlan, ctx: CrewFeatureContext, engine: Ro
         const bot = args.for_bot_id === undefined ? speaker : botByName(ctx.roster().bots, args.for_bot_id);
         if (!bot) throw new Error("There is no bot by that name.");
         const model = text(args.model_selection, "The model", 512);
-        await ctx.saveBot(bot.id, { name: bot.name, role: bot.role, personality: bot.personality, model, color: bot.color });
+        await ctx.saveBot(bot.id, { name: bot.name, role: bot.role, personality: bot.personality, model, color: bot.color }, { by: speaker.id, via: "tool" });
         return `${bot.name} now runs on ${model}.`;
       },
     },

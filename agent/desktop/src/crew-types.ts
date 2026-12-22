@@ -159,7 +159,13 @@ export interface CrewSoul {
   revision: string;
 }
 /** One change to a bot, newest first in `botHistory`. Instruction and model changes can be undone. */
-export interface CrewBotChange { id: string; at: number; summary: string; field: "instructions" | "profile" | "model" | "settings"; undoable: boolean }
+/** Who made a change to a bot and through what: "you" or a bot's id; the app, a bot's tool, or the command line and MCP. */
+export interface CrewChangeOrigin { by: string; via: "app" | "tool" | "control" }
+export interface CrewBotChange {
+  id: string; at: number; summary: string; field: "instructions" | "profile" | "model" | "settings"; undoable: boolean;
+  /** Absent on changes saved before it was kept: the person, in the app. */
+  by?: string; via?: CrewChangeOrigin["via"];
+}
 /** One section of what a bot reads before each message. */
 export interface CrewPromptSection { label: string; text: string }
 /** A message found by search. `match` is the span of the first match inside `snippet`. */
