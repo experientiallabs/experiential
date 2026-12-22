@@ -9,12 +9,14 @@ export interface StorageStatus {
   dataBytes: number;
   /** True when the count stopped early, so `dataBytes` is a lower bound. */
   partial: boolean;
-  /** Free space is below 2 GB or below 5% of the disk. */
+  /** Free space is below 2 GB, or below 5% of a disk with under 20 GB left. */
   low: boolean;
 }
 
 export const LOW_FREE_BYTES = 2 * 1024 ** 3;
 export const LOW_FREE_SHARE = 0.05;
+/** Above this much free space a big disk is never called almost full, whatever its share (96 GB on a 2 TB disk is plenty). */
+export const ROOMY_FREE_BYTES = 20 * 1024 ** 3;
 const MAX_ENTRIES = 200_000;
 
 /** The file system calls the check makes, so tests can stand in for the disk. */
@@ -25,9 +27,9 @@ export interface StorageFs {
 }
 export const nodeStorageFs: StorageFs = { statfs: (path) => statfs(path), lstat: (path) => lstat(path), readdir: (path) => readdir(path) };
 
-/** Whether free space counts as low: under 2 GB, or under 5% of the disk. */
+/** Whether free space counts as low: under 2 GB, or under 5% of the disk while under 20 GB are left. */
 export function isLow(freeBytes: number, totalBytes: number): boolean {
-  return freeBytes < LOW_FREE_BYTES || (totalBytes > 0 && freeBytes / totalBytes < LOW_FREE_SHARE);
+  return freeBytes < LOW_FREE_BYTES || (freeBytes < ROOMY_FREE_BYTES && totalBytes > 0 && freeBytes / totalBytes < LOW_FREE_SHARE);
 }
 
 /** Adds up the sizes of the files under `root`, never following links, and stops after `limit` entries. */

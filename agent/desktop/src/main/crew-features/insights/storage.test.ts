@@ -25,6 +25,9 @@ describe("the storage check", () => {
     expect(isLow(1.9 * GB, 100 * GB)).toBe(true);
     expect(isLow(4 * GB, 100 * GB)).toBe(true);
     expect(isLow(6 * GB, 100 * GB)).toBe(false);
+    // A big disk with plenty left is not almost full, whatever its share.
+    expect(isLow(96 * GB, 2000 * GB)).toBe(false);
+    expect(isLow(19 * GB, 2000 * GB)).toBe(true);
   });
   it("adds up the data folder and stops at its entry limit", async () => {
     const fs = fakeFs({ "/data/a.json": 10, "/data/crew/b.json": 20, "/data/crew/x/c.bin": 30 });
