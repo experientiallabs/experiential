@@ -33,8 +33,8 @@ from exp.runtime.gateway.tests.native_batches_test import _serve_with
 
 _LIVE = os.environ.get("EXP_LIVE_BATCH") == "1"
 _KEY = os.environ.get("DOUBLEWORD_API_KEY")
-_MODEL_ALIAS = "kimi-k3-batch"
-_PROVIDER_MODEL = "moonshotai/kimi-k3"
+_MODEL_ALIAS = "kimi-k3.1-pro-batch"
+_PROVIDER_MODEL = "moonshotai/Kimi-K3.1-Pro"
 _DEADLINE_SECONDS = 8 * 60.0
 
 

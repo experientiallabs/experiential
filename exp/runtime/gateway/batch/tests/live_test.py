@@ -154,13 +154,13 @@ def test_live_openrouter_chat_batch() -> None:
     reason="set EXP_LIVE_BATCH=1 and DOUBLEWORD_API_KEY to run the live Doubleword batch",
 )
 def test_live_doubleword_chat_batch() -> None:
-    """One real two-line Kimi K3 chat batch on Doubleword completes and settles."""
+    """One real two-line Kimi K3.1 Pro chat batch on Doubleword completes and settles."""
     _run(
         DoublewordBatchClient(),
         _job(
             "doubleword",
             "/v1/chat/completions",
-            "moonshotai/kimi-k3",
+            "moonshotai/Kimi-K3.1-Pro",
             {"messages": [{"role": "user", "content": "Say ok."}], "max_tokens": 8},
         ),
         os.environ["DOUBLEWORD_API_KEY"],
