@@ -286,6 +286,11 @@ function CrewWindow() {
     newThread: (botId) => run(async () => { const chat = await window.desktop.crew.newThread(botId); setSelected(chat); composer.current?.focus(); }),
     edit: (chat) => chat.kind === "bot" ? shell.openSettings(chat.id) : setEditing({ kind: "channel", channel: roster.channels.find((entry) => entry.id === chat.id) ?? null }),
     removeBot: (target) => void run(async () => {
+      // A working bot is not deleted: its work is stopped by the person, or the bot archived instead.
+      if (status({ kind: "bot", id: target.id }).working) {
+        toasts.push(t("roster.delete.working", { name: target.name }), { action: { label: t("roster.delete.archiveInstead"), run: () => void run(() => window.desktop.crew.archiveBot(target.id, true)) } });
+        return;
+      }
       if (!await window.desktop.crew.removeBot(target.id)) return;
       toast(t("ui.deleted", { name: target.name }), () => run(async () => { if (await window.desktop.crew.restoreBot(target.id)) setSelected({ kind: "bot", id: target.id }); }));
     }),

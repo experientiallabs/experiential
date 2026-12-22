@@ -388,6 +388,8 @@ export interface CrewApi {
   promptPreview(botId: string): Promise<CrewPromptSection[]>;
   /** Stops a bot's work: every running turn of its threads and its turns in channels. Waiting messages stay. */
   stopBot(id: string): Promise<void>;
+  /** Stops every bot's work now (turns and channel rounds); no bot is paused and waiting messages stay. Resolves to how many runs stopped. */
+  stopAll(): Promise<number>;
   /** Calls the handler a Crew feature's host module registered (`desktop:crew-<feature>:<name>`). */
   invoke(feature: string, name: string, ...args: unknown[]): Promise<unknown>;
 }

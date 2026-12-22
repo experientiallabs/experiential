@@ -347,6 +347,12 @@ if (ownsLock) void app.whenReady().then(async () => {
     handle("desktop:crew-cancel-queued", (id: string) => runs.cancel(id));
     handle("desktop:crew-steer-queued", (id: string) => runs.steer(id));
     handle("desktop:crew-retry-queued", (id: string) => runs.retry(id));
+    // Stop all work: every Crew run now; nothing is paused, and each stopped conversation's queue waits for the next send.
+    handle("desktop:crew-stop-all", async () => {
+      const running = service.activeState().filter((run) => crew.chatFor(run.conversationId));
+      await Promise.all(running.map((run) => service.stop(run.conversationId)));
+      return running.length;
+    });
     handle("desktop:crew-stop-bot", async (id: string) => {
       const bot = crew.bot(id);
       await runs.halt(bot.id);

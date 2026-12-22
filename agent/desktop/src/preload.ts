@@ -136,6 +136,7 @@ const api: DesktopApi = {
     steerQueued: (id) => ipcRenderer.invoke("desktop:crew-steer-queued", id),
     retryQueued: (id) => ipcRenderer.invoke("desktop:crew-retry-queued", id),
     stopBot: (id) => ipcRenderer.invoke("desktop:crew-stop-bot", id),
+    stopAll: () => ipcRenderer.invoke("desktop:crew-stop-all"),
     // One generic door for every feature, so preload never changes per feature. The host registers
     // only the handlers its features declared; any other channel is refused there.
     invoke: (feature, name, ...args) => {

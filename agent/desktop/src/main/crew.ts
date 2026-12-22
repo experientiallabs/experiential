@@ -349,6 +349,9 @@ export class CrewRosterStore {
   async removeBot(id: string, confirmed = false): Promise<boolean> {
     const removed = await this.change(async () => {
       const bot = this.bot(checkedId(id));
+      // A working bot is stopped by the person first (its turns, channel rounds and computer use go with
+      // its work); deleting never stops it silently. The app's own undo (confirmed) is not asked.
+      if (!confirmed && this.isWorking(bot)) throw new Error(`${bot.name} is working. Stop its work first, or archive it instead.`);
       const leads = this.channels.filter((channel) => channel.leadId === bot.id);
       if (leads.length) throw new Error(`${bot.name} leads ${leads.map((channel) => `“${channel.name}”`).join(", ")}. Choose another lead or remove the channel first.`);
       const index = this.bots.indexOf(bot);
@@ -365,6 +368,13 @@ export class CrewRosterStore {
     if (confirmed) { clearTimeout(this.removing.get(removed.id)?.timer); await this.purge(removed.id); }
     this.host.changed?.();
     return true;
+  }
+  /** Whether a bot runs now: in one of its own conversations, or as the member answering in a channel. */
+  isWorking(bot: CrewBot): boolean {
+    const working = this.host.working;
+    if (!working) return false;
+    return this.conversationsOf(bot).some((conversation) => working(conversation))
+      || [...this.answering].some(([conversation, speaker]) => speaker === bot.id && working(conversation));
   }
   private savePending(): Promise<void> {
     return writeJson(join(this.root, "removed.json"), [...this.removing.values()].flatMap(({ bot }) => [bot.conversationId, ...bot.threads]));

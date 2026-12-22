@@ -165,6 +165,8 @@ describe("tray, power and diagnostics", () => {
     expect(items.filter((item) => item.type !== "separator" && item.action?.kind === "chat")).toHaveLength(1);
     expect(items.some((item) => item.type !== "separator" && item.action?.kind === "open-at-login")).toBe(false);
     expect(items.find((item) => item.type !== "separator" && item.action?.kind === "pause-all")).toMatchObject({ label: "tray.pauseAll", action: { paused: true } });
+    // Stop all work shows only while something runs.
+    expect(items.some((item) => item.type !== "separator" && item.action?.kind === "stop-all")).toBe(items.some((item) => item.type === "normal" && item.label.startsWith("tray.rowWorking")));
   });
   it("keeps awake only while working, and on battery only when allowed", () => {
     const hold = vi.fn();

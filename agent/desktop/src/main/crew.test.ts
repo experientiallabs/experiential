@@ -351,4 +351,14 @@ describe("Crew roster", () => {
     expect(own).toMatchObject({ model: "experiential-large", color: "green", settings: { reasoningEffort: "high", approval: { level: "ask" } } });
     await expect(store.saveSettings({ ...store.settings(), botDefaults: { ...store.settings().botDefaults, approval: { level: "everything" } } })).rejects.toThrow(/asks before/);
   });
+  it("refuses to delete a working bot (stop its work or archive it), but undoes the app's own work at once", async () => {
+    const busy = new Set<string>();
+    const store = new CrewRosterStore(root, { ...host, working: (id) => busy.has(id) });
+    const nova = await store.saveBot(null, bot("Nova"));
+    busy.add(nova.conversationId);
+    await expect(store.removeBot(nova.id)).rejects.toThrow("Nova is working. Stop its work first, or archive it instead.");
+    expect(store.roster().bots.map((entry) => entry.name)).toEqual(["Nova"]);
+    busy.clear();
+    expect(await store.removeBot(nova.id)).toBe(true);
+  });
 });
