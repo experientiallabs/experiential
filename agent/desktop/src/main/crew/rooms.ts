@@ -557,10 +557,12 @@ export class RoomEngine {
   /** After a turn: the thread's reply mark and title, a pending close, and a context warning. */
   private async afterTurn(room: Room, channel: CrewChannel, bot: CrewBot, thread: RoomThread | undefined, turn: MemberTurn, tokens: number | undefined): Promise<void> {
     if (thread) {
-      const closing = thread.closing;
       const title = thread.titledBy === "first-line" && turn.origin === "user" ? thread.title : "";
+      // close_thread runs during the turn, so the pending close is read from the stored entry, not the snapshot.
+      let closing: string | undefined;
       await this.threads.update(channel, room.conversationId, (entry) => {
         entry.lastAt = this.now(); entry.unread = true;
+        closing = entry.closing;
         if (closing) { entry.closedAt = this.now(); entry.closedBy = closing; delete entry.closing; }
       }).catch((error: Error) => this.host.report(error));
       if (closing) this.row(room, "closed", `${bot.name} closed this thread.`, bot.id);
