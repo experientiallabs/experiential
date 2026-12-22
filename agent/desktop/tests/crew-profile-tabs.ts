@@ -15,6 +15,8 @@ async function closeSettings(page: Page): Promise<void> {
 export async function openProfileTab(page: Page, name: string): Promise<void> {
   await closeSettings(page);
   const tab = page.locator(".crew-bp-tabs").getByRole("tab", { name, exact: true });
+  // A live tab (Browser, Screen) appears a moment after the feature starts; give it that moment before looking elsewhere.
+  await tab.waitFor({ timeout: 2_000 }).catch(() => {});
   if (await tab.count()) { await tab.click(); return; }
   // ui/Tabs: the visible More button (the measuring copy has tabindex -1) opens "More: <strip label>".
   const more = page.locator(".crew-bp-tabs .ui-tabs > .ui-tab-more:not([tabindex='-1'])");
