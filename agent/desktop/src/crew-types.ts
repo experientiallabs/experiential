@@ -111,6 +111,8 @@ export const CHECK_WORK_ROUNDS = 3;
 export const CHECK_WORK_FIXES = 2;
 /** A folder of a bot's threads. */
 export interface CrewThreadFolder { id: string; name: string; icon: string }
+/** The icons a thread folder offers, by name (the sidebar draws each; a bot's chat_folders picks one). */
+export const CREW_FOLDER_ICONS = ["folder", "case", "home", "inbox", "bulb", "rocket", "palette", "flask", "book", "sprout", "star", "wrench"] as const;
 /** A snoozed thread leaves the sidebar until a time, or until something new happens in it. */
 export type CrewSnooze = { until: number } | { untilActivity: true; since: number };
 /**

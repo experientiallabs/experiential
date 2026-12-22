@@ -29,7 +29,7 @@ export interface CrewFeatureApp {
   emit(event: DesktopEvent): void;
   /** Registers one trusted IPC handler. */
   handle(channel: string, action: (...args: unknown[]) => unknown): void;
-  send(chat: CrewChat, prompt: string, skill?: SkillRef): Promise<Conversation>;
+  send(chat: CrewChat, prompt: string, skill?: SkillRef, options?: { model?: string }): Promise<Conversation>;
   stop?(conversationId: string): Promise<void>;
   working?(conversationId: string): boolean;
   connectorSessions?(conversationId: string, signal: AbortSignal): Promise<CrewConnectorSession[]>;
@@ -104,7 +104,7 @@ export class CrewFeatureHost implements CrewHooks {
       chatFor: (id) => this.app.roster.chatFor(id),
       setExtension: (chat, value) => this.app.roster.setExtension(chat, feature.id, value),
       emit: (name, payload) => this.app.emit({ type: "crew-feature", feature: feature.id, name, payload }),
-      send: (chat, prompt, skill) => skill ? this.app.send(chat, prompt, skill) : this.app.send(chat, prompt),
+      send: (chat, prompt, skill, options) => options?.model ? this.app.send(chat, prompt, skill, options) : skill ? this.app.send(chat, prompt, skill) : this.app.send(chat, prompt),
       runTurn: async (request) => {
         const { conversation, runId } = await this.app.roster.runTurn(request);
         return { conversationId: conversation.id, runId };

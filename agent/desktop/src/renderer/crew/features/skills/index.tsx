@@ -1,6 +1,6 @@
 import { BookOpen } from "lucide-react";
 import { useState } from "react";
-import { SettingsRow, SettingsSection, Switch } from "../../../ui/index.js";
+import { Select, SettingsRow, SettingsSection, Switch } from "../../../ui/index.js";
 import { chatMenuItems } from "../../slots/chat-menu.js";
 import { messageRenderers, toolRenderer } from "../../slots/messages.js";
 import { overlays } from "../../slots/overlays.js";
@@ -37,6 +37,11 @@ function SkillsSettings() {
           onBlur={() => { if (steps !== null) { save({ reviewSteps: Number(steps) }); setSteps(null); } }} />
       </SettingsRow>
       <ShareLearnedSetting value={data?.shareLearned ?? "off"} disabled={!data || data.proposalsAllowed === false} save={(shareLearned) => save({ shareLearned })} />
+      <SettingsRow title={t("roster.skills.teammates")} description={t("roster.skills.teammatesHint")} controlId="skills-teammates">
+        <Select id="skills-teammates" label={t("roster.skills.teammates")} value={data?.teammateSkills ?? "ask"} disabled={!data || data.proposalsAllowed === false}
+          options={[{ value: "yes", label: t("roster.skills.teammates.yes") }, { value: "ask", label: t("roster.skills.teammates.ask") }, { value: "no", label: t("roster.skills.teammates.no") }]}
+          onChange={(teammateSkills) => save({ teammateSkills })} />
+      </SettingsRow>
     </SettingsSection>
     {problem && <p role="alert" className="text-xs text-danger">{problem}</p>}
   </div>;

@@ -1,4 +1,4 @@
-import type { AccountUsage, ActiveRun, ConnectorStatus, Conversation, CrewChat, CrewInboxItem, CrewQueueItem, CrewSearchResult, DesktopModel, RunSlots, SkillDraft, SkillRef, SkillSummary, ToolApproval, Turn } from "../../shared.js";
+import type { AccountUsage, ActiveRun, ConnectorStatus, Conversation, CrewChat, CrewInboxItem, CrewQueueItem, CrewThreadFolder, CrewSearchResult, DesktopModel, RunSlots, SkillDraft, SkillRef, SkillSummary, ToolApproval, Turn } from "../../shared.js";
 import type { CrewGateway } from "./types.js";
 import type { CrewRosterStore } from "../crew.js";
 import type { RunListener } from "../service.js";
@@ -116,6 +116,11 @@ export interface CrewRosterServices {
   setMainThread(chat: CrewChat): Promise<void>;
   /** A new thread with a bot, in its working folder. */
   newThread(botId: string): Promise<CrewChat>;
+  /** A bot's thread folders (the sidebar's), and a thread's folder or done mark: what bots' chat_folders and close_thread change. */
+  threadFolders: {
+    save(botId: string, folder: { name: string; icon: string }): Promise<CrewThreadFolder>;
+    setMeta(chat: CrewChat, meta: { folder?: string | null; done?: boolean }): Promise<void>;
+  };
   /** Waits for the conversation's current run (or the next one to start) to end; its final answer text. */
   waitForRun(conversationId: string, signal?: AbortSignal): Promise<{ status: string; text: string }>;
   /** Puts an item in the user's inbox. */
