@@ -324,7 +324,7 @@ test("Crew media: working files, a widget, a clip with its cost and the first-cl
     await page.getByRole("tablist", { name: "Settings sections" }).getByRole("tab", { name: "Voice and media" }).click();
     const speechBefore = bodies(gateway, "/v1/audio/speech").length;
     // Voice and media is one page: the speech test, then the picture and clip tests.
-    const tests = page.getByRole("button", { name: "Test" });
+    const tests = page.locator("dialog.settings-sheet").getByRole("button", { name: "Test", exact: true });
     await tests.nth(0).click();
     await expect(page.getByText('Works. Heard: "Testing one two three"')).toBeVisible();
     expect(bodies(gateway, "/v1/audio/speech").length).toBe(speechBefore + 1);

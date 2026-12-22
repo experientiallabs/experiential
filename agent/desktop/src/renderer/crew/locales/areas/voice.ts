@@ -410,6 +410,10 @@ export const voiceEn = {
   "voice.meetings.ended.maxLength": "Recording stopped at the 4 hour limit.",
   "voice.meetings.micDenied": "Crew can't use the microphone yet. Import a recording instead.",
   "voice.meetings.nothingRecorded": "Nothing was recorded.",
+  "voice.meetings.recordHere": "Record meeting notes",
+  "voice.meetings.card": "Meeting recording",
+  "voice.meetings.transcribing": "Transcribing...",
+  "voice.meetings.transcribeFailed": "Transcription failed",
 
   // Local apps and pages.
   "voice.apps.pages": "Pages",

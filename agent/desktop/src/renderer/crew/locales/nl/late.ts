@@ -1,5 +1,9 @@
 /** Dutch text of keys added after the Dutch pack was first written (an area file's `PackLocale` packs leave Dutch out). */
 export const nlLate: Record<string, string> = {
+  "voice.meetings.recordHere": "Vergadernotities opnemen",
+  "voice.meetings.card": "Vergaderopname",
+  "voice.meetings.transcribing": "Bezig met uitschrijven...",
+  "voice.meetings.transcribeFailed": "Uitschrijven mislukt",
   "voice.settings.everyBot": "Elke bot gebruikt hem.",
   "voice.settings.ownKeep": "Bots met een eigen stem houden die: {names}.",
   "voice.settings.noDefaultHint": "Bots zonder eigen stem blijven stil tot je er een kiest.",
