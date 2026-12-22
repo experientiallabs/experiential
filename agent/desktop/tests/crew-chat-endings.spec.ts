@@ -55,7 +55,7 @@ test("Crew endings: a message that cannot start a new conversation says so with 
 test("Crew endings: a turn the app stops for making no progress says it stalled, not that you stopped it", async () => {
   test.setTimeout(300_000);
   await withCrew(async (page, gateway) => {
-    await page.evaluate(() => window.desktop.crew.saveSettings({ stallMinutes: 1 } as Parameters<typeof window.desktop.crew.saveSettings>[0]));
+    await page.evaluate(() => window.desktop.crew.saveSettings({ stallMinutes: 1 } as unknown as Parameters<typeof window.desktop.crew.saveSettings>[0]));
     gateway.script([{ text: "Never arrives.", delayMs: 280_000 }]);
     await say(page, "Do something slow");
     const ending = page.getByText("No progress for 1 min, so the app stopped this turn.");
