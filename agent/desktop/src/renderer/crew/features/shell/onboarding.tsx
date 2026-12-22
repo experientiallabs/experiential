@@ -93,7 +93,7 @@ function OnboardingDialog({ view, suggestedName, loginSupported, done }: { view:
     done();
   }
   if (step === "start") {
-    return <SetupFlow fresh closeLabel={t("shellui.onboarding.skip")} onFresh={() => setStep("name")} onClose={() => void skip()} onDone={() => setStep("name")}
+    return <SetupFlow crew fresh closeLabel={t("shellui.onboarding.skip")} onFresh={() => setStep("name")} onClose={() => void skip()} onDone={() => setStep("name")}
       openBot={(id) => setCreated({ kind: "bot", id })}
       onImported={async (result) => {
         await unlockDiscovered(kindsOf(result));

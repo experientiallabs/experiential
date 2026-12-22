@@ -19,6 +19,7 @@ test("classic first run: brings Claude Code's instructions, skills and connector
     await expect(start).toBeVisible();
     const claude = start.getByRole("button", { name: /Bring your setup from Claude Code/ });
     await expect(claude).toContainText("Skills 3");
+    await expect(claude).not.toContainText("Bots");
     // Only tools on this computer are offered; the rest wait under More.
     await expect(start.getByRole("button", { name: /from Codex/ })).toHaveCount(0);
     await start.getByRole("button", { name: "More" }).click();
@@ -31,7 +32,8 @@ test("classic first run: brings Claude Code's instructions, skills and connector
     await expect(review.getByRole("region", { name: "Instructions" })).toContainText("~/.claude/CLAUDE.md");
     await expect(review.getByRole("region", { name: "Bots" })).toHaveCount(0);
     await expect(review).toContainText("Bots, memory and automations open in Exp Desktop Crew.");
-    await expect(review).toContainText("Skills and connectors arrive off, automations paused.");
+    await expect(review).toContainText("Skills and connectors arrive off.");
+    await expect(review).not.toContainText("Automations arrive paused.");
     const tidy = review.locator('[data-group="skills"] .setup-item', { hasText: "tidy" });
     await expect(tidy.getByRole("radio", { name: "Keep both" })).toBeChecked();
     await tidy.getByRole("radio", { name: "Replace" }).click();

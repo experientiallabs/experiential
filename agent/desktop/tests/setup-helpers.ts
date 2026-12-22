@@ -78,8 +78,10 @@ export async function shot(app: ElectronApplication, page: Page, name: string): 
   if (!folder) return;
   for (const theme of ["light", "dark"] as const) {
     await app.evaluate(({ nativeTheme }, value) => { nativeTheme.themeSource = value; }, theme);
+    await page.emulateMedia({ colorScheme: theme });
     await page.waitForTimeout(150);
     await page.screenshot({ path: join(folder, `${name}-${theme}.png`) });
   }
   await app.evaluate(({ nativeTheme }) => { nativeTheme.themeSource = "system"; });
+  await page.emulateMedia({ colorScheme: null });
 }

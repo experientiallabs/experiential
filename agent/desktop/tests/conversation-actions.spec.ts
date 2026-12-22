@@ -138,8 +138,9 @@ test("forks and reorders project chats, archives by dragging, and deletes only t
     await expect(dialog.getByRole("tab", { name: "General" })).toBeFocused();
     await expect(openArchive).toHaveAccessibleDescription(String(sampleTitles.length + 1));
     await expect(dialog.getByRole("list", { name: "Archived conversations" })).toHaveCount(0);
+    // The last tabs are About, then the classic app's own Personalization and Import and export.
     await page.keyboard.press("End");
-    await page.keyboard.press("ArrowUp");
+    for (let step = 0; step < 3; step++) await page.keyboard.press("ArrowUp");
     await expect(openArchive).toBeFocused();
     const archiveList = dialog.getByRole("list", { name: "Archived conversations" });
     const last = archiveList.getByRole("listitem").last();

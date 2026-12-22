@@ -17,7 +17,7 @@ export interface Existing {
 }
 
 const same = (a: string, b: string) => a.replace(/\s+/g, " ").trim() === b.replace(/\s+/g, " ").trim();
-const firstLine = (text: string, max = 80) => { const line = text.trim().split("\n").find((entry) => entry.trim()) ?? ""; return line.length > max ? `${line.slice(0, max - 1)}…` : line; };
+const firstLine = (text: string, max = 80) => { const line = (text.trim().split("\n").find((entry) => entry.replace(/^[#>*\-\s]+/, "").trim()) ?? "").replace(/^[#>*\-\s]+/, "").trim(); return line.length > max ? `${line.slice(0, max - 1)}…` : line; };
 const lower = (text: string) => text.trim().toLowerCase();
 
 /** Item ids are stable per bundle: the group and the item's index there. */

@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { ChevronDown, ChevronRight } from "lucide-react";
-import type { DetectedSource, ItemGroup, ToolId } from "../../../main/setup/types.js";
+import { CREW_ONLY_GROUPS, type DetectedSource, type ItemGroup, type ToolId } from "../../../main/setup/types.js";
 import { useT } from "../../crew/locales/use-locale.js";
 
 /** The coding tools by their own names (product names, not translated), in the order the list offers them. */
@@ -11,8 +11,8 @@ const TOOL_ORDER: readonly ToolId[] = ["claudeCode", "codex", "cursor", "opencod
 const COUNT_GROUPS: readonly (keyof DetectedSource["counts"] & ItemGroup)[] = ["bots", "skills", "connectors", "instructions", "memory", "automations"];
 
 /** "Bots 3, Skills 6": the counts a source holds, in the window's language. */
-export function countsLine(counts: DetectedSource["counts"], t: (key: string) => string): string {
-  return COUNT_GROUPS.filter((group) => counts[group] > 0).map((group) => `${t(`setup.group.${group}`)} ${counts[group]}`).join(", ");
+export function countsLine(counts: DetectedSource["counts"], t: (key: string) => string, crew: boolean): string {
+  return COUNT_GROUPS.filter((group) => counts[group] > 0 && (crew || !CREW_ONLY_GROUPS.has(group))).map((group) => `${t(`setup.group.${group}`)} ${counts[group]}`).join(", ");
 }
 
 export type StartChoice =
@@ -20,7 +20,7 @@ export type StartChoice =
   | { kind: "ai" } | { kind: "file" } | { kind: "folder" };
 
 /** "How do you want to start?": one line per way in; tools and bots show only when found on this computer. */
-export function StartList({ detected, fresh, choose }: { detected: DetectedSource[] | null; fresh: boolean; choose(choice: StartChoice): void }) {
+export function StartList({ detected, fresh, crew, choose }: { detected: DetectedSource[] | null; fresh: boolean; crew: boolean; choose(choice: StartChoice): void }) {
   const t = useT();
   const [more, setMore] = useState(false);
   const [openApp, setOpenApp] = useState<string | null>(null);
@@ -40,7 +40,7 @@ export function StartList({ detected, fresh, choose }: { detected: DetectedSourc
     {fresh && row("fresh", t("setup.start.fresh"), "", () => choose({ kind: "fresh" }))}
     {detected === null && <p className="setup-line px-2 py-2" role="status">{t("setup.start.looking")}</p>}
     {tools.map((entry) => entry.source.kind === "tool" && row(entry.id, t("setup.start.fromTool", { tool: TOOL_NAMES[entry.source.tool] }),
-      countsLine(entry.counts, t), () => choose({ kind: "detected", id: entry.id })))}
+      countsLine(entry.counts, t, crew), () => choose({ kind: "detected", id: entry.id })))}
     {botApps.map((entry) => entry.askEachBot
       ? <div key={entry.id}>
         {row(entry.id, t("setup.start.bots"), entry.botNames.join(", "), () => setOpenApp(openApp === entry.id ? null : entry.id), { expanded: openApp === entry.id })}

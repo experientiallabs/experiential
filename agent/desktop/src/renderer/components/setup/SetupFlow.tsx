@@ -20,7 +20,9 @@ const messageOf = (error: unknown) => (error as Error).message.replace(/^Error i
  * for an assistant or a file or a found tool, the review, and what came in. Nothing is written before
  * Import. `fresh` offers Start fresh (the first run); `onFresh` takes it from there.
  */
-export function SetupFlow({ fresh, onFresh, onClose, onDone, onImported, openBot, closeLabel }: {
+export function SetupFlow({ crew = false, fresh, onFresh, onClose, onDone, onImported, openBot, closeLabel }: {
+  /** Crew keeps bots, memory and automations too; the classic app's counts leave them out. */
+  crew?: boolean;
   fresh: boolean;
   onFresh?(): void;
   /** Closes the screen: Skip, the close button, or Done when there is no `onDone`. */
@@ -93,9 +95,9 @@ export function SetupFlow({ fresh, onFresh, onClose, onDone, onImported, openBot
         {t("setup.done.open", { name: screen.result.added.find((entry) => entry.group === "bots")?.name ?? "" })}</Button>}
       <Button variant="primary" onClick={onDone ?? onClose}>{fresh ? t("setup.done.continue") : t("setup.done.finish")}</Button></>;
 
-  return <Dialog title={title} width="wide" className="setup-dialog" closeLabel={closeLabel} onClose={onClose} dirty={screen.kind !== "start"} footer={footer}>
+  return <Dialog title={title} width={screen.kind === "review" || screen.kind === "ask" ? "wide" : "form"} className="setup-dialog" closeLabel={closeLabel} onClose={onClose} dirty={screen.kind !== "start"} footer={footer}>
     <div onDragOver={(event) => { if (screen.kind === "start") event.preventDefault(); }} onDrop={(event) => { if (screen.kind === "start") void dropOnStart(event); }}>
-      {screen.kind === "start" && <StartList detected={detected} fresh={fresh} choose={(choice) => void choose(choice)} />}
+      {screen.kind === "start" && <StartList detected={detected} fresh={fresh} crew={crew} choose={(choice) => void choose(choice)} />}
       {screen.kind === "ask" && <AskAi bot={screen.bot} answer={answer} setAnswer={setAnswer} dropped={(file) => void dropped(file)} />}
       {screen.kind === "review" && <Review plan={screen.plan} choices={choices} setChoices={setChoices} />}
       {screen.kind === "done" && <Done result={screen.result} />}

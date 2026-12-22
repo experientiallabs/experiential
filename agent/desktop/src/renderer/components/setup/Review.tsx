@@ -47,7 +47,8 @@ export function Review({ plan, choices, setChoices }: { plan: SetupPlan; choices
       </section>;
     })}
     <div className="setup-notes">
-      {plan.items.some((item) => ["skills", "connectors", "automations"].includes(item.group) && !item.unsupported) && <p className="setup-line">{t("setup.review.landOff")}</p>}
+      {plan.items.some((item) => ["skills", "connectors"].includes(item.group)) && <p className="setup-line">{t("setup.review.landOff")}</p>}
+      {plan.items.some((item) => item.group === "automations" && !item.unsupported) && <p className="setup-line">{t("setup.review.paused")}</p>}
       {plan.secretsLeftOut > 0 && <p className="setup-line">{t("setup.review.secrets", { count: plan.secretsLeftOut })}</p>}
       {unsupported && <p className="setup-line">{t("setup.review.crewOnly")}</p>}
       {plan.notes.map((note) => <p key={note.key} className="setup-line">{t(note.key, note.params)}</p>)}

@@ -29,7 +29,7 @@ function SetupOverlay({ view }: { view: CrewView }) {
     else void exportSetup({ memory: true }, t).then((done) => tell(view, done));
   }), [view]);
   if (!request) return null;
-  return <SetupFlow fresh={false} onClose={closeSetup} openBot={(id) => view.select({ kind: "bot", id })}
+  return <SetupFlow crew fresh={false} onClose={closeSetup} openBot={(id) => view.select({ kind: "bot", id })}
     onImported={async (result) => { await unlockDiscovered(kindsOf(result)); await view.refresh(); }} />;
 }
 
