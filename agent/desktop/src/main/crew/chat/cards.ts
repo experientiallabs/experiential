@@ -1,13 +1,12 @@
 import { randomUUID } from "node:crypto";
-import { copyFile } from "node:fs/promises";
-import { basename, join } from "node:path";
+import { join } from "node:path";
 import {
   APPROVAL_LEVELS, CARD_RESULTS, CARD_WAIT_MS, cardKey,
   type ApprovalLevel, type ApprovalSettings, type BotProfileFields, type PendingCard, type ProfileChange, type WaitingCardTool,
 } from "../../../crew-chat-cards-types.js";
 import { connectorDirectory } from "../../../connector-directory.js";
 import type { CrewFeatureContext, CrewTool } from "../../crew-features/types.js";
-import { checkedId, checkedText, workspaceFile } from "../../storage.js";
+import { checkedId, checkedText } from "../../storage.js";
 import type { ChatPart } from "./parts.js";
 
 /** What the cards part needs from the app. */
@@ -19,8 +18,6 @@ export interface CardDeps {
   workingDirectory(conversationId: string): Promise<string>;
   /** Keeps a requested secret for one bot, encrypted; returns its vault name. Default: the shell's vault. */
   storeSecret?(botId: string, name: string, value: string, label: string): Promise<string>;
-  /** Asks where to save a copy of a file; null when the user cancels. */
-  saveCopyPath(defaultName: string): Promise<string | null>;
   /** Changes a bot's own role or personality in the roster; the fields before and after. Without it, bots get no `update_my_profile`. */
   updateBot?(botId: string, patch: Partial<BotProfileFields>): Promise<{ before: BotProfileFields; after: BotProfileFields }>;
   /** Puts back fields a bot changed (Undo). */
@@ -330,13 +327,6 @@ export function cardsPart(deps: CardDeps): ChatPart {
       dismissedCards: async (ctx, conversationId) => (await dismissed(ctx))[checkedId(conversationId)] ?? [],
       openCardLink: async (_ctx, url) => deps.openExternal(httpsUrl(typeof url === "string" ? url : "") ?? ""),
       openConnectors: () => { deps.openSettings("connectors"); },
-      saveFileCopy: async (_ctx, conversationId, path) => {
-        const source = await workspaceFile(await deps.workingDirectory(checkedId(conversationId)), path);
-        const target = await deps.saveCopyPath(basename(source));
-        if (!target) return null;
-        await copyFile(source, target);
-        return target;
-      },
     },
     tools: (_plan, ctx) => { context ??= ctx; return deps.updateBot ? tools : tools.filter((tool) => tool.name !== "update_my_profile"); },
     instructions: () => [

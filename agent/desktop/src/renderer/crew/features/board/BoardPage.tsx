@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState, type DragEvent, type KeyboardEvent, type MouseEvent } from "react";
 import { ChevronRight, MoreHorizontal, Plus } from "lucide-react";
 import type { CrewRoster } from "../../../../shared.js";
-import { BOARD_STATUSES, canMove, column, type BoardCard, type BoardStatus } from "../../../../main/crew-features/board-model.js";
+import { BOARD_STATUSES, canMove, column, holdOf, type BoardCard, type BoardStatus } from "../../../../main/crew-features/board-model.js";
 import { BotAvatar } from "../../Avatar.js";
 import type { CrewView } from "../../slots/types.js";
 import { arrowStep, Button, EmptyState, IconButton, Menu, rectOf, Select, type Anchor, type MenuEntry } from "../../../ui/index.js";
@@ -25,11 +25,13 @@ function savedFolds(): Partial<Record<BoardStatus, boolean>> {
 }
 
 /** The line under a card: owner, channel, due date, and what is happening to it. */
-function CardMeta({ card, roster, now }: { card: BoardCard; roster: CrewRoster; now: number }) {
+function CardMeta({ card, roster, now, cards }: { card: BoardCard; roster: CrewRoster; now: number; cards: readonly BoardCard[] }) {
   const t = useT();
+  const hold = card.status === "done" || card.run ? null : holdOf(card, cards);
   const owner = roster.bots.find((bot) => bot.id === card.ownerId);
   const channel = roster.channels.find((entry) => entry.id === card.channelId);
   const note = card.run ? { text: t("run.running"), tone: "working" }
+    : hold ? { text: t(hold.kind === "blocked" ? "teams.board.blockedBy" : "teams.board.waitingFor", { title: hold.card.title }), tone: hold.kind === "blocked" ? "problem" : "muted" }
     : card.retryAt && card.retryAt > now && card.status === "todo" ? { text: t("teams.board.retrySoon"), tone: "muted" }
     : card.status === "later" && card.laterUntil ? { text: t("teams.board.back", { date: shortDate(card.laterUntil) }), tone: "muted" }
     : card.dueAt && card.status !== "done" ? { text: t("teams.board.due", { date: shortDate(card.dueAt) }), tone: card.dueAt < now ? "problem" : "muted" } : null;
@@ -221,7 +223,8 @@ export function BoardPage({ view }: { view: CrewView }) {
                 onDragEnd={() => { dragged.current = null; setDragging(null); setDrop(null); }}>
                 <span className="board-card-title">{card.title}</span>
                 {card.detail && <span className="board-card-detail">{card.detail}</span>}
-                <CardMeta card={card} roster={roster} now={now} />
+                {card.labels.length > 0 && <span className="board-labels">{card.labels.map((label) => <span key={label} className="board-label">{label}</span>)}</span>}
+                <CardMeta card={card} roster={roster} now={now} cards={cards ?? []} />
                 <IconButton size={24} className="board-card-more" label={t("teams.board.cardActions", { title: card.title })} aria-haspopup="menu" tabIndex={-1}
                   icon={<MoreHorizontal size={14} />} onClick={(event) => { event.stopPropagation(); openMenu(event, card, true); }} />
               </div>
@@ -233,8 +236,8 @@ export function BoardPage({ view }: { view: CrewView }) {
     </div>
     <p id="board-hint" className="sr-only">{t("teams.board.hint")}</p>
     {menu && <Menu label={t("teams.board.cardActions", { title: menu.card.title })} anchor={menu.at} align="end" entries={menuEntries(menu.card)} close={closeMenu} />}
-    {current && <CardDialog key={current.id} card={current} roster={roster} close={() => setOpenCard(null)} />}
-    {adding && <NewCardDialog roster={roster} preset={{ status: adding, ownerId: ownerFilter && ownerFilter !== "none" ? ownerFilter : undefined, channelId: channelFilter || undefined }} close={() => setAdding(null)} />}
+    {current && <CardDialog key={current.id} card={current} cards={cards ?? []} roster={roster} close={() => setOpenCard(null)} />}
+    {adding && <NewCardDialog roster={roster} cards={cards ?? []} preset={{ status: adding, ownerId: ownerFilter && ownerFilter !== "none" ? ownerFilter : undefined, channelId: channelFilter || undefined }} close={() => setAdding(null)} />}
     {catchingUp && <CatchUpDialog close={() => setCatchingUp(false)} />}
   </PageShell>;
 }

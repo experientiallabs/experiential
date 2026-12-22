@@ -1,5 +1,6 @@
 import { useEffect, useId, useState, useSyncExternalStore } from "react";
-import { Button, Segmented, SettingsRow, SettingsSection, Switch } from "../../ui/index.js";
+import { Button, ConfirmDialog, Segmented, SettingsRow, SettingsSection, Switch } from "../../ui/index.js";
+import type { AttachmentUse } from "../../../crew-chat-types.js";
 import { accept, appearance, useAppearance } from "../features/appearance/api.js";
 import { sizeLabel } from "../composer/keys.js";
 import { chatApi, problemText } from "./useConversation.js";
@@ -42,11 +43,19 @@ export function useChatPreferences(): ChatPreferences {
 
 function AttachmentStorage() {
   const t = useT();
-  const [use, setUse] = useState<{ bytes: number; files: number; max: number } | null>(null);
+  const [use, setUse] = useState<AttachmentUse | null>(null);
   const [problem, setProblem] = useState<string | null>(null);
+  const [confirming, setConfirming] = useState(false);
+  const [result, setResult] = useState<string | null>(null);
   useEffect(() => { void chatApi.attachmentStorage().then(setUse, (error) => setProblem(problemText(error))); }, []);
-  return <SettingsRow title={t("chatui.settings.attachments")} description={problem ?? (use ? t("chatui.settings.attachmentsUsed", { used: sizeLabel(use.bytes), max: sizeLabel(use.max) }) : t("chatui.settings.reading"))}>
-    <Button disabled={!use?.files} onClick={() => void chatApi.clearAttachments().then(setUse, (error) => setProblem(problemText(error)))}>{t("chatui.settings.clear")}</Button>
+  const description = problem ?? (use ? `${t("chatui.settings.attachmentsUsed", { used: sizeLabel(use.bytes), max: sizeLabel(use.max) })} ${t("chat.settings.attachmentsDelivered", { count: use.deliveredFiles, size: sizeLabel(use.deliveredBytes) })}` : t("chatui.settings.reading"));
+  return <SettingsRow title={t("chatui.settings.attachments")} description={<>{description}{result && <span role="status" className="block">{result}</span>}</>}>
+    <Button disabled={!use || (use.files === 0 && use.deliveredFiles === 0)} onClick={() => { setResult(null); setConfirming(true); }}>{t("chatui.settings.clear")}</Button>
+    {confirming && <ConfirmDialog request={{ title: t("chat.settings.clearTitle"), body: t("chat.settings.clearBody"), action: t("chatui.settings.clear"), danger: true }}
+      answer={(confirmed) => {
+        setConfirming(false);
+        if (confirmed) void chatApi.clearAttachments().then((next) => { setUse(next); setResult(t("chat.settings.filesRemoved", { count: next.removed, size: sizeLabel(next.freed) })); }, (error) => setProblem(problemText(error)));
+      }} />}
   </SettingsRow>;
 }
 

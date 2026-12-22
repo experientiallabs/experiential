@@ -1,17 +1,16 @@
-import { useEffect, useState } from "react";
-import { ChevronLeft, ChevronRight, Copy, Download, ExternalLink, FolderOpen, Maximize2 } from "lucide-react";
+import { useState } from "react";
+import { ChevronLeft, ChevronRight, Copy, Download, ExternalLink, Maximize2 } from "lucide-react";
 import type { AttachmentsApi } from "../../../../main/crew-features/attachments.js";
-import type { FilesApi, FilesPreview, FilesRootKey } from "../../../../main/crew-features/files-types.js";
+import type { FilesRootKey } from "../../../../main/crew-features/files-types.js";
 import { arrowStep, IconButton } from "../../../ui/index.js";
 import { t, useT } from "../../locales/use-locale.js";
 import { closeSidePane, openSidePane, sidePanes } from "../../slots/side-panes.js";
 import type { SidePaneProps } from "../../slots/types.js";
 import { crewFeature } from "../../view.js";
-import { Viewer, ViewerBoundary } from "../files/viewers.js";
+import { PreviewPane } from "../files/PreviewPane.js";
 import { canCopyImage, problemText, voiceApi } from "../voice/api.js";
 import { chatMedia, openViewer, useMediaUrl, type MediaItem } from "../voice/media-store.js";
 
-const files = crewFeature<FilesApi>("files");
 const attachments = crewFeature<AttachmentsApi>("attachments");
 const baseName = (path: string) => path.split("/").at(-1) ?? path;
 
@@ -33,37 +32,13 @@ function mediaList(props: SidePaneProps): { list: MediaItem[]; index: number } {
   return index < 0 ? { list: [item], index: 0 } : { list: all, index };
 }
 
-function FileBody({ payload }: { payload: FilePanePayload }) {
-  const t = useT();
-  const [preview, setPreview] = useState<FilesPreview | null>(null);
-  const [problem, setProblem] = useState<string | null>(null);
-  const [sheet, setSheet] = useState(0);
-  useEffect(() => {
-    let current = true;
-    setProblem(null);
-    void files.preview(payload.root, payload.path, sheet).then((read) => { if (current) setPreview(read); }, (error: Error) => { if (current) { setPreview(null); setProblem(problemText(error)); } });
-    return () => { current = false; };
-  }, [payload.root, payload.path, sheet]);
-  return <div className="files-preview-body knowledge-pane-body">
-    {problem ? <p role="alert" className="files-note">{problem}</p>
-      : !preview ? <p className="files-note">{t("knowledge.pane.loading")}</p>
-      : <ViewerBoundary resetKey={`${payload.root}/${payload.path}`}><Viewer preview={preview} wrap formatted commentLine={() => {}} selectSheet={setSheet} /></ViewerBoundary>}
-  </div>;
-}
-
 sidePanes.register({
   id: "files-preview",
   title: ({ payload }) => baseName((payload as FilePanePayload).path),
   closeLabel: () => t("knowledge.pane.closePreview"),
-  actions: ({ payload, view }) => {
-    const { root, path } = payload as FilePanePayload;
-    const act = (action: () => Promise<unknown>) => void action().catch((error) => view.report(problemText(error)));
-    return <>
-      <IconButton label={t("knowledge.pane.open")} icon={<ExternalLink size={15} />} onClick={() => act(() => files.open(root, path))} />
-      <IconButton label={t("knowledge.pane.reveal")} icon={<FolderOpen size={15} />} onClick={() => act(() => files.reveal(root, path))} />
-    </>;
-  },
-  render: ({ payload }) => <FileBody key={`${(payload as FilePanePayload).root}/${(payload as FilePanePayload).path}`} payload={payload as FilePanePayload} />,
+  // The same viewer, actions and comments as the Files page.
+  render: ({ payload, view }) => <PreviewPane key={`${(payload as FilePanePayload).root}/${(payload as FilePanePayload).path}`} root={(payload as FilePanePayload).root}
+    path={(payload as FilePanePayload).path} entry={undefined} target={null} chatKey={(chat) => `${chat.kind}:${chat.id}`} report={(problem) => view.report(problem)} embedded />,
 });
 
 const MIN_ZOOM = 1, MAX_ZOOM = 6;

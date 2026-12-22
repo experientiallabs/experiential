@@ -167,3 +167,27 @@ it("shares extra folders read only by default and says when a replace is needed 
   expect((await manager.setFolderAccess("nova", "/Users/me/Documents", false)).foldersApplied).toBe(false);
   expect((await manager.removeFolder("nova", "/Users/me/Documents")).folders).toEqual([]);
 });
+
+it("a removal cut short is finished at the next start from its saved receipt", async () => {
+  const { manager, host, deps, saved, removeVolume } = setup();
+  await manager.act("ash", "create");
+  // The app quit after saving the receipt and before the container went away.
+  const lifecycle = vi.spyOn(host, "lifecycle").mockRejectedValueOnce(new Error("quit"));
+  await expect(manager.botRemoved("ash")).rejects.toThrow("quit");
+  expect(saved.at(-1)!.pendingRemovals).toEqual(["ash"]);
+  lifecycle.mockRestore();
+  // Next start: the saved settings come back, and Ash is gone from the roster.
+  const restarted = new DesktopManager({ ...deps, botName: (id) => id === "nova" ? "Nova" : null });
+  restarted.load(saved.at(-1)!);
+  expect(await restarted.resumeRemovals()).toEqual(["ash"]);
+  expect(await host.inspect("exp-crew-ash")).toBeNull();
+  expect(removeVolume).toHaveBeenCalledWith(homeVolume("ash"));
+  expect(saved.at(-1)!.pendingRemovals).toBeUndefined();
+  expect(restarted.current.pendingRemovals).toBeUndefined();
+});
+
+it("a pending removal of a bot that still exists is left alone", async () => {
+  const { manager } = setup();
+  manager.load({ pendingRemovals: ["nova"] });
+  expect(await manager.resumeRemovals()).toEqual([]);
+});

@@ -214,6 +214,17 @@ export function localPath(text: string): string | null {
   return path;
 }
 
+/**
+ * A bare file name in inline code (`notes.md`, `run.sh`): linked like a path, since a reply names
+ * the files of its own folder this way. Versions, domains and numbers are left alone.
+ */
+export function bareFileName(text: string): string | null {
+  const value = text.trim();
+  if (value.length > 200 || !/^[A-Za-z_@+-][\w.@+-]*\.[A-Za-z][A-Za-z0-9]{0,7}$/.test(value)) return null;
+  if (/\.(?:com|org|net|io|dev|ai|app|co|gov|edu)$/i.test(value) || /^v?\d/.test(value)) return null;
+  return value;
+}
+
 function escapeRegex(value: string): string {
   return value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 }

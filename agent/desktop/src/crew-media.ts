@@ -362,7 +362,9 @@ export interface VoiceApi {
   /** Saves stills sampled from an attached clip beside it, for models that read pictures; returns their paths. */
   attachFrames(conversationId: string, video: string, frames: Uint8Array[]): Promise<string[]>;
   /** A widget a bot showed with show_widget. */
-  widget(id: string): Promise<{ title: string; html: string; height: number }>;
+  widget(id: string): Promise<{ title: string; html: string; height: number; replacedBy?: string; path?: string }>;
+  /** The pages (widgets) a bot showed, newest first; a widget another replaced (same app_id) is left out. */
+  pages(botId: string): Promise<{ id: string; title: string; conversationId: string; at: number; path?: string }[]>;
   calls(conversationId: string): Promise<CallRecord[]>;
   recordCall(record: CallRecord): Promise<void>;
 }

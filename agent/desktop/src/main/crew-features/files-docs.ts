@@ -181,10 +181,10 @@ export function xlsxSheet(buffer: Buffer, index = 0): { sheets: string[]; sheet:
 }
 
 /** A PDF's page count and its text, read from its content streams. Fonts with custom encodings may read as gaps. */
-export function pdfText(buffer: Buffer): { pages: number; text: string } {
+export function pdfText(buffer: Buffer): { pages: number; text: string; pageTexts?: string[] } {
   const raw = buffer.toString("latin1");
   if (!raw.startsWith("%PDF-")) throw new Error("This file is not a PDF.");
-  const decoded: { dict: string; data: string }[] = [];
+  const decoded: { dict: string; data: string; object: number | null }[] = [];
   let at = 0;
   while ((at = raw.indexOf("stream", at)) !== -1) {
     if (raw.slice(at - 3, at) === "end") { at += 6; continue; }
@@ -204,7 +204,8 @@ export function pdfText(buffer: Buffer): { pages: number; text: string } {
         try { bytes = inflateSync(bytes.subarray(0, bytes.length - 1), { maxOutputLength: ZIP_ENTRY_BYTES }); } catch { continue; }
       }
     }
-    decoded.push({ dict, data: bytes.toString("latin1") });
+    const number = objectStart === -1 ? null : /(\d+)\s+\d+$/.exec(raw.slice(Math.max(0, objectStart - 24), objectStart))?.[1];
+    decoded.push({ dict, data: bytes.toString("latin1"), object: number ? Number(number) : null });
   }
   const objects = [raw, ...decoded.filter((stream) => /\/Type\s*\/ObjStm/.test(stream.dict)).map((stream) => stream.data)].join("\n");
   const pages = objects.match(/\/Type\s*\/Page(?![A-Za-z])/g)?.length ?? 0;
@@ -215,7 +216,35 @@ export function pdfText(buffer: Buffer): { pages: number; text: string } {
     text += contentText(stream.data, map);
     if (text.length > TEXT_CHARS) { text = `${text.slice(0, TEXT_CHARS)}\n[The rest of this document is not shown.]`; break; }
   }
-  return { pages, text: text.replace(/[ \t]+\n/g, "\n").replace(/\n{3,}/g, "\n\n").trim() };
+  const tidy = (value: string) => value.replace(/[ \t]+\n/g, "\n").replace(/\n{3,}/g, "\n\n").trim();
+  const pageTexts = pagesOf(raw, decoded, map)?.map(tidy);
+  return { pages, text: tidy(text), ...(pageTexts && pageTexts.length === pages && pageTexts.some(Boolean) ? { pageTexts } : {}) };
+}
+
+/**
+ * Each page's text, in page order: the page tree's /Kids walked from the root /Pages, each page's
+ * /Contents streams read in order. Null when the tree can't be followed (objects in streams, say).
+ */
+function pagesOf(raw: string, decoded: { data: string; object: number | null }[], map: Map<string, string>): string[] | null {
+  const objects = new Map<number, string>();
+  for (const match of raw.matchAll(/(?:^|[\r\n])(\d+)\s+0\s+obj\b([\s\S]*?)(?:\bstream\b|\bendobj\b)/g)) objects.set(Number(match[1]), match[2]!);
+  const streams = new Map(decoded.filter((stream) => stream.object !== null).map((stream) => [stream.object!, stream.data]));
+  const refs = (value: string | undefined) => [...(value ?? "").matchAll(/(\d+)\s+0\s+R/g)].map((match) => Number(match[1]));
+  const root = [...objects].find(([, body]) => /\/Type\s*\/Pages\b/.test(body) && !/\/Parent\s/.test(body));
+  if (!root) return null;
+  const out: string[] = [];
+  const seen = new Set<number>();
+  const visit = (number: number): boolean => {
+    if (seen.has(number) || seen.size > 10_000) return false;
+    seen.add(number);
+    const body = objects.get(number);
+    if (!body) return false;
+    if (/\/Type\s*\/Pages\b/.test(body)) return refs(/\/Kids\s*\[([^\]]*)\]/.exec(body)?.[1]).every(visit);
+    const contents = /\/Contents\s*(\[[^\]]*\]|\d+\s+0\s+R)/.exec(body)?.[1];
+    out.push(refs(contents).map((ref) => streams.get(ref)).filter((data): data is string => data !== undefined).map((data) => contentText(data, map)).join(""));
+    return true;
+  };
+  return visit(root[0]) ? out : null;
 }
 
 /** One map from every ToUnicode CMap in the file: a heuristic that reads most single-font documents. */
@@ -316,4 +345,10 @@ function contentText(source: string, map: Map<string, string>): string {
     operands = [];
   }
   return out.replace(/\n(?=\n)/g, "\n");
+}
+
+/** Rows as CSV text: cells with a comma, quote or line break are quoted. */
+export function tableCsv(rows: string[][]): string {
+  const cell = (value: string) => /[",\r\n]/.test(value) ? `"${value.replace(/"/g, '""')}"` : value;
+  return rows.map((row) => row.map(cell).join(",")).join("\r\n") + (rows.length ? "\r\n" : "");
 }

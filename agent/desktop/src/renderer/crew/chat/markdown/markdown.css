@@ -115,15 +115,15 @@ button.md-code-inline.md-file { color: var(--color-accent); }
 .md-expandable-text { white-space: pre-wrap; overflow-wrap: anywhere; }
 
 /* Syntax colors (highlight.js classes), light and dark. */
-.md-pre .hljs-keyword, .md-pre .hljs-selector-tag, .md-pre .hljs-built_in, .md-pre .hljs-meta .hljs-keyword { color: light-dark(#8a2bb9, #d2a8ff); }
-.md-pre .hljs-string, .md-pre .hljs-regexp, .md-pre .hljs-addition, .md-pre .hljs-attr + .hljs-string { color: light-dark(#0a6b37, #a5e3b8); }
-.md-pre .hljs-number, .md-pre .hljs-literal, .md-pre .hljs-symbol { color: light-dark(#b0530a, #ffb77a); }
-.md-pre .hljs-comment, .md-pre .hljs-quote { color: var(--color-muted); font-style: italic; }
-.md-pre .hljs-title, .md-pre .hljs-title.function_, .md-pre .hljs-section { color: light-dark(#1f5fbf, #9ecbff); }
-.md-pre .hljs-attr, .md-pre .hljs-attribute, .md-pre .hljs-property, .md-pre .hljs-variable, .md-pre .hljs-template-variable { color: light-dark(#a3330f, #ffa98f); }
-.md-pre .hljs-type, .md-pre .hljs-title.class_, .md-pre .hljs-tag, .md-pre .hljs-name { color: light-dark(#1a7f8e, #8ddbe6); }
-.md-pre .hljs-deletion { color: var(--color-danger); }
-.md-pre .hljs-meta { color: var(--color-muted); }
+:is(.md-pre, .files-lines) .hljs-keyword, :is(.md-pre, .files-lines) .hljs-selector-tag, :is(.md-pre, .files-lines) .hljs-built_in, :is(.md-pre, .files-lines) .hljs-meta .hljs-keyword { color: light-dark(#8a2bb9, #d2a8ff); }
+:is(.md-pre, .files-lines) .hljs-string, :is(.md-pre, .files-lines) .hljs-regexp, :is(.md-pre, .files-lines) .hljs-addition, :is(.md-pre, .files-lines) .hljs-attr + .hljs-string { color: light-dark(#0a6b37, #a5e3b8); }
+:is(.md-pre, .files-lines) .hljs-number, :is(.md-pre, .files-lines) .hljs-literal, :is(.md-pre, .files-lines) .hljs-symbol { color: light-dark(#b0530a, #ffb77a); }
+:is(.md-pre, .files-lines) .hljs-comment, :is(.md-pre, .files-lines) .hljs-quote { color: var(--color-muted); font-style: italic; }
+:is(.md-pre, .files-lines) .hljs-title, :is(.md-pre, .files-lines) .hljs-title.function_, :is(.md-pre, .files-lines) .hljs-section { color: light-dark(#1f5fbf, #9ecbff); }
+:is(.md-pre, .files-lines) .hljs-attr, :is(.md-pre, .files-lines) .hljs-attribute, :is(.md-pre, .files-lines) .hljs-property, :is(.md-pre, .files-lines) .hljs-variable, :is(.md-pre, .files-lines) .hljs-template-variable { color: light-dark(#a3330f, #ffa98f); }
+:is(.md-pre, .files-lines) .hljs-type, :is(.md-pre, .files-lines) .hljs-title.class_, :is(.md-pre, .files-lines) .hljs-tag, :is(.md-pre, .files-lines) .hljs-name { color: light-dark(#1a7f8e, #8ddbe6); }
+:is(.md-pre, .files-lines) .hljs-deletion { color: var(--color-danger); }
+:is(.md-pre, .files-lines) .hljs-meta { color: var(--color-muted); }
 
 @keyframes md-fade { from { opacity: 0; } }
 @media (prefers-reduced-motion: reduce) { .md-hovercard, .md-scrim { animation: none; } .md-spoiler-text { transition: none; } }

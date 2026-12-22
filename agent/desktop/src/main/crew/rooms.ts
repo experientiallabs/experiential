@@ -54,6 +54,11 @@ export interface RoomLog {
 }
 type Job = { kind: "user"; item: RoomQueued; skill?: SkillRef } | { kind: "wake"; botIds: string[]; fromId: string; text: string; tasks?: Record<string, string> };
 /** One member turn's outcome. */
+/** The message a member gets for work another member handed it with coordinate_bots. */
+export const handOffPrompt = (from: string, channel: string, task: string) => `${from} handed you this in "${channel}": ${task}`;
+/** Whether a run's message was handed-over work: its failure is reported to the bot that handed it, not to Problems. */
+export const isHandOffPrompt = (prompt: string) => /^.{1,80} handed you this in "[^"]{1,200}": /s.test(prompt);
+
 export interface TurnResult { status: RunEndStatus | "skipped"; text: string; delegated: boolean; runId?: string }
 export interface MemberTurn {
   botId: string;
@@ -423,8 +428,16 @@ export class RoomEngine {
       room.waiting = room.waiting.filter((id) => id !== botId);
       const task = job.tasks?.[botId];
       const result = await this.member(room, channel, { botId, origin: "post", fromId: job.fromId, hop: 1, brief: task ?? job.text,
-        prompt: task ? `${from?.name ?? "A teammate"} handed you this in "${channel.name}": ${task}` : `${from?.name ?? "A teammate"} posted in "${channel.name}" and mentioned you: ${job.text}` });
+        prompt: task ? handOffPrompt(from?.name ?? "A teammate", channel.name, task) : `${from?.name ?? "A teammate"} posted in "${channel.name}" and mentioned you: ${job.text}` });
       spoken.add(botId);
+      if (task && (result.status === "error" || result.status === "limit") && result.runId) {
+        // The bot that handed the work over hears why it failed (its next turn reads this line); it is not a Problems row.
+        const events = (await this.host.history(room.conversationId).catch(() => [])).find((turn) => turn.id === result.runId)?.events ?? [];
+        const error = events.findLast((event) => event.type === "error");
+        const name = this.members(channel).find((bot) => bot.id === botId)?.name ?? "A member";
+        const why = error?.type === "error" ? error.message.split("\n")[0]!.slice(0, 300) : result.status === "limit" ? "It reached its step limit before finishing." : "The run stopped with an error.";
+        this.row(room, "handoff_failed", `${name} couldn't finish what ${from?.name ?? "a teammate"} handed over: ${why}`, botId);
+      }
       await this.follow(room, channel, botId, result, 2, spoken, generation);
     }
   }
@@ -476,7 +489,7 @@ export class RoomEngine {
     }
     for (const row of room.log.rows) {
       if (row.kind === "message") lines.push({ at: row.at, text: `User: ${row.text}` });
-      if (row.kind === "posted") lines.push({ at: row.at, text: row.text });
+      if (row.kind === "posted" || row.kind === "handoff_failed") lines.push({ at: row.at, text: row.text });
     }
     return lines.sort((a, b) => a.at - b.at).map((entry) => entry.text);
   }

@@ -37,6 +37,8 @@ export interface HtmlPreviewProps {
   title?: string;
   /** Which view opens first: a file opens on Preview, a ```html fence on Source. */
   initialView?: "preview" | "source";
+  /** Inside a file pane that names the file and has its own copy and save actions: only the view switch shows. */
+  embedded?: boolean;
 }
 
 /**
@@ -44,7 +46,7 @@ export interface HtmlPreviewProps {
  * host's preview origin, whose policy blocks scripts and every network load. Preview / Source toggle,
  * Copy and Save a copy.
  */
-export function HtmlPreview({ html, title, initialView = "preview" }: HtmlPreviewProps) {
+export function HtmlPreview({ html, title, initialView = "preview", embedded = false }: HtmlPreviewProps) {
   const t = useT();
   const tooLarge = html.length > PREVIEW_MAX_CHARS;
   const [view, setView] = useState<"preview" | "source">(tooLarge ? "source" : initialView);
@@ -63,18 +65,20 @@ export function HtmlPreview({ html, title, initialView = "preview" }: HtmlPrevie
   const ready = frame?.html === html ? frame : null;
   return <figure className="md-card md-html" data-view={view}>
     <div className="md-card-head">
-      <span className="md-card-label" title={label}>{label}</span>
+      {embedded ? <span className="flex-1" /> : <span className="md-card-label" title={label}>{label}</span>}
       <div className="md-card-actions">
         {!tooLarge && <div className="md-segmented" role="group" aria-label={t("chatui.html.view")}>
           <button type="button" aria-pressed={view === "preview"} onClick={() => setView("preview")}>{t("chatui.html.preview")}</button>
           <button type="button" aria-pressed={view === "source"} onClick={() => setView("source")}>{t("chatui.html.source")}</button>
         </div>}
+        {!embedded && <>
         <button type="button" className="md-action" aria-label={t("chatui.code.copy")} onClick={() => { void copyText(html).then(flashCopy); }}>
           {flashedDone(copied) ? <Check size={13} aria-hidden /> : <Copy size={13} aria-hidden />}<span>{copied ?? t("chatui.code.copy")}</span>
         </button>
         <button type="button" className="md-action" aria-label={t("chatui.filePane.save")} onClick={() => { void saveText(htmlFileName(title), html).then((text) => text && flashSave(text)); }}>
           {flashedDone(saved) ? <Check size={13} aria-hidden /> : <Download size={13} aria-hidden />}<span>{saved ?? t("chatui.filePane.save")}</span>
         </button>
+        </>}
       </div>
     </div>
     {view === "preview"
