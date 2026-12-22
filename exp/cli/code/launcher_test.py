@@ -4,6 +4,8 @@ from __future__ import annotations
 
 import json
 import os
+import signal
+import sys
 from collections.abc import Callable, Mapping
 from pathlib import Path
 
@@ -16,6 +18,7 @@ from exp.cli.code.launcher import (
     GatewayTarget,
     NodeRuntime,
     NoGatewayConfigured,
+    _run,
     child_environment,
     exp_code_command,
     find_node,
@@ -51,6 +54,23 @@ def test_pinned_version_matches_the_agent_package() -> None:
     package = json.loads((REPOSITORY / "agent" / "package.json").read_text(encoding="utf-8"))
     assert package["name"] == EXP_CODE_PACKAGE
     assert package["version"] == EXP_CODE_VERSION
+
+
+@pytest.mark.skipif(os.name != "posix", reason="POSIX signal exit status")
+@pytest.mark.parametrize("signum", [signal.SIGINT, signal.SIGTERM])
+def test_run_returns_the_shell_status_for_a_signalled_child(signum: signal.Signals) -> None:
+    """The launcher preserves a child interrupt or termination in its exit status."""
+    child = [
+        sys.executable,
+        "-c",
+        "import os, signal, sys; "
+        "signum = int(sys.argv[1]); "
+        "signal.signal(signum, signal.SIG_DFL); "
+        "os.kill(os.getpid(), signum)",
+        str(signum.value),
+    ]
+
+    assert _run(child, {}) == 128 + signum
 
 
 @pytest.mark.parametrize(
