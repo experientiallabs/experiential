@@ -562,7 +562,6 @@ export const shelluiFr: ShelluiPack = {
   "shellui.menu.settings": "Réglages…",
   "shellui.menu.rename": "Renommer…",
   "shellui.menu.delete": "Supprimer…",
-  "shellui.new.templates": "Modèles…",
   "shellui.menu.moveToFolder": "Déplacer vers un dossier",
   "shellui.menu.snooze": "Reporter",
   "shellui.menu.noFolder": "Aucun dossier",

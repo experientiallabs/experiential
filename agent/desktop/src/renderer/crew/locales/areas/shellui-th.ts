@@ -562,7 +562,6 @@ export const shelluiTh: ShelluiPack = {
   "shellui.menu.settings": "การตั้งค่า…",
   "shellui.menu.rename": "เปลี่ยนชื่อ…",
   "shellui.menu.delete": "ลบ…",
-  "shellui.new.templates": "เทมเพลต…",
   "shellui.menu.moveToFolder": "ย้ายไปโฟลเดอร์",
   "shellui.menu.snooze": "เลื่อนเตือน",
   "shellui.menu.noFolder": "ไม่มีโฟลเดอร์",

@@ -123,4 +123,10 @@ export const zhTw: CrewP2Pack = {
   "connectors.row.usedBy": "使用者：{names}",
   "connectors.row.usedByCount": "{count} 個機器人在用",
   "connectors.row.local": "在這台電腦上執行 · {who}",
+  "sharing.menu.copyConversation": "以 Markdown 複製對話",
+  "sharing.menu.copiedConversation": "已以 Markdown 複製對話。",
+  "sharing.card.tryAgain": "重試",
+  "sharing.preset.skillsAdded": "{name} 已有預設的技能：{count}。",
+  "sharing.menu.templates": "範本…",
+  "sharing.menu.readyMadeBots": "現成的機器人…",
 };

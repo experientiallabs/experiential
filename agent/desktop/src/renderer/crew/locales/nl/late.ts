@@ -393,4 +393,10 @@ export const nlLate: Record<string, string> = {
   "connectors.row.usedBy": "Gebruikt door {names}",
   "connectors.row.usedByCount": "Gebruikt door {count} bots",
   "connectors.row.local": "Draait op deze computer · {who}",
+  "sharing.menu.copyConversation": "Gesprek kopiëren als Markdown",
+  "sharing.menu.copiedConversation": "Het gesprek is gekopieerd als Markdown.",
+  "sharing.card.tryAgain": "Opnieuw proberen",
+  "sharing.preset.skillsAdded": "{name} heeft de vaardigheden van de preset: {count}.",
+  "sharing.menu.templates": "Sjablonen…",
+  "sharing.menu.readyMadeBots": "Kant-en-klare bots…",
 };

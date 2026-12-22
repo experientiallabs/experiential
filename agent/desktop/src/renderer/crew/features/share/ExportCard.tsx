@@ -26,14 +26,17 @@ export function ExportCard({ token }: { token: string }) {
   const [problem, setProblem] = useState("");
   const [busy, setBusy] = useState(false);
   const more = useMenu();
-  const load = useCallback(() => void api.card(token).then(setCard, (error) => setProblem(messageOf(error))), [token]);
+  // GP-43: a failed load or action says so with Try again, which repeats it.
+  const [retry, setRetry] = useState<(() => void) | null>(null);
+  const load = useCallback(() => { setProblem(""); void api.card(token).then(setCard, (error) => { setProblem(messageOf(error)); setRetry(() => load); }); }, [token]);
   useEffect(load, [load]);
   useCrewFeatureEvent("share", "card-changed", (payload) => { if ((payload as { token?: string })?.token === token) load(); });
   async function act(action: () => Promise<ExportCardView>) {
-    setBusy(true); setProblem("");
-    try { setCard(await action()); } catch (error) { setProblem(messageOf(error)); } finally { setBusy(false); }
+    setBusy(true); setProblem(""); setRetry(null);
+    try { setCard(await action()); } catch (error) { setProblem(messageOf(error)); setRetry(() => () => void act(action)); } finally { setBusy(false); }
   }
-  if (!card) return <Card className="crew-handoff share-card-chat" aria-label={t("sharing.crewFile")}>{problem ? <p className="text-xs text-danger">{problem}</p> : <p className="text-xs text-muted">{t("sharing.card.preparing")}</p>}</Card>;
+  const failure = problem ? <p role="alert" className="text-xs text-danger">{problem}{retry && <>{" "}<button type="button" className="ui-link" onClick={retry}>{t("sharing.card.tryAgain")}</button></>}</p> : null;
+  if (!card) return <Card className="crew-handoff share-card-chat" aria-label={t("sharing.crewFile")}>{failure ?? <p className="text-xs text-muted">{t("sharing.card.preparing")}</p>}</Card>;
   const lead = card.channels[0]?.lead;
   const rows: [string, string][] = [
     ...(card.kind === "bot" ? [[t("sharing.card.personality"), card.bots[0]?.personality || t("sharing.card.none")] as [string, string]] : []),
@@ -68,6 +71,6 @@ export function ExportCard({ token }: { token: string }) {
       { kind: "separator", id: "sep" },
       { id: "delete", label: t("sharing.delete"), danger: true, run: () => void act(() => api.cardRemove(token)) },
     ] satisfies MenuEntry[]} />}
-    {problem && <p role="alert" className="text-xs text-danger">{problem}</p>}
+    {failure}
   </Card>;
 }

@@ -1,5 +1,6 @@
 import { LayoutGrid, Plug } from "lucide-react";
 import type { CrewBot, CrewChannel } from "../../../../shared.js";
+import { requestChat } from "../../chat/commands-bus.js";
 import { chatMenuItems } from "../../slots/chat-menu.js";
 import { messageRenderers, toolRenderer } from "../../slots/messages.js";
 import { overlays } from "../../slots/overlays.js";
@@ -30,12 +31,20 @@ const targetOf = (record: CrewBot | CrewChannel) => isChannel(record) ? { kind: 
 
 workspaceEntries.register({ id: "templates", order: 60, label: () => t("sharing.templates"), description: () => t("ui.wsTemplates"), icon: <LayoutGrid size={16} />, open: () => openShare({ kind: "gallery" }) });
 workspaceEntries.register({ id: "apps", order: 70, label: () => t("sharing.apps.title"), description: () => t("ui.wsApps"), icon: <Plug size={16} />, open: () => openShare({ kind: "apps" }) });
+// GP-43: one template surface, reached from + as well as the Workspace: the Templates page (teams and bots).
+newItems.register({ id: "templates", order: 88, label: () => t("sharing.menu.templates"), run: () => openShare({ kind: "gallery" }) });
 newItems.register({ id: "import", order: 90, label: () => t("shellui.empty.import"), run: () => openShare({ kind: "import" }) });
 
 chatMenuItems.register({ id: "share-template", order: 51, group: "share", get label() { return t("sharing.saveTemplate"); }, appliesTo: ["bot", "channel"],
   run: async (record) => { await api.saveTemplate(targetOf(record)); openShare({ kind: "gallery" }); } });
 chatMenuItems.register({ id: "share-transcript", order: 52, group: "share", get label() { return t("sharing.menu.conversation"); }, appliesTo: ["bot", "channel"],
   run: async (record) => { await api.exportConversation(targetOf(record)); } });
+// GP-43: the conversation as Markdown on the clipboard, beside saving it as a file.
+chatMenuItems.register({ id: "share-transcript-copy", order: 53, group: "share", get label() { return t("sharing.menu.copyConversation"); }, appliesTo: ["bot", "channel"],
+  run: async (record, view) => {
+    try { await window.desktop.copyText(await api.conversationMarkdown(targetOf(record))); requestChat({ type: "toast", text: t("sharing.menu.copiedConversation") }); }
+    catch { view.report(t("chatui.heading.copyFailed")); }
+  } });
 
 profileTabs.register({ id: "share", order: 90, get label() { return t("sharing.tab.label"); }, appliesTo: ["bot", "channel"], place: "settings", render: ({ bot, channel, view }) => <SharingTab bot={bot} channel={channel} view={view} /> });
 

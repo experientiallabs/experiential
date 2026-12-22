@@ -562,7 +562,6 @@ export const shelluiKo: ShelluiPack = {
   "shellui.menu.settings": "설정…",
   "shellui.menu.rename": "이름 바꾸기…",
   "shellui.menu.delete": "삭제…",
-  "shellui.new.templates": "템플릿…",
   "shellui.menu.moveToFolder": "폴더로 이동",
   "shellui.menu.snooze": "다시 알림",
   "shellui.menu.noFolder": "폴더 없음",

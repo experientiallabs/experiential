@@ -123,4 +123,10 @@ export const vi: CrewP2Pack = {
   "connectors.row.usedBy": "Được dùng bởi {names}",
   "connectors.row.usedByCount": "Được {count} bot dùng",
   "connectors.row.local": "Chạy trên máy này · {who}",
+  "sharing.menu.copyConversation": "Sao chép cuộc trò chuyện dạng Markdown",
+  "sharing.menu.copiedConversation": "Đã sao chép cuộc trò chuyện dạng Markdown.",
+  "sharing.card.tryAgain": "Thử lại",
+  "sharing.preset.skillsAdded": "{name} có các kỹ năng của mẫu đặt sẵn: {count}.",
+  "sharing.menu.templates": "Mẫu…",
+  "sharing.menu.readyMadeBots": "Bot dựng sẵn…",
 };

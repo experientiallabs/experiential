@@ -619,8 +619,11 @@ another folder. Sign-in, credentials, connectors, skills, tool approvals and the
   connector access, uses the account's default model when a file's model is unavailable, and keeps
   their skills off until you turn them on in the bot's **Sharing** tab. **Templates** lists ready-made
   teams and bots bundled with the app and the ones you saved with **Save as template**; choosing one
-  goes through the same review. **Apps** shows each connected app and which bots may use it.
-  **Export conversation** saves a chat as Markdown.
+  goes through the same review; **+ > Templates…** opens it (**+ > Ready-made bots…** is the bot gallery).
+  **Apps** shows each connected app and which bots may use it. **Export conversation** saves a chat as
+  Markdown and **Copy conversation as Markdown** puts it on the clipboard; both keep each tool's output
+  in a fence it cannot close (the first 4,000 characters). A chat's export card that fails to save or
+  update says why, with **Try again**.
 - **Publishing and chat exports.** A bot asked to export itself, its channel or the team answers with a
   card holding the file's details and its actions: save the file, keep it as a template, update or
   delete what was saved, and publish to your own GitHub repository through your GitHub connector (on a

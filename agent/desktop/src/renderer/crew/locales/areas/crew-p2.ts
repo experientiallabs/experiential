@@ -124,6 +124,12 @@ export const crewP2En = {
   "connectors.row.usedBy": "Used by {names}",
   "connectors.row.usedByCount": "Used by {count} bots",
   "connectors.row.local": "Runs on this computer · {who}",
+  "sharing.menu.copyConversation": "Copy conversation as Markdown",
+  "sharing.menu.copiedConversation": "Copied the conversation as Markdown.",
+  "sharing.card.tryAgain": "Try again",
+  "sharing.preset.skillsAdded": "{name} has the preset's skills: {count}.",
+  "sharing.menu.templates": "Templates…",
+  "sharing.menu.readyMadeBots": "Ready-made bots…",
 } as const;
 
 export type CrewP2Pack = Record<keyof typeof crewP2En, string> & { readonly [plural: `${string}.${"few" | "many"}`]: string };

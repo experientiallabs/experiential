@@ -123,4 +123,10 @@ export const zh: CrewP2Pack = {
   "connectors.row.usedBy": "使用者：{names}",
   "connectors.row.usedByCount": "{count} 个机器人在用",
   "connectors.row.local": "在这台电脑上运行 · {who}",
+  "sharing.menu.copyConversation": "以 Markdown 复制对话",
+  "sharing.menu.copiedConversation": "已以 Markdown 复制对话。",
+  "sharing.card.tryAgain": "重试",
+  "sharing.preset.skillsAdded": "{name} 已有预设的技能：{count}。",
+  "sharing.menu.templates": "模板…",
+  "sharing.menu.readyMadeBots": "现成的机器人…",
 };
