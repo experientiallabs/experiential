@@ -71,7 +71,7 @@ export function ProblemsPage({ view }: { view: CrewView }) {
       <div className="board-problem-copy">
         <strong>{problemLine(problem.error)}</strong>
         <span className="board-meta-line">
-          {whoName(roster, problem)} · {problem.chat.kind === "channel"
+          {whoName(roster, problem)} · {problem.threadTitle ? t(`teams.problems.${problem.kind}Thread`, { title: problem.threadTitle }) : problem.chat.kind === "channel"
             ? t(`teams.problems.${problem.kind}Channel`, { name: roster.channels.find((entry) => entry.id === problem.chat.id)?.name ?? t("teams.problems.removed") })
             : t(`teams.problems.${problem.kind}Own`)}
           {problem.count > 1 ? ` · ${t("teams.problems.times", { count: problem.count })}` : ""} · {time(problem.lastAt)}

@@ -63,6 +63,10 @@ export interface BoardCard {
   needs: string[];
   /** Short words that group cards (at most 12). */
   labels: string[];
+  /** A channel card's own thread in that channel: its work runs there, not in the main thread. */
+  threadId: string | null;
+  /** A file of the team folder delivered as the result (its path there), beside the result's text. */
+  resultFile: string | null;
   createdAt: number;
   updatedAt: number;
 }
@@ -204,6 +208,7 @@ export function readCard(value: unknown): BoardCard | null {
     laterNote: typeof value.laterNote === "string" ? value.laterNote.slice(0, BOARD_LIMITS.comment) : "", laterCount: finite(value.laterCount, 0),
     autoStart: value.autoStart === true, assignedAt: finite(value.assignedAt, finite(value.createdAt, now)), awaiting: optionalId(value.awaiting),
     needs: Array.isArray(value.needs) ? [...new Set(value.needs.filter((id): id is string => typeof id === "string" && !!id && id !== value.id))].slice(0, BOARD_LIMITS.needs) : [],
+    threadId: optionalId(value.threadId), resultFile: typeof value.resultFile === "string" && value.resultFile ? value.resultFile.slice(0, 1024) : null,
     labels: Array.isArray(value.labels) ? value.labels.filter((label): label is string => typeof label === "string" && !!label.trim()).map((label) => label.trim().slice(0, BOARD_LIMITS.label)).slice(0, BOARD_LIMITS.labels) : [],
     createdAt: finite(value.createdAt, now), updatedAt: finite(value.updatedAt, now),
   };
@@ -236,7 +241,7 @@ export function addCard(board: BoardFile, draft: NewCard, by: BoardActor, now = 
     id: randomUUID(), title: draft.title, detail: draft.detail, status: draft.status, ownerId: draft.ownerId, channelId: draft.channelId,
     createdBy: by, comments: [], history: [{ by, from: null, to: draft.status, at: now }], order: (last?.order ?? -1) + 1,
     result: "", resultBy: null, resultAt: null, versions: [], run: null, dueAt: draft.dueAt ?? null, review: draft.review ?? true, attempts: 0, retryAt: null,
-    laterUntil: null, laterNote: "", laterCount: 0, autoStart: (draft.autoStart ?? true) && !!draft.ownerId, assignedAt: now, awaiting: null, needs: [], labels: draft.labels ?? [], createdAt: now, updatedAt: now,
+    laterUntil: null, laterNote: "", laterCount: 0, autoStart: (draft.autoStart ?? true) && !!draft.ownerId, assignedAt: now, awaiting: null, needs: [], labels: draft.labels ?? [], threadId: null, resultFile: null, createdAt: now, updatedAt: now,
   };
   board.cards.push(card);
   return card;
