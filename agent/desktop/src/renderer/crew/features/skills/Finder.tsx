@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState, type DragEvent, type KeyboardEvent } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type DragEvent, type KeyboardEvent } from "react";
 import { Plus, Search, X } from "lucide-react";
 import { Button, Menu, Select, useToast, type Anchor } from "../../../ui/index.js";
 import { menuEntries, type SkillMenuAction } from "./menu-entries.js";
@@ -75,10 +75,11 @@ function FinderPage({ start }: { start: string }) {
   useEffect(() => { setSelected(new Set()); setAnchor(null); setRenaming(null); }, [show]);
   // The Finder takes the keys from the start: Cmd F searches skills and Cmd N makes one, not the chat's.
   // The body mounts once the page's frame is placed, so it takes focus as it attaches.
-  const attachBody = (node: HTMLDivElement | null) => {
-    if (node && !body.current && !node.contains(document.activeElement)) node.focus();
+  // A stable ref: React calls it again only when the element changes, so a re-render never pulls focus back.
+  const attachBody = useCallback((node: HTMLDivElement | null) => {
+    if (node && !node.contains(document.activeElement)) node.focus();
     body.current = node;
-  };
+  }, []);
 
   const openSkill = (key: string) => { setSelected(new Set([key])); setAnchor(key); setFile("SKILL.md"); setInspector(true); remember("inspector", "open"); };
   async function act(work: Promise<{ notice: string; keys?: string[] } | null>, select = true) {
@@ -143,6 +144,23 @@ function FinderPage({ start }: { start: string }) {
       ...(own ? [{ id: "remove", label: t("common.remove"), danger: true, separated: true, run: () => remove(keys) }] : []),
     ] });
   }
+
+  // Focus left outside the page (the button that opened it, a chat's message box behind it): while the Finder
+  // is open, Cmd F and Cmd N still belong to it. Its own fields and any dialog or menu keep their keys.
+  const keysOutside = useRef<(event: globalThis.KeyboardEvent) => void>(() => {});
+  keysOutside.current = (event) => {
+    const target = event.target as HTMLElement | null;
+    const page = body.current?.closest(".crew-page");
+    if (event.defaultPrevented || !(event.metaKey || event.ctrlKey) || !page || page.contains(target) || target?.closest("dialog, [role=menu], [role=dialog]")) return;
+    const key = event.key.toLowerCase();
+    if (key === "f") { event.preventDefault(); search.current?.focus(); }
+    else if (key === "n") { event.preventDefault(); newSkill(); }
+  };
+  useEffect(() => {
+    const listen = (event: globalThis.KeyboardEvent) => keysOutside.current(event);
+    window.addEventListener("keydown", listen, true);
+    return () => window.removeEventListener("keydown", listen, true);
+  }, []);
 
   function onKeyDown(event: KeyboardEvent<HTMLDivElement>) {
     if ((event.target as HTMLElement).closest("dialog, [role=menu]")) return;

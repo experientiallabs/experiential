@@ -97,6 +97,8 @@ test("Skill Finder keys: focus on open, Escape in search clears it, Delete in th
     const search = finder(page).getByRole("searchbox", { name: "Search skills" });
     await page.keyboard.press("ControlOrMeta+F");
     await expect(search).toBeFocused();
+    // Once the skills have loaded, a new skill goes to the Library by name.
+    await expect(finderRow(page, "Alpha notes")).toBeVisible();
     await page.locator(".skill-finder-body").focus();
     await page.keyboard.press("ControlOrMeta+N");
     const create = page.getByRole("dialog", { name: "New skill for Library" });
