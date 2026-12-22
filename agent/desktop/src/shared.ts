@@ -118,7 +118,8 @@ export interface ToolRequest {
  * Why a call is asked every time: it leaves this computer, writes outside the chat's folder, or is a
  * command under the safety floor (it could erase a home folder or a disk, or stop the computer).
  */
-export type ToolSensitivity = "outbound" | "outside-workspace" | "destructive";
+/** `app-settings`: a bot changing Crew's own settings, asked every time like the others. */
+export type ToolSensitivity = "outbound" | "outside-workspace" | "destructive" | "app-settings";
 export interface ToolApproval extends ToolRequest {
   id: string;
   conversationId: string;

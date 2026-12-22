@@ -1,4 +1,5 @@
 import type { CrewBot, CrewChat } from "../../shared.js";
+import { botThreadTools } from "./thread-tools.js";
 import { defineCrewFeature, type CrewFeatureContext, type CrewRunPlan, type CrewTool } from "./types.js";
 import { decidePlan, MAX_PARALLEL, plansOf, proposePlan, runPooled, saveParallel, savedParallel, type SwarmPlan } from "./swarm-plans.js";
 
@@ -237,6 +238,8 @@ function messagePerson(plan: CrewRunPlan, ctx: CrewFeatureContext): CrewTool {
 
 // Conversations a swarm started: their runs do not get swarm, so a part cannot start a swarm of its own.
 const swarmThreads = new Set<string>();
+// Threads a start_thread call waits on (report_back): they do not get start_thread themselves.
+const reportingThreads = new Set<string>();
 
 /** Thread tools for bots: rename and choose threads, swarm, list models, and message the person. */
 export const threads = defineCrewFeature<ThreadsApi>({
@@ -251,8 +254,9 @@ export const threads = defineCrewFeature<ThreadsApi>({
     return [
       renameThread(plan, ctx), setMainThread(plan, ctx), listThreads(plan, ctx),
       ...(swarmThreads.has(plan.conversationId) ? [] : [swarm(plan, ctx, swarmThreads)]),
+      ...botThreadTools(plan, ctx, reportingThreads),
       listModels(plan, ctx), messagePerson(plan, ctx),
     ];
   },
-  onConversationDeleted: (conversationId) => { swarmThreads.delete(conversationId); },
+  onConversationDeleted: (conversationId) => { swarmThreads.delete(conversationId); reportingThreads.delete(conversationId); },
 });

@@ -24,6 +24,8 @@ export type Origin = "own" | "learned" | "imported" | "library" | "builtin" | "f
 
 export interface Meta { origin?: "learned" | "imported"; reviewed: boolean; source?: string; at: number; plugin?: string }
 export interface Usage { count: number; lastAt: number; lastBotId?: string }
+export const TEAMMATE_SKILLS = ["yes", "ask", "no"] as const;
+export type TeammateSkills = typeof TEAMMATE_SKILLS[number];
 export interface SkillsState {
   version: 1;
   /** Library skills switched off for one conversation, and ones taken off its list. */
@@ -43,6 +45,8 @@ export interface SkillsState {
   usage: Record<string, Usage>;
   /** A bot's learned skill, once enabled: kept to the bot, offered to its department, or shared at once. */
   shareLearned: "off" | "ask" | "auto";
+  /** Whether a channel's lead may change its teammates' skills: at once, as a proposal the person reviews, or never. */
+  teammateSkills: TeammateSkills;
   /**
    * Per conversation: shared skills left out of its skill list, so a running conversation keeps its
    * prompt (and cache); `shareNotes` are the ones it is told about once instead.
@@ -51,7 +55,7 @@ export interface SkillsState {
   shareNotes: Record<string, string[]>;
 }
 export const EMPTY_STATE: SkillsState = { version: 1, off: {}, unassigned: {}, meta: {}, links: [], proposalsAllowed: true,
-  learnAutomatically: false, reviewSteps: 10, learn: {}, learnDaily: { day: "", count: 0 }, usage: {}, shareLearned: "off", deferred: {}, shareNotes: {} };
+  learnAutomatically: false, reviewSteps: 10, learn: {}, learnDaily: { day: "", count: 0 }, usage: {}, shareLearned: "off", teammateSkills: "ask", deferred: {}, shareNotes: {} };
 
 export interface Stored { draft: SkillDraft; on: boolean }
 type Writable = Extract<Place, { kind: "library" | "chat" }>;

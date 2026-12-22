@@ -1,4 +1,4 @@
-import type { CrewBot, CrewSnooze, CrewThreadFolder, CrewThreadMeta } from "../../../shared.js";
+import { CREW_FOLDER_ICONS, type CrewBot, type CrewSnooze, type CrewThreadFolder, type CrewThreadMeta } from "../../../shared.js";
 import { t } from "../locales/use-locale.js";
 
 /** The bot fields folders read. */
@@ -8,7 +8,7 @@ export const foldersOf = (bot: FolderedBot): CrewThreadFolder[] => bot.folders;
 export const metaOf = (bot: FolderedBot, conversationId: string): CrewThreadMeta => bot.threadMeta[conversationId] ?? {};
 
 /** The icons a folder offers, by name; `FolderIcon` draws each as a lucide glyph. */
-export const FOLDER_ICONS = ["folder", "case", "home", "inbox", "bulb", "rocket", "palette", "flask", "book", "sprout", "star", "wrench"] as const;
+export const FOLDER_ICONS = CREW_FOLDER_ICONS;
 export type FolderIconName = typeof FOLDER_ICONS[number];
 export const DEFAULT_FOLDER_ICON: FolderIconName = "folder";
 export const FOLDER_NAME_MAX = 80;

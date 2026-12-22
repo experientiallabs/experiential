@@ -6,6 +6,7 @@ import { shortTime, useCrewShell, type CrewChatStatus } from "../shell.js";
 import { useCrewView } from "../view.js";
 import { conversationRows, type ConversationRow, type ConversationStatus } from "./model.js";
 import { InboxItemRow } from "./parts.js";
+import type { InboxFilter } from "./filters.js";
 import { t, useT } from "../locales/use-locale.js";
 
 export function statusWord(status: CrewChatStatus): ConversationStatus {
@@ -54,9 +55,10 @@ function Section({ title, children }: { title: string; children: ReactNode }) {
  * Below the inbox: the conversations at work or waiting right now, and done items behind a toggle.
  * Finished conversations that need nothing are Home's Recent list, never repeated here.
  */
-export function InboxThreads({ done, openItem }: { done: CrewInboxItem[]; openItem: (id: string) => void }) {
+export function InboxThreads({ done, openItem, filter }: { done: CrewInboxItem[]; openItem: (id: string) => void; filter?: InboxFilter }) {
   const t = useT();
-  const rows = useConversationRows();
+  // The filter bar narrows these too: one bot or channel, and working or waiting.
+  const rows = useConversationRows().filter((row) => (!filter?.who || row.owner === filter.who) && (!filter?.status || filter.status === "needs" ? true : row.status === filter.status));
   const [showDone, setShowDone] = useState(false);
   const view = useCrewView();
   const active = rows.filter((row) => row.status === "working" || row.status === "waiting");

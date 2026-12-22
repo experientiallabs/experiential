@@ -16,8 +16,9 @@ export class LoginRequests {
   private pending = new Map<string, { request: LoginRequest; finish(info: LoginInfo | null): void }>();
   constructor(private readonly vault: () => LoginVault, private readonly changed: (conversationId: string) => void) {}
 
-  list(conversationId: unknown): LoginRequest[] {
-    return [...this.pending.values()].map((entry) => entry.request).filter((request) => request.conversationId === conversationId);
+  /** Waiting requests: of one conversation, or of every one (the Inbox). */
+  list(conversationId?: unknown): LoginRequest[] {
+    return [...this.pending.values()].map((entry) => entry.request).filter((request) => conversationId === undefined || request.conversationId === conversationId);
   }
 
   /** The person filled the card: saves the login (marked "Saved from a chat") and lets the bot continue. */

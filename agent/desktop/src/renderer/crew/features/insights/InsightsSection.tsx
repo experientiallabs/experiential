@@ -1,11 +1,10 @@
 import { useEffect, useMemo, useState } from "react";
 import type { RunRecord } from "../../../../main/crew-features/shell/ledger.js";
-import { useModelName } from "../../../components/ModelPicker.js";
 import { useT } from "../../locales/use-locale.js";
 import type { CrewView } from "../../slots/types.js";
 import { useCrewFeatureEvent } from "../../view.js";
 import { formatCredits, SHELL, shell } from "../shell/api.js";
-import { aggregate, runFacts, type DayTotal, type Insights, type RunFacts, type ShareRow } from "./aggregate.js";
+import { aggregate, runFacts, type DayTotal, type Insights, type RunFacts } from "./aggregate.js";
 import { formatDay, formatTokens } from "./format.js";
 
 const DAYS = 30;
@@ -68,27 +67,9 @@ function DayChart({ days }: { days: DayTotal[] }) {
   </div>;
 }
 
-function ShareList({ title, rows, name }: { title: string; rows: ShareRow[]; name: (id: string) => string }) {
-  const t = useT();
-  const total = rows.reduce((sum, row) => sum + row.credits, 0);
-  return <section className="insights-share" aria-label={title}>
-    <h4>{title}</h4>
-    {rows.length === 0 ? <p className="insights-muted">{t("insights.none")}</p> : <ul>{rows.slice(0, 6).map((row) => {
-      return <li key={row.id}>
-        <div className="insights-share-line">
-          <span className="insights-share-name" title={name(row.id)}>{name(row.id)}</span>
-          <span className="insights-share-figure">{formatCredits(row.credits)}</span>
-        </div>
-        <span className="insights-share-bar" aria-hidden><i style={{ width: `${total > 0 ? Math.max(1, (row.credits / total) * 100) : 0}%` }} /></span>
-      </li>;
-    })}</ul>}
-  </section>;
-}
-
 /** Settings → Insights: where the credits of the last 30 days went. */
 export function InsightsSection(_props: { view: CrewView }) {
   const t = useT();
-  const modelName = useModelName();
   const { insights } = useInsights();
   if (!insights) return <p className="settings-empty">{t("insights.loading")}</p>;
   const { mix } = insights;
@@ -99,10 +80,7 @@ export function InsightsSection(_props: { view: CrewView }) {
     {insights.days.filter((day) => day.credits > 0).length >= 3 && <section className="settings-group" aria-label={t("insights.last30")}>
       <DayChart days={insights.days} />
     </section>}
-    {/* Spending already lists each bot (S38): Insights adds what it does not, the split by model. */}
-    <section className="settings-group">
-      <ShareList title={t("insights.byModel")} rows={insights.byModel} name={(id) => id ? modelName(id) : t("insights.unknownModel")} />
-    </section>
+    {/* Spending lists each bot and each model for the chosen period (S38, GP-30): Insights adds the mix. */}
     <section className="settings-group" aria-label={t("insights.mix")}>
       <h4>{t("insights.mix")}</h4>
       {insights.total.runs === 0 ? <p className="settings-empty">{t("insights.none")}</p> : <>

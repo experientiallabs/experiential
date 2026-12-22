@@ -44,8 +44,31 @@ const PLAN_PAGES = 24, PAGE_BYTES = 4096;
 /** Tools a bot uses in a channel: list channels and teammates, post into another channel, keep a shared plan. */
 export function roomTools(plan: CrewRunPlan, ctx: CrewFeatureContext, engine: RoomEngine, budget: PostBudget): CrewTool[] {
   const talk = talkTool(plan, ctx, engine, budget);
-  if (!plan.channel) return [talk];
-  const speaker = plan.speaker, here = plan.channel;
+  const speaker = plan.speaker;
+  const listRooms: CrewTool = {
+    name: "list_rooms", readOnly: true, approval: "never",
+    description: "Lists the channels (group chats) you belong to, with their members and ids.",
+    parameters: { type: "object", properties: {} },
+    run: () => {
+      const roster = ctx.roster();
+      const mine = roster.channels.filter((channel) => inChannel(channel, speaker.id));
+      return mine.map((channel) => `${channel.name} (id ${channel.id})${channel.id === plan.channel?.id ? ", this channel" : ""}\n${membersOf(roster, channel).map((bot) => `  - ${describe(bot)}`).join("\n")}`).join("\n") || "You are in no channels.";
+    },
+  };
+  // In a bot's own chat: who it can talk to (talk_to_bot) and the channels it is in. Close and start threads are the threads feature's there.
+  if (!plan.channel) return [talk, listRooms, {
+    name: "list_room_targets", readOnly: true, approval: "never",
+    description: "Lists who you can reach from here: other bots (talk_to_bot) and the channels you belong to.",
+    parameters: { type: "object", properties: {} },
+    run: () => {
+      const roster = ctx.roster();
+      const bots = roster.bots.filter((bot) => bot.id !== speaker.id && bot.archivedAt === null);
+      const rooms = roster.channels.filter((channel) => inChannel(channel, speaker.id));
+      return ["Bots you can talk to with talk_to_bot:", ...(bots.length ? bots.map((bot) => `- ${describe(bot)}`) : ["- none"]),
+        "", "Channels you belong to:", ...(rooms.length ? rooms.map((channel) => `- ${channel.name} (id ${channel.id})`) : ["- none"])].join("\n");
+    },
+  }];
+  const here = plan.channel;
   return [
     talk,
     {
@@ -58,16 +81,7 @@ export function roomTools(plan: CrewRunPlan, ctx: CrewFeatureContext, engine: Ro
         return "This thread closes when your turn ends.";
       },
     },
-    {
-      name: "list_rooms", readOnly: true, approval: "never",
-      description: "Lists the channels (group chats) you belong to, with their members and ids.",
-      parameters: { type: "object", properties: {} },
-      run: () => {
-        const roster = ctx.roster();
-        const mine = roster.channels.filter((channel) => inChannel(channel, speaker.id));
-        return mine.map((channel) => `${channel.name} (id ${channel.id})${channel.id === here.id ? ", this channel" : ""}\n${membersOf(roster, channel).map((bot) => `  - ${describe(bot)}`).join("\n")}`).join("\n") || "You are in no channels.";
-      },
-    },
+    listRooms,
     {
       name: "list_room_targets", readOnly: true, approval: "never",
       description: "Lists who you can reach: teammates in this channel (mention them with @Name in your reply) and other channels you can post to.",

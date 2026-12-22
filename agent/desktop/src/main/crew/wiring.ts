@@ -218,6 +218,7 @@ export async function startCrewServices(deps: CrewWiringDeps): Promise<CrewRoste
     },
     setMainThread: (chat) => crew.setMainThread(chat),
     newThread: (botId) => crew.newThread(botId),
+    threadFolders: { save: (botId, folder) => folders.saveFolder(botId, folder), setMeta: (chat, meta) => folders.setThreadMeta(chat, meta) },
     waitForRun: async (conversationId, signal) => {
       const status = await waitForEnd(conversationId, signal);
       return { status, text: await lastAnswer(conversationId) };

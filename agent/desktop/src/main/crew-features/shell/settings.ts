@@ -8,6 +8,9 @@ export const capPeriods = ["day", "month", "total"] as const;
 export type CapPeriod = typeof capPeriods[number];
 /** A limit in credits (1 credit = 1 cent of gateway usage). */
 export interface SpendCap { credits: number; period: CapPeriod }
+/** What a reached cap stops: all new work, or only work nobody is waiting on (routines, hand-offs); the person's own messages still go. */
+export const capStopsOptions = ["everything", "unattended"] as const;
+export type CapStops = typeof capStopsOptions[number];
 
 /** App-wide Crew settings, kept in `crew/shell/settings.json`. */
 export interface ShellSettings {
@@ -19,6 +22,8 @@ export interface ShellSettings {
   userName: string;
   /** A cap on everything the bots use together. */
   appCap: SpendCap | null;
+  /** What any reached cap stops. */
+  capStops: CapStops;
   /** Every bot is paused until resumed. */
   pausedAll: boolean;
   /** When first-run setup finished, or null while it has not. */
@@ -40,6 +45,7 @@ export const defaultSettings = (): ShellSettings => ({
   language: "system",
   userName: "",
   appCap: null,
+  capStops: "everything",
   pausedAll: false,
   onboardedAt: null,
 });
@@ -77,6 +83,7 @@ export function normalizedSettings(value: unknown): ShellSettings {
     language: isLanguagePreference(saved.language) ? saved.language : "system",
     userName: typeof saved.userName === "string" ? saved.userName.slice(0, 60) : "",
     appCap,
+    capStops: capStopsOptions.includes(saved.capStops as CapStops) ? saved.capStops as CapStops : "everything",
     pausedAll: bool(saved.pausedAll, false),
     onboardedAt: typeof saved.onboardedAt === "number" ? saved.onboardedAt : null,
   };
@@ -106,6 +113,10 @@ export function applyChange(current: ShellSettings, change: unknown): ShellSetti
         next.userName = value.replace(/[\p{Cc}\p{Cf}]/gu, " ").trim();
         break;
       case "appCap": next.appCap = checkedCap(value); break;
+      case "capStops":
+        if (!capStopsOptions.includes(value as CapStops)) throw new Error("Choose what a reached cap stops.");
+        next.capStops = value as CapStops;
+        break;
       case "pausedAll":
         if (typeof value !== "boolean") throw new Error("Invalid settings.");
         next.pausedAll = value;

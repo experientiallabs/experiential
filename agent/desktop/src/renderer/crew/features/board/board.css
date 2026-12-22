@@ -98,3 +98,4 @@
 .board-status:hover { background: var(--color-hover); color: var(--color-ink); }
 .board-status[data-tone="waiting"] { color: var(--color-ink); font-weight: 500; }
 @media (max-width: 860px) { .board-status { max-width: 160px; } .board-problem { flex-wrap: wrap; } .board-problem-actions { width: 100%; padding-inline-start: 44px; } }
+.board-catch-up-request { width: 100%; min-height: 180px; padding: 8px 10px; border: 1px solid var(--color-line-strong); border-radius: var(--radius-control); background: var(--color-surface); font: inherit; font-size: var(--text-body); color: var(--color-ink); resize: vertical; }
