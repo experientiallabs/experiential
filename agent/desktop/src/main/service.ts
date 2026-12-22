@@ -19,6 +19,7 @@ import { AccountCredits, readAccountUsage } from "./account-usage.js";
 import { DesktopModelCache } from "./model-cache.js";
 import type { DesktopConnectors } from "./connectors.js";
 import { serveDesktopTools, type ConnectorSession, type ToolGate } from "./connector-tools.js";
+import { plainRead } from "./workspace-paths.js";
 import { ToolApprovals } from "./tool-approvals.js";
 import type { HostBrowserAccess } from "./host-browser-access.js";
 import { runEnding, waitForPreviousRunner } from "./recovery.js";
@@ -429,6 +430,8 @@ export class DesktopService {
         if (request.provider === "local") {
           await this.beforeTool(id, runId, request);
           for (const listener of this.listeners) await listener.review?.({ conversationId: id, runId }, { tool: request.tool, arguments: request.arguments });
+          // A Crew bot's plain read or listing inside its own chat folder never asks.
+          if (additions?.crewBotId && !request.sensitive && plainRead(workspace, request.tool, request.arguments)) return true;
         }
         return this.approvals.confirm(conversation, request, signal);
       }, toolsAbort.signal, { spillDir: directory, explicitToolSelection, ...(additions?.gate ? { gate: additions.gate } : {}) });

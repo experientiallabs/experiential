@@ -72,6 +72,8 @@ function FinderPage({ start }: { start: string }) {
   const active: ActiveSkill | undefined = rows.find((row) => selected.has(row.key) && row.key === anchor) ?? rows.find((row) => selected.has(row.key));
 
   useEffect(() => { setSelected(new Set()); setAnchor(null); setRenaming(null); }, [show]);
+  // The Finder takes the keys from the start: Cmd F searches skills and Cmd N makes one, not the chat's.
+  useEffect(() => { body.current?.focus(); }, []);
 
   const openSkill = (key: string) => { setSelected(new Set([key])); setAnchor(key); setFile("SKILL.md"); setInspector(true); remember("inspector", "open"); };
   async function act(work: Promise<{ notice: string; keys?: string[] } | null>, select = true) {
@@ -149,7 +151,8 @@ function FinderPage({ start }: { start: string }) {
       if (typing && query) { event.preventDefault(); setQuery(""); body.current?.focus(); } else if (selected.size) { event.preventDefault(); setSelected(new Set()); }
       return;
     }
-    if (typing) return;
+    // The inspector's buttons and fields keep their own keys: Delete or Space there never acts on the list.
+    if (typing || (event.target as HTMLElement).closest(".skill-finder-inspector")) return;
     const handled = () => event.preventDefault();
     if (mod && key === "n") { handled(); newSkill(); }
     else if (mod && key === "a") { handled(); setSelected(new Set(rows.map((row) => row.key))); }
@@ -184,7 +187,11 @@ function FinderPage({ start }: { start: string }) {
   ];
   const tools = <>
     <label className="crew-page-search"><Search size={14} aria-hidden="true" className="shrink-0" />
-      <input ref={search} type="search" placeholder={t("knowledge.skills.finder.search")} aria-label={t("knowledge.skills.finder.search")} value={query} onChange={(event) => setQuery(event.target.value)} />
+      <input ref={search} type="search" placeholder={t("knowledge.skills.finder.search")} aria-label={t("knowledge.skills.finder.search")} value={query} onChange={(event) => setQuery(event.target.value)}
+        onKeyDown={(event) => {
+          // Escape clears the search first; the page closes only on an Escape with nothing to clear.
+          if (event.key === "Escape" && query) { event.preventDefault(); event.stopPropagation(); setQuery(""); }
+        }} />
       {query && <button type="button" aria-label={t("knowledge.skills.finder.clearSearch")} onClick={() => setQuery("")}><X size={13} /></button>}
     </label>
     <Select variant="chip" label={t("ui.skillsShow")} value={show} onChange={setShow} options={showOptions} />
@@ -200,7 +207,11 @@ function FinderPage({ start }: { start: string }) {
         onClick={(event) => { if (event.target === event.currentTarget) setSelected(new Set()); }}>
         <FinderCanvas snapshot={snapshot} location={show} rows={rows} query={query} selected={selected} anchor={anchor} cut={cut} sort={sort}
           renaming={renaming} setSort={setSort} open={openSkill}
-          select={(keys, key) => { setSelected(keys); setAnchor(key); }}
+          select={(keys, key) => {
+            setSelected(keys); setAnchor(key);
+            // A click on one skill shows it again after Close preview.
+            if (keys.size === 1 && !inspector) { setInspector(true); remember("inspector", "open"); }
+          }}
           rename={(key, name) => { setRenaming(null); const sha = rows.find((row) => row.key === key)?.sha; if (name && name !== key.split("/").at(-1)) void act(skillsApi.rename(key, name, sha)); }}
           cancelRename={() => setRenaming(null)}
           toggle={(row, on) => {
