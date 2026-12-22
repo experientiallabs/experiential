@@ -5,7 +5,7 @@ import type { CrewBot, Turn } from "../../../../shared.js";
 import { Button, Dialog, IconButton, StatusDot } from "../../../ui/index.js";
 import type { CrewView } from "../../slots/types.js";
 import { botVoiceOf, useMediaCatalog, useMediaSettings, voiceApi } from "./api.js";
-import { call, talkKey, useCall, useRecordVersion, type CallFix, type CallPhase } from "./call-store.js";
+import { call, endNotice, talkKey, useCall, useRecordVersion, type CallFix, type CallPhase, type CallSnapshot } from "./call-store.js";
 import { openSettings } from "../../../components/SettingsDialog.js";
 import { useExposed } from "../../discovery/store.js";
 import { Nudge } from "../../discovery/Nudge.js";
@@ -16,6 +16,8 @@ import { sameChat } from "../../shell.js";
 import { closeWorkspace, useWorkspaceOpen, useWorkspacePageOpen } from "../../workspace/store.js";
 import { VoicePicker } from "./VoicePicker.js";
 import { useT } from "../../locales/use-locale.js";
+import { useComposerMenu } from "../../composer/accessory-menu.js";
+import { refreshTranscript } from "../../slots/refresh.js";
 
 const PHASES: Record<CallPhase, string> = {
   connecting: "voice.call.connecting", listening: "voice.call.listening", hearing: "voice.call.listening", transcribing: "voice.call.oneMoment", working: "voice.call.working", speaking: "voice.call.speaking", approval: "voice.call.approval",
@@ -39,12 +41,24 @@ function Meter({ phase, level }: { phase: CallPhase; level: number }) {
  * quiet button (never a pressed state: the call strip in the message box is the one place the call
  * shows) and takes you to that strip's hang-up. A channel starts its call from the chat menu.
  */
+/** Starts a call with the open bot, first asking for a voice when it has none (the "Give Nova a voice" dialog). */
+function useStartCall(view: CrewView): { start: () => void; setup: React.ReactNode } {
+  const [setup, setSetup] = useState(false);
+  const settings = useMediaSettings();
+  const chat = view.selected;
+  const start = () => {
+    if (!chat) return;
+    if (view.bot && !(botVoiceOf(view.bot).voice ?? settings.defaultVoice)) { setSetup(true); return; }
+    void call.start(view, chat);
+  };
+  return { start, setup: setup && view.bot && chat ? <VoiceSetup bot={view.bot} close={() => setSetup(false)} startCall={() => { setSetup(false); void call.start(view, chat); }} /> : null };
+}
+
 export function CallButton({ view }: { view: CrewView }) {
   const state = useCall();
-  const [setup, setSetup] = useState(false);
   const [button, setButton] = useState<HTMLButtonElement | null>(null);
   const t = useT();
-  const settings = useMediaSettings();
+  const { start, setup } = useStartCall(view);
   // The call button shows after a bot's first real reply (discovery), with one hint the first time.
   const shown = useExposed("first-reply");
   const chat = view.selected;
@@ -54,15 +68,21 @@ export function CallButton({ view }: { view: CrewView }) {
   if (view.channel) return null;
   if (call.on(view.conversationId)) return <IconButton label={t("voice.ui.onCall")} icon={<Phone size={15} />}
     onClick={() => document.querySelector<HTMLElement>(".crew-call-hangup")?.focus()} />;
-  const start = () => {
-    if (view.bot && !(botVoiceOf(view.bot).voice ?? settings.defaultVoice)) { setSetup(true); return; }
-    void call.start(view, chat);
-  };
   return <>
     <IconButton ref={setButton} label={t("voice.call.call", { name })} icon={<Phone size={15} />} disabled={!!state} onClick={start} />
     <Nudge id="call" target={button} when={!!view.bot && view.turns.length > 0} text={t("discovery.nudgeCall", { name })} />
-    {setup && view.bot && <VoiceSetup bot={view.bot} close={() => setSetup(false)} startCall={() => { setSetup(false); void call.start(view, chat); }} />}
+    {setup}
   </>;
+}
+
+/** "Call <bot>" in the message box's "+" menu, beside dictation (a channel calls from its chat menu). */
+export function ComposerCall({ view }: { view: CrewView }) {
+  const state = useCall();
+  const t = useT();
+  const { start, setup } = useStartCall(view);
+  const bot = view.channel ? undefined : view.bot;
+  useComposerMenu("voice-call", bot && view.conversationId ? [{ id: "voice-call", label: t("voice.call.call", { name: bot.name }), icon: <Phone size={15} />, disabled: !!state, run: start }] : null, 55);
+  return <>{setup}</>;
 }
 
 /** "Give Nova a voice": shown when a call starts for a bot with no voice. The first voice is chosen already. */
@@ -111,9 +131,13 @@ export function CallBar({ view }: { view: CrewView }) {
   }, [!!state]);
   useEffect(() => { if (state?.problem) console.warn(`[voice] call: ${state.problem}`); }, [state?.problem]);
   if (!state || state.conversationId !== view.conversationId) return null;
-  const words = state.problem ?? (state.caption || (state.phase === "listening" ? t("voice.call.saySomething") : ""));
-  const phase = state.muted ? t("voice.call.muted") : state.holding ? t("voice.call.release", { keys: holdKeys() }) : t(PHASES[state.phase]);
-  return <section className="crew-call-bar" aria-label={t("voice.call.with", { name: state.name })} data-phase={state.phase} title={t("voice.call.keysHint", { keys: holdKeys() })}>
+  // Until anything is said, the strip says where your voice goes.
+  const words = state.problem ?? (state.caption || (state.fresh && (state.phase === "connecting" || state.phase === "listening") ? t("voice.call.disclosure")
+    : state.phase === "listening" ? t("voice.call.saySomething") : ""));
+  const phase = phaseText(state, t);
+  const group = state.chat.kind === "channel";
+  return <section className="crew-call-bar" aria-label={t("voice.call.with", { name: state.name })} data-phase={state.phase}
+    title={t(group ? "voice.call.groupKeysHint" : "voice.call.keysHint", { keys: holdKeys() })}>
     <Meter phase={state.phase} level={state.level} />
     <strong className="crew-call-name">{state.speakerName && state.phase === "speaking" ? state.speakerName : state.name}</strong>
     {/* "Listening · 0:03": what the call is doing and for how long, one muted run beside the name. */}
@@ -124,6 +148,17 @@ export function CallBar({ view }: { view: CrewView }) {
     <IconButton label={state.muted ? t("voice.call.unmute") : t("voice.call.mute")} pressed={state.muted} icon={state.muted ? <MicOff size={15} /> : <Mic size={15} />} onClick={() => call.setMuted(!state.muted)} />
     <IconButton className="crew-call-hangup" tone="danger" label={t("voice.call.hangUpOn", { name: state.name })} title={t("voice.call.hangUpTitle")} icon={<PhoneOff size={15} />} onClick={() => void call.hangUp()} />
   </section>;
+}
+
+/** What the call is doing, in a few words: checking, bringing a group in, who is working, muted or held. */
+function phaseText(state: CallSnapshot, t: ReturnType<typeof useT>): string {
+  if (state.muted) return t("voice.call.muted");
+  if (state.holding) return t("voice.call.release", { keys: holdKeys() });
+  if (state.checking) return t("voice.call.checking");
+  const group = state.chat.kind === "channel";
+  if (group && state.phase === "connecting") return t("voice.call.bringingIn");
+  if (group && state.phase === "working" && state.speakerName) return t("voice.call.memberWorking", { name: state.speakerName });
+  return t(PHASES[state.phase]);
 }
 
 /** A chat's call records, reread when a call ends. */
@@ -142,25 +177,51 @@ function useCalls(conversationId: string | null): CallRecord[] {
 /** Under the last reply of a call: one row for the call, which opens its record. */
 export function CallRecordRow({ turn, view }: { turn: Turn; view: CrewView }) {
   const records = useCalls(view.conversationId);
+  const record = records.find((entry) => entry.runIds.at(-1) === turn.id);
+  return record ? <CallRecordButton record={record} /> : null;
+}
+
+/** One call: who, how long and, when it ended by itself, why; opens its record. */
+function CallRecordButton({ record }: { record: CallRecord }) {
   const [open, setOpen] = useState(false);
   const t = useT();
-  const record = records.find((entry) => entry.runIds.at(-1) === turn.id);
-  if (!record) return null;
   const length = clock((record.endedAt - record.startedAt) / 1000);
+  const ended = endNotice(record);
   return <>
-    <button type="button" className="crew-call-row" aria-label={t("voice.call.withLength", { name: record.chatName, length })} onClick={() => setOpen(true)}>
+    <button type="button" className="crew-call-row" aria-label={[t("voice.call.withLength", { name: record.chatName, length }), ended].filter(Boolean).join(". ")} onClick={() => setOpen(true)}>
       <Phone size={13} aria-hidden="true" /><span>{t("voice.call.with", { name: record.chatName })}</span><span className="text-muted tabular-nums">{length}</span>
+      {ended && <span className="text-muted">{ended}</span>}
     </button>
     {open && <CallSheet record={record} close={() => setOpen(false)} />}
   </>;
 }
+
+/**
+ * Calls that ended by themselves before anything was said (silence, the microphone stopped) have no
+ * reply to sit under: they are rows of the transcript at the time they ended.
+ */
+const quietCalls = new Map<string, CallRecord[]>();
+const loadingCalls = new Set<string>();
+export function quietCallRows(view: CrewView): { key: string; at: number; node: React.ReactNode }[] {
+  const id = view.conversationId;
+  if (!id) return [];
+  const known = quietCalls.get(id);
+  if (!known && !loadingCalls.has(id)) {
+    loadingCalls.add(id);
+    void voiceApi.calls(id).then((records) => { quietCalls.set(id, records.filter((record) => record.runIds.length === 0)); refreshTranscript(); }, () => {})
+      .finally(() => loadingCalls.delete(id));
+  }
+  return (known ?? []).map((record) => ({ key: `call-${record.id}`, at: record.endedAt, node: <div className="crew-message-footer"><CallRecordButton record={record} /></div> }));
+}
+/** A call ended: its chat's quiet calls are read again. */
+export function forgetQuietCalls(conversationId: string) { quietCalls.delete(conversationId); refreshTranscript(); }
 
 /** A call's record: who and when, what was asked, and the approvals given by voice. */
 function CallSheet({ record, close }: { record: CallRecord; close: () => void }) {
   const t = useT();
   const started = new Intl.DateTimeFormat(undefined, { dateStyle: "medium", timeStyle: "short" }).format(record.startedAt);
   return <Dialog title={t("voice.call.with", { name: record.chatName })} onClose={close} closeLabel={t("voice.common.close")}>
-    <p className="crew-sheet-meta">{t("voice.ui.callFacts", { started, length: clock((record.endedAt - record.startedAt) / 1000) })}</p>
+    <p className="crew-sheet-meta">{t("voice.ui.callFacts", { started, length: clock((record.endedAt - record.startedAt) / 1000) })}{endNotice(record) ? ` · ${endNotice(record)}` : ""}</p>
     {record.requests.length === 0 ? <p className="text-sm text-muted">{t("voice.call.nothingAsked")}</p>
       : <section><h3 className="crew-sheet-heading">{t("voice.call.asked")}</h3><ul className="crew-sheet-list">{record.requests.map((request, index) => <li key={index}>{request}</li>)}</ul></section>}
     {record.approvals.length > 0 && <section><h3 className="crew-sheet-heading">{t("voice.call.approvals")}</h3><ul className="crew-sheet-list">{record.approvals.map((entry, index) =>
