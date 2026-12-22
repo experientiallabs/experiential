@@ -118,6 +118,9 @@ test("Crew files: a bot's files across conversations, previews, team uploads a b
     const pdf = files.getByRole("region", { name: "Preview of report.pdf" });
     await expect(pdf).toContainText("PDF · 2 pages");
     await expect(pdf).toContainText("Quarterly report");
+    // One page at a time: the next page shows the rest.
+    await expect(pdf).toContainText("Page 1 of 2");
+    await pdf.getByRole("button", { name: "Next page" }).click();
     await expect(pdf).toContainText("Second page");
     await app.evaluate(({ shell }) => {
       (globalThis as { revealed?: string[] }).revealed = [];

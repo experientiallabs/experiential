@@ -3,7 +3,7 @@ import { ExternalLink, FolderOpen, MessageSquarePlus, MoreHorizontal, RotateCw, 
 import type { CrewChat } from "../../../../shared.js";
 import type { FilesApi, FilesChanges, FilesCommentAnchor, FilesEntry, FilesPreview, FilesRootKey } from "../../../../main/crew-features/files-types.js";
 import { Button, IconButton, Menu, rectOf, type MenuEntry, type Rect } from "../../../ui/index.js";
-import { crewFeature } from "../../view.js";
+import { crewFeature, useCrewFeatureEvent } from "../../view.js";
 import { Comments, lineOf, type CommentTarget } from "./Comments.js";
 import { actorName, baseName, changedLine, formatSize, formatWhen } from "./format.js";
 import { ChangesViewer, Viewer, ViewerBoundary } from "./viewers.js";
@@ -78,6 +78,8 @@ export function PreviewPane({ root, path, entry, target, chatKey, close, report,
   const [menu, setMenu] = useState<{ at: Rect; cards?: BoardCardSummary[] } | null>(null);
   const body = useRef<HTMLDivElement>(null);
   const head = useRef<HTMLElement>(null);
+  const pane = useRef<HTMLElement>(null);
+  const commentRef = useRef<(line: number | null) => void>(() => {});
   const menuAt = useRef<Rect>({ left: 0, top: 0, right: 0, bottom: 0 });
   // A narrow pane folds Show in folder and Open into the More menu, so the name and size keep their room.
   const narrow = useNarrow(head, 380);
@@ -98,6 +100,12 @@ export function PreviewPane({ root, path, entry, target, chatKey, close, report,
     return () => { current = false; };
   }, [root, path, stamp, showChanges]);
   const closeMenu = useCallback(() => setMenu(null), []);
+  // Beside a chat there is no listing to notice a change: a run that touched this folder rereads the file.
+  useCrewFeatureEvent("files", "changed", (payload) => {
+    if (!embedded) return;
+    const { root: one, roots } = (payload ?? {}) as { root?: string; roots?: string[] };
+    if (one === root || roots?.includes(root)) setReload((value) => value + 1);
+  });
 
   const act = (action: () => Promise<unknown>) => void action().catch((error: Error) => report(error.message));
   // A selection makes it a comment on those words; otherwise on the line clicked, or the whole file.
@@ -108,6 +116,19 @@ export function PreviewPane({ root, path, entry, target, chatKey, close, report,
     setShowChanges(false);
     setComposer({ line: at, selection });
   };
+  commentRef.current = comment;
+  // ⌘⇧C / Ctrl+Shift+C comments on the selection: focus may be anywhere while words of this file are selected.
+  useEffect(() => {
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key.toLowerCase() !== "c" || !event.shiftKey || !(event.metaKey || event.ctrlKey)) return;
+      const inside = pane.current?.contains(event.target as Node) || (body.current?.contains(window.getSelection()?.anchorNode ?? null) ?? false);
+      if (!inside) return;
+      event.preventDefault();
+      commentRef.current(selectedLine(body.current));
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, []);
   const textual = !showChanges && preview && (preview.kind === "code" || preview.kind === "text" || (preview.kind === "markdown" && !formatted));
   const tableActions = {
     copyCsv: (text: string) => act(async () => { await window.desktop.copyText(text); setNotice(t("knowledge.files.csvCopied")); }),
@@ -135,10 +156,7 @@ export function PreviewPane({ root, path, entry, target, chatKey, close, report,
     setNotice(t("knowledge.files.attached", { title: card.title }));
   });
 
-  return <section className="files-preview" aria-label={t("knowledge.files.previewOf", { name: baseName(path) })}
-    onKeyDown={(event) => {
-      if (event.key.toLowerCase() === "c" && event.shiftKey && (event.metaKey || event.ctrlKey)) { event.preventDefault(); comment(selectedLine(body.current)); }
-    }}>
+  return <section ref={pane} className="files-preview" aria-label={t("knowledge.files.previewOf", { name: baseName(path) })}>
     <header ref={head} className="files-preview-head" data-embedded={embedded ? "" : undefined}>
       <div className="min-w-0 flex-1">
         {!embedded && <h3 title={path}>{baseName(path)}</h3>}

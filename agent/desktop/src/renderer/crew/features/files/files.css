@@ -160,3 +160,6 @@
 .files-comment-quote[data-gone] { text-decoration: line-through; }
 .files-outside { display: flex; flex-direction: column; gap: 8px; }
 .files-outside-path { font-family: var(--font-mono); font-size: var(--text-meta); overflow-wrap: anywhere; }
+.files-view-toggles { flex-wrap: wrap; row-gap: 4px; }
+.files-view-toggles button { white-space: nowrap; }
+.files-table .files-view-toggles { padding: 0 0 8px; }

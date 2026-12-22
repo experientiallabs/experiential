@@ -237,7 +237,7 @@ export function Viewer({ preview, wrap, formatted, commentLine, selectSheet, tab
       return formatted ? <div className="files-markdown"><Markdown content={preview.text} /></div> : <LinesViewer text={preview.text} wrap={wrap} commentLine={commentLine} language="markdown" />;
     case "html":
       // The page drawn in a sandboxed frame (no scripts, no network), or its source.
-      return <div className="files-html"><HtmlPreview key={reload ?? 0} html={preview.text} title={preview.path.split("/").at(-1) ?? preview.path} /></div>;
+      return <div className="files-html"><HtmlPreview key={reload ?? 0} html={preview.text} title={preview.path.split("/").at(-1) ?? preview.path} embedded /></div>;
     case "code": case "text":
       return <LinesViewer text={preview.text} wrap={wrap || preview.kind === "text"} commentLine={commentLine} language={preview.kind === "code" ? extensionOf(preview.path) : undefined} />;
     case "image":

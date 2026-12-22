@@ -52,7 +52,7 @@ test("Crew chat: a reply's files show as a gallery (Show more), a picture opens 
     await gallery.getByRole("button", { name: /small\.csv/ }).click();
     await expect(page.getByRole("table")).toContainText("Lin");
     await gallery.getByRole("button", { name: /big\.csv/ }).click();
-    await expect(page.getByText("This table is over 10 MB. Use Show in folder to open it in another app.")).toBeVisible({ timeout: 15_000 });
+    await expect(page.getByText("Too large to preview here. Use Open or Show in folder.")).toBeVisible({ timeout: 15_000 });
   });
 });
 
