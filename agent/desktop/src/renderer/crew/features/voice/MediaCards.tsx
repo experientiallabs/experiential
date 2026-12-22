@@ -1,12 +1,13 @@
 import { useEffect, useRef, useState } from "react";
 import { ChevronRight, Copy, Download, FolderOpen, LoaderCircle, Maximize2, MoreHorizontal, Pause, Pencil, Play } from "lucide-react";
-import { clock, type VoiceNote, WIDGET_MAX_HEIGHT, widgetHeight } from "../../../../crew-media.js";
+import { clock, VOICE_FEATURE, type VoiceNote, WIDGET_MAX_HEIGHT, widgetHeight } from "../../../../crew-media.js";
 import type { RunEvent, Turn } from "../../../../shared.js";
 import type { ToolView } from "../../../events.js";
 import { useModelName } from "../../../components/ModelPicker.js";
-import { Button, Card, creditsLabel, IconButton, Menu, ModelName, useMenu, useToast, useUiText, type MenuEntry } from "../../../ui/index.js";
+import { Button, Card, creditsLabel, formatCredits, IconButton, Menu, ModelName, useMenu, useToast, useUiText, type MenuEntry } from "../../../ui/index.js";
 import type { CrewView } from "../../slots/types.js";
-import { blobUrl, problemText, useMediaSettings, voiceApi } from "./api.js";
+import { useCrewFeatureEvent } from "../../view.js";
+import { blobUrl, canCopyImage, problemText, useMediaSettings, voiceApi } from "./api.js";
 import { t, useT } from "../../locales/use-locale.js";
 import { openMediaBeside } from "../knowledge-slots/panes.js";
 import { chatMedia, mediaOf, openViewer, progressOf, useMediaUrl, type MediaItem } from "./media-store.js";
@@ -51,7 +52,7 @@ function Actions({ view, item, edit }: { view: CrewView; item: MediaItem; edit?:
   if (!conversationId) return null;
   const report = (error: unknown) => view.report(problemText(error));
   const entries: MenuEntry[] = [
-    ...(item.kind === "image" ? [{ id: "copy", label: t("voice.viewer.copyImage"), icon: <Copy size={16} />,
+    ...(canCopyImage(item) ? [{ id: "copy", label: t("voice.viewer.copyImage"), icon: <Copy size={16} />,
       run: () => void voiceApi.copyImage(conversationId, item.path).then(() => toast.push(t("voice.viewer.copied")), () => view.report(t("voice.media.copyFailed"))) }] : []),
     { id: "download", label: item.kind === "video" ? t("voice.media.downloadClip") : t("voice.common.download"), icon: <Download size={16} />,
       run: () => void voiceApi.saveMedia(conversationId, item.path).then((saved) => { if (saved) toast.push(t("voice.viewer.downloaded")); }, report) },
@@ -98,7 +99,26 @@ function ImageMedia({ view, item, label }: { view: CrewView; item: MediaItem; la
   </Card>;
 }
 
-function VideoMedia({ view, item }: { view: CrewView; item: MediaItem }) {
+/**
+ * Whether this clip is the first one any bot made: it carries the one note on what clips cost.
+ * The host records the first clip when its run is counted, then says "clips".
+ */
+function useFirstClip(conversationId: string | null, turnId: string | undefined, toolId: string | undefined): boolean {
+  const [first, setFirst] = useState(false);
+  const [counted, setCounted] = useState(0);
+  useCrewFeatureEvent(VOICE_FEATURE, "clips", () => setCounted((value) => value + 1));
+  useEffect(() => {
+    if (!conversationId || !turnId || !toolId) return;
+    let live = true;
+    void voiceApi.clipSpend().then(({ firstClip }) => {
+      if (live) setFirst(!!firstClip && firstClip.conversationId === conversationId && firstClip.runId === turnId && firstClip.toolId === toolId);
+    }, () => {});
+    return () => { live = false; };
+  }, [conversationId, turnId, toolId, counted]);
+  return first;
+}
+
+function VideoMedia({ view, item, turnId, toolId }: { view: CrewView; item: MediaItem; turnId?: string; toolId?: string }) {
   const t = useT();
   const words = useUiText();
   // A clip is read only when the person asks to play it (clips are large).
@@ -106,6 +126,7 @@ function VideoMedia({ view, item }: { view: CrewView; item: MediaItem }) {
   const { url, problem } = useMediaUrl(requested ? view.conversationId : null, item.path);
   const settings = useMediaSettings();
   const cost = item.costUsd === undefined ? null : creditsLabel(creditsOfUsd(item.costUsd), undefined, words);
+  const firstClip = useFirstClip(view.conversationId, turnId, toolId);
   const costTitle = [item.costEstimated ? t("voice.media.estimated") : "", t("voice.ui.clipLimit", { amount: creditsLabel(settings.videoDailyCredits, undefined, words) })].filter(Boolean).join(". ");
   return <Card as="figure" padding="compact" className="crew-media" aria-label={t("voice.media.generatedClip", { name: fileName(item.path) })}>
     {requested && problem ? <Missing ratio="16 / 9" line={t("knowledge.media.unplayable")} />
@@ -120,6 +141,7 @@ function VideoMedia({ view, item }: { view: CrewView; item: MediaItem }) {
     <figcaption><Facts parts={[item.model ? <ModelName id={item.model} /> : fileName(item.path), item.seconds !== undefined && t("voice.common.seconds", { seconds: item.seconds }),
       item.size && sizeLabel(item.size), cost && <span className="ui-credits" title={costTitle}>{item.costEstimated ? t("voice.ui.about", { amount: cost }) : cost}</span>]} />
       <Actions view={view} item={item} /></figcaption>
+    {firstClip && <p className="crew-media-cost-note">{t("voice.media.firstClip", { count: formatCredits(settings.videoDailyCredits) })}</p>}
   </Card>;
 }
 
@@ -200,7 +222,7 @@ export function MediaToolCard({ tool, toolId, turn, running, view }: { tool: Too
   if (tool.error || items.length === 0) return <NotMade tool={tool} line={toolText(NOT_MADE, tool.name)} view={view} />;
   return <div className="crew-media-group">{items.map((item) =>
     item.kind === "image" ? <ImageMedia key={item.path} view={view} item={item} />
-      : item.kind === "video" ? <VideoMedia key={item.path} view={view} item={item} />
+      : item.kind === "video" ? <VideoMedia key={item.path} view={view} item={item} turnId={turn.id} toolId={toolId} />
         : item.kind === "audio" ? <AudioMedia key={item.path} view={view} item={item} />
           : <Card as="div" padding="compact" key={item.path} className="crew-media"><Transcript text={item.text ?? ""} label={t("voice.media.transcriptName", { name: fileName(item.path) })} /></Card>)}</div>;
 }

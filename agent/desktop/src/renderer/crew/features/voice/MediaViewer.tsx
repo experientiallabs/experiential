@@ -5,7 +5,7 @@ import { openMediaBeside } from "../knowledge-slots/panes.js";
 import { useModelName } from "../../../components/ModelPicker.js";
 import { MediaViewer as Viewer, useToast } from "../../../ui/index.js";
 import type { CrewView } from "../../slots/types.js";
-import { problemText, voiceApi } from "./api.js";
+import { canCopyImage, problemText, voiceApi } from "./api.js";
 import { closeViewer, openViewer, useMediaUrl, useViewer, type MediaItem } from "./media-store.js";
 import { sizeLabel } from "./quote.js";
 
@@ -49,7 +49,7 @@ export function MediaViewer({ view }: { view: CrewView }) {
     onDownload={() => void voiceApi.saveMedia(conversationId, current.path).then((saved) => { if (saved) setNotice(t("voice.viewer.downloaded")); }, report)}
     actions={<>
       {notice && <span role="status" className="ui-media-count">{notice}</span>}
-      {current.kind === "image" && <button type="button" className="ui-media-button" aria-label={t("voice.viewer.copyImage")} title={t("voice.viewer.copyImage")}
+      {canCopyImage(current) && <button type="button" className="ui-media-button" aria-label={t("voice.viewer.copyImage")} title={t("voice.viewer.copyImage")}
         onClick={() => void voiceApi.copyImage(conversationId, current.path).then(() => setNotice(t("voice.viewer.copied")), () => setNotice(t("voice.viewer.copyFailed")))}><Copy size={16} /></button>}
       <button type="button" className="ui-media-button" aria-label={t("voice.common.showInFolder")} title={t("voice.common.showInFolder")}
         onClick={() => void window.desktop.reveal(conversationId, current.path).catch(report)}><FolderOpen size={16} /></button>
