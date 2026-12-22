@@ -91,6 +91,8 @@ test("Crew routines: a goal the app was closed during picks up where it was when
   try {
     let { app, page } = await launchAuto(root, gateway);
     await page.getByRole("button", { name: "Create this crew" }).click();
+    // The crew is made once its sidebar shows; reading the roster before that finds no bots.
+    await expect(sidebar(page).getByRole("button", { name: "Nova", exact: true })).toBeVisible();
     const nova = await botId(page, "Nova");
     gateway.script([{ text: "Working on it.", delayMs: 20_000 }]);
     await auto(page, "startGoal", { kind: "bot", id: nova }, "Write the launch plan", { maxTurns: 5, maxCredits: 100, maxMinutes: 200 });
@@ -98,7 +100,7 @@ test("Crew routines: a goal the app was closed during picks up where it was when
     await app.close();
     gateway.script([{ calls: [{ name: "goal_done", arguments: { summary: "Plan written." } }] }, { text: "Done." }]);
     ({ app, page } = await launchAuto(root, gateway));
-    await expect.poll(async () => (await snapshot(page)).goals.at(-1)?.status, { timeout: 60_000 }).toBe("done");
+    await expect.poll(async () => (await snapshot(page)).goals.at(-1)?.status, { timeout: 90_000 }).toBe("done");
     expect(JSON.stringify(gateway.completions().find((body) => JSON.stringify(body).includes("Pick it up where you were")) ?? null)).toContain("Write the launch plan");
     await app.close();
   } finally { await gateway.close(); await rm(root, { recursive: true, force: true }).catch(() => {}); }

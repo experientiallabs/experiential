@@ -1,12 +1,14 @@
 /**
  * Saved workflows: a bot's finished run kept as steps any bot can run again (`/<name>` in a
- * message), changed by the bots on request, with undo. Data: `workflows.json`, `runs.json`,
+ * message), changed by the bots on request, with undo. Data: `workflows.json` (and its readable copy `workflows.md`), `runs.json`,
  * `undo.json` and `settings.json` in `<app data>/crew/workflows/`.
  *
  * Capture is the user's: the save offer under a finished turn reads the turn's events in the
  * renderer and the user reviews the draft before saving. Bots get no "save" tool, so nothing is
  * saved without that review.
  */
+import { writeFile } from "node:fs/promises";
+import { join } from "node:path";
 import type { RunEvent } from "../../shared.js";
 import { buildDraft, localSummary, workflowFrom } from "../crew/workflows/draft.js";
 import { applyEdit, EDIT_ACTIONS, keepFix, addCase, type EditAction } from "../crew/workflows/edit.js";
@@ -25,7 +27,8 @@ const states = new WeakMap<CrewFeatureContext, State>();
 function stateOf(ctx: CrewFeatureContext): State {
   let state = states.get(ctx);
   if (!state) {
-    const store = new WorkflowStore(ctx);
+    const store = new WorkflowStore({ readJson: ctx.readJson.bind(ctx), writeJson: ctx.writeJson.bind(ctx),
+      writeText: (file, text) => writeFile(join(ctx.dataDir, file), text, { mode: 0o600 }) });
     state = { store, list: [], offer: true, runner: new WorkflowRunner({ store, now: Date.now, changed: (run) => ctx.emit("run", run),
       // GP-21: file and shell steps are replayed exactly in the chat's own folder, without the model.
       replay: async (step, call) => replayStep(step, (await ctx.workspace(call.conversationId)).path) }) };
