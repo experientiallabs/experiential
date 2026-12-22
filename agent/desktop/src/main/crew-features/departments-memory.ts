@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { loadedMemory, MEMORY_KINDS, MEMORY_LIMITS, type Department, type MemoryDraft, type MemoryEntry } from "../../crew-departments.js";
 import type { CrewFeatureContext, CrewRunPlan, CrewTool } from "./types.js";
+import { shorten } from "./memory-entries.js";
 
 /**
  * Where department memory lives. The default keeps one file per department in the feature's
@@ -134,13 +135,13 @@ export function memoryTool(plan: CrewRunPlan, ctx: CrewFeatureContext, departmen
       },
     },
     run: async (args) => {
-      const quote = typeof args.quote === "string" ? args.quote.trim().slice(0, 240) : undefined;
+      const quote = typeof args.quote === "string" ? shorten(args.quote.trim(), 240) : undefined;
       if (args.forget === true) {
         const name = text(args.name, MEMORY_LIMITS.name, "A name").toLowerCase();
         await changeMemory(ctx, department.id, (entries) => {
           const target = entries.find((entry) => entry.status === "accepted" && entry.name.toLowerCase() === name);
           if (!target) throw new Error(`The department remembers nothing named "${args.name}".`);
-          return [...entries, newEntry({ kind: target.kind, name: target.name, detail: `Forget: ${target.detail}`.slice(0, MEMORY_LIMITS.detail), aliases: [] }, plan.speaker.id, "pending", { forgets: target.id, ...(quote ? { quote } : {}) })];
+          return [...entries, newEntry({ kind: target.kind, name: target.name, detail: shorten(`Forget: ${target.detail}`, MEMORY_LIMITS.detail), aliases: [] }, plan.speaker.id, "pending", { forgets: target.id, ...(quote ? { quote } : {}) })];
         });
         return "Proposed forgetting it. The user reviews it first.";
       }

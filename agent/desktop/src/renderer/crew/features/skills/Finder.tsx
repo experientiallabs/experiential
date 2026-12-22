@@ -1,10 +1,15 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type DragEvent, type KeyboardEvent } from "react";
-import { Plus, Search, X } from "lucide-react";
-import { Button, Menu, Select, useToast, type Anchor } from "../../../ui/index.js";
+import { ArrowLeft, ArrowRight, ArrowUp, LayoutGrid, List, PanelRight, Plus, RefreshCw, Search, X } from "lucide-react";
+import { Button, IconButton, Menu, Segmented, Select, useToast, type Anchor } from "../../../ui/index.js";
+import { MOD } from "../../../ui/Menu.js";
+import { isMac } from "../../shell.js";
 import { menuEntries, type SkillMenuAction } from "./menu-entries.js";
 import { closeFinder, problemText, skillsApi, useFinderState, useSkillsData, type SkillItem, type Snapshot } from "./api.js";
 import { FinderCanvas } from "./FinderCanvas.js";
-import { FinderFolders, folderRows } from "./FinderFolders.js";
+import { FinderFolders, folderRows, type FolderRow } from "./FinderFolders.js";
+import { FinderIcons } from "./FinderIcons.js";
+import { FinderStatus, SKILL_DRAG, draggedKeys } from "./FinderStatus.js";
+import { back as historyBack, canBack, canForward, forward as historyForward, go, here, parentOf, startHistory, trail } from "./finder-history.js";
 import { FinderInspector } from "./FinderInspector.js";
 import { FinderTags, tagsOf } from "./FinderTags.js";
 import { hasFiles, readDrop } from "./finder-drop.js";
@@ -47,7 +52,13 @@ function FinderPage({ start }: { start: string }) {
   const toast = useToast();
   const { data: snapshot, reload } = useSkillsData(() => skillsApi.snapshot(false), []);
   const { list: departments } = useDepartments();
-  const [show, setShow] = useState(start);
+  // Each Show choice is a step of the history Back and Forward walk.
+  const [history, setHistory] = useState(() => startHistory(start));
+  const show = here(history);
+  const setShow = (location: string) => setHistory((current) => go(current, location));
+  const [view, setView] = useState<"list" | "icons">(() => (remembered("view", "list") === "icons" ? "icons" : "list"));
+  const [scanning, setScanning] = useState(false);
+  const [dragging, setDragging] = useState<string[] | null>(null);
   const [query, setQuery] = useState("");
   const [inspector, setInspector] = useState(() => remembered("inspector", "open") !== "closed");
   const [selected, setSelected] = useState<Set<string>>(new Set());
@@ -119,7 +130,41 @@ function FinderPage({ start }: { start: string }) {
   }
   const newSkill = (to = target) => dialogs.create(to, titleAt(snapshot, to), (keys) => { setSelected(new Set(keys)); setAnchor(keys[0] ?? null); });
   const duplicate = (key = active?.key) => { if (key && active && !active.readOnly && (active.section ?? "own") === "own") void act(skillsApi.duplicate(key)); };
-  const rescan = () => void skillsApi.snapshot(true).then(reload, (error) => say(problemText(error), { error: true }));
+  const rescan = () => {
+    setScanning(true);
+    void skillsApi.snapshot(true).then(reload, (error) => say(problemText(error), { error: true })).finally(() => setScanning(false));
+  };
+  const up = () => { const parent = parentOf(show, snapshot, departments); if (parent) setShow(parent); };
+  const toggleInspector = () => setInspector((open) => { remember("inspector", open ? "closed" : "open"); return !open; });
+  const chooseView = (next: "list" | "icons") => { setView(next); remember("view", next); };
+  // After linking a folder the Finder shows it.
+  const link = () => void act((async () => {
+    const before = new Set((snapshot?.folders ?? []).map((entry) => entry.location));
+    const result = await skillsApi.link();
+    const added = result && (await skillsApi.snapshot(false)).folders.find((entry) => entry.linked && !before.has(entry.location));
+    reload();
+    if (added) setShow(added.location);
+    return result;
+  })());
+  const writable = (location: string) => !!snapshot?.folders.some((entry) => entry.location === location && !entry.readOnly);
+
+  // Dragging skills inside the Finder: onto a folder, a step of the path or a place in the bar below.
+  // A move by default; Alt copies, and skills this folder only shows (found, built-in, from the library) always copy.
+  function dragStart(event: DragEvent, row: Row) {
+    const keys = selected.has(row.key) ? [...selected] : [row.key];
+    if (!selected.has(row.key)) { setSelected(new Set([row.key])); setAnchor(row.key); }
+    event.dataTransfer.setData(SKILL_DRAG, JSON.stringify(keys));
+    event.dataTransfer.effectAllowed = "copyMove";
+    setDragging(keys);
+  }
+  function dropSkills(to: string, event: DragEvent) {
+    const keys = draggedKeys(event.dataTransfer).filter((key) => !key.startsWith(`${to}/`));
+    setDragging(null);
+    if (!keys.length || !writable(to)) return;
+    const fixed = (snapshot?.items ?? []).some((item) => keys.includes(item.key) && (item.readOnly || item.origin === "found" || item.origin === "builtin"))
+      || rows.some((row) => keys.includes(row.key) && row.section === "shared");
+    transfer(keys, to, event.altKey || fixed ? "copy" : "move");
+  }
 
   function addMenu(at: Anchor, to = target) {
     setMenu({ anchor: at, label: t("knowledge.add"), actions: [
@@ -128,7 +173,7 @@ function FinderPage({ start }: { start: string }) {
       { id: "paste-text", label: t("knowledge.skills.menu.pasteText"), run: () => dialogs.paste(to) },
       { id: "folder", label: t("knowledge.skills.menu.importFolder"), run: () => void dialogs.run(skillsApi.importFolder(to)) },
       { id: "files", label: t("knowledge.skills.menu.importFiles"), run: () => void dialogs.run(skillsApi.importPicked(to)) },
-      { id: "link", label: t("knowledge.skills.menu.link"), separated: true, run: () => void act(skillsApi.link().then((result) => { reload(); return result; })) },
+      { id: "link", label: t("knowledge.skills.menu.link"), separated: true, run: link },
       ...(folder?.linked ? [{ id: "unlink", label: t("knowledge.skills.sidebar.unlink", { name: folder.label }), run: () => void act(skillsApi.unlink(folder.location).then((result) => { setShow("all"); return result; })) }] : []),
       { id: "rescan", label: t("knowledge.skills.finder.rescan"), run: rescan },
     ] });
@@ -141,9 +186,9 @@ function FinderPage({ start }: { start: string }) {
     const own = row.section === "own" && !row.readOnly;
     const targets = (snapshot?.folders ?? []).filter((entry) => !entry.readOnly && entry.location !== row.location);
     setMenu({ anchor: at, label: t("knowledge.actions", { name: titleOf(row) }), actions: [
-      { id: "open", label: t("knowledge.skills.menu.open"), run: () => openSkill(row.key) },
-      { id: "copy", label: t("knowledge.skills.menu.copy"), run: () => copy("copy", keys) },
-      ...(own ? [{ id: "cut", label: t("knowledge.skills.menu.cut"), run: () => copy("move", keys) }, { id: "duplicate", label: t("knowledge.skills.menu.duplicate"), run: () => duplicate(row.key) },
+      { id: "open", label: t("knowledge.skills.menu.open"), shortcut: "↩", run: () => openSkill(row.key) },
+      { id: "copy", label: t("knowledge.skills.menu.copy"), shortcut: `${MOD}C`, run: () => copy("copy", keys) },
+      ...(own ? [{ id: "cut", label: t("knowledge.skills.menu.cut"), shortcut: `${MOD}X`, run: () => copy("move", keys) }, { id: "duplicate", label: t("knowledge.skills.menu.duplicate"), shortcut: `${MOD}D`, run: () => duplicate(row.key) },
         { id: "rename", label: t("knowledge.rename"), run: () => setRenaming(row.key) }] : []),
       ...targets.slice(0, 8).map((place, index) => ({ id: `to-${place.location}`, label: t("knowledge.skills.menu.copyTo", { folder: place.label }), separated: index === 0, run: () => transfer(keys, place.location, "copy") })),
       // One skill as a .skill archive another computer (or another bot here) can import.
@@ -153,8 +198,22 @@ function FinderPage({ start }: { start: string }) {
         { id: "assign-all", label: t("skills2.assignAll"), separated: true, run: () => void act(skillsApi.assignMany(bots, namesOf(keys), true), false) },
         { id: "unassign-all", label: t("skills2.unassignAll"), run: () => void act(skillsApi.assignMany(bots, namesOf(keys), false), false) },
       ] : []),
+      // A skill found on this computer is read only here: a copy in the library can be used and edited.
+      ...(row.origin === "found" ? [{ id: "add-library", label: t("knowledge.skills.inspector.addToLibrary"), run: () => transfer(keys, "library", "copy") }] : []),
       ...(row.origin === "found" ? [{ id: "reveal", label: t("knowledge.skills.menu.reveal"), run: () => void skillsApi.reveal(row.key).catch((error) => say(problemText(error), { error: true })) }] : []),
-      ...(own ? [{ id: "remove", label: t("common.remove"), danger: true, separated: true, run: () => remove(keys) }] : []),
+      ...(own ? [{ id: "remove", label: t("common.remove"), danger: true, separated: true, shortcut: isMac ? "⌫" : "Del", run: () => remove(keys) }] : []),
+    ] });
+  }
+
+  /** A place's menu in All folders: open it, paste or make a skill there, unlink a linked folder. */
+  function folderMenu(at: Anchor, row: FolderRow) {
+    const place = snapshot?.folders.find((entry) => entry.location === row.location);
+    const takes = writable(row.location);
+    setMenu({ anchor: at, label: t("knowledge.actions", { name: row.label }), actions: [
+      { id: "open", label: t("knowledge.skills.menu.open"), run: () => setShow(row.location) },
+      ...(takes && clipboard ? [{ id: "paste-here", label: t("mem2.finder.pasteHere"), run: () => void paste(row.location) }] : []),
+      ...(takes ? [{ id: "new", label: t("knowledge.skills.menu.new"), run: () => newSkill(row.location) }] : []),
+      ...(place?.linked ? [{ id: "unlink", label: t("knowledge.skills.sidebar.unlink", { name: place.label }), separated: true, run: () => void act(skillsApi.unlink(place.location)) }] : []),
     ] });
   }
 
@@ -181,6 +240,10 @@ function FinderPage({ start }: { start: string }) {
     const mod = event.metaKey || event.ctrlKey;
     const key = event.key.toLowerCase();
     if (mod && key === "f") { event.preventDefault(); search.current?.focus(); return; }
+    // Back, Forward and the enclosing folder, as in a file browser.
+    if (mod && event.key === "[") { event.preventDefault(); setHistory(historyBack); return; }
+    if (mod && event.key === "]") { event.preventDefault(); setHistory(historyForward); return; }
+    if (mod && event.key === "ArrowUp") { event.preventDefault(); up(); return; }
     if (event.key === "Escape") {
       if (menu || renaming) return;
       // Escape clears the search, then the selection; with neither the frame closes the page.
@@ -197,7 +260,7 @@ function FinderPage({ start }: { start: string }) {
     else if (mod && key === "v") { handled(); void paste(); }
     else if (mod && key === "d") { handled(); duplicate(); }
     else if (mod && key === "z") { handled(); void act(skillsApi.undo(), false); }
-    else if (event.key === " ") { handled(); setInspector((open) => { remember("inspector", open ? "closed" : "open"); return !open; }); }
+    else if (event.key === " ") { handled(); toggleInspector(); }
     else if (event.key === "Delete" || event.key === "Backspace") { handled(); remove(); }
     else if (event.key === "Enter" && active) { handled(); openSkill(active.key); }
     else if (event.key === "ArrowDown" || event.key === "ArrowUp") {
@@ -223,6 +286,11 @@ function FinderPage({ start }: { start: string }) {
     ...folders.filter((entry) => entry.group !== "library").map((entry) => ({ value: entry.location, label: entry.label })),
   ];
   const tools = <>
+    <div className="skill-finder-nav">
+      <IconButton size={24} label={t("mem2.finder.back")} icon={<ArrowLeft size={14} className="rtl:-scale-x-100" />} disabled={!canBack(history)} onClick={() => setHistory(historyBack)} />
+      <IconButton size={24} label={t("mem2.finder.forward")} icon={<ArrowRight size={14} className="rtl:-scale-x-100" />} disabled={!canForward(history)} onClick={() => setHistory(historyForward)} />
+      <IconButton size={24} label={t("mem2.finder.up")} icon={<ArrowUp size={14} />} disabled={!parentOf(show, snapshot, departments)} onClick={up} />
+    </div>
     <label className="crew-page-search"><Search size={14} aria-hidden="true" className="shrink-0" />
       <input ref={search} type="search" placeholder={t("knowledge.skills.finder.search")} aria-label={t("knowledge.skills.finder.search")} value={query} onChange={(event) => setQuery(event.target.value)}
         onKeyDown={(event) => {
@@ -233,8 +301,15 @@ function FinderPage({ start }: { start: string }) {
     </label>
     <Select variant="chip" label={t("ui.skillsShow")} value={show} onChange={setShow} options={showOptions} />
   </>;
-  const actions = <Button size="sm" variant="primary" icon={<Plus size={14} />} aria-haspopup="menu" onClick={(event) => addMenu(event.currentTarget.getBoundingClientRect())}>{t("knowledge.add")}</Button>;
+  const actions = <>
+    <Segmented size="sm" label={t("mem2.finder.view")} value={view} onChange={chooseView} options={[
+      { value: "list", label: t("mem2.finder.asList"), icon: <List size={13} /> }, { value: "icons", label: t("mem2.finder.asIcons"), icon: <LayoutGrid size={13} /> }]} />
+    <IconButton size={28} label={t("knowledge.skills.finder.rescan")} aria-busy={scanning} disabled={scanning} icon={<RefreshCw size={14} className={scanning ? "animate-spin" : undefined} />} onClick={rescan} />
+    <IconButton size={28} label={t("mem2.finder.inspector")} pressed={inspector} icon={<PanelRight size={14} className="rtl:-scale-x-100" />} onClick={toggleInspector} />
+    <Button size="sm" variant="primary" icon={<Plus size={14} />} aria-haspopup="menu" onClick={(event) => addMenu(event.currentTarget.getBoundingClientRect())}>{t("knowledge.add")}</Button>
+  </>;
   return <PageShell title={t("knowledge.skills.finder.title")} tools={tools} actions={actions} width="full" scroll={false} close={closeFinder}>
+    <div className="skill-finder-main">
     <div ref={attachBody} className="skill-finder-body" tabIndex={-1} onKeyDown={onKeyDown}>
       <div className="skill-finder-canvas" data-dropping={dropping ? "" : undefined}
         onDragOver={(event) => { if (hasFiles(event.dataTransfer)) { event.preventDefault(); setDropping(true); } }}
@@ -245,7 +320,11 @@ function FinderPage({ start }: { start: string }) {
         {folder?.missing && <p className="skill-finder-missing" role="status">{t("skills2.folderGone", { name: folder.label })}
           <button type="button" className="skills-link" onClick={() => void act(skillsApi.unlink(folder.location).then((result) => { setShow("all"); return result; }))}>{t("knowledge.skills.sidebar.unlink", { name: folder.label })}</button></p>}
         {show !== "root" && <FinderTags tags={tags} tag={tag} choose={setTag} />}
-        {show === "root" && !query.trim() && snapshot ? <FinderFolders rows={folderRows(snapshot, departments)} open={setShow} /> : <FinderCanvas snapshot={snapshot} location={show} rows={rows} query={query} selected={selected} anchor={anchor} cut={cut} sort={sort}
+        {show === "root" && !query.trim() && snapshot ? <FinderFolders rows={folderRows(snapshot, departments)} open={setShow} writable={writable} drop={dropSkills} menu={folderMenu} />
+          : view === "icons" && snapshot && rows.length ? <FinderIcons rows={rows} selected={selected} anchor={anchor} cut={cut} open={openSkill} menu={rowMenu}
+            select={(keys, key) => { setSelected(keys); setAnchor(key); if (keys.size === 1 && !inspector) { setInspector(true); remember("inspector", "open"); } }}
+            dragStart={dragStart} dragEnd={() => setDragging(null)} />
+          : <FinderCanvas snapshot={snapshot} location={show} rows={rows} query={query} selected={selected} anchor={anchor} cut={cut} sort={sort}
           renaming={renaming} setSort={setSort} open={openSkill}
           select={(keys, key) => {
             setSelected(keys); setAnchor(key);
@@ -259,11 +338,15 @@ function FinderPage({ start }: { start: string }) {
             void act(skillsApi.setOn(row.key, on, row.forLocation ? { forLocation: row.forLocation } : {}), false);
           }}
           openFile={(_row, path) => { setFile(path); setInspector(true); }}
-          menu={rowMenu} />}
-        {dropping && <div className="skill-finder-drop" aria-hidden="true">{t("knowledge.skills.finder.dropInto", { name: titleAt(snapshot, target) })}</div>}
+          menu={rowMenu} dragStart={dragStart} dragEnd={() => setDragging(null)} />}
+        {dropping && <div className="skill-finder-drop" aria-hidden="true">{t("mem2.finder.dropHere")}</div>}
       </div>
       {inspector && active && snapshot && <FinderInspector key={active.key} item={active} file={file} setFile={setFile} snapshot={snapshot} close={() => { setInspector(false); remember("inspector", "closed"); }}
         say={(text, error) => say(text, error ? { error: true } : { undo: true })} dialogs={dialogs} remove={() => remove([active.key])} duplicate={() => duplicate(active.key)} />}
+    </div>
+    <FinderStatus crumbs={trail(show, snapshot, departments)} items={show === "root" && !query.trim() ? folders.length + departments.length : rows.length} selected={selected.size} dragging={!!dragging}
+      targets={folders.filter((entry) => !entry.readOnly && entry.location !== show).map((entry) => ({ location: entry.location, label: entry.label }))}
+      writable={writable} open={setShow} drop={dropSkills} />
     </div>
     {menu && <Menu label={menu.label} anchor={menu.anchor} entries={menuEntries(menu.actions)} close={() => setMenu(null)} />}
     {dialogs.dialog}

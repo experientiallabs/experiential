@@ -2,16 +2,17 @@ import { readdir, rm } from "node:fs/promises";
 import { provideCrewSetup } from "../setup/crew-sinks.js";
 import { setupMemory } from "./memory-setup.js";
 import { join } from "node:path";
-import type { CrewBot } from "../../shared.js";
+import type { CrewBot, Turn } from "../../shared.js";
 import { localDay } from "./knowledge-io.js";
-import { MEMORY_MAX_CHARS, MEMORY_MAX_LINES, TEAM_MAX_CHARS, isDay, linesOf, loadable, parseEntry, type MemoryEntry } from "./memory-entries.js";
+import { MEMORY_MAX_CHARS, MEMORY_MAX_LINES, TEAM_MAX_CHARS, isDay, shorten, linesOf, loadable, parseEntry, type MemoryEntry } from "./memory-entries.js";
 import { ABOUT_FILE, MEMORY_FILE, addEntry, capacityOf, editLineTo, entryList, forgetLine, tidyFile, tidyText } from "./memory-ops.js";
 import { accept, changedFields, dismiss, instructionHistory, proposals, recordVersion, snapshot, versions, type InstructionVersion, type Proposal } from "./memory-proposals.js";
 import { recallContext } from "./memory-context.js";
 import { turnText } from "./memory-sessions.js";
 import { MemoryUpkeep, extensionOf, upkeepOn, type MemoryExtension, type UpkeepSettings } from "./memory-upkeep.js";
-import { MemoryConflict, MemoryStore, extra, ownerKey, topicSlug, type FileRead, type JournalRow, type MemoryOwner } from "./memory-store.js";
+import { MemoryConflict, MemoryStore, extra, hashOf, ownerKey, topicSlug, type FileRead, type JournalRow, type MemoryOwner } from "./memory-store.js";
 import { memoryInstructions, memoryTools, teammateMemory } from "./memory-tools.js";
+import { forgiveRemoved, rememberRemoved } from "./memory-forget.js";
 import { defineCrewFeature, type CrewFeatureContext } from "./types.js";
 
 /**
@@ -51,14 +52,16 @@ export interface MemoryOverview {
 export interface TeamOverview { memory: FileRead; entries: MemoryEntry[]; capacity: MemoryCapacity; versions: Record<string, { text: string; at: string }[]> }
 export interface AboutOverview { memory: FileRead; learned: MemoryEntry[] }
 export interface JournalView extends Omit<JournalRow, "before" | "after"> { change: "created" | "deleted" | "edited"; addedLines: string[]; removedLines: string[] }
-export type SaveResult = { ok: true; hash: string } | { ok: false; current: FileRead };
+/** `text` is set when the saved text differs from the draft (a daily log with lines appended meanwhile). */
+export type SaveResult = { ok: true; hash: string; text?: string } | { ok: false; current: FileRead };
 
 export interface MemoryApi {
   overview(botId: string): Promise<MemoryOverview>;
   /** The header's over-budget mark: null when everything loads or memory is off. */
   limit(botId: string): Promise<{ cutLines: number } | null>;
   read(owner: MemoryOwner, path: string): Promise<FileRead>;
-  save(owner: MemoryOwner, path: string, text: string, expectedHash: string): Promise<SaveResult>;
+  /** `base` is the text the editor read; a daily log merges lines appended since then. */
+  save(owner: MemoryOwner, path: string, text: string, expectedHash: string, base?: string): Promise<SaveResult>;
   add(owner: MemoryOwner, text: string, until?: string): Promise<void>;
   forget(owner: MemoryOwner, path: string, line: string): Promise<void>;
   edit(owner: MemoryOwner, path: string, line: string, change: { text?: string; pinned?: boolean }): Promise<void>;
@@ -67,9 +70,15 @@ export interface MemoryApi {
   journal(owner: MemoryOwner): Promise<JournalView[]>;
   undo(owner: MemoryOwner, id: string): Promise<string>;
   change(owner: MemoryOwner, id: string): Promise<{ undone: boolean; undoable: boolean } | null>;
+  /** Of these runs, those whose recall used the speaker's private chat: run id to the bot's name. */
+  disclosures(runIds: string[]): Promise<Record<string, string>>;
   tidy(botId: string): Promise<string>;
   setEnabled(botId: string, enabled: boolean): Promise<void>;
   reveal(owner: MemoryOwner): Promise<void>;
+  /** Whether an app on this computer opens obsidian:// links. */
+  obsidianAvailable(): Promise<boolean>;
+  /** Opens the owner's memory folder in Obsidian. */
+  openObsidian(owner: MemoryOwner): Promise<void>;
   team(channelId: string): Promise<TeamOverview>;
   about(): Promise<AboutOverview>;
   proposals(filter: { target?: "team" | "about"; channelId?: string; botId?: string }): Promise<Proposal[]>;
@@ -103,6 +112,12 @@ const storeOf = (ctx: CrewFeatureContext): MemoryStore => {
 };
 /** Which bot answers each running conversation, so a setting does not change under a running turn. */
 const speakers = new Map<string, string>();
+/** Conversations whose next run's recall used the speaker's private chat, by conversation (set before the run starts). */
+const privateUse = new Map<string, string>();
+/** Runs whose recall used the speaker's private chat with the person. */
+interface Disclosure { runId: string; botId: string }
+const DISCLOSURES = "disclosures.json";
+const DISCLOSURES_MAX = 500;
 /** Conversations whose run started and has not ended. */
 const running = new Set<string>();
 
@@ -143,6 +158,23 @@ async function setOptions(ctx: CrewFeatureContext, bot: CrewBot, change: MemoryE
   await ctx.setExtension({ kind: "bot", id: bot.id }, Object.keys(stored).length ? stored : undefined);
 }
 
+/** The tools a turn used and how many failed, for its daily log line: " (used bash, memory_log; 1 failed)". */
+export function toolsNote(turn: Turn): string {
+  const ends = turn.events.flatMap((event) => (event.type === "tool_end" ? [event] : []));
+  if (!ends.length) return "";
+  const names = [...new Set(ends.map((event) => event.name))].slice(0, 8);
+  const failed = ends.filter((event) => event.isError).length;
+  return ` (used ${names.join(", ")}${failed ? `; ${failed} failed` : ""})`;
+}
+
+/** Journals edits made to an owner's memory files outside the app since the app last wrote them. */
+async function noticeOutside(ctx: CrewFeatureContext, owner: MemoryOwner): Promise<void> {
+  const store = storeOf(ctx);
+  const paths = owner.kind === "person" ? [ABOUT_FILE] : owner.kind === "channel" ? [MEMORY_FILE, "archive.md"]
+    : [MEMORY_FILE, "archive.md", ...(await store.list(owner, "topics")).map((file) => file.path), ...(await store.list(owner, "threads")).map((file) => file.path)];
+  if (await store.noticeOutside(owner, paths)) changed(ctx, owner);
+}
+
 export const memory = defineCrewFeature<MemoryApi>({
   id: "memory",
   title: "Memory",
@@ -151,6 +183,7 @@ export const memory = defineCrewFeature<MemoryApi>({
       const bot = botOf(ctx, botId);
       const store = storeOf(ctx);
       const owner: MemoryOwner = { kind: "bot", id: bot.id };
+      await noticeOutside(ctx, owner).catch(() => {});
       const file = await store.read(owner, MEMORY_FILE);
       const list = entryList(file.text);
       const threads = (await store.list(owner, "threads")).map((thread) => {
@@ -183,14 +216,29 @@ export const memory = defineCrewFeature<MemoryApi>({
       return result.cutLines ? { cutLines: result.cutLines } : null;
     },
     read: async (ctx, owner, path) => storeOf(ctx).read(ownerOf(ctx, owner), text(path, "The file")),
-    save: async (ctx, ownerValue, path, body, expectedHash) => {
+    save: async (ctx, ownerValue, path, body, expectedHash, baseText) => {
       const owner = ownerOf(ctx, ownerValue);
       const rel = text(path, "The file");
-      if (rel.startsWith("log/")) throw new Error("Daily logs are kept as the bot wrote them.");
+      const draft = text(body, "The text"), expected = text(expectedHash, "The version");
+      const store = storeOf(ctx);
+      // A daily log keeps growing while the person edits it: lines the bot appended since the editor read it
+      // join the edit instead of making a conflict.
+      let next = draft, hash = expected;
+      if (rel.startsWith("log/") && typeof baseText === "string" && hashOf(baseText) === expected) {
+        const current = await store.read(owner, rel);
+        if (current.hash !== expected && current.text.startsWith(baseText)) {
+          const tail = current.text.slice(baseText.length);
+          next = `${draft}${draft && tail && !draft.endsWith("\n") ? "\n" : ""}${tail}`;
+          hash = current.hash;
+        }
+      }
       try {
-        await storeOf(ctx).update(owner, rel, YOU, () => text(body, "The text"), { expectedHash: text(expectedHash, "The version") });
+        let before = "";
+        await store.update(owner, rel, YOU, (current) => { before = current ?? ""; return next; }, { expectedHash: hash });
+        // Facts the person deletes from About you stay deleted: upkeep does not propose them again.
+        if (owner.kind === "person") await rememberRemoved(ctx, extra(linesOf(before), linesOf(next)).map((entry) => entry.line).filter((line) => parseEntry(line)));
         changed(ctx, owner);
-        return { ok: true, hash: (await storeOf(ctx).read(owner, rel)).hash };
+        return { ok: true, hash: (await store.read(owner, rel)).hash, ...(next !== draft ? { text: next } : {}) };
       } catch (error) {
         if (error instanceof MemoryConflict) return { ok: false, current: error.current };
         throw error;
@@ -200,12 +248,14 @@ export const memory = defineCrewFeature<MemoryApi>({
       const owner = ownerOf(ctx, ownerValue);
       if (until !== undefined && until !== null && until !== "" && !isDay(until)) throw new Error("Use a date like 2026-12-31.");
       const rel = owner.kind === "person" ? ABOUT_FILE : MEMORY_FILE;
+      await forgiveRemoved(ctx, text(body, "The note"));
       await addEntry(storeOf(ctx), owner, rel, { text: text(body, "The note"), ...(typeof until === "string" && until ? { until } : {}), ...(owner.kind === "person" ? {} : { by: "you" }) }, YOU);
       changed(ctx, owner);
     },
     forget: async (ctx, ownerValue, path, line) => {
       const owner = ownerOf(ctx, ownerValue);
       await forgetLine(storeOf(ctx), owner, text(path, "The file"), text(line, "The note"), YOU);
+      if (owner.kind !== "channel") await rememberRemoved(ctx, [line as string]);
       changed(ctx, owner);
     },
     edit: async (ctx, ownerValue, path, line, change) => {
@@ -239,10 +289,14 @@ export const memory = defineCrewFeature<MemoryApi>({
       changed(ctx, owner);
       return true;
     },
-    journal: async (ctx, owner) => (await storeOf(ctx).journal(ownerOf(ctx, owner))).map(({ before, after, ...row }) => {
+    journal: async (ctx, ownerValue) => {
+      const owner = ownerOf(ctx, ownerValue);
+      await noticeOutside(ctx, owner).catch(() => {});
+      return (await storeOf(ctx).journal(owner)).map(({ before, after, ...row }) => {
       const a = linesOf(before ?? ""), b = linesOf(after ?? "");
       return { ...row, change: !row.undoable ? "edited" as const : before === null ? "created" as const : after === null ? "deleted" as const : "edited" as const, addedLines: extra(b, a).slice(0, 20).map((entry) => entry.line), removedLines: extra(a, b).slice(0, 20).map((entry) => entry.line) };
-    }),
+      });
+    },
     undo: async (ctx, ownerValue, id) => {
       const owner = ownerOf(ctx, ownerValue);
       const result = await storeOf(ctx).undo(owner, text(id, "The change"), "You");
@@ -254,6 +308,14 @@ export const memory = defineCrewFeature<MemoryApi>({
       const row = (await storeOf(ctx).journal(ownerOf(ctx, owner))).find((entry) => entry.id === id);
       return row ? { undone: !!row.undone, undoable: row.undoable } : null;
     },
+    disclosures: async (ctx, runIds) => {
+      const wanted = new Set(Array.isArray(runIds) ? runIds.filter((id): id is string => typeof id === "string") : []);
+      const rows = await ctx.readJson<Disclosure[]>(DISCLOSURES, []);
+      return Object.fromEntries(rows.flatMap((row) => {
+        const bot = wanted.has(row.runId) ? ctx.roster().bots.find((entry) => entry.id === row.botId) : undefined;
+        return bot ? [[row.runId, bot.name]] : [];
+      }));
+    },
     tidy: async (ctx, botId) => upkeepOf(ctx).nightly(botOf(ctx, botId).id, "You", true),
     setEnabled: async (ctx, botId, enabled) => {
       const bot = botOf(ctx, botId);
@@ -262,14 +324,25 @@ export const memory = defineCrewFeature<MemoryApi>({
       changed(ctx, { kind: "bot", id: bot.id });
     },
     reveal: async (ctx, owner) => ctx.app.reveal(await storeOf(ctx).ensure(ownerOf(ctx, owner))),
+    // Offered only where a notes app answers obsidian:// links (none is registered on most Linux desktops).
+    obsidianAvailable: async () => {
+      const { app } = await import("electron");
+      return !!app.getApplicationNameForProtocol?.("obsidian://");
+    },
+    openObsidian: async (ctx, owner) => {
+      const { shell } = await import("electron");
+      await shell.openExternal(`obsidian://open?path=${encodeURIComponent(await storeOf(ctx).ensure(ownerOf(ctx, owner)))}`);
+    },
     team: async (ctx, channelId) => {
       const owner = channelOf(ctx, channelId);
+      await noticeOutside(ctx, owner).catch(() => {});
       const file = await storeOf(ctx).read(owner, MEMORY_FILE);
       const today = localDay();
       const entries = entryList(file.text, today).entries.sort((a, b) => Number(!!b.pinned) - Number(!!a.pinned));
       return { memory: file, entries, capacity: capacity(loadable(file.text, today, { maxChars: TEAM_MAX_CHARS }), TEAM_MAX_CHARS, 0), versions: await versions(storeOf(ctx), owner.id) };
     },
     about: async (ctx) => {
+      await noticeOutside(ctx, { kind: "person" }).catch(() => {});
       const file = await storeOf(ctx).read({ kind: "person" }, ABOUT_FILE);
       return { memory: file, learned: linesOf(file.text).flatMap((line) => parseEntry(line) ?? []).filter((entry) => entry.by && entry.by !== "you").reverse() };
     },
@@ -325,14 +398,30 @@ export const memory = defineCrewFeature<MemoryApi>({
     await snapshot(ctx, plan.speaker).catch(() => false);
     return memoryEnabled(plan.speaker) ? memoryInstructions(plan, storeOf(ctx)) : undefined;
   },
-  context: async (plan, ctx) => (memoryEnabled(plan.speaker) ? recallContext(plan, storeOf(ctx), ctx) : undefined),
+  context: async (plan, ctx) => {
+    if (!memoryEnabled(plan.speaker)) return undefined;
+    const recalled = await recallContext(plan, storeOf(ctx), ctx);
+    if (recalled.usedPrivate) privateUse.set(plan.conversationId, plan.speaker.id); else privateUse.delete(plan.conversationId);
+    return recalled.text;
+  },
   teammateInstructions: async (plan, teammate, ctx) => (memoryEnabled(teammate) ? teammateMemory(plan, teammate, storeOf(ctx)) : undefined),
   onReady: async (ctx) => {
     provideCrewSetup("memory", setupMemory(storeOf(ctx)));
     for (const bot of ctx.roster().bots) await snapshot(ctx, bot).catch(() => false);
     upkeepOf(ctx).start();
   },
-  onRunStart: (run) => { running.add(run.conversationId); },
+  onRunStart: async (run, ctx) => {
+    running.add(run.conversationId);
+    const speaker = speakers.get(run.conversationId);
+    if (speaker && /^[A-Za-z0-9][A-Za-z0-9-]{0,63}$/.test(speaker)) await noticeOutside(ctx, { kind: "bot", id: speaker }).catch(() => {});
+    // The run's recall used the bot's private chat: its reply says so.
+    const botId = privateUse.get(run.conversationId);
+    privateUse.delete(run.conversationId);
+    if (!botId) return;
+    const rows = await ctx.readJson<Disclosure[]>(DISCLOSURES, []);
+    await ctx.writeJson(DISCLOSURES, [{ runId: run.runId, botId }, ...rows.filter((row) => row.runId !== run.runId)].slice(0, DISCLOSURES_MAX));
+    ctx.emit("disclosures");
+  },
   onRunEnd: async (run, ctx) => {
     running.delete(run.conversationId);
     const botId = speakers.get(run.conversationId);
@@ -344,8 +433,8 @@ export const memory = defineCrewFeature<MemoryApi>({
     const what = { complete: "Finished a turn", aborted: "Was stopped during a turn", limit: "Reached the turn limit", error: "A turn ended with an error", interrupted: "A turn was interrupted" }[run.status];
     const at = new Date();
     const last = (await ctx.app.history?.(run.conversationId).catch(() => []))?.find((turn) => turn.id === run.runId);
-    const reply = last ? turnText(last).reply.replace(/\s+/g, " ").trim().slice(0, 160) : "";
-    await store.append({ kind: "bot", id: bot.id }, `log/${localDay(at)}.md`, `- ${at.toTimeString().slice(0, 5)} · ${what} in ${where}${reply ? `: ${reply}` : ""}`);
+    const reply = last ? shorten(turnText(last).reply.replace(/\s+/g, " ").trim(), 160) : "";
+    await store.append({ kind: "bot", id: bot.id }, `log/${localDay(at)}.md`, `- ${at.toTimeString().slice(0, 5)} · ${what} in ${where}${last ? toolsNote(last) : ""}${reply ? `: ${reply}` : ""}`);
     if (run.status === "complete") await upkeepOf(ctx).turnEnded(bot, run.conversationId, run.runId, run.chat.kind === "channel");
     // Expired notes move to the archive and duplicates merge at least daily, without a model.
     const upkeep = upkeepOf(ctx);

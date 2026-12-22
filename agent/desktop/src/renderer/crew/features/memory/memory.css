@@ -104,3 +104,8 @@
 .memory-version { display: flex; align-items: flex-start; gap: 8px; }
 .memory-version .memory-note-text { color: var(--color-ink-soft); }
 .memory-upkeep { gap: 8px !important; }
+
+/* Under a channel reply that recalled the bot's private chat (GP-27). */
+.memory-disclosure { font-size: var(--text-meta); line-height: 16px; color: var(--color-muted); }
+.memory-notes-page { gap: 16px; }
+.memory-autosave { min-height: 16px; }

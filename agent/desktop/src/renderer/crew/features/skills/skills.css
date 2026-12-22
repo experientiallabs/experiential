@@ -133,6 +133,29 @@ section[aria-label="Available to"] .skill-finder-tree-row { font-family: var(--f
 .skill-id { flex: 0 1000 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; margin-inline-start: 6px; font-family: var(--font-mono); font-size: var(--text-meta); font-weight: 400; color: var(--color-muted-2); white-space: nowrap; }
 .skill-finder-name .skill-id { margin-inline-start: 0; }
 
+/* GP-45: history buttons, status bar with the path and counts, dragging skills between places, icon view. */
+.skill-finder-main { display: flex; min-height: 0; flex: 1; flex-direction: column; }
+.skill-finder-nav { display: flex; align-items: center; gap: 2px; }
+.skill-finder-status { display: flex; flex: none; align-items: center; gap: 12px; min-height: 32px; padding: 4px 16px; border-top: 1px solid var(--color-line); font-size: var(--text-meta); }
+.skill-finder-crumbs { display: flex; min-width: 0; flex: 1; align-items: center; gap: 2px; overflow: hidden; white-space: nowrap; }
+.skill-finder-crumb { overflow: hidden; padding: 2px 6px; border-radius: var(--radius-control); color: var(--color-muted); text-overflow: ellipsis; }
+button.skill-finder-crumb:hover { background: var(--color-hover); color: var(--color-ink); }
+.skill-finder-crumb[aria-current] { color: var(--color-ink); font-weight: 500; }
+.skill-finder-targets { display: flex; min-width: 0; flex: 1; flex-wrap: wrap; gap: 4px; }
+.skill-finder-target { display: inline-flex; align-items: center; height: 24px; padding: 0 8px; border-radius: var(--radius-control); background: var(--color-hover); color: var(--color-ink); }
+.skill-finder-main [data-drop="over"] { background: var(--color-accent-soft); color: var(--color-ink); outline: 1px solid var(--color-accent); outline-offset: -1px; }
+.skill-finder-row[draggable="true"] { cursor: default; }
+.skill-finder-hint { display: block; margin-top: 4px; font-size: var(--text-meta); color: var(--color-muted); }
+.skill-finder-icons { display: grid; grid-template-columns: repeat(auto-fill, minmax(112px, 1fr)); align-content: start; gap: 8px; padding: 12px 16px 24px; }
+.skill-finder-tile { display: flex; flex-direction: column; align-items: center; gap: 4px; min-width: 0; padding: 12px 8px 8px; border-radius: var(--radius-control); font-size: var(--text-body); text-align: center; user-select: none; }
+.skill-finder-tile:hover { background: var(--color-hover); }
+.skill-finder-tile[aria-selected="true"] { background: var(--color-selected); }
+.skill-finder-tile[data-off] .skill-finder-tile-name { opacity: .55; }
+.skill-finder-tile[data-cut] { opacity: .4; }
+.skill-finder-tile-icon { position: relative; display: grid; place-items: center; width: 40px; height: 40px; color: var(--color-ink-soft); }
+.skill-finder-tile-badge { position: absolute; inset-block-end: 0; inset-inline-end: 0; }
+.skill-finder-tile-name { display: -webkit-box; max-width: 100%; overflow: hidden; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow-wrap: anywhere; }
+
 /* Skill Finder: tag chips, a linked folder that is gone, and a skill's facts in the inspector */
 .skill-finder-tags { display: flex; flex-wrap: wrap; gap: 4px; padding: 8px 16px 0; }
 .skill-finder-tag { height: 24px; padding: 0 8px; border-radius: var(--radius-control); background: var(--color-surface-subtle); font-size: var(--text-meta); color: var(--color-muted); }

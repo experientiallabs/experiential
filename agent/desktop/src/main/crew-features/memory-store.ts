@@ -17,7 +17,8 @@ import { redactSecrets, writeTextAtomic } from "./knowledge-io.js";
 
 export type MemoryOwner = { kind: "bot" | "channel"; id: string } | { kind: "person" };
 /** Who changed a file and where: the journal's row text. */
-export interface ChangeBy { who: string; source: "panel" | "chat" | "tidy" | "undo" | "noticed" | "organized" | "accepted" }
+/** `outside`: the file changed on disk without the app (a text editor, a sync tool). */
+export interface ChangeBy { who: string; source: "panel" | "chat" | "tidy" | "undo" | "noticed" | "organized" | "accepted" | "outside" }
 
 export interface JournalRow {
   id: string;
@@ -214,6 +215,28 @@ export class MemoryStore {
       await this.saveJournal(owner, rows.map((entry) => (entry.id === id ? { ...entry, undone: new Date().toISOString() } : entry)));
     });
     return { ok: true, path: row.path };
+  }
+
+  /**
+   * Journals edits made outside the app: each file whose text differs from what its newest journal
+   * row left is recorded as one "outside" change (undoable while small). Files the journal never saw,
+   * and daily logs, are skipped. Returns how many were recorded.
+   */
+  async noticeOutside(owner: MemoryOwner, paths: readonly string[]): Promise<number> {
+    let count = 0;
+    for (const rel of paths) {
+      if (!PATHS[owner.kind].test(rel) || rel.startsWith("log/")) continue;
+      count += await this.serial(owner, async () => {
+        const last = (await this.journal(owner)).find((row) => row.path === rel);
+        if (!last || !last.undoable) return 0;
+        const current = await this.read(owner, rel);
+        const now = current.exists ? current.text : null;
+        if (now === last.after) return 0;
+        await this.record(owner, rel, { who: "", source: "outside" }, last.after, now);
+        return 1;
+      });
+    }
+    return count;
   }
 
   async removeOwner(owner: MemoryOwner): Promise<void> {
