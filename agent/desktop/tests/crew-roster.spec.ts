@@ -360,7 +360,8 @@ test("Crew: the command palette finds bots and conversations, and every listed s
         await page.keyboard.press("ControlOrMeta+.");
         await expect(page.getByRole("button", { name: "Stop", exact: true })).toHaveCount(0, { timeout: 20_000 });
       },
-      "focus-composer": async () => { await page.getByRole("heading").first().click().catch(() => {}); await page.keyboard.press("ControlOrMeta+L"); await expect(page.getByRole("textbox", { name: "Message" })).toBeFocused(); },
+      // A click on the chat's own heading moves focus off the message box (the sidebar's headings fold their sections).
+      "focus-composer": async () => { await page.getByRole("main").getByRole("heading").first().click().catch(() => {}); await page.keyboard.press("ControlOrMeta+L"); await expect(page.getByRole("textbox", { name: "Message" })).toBeFocused(); },
       send: async () => {
         await row(page, "Nova").click();
         gateway.script([{ text: "Sent with Return." }]);
