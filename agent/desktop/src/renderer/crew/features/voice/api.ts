@@ -8,6 +8,9 @@ export const voiceApi = crewFeature<VoiceApi>(VOICE_FEATURE);
 /** Errors from the host arrive wrapped by Electron's invoke and named by their class ("MediaCallError: ..."); keep only the message. */
 export const problemText = (error: unknown) => (error as Error).message.replace(/^Error invoking remote method '[^']+': /, "").replace(/^(?:\w*Error:\s*)+/, "");
 
+/** Pictures the clipboard can take: a still. An animated GIF (a generated clip as a GIF) has no Copy image. */
+export const canCopyImage = (item: { kind: string; path: string }): boolean => item.kind === "image" && !/\.gif$/i.test(item.path);
+
 /** A bot's voice settings, with defaults for anything it has not set. */
 export const botVoiceOf = (bot: CrewBot | undefined): BotVoice => checkedBotVoice(extensionOf<unknown>(bot, VOICE_FEATURE));
 

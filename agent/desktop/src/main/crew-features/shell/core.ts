@@ -61,6 +61,8 @@ export class CrewShell {
   private readonly speakers = new Map<string, string>();
   private readonly runText = new Map<string, string>();
   private readonly asked = new Set<string>();
+  /** Runs whose ending another feature announces (`claimRunNotice`). */
+  private readonly claimedNotices = new Set<string>();
   private readonly seenApprovals = new Set<string>();
   private visibleChat: CrewChat | null = null;
   private rendererReady = false;
@@ -404,6 +406,11 @@ export class CrewShell {
     const speaker = this.speakers.get(conversationId);
     return speaker ? `${this.nameOf(chat)} · ${this.botName(speaker)}` : this.nameOf(chat);
   }
+  claimRunNotice(runId: string): void {
+    this.claimedNotices.add(runId);
+    // A claim for a run that never ends here is dropped after a day, so the set stays small.
+    setTimeout(() => this.claimedNotices.delete(runId), 86_400_000).unref?.();
+  }
   runEnded(chat: CrewChat, conversationId: string, runId: string, status: RunEndStatus): void {
     const record: RunRecord | undefined = this.ledger.end(runId, status, Date.now());
     this.save("ledger.json", () => this.ledger.data());
@@ -411,7 +418,8 @@ export class CrewShell {
     const asked = this.asked.has(runId);
     this.runText.delete(runId); this.asked.delete(runId);
     const title = this.speakerName(chat, conversationId);
-    if (status === "complete" && !asked) this.notifier.notify({ kind: "done", chat, title, body: summary });
+    if (this.claimedNotices.delete(runId)) { /* announced by the feature that started it */ }
+    else if (status === "complete" && !asked) this.notifier.notify({ kind: "done", chat, title, body: summary });
     else if (status === "error" || status === "limit") this.notifier.notify({ kind: "failed", chat, title: this.t("notice.failedTitle", { name: title }), body: this.t(status === "limit" ? "notice.limitBody" : "notice.failedBody") });
     if (status === "error") this.log.add("error", "run", `A run of ${this.nameOf(chat)} ended with an error.`);
     if (record) this.checkCaps(record.botId, record.chat.kind === "channel" ? record.chat.id : undefined);
@@ -514,7 +522,7 @@ export class CrewShell {
   private followLink(url: string): void {
     const link = parseCrewLink(url);
     if (!link) return;
-    const target = resolveCrewLink(link, this.ctx.roster());
+    const target = resolveCrewLink(link, this.ctx.roster(), (id) => this.ctx.chatFor(id));
     this.log.add("info", "link", `Opened a ${link.kind} link.`);
     if ("open" in target) this.ctx.emit("open", target.open);
     else if ("settings" in target) this.ctx.emit("settings", target.settings ?? null);

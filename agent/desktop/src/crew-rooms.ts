@@ -184,6 +184,8 @@ export interface RoomsApi {
   unqueue(channelId: string, queuedId: string, conversationId?: string): Promise<void>;
   /** Stops the round (and any goal run) and drops the queue. */
   stop(channelId: string, conversationId?: string): Promise<void>;
+  /** Channel conversations whose message waits (a busy member, or a queue behind the round). */
+  waiting(): Promise<string[]>;
 }
 
 /** The goal command a message starts with to run "Finish together". */

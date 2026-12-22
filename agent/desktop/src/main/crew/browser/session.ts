@@ -77,6 +77,8 @@ export class BrowserSession {
   private emitQueued = false;
   lastUsed = Date.now();
   pid: number | null = null;
+  /** The pages a browser showed when it went to sleep, the front one first: "Open it again" brings them back. */
+  private resume: string[] = [];
 
   constructor(private readonly deps: SessionDeps) {
     this.control = new BrowserControl(() => this.emit());
@@ -124,6 +126,8 @@ export class BrowserSession {
       this.closing = false;
       this.pid = await readlink(join(this.deps.folder, "SingletonLock")).then((target) => Number(/-(\d+)$/.exec(basename(target))?.[1]) || null, () => null);
       this.deps.process(this.pid);
+      const resume = this.resume.splice(0);
+      if (resume.length) await this.reopen(resume);
       return context;
     } catch (error) {
       this.status = "crashed";
@@ -135,6 +139,18 @@ export class BrowserSession {
       this.use();
       this.emit();
     }
+  }
+
+  /** Opens the pages of a browser that slept: the front one in the first tab, the others behind it. */
+  private async reopen(urls: string[]): Promise<void> {
+    const front = this.active;
+    if (!front) return;
+    for (const url of urls.slice(1)) {
+      const page = await this.context?.newPage().catch(() => null);
+      if (page) void page.goto(url, { waitUntil: "commit", timeout: 20_000 }).catch(() => {});
+    }
+    this.select(front);
+    void front.goto(urls[0]!, { waitUntil: "commit", timeout: 20_000 }).catch(() => {});
   }
 
   private async wire(context: BrowserContext): Promise<void> {
@@ -386,6 +402,7 @@ export class BrowserSession {
         this.lastFrame = Date.now();
         this.latest = { key: this.key, data: event.data, width: Math.round(event.metadata.deviceWidth), height: Math.round(event.metadata.deviceHeight), at: Date.now() };
         this.deps.frame(this.latest);
+        this.retitle(page);
       };
       if (this.trailing) clearTimeout(this.trailing);
       const wait = FRAME_INTERVAL_MS - (Date.now() - this.lastFrame);
@@ -394,6 +411,15 @@ export class BrowserSession {
     this.castListener = listener;
     cdp.on("Page.screencastFrame", listener);
     await cdp.send("Page.startScreencast", { format: "jpeg", quality: 72, maxWidth: 1920, maxHeight: 1920, everyNthFrame: 1 }).catch(() => {});
+  }
+  /** A page can change its title without navigating (typing, a chat count): the tab and the live picture follow. */
+  private retitle(page: Page): void {
+    const tab = this.tabs.get(page);
+    if (!tab || tab.loading) return;
+    void page.title().then((title) => {
+      const next = title.slice(0, 200);
+      if (next !== tab.title) { tab.title = next; this.emit(); }
+    }, () => {});
   }
   private async stopCast(): Promise<void> {
     const page = this.castPage;
@@ -445,6 +471,10 @@ export class BrowserSession {
   /** Closes the browser (its tabs); the profile and its sign-ins stay. */
   async close(status: "stopped" | "asleep" = "stopped"): Promise<void> {
     this.closing = true;
+    // Only a browser closed for being unused reopens its pages; a stop or restart starts blank.
+    const open = this.pages().filter((page) => /^https?:/i.test(page.url())).map((page) => page.url());
+    const active = this.active && /^https?:/i.test(this.active.url()) ? this.active.url() : null;
+    this.resume = status === "asleep" ? [...active ? [active] : [], ...open.filter((url) => url !== active)].slice(0, 10) : [];
     await this.stopCast();
     const context = this.context ?? (this.starting ? await this.starting.catch(() => null) : null);
     this.context = null;

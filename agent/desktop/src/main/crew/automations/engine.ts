@@ -19,6 +19,8 @@ export interface EngineHost {
   /** The snapshot changed: the page and chat cards reload. */
   changed(): void;
   report(problem: string): void;
+  /** B10: the engine announces how this run ends, so the app's generic run notice is skipped. */
+  claimNotice?(runId: string): void;
   /** Tells the person about an unattended run; `kind` picks the notification rule it follows. */
   notify?(title: string, body: string, chat: CrewChat, kind?: "done" | "needs-you" | "failed"): void;
   keepAwake?(on: boolean): void;
@@ -53,6 +55,10 @@ interface Pending { run: AutomationRun; prompt: string; onEnd?: (outcome: RunOut
 interface Watched extends UnattendedTally {
   run: AutomationRun; reply: string;
   limit?: string; lost?: boolean; timer?: ReturnType<typeof setTimeout>; onEnd?: (outcome: RunOutcome) => void; budget?: RunBudget;
+  /** While the engine's send has not returned: a send that never returns is judged lost too (B11). */
+  sending?: boolean;
+  /** The run's last error event (a model call refused for credits, a sign-in that lapsed). */
+  error?: string;
 }
 
 /** The most of an event a run keeps for its task bubble's "View event payload" (C-080). */
@@ -171,7 +177,8 @@ export class AutomationEngine {
     }
     if (missed) this.store.missed += missed;
     // A run with no news for a long time is lost: stop it, and its automation retries.
-    for (const watched of this.watched.values()) {
+    const launching = [...this.launching.values()].filter((entry) => entry.sending);
+    for (const watched of [...this.watched.values(), ...launching]) {
       const lost = watched.limit ? null : lostStop(watched, now);
       if (lost) { watched.lost = true; this.limit(watched, lost.detail); }
     }
@@ -356,7 +363,8 @@ export class AutomationEngine {
         if (prepared.note) prompt = `${prompt}\n\n${prepared.note}`;
       }
       const before = this.host.lastRun?.(conversationId);
-      const conversation = await this.host.send(run.chat, prompt);
+      watched.sending = true;
+      const conversation = await this.host.send(run.chat, prompt).finally(() => { watched.sending = false; });
       run.conversationId = conversation.id;
       const runId = conversation.runs.at(-1);
       // A send the run scheduler queued returns the conversation as it was: the run is claimed when it starts (runStarted).
@@ -415,6 +423,9 @@ export class AutomationEngine {
     watched.run.runId = runId;
     watched.run.conversationId = conversationId;
     this.watched.set(runId, watched);
+    this.host.claimNotice?.(runId);
+    // Judged lost before it started (its send hung): stop it now that it runs.
+    if (watched.limit) void this.host.stop(conversationId).catch((error: Error) => this.host.report(error.message));
   }
 
   private async failed(automation: Automation | undefined, message: string): Promise<void> {
@@ -442,6 +453,7 @@ export class AutomationEngine {
       countEvent(watched, event);
       if (event.type === "tool_start") watched.reply = "";
       if (event.type === "text") watched.reply = (watched.reply + event.delta).slice(-4000);
+      if (event.type === "error") watched.error = event.message;
     }
     // Progress is judged on this app's clock, not the events' own timestamps.
     watched.lastEventAt = this.host.now();
@@ -473,7 +485,11 @@ export class AutomationEngine {
       else if (status === "complete") run.status = "done";
       else if (status === "aborted") { run.status = "stopped"; run.detail = "Stopped."; }
       else if (status === "limit") { run.status = "limit"; run.detail = "The run reached its turn limit."; }
-      else { run.status = "failed"; run.detail = status === "interrupted" ? "The run was interrupted." : "The run ended with an error."; }
+      else {
+        run.status = "failed";
+        // B12: an error the person must act on (credits, sign-in, a connector) says so: Needs you, no retry.
+        run.detail = status === "interrupted" ? "The run was interrupted." : watched.error && needsFor(watched.error) ? watched.error : "The run ended with an error.";
+      }
       if (automation) {
         if (run.status === "done") { automation.failures = 0; delete automation.needs; await this.store.saveAutomations(); }
         else if (run.status === "failed") {

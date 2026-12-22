@@ -70,7 +70,7 @@ export class CrewFolders {
   }
   async setThreadMeta(chat: CrewChat, value: unknown): Promise<void> {
     const { bot, id } = threadOf(this.host.roster, chat);
-    const change = (value ?? {}) as { folder?: unknown; snooze?: unknown };
+    const change = (value ?? {}) as { folder?: unknown; snooze?: unknown; pinned?: unknown; done?: unknown };
     await this.host.roster.updateBot(bot.id, (record) => {
       const meta = { ...record.threadMeta[id] };
       if (change.folder !== undefined) {
@@ -82,19 +82,25 @@ export class CrewFolders {
         if (change.snooze === null) delete meta.snooze;
         else meta.snooze = change.snooze as CrewSnooze;
       }
+      for (const flag of ["pinned", "done"] as const) {
+        if (change[flag] === undefined) continue;
+        if (typeof change[flag] !== "boolean") throw new Error("Invalid thread setting.");
+        if (change[flag]) meta[flag] = true; else delete meta[flag];
+      }
       if (!isMeta(meta)) throw new Error("Invalid thread setting.");
       const next = { ...record.threadMeta };
       if (Object.keys(meta).length) next[id] = meta; else delete next[id];
       record.threadMeta = next;
     });
   }
-  /** New activity in a thread ends a snooze "until new activity". */
+  /** New activity in a thread ends a snooze "until new activity" and brings a done thread back to the open list. */
   async activity(conversationId: string): Promise<void> {
     const chat = this.host.roster.chatFor(conversationId);
     if (!chat?.thread) return;
     const bot = this.host.roster.bot(chat.id);
-    const snooze = bot.threadMeta[conversationId]?.snooze;
-    if (snooze && "untilActivity" in snooze) await this.setThreadMeta(chat, { snooze: null });
+    const meta = bot.threadMeta[conversationId];
+    const snooze = meta?.snooze;
+    if ((snooze && "untilActivity" in snooze) || meta?.done) await this.setThreadMeta(chat, { ...snooze && "untilActivity" in snooze ? { snooze: null } : {}, ...meta?.done ? { done: false } : {} });
   }
 
   async archiveThreads(chats: unknown): Promise<number> {

@@ -55,12 +55,10 @@ export function ChannelSettingsPanel({ channel, section, close }: {
   const t = useT();
   const view = useCrewView();
   const chat = { kind: "channel" as const, id: channel.id };
-  const folder = channel.folder.kind === "project" ? channel.folder.path.replace(/^\/Users\/[^/]+/, "~") : t("crew.privateFolder");
   const sections = mergeSections([
     { id: "instructions", label: t("crew.profile.instructions"), rows: [t("teams.room.instructionsLabel")], keywords: ["prompt", "rules", "goal"], order: 5,
       summary: channel.instructions.trim() ? t("shellui.settings.summary.set") : t("shellui.settings.summary.none"), render: () => <InstructionsSection channel={channel} /> },
-    { id: "folder", label: t("crew.profile.folder"), rows: [], keywords: ["project", "directory", "files"], order: 30, summary: channel.folder.kind === "project" ? folder.split("/").pop() : t("shellui.settings.summary.private"),
-      render: () => <p className="crew-settings-path" title={channel.folder.kind === "project" ? channel.folder.path : undefined}>{folder}</p> },
+    // The folder section ("folder": where it works, Change, Show in folder) comes from the files feature.
     ...profilePages("channel", "settings").map((entry): SettingsSpec => ({ id: entry.id, label: entry.label, rows: [], keywords: entry.keywords?.() ?? [], order: entry.order ?? 100,
       summary: entry.summary?.({ chat, channel, view }), render: () => <Fragment key={entry.id}>{entry.render({ chat, channel, view })}</Fragment> })),
     { id: "manage", label: t("shellui.settings.section.manage"), rows: [t("shellui.channel.editMembers")], keywords: ["name", "rename", "members", "delete", "remove"], order: 999,

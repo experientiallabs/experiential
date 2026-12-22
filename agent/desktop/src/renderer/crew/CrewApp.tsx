@@ -1,10 +1,9 @@
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { X } from "lucide-react";
 import type { CrewBot, CrewChannel, CrewChat, CrewChatKind, CrewFolder, CrewQueueItem, CrewRoster, CrewSendMode, CrewSettings, DesktopState, SkillRef, Turn } from "../../shared.js";
-import { mergeTurns } from "../events.js";
+import { mergeTurns, withApproval } from "../events.js";
 import { DesktopLayout } from "../components/DesktopLayout.js";
 import { BrandMark } from "../components/BrandMark.js";
-import { AccountMenu } from "../components/AccountMenu.js";
 import { SettingsHost } from "../components/SettingsDialog.js";
 import { AccountUsageCard } from "../components/AccountUsagePanel.js";
 import { useConnectors } from "../components/Connectors.js";
@@ -37,6 +36,7 @@ import { ChannelHolds } from "./channel/Holds.js";
 import "./channel/TurnSettings.js";
 import { CrewEmpty } from "./CrewEmpty.js";
 import { useOnboardingShown } from "./features/shell/onboarding.js";
+import { useWaitingTurns } from "./features/rooms/waiting.js";
 import { onOpenProfileTab, profileRoute, profileTabs } from "./slots/profile-tabs.js";
 import { openFilePane } from "./chat/cards/index.js";
 import { ModelNames, modelNamer } from "../components/ModelPicker.js";
@@ -56,6 +56,7 @@ import type { CrewActivity, CrewView } from "./slots/types.js";
 import "./features/index.js";
 import { registerWorkspaceCommands } from "./workspace/index.js";
 import { usePanelExposure } from "./discovery/panel.js";
+import { CrewAccountMenu } from "./features/help/account.js";
 import { currentLocale, useT } from "./locales/use-locale.js";
 
 registerWorkspaceCommands();
@@ -114,6 +115,8 @@ function CrewWindow() {
   /** Chats whose message is being handed to the host (it waits there while queued for a run slot). */
   const [sending, setSending] = useState<ReadonlySet<string>>(new Set());
   const [signingIn, setSigningIn] = useState(false);
+  // Signed out from the account menu: the sign-in screen stands in for the chats until the next sign-in.
+  const [leftAccount, setLeftAccount] = useState(false);
   const [checking, setChecking] = useState(true);
   const [completedRuns, setCompletedRuns] = useState(0);
   // A feature opened a profile tab: the layout shows the right-hand panel.
@@ -135,7 +138,6 @@ function CrewWindow() {
   const queued = !!conversationId && state.queued.some((entry) => entry.conversationId === conversationId);
   const startingHere = !!selected && sending.has(chatKey(selected));
   const review = connectors.reviewFor(conversationId);
-  const files = turns.flatMap((turn) => turn.events).findLast((event) => event.type === "files")?.files ?? [];
   // A message sent while the chat works waits in Crew's queue (or goes into the turn) and starts when it can.
   const canSend = state.connected && !startingHere && !signingIn && !!lead && !(bot?.archivedAt);
   const defaultModel = state.models.find((model) => model.id === "experiential-large")?.id ?? state.models[0]?.id ?? "";
@@ -166,6 +168,7 @@ function CrewWindow() {
       if (event.type === "crew-roster") void refresh().catch((failure) => setError(message(failure)));
       if (event.type === "crew-queue") setQueue(event.items);
       if (event.type === "events") setCache((current) => ({ ...current, [event.conversationId]: mergeTurns(current[event.conversationId] ?? [], [{ id: event.runId, index: event.index, events: event.events }]) }));
+      if (event.type === "approval-settled") setCache((current) => ({ ...current, [event.conversationId]: withApproval(current[event.conversationId] ?? [], event.runId, event.record) }));
       if (event.type === "state") {
         const ended = runCount.current > event.active.length;
         runCount.current = event.active.length;
@@ -213,7 +216,7 @@ function CrewWindow() {
   launch.current = send;
   async function signIn() {
     setSigningIn(true); setError(null);
-    try { await window.desktop.login(); await refresh(true); }
+    try { await window.desktop.login(); setLeftAccount(false); await refresh(true); }
     catch (failure) { setError(message(failure)); }
     finally { setSigningIn(false); }
   }
@@ -223,15 +226,18 @@ function CrewWindow() {
   }
   const select = useCallback((chat: CrewChat | null) => { setSelected(chat); setError(null); if (!chat) setInboxOpen(false); }, []);
 
+  // A channel message waiting inside its round (a member busy elsewhere) is queued too, not idle.
+  const waitingTurns = useWaitingTurns();
   const activity = useCallback((chat: CrewChat): CrewActivity => {
     const ids = chatConversations(roster, chat);
     return {
       working: state.active.some((run) => ids.includes(run.conversationId)),
-      queued: state.queued.some((entry) => !!entry.conversationId && ids.includes(entry.conversationId)) || queue.some((item) => ids.includes(item.conversationId) && item.reason !== "failed" && item.reason !== "stopped"),
+      queued: state.queued.some((entry) => !!entry.conversationId && ids.includes(entry.conversationId)) || queue.some((item) => ids.includes(item.conversationId) && item.reason !== "failed" && item.reason !== "stopped")
+        || ids.some((id) => waitingTurns.has(id)),
       awaitingApproval: connectors.reviews.some((entry) => ids.includes(entry.conversationId)),
       unread: !chat.thread && recordOf(roster, chat)?.unread === true,
     };
-  }, [roster, state.active, state.queued, queue, connectors.reviews]);
+  }, [roster, state.active, state.queued, queue, connectors.reviews, waitingTurns]);
   const status = useCallback((chat: CrewChat): CrewChatStatus => {
     const ids = chatConversations(roster, chat);
     const record = recordOf(roster, chat);
@@ -325,7 +331,7 @@ function CrewWindow() {
     <div className="flex items-center gap-2 px-2 py-3"><BrandMark /><span className="text-[13px] font-semibold">Exp Desktop</span><span className="text-[13px] text-muted">Crew</span></div>
     <CrewSidebar />
     {/* One account row; credits and the daily plan show on its hover (the one place they live). */}
-    <AccountMenu {...accountProps} peek={!signingIn && (state.connected || state.account) ? (open) => <AccountUsageCard key={state.account?.label} open={open}
+    <CrewAccountMenu {...accountProps} signOut={async () => { await window.desktop.logout(); setLeftAccount(true); setSelected(null); await refresh(); }} peek={!signingIn && (state.connected || state.account) ? (open) => <AccountUsageCard key={state.account?.label} open={open}
       completedRuns={completedRuns} text={accountProps.text} locale={currentLocale()}
       onOpen={() => void window.desktop.openCredits().catch(() => setError(t("crew.app.openCreditsFailed")))} /> : undefined} />
   </>;
@@ -335,7 +341,8 @@ function CrewWindow() {
       <span className="flex min-w-0 flex-1 items-center gap-2">
         <ChatHeading bot={bot} channel={channel} turns={turns} />
         {bot && selected?.thread && selected.thread !== bot.conversationId && <><span aria-hidden="true" className="text-line-strong">/</span>
-          <span className="truncate text-[13px]">{state.conversations.find((entry) => entry.id === selected.thread)?.title ?? t("shellui.app.thread")}</span></>}
+          <span className="truncate text-[13px]">{state.conversations.find((entry) => entry.id === selected.thread)?.title ?? t("shellui.app.thread")}</span>
+          <button type="button" className="crew-head-back" onClick={() => select({ kind: "bot", id: bot.id })}>{t("chatActions.backToMain")}</button></>}
         {bot && bot.id === chiefId && <ChiefLabel />}
         <span className="order-last flex shrink-0 items-center gap-1"><span id={FIND_SLOT_ID} className="contents" />{headerActions.entries().map((action) => <Fragment key={action.id}>{action.render(view)}</Fragment>)}</span>
       </span>
@@ -350,12 +357,12 @@ function CrewWindow() {
     changed: (problem?: string) => problem ? setError(problem) : void refresh().catch(() => {}) };
   const profile = inboxOpen ? <InboxPanel close={() => setInboxOpen(false)} />
     : bot && settingsPage?.kind === "bot" && settingsPage.id === bot.id ? <BotSettingsPanel key={`${bot.id}:${settingsPage.at}`} bot={bot} section={settingsPage.section} close={() => setSettingsPage(null)} extras={settingsExtras} />
-    : bot ? <BotPanel bot={bot} files={files} openFile={openFile} tab={panelTab} setTab={setPanelTab} />
+    : bot ? <BotPanel bot={bot} tab={panelTab} setTab={setPanelTab} />
     : channel && settingsPage?.kind === "channel" && settingsPage.id === channel.id ? <ChannelSettingsPanel key={`${channel.id}:${settingsPage.at}`} channel={channel} section={settingsPage.section}
       close={() => setSettingsPage(null)} />
     : channel ? <ChannelProfile channel={channel} bots={roster.bots} tab={panelTab} setTab={setPanelTab} />
     : null;
-  const signedOut = !state.connected && roster.bots.length === 0;
+  const signedOut = !state.connected && (roster.bots.length === 0 || leftAccount);
   const mainView = mainViews.entries().find((entry) => entry.applies(view));
   const statusLine = review ? <span className="sr-only">{t("crew.app.approvalFor", { tool: review.tool })}</span>
     // Waiting messages count themselves in the message box's queue strip.

@@ -85,6 +85,7 @@ export function ThreadsTab({ bot }: { bot: CrewBot }) {
   const [query, setQuery] = useState("");
   const [showArchived, setShowArchived] = useState(false);
   const [showSnoozed, setShowSnoozed] = useState(false);
+  const [showDone, setShowDone] = useState(false);
   const [selecting, setSelecting] = useState(false);
   const [picked, setPicked] = useState<Set<string>>(new Set());
   const anchor = useRef<string | null>(null);
@@ -92,10 +93,11 @@ export function ThreadsTab({ bot }: { bot: CrewBot }) {
   const { open, archived } = botThreads(bot, view.state.conversations);
   const snoozedOf = (row: ThreadRow) => !row.main && isSnoozed(metaOf(bot, row.conversationId).snooze, row.updatedAt, now);
   const searched = filterThreads(open, query);
-  const rows = searched.filter((row) => !snoozedOf(row)), snoozed = searched.filter(snoozedOf), hidden = filterThreads(archived, query);
+  const doneOf = (row: ThreadRow) => !row.main && metaOf(bot, row.conversationId).done === true;
+  const rows = searched.filter((row) => !snoozedOf(row) && !doneOf(row)), snoozed = searched.filter((row) => snoozedOf(row) && !doneOf(row)), done = searched.filter(doneOf), hidden = filterThreads(archived, query);
   const searching = !!query.trim();
   const archivedShown = showArchived || searching;
-  const all = [...rows, ...(showSnoozed || searching ? snoozed : []), ...(archivedShown ? hidden : [])];
+  const all = [...rows, ...(showSnoozed || searching ? snoozed : []), ...(showDone || searching ? done : []), ...(archivedShown ? hidden : [])];
   const reasonOf = (row: ThreadRow) => unselectableReason(row, running(shell.status(row.chat)));
   const selectable = (id: string) => { const row = [...open, ...archived].find((entry) => entry.conversationId === id); return !!row && !reasonOf(row); };
   const pickedRows = [...open, ...archived].filter((row) => picked.has(row.conversationId) && !reasonOf(row));
@@ -133,6 +135,11 @@ export function ThreadsTab({ bot }: { bot: CrewBot }) {
       {!searching && <button type="button" className="crew-bp-toggle" aria-expanded={showSnoozed} onClick={() => setShowSnoozed((value) => !value)}>
         {showSnoozed ? t("shellui.threads.hideSnoozed") : t("shellui.threads.showSnoozed")}</button>}
       {(showSnoozed || searching) && list(snoozed, t("shellui.threads.snoozed"), true)}
+    </>}
+    {done.length > 0 && <>
+      {!searching && <button type="button" className="crew-bp-toggle" aria-expanded={showDone} onClick={() => setShowDone((value) => !value)}>
+        {showDone ? t("chatActions.hideDone") : t("chatActions.showDone", { count: done.length })}</button>}
+      {(showDone || searching) && list(done, t("chatActions.doneList"))}
     </>}
     {hidden.length > 0 && <>
       {/* While searching, archived matches show without the toggle. */}

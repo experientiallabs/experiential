@@ -362,7 +362,7 @@ export interface AutomationsApi {
  * Tool results carry these lines so chat cards can find the live record:
  * `automation_id: <id>`, `wait_id: <id>`, `undo_token: <token>`.
  */
-export const RESULT_KEYS = { automation: "automation_id", wait: "wait_id", undo: "undo_token", goal: "goal_id" } as const;
+export const RESULT_KEYS = { automation: "automation_id", wait: "wait_id", undo: "undo_token", goal: "goal_id", name: "automation_name" } as const;
 /** Tool names, for chat cards. */
 export const AUTOMATION_TOOLS = { info: "trigger_info", trigger: "trigger", remove: "delete_trigger", waitUntil: "wait_until", listWaits: "list_waits", cancelWait: "cancel_wait", checkBack: "check_back", goalDone: "goal_done", goalProgress: "goal_progress" } as const;
 

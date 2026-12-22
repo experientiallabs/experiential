@@ -1,12 +1,12 @@
-import { Fragment, useEffect, useState } from "react";
+import { Fragment, useEffect, useRef, useState } from "react";
 import { MoreHorizontal, Settings } from "lucide-react";
 import type { ConnectorStatus, Conversation, CrewBot, CrewChannel } from "../../shared.js";
-import { openSettings, readAdvanced } from "../components/SettingsDialog.js";
+import { openSettings, readAdvanced, useSettingsOpen } from "../components/SettingsDialog.js";
 import { ConnectorMark } from "../components/Connectors.js";
 import { ToolGrantList, useToolGrants } from "../components/ConnectorAccounts.js";
 import { BotAvatar, ChannelAvatar, avatarState } from "./Avatar.js";
 import { uniqueTabs } from "./TabRow.js";
-import { IconButton, Menu, Switch, tabPanelId, Tabs, useMenu, type MenuEntry } from "../ui/index.js";
+import { Button, IconButton, Menu, Switch, tabPanelId, Tabs, useMenu, type MenuEntry } from "../ui/index.js";
 import { tabId } from "../ui/Tabs.js";
 import { profilePages } from "./slots/profile-tabs.js";
 import type { ProfileTabProps } from "./slots/types.js";
@@ -33,6 +33,18 @@ export function Connectors({ bot, conversation, rows, changed }: { bot: CrewBot;
     try { await window.desktop.crew.setConnectors(bot.id, on ? [...next, ...keys] : next); changed(); }
     catch (error) { changed((error as Error).message); }
   }
+  // "Connect an app…" from this bot: an account connected while Settings is open goes to this bot only.
+  const allKeys = rows.flatMap((row) => (row.accounts ?? []).filter((account) => !account.signedOut).map((account) => `${row.id}/${account.connectionId}`));
+  const waiting = useRef<Set<string> | null>(null);
+  const settingsOpen = useSettingsOpen();
+  useEffect(() => {
+    const before = waiting.current;
+    if (!before) return;
+    const added = allKeys.filter((key) => !before.has(key));
+    if (added.length) { waiting.current = null; void toggle(added, true); }
+    else if (!settingsOpen) waiting.current = null;
+  }, [allKeys.join("|"), settingsOpen]);
+  const connectApp = () => { waiting.current = new Set(allKeys); openSettings("connectors"); };
   // Drawn as the Connectors section of the bot's settings, which names it.
   return <div className="flex flex-col">
     {connected.length ? connected.map(({ row, accounts }) => {
@@ -48,7 +60,8 @@ export function Connectors({ bot, conversation, rows, changed }: { bot: CrewBot;
           <Switch checked={chosen.has(`${row.id}/${account.connectionId}`)} onChange={(event) => void toggle([`${row.id}/${account.connectionId}`], event.target.checked)} label={t("shellui.profile.letUseAccount", { bot: bot.name, connector: row.name, account: account.label })} />
         </div>)}
       </Fragment>;
-    }) : <p className="crew-bp-empty">{t("shellui.library.noApps")} <button type="button" className="crew-bp-inline-link" onClick={() => openSettings("connectors")}>{t("shellui.library.connectApps")}</button></p>}
+    }) : <p className="crew-bp-empty">{t("shellui.library.noApps")}</p>}
+    <div className="mt-2"><Button size="sm" onClick={connectApp}>{t("sharing.apps.connectApp")}</Button></div>
     <ToolGrantList grants={grants} />
   </div>;
 }

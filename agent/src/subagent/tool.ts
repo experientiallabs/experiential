@@ -19,6 +19,7 @@ import { chooseModelName, type ModelSource, resolutionProblem, resolveModelName,
 import { answeredTask, questionLines } from "./ask-lead.js";
 import { emptyUsage, runSubagent, SUBAGENT_EXCLUDED_TOOLS, type SubagentHost, type SubagentProgress, type SubagentSpec } from "./run.js";
 import { readSubagentModelSetting } from "./settings.js";
+import { repeatedTasks, withoutRepeats } from "./repeats.js";
 
 /** The most tasks one call may run. */
 export const MAX_SUBAGENT_TASKS = 8;
@@ -207,9 +208,13 @@ export function createSubagentTool(pi: Pick<ExtensionAPI, "getActiveTools" | "ge
     ],
     parameters: subagentSchema,
     async execute(_toolCallId, params, signal, onUpdate, ctx) {
-      const tasks = params.tasks as TaskInput[];
-      if (tasks.length === 0) return failure("Give at least one task.");
-      if (tasks.length > MAX_SUBAGENT_TASKS) return failure(`Too many subagents (${tasks.length}); one call runs at most ${MAX_SUBAGENT_TASKS}. Split the work into several calls.`);
+      const given = params.tasks as TaskInput[];
+      if (given.length === 0) return failure("Give at least one task.");
+      // The same task twice in one call runs once; the parent reads which ones were dropped.
+      const repeats = repeatedTasks(given);
+      const tasks = withoutRepeats(given);
+      const dropped = repeats.flatMap((of, index) => of === null ? [] : [`Task ${index + 1} repeats task ${of + 1}${given[index]!.agent ? ` for ${given[index]!.agent}` : ""}, so it was not run.`]);
+      if (given.length > MAX_SUBAGENT_TASKS) return failure(`Too many subagents (${given.length}); one call runs at most ${MAX_SUBAGENT_TASKS}. Split the work into several calls.`);
       const cwd = ctx?.cwd ?? options.host.cwd ?? process.cwd();
       const { agents } = discover(cwd);
       const keyOf = (input: TaskInput) => (input.agent ?? input.name ?? "").trim().toLowerCase();
@@ -261,7 +266,7 @@ export function createSubagentTool(pi: Pick<ExtensionAPI, "getActiveTools" | "ge
       const final = details();
       const failed = results.filter((result) => result.status !== "done" && result.status !== "needs_input").length;
       return {
-        content: [{ type: "text", text: renderResults(results, true) }],
+        content: [{ type: "text", text: [...dropped, renderResults(results, true)].join("\n\n") }],
         details: final,
         ...(failed === results.length ? { isError: true } : {})
       };

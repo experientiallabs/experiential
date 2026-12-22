@@ -7,18 +7,30 @@ export function rowLine(status: CrewChatStatus, fallback: string): string {
   if (status.awaitingApproval) return t("crew.sidebar.lineApproval");
   // Pause wins over work: a turn that is still finishing reads "Pausing", never "Working" beside "Paused".
   if (status.paused) return status.working ? t("shellui.row.pausing") : t("shellui.app.paused");
-  if (status.working) return status.step || t("shellui.status.working");
+  // Work shown alone would hide a message waiting behind it: the line names both.
+  if (status.working) return status.queued || status.waiting > 0 ? t("roster.row.workingQueued", { step: status.step || t("shellui.status.working") }) : status.step || t("shellui.status.working");
   if (status.queued) return t("crew.sidebar.lineQueued");
   if (status.waiting > 0) return t("shellui.app.waiting", { count: status.waiting });
   if (status.failed) return t("shellui.row.failed");
   return fallback;
 }
 
+/**
+ * The tone of a row's line: a request for the person, a failure, a message queued to start (it will
+ * run by itself), or none. Paused reads muted: nothing starts until the person resumes it.
+ */
+export function rowTone(status: CrewChatStatus, line: string): "approval" | "failed" | "queued" | undefined {
+  if (status.awaitingApproval) return "approval";
+  if (status.paused) return undefined;
+  if (status.failed && line === t("shellui.row.failed")) return "failed";
+  return !status.working && (status.queued || status.waiting > 0) ? "queued" : undefined;
+}
+
 /** The words a row's accessible name adds to the record's name ("Nova, working"). */
 export function rowLabelSuffix(status: CrewChatStatus): string {
   if (status.awaitingApproval) return t("crew.sidebar.labelApproval");
   if (status.paused) return t("shellui.row.labelPaused");
-  if (status.working) return t("crew.sidebar.labelWorking");
+  if (status.working) return `${t("crew.sidebar.labelWorking")}${status.queued || status.waiting > 0 ? t("crew.sidebar.labelQueued") : ""}`;
   if (status.queued || status.waiting > 0) return t("crew.sidebar.labelQueued");
   return status.unread ? t("crew.sidebar.labelNewReply") : "";
 }

@@ -77,7 +77,8 @@ let latest: { view: CrewView; shell: CrewShell } | null = null;
 
 /** Runs a registry shortcut by id, as a press would (the app menu's commands come here). False when nothing ran. */
 export function runCrewShortcut(id: CrewShortcutId, index?: number): boolean {
-  if (!latest) return false;
+  // Like a key press: an open dialog owns the window, so an app menu item (Find) never opens behind it (D-002).
+  if (!latest || document.querySelector("dialog[open]")) return false;
   const run: ShortcutRun = { event: null, ...(index !== undefined ? { index } : {}), ...latest };
   const entry = crewShortcuts.find((item) => item.id === id);
   return entry?.run ? entry.run(run) : perform(id, run);

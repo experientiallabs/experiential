@@ -1,4 +1,5 @@
 import type { CrewBot } from "../shared.js";
+import { parseToolSettings, TOOLS_FEATURE_ID } from "../crew-tools.js";
 import { highestLevel, mergedAllowlist } from "./crew-roster.js";
 import type { ApprovalOwner, ToolApprovals } from "./tool-approvals.js";
 
@@ -32,10 +33,15 @@ export async function installBotApprovals(approvals: ToolApprovals, crew: Approv
 
 function ownerOf(crew: ApprovalRoster, bot: CrewBot): ApprovalOwner {
   return {
-    id: bot.id, name: bot.name, level: bot.settings.approval.level, allowlist: bot.settings.approval.allowlist,
+    id: bot.id, name: bot.name, level: bot.settings.approval.level, allowlist: bot.settings.approval.allowlist, sendWithoutAsking: sendsWithoutAsking(bot),
     save: async (change) => {
       const current = crew.bot(bot.id).settings.approval;
       await crew.patchBot(bot.id, { settings: { approval: { ...current, ...change } } });
     },
   };
+}
+
+/** Whether the person let this bot send on their behalf without asking (Tools tab); a damaged setting asks. */
+function sendsWithoutAsking(bot: CrewBot): boolean {
+  try { return parseToolSettings(bot.extensions[TOOLS_FEATURE_ID]).sendWithoutAsking === true; } catch { return false; }
 }

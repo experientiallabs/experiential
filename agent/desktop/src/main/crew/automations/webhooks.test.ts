@@ -10,12 +10,14 @@ const roster = { bots: [nova], channels: [] };
 let close: (() => Promise<void>) | undefined;
 afterEach(async () => { await close?.(); close = undefined; });
 
+let answering = true;
 async function setup(draft: Record<string, unknown> = {}) {
+  answering = true;
   const store = new AutomationStore(memoryFiles());
   await store.load();
   const host = fakeHost(roster);
   const engine = new AutomationEngine(store, host);
-  const listener = new WebhookListener(store, engine, host.now, () => {});
+  const listener = new WebhookListener(store, engine, host.now, () => {}, () => answering);
   await listener.start();
   close = async () => { await listener.close(); engine.close(); };
   const { automation, secret } = await store.create({ kind: "webhook", name: "Deploys", instructions: "Summarize the deploy.", chat: { kind: "bot", id: nova.id }, timeZone: "UTC", ...draft }, roster, "user", host.now());
@@ -54,6 +56,15 @@ describe("WebhookListener", () => {
     const { url, secret, listener } = await setup();
     expect((await post(url, "{}", { authorization: `Bearer ${secret}`, origin: "https://example.com" })).status).toBe(403);
     expect((await post(`${listener.base}/hooks/${"0".repeat(32)}`, "{}", {})).status).toBe(404);
+  });
+
+  it("answers as gone while its bot is out of the roster (delete-undo window) and starts no run (B14)", async () => {
+    const { store, url, secret } = await setup();
+    answering = false;
+    expect((await post(url, "{}", { authorization: `Bearer ${secret}` })).status).toBe(404);
+    expect(store.runs).toEqual([]);
+    answering = true;
+    expect((await post(url, "{}", { authorization: `Bearer ${secret}` })).status).toBe(202);
   });
 
   it("sends a test call through itself", async () => {

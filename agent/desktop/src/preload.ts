@@ -33,6 +33,7 @@ const api: DesktopApi = {
   about: () => ipcRenderer.invoke("desktop:about"),
   openNotices: () => ipcRenderer.invoke("desktop:open-notices"),
   login: () => ipcRenderer.invoke("desktop:login"),
+  logout: () => ipcRenderer.invoke("desktop:logout"),
   cancelLogin: () => ipcRenderer.invoke("desktop:cancel-login"),
   chooseWorkspace: () => ipcRenderer.invoke("desktop:choose-workspace"),
   forkConversation: (id) => ipcRenderer.invoke("desktop:fork-conversation", id),

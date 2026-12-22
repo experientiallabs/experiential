@@ -4,6 +4,7 @@ import { join } from "node:path";
 import { totalmem } from "node:os";
 import { CONNECTOR_ID, CREW_FEATURE_ID, CREW_UNDO_MS, crewResponders, MAX_THREAD_LIMIT, type ConnectorId, type ConnectorSelection, type Conversation, type CrewBot, type CrewBotSettings, type CrewChannel, type CrewChat, type CrewChatKind, type CrewFlags, type CrewFolder, type CrewMove, type CrewRoster, type CrewSendOptions as CrewSendMode, type CrewSettings, type CrewStagedFile, type SkillRef } from "../shared.js";
 import { agentName, botInstructions, channelAgents, channelInstructions, channelSpeaker, chiefInstructions, everyBotRules } from "./crew-prompts.js";
+import { archiveRefusal } from "../crew-archive.js";
 import { checkedBot, checkedFolder, checkedSettings, checkedShared, defaultBotSettings, defaultShared, ID, isExtensions, MAX_CHANNEL_MEMBERS, MAX_THREADS, migrateRoster, ROSTER_VERSION, text, type SharedSettings } from "./crew-roster.js";
 import type { RunAdditions } from "./service.js";
 import { checkedId, writeJson } from "./storage.js";
@@ -281,6 +282,7 @@ export class CrewRosterStore {
     return copy(bot);
   }
 
+  /** Creates (`id` null) or edits a bot. Every caller's change reaches the window (the CLI, MCP and bots' tools too). */
   saveBot(id: string | null, value: unknown): Promise<CrewBot> {
     return this.change(async () => {
       const draft = checkedBot(value);
@@ -297,7 +299,7 @@ export class CrewRosterStore {
       await this.titled(updated.conversationId, updated.name);
       await this.recordChanges(current, updated).catch(() => {});
       return copy(updated);
-    });
+    }).then((saved) => { this.host.changed?.(); return saved; });
   }
 
   /** Tells the soul module what changed: the file mirrors the instructions, and the history lists each change. */
@@ -358,6 +360,7 @@ export class CrewRosterStore {
     await this.scheduler?.halt(removed.id);
     // Undoing the app's own work (an import) leaves nothing to restore: delete now.
     if (confirmed) { clearTimeout(this.removing.get(removed.id)?.timer); await this.purge(removed.id); }
+    this.host.changed?.();
     return true;
   }
   private savePending(): Promise<void> {
@@ -405,11 +408,12 @@ export class CrewRosterStore {
   async archiveBot(id: string, archived: unknown): Promise<void> {
     if (typeof archived !== "boolean") throw new Error("Invalid change.");
     const bot = this.bot(checkedId(id));
-    if (archived) {
-      const leads = this.channels.filter((channel) => channel.leadId === bot.id);
-      if (leads.length) throw new Error(`${bot.name} leads ${leads.map((channel) => `“${channel.name}”`).join(", ")}. Choose another lead before archiving it.`);
-    }
+    const refusal = archived ? archiveRefusal({ bots: this.bots, channels: this.channels }, bot.id) : null;
+    if (refusal?.kind === "leads") throw new Error(`${bot.name} leads ${refusal.channels.map((name) => `“${name}”`).join(", ")}. Choose another lead before archiving it.`);
+    if (refusal?.kind === "last") throw new Error(`${bot.name} is your only active bot. Keep at least one.`);
     await this.update({ kind: "bot", id: bot.id }, (record) => { record.archivedAt = archived ? Date.now() : null; });
+    // An archived Chief of Staff is no chief: its chat starts no work to hand on.
+    if (archived && this.shared.chiefId === bot.id) await this.change(() => this.persist(this.bots, this.channels, checkedShared({ chiefId: null }, this.bots, this.shared)));
     if (archived) await this.scheduler?.halt(bot.id); else this.scheduler?.wake();
     this.host.changed?.();
   }
@@ -564,7 +568,7 @@ export class CrewRosterStore {
     const responder = draft.responder ?? current?.responder ?? "lead";
     if (!crewResponders.includes(responder)) throw new Error("Choose who answers in the channel.");
     const folder = checkedFolder(draft.folder ?? current?.folder);
-    if (current && JSON.stringify(folder) !== JSON.stringify(current.folder)) throw new Error("A channel keeps the folder it was created with. Create another channel to work in another folder.");
+    if (current && JSON.stringify(folder) !== JSON.stringify(current.folder)) throw new Error("Change a channel's folder from its Room settings (Folder > Change).");
     return { name, leadId, memberIds, instructions: text(draft.instructions ?? current?.instructions ?? "", 4000, "Instructions", false), folder, responder };
   }
 
@@ -588,7 +592,7 @@ export class CrewRosterStore {
         throw error;
       }
       return copy(channel);
-    });
+    }).then((saved) => { this.host.changed?.(); return saved; });
   }
 
   async removeChannel(id: string, confirmed = false): Promise<boolean> {
@@ -603,7 +607,7 @@ export class CrewRosterStore {
       await writeJson(join(this.root, "speakers.json"), this.speakerLog);
       return channel;
     });
-    if (removed) await this.hooks?.removed("channel", removed);
+    if (removed) { await this.hooks?.removed("channel", removed); this.host.changed?.(); }
     return removed !== false;
   }
 
@@ -792,6 +796,7 @@ export class CrewRosterStore {
     const teammates = members.filter((bot) => bot !== speaker);
     const conversationId = request.conversationId === undefined ? channel.conversationId : checkedId(request.conversationId);
     if (conversationId !== channel.conversationId && this.chatFor(conversationId)?.id !== channel.id) throw new Error("This thread no longer exists.");
+    if (conversationId !== channel.conversationId) await this.followChannelFolder(channel, conversationId);
     const plan: CrewRunPlan = { chat: { kind: "channel", id: channel.id, ...(conversationId === channel.conversationId ? {} : { thread: conversationId }) }, conversationId, prompt: request.prompt, speaker, channel, teammates };
     // The turn holds its member's thread slot until its run ends, so the member's own messages and other rooms see it busy.
     const release = this.scheduler?.turnStarted?.(conversationId, speaker.id);
@@ -804,6 +809,19 @@ export class CrewRosterStore {
     }
   }
 
+  /**
+   * A channel thread works in the channel's folder: a thread made before the folder changed is pointed at
+   * the current one when its next turn starts (setFolder moves only the channel's own conversation).
+   */
+  private async followChannelFolder(channel: CrewChannel, conversationId: string): Promise<void> {
+    if (!this.host.store.setWorkspace) return;
+    const conversation = this.host.store.get(conversationId), own = this.host.store.get(channel.conversationId);
+    // The channel's own conversation holds the folder as the store resolved it (a real path).
+    const project = channel.folder.kind === "project" ? (own.temporary ? channel.folder.path : own.workspace) : null;
+    if (project === null ? conversation.temporary : !conversation.temporary && conversation.workspace === project) return;
+    await this.host.store.setWorkspace(conversationId, project);
+  }
+
   /** The roster's own part of a run: who the speaker is, its channel or team, and the rules for every bot. */
   baseAdditions(plan: CrewRunPlan): RunAdditions {
     const base: RunAdditions = plan.channel
@@ -811,8 +829,7 @@ export class CrewRosterStore {
       : plan.teammates.length
         ? { instructions: chiefInstructions(plan.speaker, plan.teammates, plan.chiefTeam), agents: channelAgents(null, plan.teammates, plan.speaker) }
         : { instructions: botInstructions(plan.speaker) };
-    const replay = plan.channel ? this.holding?.replay(plan.channel.id, plan.speaker.id) : null;
-    base.instructions = [base.instructions, everyBotRules(this.shared.rules, plan.speaker), replay].filter(Boolean).join("\n\n");
+    base.instructions = [base.instructions, everyBotRules(this.shared.rules, plan.speaker)].filter(Boolean).join("\n\n");
     return base;
   }
 
@@ -841,7 +858,11 @@ export class CrewRosterStore {
    * rounds feature for each member's turn (`base`: that turn's own instructions), and keep-warm.
    */
   async start(plan: CrewRunPlan, skill?: SkillRef, options: CrewStartOptions = {}): Promise<Conversation> {
-    const base = options.base ?? this.baseAdditions(plan);
+    const planned = options.base ?? this.baseAdditions(plan);
+    // A member the user released reads what it missed on its next real turn, however the turn started
+    // (a plain send or a channel round); the replay is forgotten once read.
+    const replay = plan.channel && !options.warm ? this.holding?.replay(plan.channel.id, plan.speaker.id) : null;
+    const base = replay ? { ...planned, instructions: [planned.instructions, replay].filter(Boolean).join("\n\n") } : planned;
     if (plan.channel) {
       // The speaker's run lends its tools to its teammates, so the channel gets every member's accounts.
       const chosen = new Map<string, ConnectorSelection>();

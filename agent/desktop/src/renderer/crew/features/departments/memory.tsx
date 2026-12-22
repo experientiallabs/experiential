@@ -95,10 +95,10 @@ export function MemoryDialog({ view, department }: { view: CrewView; department:
                 </li>)}</ul>}
               </div>
               <span className="flex shrink-0 gap-1 self-start">
-                <button type="button" className="crew-memory-link" onClick={() => setEditing(entry.id)}>{t("common.edit")}</button>
-                <button type="button" className="crew-memory-link" onClick={() => void run(() => api.pinMemory(department.id, entry.id, !entry.pinned))}>{entry.pinned ? t("crew.sidebar.unpin") : t("crew.sidebar.pin")}</button>
-                {entry.versions.length > 0 && <button type="button" className="crew-memory-link" aria-expanded={history === entry.id} onClick={() => setHistory(history === entry.id ? null : entry.id)}>{t("teams.memory.versions")}</button>}
-                <button type="button" className="crew-memory-link" data-danger="" onClick={() => void view.confirm({ title: t("teams.memory.removeTitle", { name: entry.name }), body: t("teams.memory.removeBody", { name: department.name }), action: t("common.remove"), danger: true })
+                <button type="button" className="crew-memory-link" aria-label={t("crew.editor.editNamed", { name: entry.name })} onClick={() => setEditing(entry.id)}>{t("common.edit")}</button>
+                <button type="button" className="crew-memory-link" aria-label={t(entry.pinned ? "teams.memory.unpinNamed" : "teams.memory.pinNamed", { name: entry.name })} onClick={() => void run(() => api.pinMemory(department.id, entry.id, !entry.pinned))}>{entry.pinned ? t("crew.sidebar.unpin") : t("crew.sidebar.pin")}</button>
+                {entry.versions.length > 0 && <button type="button" className="crew-memory-link" aria-label={t("teams.memory.versionsNamed", { name: entry.name })} aria-expanded={history === entry.id} onClick={() => setHistory(history === entry.id ? null : entry.id)}>{t("teams.memory.versions")}</button>}
+                <button type="button" className="crew-memory-link" data-danger="" aria-label={t("crew.profile.removeNamed", { name: entry.name })} onClick={() => void view.confirm({ title: t("teams.memory.removeTitle", { name: entry.name }), body: t("teams.memory.removeBody", { name: department.name }), action: t("common.remove"), danger: true })
                   .then((yes) => { if (yes) void run(() => api.removeMemory(department.id, entry.id)); })}>{t("common.remove")}</button>
               </span>
             </div>)}

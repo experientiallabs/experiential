@@ -26,6 +26,7 @@ button.crew-media-frame:disabled { cursor: default; }
 @media (hover: none) { .crew-media-actions { opacity: 1; } }
 .crew-media-making { gap: 6px; }
 .crew-media-prompt { font-size: var(--text-meta); color: var(--color-muted); display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.crew-media-cost-note { margin: 0; padding: 4px 4px 0; font-size: var(--text-meta); line-height: 16px; color: var(--color-muted); }
 .crew-media-line { margin: 8px 0; font-size: var(--text-body); line-height: 20px; }
 .crew-media-request { display: flex; flex-direction: column; align-items: center; gap: 8px; }
 

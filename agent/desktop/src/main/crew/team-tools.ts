@@ -142,10 +142,16 @@ export function teamTools(plan: CrewRunPlan, ctx: CrewFeatureContext, engine: Ro
       name: "propose_bot_deletion",
       description: "For a channel's lead, only when the user explicitly asked: asks the user to delete one named bot. They confirm in the app.",
       parameters: { type: "object", required: ["bot", "reason"], properties: { bot: { type: "string" }, reason: { type: "string", maxLength: 500 } } },
+      // The user confirms every deletion on its own card (Delete or Keep); no chat grant or level skips it.
+      approval: "destructive",
+      declined: (args) => `The user kept ${botByName(ctx.roster().bots, args.bot)?.name ?? String(args.bot)}.`,
       run: async (args) => {
         const target = botByName(ctx.roster().bots, args.bot);
         if (!target || target.id === speaker.id) throw new Error("Name another bot to delete.");
-        return await ctx.removeBot(target.id) ? `${target.name} was deleted.` : `The user kept ${target.name}.`;
+        await ctx.removeBot(target.id);
+        // The window offers Undo for the few seconds before the bot's chats are deleted.
+        ctx.emit("bot-deleted", { id: target.id, name: target.name });
+        return `${target.name} was deleted. The user can undo it for a few seconds.`;
       },
     },
     {
@@ -208,7 +214,7 @@ export function teamTools(plan: CrewRunPlan, ctx: CrewFeatureContext, engine: Ro
       run: async (args) => {
         const body = text(args.text, "The text", 4000);
         const made = await engine.threads.create(here);
-        if (typeof args.title === "string" && args.title.trim()) await engine.threads.update(here, made.conversationId, (entry) => { entry.title = clip(args.title as string, 80); entry.titledBy = "user"; });
+        if (typeof args.title === "string" && args.title.trim()) await engine.threads.update(here, made.conversationId, (entry) => { entry.title = clip(args.title as string, 80); entry.titledBy = "model"; });
         await engine.postRow(here.id, `${speaker.name}: ${body}`, speaker.id, made.conversationId);
         const named = mentioned(here, body).filter((id) => id !== speaker.id);
         if (named.length) await engine.wake(here.id, named, speaker.id, body, made.conversationId);

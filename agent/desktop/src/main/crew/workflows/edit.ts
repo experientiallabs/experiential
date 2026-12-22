@@ -128,10 +128,16 @@ export function removeStep(workflow: Workflow, id: unknown): Workflow {
   return workflow;
 }
 
+/** Whether `keepFix` can apply a fix to this step: a command replaces a shell step's; an instruction replaces any step. */
+export function fixApplies(step: Pick<Step, "kind">, fix: { command?: string; instruction?: string }): boolean {
+  return (step.kind === "shell" && !!fix.command) || !!fix.instruction;
+}
+
 /** The fix a run recovered with, kept in place of the step that failed. */
 export function keepFix(workflow: Workflow, id: string, fix: { command?: string; instruction?: string }): Workflow {
   const step = workflow.steps.find((item) => item.id === id);
   if (!step) throw new Error(`There is no step ${id} any more.`);
+  if (!fixApplies(step, fix)) throw new Error("The run did not say what it changed.");
   if (step.kind === "shell" && fix.command) return replaceStep(workflow, id, { ...step, command: fix.command });
   if (fix.instruction) return replaceStep(workflow, id, { kind: "ai", label: step.label, instruction: `${fix.instruction}\n\nThis replaces: ${step.label}.`, ...(step.check ? { check: step.check } : {}) });
   throw new Error("The run did not say what it changed.");

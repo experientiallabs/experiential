@@ -85,7 +85,7 @@ export function MemoryEditor({ owner, path, title, readOnly, placeholder, back, 
     </div>}
     {kept !== null && <div className="memory-kept">
       <div className="flex items-center gap-2"><p className="memory-meta me-auto">{t("knowledge.memory.kept")}</p>
-        <button type="button" className="memory-link" onClick={() => void navigator.clipboard?.writeText(kept)}><Copy size={12} aria-hidden="true" />{t("knowledge.memory.copyDraft")}</button>
+        <button type="button" className="memory-link" onClick={() => void window.desktop.copyText(kept)}><Copy size={12} aria-hidden="true" />{t("knowledge.memory.copyDraft")}</button>
         <button type="button" className="memory-link" onClick={() => setKept(null)}>{t("knowledge.dismiss")}</button></div>
       <pre>{kept}</pre>
     </div>}
