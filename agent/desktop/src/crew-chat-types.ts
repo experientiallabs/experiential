@@ -104,6 +104,8 @@ export interface ChatApi {
   send(chat: CrewChat, prompt: string, options?: ChatSendOptions): Promise<SendResult>;
   queue(conversationId: string): Promise<ConversationQueue>;
   removeQueued(conversationId: string, id: string): Promise<ConversationQueue>;
+  /** Puts a message removed with removeQueued back (Undo), whole: it is sent again as a newly queued message. */
+  restoreQueued(conversationId: string, id: string): Promise<ConversationQueue>;
   /** Moves a queued message into the running turn. */
   steerQueued(conversationId: string, id: string): Promise<ConversationQueue>;
   /** Starts the next queued message now (after a Stop paused the queue). */

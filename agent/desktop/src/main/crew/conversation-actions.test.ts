@@ -6,7 +6,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { activePath } from "../../crew-chat-branches.js";
 import type { ConversationMeta, ConversationQueue, SendResult } from "../../crew-chat-types.js";
 import type { RunEndStatus } from "../../../../src/runner/protocol.js";
-import type { Conversation, CrewChat, CrewQueueItem, RunEvent, Turn } from "../../shared.js";
+import type { Conversation, CrewChat, CrewQueueItem, RunEvent, SkillRef, Turn } from "../../shared.js";
 import type { CrewSendOptions } from "../crew.js";
 import type { CrewFeatureContext } from "../crew-features/types.js";
 import type { RunListener } from "../service.js";
@@ -188,6 +188,23 @@ describe("queue actions", () => {
     const [first] = await ids();
     expect((await call("removeQueued", CONV, first) as ConversationQueue).items.map((item) => item.text)).toEqual(["b"]);
     expect(runs.cancel).toHaveBeenCalledWith(first);
+  });
+
+  it("puts a removed message back whole with Undo, as a newly queued message, once", async () => {
+    const skill = { name: "release-notes", source: "chat" } as unknown as SkillRef;
+    const staged = [{ id: randomUUID(), name: "notes.txt", size: 4 }] as unknown as CrewQueueItem["staged"];
+    const item: CrewQueueItem = { id: randomUUID(), chat, conversationId: CONV, botId: BOT, prompt: "whole", skill, attachments: ["plan.md"], model: "m2", effort: "high", staged, reason: "busy", since: 1 };
+    waiting.push(item);
+    await call("removeQueued", CONV, item.id);
+    expect((await queue()).items.map((entry) => entry.text)).not.toContain("whole");
+    crew.send.mockClear();
+    await call("restoreQueued", CONV, item.id);
+    expect(crew.send).toHaveBeenCalledTimes(1);
+    const [sentChat, text, sentSkill, options] = crew.send.mock.calls[0]! as [CrewChat, string, SkillRef, CrewSendOptions];
+    expect([sentChat, text, sentSkill]).toEqual([chat, "whole", skill]);
+    expect(options).toMatchObject({ mode: "queue", attachments: ["plan.md"], staged, model: "m2", effort: "high" });
+    await expect(call("restoreQueued", CONV, item.id)).rejects.toThrow(/no longer be put back/);
+    await expect(call("restoreQueued", CONV, "missing")).rejects.toThrow(/no longer be put back/);
   });
 
   it("hands a queued message to the scheduler's steer", async () => {

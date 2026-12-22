@@ -408,7 +408,7 @@ export function CrewComposer(props: CrewComposerProps) {
         remove={(id) => {
           const item = queue.items.find((entry) => entry.id === id);
           void chatApi.removeQueued(conversationId, id).then(() => item && requestChat({ type: "toast", text: t("chatui.composer.removedQueue"), undo: () => {
-            void props.send(item.text, { mode: "queue", attachments: item.attachments, ...(item.model ? { model: item.model } : {}) }).catch((error) => setProblem(problemText(error)));
+            void chatApi.restoreQueued(conversationId, id).catch((error) => setProblem(problemText(error)));
           } }), (error) => setProblem(problemText(error)));
         }}
         steer={(id) => void chatApi.steerQueued(conversationId, id).catch((error) => setProblem(problemText(error)))}
