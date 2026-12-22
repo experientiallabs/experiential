@@ -56,6 +56,7 @@ import "./features/index.js";
 import { registerWorkspaceCommands } from "./workspace/index.js";
 import { usePanelExposure } from "./discovery/panel.js";
 import { CrewAccountMenu } from "./features/help/account.js";
+import { HistoryButtons } from "./features/navigation/parts.js";
 import { currentLocale, useT } from "./locales/use-locale.js";
 
 registerWorkspaceCommands();
@@ -320,7 +321,7 @@ function CrewWindow() {
     onRefresh: () => void refresh(true).catch((failure) => setError(message(failure))),
     onOpenCredits: () => void window.desktop.openCredits().catch(() => setError(t("crew.app.openCreditsFailed"))), text: accountWords() };
   const navigation = <>
-    <div className="flex items-center gap-2 px-2 py-3"><BrandMark /><span className="text-[13px] font-semibold">Exp Desktop</span><span className="text-[13px] text-muted">Crew</span></div>
+    <div className="flex items-center gap-2 px-2 py-3"><BrandMark /><span className="text-[13px] font-semibold">Exp Desktop</span><span className="text-[13px] text-muted">Crew</span><HistoryButtons /></div>
     <CrewSidebar />
     {/* One account row; credits and the daily plan show on its hover (the one place they live). */}
     <CrewAccountMenu {...accountProps} signOut={async () => { await window.desktop.logout(); setLeftAccount(true); setSelected(null); await refresh(); }} peek={!signingIn && (state.connected || state.account) ? (open) => <AccountUsageCard key={state.account?.label} open={open}

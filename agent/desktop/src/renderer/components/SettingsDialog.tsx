@@ -279,7 +279,18 @@ export function SettingsDialog(props: SettingsProps) {
   const advancedRow = <SettingsRow title={words.advanced} description={words.advancedHint} controlId="settings-advanced">
     <Switch id="settings-advanced" checked={advanced} onChange={(event) => toggleAdvanced(event.target.checked)} />
   </SettingsRow>;
-  return <SheetTextContext.Provider value={text}><dialog ref={dialog} className="settings-sheet" aria-labelledby="settings-title" {...backdrop}
+  // "/" outside a field, or Cmd/Ctrl+F anywhere in the sheet, goes to the settings search.
+  const findKey = (event: KeyboardEvent<HTMLDialogElement>) => {
+    const target = event.target as HTMLElement;
+    const typing = target.isContentEditable || ["INPUT", "TEXTAREA", "SELECT"].includes(target.tagName);
+    const slash = event.key === "/" && !typing && !event.metaKey && !event.ctrlKey && !event.altKey;
+    const find = (event.metaKey || event.ctrlKey) && !event.altKey && !event.shiftKey && event.key.toLowerCase() === "f";
+    if (!slash && !find) return;
+    event.preventDefault();
+    const field = event.currentTarget.querySelector<HTMLInputElement>(".settings-search input");
+    field?.focus(); field?.select();
+  };
+  return <SheetTextContext.Provider value={text}><dialog ref={dialog} className="settings-sheet" aria-labelledby="settings-title" {...backdrop} onKeyDown={findKey}
     // React propagates a nested dialog's close (Manage skills) through the component tree; only this dialog's own close counts.
     onClose={event => { if (event.target === event.currentTarget) onClosed(); }}>
     <nav className="settings-nav" aria-labelledby="settings-title">

@@ -5,6 +5,7 @@ import { autoChatPacks } from "./areas/auto-chat.js";
 import { queuePacks } from "./areas/queue.js";
 import { progressivePacks } from "./areas/progressive.js";
 import { helpShellPacks } from "./areas/help-shell.js";
+import { navigationPacks } from "./areas/navigation.js";
 import { p6MediaPacks } from "./areas/p6-media.js";
 import { browserPacks } from "./areas/browser.js";
 import { voicePacks } from "./areas/voice-packs.js";
@@ -30,6 +31,7 @@ export const th: Messages = {
   ...queuePacks["th"],
   ...progressivePacks["th"],
   ...helpShellPacks["th"],
+  ...navigationPacks["th"],
   ...p6MediaPacks["th"],
   ...browserPacks["th"],
   ...voicePacks["th"],
