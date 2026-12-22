@@ -568,7 +568,7 @@ export class CrewRosterStore {
     const responder = draft.responder ?? current?.responder ?? "lead";
     if (!crewResponders.includes(responder)) throw new Error("Choose who answers in the channel.");
     const folder = checkedFolder(draft.folder ?? current?.folder);
-    if (current && JSON.stringify(folder) !== JSON.stringify(current.folder)) throw new Error("A channel keeps the folder it was created with. Create another channel to work in another folder.");
+    if (current && JSON.stringify(folder) !== JSON.stringify(current.folder)) throw new Error("Change a channel's folder from its Room settings (Folder > Change).");
     return { name, leadId, memberIds, instructions: text(draft.instructions ?? current?.instructions ?? "", 4000, "Instructions", false), folder, responder };
   }
 
@@ -796,6 +796,7 @@ export class CrewRosterStore {
     const teammates = members.filter((bot) => bot !== speaker);
     const conversationId = request.conversationId === undefined ? channel.conversationId : checkedId(request.conversationId);
     if (conversationId !== channel.conversationId && this.chatFor(conversationId)?.id !== channel.id) throw new Error("This thread no longer exists.");
+    if (conversationId !== channel.conversationId) await this.followChannelFolder(channel, conversationId);
     const plan: CrewRunPlan = { chat: { kind: "channel", id: channel.id, ...(conversationId === channel.conversationId ? {} : { thread: conversationId }) }, conversationId, prompt: request.prompt, speaker, channel, teammates };
     // The turn holds its member's thread slot until its run ends, so the member's own messages and other rooms see it busy.
     const release = this.scheduler?.turnStarted?.(conversationId, speaker.id);
@@ -806,6 +807,19 @@ export class CrewRosterStore {
       release?.();
       throw error;
     }
+  }
+
+  /**
+   * A channel thread works in the channel's folder: a thread made before the folder changed is pointed at
+   * the current one when its next turn starts (setFolder moves only the channel's own conversation).
+   */
+  private async followChannelFolder(channel: CrewChannel, conversationId: string): Promise<void> {
+    if (!this.host.store.setWorkspace) return;
+    const conversation = this.host.store.get(conversationId), own = this.host.store.get(channel.conversationId);
+    // The channel's own conversation holds the folder as the store resolved it (a real path).
+    const project = channel.folder.kind === "project" ? (own.temporary ? channel.folder.path : own.workspace) : null;
+    if (project === null ? conversation.temporary : !conversation.temporary && conversation.workspace === project) return;
+    await this.host.store.setWorkspace(conversationId, project);
   }
 
   /** The roster's own part of a run: who the speaker is, its channel or team, and the rules for every bot. */

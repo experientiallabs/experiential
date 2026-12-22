@@ -210,10 +210,16 @@ describe("channel rounds", () => {
     expect(made).toMatchObject({ unread: true });
     await expect.poll(async () => (await room.engine.threads.list(room.channel))[1]!.title).toBe("Model title");
     expect((await room.engine.state(room.channel.id)).runs).toEqual({});
-    await room.engine.threads.update(room.channel, thread.conversationId, (entry) => { entry.closing = id(2); });
+    // close_thread marks the close while the turn runs; the turn's end must see it.
     await room.engine.post(room.channel, "@Ben one more", undefined, thread.conversationId);
+    await expect.poll(() => room.requests.length).toBe(2);
+    await room.engine.threads.update(room.channel, thread.conversationId, (entry) => { entry.closing = id(2); });
     await room.idle();
-    expect((await room.engine.threads.list(room.channel))[1]!.closing).toBeUndefined();
+    const closed = (await room.engine.threads.list(room.channel))[1]!;
+    expect(closed.closing).toBeUndefined();
+    expect(closed).toMatchObject({ closedBy: id(2) });
+    expect(closed.closedAt).toBeTypeOf("number");
+    expect((await room.engine.state(room.channel.id, thread.conversationId)).rows.map((row) => row.text)).toContain("Ben closed this thread.");
   });
 
   it("asks once for a short result when a turn worked but said nothing", async () => {

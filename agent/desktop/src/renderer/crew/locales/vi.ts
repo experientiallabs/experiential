@@ -410,7 +410,6 @@ export const vi: Messages = {
   "crew.editor.whoAnswers": "Ai trả lời",
   "crew.editor.sharedInstructions": "Hướng dẫn chung",
   "crew.editor.instructionsPlaceholder": "Chúng ta ra mắt ứng dụng ghi chú vào tháng Ba. Hãy trả lời ngắn gọn.",
-  "crew.editor.folderKept": "{folder}. Kênh giữ nguyên thư mục lúc được tạo.",
   "crew.editor.usePrivateFolder": "Dùng thư mục riêng",
   "crew.editor.chooseProjectFolder": "Chọn thư mục dự án",
 

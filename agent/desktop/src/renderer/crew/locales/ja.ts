@@ -410,7 +410,6 @@ export const ja: Messages = {
   "crew.editor.whoAnswers": "応答するメンバー",
   "crew.editor.sharedInstructions": "共通の指示",
   "crew.editor.instructionsPlaceholder": "3 月にメモアプリをローンチします。回答は短くしてください。",
-  "crew.editor.folderKept": "{folder}。チャンネルは作成時のフォルダを使い続けます。",
   "crew.editor.usePrivateFolder": "プライベートフォルダを使う",
   "crew.editor.chooseProjectFolder": "プロジェクトフォルダを選択",
 

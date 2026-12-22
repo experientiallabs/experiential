@@ -410,7 +410,6 @@ export const hi: Messages = {
   "crew.editor.whoAnswers": "कौन जवाब देता है",
   "crew.editor.sharedInstructions": "साझा निर्देश",
   "crew.editor.instructionsPlaceholder": "हम मार्च में एक नोट लेने वाला ऐप लॉन्च कर रहे हैं। जवाब छोटे रखें।",
-  "crew.editor.folderKept": "{folder}। चैनल वही फ़ोल्डर रखता है जिसके साथ वह बनाया गया था।",
   "crew.editor.usePrivateFolder": "निजी फ़ोल्डर इस्तेमाल करें",
   "crew.editor.chooseProjectFolder": "प्रोजेक्ट फ़ोल्डर चुनें",
 

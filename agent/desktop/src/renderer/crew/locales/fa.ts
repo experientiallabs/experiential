@@ -410,7 +410,6 @@ export const fa: Messages = {
   "crew.editor.whoAnswers": "چه کسی پاسخ می‌دهد",
   "crew.editor.sharedInstructions": "دستورالعمل‌های مشترک",
   "crew.editor.instructionsPlaceholder": "ما در ماه مارس یک برنامه یادداشت‌برداری عرضه می‌کنیم. پاسخ‌ها را کوتاه نگه دار.",
-  "crew.editor.folderKept": "{folder}. کانال همان پوشه‌ای را نگه می‌دارد که با آن ساخته شده است.",
   "crew.editor.usePrivateFolder": "استفاده از پوشه خصوصی",
   "crew.editor.chooseProjectFolder": "انتخاب پوشه پروژه",
 

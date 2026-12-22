@@ -368,7 +368,6 @@ export const en = {
   "crew.editor.whoAnswers": "Who answers",
   "crew.editor.sharedInstructions": "Shared instructions",
   "crew.editor.instructionsPlaceholder": "We are launching a note-taking app in March. Keep answers short.",
-  "crew.editor.folderKept": "{folder}. A channel keeps the folder it was created with.",
   "crew.editor.usePrivateFolder": "Use a private folder",
   "crew.editor.chooseProjectFolder": "Choose project folder",
 

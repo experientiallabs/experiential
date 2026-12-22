@@ -410,7 +410,6 @@ export const id: Messages = {
   "crew.editor.whoAnswers": "Siapa yang menjawab",
   "crew.editor.sharedInstructions": "Instruksi bersama",
   "crew.editor.instructionsPlaceholder": "Kami meluncurkan aplikasi catatan pada bulan Maret. Jawab dengan singkat.",
-  "crew.editor.folderKept": "{folder}. Kanal tetap memakai folder tempat ia dibuat.",
   "crew.editor.usePrivateFolder": "Pakai folder pribadi",
   "crew.editor.chooseProjectFolder": "Pilih folder proyek",
 

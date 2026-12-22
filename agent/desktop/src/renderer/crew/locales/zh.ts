@@ -410,7 +410,6 @@ export const zh: Messages = {
   "crew.editor.whoAnswers": "谁来回复",
   "crew.editor.sharedInstructions": "共享指令",
   "crew.editor.instructionsPlaceholder": "我们将在三月发布一款笔记应用。回答请简短。",
-  "crew.editor.folderKept": "{folder}。频道会一直使用创建时的文件夹。",
   "crew.editor.usePrivateFolder": "使用私有文件夹",
   "crew.editor.chooseProjectFolder": "选择项目文件夹",
 

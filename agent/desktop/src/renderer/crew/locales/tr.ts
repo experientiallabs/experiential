@@ -410,7 +410,6 @@ export const tr: Messages = {
   "crew.editor.whoAnswers": "Kim yanıtlar",
   "crew.editor.sharedInstructions": "Ortak talimatlar",
   "crew.editor.instructionsPlaceholder": "Martta bir not alma uygulaması çıkarıyoruz. Yanıtları kısa tut.",
-  "crew.editor.folderKept": "{folder}. Kanal, oluşturulduğu klasörü korur.",
   "crew.editor.usePrivateFolder": "Özel klasör kullan",
   "crew.editor.chooseProjectFolder": "Proje klasörü seç",
 

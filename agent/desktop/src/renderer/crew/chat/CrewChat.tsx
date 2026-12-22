@@ -146,7 +146,7 @@ export function CrewChat(props: CrewChatProps) {
     return () => window.removeEventListener("keydown", keys);
   });
 
-  // One goal concept: a feature that runs goals for this chat (automations, for a bot) takes them.
+  // One goal concept: a feature that runs goals for this chat (automations for a bot, the team goal run for a channel) takes them.
   const goalOwner = composerGoals.entries().find((entry) => entry.applies({ chat, view }));
   const startGoal = goalOwner ? (text: string) => goalOwner.start(text, { chat, view }) : undefined;
   const latestReply = [...path].reverse().find((id) => turns.find((turn) => turn.id === id)?.events.some((event) => event.type === "text"));
@@ -167,8 +167,6 @@ export function CrewChat(props: CrewChatProps) {
     openContext: () => document.querySelector<HTMLButtonElement>("[data-context-button]")?.click(),
     goal: async (text) => {
       if (!text.trim()) throw new Error(t("chatui.chat.goalNeedsText"));
-      // A channel's members finish a goal together: its rounds read the /goal message themselves.
-      if (chat.kind === "channel") { await send(`/goal ${text}`, {}); return; }
       if (startGoal) { await startGoal(text.trim()); return; }
       await send(`${text}\n\n(Work until this goal is complete. Keep going without asking me unless you are blocked, and say "Goal complete" when it is done.)`, {});
     },
