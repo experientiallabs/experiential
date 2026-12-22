@@ -641,6 +641,69 @@ def test_decision_cache_ttl_and_capacity_bound_all_process_local_state() -> None
     )
 
 
+def _ttl_runtime(
+    *, capacity: int = 4_096, ttl: float = 10.0
+) -> tuple[RouterRuntime, _Client, list[float]]:
+    policy, manifest, bank, snapshots, client = _fixture()
+    now = [0.0]
+    runtime = RouterRuntime(
+        policy,
+        manifest,
+        bank,
+        cast(RuntimeModelCatalog, _Catalog(snapshots, client)),
+        pricing_snapshot_id=policy.pricing_snapshot_id,
+        pricing_snapshot_sha256=policy.pricing_snapshot_sha256,
+        pricing_candidate_aliases=manifest.candidate_aliases,
+        decision_capacity=capacity,
+        decision_ttl_seconds=ttl,
+        clock=lambda: now[0],
+    )
+    return runtime, client, now
+
+
+def test_repeated_turns_renew_an_active_episode_before_its_ttl() -> None:
+    """A conversation that keeps sending the same request shape never expires mid-episode."""
+    runtime, client, now = _ttl_runtime(ttl=10.0)
+    first = runtime.select(_request(), episode_id="conversation")
+    for turn_at in (4.0, 8.0, 12.0, 16.0):
+        now[0] = turn_at
+        assert runtime.select(_request(), episode_id="conversation") == first
+    now[0] = 20.0
+    reused = runtime._reuse_sticky_selection(  # noqa: SLF001 - gateway bridge
+        _request(), episode_id="conversation"
+    )
+
+    assert reused == first
+    assert client.embed_calls == 1
+
+
+def test_gateway_sticky_reuse_renews_an_active_episode() -> None:
+    """The gateway's sticky bridge keeps an active episode alive across its turns."""
+    runtime, client, now = _ttl_runtime(ttl=10.0)
+    first = runtime.select(_request(), episode_id="conversation")
+    for turn_at in (4.0, 8.0, 12.0, 16.0):
+        now[0] = turn_at
+        reused = runtime._reuse_sticky_selection(  # noqa: SLF001 - gateway bridge
+            _request(), episode_id="conversation"
+        )
+        assert reused == first
+
+    assert client.embed_calls == 1
+
+
+def test_a_cache_hit_keeps_an_active_episode_ahead_of_idle_ones_at_capacity() -> None:
+    """At capacity the least recently used episode is evicted, not the one just reused."""
+    runtime, client, _now = _ttl_runtime(capacity=2)
+    runtime.select(_request(), episode_id="active")
+    runtime.select(_request(), episode_id="idle")
+    runtime.select(_request(), episode_id="active")
+    runtime.select(_request(), episode_id="new")
+    calls = client.embed_calls
+    runtime.select(_request(), episode_id="active")
+
+    assert client.embed_calls == calls
+
+
 def test_prepared_selections_keep_physical_evidence_local_until_atomic_retain() -> None:
     """Concurrent-equivalent bundles cannot collide or publish before explicit retain."""
     runtime, client = _runtime()

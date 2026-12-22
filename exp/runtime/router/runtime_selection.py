@@ -55,7 +55,7 @@ def retained_selection(
             runtime._expire_decisions()  # noqa: SLF001
             existing = runtime._request_decisions.get(request_key)  # noqa: SLF001
             if existing is not None:
-                runtime._request_decisions.move_to_end(request_key)  # noqa: SLF001
+                runtime._renew_retained(request_key)  # noqa: SLF001
                 return PreparedSelection(
                     decision=existing,
                     request_key=request_key,
