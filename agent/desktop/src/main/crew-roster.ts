@@ -286,7 +286,7 @@ export function isMeta(value: unknown): value is CrewThreadMeta {
   const meta = value as CrewThreadMeta;
   if (!meta || typeof meta !== "object") return false;
   if (meta.folder !== undefined && !(typeof meta.folder === "string" && ID.test(meta.folder))) return false;
-  if (meta.pinned !== undefined && meta.pinned !== true) return false;
+  if ((meta.pinned !== undefined && meta.pinned !== true) || (meta.done !== undefined && meta.done !== true)) return false;
   const snooze = meta.snooze as Record<string, unknown> | undefined;
   if (snooze === undefined) return true;
   return (Number.isFinite(snooze.until) && Object.keys(snooze).length === 1) || (snooze.untilActivity === true && Number.isFinite(snooze.since));

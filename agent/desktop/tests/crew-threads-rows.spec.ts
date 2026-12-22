@@ -65,18 +65,17 @@ test("Crew thread rows: double-click rename, pin first and in the Inbox, and a c
     await field.press("Enter");
     await expect(threadRow(page, "Nova", "Renamed")).toBeVisible();
 
-    // Pin Thread 3: it moves to the top under Nova, carries a pin mark, and shows in the Inbox.
+    // Pin Thread 3: it leads Nova's threads (after Main), says it is pinned, and shows in the Inbox.
     await threadRow(page, "Nova", "Thread 3").click({ button: "right" });
-    await page.getByRole("menuitem", { name: "Pin", exact: true }).click();
-    await expect(threadsOf(page, "Nova").locator(".crew-sb-thread-button").first()).toHaveAttribute("data-thread", /.+/);
-    await expect(threadsOf(page, "Nova").locator(".crew-sb-thread-button").first()).toHaveAccessibleName(/^Thread 3/);
-    await expect(threadRow(page, "Nova", "Thread 3").getByLabel("Pinned")).toBeVisible();
+    await page.getByRole("menuitem", { name: "Pin thread", exact: true }).click();
+    const firstThread = threadsOf(page, "Nova").locator(".crew-sb-thread-button:not([aria-label^='Main thread'])").first();
+    await expect(firstThread).toHaveAccessibleName(/^Thread 3, pinned/);
     await sidebarOf(page).getByRole("button", { name: /^Inbox/ }).click();
     await expect(page.getByRole("region", { name: "Pinned threads" })).toContainText("Thread 3");
     await sidebarOf(page).getByRole("button", { name: /^Inbox/ }).click();
     await page.reload();
     await expand(page, "Nova");
-    await expect(threadsOf(page, "Nova").locator(".crew-sb-thread-button").first()).toHaveAccessibleName(/^Thread 3/);
+    await expect(threadsOf(page, "Nova").locator(".crew-sb-thread-button:not([aria-label^='Main thread'])").first()).toHaveAccessibleName(/^Thread 3, pinned/);
 
     // Copy link: the link opens that thread through the open-link path.
     await threadRow(page, "Nova", "Thread 2").click({ button: "right" });

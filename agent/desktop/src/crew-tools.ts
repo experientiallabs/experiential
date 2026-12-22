@@ -62,6 +62,11 @@ export interface ToolSettings {
   apps?: Record<string, AppAccess>;
   /** Per connector: only these of its tools (full tool names as the model sees them). */
   appTools?: Record<string, string[]>;
+  /**
+   * Sending on the person's behalf: absent asks every time (the default); true lets this bot's connector
+   * writes that leave the computer (a message, an issue, a post) run without a card.
+   */
+  sendWithoutAsking?: true;
 }
 
 export const CORRUPT_SELECTION = "This bot's saved tool selection is damaged, so the bot can't start. Choose its tools again in its Tools tab to fix it.";
@@ -148,6 +153,10 @@ export function parseToolSettings(value: unknown): ToolSettings {
     if (typeof raw.limitApps !== "boolean") throw new Error(CORRUPT_SELECTION);
     settings.limitApps = raw.limitApps;
   }
+  if (raw.sendWithoutAsking !== undefined) {
+    if (raw.sendWithoutAsking !== true) throw new Error(CORRUPT_SELECTION);
+    settings.sendWithoutAsking = true;
+  }
   const record = <T>(value: unknown, check: (entry: unknown) => entry is T): Record<string, T> => {
     if (!value || typeof value !== "object" || Array.isArray(value)) throw new Error(CORRUPT_SELECTION);
     const entries = Object.entries(value);
@@ -190,7 +199,7 @@ export function toolPolicyFor(settings: ToolSettings): ToolPolicy {
 
 /** Whether settings say nothing beyond the defaults, so they need not be saved. */
 export function isDefault(settings: ToolSettings): boolean {
-  return !settings.off?.length && !settings.selection && settings.maxToolCalls === undefined && !settings.limitApps && !settings.apps && !settings.appTools;
+  return !settings.off?.length && !settings.selection && settings.maxToolCalls === undefined && !settings.limitApps && !settings.apps && !settings.appTools && !settings.sendWithoutAsking;
 }
 
 /** What a bot's last turn offered its model: each tool and its definition size, in characters. */

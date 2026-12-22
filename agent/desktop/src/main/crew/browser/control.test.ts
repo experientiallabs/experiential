@@ -53,3 +53,24 @@ it("a sign-in request completes when the user takes the browser and hands it bac
   await expect(waiting).rejects.toThrow("stopped");
   expect(control.view().request).toBeUndefined();
 });
+
+it("a read-only action that began during the user's hold holds the browser once the hold ends, and a take waits for it", async () => {
+  const control = new BrowserControl(() => {}, quick);
+  await control.take("soft");
+  let finish!: () => void;
+  const waiting = control.run({ botName: "Nova", action: "Waited", readOnly: true }, signal(), () => new Promise<string>((resolve) => { finish = () => resolve("waited"); }));
+  expect(control.view()).toMatchObject({ state: "user" });
+  control.handBack();
+  expect(control.view()).toMatchObject({ state: "bot", botName: "Nova", action: "Waited" });
+  expect(control.botBusy).toBe(true);
+  let held = false;
+  const taken = control.take().then(() => { held = true; });
+  expect(control.view().state).toBe("taking");
+  await new Promise((resolve) => setTimeout(resolve, 40));
+  expect(control.view()).toMatchObject({ state: "waiting", botName: "Nova" });
+  expect(held).toBe(false);
+  finish();
+  expect(await waiting).toEqual({ ok: "waited" });
+  await taken;
+  expect(control.view()).toMatchObject({ state: "user", kept: true });
+});

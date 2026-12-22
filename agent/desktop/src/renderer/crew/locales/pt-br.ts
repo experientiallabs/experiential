@@ -5,7 +5,9 @@ import { autoChatPacks } from "./areas/auto-chat.js";
 import { queuePacks } from "./areas/queue.js";
 import { rosterGuardsPacks } from "./areas/roster-guards.js";
 import { rosterRowsPacks } from "./areas/roster-rows.js";
+import { chatActionsPacks } from "./areas/chat-actions.js";
 import { progressivePacks } from "./areas/progressive.js";
+import { helpShellPacks } from "./areas/help-shell.js";
 import { p6MediaPacks } from "./areas/p6-media.js";
 import { browserPacks } from "./areas/browser.js";
 import { voicePacks } from "./areas/voice-packs.js";
@@ -31,7 +33,9 @@ export const ptBr: Messages = {
   ...queuePacks["pt-br"],
   ...rosterGuardsPacks["pt-br"],
   ...rosterRowsPacks["pt-br"],
+  ...chatActionsPacks["pt-br"],
   ...progressivePacks["pt-br"],
+  ...helpShellPacks["pt-br"],
   ...p6MediaPacks["pt-br"],
   ...browserPacks["pt-br"],
   ...voicePacks["pt-br"],
@@ -410,7 +414,6 @@ export const ptBr: Messages = {
   "crew.editor.whoAnswers": "Quem responde",
   "crew.editor.sharedInstructions": "Instruções compartilhadas",
   "crew.editor.instructionsPlaceholder": "Vamos lançar um app de notas em março. Respostas curtas.",
-  "crew.editor.folderKept": "{folder}. Um canal mantém a pasta com que foi criado.",
   "crew.editor.usePrivateFolder": "Usar uma pasta privada",
   "crew.editor.chooseProjectFolder": "Escolher pasta do projeto",
 

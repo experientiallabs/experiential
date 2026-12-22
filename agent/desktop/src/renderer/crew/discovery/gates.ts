@@ -4,7 +4,7 @@ import { discoveryNow, exposed, type DiscoveryView, type FeatureId } from "./sto
 /** Workspace pages and the surface each waits for; a page not named here always shows. */
 export const WORKSPACE_GATES: Readonly<Record<string, FeatureId>> = {
   board: "board", problems: "problems", automations: "automations", workflows: "workflows", files: "files",
-  meetings: "meetings", skills: "skills", apps: "apps", plugins: "plugins",
+  meetings: "meetings", skills: "skills", apps: "apps", plugins: "plugins", "team-map": "departments",
 };
 /** Items of the sidebar's "+" menu that wait for a surface (New channel is the menu's own). */
 export const NEW_ITEM_GATES: Readonly<Record<string, FeatureId>> = { department: "departments", automation: "first-reply", "team-map": "departments" };

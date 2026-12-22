@@ -5,7 +5,9 @@ import { autoChatPacks } from "./areas/auto-chat.js";
 import { queuePacks } from "./areas/queue.js";
 import { rosterGuardsPacks } from "./areas/roster-guards.js";
 import { rosterRowsPacks } from "./areas/roster-rows.js";
+import { chatActionsPacks } from "./areas/chat-actions.js";
 import { progressivePacks } from "./areas/progressive.js";
+import { helpShellPacks } from "./areas/help-shell.js";
 import { p6MediaPacks } from "./areas/p6-media.js";
 import { browserPacks } from "./areas/browser.js";
 import { voicePacks } from "./areas/voice-packs.js";
@@ -31,7 +33,9 @@ export const fr: Messages = {
   ...queuePacks["fr"],
   ...rosterGuardsPacks["fr"],
   ...rosterRowsPacks["fr"],
+  ...chatActionsPacks["fr"],
   ...progressivePacks["fr"],
+  ...helpShellPacks["fr"],
   ...p6MediaPacks["fr"],
   ...browserPacks["fr"],
   ...voicePacks["fr"],
@@ -410,7 +414,6 @@ export const fr: Messages = {
   "crew.editor.whoAnswers": "Qui répond",
   "crew.editor.sharedInstructions": "Instructions partagées",
   "crew.editor.instructionsPlaceholder": "Nous lançons une app de prise de notes en mars. Réponses courtes.",
-  "crew.editor.folderKept": "{folder}. Un canal garde le dossier avec lequel il a été créé.",
   "crew.editor.usePrivateFolder": "Utiliser un dossier privé",
   "crew.editor.chooseProjectFolder": "Choisir le dossier du projet",
 

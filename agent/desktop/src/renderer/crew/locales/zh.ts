@@ -5,7 +5,9 @@ import { autoChatPacks } from "./areas/auto-chat.js";
 import { queuePacks } from "./areas/queue.js";
 import { rosterGuardsPacks } from "./areas/roster-guards.js";
 import { rosterRowsPacks } from "./areas/roster-rows.js";
+import { chatActionsPacks } from "./areas/chat-actions.js";
 import { progressivePacks } from "./areas/progressive.js";
+import { helpShellPacks } from "./areas/help-shell.js";
 import { p6MediaPacks } from "./areas/p6-media.js";
 import { browserPacks } from "./areas/browser.js";
 import { voicePacks } from "./areas/voice-packs.js";
@@ -31,7 +33,9 @@ export const zh: Messages = {
   ...queuePacks["zh"],
   ...rosterGuardsPacks["zh"],
   ...rosterRowsPacks["zh"],
+  ...chatActionsPacks["zh"],
   ...progressivePacks["zh"],
+  ...helpShellPacks["zh"],
   ...p6MediaPacks["zh"],
   ...browserPacks["zh"],
   ...voicePacks["zh"],
@@ -410,7 +414,6 @@ export const zh: Messages = {
   "crew.editor.whoAnswers": "谁来回复",
   "crew.editor.sharedInstructions": "共享指令",
   "crew.editor.instructionsPlaceholder": "我们将在三月发布一款笔记应用。回答请简短。",
-  "crew.editor.folderKept": "{folder}。频道会一直使用创建时的文件夹。",
   "crew.editor.usePrivateFolder": "使用私有文件夹",
   "crew.editor.chooseProjectFolder": "选择项目文件夹",
 

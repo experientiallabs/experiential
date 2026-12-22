@@ -203,7 +203,7 @@ export function teamTools(plan: CrewRunPlan, ctx: CrewFeatureContext, engine: Ro
       run: async (args) => {
         const body = text(args.text, "The text", 4000);
         const made = await engine.threads.create(here);
-        if (typeof args.title === "string" && args.title.trim()) await engine.threads.update(here, made.conversationId, (entry) => { entry.title = clip(args.title as string, 80); entry.titledBy = "user"; });
+        if (typeof args.title === "string" && args.title.trim()) await engine.threads.update(here, made.conversationId, (entry) => { entry.title = clip(args.title as string, 80); entry.titledBy = "model"; });
         await engine.postRow(here.id, `${speaker.name}: ${body}`, speaker.id, made.conversationId);
         const named = mentioned(here, body).filter((id) => id !== speaker.id);
         if (named.length) await engine.wake(here.id, named, speaker.id, body, made.conversationId);

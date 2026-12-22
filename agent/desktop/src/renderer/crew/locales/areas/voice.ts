@@ -88,6 +88,7 @@ export const voiceEn = {
   "voice.picker.list": "Voice",
   "voice.picker.default": "Default voice",
   "voice.picker.none": "None",
+  "voice.picker.noDefault": "No default voice",
   "voice.picker.noMatch": "No voices match. Try another name or a language.",
 
   // The media viewer.

@@ -76,11 +76,3 @@
 .crew-place-head:is(:hover, :focus-within) .crew-place-head-action { opacity: 1; }
 .crew-place-head-action:hover { background: var(--color-hover); color: var(--color-ink); }
 @media (prefers-reduced-motion: reduce) { .crew-place-head-toggle svg { transition: none; } }
-
-/* Composer chip. */
-.crew-place-chip-wrap { position: relative; flex: none; }
-.crew-place-chip { display: grid; place-items: center; width: 28px; height: 28px; border-radius: var(--radius-control); }
-.crew-place-chip:focus-visible { outline-offset: 1px; }
-.crew-place-chip:focus:not(:focus-visible) { outline: none; }
-.crew-place-chip:hover:not([aria-disabled]) { background: var(--color-hover); }
-.crew-place-chip[aria-disabled] { cursor: default; opacity: .7; }

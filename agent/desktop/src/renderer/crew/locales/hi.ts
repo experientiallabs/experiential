@@ -5,7 +5,9 @@ import { autoChatPacks } from "./areas/auto-chat.js";
 import { queuePacks } from "./areas/queue.js";
 import { rosterGuardsPacks } from "./areas/roster-guards.js";
 import { rosterRowsPacks } from "./areas/roster-rows.js";
+import { chatActionsPacks } from "./areas/chat-actions.js";
 import { progressivePacks } from "./areas/progressive.js";
+import { helpShellPacks } from "./areas/help-shell.js";
 import { p6MediaPacks } from "./areas/p6-media.js";
 import { browserPacks } from "./areas/browser.js";
 import { voicePacks } from "./areas/voice-packs.js";
@@ -31,7 +33,9 @@ export const hi: Messages = {
   ...queuePacks["hi"],
   ...rosterGuardsPacks["hi"],
   ...rosterRowsPacks["hi"],
+  ...chatActionsPacks["hi"],
   ...progressivePacks["hi"],
+  ...helpShellPacks["hi"],
   ...p6MediaPacks["hi"],
   ...browserPacks["hi"],
   ...voicePacks["hi"],
@@ -410,7 +414,6 @@ export const hi: Messages = {
   "crew.editor.whoAnswers": "कौन जवाब देता है",
   "crew.editor.sharedInstructions": "साझा निर्देश",
   "crew.editor.instructionsPlaceholder": "हम मार्च में एक नोट लेने वाला ऐप लॉन्च कर रहे हैं। जवाब छोटे रखें।",
-  "crew.editor.folderKept": "{folder}। चैनल वही फ़ोल्डर रखता है जिसके साथ वह बनाया गया था।",
   "crew.editor.usePrivateFolder": "निजी फ़ोल्डर इस्तेमाल करें",
   "crew.editor.chooseProjectFolder": "प्रोजेक्ट फ़ोल्डर चुनें",
 

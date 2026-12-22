@@ -113,12 +113,13 @@ function RowMeta({ status, selected, pinned, onCall }: { status: CrewChatStatus;
 }
 
 /** One of a bot's conversations under its row. */
-export function ThreadRow({ id, title, main, status, selected, renaming, rename, cancelRename, startRename, pinned, open, menu, drag }: {
+export function ThreadRow({ id, title, main, pinned = false, status, selected, renaming, rename, cancelRename, startRename, open, menu, drag }: {
   id: string; title: string; main: boolean; status: CrewChatStatus; selected: boolean; renaming: boolean;
+  /** Pinned threads lead their bot's list and carry a pin mark. */
+  pinned?: boolean;
   rename(name: string): void; cancelRename(): void; open(): void; menu(at: { x: number; y: number }): void;
   /** Double-click renames (the main conversation has no title of its own). */
   startRename?(): void;
-  pinned?: boolean;
   /** Dragging files the thread in a folder. */
   drag?: { start(event: DragEvent): void; end(): void };
 }) {
@@ -128,11 +129,10 @@ export function ThreadRow({ id, title, main, status, selected, renaming, rename,
   const mark = status.awaitingApproval ? t("shellui.row.approval") : status.working ? t("shellui.status.working") : status.waiting ? t("shellui.app.waiting", { count: status.waiting }) : shortTime(status.updatedAt);
   return <div ref={wrap} className="crew-row-wrap crew-sb-thread relative" onContextMenu={openMenu}
     draggable={!!drag && !renaming} onDragStart={drag?.start} onDragEnd={drag?.end}>
-    <button className="crew-sb-thread-button" data-thread={id} aria-current={selected ? "page" : undefined} aria-label={`${main ? t("shellui.row.mainThread") : title}${rowLabelSuffix(status)}`}
+    <button className="crew-sb-thread-button" data-thread={id} aria-current={selected ? "page" : undefined} aria-label={`${main ? t("shellui.row.mainThread") : title}${pinned ? t("chatActions.pinnedSuffix") : ""}${rowLabelSuffix(status)}`}
       onClick={() => { if (!renaming) open(); }} onDoubleClick={() => { if (!renaming) startRename?.(); }}
       onKeyDown={(event) => { if (event.key === "ContextMenu" || (event.shiftKey && event.key === "F10")) openMenu(event); }}>
-      {renaming ? <RenameField value={title} label={t("shellui.threads.renameNamed", { name: title })} save={rename} cancel={cancelRename} /> : <span className="crew-sb-thread-title" data-main={main ? "" : undefined}>{title}</span>}
-      {pinned && <span className="crew-sb-mark" role="img" aria-label={t("roster.row.pinned")} title={t("roster.row.pinned")}><Pin size={11} aria-hidden="true" /></span>}
+      {renaming ? <RenameField value={title} label={t("shellui.threads.renameNamed", { name: title })} save={rename} cancel={cancelRename} /> : <span className="crew-sb-thread-title" data-main={main ? "" : undefined}>{pinned && <Pin size={11} className="crew-sb-thread-pin" aria-hidden="true" />}{title}</span>}
       <span className="crew-sb-time" data-tone={status.awaitingApproval ? "approval" : undefined}>{mark}</span>
       {status.unread && !selected && <span className="crew-unread" aria-hidden="true" />}
     </button>

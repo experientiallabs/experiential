@@ -143,10 +143,11 @@ export function threadMenu(bot: CrewBot, entry: ThreadEntry, { view, shell, fold
   ];
   return [
     ...(entry.main ? [] : [
-      { id: "pin", label: meta.pinned ? t("crew.sidebar.unpin") : t("crew.sidebar.pin"), run: () => void shell.run(() => crew().setThreadMeta(chat, { pinned: !meta.pinned })) },
-      { id: "rename", label: t("shellui.threads.rename"), separated: true, run: () => shell.setRenaming(entry.id) },
+      { id: "rename", label: t("shellui.threads.rename"), run: () => shell.setRenaming(entry.id) },
       { id: "regenerate", label: t("roster.thread.regenerate"), run: () => void shell.run(() => crew().nameThreads([chat])) },
       { id: "main", label: t("shellui.threads.setMain"), run: () => void shell.run(() => crew().setMainThread(chat)) },
+      { id: "pin", label: meta.pinned ? t("chatActions.unpin") : t("chatActions.pin"), run: () => void shell.run(() => crew().setThreadMeta(chat, { pinned: !meta.pinned })) },
+      { id: "done", label: meta.done ? t("chatActions.notDone") : t("chatActions.markDone"), run: () => void shell.run(async () => { await crew().setThreadMeta(chat, { done: !meta.done }); if (!meta.done) leave(); }) },
       { id: "archive", label: t("shellui.settings.row.archive"), run: () => void shell.run(async () => { await crew().archiveThread(chat, true); leave(); }) },
     ]),
     ...filing,

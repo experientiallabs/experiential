@@ -9,6 +9,7 @@ import { classify, toolCalls } from "../../../main/crew/workflows/classify.js";
 import { COMPUTER_ACTION_TOOLS, RUN_HEADER, RUN_TOOL, type RunRecord, type RunStep, type Step, type Workflow } from "../../../main/crew/workflows/types.js";
 import type { ToolView } from "../../events.js";
 import type { CrewView } from "../slots/types.js";
+import { fixApplies } from "../../../main/crew/workflows/edit.js";
 import { resumeText } from "./command.js";
 import { api, problemText, useRun, useWorkflows } from "./store.js";
 import { t, useT } from "../locales/use-locale.js";
@@ -67,7 +68,8 @@ function Row({ step, state, record, indent, live = 0 }: { step: Step; state: Row
       {step.kind === "computer" && <ActionProgress step={step} state={state} record={record} live={live} />}
     </div>
     {step.kind === "computer" && record?.progress?.stoppedAt && state !== "running" && <StoppedLine stoppedAt={record.progress.stoppedAt} />}
-    {record?.error && <p className="ms-5 text-xs text-danger">{record.error}</p>}
+    {/* A failed check is its own line; its error says the same, so it is not printed twice. */}
+    {record?.error && !(record.check && !record.check.passed && record.error.includes(record.check.text)) && <p className="ms-5 text-xs text-danger">{record.error}</p>}
     {record?.check && <p className={`ms-5 text-xs ${record.check.passed ? "text-muted" : "text-danger"}`}>{t(record.check.passed ? "automations.workflows.checkPassed" : "automations.workflows.checkFailed", { text: record.check.text })}</p>}
     {record?.output && step.kind === "delegate" && <details className="ms-5 text-xs"><summary className="cursor-pointer text-muted">{t("automations.workflows.whatCameBack")}</summary>
       <p className="mt-1 max-h-32 overflow-auto whitespace-pre-wrap break-words">{record.output}</p></details>}
@@ -141,6 +143,9 @@ export function RunCard({ tool, toolId, turn, running, view }: { tool: ToolView;
   const status = t(stopped ? "automations.workflows.stoppedFailed" : run.status === "finished" ? "automations.workflows.finished" : run.status === "expired" ? "automations.workflows.expired" : running ? "automations.workflows.running" : "automations.workflows.waitingGoOn");
   const pill = stopped ? t("automations.workflows.stopped") : run.status === "running" && running ? t("automations.workflows.runningCount", { count: done }) : stepsText(workflow.steps.length);
   const failedStep = workflow.steps.find((step) => step.id === run.stoppedAt);
+  // Offered only for a fix it can keep (a command fix belongs to a shell step).
+  const recoveredStep = run.recovered?.fix ? workflow.steps.find((step) => step.id === run.recovered!.step) : undefined;
+  const fixable = !!recoveredStep && fixApplies(recoveredStep, run.recovered!.fix!);
   const act = (action: () => Promise<{ undo: string }>, text: string) => {
     setProblem("");
     void action().then((result) => setNotice({ text, undo: result.undo }), (error) => setProblem(problemText(error)));
@@ -161,7 +166,7 @@ export function RunCard({ tool, toolId, turn, running, view }: { tool: ToolView;
     <div className="mt-2 flex flex-wrap items-center gap-1">
       {stopped && failedStep && !running && <CardLink onClick={() => view.insert(resumeText(failedStep.label, run.token))}>{t("automations.workflows.goOn")}</CardLink>}
       {run.unsavedCase && !running && !notice && pathSteps.length > 0 && <CardLink onClick={() => act(() => api.addPath(run.name, run.unsavedCase!.decide, run.unsavedCase!.case, pathSteps), t("automations.workflows.pathAdded", { name: run.unsavedCase!.case }))}>{t("automations.workflows.addPath")}</CardLink>}
-      {run.recovered?.fix && !running && !notice && <CardLink onClick={() => act(() => api.keepFix(run.token), t("automations.workflows.updatedFix"))}>{t("automations.workflows.updateFix")}</CardLink>}
+      {fixable && !running && !notice && <CardLink onClick={() => act(() => api.keepFix(run.token), t("automations.workflows.updatedFix"))}>{t("automations.workflows.updateFix")}</CardLink>}
     </div>
     {notice && <p role="status" className="mt-1 flex items-center gap-2 text-xs">{notice.text}
       {notice.undo && <CardLink onClick={() => void api.undo(notice.undo!).then(() => setNotice({ text: t("automations.workflows.changeUndone") }), (error) => setProblem(problemText(error)))}>{t("automations.undo")}</CardLink>}</p>}

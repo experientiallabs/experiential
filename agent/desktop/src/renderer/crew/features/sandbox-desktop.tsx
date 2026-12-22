@@ -15,7 +15,7 @@ function InventoryRow({ row, remove }: { row: DesktopOverview["rows"][number]; r
   const toast = useToast();
   const name = row.owner ?? t("browser.screen.desktop.label");
   const entries: MenuEntry[] = [
-    { id: "details", label: t("computer.copyDetails"), run: () => void navigator.clipboard.writeText(row.container).then(() => toast.push(t("computer.copied")), () => {}) },
+    { id: "details", label: t("computer.copyDetails"), run: () => void window.desktop.copyText(row.container).then(() => toast.push(t("computer.copied")), () => {}) },
     ...(row.managed ? [{ id: "delete", label: t("voice.common.delete"), danger: true, disabled: row.inUse, hint: row.inUse ? t("voice.desktops.inUse") : undefined, run: remove }] : []),
   ];
   return <li className="sandbox-inventory-row">

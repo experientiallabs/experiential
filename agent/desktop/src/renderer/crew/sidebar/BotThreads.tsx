@@ -51,10 +51,13 @@ export function BotThreads({ bot, entries, searching, view, shell, folders, open
     const selected = view.selected;
   const now = Date.now();
   const isOpen = (entry: ThreadEntry) => sameChat(selected, threadChat(bot, entry));
-  const shown = entries.filter((entry) => entry.main || searching || isOpen(entry) || !isSnoozed(metaOf(bot, entry.id).snooze, entry.updatedAt, now));
-  const { loose: grouped, folders: groups } = groupThreads(bot, shown);
-  // Pinned threads come first under the bot; past six loose threads the rest wait behind Show all.
-  const loose = [...grouped.filter((entry) => !entry.main && metaOf(bot, entry.id).pinned), ...grouped.filter((entry) => entry.main || !metaOf(bot, entry.id).pinned)];
+  // Snoozed and done threads leave the list (the open one and search matches stay); pinned ones lead.
+  const shown = entries.filter((entry) => entry.main || searching || isOpen(entry) || (!metaOf(bot, entry.id).done && !isSnoozed(metaOf(bot, entry.id).snooze, entry.updatedAt, now)));
+  const grouped = groupThreads(bot, shown);
+  const groups = grouped.folders;
+  const pinnedFirst = (list: ThreadEntry[]) => [...list.filter((entry) => entry.main), ...list.filter((entry) => !entry.main && metaOf(bot, entry.id).pinned), ...list.filter((entry) => !entry.main && !metaOf(bot, entry.id).pinned)];
+  const loose = pinnedFirst(grouped.loose);
+  // Past six loose threads the rest wait behind Show all (the open one stays).
   const [showAll, setShowAll] = useState(false);
   const capped = !searching && !showAll && loose.length > THREAD_CAP;
   const listed = capped ? [...loose.slice(0, THREAD_CAP), ...loose.slice(THREAD_CAP).filter(isOpen)] : loose;
@@ -137,10 +140,10 @@ export function BotThreads({ bot, entries, searching, view, shell, folders, open
   function row(entry: ThreadEntry) {
     const target = threadChat(bot, entry);
     const folder = metaOf(bot, entry.id).folder ?? null;
-    return <ThreadRow key={entry.id} id={entry.id} title={entry.title} main={entry.main} status={shell.status(target)}
+    return <ThreadRow key={entry.id} id={entry.id} title={entry.title} main={entry.main} pinned={!entry.main && metaOf(bot, entry.id).pinned === true} status={shell.status(target)}
       selected={isOpen(entry) || (entry.main && sameChat(selected, { kind: "bot", id: bot.id, thread: bot.conversationId }))}
       renaming={shell.renaming === entry.id} rename={saveName({ kind: "bot", id: bot.id, thread: entry.id })} cancelRename={cancelRename}
-      startRename={entry.main ? undefined : () => shell.setRenaming(entry.id)} pinned={!!metaOf(bot, entry.id).pinned}
+      startRename={entry.main ? undefined : () => shell.setRenaming(entry.id)}
       open={() => view.select(target)} menu={openMenu(t("crew.sidebar.actions", { name: entry.main ? t("shellui.row.mainThread") : entry.title }), threadMenu(bot, entry, { view, shell, folders }))}
       drag={entry.main ? undefined : {
         start: (event) => { startThreadDrag(event, { botId: bot.id, conversationId: entry.id, folder }); setDragged({ folder }); },

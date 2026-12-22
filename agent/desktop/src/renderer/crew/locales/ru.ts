@@ -5,7 +5,9 @@ import { autoChatPacks } from "./areas/auto-chat.js";
 import { queuePacks } from "./areas/queue.js";
 import { rosterGuardsPacks } from "./areas/roster-guards.js";
 import { rosterRowsPacks } from "./areas/roster-rows.js";
+import { chatActionsPacks } from "./areas/chat-actions.js";
 import { progressivePacks } from "./areas/progressive.js";
+import { helpShellPacks } from "./areas/help-shell.js";
 import { p6MediaPacks } from "./areas/p6-media.js";
 import { browserPacks } from "./areas/browser.js";
 import { voicePacks } from "./areas/voice-packs.js";
@@ -31,7 +33,9 @@ export const ru: Messages = {
   ...queuePacks["ru"],
   ...rosterGuardsPacks["ru"],
   ...rosterRowsPacks["ru"],
+  ...chatActionsPacks["ru"],
   ...progressivePacks["ru"],
+  ...helpShellPacks["ru"],
   ...p6MediaPacks["ru"],
   ...browserPacks["ru"],
   ...voicePacks["ru"],
@@ -426,7 +430,6 @@ export const ru: Messages = {
   "crew.editor.whoAnswers": "Кто отвечает",
   "crew.editor.sharedInstructions": "Общие инструкции",
   "crew.editor.instructionsPlaceholder": "В марте мы запускаем приложение для заметок. Отвечайте кратко.",
-  "crew.editor.folderKept": "{folder}. Канал сохраняет папку, с которой был создан.",
   "crew.editor.usePrivateFolder": "Использовать личную папку",
   "crew.editor.chooseProjectFolder": "Выбрать папку проекта",
 

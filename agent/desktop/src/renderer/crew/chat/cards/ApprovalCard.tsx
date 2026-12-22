@@ -1,7 +1,7 @@
 import { useContext, useState } from "react";
 import { Check, Clock, FilePen, FileText, Globe, Monitor, PanelsTopLeft, Plug, Send, ShieldQuestionMark, SquareTerminal, Users, X, type LucideIcon } from "lucide-react";
 import { ApprovalCard as UiApprovalCard, ModelName } from "../../../ui/index.js";
-import { crewAgentName, type CrewBot, type ToolApproval, type ToolDecision } from "../../../../shared.js";
+import { crewAgentName, type ApprovalOutcome, type ApprovalRecord, type CrewBot, type ToolApproval, type ToolDecision } from "../../../../shared.js";
 import { CrewViewContext } from "../../view.js";
 import { requestTarget } from "../../../components/Connectors.js";
 import { t, useT } from "../../locales/use-locale.js";
@@ -29,13 +29,13 @@ export function approvalTitle(review: Pick<ToolApproval, "provider" | "providerN
   return capitalized(toolPhrase(t, review.tool, review.arguments, "ask"));
 }
 
-/** How an approval ended. */
-export type ApprovalOutcome = ToolDecision | "expired" | "cancelled";
+export type { ApprovalOutcome };
 
 /** The status line of a resolved approval. */
 export function approvalStatusLine(decision: ApprovalOutcome): string {
   switch (decision) {
     case "allow-once": return t("chatui.approval.status.once");
+    case "allow-turn": return t("approvals.status.turn");
     case "allow-chat": return t("chatui.approval.status.chat");
     case "allow-always": return t("chatui.approval.status.always");
     case "deny": return t("chatui.approval.status.deny");
@@ -47,7 +47,7 @@ export function approvalStatusLine(decision: ApprovalOutcome): string {
 /** A one-line record of an approval that was answered, for the transcript. */
 export function ResolvedApproval({ title, decision }: { title: string; decision: ApprovalOutcome }) {
   useT();
-  const allowed = decision === "allow-once" || decision === "allow-chat" || decision === "allow-always";
+  const allowed = decision === "allow-once" || decision === "allow-turn" || decision === "allow-chat" || decision === "allow-always";
   return <div className="crew-card-resolved" data-decision={decision}>
     {allowed ? <Check size={13} aria-hidden /> : decision === "deny" ? <X size={13} aria-hidden /> : <Clock size={13} aria-hidden />}
     <span className="text-ink-soft">{title}</span>
@@ -63,6 +63,15 @@ export function deletionWords(args: Record<string, unknown>, asking: string, bot
   const reason = typeof args.reason === "string" && args.reason.trim() ? args.reason.trim() : "";
   return { title: t("roster.delete.title", { name }),
     summary: reason ? t("roster.delete.because", { bot: asking, reason }) : t("roster.delete.asks", { bot: asking }) };
+}
+
+/** The settled lines of a turn's answered approvals, where their cards were. */
+export function SettledApprovals({ records }: { records: readonly ApprovalRecord[] | undefined }) {
+  useT();
+  if (!records?.length) return null;
+  return <div className="crew-msg-column" role="list" aria-label={t("approvals.settled")}>
+    {records.map((record) => <div role="listitem" key={record.id}><ResolvedApproval title={approvalTitle(record)} decision={record.outcome} /></div>)}
+  </div>;
 }
 
 interface SwarmTask { agent?: unknown; name?: unknown; task?: unknown; model?: unknown }
@@ -95,12 +104,16 @@ export function SwarmPreview({ args }: { args: Record<string, unknown> }) {
 }
 
 /** The pending approval of a bot's tool call, above the message box: the shared approval card. */
-export function ApprovalCard({ review, position, botName, focusComposer, decide }: {
+export function ApprovalCard({ review, position, botName, focusComposer, decide, cancelTurn, perRequest = false }: {
   review: ToolApproval;
   position: { index: number; count: number };
   botName: string;
   focusComposer(): void;
   decide(decision: ToolDecision): Promise<void>;
+  /** Stops the turn that asked: the card settles as Cancelled. */
+  cancelTurn?(): void;
+  /** Offers "Allow for this request" (Crew); the classic window keeps its three choices. */
+  perRequest?: boolean;
 }) {
   const t = useT();
   const view = useContext(CrewViewContext);
@@ -124,8 +137,12 @@ export function ApprovalCard({ review, position, botName, focusComposer, decide 
       {...deletion ? { answers: { decline: t("roster.delete.keep"), allow: t("roster.delete.confirm") } } : {}}
       // An outbound action needs no note: its verb and "Allow once" already say it is asked each time.
       notes={[...review.sensitive === "outside-workspace" ? [t("security.approval.outside")] : [],
+        ...review.sensitive === "destructive" ? [t("approvals.destructive")] : [],
         ...review.serverSaysReadOnly && review.sensitive === "outbound" ? [t("security.approval.serverClaim")] : []]}
       onceOnly={!!review.sensitive}
+      // One request: never for a call that sends something out (its words already say it is asked each time).
+      {...perRequest && !review.sensitive && approvalKind(review) !== "send" ? { turnLabel: t("approvals.turn") } : {}}
+      {...cancelTurn ? { cancelLabel: t("approvals.cancelTurn"), onCancel: cancelTurn } : {}}
       // A command reads as code; a file, a page or a task list reads as words.
       {...target ? { target, targetIsCode: approvalKind(review) === "shell" } : {}} mark={<ApprovalMark request={review} />} position={position} deciding={deciding} {...problem ? { problem } : {}}
       {...review.alwaysAllow && !review.sensitive ? { alwaysLabel: review.alwaysAllow === "bot" ? t("chatui.approval.alwaysBot") : t("chatui.approval.alwaysChat") } : {}}

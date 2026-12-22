@@ -5,7 +5,9 @@ import { autoChatPacks } from "./areas/auto-chat.js";
 import { queuePacks } from "./areas/queue.js";
 import { rosterGuardsPacks } from "./areas/roster-guards.js";
 import { rosterRowsPacks } from "./areas/roster-rows.js";
+import { chatActionsPacks } from "./areas/chat-actions.js";
 import { progressivePacks } from "./areas/progressive.js";
+import { helpShellPacks } from "./areas/help-shell.js";
 import { p6MediaPacks } from "./areas/p6-media.js";
 import { browserPacks } from "./areas/browser.js";
 import { voicePacks } from "./areas/voice-packs.js";
@@ -31,7 +33,9 @@ export const th: Messages = {
   ...queuePacks["th"],
   ...rosterGuardsPacks["th"],
   ...rosterRowsPacks["th"],
+  ...chatActionsPacks["th"],
   ...progressivePacks["th"],
+  ...helpShellPacks["th"],
   ...p6MediaPacks["th"],
   ...browserPacks["th"],
   ...voicePacks["th"],
@@ -410,7 +414,6 @@ export const th: Messages = {
   "crew.editor.whoAnswers": "ใครเป็นคนตอบ",
   "crew.editor.sharedInstructions": "คำสั่งร่วม",
   "crew.editor.instructionsPlaceholder": "เราจะเปิดตัวแอปจดโน้ตในเดือนมีนาคม ตอบให้สั้น",
-  "crew.editor.folderKept": "{folder} ช่องจะใช้โฟลเดอร์ที่ตั้งไว้ตอนสร้างตลอดไป",
   "crew.editor.usePrivateFolder": "ใช้โฟลเดอร์ส่วนตัว",
   "crew.editor.chooseProjectFolder": "เลือกโฟลเดอร์โปรเจกต์",
 

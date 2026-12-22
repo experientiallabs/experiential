@@ -2,7 +2,7 @@ import { mkdtemp, readFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { checkedInstallUrl, linkFor, parseCrewLink, resolveCrewLink } from "./deep-links.js";
+import { checkedInstallUrl, linkFor, parseCrewLink, resolveCrewLink, rosterChatFor } from "./deep-links.js";
 import { diagnosticsBundle, scrub, ShellLog } from "./diagnostics.js";
 import { periodEnd, periodStart, SpendLedger } from "./ledger.js";
 import { CrewNotifier, type NotifierDeps } from "./notifications.js";
@@ -106,6 +106,17 @@ describe("links", () => {
     const withThread = roster();
     withThread.bots[0]!.threads = [THREAD];
     expect(resolveCrewLink({ kind: "thread", conversationId: THREAD, owner: BOT }, withThread)).toEqual({ open: { kind: "bot", id: BOT, thread: THREAD } });
+  });
+  it("opens a bot's or a channel's thread itself, and still refuses another owner's thread (E-066)", () => {
+    const THREAD = "55555555-5555-4555-8555-555555555555", ROOM_THREAD = "66666666-6666-4666-8666-666666666666";
+    const crew = roster();
+    crew.bots[0]!.threads = [THREAD];
+    expect(resolveCrewLink({ kind: "thread", conversationId: THREAD, owner: BOT }, crew)).toEqual({ open: { kind: "bot", id: BOT, thread: THREAD } });
+    expect(resolveCrewLink({ kind: "thread", conversationId: THREAD, owner: CHANNEL }, crew)).toEqual({ problem: "link.threadGone", fallback: { kind: "channel", id: CHANNEL } });
+    // A channel's threads are known to the app's lookup, not the roster.
+    const chatFor = (id: string) => id === ROOM_THREAD ? { kind: "channel" as const, id: CHANNEL, thread: ROOM_THREAD } : rosterChatFor(crew, id);
+    expect(resolveCrewLink({ kind: "thread", conversationId: ROOM_THREAD, owner: CHANNEL }, crew, chatFor)).toEqual({ open: { kind: "channel", id: CHANNEL, thread: ROOM_THREAD } });
+    expect(resolveCrewLink({ kind: "thread", conversationId: ROOM_THREAD }, crew)).toEqual({ problem: "link.threadGone" });
   });
 });
 
