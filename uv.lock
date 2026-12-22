@@ -708,6 +708,7 @@ dev = [
     { name = "ruff" },
     { name = "ty" },
     { name = "websockets" },
+    { name = "zstandard" },
 ]
 
 [package.metadata]
@@ -748,6 +749,7 @@ requires-dist = [
     { name = "typer", specifier = "==0.26.8" },
     { name = "websockets", marker = "extra == 'dev'", specifier = "==15.0.1" },
     { name = "zstandard", marker = "python_full_version >= '3.13'", specifier = "==0.25.0" },
+    { name = "zstandard", marker = "extra == 'dev'", specifier = "==0.25.0" },
 ]
 provides-extras = ["dev"]
 

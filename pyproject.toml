@@ -53,6 +53,8 @@ dependencies = [
 dev = [
     "pytest==9.1.1",
     "pytest-xdist==3.8.0",
+    # The segment tests also run on Python 3.12 without the Capture engine.
+    "zstandard==0.25.0",
     # Powers the Anthropic SDK-surface drift gate in the Messages manifest tests,
     # mirroring the runtime `openai` dependency's drift gate: an SDK bump turns new
     # request surface into a loud classification decision instead of a silent 400.

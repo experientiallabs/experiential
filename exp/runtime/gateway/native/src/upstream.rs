@@ -23,7 +23,7 @@ mod network;
 pub(crate) use network::UpstreamClient;
 
 /// Build the shared pooled upstream client, mirroring the pooling constants in
-/// `exp.runtime.transport.httpx_transport` (64 keep-alive) and its no-redirect policy so a
+/// `providers.async_transport` (64 keep-alive) and its no-redirect policy so a
 /// provider 3xx can never re-send credentials to an attacker-chosen location.
 ///
 /// `connect_timeout` bounds only the TCP+TLS connect phase; a dead lane whose
