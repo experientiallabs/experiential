@@ -171,3 +171,19 @@ it("opens a department's group chat and Everyone, and keeps the department's cha
   const everyone = await call<{ channelId: string }>("openGroup", "everyone");
   expect(roster.roster().channels.find((entry) => entry.id === everyone.channelId)!.name).toBe("Everyone");
 });
+
+it("lets a bot also be in charge of other departments: its run says so, and its own department or a removed bot never counts", async () => {
+  const [nova, orin, wren] = [await bot("Nova"), await bot("Orin"), await bot("Wren")];
+  const design = await call<Department>("create", "Design", [nova.id]);
+  const research = await call<Department>("create", "Research", [orin.id, wren.id]);
+  const saved = await call<Department[]>("setAlsoLeads", nova.id, [research.id, design.id]);
+  expect(saved.find((entry) => entry.id === research.id)!.alsoLedBy).toEqual([nova.id]);
+  expect(saved.find((entry) => entry.id === design.id)!.alsoLedBy).toBeUndefined();
+  expect((await app.extend(plan(roster.bot(nova.id)))).instructions).toContain("You are also in charge of the Research department (Orin, Wren)");
+  expect((await app.extend(plan(roster.bot(orin.id)))).instructions).not.toContain("also in charge");
+  await expect(call("setAlsoLeads", nova.id, [randomUUID()])).rejects.toThrow(/no longer exists/);
+  expect((await call<Department[]>("setAlsoLeads", nova.id, [])).every((entry) => !entry.alsoLedBy)).toBe(true);
+  await call("setAlsoLeads", nova.id, [research.id]);
+  await roster.removeBot(nova.id);
+  expect((await call<Department[]>("list")).every((entry) => !entry.alsoLedBy)).toBe(true);
+});

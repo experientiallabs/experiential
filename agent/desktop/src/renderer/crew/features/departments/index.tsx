@@ -38,6 +38,10 @@ newItems.register({ id: "department", order: 30, label: () => t("ui.newDepartmen
 paletteCommands.register({ id: "team-map", order: 40, label: () => t("teams.dept.map"), run: () => openTeamMap() });
 overlays.register({ id: "departments", render: (view) => <DepartmentsOverlay key="departments" view={view} /> });
 chatMenuItems.register({ id: "department-move", get label() { return t("teams.dept.moveTo"); }, run: (record) => openDialog({ kind: "move-bot", botId: record.id }) });
+// Shown once there is a department the bot is not in.
+chatMenuItems.register({ id: "department-also-leads", appliesTo: ["bot"], get label() { return t("chatActions.alsoLeads"); },
+  hidden: (record) => !current().list.some((department) => !department.botIds.includes(record.id)),
+  run: (record) => openDialog({ kind: "also-leads", botId: record.id }) });
 chatMenuItems.register({
   id: "department-chief", get label() { return t("teams.dept.makeChief"); },
   hidden: (record) => { const department = departmentOf(current().list, record.id); return !department || department.chiefId === record.id; },

@@ -48,3 +48,29 @@ test("Crew approvals: plain reads of the bot's own folder never ask, and Review 
     await expect(page.getByText("Held.")).toBeVisible({ timeout: 30_000 });
   });
 });
+
+test("Crew departments: a bot can also be in charge of another department, from its row menu, and its run says so", async () => {
+  test.setTimeout(120_000);
+  await withCrew(async (page, gateway) => {
+    await page.evaluate(async () => {
+      const bots = (await window.desktop.crew.roster()).bots;
+      const id = (name: string) => bots.find((bot) => bot.name === name)!.id;
+      await window.desktop.crew.invoke("departments", "create", "Design", [id("Nova")]);
+      await window.desktop.crew.invoke("departments", "create", "Research", [id("Orin"), id("Wren")]);
+    });
+    const sidebar = page.getByRole("navigation", { name: "Crew" });
+    await sidebar.getByRole("button", { name: "Nova actions" }).click();
+    await page.getByRole("menuitem", { name: "More", exact: true }).click();
+    await page.getByRole("menuitem", { name: "Also in charge of…" }).click();
+    const dialog = page.getByRole("dialog", { name: "Nova is also in charge of" });
+    await expect(dialog.getByRole("checkbox", { name: "Design" })).toHaveCount(0);
+    await dialog.getByRole("checkbox", { name: "Research" }).check();
+    await dialog.getByRole("button", { name: "Save departments" }).click();
+    await expect(dialog).toHaveCount(0);
+
+    gateway.script([{ text: "I will coordinate Research too." }]);
+    await say(page, "What do you lead?");
+    await expect(page.getByText("I will coordinate Research too.")).toBeVisible({ timeout: 30_000 });
+    expect(JSON.stringify(gateway.completions().at(-1)!.messages)).toContain("You are also in charge of the Research department (Orin, Wren)");
+  });
+});
