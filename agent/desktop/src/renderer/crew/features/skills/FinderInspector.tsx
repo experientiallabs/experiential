@@ -99,7 +99,7 @@ export function FinderInspector({ item, snapshot, file, setFile, close, say, dia
       <Warnings warnings={item.warnings} />
       {item.plugin && item.forLocation && pluginMembers.length > 0 && <div className="skill-finder-callout">
         <span>{t("knowledge.skills.inspector.plugin", { plugin: item.plugin! })} {t("knowledge.skills.inspector.pluginCount", { count: pluginMembers.length })}</span>
-        <SkillSwitch on={pluginOnHere} disabled={!pluginLive} label={t("knowledge.skills.inspector.pluginForBot", { bot: folder?.label ?? "" })}
+        <SkillSwitch on={pluginOnHere} disabled={!pluginLive} label={t("knowledge.skills.inspector.pluginForBot", { bot: snapshot.folders.find((entry) => entry.location === item.forLocation)?.label ?? "" })}
           toggle={(on) => void run(skillsApi.setPlugin("library", item.plugin!, on, item.forLocation))} />
         {!pluginLive && <span className="text-xs text-muted">{t("knowledge.skills.inspector.pluginAllOff")}</span>}
       </div>}
