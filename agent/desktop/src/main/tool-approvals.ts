@@ -6,7 +6,9 @@ import { ALLOWLIST_ENTRY_LIMIT, ALLOWLIST_LIMIT, APPROVAL_LEVELS, type ApprovalL
 import type { ApprovalOutcome, ConnectorId, Conversation, ToolApproval, ToolDecision, ToolGrant, ToolRequest } from "../shared.js";
 import { scrubSecrets } from "../../../src/runner/secret-scrub.js";
 import { commandFloorReason } from "./command-floor.js";
+import { readsOwnFolder } from "./own-reads.js";
 import { writeJson } from "./storage.js";
+import type { AutoReviewer } from "./auto-review.js";
 
 /** `configHash` is the connector account's configuration: an "always" grant holds only while it is unchanged. */
 type ScopedRequest = ToolRequest & ({ provider: "local"; connectionId?: never; configHash?: never } | { provider: ConnectorId; connectionId: string; configHash?: string });
@@ -117,6 +119,8 @@ export class ToolApprovals {
   private pending = new Map<string, Pending>();
   /** The bot whose level and allowlist cover a conversation (Crew); a conversation without one keeps its own. */
   owner: (conversationId: string) => ApprovalOwner | null = () => null;
+  /** Reviews a call at "Review for me"; without one that level asks like "Auto-accept edits". */
+  reviewer: AutoReviewer | null = null;
   private chats = new Map<string, { level: ApprovalLevel; allowlist: string[] }>();
   private fullAccessConfirmed = false;
   private saving: Promise<void> = Promise.resolve();
@@ -188,11 +192,13 @@ export class ToolApprovals {
   private allowed(chatId: string, request: ToolRequest): boolean {
     if (request.sensitive === "outbound" && this.owner(chatId)?.sendWithoutAsking) return true;
     if (request.sensitive) return false;
+    // A plain read of the bot's own folder (its SOUL.md, skills, memory, conversations) never asks.
+    if (request.provider === "local" && request.tool === COMMAND_TOOL && readsOwnFolder(request.arguments.command, request.account)) return true;
     const entry = this.owner(chatId) ?? this.chats.get(chatId);
     if (!entry) return false;
     if (entry.level === "full") return true;
     if (request.provider !== "local") return false;
-    if (entry.level === "edits" && EDIT_TOOLS.includes(request.tool)) return true;
+    if ((entry.level === "edits" || entry.level === "auto") && EDIT_TOOLS.includes(request.tool)) return true;
     return request.tool === COMMAND_TOOL && allowlisted(request.arguments.command, entry.allowlist);
   }
 
@@ -286,10 +292,24 @@ export class ToolApprovals {
     const sensitive = Boolean(request.sensitive);
     if (this.allowed(chat.id, request)) return Promise.resolve(true);
     if (!sensitive && (this.grants.get(chat.id)?.has(key) || (runId !== null && this.turnGrants.get(runId)?.has(key)) || this.alwaysAllowed(chat.id, scoped))) return Promise.resolve(true);
+    const level = (this.owner(chat.id) ?? this.chats.get(chat.id))?.level;
+    // "Review for me": the review lets a routine call run; otherwise the card shows why it asked.
+    if (level === "auto" && !sensitive && this.reviewer) {
+      const reviewer = this.reviewer;
+      return reviewer(request, signal).then((verdict) => verdict.allow && !signal.aborted ? true
+        : this.ask(chat, scoped, request, key, runId, sensitive, signal, options, verdict.reason));
+    }
+    return this.ask(chat, scoped, request, key, runId, sensitive, signal, options);
+  }
+
+  private ask(chat: Pick<Conversation, "id" | "title">, scoped: ScopedRequest, request: ToolRequest, key: string, runId: string | null, sensitive: boolean,
+    signal: AbortSignal, options: ConfirmOptions, autoReview?: string): Promise<boolean> {
+    if (signal.aborted) return Promise.resolve(false);
+    const { configHash } = scoped;
     const id = randomUUID();
     // The card shows the call scrubbed of credential-shaped text; the call itself runs as the bot wrote it.
     const review: ToolApproval = { ...request, arguments: scrubbedValue(request.arguments) as Record<string, unknown>, id, conversationId: chat.id, conversationTitle: chat.title,
-      ...(configHash && this.grantsFile && !sensitive ? { alwaysAllow: this.scope } : {}) };
+      ...(configHash && this.grantsFile && !sensitive ? { alwaysAllow: this.scope } : {}), ...(autoReview ? { autoReview } : {}) };
     return new Promise(resolve => {
       let done = false;
       const finish = (approved: boolean, outcome: ApprovalOutcome | null) => {

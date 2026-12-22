@@ -30,6 +30,20 @@ export function approvalTitle(review: Pick<ToolApproval, "provider" | "providerN
 
 export type { ApprovalOutcome };
 
+/** Whether a connector call fetches a file to this computer ("download_file", "get_attachment"). */
+export function fetchesFile(review: Pick<ToolApproval, "provider" | "tool">): boolean {
+  if (review.provider === "local") return false;
+  const words = review.tool.toLowerCase().split(/[^a-z0-9]+/);
+  return words.includes("download") || (words.some((word) => ["get", "fetch", "export"].includes(word)) && words.some((word) => ["file", "files", "attachment", "attachments", "document"].includes(word)));
+}
+
+/** A pending card's title: a question for what leaves or arrives on the person's behalf, else the action. */
+export function pendingTitle(review: Pick<ToolApproval, "provider" | "providerName" | "tool" | "arguments" | "sensitive">): string {
+  if (review.sensitive === "outbound") return t("approvals.title.send");
+  if (fetchesFile(review)) return t("approvals.title.getFile");
+  return approvalTitle(review);
+}
+
 /** The status line of a resolved approval. */
 export function approvalStatusLine(decision: ApprovalOutcome): string {
   switch (decision) {
@@ -119,10 +133,11 @@ export function ApprovalCard({ review, position, botName, focusComposer, decide,
     catch (error) { console.warn("approval decision failed", error); setProblem(t("chatui.approval.failed")); setDeciding(false); }
   }
   return <div role="region" aria-label={t("chatui.approval.label")}>
-    <UiApprovalCard title={approvalTitle(review)} summary={t("chatui.approval.wants", { name: botName, action: approvalAction(review) })}
+    <UiApprovalCard title={pendingTitle(review)} summary={t("chatui.approval.wants", { name: botName, action: approvalAction(review) })}
       // An outbound action needs no note: its verb and "Allow once" already say it is asked each time.
       notes={[...review.sensitive === "outside-workspace" ? [t("security.approval.outside")] : [],
         ...review.sensitive === "destructive" ? [t("approvals.destructive")] : [],
+        ...review.autoReview ? [t("approvals.autoAsked", { reason: review.autoReview })] : [],
         ...review.serverSaysReadOnly && review.sensitive === "outbound" ? [t("security.approval.serverClaim")] : []]}
       onceOnly={!!review.sensitive}
       // One request: never for a call that sends something out (its words already say it is asked each time).
