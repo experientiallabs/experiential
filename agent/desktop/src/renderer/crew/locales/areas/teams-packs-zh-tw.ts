@@ -483,4 +483,5 @@ export const pack: TeamsPack = {
   "teams.transcript.queuedMessages": "排隊中的訊息",
   "teams.room.tab": "房間",
   "teams.rooms.placeholder.dm": "在這裡回覆，繼續機器人之間的對話",
+  "teams.dept.addBotsTo": "在 {name} 中新增或移除機器人",
 };

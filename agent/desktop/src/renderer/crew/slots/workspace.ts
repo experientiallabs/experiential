@@ -40,5 +40,14 @@ export interface BotGroups {
   useClaimed(view: CrewView): ReadonlySet<string>;
   /** `note` leads the row's subtitle (a department's "Chief"). */
   render(view: CrewView, row: (botId: string, note?: string) => ReactNode): ReactNode;
+  /**
+   * A bot row dragged onto another bot's row. `onto` says whether a drop on the middle of the target
+   * means "group these two" (null: only before/after). `land` returns true when the group handled the
+   * drop, so the sidebar does not also reorder.
+   */
+  botDrop?: {
+    onto(sourceId: string, targetId: string): boolean;
+    land(sourceId: string, targetId: string, place: "onto" | "before" | "after", view: CrewView): boolean;
+  };
 }
 export const botGroups = defineSlot<BotGroups>("bot groups");

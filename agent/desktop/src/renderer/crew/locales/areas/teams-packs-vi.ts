@@ -483,4 +483,5 @@ export const pack: TeamsPack = {
   "teams.transcript.queuedMessages": "Tin nhắn đang xếp hàng",
   "teams.room.tab": "Phòng",
   "teams.rooms.placeholder.dm": "Trả lời tại đây để tiếp tục cuộc trò chuyện giữa các bot",
+  "teams.dept.addBotsTo": "Thêm hoặc bớt bot trong {name}",
 };

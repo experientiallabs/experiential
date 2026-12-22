@@ -749,4 +749,5 @@ export const nlLate: Record<string, string> = {
   "teams.transcript.busyElsewhere": "wacht op {name}, bezig in een ander gesprek",
   "chatui.composer.nextUpOnly": "Hierna: je bericht",
   "chatui.composer.nextUp": "Hierna: je bericht, daarna nog {count}",
+  "teams.dept.addBotsTo": "Bots toevoegen aan of verwijderen uit {name}",
 };

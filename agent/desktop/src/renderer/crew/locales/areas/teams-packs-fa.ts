@@ -483,4 +483,5 @@ export const pack: TeamsPack = {
   "teams.transcript.queuedMessages": "پیام‌های در صف",
   "teams.room.tab": "اتاق",
   "teams.rooms.placeholder.dm": "برای ادامه گفت‌وگوی بات‌ها با یکدیگر، همین‌جا پاسخ دهید",
+  "teams.dept.addBotsTo": "افزودن یا حذف بات‌ها در {name}",
 };
