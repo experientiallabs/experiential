@@ -54,10 +54,12 @@ async function runSkills(conversationId: string): Promise<string[]> {
 }
 const plan = (speaker: CrewBot): CrewRunPlan => ({ chat: { kind: "bot", id: speaker.id }, conversationId: speaker.conversationId, prompt: "", speaker, teammates: [] });
 
-it("scopes a granted skill to its departments: in for their bots even when unassigned, out for everyone else, off still wins", () => {
+it("scopes a granted skill to its departments: in for their bots unless one took it off, out for everyone else, off still wins", () => {
   const departments = [department("d1", "Research", ["nova"]), department("d2", "Sales", ["orin"])];
   const grants = { d1: ["review"] };
-  expect([...excludedWithGrants({ off: [], unassigned: ["review"], botId: "nova", grants, departments })]).toEqual([]);
+  expect([...excludedWithGrants({ off: [], unassigned: [], botId: "nova", grants, departments })]).toEqual([]);
+  // A bot's own "Take off this list" beats its department's grant.
+  expect([...excludedWithGrants({ off: [], unassigned: ["review"], botId: "nova", grants, departments })]).toEqual(["review"]);
   expect([...excludedWithGrants({ off: [], unassigned: [], botId: "orin", grants, departments })]).toEqual(["review"]);
   expect([...excludedWithGrants({ off: ["review"], unassigned: [], botId: "nova", grants, departments })]).toEqual(["review"]);
   expect([...excludedWithGrants({ off: [], unassigned: [], botId: null, grants, departments })]).toEqual(["review"]);
@@ -78,6 +80,11 @@ it("gives a library skill only to the granted department's bots, and an unreadab
   expect((await api.snapshot()).grants).toEqual({ [id]: ["review"] });
   expect((await api.bot({ kind: "bot", id: orin!.id })).library.map((item) => item.name)).toEqual([]);
   expect((await api.bot({ kind: "bot", id: nova!.id })).library.map((item) => item.name)).toEqual(["review"]);
+  // Taken off Nova's list after the grant: the bot's own choice wins over the department's.
+  await api.assign(`bot:${nova!.id}`, "review", false);
+  expect(await runSkills(nova!.conversationId)).toEqual([]);
+  expect((await api.bot({ kind: "bot", id: nova!.id })).available.map((item) => item.name)).toEqual(["review"]);
+  await api.assign(`bot:${nova!.id}`, "review", true);
   await writeFile(join(root, "crew", "skills", GRANTS_FILE), "{ not json");
   expect(await runSkills(orin!.conversationId)).toEqual(["review"]);
   await expect(api.setGrant("missing", "review", true)).rejects.toThrow("no longer exists");

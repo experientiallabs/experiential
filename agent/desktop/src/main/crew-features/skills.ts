@@ -292,7 +292,20 @@ export const skills = defineCrewFeature<SkillsApi>({
       });
       return settingsOf(store.state);
     },
-    setGrant: (ctx, departmentId, name, granted) => changed(ctx, setGrant(ctx, departmentId, name, granted === true)),
+    setGrant: (ctx, departmentId, name, granted) => changed(ctx, (async () => {
+      const grants = await setGrant(ctx, departmentId, name, granted === true);
+      // Granting is the department's explicit choice: the skill goes back on its bots' lists. A bot can take it off again afterwards.
+      if (granted === true) {
+        const botIds = new Set((await departmentsOf(ctx)).find((entry) => entry.id === departmentId)?.botIds ?? []);
+        await serviceFor(ctx).store.update((state) => {
+          for (const conversationId of Object.keys(state.unassigned)) {
+            const botId = botOfConversation(ctx.roster(), conversationId);
+            if (botId && botIds.has(botId)) serviceFor(ctx).store.setListed("unassigned", conversationId, name as string, false);
+          }
+        });
+      }
+      return grants;
+    })()),
     shareWithDepartment: (ctx, key) => changed(ctx, shareWithDepartment(ctx, serviceFor(ctx), key)),
   },
   tools: (plan, ctx) => [proposeTool(plan, ctx), manageTool(plan, ctx), listTool(plan, ctx)],
