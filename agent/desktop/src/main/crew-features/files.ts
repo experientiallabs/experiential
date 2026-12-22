@@ -1,8 +1,8 @@
 import { copyFile, lstat, mkdir, rename as move, rm, stat } from "node:fs/promises";
 import { basename, dirname, extname } from "node:path";
 import { chatRecord, folderChoice, folderInfo, namedIn, rememberFolder, replyText } from "./files-folders.js";
-import { captureTexts, keepCopy, readCopy, readSmallText } from "./files-history.js";
-import { cleanName, cleanRelative, confined, diffSnapshots, snapshot, walk } from "./files-paths.js";
+import { captureTexts, dropOriginals, keepCopy, keepOriginal, readCopy, readOriginal, readSmallText } from "./files-history.js";
+import { cleanName, cleanRelative, confined, diffSnapshots, snapshot, unsettledPaths, walk } from "./files-paths.js";
 import { readDepartmentsFile } from "./departments.js";
 import { departmentFolderPath } from "../../crew-departments.js";
 import { previewFile } from "./files-preview.js";
@@ -62,6 +62,9 @@ function rootOfChat(chat: { kind: "bot" | "channel"; id: string }): FilesRootKey
   return `${chat.kind}:${chat.id}`;
 }
 
+/** Where a chat's attachments are delivered in its own folder. */
+const ATTACHMENTS_FOLDER = "attachments";
+
 const lastOf = (last: FilesActivity) => ({ action: last.action, by: last.by, at: last.at, ...(last.previous ? { changes: true } : {}) });
 
 /** The conversation whose replies decide "shared" for a folder (bots' and channels' folders only). */
@@ -74,12 +77,13 @@ function conversationOf(ctx: CrewFeatureContext, root: FilesRootKey): string | n
 
 async function entries(ctx: CrewFeatureContext, root: FilesRootKey, dir: string): Promise<{ files: FilesEntry[]; folders: string[]; truncated: boolean }> {
   const conversation = conversationOf(ctx, root);
-  const [listing, latest, replies] = await Promise.all([walk(dir), storeOf(ctx).latest(root), conversation ? replyText(ctx, conversation) : null]);
+  const [listing, latest, replies, originals] = await Promise.all([walk(dir), storeOf(ctx).latest(root), conversation ? replyText(ctx, conversation) : null,
+    root === "team" ? new Map<string, string>() : storeOf(ctx).originals(root)]);
   return {
     folders: listing.folders, truncated: listing.truncated,
     files: listing.files.map((file) => {
       const last = latest.get(file.path);
-      return { ...file, ...(last ? { last: lastOf(last) } : {}), ...(replies === null ? {} : { shared: namedIn(replies, file.path) }) };
+      return { ...file, ...(last ? { last: lastOf(last) } : {}), ...(replies === null ? {} : { shared: namedIn(replies, file.path) }), ...(originals.has(file.path) ? { original: true } : {}) };
     }),
   };
 }
@@ -152,7 +156,7 @@ export const files = defineCrewFeature<FilesApi>({
     list: async (ctx, root) => {
       const key = rootKey(root);
       const folder = await folderOf(ctx, key);
-      return { root: key, label: folder.label, ...(await entries(ctx, key, folder.dir)) };
+      return { root: key, label: folder.label, ...(await entries(ctx, key, folder.dir)), ...(key === "team" ? { limit: TEAM_LIMIT } : {}) };
     },
     library: (ctx, botId) => library(ctx, botId),
     preview: async (ctx, root, path, sheet) => {
@@ -167,6 +171,14 @@ export const files = defineCrewFeature<FilesApi>({
       const before = last?.previous ? await readCopy(ctx.dataDir, last.previous) : null;
       const after = await readSmallText(file.absolute);
       return last && before !== null && after !== null ? { before, after, at: last.at, by: last.by } : null;
+    },
+    original: async (ctx, root, path) => {
+      const key = rootKey(root);
+      const file = await fileIn(ctx, key, path);
+      const copy = key === "team" ? undefined : (await storeOf(ctx).originals(key)).get(file.path);
+      const before = copy ? await readOriginal(ctx.dataDir, copy) : null;
+      const after = before === null ? null : await readSmallText(file.absolute);
+      return before !== null && after !== null ? { before, after } : null;
     },
     folderInfo: (ctx, chat) => folderInfo(ctx, chat),
     pickFolder: async (ctx) => (await ctx.app.pickFiles({ title: "Choose a working folder", folders: true }))[0] ?? null,
@@ -322,6 +334,12 @@ export const files = defineCrewFeature<FilesApi>({
       const before = await snapshot(dir);
       return { root, dir, before, texts: await captureTexts(dir, [...before.keys()]) };
     }));
+    // Attachments the person just sent: keep each one's text as sent, before the bot can change it.
+    const chatFolder = folders[0]!;
+    const known = await storeOf(ctx).originals(chatFolder.root);
+    const fresh = new Map<string, string>();
+    for (const [path, text] of chatFolder.texts) if (path.startsWith(`${ATTACHMENTS_FOLDER}/`) && !known.has(path)) fresh.set(path, await keepOriginal(ctx.dataDir, text));
+    await storeOf(ctx).keepOriginals(chatFolder.root, fresh);
     watches.set(run.conversationId, { speaker, conversationId: run.conversationId, folders, recorded: new Set() });
   },
   onRunEnd: async (run, ctx) => {
@@ -331,7 +349,8 @@ export const files = defineCrewFeature<FilesApi>({
     const by = { kind: "bot" as const, id: watch.speaker.id, name: watch.speaker.name };
     const changes: Omit<FilesActivity, "id" | "at">[] = [];
     for (const folder of watch.folders) {
-      const diff = diffSnapshots(folder.before, await snapshot(folder.dir));
+      // A file written just before the run started is compared by content too (the settled-file stamp).
+      const diff = diffSnapshots(folder.before, await snapshot(folder.dir, Date.now(), unsettledPaths(folder.before)));
       const skip = (path: string) => folder.root === "team" && watch.recorded.has(path);
       for (const [action, paths] of [["created", diff.created], ["changed", diff.changed], ["deleted", diff.deleted]] as const) {
         for (const path of paths) {
@@ -345,7 +364,12 @@ export const files = defineCrewFeature<FilesApi>({
     await storeOf(ctx).record(changes);
     if (changes.length) ctx.emit("changed", { roots: [...new Set(changes.map((change) => change.root))] });
   },
-  onRemoved: async (kind, record, ctx) => { await storeOf(ctx).forget(`${kind}:${record.id}`); },
+  onRemoved: async (kind, record, ctx) => {
+    const root: FilesRootKey = `${kind}:${record.id}`;
+    const originals = [...(await storeOf(ctx).originals(root)).values()];
+    await storeOf(ctx).forget(root);
+    await dropOriginals(ctx.dataDir, originals);
+  },
 });
 
 function canEditTeam(extensions: Record<string, unknown>): boolean {

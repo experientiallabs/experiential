@@ -1,4 +1,6 @@
-import { lstat, readdir, realpath } from "node:fs/promises";
+import { createHash, randomUUID } from "node:crypto";
+import { constants } from "node:fs";
+import { lstat, open, readdir, realpath } from "node:fs/promises";
 import { isAbsolute, join, relative, sep } from "node:path";
 
 /**
@@ -95,10 +97,47 @@ export async function walk(root: string, limit = MAX_FILES): Promise<Walk> {
   return { files, folders, truncated };
 }
 
-/** A folder's files as `path -> "mtime:size"`, to tell what a run changed. */
-export async function snapshot(root: string): Promise<Map<string, string>> {
+/**
+ * A file written in the last `SETTLE_MS` is not settled: a coarse clock can give a second write the
+ * same mtime and size, so such a file's stamp also carries a hash of its content (up to `HASH_BYTES`;
+ * a larger unsettled file gets a stamp that never matches, so it always counts as changed).
+ */
+export const SETTLE_MS = 2000;
+const HASH_BYTES = 4 * 1024 * 1024;
+export const settled = (modified: number, now = Date.now()) => now - modified >= SETTLE_MS;
+
+async function contentHash(absolute: string, size: number): Promise<string> {
+  if (size > HASH_BYTES) return `unknown-${randomUUID()}`;
+  let handle;
+  try {
+    handle = await open(absolute, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
+    const bytes = Buffer.alloc(size);
+    await handle.read(bytes, 0, size, 0);
+    return createHash("sha256").update(bytes).digest("hex").slice(0, 32);
+  } catch { return `unknown-${randomUUID()}`; } finally { await handle?.close(); }
+}
+
+/**
+ * A folder's files as `path -> "mtime:size"`, to tell what a run changed; an unsettled file (or one
+ * of `hashed`, the unsettled paths of the earlier snapshot) also carries `:hash`.
+ */
+export async function snapshot(root: string, now = Date.now(), hashed?: ReadonlySet<string>): Promise<Map<string, string>> {
   const { files } = await walk(root);
-  return new Map(files.map((file) => [file.path, `${file.modified}:${file.size}`]));
+  const stamps = new Map<string, string>();
+  for (const file of files) {
+    const stamp = `${file.modified}:${file.size}`;
+    stamps.set(file.path, settled(file.modified, now) && !hashed?.has(file.path) ? stamp : `${stamp}:${await contentHash(join(root, file.path), file.size)}`);
+  }
+  return stamps;
+}
+
+/** The paths of a snapshot whose stamps carry a hash (written just before it was taken). */
+export const unsettledPaths = (stamps: Map<string, string>) => new Set([...stamps].filter(([, stamp]) => stamp.split(":").length > 2).map(([path]) => path));
+
+/** A settled stamp against a hashed one for the same mtime and size: the extra hash alone is no change. */
+function sameSettled(a: string, b: string): boolean {
+  const [ma, sa, ha] = a.split(":"), [mb, sb, hb] = b.split(":");
+  return ma === mb && sa === sb && (ha === undefined || hb === undefined);
 }
 
 /** What changed between two snapshots: created and changed files, and deleted ones. */
@@ -107,7 +146,7 @@ export function diffSnapshots(before: Map<string, string>, after: Map<string, st
   for (const [path, stamp] of after) {
     const previous = before.get(path);
     if (previous === undefined) created.push(path);
-    else if (previous !== stamp) changed.push(path);
+    else if (previous !== stamp && !sameSettled(previous, stamp)) changed.push(path);
   }
   // A truncated listing could miss a file that still exists, so deletions only count below the limit.
   if (before.size < MAX_FILES && after.size < MAX_FILES) for (const path of before.keys()) if (!after.has(path)) deleted.push(path);

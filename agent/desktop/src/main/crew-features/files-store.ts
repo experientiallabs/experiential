@@ -12,6 +12,8 @@ export const MAX_COMMENTS = 500;
 const COMMENT_CHARS = 4000;
 
 type Context = Pick<CrewFeatureContext, "readJson" | "writeJson">;
+/** An attachment's text as the person sent it, kept privately in the feature's data folder. */
+interface AttachmentOriginal { root: FilesRootKey; path: string; copy: string; at: number }
 
 export class FilesStore {
   private writing: Promise<unknown> = Promise.resolve();
@@ -80,6 +82,27 @@ export class FilesStore {
     return this.change(async () => {
       await this.ctx.writeJson("activity.json", { entries: (await this.activity()).filter((entry) => entry.root !== root) });
       await this.ctx.writeJson("comments.json", { comments: (await this.comments()).filter((comment) => comment.root !== root) });
+      await this.ctx.writeJson("originals.json", { entries: (await this.originalEntries()).filter((entry) => entry.root !== root) });
+    });
+  }
+
+  private async originalEntries(): Promise<AttachmentOriginal[]> {
+    return (await this.ctx.readJson<{ entries: AttachmentOriginal[] }>("originals.json", { entries: [] })).entries;
+  }
+
+  /** The kept original of each attachment of a folder: path, then the copy's id. */
+  async originals(root: FilesRootKey): Promise<Map<string, string>> {
+    return new Map((await this.originalEntries()).filter((entry) => entry.root === root).map((entry) => [entry.path, entry.copy]));
+  }
+
+  /** Remembers the copy of an attachment as the person sent it; a path keeps its first original. */
+  keepOriginals(root: FilesRootKey, copies: Map<string, string>, at = Date.now()): Promise<void> {
+    if (!copies.size) return Promise.resolve();
+    return this.change(async () => {
+      const entries = await this.originalEntries();
+      const known = new Set(entries.filter((entry) => entry.root === root).map((entry) => entry.path));
+      for (const [path, copy] of copies) if (!known.has(path)) entries.push({ root, path, copy, at });
+      await this.ctx.writeJson("originals.json", { entries: entries.slice(-MAX_ACTIVITY) });
     });
   }
 

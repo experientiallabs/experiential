@@ -36,6 +36,8 @@ export interface FilesEntry {
   last?: Pick<FilesActivity, "action" | "by" | "at"> & { changes?: boolean };
   /** For a bot's or channel's folder: whether a reply in that chat named this file. */
   shared?: boolean;
+  /** An attachment whose original (as the person sent it) is kept, for "Compare with what you sent". */
+  original?: boolean;
 }
 
 export interface FilesListing {
@@ -44,6 +46,8 @@ export interface FilesListing {
   files: FilesEntry[];
   /** Folders (team folder only, so empty folders show). */
   folders: string[];
+  /** Team folder only: the room it has, in bytes. */
+  limit?: number;
   /** The listing stopped at its depth or count limit. */
   truncated: boolean;
 }
@@ -91,6 +95,8 @@ export interface FilesApi {
   fullPath(root: FilesRootKey, path: string): Promise<string>;
   /** The file before and after its latest kept change, or null when no copy is kept. */
   changes(root: FilesRootKey, path: string): Promise<FilesChanges | null>;
+  /** An attachment as the person sent it and as it is now, or null when no original is kept. */
+  original(root: FilesRootKey, path: string): Promise<{ before: string; after: string } | null>;
   /** A bot's or channel's working folder and the folders chosen recently. */
   folderInfo(chat: { kind: "bot" | "channel"; id: string }): Promise<FilesFolderInfo>;
   /** A folder picker; null when cancelled. */

@@ -1,11 +1,11 @@
-import { readdir, realpath, stat } from "node:fs/promises";
-import { extname, isAbsolute, join, relative, sep } from "node:path";
+import { lstat, readdir, realpath, stat } from "node:fs/promises";
+import { extname, isAbsolute, join, relative } from "node:path";
 import { defineCrewFeature, type CrewFeatureContext } from "./types.js";
 
 /**
  * The files a bot's reply names, as the chat shows them under the reply: pictures, clips,
  * other files and folders of that chat's own folder. A path resolves only inside the folder of
- * the conversation the reply belongs to (symlinks included); anything else is left out, never read.
+ * the conversation the reply belongs to, through no link (symlink) and to no special file; anything else is left out, never read.
  */
 export type AttachmentKind = "image" | "video" | "audio" | "file" | "folder";
 
@@ -40,18 +40,32 @@ export function kindOf(path: string): Exclude<AttachmentKind, "folder"> {
   return IMAGE.has(extension) ? "image" : VIDEO.has(extension) ? "video" : AUDIO.has(extension) ? "audio" : "file";
 }
 
-/** `value` inside `root` (both resolved, symlinks followed), or null when it is outside, hidden or missing. */
+/**
+ * `value` inside `root`, or null when it is outside, hidden, missing, reached through a link
+ * (symlink) at any step, or not a regular file or folder (a pipe, device or socket).
+ */
 export async function resolveInside(root: string, value: string): Promise<{ absolute: string; path: string } | null> {
   const name = value.trim().replace(/^\.\//, "").replace(/\/+$/, "");
   if (!name || name.length > 4096) return null;
   try {
     const base = await realpath(root);
-    const absolute = await realpath(isAbsolute(name) ? name : join(base, name));
-    const rel = relative(base, absolute);
-    if (!rel || rel === ".." || rel.startsWith(`..${sep}`) || isAbsolute(rel)) return null;
-    const path = rel.split(sep).join("/");
-    if (path.split("/").some((part) => part.startsWith("."))) return null;
-    return { absolute, path };
+    let rel = name;
+    if (isAbsolute(name)) {
+      const inBase = relative(base, name);
+      const inRoot = relative(root, name);
+      rel = [inBase, inRoot].find((candidate) => candidate && !candidate.startsWith("..") && !isAbsolute(candidate)) ?? "..";
+    }
+    const parts = rel.split(/[\\/]+/).filter((part) => part && part !== ".");
+    if (parts.length === 0 || parts.some((part) => part === ".." || part.startsWith("."))) return null;
+    let absolute = base;
+    for (const [index, part] of parts.entries()) {
+      absolute = join(absolute, part);
+      const info = await lstat(absolute);
+      if (info.isSymbolicLink()) return null;
+      const last = index === parts.length - 1;
+      if (last ? !info.isFile() && !info.isDirectory() : !info.isDirectory()) return null;
+    }
+    return { absolute, path: parts.join("/") };
   } catch { return null; }
 }
 

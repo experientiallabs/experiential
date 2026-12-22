@@ -70,3 +70,22 @@ export async function readCopy(dataDir: string, id: string): Promise<string | nu
   if (!COPY_ID.test(id)) return null;
   return readFile(join(dataDir, "previous", `${id}.txt`), "utf8").catch(() => null);
 }
+
+/**
+ * An attachment's text as the person sent it, in `<dataDir>/originals/`: never pruned with the
+ * earlier copies, so a comparison with what was sent stays possible; removed with its chat's folder.
+ */
+export async function keepOriginal(dataDir: string, text: string): Promise<string> {
+  const id = randomUUID();
+  await writeTextAtomic(join(dataDir, "originals", `${id}.txt`), text);
+  return id;
+}
+
+export async function readOriginal(dataDir: string, id: string): Promise<string | null> {
+  if (!COPY_ID.test(id)) return null;
+  return readFile(join(dataDir, "originals", `${id}.txt`), "utf8").catch(() => null);
+}
+
+export async function dropOriginals(dataDir: string, ids: readonly string[]): Promise<void> {
+  for (const id of ids) if (COPY_ID.test(id)) await unlink(join(dataDir, "originals", `${id}.txt`)).catch(() => {});
+}
