@@ -72,7 +72,9 @@ export type RoomRowKind =
   | "busy"
   /** A member's context in this thread is large. */
   | "context"
-  | "closed" | "reopened";
+  | "closed" | "reopened"
+  /** A line the person sent to steer a member that could not take it: it went as a new message instead. */
+  | "steer";
 /** A line of the channel that belongs to no run: a skip, a hold, a stop, a refused mention. */
 export interface RoomRow { id: string; at: number; kind: RoomRowKind; text: string; botId?: string }
 /** A message the user sent while the channel worked; drained as one turn when the round ends. */

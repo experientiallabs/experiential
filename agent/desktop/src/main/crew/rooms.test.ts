@@ -12,7 +12,7 @@ const bot = (n: number, name: string, role = ""): CrewBot => ({ id: id(n), name,
 
 /** A fake app: each started turn answers with the next scripted reply (or "ok"), right after it starts. */
 function setup(responder: CrewChannel["responder"], settings: Partial<RoomSettings> = {}, route?: (message: string) => RouteVerdict,
-  script: { replies?: string[]; tools?: boolean[]; tokens?: number[]; busy?: () => boolean; turnLimit?: (conversationId: string) => number | undefined } = {}) {
+  script: { replies?: string[]; tools?: boolean[]; tokens?: number[]; busy?: () => boolean; turnLimit?: (conversationId: string) => number | undefined; steer?: (conversationId: string, text: string) => Promise<boolean> } = {}) {
   const ada = bot(1, "Ada", "Lead"), ben = bot(2, "Ben", "Writer"), cy = bot(3, "Cy", "Checker"), out = bot(4, "Kai");
   const channel: CrewChannel = { id: id(10), name: "Room", leadId: ada.id, memberIds: [ben.id, cy.id], instructions: "", folder: { kind: "private" },
     responder, pinned: false, unread: false, conversationId: id(20), createdAt: 0, ...botFields(), extensions: { rooms: { ...DEFAULT_ROOM_SETTINGS, ...settings } } };
@@ -56,6 +56,7 @@ function setup(responder: CrewChannel["responder"], settings: Partial<RoomSettin
     route: async (request) => route ? route(request.message) : { kind: "fallback", reason: "error" },
     availability: () => script.busy?.() ? "busy" : "free",
     ...(script.turnLimit ? { turnLimit: script.turnLimit } : {}),
+    ...(script.steer ? { steer: script.steer } : {}),
     title: async () => "Model title",
     threads: {
       load: async () => null, save: async () => {}, changed: () => {}, now: () => clock++,
@@ -220,6 +221,40 @@ describe("channel rounds", () => {
     expect(closed).toMatchObject({ closedBy: id(2) });
     expect(closed.closedAt).toBeTypeOf("number");
     expect((await room.engine.state(room.channel.id, thread.conversationId)).rows.map((row) => row.text)).toContain("Ben closed this thread.");
+  });
+
+  it("steers the member answering the person, refuses to steer handed work unless named, and sends a late steer as a new message", async () => {
+    const steered: string[] = [];
+    let accept = true;
+    const room = setup("lead", {}, undefined, { steer: async (_conversation, text) => { if (!accept) return false; steered.push(text); return true; } });
+    await room.engine.post(room.channel, "draft the plan");
+    expect(await room.engine.post(room.channel, "make it shorter", undefined, undefined, true)).toBe("steered");
+    expect(steered).toEqual(["make it shorter"]);
+    expect((await room.engine.state(room.channel.id)).queue).toEqual([]);
+    accept = false;
+    expect(await room.engine.post(room.channel, "and add dates", undefined, undefined, true)).toBe(true);
+    const state = await room.engine.state(room.channel.id);
+    expect(state.rows.map((row) => row.text)).toContain("Ada had finished its turn, so this was sent as a new message.");
+    expect(state.queue.map((entry) => entry.text)).toEqual(["and add dates"]);
+    await room.idle();
+  });
+
+  it("does not steer a member doing handed work with an unnamed line", async () => {
+    const steered: string[] = [];
+    const room = setup("mentioned", {}, undefined, { steer: async (_conversation, text) => { steered.push(text); return true; } });
+    // Ben runs because Ada named him (a mention, not the person's own message).
+    await room.engine.post(room.channel, "@Ada ask @Ben");
+    await expect.poll(() => room.requests.length).toBeGreaterThan(0);
+    const engine = room.engine as unknown as { rooms: Map<string, { current?: { botId: string; runId?: string }; log: { runs: Record<string, { origin: string }> } }> };
+    const live = [...engine.rooms.values()][0]!;
+    live.current = { botId: room.ben.id, runId: "handed" };
+    live.log.runs.handed = { origin: "mention" };
+    expect(await room.engine.post(room.channel, "faster please", undefined, undefined, true)).toBe(true);
+    expect(steered).toEqual([]);
+    expect((await room.engine.state(room.channel.id)).rows.map((row) => row.text)).toContain("Ben is working on what a teammate handed it, so this was sent as a new message. Name @ben to steer it.");
+    expect(await room.engine.post(room.channel, "@Ben faster please", undefined, undefined, true)).toBe("steered");
+    expect(steered).toEqual(["@Ben faster please"]);
+    await room.idle();
   });
 
   it("asks once for a short result when a turn worked but said nothing", async () => {

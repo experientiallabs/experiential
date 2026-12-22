@@ -455,6 +455,8 @@ export const pack: TeamsPack = {
   "teams.transcript.fresh": "Continuer dans un nouveau fil",
   "teams.transcript.messages.one": "({count} message)",
   "teams.transcript.messages.other": "({count} messages)",
+  "teams.transcript.queuedOf": "En attente, {position} sur {count}",
+  "teams.transcript.busyElsewhere": "attend {name}, occupé dans une autre conversation",
   "teams.transcript.removeQueued": "Retirer le message en file : {text}",
   "teams.transcript.turnOf": "Tour {turn} sur {total}",
   "teams.transcript.started": "Commencé {when}",

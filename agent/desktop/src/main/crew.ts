@@ -154,7 +154,7 @@ export interface CrewHooks {
   /** True when a feature's spend cap keeps this message waiting in the run scheduler's queue (reason `cap`). */
   capped?(plan: CrewRunPlan): boolean;
   /** Takes a channel message instead of the default single run (a feature that runs rounds); false leaves it to the roster. */
-  dispatch?(channel: CrewChannel, prompt: string, skill?: SkillRef, thread?: string): Promise<boolean>;
+  dispatch?(channel: CrewChannel, prompt: string, skill?: SkillRef, thread?: string, mode?: "queue" | "steer"): Promise<boolean | "steered">;
   /** The bot or channel a conversation the roster does not list belongs to (a channel's thread). */
   owner?(conversationId: string): CrewChat | null;
   /** Who the crew's Chief of Staff hands work to (department chiefs, when departments exist); null keeps every bot. */
@@ -791,7 +791,10 @@ export class CrewRosterStore {
       const channel = this.channel(checkedId(chat.id));
       const thread = chat.thread === undefined || chat.thread === channel.conversationId ? undefined : checkedId(chat.thread);
       if (thread !== undefined && this.chatFor(thread)?.id !== channel.id) throw new Error("This thread no longer exists.");
-      if (await this.hooks.dispatch(channel, prompt, skill, thread)) return this.host.store.get(thread ?? channel.conversationId);
+      // Only an explicit Steer goes into a member's running turn; an ordinary send waits for the round.
+      const taken = await this.hooks.dispatch(channel, prompt, skill, thread, options.mode === "steer" ? "steer" : "queue");
+      if (taken === "steered") options.outcome?.({ delivered: "steered" });
+      if (taken) return this.host.store.get(thread ?? channel.conversationId);
     }
     const start = { ...(options.attachments?.length ? { attachments: options.attachments } : {}), ...(options.staged?.length ? { staged: options.staged } : {}),
       ...(options.model ? { model: options.model } : {}), ...(options.conversationId !== undefined ? { fork: true } : {}),

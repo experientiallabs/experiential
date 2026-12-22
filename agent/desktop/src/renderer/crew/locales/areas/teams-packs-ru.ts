@@ -513,6 +513,8 @@ export const pack: TeamsPack = {
   "teams.transcript.messages.other": "({count} сообщения)",
   "teams.transcript.messages.few": "({count} сообщения)",
   "teams.transcript.messages.many": "({count} сообщений)",
+  "teams.transcript.queuedOf": "В очереди, {position} из {count}",
+  "teams.transcript.busyElsewhere": "ждёт {name}, занят в другом разговоре",
   "teams.transcript.removeQueued": "Убрать сообщение из очереди: {text}",
   "teams.transcript.turnOf": "Ход {turn} из {total}",
   "teams.transcript.started": "Начато {when}",

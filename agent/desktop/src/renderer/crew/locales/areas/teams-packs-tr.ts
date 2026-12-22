@@ -455,6 +455,8 @@ export const pack: TeamsPack = {
   "teams.transcript.fresh": "Yeni bir ileti dizisinde devam et",
   "teams.transcript.messages.one": "({count} mesaj)",
   "teams.transcript.messages.other": "({count} mesaj)",
+  "teams.transcript.queuedOf": "Sırada, {count} içinde {position}",
+  "teams.transcript.busyElsewhere": "{name} bekleniyor, başka bir konuşmada meşgul",
   "teams.transcript.removeQueued": "Sıradaki mesajı kaldır: {text}",
   "teams.transcript.turnOf": "Tur {turn}/{total}",
   "teams.transcript.started": "Başladı {when}",

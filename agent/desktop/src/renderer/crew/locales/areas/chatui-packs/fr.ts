@@ -594,6 +594,8 @@ export const fr: ChatuiPack = {
   "chatui.composer.queuedCount.other": "{count} messages en file d'attente",
   "chatui.composer.queuedCountPaused.one": "{count} message en file d'attente · vous attend",
   "chatui.composer.queuedCountPaused.other": "{count} messages en file d'attente · vous attendent",
+  "chatui.composer.nextUpOnly": "Ensuite : votre message",
+  "chatui.composer.nextUp": "Ensuite : votre message, puis {count} de plus",
   "chatui.composer.sendNext": "Envoyer ensuite",
   "chatui.composer.queueShowAll": "Tout afficher",
   "chatui.composer.queueShowFewer": "Afficher moins",

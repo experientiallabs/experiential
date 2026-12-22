@@ -35,6 +35,8 @@ export interface CrewFeatureContext {
   history(conversationId: string): Promise<Turn[]>;
   /** Stops a conversation's run, or withdraws it while it waits for a run slot. */
   stop(conversationId: string): Promise<void>;
+  /** Hands text to a conversation's running turn (the runner's inbox); false when nothing runs there or the run ended without taking it. */
+  steer(conversationId: string, text: string): Promise<boolean>;
   /** Whether a conversation is running, starting or waiting for a run slot. */
   working(conversationId: string): boolean;
   /** The signed-in gateway (root, key, trace headers), or null before sign-in. Models are reached only through it. */
@@ -191,7 +193,7 @@ export interface CrewFeature {
    * rounds feature): resolve true once the message is taken (its first run launched, or queued).
    * False leaves it to the roster. The first feature that takes it wins.
    */
-  dispatch?(message: { channel: CrewChannel; prompt: string; skill?: SkillRef; thread?: string }, ctx: CrewFeatureContext): Promise<boolean> | boolean;
+  dispatch?(message: { channel: CrewChannel; prompt: string; skill?: SkillRef; thread?: string; mode?: "queue" | "steer" }, ctx: CrewFeatureContext): Promise<boolean | "steered"> | boolean | "steered";
   /** The channel (and thread) a conversation the feature keeps belongs to, so its runs reach hooks and unread marks. */
   owner?(conversationId: string, ctx: CrewFeatureContext): CrewChat | null;
   /**

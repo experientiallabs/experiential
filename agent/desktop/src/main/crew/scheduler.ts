@@ -187,7 +187,7 @@ export class CrewRuns implements CrewScheduler {
     }
     if (this.items.length >= MAX_QUEUE) throw new Error("Too many messages are waiting. Remove some before sending more.");
     const item: CrewQueueItem = { id: randomUUID(), chat: plan.chat, conversationId: plan.conversationId, botId: plan.speaker.id, prompt: plan.prompt,
-      ...(skill ? { skill } : {}), ...extras, reason, since: Date.now() };
+      ...(skill ? { skill } : {}), ...extras, reason, since: Date.now(), ...(plan.origin === "feature" ? { origin: "feature" as const } : {}) };
     this.items.push(item);
     await this.save();
     told({ delivered: "queued", id: item.id });
@@ -257,12 +257,15 @@ export class CrewRuns implements CrewScheduler {
     })().finally(() => { this.draining = null; });
   }
 
-  /** Starts every waiting message that can start, oldest first, and updates the others' reasons. */
+  /**
+   * Starts every waiting message that can start, oldest first, and updates the others' reasons. A
+   * person's messages go first: an automation's message waiting for the same bot starts after them.
+   */
   private async drain(): Promise<void> {
     let changed = false;
     const waiting: CrewQueueItem[] = [];
     const starts: { plan: CrewRunPlan; skill?: SkillRef; extras: CrewStartExtras }[] = [];
-    for (const item of [...this.items]) {
+    for (const item of [...this.items.filter((entry) => entry.origin !== "feature"), ...this.items.filter((entry) => entry.origin === "feature")]) {
       if (!this.items.includes(item)) continue;
       if (item.reason === "failed") continue;
       let plan: CrewRunPlan;

@@ -55,6 +55,7 @@ function roomsOf(ctx: CrewFeatureContext): RoomEngine {
     availability: (botId) => availability(ctx, botId),
     turnLimit: (conversationId) => ctx.app.turnLimit?.(conversationId) ?? undefined,
     saveSettings: (channelId, settings) => ctx.setExtension({ kind: "channel", id: channelId }, settings),
+    steer: (conversationId, text) => ctx.steer(conversationId, text),
     missingFolder: async (channel) => {
       if (channel.folder.kind !== "project") return null;
       const there = await stat(channel.folder.path).then((entry) => entry.isDirectory(), () => false);
@@ -163,9 +164,9 @@ export const rooms = defineCrewFeature<RoomsApi>({
     unqueue: (ctx, channelId, queuedId, conversationId) => roomsOf(ctx).unqueue(checkedId(channelId), String(queuedId), optionalId(conversationId)),
     stop: (ctx, channelId, conversationId) => roomsOf(ctx).stop(checkedId(channelId), optionalId(conversationId)),
   },
-  dispatch: ({ channel, prompt, skill, thread }, ctx) => {
+  dispatch: ({ channel, prompt, skill, thread, mode }, ctx) => {
     budget.human(channel.id);
-    return roomsOf(ctx).post(channel, prompt, skill, thread);
+    return roomsOf(ctx).post(channel, prompt, skill, thread, mode === "steer");
   },
   owner: (conversationId, ctx) => {
     const channelId = roomsOf(ctx).threads.owner(conversationId);

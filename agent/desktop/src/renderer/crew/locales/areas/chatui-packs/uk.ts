@@ -618,6 +618,8 @@ export const uk: ChatuiPack = {
   "chatui.composer.queuedCountPaused.other": "{count} повідомлення в черзі · чекають на вас",
   "chatui.composer.queuedCountPaused.few": "{count} повідомлення в черзі · чекають на вас",
   "chatui.composer.queuedCountPaused.many": "{count} повідомлень у черзі · чекають на вас",
+  "chatui.composer.nextUpOnly": "Далі: ваше повідомлення",
+  "chatui.composer.nextUp": "Далі: ваше повідомлення, потім ще {count}",
   "chatui.composer.sendNext": "Надіслати наступним",
   "chatui.composer.queueShowAll": "Показати всі",
   "chatui.composer.queueShowFewer": "Показати менше",

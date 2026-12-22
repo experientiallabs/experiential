@@ -11,7 +11,7 @@ export const textOf = (result: string | CrewToolResult): string => typeof result
 export function unusedContext(): Omit<CrewFeatureContext, "id" | "dataDir" | "readJson" | "writeJson" | "roster" | "chatFor" | "setExtension" | "emit" | "send"> {
   const unused = (name: string) => () => { throw new Error(`The test context has no ${name}.`); };
   return {
-    runTurn: unused("runTurn"), history: async () => [], stop: async () => {}, working: () => false, gateway: async () => null,
+    runTurn: unused("runTurn"), history: async () => [], stop: async () => {}, steer: async () => false, working: () => false, gateway: async () => null,
     newConversation: unused("newConversation"), forkConversation: unused("forkConversation"), deleteConversation: async () => {},
     saveChannel: unused("saveChannel"), saveBot: unused("saveBot"), removeBot: unused("removeBot"),
     app: missingServices, workingDirectory: async () => "/tmp",

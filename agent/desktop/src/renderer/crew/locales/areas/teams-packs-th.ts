@@ -455,6 +455,8 @@ export const pack: TeamsPack = {
   "teams.transcript.fresh": "ทำต่อในเธรดใหม่",
   "teams.transcript.messages.one": "({count} ข้อความ)",
   "teams.transcript.messages.other": "({count} ข้อความ)",
+  "teams.transcript.queuedOf": "อยู่ในคิว ลำดับ {position} จาก {count}",
+  "teams.transcript.busyElsewhere": "รอ {name} ซึ่งกำลังยุ่งในการสนทนาอื่น",
   "teams.transcript.removeQueued": "นำข้อความในคิวออก: {text}",
   "teams.transcript.turnOf": "รอบ {turn} จาก {total}",
   "teams.transcript.started": "เริ่ม {when}",

@@ -455,6 +455,8 @@ export const pack: TeamsPack = {
   "teams.transcript.fresh": "Tiếp tục trong luồng mới",
   "teams.transcript.messages.one": "({count} tin nhắn)",
   "teams.transcript.messages.other": "({count} tin nhắn)",
+  "teams.transcript.queuedOf": "Đang chờ, {position}/{count}",
+  "teams.transcript.busyElsewhere": "đang chờ {name}, đang bận ở cuộc trò chuyện khác",
   "teams.transcript.removeQueued": "Bỏ tin nhắn đang xếp hàng: {text}",
   "teams.transcript.turnOf": "Lượt {turn} trên {total}",
   "teams.transcript.started": "Bắt đầu {when}",

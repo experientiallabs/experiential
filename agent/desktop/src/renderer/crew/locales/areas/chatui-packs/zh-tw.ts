@@ -594,6 +594,8 @@ export const zhtw: ChatuiPack = {
   "chatui.composer.queuedCount.other": "{count} 則排隊中的訊息",
   "chatui.composer.queuedCountPaused.one": "{count} 則排隊中的訊息 · 正在等你",
   "chatui.composer.queuedCountPaused.other": "{count} 則排隊中的訊息 · 正在等你",
+  "chatui.composer.nextUpOnly": "接下來：你的訊息",
+  "chatui.composer.nextUp": "接下來：你的訊息，之後還有 {count} 則",
   "chatui.composer.sendNext": "傳送下一則",
   "chatui.composer.queueShowAll": "顯示全部",
   "chatui.composer.queueShowFewer": "收合",

@@ -533,6 +533,7 @@ if (ownsLock) void app.whenReady().then(async () => {
       forkConversation: (id) => service.changeConversation(id, "fork"),
       deleteConversation: (id) => service.changeConversation(id, "delete"),
       stop: (id) => service.stop(id),
+      steer: (id, text) => service.steer(id, text),
       working: (id) => service.isWorking(id),
       models: () => service.knownModels(),
       localApps: (conversationId) => service.localApps(conversationId),

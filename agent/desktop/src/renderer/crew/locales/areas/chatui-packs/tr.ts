@@ -594,6 +594,8 @@ export const tr: ChatuiPack = {
   "chatui.composer.queuedCount.other": "Sırada {count} mesaj",
   "chatui.composer.queuedCountPaused.one": "Sırada {count} mesaj · seni bekliyor",
   "chatui.composer.queuedCountPaused.other": "Sırada {count} mesaj · seni bekliyor",
+  "chatui.composer.nextUpOnly": "Sırada: mesajınız",
+  "chatui.composer.nextUp": "Sırada: mesajınız, ardından {count} tane daha",
   "chatui.composer.sendNext": "Sıradakini gönder",
   "chatui.composer.queueShowAll": "Tümünü göster",
   "chatui.composer.queueShowFewer": "Daha az göster",

@@ -57,11 +57,13 @@ function Row({ view, row }: { view: CrewView; row: RoomRow }) {
   return <p className="crew-room-line" data-kind={row.kind}>{bot && <BotAvatar bot={bot} size={20} />}<span>{row.text}</span>{fresh}<time>{time.format(row.at)}</time></p>;
 }
 
-function Queued({ view, channelId, entry }: { view: CrewView; channelId: string; entry: RoomQueued }) {
+/** One waiting message: its place in line ("2 of 3") and, first in line, who it waits for when that member works elsewhere. */
+function Queued({ view, channelId, entry, position, count, busy }: { view: CrewView; channelId: string; entry: RoomQueued; position: number; count: number; busy?: string }) {
   const t = useT();
   const thread = openThread(view);
   return <div className="crew-room-queued">
-    <span className="crew-room-queued-label">{t("crew.sidebar.lineQueued")}</span>
+    <span className="crew-room-queued-label">{count > 1 ? t("teams.transcript.queuedOf", { position, count }) : t("crew.sidebar.lineQueued")}</span>
+    {busy && <span className="text-muted">{t("teams.transcript.busyElsewhere", { name: busy })}</span>}
     <span className="min-w-0 flex-1 truncate" title={entry.text}>{entry.text}</span>
     {entry.count > 1 && <span className="text-muted">{t("teams.transcript.messages", { count: entry.count })}</span>}
     <button className="crew-room-link" aria-label={t("teams.transcript.removeQueued", { text: entry.text.slice(0, 40) })}
@@ -93,7 +95,7 @@ function Watch({ view, channelId, drawn }: { view: CrewView; channelId: string; 
   useEffect(() => { if (key !== latest.current) void view.refresh().catch(() => {}); }, [key, view]);
   return null;
 }
-const signature = (room: RoomState) => [...room.rows.map((row) => row.id), ...room.queue.map((entry) => `${entry.id}:${entry.count}`), ...room.goals.map((goal) => `${goal.id}:${goal.status}:${goal.turn}`)].join("|");
+const signature = (room: RoomState) => [...room.rows.map((row) => row.id), ...room.queue.map((entry) => `${entry.id}:${entry.count}`), ...room.busy.map((entry) => `busy:${entry.botId}`), ...room.goals.map((goal) => `${goal.id}:${goal.status}:${goal.turn}`)].join("|");
 
 /** The channel's rows, goal cards and queue, merged with its turns by time. */
 export function roomRows(view: CrewView): { key: string; at: number; node: ReactNode }[] {
@@ -106,7 +108,8 @@ export function roomRows(view: CrewView): { key: string; at: number; node: React
     ...room.rows.map((row) => ({ key: `room-row-${row.id}`, at: row.at, node: <Row view={view} row={row} /> })),
     ...room.goals.map((goal) => ({ key: `room-goal-${goal.id}`, at: goal.startedAt, node: <GoalCard view={view} goal={goal} /> })),
     ...(room.queue.length ? [{ key: "room-queue", at: Number.MAX_SAFE_INTEGER - 1, node: <div className="crew-room-queue" role="list" aria-label={translate("teams.transcript.queuedMessages")}>
-      {room.queue.map((entry) => <div role="listitem" key={entry.id}><Queued view={view} channelId={channel.id} entry={entry} /></div>)}</div> }] : []),
+      {room.queue.map((entry, index) => <div role="listitem" key={entry.id}><Queued view={view} channelId={channel.id} entry={entry} position={index + 1} count={room.queue.length}
+        {...index === 0 && room.busy[0] ? { busy: botOf(view, room.busy[0].botId)?.name ?? translate("shell.someone") } : {}} /></div>)}</div> }] : []),
     watch,
   ];
 }
