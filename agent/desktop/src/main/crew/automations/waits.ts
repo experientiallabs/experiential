@@ -14,6 +14,8 @@ export interface WaitProbes {
   file(path: string): Promise<boolean>;
   /** Whether a process is still running, by pid or by name. */
   process(pid: number | undefined, name: string | undefined): Promise<boolean>;
+  /** A file's modified time, or null when it is not there. */
+  mtime?(path: string): Promise<number | null>;
 }
 
 export const localProbes: WaitProbes = {
@@ -24,6 +26,9 @@ export const localProbes: WaitProbes = {
   },
   async file(path) {
     try { await stat(path); return true; } catch { return false; }
+  },
+  async mtime(path) {
+    try { return (await stat(path)).mtimeMs; } catch { return null; }
   },
   async process(pid, name) {
     if (pid !== undefined) {
@@ -53,6 +58,15 @@ export function requestVerdict(condition: Extract<WaitCondition, { kind: "reques
 /** Checks a wait from a tool call, or throws a readable error. */
 export function checkedCondition(input: Record<string, unknown>, roster: CrewRoster): WaitCondition {
   switch (input.kind) {
+    case "url-missing": return { ...checkedCondition({ ...input, kind: "url" }, roster), missing: true } as WaitCondition;
+    case "file-missing": return { ...checkedCondition({ ...input, kind: "file" }, roster), missing: true } as WaitCondition;
+    case "file-changed": return { ...checkedCondition({ ...input, kind: "file" }, roster), changed: true } as WaitCondition;
+    case "process-running": return { ...checkedCondition({ ...input, kind: "process" }, roster), running: true } as WaitCondition;
+    case "thread-idle": {
+      const id = typeof input.thread === "string" && /^[\w-]{8,80}$/.test(input.thread) ? input.thread : "";
+      if (!id) throw new Error("Name the thread (its id) whose work to wait for.");
+      return { kind: "thread", conversationId: id };
+    }
     case "url": {
       const url = typeof input.url === "string" ? input.url.trim() : "";
       let parsed: URL;
@@ -83,16 +97,18 @@ export function checkedCondition(input: Record<string, unknown>, roster: CrewRos
       return { kind: "request", targets: [...new Set(ids)].map((conversationId) => ({ conversationId, ...(runId ? { runId } : {}) })),
         until: input.until === "settled" ? "settled" : "succeeded", mode: input.mode === "any" ? "any" : "all" };
     }
-    default: throw new Error("Choose what to wait for: url, file, process, conversation or request.");
+    default: throw new Error("Choose what to wait for: url, url-missing, file, file-missing, file-changed, process, process-running, conversation, thread-idle or request.");
   }
 }
 
 export function describeCondition(condition: WaitCondition, roster: CrewRoster): string {
   switch (condition.kind) {
     case "time": return "the time comes";
-    case "url": return condition.text ? `${condition.url} shows "${condition.text}"` : `${condition.url} answers`;
-    case "file": return `${condition.path} exists`;
-    case "process": return `process ${condition.pid ?? condition.name} ends`;
+    case "url": return condition.missing ? (condition.text ? `${condition.url} no longer shows "${condition.text}"` : `${condition.url} stops answering`)
+      : condition.text ? `${condition.url} shows "${condition.text}"` : `${condition.url} answers`;
+    case "file": return condition.changed ? `${condition.path} changes` : condition.missing ? `${condition.path} is gone` : `${condition.path} exists`;
+    case "process": return `process ${condition.pid ?? condition.name} ${condition.running ? "starts" : "ends"}`;
+    case "thread": return "the thread has nothing running";
     case "conversation": return `${roster.bots.find((bot) => bot.id === condition.botId)?.name ?? "the bot"} finishes its current work`;
     case "request": return `${condition.mode === "any" && condition.targets.length > 1 ? "one of " : ""}${condition.targets.length === 1 ? "the request in thread" : `the requests in ${condition.targets.length} threads`} ${condition.until === "settled" ? "ends" : "succeeds"}`;
   }
@@ -132,6 +148,8 @@ export class WaitWatcher {
     const now = this.host.now();
     const endsAt = input.condition.kind === "time" ? input.condition.at : now + Math.round(input.hours * HOUR);
     if (checkBack && (endsAt <= now || endsAt > now + maxHours * HOUR)) throw new Error(`Check back between one minute and ${CHECK_BACK_LIMITS.maxDays} days from now.`);
+    // A file wait for a change keeps the time it was modified when the wait began.
+    if (input.condition.kind === "file" && input.condition.changed && input.condition.baseline === undefined) input.condition.baseline = (await this.probes.mtime?.(input.condition.path)) ?? null;
     const wait: Wait = { id: randomUUID(), chat: input.chat, botId: input.botId, label, condition: input.condition, followUp: input.followUp.trim().slice(0, 2000), createdAt: now, endsAt, checks: 0 };
     this.store.waits.push(wait);
     await this.store.saveWaits();
@@ -152,9 +170,20 @@ export class WaitWatcher {
     const condition = wait.condition;
     switch (condition.kind) {
       case "time": return condition.at <= now;
-      case "url": return this.probes.url(condition.url, condition.text, this.abort.signal);
-      case "file": return this.probes.file(condition.path);
-      case "process": return !(await this.probes.process(condition.pid, condition.name));
+      case "url": {
+        const shows = await this.probes.url(condition.url, condition.text, this.abort.signal).catch((error: Error) => { if (condition.missing) return false; throw error; });
+        return condition.missing ? !shows : shows;
+      }
+      case "file": {
+        if (condition.changed) return ((await this.probes.mtime?.(condition.path)) ?? null) !== (condition.baseline ?? null);
+        const there = await this.probes.file(condition.path);
+        return condition.missing ? !there : there;
+      }
+      case "process": {
+        const runs = await this.probes.process(condition.pid, condition.name);
+        return condition.running ? runs : !runs;
+      }
+      case "thread": return !this.host.working(condition.conversationId);
       case "conversation": {
         const id = conversationOf(this.host.roster(), { kind: "bot", id: condition.botId });
         return !id || !this.host.working(id);

@@ -1,5 +1,5 @@
 /** English text of the offline security report review and per-language packs; merged into each pack. */
-import type { LocaleCode } from "../index.js";
+import type { PackLocale } from "../index.js";
 
 export const reportReviewEn = {
   "reportReview.menu": "Review security reports…",
@@ -43,7 +43,7 @@ export const reportReviewEn = {
 type Pack = Record<keyof typeof reportReviewEn, string>;
 
 /** The same keys in every other language Crew ships. */
-export const reportReviewPacks: Record<Exclude<LocaleCode, "en">, Pack> = {
+export const reportReviewPacks: Record<PackLocale, Pack> = {
   "de": {
     "reportReview.menu": "Sicherheitsberichte prüfen…", "reportReview.menuHint": "Basis- und Head-Berichte auf diesem Computer vergleichen", "reportReview.title": "Sicherheitsberichte",
     "reportReview.again": "Andere Datei wählen", "reportReview.cancelled": "Keine Datei gewählt. Nichts wurde gelesen.", "reportReview.openChat": "Öffne zuerst einen Chat.",

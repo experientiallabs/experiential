@@ -70,8 +70,9 @@ test("Crew settings: helper and backup models, page scope lines, a page that fai
     gateway.script([{ text: '{"choice":"__lead__","probability":0.9}' }, { text: "Lead answers." }]);
     await say(page, "anything new?");
     await idle(page);
-    expect(gateway.completions()[before]!.model).toBe("experiential-large");
-    expect(JSON.stringify(gateway.completions()[before]!.messages)).toContain("__everyone__");
+    // The routing request (it lists the "__everyone__" choice); a title request may land beside it.
+    const router = gateway.completions().slice(before).find((body) => JSON.stringify(body.messages).includes("__everyone__"));
+    expect(router?.model).toBe("experiential-large");
 
   } finally {
     await app?.close(); await gateway.close(); await rm(root, { recursive: true, force: true });

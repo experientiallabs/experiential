@@ -9,6 +9,7 @@ import { modelImages, saveToolImages } from "./connector-images.js";
 import { schemaProblem } from "./connector-schema.js";
 import type { CallContext, ConnectorSession, ToolOutput } from "./connector-tools.js";
 import type { ConfirmTool } from "./tool-approvals.js";
+import { redactText } from "../redact.js";
 
 const DESCRIPTION_LIMIT = 2_000;
 const REQUEST_LIMIT = 256 * 1024;
@@ -48,10 +49,7 @@ export const withoutOutbound: ConfirmTool = async (request) => {
 
 /** Replaces every secret and address in `text`, plus anything shaped like a bearer token. */
 export function redact(text: string, secrets: readonly string[] = []): string {
-  let out = text;
-  for (const secret of [...secrets].filter(value => value && value.length >= 4).sort((a, b) => b.length - a.length)) out = out.split(secret).join("[hidden]");
-  return out.replace(/\b(Bearer|Basic)\s+[A-Za-z0-9._~+/=-]{8,}/gi, "$1 [hidden]")
-    .replace(/([?&](?:token|key|api_key|apikey|access_token|secret|sig|signature)=)[^&\s"']+/gi, "$1[hidden]");
+  return redactText(text, { mask: "[hidden]", values: secrets.map((value) => ({ value })) });
 }
 
 /** A short digest of what a tool says it does and takes: a grant holds only while it is unchanged. */

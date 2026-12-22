@@ -1,5 +1,5 @@
 /** English text of the chat's waiting messages (the run scheduler's reasons) and per-language packs; merged into each pack. */
-import type { LocaleCode } from "../index.js";
+import type { PackLocale } from "../index.js";
 
 export const queueEn = {
   "queue.limit": "Waiting for a free slot ({count} at once)",
@@ -10,7 +10,7 @@ export const queueEn = {
 } as const;
 
 /** The same keys in every other language Crew ships. */
-export const queuePacks: Record<Exclude<LocaleCode, "en">, Record<keyof typeof queueEn, string>> = {
+export const queuePacks: Record<PackLocale, Record<keyof typeof queueEn, string>> = {
   "de": { "queue.limit": "Wartet auf einen freien Platz ({count} gleichzeitig)", "queue.limitAny": "Wartet auf einen freien Platz", "queue.archived": "{name} ist archiviert", "queue.failed": "Konnte nicht starten: {problem}", "queue.retry": "Erneut versuchen" },
   "es": { "queue.limit": "Esperando un hueco libre ({count} a la vez)", "queue.limitAny": "Esperando un hueco libre", "queue.archived": "{name} está archivado", "queue.failed": "No se pudo iniciar: {problem}", "queue.retry": "Reintentar" },
   "fa": { "queue.limit": "در انتظار جای خالی ({count} همزمان)", "queue.limitAny": "در انتظار جای خالی", "queue.archived": "{name} بایگانی شده است", "queue.failed": "شروع نشد: {problem}", "queue.retry": "تلاش دوباره" },

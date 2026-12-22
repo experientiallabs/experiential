@@ -1,4 +1,4 @@
-import type { LocaleCode } from "../index.js";
+import type { PackLocale } from "../index.js";
 import { uiModelsEn, uiModelsPacks } from "./ui-models.js";
 
 /** Words the shared ui layer shows by itself (dialogs, toasts, menus, approvals, the media viewer, credits). */
@@ -61,7 +61,7 @@ type UiKey = keyof typeof uiEn;
 export type UiPack = Record<UiKey, string> & Partial<Record<`ui.credits.${"few" | "many"}`, string>>;
 
 /** The ui words in each translated language. */
-export const uiPacks: Record<Exclude<LocaleCode, "en">, UiPack> = {
+export const uiPacks: Record<PackLocale, UiPack> = {
   "de": {
     ...uiModelsPacks["de"],
     "ui.close": "Schließen",

@@ -1,4 +1,4 @@
-import type { LocaleCode } from "../index.js";
+import type { PackLocale } from "../index.js";
 
 /** The model picker's words (`components/ModelPicker`, through the ui layer's `UiWords.models`). Spread into `ui.ts`. */
 export const uiModelsEn = {
@@ -27,7 +27,7 @@ type Pack = Record<keyof typeof uiModelsEn, string>;
 const pack = (v: string[]): Pack => Object.fromEntries(Object.keys(uiModelsEn).map((key, i) => [key, v[i]!])) as Pack;
 
 /** In `uiModelsEn` order. */
-export const uiModelsPacks: Record<Exclude<LocaleCode, "en">, Pack> = {
+export const uiModelsPacks: Record<PackLocale, Pack> = {
   "de": pack(["Modell wählen, {name}", "Keine Modelle verfügbar", "Modell wählen", "Modelle suchen", "Verfügbare Modelle", "Aktionen", "Aktuell", "Modelle",
     "Keine passenden Modelle", "Keine passenden Aktionsmodelle", "Aktionen werden geladen", "Einige Aktionsdetails sind nicht verfügbar.", "{amount} Kontext",
     "{input} / {output} Credits pro 1 Mio. Tokens", "Bis zu {input} / {output} Credits pro 1 Mio. Tokens", "Eingabe / Ausgabe", "Standard klein", "Standard mittel", "Standard groß"]),

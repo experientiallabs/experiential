@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 import { mkdir, rename, unlink, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import type { CrewFeatureContext } from "./types.js";
+import { redactText } from "../../redact.js";
 
 /**
  * Shared by Crew's knowledge features (memory, files, board, meeting notes, skills): owner-only
@@ -34,25 +35,9 @@ export async function writeBytesAtomic(path: string, bytes: Uint8Array): Promise
   }
 }
 
-const SECRET_PATTERNS: readonly RegExp[] = [
-  /\bxpl[a-z]*_[A-Za-z0-9_-]{6,}/g,
-  /\bsk-(?:[A-Za-z0-9]+-)*[A-Za-z0-9_-]{16,}/g,
-  /\b(?:ghp|gho|ghu|ghs|ghr|github_pat)_[A-Za-z0-9_]{16,}/g,
-  /\bxox[abprs]-[A-Za-z0-9-]{10,}/g,
-  /\bAKIA[0-9A-Z]{16}\b/g,
-  /\bAIza[0-9A-Za-z_-]{30,}/g,
-  /\bBearer\s+[A-Za-z0-9._~+/-]{16,}=*/gi,
-  /-----BEGIN [A-Z ]*PRIVATE KEY-----[\s\S]*?-----END [A-Z ]*PRIVATE KEY-----/g,
-  /\b((?:password|passwd|pwd|secret|api[_-]?key|token)\s*[:=]\s*)("[^"]+"|'[^']+'|\S+)/gi,
-];
-
-/** Replaces anything shaped like a key, token, password or private key with "[redacted]". */
+/** Replaces anything shaped like a key, token, password or private key with "[redacted]" (the one redactor, `redact.ts`). */
 export function redactSecrets(text: string): string {
-  let result = text;
-  for (const pattern of SECRET_PATTERNS) {
-    result = result.replace(pattern, (...match: string[]) => (match[1] && /[:=]\s*$/.test(match[1]) ? `${match[1]}[redacted]` : "[redacted]"));
-  }
-  return result;
+  return redactText(text, { mask: "[redacted]" });
 }
 
 /** The team files folder every bot can read: `<app data>/crew/files/team`. */

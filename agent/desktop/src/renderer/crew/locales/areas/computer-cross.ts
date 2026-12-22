@@ -1,5 +1,5 @@
 /** English text of computer use across the app (chat starters, page picks, hand-offs, routines, saved steps, the map); the other languages are in `computer-cross-packs-*.ts`. */
-import type { LocaleCode } from "../index.js";
+import type { PackLocale } from "../index.js";
 
 const computerCrossBaseEn = {
   "starters.label": "Ways to start",
@@ -83,7 +83,7 @@ const computerCrossBaseEn = {
 
 /** One language's copy of these keys; Polish, Russian and Ukrainian add their extra plural forms. */
 export type ComputerCrossPack = Record<keyof typeof computerCrossBaseEn, string> & Record<string, string>;
-export type ComputerCrossLocale = Exclude<LocaleCode, "en">;
+export type ComputerCrossLocale = PackLocale;
 
 import { computerCrossPacks1 } from "./computer-cross-packs-1.js";
 import { computerCrossPacks2 } from "./computer-cross-packs-2.js";

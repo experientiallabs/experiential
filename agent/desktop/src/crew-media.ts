@@ -3,6 +3,7 @@
  * the settings shapes, the gateway's speech voices, how a model id is classified, and the text
  * helpers read aloud uses. Pure functions only; no Electron or DOM.
  */
+import { redactText } from "./redact.js";
 
 /** The voice feature's id: its IPC channels, data folder and extensions key. */
 export const VOICE_FEATURE = "voice";
@@ -204,14 +205,9 @@ export function speakable(markdown: string): string {
     .trim();
 }
 
-/** Masks anything shaped like a key or token before text leaves for a voice. */
+/** Masks anything shaped like a key or token before text leaves for a voice (the one redactor, `redact.ts`). */
 export function redactSecrets(text: string): string {
-  return text
-    .replace(/\bxpl[a-z]*_[A-Za-z0-9_-]{8,}/g, "a hidden key")
-    .replace(/\b(sk|pk|rk)-[A-Za-z0-9_-]{16,}/g, "a hidden key")
-    .replace(/\b(ghp|gho|ghs|github_pat|xox[abpr])_[A-Za-z0-9_-]{16,}/g, "a hidden token")
-    .replace(/\bAKIA[0-9A-Z]{16}\b/g, "a hidden key")
-    .replace(/-----BEGIN [A-Z ]*PRIVATE KEY-----[\s\S]*?-----END [A-Z ]*PRIVATE KEY-----/g, "a hidden private key");
+  return redactText(text, { mask: "a hidden key" });
 }
 
 /** Splits text into utterances at sentence ends: a short first one, the rest up to the cap. */

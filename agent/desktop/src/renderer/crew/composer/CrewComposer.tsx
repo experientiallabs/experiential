@@ -42,6 +42,8 @@ export interface CrewComposerProps {
   /** The bot's own model; the message box can pick another for this chat. */
   botModel: string;
   modelName(id: string): string;
+  /** The conversation has no turn yet: a message that cannot start says the conversation could not start. */
+  fresh?: boolean;
   /** Scrolls to where a quoted passage came from (the reply strip's Jump to original message). */
   jumpToQuote?(quote: string): void;
   connected: boolean;
@@ -379,7 +381,7 @@ export function CrewComposer(props: CrewComposerProps) {
     onDragLeave={(event) => { if (!event.currentTarget.contains(event.relatedTarget as Node)) setDragging(false); }}
     onDrop={(event) => { if (!event.dataTransfer.files.length) return; event.preventDefault(); setDragging(false); attachFiles([...event.dataTransfer.files]); }}>
     {failed.map((entry, at) => <div key={at} role="alert" className="crew-failed">
-      <span className="min-w-0 flex-1 truncate">{t("chatui.composer.notSent", { text: entry.text, problem: entry.problem })}</span>
+      <span className="min-w-0 flex-1 truncate">{props.fresh ? t("chatActions.couldNotStart", { problem: entry.problem }) : t("chatui.composer.notSent", { text: entry.text, problem: entry.problem })}</span>
       <Button variant="ghost" size="sm" onClick={() => { setFailed((current) => current.filter((_, item) => item !== at)); void dispatch(entry.text, "auto"); }}>{t("queue.retry")}</Button>
       <IconButton size={24} label={t("chatui.question.dismiss")} icon={<X size={13} />} onClick={() => setFailed((current) => current.filter((_, item) => item !== at))} />
     </div>)}

@@ -663,6 +663,8 @@ export async function runOnce(options: RunnerOptions): Promise<RunEndStatus> {
     if (changed) saveState(statePath, state);
     for (const command of commands) {
       if (command.type === "stop") {
+        // A turn the host stopped for making no progress says so in its own log.
+        if (command.stalled !== undefined) emit({ type: "error", code: "stalled", message: `The turn made no progress for ${command.stalled} minutes and was stopped.` });
         stop("aborted");
       } else if (command.text.trim() !== "") {
         if (running && session.isStreaming) {

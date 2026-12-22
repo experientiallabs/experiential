@@ -1,5 +1,5 @@
 /** English text of the bot browser (Browser tab, live view, cards, profiles) and the Screen tab (computer use, sandbox desktop). */
-import type { LocaleCode } from "../index.js";
+import type { PackLocale } from "../index.js";
 import { browserPack_de } from "./browser-packs-de.js";
 import { browserPack_es } from "./browser-packs-es.js";
 import { browserPack_fa } from "./browser-packs-fa.js";
@@ -600,4 +600,4 @@ export const browserEn = {
 /** One language's text for every key of `browserEn`. */
 export type BrowserPack = Record<keyof typeof browserEn, string>;
 /** The browser and screen text in each translated language; every pack spreads its own. */
-export const browserPacks: Record<Exclude<LocaleCode, "en">, BrowserPack> = { "de": browserPack_de, "es": browserPack_es, "fa": browserPack_fa, "fr": browserPack_fr, "hi": browserPack_hi, "id": browserPack_id, "it": browserPack_it, "ja": browserPack_ja, "ko": browserPack_ko, "pl": browserPack_pl, "pt-br": browserPack_pt_br, "ru": browserPack_ru, "th": browserPack_th, "tr": browserPack_tr, "uk": browserPack_uk, "vi": browserPack_vi, "zh": browserPack_zh, "zh-tw": browserPack_zh_tw };
+export const browserPacks: Record<PackLocale, BrowserPack> = { "de": browserPack_de, "es": browserPack_es, "fa": browserPack_fa, "fr": browserPack_fr, "hi": browserPack_hi, "id": browserPack_id, "it": browserPack_it, "ja": browserPack_ja, "ko": browserPack_ko, "pl": browserPack_pl, "pt-br": browserPack_pt_br, "ru": browserPack_ru, "th": browserPack_th, "tr": browserPack_tr, "uk": browserPack_uk, "vi": browserPack_vi, "zh": browserPack_zh, "zh-tw": browserPack_zh_tw };
