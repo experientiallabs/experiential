@@ -42,7 +42,7 @@ const NEVER: Record<string, string> = {
   request_secret: "raises a secure card; the value is encrypted and never shown to the bot", request_sign_in: "raises a card",
   suggest_connector: "raises a card", show_notice: "a line in the chat",
   sandbox_exec_status: "reads", computer_displays: "reads", computer_wait: "waits", request_hand_off: "the person takes the screen", computer_view_frame: "reads a frame already captured",
-  close_thread: "a Crew thread", list_rooms: "reads", list_room_targets: "reads", chat_folders: "the bot's own sidebar folders", report_bug: "a file in the app's own data folder, scrubbed, sent nowhere",
+  close_thread: "a Crew thread", list_rooms: "reads", list_room_targets: "reads", chat_folders: "the bot's own sidebar folders", report_bug: "a file in the app's own data folder, scrubbed, sent nowhere", show_draft: "a card in the transcript; nothing is sent", react: "a mark on a message in the same channel; wakes nobody",
   list_bots: "reads", list_team_setup: "reads", list_team_library: "reads",
   start_thread: "a thread in the same channel or the bot's own chat, read by its members or the bot only", post_to_thread: "a line into the same channel",
   retry_thread: "retries a Crew thread", coordination_status: "reads",

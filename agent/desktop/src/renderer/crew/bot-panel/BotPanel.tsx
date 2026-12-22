@@ -32,7 +32,7 @@ function keepTab(botId: string, tab: string): void { try { localStorage.setItem(
 const builtIn = (): { id: string; label: string }[] => [
   { id: "activity", label: t("shellui.panel.tab.activity") },
   { id: "threads", label: t("shellui.panel.tab.threads") },
-  { id: "files", label: t("crew.profile.files") },
+  { id: "files", label: t("shell2.library.tab") },
 ];
 
 const sameLabel = (a: string, b: string) => a.trim().toLowerCase() === b.trim().toLowerCase();
@@ -143,7 +143,7 @@ export function BotPanel(props: BotPanelProps) {
     </div>
     <div id={tabPanelId("crew-bp", current)} role="tabpanel" aria-labelledby={tabId("crew-bp", current)} className="crew-bp-body">
       {feature ? render(feature)
-        // The Files feature's list (working folder, the bot's files 20 at a time, team files) is the Files tab.
+        // The Files feature's Library (working folder, pages, apps, the bot's files 20 at a time, team files) is the Library tab.
         : current === "files" ? <div className="crew-bp-stack">{folded("files").map(render)}</div>
         : <>
           {current === "threads" ? <ThreadsTab bot={bot} /> : <ActivityTab bot={bot} />}

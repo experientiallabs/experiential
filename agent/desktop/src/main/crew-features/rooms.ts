@@ -1,4 +1,5 @@
 import { stat } from "node:fs/promises";
+import { reactionsOf } from "../crew/reactions.js";
 import { dirname } from "node:path";
 import { readDepartmentsFile } from "./departments.js";
 import { ID } from "../crew-roster.js";
@@ -95,6 +96,7 @@ export const rooms = defineCrewFeature<RoomsApi>({
   handlers: {
     state: (ctx, channelId, conversationId) => roomsOf(ctx).state(checkedId(channelId), optionalId(conversationId)),
     waiting: (ctx) => roomsOf(ctx).waitingConversations(),
+    reactions: (ctx, conversationId) => reactionsOf(ctx, conversationId),
     threads: (ctx, channelId) => {
       const rooms = roomsOf(ctx);
       return rooms.threads.summaries(channelOf(ctx, channelId), (id) => ({ ...rooms.origins(id), ...(rooms.working(id) ? { working: rooms.working(id) } : {}) }));
@@ -180,6 +182,31 @@ export const rooms = defineCrewFeature<RoomsApi>({
   onRunEnd: (run, ctx) => roomsOf(ctx).ended(run.runId, run.status),
   onRemoved: async (kind, record, ctx) => { if (kind === "channel") await roomsOf(ctx).threads.forget(record.id); },
 });
+
+/**
+ * For the board: a new thread in a channel for one card, titled after it, or null before the
+ * channels feature is ready (the card then runs in its owner's own chat).
+ */
+export async function startCardThread(channelId: string, title: string): Promise<string | null> {
+  if (!engine) return null;
+  const channel = engine.host.roster().channels.find((entry) => entry.id === channelId);
+  if (!channel) return null;
+  const made = await engine.threads.create(channel);
+  await engine.threads.update(channel, made.conversationId, (thread) => { thread.title = title.slice(0, 80); thread.titledBy = "model"; });
+  return made.conversationId;
+}
+/** Whether a card's thread is still there (not deleted). */
+export async function cardThreadExists(channelId: string, conversationId: string): Promise<boolean> {
+  if (!engine) return false;
+  const channel = engine.host.roster().channels.find((entry) => entry.id === channelId);
+  return !!channel && (await engine.threads.list(channel)).some((thread) => thread.conversationId === conversationId && !thread.archivedAt);
+}
+/** A channel thread's title, for a line that names where something happened ("in its thread #Draft"). */
+export function threadTitleOf(conversationId: string): string | null {
+  if (!engine) return null;
+  const channelId = engine.threads.owner(conversationId);
+  return channelId ? engine.threads.cachedTitle(channelId, conversationId) : null;
+}
 
 /** For tests: forgets the engine, so the next context makes a new one. */
 export function resetRooms(): void { engine = null; }

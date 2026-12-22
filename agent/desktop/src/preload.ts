@@ -81,6 +81,8 @@ const api: DesktopApi = {
   },
   crew: {
     roster: () => ipcRenderer.invoke("desktop:crew-roster"),
+    rosterRecovery: () => ipcRenderer.invoke("desktop:crew-roster-recovery"),
+    answerRosterRecovery: (name) => ipcRenderer.invoke("desktop:crew-roster-recovery-answer", name),
     saveBot: (id, draft) => ipcRenderer.invoke("desktop:crew-save-bot", id, draft),
     duplicateBot: (id) => ipcRenderer.invoke("desktop:crew-duplicate-bot", id),
     removeBot: (id) => ipcRenderer.invoke("desktop:crew-remove-bot", id),

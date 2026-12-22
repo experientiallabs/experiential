@@ -135,6 +135,9 @@ export function openSettings(section: SettingsSectionId = "general", returnFocus
   publish({ section, returnFocus: request?.returnFocus ?? returnFocus ?? (document.activeElement instanceof HTMLElement ? document.activeElement : null) });
 }
 
+/** Closes the settings sheet (a link in it that opens a chat). */
+export function closeSettings() { if (request) publish(null); }
+
 /**
  * Hosts the settings sheet at the app root, outside the sidebar, so it stays open when the sidebar
  * collapses at narrow widths. The application menu's Settings item (Cmd+, or Ctrl+,) opens it too.

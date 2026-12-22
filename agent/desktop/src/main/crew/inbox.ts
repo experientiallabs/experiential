@@ -135,6 +135,7 @@ export class CrewInbox {
           this.add({
             id: stableId(seen), kind: "asked", chat, conversationId, botId: botId(), headline: firstLine(event.question) || "A question",
             text: event.question.slice(0, MAX_TEXT), options: event.options.slice(0, 9), at: event.ts, read: false, done: false,
+            ...(reading.answer.trim() ? { context: reading.answer.trim().slice(0, MAX_TEXT) } : {}),
           });
           changed = true;
           break;

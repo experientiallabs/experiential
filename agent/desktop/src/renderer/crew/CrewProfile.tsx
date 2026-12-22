@@ -4,7 +4,6 @@ import type { ConnectorStatus, Conversation, CrewBot, CrewChannel, SkillRef } fr
 import { openSettings, readAdvanced, useSettingsOpen } from "../components/SettingsDialog.js";
 import { ConnectorMark } from "../components/Connectors.js";
 import { ToolGrantList, useToolGrants } from "../components/ConnectorAccounts.js";
-import { SkillsPanel } from "../components/SkillsPanel.js";
 import { BotAvatar, ChannelAvatar, avatarState } from "./Avatar.js";
 import { uniqueTabs } from "./TabRow.js";
 import { Button, IconButton, Menu, Switch, tabPanelId, Tabs, useMenu, type MenuEntry } from "../ui/index.js";
@@ -16,14 +15,6 @@ import { useCrewView } from "./view.js";
 import { openWorkFor } from "./workspace/WorkView.js";
 import { CopyAccess } from "./features/connect/CopyAccess.js";
 import { t, useT } from "./locales/use-locale.js";
-
-/**
- * A chat's skills to run. Drawn in the Skills section of a bot's or channel's settings, which names it; the
- * section's one "Manage skills" action (the skills feature's page under it) opens the Skill Finder there.
- */
-export function Skills({ conversationId, canRun, launch }: { conversationId: string; canRun: boolean; launch: (skill: SkillRef) => void }) {
-  return <SkillsPanel key={conversationId} id={conversationId} canRun={canRun} launch={launch} managing={false} closeManager={() => {}} />;
-}
 
 /** The connected apps a bot may use, each with a Use switch; apps not connected stay in Settings. */
 export function Connectors({ bot, conversation, rows, changed }: { bot: CrewBot; conversation: Conversation | undefined; rows: ConnectorStatus[]; changed: (problem?: string) => void }) {

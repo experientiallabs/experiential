@@ -7,7 +7,8 @@ import type { UpdatesPlatform } from "./platform.js";
 export async function electronUpdatesPlatform(): Promise<UpdatesPlatform | null> {
   let electron: typeof import("electron");
   try { electron = await import("electron"); } catch { return null; }
-  const { app, BrowserWindow, powerMonitor, shell } = electron;
+  const { app, BrowserWindow, powerMonitor, powerSaveBlocker, shell } = electron;
+  let blocker: number | null = null;
   if (!app || typeof app.getVersion !== "function") return null;
   let away: number | null = null;
   const watched = new WeakSet<object>();
@@ -38,6 +39,10 @@ export async function electronUpdatesPlatform(): Promise<UpdatesPlatform | null>
       return away ??= Date.now();
     },
     onResume: (listener) => { powerMonitor.on("resume", listener); },
+    holdAwake: (on) => {
+      if (on && blocker === null) blocker = powerSaveBlocker.start("prevent-app-suspension");
+      if (!on && blocker !== null) { powerSaveBlocker.stop(blocker); blocker = null; }
+    },
     openPath: async (path) => { const problem = await shell.openPath(path); if (problem) throw new Error(problem); },
     relaunch: (executable) => { app.relaunch({ execPath: executable, args: process.argv.slice(1) }); app.exit(0); },
   };

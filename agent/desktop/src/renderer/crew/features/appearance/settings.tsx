@@ -108,6 +108,10 @@ export function AppearanceSettings() {
       <SwitchSetting title={t("appearance.chat.botColor")} description={t("appearance.chat.botColorHint")} checked={prefs.botColorBubbles} onChange={(botColorBubbles) => change({ botColorBubbles })} />
       <SwitchSetting title={t("appearance.spellcheck")} checked={prefs.spellcheck} onChange={(spellcheck) => change({ spellcheck })} />
     </SettingsSection>
+    <SettingsSection title={t("shell2.download.group")}>
+      <SwitchSetting title={t("shell2.download.ask")} checked={prefs.downloadAsk} onChange={(downloadAsk) => change({ downloadAsk })} />
+      <SwitchSetting title={t("shell2.download.open")} description={t("shell2.download.openHint")} checked={prefs.downloadOpen} onChange={(downloadOpen) => change({ downloadOpen })} />
+    </SettingsSection>
     <SettingsSection title={t("appearance.shortcut.group")}>
       <ShortcutRow status={status} report={setProblem} />
       <SettingsRow title={t("tour.shortcuts")}>

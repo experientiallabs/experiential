@@ -214,6 +214,15 @@ export const VERBS: Record<string, VerbSpec> = {
   },
   "token list": { usage: "token list", summary: "List the app's keys: name, scope, when each ends and was last used.", minArgs: 0, maxArgs: 0 },
   "token revoke": { usage: "token revoke ID", summary: "End a key. Programs using it must log in again.", minArgs: 1, maxArgs: 1 },
+  health: {
+    usage: "health [--json]",
+    summary: "List what the app's health scan found in the last half hour of bot work (no message text).",
+    details: "  --json              One JSON object with the issues, newest first.\n",
+    bools: [],
+    values: [],
+    minArgs: 0,
+    maxArgs: 0
+  },
   doctor: {
     usage: "doctor [--wait DUR] | doctor --data [--fix]",
     summary: "Check the app answers, is signed in, lists models, and its roster holds together. --data checks the files offline.",

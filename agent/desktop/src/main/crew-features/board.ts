@@ -1,5 +1,9 @@
 import type { CrewChat, CrewRoster, Turn } from "../../shared.js";
 import { isHandOffPrompt } from "../crew/rooms.js";
+import { threadTitleOf } from "./rooms.js";
+import { lstat } from "node:fs/promises";
+import { cleanRelative, confined } from "./files-paths.js";
+import { teamFilesDir } from "./knowledge-io.js";
 import { defineCrewFeature, type CrewFeatureContext, type CrewTool } from "./types.js";
 import { BoardStore, SettingsStore, type BoardSettings } from "./board-store.js";
 import { shellCapsReader } from "./board-caps.js";
@@ -18,7 +22,8 @@ import {
 export interface BoardApi {
   list(): Promise<BoardCard[]>;
   create(draft: { title: string; detail?: string; ownerId?: string | null; channelId?: string | null; status?: BoardStatus; dueAt?: number | null; review?: boolean; labels?: string[]; needs?: string[] }): Promise<BoardCard>;
-  update(id: string, patch: { title?: string; detail?: string; ownerId?: string | null; channelId?: string | null; result?: string; dueAt?: number | null; review?: boolean; laterUntil?: number | null; labels?: string[]; needs?: string[] }): Promise<BoardCard>;
+  update(id: string, patch: { title?: string; detail?: string; ownerId?: string | null; channelId?: string | null; result?: string; dueAt?: number | null; review?: boolean; laterUntil?: number | null; labels?: string[]; needs?: string[];
+    /** A file of the team folder as the result (its path there); null clears it. */ resultFile?: string | null }): Promise<BoardCard>;
   move(id: string, status: BoardStatus, index?: number): Promise<BoardCard>;
   comment(id: string, text: string): Promise<BoardCard>;
   remove(id: string): Promise<boolean>;
@@ -45,9 +50,11 @@ export function deskOf(ctx: CrewFeatureContext, now: () => number = Date.now): D
   let desk = desks.get(ctx);
   if (!desk) {
     const board = new BoardStore(ctx), settings = new SettingsStore(ctx);
-    const problems = new ProblemDesk(ctx, settings, now, incidentNotifier(ctx));
+    const problems = new ProblemDesk(ctx, settings, now, incidentNotifier(ctx), threadTitleOf);
     const stalled = new Set<string>();
-    const dispatcher = new Dispatcher(ctx, board, settings, { tick: () => tick(ctx, problems, board, stalled, now) }, now, shellCapsReader(ctx, now));
+    const dispatcher = new Dispatcher(ctx, board, settings, { tick: () => tick(ctx, problems, board, stalled, now),
+      refused: async (bot, reason) => { await problems.record({ chat: { kind: "bot", id: bot.id }, conversationId: bot.conversationId, botId: bot.id, kind: "start", runId: null, turns: [], error: reason }); } },
+      now, shellCapsReader(ctx, now));
     desks.set(ctx, desk = { board, settings, problems, dispatcher, stalled, now });
   }
   return desk;
@@ -91,6 +98,14 @@ function checkChannel(roster: CrewRoster, id: unknown): string | null {
   if (id === undefined || id === null || id === "") return null;
   if (typeof id !== "string" || !roster.channels.some((channel) => channel.id === id)) throw new BoardError("board_bad_input", "That channel no longer exists.");
   return id;
+}
+/** A file that exists in the team folder, by its path there. */
+async function teamFile(ctx: CrewFeatureContext, value: unknown): Promise<string> {
+  const path = cleanRelative(value);
+  if (!path) throw new BoardError("board_bad_input", "Choose a file of the team folder.");
+  const info = await lstat(await confined(teamFilesDir(ctx), path)).catch(() => null);
+  if (!info?.isFile()) throw new BoardError("board_not_found", "That file is not in the team folder.");
+  return path;
 }
 const optionalTime = (value: unknown) => value === null ? null : dueTime(value);
 const idList = (value: unknown): string[] => {
@@ -137,9 +152,10 @@ export const board = defineCrewFeature<BoardApi>({
       void card.then(() => deskOf(ctx).dispatcher.kick(), () => {});
       return card;
     },
-    update: (ctx, id, patch) => {
+    update: async (ctx, id, patch) => {
       const value = (patch ?? {}) as Record<string, unknown>;
       const roster = ctx.roster();
+      const resultFile = value.resultFile === undefined ? undefined : value.resultFile === null ? null : await teamFile(ctx, value.resultFile);
       const card = deskOf(ctx).board.change((data) => {
         const target = findCard(data, id);
         if (value.title !== undefined) target.title = cardTitle(value.title);
@@ -151,6 +167,7 @@ export const board = defineCrewFeature<BoardApi>({
         if (value.review !== undefined) target.review = value.review !== false;
         if (value.labels !== undefined) target.labels = cardLabels(value.labels);
         if (value.needs !== undefined) setNeeds(data, target, idList(value.needs));
+        if (resultFile !== undefined) target.resultFile = resultFile;
         if (value.laterUntil !== undefined) {
           if (target.status !== "later") throw new BoardError("board_bad_input", "Only a card in Later comes back at a time.");
           target.laterUntil = optionalTime(value.laterUntil);

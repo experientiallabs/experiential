@@ -111,7 +111,7 @@ export function AutomationsPage({ view }: { view: CrewView }) {
             ? <><AutomationList entries={entries} snapshot={snapshot} view={view} grouped={state.grouped} panel={state.panel} readOnly={readOnly} filtered={!!state.query || !!state.filter} hint={setHint} />
               {/* U4: a bot's page (its panel's Automations entry) also shows its pending check-backs and waits. */}
               {state.filter && <PendingSection chat={state.filter} view={view} snapshot={snapshot} page />}</>
-            : <RunsView snapshot={snapshot} view={view} runsOf={state.runsOf} query={state.query} status={runStatus} />}
+            : <RunsView snapshot={snapshot} view={view} runsOf={state.runsOf} query={state.query} status={runStatus} chat={state.filter} />}
         </div></div>}
       {snapshot && panelEntry && <AutomationPanel key={panelEntry.id} entry={panelEntry} snapshot={snapshot} view={view} readOnly={readOnly} />}
     </div>

@@ -1,4 +1,4 @@
-import { shell } from "electron";
+import { app as electronApp, shell } from "electron";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
 import type { CrewChat } from "../../shared.js";
@@ -7,6 +7,7 @@ import { collectAppFiles, hashFiles, LocalAppStore, writeFiles, type LocalApp } 
 import { clearLocalAppStorage, openLocalAppWindow, reloadLocalAppWindow } from "../crew/local-apps-electron.js";
 import { ChatApps, type ChatApp } from "../crew/local-apps-mcp.js";
 import { localAppServer } from "../crew/local-apps-serve.js";
+import { addLauncher, rememberSize, removeLauncher, savedSize, type WindowSize } from "../crew/local-app-launchers.js";
 import { defineCrewFeature, type CrewFeatureContext } from "./types.js";
 
 export type { ChatApp, LocalApp };
@@ -17,6 +18,8 @@ export interface LocalAppCard extends LocalApp {
   shown: number;
   /** False once the bot or channel was removed. */
   chatExists: boolean;
+  /** A launcher for it is on the desktop. */
+  onDesktop: boolean;
 }
 
 /** What the renderer calls (`crewFeature<LocalAppsApi>("localapps")`). */
@@ -28,8 +31,11 @@ export interface LocalAppsApi {
   /** Keeps showing version `n`; `null` follows the newest. */
   keep(id: string, n: number | null): Promise<LocalAppCard>;
   remove(id: string): Promise<void>;
-  /** Opens the app in its own window. */
+  /** Opens the app in its own window, at the size it was last left at. */
   open(id: string): Promise<void>;
+  /** Puts a launcher on the desktop that opens the app; Remove takes it off again. */
+  addToDesktop(id: string): Promise<LocalAppCard>;
+  removeFromDesktop(id: string): Promise<LocalAppCard>;
   /** A live preview address for a page in a chat's folder. */
   preview(chat: CrewChat, path: string): Promise<{ url: string }>;
   openInBrowser(chat: CrewChat, path: string): Promise<void>;
@@ -54,6 +60,10 @@ function partsOf(ctx: CrewFeatureContext): Parts {
   return found;
 }
 
+/** Apps with a desktop launcher, by id (the launcher's path); `launchers.json`. */
+const launchers = new Map<string, string>();
+const SIZES = "window-sizes.json", LAUNCHERS = "launchers.json";
+let sizes: Record<string, WindowSize> = {};
 const urlOf = (app: LocalApp, n = LocalAppStore.shown(app).n) => `crew-app://app-${app.id}-v${n}/${app.source.split("/").map(encodeURIComponent).join("/")}`;
 function cardOf(ctx: CrewFeatureContext, app: LocalApp): LocalAppCard {
   const live = ctx.chatFor(app.conversationId);
@@ -61,7 +71,7 @@ function cardOf(ctx: CrewFeatureContext, app: LocalApp): LocalAppCard {
   const bot = live?.kind === "bot" ? roster.bots.find((entry) => entry.id === live.id) : undefined;
   const channel = live?.kind === "channel" ? roster.channels.find((entry) => entry.id === live.id) : undefined;
   return { ...app, chatName: bot?.name ?? channel?.name ?? app.chatName, ...(bot ? { chatColor: bot.color } : {}),
-    shown: LocalAppStore.shown(app).n, chatExists: Boolean(live) };
+    shown: LocalAppStore.shown(app).n, chatExists: Boolean(live), onDesktop: launchers.has(app.id) };
 }
 
 function chatOf(ctx: CrewFeatureContext, value: unknown): { chat: CrewChat; conversationId: string; name: string; color?: string } {
@@ -93,6 +103,12 @@ async function showPage(ctx: CrewFeatureContext, conversationId: string, path: s
 export const localapps = defineCrewFeature<LocalAppsApi>({
   id: "localapps",
   title: "Apps",
+  async onReady(ctx) {
+    partsOf(ctx);
+    sizes = await ctx.readJson<Record<string, WindowSize>>(SIZES, {});
+    const saved = await ctx.readJson<Record<string, unknown>>(LAUNCHERS, {});
+    for (const [id, path] of Object.entries(saved ?? {})) if (typeof path === "string") launchers.set(id, path);
+  },
   handlers: {
     list: async (ctx) => (await partsOf(ctx).store.list()).map((app) => cardOf(ctx, app)),
     save: async (ctx, chat, path) => {
@@ -110,10 +126,37 @@ export const localapps = defineCrewFeature<LocalAppsApi>({
     },
     remove: async (ctx, id) => {
       await partsOf(ctx).store.remove(id);
+      // A removed app's launcher would open nothing: it goes too.
+      const launcher = launchers.get(id as string);
+      if (launcher) { await removeLauncher(launcher).catch(() => {}); launchers.delete(id as string); await ctx.writeJson(LAUNCHERS, Object.fromEntries(launchers)); }
       await clearLocalAppStorage(id as string).catch(() => {});
       ctx.emit("changed", { id });
     },
-    open: async (ctx, id) => { const app = await partsOf(ctx).store.get(id); await openLocalAppWindow(app.id, app.name, urlOf(app)); },
+    open: async (ctx, id) => {
+      const app = await partsOf(ctx).store.get(id);
+      await openLocalAppWindow(app.id, app.name, urlOf(app), savedSize(sizes, app.id), (size) => {
+        sizes = rememberSize(sizes, app.id, size);
+        void ctx.writeJson(SIZES, sizes).catch(() => {});
+      });
+    },
+    addToDesktop: async (ctx, id) => {
+      const app = await partsOf(ctx).store.get(id);
+      const old = launchers.get(app.id);
+      if (old) await removeLauncher(old);
+      launchers.set(app.id, await addLauncher(electronApp.getPath("desktop"), process.platform, app));
+      await ctx.writeJson(LAUNCHERS, Object.fromEntries(launchers));
+      ctx.emit("changed", { id: app.id });
+      return cardOf(ctx, app);
+    },
+    removeFromDesktop: async (ctx, id) => {
+      const app = await partsOf(ctx).store.get(id);
+      const path = launchers.get(app.id);
+      if (path) await removeLauncher(path);
+      launchers.delete(app.id);
+      await ctx.writeJson(LAUNCHERS, Object.fromEntries(launchers));
+      ctx.emit("changed", { id: app.id });
+      return cardOf(ctx, app);
+    },
     preview: async (ctx, chat, path) => {
       const owner = chatOf(ctx, chat);
       const file = pathOf(path);
@@ -163,5 +206,4 @@ export const localapps = defineCrewFeature<LocalAppsApi>({
       ctx.emit("changed", { id });
     }
   },
-  onReady(ctx) { partsOf(ctx); },
 });

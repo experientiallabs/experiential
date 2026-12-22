@@ -64,7 +64,8 @@ export function inlineAttachments(workDir: string, paths: readonly string[]): st
   let budget = INLINE_TOTAL_BYTES;
   const parts: string[] = [];
   for (const path of paths) {
-    if (!isAttachmentPath(workDir, path) || BINARY.test(path)) continue;
+    // A long paste became a file to keep the message short: it stays a file the model reads.
+    if (!isAttachmentPath(workDir, path) || BINARY.test(path) || /(^|[\\/])pasted-[^\\/]*\.txt$/.test(path)) continue;
     const text = smallText(isAbsolute(path) ? path : join(workDir, path), Math.min(INLINE_FILE_BYTES, budget));
     if (text === null || !text.trim()) continue;
     budget -= Buffer.byteLength(text);

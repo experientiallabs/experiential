@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useState, type ReactNode } from "react";
 import type { CrewBot, CrewChat } from "../../../../shared.js";
 import type { LocalAppCard, LocalAppsApi } from "../../../../main/crew-features/localapps.js";
 import { revealWhenShown } from "../../chat/commands-bus.js";
@@ -15,6 +15,7 @@ import { WorkingFolder } from "./WorkingFolder.js";
 import { ChangedHere } from "./ChangedHere.js";
 import { filesPage } from "./state.js";
 import { openFileBeside } from "../knowledge-slots/panes.js";
+import { openEveryLibrary } from "./every-library-state.js";
 
 const api = crewFeature<FilesApi>("files");
 const appsApi = crewFeature<LocalAppsApi>("localapps");
@@ -65,12 +66,10 @@ function showInChat(view: CrewView, bot: CrewBot, page: Page) {
   if (view.conversationId !== page.conversationId) view.select(chat);
 }
 
-/** A bot's Library in the profile panel: its folder, and what it changed in channels and team files. A channel's files open on the Files page. */
-export function Library({ bot, view }: { bot: CrewBot; view: CrewView }) {
-  const t = useT();
+/** What a bot's library holds: its files by place, the pages it showed and the apps saved from it; reloaded when files change or a reply ends. */
+export function useBotLibrary(bot: CrewBot, view: CrewView) {
   const [groups, setGroups] = useState<FilesLibraryGroup[] | null>(null);
   const [problem, setProblem] = useState<string | null>(null);
-  const root: FilesRootKey = `bot:${bot.id}`;
   const load = useCallback(() => {
     void api.library(bot.id).then((next) => { setGroups(next); setProblem(null); }, (error: Error) => setProblem(error.message));
   }, [bot.id]);
@@ -79,7 +78,6 @@ export function Library({ bot, view }: { bot: CrewBot; view: CrewView }) {
   // A finished reply may have written files.
   const working = view.activity({ kind: "bot", id: bot.id }).working;
   useEffect(() => { if (!working) load(); }, [working, load]);
-
   const [pages, setPages] = useState<Page[]>([]);
   const [apps, setApps] = useState<LocalAppCard[]>([]);
   const loadMade = useCallback(() => {
@@ -87,32 +85,55 @@ export function Library({ bot, view }: { bot: CrewBot; view: CrewView }) {
     void appsApi.list().then((list) => setApps(list.filter((app) => app.chat.kind === "bot" && app.chat.id === bot.id).sort((a, b) => b.updatedAt - a.updatedAt)), () => setApps([]));
   }, [bot.id]);
   useEffect(loadMade, [loadMade, working]);
-  const canEdit = extensionOf<FilesBotExtension>(bot, "files")?.canEditTeamFiles === true;
+  return { groups, problem, pages, apps, working };
+}
+
+/**
+ * A bot's Pages, Apps and Files groups. `opened` runs before a row acts (the every-bot dialog
+ * closes first); `filesHead` is what sits above the files (the panel's Files heading).
+ */
+export function BotLibraryLists({ bot, view, library, opened, filesHead }: { bot: CrewBot; view: CrewView; library: ReturnType<typeof useBotLibrary>; opened?(): void; filesHead?: ReactNode }) {
+  const t = useT();
+  const { groups, problem, pages, apps } = library;
+  const root: FilesRootKey = `bot:${bot.id}`;
   const shown = groups?.filter((group) => group.files.length) ?? [];
+  return <>
+    {pages.length > 0 && <MadeGroup label={t("files.library.pages")} items={pages.map((page) => ({ key: page.id, name: page.title, meta: formatWhen(page.at),
+      action: t("files.library.showInChat"), run: () => { opened?.(); showInChat(view, bot, page); } }))} />}
+    {apps.length > 0 && <MadeGroup label={t("files.library.apps")} items={apps.map((app) => ({ key: app.id, name: app.name, meta: formatWhen(app.updatedAt),
+      action: t("files.library.openApp"), run: () => { opened?.(); void appsApi.open(app.id).catch((error: Error) => view.report(error.message)); } }))} />}
+    {filesHead}
+    {problem ? <p role="alert" className="files-meta">{problem}</p>
+      : !groups ? <p className="files-meta">{t("knowledge.loading")}</p>
+      : !shown.length ? <EmptyState>{t("knowledge.files.libraryEmpty", { bot: bot.name })}</EmptyState>
+      : shown.map((group) => <Group key={group.root} group={group} single={shown.length === 1 && group.root === root} conversationId={group.root === root ? bot.conversationId : null}
+        open={(path) => {
+          opened?.();
+          // Beside the chat when one is open (the file stays next to the conversation); otherwise the Files page.
+          if (view.conversationId) openFileBeside(view.conversationId, { root: group.root, path });
+          else filesPage.open(group.root, path, group.root === "team" && path.includes("/") ? path.slice(0, path.lastIndexOf("/")) : "");
+        }} />)}
+  </>;
+}
+
+/** A bot's Library in the profile panel: its folder, what it made (pages, apps) and what it changed in channels and team files. A channel's files open on the Files page. */
+export function Library({ bot, view }: { bot: CrewBot; view: CrewView }) {
+  const t = useT();
+  const library = useBotLibrary(bot, view);
+  const root: FilesRootKey = `bot:${bot.id}`;
+  const canEdit = extensionOf<FilesBotExtension>(bot, "files")?.canEditTeamFiles === true;
   return <div className="files-library">
-    <WorkingFolder chat={{ kind: "bot", id: bot.id }} view={view} working={working} />
+    <WorkingFolder chat={{ kind: "bot", id: bot.id }} view={view} working={library.working} />
     <label className="files-switch">
       <span><strong>{t("knowledge.files.canEdit")}</strong><span className="files-meta">{t(canEdit ? "knowledge.files.canEditOn" : "knowledge.files.canEditOff")}</span></span>
       <Switch checked={canEdit} onChange={(event) => void api.setCanEditTeam(bot.id, event.target.checked)
         .then(() => view.refresh()).catch((error: Error) => view.report(error.message))} />
     </label>
     <ChangedHere bot={bot} view={view} />
-    {pages.length > 0 && <MadeGroup label={t("files.library.pages")} items={pages.map((page) => ({ key: page.id, name: page.title, meta: formatWhen(page.at),
-      action: t("files.library.showInChat"), run: () => showInChat(view, bot, page) }))} />}
-    {apps.length > 0 && <MadeGroup label={t("files.library.apps")} items={apps.map((app) => ({ key: app.id, name: app.name, meta: formatWhen(app.updatedAt),
-      action: t("files.library.openApp"), run: () => void appsApi.open(app.id).catch((error: Error) => view.report(error.message)) }))} />}
-    <div className="files-lib-head">
+    <BotLibraryLists bot={bot} view={view} library={library} filesHead={<div className="files-lib-head">
       <h3>{t("crew.profile.files")}</h3>
       <button type="button" className="files-link" onClick={() => filesPage.open(root)}>{t("knowledge.files.openInFiles")}</button>
-    </div>
-    {problem ? <p role="alert" className="files-meta">{problem}</p>
-      : !groups ? <p className="files-meta">{t("knowledge.loading")}</p>
-      : !shown.length ? <EmptyState>{t("knowledge.files.libraryEmpty", { bot: bot.name })}</EmptyState>
-      : shown.map((group) => <Group key={group.root} group={group} single={shown.length === 1 && group.root === root} conversationId={group.root === root ? bot.conversationId : null}
-        open={(path) => {
-          // Beside the chat when one is open (the file stays next to the conversation); otherwise the Files page.
-          if (view.conversationId) openFileBeside(view.conversationId, { root: group.root, path });
-          else filesPage.open(group.root, path, group.root === "team" && path.includes("/") ? path.slice(0, path.lastIndexOf("/")) : "");
-        }} />)}
+      {view.roster.bots.length > 1 && <button type="button" className="files-link" onClick={() => openEveryLibrary()}>{t("shell2.library.every")}</button>}
+    </div>} />
   </div>;
 }

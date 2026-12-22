@@ -103,3 +103,14 @@ it("says beside the pointer which permission is missing instead of capturing", a
   expect(d.save).not.toHaveBeenCalled();
   pointing.stop();
 });
+
+it("Point at Something from the menu waits, then takes the spot under the pointer and asks the open bot", async () => {
+  const helper = fakeHelper([{ x: 400, y: 300 }]);
+  const { deps: d, saved } = deps(helper, "What is this?");
+  const pointing = new PointAnywhere(d);
+  const waited: number[] = [];
+  await pointing.pointAt(3000, async (ms) => { waited.push(ms); });
+  expect(waited).toEqual([3000]);
+  expect(saved[0]).toMatchObject({ caption: "The spot you pointed at" });
+  expect(d.ask).toHaveBeenCalledWith(expect.anything(), saved[0], expect.objectContaining({ width: 0, height: 0 }), "What is this?", expect.any(String));
+});

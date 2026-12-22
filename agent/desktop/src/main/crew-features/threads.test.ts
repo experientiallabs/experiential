@@ -49,7 +49,7 @@ function setup(options: { roster?: CrewRoster; conversationId?: string; chat?: C
 describe("threads feature", () => {
   it("offers channels only list_models and message_person", () => {
     const { tools } = setup({ chat: { kind: "channel", id: "c1" }, conversationId: "c1-conv" });
-    expect(tools.map((entry) => entry.name)).toEqual(["list_models", "message_person"]);
+    expect(tools.map((entry) => entry.name)).toEqual(["list_models", "message_person", "show_draft"]);
   });
 
   it("renames the thread the bot is in and validates the title", async () => {

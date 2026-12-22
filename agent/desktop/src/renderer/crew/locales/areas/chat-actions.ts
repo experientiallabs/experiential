@@ -130,6 +130,19 @@ export const chatActionsEn = {
   "voice.media.widgetReplaced": "{title}: a newer version is below.",
   "chat.storage.attachments": "Attachments in messages: {size} ({count} files). Clear them in Settings, Chat.",
   "chat.storage.attachmentsLabel": "Attachments",
+  "chat.runtime.retrying": "Retrying ({attempt} of {max}) after {cause}",
+  "chat.runtime.cause.gateway": "a gateway error",
+  "chat.runtime.cause.rate": "a rate limit",
+  "chat.runtime.cause.network": "a network problem",
+  "chat.runtime.cause.error": "an error",
+  "chat.runtime.compacted": "Earlier messages were summarized to make room.",
+  "chat.runtime.compactedTokens": "Earlier messages ({tokens} tokens) were summarized to make room.",
+  "chat.runtime.compactFailed": "Couldn't summarize earlier messages to make room.",
+  "crew.rosterRecovery.title": "Your crew list could not be read",
+  "crew.rosterRecovery.body": "A copy saved {when} with {bots} bots and {channels} channels can be restored. The damaged file was kept beside it.",
+  "crew.rosterRecovery.restore": "Restore the copy",
+  "crew.rosterRecovery.startEmpty": "Start empty",
+  "crew.rosterRecovery.noCopy": "Your crew list could not be read and no saved copy reads either. The damaged file was kept beside it.",
 } as const;
 
 /** The same keys in every other language Crew ships. */

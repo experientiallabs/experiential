@@ -9,6 +9,8 @@ import type { CrewView } from "../../slots/types.js";
 import { crewFeature } from "../../view.js";
 import { chatKey, FilesPage } from "./FilesPage.js";
 import { Library } from "./Library.js";
+import { EveryLibraryDialog } from "./EveryLibrary.js";
+import { openEveryLibrary } from "./every-library-state.js";
 import { WorkingFolder } from "./WorkingFolder.js";
 import { filesPage, useFilesPage } from "./state.js";
 import { addCommentChip } from "../knowledge-slots/chips.js";
@@ -44,8 +46,11 @@ workspaceEntries.register({ id: "files", order: 30, label: () => translate("know
   useOpen: () => useFilesPage().open });
 paletteCommands.register({ id: "files-recent", order: 31, label: () => translate("knowledge.files.recent"), run: () => filesPage.open("activity") });
 overlays.register({ id: "files", render: (view) => <FilesOverlay key="files" view={view} /> });
+// Every bot's library (its pages, apps and files), from a bot's Library or the palette once there are two bots.
+overlays.register({ id: "files-every-library", render: (view) => <EveryLibraryDialog key="files-every-library" view={view} /> });
+paletteCommands.register({ id: "files-every-library", order: 32, label: () => translate("shell2.library.every"), hidden: (view) => view.roster.bots.length < 2, run: () => openEveryLibrary() });
 // Slot labels are read at render, so a getter follows the window's language.
-profileTabs.register({ id: "files", get label() { return translate("crew.profile.files"); }, appliesTo: ["bot"], place: "panel", render: ({ bot, view }) => bot ? <Library key={bot.id} bot={bot} view={view} /> : null });
+profileTabs.register({ id: "files", get label() { return translate("shell2.library.tab"); }, appliesTo: ["bot"], place: "panel", render: ({ bot, view }) => bot ? <Library key={bot.id} bot={bot} view={view} /> : null });
 // A channel's files open on the Files page (`openWork`); nothing draws in the panel.
 profileTabs.register({ id: "files-channel", order: 35, get label() { return translate("crew.profile.files"); }, appliesTo: ["channel"], place: "work",
   openWork: ({ channel }) => { if (channel) filesPage.open(`channel:${channel.id}`); }, render: () => null });

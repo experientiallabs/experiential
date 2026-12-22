@@ -1,4 +1,5 @@
 import { spawn, type ChildProcess } from "node:child_process";
+import { runnerPids } from "./runner-processes.js";
 import type { ShellConfinement } from "./shell-confinement.js";
 import { scrubSecrets } from "../../../src/runner/secret-scrub.js";
 import { randomUUID } from "node:crypto";
@@ -19,6 +20,8 @@ import { AccountCredits, readAccountUsage } from "./account-usage.js";
 import { DesktopModelCache } from "./model-cache.js";
 import type { DesktopConnectors } from "./connectors.js";
 import { serveDesktopTools, type ConnectorSession, type ToolGate } from "./connector-tools.js";
+import { sweepToolResults, toolResultsSession } from "./tool-results.js";
+import { plainRead } from "./workspace-paths.js";
 import { ToolApprovals } from "./tool-approvals.js";
 import { appendApprovalRecord, approvalRecord } from "./approval-records.js";
 import { gatewayReviewer } from "./auto-review.js";
@@ -117,6 +120,18 @@ export function runLimit(env: NodeJS.ProcessEnv): number {
   return limit;
 }
 interface Waiter { entry: QueuedStart; resolve(): void; reject(error: Error): void }
+/** The error code of a turn whose runner process died on its own. */
+export const RUNNER_EXITED = "runner_exited";
+/**
+ * How a runner died, for its turn's ending, or null when it ended as expected: a clean exit, a stop the
+ * person asked for, or the app closing.
+ */
+export function runnerDied(exit: { code: number | null; signal: NodeJS.Signals | null } | undefined, expected: boolean): string | null {
+  if (expected || !exit) return null;
+  if (exit.signal) return `The runner process ended on ${exit.signal}.`;
+  if (exit.code !== null && exit.code !== 0) return `The runner process exited with code ${exit.code}.`;
+  return null;
+}
 interface ActiveRun {
   toolsAbort: AbortController;
   conversationId: string;
@@ -136,6 +151,8 @@ interface ActiveRun {
   warm?: boolean;
   /** Steering messages written to the inbox that the runner has not acknowledged yet, by request id. */
   steers: Map<string, (delivered: boolean) => void>;
+  /** How the runner process ended (its exit code or the signal that ended it), once it has. */
+  exit?: { code: number | null; signal: NodeJS.Signals | null };
 }
 export class DesktopService {
   readonly skills: DesktopSkills;
@@ -204,6 +221,9 @@ export class DesktopService {
         }
       }
     }
+    // Upkeep after the start: trimmed tool results a day old go, off the launch path.
+    const folders = this.store.conversations.flatMap((conversation) => conversation.runs.length ? [dirname(dirname(this.store.runDirectory(conversation.id, conversation.runs[0]!)))] : []);
+    setTimeout(() => void sweepToolResults(folders).catch(() => {}), 30_000).unref?.();
   }
   activeState(): ActiveRunRef[] {
     return [...this.active.values()].filter((run) => !run.warm).map((run) => ({ conversationId: run.conversationId, runId: run.runId }));
@@ -429,7 +449,10 @@ export class DesktopService {
       const run: ActiveRun = { warm: additions?.warm === true, ...additions?.retryOf ? { retryOf: additions.retryOf } : {}, toolsAbort, conversationId: id, runId, index: conversation.runs.length - 1, steers: new Map(), child, directory, tail: new EventTail(join(directory, "events.jsonl")), poll: Promise.resolve(), timer: setInterval(() => this.poll(run), 100), done: new Promise((resolve) => { done = resolve; }) };
       // A bot that chose its tools by name gets exactly those; otherwise big connectors are reached through search (connector-menu.ts).
       const explicitToolSelection = Boolean(additions?.toolPolicy?.allow);
-      const served = applyToolPolicy(sessions, additions?.toolPolicy);
+      // Long results are kept in the conversation's folder for tool_result_read, which every run gets.
+      const conversationFolder = dirname(dirname(directory));
+      // First, so connectors added later append after it and a chat's tool list keeps its order.
+      const served = [toolResultsSession(conversationFolder), ...applyToolPolicy(sessions, additions?.toolPolicy)];
       serveDesktopTools(child, explicitToolSelection ? capHostTools(served) : served, workspace, async (request, signal) => {
         if (request.provider === "local") {
           // Listeners judge a tool call against everything the run did before it (an earlier hand-off's
@@ -437,16 +460,22 @@ export class DesktopService {
           await this.poll(run);
           await this.beforeTool(id, runId, request);
           for (const listener of this.listeners) await listener.review?.({ conversationId: id, runId }, { tool: request.tool, arguments: request.arguments });
+          // A Crew bot's plain read or listing inside its own chat folder never asks.
+          if (additions?.crewBotId && !request.sensitive && plainRead(workspace, request.tool, request.arguments)) return true;
         }
         return this.approvals.confirm(conversation, request, signal, { runId, settled: (outcome, review) => this.settledApproval(run, outcome, review) });
-      }, toolsAbort.signal, { spillDir: directory, explicitToolSelection, ...(additions?.gate ? { gate: additions.gate } : {}) });
+      }, toolsAbort.signal, { spillDir: conversationFolder, explicitToolSelection, ...(additions?.gate ? { gate: additions.gate } : {}) });
       this.active.set(id, run);
       launched = true;
       if (this.browser?.enabled) child.on("message", (message) => this.browserRequest(run, message));
       child.once("disconnect", () => run.toolsAbort.abort());
       if (!run.warm) this.notify((listener) => listener.started?.({ conversationId: id, runId }));
       child.once("error", () => this.emit({ type: "error", message: "Exp Desktop could not start. Rebuild the desktop app and try again." }));
-      child.once("close", () => {
+      const pid = child.pid;
+      if (pid && !run.warm) runnerPids.set(pid, id);
+      child.once("close", (code: number | null, signal: NodeJS.Signals | null) => {
+        if (pid) runnerPids.delete(pid);
+        run.exit = { code, signal };
         toolsAbort.abort();
         void this.finish(run).catch((error: Error) => this.emit({ type: "error", message: error.message })).finally(done);
       });
@@ -601,6 +630,10 @@ export class DesktopService {
           const spec = await readFile(join(run.directory, "run.json"), "utf8").then((text) => JSON.parse(text) as RunInput, () => null);
           if (spec) events.push({ seq: 1, ts: Date.now(), type: "run_start", runId: run.runId, model: spec.model, prompt: spec.prompt, attachments: spec.attachments, restored: false });
         }
+        // A runner that died on its own (not stopped by the person, not closed with the app) says how,
+        // so the turn's ending reads as a crash and not as an app restart.
+        const died = runnerDied(run.exit, Boolean(run.stopTimer) || this.closed);
+        if (died) events.push({ seq: run.tail.lastSeq + events.length + 1, ts: Date.now(), type: "error", code: RUNNER_EXITED, message: died });
         events.push({ seq: run.tail.lastSeq + events.length + 1, ts: Date.now(), type: "run_end", status: run.status, turns: 0, costUsd: 0, durationMs: 0 });
         // The same scrub the runner's own log applies: no credential-shaped text on disk.
         await appendFile(join(run.directory, "events.jsonl"), `\n${events.map((event) => scrubSecrets(JSON.stringify(event)).text).join("\n")}\n`, { mode: 0o600 });

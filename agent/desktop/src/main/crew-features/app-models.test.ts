@@ -16,9 +16,12 @@ describe("app models", () => {
     await set(ctx, { helper: "experiential-large", backup: "experiential-small" });
     expect([appHelperModel(), appBackupModel()]).toEqual(["experiential-large", "experiential-small"]);
     expect(await helperModel(gateway, undefined, undefined, { fetch: listing(["experiential-large", "experiential-small"]) })).toBe("experiential-large");
-    expect(files.get("app-models.json")).toEqual({ helper: "experiential-large", backup: "experiential-small" });
+    expect(files.get("app-models.json")).toEqual({ helper: "experiential-large", backup: "experiential-small", hiddenFamilies: [] });
     await expect(set(ctx, { helper: "bad model" })).rejects.toThrow("Choose one of your models.");
     await set(ctx, { helper: null });
     expect(appHelperModel()).toBeNull();
+    // Hidden model families: a list of family names, kept beside the models.
+    expect(await set(ctx, { hiddenFamilies: ["gpt", "gpt", "claude"] })).toMatchObject({ helper: null, hiddenFamilies: ["gpt", "claude"] });
+    await expect(set(ctx, { hiddenFamilies: ["Not a family!"] })).rejects.toThrow("Choose model families from the list.");
   });
 });

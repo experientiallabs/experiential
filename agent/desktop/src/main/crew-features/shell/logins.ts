@@ -23,11 +23,22 @@ export interface LoginInfo {
   source: LoginSource;
   updatedAt: number;
   usedAt: number | null;
+  /** The bots that may fill it: every bot, or only these ids (none: an empty list). */
+  bots: "all" | string[];
 }
 export interface LoginDraft {
   id?: string; site?: string; username?: string | null; password?: string; totpKey?: string | null;
-  exactHost?: boolean; alsoHosts?: string[];
+  exactHost?: boolean; alsoHosts?: string[]; bots?: "all" | string[];
 }
+const BOT_ID = /^[\w-]{1,80}$/;
+/** Which bots may use a login: "all", or a list of bot ids (an empty list: no bot). */
+export function loginBots(value: unknown): "all" | string[] {
+  if (value === undefined || value === "all") return "all";
+  if (!Array.isArray(value) || value.length > 200 || !value.every((id) => typeof id === "string" && BOT_ID.test(id))) throw new Error("logins.error.bots");
+  return [...new Set(value as string[])];
+}
+/** Whether this bot may use the login (no bot given: the person, in Settings). */
+export const loginAllows = (login: Pick<LoginInfo, "bots">, botId?: string) => botId === undefined || login.bots === "all" || login.bots.includes(botId);
 /** What a fill may type: only the browser fill tool reads it, inside the main process. */
 export interface LoginSecrets { id: string; host: string; username: string | null; password: string; totp: string | null }
 
@@ -102,7 +113,7 @@ export class LoginVault {
     const entries: Saved[] = [];
     for (const entry of saved.entries ?? []) {
       try {
-        entries.push({ ...entry, password: await this.encryption.decrypt(Buffer.from(entry.password, "base64")),
+        entries.push({ ...entry, bots: Array.isArray(entry.bots) ? entry.bots.filter((id) => typeof id === "string") : "all", password: await this.encryption.decrypt(Buffer.from(entry.password, "base64")),
           totpKey: entry.totpKey ? await this.encryption.decrypt(Buffer.from(entry.totpKey, "base64")) : null });
       } catch { /* A login the keychain can no longer open is left out; saving drops it. */ }
     }
@@ -121,7 +132,7 @@ export class LoginVault {
     this.writing = result.catch(() => {});
     return result;
   }
-  private static info({ password: _password, totpKey, ...rest }: Saved): LoginInfo { return { ...rest, alsoHosts: [...rest.alsoHosts], hasTotp: !!totpKey }; }
+  private static info({ password: _password, totpKey, ...rest }: Saved): LoginInfo { return { ...rest, alsoHosts: [...rest.alsoHosts], bots: rest.bots === "all" ? "all" : [...rest.bots], hasTotp: !!totpKey }; }
 
   async list(): Promise<LoginInfo[]> {
     await this.writing; await this.load();
@@ -149,7 +160,8 @@ export class LoginVault {
       const same = current ?? this.entries.find((entry) => entry.host === host && entry.username === username);
       const next: Saved = { id: same?.id ?? randomUUID(), site: `${url.origin}${url.pathname}`, host, username, password, totpKey,
         exactHost: typeof value.exactHost === "boolean" ? value.exactHost : same?.exactHost ?? false, alsoHosts,
-        source: same?.source ?? source, updatedAt: this.now(), usedAt: same?.usedAt ?? null };
+        source: same?.source ?? source, updatedAt: this.now(), usedAt: same?.usedAt ?? null,
+        bots: value.bots === undefined ? same?.bots ?? "all" : loginBots(value.bots) };
       this.entries = [...this.entries.filter((entry) => entry.id !== next.id), next];
       await this.persist();
       return LoginVault.info(next);
@@ -170,15 +182,15 @@ export class LoginVault {
     });
   }
 
-  /** Saved logins that may fill on a page of this host (a `username` narrows to one). */
-  async matching(pageHost: string, username?: string): Promise<LoginInfo[]> {
-    return (await this.list()).filter((entry) => loginMatches(entry, pageHost) && (!username || entry.username === username));
+  /** Saved logins that may fill on a page of this host (a `username` narrows to one; a `botId` to the ones that bot may use). */
+  async matching(pageHost: string, username?: string, botId?: string): Promise<LoginInfo[]> {
+    return (await this.list()).filter((entry) => loginMatches(entry, pageHost) && (!username || entry.username === username) && loginAllows(entry, botId));
   }
-  /** The values a fill types, read for one login that matches the page; counts the use. */
-  secretsFor(id: string, pageHost: string): Promise<LoginSecrets> {
+  /** The values a fill types, read for one login that matches the page (and that `botId` may use); counts the use. */
+  secretsFor(id: string, pageHost: string, botId?: string): Promise<LoginSecrets> {
     return this.change(async () => {
       const entry = this.entries.find((candidate) => candidate.id === id);
-      if (!entry || !loginMatches(entry, pageHost)) throw new Error("logins.error.gone");
+      if (!entry || !loginMatches(entry, pageHost) || !loginAllows(entry, botId)) throw new Error("logins.error.gone");
       entry.usedAt = this.now();
       await this.persist();
       return { id: entry.id, host: entry.host, username: entry.username, password: entry.password, totp: entry.totpKey ? totpCode(entry.totpKey, this.now()) : null };

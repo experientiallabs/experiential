@@ -97,8 +97,8 @@ export class SkillsService {
     const libraryPlace = this.store.writable("library");
     const off = new Set(this.store.state.off[place.conversationId] ?? []);
     const unassigned = new Set(this.store.state.unassigned[place.conversationId] ?? []);
-    const { hidden, granted } = await this.grantView(place.conversationId);
-    for (const name of granted) unassigned.delete(name);
+    // A department grant puts a skill on its bots' lists; a bot that took it off keeps it off.
+    const { hidden } = await this.grantView(place.conversationId);
     const library: SkillItem[] = [], available: BotSkills["available"] = [];
     for (const [name, stored] of await this.store.entries(libraryPlace)) {
       if (!stored.on || hidden.has(name)) continue;
@@ -110,7 +110,7 @@ export class SkillsService {
 
   /**
    * What department grants do to one conversation's library: skills scoped to other departments
-   * (hidden) and skills its bot's department grants (on its list even if taken off).
+   * (hidden) and skills its bot's department grants (on its list unless the bot took it off).
    */
   async grantView(conversationId: string): Promise<{ hidden: Set<string>; granted: Set<string> }> {
     const grants = await readGrants(this.ctx);
@@ -132,14 +132,14 @@ export class SkillsService {
     const folders: FinderFolder[] = [];
     const places = this.store.places();
     const library = await this.store.entries(places[0]!);
-    // Department grants decide who has a granted library skill, whatever its own switches say.
+    // Department grants decide which departments' bots have a granted library skill; a bot's own off or take-off still wins.
     const views = new Map(await Promise.all(places.flatMap((place) => place.kind === "chat" ? [this.grantView(place.conversationId).then((view) => [place.id, view] as const)] : [])));
     const stateFor = (other: Extract<Place, { kind: "chat" }>, name: string): "on" | "off" | "unassigned" => {
       const view = views.get(other.id);
       if (view?.hidden.has(name)) return "unassigned";
       if ((this.store.state.off[other.conversationId] ?? []).includes(name)) return "off";
-      if (view?.granted.has(name)) return "on";
-      return (this.store.state.unassigned[other.conversationId] ?? []).includes(name) ? "unassigned" : "on";
+      if ((this.store.state.unassigned[other.conversationId] ?? []).includes(name)) return "unassigned";
+      return "on";
     };
     for (const place of places) {
       const entries = place.kind === "library" ? library : await this.store.entries(place);

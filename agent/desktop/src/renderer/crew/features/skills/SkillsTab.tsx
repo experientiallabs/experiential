@@ -1,10 +1,10 @@
-import { useState, type MouseEvent } from "react";
-import { ChevronRight, MoreHorizontal, Settings2, X } from "lucide-react";
-import type { CrewChat } from "../../../../shared.js";
+import { useEffect, useState, type MouseEvent } from "react";
+import { ChevronRight, MoreHorizontal, Play, Settings2, X } from "lucide-react";
+import type { CrewChat, SkillRef, SkillSummary } from "../../../../shared.js";
 import { Button, Menu, Switch, type Anchor } from "../../../ui/index.js";
 import { menuEntries, type SkillMenuAction } from "./menu-entries.js";
 import { openFinder, originOf, problemText, skillsApi, usageLine, useSkillsData, type SkillItem } from "./api.js";
-import { useCrewFeatureEvent } from "../../view.js";
+import { useCrewFeatureEvent, useCrewView } from "../../view.js";
 import { useSkillDialogs } from "./useSkillDialogs.js";
 import { switchLabel } from "./FinderCanvas.js";
 import { useT } from "../../locales/use-locale.js";
@@ -24,6 +24,16 @@ export function SkillsTab({ chat, name }: { chat: CrewChat; name: string }) {
   const [showBuiltin, setShowBuiltin] = useState(false);
   const dialogs = useSkillDialogs(setNotice);
   useCrewFeatureEvent("skills", "learned", () => setNotice(null));
+  // What this chat can run now (its own, library and built-in skills as the composer's /commands see them).
+  const view = useCrewView();
+  const conversationId = (chat.kind === "bot" ? view.roster.bots : view.roster.channels).find((entry) => entry.id === chat.id)?.conversationId;
+  const [runnable, setRunnable] = useState<SkillSummary[]>([]);
+  useEffect(() => { if (conversationId) void window.desktop.skills(conversationId).then(setRunnable, () => setRunnable([])); }, [conversationId, data]);
+  const refOf = (item: SkillItem): SkillRef | undefined => item.on || item.origin === "builtin" ? runnable.find((entry) => entry.name === item.name && (entry.scope === "builtin") === (item.origin === "builtin")) : undefined;
+  const runButton = (item: SkillItem) => {
+    const ref = view.runSkill && view.selected?.kind === chat.kind && view.selected.id === chat.id ? refOf(item) : undefined;
+    return ref && <button type="button" className="icon-button skills-row-run" aria-label={t("knowledge.skills.tab.run", { name: titleOf(item) })} title={t("knowledge.skills.tab.runHint")} onClick={() => view.runSkill!(ref)}><Play size={13} /></button>;
+  };
   const act = (work: Promise<{ notice: string } | null>) => void work.then((result) => { if (result) setNotice(result.notice); }, (error) => setNotice(problemText(error)));
 
   function toggle(item: SkillItem, on: boolean) {
@@ -40,10 +50,10 @@ export function SkillsTab({ chat, name }: { chat: CrewChat; name: string }) {
       ...(!library ? [{ id: "all", label: t("knowledge.skills.tab.useOnAll"), run: () => act(skillsApi.useOnAllBots(item.key)) }] : []),
       { id: "finder", label: t("knowledge.skills.tab.showInFinder"), run: () => openFinder(library ? "library" : location) },
       library
-        ? { id: "remove", label: t("knowledge.skills.tab.takeOff"), danger: true, separated: true, run: () => dialogs.confirm(t("knowledge.skills.tab.takeOffTitle", { skill: item.name, bot: name }),
+        ? { id: "remove", label: t("knowledge.skills.tab.takeOff"), danger: true, separated: true, run: () => dialogs.confirm(t("knowledge.skills.tab.takeOffTitle", { skill: titleOf(item), bot: name }),
           t("knowledge.skills.tab.takeOffDetail"), t("knowledge.skills.tab.takeOffAction"),
           async () => setNotice((await skillsApi.assign(location, item.name, false)).notice)) }
-        : { id: "remove", label: t("common.remove"), danger: true, separated: true, run: () => dialogs.confirm(t("knowledge.skills.finder.removeOne", { name: item.name }),
+        : { id: "remove", label: t("common.remove"), danger: true, separated: true, run: () => dialogs.confirm(t("knowledge.skills.finder.removeOne", { name: titleOf(item) }),
           t(item.origin === "learned" ? "knowledge.skills.tab.removeLearned" : "knowledge.skills.tab.removeOwn", { bot: name }), t("common.remove"),
           async () => setNotice((await skillsApi.remove([item.key])).notice)) },
     ] });
@@ -59,6 +69,7 @@ export function SkillsTab({ chat, name }: { chat: CrewChat; name: string }) {
         <span className="skills-row-description">{item.description}</span>
         {meta && <span className="skills-row-meta">{meta}</span>}
       </button>
+      {runButton(item)}
       <button type="button" className="icon-button skills-row-more" aria-label={t("knowledge.actions", { name: titleOf(item) })} aria-haspopup="menu" onClick={(event) => openMenu(event, item)}><MoreHorizontal size={14} /></button>
       <SkillSwitch on={item.on} label={switchLabel(item.on, titleOf(item), false)} toggle={(on) => toggle(item, on)} />
     </div>;
@@ -87,9 +98,12 @@ export function SkillsTab({ chat, name }: { chat: CrewChat; name: string }) {
     </section>
     <section aria-label={t("knowledge.skills.tab.builtinLabel")}>
       <h3><button type="button" className="skills-disclosure" aria-expanded={showBuiltin} onClick={() => setShowBuiltin(!showBuiltin)}><ChevronRight size={12} aria-hidden="true" />{t("knowledge.skills.tab.builtin", { count: data.builtin.length })}</button></h3>
-      {showBuiltin && data.builtin.map((item) => <button key={item.key} type="button" className="skills-row skills-row-main" onClick={() => void dialogs.view(item)}>
-        <span className="skills-row-title"><SkillName item={item} withId={false} /></span><span className="skills-row-description">{item.description}</span>
-      </button>)}
+      {showBuiltin && data.builtin.map((item) => <div key={item.key} className="skills-row">
+        <button type="button" className="skills-row-main" onClick={() => void dialogs.view(item)} aria-label={t("knowledge.skills.tab.viewSkill", { name: titleOf(item) })}>
+          <span className="skills-row-title"><SkillName item={item} withId={false} /></span><span className="skills-row-description">{item.description}</span>
+        </button>
+        {runButton(item)}
+      </div>)}
     </section>
     {menu && <Menu label={menu.label} anchor={menu.anchor} entries={menuEntries(menu.actions)} close={() => setMenu(null)} />}
     {dialogs.dialog}

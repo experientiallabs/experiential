@@ -1,11 +1,13 @@
 import { crewAgentName, type CrewBot, type CrewChat, type SkillDraft } from "../../shared.js";
+import { writeFile } from "node:fs/promises";
+import { writeZip } from "../crew/backup-archive.js";
 import { provideCrewSetup } from "../setup/crew-sinks.js";
 import { setupSkills } from "./skills-setup.js";
 import { localDay } from "./knowledge-io.js";
 import { LEARN_DAILY_CAP, LEARN_EVERY_MS, checkReviewSteps, digestOf, draftFromConversation, namesIn, skillsUsed, toolSteps, topicSkill } from "./skills-learn.js";
 import type { ImportOutcome } from "./skills-importer.js";
 import { applyProposal, editProposals, readProposals, stageProposal, undoProposal, viewOf, type ProposalView, type SkillProposal } from "./skills-proposals.js";
-import { SkillsService, type BotSkills, type ChangeResult, type Snapshot } from "./skills-service.js";
+import { SkillsService, splitKey, type BotSkills, type ChangeResult, type Snapshot } from "./skills-service.js";
 import { checkName, normalizeName, parseSkillText } from "./skills-text.js";
 import type { CrewFeatureContext, CrewRunPlan, CrewTool } from "./types.js";
 import { SHARE_LEARNED, botOfConversation, departmentsOf, excludedWithGrants, readGrants, setGrant, type ShareLearned } from "./skills-departments.js";
@@ -31,6 +33,8 @@ export interface SkillsApi {
   bot(chat: CrewChat): Promise<BotSkills & { proposals: SkillProposal[]; proposalsAllowed: boolean }>;
   snapshot(rescan?: boolean): Promise<Snapshot>;
   read(key: string): Promise<{ files: { path: string; text: string }[]; warnings: string[]; text: string }>;
+  /** Saves one skill as a `.skill` archive (its folder: SKILL.md and its references) where the person picks; the path, or null when cancelled. */
+  exportSkill(key: string): Promise<string | null>;
   create(location: string, draft: SkillDraft): Promise<ChangeResult>;
   saveFile(key: string, path: string, text: string | null, sha?: string): Promise<ChangeResult>;
   rename(key: string, name: string, sha?: string): Promise<ChangeResult>;
@@ -262,6 +266,15 @@ export const skills = defineCrewFeature<SkillsApi>({
     },
     snapshot: (ctx, rescan) => serviceFor(ctx).snapshot(rescan === true),
     read: (ctx, key) => serviceFor(ctx).read(key),
+    exportSkill: async (ctx, key) => {
+      const { name } = splitKey(key);
+      const { files } = await serviceFor(ctx).read(key);
+      const path = await ctx.app.dialogs.save({ title: "Export a skill", defaultName: `${name}.skill`, filters: [{ name: "Skill", extensions: ["skill"] }] });
+      if (!path) return null;
+      // The folder layout a .skill archive carries everywhere: <name>/SKILL.md and <name>/references/....
+      await writeFile(path, writeZip(files.map((file) => ({ path: `${name}/${file.path}`, data: Buffer.from(file.text, "utf8") }))), { mode: 0o600 });
+      return path;
+    },
     create: (ctx, location, draft) => changed(ctx, serviceFor(ctx).create(location, draft as SkillDraft)),
     saveFile: (ctx, key, path, value, sha) => changed(ctx, serviceFor(ctx).saveFile(key, path, value, sha)),
     rename: (ctx, key, name, sha) => changed(ctx, serviceFor(ctx).rename(key, name, sha)),
@@ -321,7 +334,20 @@ export const skills = defineCrewFeature<SkillsApi>({
       });
       return settingsOf(store.state);
     },
-    setGrant: (ctx, departmentId, name, granted) => changed(ctx, setGrant(ctx, departmentId, name, granted === true)),
+    setGrant: (ctx, departmentId, name, granted) => changed(ctx, (async () => {
+      const grants = await setGrant(ctx, departmentId, name, granted === true);
+      // Granting is the department's explicit choice: the skill goes back on its bots' lists. A bot can take it off again afterwards.
+      if (granted === true) {
+        const botIds = new Set((await departmentsOf(ctx)).find((entry) => entry.id === departmentId)?.botIds ?? []);
+        await serviceFor(ctx).store.update((state) => {
+          for (const conversationId of Object.keys(state.unassigned)) {
+            const botId = botOfConversation(ctx.roster(), conversationId);
+            if (botId && botIds.has(botId)) serviceFor(ctx).store.setListed("unassigned", conversationId, name as string, false);
+          }
+        });
+      }
+      return grants;
+    })()),
     shareWithDepartment: (ctx, key) => changed(ctx, shareWithDepartment(ctx, serviceFor(ctx), key)),
   },
   tools: (plan, ctx) => [proposeTool(plan, ctx), manageTool(plan, ctx), listTool(plan, ctx)],

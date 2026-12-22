@@ -3,6 +3,7 @@ import type { CrewView } from "../../slots/types.js";
 import { useDismissed } from "./pending.js";
 import { ConnectorCard, NoticeCard, ProfileChangeCard, SecretCard, SignInCard } from "./ToolCards.js";
 import { TurnFiles } from "./TurnFiles.js";
+import { compactedLine, retryLine } from "./runtime-lines.js";
 import type { ToolView } from "../../../events.js";
 import { t } from "../../locales/use-locale.js";
 
@@ -34,3 +35,8 @@ messageRenderers.register(eventRenderer({ id: "card-turn-files", event: "files",
     const previous = view.turns.filter((item) => item.index < turn.index).at(-1);
     return <TurnFiles turn={turn} conversationId={view.conversationId} previous={previous} />;
   } }));
+// A model request tried again (once per turn, counting), and earlier messages summarized to make room.
+messageRenderers.register(eventRenderer({ id: "runtime-retrying", event: "retrying",
+  render: ({ event, turn }) => { const line = retryLine(event, turn); return line ? <p className="crew-event-line" role="status">{line}</p> : null; } }));
+messageRenderers.register(eventRenderer({ id: "runtime-compacted", event: "compacted",
+  render: ({ event }) => { const line = compactedLine(event); return line ? <p className="crew-event-line">{line}</p> : null; } }));

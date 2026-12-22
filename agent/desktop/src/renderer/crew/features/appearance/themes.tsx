@@ -6,6 +6,7 @@ import { requestChat } from "../../chat/commands-bus.js";
 import { useT } from "../../locales/use-locale.js";
 import { problemOf } from "../shell/api.js";
 import { accept, appearance } from "./api.js";
+import { PaletteBrowser } from "./palette-browser.js";
 
 /** The color tokens the window paints with now (the built-in theme's or the custom one's), as a theme to start from. */
 export function currentTokens(root: HTMLElement = document.documentElement): CustomTheme["tokens"] {
@@ -49,6 +50,7 @@ function ThemeEditor({ start, close, saved }: { start: CustomTheme; close(): voi
 export function ThemeTools({ status, report }: { status: AppearanceStatus; report(problem: string): void }) {
   const t = useT();
   const [editing, setEditing] = useState<CustomTheme | null>(null);
+  const [browsing, setBrowsing] = useState(false);
   // Removing keeps the theme here for Undo (a toast would sit under the settings sheet).
   const [removed, setRemoved] = useState<CustomTheme | null>(null);
   const { theme, history, prefs } = status;
@@ -63,6 +65,10 @@ export function ThemeTools({ status, report }: { status: AppearanceStatus; repor
   };
   const earlier = history.filter((entry) => JSON.stringify(entry) !== JSON.stringify(theme));
   return <>
+    <SettingsRow title={t("shell2.palette.more")}>
+      <Button onClick={() => setBrowsing(true)}>{t("shell2.palette.browse")}</Button>
+    </SettingsRow>
+    {browsing && <PaletteBrowser status={status} close={() => setBrowsing(false)} report={report} />}
     <SettingsRow title={t("appearance.theme.customTitle")} description={t("appearance.theme.customHint")}>
       <Button onClick={duplicate}>{t("appearance.theme.duplicate")}</Button>
       {theme && <Button onClick={() => setEditing(theme)}>{t("appearance.theme.edit")}</Button>}

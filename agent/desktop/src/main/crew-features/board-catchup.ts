@@ -20,7 +20,7 @@ export function changeLines(roster: CrewRoster, cards: readonly BoardCard[], pro
     if (card.resultAt && card.resultAt > since && card.resultBy) lines.push({ at: card.resultAt, text: `${actor(roster, card.resultBy)} delivered "${card.title}": ${card.result.slice(0, 400)}` });
   }
   for (const problem of problems) if (problem.lastAt > since && isOpen(problem)) {
-    lines.push({ at: problem.lastAt, text: `${whoName(roster, problem)} hit a problem ${locationLabel(roster, problem.chat)}: ${withoutStatus(problem.error).slice(0, 300)}` });
+    lines.push({ at: problem.lastAt, text: `${whoName(roster, problem)} hit a problem ${locationLabel(roster, problem.chat, problem.threadTitle)}: ${withoutStatus(problem.error).slice(0, 300)}` });
   }
   const sorted = lines.sort((a, b) => a.at - b.at).map((line) => line.text).slice(-CATCH_UP_LIMITS.lines);
   const kept: string[] = [];

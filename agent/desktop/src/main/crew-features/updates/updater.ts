@@ -237,6 +237,8 @@ export class Updater {
       if (!pair) { this.fail(new ChecksumError("missing"), "verify"); this.emit(); return this.status(); }
       const { asset, checksum } = pair;
       this.phase = "downloading"; this.progress = 0; this.problem = null; this.emit();
+      // A wake lock for the download: the computer must not sleep halfway through.
+      this.deps.platform.holdAwake?.(true);
       await mkdir(this.deps.dir, { recursive: true, mode: 0o700 });
       await this.clean(null);
       const final = join(this.deps.dir, asset.name), part = `${final}.part`;
@@ -269,7 +271,7 @@ export class Updater {
         await rm(part, { force: true }); await rm(final, { force: true });
         this.state.downloaded = null; await this.save();
         this.fail(error, "download");
-      }
+      } finally { this.deps.platform.holdAwake?.(false); }
       this.emit();
       return this.status();
     });

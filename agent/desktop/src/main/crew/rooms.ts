@@ -9,6 +9,7 @@ import {
 import type { CrewGateway, CrewTurnRequest } from "../crew-features/types.js";
 import { memberInstructions, passed, visibleText } from "./room-prompts.js";
 import { firstLineTitle, modelTitle, RoomThreads, type ThreadHost } from "./room-threads.js";
+import { recordDecision } from "./decisions.js";
 import { routeMessage, type RouteVerdict } from "./routing.js";
 
 /** Whether a member can take a turn now: free, busy in another conversation, or out (paused, gone). */
@@ -359,6 +360,10 @@ export class RoomEngine {
     if (!gateway) return { ids: [channel.leadId] };
     const verdict: RouteVerdict = await (this.host.route ?? routeMessage)({ gateway, model: routing.model, channelName: channel.name, members, recent: await this.context(room, channel), message: text });
     room.routingProblem = verdict.kind === "fallback" && (verdict.reason === "error" || verdict.reason === "timeout") ? "The routing model did not answer in time, so the lead answers." : undefined;
+    // Diagnostics' decisions log: who the message went to and how sure the routing model was (no text).
+    if (verdict.kind === "member") recordDecision({ kind: "route", channelId: channel.id, botId: verdict.botId, probability: verdict.probability });
+    else if (verdict.kind === "everyone") recordDecision({ kind: "route", channelId: channel.id, everyone: true, probability: verdict.probability });
+    else recordDecision({ kind: "route", channelId: channel.id, botId: channel.leadId, fallback: verdict.reason, ...verdict.probability !== undefined ? { probability: verdict.probability } : {} });
     if (verdict.kind === "member") return { ids: [verdict.botId], routed: { probability: verdict.probability } };
     if (verdict.kind === "everyone") return { ids: members.map((bot) => bot.id), routed: { probability: verdict.probability } };
     return { ids: [channel.leadId] };
@@ -549,7 +554,7 @@ export class RoomEngine {
     room.current = { botId: bot.id, runId };
     turn.launched?.();
     room.log.runs[runId] = {
-      origin: turn.origin, botId: bot.id, ...(turn.fromId ? { fromId: turn.fromId } : {}), ...(turn.hop ? { hop: turn.hop } : {}),
+      origin: turn.origin, botId: bot.id, startedAt: Date.now(), ...(turn.fromId ? { fromId: turn.fromId } : {}), ...(turn.hop ? { hop: turn.hop } : {}),
       ...(turn.turn ? { turn: turn.turn, of: turn.of } : {}), ...(turn.routed ? { routed: turn.routed } : {}),
       ...(turn.goalId ? { goalId: turn.goalId } : {}), ...(turn.brief ? { brief: turn.brief.slice(0, 600) } : {}), ...(turn.reask ? { reask: true } : {}),
     };

@@ -191,6 +191,30 @@ export class PasswordManagers {
     this.session = null;
   }
 
+  /**
+   * 1Password's vaults, a vault's items, or an item's fields, by name, for the reference picker
+   * (vault, then item, then field). Names only: the field list never carries a value.
+   */
+  async listOnePassword(vault?: unknown, item?: unknown): Promise<string[]> {
+    const found = await this.locate("op");
+    if (!found) throw new Error("The 1Password CLI is not installed.");
+    const name = (value: unknown, what: string) => {
+      if (typeof value !== "string" || !value.trim() || value.length > 200 || !PLAIN.test(value)) throw new Error(`Choose a 1Password ${what}.`);
+      return value.trim();
+    };
+    const args = item !== undefined ? ["item", "get", name(item, "item"), "--vault", name(vault, "vault"), "--format", "json"]
+      : vault !== undefined ? ["item", "list", "--vault", name(vault, "vault"), "--format", "json"] : ["vault", "list", "--format", "json"];
+    const result = await run(found.path, args, this.toolEnv(), this.readTimeoutMs);
+    if (result.timedOut) throw new Error(`1Password did not answer within ${Math.round(this.readTimeoutMs / 1000)} seconds.`);
+    if (!result.ok) throw new Error(firstLine(result.stderr) || "1Password could not list them. Check that you are signed in (op signin).");
+    let parsed: unknown;
+    try { parsed = JSON.parse(result.stdout); } catch { throw new Error("1Password answered with something unreadable."); }
+    const names = (list: unknown, key: string) => Array.isArray(list) ? list.flatMap((entry) => entry && typeof entry === "object" && typeof (entry as Record<string, unknown>)[key] === "string" ? [(entry as Record<string, string>)[key]!] : []) : [];
+    const listed = item !== undefined ? names((parsed as { fields?: unknown }).fields, "label") : names(parsed, vault !== undefined ? "title" : "name");
+    // A name with a slash cannot be written in an op:// reference.
+    return [...new Set(listed.filter((entry) => entry && !entry.includes("/")))].sort((a, b) => a.localeCompare(b)).slice(0, 500);
+  }
+
   /** Reads one value now. Throws a message that names the secret, never a value. */
   async read(name: string, source: Exclude<SecretSource, { kind: "stored" }>): Promise<string> {
     const label = source.kind === "1password" ? "1Password" : "Bitwarden";
