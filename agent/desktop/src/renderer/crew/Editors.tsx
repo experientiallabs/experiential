@@ -1,7 +1,7 @@
 import { ChevronDown } from "lucide-react";
 import { useEffect, useState, type ReactNode } from "react";
 import { Button, Dialog, Select, type SelectOption } from "../ui/index.js";
-import { crewColors, type CrewBot, type CrewBotDraft, type CrewFolder, type CrewChannel, type CrewChannelDraft, type CrewResponder, type DesktopModel, type PromotionStatus } from "../../shared.js";
+import { crewColors, CREW_MEMBERS_CHANGED, type CrewBot, type CrewBotDraft, type CrewFolder, type CrewChannel, type CrewChannelDraft, type CrewResponder, type DesktopModel, type PromotionStatus } from "../../shared.js";
 import { ModelPicker } from "../components/ModelPicker.js";
 import { BotAvatar } from "./Avatar.js";
 import { useT } from "./locales/use-locale.js";
@@ -174,13 +174,21 @@ export function ChannelEditor({ channel, bots, close, saved }: {
   const autoName = bots.filter((bot) => picked.includes(bot.id)).map((bot) => bot.name).join(", ").slice(0, 60);
   const lead = picked.includes(draft.leadId) ? draft.leadId : picked[0] ?? "";
   const set = (change: Partial<typeof draft>) => setDraft((current) => ({ ...current, ...change }));
+  // Who was in the channel when the editor opened: a save after someone else changed it is refused, never applied blind.
+  const [expected, setExpected] = useState(() => channel ? { leadId: channel.leadId, memberIds: [...channel.memberIds] } : undefined);
   async function submit() {
     if (!channel && !picked.length) { setProblem(t("shell2.channel.pickOne")); return; }
-    const next = channel ? { ...draft, memberIds: draft.memberIds.filter((id) => id !== draft.leadId) }
+    const next = channel ? { ...draft, memberIds: draft.memberIds.filter((id) => id !== draft.leadId), ...expected ? { expected } : {} }
       : { ...draft, name: draft.name.trim() || autoName, leadId: lead, memberIds: picked.filter((id) => id !== lead) };
     setBusy(true);
     try { saved(await window.desktop.crew.saveChannel(channel?.id ?? null, next)); }
-    finally { setBusy(false); }
+    catch (error) {
+      if (!channel || !(error as Error).message.includes(CREW_MEMBERS_CHANGED)) throw error;
+      // The person's own picks stay; the next Save is checked against the channel as it is now.
+      const now = (await window.desktop.crew.roster()).channels.find((entry) => entry.id === channel.id);
+      if (now) setExpected({ leadId: now.leadId, memberIds: [...now.memberIds] });
+      throw new Error(t("teams.channel.membersChanged"));
+    } finally { setBusy(false); }
   }
   async function chooseFolder() {
     const opened = await window.desktop.chooseWorkspace();

@@ -3,7 +3,7 @@ import { avatarsFromFiles, avatarsToFiles } from "./crew/avatar-files.js";
 import { mkdir, readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { totalmem } from "node:os";
-import { CONNECTOR_ID, CREW_FEATURE_ID, CREW_UNDO_MS, crewEfforts, crewResponders, MAX_THREAD_LIMIT, type ConnectorId, type ConnectorSelection, type Conversation, type CrewBot, type CrewBotSettings, type CrewChangeOrigin, type CrewChannel, type CrewChat, type CrewChatKind, type CrewFlags, type CrewFolder, type CrewMove, type CrewRoster, type CrewSendOptions as CrewSendMode, type CrewSettings, type CrewStagedFile, type SkillRef } from "../shared.js";
+import { CONNECTOR_ID, CREW_FEATURE_ID, CREW_MEMBERS_CHANGED, CREW_UNDO_MS, crewEfforts, crewResponders, MAX_THREAD_LIMIT, type ConnectorId, type ConnectorSelection, type Conversation, type CrewBot, type CrewBotSettings, type CrewChangeOrigin, type CrewChannel, type CrewChat, type CrewChatKind, type CrewFlags, type CrewFolder, type CrewMove, type CrewRoster, type CrewSendOptions as CrewSendMode, type CrewSettings, type CrewStagedFile, type SkillRef } from "../shared.js";
 import { agentName, botInstructions, channelAgents, channelInstructions, channelSpeaker, chiefInstructions, everyBotRules } from "./crew-prompts.js";
 import { archiveRefusal } from "../crew-archive.js";
 import { checkedBot, checkedFolder, checkedSettings, checkedShared, newBotSettings, defaultBotSettings, defaultShared, ID, isExtensions, MAX_CHANNEL_MEMBERS, MAX_THREADS, migrateRoster, ROSTER_VERSION, text, type SharedSettings } from "./crew-roster.js";
@@ -163,6 +163,13 @@ export interface CrewHooks {
 }
 
 const copy = <T extends CrewBot | CrewChannel>(record: T): T => structuredClone(record);
+/** Who was in a channel when an editor opened (lead and members) still is. */
+function sameMembers(expected: unknown, channel: CrewChannel): boolean {
+  const value = expected as { leadId?: unknown; memberIds?: unknown } | null;
+  if (!value || typeof value.leadId !== "string" || !Array.isArray(value.memberIds)) throw new Error("Invalid expected members.");
+  const set = (ids: readonly unknown[]) => [...new Set(ids)].sort().join("\n");
+  return value.leadId === channel.leadId && set(value.memberIds) === set(channel.memberIds);
+}
 
 /** The bots and channels of the Crew variant, saved in one owner-only file beside the conversations. */
 export class CrewRosterStore {
@@ -603,6 +610,9 @@ export class CrewRosterStore {
     return this.change(async () => {
       if (id !== null) {
         const current = this.channel(checkedId(id));
+        // The editor sends who was in the channel when it opened: a change made meanwhile (a bot, another window) is never overwritten blind.
+        const expected = (value as { expected?: unknown } | null)?.expected;
+        if (expected !== undefined && !sameMembers(expected, current)) throw new Error(CREW_MEMBERS_CHANGED);
         const updated: CrewChannel = { ...current, ...this.checkedChannel(value, current) };
         await this.persist(this.bots, this.channels.map((channel) => channel.id === updated.id ? updated : channel));
         await this.titled(updated.conversationId, updated.name);

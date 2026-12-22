@@ -38,11 +38,17 @@ export function Dialog({ title, children, footer, onClose, onSubmit, dirty = fal
   useLayoutEffect(() => {
     const element = dialog.current;
     if (!element) return;
+    // The control that opened the dialog gets focus back when it closes (Escape, Cancel, Save), if it is still there.
+    const opener = document.activeElement instanceof HTMLElement && document.activeElement !== document.body ? document.activeElement : null;
     if (!element.open) element.showModal?.();
     // showModal focuses the first focusable element, which is the header close button: move to the first field.
     (initialFocus?.current ?? initialFocusTarget(body.current, foot.current))?.focus({ preventScroll: true });
     measure();
-    return () => { if (element.open) element.close?.(); };
+    return () => {
+      if (element.open) element.close?.();
+      const focused = document.activeElement;
+      if (opener?.isConnected && (!focused || focused === document.body || element.contains(focused))) opener.focus({ preventScroll: true });
+    };
   }, []);
 
   useEffect(() => {

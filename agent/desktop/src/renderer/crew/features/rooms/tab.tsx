@@ -1,11 +1,12 @@
 import { MoreHorizontal } from "lucide-react";
 import type { CrewBot, CrewChannel } from "../../../../shared.js";
-import { MAX_TURNS_PER_MEMBER } from "../../../../crew-rooms.js";
+import { MAX_DESCRIPTION, MAX_TURNS_PER_MEMBER } from "../../../../crew-rooms.js";
+import { useState } from "react";
 import { BotAvatar } from "../../Avatar.js";
 import { IconButton, Menu, ModelName, Select, SettingsRow, SettingsSection, useMenu } from "../../../ui/index.js";
 import type { CrewView } from "../../slots/types.js";
 import { saveResponder } from "./header.js";
-import { channelMembers, responderOptions } from "./model.js";
+import { channelMembers, description, responderOptions } from "./model.js";
 import { openThread, reloadChannel, roomsApi, useRoomState } from "./store.js";
 import { useT } from "../../locales/use-locale.js";
 
@@ -28,6 +29,9 @@ export function RoomTab({ channel, view }: { channel: CrewChannel; view: CrewVie
     .map((minutes) => ({ value: String(minutes), label: minutes < 60 ? t("teams.turns.minutes", { count: minutes }) : t("teams.room.hours", { count: minutes / 60 }) }));
   const chosen = responderOptions.find((option) => option.value === channel.responder);
   return <SettingsSection>
+    <SettingsRow stack title={t("teams.room.description")} description={t("teams.room.descriptionHint")}>
+      <DescriptionField key={description(channel)} channel={channel} view={view} />
+    </SettingsRow>
     {members.length > 1 && <SettingsRow title={t("crew.profile.lead")}>
       <Select label={t("crew.profile.lead")} value={channel.leadId} options={members.map((bot) => ({ value: bot.id, label: bot.name }))}
         onChange={(leadId) => void saveResponder(view, channel, channel.responder, leadId)} />
@@ -67,4 +71,18 @@ function MemberRow({ bot, isLead, held, disabled, hold }: { bot: CrewBot; isLead
     {menu.anchor && <Menu label={t("crew.sidebar.actions", { name: bot.name })} anchor={menu.anchor} align="end" close={menu.close}
       entries={[{ id: "hold", label: held ? t("pause.resume", { name: bot.name }) : t("teams.room.holdNamed", { name: bot.name }), run: () => hold(!held) }]} />}
   </li>;
+}
+
+/** The channel's one line under its name: saved when the field loses focus or on Enter; Escape puts the saved text back. */
+function DescriptionField({ channel, view }: { channel: CrewChannel; view: CrewView }) {
+  const t = useT();
+  const saved = description(channel);
+  const [value, setValue] = useState(saved);
+  const save = () => {
+    if (value.trim() === saved) return;
+    void roomsApi.configure(channel.id, { description: value }).then(() => view.refresh(), (error) => { setValue(saved); view.report(problem(error)); });
+  };
+  return <input className="crew-room-description-input" aria-label={t("teams.room.description")} placeholder={t("teams.room.descriptionPlaceholder")} maxLength={MAX_DESCRIPTION} value={value}
+    onChange={(event) => setValue(event.target.value)} onBlur={save}
+    onKeyDown={(event) => { if (event.key === "Enter") event.currentTarget.blur(); if (event.key === "Escape") { setValue(saved); event.stopPropagation(); } }} />;
 }

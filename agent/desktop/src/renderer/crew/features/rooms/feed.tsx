@@ -4,7 +4,7 @@ import type { CrewChannel } from "../../../../shared.js";
 import type { ThreadSummary } from "../../../../crew-rooms.js";
 import { ChatComposer } from "../../../components/ChatComposer.js";
 import { BotAvatar } from "../../Avatar.js";
-import { Button, EmptyState, IconButton, Menu, StatusDot, useMenu } from "../../../ui/index.js";
+import { Button, EmptyState, IconButton, Menu, Segmented, StatusDot, useMenu } from "../../../ui/index.js";
 import type { CrewView } from "../../slots/types.js";
 import { MentionMenu } from "./composer.js";
 import { closedLabel, feedItems, fitsBeside, repliesLabel, rowMark, whenLabel } from "./feed-model.js";
@@ -88,6 +88,8 @@ export function RoomFeed({ view }: { view: CrewView }) {
   const setOpen = (conversationId: string | null) => { setOpenState(conversationId); openThreadOf(view, channel, conversationId ?? channel.conversationId); };
   useEffect(() => { if (selectedThread && selectedThread !== open) setOpenState(selectedThread); }, [selectedThread]);
   const [showArchived, setShowArchived] = useState(false);
+  // "Pinned" shows only pinned threads; starting a thread clears it, so the new thread is in view.
+  const [pinnedOnly, setPinnedOnly] = useState(false);
   const [folds, setFolds] = useState(false);
   const [draft, setDraft] = useState("");
   const [width, setWidth] = useState(1200);
@@ -101,7 +103,8 @@ export function RoomFeed({ view }: { view: CrewView }) {
     return () => observer.disconnect();
   }, []);
   const loaded = Array.isArray(threads) ? threads : [];
-  const items = feedItems(loaded, showArchived, folds);
+  const pinned = loaded.filter((thread) => thread.pinned && (showArchived || !thread.archivedAt)).length;
+  const items = feedItems(pinnedOnly ? loaded.filter((thread) => thread.pinned) : loaded, showArchived, folds);
   const marks = useOffscreenMarks(list, [loaded.length, threads === null, open]);
   const archived = loaded.filter((thread) => thread.archivedAt).length;
   const beside = fitsBeside(width);
@@ -109,6 +112,7 @@ export function RoomFeed({ view }: { view: CrewView }) {
     const text = draft;
     if (!text.trim()) return;
     setDraft("");
+    setPinnedOnly(false);
     try {
       const made = await roomsApi.newThread(channel.id, text);
       reloadThreads(channel.id);
@@ -119,10 +123,12 @@ export function RoomFeed({ view }: { view: CrewView }) {
     }
   }
   const feed = <div className="crew-feed" style={beside && open ? { flexBasis: "max(420px, 45%)" } : undefined}>
+    {(pinned > 0 || pinnedOnly) && <Segmented size="sm" className="crew-feed-filter" label={t("teams.feed.filter")} value={pinnedOnly ? "pinned" : "all"} onChange={(value) => setPinnedOnly(value === "pinned")}
+      options={[{ value: "all", label: t("teams.feed.filterAll") }, { value: "pinned", label: t("teams.feed.filterPinned") }]} />}
     <div ref={list} className="crew-feed-list" role="list" aria-label={t("teams.feed.threadsIn", { name: channel.name })}>
       {threads === "failed" ? <EmptyState layout="page" action={<Button size="sm" onClick={() => reloadThreads(channel.id)}>{t("queue.retry")}</Button>}>{t("teams.feed.loadFailed")}</EmptyState>
         : threads === null ? <p className="crew-feed-empty text-muted">{t("teams.feed.loading")}</p>
-        : !items.length ? <EmptyState layout="page">{t("teams.feed.empty")}</EmptyState>
+        : !items.length ? <EmptyState layout="page">{pinnedOnly ? t("teams.feed.noPinned") : t("teams.feed.empty")}</EmptyState>
         : items.map((item) => item.kind === "thread"
           ? <FeedRow key={item.thread.conversationId} view={view} channel={channel} thread={item.thread} open={open === item.thread.conversationId} opened={setOpen} defaultMinutes={room?.settings.timeoutMinutes ?? 20} />
           : <button key={`fold-${item.threads[0]!.conversationId}`} type="button" className="crew-feed-fold" onClick={() => setFolds(true)}>{closedLabel(item.threads.length)}</button>)}

@@ -6,7 +6,7 @@ import { BotAvatar } from "../../Avatar.js";
 import { IconButton, Menu, useMenu, type MenuEntry } from "../../../ui/index.js";
 import type { CrewView } from "../../slots/types.js";
 import { setFeed, useFeed } from "./feed-state.js";
-import { channelMembers, faces, isDm, threadName, tokensLabel } from "./model.js";
+import { channelMembers, description, faces, isDm, threadName, tokensLabel } from "./model.js";
 import { openThread, reloadThreads, roomsApi, useRoomState, useThreads } from "./store.js";
 import { threadActions, useTurnLimit } from "./thread-actions.js";
 import { currentLocale, useT } from "../../locales/use-locale.js";
@@ -87,6 +87,7 @@ export function RoomHeader({ view }: { view: CrewView }) {
   const dm = isDm(channel);
   return <span className="flex min-w-0 items-center gap-1">
     <Faces members={members} channel={channel} view={view} />
+    {!dm && description(channel) && <span className="crew-room-description" title={description(channel)}>{description(channel)}</span>}
     {dm ? <span className="truncate text-xs text-muted">{t("teams.rooms.talking", { names: new Intl.ListFormat(currentLocale(), { type: "conjunction" }).format(members.map((bot) => bot.name)) })}</span> : <>
       {!feed && <ThreadPicker view={view} channel={channel} />}
       {/* One toggle: the threads overview or the conversation; the same 32px icon button as the header's others. */}

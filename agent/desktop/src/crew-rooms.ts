@@ -15,7 +15,10 @@ export interface RoomSettings {
   holds: string[];
   /** A bot-to-bot channel (made when one bot talks to another): answers follow mentions, else the last speaker; no goal runs. */
   dm?: boolean;
+  /** One line about what the channel is for, under its name in the header (at most MAX_DESCRIPTION characters). */
+  description?: string;
 }
+export const MAX_DESCRIPTION = 200;
 export const DEFAULT_ROOM_SETTINGS: RoomSettings = { turns: 1, timeoutMinutes: 20, holds: [] };
 export const MAX_TURNS_PER_MEMBER = 5;
 /** Bot-to-bot mention chains stop after this many hops. */
@@ -187,7 +190,7 @@ export interface RoomsApi {
   continueFresh(channelId: string, conversationId: string): Promise<{ conversationId: string }>;
   routing(): Promise<RoutingSettings>;
   setRouting(settings: Partial<RoutingSettings>): Promise<RoutingSettings>;
-  configure(channelId: string, settings: Partial<Pick<RoomSettings, "turns" | "timeoutMinutes">>): Promise<RoomSettings>;
+  configure(channelId: string, settings: Partial<Pick<RoomSettings, "turns" | "timeoutMinutes" | "description">>): Promise<RoomSettings>;
   hold(channelId: string, botId: string, held: boolean): Promise<RoomSettings>;
   /** Removes a queued message before it runs. */
   unqueue(channelId: string, queuedId: string, conversationId?: string): Promise<void>;
