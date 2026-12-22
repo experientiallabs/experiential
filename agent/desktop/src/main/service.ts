@@ -117,6 +117,18 @@ export function runLimit(env: NodeJS.ProcessEnv): number {
   return limit;
 }
 interface Waiter { entry: QueuedStart; resolve(): void; reject(error: Error): void }
+/** The error code of a turn whose runner process died on its own. */
+export const RUNNER_EXITED = "runner_exited";
+/**
+ * How a runner died, for its turn's ending, or null when it ended as expected: a clean exit, a stop the
+ * person asked for, or the app closing.
+ */
+export function runnerDied(exit: { code: number | null; signal: NodeJS.Signals | null } | undefined, expected: boolean): string | null {
+  if (expected || !exit) return null;
+  if (exit.signal) return `The runner process ended on ${exit.signal}.`;
+  if (exit.code !== null && exit.code !== 0) return `The runner process exited with code ${exit.code}.`;
+  return null;
+}
 interface ActiveRun {
   toolsAbort: AbortController;
   conversationId: string;
@@ -136,6 +148,8 @@ interface ActiveRun {
   warm?: boolean;
   /** Steering messages written to the inbox that the runner has not acknowledged yet, by request id. */
   steers: Map<string, (delivered: boolean) => void>;
+  /** How the runner process ended (its exit code or the signal that ended it), once it has. */
+  exit?: { code: number | null; signal: NodeJS.Signals | null };
 }
 export class DesktopService {
   readonly skills: DesktopSkills;
@@ -446,7 +460,8 @@ export class DesktopService {
       child.once("disconnect", () => run.toolsAbort.abort());
       if (!run.warm) this.notify((listener) => listener.started?.({ conversationId: id, runId }));
       child.once("error", () => this.emit({ type: "error", message: "Exp Desktop could not start. Rebuild the desktop app and try again." }));
-      child.once("close", () => {
+      child.once("close", (code: number | null, signal: NodeJS.Signals | null) => {
+        run.exit = { code, signal };
         toolsAbort.abort();
         void this.finish(run).catch((error: Error) => this.emit({ type: "error", message: error.message })).finally(done);
       });
@@ -601,6 +616,10 @@ export class DesktopService {
           const spec = await readFile(join(run.directory, "run.json"), "utf8").then((text) => JSON.parse(text) as RunInput, () => null);
           if (spec) events.push({ seq: 1, ts: Date.now(), type: "run_start", runId: run.runId, model: spec.model, prompt: spec.prompt, attachments: spec.attachments, restored: false });
         }
+        // A runner that died on its own (not stopped by the person, not closed with the app) says how,
+        // so the turn's ending reads as a crash and not as an app restart.
+        const died = runnerDied(run.exit, Boolean(run.stopTimer) || this.closed);
+        if (died) events.push({ seq: run.tail.lastSeq + events.length + 1, ts: Date.now(), type: "error", code: RUNNER_EXITED, message: died });
         events.push({ seq: run.tail.lastSeq + events.length + 1, ts: Date.now(), type: "run_end", status: run.status, turns: 0, costUsd: 0, durationMs: 0 });
         // The same scrub the runner's own log applies: no credential-shaped text on disk.
         await appendFile(join(run.directory, "events.jsonl"), `\n${events.map((event) => scrubSecrets(JSON.stringify(event)).text).join("\n")}\n`, { mode: 0o600 });

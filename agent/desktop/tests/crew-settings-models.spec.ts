@@ -41,7 +41,7 @@ test("Crew settings: helper and backup models, page scope lines, a page that fai
     expect(gateway.completions().at(-1)!.model).toBe("experiential-large");
     await panel.getByRole("button", { name: /^Backup model/ }).click();
     await page.getByRole("menu", { name: "Backup model" }).getByRole("menuitemcheckbox", { name: /small/i }).or(page.getByRole("menu", { name: "Backup model" }).getByRole("menuitem", { name: /small/i })).first().click();
-    await expect.poll(() => page.evaluate(() => window.desktop.crew.invoke("app-models", "get"))).toEqual({ helper: "experiential-large", backup: "experiential-small" });
+    await expect.poll(() => page.evaluate(() => window.desktop.crew.invoke("app-models", "get"))).toEqual({ helper: "experiential-large", backup: "experiential-small", hiddenFamilies: [] });
     await page.screenshot({ path: testInfo.outputPath("models-settings.png") });
 
     // Notifications: "Saved on this computer"; when its data fails to load it says so, and Try again reads it.

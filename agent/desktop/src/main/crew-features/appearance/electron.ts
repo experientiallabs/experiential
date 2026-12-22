@@ -6,7 +6,7 @@ import { crewMenuAccelerators, jumpAccelerator } from "../../../crew-shortcut-ac
 import { translate } from "../../../renderer/crew/locales/index.js";
 import { runningShell } from "../shell/index.js";
 import { contextMenuItems, downloadName, type ContextItem } from "./context-menu.js";
-import { crewCommand } from "./index.js";
+import { appearancePrefs, crewCommand } from "./index.js";
 import { attachAppearancePlatform } from "./platform.js";
 import { normalizedPrefs, type WindowFrame } from "./prefs.js";
 import { clampBounds, parseWindowState, WINDOW_FILE, type WindowState } from "./window-state.js";
@@ -139,10 +139,21 @@ export function attachCrewAppearance(options: { window: () => BrowserWindow | nu
         if (contents !== window.webContents) { item.cancel(); return; }
         const downloads = app.getPath("downloads");
         const path = join(downloads, downloadName(item.getFilename(), (name) => existsSync(join(downloads, name))));
-        // Save Image As: the system's save dialog picks the place (it starts at the free name in Downloads).
-        if (saveNextAs) { saveNextAs = false; item.setSaveDialogOptions({ defaultPath: path }); }
-        else item.setSavePath(path);
-        item.once("done", (_done, state) => { if (state === "completed") shell.showItemInFolder(path); });
+        const { downloadAsk, downloadOpen } = appearancePrefs();
+        // Save Image As, or "Ask where to save": the system's save dialog picks the place (it starts at
+        // the free name in Downloads). Otherwise the file goes straight to Downloads.
+        if (saveNextAs || downloadAsk) {
+          saveNextAs = false;
+          const chosen = dialog.showSaveDialogSync(window, { title: text("shell2.download.saveTitle"), defaultPath: path, properties: ["createDirectory", "showOverwriteConfirmation"] });
+          if (!chosen) { item.cancel(); return; }
+          item.setSavePath(chosen);
+        } else item.setSavePath(path);
+        // Where it landed (the dialog may have moved it): opened in its app, or shown in its folder.
+        item.once("done", (_done, state) => {
+          if (state !== "completed") return;
+          const saved = item.getSavePath() || path;
+          if (downloadOpen) void shell.openPath(saved); else shell.showItemInFolder(saved);
+        });
       });
     },
     // Accelerators come from the window's one shortcut registry and are shown, not registered: the

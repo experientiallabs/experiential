@@ -7,6 +7,7 @@ import { creditsFromUsd, formatCredits } from "../ui/Credits.js";
 import { rectOf } from "../ui/position.js";
 import { useUiText, type ModelPickerWords } from "../ui/text.js";
 import { modelLabel, pickerGroups, type PickerRow } from "./model-groups.js";
+import { useHiddenFamilies, visibleModels } from "./model-families.js";
 
 export { modelLabel };
 
@@ -72,7 +73,9 @@ export function ModelPicker({ models, promotionStatus, value, onChange, disabled
     return () => cancelAnimationFrame(frame);
   }, [visible]);
 
-  const { groups, ordered } = pickerGroups(visible ? models : [], value, query, promotionalOnly);
+  // Families hidden in settings are left out of the list (never the model in use).
+  const hiddenFamilies = useHiddenFamilies();
+  const { groups, ordered } = pickerGroups(visible ? visibleModels(models, value, hiddenFamilies) : [], value, query, promotionalOnly);
   const inheritShown = !!inherit && !promotionalOnly && !query.trim();
   const keys = [...inheritShown ? [""] : [], ...ordered.map((row) => row.id)];
   const offset = inheritShown ? 1 : 0;

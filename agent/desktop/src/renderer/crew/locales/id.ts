@@ -12,6 +12,7 @@ import { navigationPacks } from "./areas/navigation.js";
 import { appModelsPacks } from "./areas/app-models.js";
 import { appMenuPacks } from "./areas/app-menu.js";
 import { appearanceMorePacks } from "./areas/appearance-more.js";
+import { shell2APacks } from "./areas/shell2-a.js";
 import { p6MediaPacks } from "./areas/p6-media.js";
 import { browserPacks } from "./areas/browser.js";
 import { voicePacks } from "./areas/voice-packs.js";
@@ -44,6 +45,7 @@ export const id: Messages = {
   ...appModelsPacks["id"],
   ...appMenuPacks["id"],
   ...appearanceMorePacks["id"],
+  ...shell2APacks["id"],
   ...p6MediaPacks["id"],
   ...browserPacks["id"],
   ...voicePacks["id"],

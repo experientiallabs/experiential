@@ -72,6 +72,17 @@ export class PointAnywhere {
     if (!on && this.offTaps) { this.offTaps(); this.offTaps = null; if (this.recording) void this.stopRecording(); }
   }
 
+  /**
+   * "Point at something" from the app menu: after `delayMs` (time to move the pointer onto the thing),
+   * the spot under the pointer is taken as if the keys were held and let go there.
+   */
+  async pointAt(delayMs = 3000, wait: (ms: number) => Promise<void> = (ms) => new Promise((resolve) => setTimeout(resolve, ms))): Promise<void> {
+    if (this.trailTimer || this.capture) return;
+    await wait(delayMs);
+    await this.down();
+    await this.up();
+  }
+
   private async down(): Promise<void> {
     try {
       const at = await this.deps.helper.pointer();

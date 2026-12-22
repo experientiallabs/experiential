@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto";
+import { avatarsFromFiles, avatarsToFiles } from "./crew/avatar-files.js";
 import { mkdir, readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { totalmem } from "node:os";
@@ -184,7 +185,12 @@ export class CrewRosterStore {
   async load(): Promise<void> {
     await mkdir(this.root, { recursive: true, mode: 0o700 });
     let saved: unknown;
-    try { saved = JSON.parse(await readFile(join(this.root, "roster.json"), "utf8")); }
+    let inlinePictures = false;
+    try {
+      const text = await readFile(join(this.root, "roster.json"), "utf8");
+      inlinePictures = text.includes("\"data:image/");
+      saved = await avatarsFromFiles(this.root, JSON.parse(text));
+    }
     catch (error) {
       if ((error as NodeJS.ErrnoException).code === "ENOENT") return;
       throw error instanceof SyntaxError ? new Error("The Crew roster file is damaged. Move it aside to start a new roster.") : error;
@@ -193,7 +199,8 @@ export class CrewRosterStore {
     this.bots = roster.bots;
     this.channels = roster.channels;
     this.shared = roster.shared;
-    if ((saved as { version?: unknown }).version !== ROSTER_VERSION) await this.persist(this.bots, this.channels);
+    // An older roster kept pictures inline: written again, they move to files.
+    if ((saved as { version?: unknown }).version !== ROSTER_VERSION || inlinePictures) await this.persist(this.bots, this.channels);
     // Removals the app closed before finishing.
     try {
       const pending = JSON.parse(await readFile(join(this.root, "removed.json"), "utf8")) as unknown;
@@ -230,7 +237,8 @@ export class CrewRosterStore {
   private async persist(bots: CrewBot[], channels: CrewChannel[], shared = this.shared): Promise<void> {
     // A chief that left the roster is no chief.
     if (shared.chiefId && !bots.some((bot) => bot.id === shared.chiefId)) shared = { ...shared, chiefId: null };
-    await writeJson(join(this.root, "roster.json"), { version: ROSTER_VERSION, ...shared, bots, channels });
+    // Pictures are files beside the roster; roster.json keeps their names (crew/avatar-files.ts).
+    await writeJson(join(this.root, "roster.json"), { version: ROSTER_VERSION, ...shared, bots: await avatarsToFiles(this.root, bots), channels });
     this.bots = bots;
     this.channels = channels;
     this.shared = shared;

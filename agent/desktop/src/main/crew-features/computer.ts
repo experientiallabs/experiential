@@ -184,6 +184,8 @@ export function createComputerFeature(options: ComputerFeatureOptions = {}): Cre
     if (!pointer) return;
     pointer.setPointing(settings.enabled && settings.pointAnywhere);
     pointer.setShowAndTell(settings.enabled && settings.showAndTell);
+    const shown = pointer;
+    setPointAtSomething(settings.enabled && settings.pointAnywhere && platform?.helper ? () => void shown.pointAt() : null);
   }
   const need = () => {
     if (!platform || !frames || !context) throw new Error("Computer use is still starting.");
@@ -569,5 +571,17 @@ export function createComputerFeature(options: ComputerFeatureOptions = {}): Cre
     },
   });
 }
+
+let pointAction: (() => void) | null = null;
+let pointListener: (() => void) | null = null;
+function setPointAtSomething(action: (() => void) | null): void {
+  const changed = (pointAction === null) !== (action === null);
+  pointAction = action;
+  if (changed) pointListener?.();
+}
+/** The app menu's "Point at something", while the native helper's pointing is on; null otherwise. */
+export function pointAtSomething(): (() => void) | null { return pointAction; }
+/** Called when "Point at something" appears or goes (the app menu is built again). */
+export function onPointAtSomethingChanged(listener: () => void): void { pointListener = listener; }
 
 export const computer = createComputerFeature();

@@ -67,6 +67,9 @@ let writing: Promise<unknown> = Promise.resolve();
 const locale = () => runningShell()?.locale ?? "en";
 const text = (key: string, vars?: Record<string, string>) => translate(locale(), key, vars);
 
+/** The saved preferences, for the window's Electron side (downloads read them as each one starts). */
+export function appearancePrefs(): AppearancePrefs { return prefs; }
+
 /** Sends a menu command to the window (`index`: the bot number for `jump`). Ignored before Crew's features start. */
 export function crewCommand(name: CrewCommand, index?: number): void {
   context?.emit("command", { name, index });

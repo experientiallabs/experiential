@@ -146,6 +146,8 @@ export function turnEnding(turn: Pick<Turn, "events">, now = Date.now()): Ending
       return info("stopped", t("chatui.plan.stopped"), t("chatui.end.youStopped"), { tone: "quiet" });
     }
     case "interrupted":
+      // The bot's process died on its own: a crash the person can retry, not an app restart.
+      if (errors.some((error) => error.code === "runner_exited")) return info("interrupted", t("shell2.runner.title"), t("shell2.runner.cause"), { details: raw });
       return info("interrupted", t("run.interrupted"), t("chatui.end.interruptedCause"), { tone: "quiet", details: raw });
     case "limit": {
       const ran = errors.find((error) => error.code === "run_limit" || error.code === "tool_call_limit");
