@@ -41,7 +41,7 @@ import { onOpenProfileTab, profileRoute, profileTabs } from "./slots/profile-tab
 import { openFilePane } from "./chat/cards/index.js";
 import { ModelNames, modelNamer } from "../components/ModelPicker.js";
 import { CrewViewContext } from "./view.js";
-import { ConfirmDialog, ToastProvider, UiText, useToast, type ConfirmRequest } from "../ui/index.js";
+import { Button, ConfirmDialog, ToastProvider, UiText, useToast, type ConfirmRequest } from "../ui/index.js";
 import { useCrewUiWords } from "./ui-words.js";
 import { crewToastAnchor, watchCrewToastAnchor } from "./toast-anchor.js";
 import { composerAccessories } from "./slots/composer.js";
@@ -401,7 +401,9 @@ function CrewWindow() {
           : <ChatView key={conversationId ?? ""} chat={selected} conversationId={conversationId!} turns={turns} speakerOf={speakerOf} lead={lead}
             starting={startingHere} signingIn={signingIn} review={review ?? undefined} status={statusLine} openFile={openFile} composerRef={composer}
             notice={<>
-              {!state.connected && <p className="mb-3 text-xs text-muted">{signingIn ? t("crew.app.finishSignIn") : state.problem ?? t("crew.app.signInToConnect")}</p>}
+              {/* The engine's status: why the bots cannot reach their models, with Sign in when that is the fix. */}
+              {!state.connected && <p className="crew-status-row" role="status">{signingIn ? t("crew.app.finishSignIn") : state.problem ?? t("crew.app.signInToConnect")}
+                {!signingIn && !state.account && <Button size="sm" variant="primary" onClick={() => void signIn()}>{t("chatActions.signIn")}</Button>}</p>}
               {channel && <ChannelHolds channel={channel} />}
             </>}
             empty={<div className="mx-auto max-w-[560px] pt-[10vh] text-center">

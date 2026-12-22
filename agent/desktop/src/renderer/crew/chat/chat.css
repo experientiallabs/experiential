@@ -167,3 +167,4 @@ button.crew-quote:hover { color: var(--color-ink); }
 .crew-mode-chip.crew-citation-draft > button:first-child { display: inline-flex; width: auto; align-items: center; gap: 4px; padding: 0 2px; white-space: nowrap; color: var(--color-ink); }
 .crew-citation-draft > button:first-child > span { display: block; max-width: 240px; overflow: hidden; text-overflow: ellipsis; }
 .crew-refine { display: flex; align-items: center; gap: 6px; margin: 4px 0 0; font-size: var(--text-meta); color: var(--color-muted); }
+.crew-status-row { display: flex; align-items: center; gap: 12px; margin-bottom: 12px; font-size: var(--text-meta); color: var(--color-muted); }

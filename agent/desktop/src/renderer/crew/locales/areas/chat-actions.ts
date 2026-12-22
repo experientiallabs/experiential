@@ -103,6 +103,9 @@ export const chatActionsEn = {
   "chatActions.refineChanged": "Skills changed: {count}",
   "chatActions.refineNothing": "Nothing to change",
   "chatActions.refineFailed": "Couldn't review",
+  "chatActions.signIn": "Sign in",
+  "chatActions.startOffer": "Start your own way",
+  "chatActions.somethingElse": "Something else: type your own answer",
 } as const;
 
 /** The same keys in every other language Crew ships. */
@@ -210,6 +213,9 @@ export const chatActionsPacks: Record<Exclude<LocaleCode, "en">, Record<keyof ty
     "chatActions.refineChanged": "Geänderte Fähigkeiten: {count}",
     "chatActions.refineNothing": "Nichts zu ändern",
     "chatActions.refineFailed": "Prüfung nicht möglich",
+    "chatActions.signIn": "Anmelden",
+    "chatActions.startOffer": "Auf eigene Art starten",
+    "chatActions.somethingElse": "Etwas anderes: eigene Antwort eingeben",
   },
   "es": {
     "approvals.turn": "Permitir en esta solicitud",
@@ -314,6 +320,9 @@ export const chatActionsPacks: Record<Exclude<LocaleCode, "en">, Record<keyof ty
     "chatActions.refineChanged": "Habilidades cambiadas: {count}",
     "chatActions.refineNothing": "Nada que cambiar",
     "chatActions.refineFailed": "No se pudo revisar",
+    "chatActions.signIn": "Iniciar sesión",
+    "chatActions.startOffer": "Empieza a tu manera",
+    "chatActions.somethingElse": "Otra cosa: escribe tu propia respuesta",
   },
   "fa": {
     "approvals.turn": "برای این درخواست اجازه بده",
@@ -418,6 +427,9 @@ export const chatActionsPacks: Record<Exclude<LocaleCode, "en">, Record<keyof ty
     "chatActions.refineChanged": "مهارت‌های تغییرکرده: {count}",
     "chatActions.refineNothing": "چیزی برای تغییر نیست",
     "chatActions.refineFailed": "بررسی نشد",
+    "chatActions.signIn": "ورود",
+    "chatActions.startOffer": "به روش خودتان شروع کنید",
+    "chatActions.somethingElse": "چیز دیگر: پاسخ خودتان را بنویسید",
   },
   "fr": {
     "approvals.turn": "Autoriser pour cette demande",
@@ -522,6 +534,9 @@ export const chatActionsPacks: Record<Exclude<LocaleCode, "en">, Record<keyof ty
     "chatActions.refineChanged": "Compétences modifiées : {count}",
     "chatActions.refineNothing": "Rien à changer",
     "chatActions.refineFailed": "Revue impossible",
+    "chatActions.signIn": "Se connecter",
+    "chatActions.startOffer": "Commencer à votre façon",
+    "chatActions.somethingElse": "Autre chose : tapez votre propre réponse",
   },
   "hi": {
     "approvals.turn": "इस अनुरोध के लिए अनुमति दें",
@@ -626,6 +641,9 @@ export const chatActionsPacks: Record<Exclude<LocaleCode, "en">, Record<keyof ty
     "chatActions.refineChanged": "बदले कौशल: {count}",
     "chatActions.refineNothing": "बदलने को कुछ नहीं",
     "chatActions.refineFailed": "जाँच नहीं हो सकी",
+    "chatActions.signIn": "साइन इन करें",
+    "chatActions.startOffer": "अपने तरीके से शुरू करें",
+    "chatActions.somethingElse": "कुछ और: अपना उत्तर लिखें",
   },
   "id": {
     "approvals.turn": "Izinkan untuk permintaan ini",
@@ -730,6 +748,9 @@ export const chatActionsPacks: Record<Exclude<LocaleCode, "en">, Record<keyof ty
     "chatActions.refineChanged": "Keterampilan diubah: {count}",
     "chatActions.refineNothing": "Tidak ada yang diubah",
     "chatActions.refineFailed": "Tidak dapat meninjau",
+    "chatActions.signIn": "Masuk",
+    "chatActions.startOffer": "Mulai dengan cara Anda",
+    "chatActions.somethingElse": "Lainnya: ketik jawaban Anda",
   },
   "it": {
     "approvals.turn": "Consenti per questa richiesta",
@@ -834,6 +855,9 @@ export const chatActionsPacks: Record<Exclude<LocaleCode, "en">, Record<keyof ty
     "chatActions.refineChanged": "Competenze modificate: {count}",
     "chatActions.refineNothing": "Niente da cambiare",
     "chatActions.refineFailed": "Revisione non riuscita",
+    "chatActions.signIn": "Accedi",
+    "chatActions.startOffer": "Inizia a modo tuo",
+    "chatActions.somethingElse": "Altro: scrivi la tua risposta",
   },
   "ja": {
     "approvals.turn": "このリクエスト中は許可",
@@ -938,6 +962,9 @@ export const chatActionsPacks: Record<Exclude<LocaleCode, "en">, Record<keyof ty
     "chatActions.refineChanged": "変更したスキル: {count}",
     "chatActions.refineNothing": "変更なし",
     "chatActions.refineFailed": "見直せませんでした",
+    "chatActions.signIn": "サインイン",
+    "chatActions.startOffer": "自分のやり方で始める",
+    "chatActions.somethingElse": "そのほか: 自分の答えを入力",
   },
   "ko": {
     "approvals.turn": "이 요청 동안 허용",
@@ -1042,6 +1069,9 @@ export const chatActionsPacks: Record<Exclude<LocaleCode, "en">, Record<keyof ty
     "chatActions.refineChanged": "바뀐 스킬: {count}",
     "chatActions.refineNothing": "바꿀 것 없음",
     "chatActions.refineFailed": "검토하지 못함",
+    "chatActions.signIn": "로그인",
+    "chatActions.startOffer": "내 방식으로 시작",
+    "chatActions.somethingElse": "다른 것: 직접 입력",
   },
   "pl": {
     "approvals.turn": "Zezwól na to żądanie",
@@ -1146,6 +1176,9 @@ export const chatActionsPacks: Record<Exclude<LocaleCode, "en">, Record<keyof ty
     "chatActions.refineChanged": "Zmienione umiejętności: {count}",
     "chatActions.refineNothing": "Nic do zmiany",
     "chatActions.refineFailed": "Nie udało się przejrzeć",
+    "chatActions.signIn": "Zaloguj się",
+    "chatActions.startOffer": "Zacznij po swojemu",
+    "chatActions.somethingElse": "Coś innego: wpisz własną odpowiedź",
   },
   "pt-br": {
     "approvals.turn": "Permitir nesta solicitação",
@@ -1250,6 +1283,9 @@ export const chatActionsPacks: Record<Exclude<LocaleCode, "en">, Record<keyof ty
     "chatActions.refineChanged": "Habilidades alteradas: {count}",
     "chatActions.refineNothing": "Nada a mudar",
     "chatActions.refineFailed": "Não foi possível revisar",
+    "chatActions.signIn": "Entrar",
+    "chatActions.startOffer": "Comece do seu jeito",
+    "chatActions.somethingElse": "Outra coisa: digite sua resposta",
   },
   "ru": {
     "approvals.turn": "Разрешить для этого запроса",
@@ -1354,6 +1390,9 @@ export const chatActionsPacks: Record<Exclude<LocaleCode, "en">, Record<keyof ty
     "chatActions.refineChanged": "Изменено навыков: {count}",
     "chatActions.refineNothing": "Нечего менять",
     "chatActions.refineFailed": "Не удалось проверить",
+    "chatActions.signIn": "Войти",
+    "chatActions.startOffer": "Начать по-своему",
+    "chatActions.somethingElse": "Другое: напишите свой ответ",
   },
   "th": {
     "approvals.turn": "อนุญาตสำหรับคำขอนี้",
@@ -1458,6 +1497,9 @@ export const chatActionsPacks: Record<Exclude<LocaleCode, "en">, Record<keyof ty
     "chatActions.refineChanged": "ทักษะที่เปลี่ยน: {count}",
     "chatActions.refineNothing": "ไม่มีอะไรต้องเปลี่ยน",
     "chatActions.refineFailed": "ทบทวนไม่ได้",
+    "chatActions.signIn": "ลงชื่อเข้าใช้",
+    "chatActions.startOffer": "เริ่มในแบบของคุณ",
+    "chatActions.somethingElse": "อย่างอื่น: พิมพ์คำตอบของคุณเอง",
   },
   "tr": {
     "approvals.turn": "Bu istek için izin ver",
@@ -1562,6 +1604,9 @@ export const chatActionsPacks: Record<Exclude<LocaleCode, "en">, Record<keyof ty
     "chatActions.refineChanged": "Değişen beceri: {count}",
     "chatActions.refineNothing": "Değişecek bir şey yok",
     "chatActions.refineFailed": "İncelenemedi",
+    "chatActions.signIn": "Oturum aç",
+    "chatActions.startOffer": "Kendi yolunla başla",
+    "chatActions.somethingElse": "Başka bir şey: kendi yanıtını yaz",
   },
   "uk": {
     "approvals.turn": "Дозволити для цього запиту",
@@ -1666,6 +1711,9 @@ export const chatActionsPacks: Record<Exclude<LocaleCode, "en">, Record<keyof ty
     "chatActions.refineChanged": "Змінено навичок: {count}",
     "chatActions.refineNothing": "Нічого змінювати",
     "chatActions.refineFailed": "Не вдалося переглянути",
+    "chatActions.signIn": "Увійти",
+    "chatActions.startOffer": "Почати по-своєму",
+    "chatActions.somethingElse": "Інше: напишіть свою відповідь",
   },
   "vi": {
     "approvals.turn": "Cho phép trong yêu cầu này",
@@ -1770,6 +1818,9 @@ export const chatActionsPacks: Record<Exclude<LocaleCode, "en">, Record<keyof ty
     "chatActions.refineChanged": "Kỹ năng đã đổi: {count}",
     "chatActions.refineNothing": "Không có gì cần đổi",
     "chatActions.refineFailed": "Không xem lại được",
+    "chatActions.signIn": "Đăng nhập",
+    "chatActions.startOffer": "Bắt đầu theo cách của bạn",
+    "chatActions.somethingElse": "Điều khác: nhập câu trả lời của bạn",
   },
   "zh": {
     "approvals.turn": "本次请求内允许",
@@ -1874,6 +1925,9 @@ export const chatActionsPacks: Record<Exclude<LocaleCode, "en">, Record<keyof ty
     "chatActions.refineChanged": "已更改技能：{count}",
     "chatActions.refineNothing": "无需更改",
     "chatActions.refineFailed": "无法复查",
+    "chatActions.signIn": "登录",
+    "chatActions.startOffer": "按你的方式开始",
+    "chatActions.somethingElse": "其他：输入你自己的回答",
   },
   "zh-tw": {
     "approvals.turn": "本次請求內允許",
@@ -1978,5 +2032,8 @@ export const chatActionsPacks: Record<Exclude<LocaleCode, "en">, Record<keyof ty
     "chatActions.refineChanged": "已變更技能：{count}",
     "chatActions.refineNothing": "無需變更",
     "chatActions.refineFailed": "無法檢視",
+    "chatActions.signIn": "登入",
+    "chatActions.startOffer": "按你的方式開始",
+    "chatActions.somethingElse": "其他：輸入你自己的回答",
   },
 };
