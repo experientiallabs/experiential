@@ -124,6 +124,22 @@ async function projectDirectory(workspace: string): Promise<string> {
   if (!(await stat(path)).isDirectory()) throw new Error("Choose a project folder.");
   return path;
 }
+/** Removes delivered attachment copies (`attachments/<name>` or `.crew/attachments/<name>`) from a working folder: regular files only, never through a link. */
+export async function removeAttachments(workspace: string, paths: readonly string[]): Promise<void> {
+  for (const path of new Set(paths)) {
+    const parts = typeof path === "string" ? path.split(/[\\/]+/) : [];
+    const folder = parts.length === 2 && parts[0] === "attachments" ? ["attachments"] : parts.length === 3 && parts[0] === ".crew" && parts[1] === "attachments" ? [".crew", "attachments"] : null;
+    const name = parts.at(-1);
+    if (!folder || !name || name === "." || name === "..") continue;
+    let dir = workspace;
+    let safe = true;
+    for (const part of folder) { dir = join(dir, part); if (!(await lstat(dir).catch(() => null))?.isDirectory()) { safe = false; break; } }
+    if (!safe) continue;
+    const file = join(dir, name);
+    if ((await lstat(file).catch(() => null))?.isFile()) await rm(file, { force: true });
+  }
+}
+
 export class ConversationStore {
   conversations: Conversation[] = [];
   private openedProjects: string[] = [];
@@ -417,6 +433,9 @@ export class ConversationStore {
   }
   async deleteConversation(id: string): Promise<void> {
     const thread = this.get(id);
+    // The files attached to its messages go with it (copies in its working folder; the bot's own files stay).
+    const attached = thread.temporary ? [] : await this.history(id).then((turns) => turns.flatMap((turn) => turn.events.flatMap((event) =>
+      event.type === "run_start" && Array.isArray(event.attachments) ? event.attachments : [])), () => [] as string[]);
     const directory = this.directory(id);
     const staged = join(this.root, `.deleting-${id}`);
     await rename(directory, staged);
@@ -427,6 +446,7 @@ export class ConversationStore {
       await rename(staged, directory);
       throw error;
     }
+    await removeAttachments(thread.workspace, attached).catch(() => {});
     try { await this.removeData(staged, id); }
     catch { throw new Error("Conversation removed from the list. Reopen Exp Desktop to finish deleting its local files."); }
   }

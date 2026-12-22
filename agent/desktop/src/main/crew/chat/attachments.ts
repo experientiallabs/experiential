@@ -34,6 +34,26 @@ export function safeName(name: unknown): string {
   return cleaned || "file";
 }
 
+/** Where delivered attachments live in a conversation's folder: a private folder's, then a project folder's. */
+const DELIVERED = ["attachments", join(".crew", "attachments")];
+
+/** The files delivered into these conversation folders (regular files only, never through a link). */
+export async function deliveredFiles(folders: readonly string[]): Promise<{ path: string; bytes: number }[]> {
+  const found: { path: string; bytes: number }[] = [];
+  for (const folder of new Set(folders)) {
+    for (const sub of DELIVERED) {
+      const dir = join(folder, sub);
+      const own = await lstat(dir).catch(() => null);
+      if (!own?.isDirectory()) continue;
+      for (const name of await readdir(dir).catch(() => [] as string[])) {
+        const info = await lstat(join(dir, name)).catch(() => null);
+        if (info?.isFile()) found.push({ path: join(dir, name), bytes: info.size });
+      }
+    }
+  }
+  return found;
+}
+
 /** A picked path that is not a regular file. */
 export class AttachRefused extends Error {
   constructor(readonly file: string, readonly why: "link" | "special") {

@@ -45,6 +45,8 @@ export function PreviewPane({ root, path, entry, target, chatKey, close, report 
   const [formatted, setFormatted] = useState(true);
   const [sheet, setSheet] = useState(0);
   const [showChanges, setShowChanges] = useState(false);
+  const [showOriginal, setShowOriginal] = useState(false);
+  const [original, setOriginal] = useState<{ before: string; after: string } | null | undefined>(undefined);
   const [changes, setChanges] = useState<FilesChanges | null | undefined>(undefined);
   const [composer, setComposer] = useState<{ line: number | null } | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
@@ -70,11 +72,19 @@ export function PreviewPane({ root, path, entry, target, chatKey, close, report 
     void api.changes(root, path).then((read) => { if (current) setChanges(read); }, (error: Error) => { if (current) { setChanges(null); report(error.message); } });
     return () => { current = false; };
   }, [root, path, stamp, showChanges]);
+  useEffect(() => {
+    if (!showOriginal) return;
+    let current = true;
+    setOriginal(undefined);
+    void api.original(root, path).then((read) => { if (current) setOriginal(read); }, (error: Error) => { if (current) { setOriginal(null); report(error.message); } });
+    return () => { current = false; };
+  }, [root, path, stamp, showOriginal]);
   const closeMenu = useCallback(() => setMenu(null), []);
 
   const act = (action: () => Promise<unknown>) => void action().catch((error: Error) => report(error.message));
-  const comment = (line: number | null) => { setShowChanges(false); setComposer({ line }); };
-  const textual = !showChanges && preview && (preview.kind === "code" || preview.kind === "text" || preview.kind === "html" || (preview.kind === "markdown" && !formatted));
+  const comment = (line: number | null) => { setShowChanges(false); setShowOriginal(false); setComposer({ line }); };
+  const comparing = showChanges || showOriginal;
+  const textual = !comparing && preview && (preview.kind === "code" || preview.kind === "text" || preview.kind === "html" || (preview.kind === "markdown" && !formatted));
   const at = (event: MouseEvent<HTMLButtonElement>) => rectOf(event.currentTarget);
   const more: MenuEntry[] = [
     ...(narrow ? [
@@ -115,14 +125,21 @@ export function PreviewPane({ root, path, entry, target, chatKey, close, report 
     {menu && <Menu label={t(menu.cards ? "knowledge.files.boardCards" : "knowledge.files.fileActions")} anchor={menu.at} align="end" close={closeMenu}
       entries={menu.cards ? menu.cards.map((card) => ({ id: card.id, label: card.title, run: () => attach(card) })) : more} />}
     {notice && <p role="status" className="files-status">{notice}</p>}
-    {(hasChanges || preview?.kind === "markdown" || textual) && <div className="files-view-toggles">
-      {hasChanges && <button type="button" aria-pressed={showChanges} onClick={() => setShowChanges(!showChanges)}>{t(showChanges ? "knowledge.files.viewFile" : "knowledge.files.viewChanges")}</button>}
-      {!showChanges && preview?.kind === "markdown" && <button type="button" aria-pressed={formatted} onClick={() => setFormatted(!formatted)}>{t(formatted ? "knowledge.files.viewSource" : "knowledge.files.viewFormatted")}</button>}
+    {(hasChanges || entry?.original || preview?.kind === "markdown" || textual) && <div className="files-view-toggles">
+      {hasChanges && <button type="button" aria-pressed={showChanges} onClick={() => { setShowOriginal(false); setShowChanges(!showChanges); }}>{t(showChanges ? "knowledge.files.viewFile" : "knowledge.files.viewChanges")}</button>}
+      {entry?.original && <button type="button" aria-pressed={showOriginal} onClick={() => { setShowChanges(false); setShowOriginal(!showOriginal); }}>{t(showOriginal ? "knowledge.files.viewFile" : "files.compareSent")}</button>}
+      {!comparing && preview?.kind === "markdown" && <button type="button" aria-pressed={formatted} onClick={() => setFormatted(!formatted)}>{t(formatted ? "knowledge.files.viewSource" : "knowledge.files.viewFormatted")}</button>}
       {textual && preview.kind !== "text" && <button type="button" aria-pressed={wrap} onClick={() => setWrap(!wrap)}>{t(wrap ? "knowledge.files.noWrap" : "knowledge.files.wrap")}</button>}
       {textual && <span className="files-meta">{t("knowledge.files.clickLine")}</span>}
     </div>}
     <div ref={body} className="files-preview-body">
-      {showChanges ? (changes === undefined ? <p className="files-note">{t("knowledge.files.loadingChanges")}</p>
+      {showOriginal ? (original === undefined ? <p className="files-note">{t("knowledge.files.loadingChanges")}</p>
+        : original === null ? <p className="files-note">{t("files.noOriginal")}</p>
+        : <section aria-label={t("files.comparedSent", { name: baseName(path) })}>
+          <h4 className="files-changes-title">{t("files.comparedSentTitle")}</h4>
+          <ChangesViewer before={original.before} after={original.after} />
+        </section>)
+        : showChanges ? (changes === undefined ? <p className="files-note">{t("knowledge.files.loadingChanges")}</p>
         : changes === null ? <p className="files-note">{t("knowledge.files.noEarlier")}</p>
         : <section aria-label={t("knowledge.files.whatChangedIn", { name: baseName(path) })}>
           <h4 className="files-changes-title">{t("knowledge.files.whatChanged", { who: actorName(changes.by), when: formatWhen(changes.at) })}</h4>
@@ -131,7 +148,7 @@ export function PreviewPane({ root, path, entry, target, chatKey, close, report 
         : problem ? <p role="alert" className="files-note">{problem}</p>
         : !preview ? <p className="files-note">{t("knowledge.files.loadingPreview")}</p>
         : <ViewerBoundary resetKey={`${root}/${path}`}><Viewer preview={preview} wrap={wrap} formatted={formatted} commentLine={(line) => comment(line)} selectSheet={setSheet} /></ViewerBoundary>}
-      {!showChanges && preview?.kind === "none" && <div className="files-actions files-actions-start">
+      {!comparing && preview?.kind === "none" && <div className="files-actions files-actions-start">
         <Button size="sm" onClick={() => act(() => api.open(root, path))}>{t("knowledge.files.open")}</Button>
         <Button size="sm" onClick={() => act(() => api.reveal(root, path))}>{t("knowledge.files.reveal")}</Button>
       </div>}

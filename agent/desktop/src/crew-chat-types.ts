@@ -97,6 +97,9 @@ export interface FindHit {
 /** How much of the model's context the conversation uses, from the latest model call. */
 export interface ContextUse { tokens: number; window: number | null; model: string | null }
 
+/** Attachment storage: staged files (messages not sent yet, bounded by `max`) and copies delivered into conversations. */
+export interface AttachmentUse { bytes: number; files: number; max: number; deliveredBytes: number; deliveredFiles: number }
+
 export interface ChatApi {
   send(chat: CrewChat, prompt: string, options?: ChatSendOptions): Promise<SendResult>;
   queue(conversationId: string): Promise<ConversationQueue>;
@@ -143,7 +146,7 @@ export interface ChatApi {
   readStaged(id: string): Promise<string>;
   discardStaged(id: string): Promise<void>;
   /** What files attached to unsent messages take. */
-  attachmentStorage(): Promise<{ bytes: number; files: number; max: number }>;
+  attachmentStorage(): Promise<AttachmentUse>;
   /** Removes files attached to unsent messages more than ten minutes ago. */
-  clearAttachments(): Promise<{ bytes: number; files: number; max: number }>;
+  clearAttachments(): Promise<AttachmentUse & { removed: number; freed: number }>;
 }
