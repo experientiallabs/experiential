@@ -57,3 +57,40 @@ test("Crew swarm card: /swarm asks for a swarm, the saved at-once count comes ba
     expect(gateway.completions().length).toBe(before + 1);
   });
 });
+
+test("Crew skill review: Review skills now and /refine say Reviewing, then Nothing to change or Skills changed, and wait for a working bot", async () => {
+  test.setTimeout(150_000);
+  await withCrew(async (page, gateway) => {
+    await page.evaluate(async () => {
+      const nova = (await window.desktop.crew.roster()).bots.find((bot) => bot.name === "Nova")!;
+      await window.desktop.crew.patchBot(nova.id, { settings: { approval: { level: "full", allowlist: [] } } });
+    });
+    gateway.script([{ text: "Hello." }]);
+    await say(page, "Hi");
+    await expect(page.getByText("Hello.")).toBeVisible({ timeout: 30_000 });
+    await idle(page);
+
+    gateway.script([{ text: "Looked at my skills.", delayMs: 1500 }]);
+    await page.getByRole("button", { name: "Nova menu", exact: true }).click();
+    await page.getByRole("menu", { name: "Nova menu" }).getByRole("menuitem", { name: "Review skills now" }).click();
+    await expect(page.locator(".crew-refine").last()).toHaveText("Reviewing…", { timeout: 15_000 });
+    await expect(page.locator(".crew-refine").last()).toHaveText("Nothing to change", { timeout: 30_000 });
+    await idle(page);
+
+    gateway.script([{ calls: [{ name: "write", arguments: { path: "skills/release-notes/SKILL.md", content: "---\nname: release-notes\ndescription: Notes.\n---\nGroup by feature." } }] },
+      { text: "Added a release-notes skill." }]);
+    await say(page, "/refine");
+    await expect(page.locator(".crew-refine").last()).toHaveText("Skills changed: 1", { timeout: 30_000 });
+    await idle(page);
+
+    // Asked while Nova works, the review waits for the turn to end.
+    gateway.script([{ text: "Slow.", delayMs: 4000 }, { text: "Reviewed after." }]);
+    await say(page, "Take your time");
+    await expect(page.getByRole("button", { name: "Stop", exact: true }).first()).toBeVisible({ timeout: 15_000 });
+    await page.getByRole("button", { name: "Nova menu", exact: true }).click();
+    await page.getByRole("menu", { name: "Nova menu" }).getByRole("menuitem", { name: "Review skills now" }).click();
+    await expect(page.getByText("Starts when the bot finishes")).toBeVisible();
+    await expect(page.getByText("Reviewed after.")).toBeVisible({ timeout: 30_000 });
+    await expect(page.locator(".crew-refine").last()).toHaveText("Nothing to change");
+  });
+});

@@ -23,6 +23,7 @@ import { creditsFromUsd, creditsLabel, useUiText } from "../../ui/index.js";
 import { botThreads } from "../bot-panel/model.js";
 import { metaOf } from "../sidebar/folders.js";
 import { openThread, threadActions } from "./thread-actions.js";
+import { preparedPrompt } from "../composer/commands.js";
 import { useCrewPlace } from "../places/context.js";
 import { placeOfWorkspace } from "../places/model.js";
 
@@ -94,6 +95,9 @@ export function ChatHeading({ bot, channel, turns }: { bot?: CrewBot; channel?: 
     ...(spent > 0 ? [{ id: "usage", label: t("chatActions.usage"), hint: creditsLabel(creditsFromUsd(spent), undefined, uiWords), run: () => openSettings("crew-spending") }] : []),
     ...(has ? [
       { id: "activity", label: t("chatui.heading.activity"), run: () => openActivityPanel(conversationId!) },
+      // A skill review of this conversation; asked while the bot works, it waits for the turn to end.
+      ...(bot ? [{ id: "review", label: t("chatActions.refineNow"), run: () => void chatApi.send(chat, preparedPrompt("refine", "", bot.name), working ? { mode: "queue" } : {})
+        .then(() => { if (working) requestChat({ type: "toast", text: t("chatActions.refineLater") }); }, report) }] : []),
       ...(technicalNow() ? [{ id: "inspect", label: t("chatui.inspector.title"), run: () => setInspecting(true) }] : [])] : []),
   ];
   // Features' items for this kind of chat (a channel's call), after the app's own.

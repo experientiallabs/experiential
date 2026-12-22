@@ -29,7 +29,7 @@ import { SelectionQuote } from "./SelectionQuote.js";
 import { ForkPanel, type OpenFork } from "./ForkPanel.js";
 import { promptOf } from "./message-model.js";
 import { Transcript, type TranscriptHandle } from "./Transcript.js";
-import { reportFind, useChatRequests } from "./commands-bus.js";
+import { reportFind, requestChat, useChatRequests } from "./commands-bus.js";
 import { useChatPreferences } from "./preferences.js";
 import { chatApi, problemText, useConversation } from "./useConversation.js";
 import "./cards/register.js";
@@ -175,7 +175,11 @@ export function CrewChat(props: CrewChatProps) {
       if (startGoal) { await startGoal(text.trim()); return; }
       await send(`${text}\n\n(Work until this goal is complete. Keep going without asking me unless you are blocked, and say "Goal complete" when it is done.)`, {});
     },
-    prompt: async (kind, text) => { await send(preparedPrompt(kind, text, name), {}); },
+    // A skill review asked while the bot works waits for the turn to end instead of steering it.
+    prompt: async (kind, text) => {
+      await send(preparedPrompt(kind, text, name), kind === "refine" && working ? { mode: "queue" } : {});
+      if (kind === "refine" && working) requestChat({ type: "toast", text: t("chatActions.refineLater") });
+    },
     ...(() => {
       const open = openThread(view);
       if (!open || open.conversationId !== conversationId) return {};
