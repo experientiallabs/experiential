@@ -88,6 +88,23 @@ export function attachCrewShell(options: { window: () => BrowserWindow | null; s
       notification.show();
       return { close: () => notification.close() };
     },
+    testNotification: async (banner) => {
+      // Record mode answers at once; EXP_CODE_DESKTOP_NOTIFICATIONS_TEST=failed plays a system refusal.
+      if (record) {
+        recorded.push({ ...banner, click: () => {}, closed: false });
+        return process.env.EXP_CODE_DESKTOP_NOTIFICATIONS_TEST === "failed"
+          ? { shown: false, reason: "failed", error: "Notifications are turned off for this app in System Settings." } : { shown: true };
+      }
+      if (!Notification.isSupported()) return { shown: false, reason: "unsupported" };
+      return new Promise((resolve) => {
+        const notification = new Notification({ title: banner.title, body: banner.body, silent: banner.silent, icon: join(assets(), "experiential.png") });
+        const timer = setTimeout(() => resolve({ shown: false, reason: "timeout" }), 8_000);
+        notification.on("show", () => { clearTimeout(timer); resolve({ shown: true }); });
+        notification.on("failed", (_event, error) => { clearTimeout(timer); resolve({ shown: false, reason: "failed", error: String(error).slice(0, 300) }); });
+        notification.on("click", showWindow);
+        notification.show();
+      });
+    },
     setBadge: (count) => { app.setBadgeCount(Math.max(0, Math.min(count, 999))); },
     setTray: (menu, act) => {
       trayAct = act;
@@ -123,7 +140,7 @@ export function attachCrewShell(options: { window: () => BrowserWindow | null; s
     showWindow,
     windowFocused: () => { const window = options.window(); return !!window && !window.isDestroyed() && window.isVisible() && window.isFocused(); },
     onWindowFocus: (listener) => { focusListeners.push(listener); },
-    stop: (id) => service.stop(id),
+    stop: (id, graceMs) => service.stop(id, graceMs),
     working: () => { const slots = service.slots(); return [...slots.active.map((run) => run.conversationId), ...slots.queued.flatMap((entry) => entry.conversationId ?? [])]; },
     slots: () => { const slots = service.slots(); return { active: slots.active.length, queued: slots.queued.length, limit: slots.limit }; },
     workingDirectory: (id) => service.store.workingDirectory(id),

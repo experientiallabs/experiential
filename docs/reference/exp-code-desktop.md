@@ -297,6 +297,11 @@ another folder. Sign-in, credentials, connectors, skills, tool approvals and the
   in another place.
 - **Thread folders.** A bot's threads can be filed in folders, snoozed (until new activity, 6 PM or
   9 AM tomorrow), and selected in bulk in the Threads tab to archive, delete or name by their content.
+  A thread can be pinned (it leads the bot's list with a pin mark) or marked done (it leaves the open
+  list, folded under **Show done** in the Threads tab, until something new happens in it). The chat
+  pill's menu lists the bot's threads with **New thread**, and on a thread **Pin thread**, **Mark done**,
+  **Archive** and **About**; a thread's title carries **Back to main**; `/archive` and `/delete` act on
+  the open thread (delete asks first).
 - **Follow-ups and channels.** A message sent while a chat works goes into the running turn (Enter), or
   waits for it to end, or restarts it. In a channel, "@name stop" stops that member (it sits messages out
   and later reads what it missed); "@name" or "resume" brings it back, and Stop {name} stops one member
@@ -394,7 +399,17 @@ another folder. Sign-in, credentials, connectors, skills, tool approvals and the
   allowlist or saved grant covers a sensitive call: a connector write that sends or posts (a Slack message,
   a GitHub pull request or merge, a tool a remote MCP server does not mark read-only), a feature tool
   that can send data out (`secrets_run`), or a `write`/`edit` outside the chat's folder (links followed).
-  Each one asks, with **Allow once** or **Deny** only. A network MCP server's own read-only claim is shown
+  Each one asks, with **Allow once** or **Deny** only. So does a command under the safety floor (one that
+  could erase a home folder or a disk, or stop the computer), at every level, Full access included: the
+  reader goes through launch wrappers (`env`, `nice`, `timeout`, `stdbuf`, `setsid`, ...), `sh -c`,
+  `$(...)` and backticks, and PowerShell's encoded commands (`main/command-floor.ts`). A bot at Full
+  access is told to wait for a yes before booking, buying, paying, sending, signing up or cancelling.
+  A bot's **Tools** tab can let it send on your behalf without asking (connector writes that go out);
+  every other bot still asks. Other cards also offer **Allow for this request** (the same tool for the
+  rest of that turn, never for a sending call) and **Cancel turn**. Card arguments are scrubbed of
+  credential-shaped text, and an answered, expired or cancelled card leaves one settled line in its
+  turn (kept in the run's `approvals.jsonl`); an answered question says what was chosen.
+  A network MCP server's own read-only claim is shown
   as a hint, never trusted: mark the server **Treat as read-only** in Settings to stop the asking. A `wait_until`
   on a URL is outbound too, and `post_to_room` asks once per chat; every tool that runs without asking is
   listed with its reason in `crew-features/tool-approval-audit.test.ts`. Grants carry each tool's digest,
@@ -465,26 +480,36 @@ another folder. Sign-in, credentials, connectors, skills, tool approvals and the
   models come from `GET /v1/models`; Settings > Voice can pick others the key lists. Every reply has a
   speaker button (read, pause, resume, stop; Markdown is read as prose, code and tables are named, keys
   and tokens are masked). A bot's **Voice** tab picks its voice (searchable, with samples), reads its
-  replies aloud as they arrive, allows voice notes (the `send_voice_note` tool: a spoken note under the
+  replies aloud while they stream (block by block), allows voice notes (the `send_voice_note` tool: a spoken note under the
   reply with its words as the transcript), a voice note with every reply, playback speed and desktop
-  notifications. The microphone beside the model name dictates into the message box (**Cmd+D**, Esc
-  stops). The phone in the header starts a take-turns call: you talk, a pause ends your turn (Settings
+  notifications. **Start dictation** in the message box's + menu dictates into it (**Cmd+D**, Esc
+  stops; not offered while signed out). Settings > Voice and media picks the microphone (System default,
+  or one of this computer's; an unplugged choice records from the default with a notice). The phone in
+  the header, or **Call <bot>** in the + menu, starts a take-turns call: you talk, a pause ends your turn (Settings
   > Voice > Wait after you stop talking), the words are sent as your message, and the reply is spoken
   in the bot's voice. While a bot works it says what it is doing; a tool approval is read out and
   answered with a spoken yes or no (skills are approved in the chat); Space interrupts, Esc or "hang
-  up" ends the call, Control+Option held is push to talk, and leaving the chat hangs up. A call
-  leaves one row under its last reply that opens its record (your requests and the approvals decided
-  by voice). Channel calls speak each answer in the answering member's voice; starting a turn with a
-  member's name directs it to them. Live talk-over calls need a streaming speech lane the gateway does
-  not serve yet, so the call menu shows them unavailable. Recording asks macOS for the microphone the
+  up" ends the call, Control+Option held is push to talk, and leaving the chat hangs up. The strip says
+  where your voice goes until something is said; replies to messages you type are read too (Settings:
+  Read replies to typed messages), and a call hangs up by itself after minutes of silence (default 5).
+  Saying a question card's option answers with it; a login, key or connection request is filled on its
+  card, never by voice; a voice note stays paused during a call. A call leaves one row under its last
+  reply (or, when it ended by itself before anything was said, at its time) that opens its record (your
+  requests, the approvals decided by voice, why it ended). Channel calls start with a spoken prompt
+  naming the members, speak each answer in the answering member's voice, direct a turn that starts with
+  a member's name to them and one that starts with "everyone" to all. Live talk-over calls need a
+  streaming speech lane the gateway does not serve yet. **Talk from any app** (needs the key helper):
+  hold Control+Shift anywhere to talk to the open chat; a small panel at the bottom of the screen shows
+  what was heard and the answer, and clicking it opens the chat (on a call the keys talk on the call). Recording asks macOS for the microphone the
   first time (the app window may record audio only); a clip is sent to the gateway, never kept.
 - **Images and video.** A bot's `generate_image`, `edit_image`, `generate_video`, `speak` and
   `transcribe` calls show as cards in the chat: making (a clip shows progress and time), done, failed
   or unfinished. A picture opens a full view (arrow keys step through the chat's pictures and clips,
   scroll or double-click zooms, drag pans), and cards and the viewer copy, download, show in folder,
-  or put a picture in the message box to edit it. Settings > Images and video picks the image and
-  video models (bots and avatars use them; a bot's Voice tab can override them) and how many per
-  reply. Paste, drop or attach pictures to a message: they are saved in the chat's `attachments/`
+  or put a picture on the next message to edit it. Settings > Images and video picks the image and
+  video models (bots and avatars use them; a bot's Voice tab can override them; video models show their
+  price a second) and how many per reply, which the tools enforce. `speak` is offered only while the
+  bot's voice notes are on, and says how long its clip runs. Paste, drop or attach pictures to a message: they are saved in the chat's `attachments/`
   folder and named to the bot (10 per message, 10 MB each). Clips (MP4 or WebM, 100 MB) play on
   request from their chip, and four stills sampled from each go with it, since models read pictures.
   When the bot's own model cannot see pictures, the message goes to one that can (Settings > Images
@@ -690,7 +715,8 @@ another folder. Sign-in, credentials, connectors, skills, tool approvals and the
   Nothing else is bundled, and nothing leaves the computer except the pictures, which go to the bot's
   model through the gateway. On Linux, This computer works in an X11 session with `xdotool` installed and
   refuses on Wayland. `EXP_CODE_DESKTOP_COMPUTER=stub` replaces the screen with a simulated one (tests);
-  `EXP_CODE_DESKTOP_NATIVE_HELPER=off` turns the helper off.
+  `EXP_CODE_DESKTOP_NATIVE_HELPER=off` turns the helper off; in a headless test run an absolute path names a
+  stand-in helper (`agent/desktop/tests/fixtures/fake-native-helper.mjs`).
 - **Private sandbox.** With Docker Desktop, Podman or Apple's `container` running, a bot set to **Private sandbox** gets its own
   Debian desktop (created from its Screen tab, mounting its own folder at `/work` plus any folders you
   share). It runs commands there with `sandbox_exec` (in the background for servers, checked with
@@ -702,6 +728,9 @@ another folder. Sign-in, credentials, connectors, skills, tool approvals and the
   opens it in an always-on-top window. The user's own Chrome stays reachable through browser access.
   Extensions installed in a bot's browser profile stay off unless the bot's **Run browser extensions**
   switch is on; a profile several bots share runs them only when every one of those bots allows it.
+  A browser nobody watched or used for **Close unused browsers after** closes; **Open it again** reopens
+  its pages (`EXP_CODE_DESKTOP_BROWSER_MINUTE_MS` shortens that minute in tests). While a bot acts it
+  holds the browser ("Nova has control"), and Take control waits for its step.
 - **Extending.** Crew features add IPC handlers, data folders, bot tools, lifecycle hooks and renderer
   slots from their own files. See `agent/desktop/src/renderer/crew/EXTENDING.md`.
 

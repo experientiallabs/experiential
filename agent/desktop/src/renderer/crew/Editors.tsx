@@ -7,6 +7,9 @@ import { BotAvatar } from "./Avatar.js";
 import { useT } from "./locales/use-locale.js";
 import type { BotPreset, ShareApi } from "../../main/crew-features/share.js";
 import { crewFeature, useCrewView } from "./view.js";
+import { useCrewShell, type NewBotPreset } from "./shell.js";
+import { STARTERS_FEATURE, type StartersApi } from "../../crew-starters.js";
+import { RANDOM_NAMES } from "./gallery/random-names.js";
 
 const share = crewFeature<ShareApi>("share");
 import { botTemplates, nextFreeName, templateCategories } from "./gallery/templates.js";
@@ -37,21 +40,30 @@ function CrewDialog({ title, close, submit, busy, blocked, action, dirty, childr
   </Dialog>;
 }
 
-export function BotEditor({ bot, folder, models, promotionStatus, defaultModel, close, saved }: {
+export function BotEditor({ bot, folder, preset, note, models, promotionStatus, defaultModel, close, saved }: {
   /** For a new bot: where its threads work (chosen from a place). */
   folder?: CrewFolder;
+  /** For a new bot: a ready-made bot to start from (the gallery's Add). */
+  preset?: NewBotPreset;
+  /** One line under the fields about defaults that apply (a department's). */
+  note?: string;
   bot: CrewBot | null; models: DesktopModel[]; promotionStatus: PromotionStatus; defaultModel: string;
   close: () => void; saved: (bot: CrewBot) => void;
 }) {
   const t = useT();
+  const shell = useCrewShell();
+  const { roster } = useCrewView();
+  // A new bot starts from the new bot defaults (Settings), then a ready-made bot's own fields.
+  const defaults = shell.crewSettings?.botDefaults;
   const [draft, setDraft] = useState<CrewBotDraft>(bot
     ? { name: bot.name, role: bot.role, personality: bot.personality, model: bot.model, color: bot.color, avatar: bot.avatar }
-    : { name: "", role: "", personality: "", model: defaultModel, color: crewColors[0], ...(folder ? { settings: { folder } } : {}) });
+    : { name: preset ? nextFreeName(preset.name, roster.bots) : "", role: preset?.role ?? "", personality: preset?.personality ?? "", model: defaultModel,
+      color: preset?.color ?? defaults?.color ?? crewColors[roster.bots.length % crewColors.length]!,
+      ...(folder || preset ? { settings: { ...(folder ? { folder } : {}), ...(preset ? { replyStyle: preset.replyStyle } : {}) } } : {}) });
   const [busy, setBusy] = useState(false);
   // One "Start from" list: the gallery's bots, then bots the person saved as templates (with their skills).
   const [template, setTemplate] = useState("");
   const [savedPresets, setSavedPresets] = useState<BotPreset[]>([]);
-  const { roster } = useCrewView();
   const set = (change: Partial<CrewBotDraft>) => setDraft((current) => ({ ...current, ...change }));
   useEffect(() => { if (!bot) void share.presets().then((list) => setSavedPresets(list.filter((entry) => entry.source === "saved")), () => setSavedPresets([])); }, [bot]);
   const savedPreset = template.startsWith("saved:") ? savedPresets.find((entry) => `saved:${entry.id}` === template) ?? null : null;
@@ -85,10 +97,24 @@ export function BotEditor({ bot, folder, models, promotionStatus, defaultModel, 
   async function submit() {
     setBusy(true);
     try {
-      const created = await window.desktop.crew.saveBot(bot?.id ?? null, draft);
+      let created: CrewBot;
+      try { created = await window.desktop.crew.saveBot(bot?.id ?? null, draft); }
+      catch (error) {
+        if (bot) throw error;
+        throw new Error(t("roster.create.failed", { problem: (error as Error).message.replace(/^Error invoking remote method '[^']+': (Error: )?/, "") }));
+      }
       if (!bot && savedPreset?.skills.length) await share.applyPreset(created.id, savedPreset.id);
+      if (!bot && preset?.asks) await crewFeature<StartersApi>(STARTERS_FEATURE).setStarters(created.id, preset.asks);
       saved(created);
+      // A new bot says how it asks before acting, which the new bot defaults may have set.
+      if (!bot) shell.toast(t("roster.create.done", { name: created.name, level: t(`chatui.approvalLevel.${created.settings.approval.level}`) }));
     } finally { setBusy(false); }
+  }
+  // Random name: a short name no bot in the crew uses yet.
+  function randomName() {
+    const taken = new Set(roster.bots.map((entry) => entry.name.toLowerCase()));
+    const free = RANDOM_NAMES.filter((name) => !taken.has(name.toLowerCase()) && name !== draft.name);
+    if (free.length) set({ name: free[Math.floor(Math.random() * free.length)]! });
   }
   // Without models (signed out, no connection) a bot cannot be made: the model field says so, never a schema error.
   const noModels = !models.length && !draft.model;
@@ -106,7 +132,12 @@ export function BotEditor({ bot, folder, models, promotionStatus, defaultModel, 
       <AvatarPicker bot={{ name: draft.name, color: draft.color }} value={draft.avatar ?? { kind: "initial" }}
         onChange={(avatar, color) => set(color ? { avatar, color } : { avatar })} />
     </div>
-    <label className="crew-field">{t("crew.editor.name")}<input value={draft.name} maxLength={40} required autoFocus onChange={(event) => set({ name: event.target.value })} placeholder={t("crew.editor.name")} /></label>
+    <div className="crew-field"><label htmlFor="crew-bot-name">{t("crew.editor.name")}</label>
+      <div className="flex items-center gap-2">
+        <input id="crew-bot-name" className="min-w-0 flex-1" value={draft.name} maxLength={40} required autoFocus onChange={(event) => set({ name: event.target.value })} placeholder={t("crew.editor.name")} />
+        {!bot && <Button size="sm" onClick={randomName}>{t("roster.create.randomName")}</Button>}
+      </div>
+    </div>
     <label className="crew-field">{t("crew.editor.role")}<input value={draft.role} maxLength={80} onChange={(event) => set({ role: event.target.value })} placeholder={t("crew.editor.rolePlaceholder")} /></label>
     <label className="crew-field">{t("crew.editor.personality")}
       <textarea value={draft.personality} maxLength={4000} onChange={(event) => set({ personality: event.target.value })} placeholder={t("crew.editor.personalityPlaceholder")} />
@@ -115,6 +146,7 @@ export function BotEditor({ bot, folder, models, promotionStatus, defaultModel, 
       <ModelPicker models={models} promotionStatus={promotionStatus} value={draft.model} onChange={(model) => set({ model })} disabled={!models.length} />
       {noModels && <span className="crew-field-hint" role="status">{t("discovery.signInForModels")}</span>}
     </div>
+    {note && <p className="crew-field-hint" role="note">{note}</p>}
   </CrewDialog>;
 }
 

@@ -14,6 +14,8 @@
 /* The one "New" divider: centered, in the accent, at the first unread reply. */
 .crew-new-divider { display: flex; align-items: center; gap: 12px; font-size: var(--text-meta); font-weight: 600; color: var(--color-accent); }
 .crew-new-divider::before, .crew-new-divider::after { content: ""; flex: 1; height: 1px; background: color-mix(in srgb, var(--color-accent) 45%, transparent); }
+/* GP-06: one centered line under "New" naming how many replies came while the person was away. */
+.crew-missed-note { margin: -8px 0 0; text-align: center; font-size: var(--text-meta); color: var(--color-muted); }
 .crew-fresh-divider { display: flex; align-items: center; gap: 8px; margin: 24px 0; font-size: var(--text-meta); color: var(--color-muted); }
 .crew-fresh-divider::before, .crew-fresh-divider::after { content: ""; flex: 1; height: 1px; background: var(--color-line); }
 .crew-jump-row { display: flex; flex: none; justify-content: center; padding-top: 4px; }
@@ -93,6 +95,8 @@
 .crew-head-button { display: inline-flex; align-items: center; gap: 4px; height: 28px; padding: 0 8px; border-radius: var(--radius-control); font-size: var(--text-meta); color: var(--color-muted); white-space: nowrap; }
 .crew-head-button:hover, .crew-head-button[aria-expanded="true"] { background: var(--color-hover); color: var(--color-ink); }
 .crew-head-button[data-tone="warn"] { color: var(--color-warning); }
+.crew-head-back { flex: none; height: 24px; padding: 0 8px; border-radius: var(--radius-control); background: var(--color-hover); font-size: var(--text-meta); color: var(--color-ink-soft); white-space: nowrap; }
+.crew-head-back:hover { color: var(--color-ink); }
 .crew-head-status { font-size: var(--text-meta); color: var(--color-muted); white-space: nowrap; }
 .crew-rename { min-width: 0; height: 28px; border: 1px solid var(--color-line-focus); border-radius: var(--radius-control); background: var(--color-surface); padding: 0 8px; font-size: var(--text-body); font-weight: 600; color: var(--color-ink); outline: none; }
 
@@ -135,3 +139,30 @@ button.crew-quote:hover { color: var(--color-ink); }
 .crew-unread-card { position: absolute; top: 12px; inset-inline: 28px; z-index: 4; display: flex; align-items: center; gap: 8px; margin: 0 auto; max-width: var(--crew-chat-width, 760px); padding-block: 8px; padding-inline: 14px 8px;
   border: 1px solid var(--color-line); border-radius: var(--radius-surface); background: var(--color-surface); box-shadow: var(--shadow-popover); animation: crew-msg-in 180ms cubic-bezier(.22, 1, .36, 1); }
 @media (prefers-reduced-motion: reduce) { .crew-unread-card { animation: none; } }
+/* Thread tabs (Settings, Chat): one quiet strip over the chat, the open thread on the surface tint. */
+.crew-thread-tabs { display: flex; align-items: center; gap: 4px; min-width: 0; overflow: hidden; padding: 8px 28px 0; }
+.crew-thread-tab { display: flex; min-width: 0; max-width: 200px; align-items: center; border-radius: var(--radius-control); color: var(--color-muted); }
+.crew-thread-tab:hover { background: var(--color-hover); color: var(--color-ink); }
+.crew-thread-tab[data-selected] { background: var(--color-hover); color: var(--color-ink); }
+.crew-thread-tab > [role="tab"] { display: flex; min-width: 0; align-items: center; gap: 4px; height: 28px; padding: 0 8px; font-size: var(--text-meta); }
+.crew-thread-tab-hide { display: none; height: 28px; padding: 0 6px 0 0; color: var(--color-muted); }
+.crew-thread-tab:hover .crew-thread-tab-hide, .crew-thread-tab:focus-within .crew-thread-tab-hide { display: inline-flex; align-items: center; }
+.crew-thread-tab-new { flex: none; }
+.crew-head-tag { flex: none; max-width: 140px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; padding: 0 6px; border-radius: var(--radius-control); background: var(--color-hover); font-size: var(--text-meta); line-height: 20px; color: var(--color-muted); }
+.crew-msg-head .crew-msg-model { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 220px; }
+/* Quote and Cite over a selection: one floating pair; the cite form takes their place. */
+.crew-quote-buttons { position: fixed; z-index: 40; translate: -50% calc(-100% - 6px); display: inline-flex; gap: 4px; }
+.crew-quote-buttons > .crew-quote-button { position: static; translate: none; }
+.crew-cite-form { position: fixed; z-index: 40; translate: -50% calc(-100% - 6px); display: flex; flex-direction: column; gap: 8px; width: min(320px, 80vw); padding: 8px;
+  border: 1px solid var(--color-line-strong); border-radius: var(--radius-surface); background: var(--color-surface); box-shadow: var(--shadow-popover); }
+.crew-cite-form textarea { resize: none; padding: 6px 8px; border: 1px solid var(--color-line-strong); border-radius: var(--radius-control); background: var(--color-surface); font-size: var(--text-meta); color: var(--color-ink); }
+.crew-cite-actions { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.crew-citations { display: flex; flex-wrap: wrap; gap: 4px; }
+.crew-composer > .crew-citations { padding: 8px 12px 0; }
+.crew-bubble .crew-citations { margin-bottom: 6px; }
+.crew-citation-chip { display: inline-flex; max-width: 240px; min-width: 0; align-items: center; gap: 4px; height: 24px; padding: 0 8px; border-radius: var(--radius-control); background: var(--color-hover); font-size: var(--text-meta); color: var(--color-ink-soft); }
+.crew-citation-chip:hover { color: var(--color-ink); }
+.crew-citation-quote { margin: 0 0 12px; padding: 8px 12px; border-radius: var(--radius-control); background: var(--color-hover); font-size: var(--text-meta); color: var(--color-ink-soft); white-space: pre-wrap; }
+.crew-fresh-offer { display: flex; justify-content: center; gap: 8px; margin: -16px 0 24px; font-size: var(--text-meta); color: var(--color-muted); }
+.crew-mode-chip.crew-citation-draft > button:first-child { display: inline-flex; width: auto; align-items: center; gap: 4px; padding: 0 2px; white-space: nowrap; color: var(--color-ink); }
+.crew-citation-draft > button:first-child > span { display: block; max-width: 240px; overflow: hidden; text-overflow: ellipsis; }

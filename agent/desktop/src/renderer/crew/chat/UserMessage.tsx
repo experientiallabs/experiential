@@ -1,8 +1,8 @@
 import { useEffect, useRef, useState } from "react";
-import { ChevronLeft, ChevronRight, FileText, Pin } from "lucide-react";
+import { ChevronLeft, ChevronRight, FileText, Pin, Quote } from "lucide-react";
 import { MessageActions, Reactions } from "./MessageActions.js";
 import { Button, Menu, type MenuEntry } from "../../ui/index.js";
-import { attachmentName, isLong, quoteOf, timeLabel } from "./message-model.js";
+import { attachmentName, citationsOf, fullTime, isLong, quoteOf, timeLabel } from "./message-model.js";
 import { useT } from "../locales/use-locale.js";
 import { withMentions } from "../composer/mentions.js";
 
@@ -70,7 +70,7 @@ export function UserMessage({ runId, text, parts, attachments, ts, pinned, react
   const [expanded, setExpanded] = useState(false);
   const [menuAt, setMenuAt] = useState<{ x: number; y: number } | null>(null);
   const bubbles = parts && parts.length > 1 ? parts : [text];
-  const long = bubbles.some((part) => isLong(quoteOf(part).body));
+  const long = bubbles.some((part) => isLong(quoteOf(citationsOf(part).body).body));
   return <div className="crew-msg crew-msg-user crew-msg-in" data-message={`${runId}:user`} aria-label={t("chatui.message.yours")}
     onContextMenu={(event) => {
       if (editing || window.getSelection()?.toString() || (event.target as HTMLElement).closest("a, button, textarea")) return;
@@ -84,8 +84,16 @@ export function UserMessage({ runId, text, parts, attachments, ts, pinned, react
     </div>}
     {editing ? <BubbleEditor initial={text} cancel={() => setEditing(false)} save={(next) => { setEditing(false); edit(next); }} />
       : text && <div className="crew-bubbles">{bubbles.map((part, index) => {
-        const { quote, body } = quoteOf(part);
+        const cited = citationsOf(part);
+        const { quote, body } = quoteOf(cited.body);
         return <div key={index} className="crew-bubble" data-clipped={isLong(body) && !expanded ? "" : undefined}>
+          {cited.citations.length > 0 && <span className="crew-citations" role="list" aria-label={t("chatActions.citations")}>
+            {cited.citations.map((citation, at) => <button key={at} type="button" role="listitem" className="crew-citation-chip"
+              title={`${citation.quote}${citation.comment ? `\n${citation.comment}` : ""}`} aria-label={t("chatActions.citationGo", { quote: citation.quote.slice(0, 60) })}
+              onClick={() => openQuote ? openQuote(citation.quote) : undefined}>
+              <Quote size={12} aria-hidden="true" className="flex-none" /><span className="truncate">{citation.quote}</span>
+            </button>)}
+          </span>}
           {quote && (openQuote ? <button type="button" className="crew-quote" title={t("chatui.message.goToSource")} onClick={() => openQuote(quote)}>{quote}</button>
             : <span className="crew-quote" title={quote}>{quote}</span>)}
           {withMentions(body, mentions)}
@@ -99,7 +107,7 @@ export function UserMessage({ runId, text, parts, attachments, ts, pinned, react
       {versions && <BranchNav {...versions} />}
       {/* Your own message: copy and edit; reacting to yourself is noise, and the rest is on right click. */}
       <MessageActions copy={copy} {...menu.some((entry) => entry.id === "edit") ? { edit: () => setEditing(true) } : {}} />
-      {ts !== null && <span>{timeLabel(ts)}</span>}
+      {ts !== null && <span title={fullTime(ts)}>{timeLabel(ts)}</span>}
     </div>}
     {menuAt && <MenuAtPointer at={menuAt} entries={menu} close={() => setMenuAt(null)} />}
   </div>;

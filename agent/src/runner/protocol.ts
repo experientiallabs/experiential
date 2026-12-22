@@ -110,6 +110,12 @@ export interface RunMediaDefaults {
   automated?: boolean;
   /** What clips may still spend today, in USD; a clip whose estimate exceeds it is refused before any call. */
   videoBudgetUsd?: number;
+  /** The most pictures one reply may make (generated or edited); more are refused before any call. */
+  imagesPerReply?: number;
+  /** The most clips one reply may make. */
+  clipsPerReply?: number;
+  /** False leaves out the `speak` tool (the bot's voice notes are off). */
+  speak?: boolean;
 }
 
 /** One agent a run may delegate to. */

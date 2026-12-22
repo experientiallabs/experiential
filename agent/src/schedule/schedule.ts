@@ -11,7 +11,11 @@
 /** When a schedule fires. Times are wall-clock "HH:MM" in the automation's time zone. */
 export type Schedule =
   | { kind: "once"; at: number }
-  | { kind: "interval"; everyMinutes: number; startAt: number }
+  /**
+   * Every few minutes from `startAt`. GP-58: optionally only between `from` and `to` ("HH:MM", local,
+   * `to` not included) and on `days` (0 = Sunday ... 6 = Saturday).
+   */
+  | { kind: "interval"; everyMinutes: number; startAt: number; from?: string; to?: string; days?: number[] }
   | { kind: "daily"; time: string }
   | { kind: "weekdays"; time: string }
   /** `days`: 0 = Sunday ... 6 = Saturday. */
@@ -139,6 +143,19 @@ function timesOn(schedule: Schedule, cron: CronFields | null, year: number, mont
   }
 }
 
+/** Whether an interval may fire at an instant: inside its hours and on its days, when it has them. */
+function activeWindow(schedule: Extract<Schedule, { kind: "interval" }>, timeZone: string): (at: number) => boolean {
+  if (!schedule.from && !schedule.to && !schedule.days) return () => true;
+  const minutesOf = (time: string) => { if (time === "24:00") return 24 * 60; const { hour, minute } = parseTime(time); return hour * 60 + minute; };
+  const from = schedule.from ? minutesOf(schedule.from) : 0, to = schedule.to ? minutesOf(schedule.to) : 24 * 60;
+  return (at) => {
+    const wall = wallClock(at, timeZone);
+    const minute = wall.hour * 60 + wall.minute;
+    const weekday = new Date(Date.UTC(wall.year, wall.month - 1, wall.day)).getUTCDay();
+    return minute >= from && minute < to && (!schedule.days || schedule.days.includes(weekday));
+  };
+}
+
 /**
  * Every time a schedule fires in `(after, until]`, oldest first, at most `limit` of them.
  * A dense schedule (a cron every minute) is bounded by `limit`.
@@ -150,7 +167,9 @@ export function occurrences(schedule: Schedule, timeZone: string, after: number,
     const every = schedule.everyMinutes * MINUTE;
     const result: number[] = [];
     let next = schedule.startAt > after ? schedule.startAt : schedule.startAt + (Math.floor((after - schedule.startAt) / every) + 1) * every;
-    for (; next <= until && result.length < limit; next += every) result.push(next);
+    const inWindow = activeWindow(schedule, timeZone);
+    // A window skips most steps; the walk stays bounded (about two years of five-minute steps).
+    for (let steps = 0; next <= until && result.length < limit && steps < 250_000; next += every, steps++) if (inWindow(next)) result.push(next);
     return result;
   }
   const cron = schedule.kind === "cron" ? parseCron(schedule.expression) : null;
@@ -198,8 +217,12 @@ export function describeSchedule(schedule: Schedule, timeZone: string): string {
     case "once": return `Once on ${new Intl.DateTimeFormat("en-US", { timeZone, month: "short", day: "numeric" }).format(schedule.at)} at ${new Intl.DateTimeFormat("en-US", { timeZone, hour: "numeric", minute: "2-digit" }).format(schedule.at)}`;
     case "interval": {
       const minutes = schedule.everyMinutes;
-      return minutes % 1440 === 0 ? `Every ${minutes / 1440 === 1 ? "day" : `${minutes / 1440} days`}`
+      const every = minutes % 1440 === 0 ? `Every ${minutes / 1440 === 1 ? "day" : `${minutes / 1440} days`}`
         : minutes % 60 === 0 ? `Every ${minutes / 60 === 1 ? "hour" : `${minutes / 60} hours`}` : `Every ${minutes} minutes`;
+      const hours = schedule.from || schedule.to ? `, ${clock(schedule.from ?? "00:00")} to ${!schedule.to || schedule.to === "24:00" ? "midnight" : clock(schedule.to)}` : "";
+      const days = !schedule.days ? "" : schedule.days.length === 5 && [1, 2, 3, 4, 5].every((day) => schedule.days!.includes(day)) ? " on weekdays"
+        : ` on ${list([...schedule.days].sort((a, b) => ((a + 6) % 7) - ((b + 6) % 7)).map((day) => WEEKDAY_NAMES[day]!))}`;
+      return `${every}${hours}${days}`;
     }
     case "daily": return `Every day at ${clock(schedule.time)}`;
     case "weekdays": return `Every weekday at ${clock(schedule.time)}`;
@@ -242,7 +265,9 @@ export function formatInstant(epoch: number, timeZone: string, now = Date.now())
   if (offset === 1) return `tomorrow ${time}`;
   if (offset === -1) return `yesterday ${time}`;
   if (offset > 1 && offset < 7) return `${new Intl.DateTimeFormat("en-US", { timeZone, weekday: "short" }).format(epoch)} ${time}`;
-  return `${new Intl.DateTimeFormat("en-US", { timeZone, month: "short", day: "numeric" }).format(epoch)}, ${time}`;
+  // Another calendar year says its year, so yearly dates never read as the same day.
+  const year = wallClock(epoch, timeZone).year !== wallClock(now, timeZone).year;
+  return `${new Intl.DateTimeFormat("en-US", { timeZone, month: "short", day: "numeric", ...(year ? { year: "numeric" } : {}) }).format(epoch)}, ${time}`;
 }
 
 /** Checks a schedule from a tool or an editor, or throws a readable error. */
@@ -270,7 +295,22 @@ export function checkedSchedule(value: unknown, now: number): Schedule {
     case "interval": {
       const everyMinutes = integer("everyMinutes", 5, 7 * 1440);
       const startAt = typeof input.startAt === "number" && Number.isFinite(input.startAt) ? Math.round(input.startAt) : now + everyMinutes * MINUTE;
-      return { kind: "interval", everyMinutes, startAt };
+      const hour = (key: "from" | "to") => {
+        const value = input[key];
+        if (value === undefined || value === null || value === "") return undefined;
+        if (typeof value !== "string" || !/^\d{1,2}:\d{2}$/.test(value)) throw new Error("Choose active hours like 09:00 and 17:00.");
+        if (key === "to" && value === "24:00") return "24:00";
+        const { hour, minute } = parseTime(value);
+        return `${String(hour).padStart(2, "0")}:${String(minute).padStart(2, "0")}`;
+      };
+      const from = hour("from"), to = hour("to");
+      if (from && to && from >= to) throw new Error("Active hours end after they start.");
+      let days: number[] | undefined;
+      if (input.days !== undefined && input.days !== null) {
+        if (!Array.isArray(input.days) || !input.days.length || !input.days.every((day) => Number.isInteger(day) && day >= 0 && day <= 6)) throw new Error("Choose at least one day of the week.");
+        days = [...new Set(input.days as number[])].sort();
+      }
+      return { kind: "interval", everyMinutes, startAt, ...(from ? { from } : {}), ...(to ? { to } : {}), ...(days && days.length < 7 ? { days } : {}) };
     }
     case "daily": return { kind: "daily", time: time() };
     case "weekdays": return { kind: "weekdays", time: time() };

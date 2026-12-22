@@ -2,11 +2,13 @@ import { randomUUID } from "node:crypto";
 import { mkdir, readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { totalmem } from "node:os";
-import { CONNECTOR_ID, CREW_FEATURE_ID, CREW_UNDO_MS, crewResponders, MAX_THREAD_LIMIT, type ConnectorId, type ConnectorSelection, type Conversation, type CrewBot, type CrewBotSettings, type CrewChannel, type CrewChat, type CrewChatKind, type CrewFlags, type CrewFolder, type CrewMove, type CrewRoster, type CrewSendOptions as CrewSendMode, type CrewSettings, type CrewStagedFile, type SkillRef } from "../shared.js";
+import { CONNECTOR_ID, CREW_FEATURE_ID, CREW_UNDO_MS, crewEfforts, crewResponders, MAX_THREAD_LIMIT, type ConnectorId, type ConnectorSelection, type Conversation, type CrewBot, type CrewBotSettings, type CrewChannel, type CrewChat, type CrewChatKind, type CrewFlags, type CrewFolder, type CrewMove, type CrewRoster, type CrewSendOptions as CrewSendMode, type CrewSettings, type CrewStagedFile, type SkillRef } from "../shared.js";
 import { agentName, botInstructions, channelAgents, channelInstructions, channelSpeaker, chiefInstructions, everyBotRules } from "./crew-prompts.js";
-import { checkedBot, checkedFolder, checkedSettings, checkedShared, defaultBotSettings, defaultShared, ID, isExtensions, MAX_CHANNEL_MEMBERS, MAX_THREADS, migrateRoster, ROSTER_VERSION, text, type SharedSettings } from "./crew-roster.js";
+import { archiveRefusal } from "../crew-archive.js";
+import { checkedBot, checkedFolder, checkedSettings, checkedShared, newBotSettings, defaultBotSettings, defaultShared, ID, isExtensions, MAX_CHANNEL_MEMBERS, MAX_THREADS, migrateRoster, ROSTER_VERSION, text, type SharedSettings } from "./crew-roster.js";
 import type { RunAdditions } from "./service.js";
 import { checkedId, writeJson } from "./storage.js";
+import { appBackupModel } from "./crew-features/app-models.js";
 
 export { MAX_CHANNEL_MEMBERS };
 
@@ -37,6 +39,8 @@ export interface CrewSendOptions extends CrewSendMode {
   attachments?: string[];
   /** A gateway model id that answers instead of the bot's own. */
   model?: string;
+  /** A reasoning effort for this message instead of the bot's own. */
+  effort?: string;
   /** A fork of the chat's conversation to send in, instead of the conversation itself. */
   conversationId?: string;
   /** Who started the run: a person in the app (the default), or a feature (a trigger or schedule). */
@@ -55,6 +59,7 @@ export interface CrewStartExtras {
   /** Staged files the scheduler delivers into the conversation's folder when the message starts. */
   staged?: CrewStagedFile[];
   model?: string;
+  effort?: string;
   /** The plan's conversation is a fork of the chat's; the scheduler keeps it when it plans again. */
   fork?: boolean;
 }
@@ -281,11 +286,15 @@ export class CrewRosterStore {
     return copy(bot);
   }
 
+  /** Creates (`id` null) or edits a bot. Every caller's change reaches the window (the CLI, MCP and bots' tools too). */
   saveBot(id: string | null, value: unknown): Promise<CrewBot> {
     return this.change(async () => {
-      const draft = checkedBot(value);
-      const settings = (value as { settings?: unknown }).settings;
-      if (id === null) return this.createBot(draft, {}, undefined, checkedSettings(settings));
+      // A new bot takes the new bot defaults for whatever its maker left out (model, color, effort, approval).
+      const defaults = this.shared.botDefaults;
+      const given = (value ?? {}) as { model?: unknown; color?: unknown; settings?: unknown };
+      const draft = checkedBot(id === null ? { ...given, model: given.model || defaults.model || given.model, color: given.color ?? defaults.color ?? given.color } : value);
+      const settings = given.settings;
+      if (id === null) return this.createBot(draft, {}, undefined, newBotSettings(settings, defaults));
       const current = this.bot(checkedId(id));
       const clash = this.bots.find((bot) => bot.id !== current.id && agentName(bot) === agentName(draft));
       if (clash) throw new Error(`${clash.name} already uses this name. Choose another name.`);
@@ -297,7 +306,7 @@ export class CrewRosterStore {
       await this.titled(updated.conversationId, updated.name);
       await this.recordChanges(current, updated).catch(() => {});
       return copy(updated);
-    });
+    }).then((saved) => { this.host.changed?.(); return saved; });
   }
 
   /** Tells the soul module what changed: the file mirrors the instructions, and the history lists each change. */
@@ -311,7 +320,7 @@ export class CrewRosterStore {
     if (profile.length || JSON.stringify(before.avatar) !== JSON.stringify(after.avatar)) {
       await this.soul.record(after.id, { field: "profile", summary: before.name !== after.name ? `Renamed from ${before.name} to ${after.name}` : "Changed its profile" });
     }
-    if (before.model !== after.model) await this.soul.record(after.id, { field: "model", summary: `Model set to ${after.model}` });
+    if (before.model !== after.model) await this.soul.record(after.id, { field: "model", summary: `Model set to ${after.model}`, before: before.model });
     if (JSON.stringify(before.settings) !== JSON.stringify(after.settings)) await this.soul.record(after.id, { field: "settings", summary: "Changed its settings" });
   }
 
@@ -344,6 +353,9 @@ export class CrewRosterStore {
   async removeBot(id: string, confirmed = false): Promise<boolean> {
     const removed = await this.change(async () => {
       const bot = this.bot(checkedId(id));
+      // A working bot is stopped by the person first (its turns, channel rounds and computer use go with
+      // its work); deleting never stops it silently. The app's own undo (confirmed) is not asked.
+      if (!confirmed && this.isWorking(bot)) throw new Error(`${bot.name} is working. Stop its work first, or archive it instead.`);
       const leads = this.channels.filter((channel) => channel.leadId === bot.id);
       if (leads.length) throw new Error(`${bot.name} leads ${leads.map((channel) => `“${channel.name}”`).join(", ")}. Choose another lead or remove the channel first.`);
       const index = this.bots.indexOf(bot);
@@ -358,7 +370,15 @@ export class CrewRosterStore {
     await this.scheduler?.halt(removed.id);
     // Undoing the app's own work (an import) leaves nothing to restore: delete now.
     if (confirmed) { clearTimeout(this.removing.get(removed.id)?.timer); await this.purge(removed.id); }
+    this.host.changed?.();
     return true;
+  }
+  /** Whether a bot runs now: in one of its own conversations, or as the member answering in a channel. */
+  isWorking(bot: CrewBot): boolean {
+    const working = this.host.working;
+    if (!working) return false;
+    return this.conversationsOf(bot).some((conversation) => working(conversation))
+      || [...this.answering].some(([conversation, speaker]) => speaker === bot.id && working(conversation));
   }
   private savePending(): Promise<void> {
     return writeJson(join(this.root, "removed.json"), [...this.removing.values()].flatMap(({ bot }) => [bot.conversationId, ...bot.threads]));
@@ -405,11 +425,12 @@ export class CrewRosterStore {
   async archiveBot(id: string, archived: unknown): Promise<void> {
     if (typeof archived !== "boolean") throw new Error("Invalid change.");
     const bot = this.bot(checkedId(id));
-    if (archived) {
-      const leads = this.channels.filter((channel) => channel.leadId === bot.id);
-      if (leads.length) throw new Error(`${bot.name} leads ${leads.map((channel) => `“${channel.name}”`).join(", ")}. Choose another lead before archiving it.`);
-    }
+    const refusal = archived ? archiveRefusal({ bots: this.bots, channels: this.channels }, bot.id) : null;
+    if (refusal?.kind === "leads") throw new Error(`${bot.name} leads ${refusal.channels.map((name) => `“${name}”`).join(", ")}. Choose another lead before archiving it.`);
+    if (refusal?.kind === "last") throw new Error(`${bot.name} is your only active bot. Keep at least one.`);
     await this.update({ kind: "bot", id: bot.id }, (record) => { record.archivedAt = archived ? Date.now() : null; });
+    // An archived Chief of Staff is no chief: its chat starts no work to hand on.
+    if (archived && this.shared.chiefId === bot.id) await this.change(() => this.persist(this.bots, this.channels, checkedShared({ chiefId: null }, this.bots, this.shared)));
     if (archived) await this.scheduler?.halt(bot.id); else this.scheduler?.wake();
     this.host.changed?.();
   }
@@ -468,7 +489,7 @@ export class CrewRosterStore {
         throw error;
       }
       return { kind: "bot" as const, id: bot.id, thread: conversation.id };
-    });
+    }).then((chat) => { this.host.changed?.(); return chat; });
   }
   async renameThread(chat: CrewChat, title: unknown): Promise<void> {
     const { conversationId } = this.thread(chat);
@@ -507,8 +528,8 @@ export class CrewRosterStore {
   /** Saves rules for every bot, turn limits and cache warming; `turnLimits` and `chiefId` have their own calls. */
   saveSettings(value: unknown): Promise<CrewSettings> {
     return this.change(async () => {
-      const { rules, groupTurnMinutes, stallMinutes, keepWarm, connectorCallMinutes } = (value ?? {}) as Partial<CrewSettings>;
-      await this.persist(this.bots, this.channels, checkedShared({ rules, groupTurnMinutes, stallMinutes, keepWarm, connectorCallMinutes }, this.bots, this.shared));
+      const { rules, groupTurnMinutes, stallMinutes, keepWarm, connectorCallMinutes, botDefaults } = (value ?? {}) as Partial<CrewSettings>;
+      await this.persist(this.bots, this.channels, checkedShared({ rules, groupTurnMinutes, stallMinutes, keepWarm, connectorCallMinutes, botDefaults }, this.bots, this.shared));
       return this.settings();
     });
   }
@@ -588,7 +609,7 @@ export class CrewRosterStore {
         throw error;
       }
       return copy(channel);
-    });
+    }).then((saved) => { this.host.changed?.(); return saved; });
   }
 
   async removeChannel(id: string, confirmed = false): Promise<boolean> {
@@ -603,7 +624,7 @@ export class CrewRosterStore {
       await writeJson(join(this.root, "speakers.json"), this.speakerLog);
       return channel;
     });
-    if (removed) await this.hooks?.removed("channel", removed);
+    if (removed) { await this.hooks?.removed("channel", removed); this.host.changed?.(); }
     return removed !== false;
   }
 
@@ -773,7 +794,8 @@ export class CrewRosterStore {
       if (await this.hooks.dispatch(channel, prompt, skill, thread)) return this.host.store.get(thread ?? channel.conversationId);
     }
     const start = { ...(options.attachments?.length ? { attachments: options.attachments } : {}), ...(options.staged?.length ? { staged: options.staged } : {}),
-      ...(options.model ? { model: options.model } : {}), ...(options.conversationId !== undefined ? { fork: true } : {}) };
+      ...(options.model ? { model: options.model } : {}), ...(options.conversationId !== undefined ? { fork: true } : {}),
+      ...(options.effort !== undefined ? { effort: checkedEffort(options.effort) } : {}) };
     if (!this.scheduler && start.staged) throw new Error("Attachments need the run scheduler.");
     return this.scheduler ? this.scheduler.submit(plan, skill, options, start) : this.start(plan, skill, start);
   }
@@ -825,8 +847,7 @@ export class CrewRosterStore {
       : plan.teammates.length
         ? { instructions: chiefInstructions(plan.speaker, plan.teammates, plan.chiefTeam), agents: channelAgents(null, plan.teammates, plan.speaker) }
         : { instructions: botInstructions(plan.speaker) };
-    const replay = plan.channel ? this.holding?.replay(plan.channel.id, plan.speaker.id) : null;
-    base.instructions = [base.instructions, everyBotRules(this.shared.rules, plan.speaker), replay].filter(Boolean).join("\n\n");
+    base.instructions = [base.instructions, everyBotRules(this.shared.rules, plan.speaker)].filter(Boolean).join("\n\n");
     return base;
   }
 
@@ -855,7 +876,11 @@ export class CrewRosterStore {
    * rounds feature for each member's turn (`base`: that turn's own instructions), and keep-warm.
    */
   async start(plan: CrewRunPlan, skill?: SkillRef, options: CrewStartOptions = {}): Promise<Conversation> {
-    const base = options.base ?? this.baseAdditions(plan);
+    const planned = options.base ?? this.baseAdditions(plan);
+    // A member the user released reads what it missed on its next real turn, however the turn started
+    // (a plain send or a channel round); the replay is forgotten once read.
+    const replay = plan.channel && !options.warm ? this.holding?.replay(plan.channel.id, plan.speaker.id) : null;
+    const base = replay ? { ...planned, instructions: [planned.instructions, replay].filter(Boolean).join("\n\n") } : planned;
     if (plan.channel) {
       // The speaker's run lends its tools to its teammates, so the channel gets every member's accounts.
       const chosen = new Map<string, ConnectorSelection>();
@@ -877,8 +902,10 @@ export class CrewRosterStore {
       ...(extra.tools?.length ? { tools: extra.tools } : {}),
       ...(extra.toolPolicy ? { toolPolicy: extra.toolPolicy } : {}),
       ...(extra.media ? { media: extra.media } : {}),
-      reasoningEffort: plan.speaker.settings.reasoningEffort,
-      fallbackModels: plan.speaker.settings.fallbackModels.filter((model) => model !== plan.speaker.model),
+      // The message's own effort wins over the bot's; the host sends it only when the model takes it.
+      reasoningEffort: options.effort ?? plan.speaker.settings.reasoningEffort,
+      // The bot's own backups, then the app-wide backup (Settings, Bots and chat).
+      fallbackModels: [...new Set([...plan.speaker.settings.fallbackModels, ...appBackupModel() ? [appBackupModel()!] : []])].filter((model) => model !== plan.speaker.model),
       ...(options.warm ? { warm: true } : {}),
       ...(extra.gate ? { gate: extra.gate } : {}),
     };
@@ -894,4 +921,10 @@ export class CrewRosterStore {
     }
     return conversation;
   }
+}
+
+/** A message's own reasoning effort, one the gateway names. */
+function checkedEffort(value: unknown): string {
+  if (typeof value !== "string" || !(crewEfforts as readonly string[]).includes(value)) throw new Error("Choose one of the efforts the model offers.");
+  return value;
 }

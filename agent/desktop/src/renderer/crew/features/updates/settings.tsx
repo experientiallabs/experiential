@@ -66,7 +66,7 @@ export function UpdatesSettings() {
 }
 
 /** Every release we know of, newest first, in one dialog: the running version open, the rest one click away. */
-function ReleaseNotes({ status, onClose }: { status: UpdateStatus; onClose(): void }) {
+export function ReleaseNotes({ status, onClose }: { status: UpdateStatus; onClose(): void }) {
   const t = useT();
   const releases = [...status.latest && !status.past.some((release) => release.version === status.latest!.version) ? [status.latest] : [], ...status.past];
   const [open, setOpen] = useState<string | null>(releases.find((release) => release.version === status.current)?.version ?? releases[0]?.version ?? null);

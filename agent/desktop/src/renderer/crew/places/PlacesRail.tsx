@@ -72,13 +72,14 @@ export function PlacesRail() {
   useEffect(() => onAddPlace(() => setAdding(true)), []);
   useEffect(() => onToggleRail(() => setRailShown(!railShown)), [railShown, setRailShown]);
   const dialog = adding && <AddPlace close={() => setAdding(false)} added={(place) => setPlace(place.id)} />;
-  // One place needs no rail: it appears with the second place (the "+" menu adds one).
-  if (!railShown || places.places.length < 2) return dialog || null;
+  // One place needs no rail: it appears with the second place (the "+" menu adds one). The dialog stays
+  // outside the rail so it is not remounted, losing its chosen folder, when that second place appears.
+  if (!railShown || places.places.length < 2) return <>{null}{dialog}</>;
   const { shown, more: hasMore } = shownPlaces(places.places, open);
   const choose = (place: CrewPlace) => setPlace(place.id === open ? "all" : place.id);
   const live = menu && places.places.find((place) => place.id === menu.place.id);
 
-  return <nav aria-label={t("shellui.places.label")} className="crew-places-rail">
+  return <><nav aria-label={t("shellui.places.label")} className="crew-places-rail">
     {shown.map((place) => {
       const state = activity(place);
       const missing = isMissing(place);
@@ -97,7 +98,6 @@ export function PlacesRail() {
       onClick={() => setAdding(true)}><Plus size={16} /></button>
     {live && menu && <PlaceMenu place={live} at={menu.at} close={closeMenu} />}
     {more && <MorePlaces at={more} close={closeMore} open={(place) => { setPlace(place.id); setMore(null); }} />}
-    {dialog}
-  </nav>;
+  </nav>{dialog}</>;
 }
 

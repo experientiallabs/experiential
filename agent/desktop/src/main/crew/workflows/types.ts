@@ -224,6 +224,8 @@ export interface WorkflowsApi {
   /** A finished turn as it would be saved. `events` are the turn's run events. */
   draft(conversationId: string, events: unknown[]): Promise<WorkflowDraft>;
   summary(ask: string, lines: string[]): Promise<string>;
+  /** GP-21: after a save, one line from the helper model through the gateway replaces the local summary; null when it cannot. */
+  polishSummary(name: string): Promise<string | null>;
   save(choices: SaveChoices): Promise<{ name: string; sha: string; undo: string }>;
   rename(name: string, next: string, sha: string): Promise<{ name: string; sha: string; undo: string }>;
   remove(name: string, sha: string): Promise<{ undo: string }>;

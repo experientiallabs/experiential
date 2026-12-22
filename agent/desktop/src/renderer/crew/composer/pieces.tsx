@@ -41,14 +41,15 @@ export function AttachmentTray({ attachments, remove, unpaste }: { attachments: 
 /** What the queue list needs of a waiting message: Crew's queued messages and the classic app's follow-ups both fit. */
 export type QueueRow = Pick<QueuedMessage, "id" | "text" | "attachments" | "reason" | "problem">;
 
-/** More waiting messages than this fold to the next one, with Show all. */
+/** More waiting messages than this fold to the next one and the last one sent, with Show all. */
 const QUEUE_FOLD = 2;
 
 /**
  * The conversation's waiting messages (the run scheduler's queue, or the classic app's follow-ups),
  * each one editable, removable or sent into the turn now, with why it waits when the heading does not
  * say it (a paused or capped bot, a full thread limit, a failed start with Retry). In the Crew message
- * box it is the frame's top strip; more than two fold to the next one until Show all.
+ * box it is the frame's top strip; more than two fold to the next one and the one just sent (so a new
+ * send is always seen landing), keeping their places in line, until Show all.
  */
 export function QueueList<Row extends QueueRow>({ queue, running, edit, remove, steer, resume, reason, retry }: {
   queue: { items: Row[]; paused: boolean }; running: boolean;
@@ -60,7 +61,7 @@ export function QueueList<Row extends QueueRow>({ queue, running, edit, remove, 
   if (!queue.items.length) return null;
   const count = queue.items.length;
   const folds = count > QUEUE_FOLD;
-  const shown = folds && !open ? queue.items.slice(0, 1) : queue.items;
+  const shown = (folds && !open ? [0, count - 1] : queue.items.map((_, index) => index)).map((index) => ({ item: queue.items[index]!, index }));
   return <section className="crew-queue" aria-label={t("chatui.composer.queued")}>
     <div className="crew-queue-head">
       <span className="min-w-0 flex-1 truncate">{queue.paused ? t("chatui.composer.queuedCountPaused", { count }) : t("chatui.composer.queuedCount", { count })}</span>
@@ -69,9 +70,9 @@ export function QueueList<Row extends QueueRow>({ queue, running, edit, remove, 
         {open ? t("chatui.composer.queueShowFewer") : t("chatui.composer.queueShowAll")}<ChevronDown size={13} aria-hidden="true" data-open={open || undefined} /></Button>}
     </div>
     <ol>
-      {shown.map((item, index) => {
+      {shown.map(({ item, index }) => {
         const why = reason(item);
-        return <li key={item.id} data-reason={item.reason}>
+        return <li key={item.id} data-reason={item.reason} data-gap={folds && !open && index === count - 1 && count > 2 ? "" : undefined}>
           <span className="crew-queue-index" aria-hidden="true">{index + 1}</span>
           <span className="min-w-0 flex-1 truncate" title={item.text}>{item.text || t("chatui.composer.files", { count: item.attachments.length })}
             {why && <span className="crew-queue-why">{why}</span>}</span>

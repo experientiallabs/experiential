@@ -79,6 +79,8 @@ function paletteItems(view: CrewView, shell: CrewShell, returnFocus: HTMLElement
     command("bot-settings", t("shellui.palette.botSettings", { name: openBot.name }), () => shell.openSettings(openBot.id), "bot-settings");
     command("rename", t("shellui.threads.renameNamed", { name: openBot.name }), () => shell.setRenaming(openBot.id));
   }
+  // Stop all work while any bot works: turns and rounds stop, nobody is paused.
+  if (view.state.active.length) command("stop-all", t("roster.stopAll"), act(() => window.desktop.crew.stopAll()), undefined, ["stop", "halt", "cancel"]);
   if (bots.length > 1 && bots.some((bot) => !bot.paused)) command("pause-all", t("pause.menuPauseAll"), act(() => window.desktop.crew.pauseAll(true)), undefined, ["stop"]);
   if (bots.some((bot) => bot.paused)) command("resume-all", t("tray.resumeAll"), act(() => window.desktop.crew.pauseAll(false)), undefined, ["start"]);
   command("appearance", t("shellui.palette.toggleTheme"), act(toggleAppearance), undefined, ["theme", "appearance", "dark mode"]);
@@ -188,6 +190,10 @@ export function CommandPalette({ close }: { close(): void }) {
         })}
       </div>)}
     </div>
-    {!rows.length && <p className="crew-palette-empty" role="status">{query.trim() ? t("shellui.palette.noResults", { query: query.trim() }) : t("shellui.palette.empty")}</p>}
+    {/* Message search runs beside the list: say while it looks, and when it did not work, with one Try again. */}
+    {messages.loading && query.trim().length > 1 && <p className="crew-palette-empty" role="status">{t("nav.searching")}</p>}
+    {messages.failed && !messages.loading && <p className="crew-palette-empty" role="alert">{t("nav.searchFailed")}{" "}
+      <button type="button" className="crew-search-retry" onMouseDown={(event) => event.preventDefault()} onClick={messages.retry}>{t("shellui.search.retry")}</button></p>}
+    {!rows.length && !messages.loading && !messages.failed && <p className="crew-palette-empty" role="status">{query.trim() ? t("shellui.palette.noResults", { query: query.trim() }) : t("shellui.palette.empty")}</p>}
   </dialog>;
 }

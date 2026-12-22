@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { crewColors, type CrewColor } from "../../shared.js";
+import { APPROVAL_LEVELS } from "../../crew-chat-cards-types.js";
 import { byteLength, pausedBotIds, DEPARTMENTS_FEATURE, MAX_DEPARTMENT_INSTRUCTIONS, MAX_DEPARTMENT_NAME, MAX_DEPARTMENTS, type Department, type DepartmentDefaults, type DepartmentsApi } from "../../crew-departments.js";
 import { defineCrewFeature, type CrewFeatureContext } from "./types.js";
 import { handOffTool, readCoordination, readHandOffs, settleHandOff, writeCoordination } from "./departments-coordination.js";
@@ -19,6 +20,7 @@ function isDepartment(value: unknown): value is Department {
   return !!entry && typeof entry === "object" && typeof entry.id === "string" && typeof entry.name === "string"
     && Array.isArray(entry.botIds) && entry.botIds.every((id) => typeof id === "string")
     && (entry.chiefId === null || typeof entry.chiefId === "string") && typeof entry.instructions === "string"
+    && (entry.alsoLedBy === undefined || (Array.isArray(entry.alsoLedBy) && entry.alsoLedBy.every((id) => typeof id === "string")))
     && (entry.color === null || crewColors.includes(entry.color)) && Number.isFinite(entry.order)
     && !!entry.defaults && typeof entry.defaults === "object";
 }
@@ -55,7 +57,9 @@ function normalize(list: Department[], botIds: ReadonlySet<string>): Department[
   return list.map((entry, index) => {
     const ids = entry.botIds.filter((id) => botIds.has(id) && !seen.has(id));
     for (const id of ids) seen.add(id);
-    return { ...entry, botIds: ids, chiefId: entry.chiefId && ids.includes(entry.chiefId) ? entry.chiefId : null, order: index };
+    const leads = [...new Set(entry.alsoLedBy ?? [])].filter((id) => botIds.has(id) && !ids.includes(id));
+    const { alsoLedBy: _, ...rest } = entry;
+    return { ...rest, botIds: ids, chiefId: entry.chiefId && ids.includes(entry.chiefId) ? entry.chiefId : null, order: index, ...leads.length ? { alsoLedBy: leads } : {} };
   });
 }
 
@@ -137,6 +141,17 @@ export const departments = defineCrewFeature<DepartmentsApi>({
       if (botId !== null && (typeof botId !== "string" || !entry.botIds.includes(botId))) throw new Error("The department chief must be one of the department's bots.");
       return { ...entry, chiefId: botId as string | null };
     }),
+    setAlsoLeads: (ctx, botId, ids) => of(ctx).change((list) => {
+      const [bot] = checkedBots(ctx, [botId]);
+      if (!Array.isArray(ids) || !ids.every((id) => typeof id === "string")) throw new Error("Choose departments.");
+      const chosen = new Set(ids.map((id) => find(list, id).id));
+      return { list: list.map((entry) => {
+        const others = (entry.alsoLedBy ?? []).filter((id) => id !== bot);
+        // A bot is in charge of its own department as its chief, never "also".
+        const leads = chosen.has(entry.id) && !entry.botIds.includes(bot!) ? [...others, bot!] : others;
+        return { ...entry, alsoLedBy: leads };
+      }), result: null };
+    }).then(() => of(ctx).read()),
     setInstructions: (ctx, id, text) => update(ctx, id, (entry) => {
       if (typeof text !== "string" || text.includes("\0")) throw new Error("Invalid instructions.");
       if (byteLength(text) > MAX_DEPARTMENT_INSTRUCTIONS) throw new Error(`Shared instructions are capped at ${MAX_DEPARTMENT_INSTRUCTIONS.toLocaleString()} bytes.`);
@@ -147,7 +162,11 @@ export const departments = defineCrewFeature<DepartmentsApi>({
       const model = typeof defaults.model === "string" && defaults.model.trim() ? defaults.model.trim().slice(0, 512) : undefined;
       if (defaults.instructions !== undefined && (typeof defaults.instructions !== "string" || defaults.instructions.length > 4000)) throw new Error("Default instructions are at most 4,000 characters.");
       const instructions = defaults.instructions?.trim() || undefined;
-      return { ...entry, defaults: { ...(model ? { model } : {}), ...(instructions ? { instructions } : {}) } };
+      if (defaults.approval !== undefined && !APPROVAL_LEVELS.includes(defaults.approval)) throw new Error("Choose when new bots ask before acting.");
+      const connectors = defaults.connectors;
+      if (connectors !== undefined && (!Array.isArray(connectors) || connectors.length > 50 || !connectors.every((key) => typeof key === "string" && /^[\w.-]{1,80}(\/[\w.-]{1,120})?$/.test(key)))) throw new Error("Unknown connector.");
+      return { ...entry, defaults: { ...(model ? { model } : {}), ...(instructions ? { instructions } : {}), ...(defaults.approval ? { approval: defaults.approval } : {}),
+        ...(connectors?.length ? { connectors: [...new Set(connectors)] } : {}) } };
     }),
     reorder: (ctx, ids) => of(ctx).change((list) => {
       if (!Array.isArray(ids) || ids.length !== list.length || !list.every((entry) => ids.includes(entry.id))) throw new Error("The departments changed. Try again.");
@@ -202,9 +221,14 @@ export const departments = defineCrewFeature<DepartmentsApi>({
   // bot), plus the bots of its own department and the bots in none (N-910).
   chiefTeam: (chief, bots, ctx) => chiefTeamOf(chief, bots, cached.get(ctx) ?? []),
   instructions: (plan, ctx) => {
-    const entry = cached.get(ctx)?.find((item) => item.botIds.includes(plan.speaker.id));
-    if (!entry) return undefined;
-    return [
+    const list = cached.get(ctx) ?? [];
+    const entry = list.find((item) => item.botIds.includes(plan.speaker.id));
+    // Departments this bot is also in charge of (N-910): it coordinates their bots too.
+    const led = list.filter((item) => item.alsoLedBy?.includes(plan.speaker.id));
+    const names = (item: Department) => ctx.roster().bots.filter((bot) => item.botIds.includes(bot.id)).map((bot) => bot.name).join(", ") || "no bots yet";
+    const alsoLines = led.map((item) => `You are also in charge of the ${item.name} department (${names(item)}): you may hand its bots work and combine their results.`);
+    if (!entry) return alsoLines.length ? alsoLines.join("\n") : undefined;
+    return [...alsoLines,
       entry.chiefId === plan.speaker.id ? `You are the chief of the ${entry.name} department: you coordinate its bots and combine their work into one answer.` : `You belong to the ${entry.name} department.`,
       ...(entry.instructions ? ["", `Shared instructions for the ${entry.name} department:`, entry.instructions] : []),
       ...[memoryInstructions(entry)].filter((text): text is string => !!text).flatMap((text) => ["", text]),

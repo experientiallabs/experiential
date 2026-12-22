@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { applyEdit, keepFix } from "./edit.js";
+import { applyEdit, fixApplies, keepFix } from "./edit.js";
 import { checkWorkflow } from "./format.js";
 import type { Workflow } from "./types.js";
 
@@ -40,5 +40,9 @@ describe("workflow edits", () => {
     expect(keepFix(make(), "s4", { command: "archive -f" }).steps[3]).toMatchObject({ command: "archive -f" });
     expect(keepFix(make(), "s1", { instruction: "Use the search tool" }).steps[0]).toMatchObject({ kind: "ai", judgement: true });
     expect(() => keepFix(make(), "s1", {})).toThrow(/did not say/);
+    // A command fix on a step that is not a shell step cannot be kept, so the card does not offer it.
+    expect(fixApplies({ kind: "ai" }, { command: "ls" })).toBe(false);
+    expect(fixApplies({ kind: "shell" }, { command: "ls" })).toBe(true);
+    expect(fixApplies({ kind: "computer" }, { instruction: "Click OK" })).toBe(true);
   });
 });

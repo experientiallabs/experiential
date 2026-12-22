@@ -12,7 +12,7 @@ import { localSummary } from "../../../main/crew/workflows/draft.js";
 import { EDIT_TOOL, LIMITS, RUN_TOOL, type WorkflowDraft, type WorkflowInput } from "../../../main/crew/workflows/types.js";
 import type { CrewView } from "../slots/types.js";
 import { countLine, DraftDialog } from "./DraftDialog.js";
-import { api, countClose, problemText, rememberSave, resetCloses, savedRun, useWorkflows, type SavedRun } from "./store.js";
+import { api, countClose, offerResting, problemText, rememberSave, resetCloses, savedRun, useWorkflows, type SavedRun } from "./store.js";
 import { useT } from "../locales/use-locale.js";
 import { JudgementTag, StateIcon } from "./ui.js";
 import { CardLink } from "../chat/cards/CardLink.js";
@@ -32,7 +32,8 @@ export function openCapture(conversationId: string, runId: string): void {
 
 /** Whether a finished turn offers "Save as workflow": the same test the card makes before it shows. */
 export function captureOffered(turn: Turn, running: boolean, offer: boolean): boolean {
-  if (running || !offer) return false;
+  // B9: three closes in a row rest the offer for a day.
+  if (running || !offer || offerResting()) return false;
   const calls = toolCalls(turn.events);
   if (calls.some((call) => call.name === RUN_TOOL || call.name === EDIT_TOOL)) return false;
   const end = turn.events.findLast((item) => item.type === "run_end");
@@ -102,6 +103,8 @@ export function CaptureCard({ event, turn, running, view }: { event: Extract<Run
       rememberSave(key, record);
       setSaved(record);
       resetCloses();
+      // GP-21: a summary the person did not edit is replaced by the helper model's one line.
+      if (summary === null && !choices) void api.polishSummary(result.name).then((polished) => { if (polished) setSummary(polished); }, () => undefined);
     } catch (error) {
       const text = problemText(error) || t("automations.workflows.saveFailed");
       if (choices) throw new Error(text);

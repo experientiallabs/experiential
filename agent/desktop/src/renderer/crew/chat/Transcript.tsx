@@ -7,7 +7,7 @@ import { mentionPattern } from "../composer/mentions.js";
 import { BotMessage } from "./BotMessage.js";
 import { MessageBoundary } from "./MessageBoundary.js";
 import { narration } from "./activity/steps.js";
-import { dayLabel, promptOf, replySegments, replyText, sameDay, turnTime, type ReplySegment } from "./message-model.js";
+import { citationsOf, dayLabel, promptOf, replySegments, replyText, sameDay, turnTime, type ReplySegment } from "./message-model.js";
 import { UserMessage } from "./UserMessage.js";
 import { chatApi, problemText } from "./useConversation.js";
 import { requestChat } from "./commands-bus.js";
@@ -16,8 +16,10 @@ import { promptRenderers } from "../slots/prompts.js";
 import { messageFooters } from "../slots/messages.js";
 import { emptyStates } from "../slots/empty.js";
 import { messageMenuEntries } from "../slots/message-menu.js";
+import { useTranscriptVersion } from "../slots/refresh.js";
 import type { MessageMenuProps } from "../slots/types.js";
 import { useCrewView } from "../view.js";
+import { useCrewShell } from "../shell.js";
 import { useT } from "../locales/use-locale.js";
 import { Button, IconButton, type MenuEntry } from "../../ui/index.js";
 
@@ -32,6 +34,8 @@ export interface TranscriptHandle {
   scrollToEnd(): void;
   /** Scrolls to a message and flashes it. */
   reveal(key: string): void;
+  /** Scrolls to the message a quoted passage came from and flashes it. */
+  revealQuote(quote: string): void;
 }
 
 export interface TranscriptProps {
@@ -77,6 +81,8 @@ export function Transcript(props: TranscriptProps) {
   const { chat, conversationId, turns, path, meta, busy, report } = props;
   const t = useT();
   const crew = useCrewView();
+  const shell = useCrewShell();
+  useTranscriptVersion();
   const scroller = useRef<HTMLDivElement>(null);
   const follow = useRef(true);
   const [atEnd, setAtEnd] = useState(true);
@@ -108,7 +114,15 @@ export function Transcript(props: TranscriptProps) {
     },
     scrollToEnd,
     reveal: (key) => reveal(key),
+    revealQuote: (quote) => revealQuote(quote),
   }));
+  /** The newest message (other than `except`'s turn) holding the passage's first line, flashed; else a note. */
+  function revealQuote(quote: string, except?: string) {
+    const line = quote.split("\n")[0]!.slice(0, 80);
+    const source = [...shown].reverse().find((entry) => entry.id !== except && (replyText(entry.events).includes(line) || citationsOf(promptOf(entry).text).body.includes(line)));
+    if (source) reveal(messageKey(source.id, replyText(source.events).includes(line) ? "bot" : "user"));
+    else report(t("chatui.transcript.sourceGone"));
+  }
   function reveal(key: string) {
     const [runId] = key.split(":");
     if (runId && !shown.some((turn) => turn.id === runId)) setLimit(Infinity);
@@ -181,6 +195,8 @@ export function Transcript(props: TranscriptProps) {
   const [contextClosed, setContextClosed] = useState(false);
   useEffect(() => setContextClosed(false), [conversationId, props.seenBefore]);
   const firstUnread = props.seenBefore ? shown[shown.findIndex((turn) => turn.id === props.seenBefore) + 1] : undefined;
+  // GP-06: how many replies came while the person was away, said once under "New" when there are several.
+  const missed = props.seenBefore ? shown.length - shown.findIndex((turn) => turn.id === props.seenBefore) - 1 : 0;
   const unreadPrompt = firstUnread && promptOf(firstUnread).text.trim() ? promptOf(firstUnread).text : null;
   const sourceKey = unreadPrompt && firstUnread ? messageKey(firstUnread.id, "user") : null;
   // Whether the message the new replies answer shows on screen; until measured, it counts as shown (no flash of the card).
@@ -195,6 +211,8 @@ export function Transcript(props: TranscriptProps) {
     return () => observer.disconnect();
   }, [sourceKey, shown.length]);
   let previousTime: number | null = null;
+  // Only the latest summary offers a new chat.
+  const latestFresh = [...shown].reverse().find((turn, index) => meta.links[turn.id]?.fresh && index < shown.length - 1 && meta.summaries[turn.id])?.id;
   // Features' rows that belong to no turn (a skipped member, a queued room message), placed by time among the shown turns.
   const featureRows = timelineSources.entries().flatMap((source) => source.rows(crew)).slice().sort((a, b) => a.at - b.at);
   let nextRow = 0;
@@ -271,6 +289,9 @@ export function Transcript(props: TranscriptProps) {
           {separator && <div className="crew-day" role="separator">{dayLabel(time!)}</div>}
           {fresh && <div className="crew-fresh-divider" role="separator" title={t("chatui.transcript.freshHint")}>
             {meta.summaries[runId] ? t("chatui.transcript.summarized") : t("chatui.transcript.fresh")}</div>}
+          {/* After a summary, a new chat costs less than carrying the summary along. */}
+          {fresh && meta.summaries[runId] && crew.bot && latestFresh === runId && <p className="crew-fresh-offer">
+            {t("chatActions.newChatSaves")}<button type="button" className="crew-card-link" onClick={() => void shell.newThread(crew.bot!.id)}>{t("chatActions.newChat")}</button></p>}
           <MessageBoundary text={`${prompt.text}\n\n${reply}`}><article className="crew-row-gap crew-turn space-y-4" data-testid="turn" data-latest={latest || undefined} aria-label={t("chatui.transcript.messageN", { n: position + 1 })}>
             {turn.loadError && <p role="alert" className="text-sm text-muted">{turn.loadError}</p>}
             {marks.map((mark) => mark.above ? <Fragment key={`above-${mark.id}`}>{mark.above(markProps)}</Fragment> : null)}
@@ -281,15 +302,11 @@ export function Transcript(props: TranscriptProps) {
               pinned={pinnedKey === userKey} reactions={meta.reactions[userKey] ?? []} versions={versionsOf(runId, "user")}
               editing={editing === runId} setEditing={(value) => setEditing(value ? runId : null)}
               edit={(text) => act(() => chatApi.edit(chat, runId, text))} copy={() => copy(prompt.text)} menu={userMenu}
-              react={react(userKey, runId)} openFile={props.openFile} mentions={mentions} openQuote={(quote) => {
-                const line = quote.split("\n")[0]!.slice(0, 80);
-                const source = [...shown].reverse().find((entry) => entry.id !== runId && (replyText(entry.events).includes(line) || promptOf(entry).text.includes(line)));
-                if (source) reveal(messageKey(source.id, replyText(source.events).includes(line) ? "bot" : "user"));
-                else report(t("chatui.transcript.sourceGone"));
-              }} />)}
+              react={react(userKey, runId)} openFile={props.openFile} mentions={mentions} openQuote={(quote) => revealQuote(quote, runId)} />)}
             {/* "New" sits at the first reply that came while the person was away (their own message above it is not news). */}
             {unread && !hideReply && <div className="crew-new-divider" role="separator" aria-label={t("inbox.newReplies")}><span>{t("chatui.transcript.new")}</span></div>}
-            {!hideReply && <BotMessage runId={runId} speaker={props.speakerOf(runId)} ts={turn.events.find((event) => event.type === "text" || event.type === "tool_start")?.ts ?? time}
+            {unread && !hideReply && missed >= 3 && <p className="crew-missed-note" role="note" aria-label={t("inbox.missedTitle")}>{t("inbox.missed", { count: missed })}</p>}
+            {!hideReply && <BotMessage runId={runId} speaker={props.speakerOf(runId)} model={answeredOn(turn, props.speakerOf(runId))} ts={turn.events.find((event) => event.type === "text" || event.type === "tool_start")?.ts ?? time}
               running={running} segments={segments} raw={raw.has(runId)}
               activity={props.renderActivity(turn, running)} cards={props.renderCards(turn, running)}
               footer={messageFooters.entries().map((entry) => <Fragment key={`footer-${entry.id}`}>{entry.render({ turn, text: reply, running, speaker: props.speakerOf(runId), view: crew })}</Fragment>)}
@@ -315,4 +332,11 @@ export function Transcript(props: TranscriptProps) {
     {/* Its own row under the conversation, just above the message box: it never covers a line of text. */}
     {!atEnd && onScreen.length > 0 && <div className="crew-jump-row"><button type="button" className="crew-jump" onClick={scrollToEnd}><ArrowDown size={14} aria-hidden="true" />{t("chatui.transcript.jump")}</button></div>}
   </div>;
+}
+
+/** The model a turn ran on, when it differs from its bot's own (the head names it then). */
+function answeredOn(turn: Turn, speaker: CrewBot | undefined): string | undefined {
+  const start = turn.events.find((event) => event.type === "run_start");
+  const model = start?.type === "run_start" ? start.model : undefined;
+  return model && speaker && model !== speaker.model ? model : undefined;
 }

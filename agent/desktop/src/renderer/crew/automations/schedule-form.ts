@@ -20,7 +20,12 @@ export interface ScheduleForm {
   /** 1..31; a shorter month runs on its last day. */
   monthDay: number;
   cron: string;
+  /** GP-58: an interval runs only until this time each day ("HH:MM", from `time`); "" all day. */
+  until: string;
+  /** GP-58: the days an interval runs on (0 = Sunday); all seven, every day. */
+  intervalDays: number[];
 }
+const EVERY_DAY = [0, 1, 2, 3, 4, 5, 6];
 
 const pad = (value: number) => String(value).padStart(2, "0");
 export function dateText(epoch: number, timeZone: string): string { const wall = wallClock(epoch, timeZone); return `${wall.year}-${pad(wall.month)}-${pad(wall.day)}`; }
@@ -29,11 +34,12 @@ export function timeText(epoch: number, timeZone: string): string { const wall =
 /** The form for a schedule; with none, a run at `at` (default: the next whole hour). */
 export function formFor(schedule: Schedule | undefined, timeZone: string, now: number, at?: number): ScheduleForm {
   const when = at ?? Math.ceil((now + 1) / 3_600_000) * 3_600_000;
-  const base: ScheduleForm = { repeat: "once", time: timeText(when, timeZone), date: dateText(when, timeZone), everyMinutes: 60, days: [wallClock(when, timeZone).weekday], monthDay: wallClock(when, timeZone).day, cron: "0 9 * * 1-5" };
+  const base: ScheduleForm = { repeat: "once", time: timeText(when, timeZone), date: dateText(when, timeZone), everyMinutes: 60, days: [wallClock(when, timeZone).weekday], monthDay: wallClock(when, timeZone).day, cron: "0 9 * * 1-5", until: "", intervalDays: [...EVERY_DAY] };
   if (!schedule) return base;
   switch (schedule.kind) {
     case "once": return { ...base, date: dateText(schedule.at, timeZone), time: timeText(schedule.at, timeZone) };
-    case "interval": return { ...base, repeat: "interval", everyMinutes: schedule.everyMinutes, date: dateText(schedule.startAt, timeZone), time: timeText(schedule.startAt, timeZone) };
+    case "interval": return { ...base, repeat: "interval", everyMinutes: schedule.everyMinutes, date: dateText(schedule.startAt, timeZone), time: schedule.from ?? timeText(schedule.startAt, timeZone),
+      until: schedule.to ?? "", intervalDays: schedule.days ? [...schedule.days] : [...EVERY_DAY] };
     case "daily": case "weekdays": return { ...base, repeat: schedule.kind, time: schedule.time };
     case "weekly": return { ...base, repeat: "weekly", time: schedule.time, days: [...schedule.days] };
     case "monthly": return { ...base, repeat: "monthly", time: schedule.time, monthDay: schedule.day };
@@ -58,7 +64,8 @@ export function scheduleOf(form: ScheduleForm, timeZone: string, now: number): S
   const at = () => { const [year, month, day] = dateParts(form.date); const [hour, minute] = clock(form.time); return zonedEpoch(year, month, day, hour, minute, timeZone); };
   switch (form.repeat) {
     case "once": return checkedSchedule({ kind: "once", at: at() }, now);
-    case "interval": return checkedSchedule({ kind: "interval", everyMinutes: form.everyMinutes, startAt: at() }, now);
+    case "interval": return checkedSchedule({ kind: "interval", everyMinutes: form.everyMinutes, startAt: at(),
+      ...(form.until ? { from: form.time, to: form.until } : {}), ...(form.intervalDays.length < 7 ? { days: form.intervalDays } : {}) }, now);
     case "daily": case "weekdays": return checkedSchedule({ kind: form.repeat, time: form.time }, now);
     case "weekly": return checkedSchedule({ kind: "weekly", time: form.time, days: form.days }, now);
     case "monthly": return checkedSchedule({ kind: "monthly", time: form.time, day: form.monthDay }, now);

@@ -152,6 +152,88 @@ describe("AutomationEngine", () => {
     engine.close();
   });
 
+  it("judges a run whose send never returns lost as well, and stops it once it starts (B11)", async () => {
+    const { store, host, engine } = await setup();
+    const { automation } = await store.create({ name: "Hung", instructions: "x", chat, schedule: { kind: "daily", time: "23:00" }, timeZone: "UTC" }, roster, "user", host.now());
+    let release!: () => void;
+    const original = host.send;
+    host.send = (async (...args: Parameters<typeof original>) => { await new Promise<void>((resolve) => { release = resolve; }); return original(...args); }) as typeof original;
+    await engine.fire(automation, "manual", host.now()); await settle();
+    host.advance(LOST_TURN_MS);
+    await engine.tick();
+    release(); await settle(); await settle();
+    expect(host.stop).toHaveBeenCalledWith("conv-Nova");
+    host.busy.clear();
+    await engine.runEnded("conv-Nova", "run-1", "aborted");
+    expect(store.runs.at(-1)).toMatchObject({ status: "failed", cutOff: "lost", detail: expect.stringMatching(/^No progress for 15 minutes/) });
+    engine.close();
+  });
+
+  it("needs the person for a run refused for credits: no retry, one needs-you notice (B12)", async () => {
+    const { store, host, engine } = await setup();
+    const { automation } = await store.create({ name: "Paid", instructions: "x", chat, schedule: { kind: "daily", time: "23:00" }, timeZone: "UTC" }, roster, "user", host.now());
+    await engine.fire(automation, "manual", host.now()); await settle();
+    engine.runEvents("conv-Nova", "run-1", [{ seq: 1, ts: 0, type: "error", message: "402 Insufficient credits: your balance is empty." }]);
+    host.busy.clear();
+    await engine.runEnded("conv-Nova", "run-1", "error");
+    expect(store.get(automation.id)).toMatchObject({ needs: { reason: "credits" } });
+    expect(store.get(automation.id).retryAt).toBeUndefined();
+    expect(host.notify).toHaveBeenCalledTimes(1);
+    expect(host.notify).toHaveBeenCalledWith("Paid needs you", expect.stringContaining("Insufficient credits"), chat, "needs-you");
+    engine.close();
+  });
+
+  it("keeps the computer awake for a check-back due within the hour (A-1187)", async () => {
+    const { store, host, engine } = await setup();
+    store.settings.keepAwake = true;
+    store.waits.push({ id: "w", chat, botId: nova.id, label: "Look again", condition: { kind: "time", at: host.now() + 30 * 60_000 }, followUp: "", createdAt: host.now(), endsAt: host.now() + 30 * 60_000, checks: 0 });
+    await engine.tick();
+    expect(host.keepAwake).toHaveBeenLastCalledWith(true);
+    store.waits = [];
+    await engine.tick();
+    expect(host.keepAwake).toHaveBeenLastCalledWith(false);
+    engine.close();
+  });
+
+  it("needs the person when a run runs out of its own time: no retry, Run now clears it (GP-19)", async () => {
+    const { store, host, engine } = await setup();
+    const { automation } = await store.create({ name: "Long", instructions: "x", chat, schedule: { kind: "daily", time: "23:00" }, timeZone: "UTC", timeoutMinutes: 5 }, roster, "user", host.now());
+    await engine.fire(automation, "manual", host.now()); await settle();
+    engine.runEvents("conv-Nova", "run-1", [{ seq: 1, ts: 0, type: "text", delta: "working" }]);
+    host.advance(5 * 60_000);
+    await engine.tick();
+    expect(host.stop).toHaveBeenCalledWith("conv-Nova");
+    host.busy.clear();
+    await engine.runEnded("conv-Nova", "run-1", "aborted");
+    expect(store.runs.at(-1)).toMatchObject({ status: "limit", detail: expect.stringMatching(/^Stopped after 5 minutes/) });
+    expect(store.get(automation.id)).toMatchObject({ needs: { reason: "timed-out" } });
+    expect(store.get(automation.id).retryAt).toBeUndefined();
+    expect(host.notify).toHaveBeenCalledWith("Long needs you", expect.stringMatching(/^Stopped after 5 minutes/), chat, "needs-you");
+    engine.close();
+  });
+
+  it("folds busy skips into one counted row, and tries a rate limit again in 15 seconds (GP-20)", async () => {
+    const { store, host, engine } = await setup();
+    const { automation } = await store.create({ name: "Tick", instructions: "x", chat, schedule: { kind: "daily", time: "23:00" }, timeZone: "UTC" }, roster, "user", host.now());
+    host.busy.add("conv-Nova");
+    for (let index = 0; index < 5; index++) await engine.fire(automation, "schedule", host.now() + index * 60_000);
+    expect(store.runs).toHaveLength(1);
+    expect(store.runs[0]).toMatchObject({ status: "skipped", skippedCount: 5, detail: "Skipped 5 scheduled runs: the bot was still working." });
+    await engine.fire(automation, "schedule", host.now() + 61 * 60_000);
+    expect(store.runs[0]).toMatchObject({ status: "missed", skippedCount: 6 });
+    host.busy.clear();
+    await engine.fire(automation, "manual", host.now()); await settle();
+    const runId = host.sent.at(-1)!.runId;
+    engine.runEvents("conv-Nova", runId, [{ seq: 1, ts: 0, type: "error", message: "429 Too Many Requests" }]);
+    host.busy.clear();
+    await engine.runEnded("conv-Nova", runId, "error");
+    expect(store.get(automation.id).retryAt).toBe(host.now() + 15_000);
+    host.advance(15_000);
+    await engine.tick(); await settle();
+    expect(store.runs.at(-1)).toMatchObject({ cause: "retry", retriedAfter: "rate-limit" });
+    engine.close();
+  });
+
   it("picks up runs the app was closed during", async () => {
     const { files, store, host } = await setup();
     const { automation } = await store.create({ name: "Cut", instructions: "x", chat, schedule: { kind: "daily", time: "23:00" }, timeZone: "UTC" }, roster, "user", host.now());

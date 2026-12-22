@@ -193,7 +193,6 @@ export const shelluiHi: ShelluiPack = {
   "shellui.gallery.categories": "श्रेणियाँ",
   "shellui.gallery.tabLabel": "{category} तैयार बॉट",
   "shellui.gallery.addNamed": "{name} जोड़ें",
-  "shellui.gallery.adding": "जोड़ा जा रहा है...",
   "shellui.gallery.add": "जोड़ें",
   "shellui.gallery.noMatch": "कोई तैयार बॉट मेल नहीं खाता",
   "shellui.settings.section.overview": "सारांश",

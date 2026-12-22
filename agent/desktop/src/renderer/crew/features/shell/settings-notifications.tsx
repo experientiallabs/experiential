@@ -7,15 +7,16 @@ import { BotAvatar, ChannelAvatar } from "../../Avatar.js";
 import { useT } from "../../locales/use-locale.js";
 import type { CrewView } from "../../slots/types.js";
 import { problemOf, shell, useShellStatus } from "./api.js";
+import { SettingsLoading } from "../../../components/SettingsLoading.js";
 import { Select, SwitchRow } from "./controls.js";
 
 export function NotificationSettings({ view }: { view: CrewView }) {
   const t = useT();
-  const { status } = useShellStatus();
+  const { status, failed, reload } = useShellStatus();
   const [problem, setProblem] = useState("");
-  const [tested, setTested] = useState<"" | "sent" | "none">("");
+  const [tested, setTested] = useState("");
   const add = useMenu();
-  if (!status) return null;
+  if (!status) return <SettingsLoading failed={failed} retry={reload} />;
   const notifications = status.settings.notifications;
   const change = (value: Partial<ShellSettings["notifications"]>) => void shell.change({ notifications: { ...notifications, ...value } }).catch((error) => setProblem(problemOf(error)));
   const rules: Array<{ value: NotifyRule; label: string }> = [{ value: "all", label: t("notify.all") }, { value: "needs-you", label: t("notify.needsYou") }, { value: "off", label: t("notify.off") }];
@@ -32,10 +33,17 @@ export function NotificationSettings({ view }: { view: CrewView }) {
     <SettingsGroup>
       <SwitchRow title={t("notifications.enabled")} description={t("notifications.enabledHint")} checked={notifications.enabled} onChange={(enabled) => change({ enabled })} />
       <SwitchRow title={t("notifications.sound")} checked={notifications.sound} disabled={!notifications.enabled} onChange={(sound) => change({ sound })} />
-      <SettingsRow title={t("notifications.test")} description={tested === "sent" ? t("notifications.testSent") : tested === "none" ? t("notifications.testNone") : undefined}>
-        <Button disabled={!notifications.enabled} onClick={() => void shell.testNotification().then((shown) => setTested(shown ? "sent" : "none"), (error) => setProblem(problemOf(error)))}>{t("notifications.sendTest")}</Button>
+      {/* GP-06: what the system said to the last test banner, and the way to its settings. */}
+      <SettingsRow title={t("notifications.permission")} description={status.notificationState === "blocked" && status.notificationProblem ? status.notificationProblem : undefined}>
+        <span className="settings-value">{t(status.notificationState === "on" ? "notifications.permissionOn" : status.notificationState === "blocked" ? "notifications.permissionBlocked" : "notifications.permissionUnknown")}</span>
         {navigator.platform.startsWith("Mac") && <Button onClick={() => void shell.openNotificationSettings().catch((error) => setProblem(problemOf(error)))}>{t("notifications.system")}</Button>}
       </SettingsRow>
+      <SettingsRow title={t("notifications.test")} description={tested || undefined}>
+        <Button disabled={!notifications.enabled} onClick={() => { setTested(t("notifications.testWaiting")); void shell.testNotification().then((result) => setTested(result.shown ? t("notifications.testShown")
+          : result.reason === "failed" ? t("notifications.testFailed", { error: result.error ?? t("notifications.testNone") }) : result.reason === "timeout" ? t("notifications.testTimeout") : t("notifications.testNone")),
+          (error) => { setTested(""); setProblem(problemOf(error)); }); }}>{t("notifications.sendTest")}</Button>
+      </SettingsRow>
+      <SwitchRow title={t("notifications.feed")} description={t("notifications.feedHint")} checked={notifications.feed} onChange={(feed) => change({ feed })} />
     </SettingsGroup>
     <SettingsGroup title={t("notifications.when")}>
       <SwitchRow title={t("notifications.done")} description={t("notifications.doneHint")} checked={notifications.done} disabled={!notifications.enabled} onChange={(done) => change({ done })} />

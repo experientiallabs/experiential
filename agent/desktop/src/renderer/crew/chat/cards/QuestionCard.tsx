@@ -97,8 +97,10 @@ export function QuestionCard({ question, answered, running, answer, botName, sto
     <p className={long && !open ? "crew-card-fold" : undefined}>{question.question}</p>
     {long && <button type="button" className="crew-card-link" aria-expanded={open} onClick={() => setOpen(!open)}>{open ? t("chatui.message.showLess") : t("chatui.question.showMore")}</button>}
   </div>;
-  // Answered: the question stays and the answer is the person's own message right after it, said once.
-  if (answered !== null) return <Card aria-label={t("chatui.question.answered")}>{body}</Card>;
+  // Answered: the question stays with one settled line naming the choice (the options are gone).
+  if (answered !== null) return <Card aria-label={t("chatui.question.answered")}>{body}
+    <p className="crew-card-result"><Check size={13} aria-hidden />{question.options.includes(answered.trim()) ? t("chatui.question.youChose") : t("chatui.question.youAnswered")}<span className="text-ink">{answered.trim()}</span></p>
+  </Card>;
   if (stopped) return <Card aria-label={t("chatui.question.unanswered")}>
     {body}
     <p className="crew-card-result">{t("chatui.question.stopped")}</p>

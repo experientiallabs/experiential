@@ -15,7 +15,7 @@ import { MapScreen } from "../screen/MapScreen.js";
 import { RepeatedSteps } from "../screen/SavedSteps.js";
 import { placeOf, ScreenTab } from "../screen/ScreenTab.js";
 import { useEffect } from "react";
-import { COMPUTER, computerApi, screenOverlay, useComputer } from "../screen/state.js";
+import { COMPUTER, computerApi, screenOverlay, useComputer, useSavedStepsSetting } from "../screen/state.js";
 import { useCrewFeatureEvent } from "../view.js";
 import { t as translate, useT } from "../locales/use-locale.js";
 import { chatMenuItems } from "../slots/chat-menu.js";
@@ -43,6 +43,7 @@ messageMenuItems.register({ id: "computer-save-steps", order: 41, appliesTo: ["b
 headerActions.register({ id: "computer", order: 40, render: (view) => <ScreenHeader view={view} /> });
 /** Tells the host which chat is open, so a capture from another app goes to it; shows its problems. */
 function FocusReport({ view }: { view: CrewView }) {
+  useSavedStepsSetting();
   const key = view.selected ? `${view.selected.kind}:${view.selected.id}` : "";
   useEffect(() => { void computerApi.focus(view.selected).catch(() => {}); }, [key]);
   useCrewFeatureEvent(COMPUTER, "problem", (payload) => view.report(String(payload)));

@@ -27,8 +27,8 @@ export interface CrewFeatureContext {
   setExtension(chat: CrewChat, value: unknown): Promise<void>;
   /** Sends an event to the feature's renderer module (`useCrewFeatureEvent`). */
   emit(name: string, payload?: unknown): void;
-  /** Sends a message to a bot or channel as if the user typed it (a trigger, for example). */
-  send(chat: CrewChat, prompt: string, skill?: SkillRef): Promise<Conversation>;
+  /** Sends a message to a bot or channel as if the user typed it (a trigger, for example); `model` answers instead of the bot's own. */
+  send(chat: CrewChat, prompt: string, skill?: SkillRef, options?: { model?: string }): Promise<Conversation>;
   /** Starts one member's turn in a channel with its own instructions (a feature that runs rounds). */
   runTurn(request: CrewTurnRequest): Promise<{ conversationId: string; runId: string }>;
   /** A conversation's turns, as the transcript shows them. */
@@ -99,9 +99,13 @@ export interface CrewTool {
    * `never`: no approval, for tools that only read or change Crew's own data.
    * `outbound`: the user approves every call (allow once or deny), for a tool that can send data off
    * this computer; no level or grant skips it.
+   * `destructive`: the same, for a tool that removes something of the user's (a bot); its card asks in
+   * the tool's own words.
    * A function decides per call from the arguments (a wait on a URL is outbound, on a file is not).
    */
   approval?: CrewToolApproval | ((args: Record<string, unknown>) => CrewToolApproval);
+  /** The tool's answer when the user declines it; without it a declined call fails as declined. */
+  declined?(args: Record<string, unknown>): string;
   /** The tool's text result, or text with pictures for the model to see. A thrown error becomes the tool's error. */
   run(args: Record<string, unknown>, call: { plan: CrewRunPlan; signal: AbortSignal }): Promise<string | CrewToolResult> | string | CrewToolResult;
 }
@@ -118,7 +122,7 @@ export type CrewHandlers<Api> = {
 export type CrewHandler = (ctx: CrewFeatureContext, ...args: unknown[]) => unknown;
 
 /** How a feature tool is approved; see `CrewTool.approval`. */
-export type CrewToolApproval = "first-use" | "never" | "outbound";
+export type CrewToolApproval = "first-use" | "never" | "outbound" | "destructive";
 
 /** A Crew feature's host module. List it once in `crew-features/index.ts`. */
 export interface CrewFeature {

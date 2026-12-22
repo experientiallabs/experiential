@@ -1,15 +1,16 @@
 import { randomUUID } from "node:crypto";
 import { join } from "node:path";
 import type { RunEndStatus, RunEvent } from "../../../../../src/runner/protocol.js";
-import { crewAgentName, type CrewBot, type CrewChannel, type CrewChat, type DesktopEvent, type SkillRef } from "../../../shared.js";
+import { CREW_STOP_ALL_GRACE_MS, crewAgentName, type CrewBot, type CrewChannel, type CrewChat, type DesktopEvent, type SkillRef } from "../../../shared.js";
 import { approvalPhrase } from "../../../renderer/crew/tool-phrase.js";
+import { bannerText, cardAsk } from "./banner-text.js";
 import { resolveLocale, translate, type LocaleCode, type MessageKey, type Vars } from "../../../renderer/crew/locales/index.js";
 import type { CrewFeatureContext, CrewRunPlan } from "../types.js";
 import { linkFor, parseCrewLink, resolveCrewLink } from "./deep-links.js";
 import { diagnosticsBundle, ShellLog } from "./diagnostics.js";
 import { periodStart, SpendLedger, type BotSpend, type CapStatus, type RunRecord } from "./ledger.js";
 import { CrewNotifier, type CrewNotice, type FeedEntry } from "./notifications.js";
-import type { ShellPlatform } from "./platform.js";
+import type { NotificationTest, ShellPlatform } from "./platform.js";
 import { KeepAwake } from "./power.js";
 import { applyChange, checkedCap, extensionOf, normalizedSettings, notifyRules, type NotifyRule, type ShellExtension, type ShellSettings, type SpendCap } from "./settings.js";
 import { trayMenu, trayTooltip, type TrayAction } from "./tray.js";
@@ -34,6 +35,10 @@ export interface ShellStatus {
   appSpend: { today: number; month: number; total: number };
   held: HeldMessage[];
   feedUnread: number;
+  /** What the last test banner showed: the system shows Crew's banners, refused them, or nobody tested yet. */
+  notificationState: "on" | "blocked" | "unknown";
+  /** The system's words when the last test was refused. */
+  notificationProblem: string | null;
   keepingAwake: boolean;
   onBattery: boolean;
   loginSupported: boolean;
@@ -61,6 +66,8 @@ export class CrewShell {
   private readonly speakers = new Map<string, string>();
   private readonly runText = new Map<string, string>();
   private readonly asked = new Set<string>();
+  /** Runs whose ending another feature announces (`claimRunNotice`). */
+  private readonly claimedNotices = new Set<string>();
   private readonly seenApprovals = new Set<string>();
   private visibleChat: CrewChat | null = null;
   private rendererReady = false;
@@ -264,6 +271,15 @@ export class CrewShell {
     this.changed();
     return stopped;
   }
+  /** Stop all work (the tray): every Crew run stops now; no bot is paused, and waiting messages stay. */
+  async stopAll(): Promise<number> {
+    const roster = this.ctx.roster();
+    const crew = new Set([...roster.bots.flatMap((bot) => [bot.conversationId, ...bot.threads]), ...roster.channels.map((channel) => channel.conversationId), ...this.speakers.keys()]);
+    const working = this.platform.working().filter((id) => crew.has(id));
+    await Promise.all(working.map((id) => this.platform.stop(id, CREW_STOP_ALL_GRACE_MS)));
+    this.log.add("info", "pause", `Stopped all work (${working.length}).`);
+    return working.length;
+  }
   /** Pause every bot (the roster's `pauseAll`), from settings, the tray or a menu. */
   async setPausedAll(paused: unknown): Promise<number> {
     if (typeof paused !== "boolean") throw new Error("Invalid pause.");
@@ -375,8 +391,18 @@ export class CrewShell {
   private runEvents(conversationId: string, runId: string, events: RunEvent[]): void {
     let charged = false;
     for (const event of events) {
-      if (event.type === "text") this.runText.set(runId, `${this.runText.get(runId) ?? ""}${event.delta}`.slice(-600));
-      else if (event.type === "tool_start") this.runText.delete(runId);
+      // The reply's opening is what its banner says (bannerText), so the start of the last text is kept.
+      if (event.type === "text") this.runText.set(runId, `${this.runText.get(runId) ?? ""}${event.delta}`.slice(0, 4000));
+      else if (event.type === "tool_start") {
+        this.runText.delete(runId);
+        // GP-06: a card that waits for the person (a login, a secret, a sign-in, a message) is a needs-you notice.
+        const ask = cardAsk(event.name, event.args);
+        const chat = ask === null ? null : this.ctx.chatFor(conversationId);
+        if (chat && ask !== null) {
+          this.asked.add(runId);
+          this.notifier.notify({ kind: "needs-you", chat, title: this.t("notice.needsYouTitle", { name: this.speakerName(chat, conversationId) }), body: ask || this.t("notice.needsYouBody") });
+        }
+      }
       else if (event.type === "turn") charged = this.ledger.charge(runId, event.costUsd, event.model) || charged;
       else if (event.type === "tool_end" && event.spend?.length) {
         // A teammate's delegated work is charged to the teammate, not to the bot that handed it over.
@@ -404,14 +430,35 @@ export class CrewShell {
     const speaker = this.speakers.get(conversationId);
     return speaker ? `${this.nameOf(chat)} · ${this.botName(speaker)}` : this.nameOf(chat);
   }
+  private notificationState: ShellStatus["notificationState"] = "unknown";
+  private notificationProblem: string | null = null;
+  /** Send test: a banner, and what the system said (GP-06). Without the platform's test, a banner raised counts as shown. */
+  async testNotification(): Promise<NotificationTest> {
+    const banner = { title: this.t("notice.testTitle"), body: this.t("notice.testBody"), silent: !this.settings.notifications.sound };
+    const result: NotificationTest = this.platform.testNotification ? await this.platform.testNotification(banner)
+      : this.platform.showNotification(banner, () => this.platform.showWindow()) ? { shown: true } : { shown: false, reason: "unsupported" };
+    this.notificationState = result.shown ? "on" : "blocked";
+    this.notificationProblem = result.shown ? null : result.error ?? null;
+    this.changed();
+    return result;
+  }
+  claimRunNotice(runId: string): void {
+    this.claimedNotices.add(runId);
+    // A claim for a run that never ends here is dropped after a day, so the set stays small.
+    setTimeout(() => this.claimedNotices.delete(runId), 86_400_000).unref?.();
+  }
   runEnded(chat: CrewChat, conversationId: string, runId: string, status: RunEndStatus): void {
     const record: RunRecord | undefined = this.ledger.end(runId, status, Date.now());
     this.save("ledger.json", () => this.ledger.data());
-    const summary = (this.runText.get(runId) ?? "").trim();
+    const reply = (this.runText.get(runId) ?? "").trim();
+    const summary = bannerText(reply);
     const asked = this.asked.has(runId);
     this.runText.delete(runId); this.asked.delete(runId);
     const title = this.speakerName(chat, conversationId);
-    if (status === "complete" && !asked) this.notifier.notify({ kind: "done", chat, title, body: summary });
+    if (this.claimedNotices.delete(runId)) { /* announced by the feature that started it */ }
+    // A reply that calls on the person ("@you") needs them, whatever else it says.
+    else if (status === "complete" && !asked && /(^|\W)@you\b/i.test(reply)) this.notifier.notify({ kind: "needs-you", chat, title: this.t("notice.needsYouTitle", { name: title }), body: summary });
+    else if (status === "complete" && !asked) this.notifier.notify({ kind: "done", chat, title, body: summary });
     else if (status === "error" || status === "limit") this.notifier.notify({ kind: "failed", chat, title: this.t("notice.failedTitle", { name: title }), body: this.t(status === "limit" ? "notice.limitBody" : "notice.failedBody") });
     if (status === "error") this.log.add("error", "run", `A run of ${this.nameOf(chat)} ended with an error.`);
     if (record) this.checkCaps(record.botId, record.chat.kind === "channel" ? record.chat.id : undefined);
@@ -483,6 +530,7 @@ export class CrewShell {
         case "open": this.platform.showWindow(); break;
         case "chat": this.openChat(action.chat); break;
         case "pause-all": await this.setPausedAll(action.paused); break;
+        case "stop-all": await this.stopAll(); break;
         case "keep-awake": await this.changeSettings({ power: { keepAwake: action.on } }); this.updatePower(); break;
         case "open-at-login": await this.changeSettings({ startup: { openAtLogin: action.on } }); break;
         case "settings": this.platform.showWindow(); this.platform.emit({ type: "open-settings" }); break;
@@ -514,7 +562,7 @@ export class CrewShell {
   private followLink(url: string): void {
     const link = parseCrewLink(url);
     if (!link) return;
-    const target = resolveCrewLink(link, this.ctx.roster());
+    const target = resolveCrewLink(link, this.ctx.roster(), (id) => this.ctx.chatFor(id));
     this.log.add("info", "link", `Opened a ${link.kind} link.`);
     if ("open" in target) this.ctx.emit("open", target.open);
     else if ("settings" in target) this.ctx.emit("settings", target.settings ?? null);
@@ -556,7 +604,7 @@ export class CrewShell {
       settings: { ...this.settings, pausedAll: this.allPaused() }, locale: this.locale, systemLocale: this.platform.systemLocale(), bots, channels,
       appCap: this.settings.appCap ? this.ledger.capStatus(null, this.settings.appCap, now) : null,
       appSpend: { today: this.ledger.spent(null, periodStart("day", now)), month: this.ledger.spent(null, periodStart("month", now)), total: this.ledger.spent(null, 0) },
-      held: this.held(), feedUnread: this.notifier.unreadCount(),
+      held: this.held(), feedUnread: this.notifier.unreadCount(), notificationState: this.notificationState, notificationProblem: this.notificationProblem,
       keepingAwake: this.keepAwake.active, onBattery: this.platform.onBattery(), loginSupported: this.platform.loginSupported(),
       onboarding: { needed: this.settings.onboardedAt === null && roster.bots.length === 0 && !this.platform.onboardingOff, suggestedName: this.platform.systemUserName() },
     };

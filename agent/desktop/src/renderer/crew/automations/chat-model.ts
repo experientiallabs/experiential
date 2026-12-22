@@ -1,6 +1,15 @@
 /** What the transcript shows for a turn an automation started: pure, so it is tested without React. */
 import type { AutomationRun, AutomationsSnapshot, GoalRun } from "../../../main/crew/automations/types.js";
+import type { Turn } from "../../../shared.js";
+import { promptOf, replyText } from "../chat/message-model.js";
 import { goalOfTurn } from "./logic.js";
+
+/** The reply an unattended run gives when there is nothing to report (the engine's own prompt asks for it). */
+const NOTHING_NEW = "NOTHING NEW";
+/** A finished unattended turn that only said "NOTHING NEW": the transcript leaves it out. */
+export function nothingNew(turn: Turn, running: boolean): boolean {
+  return !running && replyText(turn.events).trim() === NOTHING_NEW && /\bNobody is watching this (run|turn)\b/.test(promptOf(turn).text);
+}
 
 export type RunPromptView =
   /** C-086: a note row instead of a bubble: a wait or check-back follow-up, or work picked up again. */

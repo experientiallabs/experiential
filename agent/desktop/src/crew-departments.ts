@@ -4,6 +4,7 @@
  * the host module and the renderer.
  */
 import type { CrewBot, CrewColor } from "./crew-types.js";
+import type { ApprovalLevel } from "./crew-chat-cards-types.js";
 
 export const DEPARTMENTS_FEATURE = "departments";
 export const MAX_DEPARTMENT_NAME = 60;
@@ -11,8 +12,11 @@ export const MAX_DEPARTMENT_NAME = 60;
 export const MAX_DEPARTMENT_INSTRUCTIONS = 24_000;
 export const MAX_DEPARTMENTS = 40;
 
-/** Defaults a new bot made from a department starts with. */
-export interface DepartmentDefaults { model?: string; instructions?: string }
+/**
+ * Defaults a new bot made from a department starts with, on top of the app's new bot defaults: its
+ * model and instructions, its approval level, and the connected apps (`<app>/<account>` keys) it may use.
+ */
+export interface DepartmentDefaults { model?: string; instructions?: string; approval?: ApprovalLevel; connectors?: string[] }
 /** A named group of bots. A bot belongs to at most one department. */
 export interface Department {
   id: string;
@@ -20,6 +24,8 @@ export interface Department {
   color: CrewColor | null;
   /** The department's Chief of Staff: one of its bots, or nobody. */
   chiefId: string | null;
+  /** Bots of other departments that are also in charge of this one: they may hand its bots work. */
+  alsoLedBy?: string[];
   botIds: string[];
   /** Read by every bot of the department at the start of each turn. */
   instructions: string;
@@ -142,6 +148,8 @@ export interface DepartmentsApi {
   /** Takes bots out of their departments. */
   release(botIds: string[]): Promise<Department[]>;
   setChief(id: string, botId: string | null): Promise<Department>;
+  /** The other departments `botId` is also in charge of, exactly these. */
+  setAlsoLeads(botId: string, departmentIds: string[]): Promise<Department[]>;
   setInstructions(id: string, text: string): Promise<Department>;
   setDefaults(id: string, defaults: DepartmentDefaults): Promise<Department>;
   /** The departments in this order (sidebar and map). */

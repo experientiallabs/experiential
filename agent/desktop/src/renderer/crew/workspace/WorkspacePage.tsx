@@ -7,6 +7,7 @@ import { workspaceEntries, type WorkspaceEntry } from "../slots/workspace.js";
 import type { CrewView } from "../slots/types.js";
 import { PageShell } from "./PageShell.js";
 import { closeWorkspace, markFromWorkspace } from "./store.js";
+import { willOpenPage } from "../features/navigation/history.js";
 
 function Entry({ entry, view, discovery, all }: { entry: WorkspaceEntry; view: CrewView; discovery: DiscoveryView | null; all: boolean }) {
   const count = entry.useCount?.(view) ?? 0;
@@ -16,7 +17,7 @@ function Entry({ entry, view, discovery, all }: { entry: WorkspaceEntry; view: C
   if (hidden || (!all && !workspaceEntryShows(discovery, entry.id, count > 0 || detail !== null))) return null;
   return <li>
     <button type="button" className="crew-workspace-entry" aria-label={entry.label()} aria-description={count ? String(count) : undefined}
-      onClick={() => { const gate = WORKSPACE_GATES[entry.id]; if (gate) unlock(gate); closeWorkspace(); markFromWorkspace(); entry.open(view); }}>
+      onClick={() => { const gate = WORKSPACE_GATES[entry.id]; if (gate) unlock(gate); closeWorkspace(); markFromWorkspace(); willOpenPage(() => entry.open(view)); entry.open(view); }}>
       <span className="crew-workspace-icon" aria-hidden="true">{entry.icon}</span>
       <span className="crew-workspace-copy">
         <span className="crew-workspace-name"><span className="truncate">{entry.label()}</span><span aria-hidden="true"><Badge count={count} tone="attention" /></span></span>

@@ -105,7 +105,10 @@ describe("assignments", () => {
     expect(elsewhere).toMatchObject({ ok: false, reason: expect.stringContaining("for another chat") });
     expect(await book.review(run("run-9", "conv-2"), "subagent", call(["orin", "Short task"]))).toEqual({ ok: true });
     expect(await book.review(run(), "subagent", call(["ada", "Research the market for our launch next month"]))).toEqual({ ok: true });
-    expect(await book.review(run(), "subagent", call(["ada", "Same"], ["ada", "same"]))).toMatchObject({ ok: false, reason: expect.stringContaining("twice") });
+    // The same task twice for one teammate in one call is one hand-off: the runner runs it once.
+    const before = book.all().length;
+    expect(await book.review(run("run-2"), "subagent", call(["ada", "Same"], ["ada", "same!"]))).toEqual({ ok: true });
+    expect(book.all().slice(before).map((record) => record.task)).toEqual(["Same"]);
     expect(await book.review(run(), "subagent", call(["nova", "x"]))).toMatchObject({ ok: false, reason: expect.stringContaining("not a teammate") });
   });
 

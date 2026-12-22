@@ -1,5 +1,5 @@
 import { createElement, type ReactNode } from "react";
-import { Eraser, Gauge, GitFork, Layers, MessageCircleQuestion, NotebookPen, Sparkles, SquarePlus, Target } from "lucide-react";
+import { Archive, Eraser, Gauge, GitFork, Layers, MessageCircleQuestion, NotebookPen, Sparkles, SquarePlus, Target, Trash2 } from "lucide-react";
 import { t } from "../locales/use-locale.js";
 
 /** What the message box's built-in commands do; the chat supplies each action. */
@@ -18,6 +18,8 @@ export interface CommandContext {
   prompt(kind: "setup" | "refine" | "swarm", text: string): Promise<void>;
   busy: boolean;
   hasReply: boolean;
+  /** Archives or deletes the open thread (a bot's thread that is not its main conversation); absent elsewhere. */
+  thread?: { archive(): Promise<void>; remove(): Promise<void> };
 }
 
 export interface BuiltinCommand {
@@ -43,6 +45,8 @@ export function builtinCommands(context: CommandContext, name: string): BuiltinC
     { name: "context", description: t("chatui.command.context"), icon: icon(Gauge), run: async () => context.openContext() },
     { name: "setup", description: t("chatui.command.setup", { name }), icon: icon(NotebookPen), run: (text) => context.prompt("setup", text) },
     { name: "refine", description: t("chatui.command.refine"), icon: icon(Sparkles), hidden: !context.hasReply, run: (text) => context.prompt("refine", text) },
+    { name: "archive", description: t("chatActions.command.archive"), icon: icon(Archive), hidden: !context.thread || context.busy, run: () => context.thread!.archive() },
+    { name: "delete", description: t("chatActions.command.delete"), icon: icon(Trash2), hidden: !context.thread || context.busy, run: () => context.thread!.remove() },
     { name: "swarm", description: t("chatui.command.swarm"), icon: icon(Layers), takesText: true, run: (text) => context.prompt("swarm", text) },
   ];
 }

@@ -67,7 +67,7 @@ test("Crew discovery: a new person starts simple, and each surface appears when 
 
     // Day one: no Workspace row, a short "+" menu, the chat at full width, no call button, no expert rows.
     await expect(sidebar(page).getByRole("button", { name: "Workspace", exact: true })).toHaveCount(0);
-    expect(await plusMenu(page)).toEqual(["New bot", "New thread with Ada", "Templates…", "Import…"]);
+    expect(await plusMenu(page)).toEqual(["New bot", "New thread with Ada", "Templates…", "Add a place…", "Import…"]);
     await expect(page.locator("#workspace-panel")).toBeHidden();
     await expect(page.getByRole("button", { name: "Call Ada" })).toHaveCount(0);
     await page.getByRole("button", { name: "Add", exact: true }).click();

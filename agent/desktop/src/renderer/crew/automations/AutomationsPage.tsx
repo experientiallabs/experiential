@@ -9,10 +9,12 @@ import { AutomationPanel } from "./AutomationPanel.js";
 import { CalendarView } from "./CalendarView.js";
 import { NewAutomation } from "./NewAutomation.js";
 import { HealthDialog, LowCredits, StorageDialog } from "./PageExtras.js";
+import { PendingSection } from "./Pending.js";
 import { filterAutomations, problemText } from "./logic.js";
 import { act, api, closePage, setPage, showToast, useAutomations, usePage, type PageView } from "./store.js";
 import { ChatSelect, LinkButton, MoreMenu, Segmented } from "./ui.js";
-import { Button, type MenuEntry } from "../../ui/index.js";
+import { Button, Select, type MenuEntry } from "../../ui/index.js";
+import { useDepartments } from "../features/departments/store.js";
 import { PageShell } from "../workspace/PageShell.js";
 
 const VIEWS: readonly PageView[] = ["list", "calendar", "runs"];
@@ -37,7 +39,10 @@ export function AutomationsPage({ view }: { view: CrewView }) {
   }, [state.panel]);
 
   const readOnly = !!snapshot?.problem;
-  const entries = snapshot ? filterAutomations(snapshot.automations, { query: state.query, chat: state.filter }, view.roster) : [];
+  const departments = useDepartments().list;
+  const department = departments.length > 1 ? departments.find((entry) => entry.id === state.department) : undefined;
+  const entries = snapshot ? filterAutomations(snapshot.automations, { query: state.query, chat: state.filter }, view.roster)
+    .filter((entry) => !department || department.botIds.includes(entry.chat.kind === "bot" ? entry.chat.id : view.roster.channels.find((channel) => channel.id === entry.chat.id)?.leadId ?? "")) : [];
   const panelEntry = snapshot?.automations.find((entry) => entry.id === state.panel);
   const editing = state.editing;
   const editEntry = editing?.kind === "editor" && editing.id ? snapshot?.automations.find((entry) => entry.id === editing.id) ?? null : null;
@@ -80,6 +85,8 @@ export function AutomationsPage({ view }: { view: CrewView }) {
       {state.query && <button type="button" aria-label={t("automations.page.clearSearch")} onClick={() => setPage({ query: "" })}><X size={13} /></button>}
     </label>
     <ChatSelect variant="chip" roster={view.roster} label={t("automations.page.botOrChannel")} value={state.filter} all={t("automations.page.allChats")} onChange={(chat) => setPage({ filter: chat })} />
+    {departments.length > 1 && <Select variant="chip" label={t("automations.page.department")} value={department?.id ?? ""} onChange={(id) => setPage({ department: id || null })}
+      options={[{ value: "", label: t("automations.page.allDepartments") }, ...departments.map((entry) => ({ value: entry.id, label: entry.name }))]} />}
     {state.view === "runs" && <RunStatusFilter status={runStatus} setStatus={setRunStatus} />}
   </>;
   const actions = <>
@@ -101,7 +108,9 @@ export function AutomationsPage({ view }: { view: CrewView }) {
         : state.view === "calendar" ? <CalendarView view={view} snapshot={snapshot} entries={entries} filter={state.filter} />
         : <div className="min-h-0 min-w-0 flex-1 overflow-y-auto px-6 pb-8 pt-4 [scrollbar-gutter:stable]"><div className="max-w-[720px]">
           {state.view === "list"
-            ? <AutomationList entries={entries} snapshot={snapshot} view={view} grouped={state.grouped} panel={state.panel} readOnly={readOnly} filtered={!!state.query || !!state.filter} hint={setHint} />
+            ? <><AutomationList entries={entries} snapshot={snapshot} view={view} grouped={state.grouped} panel={state.panel} readOnly={readOnly} filtered={!!state.query || !!state.filter} hint={setHint} />
+              {/* U4: a bot's page (its panel's Automations entry) also shows its pending check-backs and waits. */}
+              {state.filter && <PendingSection chat={state.filter} view={view} snapshot={snapshot} page />}</>
             : <RunsView snapshot={snapshot} view={view} runsOf={state.runsOf} query={state.query} status={runStatus} />}
         </div></div>}
       {snapshot && panelEntry && <AutomationPanel key={panelEntry.id} entry={panelEntry} snapshot={snapshot} view={view} readOnly={readOnly} />}
@@ -110,6 +119,6 @@ export function AutomationsPage({ view }: { view: CrewView }) {
     {health && <HealthDialog close={() => setHealth(false)} open={(id) => setPage({ panel: id, view: "list" })} />}
     {editing?.kind === "new" && <NewAutomation view={view} preset={editing.chat} text={editing.text} />}
     {editing?.kind === "editor" && snapshot && (editing.id === null || editEntry) && <AutomationEditor key={editing.id ?? "new"} automation={editEntry} preset={editing.preset}
-      roster={view.roster} viewerZone={snapshot.timeZone} now={snapshot.now} close={() => setPage({ editing: null })} />}
+      roster={view.roster} viewerZone={snapshot.timeZone} now={snapshot.now} close={() => setPage({ editing: null })} models={view.state.models} promotionStatus={view.state.promotionStatus} />}
   </PageShell>;
 }

@@ -36,6 +36,7 @@ test.beforeAll(async () => {
     if (request.url === "/alert") return page("Alert page", "<button onclick=\"alert('Saved!')\" style=\"font-size: 32px\">Save</button>");
     if (request.url === "/pic.png") { response.writeHead(200, { "content-type": "image/png" }); response.end(PNG); return; }
     if (request.url === "/image") return page("Image page", "<img alt=\"Green\" src=\"/pic.png\" style=\"position: absolute; left: 0; top: 0; width: 400px; height: 400px\">");
+    if (request.url === "/copy") return page("Copy page", "<button onclick=\"navigator.clipboard.writeText('Order 42')\" style=\"font-size: 32px\">Copy order</button>");
     if (request.url === "/noframe") return page("Private page", "<h1>Not in a panel</h1>", { "x-frame-options": "DENY" });
     page("Test page", "<h1>Hello from the test page</h1><a href=\"/login\">Sign in</a>");
   });
@@ -86,7 +87,12 @@ test("Bot browser: live page, address bar, take control, steps in the transcript
     await expect(page.getByText("The browser is off for Nova")).toHaveCount(0);
     await page.getByRole("switch", { name: "Give Nova a built-in browser" }).check();
     // With its browser on, Browser is a live tab of Nova's panel.
-    await openProfileTab(page, "Browser");
+    // The panel gains its Browser tab a moment after the switch; until then the settings section shows.
+    await expect(async () => {
+      await openProfileTab(page, "Browser");
+      await expect(page.locator(".bb-live")).toHaveCount(1, { timeout: 2000 });
+      await expect(page.locator("aside.crew-settings")).toHaveCount(0, { timeout: 500 });
+    }).toPass({ timeout: 20_000 });
     // The test page runs on this computer: let bot browsers open local sites.
     await page.evaluate(() => window.desktop.crew.invoke("bot-browser", "setSettings", { allowLocal: true }));
 
@@ -214,7 +220,12 @@ test("Bot browser: floating window, extensions, the image menu, native pages wit
     await openBotSettings(page, "Browser");
     await page.getByRole("switch", { name: "Give Nova a built-in browser" }).check();
     // With its browser on, Browser is a live tab of Nova's panel.
-    await openProfileTab(page, "Browser");
+    // The panel gains its Browser tab a moment after the switch; until then the settings section shows.
+    await expect(async () => {
+      await openProfileTab(page, "Browser");
+      await expect(page.locator(".bb-live")).toHaveCount(1, { timeout: 2000 });
+      await expect(page.locator("aside.crew-settings")).toHaveCount(0, { timeout: 500 });
+    }).toPass({ timeout: 20_000 });
     await page.evaluate(() => window.desktop.crew.invoke("bot-browser", "setSettings", { allowLocal: true }));
     const browser = page.getByRole("region", { name: "Browser", exact: true });
     const live = browser.getByRole("img", { name: /^Live page/ });
@@ -323,5 +334,41 @@ test("Bot browser: floating window, extensions, the image menu, native pages wit
     expect(errors).toEqual([]);
   } finally {
     await app?.close(); await gateway.close(); await rm(root, { recursive: true, force: true });
+  }
+});
+
+test("Bot browser: text a page copied comes to the person as a card, and its Copy puts it on the clipboard (B1)", async () => {
+  test.setTimeout(150_000);
+  const root = await mkdtemp(join(tmpdir(), "exp-desktop-browser-"));
+  const gateway = await startFakeGateway([], MODELS);
+  let app: ElectronApplication | undefined;
+  try {
+    const launched = await launch(root, gateway);
+    app = launched.app;
+    const page = launched.page;
+    await openBotSettings(page, "Browser");
+    await page.getByRole("switch", { name: "Give Nova a built-in browser" }).check();
+    await openProfileTab(page, "Browser");
+    await page.evaluate(() => window.desktop.crew.invoke("bot-browser", "setSettings", { allowLocal: true }));
+    const browser = page.getByRole("region", { name: "Browser", exact: true });
+    const live = browser.getByRole("img", { name: /^Live page/ });
+    await expect(live).toBeVisible({ timeout: 30_000 });
+    const address = browser.getByRole("textbox", { name: "Search or enter address" });
+    await address.fill(`${site}/copy`);
+    await address.press("Enter");
+    await expect(live).toHaveAttribute("alt", "Live page: Copy page", { timeout: 20_000 });
+    await app.evaluate(({ clipboard }) => clipboard.clear());
+    gateway.script([{ calls: [{ name: "browser_click", arguments: { selector: "button", target: "Copy order" } }] }, { text: "I copied the order." }]);
+    await send(page, "Copy the order number");
+    await page.getByRole("region", { name: "Tool approval" }).getByRole("button", { name: "Allow for this chat" }).click({ timeout: 30_000 });
+    const card = page.getByRole("status", { name: "The page copied text" }).first();
+    await expect(card).toContainText("Order 42", { timeout: 20_000 });
+    await card.getByRole("button", { name: "Copy", exact: true }).click();
+    await expect.poll(() => app!.evaluate(({ clipboard }) => clipboard.readText())).toBe("Order 42");
+    await expect(page.getByText("Could not copy")).toHaveCount(0);
+  } finally {
+    await app?.close();
+    await gateway.close();
+    await rm(root, { recursive: true, force: true });
   }
 });

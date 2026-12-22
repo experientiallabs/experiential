@@ -33,6 +33,7 @@ const api: DesktopApi = {
   about: () => ipcRenderer.invoke("desktop:about"),
   openNotices: () => ipcRenderer.invoke("desktop:open-notices"),
   login: () => ipcRenderer.invoke("desktop:login"),
+  logout: () => ipcRenderer.invoke("desktop:logout"),
   cancelLogin: () => ipcRenderer.invoke("desktop:cancel-login"),
   chooseWorkspace: () => ipcRenderer.invoke("desktop:choose-workspace"),
   forkConversation: (id) => ipcRenderer.invoke("desktop:fork-conversation", id),
@@ -135,6 +136,7 @@ const api: DesktopApi = {
     steerQueued: (id) => ipcRenderer.invoke("desktop:crew-steer-queued", id),
     retryQueued: (id) => ipcRenderer.invoke("desktop:crew-retry-queued", id),
     stopBot: (id) => ipcRenderer.invoke("desktop:crew-stop-bot", id),
+    stopAll: () => ipcRenderer.invoke("desktop:crew-stop-all"),
     // One generic door for every feature, so preload never changes per feature. The host registers
     // only the handlers its features declared; any other channel is refused there.
     invoke: (feature, name, ...args) => {

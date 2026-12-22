@@ -193,7 +193,6 @@ export const shelluiJa: ShelluiPack = {
   "shellui.gallery.categories": "カテゴリ",
   "shellui.gallery.tabLabel": "{category} の既製ボット",
   "shellui.gallery.addNamed": "{name} を追加",
-  "shellui.gallery.adding": "追加中…",
   "shellui.gallery.add": "追加",
   "shellui.gallery.noMatch": "一致する既製ボットはありません",
   "shellui.settings.section.overview": "概要",

@@ -24,10 +24,11 @@ function useSample() {
 /**
  * A voice chooser: the current voice on a select-style button and a Preview beside it. The button opens
  * a searchable list of the gateway's voices (30px rows, a sample on hover or focus). `value` null with
- * `allowDefault` means "use the default voice".
+ * `allowDefault` means "use the default voice"; with `allowNone` (the app-wide default) it means no voice,
+ * so bots without their own voice stay silent until one is chosen.
  */
-export function VoicePicker({ value, onChange, name, allowDefault, defaultVoice }: {
-  value: string | null; onChange: (voice: string | null) => void; name?: string; allowDefault?: boolean; defaultVoice?: string | null;
+export function VoicePicker({ value, onChange, name, allowDefault, allowNone, defaultVoice }: {
+  value: string | null; onChange: (voice: string | null) => void; name?: string; allowDefault?: boolean; allowNone?: boolean; defaultVoice?: string | null;
 }) {
   const t = useT();
   const menu = useMenu();
@@ -44,7 +45,7 @@ export function VoicePicker({ value, onChange, name, allowDefault, defaultVoice 
     const words = query.trim().toLowerCase().slice(0, 200);
     return VOICE_OPTIONS.filter((voice) => !words || voice.id.includes(words) || VOICE_LANGUAGES[voice.language].toLowerCase().includes(words));
   }, [query]);
-  const label = value ? voiceLabel(value) : allowDefault && defaultVoice ? t("voice.ui.defaultNamed", { voice: voiceLabel(defaultVoice) }) : allowDefault ? t("voice.picker.default") : t("voice.ui.chooseVoice");
+  const label = value ? voiceLabel(value) : allowNone ? t("voice.picker.noDefault") : allowDefault && defaultVoice ? t("voice.ui.defaultNamed", { voice: voiceLabel(defaultVoice) }) : allowDefault ? t("voice.picker.default") : t("voice.ui.chooseVoice");
   const heard = value ?? (allowDefault ? defaultVoice ?? null : null);
   const listName = name ? t("voice.picker.listFor", { name }) : t("voice.picker.list");
   const choose = (voice: string | null) => { onChange(voice); menu.close(); setQuery(""); };
@@ -76,6 +77,7 @@ export function VoicePicker({ value, onChange, name, allowDefault, defaultVoice 
         maxLength={200} aria-controls={listId} value={query} onChange={(event) => setQuery(event.target.value)} />
       <div ref={list} id={listId} role="listbox" aria-label={listName} className="crew-voice-list">
         {allowDefault && !query && row(null, t("voice.picker.default"), defaultVoice ? voiceLabel(defaultVoice) : t("voice.picker.none"))}
+        {allowNone && !query && row(null, t("voice.picker.noDefault"), "")}
         {matches.map((voice) => row(voice.id, voice.label, VOICE_LANGUAGES[voice.language]))}
         {matches.length === 0 && <p className="px-2 py-3 text-xs text-muted">{t("voice.picker.noMatch")}</p>}
       </div>

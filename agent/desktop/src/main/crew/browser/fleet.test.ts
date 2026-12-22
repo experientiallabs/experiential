@@ -3,7 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { expect, it, vi } from "vitest";
 import type { CrewBot, CrewRoster } from "../../../shared.js";
-import { BrowserFleet, DEFAULT_SETTINGS, sweepLeftovers } from "./fleet.js";
+import { BrowserFleet, DEFAULT_SETTINGS, minuteMs, sweepLeftovers } from "./fleet.js";
 import { ProfileStore } from "./profiles.js";
 
 const bot = (id: string, name: string, extension?: unknown) => ({ id, name, conversationId: `c-${id}`, extensions: extension ? { "bot-browser": extension } : {} }) as unknown as CrewBot;
@@ -49,4 +49,11 @@ it("kills a leftover browser only while its profile lock still names that pid", 
     expect(kill).toHaveBeenCalledWith(4242);
     expect(kill).toHaveBeenCalledTimes(1);
   } finally { await rm(root, { recursive: true, force: true }); }
+});
+
+it("reads a shortened idle minute for tests, within bounds", () => {
+  expect(minuteMs({})).toBe(60_000);
+  expect(minuteMs({ EXP_CODE_DESKTOP_BROWSER_MINUTE_MS: "2000" })).toBe(2000);
+  expect(minuteMs({ EXP_CODE_DESKTOP_BROWSER_MINUTE_MS: "5" })).toBe(60_000);
+  expect(minuteMs({ EXP_CODE_DESKTOP_BROWSER_MINUTE_MS: "abc" })).toBe(60_000);
 });

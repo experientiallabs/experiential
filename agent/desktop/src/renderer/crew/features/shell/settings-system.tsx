@@ -4,17 +4,18 @@ import { Button, SettingsRow, SettingsSection as SettingsGroup } from "../../../
 import { LANGUAGES, localeFor, type LanguagePreference } from "../../locales/index.js";
 import { useT } from "../../locales/use-locale.js";
 import { problemOf, shell, useShellStatus } from "./api.js";
+import { SettingsLoading } from "../../../components/SettingsLoading.js";
 import { Select, SwitchRow } from "./controls.js";
 
 /** What your bots call you: a row among General's first ones. */
 export function NameSettings() {
   const t = useT();
-  const { status } = useShellStatus();
+  const { status, failed, reload } = useShellStatus();
   const [problem, setProblem] = useState("");
   const [name, setName] = useState<string | null>(null);
   const nameId = useId();
   useEffect(() => { if (status && name === null) setName(status.settings.userName); }, [status, name]);
-  if (!status) return null;
+  if (!status) return <SettingsLoading failed={failed} retry={reload} />;
   return <SettingsGroup>
     <SettingsRow title={t("system.name")} description={problem ? <span role="alert" className="text-danger">{problem}</span> : t("system.nameHint")} controlId={nameId}>
       <form className="crew-shell-name" onSubmit={(event) => { event.preventDefault(); void shell.change({ userName: name ?? "" }).catch((error) => setProblem(problemOf(error))); }}>
@@ -28,9 +29,9 @@ export function NameSettings() {
 /** Startup, the menu bar item and keep-awake. */
 export function SystemSettings() {
   const t = useT();
-  const { status } = useShellStatus();
+  const { status, failed, reload } = useShellStatus();
   const [problem, setProblem] = useState("");
-  if (!status) return null;
+  if (!status) return <SettingsLoading failed={failed} retry={reload} />;
   const { startup, power } = status.settings;
   const change = (value: Partial<ShellSettings>) => void shell.change(value).catch((error) => setProblem(problemOf(error)));
   return <>
@@ -51,9 +52,9 @@ export function SystemSettings() {
 /** Pause every bot: one switch on the Chat page, beside the other rules for how bots work. */
 export function PauseSettings() {
   const t = useT();
-  const { status } = useShellStatus();
+  const { status, failed, reload } = useShellStatus();
   const [problem, setProblem] = useState("");
-  if (!status) return null;
+  if (!status) return <SettingsLoading failed={failed} retry={reload} />;
   return <>
     {problem && <p role="alert" className="connector-problem">{problem}</p>}
     <SettingsGroup>
@@ -64,10 +65,10 @@ export function PauseSettings() {
 
 export function LanguageSettings() {
   const t = useT();
-  const { status } = useShellStatus();
+  const { status, failed, reload } = useShellStatus();
   const [problem, setProblem] = useState("");
   const languageId = useId();
-  if (!status) return null;
+  if (!status) return <SettingsLoading failed={failed} retry={reload} />;
   const system = LANGUAGES.find((language) => language.code === localeFor(status.systemLocale))?.name ?? "English";
   const options: Array<{ value: LanguagePreference; label: string }> = [{ value: "system", label: t("language.system", { language: system }) }, ...LANGUAGES.map((language) => ({ value: language.code, label: language.name }))];
   return <>

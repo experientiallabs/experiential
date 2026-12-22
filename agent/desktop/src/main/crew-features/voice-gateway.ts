@@ -1,6 +1,6 @@
 import type { GatewayConfig } from "../../../../src/gateway/config.js";
 import { fetchGatewayModels } from "../../../../src/gateway/models.js";
-import { MediaCatalog, rankForKind } from "../../../../src/media/catalog.js";
+import { MediaCatalog, rankForKind, videoSecondUsd } from "../../../../src/media/catalog.js";
 import { sniffMime } from "../../../../src/media/files.js";
 import { MediaCallError, MediaGateway } from "../../../../src/media/gateway.js";
 import { audioModels, MAX_RECORDING_BYTES, MAX_UTTERANCE_CHARS, type MediaCatalogView, type MediaSettings } from "../../crew-media.js";
@@ -49,7 +49,11 @@ export class VoiceGateway {
     if (!catalog) { catalog = new MediaCatalog(config, { fetch: this.fetchImpl }); this.catalogs.clear(); this.catalogs.set(config.apiKey, catalog); }
     try {
       const models = await catalog.models();
-      return { ...audio, seeing, image: rankForKind(models, "image"), video: rankForKind(models, "video"), problem: null };
+      const video = rankForKind(models, "video");
+      // Clips are priced per second: the settings show each model's price beside its name.
+      const prices = await Promise.all(video.slice(0, 12).map(async (model) => [model, videoSecondUsd(await catalog.videoSecondRates(model).catch(() => null), "1280x720")] as const));
+      const videoCreditsPerSecond = Object.fromEntries(prices.flatMap(([model, usd]) => usd === undefined ? [] : [[model, Math.round(usd * 100 * 100) / 100]]));
+      return { ...audio, seeing, image: rankForKind(models, "image"), video, videoCreditsPerSecond, problem: null };
     } catch (error) {
       return { ...audio, seeing, image: [], video: [], problem: (error as Error).message };
     }

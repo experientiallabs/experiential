@@ -27,11 +27,12 @@ const NEVER: Record<string, string> = {
   propose_team_memory: "a proposal the person reviews", session_search: "reads transcripts", session_read: "reads transcripts",
   crew_share: "export returns text; import only opens the person's review of a link they typed",
   usage_read: "reads spend", secrets_list: "names only, never values",
+  notifications_unread: "reads Crew's own notifications", notifications_mark_read: "marks Crew's own news notifications read; needs-you ones stay",
   skill_propose: "a staged change the person reviews", skill_manage: "a staged change the person reviews", skills_list: "reads skills",
   rename_thread: "renames a Crew thread", set_main_thread: "a Crew thread setting", list_threads: "reads threads", list_models: "reads the catalog",
   message_person: "reaches only the person, in their own Inbox",
   show_widget: "shows a widget in the chat", attach_file: "shows a file from the bot's folder", send_voice_note: "plays to the person in the chat",
-  RUN_TOOL: "runs a saved workflow whose steps use the bot's own, separately approved tools", EDIT_TOOL: "edits a saved workflow in Crew",
+  EDIT_TOOL: "edits a saved workflow in Crew",
   assignment_status: "reads", usage_limits: "reads", request_credential: "raises a secure card; the value is encrypted and never shown to the bot",
   "AUTOMATION_TOOLS.info": "reads", "AUTOMATION_TOOLS.trigger": "schedules the bot; its runs ask as any run, and a script runs only after the person approves its source",
   "AUTOMATION_TOOLS.remove": "deletes an automation, with undo", "AUTOMATION_TOOLS.checkBack": "a follow-up turn later",
@@ -49,6 +50,7 @@ const NEVER: Record<string, string> = {
 
 /** The tools a dynamic approval decides per call, and the rule. */
 const DYNAMIC: Record<string, string> = {
+  RUN_TOOL: "first-use to start a run (the app then writes its saved files and runs its saved commands in the chat's folder); never to resume one",
   "AUTOMATION_TOOLS.waitUntil": "outbound for a URL (fetched from this computer), never for a file, process or teammate",
 };
 

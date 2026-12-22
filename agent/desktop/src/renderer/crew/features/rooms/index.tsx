@@ -1,4 +1,6 @@
 import { headerActions } from "../../slots/header.js";
+import { overlays } from "../../slots/overlays.js";
+import { BotDeletedToast } from "./deleted-toast.js";
 import { profileTabs } from "../../slots/profile-tabs.js";
 import { composerAddons, composerGoals } from "../../slots/composer.js";
 import { timelineSources, turnDecorations } from "../../slots/turns.js";
@@ -48,4 +50,6 @@ settingsSections.register({ id: "rooms", order: 45, get label() { return t("crew
 mainViews.register({ id: "rooms-feed", applies: (view) => !!view.channel && !isDm(view.channel) && feedOn(view.channel.id), render: (view) => <RoomFeed key={view.channel!.id} view={view} /> });
 // Hand-offs: the subagent tool as one card per task, and a department hand-off. The card is the one status; the message box keeps the one Stop.
 messageRenderers.register(toolRenderer({ id: "rooms-subagent", tool: "subagent", render: ({ toolId, turn, running, view }) => <SubagentCards toolId={toolId} turn={turn} running={running} view={view} /> }));
+// A bot a lead deleted on the user's Delete gets the menu's Undo toast.
+overlays.register({ id: "rooms-bot-deleted", render: (view) => <BotDeletedToast view={view} /> });
 messageRenderers.register(toolRenderer({ id: "rooms-hand-off", tool: "hand_off", render: ({ tool, view }) => <HandoffResult args={tool.args} output={tool.output} done={tool.done} error={tool.error} view={view} /> }));

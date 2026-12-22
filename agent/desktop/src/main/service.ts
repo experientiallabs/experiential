@@ -10,7 +10,7 @@ import { platformToolsEnabled } from "../../../src/platform/settings.js";
 import { fetchGatewayModels } from "../../../src/gateway/models.js";
 import { parseRunEvent, type RunAgent, type RunEndStatus, type RunEvent, type RunMediaDefaults, type ToolPolicy } from "../../../src/runner/protocol.js";
 import type { RunInput } from "../../../src/runner/runner.js";
-import type { ActiveRun as ActiveRunRef, Conversation, ConversationTarget, DesktopEvent, DesktopModel, DesktopState, QueuedStart, RunSlots, SkillRef, ToolRequest } from "../shared.js";
+import type { ActiveRun as ActiveRunRef, Conversation, ConversationTarget, DesktopEvent, DesktopModel, DesktopState, QueuedStart, RunSlots, SkillRef, ToolApproval, ApprovalOutcome, ToolRequest } from "../shared.js";
 import { DesktopSkills } from "./skills.js";
 import { EventTail } from "./event-tail.js";
 import { localApps, stopLocalApp, type LocalApp } from "./local-apps.js";
@@ -20,6 +20,9 @@ import { DesktopModelCache } from "./model-cache.js";
 import type { DesktopConnectors } from "./connectors.js";
 import { serveDesktopTools, type ConnectorSession, type ToolGate } from "./connector-tools.js";
 import { ToolApprovals } from "./tool-approvals.js";
+import { appendApprovalRecord, approvalRecord } from "./approval-records.js";
+import { gatewayReviewer } from "./auto-review.js";
+import { supportedEffort } from "../model-efforts.js";
 import type { HostBrowserAccess } from "./host-browser-access.js";
 import { runEnding, waitForPreviousRunner } from "./recovery.js";
 import { checkedText, ConversationStore, writeJson } from "./storage.js";
@@ -167,6 +170,8 @@ export class DesktopService {
     this.limit = runLimit(env);
     // Per-chat approval levels and allowlists are kept beside the conversations.
     this.approvals = new ToolApprovals(() => this.emit({ type: "tool-review" }), { file: join(dirname(store.root), "tool-approvals.json") });
+    // "Review for me" asks the fast helper model through the person's own gateway.
+    this.approvals.reviewer = gatewayReviewer(async () => desktopGateway(this.env, await this.credentials()) ?? null, () => undefined);
   }
   /** Also lists conversations that have not run yet but belong to someone (Crew's new threads). */
   listed: ((conversation: Conversation) => boolean) | null = null;
@@ -302,7 +307,7 @@ export class DesktopService {
         if (!state.models.length) state.problem = "This account has no available models.";
       }
     } catch (error) {
-      if (!loginRead) { this.catalog.reset(); this.credits.clear(); this.workspaceLookup = undefined; }
+      if (!loginRead) { this.catalog.reset(); this.credits.clear(); this.workspaceLookup = undefined; state.loginUnreadable = true; }
       state.problem = (error as Error).message.replace(" Check EXP_API_KEY, or run `exp-code login` to save a new key.", " Sign in with Experiential again.");
     }
     // Local work may change while the gateway is responding.
@@ -370,7 +375,7 @@ export class DesktopService {
       const runId = randomUUID();
       const directory = this.store.runDirectory(id, runId);
       await mkdir(directory, { recursive: true, mode: 0o700 });
-      const spec: RunInput = { runId, sessionId: id, model, prompt, attachments: [...additions?.attachments ?? []], vision: selected.vision === true, reasoningEffort: additions?.reasoningEffort ?? null, webSearch: true, gatewayBaseUrl: gateway.baseUrl, callbackUrl: null, eventsUrl: null, restored: false,
+      const spec: RunInput = { runId, sessionId: id, model, prompt, attachments: [...additions?.attachments ?? []], vision: selected.vision === true, reasoningEffort: supportedEffort(selected, additions?.reasoningEffort), webSearch: true, gatewayBaseUrl: gateway.baseUrl, callbackUrl: null, eventsUrl: null, restored: false,
         instructions: [(await this.standingInstructions?.().catch(() => ""))?.trim(), additions?.instructions, BROWSER_INSTRUCTIONS].filter(Boolean).join("\n\n"),
         ...(additions?.agents?.length ? { agents: additions.agents } : {}),
         ...(additions?.toolPolicy ? { toolPolicy: additions.toolPolicy } : {}),
@@ -433,7 +438,7 @@ export class DesktopService {
           await this.beforeTool(id, runId, request);
           for (const listener of this.listeners) await listener.review?.({ conversationId: id, runId }, { tool: request.tool, arguments: request.arguments });
         }
-        return this.approvals.confirm(conversation, request, signal);
+        return this.approvals.confirm(conversation, request, signal, { runId, settled: (outcome, review) => this.settledApproval(run, outcome, review) });
       }, toolsAbort.signal, { spillDir: directory, explicitToolSelection, ...(additions?.gate ? { gate: additions.gate } : {}) });
       this.active.set(id, run);
       launched = true;
@@ -569,7 +574,18 @@ export class DesktopService {
       if ((error as NodeJS.ErrnoException).code !== "ESRCH") this.emit({ type: "error", message: "Could not stop the agent process. Check the running command before retrying." });
     }
   }
+  /**
+   * Keeps how a shown approval ended with its turn. A card the runner withdrew while the turn went on
+   * (its wait ran out) expired; one withdrawn because the turn stopped or ended was cancelled.
+   */
+  private settledApproval(run: ActiveRun, outcome: ApprovalOutcome, review: ToolApproval): void {
+    const ended = outcome === "cancelled" && !run.stopTimer && !run.toolsAbort.signal.aborted && !run.status ? "expired" : outcome;
+    const record = approvalRecord(review, ended);
+    void appendApprovalRecord(run.directory, record).catch(() => {});
+    if (!run.warm) this.emit({ type: "approval-settled", conversationId: run.conversationId, runId: run.runId, record });
+  }
   private async finish(run: ActiveRun): Promise<void> {
+    this.approvals.endRun(run.runId);
     run.toolsAbort.abort();
     clearInterval(run.timer);
     clearTimeout(run.stopTimer);
@@ -628,9 +644,13 @@ export class DesktopService {
   /** The signed-in gateway, for host modules that call it directly (a summary, a transcription). */
   gatewayConnection() { return this.gateway(); }
   /** Stops a conversation's run, or withdraws its start while it waits for a slot. Without an id, stops every run. */
-  async stop(conversationId?: string): Promise<void> {
+  /**
+   * Stops a run: the runner is asked first, then signalled after `graceMs` (8 s by default; Crew's
+   * Stop all work asks for less, as the person wants everything to stop now).
+   */
+  async stop(conversationId?: string, graceMs = 8000): Promise<void> {
     if (conversationId === undefined) {
-      await Promise.all([...this.active.keys(), ...this.waiting.flatMap((waiter) => waiter.entry.conversationId ?? [])].map((id) => this.stop(id)));
+      await Promise.all([...this.active.keys(), ...this.waiting.flatMap((waiter) => waiter.entry.conversationId ?? [])].map((id) => this.stop(id, graceMs)));
       return;
     }
     const queued = this.waiting.findIndex((waiter) => waiter.entry.conversationId === conversationId);
@@ -645,7 +665,7 @@ export class DesktopService {
     run.stopTimer = setTimeout(() => {
       this.kill(run, "SIGTERM");
       run.stopTimer = setTimeout(() => this.kill(run, "SIGKILL"), 1500);
-    }, 8000);
+    }, graceMs);
     try {
       await appendFile(join(run.directory, "inbox.jsonl"), `${JSON.stringify({ type: "stop", requestId: randomUUID() })}\n`, { mode: 0o600 });
       // The runner reads the stop now, before the cancelled tools answer on the same pipe.
@@ -662,7 +682,13 @@ export class DesktopService {
     this.credits.clear();
     for (const waiter of this.waiting.splice(0)) waiter.reject(new Error("The app is closing."));
     await Promise.all([this.catalog.close(), ...this.starting, this.browser?.close()]);
+    // A quit is not the person stopping the turn: the runner ends it as interrupted (SIGTERM), not aborted.
     const runs = [...this.active.values()];
-    await Promise.all(runs.map(async (run) => { await this.stop(run.conversationId); await run.done; }));
+    await Promise.all(runs.map(async (run) => {
+      run.toolsAbort.abort();
+      this.kill(run, "SIGTERM");
+      const force = setTimeout(() => this.kill(run, "SIGKILL"), 8000);
+      try { await run.done; } finally { clearTimeout(force); }
+    }));
   }
 }

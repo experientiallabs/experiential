@@ -6,7 +6,7 @@ import { SaverProvider, useSaver } from "./controls.js";
 import { CheckSection } from "./CheckAndChief.js";
 import { IdentitySection } from "./IdentityInstructions.js";
 import { InstructionsSection, replyStyleLabel } from "./Instructions.js";
-import { BotSummary } from "./Overview.js";
+import { BotOverview } from "./Overview.js";
 import { ModelSection } from "./ModelSection.js";
 import { EveryBotSection, FolderSection, LimitsSection, PermissionsSection, useCrewSettings } from "./OtherSections.js";
 import { t, useT } from "../locales/use-locale.js";
@@ -100,7 +100,7 @@ function Panel({ bot, section, close, extras }: { bot: CrewBot; section?: string
       render: () => <Fragment key={entry.id}>{entry.render({ chat, bot, view })}</Fragment> })),
   ]);
   return <SectionedSettings title={t("shellui.settings.title", { name: bot.name })} sections={sections} pages={botPages()} close={close}
-    section={section} header={<BotSummary />} />;
+    section={section} header={(open) => <BotOverview open={open} close={close} />} />;
 }
 
 /**

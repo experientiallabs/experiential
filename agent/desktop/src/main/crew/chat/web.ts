@@ -9,6 +9,8 @@ export interface WebDeps {
   openExternal(url: string): Promise<void>;
   /** A save dialog for any file type; null when the user cancels. Without it, Save is refused. */
   saveFileAs?(defaultName: string): Promise<string | null>;
+  /** Puts PNG bytes on the system clipboard as a picture. Without it, Copy image is refused. */
+  copyImage?(png: Buffer): Promise<void>;
   /**
    * The GitHub connector's access token, or null when GitHub is not connected. Without it, issue and
    * pull request lookups answer null and make no request.
@@ -194,6 +196,14 @@ export function webPart(deps: WebDeps): ChatPart {
         if (!path) return null;
         await writeFile(path, text, { mode: 0o600 });
         return path;
+      },
+      copyImage: async (_ctx, url) => {
+        const match = typeof url === "string" ? /^data:image\/png;base64,([A-Za-z0-9+/=]+)$/.exec(url) : null;
+        if (!match) throw new Error("Only a PNG picture can be copied.");
+        const png = Buffer.from(match[1]!, "base64");
+        if (png.length > IMAGE_BYTES) throw new Error("This picture is too large to copy.");
+        if (!deps.copyImage) throw new Error("Copying pictures is not available here.");
+        await deps.copyImage(png);
       },
       previewHtml: async (_ctx, html) => {
         if (!deps.previews) throw new Error("Previews are not available here.");

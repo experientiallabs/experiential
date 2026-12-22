@@ -25,12 +25,13 @@ function setup(options: { roster?: CrewRoster; conversationId?: string; chat?: C
     postInbox: vi.fn(async (item) => ({ ...item, id: "i1", at: 0, read: false, done: false })),
   });
   const send = vi.fn(async () => ({} as Conversation));
-  const ctx = { id: "threads", roster: () => roster, chatFor: (id: string) => id === "t1" ? { kind: "bot", id: "b1", thread: "t1" } : null, send, app } as unknown as CrewFeatureContext;
+  const emit = vi.fn();
+  const ctx = { id: "threads", roster: () => roster, chatFor: (id: string) => id === "t1" ? { kind: "bot", id: "b1", thread: "t1" } : null, send, app, emit } as unknown as CrewFeatureContext;
   const plan: CrewRunPlan = { chat: options.chat ?? { kind: "bot", id: "b1", thread: "t1" }, conversationId: options.conversationId ?? "t1", prompt: "", speaker: roster.bots[0] ?? bot(), teammates: [] };
   const tools = threads.tools!(plan, ctx);
   const tool = (name: string): CrewTool => tools.find((entry) => entry.name === name)!;
   const run = (name: string, args: Record<string, unknown> = {}, signal = new AbortController().signal) => Promise.resolve(tool(name).run(args, { plan, signal }));
-  return { app, send, tools, tool, run, answers, ctx, plan };
+  return { app, send, tools, tool, run, answers, ctx, plan, emit };
 }
 
 describe("threads feature", () => {
@@ -65,7 +66,7 @@ describe("threads feature", () => {
   });
 
   it("swarms one new thread per item and merges the answers under headings", async () => {
-    const { app, send, run, answers } = setup();
+    const { app, send, run, answers, emit } = setup();
     answers.set("new-2", { status: "error", text: "y".repeat(SWARM_PART_CHARS + 100) });
     const merged = await run("swarm", { task: "Check sites", instructions: "Report uptime.", items: ["a.com", "b.com"] });
     expect(app.newThread).toHaveBeenCalledTimes(2);
@@ -73,6 +74,9 @@ describe("threads feature", () => {
     expect(merged).toContain("## 1. a.com\n\nanswer of new-1");
     expect(merged).toContain("## 2. b.com\n\n(Ended: error)");
     expect(textOf(merged).split("## 2.")[1]!.length).toBeLessThan(SWARM_PART_CHARS + 20);
+    // The chat's card hears each part: started, then done or failed, with its thread.
+    expect(emit).toHaveBeenLastCalledWith("swarm", { conversationId: "t1", task: "Check sites", botId: "b1", parts: [
+      { item: "a.com", conversationId: "new-1", status: "done" }, { item: "b.com", conversationId: "new-2", status: "failed" }] });
   });
 
   it("refuses a swarm of the wrong size and gives swarm threads no swarm of their own", async () => {

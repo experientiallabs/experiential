@@ -107,20 +107,42 @@ export interface ToolRequest {
   /**
    * Set by the host for a call that leaves this computer (a connector write that sends or posts) or
    * writes outside the chat's folder. No level, allowlist or saved grant covers it: it asks every
-   * time, and only "Allow once" or "Deny" answer it.
+   * time, and only "Allow once" or "Deny" answer it. `destructive`: a Crew tool that removes something
+   * of the user's (a bot), asked the same way with its own words.
    */
-  sensitive?: "outbound" | "outside-workspace";
+  sensitive?: ToolSensitivity;
   /** The server's own annotation says the tool only reads: shown as a hint, never trusted to skip a review. */
   serverSaysReadOnly?: true;
 }
+/**
+ * Why a call is asked every time: it leaves this computer, writes outside the chat's folder, or is a
+ * command under the safety floor (it could erase a home folder or a disk, or stop the computer).
+ */
+export type ToolSensitivity = "outbound" | "outside-workspace" | "destructive";
 export interface ToolApproval extends ToolRequest {
   id: string;
   conversationId: string;
   conversationTitle: string;
   /** Present when this tool may be always allowed: what the grant covers. */
   alwaysAllow?: "bot" | "conversation";
+  /** At "Review for me": why the review asked the person instead of letting the call run. */
+  autoReview?: string;
 }
-export type ToolDecision = "allow-chat" | "allow-once" | "allow-always" | "deny";
+/** `allow-turn`: this call and the same tool's later calls in this turn (one request), never a sensitive one. */
+export type ToolDecision = "allow-chat" | "allow-once" | "allow-turn" | "allow-always" | "deny";
+/** How a shown approval ended: the person's answer, no answer in time, or the turn stopped first. */
+export type ApprovalOutcome = ToolDecision | "expired" | "cancelled";
+/** An answered approval, kept with its turn (`approvals.jsonl` in the run's folder) so the transcript says how it ended. */
+export interface ApprovalRecord {
+  id: string;
+  provider: ToolRequest["provider"];
+  providerName?: string;
+  tool: string;
+  /** Scrubbed of credential-shaped text. */
+  arguments: Record<string, unknown>;
+  outcome: ApprovalOutcome;
+  at: number;
+}
 export type SkillScope = "chat" | "app" | "builtin";
 export const skillCategories = { coding: "Coding", "documents-data": "Document processing" } as const;
 export type SkillCategory = keyof typeof skillCategories;
@@ -162,6 +184,8 @@ export interface Turn {
   loadError?: string;
   /** The failed turn this one answers again (Retry): it shows no second copy of the message. */
   retryOf?: string;
+  /** Approvals answered during this turn, oldest first. */
+  approvals?: ApprovalRecord[];
 }
 export interface DesktopModel {
   id: string;
@@ -179,6 +203,10 @@ export interface DesktopModel {
   vision?: boolean;
   /** Whether the model calls tools, when the catalog says. */
   tools?: boolean;
+  /** Whether the model reasons, when the gateway listing says. */
+  reasoning?: boolean;
+  /** The reasoning efforts its route takes (`supported_reasoning_efforts`), when the listing says. */
+  reasoningEfforts?: string[];
 }
 export interface DailyModelAllowance {
   used: number;
@@ -221,6 +249,8 @@ export interface DesktopState extends RunSlots {
   models: DesktopModel[];
   promotionStatus: PromotionStatus;
   problem: string | null;
+  /** The saved sign-in exists but cannot be read or unlocked here; signing out (resetting it) lets the person sign in again. */
+  loginUnreadable?: boolean;
 }
 export type DesktopEvent =
   | { type: "connectors-changed" }
@@ -228,6 +258,8 @@ export type DesktopEvent =
   /** File menu: open the setup import, or export everything. */
   | { type: "open-setup"; action: "import" | "export" }
   | { type: "tool-review" }
+  /** An approval shown during a turn ended (answered, expired or cancelled). */
+  | { type: "approval-settled"; conversationId: string; runId: string; record: ApprovalRecord }
   | { type: "browser-chats"; chats: string[] }
   | { type: "events"; conversationId: string; runId: string; index: number; events: RunEvent[]; retryOf?: string }
   | { type: "connection-changed" }
@@ -296,6 +328,8 @@ export interface DesktopApi {
   about(): Promise<AboutInfo>;
   openNotices(): Promise<void>;
   login(): Promise<void>;
+  /** Signs out: forgets the saved login and connector grants; runs already going finish. */
+  logout(): Promise<void>;
   cancelLogin(): Promise<void>;
   chooseWorkspace(): Promise<OpenedProject | null>;
   forkConversation(id: string): Promise<Conversation>;

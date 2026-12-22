@@ -105,6 +105,8 @@ export interface SettingsProps {
   conversations: Conversation[];
   connectors: ConnectorStatus[];
   connectorProblem: string;
+  /** How many models the account can call, for the Account page's glance (Crew passes it). */
+  models?: number;
   onLogin: () => void;
   onCancel: () => void;
   onRefresh: () => void;
@@ -120,6 +122,10 @@ export interface SettingsProps {
 let request: { section: SettingsSectionId; returnFocus: HTMLElement | null } | null = null;
 const listeners = new Set<() => void>();
 function publish(next: typeof request) { request = next; for (const listener of listeners) listener(); }
+/** Whether the settings sheet is open, for a flow that waits for something done there (a bot's Connect an app). */
+export function useSettingsOpen(): boolean {
+  return useSyncExternalStore(listener => { listeners.add(listener); return () => listeners.delete(listener); }, () => request !== null);
+}
 
 /**
  * Opens the settings sheet, or switches its section when it is already open. Focus returns to
@@ -275,7 +281,18 @@ export function SettingsDialog(props: SettingsProps) {
   const advancedRow = <SettingsRow title={words.advanced} description={words.advancedHint} controlId="settings-advanced">
     <Switch id="settings-advanced" checked={advanced} onChange={(event) => toggleAdvanced(event.target.checked)} />
   </SettingsRow>;
-  return <SheetTextContext.Provider value={text}><dialog ref={dialog} className="settings-sheet" aria-labelledby="settings-title" {...backdrop}
+  // "/" outside a field, or Cmd/Ctrl+F anywhere in the sheet, goes to the settings search.
+  const findKey = (event: KeyboardEvent<HTMLDialogElement>) => {
+    const target = event.target as HTMLElement;
+    const typing = target.isContentEditable || ["INPUT", "TEXTAREA", "SELECT"].includes(target.tagName);
+    const slash = event.key === "/" && !typing && !event.metaKey && !event.ctrlKey && !event.altKey;
+    const find = (event.metaKey || event.ctrlKey) && !event.altKey && !event.shiftKey && event.key.toLowerCase() === "f";
+    if (!slash && !find) return;
+    event.preventDefault();
+    const field = event.currentTarget.querySelector<HTMLInputElement>(".settings-search input");
+    field?.focus(); field?.select();
+  };
+  return <SheetTextContext.Provider value={text}><dialog ref={dialog} className="settings-sheet" aria-labelledby="settings-title" {...backdrop} onKeyDown={findKey}
     // React propagates a nested dialog's close (Manage skills) through the component tree; only this dialog's own close counts.
     onClose={event => { if (event.target === event.currentTarget) onClosed(); }}>
     <nav className="settings-nav" aria-labelledby="settings-title">
@@ -312,7 +329,8 @@ export function SettingsDialog(props: SettingsProps) {
     <div className="settings-main">
       <header className="settings-main-header">
         <h3>{label}</h3>
-        <button type="button" className="icon-button" aria-label={text.close} title={text.close} onClick={() => dialog.current?.close()}><X size={18} /></button>
+        {page.scope && <p className="settings-scope">{page.scope}</p>}
+        <button type="button" className="icon-button ms-auto" aria-label={text.close} title={text.close} onClick={() => dialog.current?.close()}><X size={18} /></button>
       </header>
       <div ref={content} className="settings-content" role="tabpanel" id={"settings-panel-" + page.id} aria-labelledby={"settings-tab-" + page.id}>
         {page.parts.length === 1 ? <SectionBody {...props} section={page.parts[0]!} advanced={advancedRow} />

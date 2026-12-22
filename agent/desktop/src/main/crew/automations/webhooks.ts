@@ -8,6 +8,8 @@ import type { Automation, PayloadFilter, WebhookCall } from "./types.js";
 const MAX_BODY = 256 * 1024;
 const PREVIEW = 600;
 const EVENT_TEXT = 16_000;
+/** GP-19: at most this many calls per webhook in a minute; later ones are turned away (429). */
+export const CALLS_PER_MINUTE = 10;
 
 const equal = (a: string, b: string) => {
   const left = Buffer.from(a), right = Buffer.from(b);
@@ -29,6 +31,10 @@ export function valueAt(body: unknown, path: string): string | undefined {
 }
 export function passesFilter(body: unknown, filter: PayloadFilter | undefined): boolean {
   return !filter || valueAt(body, filter.path) === filter.equals;
+}
+/** A body passes when it matches every field of the filter (none: every body passes). */
+export function passesFilters(body: unknown, filters: readonly PayloadFilter[] | undefined): boolean {
+  return (filters ?? []).every((filter) => passesFilter(body, filter));
 }
 /** The event type a sender names: GitHub's header, a generic header, or the body's `type`/`event`. */
 export function eventType(request: IncomingMessage, body: unknown): string | undefined {
@@ -56,7 +62,14 @@ export class WebhookListener {
   private server: Server | null = null;
   problem: string | null = null;
 
-  constructor(private readonly store: AutomationStore, private readonly engine: AutomationEngine, private readonly now: () => number, private readonly changed: () => void) {}
+  /**
+   * `answers` says whether the automation's bot or channel is in the roster now: a bot in its
+   * delete-undo window is out of it, so its webhooks answer as gone until Undo brings it back (B14).
+   */
+  /** When each webhook was called in the last minute, for the rate limit. */
+  private readonly recentCalls = new Map<string, number[]>();
+  constructor(private readonly store: AutomationStore, private readonly engine: AutomationEngine, private readonly now: () => number, private readonly changed: () => void,
+    private readonly answers: (automation: Automation) => boolean = () => true) {}
 
   get base(): string | null {
     const address = this.server?.address() as AddressInfo | null | undefined;
@@ -124,7 +137,7 @@ export class WebhookListener {
     // Browsers on this machine must not be able to post into a bot from a web page.
     if (header(request, "origin") || header(request, "sec-fetch-site")) return this.answer(response, 403, { error: "Webhooks do not accept calls from web pages." });
     const automation = match ? this.store.automations.find((entry) => entry.kind === "webhook" && entry.webhook?.token === match[1]) : undefined;
-    if (!automation?.webhook) return this.answer(response, 404, { error: "No webhook has this address." });
+    if (!automation?.webhook || !this.answers(automation)) return this.answer(response, 404, { error: "No webhook has this address." });
     if (request.method !== "POST") return this.answer(response, 405, { error: "Send a POST request." });
     const raw = await this.read(request);
     if (!raw) { await this.log(automation, { outcome: "too-large", status: 413 }); return this.answer(response, 413, { error: "The body is larger than 256 KB." }); }
@@ -138,6 +151,15 @@ export class WebhookListener {
       await this.log(automation, { outcome: "bad-secret", status: 401 });
       return this.answer(response, 401, { error: "Send the webhook's secret." });
     }
+    // Counted once the caller proved the secret, so a stranger cannot use up the minute.
+    const now = this.now();
+    const recent = (this.recentCalls.get(automation.id) ?? []).filter((at) => now - at < 60_000);
+    if (recent.length >= CALLS_PER_MINUTE) {
+      this.recentCalls.set(automation.id, recent);
+      await this.log(automation, { outcome: "too-many", status: 429 });
+      return this.answer(response, 429, { error: `At most ${CALLS_PER_MINUTE} calls a minute. Try again later.` });
+    }
+    this.recentCalls.set(automation.id, [...recent, now]);
     const text = raw.toString("utf8");
     let body: unknown = text;
     if (/json/i.test(header(request, "content-type") ?? "") || /^\s*[[{]/.test(text)) {
@@ -151,7 +173,7 @@ export class WebhookListener {
       return this.answer(response, 200, { accepted: false, reason: "This delivery was already received." });
     }
     if (!automation.enabled) { await this.log(automation, { outcome: "paused", status: 409, ...(type ? { eventType: type } : {}), preview }); return this.answer(response, 409, { error: "This webhook is paused." }); }
-    if (!typeAllowed(automation.webhook.eventTypes, type) || !passesFilter(body, automation.webhook.payloadFilter)) {
+    if (!typeAllowed(automation.webhook.eventTypes, type) || !passesFilters(body, automation.webhook.payloadFilters)) {
       await this.log(automation, { outcome: "filtered", status: 202, ...(type ? { eventType: type } : {}), preview });
       return this.answer(response, 202, { accepted: false, reason: "Filtered out by the webhook's settings." });
     }

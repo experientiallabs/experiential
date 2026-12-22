@@ -124,8 +124,8 @@ describe("history", () => {
     expect(list.slice(0, MAX_UNDOABLE).every((change) => change.undoable)).toBe(true);
     expect(JSON.stringify(list)).not.toContain("before");
     const { revision } = await store.check(ada);
-    expect(await store.undo(ada, list[0]!.id, revision)).toBe("v6");
-    expect(await store.undo(ada, list[4]!.id, revision)).toBe("v2");
+    expect(await store.undo(ada, list[0]!.id, revision)).toEqual({ field: "instructions", before: "v6" });
+    expect(await store.undo(ada, list[4]!.id, revision)).toEqual({ field: "instructions", before: "v2" });
     await expect(store.undo(ada, list[5]!.id, revision)).rejects.toThrow(/can't be undone/);
   });
 

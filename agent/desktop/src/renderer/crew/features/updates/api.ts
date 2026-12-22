@@ -27,3 +27,12 @@ export function useUpdateStatus(): UpdateStatus | null {
   useCrewFeatureEvent(UPDATES, "changed", (payload) => { if (payload && typeof payload === "object") publish(payload as UpdateStatus); });
   return status;
 }
+
+const RELEASE_NOTES = "crew-updates-release-notes";
+/** Opens the release notes dialog from anywhere (the account menu's What's new). */
+export function requestReleaseNotes(): void { window.dispatchEvent(new Event(RELEASE_NOTES)); }
+/** Calls `listener` each time someone asks for the release notes. */
+export function onReleaseNotesRequest(listener: () => void): () => void {
+  window.addEventListener(RELEASE_NOTES, listener);
+  return () => window.removeEventListener(RELEASE_NOTES, listener);
+}

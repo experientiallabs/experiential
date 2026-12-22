@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { Conversation, CrewBot, CrewChannel } from "../../../shared.js";
 import type { CrewChatStatus } from "../shell.js";
-import { channelMembers, dropEdge, dropMove, listedBots, positionAfter, rowLabelSuffix, rowLine, searchRoster, stepMove, threadsOf } from "./model.js";
+import { channelMembers, dropEdge, dropMove, listedBots, positionAfter, rowLabelSuffix, rowLine, rowMeta, rowTone, searchRoster, stepMove, threadsOf } from "./model.js";
 
 const idle: CrewChatStatus = { working: false, queued: false, awaitingApproval: false, unread: false, paused: false, archived: false, failed: false, step: null, waiting: 0, updatedAt: null };
 const bot = (id: string, name: string, extra: Partial<CrewBot> = {}): CrewBot => ({
@@ -24,13 +24,37 @@ describe("rowLine", () => {
     expect(rowLine({ ...idle, paused: true, failed: true }, "Researcher")).toBe("Paused");
     expect(rowLine({ ...idle, failed: true }, "Researcher")).toBe("Failed");
     expect(rowLine(idle, "Researcher")).toBe("Researcher");
+    // Idle with a last line: the reply, or the person's own message.
+    expect(rowLine({ ...idle, last: { from: "bot", text: "Hi there", at: 1, unread: false } }, "Researcher")).toBe("Hi there");
+    expect(rowLine({ ...idle, last: { from: "you", text: "Draft it", at: 1, unread: false } }, "Researcher")).toBe("You: Draft it");
+    expect(rowLine({ ...idle, working: true, last: { from: "bot", text: "Hi there", at: 1, unread: false } }, "Researcher")).toBe("Working");
   });
   it("names a row by its most pressing state", () => {
     expect(rowLabelSuffix({ ...idle, awaitingApproval: true, working: true })).toBe(", waiting for your approval");
     expect(rowLabelSuffix({ ...idle, working: true, unread: true })).toBe(", working");
     expect(rowLabelSuffix({ ...idle, unread: true })).toBe(", new reply");
     expect(rowLabelSuffix({ ...idle, working: true, paused: true })).toBe(", paused");
+    expect(rowLabelSuffix({ ...idle, working: true, waiting: 1 })).toBe(", working, queued");
+    expect(rowLabelSuffix({ ...idle, queued: true })).toBe(", queued");
     expect(rowLabelSuffix(idle)).toBe("");
+  });
+});
+
+describe("rowMeta", () => {
+  it("names a queue behind the work, else the last line's time", () => {
+    expect(rowMeta({ ...idle, working: true, waiting: 2 })).toEqual({ text: "2 queued", queued: true });
+    expect(rowMeta({ ...idle, working: true, queued: true })).toEqual({ text: "1 queued", queued: true });
+    expect(rowMeta({ ...idle, last: { from: "bot", text: "x", at: 1_000_000 - 120_000, unread: false } }, 1_000_000)).toEqual({ text: "2m", queued: false });
+    expect(rowMeta(idle)).toEqual({ text: "", queued: false });
+  });
+});
+
+describe("rowTone", () => {
+  it("reads queued (starts by itself) apart from paused (waits for the person)", () => {
+    expect(rowTone({ ...idle, queued: true }, "Queued")).toBe("queued");
+    expect(rowTone({ ...idle, waiting: 2, paused: true }, "Paused")).toBeUndefined();
+    expect(rowTone({ ...idle, working: true, queued: true }, "Working · Queued")).toBeUndefined();
+    expect(rowTone({ ...idle, awaitingApproval: true, queued: true }, "Waiting for approval")).toBe("approval");
   });
 });
 

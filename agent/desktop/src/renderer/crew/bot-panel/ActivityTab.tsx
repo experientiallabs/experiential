@@ -1,8 +1,10 @@
-import { Fragment } from "react";
+import { Fragment, useState } from "react";
+import { Plus } from "lucide-react";
+import { IconButton } from "../../ui/index.js";
 import type { CrewBot } from "../../../shared.js";
 import { sameChat, shortTime, useCrewShell } from "../shell.js";
 import { useCrewView } from "../view.js";
-import { botThreads, oneLine, recentThreads } from "./model.js";
+import { botThreads, filterThreads, oneLine, recentThreads } from "./model.js";
 import { QueueItemActions, useQueueReason } from "./QueueStrip.js";
 import { activityCards } from "../slots/activity-cards.js";
 import { useT } from "../locales/use-locale.js";
@@ -19,6 +21,8 @@ export function ActivityTab({ bot }: { bot: CrewBot }) {
   const waiting = shell.queue.filter((item) => item.botId === bot.id && item.conversationId !== view.conversationId);
   const recent = recentThreads(open, (row) => now.some((entry) => entry.row.conversationId === row.conversationId));
   const titleOf = (conversationId: string) => open.find((row) => row.conversationId === conversationId)?.title;
+  const [query, setQuery] = useState("");
+  const shown = (query.trim() ? filterThreads(open, query) : recent.length ? recent : open).slice(0, 3);
   return <div className="crew-bp-stack">
     {!now.length && !waiting.length && <p className="crew-bp-empty">{t("shellui.activity.empty")}</p>}
     {now.length > 0 && <section aria-label={t("shellui.home.workingNow")}>
@@ -40,9 +44,16 @@ export function ActivityTab({ bot }: { bot: CrewBot }) {
         <QueueItemActions item={item} />
       </li>)}</ul>
     </section>}
-    {recent.length > 0 && <section aria-label={t("shellui.home.recent")}>
-      <h3>{t("shellui.home.recent")}</h3>
-      <ul className="crew-bp-list">{recent.map((row) => <li key={row.conversationId}>
+    {/* The bot's threads at a glance: three recent ones (or the ones a search finds), a search and a new thread. */}
+    {open.length > 0 && <section aria-label={t("shellui.panel.tab.threads")}>
+      <div className="crew-bp-card-head">
+        <h3>{t("shellui.panel.tab.threads")}</h3>
+        <input type="search" className="crew-bp-search" placeholder={t("shellui.threads.search")} aria-label={t("shellui.threads.searchNamed", { name: bot.name })}
+          value={query} onChange={(event) => setQuery(event.target.value)} />
+        <IconButton label={t("shellui.threads.new")} icon={<Plus size={15} />} onClick={() => void shell.newThread(bot.id)} />
+      </div>
+      {!shown.length && <p className="crew-bp-empty">{t("shellui.threads.noMatch", { query: query.trim() })}</p>}
+      <ul className="crew-bp-list">{shown.map((row) => <li key={row.conversationId}>
         <button type="button" className="crew-bp-row" aria-current={sameChat(view.selected, row.chat) ? "page" : undefined} onClick={() => view.select(row.chat)}>
           <span className="crew-bp-row-title">{row.title}</span>
           <span className="crew-bp-row-meta">{shortTime(row.updatedAt)}</span>

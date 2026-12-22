@@ -21,6 +21,8 @@
 .crew-inbox-search input::-webkit-search-cancel-button { display: none; }
 .crew-inbox-section { margin-top: 16px; }
 .crew-inbox-label { display: flex; align-items: center; gap: 6px; padding: 0 0 4px; font-size: var(--text-meta); font-weight: 600; color: var(--color-muted); }
+/* GP-06: the Notifications filters (from whom, unread), one quiet row of chips. */
+.crew-inbox-filters { display: flex; flex-wrap: wrap; gap: 4px; padding: 0 0 4px; }
 .crew-inbox-toggle { width: 100%; text-align: start; }
 .crew-inbox-toggle svg { transition: transform .15s; }
 .crew-inbox-toggle svg[data-open] { transform: rotate(90deg); }
@@ -100,6 +102,8 @@
 .crew-home-blockhead { display: flex; align-items: baseline; justify-content: space-between; padding-bottom: 8px; border-bottom: 1px solid var(--color-line); }
 .crew-home-blockhead h2 { font-size: var(--text-body); font-weight: 600; color: var(--color-ink-soft); }
 .crew-home-row { display: flex; align-items: center; gap: 12px; width: 100%; padding: 8px; margin: 0 -8px; width: calc(100% + 16px); border-radius: var(--radius-control); text-align: start; font-size: var(--text-body); }
+/* GP-58: Today's mark (a routine or a check-back), the size of a row avatar. */
+.crew-home-today-mark { display: inline-flex; flex: none; align-items: center; justify-content: center; width: 24px; height: 24px; border-radius: 50%; background: var(--color-surface-subtle); color: var(--color-muted); }
 .crew-home-row:hover { background: var(--color-hover); }
 .crew-home-row-title { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .crew-home-row-title > span { color: var(--color-muted); }

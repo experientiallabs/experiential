@@ -2,6 +2,8 @@ import { useState, type ReactNode } from "react";
 import { byteLength, MAX_DEPARTMENT_INSTRUCTIONS, MAX_DEPARTMENT_NAME, type Department } from "../../../../crew-departments.js";
 import type { CrewBot } from "../../../../shared.js";
 import { useModelName } from "../../../components/ModelPicker.js";
+import { useConnectors } from "../../../components/Connectors.js";
+import { APPROVAL_LEVELS, type ApprovalLevel } from "../../../../crew-chat-cards-types.js";
 import { BotAvatar } from "../../Avatar.js";
 import { BotEditor } from "../../Editors.js";
 import { Button, Checkbox, ConfirmDialog, Dialog, RadioGroup, Select } from "../../../ui/index.js";
@@ -113,14 +115,29 @@ function Defaults({ view, department }: { view: CrewView; department: Department
   const modelName = useModelName();
   const [model, setModel] = useState(department.defaults.model ?? "");
   const [instructions, setInstructions] = useState(department.defaults.instructions ?? "");
+  const [approval, setApproval] = useState<ApprovalLevel | "">(department.defaults.approval ?? "");
+  const [apps, setApps] = useState<Set<string>>(() => new Set(department.defaults.connectors ?? []));
+  // Each connected account of each app, as the bot settings list them (`<app>/<account>`).
+  const { rows } = useConnectors();
+  const accounts = rows.filter((row) => row.enabled !== false).flatMap((row) => (row.accounts ?? []).filter((account) => !account.signedOut)
+    .map((account) => ({ key: `${row.id}/${account.connectionId}`, label: (row.accounts ?? []).length > 1 ? `${row.name} · ${account.label}` : row.name })));
   const options = [{ value: "", label: t("teams.dialog.noDefault") }, ...view.state.models.map((entry) => ({ value: entry.id, label: modelName(entry.id) })),
     ...model && !view.state.models.some((entry) => entry.id === model) ? [{ value: model, label: modelName(model) }] : []];
   return <FormDialog title={t("teams.dialog.defaultsTitle", { name: department.name })} action={t("teams.dialog.saveDefaults")}
-    submit={async () => { await api.setDefaults(department.id, { ...(model ? { model } : {}), ...(instructions.trim() ? { instructions } : {}) }); await reload(); }}>
+    submit={async () => { await api.setDefaults(department.id, { ...(model ? { model } : {}), ...(instructions.trim() ? { instructions } : {}),
+      ...(approval ? { approval } : {}), ...(apps.size ? { connectors: [...apps] } : {}) }); await reload(); }}>
     <div className="crew-field">{t("crew.editor.model")}
       <Select label={t("crew.editor.model")} value={model} options={options} onChange={setModel} />
     </div>
     <label className="crew-field">{t("crew.editor.personality")}<textarea rows={5} maxLength={4000} value={instructions} onChange={(event) => setInstructions(event.target.value)} placeholder={t("teams.dialog.personalityPlaceholder")} /></label>
+    <div className="crew-field">{t("chatui.approvalLevel.label")}
+      <Select<ApprovalLevel | ""> label={t("chatui.approvalLevel.label")} value={approval} onChange={setApproval}
+        options={[{ value: "", label: t("teams.dialog.noDefault") }, ...APPROVAL_LEVELS.map((level) => ({ value: level, label: t(`chatui.approvalLevel.${level}`) }))]} />
+    </div>
+    {accounts.length > 0 && <div className="crew-field" role="group" aria-label={t("roster.defaults.apps")}>{t("roster.defaults.apps")}
+      {accounts.map((account) => <Checkbox key={account.key} label={account.label} checked={apps.has(account.key)}
+        onChange={(event) => setApps((current) => { const next = new Set(current); if (event.target.checked) next.add(account.key); else next.delete(account.key); return next; })} />)}
+    </div>}
   </FormDialog>;
 }
 
@@ -164,6 +181,20 @@ function MoveBot({ list, bot }: { list: Department[]; bot: CrewBot }) {
   </FormDialog>;
 }
 
+/** The other departments a bot is also in charge of, besides its own (N-910). */
+function AlsoLeads({ list, bot }: { list: Department[]; bot: CrewBot }) {
+  const t = useT();
+  const others = list.filter((entry) => !entry.botIds.includes(bot.id));
+  const [chosen, setChosen] = useState(() => new Set(others.filter((entry) => entry.alsoLedBy?.includes(bot.id)).map((entry) => entry.id)));
+  const toggle = (id: string, on: boolean) => setChosen((current) => { const next = new Set(current); if (on) next.add(id); else next.delete(id); return next; });
+  return <FormDialog title={t("chatActions.alsoLeadsTitle", { name: bot.name })} action={t("chatActions.alsoLeadsSave")}
+    submit={async () => { await api.setAlsoLeads(bot.id, [...chosen]); await reload(); }}>
+    <div className="flex flex-col gap-2" role="group" aria-label={t("chatActions.alsoLeadsTitle", { name: bot.name })}>
+      {others.map((entry) => <Checkbox key={entry.id} label={entry.name} checked={chosen.has(entry.id)} onChange={(event) => toggle(entry.id, event.target.checked)} />)}
+    </div>
+  </FormDialog>;
+}
+
 /** A drag on the team map asks before it moves a bot, with the app's one confirm dialog. */
 function ConfirmMove({ bot, to, announce, view }: { bot: CrewBot; to: Department; announce: (text: string) => void; view: CrewView }) {
   const t = useT();
@@ -178,15 +209,22 @@ function ConfirmMove({ bot, to, announce, view }: { bot: CrewBot; to: Department
 
 /** A new bot made in a department: it joins the department and takes the defaults the editor left untouched. */
 function NewBot({ view, department }: { view: CrewView; department: Department }) {
+  const t = useT();
   const defaultModel = view.state.models.find((model) => model.id === "experiential-large")?.id ?? view.state.models[0]?.id ?? "";
-  return <BotEditor bot={null} models={view.state.models} promotionStatus={view.state.promotionStatus} defaultModel={department.defaults.model ?? defaultModel}
+  const { defaults } = department;
+  const applies = !!(defaults.model || defaults.instructions || defaults.approval || defaults.connectors?.length);
+  return <BotEditor bot={null} models={view.state.models} promotionStatus={view.state.promotionStatus} defaultModel={defaults.model ?? defaultModel}
+    {...applies ? { note: t("roster.dept.defaultsApplied", { department: department.name }) } : {}}
     close={() => openDialog(null)} saved={(bot) => void (async () => {
       openDialog(null);
       try {
         await api.moveBots(department.id, [bot.id]);
-        if (department.defaults.instructions && !bot.personality.trim()) {
-          await window.desktop.crew.saveBot(bot.id, { name: bot.name, role: bot.role, personality: department.defaults.instructions, model: bot.model, color: bot.color });
+        if (defaults.instructions && !bot.personality.trim()) {
+          await window.desktop.crew.saveBot(bot.id, { name: bot.name, role: bot.role, personality: defaults.instructions, model: bot.model, color: bot.color });
         }
+        // The department's approval level and apps layer on the app's new bot defaults.
+        if (defaults.approval) await window.desktop.crew.patchBot(bot.id, { settings: { approval: { level: defaults.approval, allowlist: bot.settings.approval.allowlist } } });
+        if (defaults.connectors?.length) await window.desktop.crew.setConnectors(bot.id, defaults.connectors);
         await reload(); await view.refresh();
         view.select({ kind: "bot", id: bot.id });
       } catch (error) { view.report(message(error)); }
@@ -211,6 +249,7 @@ export function DepartmentDialogs({ view, list, dialog, announce }: { view: Crew
     case "template": return department ? <SaveTemplate view={view} department={department} /> : null;
     case "coordination": return <CoordinationDialog view={view} list={list} />;
     case "move-bot": return bot ? <MoveBot list={list} bot={bot} /> : null;
+    case "also-leads": return bot ? <AlsoLeads list={list} bot={bot} /> : null;
     case "confirm-move": {
       const to = list.find((entry) => entry.id === dialog.to);
       return bot && to ? <ConfirmMove bot={bot} to={to} announce={announce} view={view} /> : null;

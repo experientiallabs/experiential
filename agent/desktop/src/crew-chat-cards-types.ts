@@ -69,9 +69,10 @@ export function profileChangeId(output: string): string | null {
 }
 
 /** How much a bot may do in one chat before it asks. */
-export const APPROVAL_LEVELS = ["ask", "edits", "full"] as const;
+/** `auto`: edits run, and a helper model reviews every other call, asking the person when it is unsure. */
+export const APPROVAL_LEVELS = ["ask", "edits", "auto", "full"] as const;
 export type ApprovalLevel = (typeof APPROVAL_LEVELS)[number];
-export const APPROVAL_LEVEL_LABELS: Record<ApprovalLevel, string> = { ask: "Ask for approval", edits: "Auto-accept edits", full: "Full access" };
+export const APPROVAL_LEVEL_LABELS: Record<ApprovalLevel, string> = { ask: "Ask for approval", edits: "Auto-accept edits", auto: "Review for me", full: "Full access" };
 
 /** A chat's approval settings. */
 export interface ApprovalSettings {

@@ -1,10 +1,10 @@
 // First: EXP_CODE_DESKTOP_HEADLESS=1 (tests, screenshots) patches Electron before anything opens a window.
 import { headless as testWindows } from "./desktop-headless.js";
-import { app, BrowserWindow, clipboard, dialog, ipcMain, Menu, nativeTheme, protocol, safeStorage, session, shell, type IpcMainInvokeEvent } from "electron";
+import { app, BrowserWindow, clipboard, ClipboardItem, dialog, ipcMain, Menu, nativeImage, nativeTheme, protocol, safeStorage, session, shell, type IpcMainInvokeEvent } from "electron";
 import { readFile } from "node:fs/promises";
 import { basename, join } from "node:path";
 import { login } from "../../../src/auth/login.js";
-import { PLAYWRIGHT_EXTENSION_URL, PLATFORM_CREDITS_URL, type AppearancePreference, type BuiltinConnectorId, type ConnectorId, type ConversationTarget, type CrewChat, type CustomServerSpec, type CrewFlags, type CrewSendOptions, type DesktopEvent, type DropEdge, type SkillDraft, type SkillRef, type SkillScope, type ToolDecision } from "../shared.js";
+import { CREW_STOP_ALL_GRACE_MS, PLAYWRIGHT_EXTENSION_URL, PLATFORM_CREDITS_URL, type AppearancePreference, type BuiltinConnectorId, type ConnectorId, type ConversationTarget, type CrewChat, type CustomServerSpec, type CrewFlags, type CrewSendOptions, type DesktopEvent, type DropEdge, type SkillDraft, type SkillRef, type SkillScope, type ToolDecision } from "../shared.js";
 import { desktopEnvironment, desktopGateway } from "./connection.js";
 import { DesktopCredentials, type CredentialEncryption } from "./credentials.js";
 import { addUrlServer, DesktopConnectors } from "./connectors.js";
@@ -347,6 +347,12 @@ if (ownsLock) void app.whenReady().then(async () => {
     handle("desktop:crew-cancel-queued", (id: string) => runs.cancel(id));
     handle("desktop:crew-steer-queued", (id: string) => runs.steer(id));
     handle("desktop:crew-retry-queued", (id: string) => runs.retry(id));
+    // Stop all work: every Crew run now; nothing is paused, and each stopped conversation's queue waits for the next send.
+    handle("desktop:crew-stop-all", async () => {
+      const running = service.activeState().filter((run) => crew.chatFor(run.conversationId));
+      await Promise.all(running.map((run) => service.stop(run.conversationId, CREW_STOP_ALL_GRACE_MS)));
+      return running.length;
+    });
     handle("desktop:crew-stop-bot", async (id: string) => {
       const bot = crew.bot(id);
       await runs.halt(bot.id);
@@ -363,7 +369,9 @@ if (ownsLock) void app.whenReady().then(async () => {
       reveal: (path) => shell.showItemInFolder(path),
       chooseFolder: async () => {
         const result = await dialog.showOpenDialog(window!, { properties: ["openDirectory", "createDirectory"] });
-        return result.canceled ? null : result.filePaths[0] ?? null;
+        const chosen = result.canceled ? null : result.filePaths[0] ?? null;
+        // A place is a project folder: registered from this native picker, so a thread can start in it.
+        return chosen === null ? null : (await service.store.openProject(chosen)).workspace;
       },
       gateway: async () => {
         const gateway = desktopGateway(process.env, await credentials.read());
@@ -407,6 +415,11 @@ if (ownsLock) void app.whenReady().then(async () => {
       saveCopyPath: async (defaultName) => {
         const result = await dialog.showSaveDialog(window!, { title: "Save a copy", defaultPath: join(app.getPath("downloads"), defaultName) });
         return result.canceled ? null : result.filePath ?? null;
+      },
+      copyImage: async (png) => {
+        const image = nativeImage.createFromBuffer(png);
+        if (image.isEmpty()) throw new Error("This picture can't be copied.");
+        await clipboard.write([new ClipboardItem({ "image/png": new Blob([new Uint8Array(image.toPNG())], { type: "image/png" }) })]);
       },
       saveFileAs: async (defaultName) => {
         const result = await dialog.showSaveDialog(window!, { title: "Save", defaultPath: join(app.getPath("downloads"), defaultName) });
@@ -511,9 +524,9 @@ if (ownsLock) void app.whenReady().then(async () => {
         turnLimit: (id) => crew.settings().turnLimits[id] ?? null,
       },
       handle: (channel, action) => handle(channel, action),
-      send: (chat, prompt, skill) => {
+      send: (chat, prompt, skill, options) => {
         if (loginController) throw new Error("Finish or cancel sign-in before sending a message.");
-        return crew.send(chat, prompt, skill, { origin: "feature" });
+        return crew.send(chat, prompt, skill, { origin: "feature", ...(options?.model ? { model: options.model } : {}) });
       },
       history: (id) => service.store.history(id),
       newConversation: (project) => service.store.newConversation(project, []),
@@ -682,6 +695,14 @@ if (ownsLock) void app.whenReady().then(async () => {
       }, { noBrowser: false });
       if (code !== 0) throw new Error(error);
     } finally { loginController = null; emit({ type: "connectors-changed" }); }
+  });
+  // Sign out keeps the bots and their work: a run already going finishes with the key it started with.
+  handle("desktop:logout", async () => {
+    if (loginController) throw new Error("Finish or cancel sign-in first.");
+    browser.endAll();
+    service.approvals.clear();
+    try { await connectors.reset(); await credentials.clear(); }
+    finally { emit({ type: "connectors-changed" }); emit({ type: "connection-changed" }); }
   });
   const crewMenu = crewAppearance?.menu();
   const settingsItem = { id: "settings", label: "Settings…", accelerator: "CmdOrCtrl+,", click: () => emit({ type: "open-settings" }) };

@@ -5,7 +5,7 @@ import { CrewShell, type ChatHold, type HeldMessage, type ShellStatus } from "./
 import type { LogEntry } from "./diagnostics.js";
 import type { RunRecord } from "./ledger.js";
 import type { CrewNotice, FeedEntry } from "./notifications.js";
-import { hasShellPlatform, shellPlatform } from "./platform.js";
+import { hasShellPlatform, shellPlatform, type NotificationTest } from "./platform.js";
 import { runWithSecrets } from "./run-command.js";
 import type { NotifyRule, ShellSettings, SpendCap } from "./settings.js";
 import type { SecretDraft, SecretInfo } from "./vault.js";
@@ -13,6 +13,7 @@ import { LoginRequests, type LoginRequest } from "./login-requests.js";
 import type { LoginDraft, LoginInfo } from "./logins.js";
 
 export type { LoginDraft, LoginInfo, LoginRequest };
+export type { NotificationTest };
 export type { HeldMessage, ShellStatus, FeedEntry, LogEntry, RunRecord, SecretInfo, SecretDraft, ShellSettings, SpendCap, NotifyRule, CrewNotice };
 
 /** What Crew's settings, onboarding and shell controls call in the host. */
@@ -23,7 +24,8 @@ export interface ShellApi {
   openNotice(id: string): Promise<void>;
   markAllRead(): Promise<void>;
   clearFeed(): Promise<void>;
-  testNotification(): Promise<boolean>;
+  /** Raises a test banner and says what the system answered within 8 seconds; the status's `notificationState` follows. */
+  testNotification(): Promise<NotificationTest>;
   openNotificationSettings(): Promise<void>;
   setPaused(botId: string, paused: boolean): Promise<number>;
   setPausedAll(paused: boolean): Promise<number>;
@@ -82,6 +84,14 @@ export function notifyCrew(notice: CrewNotice): FeedEntry | null {
 }
 
 /**
+ * B10: another feature tells the person how this run ended (the automations engine names the
+ * routine), so the shell's own done or failed notice for it is skipped: one banner, one feed entry.
+ */
+export function claimRunNotice(runId: string): void {
+  instance?.claimRunNotice(runId);
+}
+
+/**
  * Why a new message to this bot or channel would be held now (paused, or over a usage cap), or null.
  * Other Crew features call this, as they call `notifyCrew`; null before the shell starts.
  */
@@ -106,11 +116,7 @@ export const shellFeature = defineCrewFeature<ShellApi>({
     openNotice: (_ctx, id) => { if (typeof id === "string") shell().notifier.open(id); },
     markAllRead: () => shell().notifier.markAllRead(),
     clearFeed: () => shell().notifier.clear(),
-    testNotification: () => {
-      const s = shell();
-      const handle = s.platform.showNotification({ title: s.t("notice.testTitle"), body: s.t("notice.testBody"), silent: !s.settings.notifications.sound }, () => s.platform.showWindow());
-      return handle !== null;
-    },
+    testNotification: () => shell().testNotification(),
     openNotificationSettings: () => shell().platform.openSystemNotificationSettings(),
     setPaused: (_ctx, botId, paused) => shell().setPaused(botId, paused),
     setPausedAll: (_ctx, paused) => shell().setPausedAll(paused),
@@ -163,6 +169,27 @@ export const shellFeature = defineCrewFeature<ShellApi>({
   },
   tools: (plan) => [
     loginRequests.tool(),
+    {
+      name: "notifications_unread", readOnly: true, approval: "never",
+      description: "List the person's unread notifications in Crew (replies in other chats, requests waiting on them, failures, spend caps), newest first, with their ids. Use it when they ask what they missed.",
+      parameters: { type: "object", properties: {}, additionalProperties: false },
+      run: () => {
+        const unread = shell().notifier.feed().filter((entry) => !entry.read).slice(0, 50);
+        if (!unread.length) return "No unread notifications.";
+        return unread.map((entry) => `${entry.id} [${entry.kind}] ${new Date(entry.at).toISOString()} ${entry.title}${entry.body ? `: ${entry.body}` : ""}`).join("\n");
+      },
+    },
+    {
+      name: "notifications_mark_read", approval: "never",
+      description: "Mark notifications as read after you told the person about them, by the ids notifications_unread gave. Only replies and news are marked; a request waiting on the person, a failure or a spend cap stays unread until they see it.",
+      parameters: { type: "object", properties: { ids: { type: "array", items: { type: "string" } } }, required: ["ids"], additionalProperties: false },
+      run: (args) => {
+        const ids = Array.isArray(args.ids) ? args.ids.filter((id): id is string => typeof id === "string").slice(0, 200) : [];
+        if (!ids.length) throw new Error("Give the ids from notifications_unread.");
+        const marked = shell().notifier.markReadBy(ids);
+        return marked === ids.length ? `Marked ${marked} as read.` : `Marked ${marked} as read; the others wait for the person or were already read.`;
+      },
+    },
     {
       name: "usage_read", readOnly: true, approval: "never",
       description: "Read how many credits you have used today, this month and in total, and the spend cap the person set for you, if any. Credits pay for model usage (1 credit = 1 cent). When a cap is reached you are paused until it resets or the person raises it.",

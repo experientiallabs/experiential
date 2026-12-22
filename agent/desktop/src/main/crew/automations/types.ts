@@ -11,15 +11,18 @@ export const AUTOMATIONS_FEATURE = "automations";
 /** When a schedule fires: agent/src/schedule/schedule.ts, shared with the exp-code crons. */
 export type { Schedule, ScheduleKind } from "../../../../../src/schedule/schedule.js";
 
-/** Only a body that passes this test starts a run: the value at a dotted path equals the given text. */
+/** One field a body must carry: the value at a dotted path equals the given text. */
 export interface PayloadFilter { path: string; equals: string }
+/** At most this many fields in a webhook's filter; a body must match every one. */
+export const MAX_PAYLOAD_FILTERS = 10;
 
 export interface WebhookSettings {
   /** Random path token: `http://127.0.0.1:<port>/hooks/<token>`. */
   token: string;
   /** Only these event types start a run (from `X-GitHub-Event`, `X-Event-Type` or the body's `type`); empty = any. */
   eventTypes: string[];
-  payloadFilter?: PayloadFilter;
+  /** Only a body matching every one of these starts a run. */
+  payloadFilters?: PayloadFilter[];
   /** At most this many runs wait behind a busy bot; later calls are refused with 429. */
   maxPending: number;
   /** A short preview of the last accepted body. */
@@ -67,14 +70,23 @@ export const GOAL_LIMITS: GoalBudget = { maxTurns: 100, maxCredits: 5000, maxMin
 /** A file the user attached to a routine; copied into the bot's folder (`automation-files/`) before each run. */
 export interface AttachmentRef { name: string; bytes: number }
 
-export type AutomationKind = "schedule" | "webhook" | "app";
+/** `arrival` (GP-58): the first time the person comes back to the app after some hours away, at most once a day. */
+export type AutomationKind = "schedule" | "webhook" | "app" | "arrival";
+/** When an arrival routine fires: after this many hours away (1..24); `lastDay` is the local day it last fired. */
+export interface ArrivalSettings { idleHours: number; lastDay?: string }
 /** What to do when a run is due while the previous one still works. */
 export type OverlapPolicy = "skip" | "queue";
 /** Why an automation cannot run until the user acts. */
-export type NeedsReason = "sign-in" | "credits" | "reconnect" | "approval" | "failing";
+/** Why an automation waits for the person. `timed-out`: a run hit its time limit; `app-refused`: its app keeps answering with an error. */
+export type NeedsReason = "sign-in" | "credits" | "reconnect" | "approval" | "failing" | "timed-out" | "app-refused";
 
 export interface Automation {
   id: string;
+  /** GP-58: the model its runs use instead of the bot's own. */
+  model?: string;
+  arrival?: ArrivalSettings;
+  /** D-041: what its program kept between runs (at most 64 KB as JSON). */
+  scriptState?: Record<string, unknown>;
   kind: AutomationKind;
   /** Short title, such as "Morning inbox summary". */
   name: string;
@@ -117,7 +129,7 @@ export interface Automation {
 
 export type RunStatus = "queued" | "running" | "done" | "failed" | "stopped" | "limit" | "missed" | "skipped" | "refused";
 /** `check-back` and `wait`: a follow-up turn a bot asked for; its `automationId` is the wait's id. `goal`: a goal the user started in chat; its `automationId` is the goal's id. */
-export type RunCause = "schedule" | "late" | "webhook" | "app" | "manual" | "startup" | "retry" | "check-back" | "wait" | "goal";
+export type RunCause = "schedule" | "late" | "webhook" | "app" | "manual" | "startup" | "retry" | "check-back" | "wait" | "goal" | "arrival";
 
 /** One fire of an automation, kept in the history (newest 50 per automation, 1000 in all). */
 export interface AutomationRun {
@@ -158,6 +170,12 @@ export interface AutomationRun {
   cutOff?: "restart" | "lost";
   /** A-1124: set on a run skipped because its bot was paused or over a usage cap. */
   hold?: RunHold;
+  /** GP-20: a run that failed on a passing problem (a rate limit, a stall): the next try comes in 15 seconds. */
+  quickRetry?: "rate-limit" | "stall";
+  /** GP-20: the passing problem the run before it hit; the run row says "Retried after ...". */
+  retriedAfter?: "rate-limit" | "stall";
+  /** GP-20: busy skips in a row folded into this one row. */
+  skippedCount?: number;
 }
 
 /** Why the app would not let a bot work when a run came due (the Crew shell's pause and spend caps). */
@@ -223,7 +241,13 @@ export type WaitCondition =
   | { kind: "url"; url: string; text?: string }
   | { kind: "file"; path: string }
   | { kind: "process"; pid?: number; name?: string }
-  | { kind: "conversation"; botId: string };
+  | { kind: "conversation"; botId: string }
+  /**
+   * D-040: the requests (runs) of up to ten conversations, such as threads this bot started: each target's
+   * next run to end (or the named run). `succeeded` needs them to finish without an error; `settled` any end.
+   * `all` waits for every target, `any` for the first. `ended` keeps the outcomes heard so far.
+   */
+  | { kind: "request"; targets: { conversationId: string; runId?: string }[]; until: "settled" | "succeeded"; mode: "all" | "any"; ended?: Record<string, "succeeded" | "failed"> };
 
 /** A check-back (`time`) or a wait: one follow-up turn in the same chat when it holds or times out. */
 export interface Wait {
@@ -247,6 +271,8 @@ export interface Wait {
 /** Limits on runs nobody watches live in ./unattended.ts (the one implementation). */
 export { UNATTENDED_LIMITS } from "./unattended.js";
 export const WAIT_LIMITS = { perBot: 10, total: 50, minHours: 1 / 60, maxHours: 168 } as const;
+/** GP-20: a check-back may be up to 90 days away, at most ten open per chat. */
+export const CHECK_BACK_LIMITS = { maxDays: 90, perChat: 10 } as const;
 /** Missed occurrences newer than this run late on catch-up; older ones are only logged. */
 export const CATCH_UP_WINDOW_MS = 12 * 60 * 60 * 1000;
 
@@ -291,7 +317,7 @@ export interface AutomationDraft {
   chat?: CrewChat;
   schedule?: Schedule;
   timeZone?: string;
-  webhook?: { eventTypes?: string[]; payloadFilter?: PayloadFilter | null; maxPending?: number };
+  webhook?: { eventTypes?: string[]; payloadFilters?: PayloadFilter[] | null; maxPending?: number };
   /** `connectionId`: the account to check; null or absent picks the bot's first account. */
   app?: { connectorId: string; tool: string; args?: Record<string, unknown>; everyMinutes?: number; connectionId?: string | null; accountLabel?: string };
   enabled?: boolean;
@@ -302,6 +328,9 @@ export interface AutomationDraft {
   durationMinutes?: number;
   /** Null removes it. */
   goal?: GoalBudget | null;
+  /** GP-58: a model for this routine's runs; null goes back to the bot's own. */
+  model?: string | null;
+  arrival?: { idleHours: number };
   /** Null removes it. A changed source needs approval again unless the user saved it. */
   script?: { source: string; tools: ScriptSettings["tools"]; args?: Record<string, string> } | null;
 }
@@ -362,7 +391,7 @@ export interface AutomationsApi {
  * Tool results carry these lines so chat cards can find the live record:
  * `automation_id: <id>`, `wait_id: <id>`, `undo_token: <token>`.
  */
-export const RESULT_KEYS = { automation: "automation_id", wait: "wait_id", undo: "undo_token", goal: "goal_id" } as const;
+export const RESULT_KEYS = { automation: "automation_id", wait: "wait_id", undo: "undo_token", goal: "goal_id", name: "automation_name" } as const;
 /** Tool names, for chat cards. */
 export const AUTOMATION_TOOLS = { info: "trigger_info", trigger: "trigger", remove: "delete_trigger", waitUntil: "wait_until", listWaits: "list_waits", cancelWait: "cancel_wait", checkBack: "check_back", goalDone: "goal_done", goalProgress: "goal_progress" } as const;
 

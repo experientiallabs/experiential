@@ -3,8 +3,12 @@ import { readFileSync } from "node:fs";
 import { mkdir, readFile } from "node:fs/promises";
 import { dirname } from "node:path";
 import { ALLOWLIST_ENTRY_LIMIT, ALLOWLIST_LIMIT, APPROVAL_LEVELS, type ApprovalLevel, type ApprovalSettings } from "../crew-chat-cards-types.js";
-import type { ConnectorId, Conversation, ToolApproval, ToolDecision, ToolGrant, ToolRequest } from "../shared.js";
+import type { ApprovalOutcome, ConnectorId, Conversation, ToolApproval, ToolDecision, ToolGrant, ToolRequest } from "../shared.js";
+import { scrubSecrets } from "../../../src/runner/secret-scrub.js";
+import { commandFloorReason } from "./command-floor.js";
+import { readsOwnFolder } from "./own-reads.js";
 import { writeJson } from "./storage.js";
+import type { AutoReviewer } from "./auto-review.js";
 
 /** `configHash` is the connector account's configuration: an "always" grant holds only while it is unchanged. */
 type ScopedRequest = ToolRequest & ({ provider: "local"; connectionId?: never; configHash?: never } | { provider: ConnectorId; connectionId: string; configHash?: string });
@@ -14,7 +18,14 @@ interface Pending {
   review: ToolApproval;
   key: string;
   request: ScopedRequest;
-  finish(approved: boolean): void;
+  runId: string | null;
+  /** `outcome` null: let through by a changed level or allowlist, which leaves no settled line. */
+  finish(approved: boolean, outcome: ApprovalOutcome | null): void;
+}
+/** Which run a request belongs to, and who hears how its card ended (the transcript's settled line). */
+export interface ConfirmOptions {
+  runId?: string;
+  settled?(outcome: ApprovalOutcome, review: ToolApproval): void;
 }
 const MAX_GRANTS = 2_000;
 
@@ -75,6 +86,27 @@ export interface ApprovalOwner {
   level: ApprovalLevel;
   allowlist: string[];
   save(change: { level?: ApprovalLevel; allowlist?: string[] }): Promise<void>;
+  /** The person let this bot send on their behalf without asking (connector writes that leave the computer). */
+  sendWithoutAsking?: boolean;
+}
+
+/** A copy of a value with every string, keys included, scrubbed of credential-shaped text: what a card may show. */
+export function scrubbedValue(value: unknown): unknown {
+  if (typeof value === "string") return scrubSecrets(value).text;
+  if (Array.isArray(value)) return value.map(scrubbedValue);
+  if (value && typeof value === "object") return Object.fromEntries(Object.entries(value).map(([key, entry]) => [scrubSecrets(key).text, scrubbedValue(entry)]));
+  return value;
+}
+
+/** Whether a tool's name says it sends something (`slack_send_message`): never allowed for a whole request. */
+export function sendsByName(tool: string): boolean {
+  return tool.toLowerCase().split(/[^a-z0-9]+/).some((word) => ["send", "post", "reply", "publish", "email"].includes(word));
+}
+
+/** A command under the safety floor is asked every time, at every level: the request carries `destructive`. */
+export function withFloor<T extends ToolRequest>(request: T): T {
+  if (request.sensitive || (request.provider !== "local" && !request.provider.startsWith("crew-"))) return request;
+  return commandFloorReason(request.arguments.command) ? { ...request, sensitive: "destructive" } : request;
 }
 
 interface SavedSettings { chats: Record<string, { level: ApprovalLevel; allowlist: string[] }>; fullAccessConfirmed: boolean }
@@ -82,9 +114,13 @@ interface SavedSettings { chats: Record<string, { level: ApprovalLevel; allowlis
 /** Grants live in the desktop host. Only the trusted app window can approve the visible request. */
 export class ToolApprovals {
   private grants = new Map<string, Set<string>>();
+  /** "Allow for this request" grants, by run: they end with the run. */
+  private turnGrants = new Map<string, Set<string>>();
   private pending = new Map<string, Pending>();
   /** The bot whose level and allowlist cover a conversation (Crew); a conversation without one keeps its own. */
   owner: (conversationId: string) => ApprovalOwner | null = () => null;
+  /** Reviews a call at "Review for me"; without one that level asks like "Auto-accept edits". */
+  reviewer: AutoReviewer | null = null;
   private chats = new Map<string, { level: ApprovalLevel; allowlist: string[] }>();
   private fullAccessConfirmed = false;
   private saving: Promise<void> = Promise.resolve();
@@ -154,12 +190,15 @@ export class ToolApprovals {
 
   /** Whether a chat's level or allowlist lets a request run without asking. A sensitive request never runs without asking. */
   private allowed(chatId: string, request: ToolRequest): boolean {
+    if (request.sensitive === "outbound" && this.owner(chatId)?.sendWithoutAsking) return true;
     if (request.sensitive) return false;
+    // A plain read of the bot's own folder (its SOUL.md, skills, memory, conversations) never asks.
+    if (request.provider === "local" && request.tool === COMMAND_TOOL && readsOwnFolder(request.arguments.command, request.account)) return true;
     const entry = this.owner(chatId) ?? this.chats.get(chatId);
     if (!entry) return false;
     if (entry.level === "full") return true;
     if (request.provider !== "local") return false;
-    if (entry.level === "edits" && EDIT_TOOLS.includes(request.tool)) return true;
+    if ((entry.level === "edits" || entry.level === "auto") && EDIT_TOOLS.includes(request.tool)) return true;
     return request.tool === COMMAND_TOOL && allowlisted(request.arguments.command, entry.allowlist);
   }
 
@@ -167,7 +206,7 @@ export class ToolApprovals {
   refresh(): void {
     let released = false;
     for (const entry of this.pending.values()) {
-      if (this.allowed(entry.review.conversationId, entry.review)) { entry.finish(true); released = true; }
+      if (this.allowed(entry.review.conversationId, entry.review.sensitive ? entry.review : entry.request)) { entry.finish(true, null); released = true; }
     }
     if (released) this.changed();
   }
@@ -238,25 +277,52 @@ export class ToolApprovals {
   /** Every waiting request, oldest first. Several conversations can each wait on their own. */
   list(): ToolApproval[] { return [...this.pending.values()].map(entry => entry.review); }
 
-  confirm(chat: Pick<Conversation, "id" | "title">, scoped: ScopedRequest, signal: AbortSignal): Promise<boolean> {
+  /** A run ended (finished, stopped or lost): its "Allow for this request" grants end with it. */
+  endRun(runId: string): void { this.turnGrants.delete(runId); }
+
+  confirm(chat: Pick<Conversation, "id" | "title">, given: ScopedRequest, signal: AbortSignal, options: ConfirmOptions = {}): Promise<boolean> {
+    const scoped = withFloor(given);
     const { connectionId, configHash, ...request } = scoped;
+    const runId = options.runId ?? null;
     // The configuration (and, for connectors, the tool's own digest) is part of a chat grant too.
     const key = JSON.stringify([request.provider, connectionId, request.tool, configHash ?? null]);
     if (signal.aborted) return Promise.resolve(false);
     if (request.provider === "local" && NO_APPROVAL_TOOLS.includes(request.tool)) return Promise.resolve(true);
     // A sensitive call (it sends something out, or writes outside the chat's folder) is asked every time.
     const sensitive = Boolean(request.sensitive);
-    if (!sensitive && (this.grants.get(chat.id)?.has(key) || this.allowed(chat.id, request) || this.alwaysAllowed(chat.id, scoped))) return Promise.resolve(true);
+    if (this.allowed(chat.id, request)) return Promise.resolve(true);
+    if (!sensitive && (this.grants.get(chat.id)?.has(key) || (runId !== null && this.turnGrants.get(runId)?.has(key)) || this.alwaysAllowed(chat.id, scoped))) return Promise.resolve(true);
+    const level = (this.owner(chat.id) ?? this.chats.get(chat.id))?.level;
+    // "Review for me": the review lets a routine call run; otherwise the card shows why it asked.
+    if (level === "auto" && !sensitive && this.reviewer) {
+      const reviewer = this.reviewer;
+      return reviewer(request, signal).then((verdict) => verdict.allow && !signal.aborted ? true
+        : this.ask(chat, scoped, request, key, runId, sensitive, signal, options, verdict.reason));
+    }
+    return this.ask(chat, scoped, request, key, runId, sensitive, signal, options);
+  }
+
+  private ask(chat: Pick<Conversation, "id" | "title">, scoped: ScopedRequest, request: ToolRequest, key: string, runId: string | null, sensitive: boolean,
+    signal: AbortSignal, options: ConfirmOptions, autoReview?: string): Promise<boolean> {
+    if (signal.aborted) return Promise.resolve(false);
+    const { configHash } = scoped;
     const id = randomUUID();
-    const review: ToolApproval = { ...request, id, conversationId: chat.id, conversationTitle: chat.title, ...(configHash && this.grantsFile && !sensitive ? { alwaysAllow: this.scope } : {}) };
+    // The card shows the call scrubbed of credential-shaped text; the call itself runs as the bot wrote it.
+    const review: ToolApproval = { ...request, arguments: scrubbedValue(request.arguments) as Record<string, unknown>, id, conversationId: chat.id, conversationTitle: chat.title,
+      ...(configHash && this.grantsFile && !sensitive ? { alwaysAllow: this.scope } : {}), ...(autoReview ? { autoReview } : {}) };
     return new Promise(resolve => {
-      const finish = (approved: boolean) => {
+      let done = false;
+      const finish = (approved: boolean, outcome: ApprovalOutcome | null) => {
+        if (done) return;
+        done = true;
         signal.removeEventListener("abort", cancel);
         this.pending.delete(id);
-        resolve(approved && !signal.aborted);
+        const allowed = approved && !signal.aborted;
+        try { if (outcome !== null) options.settled?.(signal.aborted && approved ? "cancelled" : outcome, review); } catch { /* A record that fails to save never blocks the call. */ }
+        resolve(allowed);
       };
-      const cancel = () => { finish(false); this.changed(); };
-      this.pending.set(id, { review, key, request: scoped, finish });
+      const cancel = () => { finish(false, "cancelled"); this.changed(); };
+      this.pending.set(id, { review, key, request: scoped, runId, finish });
       signal.addEventListener("abort", cancel, { once: true });
       this.changed();
     });
@@ -268,7 +334,19 @@ export class ToolApprovals {
     const first = target && this.current(target.review.conversationId) === target.review ? target : undefined;
     if (!first) throw new Error("This review is no longer active.");
     if (decision === "allow-once") {
-      first.finish(true);
+      first.finish(true, "allow-once");
+      this.changed();
+      return;
+    }
+    if (decision === "allow-turn") {
+      if (first.review.sensitive || sendsByName(first.review.tool)) throw new Error("This action is asked each time: allow it once or deny it.");
+      if (first.runId === null) throw new Error("This tool can only be allowed once or for this chat.");
+      const grants = this.turnGrants.get(first.runId) ?? new Set<string>();
+      grants.add(first.key);
+      this.turnGrants.set(first.runId, grants);
+      for (const entry of this.pending.values()) {
+        if (entry.runId === first.runId && entry.key === first.key && (entry === first || !entry.review.sensitive)) entry.finish(true, "allow-turn");
+      }
       this.changed();
       return;
     }
@@ -292,21 +370,21 @@ export class ToolApprovals {
     }
     // A chat grant or denial also resolves matching requests already waiting in this chat; a sensitive one waits for its own answer.
     for (const entry of this.pending.values()) {
-      if (entry.review.conversationId === chatId && entry.key === first.key && (entry === first || !entry.review.sensitive)) entry.finish(approved);
+      if (entry.review.conversationId === chatId && entry.key === first.key && (entry === first || !entry.review.sensitive)) entry.finish(approved, decision);
     }
     this.changed();
   }
 
   /** Withdraws waiting requests and forgets grants; with a chat id (the chat was deleted), also its level and allowlist. */
   clear(chatId?: string): void {
-    if (chatId === undefined) this.grants.clear();
+    if (chatId === undefined) { this.grants.clear(); this.turnGrants.clear(); }
     else {
       this.grants.delete(chatId);
       if (this.chats.delete(chatId)) void this.save().catch(() => {});
     }
     const before = this.pending.size;
     for (const entry of this.pending.values()) {
-      if (chatId === undefined || entry.review.conversationId === chatId) entry.finish(false);
+      if (chatId === undefined || entry.review.conversationId === chatId) entry.finish(false, "cancelled");
     }
     if (before !== this.pending.size) this.changed();
   }

@@ -1,4 +1,5 @@
 import type { CrewChat } from "../../shared.js";
+import { type RepeatableTask, taskKey, withoutRepeats } from "../../../../src/subagent/repeats.js";
 
 /**
  * Assignments: one record per hand-off a bot makes with the `subagent` tool (a channel's lead
@@ -92,7 +93,7 @@ export const SAME_REQUEST_CHARS = 40;
 export const RESULT_CHARS = 4000;
 
 export function normalizeTask(task: string): string {
-  return task.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, " ").trim();
+  return taskKey(task);
 }
 
 /**
@@ -129,10 +130,13 @@ export function clip(text: string, limit = RESULT_CHARS): string {
 /** `answer`: the lead's own answer to the question this teammate asked it (the task is handed back with it). */
 export interface HandOffTask { task: string; agent: string | null; name: string | null; answer: string | null }
 
-/** Reads a subagent call's arguments; tasks that are not objects with a task text are left out. */
+/**
+ * Reads a subagent call's arguments; tasks that are not objects with a task text are left out, and so
+ * is a task repeated for the same teammate in the call (the runner runs it once, `repeatedTasks`).
+ */
 export function handOffTasks(args: Record<string, unknown>): HandOffTask[] {
   if (!Array.isArray(args.tasks)) return [];
-  return args.tasks.flatMap((entry): HandOffTask[] => {
+  return withoutRepeats(args.tasks as RepeatableTask[]).flatMap((entry): HandOffTask[] => {
     if (!entry || typeof entry !== "object") return [];
     const { task, agent, name, answer } = entry as Record<string, unknown>;
     if (typeof task !== "string") return [];
@@ -174,7 +178,6 @@ export function admit(request: HandOffRequest, open: readonly Assignment[], runC
   try {
     if (!request.tasks.length) return { ok: true };
     if (request.depth + 1 > limits.maxDepth) return { ok: false, reason: "Teammates cannot hand work on. Do the task yourself." };
-    const seen = new Set<string>();
     for (const { task, assignee, answer } of request.tasks) {
       if (assignee.botId && assignee.botId === request.requester.botId) return { ok: false, reason: `${request.requester.name} cannot hand work to itself. Do it yourself or hand it to a teammate.` };
       if (request.teammates && assignee.agent && !request.teammates.includes(assignee.agent.toLowerCase())) {
@@ -182,8 +185,6 @@ export function admit(request: HandOffRequest, open: readonly Assignment[], runC
       }
       const key = normalizeTask(task);
       const who = assignee.botId ?? `label:${assignee.name.toLowerCase()}`;
-      if (seen.has(`${who}\n${key}`)) return { ok: false, reason: `The same task is handed to ${assignee.name} twice in this call. Send it once.` };
-      seen.add(`${who}\n${key}`);
       // A question waiting in this chat (or one the lead answers itself in this run) is continued by handing the task back, not duplicated.
       const twin = open.find((record) => !isTerminal(record.status) && record.key === key
         && !(record.status === "waiting" && record.conversationId === request.conversationId)

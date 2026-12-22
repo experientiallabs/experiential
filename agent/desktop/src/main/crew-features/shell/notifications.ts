@@ -74,6 +74,8 @@ export class CrewNotifier {
       const handle = this.deps.show({ title: notice.title, body: notice.body, silent: !this.deps.settings().notifications.sound }, () => this.open(entry.id));
       if (handle) { this.banners.set(key, handle); entry.shown = true; } else this.banners.delete(key);
     }
+    // With the feed off, banners still show; nothing is kept for the Inbox.
+    if (!this.deps.settings().notifications.feed) { if (banner) this.deps.changed(); return entry; }
     this.entries.push(entry);
     if (this.entries.length > MAX_FEED) this.entries.splice(0, this.entries.length - MAX_FEED);
     this.deps.changed();
@@ -96,6 +98,18 @@ export class CrewNotifier {
     this.banners.get(keyOf(chat))?.close();
     this.banners.delete(keyOf(chat));
     if (changed) this.deps.changed();
+  }
+  /**
+   * A bot read these notices (notifications_mark_read). Only the ones that inform (done, info) are
+   * marked: a needs-you, a failure or a spend cap waits for the person. Returns how many changed.
+   */
+  markReadBy(ids: readonly string[]): number {
+    let count = 0;
+    for (const entry of this.entries) {
+      if (!entry.read && ids.includes(entry.id) && (entry.kind === "done" || entry.kind === "info")) { entry.read = true; count += 1; }
+    }
+    if (count) this.deps.changed();
+    return count;
   }
   markAllRead(): void {
     for (const entry of this.entries) entry.read = true;

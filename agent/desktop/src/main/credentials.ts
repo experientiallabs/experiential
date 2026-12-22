@@ -28,6 +28,10 @@ export class DesktopCredentials {
       return { ...credentials, catalogId: createHash("sha256").update(encrypted).digest("hex") };
     } catch { throw new Error("The saved login cannot be unlocked. Unlock your system key store or sign in again."); }
   }
+  /** Signs out: removes the saved login. Nothing else on disk changes. */
+  async clear(): Promise<void> {
+    await rm(this.path, { force: true });
+  }
   async save(credentials: SavedCredentials, signal?: AbortSignal): Promise<string> {
     return saveEncrypted(this.path, this.encryption, credentials, signal);
   }

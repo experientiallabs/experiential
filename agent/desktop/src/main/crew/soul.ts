@@ -135,7 +135,7 @@ export class CrewSoulStore {
   record(botId: string, change: { field: CrewBotChange["field"]; summary: string; before?: string }): Promise<void> {
     return this.serial(async () => {
       const folder = this.folder(botId);
-      const undoable = change.field === "instructions" && change.before !== undefined;
+      const undoable = (change.field === "instructions" || change.field === "model") && change.before !== undefined;
       const entry: SavedChange = { id: randomUUID(), at: Date.now(), summary: change.summary, field: change.field, undoable };
       if (undoable) entry.before = change.before;
       let kept = 0;
@@ -155,12 +155,15 @@ export class CrewSoulStore {
     return (await this.changes(botId)).map(({ before: _before, ...change }) => change);
   }
 
-  /** The instructions from before a change, for the caller to save. Refused when the instructions moved since `revision`. */
-  async undo(bot: CrewBot, changeId: string, revision: string): Promise<string> {
-    this.fresh(bot, revision);
+  /**
+   * What a change replaced, for the caller to save: the instructions (refused when they moved since
+   * `revision`) or the model.
+   */
+  async undo(bot: CrewBot, changeId: string, revision: string): Promise<{ field: "instructions" | "model"; before: string }> {
     const change = (await this.changes(bot.id)).find((item) => item.id === changeId);
-    if (!change?.undoable || change.before === undefined) throw new Error("This change can't be undone anymore.");
-    return change.before;
+    if (!change?.undoable || change.before === undefined || (change.field !== "instructions" && change.field !== "model")) throw new Error("This change can't be undone anymore.");
+    if (change.field === "instructions") this.fresh(bot, revision);
+    return { field: change.field, before: change.before };
   }
 
   /** The bot was deleted: forget its file and history. */

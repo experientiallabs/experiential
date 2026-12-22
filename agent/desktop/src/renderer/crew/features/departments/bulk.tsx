@@ -1,6 +1,7 @@
 import { useRef, useState } from "react";
 import type { Department } from "../../../../crew-departments.js";
-import type { CrewBot } from "../../../../shared.js";
+import { crewEfforts, type CrewBot, type CrewEffort } from "../../../../shared.js";
+import { APPROVAL_LEVELS, type ApprovalLevel } from "../../../../crew-chat-cards-types.js";
 import { useModelName } from "../../../components/ModelPicker.js";
 import { BotAvatar } from "../../Avatar.js";
 import { Select } from "../../../ui/index.js";
@@ -10,9 +11,15 @@ import { t as translate, useT } from "../../locales/use-locale.js";
 import { membersOf, message } from "./store.js";
 
 export type BulkVerdict = { kind: "change" } | { kind: "same" } | { kind: "skip"; reason: string };
-/** What one bot gets from a bulk model change. */
-export function bulkVerdict(bot: CrewBot, model: string, busy: boolean): BulkVerdict {
-  if (!model || bot.model === model) return { kind: "same" };
+/** A bulk change: a model, an effort and an approval level; empty fields keep each bot's own. */
+export interface BulkChange { model: string; effort: CrewEffort | "auto" | ""; approval: ApprovalLevel | "" }
+const effortOf = (change: BulkChange) => change.effort === "auto" ? null : change.effort || undefined;
+/** What one bot gets from a bulk change. */
+export function bulkVerdict(bot: CrewBot, change: BulkChange, busy: boolean): BulkVerdict {
+  const effort = effortOf(change);
+  const differs = (change.model && bot.model !== change.model) || (effort !== undefined && bot.settings.reasoningEffort !== effort)
+    || (change.approval && bot.settings.approval.level !== change.approval);
+  if (!differs) return { kind: "same" };
   if (busy) return { kind: "skip", reason: translate("teams.bulk.busy") };
   return { kind: "change" };
 }
@@ -27,8 +34,11 @@ export function BulkSettings({ view, department }: { view: CrewView; department:
   const modelName = useModelName();
   const bots = membersOf(department, view.roster.bots);
   const [model, setModel] = useState("");
+  const [effort, setEffort] = useState<BulkChange["effort"]>("");
+  const [approval, setApproval] = useState<ApprovalLevel | "">("");
+  const change: BulkChange = { model, effort, approval };
   const [progress, setProgress] = useState<{ done: number; result?: string; problems: string[] } | null>(null);
-  const verdicts = bots.map((bot) => ({ bot, verdict: bulkVerdict(bot, model, view.activity({ kind: "bot", id: bot.id }).working) }));
+  const verdicts = bots.map((bot) => ({ bot, verdict: bulkVerdict(bot, change, view.activity({ kind: "bot", id: bot.id }).working) }));
   const changing = verdicts.filter((entry) => entry.verdict.kind === "change");
   const finished = progress?.result !== undefined;
   async function apply() {
@@ -38,7 +48,9 @@ export function BulkSettings({ view, department }: { view: CrewView; department:
     setProgress({ done: 0, problems });
     for (const { bot } of changing) {
       try {
-        await window.desktop.crew.saveBot(bot.id, { name: bot.name, role: bot.role, personality: bot.personality, model, color: bot.color });
+        const effortValue = effortOf(change);
+        await window.desktop.crew.patchBot(bot.id, { ...(model ? { model } : {}), settings: {
+          ...(effortValue !== undefined ? { reasoningEffort: effortValue } : {}), ...(approval ? { approval: { level: approval, allowlist: bot.settings.approval.allowlist } } : {}) } });
         applied += 1;
       } catch (error) { skipped += 1; problems.push(t("teams.bulk.problem", { name: bot.name, problem: message(error) })); }
       setProgress({ done: applied + problems.length, problems });
@@ -53,6 +65,16 @@ export function BulkSettings({ view, department }: { view: CrewView; department:
     <div className="crew-field">{t("crew.editor.model")}
       <Select label={t("teams.bulk.modelLabel")} value={model} disabled={progress !== null} onChange={setModel}
         options={[{ value: "", label: t("teams.bulk.keepModel") }, ...view.state.models.map((entry) => ({ value: entry.id, label: modelName(entry.id) }))]} />
+    </div>
+    <div className="crew-field">{t("shellui.settings.row.reasoningEffort")}
+      <Select<BulkChange["effort"]> label={t("shellui.settings.row.reasoningEffort")} value={effort} disabled={progress !== null} onChange={setEffort}
+        options={[{ value: "", label: t("roster.bulk.keep") }, { value: "auto", label: t("shellui.effort.auto") }, ...crewEfforts.map((entry) => ({ value: entry, label: t(`shellui.effort.${entry}`) }))]} />
+    </div>
+    <div className="crew-field">{t("chatui.approvalLevel.label")}
+      <Select<ApprovalLevel | ""> label={t("chatui.approvalLevel.label")} value={approval} disabled={progress !== null} onChange={setApproval}
+        options={[{ value: "", label: t("roster.bulk.keep") }, ...APPROVAL_LEVELS.map((level) => ({ value: level, label: t(`chatui.approvalLevel.${level}`) }))]} />
+      {/* Full access lets every bot here act without asking: said where it is chosen, before Apply. */}
+      {approval === "full" && <span className="crew-field-hint text-danger" role="note">{t("roster.bulk.fullWarning", { count: changing.length, name: department.name })}</span>}
     </div>
     <div className="crew-field">{t("teams.bulk.rows")}
       <ul className="crew-bulk-rows" aria-label={t("teams.bulk.rows")}>
