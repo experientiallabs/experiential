@@ -102,8 +102,11 @@ export function resolveCrewLink(link: CrewLink, roster: CrewRoster): LinkTarget 
     case "channel": return roster.channels.some((channel) => channel.id === link.id) ? { open: { kind: "channel", id: link.id } } : { problem: "link.channelGone" };
     case "thread": {
       const bot = roster.bots.find((entry) => entry.conversationId === link.conversationId);
+      // A bot's own thread opens that thread (a thread row's Copy link).
+      const threadOf = roster.bots.find((entry) => entry.threads.includes(link.conversationId) && entry.conversationId !== link.conversationId);
       const channel = roster.channels.find((entry) => entry.conversationId === link.conversationId);
-      const found: CrewChat | null = bot ? { kind: "bot", id: bot.id } : channel ? { kind: "channel", id: channel.id } : null;
+      const found: CrewChat | null = bot ? { kind: "bot", id: bot.id } : threadOf ? { kind: "bot", id: threadOf.id, thread: link.conversationId }
+        : channel ? { kind: "channel", id: channel.id } : null;
       // A link that names its owner is checked strictly: a thread of someone else opens nothing.
       if (found && (!link.owner || link.owner === found.id)) return { open: found };
       const owner = link.owner ? roster.bots.find((entry) => entry.id === link.owner) ?? roster.channels.find((entry) => entry.id === link.owner) : undefined;

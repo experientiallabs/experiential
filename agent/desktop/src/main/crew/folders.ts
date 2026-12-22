@@ -70,13 +70,17 @@ export class CrewFolders {
   }
   async setThreadMeta(chat: CrewChat, value: unknown): Promise<void> {
     const { bot, id } = threadOf(this.host.roster, chat);
-    const change = (value ?? {}) as { folder?: unknown; snooze?: unknown };
+    const change = (value ?? {}) as { folder?: unknown; snooze?: unknown; pinned?: unknown };
     await this.host.roster.updateBot(bot.id, (record) => {
       const meta = { ...record.threadMeta[id] };
       if (change.folder !== undefined) {
         if (change.folder === null) delete meta.folder;
         else if (typeof change.folder === "string" && record.folders.some((folder) => folder.id === change.folder)) meta.folder = change.folder;
         else throw new Error("This folder no longer exists.");
+      }
+      if (change.pinned !== undefined) {
+        if (typeof change.pinned !== "boolean") throw new Error("Invalid thread setting.");
+        if (change.pinned) meta.pinned = true; else delete meta.pinned;
       }
       if (change.snooze !== undefined) {
         if (change.snooze === null) delete meta.snooze;

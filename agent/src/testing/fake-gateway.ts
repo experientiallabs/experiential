@@ -173,6 +173,13 @@ export async function startFakeGateway(initial: FakeTurn[] = [], initialModels: 
         setTimeout(() => response.socket?.destroy(), 20);
         return;
       }
+      // A non-streaming request (a one-shot title or summary) gets the text turn as one JSON completion.
+      if ((recorded.body as { stream?: unknown } | null)?.stream === false && "text" in turn) {
+        response.writeHead(200, { "content-type": "application/json" });
+        response.end(JSON.stringify({ id: `chatcmpl-${served}`, object: "chat.completion", created: 0, model: "fake-model",
+          choices: [{ index: 0, message: { role: "assistant", content: turn.text }, finish_reason: "stop" }] }));
+        return;
+      }
       sse(response, turnChunks(turn, served));
       return;
     }

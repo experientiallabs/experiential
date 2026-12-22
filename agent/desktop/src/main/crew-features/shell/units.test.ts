@@ -101,6 +101,11 @@ describe("links", () => {
     expect(resolveCrewLink({ kind: "bot", id: CHANNEL }, roster())).toEqual({ problem: "link.botGone" });
     expect(resolveCrewLink({ kind: "thread", conversationId: CONVERSATION }, roster())).toEqual({ open: { kind: "bot", id: BOT } });
     expect(resolveCrewLink({ kind: "thread", conversationId: CONVERSATION, owner: CHANNEL }, roster())).toEqual({ problem: "link.threadGone", fallback: { kind: "channel", id: CHANNEL } });
+    // A bot's own thread opens that thread.
+    const THREAD = "55555555-5555-4555-8555-555555555555";
+    const withThread = roster();
+    withThread.bots[0]!.threads = [THREAD];
+    expect(resolveCrewLink({ kind: "thread", conversationId: THREAD, owner: BOT }, withThread)).toEqual({ open: { kind: "bot", id: BOT, thread: THREAD } });
   });
 });
 

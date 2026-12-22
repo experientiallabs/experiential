@@ -97,3 +97,14 @@
 .crew-cp-instructions { display: flex; align-items: center; gap: 8px; min-width: 0; }
 .crew-cp-line { min-width: 0; flex: 1; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; font-size: var(--text-meta); color: var(--color-ink-soft); }
 .crew-cp-instructions .crew-bp-link { flex: none; }
+
+/* Threads tab groups (Working, Recent) and each thread's last line under its title. */
+.crew-bp-group + .crew-bp-group { margin-top: 8px; }
+.crew-bp-group-label { margin: 4px 0 2px; font-size: var(--text-meta); font-weight: 600; color: var(--color-muted); }
+.crew-bp-row-copy { display: flex; flex: 1; min-width: 0; flex-direction: column; }
+.crew-bp-row-line { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--text-meta); color: var(--color-muted); }
+
+/* The Activity tab's Threads card head: its title, a search and New thread on one line. */
+.crew-bp-card-head { display: flex; align-items: center; gap: 8px; }
+.crew-bp-card-head h3 { flex: none; }
+.crew-bp-card-head .crew-bp-search { flex: 1; min-width: 0; }

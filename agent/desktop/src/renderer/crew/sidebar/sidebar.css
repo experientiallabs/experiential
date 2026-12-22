@@ -128,3 +128,7 @@
 .crew-section-chip { display: inline-flex; margin: 2px 0 4px; padding: 2px 8px; border-radius: var(--radius-control); background: var(--color-accent-soft); font-size: var(--text-meta); line-height: 16px; color: var(--color-accent); }
 .crew-section-chip:hover { background: var(--color-hover-strong); }
 @media (prefers-reduced-motion: reduce) { .crew-section-toggle svg { transition: none; } }
+
+/* Show all / Show fewer and the one-thread "New thread" slot: quiet text rows in the thread list. */
+.crew-sb-more { display: flex; align-items: center; gap: 6px; width: 100%; padding: 4px 8px; border-radius: var(--radius-control); text-align: start; font-size: var(--text-meta); color: var(--color-muted); }
+.crew-sb-more:hover { background: var(--color-hover); color: var(--color-ink-soft); }

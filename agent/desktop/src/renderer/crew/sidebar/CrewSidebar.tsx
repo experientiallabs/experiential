@@ -160,7 +160,7 @@ export function CrewSidebar(): JSX.Element {
         step={(delta) => { const move = stepMove("bot", botIds, bot.id, delta); if (move && !result) finishMove(move, botIds, bot.name); }}
         threads={nested ? { expanded: open, toggle: () => toggle(bot.id) } : undefined} pinned={bot.pinned} onCall={onCall(chat)}
         drop={markOf("bot", bot.id)} drag={dragHandlers("bot", bot.id, bot.name, botIds)} />
-      {open && <BotThreads bot={bot} entries={listed} searching={!!matched} view={view} shell={shell} folders={folders} openMenu={openMenu}
+      {open && <BotThreads bot={bot} entries={listed} collapse={() => { if (expanded.has(bot.id)) toggle(bot.id); requestAnimationFrame(() => document.querySelector<HTMLElement>(`[data-crew-row="bot:${bot.id}"]`)?.focus()); }} searching={!!matched} view={view} shell={shell} folders={folders} openMenu={openMenu}
         saveName={(target) => saveName({ kind: "thread", chat: target })} cancelRename={renameDone} />}
     </Fragment>;
   }

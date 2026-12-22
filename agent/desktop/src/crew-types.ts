@@ -111,7 +111,8 @@ export interface CrewThreadFolder { id: string; name: string; icon: string }
 /** A snoozed thread leaves the sidebar until a time, or until something new happens in it. */
 export type CrewSnooze = { until: number } | { untilActivity: true; since: number };
 /** What the user set on one thread of a bot: its folder and snooze. */
-export interface CrewThreadMeta { folder?: string; snooze?: CrewSnooze }
+/** A thread's place in the sidebar: its folder, a snooze, and whether it is pinned (first under its bot, and in the Inbox). */
+export interface CrewThreadMeta { folder?: string; snooze?: CrewSnooze; pinned?: true }
 /** Settings for every bot. */
 export interface CrewSettings {
   /** Rules every bot reads before each message, beside its own instructions. */
@@ -339,7 +340,7 @@ export interface CrewApi {
   /** Moves a folder `by` places (negative: up), clamped to the bot's folder list. */
   moveFolder(botId: string, folderId: string, by: number): Promise<void>;
   /** Files a thread in a folder (null: no folder) and snoozes it (null: stop snoozing). */
-  setThreadMeta(chat: CrewChat, meta: { folder?: string | null; snooze?: CrewSnooze | null }): Promise<void>;
+  setThreadMeta(chat: CrewChat, meta: { folder?: string | null; snooze?: CrewSnooze | null; pinned?: boolean }): Promise<void>;
   archiveThreads(chats: CrewChat[]): Promise<number>;
   /** Deletes several threads after one confirmation; resolves to how many were deleted. */
   deleteThreads(chats: CrewChat[]): Promise<number>;
