@@ -18,7 +18,7 @@ export const groupLabel = (group: CrewShortcutGroup) => t(groupKeys[group]);
 export type BuiltInShortcutId =
   | "palette" | "shortcuts" | "jump" | "previous-chat" | "next-chat" | "previous-attention" | "next-attention"
   | "new-bot" | "new-thread" | "bot-settings" | "pause-bot" | "stop" | "start-fresh"
-  | "focus-composer" | "find" | "send" | "new-line" | "inbox"
+  | "focus-composer" | "find" | "send" | "new-line" | "send-follow-up" | "edit-last" | "dictation" | "inbox"
   | "toggle-sidebar" | "settings" | "close";
 /** A built-in id, or one a feature registered. */
 export type CrewShortcutId = BuiltInShortcutId | (string & {});
@@ -74,7 +74,8 @@ export const letter = (event: KeyPress, name: string) => event.key.toLowerCase()
 export const mod = (event: KeyPress, mac: boolean, shift: boolean, alt = false) => modPressed(event, mac) && event.shiftKey === shift && event.altKey === alt;
 const bracket = (event: KeyPress, side: "Left" | "Right") =>
   event.code === `Bracket${side}` || event.key === (side === "Left" ? "[" : "]") || event.key === (side === "Left" ? "{" : "}");
-const ctrlTab = (event: KeyPress, shift: boolean) => event.ctrlKey && !event.metaKey && !event.altKey && event.shiftKey === shift && event.key === "Tab";
+/** Ctrl+Tab (Ctrl+Shift+Tab backwards) on every platform: the open bot's threads. */
+export const ctrlTab = (event: KeyPress, shift: boolean) => event.ctrlKey && !event.metaKey && !event.altKey && event.shiftKey === shift && event.key === "Tab";
 const bareAlt = (event: KeyPress, key: string) => event.altKey && !event.metaKey && !event.ctrlKey && !event.shiftKey && event.key === key;
 const never = () => false;
 
@@ -99,10 +100,10 @@ const builtIns: CrewShortcut[] = [
       || (!typing && event.key === "?" && !event.metaKey && !event.ctrlKey && !event.altKey) }),
   shortcut({ id: "jump", group: "Navigation", label: "shortcuts.jump", keys: caps(["Mod", "1-9"]),
     matches: (event, mac) => jumpIndex(event, mac) !== null }),
-  shortcut({ id: "previous-chat", group: "Navigation", label: "appearance.menu.previousChat", keys: caps(["Mod", "Shift", "["], ["Ctrl", "Shift", "Tab"]),
-    accelerator: menu["previous-chat"], matches: (event, mac) => (mod(event, mac, true) && bracket(event, "Left")) || ctrlTab(event, true) }),
-  shortcut({ id: "next-chat", group: "Navigation", label: "appearance.menu.nextChat", keys: caps(["Mod", "Shift", "]"], ["Ctrl", "Tab"]),
-    accelerator: menu["next-chat"], matches: (event, mac) => (mod(event, mac, true) && bracket(event, "Right")) || ctrlTab(event, false) }),
+  shortcut({ id: "previous-chat", group: "Navigation", label: "appearance.menu.previousChat", keys: caps(["Mod", "Shift", "["]),
+    accelerator: menu["previous-chat"], matches: (event, mac) => mod(event, mac, true) && bracket(event, "Left") }),
+  shortcut({ id: "next-chat", group: "Navigation", label: "appearance.menu.nextChat", keys: caps(["Mod", "Shift", "]"]),
+    accelerator: menu["next-chat"], matches: (event, mac) => mod(event, mac, true) && bracket(event, "Right") }),
   shortcut({ id: "previous-attention", group: "Navigation", label: "shortcuts.previousAttention", keys: caps(["Alt", "ArrowUp"]),
     matches: (event, _mac, typing) => !typing && bareAlt(event, "ArrowUp") }),
   shortcut({ id: "next-attention", group: "Navigation", label: "shortcuts.nextAttention", keys: caps(["Alt", "ArrowDown"]),
@@ -127,6 +128,10 @@ const builtIns: CrewShortcut[] = [
     matches: (event, mac) => mod(event, mac, false) && letter(event, "f") }),
   shortcut({ id: "send", group: "Messages", label: "tour.shortcut.send", keys: caps(["Enter"]), matches: never }),
   shortcut({ id: "new-line", group: "Messages", label: "tour.shortcut.newline", keys: caps(["Shift", "Enter"]), matches: never }),
+  // Keys the message box handles itself, listed for the sheet.
+  shortcut({ id: "send-follow-up", group: "Messages", label: "nav.shortcutFollowUp", keys: caps(["Mod", "Enter"]), matches: never }),
+  shortcut({ id: "edit-last", group: "Messages", label: "nav.shortcutEditLast", keys: caps(["ArrowUp"]), matches: never }),
+  shortcut({ id: "dictation", group: "Messages", label: "nav.shortcutDictation", keys: caps(["Mod", "D"]), matches: never }),
   shortcut({ id: "toggle-sidebar", group: "Window", label: "appearance.menu.toggleSidebar", keys: caps(["Mod", "\\"]), accelerator: menu["toggle-sidebar"],
     matches: (event, mac) => mod(event, mac, false) && (event.key === "\\" || event.code === "Backslash") }),
   shortcut({ id: "settings", group: "Window", label: "tour.shortcut.settings", keys: caps(["Mod", ","]), accelerator: "CmdOrCtrl+,", matches: never }),

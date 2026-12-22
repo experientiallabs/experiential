@@ -7,6 +7,7 @@ import { rosterGuardsPacks } from "./areas/roster-guards.js";
 import { chatActionsPacks } from "./areas/chat-actions.js";
 import { progressivePacks } from "./areas/progressive.js";
 import { helpShellPacks } from "./areas/help-shell.js";
+import { navigationPacks } from "./areas/navigation.js";
 import { p6MediaPacks } from "./areas/p6-media.js";
 import { browserPacks } from "./areas/browser.js";
 import { voicePacks } from "./areas/voice-packs.js";
@@ -34,6 +35,7 @@ export const pl: Messages = {
   ...chatActionsPacks["pl"],
   ...progressivePacks["pl"],
   ...helpShellPacks["pl"],
+  ...navigationPacks["pl"],
   ...p6MediaPacks["pl"],
   ...browserPacks["pl"],
   ...voicePacks["pl"],
