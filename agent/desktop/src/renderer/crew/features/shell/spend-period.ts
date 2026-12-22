@@ -50,3 +50,29 @@ export function changeFromPrevious(current: number, previous: number): number | 
   if (previous <= 0) return null;
   return Math.round(((current - previous) / previous) * 100);
 }
+
+/** How the Usage page's run list groups its rows. */
+export const runGroupings = ["none", "bot", "model", "day"] as const;
+export type RunGrouping = typeof runGroupings[number];
+export interface RunGroup { key: string; runs: RunRecord[]; credits: number }
+/** Runs in groups by bot, first model or local day, each group's runs newest first, the biggest group first (days newest first). */
+export function groupRuns(runs: readonly RunRecord[], by: RunGrouping): RunGroup[] {
+  if (by === "none") return [{ key: "", runs: [...runs], credits: totalsOf(runs).credits }];
+  const keyOf = (run: RunRecord) => by === "bot" ? run.botId : by === "model" ? run.models[0] ?? "" : new Date(new Date(run.startedAt).setHours(0, 0, 0, 0)).toISOString();
+  const groups = new Map<string, RunRecord[]>();
+  for (const run of runs) groups.set(keyOf(run), [...groups.get(keyOf(run)) ?? [], run]);
+  const list = [...groups].map(([key, members]) => ({ key, runs: members, credits: totalsOf(members).credits }));
+  return by === "day" ? list.sort((a, b) => b.key.localeCompare(a.key)) : list.sort((a, b) => b.credits - a.credits);
+}
+
+/** Credits by local weekday (0 Monday) and hour: the Usage page's heatmap. */
+export function heatOf(runs: readonly RunRecord[]): { cells: number[][]; max: number; busiest: { day: number; hour: number; credits: number } | null } {
+  const cells = Array.from({ length: 7 }, () => Array.from({ length: 24 }, () => 0));
+  for (const run of runs) {
+    const at = new Date(run.startedAt);
+    cells[(at.getDay() + 6) % 7]![at.getHours()]! += run.credits;
+  }
+  let busiest: { day: number; hour: number; credits: number } | null = null;
+  cells.forEach((row, day) => row.forEach((credits, hour) => { if (credits > 0 && (!busiest || credits > busiest.credits)) busiest = { day, hour, credits: Math.round(credits * 100) / 100 }; }));
+  return { cells, max: Math.max(0, ...cells.flat()), busiest };
+}

@@ -216,3 +216,54 @@ test("Crew usage: History names who changed the instructions and Undo restores t
     expect(errors).toEqual([]);
   });
 });
+
+test("Crew usage: runs group by bot, a heatmap names the busiest hour, and a bot panel's Automations shows its count and run log", async () => {
+  await withCrew(async ({ app, page, gateway, errors }) => {
+    const nova = (await roster(page)).bots.find((bot) => bot.name === "Nova")!;
+    await page.evaluate(async (id) => {
+      await window.desktop.crew.invoke("automations", "save", null, { name: "Daily brief", instructions: "Brief me.", chat: { kind: "bot", id }, schedule: { kind: "daily", time: "09:00" }, timeZone: "UTC" });
+      await window.desktop.crew.invoke("automations", "save", null, { name: "Weekly review", instructions: "Review.", chat: { kind: "bot", id }, schedule: { kind: "daily", time: "17:00" }, timeZone: "UTC" });
+    }, nova.id);
+    await anyRow(page, "Nova").click();
+    gateway.script([{ text: "Nova spent some.", cost: 0.04 }]);
+    await say(page, "Spend", "Nova spent some.");
+    await anyRow(page, "Orin").click();
+    gateway.script([{ text: "Orin spent more.", cost: 0.07 }]);
+    await say(page, "Spend more", "Orin spent more.");
+
+    await openUsage(app, page);
+    const settings = settingsDialog(page);
+    await expect(settings.getByRole("group", { name: "When the credits went" }).getByRole("img")).toHaveAttribute("aria-label", /^Busiest: .+ at .+, 11$/);
+    await settings.getByRole("button", { name: "Group by: No grouping" }).click();
+    await page.getByRole("menuitemcheckbox", { name: "Bot", exact: true }).or(page.getByRole("menuitem", { name: "Bot", exact: true })).click();
+    const groups = settings.locator(".crew-usage-group");
+    await expect(groups).toHaveCount(2);
+    await expect(groups.first()).toContainText("Orin");
+    await expect(groups.nth(1)).toContainText("Nova");
+    await page.keyboard.press("Escape");
+
+    // The panel's Automations: the count and Runs, which opens the run log of Nova's automations only.
+    await anyRow(page, "Nova").click();
+    const panel = page.getByRole("complementary", { name: "Nova panel" });
+    await expect(panel.getByLabel("2 automations")).toBeVisible();
+    await panel.getByRole("button", { name: "Runs", exact: true }).click();
+    await expect(page.getByRole("radio", { name: "Runs" }).or(page.getByRole("tab", { name: "Runs" })).first()).toBeVisible();
+    expect(errors).toEqual([]);
+  });
+});
+
+test("Crew usage: a plan limit that resets in about a minute resumes the turn on its own", async () => {
+  await withCrew(async ({ page, gateway, errors }) => {
+    await anyRow(page, "Nova").click();
+    // Over the runner's own one-minute retry: the card waits for the reset and then runs the turn again.
+    gateway.script([{ status: 429, error: "free_limit_reached: You used today's free allowance.", headers: { "retry-after": "62" } }, { text: "Back after the reset." }]);
+    const input = page.getByRole("textbox", { name: "Message" });
+    await input.fill("One more");
+    await input.press("Enter");
+    const card = page.getByRole("status", { name: "Daily plan limit reached" });
+    await expect(card).toBeVisible({ timeout: 30_000 });
+    await expect(card).toContainText("Resumes on its own at");
+    await expect(page.getByRole("main").getByText("Back after the reset.")).toBeVisible({ timeout: 90_000 });
+    expect(errors).toEqual([]);
+  });
+});

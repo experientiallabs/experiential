@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { RunRecord } from "../../../../main/crew-features/shell/index.js";
-import { changeFromPrevious, periodRange, sharesOf, totalsOf } from "./spend-period.js";
+import { changeFromPrevious, groupRuns, heatOf, periodRange, sharesOf, totalsOf } from "./spend-period.js";
 
 const run = (id: string, startedAt: number, credits: number, extra: Partial<RunRecord> = {}): RunRecord =>
   ({ runId: id, conversationId: "c", chat: { kind: "bot", id: "nova" }, botId: "nova", startedAt, credits, turns: 1, models: ["experiential-large"], ...extra });
@@ -23,5 +23,16 @@ describe("Usage periods", () => {
     expect(sharesOf(runs, "model")).toEqual([{ id: "experiential-large", credits: 6 }, { id: "experiential-small", credits: 1 }]);
     expect(changeFromPrevious(12, 10)).toBe(20);
     expect(changeFromPrevious(5, 0)).toBeNull();
+  });
+  it("groups runs by bot, model or day and finds the busiest hour", () => {
+    const monday = new Date(2026, 5, 15, 9).getTime();
+    const runs = [run("a", monday, 2), run("b", monday + 3_600_000, 5, { botId: "orin", models: ["experiential-small"] }), run("c", monday + 86_400_000, 1)];
+    expect(groupRuns(runs, "bot").map((group) => [group.key, group.credits])).toEqual([["orin", 5], ["nova", 3]]);
+    expect(groupRuns(runs, "model")[0]).toMatchObject({ key: "experiential-small", credits: 5 });
+    expect(groupRuns(runs, "day").map((group) => group.runs.length)).toEqual([1, 2]);
+    expect(groupRuns(runs, "none")[0]!.runs).toHaveLength(3);
+    const heat = heatOf(runs);
+    expect(heat.busiest).toEqual({ day: 0, hour: 10, credits: 5 });
+    expect(heat.cells[1]![9]).toBe(1);
   });
 });

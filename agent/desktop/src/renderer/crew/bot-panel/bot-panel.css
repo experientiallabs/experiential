@@ -113,3 +113,5 @@
 .crew-bp-edit { min-width: 0; overflow: hidden; text-overflow: ellipsis; border-radius: var(--radius-control); padding: 0 2px; margin: 0 -2px; text-align: start; font: inherit; color: inherit; }
 .crew-bp-edit:hover { background: var(--color-hover); }
 .crew-bp-ident .crew-sb-rename { font-size: var(--text-meta); }
+/* A heading with a count: the count beside the title, the link and + at the end. */
+.crew-bp-heading:has(> .crew-bp-count) { justify-content: flex-start; }
