@@ -189,7 +189,7 @@ export class AutomationStore {
   checkedDraft(draft: AutomationDraft, roster: CrewRoster, now: number, current?: Automation): Omit<Automation, "id" | "createdAt" | "updatedAt" | "createdBy" | "failures" | "checkedAt"> {
     if (!draft || typeof draft !== "object") throw new Error("Describe the automation.");
     const kind = draft.kind ?? current?.kind ?? "schedule";
-    if (!["schedule", "webhook", "app"].includes(kind)) throw new Error("Choose a schedule, a webhook or an app event.");
+    if (!["schedule", "webhook", "app", "arrival"].includes(kind)) throw new Error("Choose a schedule, a webhook, an app event or your arrival.");
     if (current && kind !== current.kind) throw new Error("An automation keeps its kind. Create a new one instead.");
     const chat = draft.chat ?? current?.chat;
     if (!chat || (chat.kind !== "bot" && chat.kind !== "channel")) throw new Error("Choose the bot or channel that runs it.");
@@ -212,6 +212,9 @@ export class AutomationStore {
     };
     const goal = draft.goal === null ? undefined : draft.goal !== undefined ? checkedBudget(draft.goal, current?.goal ?? DEFAULT_GOAL_BUDGET) : current?.goal;
     if (goal) result.goal = goal;
+    const model = draft.model === null ? undefined : draft.model ?? current?.model;
+    if (model !== undefined && (typeof model !== "string" || !/^[\w.:/@-]{1,120}$/.test(model))) throw new Error("Choose a model from the list.");
+    if (model) result.model = model;
     const script = draft.script === null ? undefined : draft.script !== undefined ? checkedScript(draft.script, current?.script) : current?.script;
     if (script) result.script = script;
     if (typeof result.enabled !== "boolean" || typeof result.continuity !== "boolean" || typeof result.runOnStartup !== "boolean") throw new Error("Invalid switch value.");
@@ -219,6 +222,10 @@ export class AutomationStore {
     if (kind === "schedule") {
       const unchanged = draft.schedule === undefined && current?.schedule;
       result.schedule = unchanged ? current.schedule : checkedSchedule(draft.schedule, now);
+    }
+    if (kind === "arrival") {
+      const idleHours = integer(draft.arrival?.idleHours ?? current?.arrival?.idleHours ?? 4, 1, 24, "Hours away");
+      result.arrival = { idleHours, ...(current?.arrival?.lastDay ? { lastDay: current.arrival.lastDay } : {}) };
     }
     if (kind === "webhook") {
       const input = draft.webhook ?? {};
@@ -293,7 +300,9 @@ export class AutomationStore {
   async update(id: string, draft: AutomationDraft, roster: CrewRoster, now: number, by: "user" | "bot" = "user"): Promise<{ automation: Automation; undo: string }> {
     const current = this.get(id);
     const before = structuredClone(current);
-    const next: Automation = { ...current, ...this.checkedDraft(draft, roster, now, current), updatedAt: now };
+    const checked = this.checkedDraft(draft, roster, now, current);
+    const next: Automation = { ...current, ...checked, updatedAt: now };
+    if (!checked.model) delete next.model;
     // A changed schedule starts counting from now, so old times are not reported as missed.
     if (JSON.stringify(next.schedule) !== JSON.stringify(current.schedule) || (next.enabled && !current.enabled)) next.checkedAt = now;
     if (next.enabled && !current.enabled) { next.failures = 0; delete next.needs; delete next.retryAt; }

@@ -102,6 +102,8 @@
 .crew-home-blockhead { display: flex; align-items: baseline; justify-content: space-between; padding-bottom: 8px; border-bottom: 1px solid var(--color-line); }
 .crew-home-blockhead h2 { font-size: var(--text-body); font-weight: 600; color: var(--color-ink-soft); }
 .crew-home-row { display: flex; align-items: center; gap: 12px; width: 100%; padding: 8px; margin: 0 -8px; width: calc(100% + 16px); border-radius: var(--radius-control); text-align: start; font-size: var(--text-body); }
+/* GP-58: Today's mark (a routine or a check-back), the size of a row avatar. */
+.crew-home-today-mark { display: inline-flex; flex: none; align-items: center; justify-content: center; width: 24px; height: 24px; border-radius: 50%; background: var(--color-surface-subtle); color: var(--color-muted); }
 .crew-home-row:hover { background: var(--color-hover); }
 .crew-home-row-title { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .crew-home-row-title > span { color: var(--color-muted); }
