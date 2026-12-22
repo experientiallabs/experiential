@@ -109,3 +109,7 @@
 .crew-bp-card-head { display: flex; align-items: center; gap: 8px; }
 .crew-bp-card-head h3 { flex: none; }
 .crew-bp-card-head .crew-bp-search { flex: 1; min-width: 0; }
+/* Name and role edit where they are: quiet buttons that look like the text until hovered. */
+.crew-bp-edit { min-width: 0; overflow: hidden; text-overflow: ellipsis; border-radius: var(--radius-control); padding: 0 2px; margin: 0 -2px; text-align: start; font: inherit; color: inherit; }
+.crew-bp-edit:hover { background: var(--color-hover); }
+.crew-bp-ident .crew-sb-rename { font-size: var(--text-meta); }
