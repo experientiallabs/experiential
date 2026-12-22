@@ -55,7 +55,12 @@ export async function launchBrowserCrew(root: string, gateway: FakeGateway, env:
 export async function openNovaBrowser(page: Page, url: string): Promise<{ browser: Locator; live: Locator; status: Locator }> {
   await openBotSettings(page, "Browser");
   await page.getByRole("switch", { name: "Give Nova a built-in browser" }).check();
-  await openProfileTab(page, "Browser");
+  // The panel gains its Browser tab a moment after the switch (once the roster carries the choice).
+  await expect(async () => {
+    await openProfileTab(page, "Browser");
+    await expect(page.locator(".bb-live")).toHaveCount(1, { timeout: 2000 });
+    await expect(page.locator("aside.crew-settings")).toHaveCount(0, { timeout: 500 });
+  }).toPass({ timeout: 20_000 });
   // The test site runs on this computer (setup through IPC; the switch itself is covered in crew-browser.spec.ts).
   await page.evaluate(() => window.desktop.crew.invoke("bot-browser", "setSettings", { allowLocal: true }));
   const browser = page.getByRole("region", { name: "Browser", exact: true });

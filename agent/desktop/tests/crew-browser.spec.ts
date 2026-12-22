@@ -86,7 +86,12 @@ test("Bot browser: live page, address bar, take control, steps in the transcript
     await expect(page.getByText("The browser is off for Nova")).toHaveCount(0);
     await page.getByRole("switch", { name: "Give Nova a built-in browser" }).check();
     // With its browser on, Browser is a live tab of Nova's panel.
-    await openProfileTab(page, "Browser");
+    // The panel gains its Browser tab a moment after the switch; until then the settings section shows.
+    await expect(async () => {
+      await openProfileTab(page, "Browser");
+      await expect(page.locator(".bb-live")).toHaveCount(1, { timeout: 2000 });
+      await expect(page.locator("aside.crew-settings")).toHaveCount(0, { timeout: 500 });
+    }).toPass({ timeout: 20_000 });
     // The test page runs on this computer: let bot browsers open local sites.
     await page.evaluate(() => window.desktop.crew.invoke("bot-browser", "setSettings", { allowLocal: true }));
 
@@ -214,7 +219,12 @@ test("Bot browser: floating window, extensions, the image menu, native pages wit
     await openBotSettings(page, "Browser");
     await page.getByRole("switch", { name: "Give Nova a built-in browser" }).check();
     // With its browser on, Browser is a live tab of Nova's panel.
-    await openProfileTab(page, "Browser");
+    // The panel gains its Browser tab a moment after the switch; until then the settings section shows.
+    await expect(async () => {
+      await openProfileTab(page, "Browser");
+      await expect(page.locator(".bb-live")).toHaveCount(1, { timeout: 2000 });
+      await expect(page.locator("aside.crew-settings")).toHaveCount(0, { timeout: 500 });
+    }).toPass({ timeout: 20_000 });
     await page.evaluate(() => window.desktop.crew.invoke("bot-browser", "setSettings", { allowLocal: true }));
     const browser = page.getByRole("region", { name: "Browser", exact: true });
     const live = browser.getByRole("img", { name: /^Live page/ });
