@@ -1,6 +1,6 @@
 [project]
 name = "experiential"
-version = "0.7.292"
+version = "1.0.0"
 description = "Serve models, capture traffic, and prepare traces for agent workflows."
 readme = "README.md"
 license = { file = "LICENSE" }

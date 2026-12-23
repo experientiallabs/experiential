@@ -2,6 +2,19 @@
 
 The supported surfaces are the CLI, Python package, exp-code and the native gateway.
 
+## Upgrading from 0.7 to 1.0
+
+- Save your original traces before upgrading. Start a fresh project and
+  [prepare the traces](usage.md#staged-environment-build) with `exp build prepare`.
+  Previous simulation bundles cannot be resumed as build checkpoints.
+- Replace imports from `exp.simulation` with the relevant stages in `exp.build`.
+  Use [`exp eval run`](usage.md#evaluate-harbor-tasks) for Harbor tasks or
+  [`exp eval judge`](usage.md#judge-recorded-attempts) for recorded attempts.
+  Python callers can use `exp.eval` with their own trial runtime.
+- `exp optimize` and `exp.optimize` have been removed. Finish training or
+  router fitting in an isolated 0.7 installation before upgrading. The gateway
+  can still execute frozen policies whose inputs pass validation.
+
 ## Supported and verified
 
 - Root CLI commands are exactly `build`, `capture`, `code`, `config`, `eval`, `login`, and `run`. An invocation with no subcommand
@@ -146,7 +159,6 @@ reported usage, not account limits, price-invoice agreement, production availabi
 - Model training and router fitting are not supported. Configure a direct alias or a tag-rules
   policy. The gateway checks the immutable inputs of frozen project policies before serving.
   Use a fresh project for configurations that this release rejects.
-  Only the prepare and analyze build stages are executable.
 - Deterministic gateway certification uses a real loopback upstream and local SQLite. The
   conversational provider matrix's live cells did not run. Neither these fixtures nor the one
   direct TypeSafe smoke establishes hosted-gateway availability, account limits, or invoice accuracy.
