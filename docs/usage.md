@@ -565,7 +565,8 @@ different metrics. Missing grades have no numeric score.
 
 The judge does not execute Harbor tasks, tools, actors or simulators. Supply
 one JSON object, a JSON array or newline-delimited records in a `.jsonl` file.
-Each record needs a unique `rollout_id`. Include the ordered visible messages,
+Each record needs a unique `rollout_id`. Use at most 8 MiB per record and
+128 MiB per batch of up to 10,000 rollouts. Include the ordered visible messages,
 observed tools and final response when available. A simple `attempt.json` can
 contain just the final answer.
 

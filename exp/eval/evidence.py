@@ -38,9 +38,11 @@ def _number(value: str) -> float:
     return number
 
 
-def decode_json(data: bytes) -> JsonValue:
+def decode_json(data: bytes, *, rollout_batch: bool = False) -> JsonValue:
     """Decode bounded UTF-8 JSON with distinct keys, without disclosing input on failure."""
-    if len(data) > MAX_RECORD_BYTES:
+    if len(data) > MAX_BATCH_BYTES:
+        raise ValueError("JSON batch exceeds 128 MiB. Split the input.")
+    if len(data) > MAX_RECORD_BYTES and not (rollout_batch and data.lstrip().startswith(b"[")):
         raise ValueError("JSON record exceeds 8 MiB. Split the input.")
     try:
         value: JsonValue = json.loads(
@@ -49,9 +51,17 @@ def decode_json(data: bytes) -> JsonValue:
             parse_float=_number,
             parse_constant=_number,
         )
-        canonical_json_bytes(value)
+        if rollout_batch and isinstance(value, list):
+            # Validate the original records before projecting an exported trial
+            # onto the smaller set of fields needed for offline grading.
+            oversized = any(len(canonical_json_bytes(row)) > MAX_RECORD_BYTES for row in value)
+        else:
+            canonical_json_bytes(value)
+            oversized = False
     except (ValueError, RecursionError):
         raise ValueError("Supply valid UTF-8 JSON with unique keys and finite numbers.") from None
+    if oversized:
+        raise ValueError("JSON record exceeds 8 MiB. Split the input.")
     return value
 
 
@@ -258,7 +268,7 @@ def read_rollouts(path: Path) -> tuple[RecordedRollout, ...]:
             raise ValueError("Split the input into batches of at most 10000 rollouts.")
         rows = [decode_json(line) for line in lines]
     else:
-        raw = decode_json(data)
+        raw = decode_json(data, rollout_batch=True)
         rows = raw if isinstance(raw, list) else [raw]
     if not 1 <= len(rows) <= MAX_RECORDS:
         raise ValueError("Supply between 1 and 10000 rollouts.")
