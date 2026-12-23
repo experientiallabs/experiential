@@ -255,7 +255,10 @@ class Episode:
                 body["tools"] = list(tools)
             reply = self._complete(body)
             if reply.get("tool_calls") in (None, []):
-                return _text(reply["content"]), "completed"
+                answer = reply.get("content")
+                if not isinstance(answer, str):
+                    raise ValueError("Missing actor response text. Check the gateway protocol.")
+                return answer, "completed"
             calls = _rows(reply["tool_calls"])
             messages.append(
                 {"role": "assistant", "content": reply.get("content"), "tool_calls": list(calls)}

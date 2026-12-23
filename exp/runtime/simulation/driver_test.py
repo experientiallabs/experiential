@@ -104,6 +104,42 @@ def test_actor_and_private_simulation_are_isolated() -> None:
     assert len(calls) == 4
 
 
+@pytest.mark.parametrize(("content", "passed"), [("", False), (" \t\n", True)])
+def test_completed_silence_is_graded_as_observed(content: str, *, passed: bool) -> None:
+    """A completed blank reply receives exactly the same evaluation as a supplied answer."""
+    events: list[Record] = []
+
+    def complete(body: Record, *, revision: str | None = None) -> Record:
+        """Record the unmodified grading input and let the rubric determine the score."""
+        if body["model"] == "actor":
+            return _message(content)
+        assert revision == "pinned"
+        messages = body["messages"]
+        assert isinstance(messages, list)
+        last = messages[-1]
+        assert isinstance(last, dict)
+        events.append(json.loads(str(last["content"])))
+        return _message(json.dumps({"results": {"name": passed, "lookup": passed, "length": True}}))
+
+    assert Episode(_task(), complete).run(actor="actor") == float(passed)
+    assert Episode(_task(), complete).run(submission=content) == float(passed)
+    assert len(events) == 2 and events[0] == events[1]
+    assert events[0]["final_answer"] == content
+
+
+@pytest.mark.parametrize("reply", [{}, {"content": None}, {"content": 0}])
+def test_missing_actor_text_is_not_silence(reply: Record) -> None:
+    """A malformed message cannot be scored as a completed empty string."""
+
+    def complete(body: Record, *, revision: str | None = None) -> Record:
+        """A malformed actor response must never trigger grading."""
+        assert body["model"] == "actor"
+        return reply
+
+    with pytest.raises(ValueError, match="actor"):
+        Episode(_task(), complete).run(actor="actor")
+
+
 def test_parallel_actions_preserve_actor_text_once_for_grading() -> None:
     """The grader sees a claim before its actions even when the action limit ends the run."""
     claim = "I already checked and Alex moved."
