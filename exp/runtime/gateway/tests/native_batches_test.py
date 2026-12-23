@@ -378,7 +378,6 @@ def test_caller_visible_error_messages_meet_the_quality_bar(
     """Every refusal a customer can hit states what happened and what to do."""
     monkeypatch.setenv("LOOPBACK_PROVIDER_KEY", "provider-secret")
     manager, raw_key = _configure_gateway(tmp_path, base_url="http://127.0.0.1:9/v1")
-    _grant_aliases(tmp_path, manager, "gpt-oss-120b-batch", "gpt-oss-120b")
 
     class CancelHonestClient(ScriptedClient):
         """Scripted lifecycle with the real OpenRouter cancel refusal."""
@@ -439,6 +438,7 @@ def test_caller_visible_error_messages_meet_the_quality_bar(
             assert "50001 lines" in oversize_message
             assert "limit is 50000" in oversize_message
 
+            _grant_aliases(tmp_path, manager, "gpt-oss-120b-batch", "gpt-oss-120b")
             mixed = _chat_line("good-0") + "\n" + _chat_line("sync-0", model="gpt-oss-120b")
             uploaded = client.post(
                 f"{base}/v1/files",
