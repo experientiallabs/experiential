@@ -143,6 +143,7 @@ class BatchEngine:
         input_file_id: str,
         endpoint: str,
         metadata: dict[str, str] | None = None,
+        allowed_models: frozenset[str] | None = None,
     ) -> BatchJob:
         """Validate, reserve, and persist one job ready for provider dispatch.
 
@@ -162,7 +163,9 @@ class BatchEngine:
         if content is None:
             raise BatchSubmitError(f"input file {input_file_id!r} does not exist")
         raw_lines = parse_input_jsonl(content)
-        lines, line_errors, binding = self._validate_lines(raw_lines, surface)
+        lines, line_errors, binding = self._validate_lines(
+            raw_lines, surface, allowed_models=allowed_models
+        )
         if not lines or binding is None:
             raise BatchSubmitError(
                 "every input line was rejected: "
@@ -192,6 +195,8 @@ class BatchEngine:
         self,
         raw_lines: list[tuple[int, JsonObject]],
         surface: BatchSurface,
+        *,
+        allowed_models: frozenset[str] | None = None,
     ) -> tuple[list[BatchLine], list[BatchLineError], BatchDeployment | None]:
         """Validate every raw line against the explicit-request contract.
 
@@ -254,6 +259,16 @@ class BatchEngine:
                         custom_id=custom_id,
                         code="missing_model",
                         message=f"line {line_number} names no model",
+                    )
+                )
+                continue
+            if allowed_models is not None and model not in allowed_models:
+                errors.append(
+                    BatchLineError(
+                        line_number=line_number,
+                        custom_id=custom_id,
+                        code="model_not_granted",
+                        message=f"model {model!r} is not granted to this key",
                     )
                 )
                 continue

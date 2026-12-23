@@ -31,7 +31,7 @@ class MemoryControl:
         """Accept only the fixture keys; a lookup outage is a distinct failure."""
         if raw_key == "xpl_outage":
             raise RuntimeError("store unreachable")
-        if raw_key not in {"xpl_good", "xpl_allowlist", "xpl_host_5xx"}:
+        if raw_key not in {"xpl_good", "xpl_allowlist", "xpl_host_5xx", "xpl_grant_outage"}:
             raise InvalidVirtualKeyError("unknown key")
 
     def authenticated_identity(self, *, raw_key: str) -> tuple[str, str]:
@@ -55,16 +55,24 @@ class MemoryControl:
         """Unused by the batch plane."""
         raise NotImplementedError
 
-    def granted_aliases(self, **_: object) -> NoReturn:
-        """Unused by the batch plane."""
-        raise NotImplementedError
+    def __init__(self, *, grants: dict[str, tuple[str, ...]] | None = None) -> None:
+        """Optionally configure per-key model-alias grants."""
+        self._grants = (
+            grants if grants is not None else {"xpl_good": ("gpt-oss-120b-batch", "kimi-k3-batch")}
+        )
+
+    def granted_aliases(self, *, raw_key: str) -> tuple[str, ...]:
+        """Return granted model aliases for the caller key."""
+        if raw_key == "xpl_grant_outage":
+            raise RuntimeError("grant lookup unreachable")
+        return self._grants.get(raw_key, ())
 
     def granted_alias_authorities(self, **_: object) -> NoReturn:
         """Unused by the batch plane."""
         raise NotImplementedError
 
 
-def _plane() -> BatchControlPlane:
+def _plane(*, control: MemoryControl | None = None) -> BatchControlPlane:
     """Compose one plane over fresh in-memory seams."""
     engine = BatchEngine(
         store=MemoryStore(),
@@ -73,7 +81,7 @@ def _plane() -> BatchControlPlane:
         ledger=MemoryLedger(),
         secrets_resolver=MemorySecrets(),
     )
-    return BatchControlPlane(engine=engine, control=MemoryControl())
+    return BatchControlPlane(engine=engine, control=control or MemoryControl())
 
 
 def _call(plane: BatchControlPlane, method: str, **payload: object) -> tuple[int, dict]:
@@ -296,3 +304,85 @@ def test_a_cancelled_provider_cancel_is_answered_as_a_500_envelope(
     assert record.getMessage().startswith(
         "batch batch_cancel answered an unclassified CancelledError"
     )
+
+
+def test_batch_create_rejects_ungranted_models_and_empty_grants() -> None:
+    """A caller can submit only models granted to its key; empty grants reject all lines."""
+    plane = _plane(control=MemoryControl(grants={"xpl_good": ("gpt-oss-120b-batch",)}))
+    denied_content = _chat_line("a", model="kimi-k3-batch").encode("utf-8")
+    _, file_obj = _call(
+        plane,
+        "file_create",
+        filename="denied.jsonl",
+        purpose="batch",
+        content_b64=base64.b64encode(denied_content).decode("ascii"),
+    )
+    status, body = _call(
+        plane,
+        "batch_create",
+        input_file_id=file_obj["id"],
+        endpoint="/v1/chat/completions",
+    )
+    assert status == 400
+    assert "not granted" in body["error"]["message"]
+
+    mixed_content = "\n".join(
+        [
+            _chat_line("allowed", model="gpt-oss-120b-batch"),
+            _chat_line("denied", model="kimi-k3-batch"),
+        ]
+    ).encode("utf-8")
+    _, mixed_file = _call(
+        plane,
+        "file_create",
+        filename="mixed.jsonl",
+        purpose="batch",
+        content_b64=base64.b64encode(mixed_content).decode("ascii"),
+    )
+    status, batch_obj = _call(
+        plane,
+        "batch_create",
+        input_file_id=mixed_file["id"],
+        endpoint="/v1/chat/completions",
+    )
+    assert status == 200
+    assert batch_obj["request_counts"]["total"] == 1
+    stored_job = plane._engine.retrieve(organization_id="org_a", batch_id=batch_obj["id"])  # noqa: SLF001
+    assert stored_job is not None
+    assert [line.custom_id for line in stored_job.lines] == ["allowed"]
+    assert [(err.custom_id, err.code) for err in stored_job.line_errors] == [
+        ("denied", "model_not_granted")
+    ]
+
+    empty_plane = _plane(control=MemoryControl(grants={"xpl_good": ()}))
+    allowed_content = _chat_line("a", model="gpt-oss-120b-batch").encode("utf-8")
+    _, empty_file = _call(
+        empty_plane,
+        "file_create",
+        filename="empty_grants.jsonl",
+        purpose="batch",
+        content_b64=base64.b64encode(allowed_content).decode("ascii"),
+    )
+    status, body = _call(
+        empty_plane,
+        "batch_create",
+        input_file_id=empty_file["id"],
+        endpoint="/v1/chat/completions",
+    )
+    assert status == 400
+    assert "not granted" in body["error"]["message"]
+
+
+def test_batch_create_fails_closed_when_grant_lookup_errors() -> None:
+    """A failing granted_aliases lookup returns 500 internal_error and never submits."""
+    plane = _plane()
+    argument = json.dumps(
+        {
+            "bearer_key": "xpl_grant_outage",
+            "input_file_id": "file_1",
+            "endpoint": "/v1/chat/completions",
+        }
+    )
+    parsed = json.loads(plane.batch_create(argument))
+    assert parsed["status"] == 500
+    assert parsed["body"]["error"]["code"] == "internal_error"
