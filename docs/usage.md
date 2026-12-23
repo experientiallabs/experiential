@@ -601,8 +601,10 @@ For different tasks supply `{"rubrics": [...]}` with one rubric per
 `task_id`, optionally bound to `task_revision`. Otherwise a single rubric
 applies throughout. Each check has a unique ID. The reward is the fraction
 of deciding checks met. Supporting checks are diagnostic. A supporting-only
-rubric requires an overall verdict. Findings and their reasons appear in
-`judgments.jsonl`. Changing grading policy creates an independent assessment.
+rubric requires an overall verdict even when rules resolve every check.
+With `--judge-model`, the preview includes the cost of this verdict.
+Local rules still determine their own findings. Findings and reasons appear
+in `judgments.jsonl`. Changing grading policy creates an independent assessment.
 
 Free-text questions without rules require matching recorded findings or a
 grader. Python callers can provide a trusted offline `Grader` to

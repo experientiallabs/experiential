@@ -104,6 +104,44 @@ def test_rules_and_evidence() -> None:
     assert judge_rollout(policy, RecordedRollout(rollout_id="two", reward=1)).reward is None
 
 
+def _supporting_rule() -> JudgeRubric:
+    """A deterministic observation that cannot decide the overall score."""
+    return JudgeRubric(
+        checks=(
+            Check(
+                check_id="proof",
+                label="Answer",
+                question="Did the assistant answer no?",
+                role="supporting",
+                rule=Rule(kind="equals", value="no"),
+            ),
+        )
+    )
+
+
+def test_supporting_rule_preserves_local_finding_and_requests_overall() -> None:
+    """Grade the overall result only when evidence is available."""
+
+    class OverallGrader:
+        """Disagree with the rule to prove that the local finding wins."""
+
+        revision = "overall-fixture"
+
+        def grade(self, rubric: JudgeRubric, evidence: RecordedRollout) -> Verdicts:
+            """Only the complete attempt should reach this grader."""
+            assert evidence.rollout_id == "complete"
+            return Verdicts(checks={rubric.checks[0].check_id: Finding(met=True)}, overall=True)
+
+    policy = _supporting_rule()
+    record = RecordedRollout(rollout_id="complete", final_answer="yes")
+    offline = judge_rollout(policy, record)
+    assert offline.reward is None and offline.verdicts.checks["proof"].met is False
+    graded = judge_rollout(policy, record, grader=OverallGrader())
+    assert graded.reward == 1 and graded.verdicts.checks["proof"].met is False
+    missing = RecordedRollout(rollout_id="missing")
+    assert judge_rollout(policy, missing, grader=OverallGrader()).reward is None
+
+
 def test_saved_findings_require_matching_evidence_and_policy() -> None:
     """A prior decision expires when the question or the rollout changes."""
     original = RecordedRollout(rollout_id="r", final_answer="yes")
@@ -124,11 +162,14 @@ def test_saved_findings_require_matching_evidence_and_policy() -> None:
         RecordedRollout(rollout_id="r", final_answer="different", verdicts=saved)
 
 
+@pytest.mark.parametrize("supporting_only", [False, True])
 def test_gateway_requires_approval_and_reuses_receipts(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, *, supporting_only: bool
 ) -> None:
     """Quote and charge only judge work, including a credential-free resume."""
     paths = _batch(tmp_path)
+    if supporting_only:
+        paths[0].write_text(_supporting_rule().model_dump_json())
     settings = GatewaySettings(
         key_env="JUDGE_FIXTURE",
         models={
@@ -160,7 +201,11 @@ def test_gateway_requires_approval_and_reuses_receipts(
                     "model": "judge",
                     "choices": [
                         {
-                            "message": {"content": json.dumps({"checks": {"proof": {"met": ok}}})},
+                            "message": {
+                                "content": json.dumps(
+                                    {"checks": {"proof": {"met": ok}}, "overall": ok}
+                                )
+                            },
                             "finish_reason": "stop",
                         }
                     ],
@@ -172,6 +217,8 @@ def test_gateway_requires_approval_and_reuses_receipts(
     )
     report = execute_judging(plan, out=out, approved=True, transport=wire)
     assert [r.reward for r in report] == [1, 0]
+    if supporting_only:
+        assert [r.verdicts.checks["proof"].met for r in report] == [False, True]
     assert report[0].cost_usd == pytest.approx(0.00006)
     monkeypatch.delenv("JUDGE_FIXTURE")
     assert execute_judging(plan, out=out, approved=True) == report

@@ -229,8 +229,13 @@ def _validate_findings(rubric: JudgeRubric, record: RecordedRollout, answers: Ve
 
 
 def _questions(rubric: JudgeRubric, record: RecordedRollout) -> JudgeRubric | None:
-    """Select only semantic questions that the record can support."""
-    checks = tuple(c for c in rubric.checks if _finding(c, record) is None)
+    """Request semantic findings or an overall verdict backed by available evidence."""
+    needs_overall = all(check.role == "supporting" for check in rubric.checks)
+    checks = tuple(
+        check
+        for check in rubric.checks
+        if (local := _finding(check, record)) is None or (needs_overall and local.met is not None)
+    )
     return rubric.model_copy(update={"checks": checks}) if checks else None
 
 
@@ -421,7 +426,8 @@ def _judge(
                     raise ValueError("Unresolved grading cost. Reconcile before proceeding.")
                 cost = session.last_charge_usd
             _validate_findings(questions, record, judged)
-            findings.update(judged.checks)
+            # Supporting rules supply context for the overall verdict. Their local results stand.
+            findings = judged.checks | findings
             overall = judged.overall
         answers = Verdicts(checks=findings, overall=overall)
     _validate_findings(rubric, record, answers)
