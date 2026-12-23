@@ -46,6 +46,56 @@ class _Interruption(FixtureGateway):
         return super().post(url, headers=headers, payload=payload, timeout_seconds=timeout_seconds)
 
 
+@pytest.mark.parametrize("level", ["conversation", "call", "action", "observation"])
+def test_fixed_clustering_requires_environment_features(tmp_path: Path, level: str) -> None:
+    """Reject missing columns at planning time, even when an error question has that level."""
+    store, ref = prepared_project(tmp_path)
+    config = fixed_input()
+    bank = config.tagging.bank
+    assert bank is not None
+    _, request, error = bank.questions
+    questions = (request, error.model_copy(update={"level": level}))
+    tagging = config.tagging.model_copy(
+        update={"bank": bank.model_copy(update={"questions": questions})}
+    )
+    clustering = config.clustering.model_copy(update={level: config.clustering.request})
+    inputs = config.model_copy(update={"tagging": tagging, "clustering": clustering})
+    with pytest.raises(ValueError, match=f"Missing {level} features"):
+        plan_analyze(store, ref, inputs)
+    assert not store.paths.runtime_directory.exists()
+
+
+def test_clustering_requires_prepared_units(tmp_path: Path) -> None:
+    """Even a complete bank cannot cluster observations in a trace without tools."""
+    store, ref = prepared_project(tmp_path)
+    config = fixed_input()
+    bank = config.tagging.bank
+    assert bank is not None
+    conversation, request, error = bank.questions
+    observation = conversation.model_copy(update={"level": "observation"})
+    bank = bank.model_copy(update={"questions": (observation, request, error)})
+    tagging = config.tagging.model_copy(update={"bank": bank})
+    clustering = config.clustering.model_copy(update={"observation": config.clustering.request})
+    inputs = config.model_copy(update={"tagging": tagging, "clustering": clustering})
+    with pytest.raises(ValueError, match="No prepared observation"):
+        plan_analyze(store, ref, inputs)
+
+
+def test_request_clustering_can_reuse_conversation_features(tmp_path: Path) -> None:
+    """A conversation column can provide the entire request embedding."""
+    store, ref = prepared_project(tmp_path)
+    config = fixed_input()
+    bank = config.tagging.bank
+    assert bank is not None
+    conversation, _, error = bank.questions
+    bank = bank.model_copy(update={"questions": (conversation, error)})
+    tagging = config.tagging.model_copy(update={"bank": bank})
+    inputs = config.model_copy(update={"tagging": tagging})
+    preview = plan_analyze(store, ref, inputs)
+    checkpoint = execute_analyze(store, ref, inputs, preview, transport=FixtureGateway())
+    assert load_analyzed_corpus(store, checkpoint).report.dimensions == 1
+
+
 def test_build_plan_roundtrip_approval_and_zero_spend_replay(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:

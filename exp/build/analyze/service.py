@@ -33,7 +33,7 @@ from exp.build.analyze.tagging.service import (
     estimate_tagging,
     fixed_input_bytes,
 )
-from exp.build.analyze.verify import report_for
+from exp.build.analyze.verify import LEVELS, feature_columns, report_for
 from exp.build.analyze.views import evidence_views
 from exp.build.base.contracts import BuildStage, StagePlan
 from exp.build.base.costs import TokenForecast
@@ -84,12 +84,19 @@ def _estimate(
     requests = tuple(v for v in views if v.level == "request")
     limits = BoundModels(binding)
     options = inputs.tagging
-    if (
-        options.mode == "fixed"
-        and options.bank
-        and not any(q.purpose == "error" for q in options.bank.questions)
-    ):
+    fixed = options.bank if options.mode == "fixed" else None
+    if fixed and not any(q.purpose == "error" for q in fixed.questions):
         raise ValueError("No usable error questions. Include an error question in the fixed bank.")
+    levels = {view.level for view in views}
+    for level in LEVELS:
+        if inputs.clustering.for_level(level) is None:
+            continue
+        if fixed:
+            feature_columns(fixed.select("environment"), level)
+        if level not in levels:
+            raise ValueError(
+                f"No prepared {level} units. Supply evidence or disable its clustering."
+            )
     authors: dict[str, TokenForecast] = {}
     counts = estimate_tagging(
         views, options, max_families=len(requests), models=limits, author_costs=authors

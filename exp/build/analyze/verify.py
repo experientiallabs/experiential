@@ -42,16 +42,20 @@ def family_views(views: Views, members: tuple[str, ...]) -> Views:
     return tuple(subset)
 
 
-def feature_matrix(views: Views, result: TaggingResult, level: Level) -> FeatureMatrix:
-    """Build a level-qualified dense matrix in the canonical input and bank orders."""
+def feature_columns(questions: tuple[Question, ...], level: Level) -> tuple[str, ...]:
+    """Resolve applicable environment columns identically for planning and clustering."""
     order = ("conversation", "request") if level == "request" else (level,)
-    columns = tuple(
-        f"{part}:{q.id}" for part in order for q in result.bank.questions if q.level == part
-    )
+    columns = tuple(f"{part}:{q.id}" for part in order for q in questions if q.level == part)
     if not columns:
         raise ValueError(
             f"Missing {level} features. Supply questions at this level or disable its clustering."
         )
+    return columns
+
+
+def feature_matrix(views: Views, result: TaggingResult, level: Level) -> FeatureMatrix:
+    """Build a level-qualified dense matrix in the canonical input and bank orders."""
+    columns = feature_columns(result.bank.questions, level)
     rows = tuple(
         FeatureRow(unit_id=v.unit_id, group_id=v.group_id, values=result.vectors[v.unit_id])
         for v in views
