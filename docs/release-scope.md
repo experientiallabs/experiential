@@ -2,7 +2,7 @@
 
 The supported surfaces are the CLI, Python package, exp-code and the native gateway.
 
-## Upgrading from 0.7 to 1.0
+## Upgrading from 0.7 to 0.8
 
 - Save your original traces before upgrading. Start a fresh project and
   [prepare the traces](usage.md#staged-environment-build) with `exp build prepare`.
