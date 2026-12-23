@@ -7,7 +7,7 @@ from exp.build.analyze.contracts import AnalysisPolicy, AnalysisResult, RerunFro
 from exp.build.analyze.families.clustering import cluster_features
 from exp.build.analyze.families.review import review_families
 from exp.build.analyze.tagging.service import tag_environment, tag_errors
-from exp.build.analyze.verify import LEVELS, family_views, feature_matrix
+from exp.build.analyze.verify import LEVELS, family_views, feature_matrix, verify_analysis_inputs
 from exp.build.analyze.views import evidence_views
 from exp.build.prepare.evidence_records import PreparedEvidence
 
@@ -61,6 +61,7 @@ def analyze_views(
         raise ValueError("Family review requires prepared requests and enabled request clustering.")
     if (baseline is None) != (rerun_from is None):
         raise ValueError("Supply the verified baseline and rerun step together.")
+    verify_analysis_inputs(views, policy)
     config = policy.tagging
     if baseline is None or rerun_from == "discovery":
         environment = tag_environment(views, config, models)

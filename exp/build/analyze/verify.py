@@ -9,6 +9,7 @@ from collections.abc import Iterator
 from exp.build.analyze.base import Level, Views
 from exp.build.analyze.contracts import (
     AnalysisBinding,
+    AnalysisPolicy,
     AnalysisReport,
     AnalysisResult,
     AnalyzedCorpus,
@@ -21,7 +22,7 @@ from exp.build.analyze.tagging.sampling import pilot_views
 from exp.build.analyze.tagging.scoring import aligned_vectors, question_batches
 from exp.build.analyze.tagging.service import verify_discovery
 from exp.build.analyze.views import compact_view
-from exp.common.core.artifacts import ArtifactInput, assert_secret_free, sha256_json
+from exp.common.core.artifacts import ArtifactInput, assert_secret_free, sha256_json, stable_id
 
 LEVELS: tuple[Level, ...] = ("conversation", "request", "call", "action", "observation")
 
@@ -51,6 +52,38 @@ def feature_columns(questions: tuple[Question, ...], level: Level) -> tuple[str,
             f"Missing {level} features. Supply questions at this level or disable its clustering."
         )
     return columns
+
+
+def verify_analysis_inputs(views: Views, policy: AnalysisPolicy) -> None:
+    """Validate evidence and fixed columns before scheduling any paid analysis."""
+    fixed = policy.tagging.bank if policy.tagging.mode == "fixed" else None
+    levels = {view.level for view in views}
+    for level in LEVELS:
+        if policy.clustering.for_level(level) is None:
+            continue
+        if fixed:
+            feature_columns(fixed.select("environment"), level)
+        if level not in levels:
+            raise ValueError(
+                f"No prepared {level} units. Supply evidence or disable its clustering."
+            )
+    if fixed is None:
+        return
+    # Family membership is decided by review. A scoped addition cannot provide
+    # coverage for a different family or for a request reviewed on its own.
+    applicable = {q.level for q in fixed.select("error")}
+    requests = [v.request_id for v in views if v.level == "request"]
+    if len(requests) == 1:
+        # The only possible approved family has a known identity.
+        applicable.update(q.level for q in fixed.select("error", stable_id("family", requests)))
+    if "conversation" in applicable or "request" in applicable:
+        return
+    covered = {v.request_id for v in views if v.level in applicable}
+    if not covered.issuperset(requests):
+        raise ValueError(
+            "No usable error questions for some requests. Include a shared error question "
+            "at a level present for every request, such as request or conversation."
+        )
 
 
 def feature_matrix(views: Views, result: TaggingResult, level: Level) -> FeatureMatrix:

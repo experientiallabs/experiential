@@ -284,8 +284,12 @@ mixture clusters request vectors using shared setup and the individual request's
 execution. Every request is reviewed, including unanswered prompts. A reviewer
 may accept, reject or mark a request uncertain. Rejected and uncertain requests
 remain in the report as unassigned. Actor errors are scored separately, with
-shared and family-specific questions. A family requires at least one applicable
-error question. No tasks or simulators are created.
+shared and family-specific questions. Each request can form its own family.
+In fixed mode, cover each request with at least one shared error question.
+For example, a request-level question covers chats with or without tools.
+Family-specific questions can add detail after review. For a single request,
+an error question for its exact family also suffices. No tasks or simulators
+are created.
 
 For request tagging, analysis includes each tool attempt and its result once.
 It preserves changes to the model's visible history, instructions and tools.

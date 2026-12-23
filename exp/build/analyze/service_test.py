@@ -46,6 +46,26 @@ class _Interruption(FixtureGateway):
         return super().post(url, headers=headers, payload=payload, timeout_seconds=timeout_seconds)
 
 
+@pytest.mark.parametrize(
+    ("level", "family"), [("action", None), ("observation", None), ("request", "foreign-family")]
+)
+def test_fixed_errors_must_apply_before_tagging(
+    tmp_path: Path, level: str, family: str | None
+) -> None:
+    """A missing evidence level or unrelated family cannot supply the shared error bank."""
+    store, ref = prepared_project(tmp_path)
+    config = fixed_input()
+    bank = config.tagging.bank
+    assert bank is not None
+    *environment, error = bank.questions
+    error = error.model_copy(update={"level": level, "family_id": family})
+    bank = bank.model_copy(update={"questions": (*environment, error)})
+    tagging = config.tagging.model_copy(update={"bank": bank})
+    with pytest.raises(ValueError, match="No usable error questions"):
+        plan_analyze(store, ref, config.model_copy(update={"tagging": tagging}))
+    assert not store.paths.runtime_directory.exists()
+
+
 @pytest.mark.parametrize("level", ["conversation", "call", "action", "observation"])
 def test_fixed_clustering_requires_environment_features(tmp_path: Path, level: str) -> None:
     """Reject missing columns at planning time, even when an error question has that level."""
