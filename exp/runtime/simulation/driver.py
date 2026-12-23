@@ -260,12 +260,17 @@ class Episode:
             messages.append(
                 {"role": "assistant", "content": reply.get("content"), "tool_calls": list(calls)}
             )
-            for call in calls:
+            for index, call in enumerate(calls):
                 key = _text(call["id"])
                 if key in used:
                     raise ValueError("Duplicate action identity. Check the actor protocol.")
                 used.add(key)
-                observation = self._simulate({"operation": "action", "action": call})["observation"]
+                event: Record = {"operation": "action", "action": call}
+                # A single assistant message can initiate several actions. Keep its
+                # statement once, before the first observation in the grading history.
+                if index == 0 and reply.get("content") is not None:
+                    event["actor_content"] = reply["content"]
+                observation = self._simulate(event)["observation"]
                 messages.append(
                     {
                         "role": "tool",

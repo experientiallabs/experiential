@@ -104,6 +104,46 @@ def test_actor_and_private_simulation_are_isolated() -> None:
     assert len(calls) == 4
 
 
+def test_parallel_actions_preserve_actor_text_once_for_grading() -> None:
+    """The grader sees a claim before its actions even when the action limit ends the run."""
+    claim = "I already checked and Alex moved."
+    events: list[Record] = []
+
+    def complete(body: Record, *, revision: str | None = None) -> Record:
+        """Collect private events in order without exposing the simulated state."""
+        if body["model"] == "actor":
+            assert "private-" not in str(body)
+            return {
+                "role": "assistant",
+                "content": claim,
+                "tool_calls": [
+                    {
+                        "id": key,
+                        "type": "function",
+                        "function": {"name": "search", "arguments": "{}"},
+                    }
+                    for key in ("first", "second")
+                ],
+            }
+        assert revision == "pinned"
+        messages = body["messages"]
+        assert isinstance(messages, list)
+        last = messages[-1]
+        assert isinstance(last, dict)
+        event = json.loads(str(last["content"]))
+        events.append(event)
+        if event["operation"] == "action":
+            return _message('{"observation":"Jordan"}')
+        assert event["stop"] == "maximum_actions"
+        assert str(messages).count(claim) == 1
+        return _message('{"results":{"name":false,"lookup":true,"length":true}}')
+
+    assert Episode(_task(), complete).run(actor="actor") == 0.5
+    assert events[0]["actor_content"] == claim
+    assert "actor_content" not in events[1]
+    assert [event["operation"] for event in events] == ["action", "action", "grade"]
+
+
 @pytest.mark.parametrize(
     "raw",
     [
