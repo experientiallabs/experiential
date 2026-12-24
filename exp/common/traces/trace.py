@@ -18,7 +18,8 @@ from exp.common.core.artifacts import (
 )
 from exp.common.models import ModelSnapshot, Usage
 from exp.common.tasks import ToolSchema
-from exp.common.tasks.facts import INSTANCE_FACTS_CONTEXT_KEY
+
+INSTANCE_FACTS_CONTEXT_KEY = "instance_facts"
 
 INPUT_MESSAGES_KEY = "gen_ai.input.messages"
 """Span attribute holding one model call's input messages inline."""
@@ -28,14 +29,26 @@ INPUT_HISTORY_PREFIX_KEY = "exp.input.history_prefix"
 
 
 class TraceSource(ContractModel):
-    """Origin and semantic-convention version for a normalized production trace."""
+    """Origin and semantic-convention version for a normalized production trace.
+
+    Attributes:
+        identity: Original source identity bound to the trace.
+        semantic_convention_version: Version of the telemetry semantic conventions. Minimum length
+            1, maximum length 128.
+    """
 
     identity: SourceIdentity
     semantic_convention_version: str = Field(min_length=1, max_length=128)
 
 
 class TraceOutcome(ContractModel):
-    """Captured terminal outcome for one production trace."""
+    """Captured terminal outcome for one production trace.
+
+    Attributes:
+        status: Recorded outcome of the operation.
+        outcome_name: Source label for the observed result. Maximum length 256.
+        failure: Failure evidence for an unsuccessful operation.
+    """
 
     status: Literal["success", "failure", "abandoned", "unknown"]
     outcome_name: str | None = Field(default=None, max_length=256)
@@ -43,13 +56,27 @@ class TraceOutcome(ContractModel):
 
     @model_validator(mode="after")
     def _require_failure_for_failed_outcome(self) -> TraceOutcome:
+        """Check consistency between the recorded outcome and failure evidence."""
         if self.status == "failure" and self.failure is None:
             raise ValueError("failed trace outcomes require a structured failure")
         return self
 
 
 class TraceSpan(ContractModel):
-    """One ordered OpenTelemetry-style event in a normalized production trace."""
+    """One ordered OpenTelemetry-style event in a normalized production trace.
+
+    Attributes:
+        span_id: Span identifier within the trace. Minimum length 1, maximum length 256.
+        parent_span_id: Identifier of the parent in the same trace. Minimum length 1, maximum
+            length 256.
+        name: Name of the observed span. Minimum length 1, maximum length 256.
+        started_at: Start time recorded for this observation.
+        ended_at: Completion time when available.
+        attributes: Attributes attached to the span. Empty by default.
+        model: Model identity recorded on the span.
+        usage: Token usage reported for the operation.
+        failure: Failure evidence for an unsuccessful operation.
+    """
 
     span_id: str = Field(min_length=1, max_length=256)
     parent_span_id: str | None = Field(default=None, min_length=1, max_length=256)
@@ -63,6 +90,7 @@ class TraceSpan(ContractModel):
 
     @model_validator(mode="after")
     def _require_ordered_timestamps(self) -> TraceSpan:
+        """Reject a span that ends before it starts."""
         if self.ended_at < self.started_at:
             raise ValueError("trace span ended_at cannot be before started_at")
         return self
@@ -135,6 +163,7 @@ class Trace(ContractModel):
     @field_validator("spans")
     @classmethod
     def _require_unique_span_ids(cls, value: tuple[TraceSpan, ...]) -> tuple[TraceSpan, ...]:
+        """Reject duplicate span identifiers within one trace."""
         if not value:
             raise ValueError("a trace must contain at least one span")
         span_ids = tuple(span.span_id for span in value)
@@ -187,7 +216,21 @@ class Trace(ContractModel):
 
 
 class TraceDataset(ArtifactEnvelope):
-    """A frozen normalized trace-dataset manifest with auditable exclusions."""
+    """A frozen normalized trace-dataset manifest with auditable exclusions.
+
+    Attributes:
+        schema_version: Serialized format version, fixed at 1, 2.
+        dataset_id: Content identity of the trace collection.
+        semantic_convention_version: Version of the telemetry semantic conventions. Minimum length
+            1, maximum length 128.
+        traces_path: Relative path to canonical trace records. Minimum length 1.
+        traces_sha256: Digest of the trace records.
+        issues_path: Relative path to normalization diagnostics.
+        issues_sha256: Digest paired with the diagnostics path.
+        invalid_trace_count: Number of traces excluded during normalization. At least 0. Defaults
+            to 0.
+        trace_ids: Trace identifiers in dataset order.
+    """
 
     schema_version: Literal[1, 2] = 2
     dataset_id: ArtifactId
@@ -210,11 +253,13 @@ class TraceDataset(ArtifactEnvelope):
     @field_validator("traces_path")
     @classmethod
     def _require_safe_traces_path(cls, value: str) -> str:
+        """Validate the relative path to canonical trace records."""
         return validate_artifact_file_path(value).as_posix()
 
     @field_validator("issues_path")
     @classmethod
     def _require_safe_issues_path(cls, value: str | None) -> str | None:
+        """Validate the relative diagnostics path when recorded."""
         if value is None:
             return None
         return validate_artifact_file_path(value).as_posix()
@@ -222,6 +267,7 @@ class TraceDataset(ArtifactEnvelope):
     @field_validator("trace_ids")
     @classmethod
     def _require_unique_trace_ids(cls, value: tuple[str, ...]) -> tuple[str, ...]:
+        """Reject repeated identifiers within a trace collection."""
         if not value:
             raise ValueError("a trace dataset must contain at least one trace")
         if len(set(value)) != len(value):
@@ -230,6 +276,7 @@ class TraceDataset(ArtifactEnvelope):
 
     @model_validator(mode="after")
     def _require_complete_issue_reference(self) -> TraceDataset:
+        """Require the issue count, path and digest to describe the same diagnostics."""
         if (self.issues_path is None) != (self.issues_sha256 is None):
             raise ValueError("trace-dataset issues path and digest must be set together")
         if self.invalid_trace_count and self.issues_path is None:

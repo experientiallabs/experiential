@@ -305,6 +305,7 @@ def _recorded_failures(
     finish = accounting.finish_request_quietly
 
     def _spy(authorization: AuthorizationSnapshot, failure: GatewayFailure) -> None:
+        """Record the terminal failure before invoking the real finalizer."""
         recorded.append(failure)
         finish(authorization, failure)
 

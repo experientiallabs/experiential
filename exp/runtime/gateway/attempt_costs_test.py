@@ -87,8 +87,11 @@ def test_token_priced_audio_reserves_at_a_reachable_long_context_schedule() -> N
 
 
 def test_a_twelve_hour_request_reserves_its_whole_input_at_the_twelve_hour_rate() -> None:
-    """A 12-hour request may write every input token at 2.5 times input, so the
-    reservation ceiling covers that even when the card authors no 12-hour rate."""
+    """Budget all input tokens for a requested twelve-hour cache write.
+
+    A 12-hour request may write every input token at 2.5 times input, so the
+    reservation ceiling covers that even when the card authors no 12-hour rate.
+    """
     deployment = _deployment()
     request = _request("hi").model_copy(update={"maximum_output_tokens": 1})
     twelve = request.model_copy(update={"prompt_cache_ttl": "12h"})

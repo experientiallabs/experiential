@@ -20,7 +20,15 @@ CONNECTION_DIGEST_ATTRIBUTE = "exp.model.connection_sha256"
 
 
 class TraceModelIdentityEvidence(ContractModel):
-    """Provenance for the model identity retained on one normalized model span."""
+    """Provenance for the model identity retained on one normalized model span.
+
+    Attributes:
+        trace_id: Identifier of the enclosing trace.
+        span_id: Span identifier within the trace.
+        model: Normalized model identity for this span.
+        capabilities: Provenance of the capability digest.
+        connection: Provenance of the connection digest.
+    """
 
     trace_id: str
     span_id: str
@@ -30,7 +38,12 @@ class TraceModelIdentityEvidence(ContractModel):
 
 
 class TraceModelIdentityEvidenceSet(ContractModel):
-    """Complete deterministic model-identity provenance for one trace dataset."""
+    """Complete deterministic model-identity provenance for one trace dataset.
+
+    Attributes:
+        schema_version: Serialized format version, fixed at 1.
+        records: Evidence entries in canonical order.
+    """
 
     schema_version: Literal[1] = 1
     records: tuple[TraceModelIdentityEvidence, ...]

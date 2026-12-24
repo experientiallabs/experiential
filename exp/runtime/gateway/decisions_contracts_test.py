@@ -520,10 +520,12 @@ def test_decoded_image_bytes_are_bounded_per_request(monkeypatch: pytest.MonkeyP
 
 
 def _with_asset(reference: str, asset: JsonObject) -> dict[str, JsonObject]:
+    """Insert an asset under the requested reference."""
     return {**_assets(), reference: asset}
 
 
 def _poster(**fields: JsonValue) -> dict[str, JsonObject]:
+    """Override selected fields on the poster asset."""
     return {_FOUND: _png(), _REF: {**_png(), **fields}}
 
 

@@ -1,0 +1,144 @@
+"""Check Harbor launch parameters and reward receipts without executing a model."""
+
+import json
+import re
+from contextlib import nullcontext
+from pathlib import Path
+from unittest.mock import Mock, patch
+
+import pytest
+
+from exp.runtime.harbor import runner
+from exp.runtime.harbor.contracts import Trial, TrialResult
+from exp.runtime.harbor.runner import HarborExecutor, _result
+from exp.runtime.harbor.tasks import TaskIdentity, TaskSnapshot
+from exp.runtime.models.gateway import GatewaySession, GatewaySettings
+from exp.runtime.simulation.driver import Episode, Record
+from exp.runtime.simulation.driver_test import _task
+
+
+def test_portable_trial_grades_at_the_comparison_turn_limit(tmp_path: Path) -> None:
+    """One allowed tool turn must lead to grading without a second actor dispatch."""
+    settings = GatewaySettings()
+    session = Mock(spec=GatewaySession, fingerprint=settings.fingerprint)
+    original = _task()
+    frozen = json.dumps(original).encode()
+    task = TaskSnapshot(
+        TaskIdentity(
+            slug="demo",
+            task_id="demo",
+            revision="a" * 64,
+            package_sha256="b" * 64,
+            simulator="world",
+            turns=3,
+            actions=2,
+        ),
+        (("tests/task.json", frozen, 0o600),),
+    )
+    trial = Trial(
+        attempt_id="c" * 64,
+        task=task.identity,
+        model="actor",
+        repeat=0,
+        agent="portable",
+        max_turns=1,
+        timeout_seconds=30,
+        maximum_cost_usd=0,
+        gateway_revision=settings.fingerprint,
+    )
+    with (
+        patch.object(runner.shutil, "which", return_value="/bin/harbor"),
+        patch.object(runner, "subprocess") as processes,
+        patch.object(runner.tempfile, "TemporaryDirectory", return_value=nullcontext(tmp_path)),
+        patch.object(runner, "_launch", return_value=TrialResult(status="scored", reward=1)) as run,
+    ):
+        processes.run.return_value.stdout = runner.HARBOR_VERSION
+        HarborExecutor(session=session, settings=settings).run(trial, task)
+    args = run.call_args.args[0]
+    binding = Path(args[args.index("--path") + 1]) / "tests/task.json"
+    calls: list[str] = []
+
+    def complete(body: Record, *, revision: str | None = None) -> Record:
+        """Simulate a tool call, its observation and a final grade at the turn limit."""
+        calls.append(str(body["model"]))
+        if body["model"] == "actor":
+            assert calls == ["actor"]
+            return {"role": "assistant", "tool_calls": [{"id": "call1"}]}
+        messages = body["messages"]
+        assert isinstance(messages, list) and isinstance(messages[-1], dict)
+        event = json.loads(str(messages[-1]["content"]))
+        if event["operation"] == "action":
+            return {"content": '{"observation":"Jordan"}'}
+        assert event["operation"] == "grade" and event["stop"] == "maximum_turns"
+        return {"content": '{"results":{"name":true,"lookup":true,"length":true}}'}
+
+    applied = json.loads(binding.read_bytes())
+    assert Episode(applied, complete).run(actor=trial.model) == 1
+    assert calls == ["actor", "world", "world"]
+    assert applied == {**original, "max_turns": 1}
+    assert task.files == (("tests/task.json", frozen, 0o600),)
+
+
+@pytest.mark.parametrize("suffix", ["_oobe276", "test123_", "abc___de"])
+def test_trial_name_is_safe_for_compose_images(tmp_path: Path, suffix: str) -> None:
+    """Keep the Docker image, portable config and receipt aligned under unsafe temp names."""
+    root = tmp_path / f"exp-trial-{suffix}"
+    root.mkdir()
+    settings = GatewaySettings()
+    session = Mock(spec=GatewaySession, fingerprint=settings.fingerprint)
+    task = TaskSnapshot(
+        TaskIdentity(slug="demo", task_id="demo", revision="a" * 64, package_sha256="b" * 64),
+        (),
+    )
+    trial = Trial(
+        attempt_id="c" * 64,
+        task=task.identity,
+        model="actor",
+        repeat=0,
+        agent="portable",
+        max_turns=1,
+        timeout_seconds=30,
+        maximum_cost_usd=0,
+        gateway_revision=settings.fingerprint,
+    )
+    with (
+        patch.object(runner.shutil, "which", return_value="/bin/harbor"),
+        patch.object(runner, "subprocess") as processes,
+        patch.object(runner.tempfile, "TemporaryDirectory", return_value=nullcontext(root)),
+        patch.object(runner, "serve_trial", return_value=nullcontext("http://127.0.0.1/v1")),
+        patch.object(
+            runner, "_result", return_value=TrialResult(status="scored", reward=1)
+        ) as read,
+    ):
+        processes.run.return_value.stdout = runner.HARBOR_VERSION
+        processes.Popen.return_value.__enter__.return_value.wait.return_value = 0
+        HarborExecutor(session=session, settings=settings).run(trial, task)
+    args = processes.Popen.call_args.args[0]
+    name = args[args.index("--trial-name") + 1]
+    image = f"{name}__env-main"
+    assert re.fullmatch(r"[a-z0-9]+(?:(?:__?|-+)[a-z0-9]+)*", image)
+    config = Path(args[args.index("--config") + 1])
+    assert json.loads(config.read_bytes())["trial_name"] == name
+    read.assert_called_once_with(Path(args[args.index("--trials-dir") + 1]) / name / "result.json")
+
+
+@pytest.mark.parametrize(
+    ("raw", "status"),
+    [
+        ('{"reward":0.4}', "scored"),
+        ('{"reward":false}', "error"),
+        ('{"scored":0}', "unscored"),
+        ('{"reward":2}', "error"),
+        ("null", "unscored"),
+    ],
+)
+def test_parse_original_reward(tmp_path: Path, raw: str, status: str) -> None:
+    """No infra failure or unavailable verifier may be turned into a numeric zero."""
+    path = tmp_path / "result.json"
+    path.write_text('{"verifier_result":{"rewards":' + raw + "}}")
+    result = _result(path)
+    assert result.status == status
+    if status == "scored":
+        assert result.reward == 0.4 and result.passed is False
+    else:
+        assert result.reward is None

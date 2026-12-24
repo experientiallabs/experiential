@@ -1,4 +1,4 @@
-"""Tests for the Anthropic official-origin check and its safeguards gate."""
+"""Tests for Anthropic requests, response conversion, usage and origin checks."""
 
 from __future__ import annotations
 
@@ -6,18 +6,30 @@ from typing import Literal
 
 import pytest
 
-from exp.common.models import ToolChoice
+from exp.common.core.artifacts import JsonObject
+from exp.common.models import (
+    AssistantAction,
+    EmbeddingClient,
+    ModelClient,
+    ModelMessage,
+    ModelRequest,
+    ToolCall,
+    ToolChoice,
+    Usage,
+)
 from exp.common.tasks import ToolSchema
 from exp.runtime.gateway.contracts import GatewayApiSurface, GatewayMessage, GatewayRequest
 from exp.runtime.models.providers.anthropic import (
     AnthropicClient,
     anthropic_messages_request,
+    anthropic_messages_response,
     anthropic_official_origin,
     safeguards_for_upstream,
 )
 from exp.runtime.models.providers.errors import ProviderCapabilityError
 from exp.runtime.models.providers.openai_compatible_test import _request, _snapshot
-from exp.runtime.models.providers.transport import JsonHttpResponse, ScriptedJsonTransport
+from exp.runtime.transport.contracts import JsonHttpResponse
+from exp.runtime.transport.scripted import ScriptedJsonTransport
 
 
 @pytest.mark.parametrize(
@@ -186,3 +198,175 @@ def test_an_undeclared_model_known_to_reject_forcing_names_the_catalog_field(
 
     unforced = anthropic_messages_request(model_id, _request(tool_choice="auto"))
     assert unforced["tool_choice"] == {"type": "auto"}
+
+
+def test_anthropic_uses_native_tool_blocks_and_normalizes_cache_usage() -> None:
+    """Anthropic tool and cache fields stay native until the shared response boundary."""
+    transport = ScriptedJsonTransport(
+        [
+            JsonHttpResponse(
+                status_code=200,
+                body={
+                    "model": "claude-fixture-20260811",
+                    "content": [
+                        {"type": "text", "text": "Working."},
+                        {
+                            "type": "tool_use",
+                            "id": "call-new",
+                            "name": "create_ticket",
+                            "input": {"priority": "urgent"},
+                        },
+                    ],
+                    "usage": {
+                        "input_tokens": 5,
+                        "cache_read_input_tokens": 3,
+                        "cache_creation_input_tokens": 2,
+                        "output_tokens": 4,
+                    },
+                },
+            )
+        ]
+    )
+    client = AnthropicClient(
+        model=_snapshot("anthropic", "claude-fixture"),
+        api_key="fixture-anthropic-key",
+        base_url="https://anthropic.fixture/v1",
+        transport=transport,
+    )
+
+    response = client.complete(_request(tool_choice="required"))
+
+    assert isinstance(client, ModelClient)
+    assert not isinstance(client, EmbeddingClient)
+    assert response.model.model_id == "claude-fixture-20260811"
+    assert response.output.content == "Working."
+    assert response.output.tool_calls[0].call_id == "call-new"
+    assert response.economics.usage == Usage(
+        input_tokens=10,
+        output_tokens=4,
+        cached_input_tokens=3,
+        cache_write_input_tokens=2,
+    )
+    url, headers, payload = transport.requests[0]
+    assert url == "https://anthropic.fixture/v1/messages"
+    assert headers["x-api-key"] == "fixture-anthropic-key"
+    assert payload["tool_choice"] == {"type": "any"}
+    assert payload["temperature"] == 0.2
+    assert "top_p" not in payload
+    messages = payload["messages"]
+    assert isinstance(messages, list)
+    assert messages[1]["content"][0] == {
+        "type": "tool_use",
+        "id": "call-old",
+        "name": "create_ticket",
+        "input": {"priority": "normal"},
+    }
+
+
+def test_anthropic_drops_empty_assistant_text_block_on_a_tool_turn() -> None:
+    """An empty assistant string never becomes an empty Anthropic text block.
+
+    Clients such as OpenCode send content:"" on an assistant turn that carries
+    tool calls. Anthropic rejects an empty text content block ("text content
+    blocks must be non-empty"), so the dialect must drop it and emit only the
+    tool_use block to keep the tool turn valid.
+    """
+    request = ModelRequest(
+        messages=(
+            ModelMessage(role="user", content="call the tool"),
+            ModelMessage(
+                role="assistant",
+                content="",
+                assistant_action=AssistantAction(
+                    content="",
+                    tool_calls=(ToolCall(call_id="toolu_1", name="get", arguments={}),),
+                ),
+            ),
+            ModelMessage(role="tool", tool_call_id="toolu_1", content="ok"),
+        )
+    )
+
+    payload = anthropic_messages_request("claude-fixture", request)
+
+    messages = payload["messages"]
+    assert isinstance(messages, list)
+    assert messages[1]["role"] == "assistant"
+    # Only the tool_use block survives.
+    assert messages[1]["content"] == [
+        {"type": "tool_use", "id": "toolu_1", "name": "get", "input": {}}
+    ]
+
+
+def test_anthropic_tool_none_keeps_history_schemas_and_uses_native_none() -> None:
+    """The closed none choice retains schemas needed by native historical tool blocks."""
+    payload = anthropic_messages_request("claude-fixture", _request(tool_choice="none"))
+
+    assert payload["tools"] == [
+        {
+            "name": "create_ticket",
+            "description": "Create one support ticket.",
+            "input_schema": {"type": "object"},
+        }
+    ]
+    assert payload["tool_choice"] == {"type": "none"}
+
+
+def test_anthropic_messages_forwards_top_p() -> None:
+    """Native Anthropic Messages keeps caller nucleus sampling on the wire."""
+    payload = anthropic_messages_request("claude-fixture", _request(top_p=1.0))
+
+    assert payload["temperature"] == 0.2
+    assert payload["top_p"] == 1.0
+
+
+def test_anthropic_completed_thinking_blocks_are_accepted() -> None:
+    """Keep final content and tool calls when a pinned-effort route returns thinking blocks."""
+    response = anthropic_messages_response(
+        {
+            "content": [
+                {"type": "thinking", "thinking": "private", "signature": "sig=="},
+                {"type": "redacted_thinking", "data": "opaque=="},
+                {"type": "text", "text": "final answer"},
+            ],
+            "stop_reason": "end_turn",
+            "usage": {"input_tokens": 5, "output_tokens": 9},
+        },
+        configured_model=_snapshot("anthropic", "claude-fable-5"),
+        latency_seconds=0.1,
+    )
+    assert response.output is not None
+    assert response.output.content == "final answer"
+    assert response.output.tool_calls == ()
+
+
+@pytest.mark.parametrize("hour", [None, 0, 5])
+def test_messages_usage_keeps_known_and_unknown_one_hour_writes(hour: int | None) -> None:
+    """Anthropic writes are additive to ordinary input, while TTL stays within writes."""
+    usage: JsonObject = {
+        "input_tokens": 60,
+        "output_tokens": 20,
+        "cache_read_input_tokens": 10,
+        "cache_creation_input_tokens": 30,
+    }
+    if hour is not None:
+        usage["cache_creation"] = {
+            "ephemeral_5m_input_tokens": 30 - hour,
+            "ephemeral_1h_input_tokens": hour,
+        }
+    response = anthropic_messages_response(
+        {
+            "model": "fixture",
+            "content": [{"type": "text", "text": "done"}],
+            "stop_reason": "end_turn",
+            "usage": usage,
+        },
+        configured_model=_snapshot("anthropic"),
+        latency_seconds=1,
+    )
+    assert response.economics.usage == Usage(
+        input_tokens=100,
+        output_tokens=20,
+        cached_input_tokens=10,
+        cache_write_input_tokens=30,
+        cache_write_1h_input_tokens=hour,
+    )

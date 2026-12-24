@@ -1023,6 +1023,7 @@ def test_fast_runs_first_on_vllm_and_keeps_the_tier_off_its_wire() -> None:
     fast = _AUTHORIZATION.model_copy(update={"fast": True, "priority_class": 8})
 
     def payload(deployment: ExactModelDeployment) -> JsonObject:
+        """Build a dispatch and extract its provider payload."""
         result = build_rung_dispatch(
             route,
             deployment,
@@ -1110,6 +1111,7 @@ def test_reasoning_off_on_an_openrouter_rung_ignores_upstreams_that_think_anyway
     client: NativeWireClient = _NoSigningClient()
 
     def payload_for(effort: str) -> JsonObject:
+        """Build a provider request for the specified reasoning effort."""
         request = _request().model_copy(update={"reasoning_effort": effort})
         dispatch = build_rung_dispatch(
             _route((rung,)),

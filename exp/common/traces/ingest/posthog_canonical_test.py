@@ -3,29 +3,25 @@
 from __future__ import annotations
 
 import json
-from collections.abc import Mapping
-from datetime import UTC, datetime
 from pathlib import Path
 
 from pydantic import JsonValue
 
-from exp.common.core.artifacts import JsonObject, SourceIdentity
+from exp.common.core.artifacts import SourceIdentity
 from exp.common.models import ConnectionConfig
 from exp.common.traces import Trace
 from exp.common.traces.ingest.otlp import normalize_otlp_payload
 from exp.common.traces.ingest.posthog import (
-    PostHogPullRequest,
     load_posthog_file,
     normalize_posthog_payload,
-    pull_posthog_traces,
 )
-from exp.simulation.mining.descriptors import routing_descriptor
 
 _TRACE_ID = "1" * 32
 _CALL_ID = "call-1"
 
 
 def _source() -> SourceIdentity:
+    """Identify the source export used in PostHog normalization tests."""
     return SourceIdentity(kind="production", source_id="posthog-fixture", sha256="b" * 64)
 
 
@@ -217,6 +213,7 @@ def _outcome_name(trace: Trace) -> str:
 
 
 def test_posthog_and_otlp_equivalent_fixtures_produce_equivalent_visible_evidence() -> None:
+    """Compare the same visible evidence across PostHog and OTLP exports."""
     posthog = normalize_posthog_payload(list(reversed(_posthog_events())), source=_source())
     otlp = normalize_otlp_payload(
         _otlp_equivalent(),
@@ -297,6 +294,7 @@ def test_posthog_rejects_an_invalid_declared_model_capability_digest() -> None:
 def test_posthog_error_and_jsonl_export_are_retained_as_canonical_failure_evidence(
     tmp_path: Path,
 ) -> None:
+    """Preserve provider failures when loading the JSONL export."""
     path = tmp_path / "posthog.jsonl"
     events = _posthog_events(errored=True)
     path.write_text(
@@ -314,6 +312,7 @@ def test_posthog_error_and_jsonl_export_are_retained_as_canonical_failure_eviden
 
 
 def test_posthog_rejects_unmatched_generated_tool_calls() -> None:
+    """Reject generated calls without a corresponding result."""
     result = normalize_posthog_payload(_posthog_events()[:1], source=_source())
 
     assert result.traces == ()
@@ -322,6 +321,7 @@ def test_posthog_rejects_unmatched_generated_tool_calls() -> None:
 
 
 def test_posthog_rejects_unmatched_explicit_tool_results() -> None:
+    """Reject explicit results without a matching invocation."""
     events = _posthog_events()
     generation_properties = _event_properties(events[0])
     generation_properties["$ai_output_choices"] = [
@@ -371,6 +371,7 @@ def test_posthog_rejects_model_only_model_identity() -> None:
 
 
 def test_posthog_same_tool_multicall_without_result_ids_is_ambiguous() -> None:
+    """Reject ambiguous results for repeated calls to the same tool."""
     events = _posthog_events()
     generation_properties = _event_properties(events[0])
     generation_properties["$ai_output_choices"] = [
@@ -420,6 +421,7 @@ def test_posthog_same_tool_multicall_without_result_ids_is_ambiguous() -> None:
 
 
 def test_posthog_generation_failures_become_trace_failure_evidence() -> None:
+    """Retain the upstream generation failure on the normalized trace."""
     events = _posthog_events()
     generation_properties = _event_properties(events[0])
     generation_properties["$ai_is_error"] = True
@@ -435,6 +437,7 @@ def test_posthog_generation_failures_become_trace_failure_evidence() -> None:
 
 
 def test_posthog_timestamp_ties_preserve_source_ordinal_and_valid_parent_links() -> None:
+    """Break timestamp ties deterministically while preserving valid parents."""
     events = _posthog_events()
     for event in events:
         event["timestamp"] = "2025-10-09T08:53:20Z"
@@ -456,6 +459,7 @@ def test_posthog_timestamp_ties_preserve_source_ordinal_and_valid_parent_links()
 
 
 def test_posthog_preserves_an_emitted_source_parent_link() -> None:
+    """Keep the parent span identifier supplied by the exporter."""
     events = _posthog_events()
     _event_properties(events[1])["$ai_parent_id"] = "root-1"
 
@@ -471,6 +475,7 @@ def test_posthog_preserves_an_emitted_source_parent_link() -> None:
 
 
 def test_posthog_ignores_late_request_visible_extensions() -> None:
+    """Exclude later extensions from the caller-visible initial context."""
     events = _posthog_events()
     late_properties = _event_properties(events[-1])
     late_properties.update(
@@ -493,7 +498,12 @@ def test_posthog_ignores_late_request_visible_extensions() -> None:
     trace = result.traces[0]
     assert trace.initial_context == {"tier": "gold"}
     assert tuple(tool.name for tool in trace.tools) == ("cancel_reservation",)
-    assert routing_descriptor(trace).tags == ("domain:travel",)
+    tags = next(
+        span.attributes["exp.request.tags"]
+        for span in trace.spans
+        if "exp.request.tags" in span.attributes
+    )
+    assert (json.loads(tags) if isinstance(tags, str) else tags) == ["domain:travel"]
 
 
 def test_posthog_retains_trace_facts_declared_on_non_span_events() -> None:
@@ -532,153 +542,3 @@ def test_posthog_retains_trace_facts_declared_on_non_span_events() -> None:
     assert trace.outcome is not None
     assert trace.outcome.status == "success"
     assert trace.outcome.outcome_name == "reservation_cancelled"
-
-
-class _FakeResponse:
-    """Deterministic successful HTTP response for the authorized pull seam."""
-
-    def __init__(self, events: tuple[dict[str, JsonValue], ...] | None = None) -> None:
-        self._events = events
-
-    def raise_for_status(self) -> None:
-        """Model a successful PostHog query response."""
-
-    def json(self) -> JsonValue:
-        """Return matched HogQL AI-event rows in the official result-array shape."""
-        events = self._events or tuple(_posthog_events())
-        return {
-            "results": [
-                [
-                    event["event"],
-                    event["properties"],
-                    event["timestamp"],
-                    event.get("uuid", f"event-{index:04d}"),
-                ]
-                for index, event in enumerate(events)
-            ],
-            "columns": ["event", "properties", "timestamp", "uuid"],
-        }
-
-
-class _FakeClient:
-    """Captures the request without making a network call."""
-
-    def __init__(self, response: _FakeResponse | None = None) -> None:
-        self.url = ""
-        self.headers: Mapping[str, str] = {}
-        self.body: JsonObject = {}
-        self.timeout = 0.0
-        self._response = response or _FakeResponse()
-
-    def post(
-        self,
-        url: str,
-        *,
-        headers: Mapping[str, str],
-        json: JsonObject,
-        timeout: float,
-    ) -> _FakeResponse:
-        """Capture the bounded HogQL request and return deterministic source rows."""
-        self.url = url
-        self.headers = headers
-        self.body = json
-        self.timeout = timeout
-        return self._response
-
-
-def test_authorized_hogql_pull_uses_injected_client_and_source_converter() -> None:
-    client = _FakeClient()
-
-    result = pull_posthog_traces(
-        PostHogPullRequest(
-            project_id="42",
-            api_key="fixture-key",
-            host="https://eu.posthog.com",
-            since=datetime(2025, 10, 9, tzinfo=UTC),
-        ),
-        client=client,
-    )
-
-    assert result.issues == ()
-    assert len(result.traces) == 1
-    assert client.url == "https://eu.posthog.com/api/projects/42/query/"
-    assert dict(client.headers) == {"Authorization": "Bearer fixture-key"}
-    assert client.timeout == 60.0
-    query = client.body["query"]
-    assert isinstance(query, dict)
-    query_text = query["query"]
-    assert isinstance(query_text, str)
-    assert "select event, properties, timestamp, uuid" in query_text
-    assert "event like '$ai_%'" in query_text
-    assert "order by timestamp asc, uuid asc" in query_text
-
-
-def test_authorized_hogql_pull_keeps_uuid_timestamp_ties_and_exact_pairs_deterministic() -> None:
-    events = _posthog_events()
-    generation_properties = _event_properties(events[0])
-    generation_properties["$ai_output_choices"] = [
-        {
-            "role": "assistant",
-            "tool_calls": [
-                {
-                    "id": "call-first",
-                    "function": {
-                        "name": "cancel_reservation",
-                        "arguments": {"reservation_id": "R-17"},
-                    },
-                },
-                {
-                    "id": "call-second",
-                    "function": {
-                        "name": "cancel_reservation",
-                        "arguments": {"reservation_id": "R-18"},
-                    },
-                },
-            ],
-        }
-    ]
-    first_result_properties = _event_properties(events[1])
-    first_result_properties["$ai_tool_call_id"] = "call-second"
-    events.insert(
-        2,
-        {
-            "event": "$ai_span",
-            "timestamp": "2025-10-09T08:53:20Z",
-            "properties": {
-                "$ai_trace_id": _TRACE_ID,
-                "$ai_span_id": "tool-2",
-                "$ai_tool_call_id": "call-first",
-                "$ai_parent_id": "generation-1",
-                "$ai_span_name": "cancel_reservation",
-                "$ai_input_state": {"reservation_id": "R-18"},
-                "$ai_output_state": "Reservation cancelled",
-            },
-        },
-    )
-    for index, event in enumerate(events, start=1):
-        event["timestamp"] = "2025-10-09T08:53:20Z"
-        event["uuid"] = f"event-{index:04d}"
-    response = _FakeResponse(tuple(reversed(events)))
-    request = PostHogPullRequest(
-        project_id="42",
-        api_key="fixture-key",
-        host="https://eu.posthog.com",
-    )
-
-    first = pull_posthog_traces(request, client=_FakeClient(response))
-    second = pull_posthog_traces(request, client=_FakeClient(response))
-
-    assert first == second
-    trace = first.traces[0]
-    assert [span.name for span in trace.spans] == [
-        "agent.model_call",
-        "agent.model_call",
-        "agent.tool_call",
-        "agent.tool_call",
-        "agent.trace",
-    ]
-    tool_spans = [span for span in trace.spans if span.name == "agent.tool_call"]
-    assert [span.attributes["gen_ai.tool.call.id"] for span in tool_spans] == [
-        "call-second",
-        "call-first",
-    ]

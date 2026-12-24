@@ -280,9 +280,12 @@ def test_strict_validator_limitations_are_found_structurally(
 
 
 def test_escaped_pointer_tokens_resolve_to_their_definitions() -> None:
-    """RFC 6901 escapes (``~1`` for ``/``, ``~0`` for ``~``) decode after the
+    """Resolve escaped JSON pointers to the correct definitions.
+
+    RFC 6901 escapes (``~1`` for ``/``, ``~0`` for ``~``) decode after the
     split, so a recursive definition whose name carries those characters is
-    still a cycle; a non-recursive escaped name passes."""
+    still a cycle; a non-recursive escaped name passes.
+    """
     slash_cycle = _object(
         {"v": {"$ref": "#/$defs/a~1b"}},
         **{
@@ -309,9 +312,12 @@ def test_escaped_pointer_tokens_resolve_to_their_definitions() -> None:
 
 
 def test_definition_namespaces_stay_distinct() -> None:
-    """``$defs`` and legacy ``definitions`` are separate namespaces: a name
+    """Keep independent definition namespaces separate.
+
+    ``$defs`` and legacy ``definitions`` are separate namespaces: a name
     present in both is two graph nodes, a ``$ref`` resolves to the namespace
-    it names, and only a genuinely recursive node is flagged."""
+    it names, and only a genuinely recursive node is flagged.
+    """
     # (a) Same name in both namespaces; only the ``definitions`` one recurses.
     only_legacy_recursive = _object(
         {"v": {"$ref": "#/$defs/node"}},
@@ -389,10 +395,13 @@ def test_limitations_are_found_inside_nested_containers() -> None:
 
 
 def test_supported_features_pass_untouched() -> None:
-    """Everything the provider accepts live passes, including features the
+    """Leave supported schema features unchanged.
+
+    Everything the provider accepts live passes, including features the
     published limitations list as unsupported but the validator honors
     (``minLength``/``maxLength``); an open object is not a violation here
-    because admission closes it instead of dropping ``strict``."""
+    because admission closes it instead of dropping ``strict``.
+    """
     supported = _object(
         {
             "name": {"type": "string", "minLength": 1, "maxLength": 10, "pattern": "^[a-z]+$"},
@@ -423,12 +432,15 @@ def test_supported_features_pass_untouched() -> None:
 
 
 def test_root_combinators_flatten_into_the_object_anthropic_accepts() -> None:
-    """A tool declared as a union of parameter shapes (valid for OpenAI) becomes
+    """Flatten root alternatives for the Anthropic object schema.
+
+    A tool declared as a union of parameter shapes (valid for OpenAI) becomes
     one object on the Anthropic wire: properties are the union, first
     declaration wins on a clash, required keeps what EVERY variant requires,
     the combinator key is gone, and the reshaping is named for disclosure
     (live 2026-09-08: Anthropic 400s "does not support oneOf, allOf, or anyOf at
-    the top level" and accepts the merged object)."""
+    the top level" and accepts the merged object).
+    """
     union: JsonObject = {
         "description": "Read or write.",
         "oneOf": [
@@ -534,6 +546,7 @@ def test_root_combinators_flatten_into_the_object_anthropic_accepts() -> None:
 
 
 def test_a_root_without_type_gains_object_and_everything_else_is_verbatim() -> None:
+    """Supply a missing root object type while preserving the schema."""
     typeless: JsonObject = {"properties": {"q": {"type": "string"}}}
     assert anthropic_input_schema_reshaping(typeless) == "type_object_added"
     assert anthropic_input_schema(typeless) == {

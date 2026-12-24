@@ -26,6 +26,7 @@ def _source(
         store.put_oauth("plan", tokens, binding=_BINDING)
 
     def refresh(previous: StoredOAuthTokens) -> StoredOAuthTokens:
+        """Exchange the stored refresh token for rotated credentials."""
         rotated = StoredOAuthTokens(
             access_token=f"access-{len(refreshed) + 1}",
             refresh_token=f"refresh-{len(refreshed) + 1}",
@@ -102,6 +103,7 @@ def test_a_refresh_another_process_landed_first_is_used_not_repeated(tmp_path: P
         def get_oauth(
             self, connection_id: str, *, binding: StoredCredentialBinding | None = None
         ) -> StoredOAuthTokens | None:
+            """Read the current grant while simulating a concurrent credential change."""
             tokens = super().get_oauth(connection_id, binding=binding)
             if not self.raced:
                 self.raced = True
@@ -111,6 +113,7 @@ def test_a_refresh_another_process_landed_first_is_used_not_repeated(tmp_path: P
     spent: list[str] = []
 
     def must_not_refresh(previous: StoredOAuthTokens) -> StoredOAuthTokens:
+        """Fail if a consumed refresh token is submitted again."""
         spent.append(previous.refresh_token)
         raise AssertionError("the peer's pair was fresh; no second refresh may run")
 

@@ -34,14 +34,29 @@ class RoutedSpendDisposition(StrEnum):
 
 
 class BillingSourceEconomics(ContractModel):
-    """Alias-free operation economics attributed to one credential owner."""
+    """Alias-free operation economics attributed to one credential owner.
+
+    Attributes:
+        billing_source: Party responsible for the provider charge.
+        economics: Usage, charge and latency for the operation.
+    """
 
     billing_source: BillingSource
     economics: OperationEconomics
 
 
 class RoutedProviderOperation(ContractModel):
-    """One alias-free provider operation or proven non-operation."""
+    """One alias-free provider operation or proven non-operation.
+
+    Attributes:
+        operation_id: Stable identity of the physical provider operation.
+        operation_ordinal: Position of this operation in the spend record. Above 0.
+        component: Part of the routed call that incurred the operation.
+        billing_source: Party responsible for the provider charge.
+        disposition: How the physical provider work is accounted for.
+        operation_count: Number of physical operations accounted for. At least 0, at most 1.
+        economics: Usage, charge and latency for the operation.
+    """
 
     operation_id: str = Field(pattern=r"^routed-operation-[0-9a-f]{20}$")
     operation_ordinal: int = Field(gt=0)
@@ -65,7 +80,14 @@ class RoutedProviderOperation(ContractModel):
 
 
 class RoutedSpendLedger(ContractModel):
-    """Cumulative alias-free provider accounting for one routed interaction."""
+    """Cumulative alias-free provider accounting for one routed interaction.
+
+    Attributes:
+        operations: Operations in the order they were incurred.
+        operation_count: Number of physical operations accounted for. At least 0.
+        by_billing_source: Attribution totals grouped by billing source.
+        total: Expected number of work units when known.
+    """
 
     operations: tuple[RoutedProviderOperation, ...]
     operation_count: int = Field(ge=0)
@@ -94,7 +116,16 @@ class RoutedSpendLedger(ContractModel):
 
 
 class RoutedCompletionEconomics(ContractModel):
-    """Cumulative alias-free economics for a completed routed interaction."""
+    """Cumulative alias-free economics for a completed routed interaction.
+
+    Attributes:
+        operations: Operations in the order they were incurred.
+        operation_count: Number of physical operations accounted for. At least 0.
+        router_embedding: Economics of embedding the routing features.
+        selected_candidate: Economics of dispatch to the chosen model.
+        by_billing_source: Attribution totals grouped by billing source.
+        total: Expected number of work units when known.
+    """
 
     operations: tuple[RoutedProviderOperation, ...]
     operation_count: int = Field(ge=0)

@@ -62,6 +62,7 @@ class _ImagesUpstream(BaseHTTPRequestHandler):
     payloads_lock = threading.Lock()
 
     def _answer(self, status: int, body: JsonObject) -> None:
+        """Respond with the selected image payload and status."""
         encoded = json.dumps(body).encode()
         self.send_response(status)
         self.send_header("content-type", "application/json")
@@ -204,6 +205,7 @@ def _engine(tmp_path_factory: pytest.TempPathFactory) -> Iterator[_ServingEngine
         announced_ports: list[int] = []
 
         def _collect_announcements() -> None:
+            """Record startup messages from the image gateway worker."""
             assert process.stdout is not None
             for line in process.stdout:
                 announced_ports.append(int(json.loads(line)["port"]))
@@ -243,10 +245,12 @@ def _engine(tmp_path_factory: pytest.TempPathFactory) -> Iterator[_ServingEngine
 
 
 def _total(base: str, key: str) -> int:
+    """Read aggregate usage from the local gateway."""
     return int(httpx.get(f"{base}/usage.json", timeout=5.0).json()["totals"][key])
 
 
 def _terminal_attempts(base: str, state: str) -> int:
+    """Read terminal attempt counts from the usage report."""
     report = httpx.get(f"{base}/usage.json", timeout=5.0).json()
     for count in report["totals"]["terminal_counts"]:
         if count["state"] == state:
@@ -255,6 +259,7 @@ def _terminal_attempts(base: str, state: str) -> int:
 
 
 def _post(engine: _ServingEngine, body: JsonObject, **headers: str) -> httpx.Response:
+    """Send the image payload to the gateway under test."""
     return httpx.post(
         f"{engine.base}/v1/images/generations",
         headers={"authorization": f"Bearer {engine.raw_key}", **headers},

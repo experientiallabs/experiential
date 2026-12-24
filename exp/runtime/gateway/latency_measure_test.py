@@ -33,11 +33,13 @@ def test_shutdown_waits_for_sole_output_reader_before_closing_pipe(
     original = measure._pump_process_output
 
     def paused(process: subprocess.Popen[str], lines: list[str]) -> None:
+        """Hold the stdout reader open while shutdown starts."""
         entered.set()
         assert release.wait(timeout=5), "test did not release its reader"
         original(process, lines)
 
     def no_communicate(*_args: object, **_kwargs: object) -> None:
+        """Fail if a second reader tries to consume the output pipe."""
         raise AssertionError("stdout already has one reader; communicate must not read or close it")
 
     monkeypatch.setattr(measure, "_pump_process_output", paused)
@@ -46,6 +48,7 @@ def test_shutdown_waits_for_sole_output_reader_before_closing_pipe(
     errors: list[Exception] = []
 
     def close() -> None:
+        """Stop the owned gateway process and collect any failure."""
         try:
             measure.stop_gateway_process(owner)
         except Exception as error:  # noqa: BLE001 - deliver thread errors to the test assertion.
@@ -80,6 +83,7 @@ def test_startup_failure_stops_and_drains_owned_process(
     children: list[subprocess.Popen[str]] = []
 
     def launch(*_args: object, **_kwargs: object) -> subprocess.Popen[str]:
+        """Start the child used to exercise readiness cleanup."""
         child = original(
             [
                 sys.executable,
@@ -95,6 +99,7 @@ def test_startup_failure_stops_and_drains_owned_process(
         return child
 
     def not_ready(*_args: object, **_kwargs: object) -> None:
+        """Fail the readiness check with the selected exception."""
         raise failure("injected readiness failure")
 
     monkeypatch.setattr(measure.subprocess, "Popen", launch)
@@ -113,6 +118,7 @@ def test_output_reader_failure_is_reported_by_its_owner(
     child = subprocess.Popen([sys.executable, "-c", "pass"], stdout=subprocess.PIPE, text=True)
 
     def broken_reader(_process: subprocess.Popen[str], _lines: list[str]) -> None:
+        """Simulate an output reader that exits with an error."""
         raise ValueError("injected reader failure")
 
     monkeypatch.setattr(measure, "_pump_process_output", broken_reader)
@@ -138,6 +144,7 @@ def test_reader_start_failure_rolls_back_child_and_pipe(
     )
 
     def refuse_start(_thread: threading.Thread) -> None:
+        """Prevent the subprocess output reader from starting."""
         raise RuntimeError("injected output thread startup failure")
 
     monkeypatch.setattr(threading.Thread, "start", refuse_start)

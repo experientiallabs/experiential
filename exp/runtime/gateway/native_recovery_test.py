@@ -100,7 +100,12 @@ def test_prefix_tools_and_order_are_part_of_cache_evidence_identity() -> None:
 
 @dataclass
 class RecoveryHostFake:
-    """Expose deterministic, synthetic scope metadata or a scripted host fault."""
+    """Expose deterministic, synthetic scope metadata or a scripted host fault.
+
+    Attributes:
+        fault: Injected failure to exercise recovery.
+        calls: Number of calls received by the recovery host. Defaults to 0.
+    """
 
     fault: Literal["raise", "provider", "exact_model_id", "organization_id"] | None = None
     calls: int = 0

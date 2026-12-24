@@ -36,6 +36,12 @@ class _TextBlock(AnthropicWireModel):
     accumulator materializes the key as null for uncited blocks); each
     citation is an evolving provider shape with a provider-issued encrypted
     index, so validation is deliberately shallow.
+
+    Attributes:
+        type: Fixed discriminator 'text'.
+        text: Text carried by this part.
+        cache_control: Cache directive attached to the associated content.
+        citations: Citations supplied with this content block.
     """
 
     type: Literal["text"]
@@ -45,7 +51,13 @@ class _TextBlock(AnthropicWireModel):
 
 
 class _ThinkingBlock(AnthropicWireModel):
-    """Extended-thinking assistant history block, carried verbatim."""
+    """Extended-thinking assistant history block, carried verbatim.
+
+    Attributes:
+        type: Fixed discriminator 'thinking'.
+        thinking: Thinking text retained for a later turn. Empty by default.
+        signature: Opaque provider signature preserved for replay.
+    """
 
     type: Literal["thinking"]
     thinking: str = ""
@@ -53,7 +65,12 @@ class _ThinkingBlock(AnthropicWireModel):
 
 
 class _RedactedThinkingBlock(AnthropicWireModel):
-    """Redacted-thinking assistant history block, carried verbatim."""
+    """Redacted-thinking assistant history block, carried verbatim.
+
+    Attributes:
+        type: Fixed discriminator 'redacted_thinking'.
+        data: Opaque redacted thinking payload for replay. Empty by default.
+    """
 
     type: Literal["redacted_thinking"]
     data: str = ""
@@ -67,6 +84,11 @@ class _ToolUseBlock(AnthropicWireModel):
             tool call (``ToolCall.provider_anthropic_caller``) and re-emits verbatim on
             Anthropic rungs; other wires have no slot for it and drop it with disclosure,
             since the call itself is unchanged.
+        type: Fixed discriminator 'tool_use'.
+        id: Identifier carried on the provider item. Minimum length 1, maximum length 256.
+        name: Tool name as declared on the request. Minimum length 1, maximum length 256.
+        input: Input passed to the tool.
+        cache_control: Cache directive attached to the associated content.
     """
 
     type: Literal["tool_use"]
@@ -83,6 +105,14 @@ class _ToolResultBlock(AnthropicWireModel):
     ``is_error`` rides the canonical tool message (``GatewayMessage.tool_is_error``)
     so Anthropic rungs round-trip it losslessly; OpenAI-family wires have no
     tool-error flag, so there the error state travels in the result text.
+
+    Attributes:
+        type: Fixed discriminator 'tool_result'.
+        tool_use_id: Identifier of the tool use that produced this result. Minimum length 1,
+            maximum length 256.
+        content: Result text or ordered text, media and tool reference blocks.
+        is_error: Whether the tool reported failure. Defaults to False.
+        cache_control: Cache directive attached to the associated content.
     """
 
     type: Literal["tool_result"]
@@ -105,6 +135,9 @@ class ServerToolUseBlock(BaseModel):
     Server-tool block shapes are an evolving provider surface; a closed model
     here would recreate the reject-what-real-clients-send incident class, so only
     the discriminator is validated and the raw block forwards byte-for-byte.
+
+    Attributes:
+        type: Fixed discriminator 'server_tool_use'.
     """
 
     model_config = ConfigDict(extra="allow")
@@ -121,6 +154,9 @@ class _WebSearchToolResultBlock(BaseModel):
     the provider decrypts on the next turn, and it stays valid in history after
     the tool leaves ``tools``. Claude Code resends it on every later turn of a
     session that consulted the advisor.
+
+    Attributes:
+        type: Wire discriminator selecting the payload variant.
     """
 
     model_config = ConfigDict(extra="allow")
@@ -154,6 +190,11 @@ class _Message(AnthropicWireModel):
     ``system`` is a first-class mid-conversation role on the live API (the
     provider itself enforces its placement rules); Claude Code appends one
     system turn by default.
+
+    Attributes:
+        role: Participant that contributed this message.
+        content: Text or ordered content blocks sent by the participant.
+        cache_control: Cache directive attached to the associated content.
     """
 
     role: Literal["user", "assistant", "system"]
@@ -166,6 +207,10 @@ _MESSAGE_KEYS = frozenset(_Message.model_fields)
 
 
 class TaggedMessage(_Message):
-    """``_Message`` with its content blocks dispatched on their ``type`` field."""
+    """``_Message`` with its content blocks dispatched on their ``type`` field.
+
+    Attributes:
+        content: Text or content blocks selected by their type tags.
+    """
 
     content: str | tuple[Annotated[_ContentBlock, Field(discriminator="type")], ...]

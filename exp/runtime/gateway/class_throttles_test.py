@@ -166,6 +166,7 @@ def test_class_cap_sheds_only_its_class_and_frees_on_release() -> None:
     key = rung_load_key(rung)
 
     def reserve(class_cap: tuple[int, int] | None, *, force: bool = False) -> str | RungShed:
+        """Exercise a class limit with optional forced admission."""
         return loads.reserve(
             key,
             organization_id="org",
@@ -219,7 +220,7 @@ def test_fast_is_off_by_default_and_orders_above_every_class() -> None:
 
 
 def test_upstream_priority_puts_fast_ahead_only_with_the_priority_card() -> None:
-    """vLLM runs the lowest value first: fast -1 on a carded rung, else the class or level map."""
+    """Apply the fast priority override only when the deployment prices it."""
     by_level = {2: 0, 1: 1, 0: 2}
     assert upstream_priority(_FAST, _carded(_rung()), by_level) == FAST_UPSTREAM_PRIORITY == -1
     # Without the card a fast request gets no lever at the standard price.
@@ -277,6 +278,7 @@ def _reserve(
     force: bool = False,
     ceiling: float | None = None,
 ) -> str | RungShed:
+    """Reserve a slot with the selected class and priority settings."""
     return loads.reserve(
         rung_load_key(_rung()),
         organization_id="org",
@@ -365,6 +367,7 @@ def test_the_reserve_requires_a_bound_to_reserve_from() -> None:
 def _reserve_kept(
     loads: RungLoadRegistry, *, fast: bool = False, force: bool = False
 ) -> str | RungShed:
+    """Request capacity on the retained deployment."""
     return loads.reserve(
         rung_load_key(_rung()),
         organization_id="org",
@@ -412,6 +415,7 @@ def test_fair_share_and_fresh_spill_read_the_regular_share_under_a_reserve() -> 
     def ordinary(
         organization: str, *, warm: bool = True, spill: float | None = None
     ) -> str | RungShed:
+        """Reserve ordinary traffic with the selected cache and spill settings."""
         return loads.reserve(
             rung_load_key(_rung()),
             organization_id=organization,
@@ -449,6 +453,7 @@ def test_fair_share_and_fresh_spill_read_the_regular_share_under_a_reserve() -> 
     assert all(isinstance(ticket, str) for ticket in tickets)
 
     def fresh_session() -> str | RungShed:
+        """Attempt admission for a previously unseen session."""
         return fresh.reserve(
             rung_load_key(_rung()),
             organization_id="org",
@@ -473,6 +478,7 @@ def test_an_ordinary_trial_sees_the_regular_headroom_with_fast_in_flight() -> No
     assert all(isinstance(ticket, str) for ticket in fast_tickets)
 
     def trial(reserve: int | None) -> bool:
+        """Check capacity without consuming a slot."""
         return loads.can_admit(
             rung_load_key(_rung()),
             organization_id="org",
@@ -520,6 +526,7 @@ def test_on_an_overflow_lane_the_reserve_is_soft_and_fast_has_first_claim() -> N
     loads = RungLoadRegistry()
 
     def take(*, fast: bool = False, force: bool = False) -> str | RungShed:
+        """Acquire a slot under the current reserve policy."""
         return loads.reserve(
             rung_load_key(_rung()),
             organization_id="org",
@@ -574,6 +581,7 @@ def test_holding_fast_never_costs_an_organization_its_regular_share() -> None:
     loads = RungLoadRegistry()
 
     def take(organization: str, *, fast: bool = False) -> str | RungShed:
+        """Request a slot for the supplied organization."""
         return loads.reserve(
             rung_load_key(_rung()),
             organization_id=organization,

@@ -328,6 +328,7 @@ def prepare_route_requests(
     full_wires = resolved_wires
 
     def candidate_serves(candidate: GatewayRequest) -> bool:
+        """Check the adjusted request against the full deployment route."""
         return _candidate_serves(full_route, full_wires, candidate, memo)
 
     try:

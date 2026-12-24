@@ -94,7 +94,7 @@ def test_a_literal_extra_body_is_merged_like_the_sdk_merges_it() -> None:
 
 
 def test_template_reasoning_switches_become_the_canonical_controls() -> None:
-    """opencode's template effort and the DeepSeek/GLM thinking switch are translated."""
+    """Translate OpenCode template effort and the DeepSeek and GLM thinking switch."""
     effort = decode_chat({**_BASE, "chat_template_kwargs": {"reasoning_effort": "high"}}).request
     assert effort.reasoning_effort == "high"
     assert TEMPLATE_EFFORT_TRANSLATED in effort.ignored_parameters

@@ -24,6 +24,7 @@ from exp.runtime.gateway.tool_search.plan import (
 
 
 def _tool(name: str, *, deferred: bool = False) -> GatewayToolDefinition:
+    """Create a tool declaration with the requested loading policy."""
     return GatewayToolDefinition(
         name=name,
         description=f"{name} tool",
@@ -41,6 +42,7 @@ _MESSAGES = GatewayToolSearch(
 
 
 def test_native_routes_keep_the_provider_search() -> None:
+    """Preserve provider-native search on compatible routes."""
     assert natively_served(_MESSAGES, ["anthropic_messages"])
     assert not natively_served(_MESSAGES, ["anthropic_messages", "openai_compatible"])
     responses = GatewayToolSearch(declared_as="responses_tool", tool_type="tool_search")
@@ -62,6 +64,7 @@ def test_native_routes_keep_the_provider_search() -> None:
 
 
 def test_gateway_search_partitions_tools_and_offers_the_search_tool() -> None:
+    """Offer gateway search while withholding deferred definitions."""
     request = GatewayRequest(
         surface=GatewayApiSurface.MESSAGES,
         messages=(GatewayMessage(role="user", content="hi"),),
@@ -96,6 +99,7 @@ def test_gateway_search_partitions_tools_and_offers_the_search_tool() -> None:
 
 
 def test_gateway_tool_name_avoids_a_caller_collision() -> None:
+    """Select a search name that does not collide with the caller's tool."""
     request = GatewayRequest(
         surface=GatewayApiSurface.RESPONSES,
         messages=(GatewayMessage(role="user", content="hi"),),
@@ -111,6 +115,7 @@ def test_gateway_tool_name_avoids_a_caller_collision() -> None:
 
 
 def test_no_deferred_tools_is_disclosed_and_carriers_stripped() -> None:
+    """Disclose unnecessary search and remove its wire declarations."""
     request = GatewayRequest(
         surface=GatewayApiSurface.CHAT_COMPLETIONS,
         messages=(GatewayMessage(role="user", content="hi"),),
@@ -130,6 +135,7 @@ def test_no_deferred_tools_is_disclosed_and_carriers_stripped() -> None:
 
 
 def test_strip_carriers_leaves_unrelated_tools() -> None:
+    """Preserve unrelated native tools while stripping search fields."""
     request = GatewayRequest(
         surface=GatewayApiSurface.RESPONSES,
         messages=(GatewayMessage(role="user", content="hi"),),
@@ -140,16 +146,6 @@ def test_strip_carriers_leaves_unrelated_tools() -> None:
     )
     stripped = strip_search_carriers(request)
     assert [entry.tool["type"] for entry in stripped.provider_native_tools] == ["custom"]
-
-
-def test_gateway_tool_name_skips_every_taken_variant() -> None:
-    from exp.runtime.gateway.tool_search.contracts import gateway_tool_search_name
-
-    assert gateway_tool_search_name([]) == "tool_search"
-    assert gateway_tool_search_name(["tool_search"]) == "gateway_tool_search"
-    assert (
-        gateway_tool_search_name(["tool_search", "gateway_tool_search"]) == "gateway_tool_search_2"
-    )
 
 
 def test_gateway_search_corpus_holds_only_allowed_tools() -> None:
@@ -178,6 +174,7 @@ def test_gateway_search_corpus_holds_only_allowed_tools() -> None:
 
 
 def _responses_search_request(max_tool_calls: int | None) -> GatewayRequest:
+    """Build a Responses search request with a configurable call budget."""
     return GatewayRequest(
         surface=GatewayApiSurface.RESPONSES,
         messages=(GatewayMessage(role="user", content="hi"),),

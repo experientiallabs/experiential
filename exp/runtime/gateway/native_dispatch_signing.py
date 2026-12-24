@@ -13,6 +13,8 @@ from exp.runtime.openai_protocol.errors import OpenAIProtocolError, public_failu
 
 
 class _Plane(Protocol):
+    """Attempt accounting required to sign an authorized dispatch."""
+
     _accounting: NativeAttemptAccounting
 
 

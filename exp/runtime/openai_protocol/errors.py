@@ -12,6 +12,7 @@ from exp.common.core.artifacts import ContractModel, JsonObject
 from exp.runtime.gateway.contracts import (
     GatewayFailure,
     GatewayFailureClass,
+    GatewayProtocolError,
     GatewayRefusalReason,
 )
 from exp.runtime.openai_protocol.caller_copy import caller_copy
@@ -39,24 +40,36 @@ type OpenAIErrorType = Literal[
 
 
 class OpenAIErrorDetail(ContractModel):
-    """One public OpenAI error without provider or credential details."""
+    """One public OpenAI error without provider or credential details.
+
+    Attributes:
+        message: Diagnostic suitable for returning to the caller. Minimum length 1, maximum length
+            2048.
+        type: Public category of the protocol error.
+        param: Field path associated with the error. Maximum length 512.
+        code: Machine-readable failure category. Minimum length 1, maximum length 128.
+        refusal_reason: The bounded refusal category, present only on a ``refusal`` error, so a
+            caller reads which policy declined without any provider prose.
+    """
 
     message: str = Field(min_length=1, max_length=2_048)
     type: OpenAIErrorType
     param: str | None = Field(default=None, max_length=512)
     code: str = Field(min_length=1, max_length=128)
     refusal_reason: GatewayRefusalReason | None = None
-    """The bounded refusal category, present only on a ``refusal`` error, so a
-    caller reads which policy declined without any provider prose."""
 
 
 class OpenAIErrorEnvelope(ContractModel):
-    """Top-level error shape parsed by official OpenAI clients."""
+    """Top-level error shape parsed by official OpenAI clients.
+
+    Attributes:
+        error: Structured public error returned to the client.
+    """
 
     error: OpenAIErrorDetail
 
 
-class OpenAIProtocolError(ValueError):
+class OpenAIProtocolError(GatewayProtocolError):
     """Field-specific public protocol error carrying its HTTP representation."""
 
     def __init__(
@@ -83,8 +96,7 @@ class OpenAIProtocolError(ValueError):
         """
         if retry_after_seconds is not None and retry_after_seconds <= 0:
             raise ValueError("retry_after_seconds must be positive")
-        super().__init__(message)
-        self.status_code = status_code
+        super().__init__(status_code=status_code, code=code, message=message)
         self.retry_after_seconds = retry_after_seconds
         self.detail = OpenAIErrorDetail(
             message=message,

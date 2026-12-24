@@ -161,6 +161,8 @@ def test_early_encrypted_input_denial_has_no_unbound_receipt(tmp_path: Path, str
     import time
 
     class SlowStartControl(NativeControlPlane):
+        """Control plane that delays starting a physical attempt."""
+
         def start_attempt(self, argument: str) -> str:
             """Allow the input classifier to finish before a route is registered."""
             time.sleep(0.5)
@@ -207,6 +209,8 @@ def test_refusal_retention_failure_preserves_original_outcome(
     """A failed denial receipt write never turns moderation into an availability error."""
 
     class FailingRetentionControl(NativeControlPlane):
+        """Inject a failure while retaining refused conversation state."""
+
         def remember(self, argument: str) -> str:
             """Fail only refusal retention, leaving ordinary requests unchanged."""
             if json.loads(argument).get("refusal"):
@@ -300,6 +304,8 @@ def test_gemini_safety_refusal_preserves_input_and_original_error(
     """A Gemini safety terminal retains only input without introducing availability errors."""
 
     class RefusalControl(NativeControlPlane):
+        """Exercise the refusal path with a simulated storage failure."""
+
         def remember(self, argument: str) -> str:
             """Inject a storage failure only for refusal inputs."""
             if storage_failure and json.loads(argument).get("refusal"):

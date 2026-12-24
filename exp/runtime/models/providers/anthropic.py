@@ -20,7 +20,6 @@ from exp.common.models import (
 from exp.common.models.known_models import known_model_metadata
 from exp.runtime.gateway.contracts import GatewayRequest
 from exp.runtime.gateway.json_object import JSON_OBJECT_SYSTEM_INSTRUCTION
-from exp.runtime.models.providers.async_transport import AsyncJsonHttpTransport
 from exp.runtime.models.providers.base import (
     DEFAULT_MAXIMUM_OUTPUT_TOKENS,
     DEFAULT_RETRY_POLICY,
@@ -39,7 +38,8 @@ from exp.runtime.models.providers.errors import (
     require_string,
 )
 from exp.runtime.models.providers.reasoning_compat import anthropic_reasoning_effort
-from exp.runtime.models.providers.transport import JsonHttpTransport, RetryPolicy
+from exp.runtime.transport.contracts import ProviderTransport
+from exp.runtime.transport.retry import RetryPolicy
 
 ANTHROPIC_BASE_URL = "https://api.anthropic.com/v1"
 ANTHROPIC_VERSION = "2023-06-01"
@@ -113,6 +113,11 @@ def anthropic_messages_request(
             unknown and forces as requested. When false, a forced choice of the only offered
             tool is sent as ``auto`` with parallel calls disabled and an instruction naming the
             tool; callers keep validating that exactly one call of that tool came back.
+        reasoning_effort: Requested reasoning level when supported by the model.
+        supports_reasoning: Whether this model supports reasoning controls.
+        supports_temperature: Whether the upstream request accepts temperature.
+        supports_top_k: Whether the upstream model accepts top-k sampling.
+        supports_top_p: Whether the upstream model accepts nucleus sampling.
 
     Returns:
         Native Messages payload preserving tool-use and tool-result blocks.
@@ -250,7 +255,7 @@ class AnthropicClient(ProviderHttpClient):
         model: ModelSnapshot,
         api_key: str,
         base_url: str = ANTHROPIC_BASE_URL,
-        transport: AsyncJsonHttpTransport | JsonHttpTransport | None = None,
+        transport: ProviderTransport | None = None,
         retry_policy: RetryPolicy = DEFAULT_RETRY_POLICY,
         timeout_seconds: float = DEFAULT_TIMEOUT_SECONDS,
         supports_temperature: bool = True,

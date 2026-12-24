@@ -62,13 +62,15 @@ from exp.runtime.gateway.native_decode import (
     decode_native_transcription_upload,
 )
 from exp.runtime.gateway.native_execution import (
-    MAXIMUM_SAME_DEPLOYMENT_ATTEMPTS,
-    MAXIMUM_TOTAL_ATTEMPTS,
     InflightRequest,
     NativeDialectUnavailableError,
     deployment_wire_entry,
     dispatchable_route_profiles,
     select_route_deployments,
+)
+from exp.runtime.gateway.native_retry import (
+    MAXIMUM_SAME_DEPLOYMENT_ATTEMPTS,
+    MAXIMUM_TOTAL_ATTEMPTS,
 )
 from exp.runtime.gateway.native_settlement import gateway_updating_failure
 from exp.runtime.gateway.routing import GatewayRoutingError

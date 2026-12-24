@@ -28,7 +28,7 @@ from exp.cli.shared.options import ROOT_OPTION, usage_error
 from exp.common.core.artifacts import JsonObject
 from exp.runtime.gateway.ledger import SQLiteAttemptLedger
 from exp.runtime.gateway.management import GatewayManagement
-from exp.runtime.gateway.sqlite.store import OperationOutcomeUnknownError
+from exp.runtime.gateway.store_errors import OperationOutcomeUnknownError
 from exp.runtime.gateway.usage import read_usage_report
 
 gateway_app = typer.Typer(

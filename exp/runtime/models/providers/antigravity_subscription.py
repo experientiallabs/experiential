@@ -30,7 +30,6 @@ from pydantic import Field, field_validator
 from exp.common.auth import StoredOAuthTokens
 from exp.common.core.artifacts import ContractModel, JsonObject
 from exp.common.models import Embedding, ModelRequest, ModelResponse, ModelSnapshot, ReasoningEffort
-from exp.runtime.models.providers.async_transport import AsyncJsonHttpTransport
 from exp.runtime.models.providers.base import DEFAULT_TIMEOUT_SECONDS, GatewayWireProfile
 from exp.runtime.models.providers.code_assist_envelope import (
     CODE_ASSIST_BASE_URL,
@@ -48,7 +47,7 @@ from exp.runtime.models.providers.subscription_tokens import (
     SubscriptionTokenSource,
     TokenRefresher,
 )
-from exp.runtime.models.providers.transport import JsonHttpTransport
+from exp.runtime.transport.contracts import ProviderTransport
 
 GOOGLE_OAUTH_TOKEN_URL = "https://oauth2.googleapis.com/token"
 DEFAULT_ANTIGRAVITY_USER_AGENT = (
@@ -367,7 +366,7 @@ class AntigravitySubscriptionClient(GeminiClient):
         tokens: SubscriptionTokenSource,
         project: str,
         user_agent: str = DEFAULT_ANTIGRAVITY_USER_AGENT,
-        transport: AsyncJsonHttpTransport | JsonHttpTransport | None = None,
+        transport: ProviderTransport | None = None,
         timeout_seconds: float = DEFAULT_TIMEOUT_SECONDS,
         supports_temperature: bool = True,
         supports_top_p: bool = True,

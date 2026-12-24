@@ -14,7 +14,20 @@ from exp.common.sqlite.connection import connect_database
 
 @dataclass(frozen=True, slots=True)
 class KeyDeliveryEvidence:
-    """Content-free identity needed to reconcile one delivered virtual key."""
+    """Content-free identity needed to reconcile one delivered virtual key.
+
+    Attributes:
+        organization_id: Organization owning the resource.
+        identity_id: Identity granted access to the gateway.
+        key_id: Identifier of the issued virtual key.
+        operation_id: Caller operation identifier used for idempotent retries.
+        request_sha256: Digest of the canonical request bound to this operation.
+        prefix: Non-secret key prefix for identifying the credential.
+        fingerprint_version: Key fingerprint format used for reconciliation.
+        fingerprint_sha256: Digest identifying the key without retaining its secret.
+        expires_at: Time after which the credential is invalid, if limited.
+        created_at: Creation time recorded by the producer.
+    """
 
     organization_id: str
     identity_id: str
@@ -30,7 +43,12 @@ class KeyDeliveryEvidence:
 
 @dataclass(frozen=True, slots=True)
 class KeyDeliveryHooks:
-    """Filesystem settlement hooks for one transactionally delivered secret."""
+    """Filesystem settlement hooks for one transactionally delivered secret.
+
+    Attributes:
+        rollback: Cleanup callback for a failed key delivery.
+        committed: Callback confirming that key delivery is durable.
+    """
 
     rollback: Callable[[], None]
     committed: Callable[[], None]

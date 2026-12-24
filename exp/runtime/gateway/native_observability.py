@@ -13,7 +13,7 @@ from __future__ import annotations
 import json
 import time
 from collections.abc import Callable
-from typing import TYPE_CHECKING, cast
+from typing import TYPE_CHECKING
 
 from exp.common.core.artifacts import JsonObject
 from exp.common.sqlite.connection import close_idle_connections
@@ -23,18 +23,24 @@ from exp.runtime.gateway.discovery import (
     require_granted_authority,
 )
 from exp.runtime.gateway.lane_share import LaneShareCounter
-from exp.runtime.gateway.ledger import SQLiteAttemptLedger
 from exp.runtime.gateway.native_accounting import (
     NativeAttemptAccounting,
+    NativeBridgeError,
 )
 from exp.runtime.gateway.native_accounting import (
     authority_error as _authority_error,
 )
 from exp.runtime.gateway.native_accounting_recovery import recovery_drained
-from exp.runtime.gateway.native_components import NativeGatewayComponents
+from exp.runtime.gateway.native_components import LedgerCallbackCleanup, NativeGatewayComponents
 from exp.runtime.gateway.native_metrics_text import render_metrics_text
 from exp.runtime.gateway.reservation_segment_memo import SEGMENT_MEMO
-from exp.runtime.gateway.usage import GatewayUsageReport, read_usage_report, usage_html
+from exp.runtime.gateway.usage import (
+    GatewayUsageReport,
+    UsageSnapshotSource,
+    read_usage_report,
+    usage_html,
+)
+from exp.runtime.openai_protocol.errors import OpenAIProtocolError
 
 if TYPE_CHECKING:
     from exp_gateway_native import CaptureCollector
@@ -111,7 +117,7 @@ class NativeObservabilityMixin:
             The schema-versioned usage report as one JSON object.
 
         Raises:
-            NativeBridgeError: The presented key is invalid, expired, or revoked.
+            NativeBridgeError: The key is invalid or native usage reporting is disabled.
         """
         if self._usage_reporter is not None:
             return json.dumps(self._usage_reporter(), separators=(",", ":"))
@@ -129,7 +135,7 @@ class NativeObservabilityMixin:
             JSON object with one ``html`` field holding the rendered page.
 
         Raises:
-            NativeBridgeError: The presented key is invalid, expired, or revoked.
+            NativeBridgeError: The key is invalid or native usage reporting is disabled.
         """
         report = self._usage_report(argument)
         return json.dumps({"html": usage_html(report)}, separators=(",", ":"))
@@ -145,7 +151,7 @@ class NativeObservabilityMixin:
             presented key's identity.
 
         Raises:
-            NativeBridgeError: The presented key is invalid, expired, or revoked.
+            NativeBridgeError: The key is invalid or native usage reporting is disabled.
         """
         data = json.loads(argument)
         raw_key = data.get("raw_key")
@@ -155,10 +161,17 @@ class NativeObservabilityMixin:
                 _, identity_id = self._components.store.authenticated_identity(raw_key=str(raw_key))
             except Exception as exc:  # noqa: BLE001 - boundary sanitizes every failure.
                 raise _authority_error(exc) from exc
-        # Only the local composition (SQLite ledger) serves native usage;
-        # hosted compositions disable it and own their own usage surface.
+        ledger = self._components.ledger
+        if not isinstance(ledger, UsageSnapshotSource):
+            raise NativeBridgeError(
+                OpenAIProtocolError(
+                    status_code=404,
+                    code="not_found",
+                    message="Usage reports are not enabled on this gateway.",
+                )
+            )
         return read_usage_report(
-            cast("SQLiteAttemptLedger", self._components.ledger),
+            ledger,
             organization_id=self._components.organization_id,
             identity_id=identity_id,
         )
@@ -333,6 +346,7 @@ class NativeObservabilityMixin:
             JSON object reporting the number of connections closed.
         """
         del argument
-        if isinstance(self._components.ledger, SQLiteAttemptLedger):
-            self._components.ledger.classification_memo.clear()
+        ledger = self._components.ledger
+        if isinstance(ledger, LedgerCallbackCleanup):
+            ledger.release_callback_resources()
         return json.dumps({"closed_connections": close_idle_connections()}, separators=(",", ":"))

@@ -10,6 +10,8 @@ from exp.runtime.gateway.native_components import NativeGatewayComponents
 
 
 class _HasComponents(Protocol):
+    """Gateway components required by the authentication callback."""
+
     _components: NativeGatewayComponents
 
 

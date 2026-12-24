@@ -18,6 +18,7 @@ def _messages_request(
     server_tools: tuple[JsonObject, ...] = (),
     echoed_blocks: tuple[JsonObject, ...] = (),
 ) -> GatewayRequest:
+    """Construct a Messages conversation with provider-hosted tools."""
     messages: list[GatewayMessage] = [GatewayMessage(role="user", content="search for it")]
     for block in echoed_blocks:
         messages.append(

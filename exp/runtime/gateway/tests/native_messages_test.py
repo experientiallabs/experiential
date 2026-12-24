@@ -982,7 +982,13 @@ class _ResponsesUpstream(BaseHTTPRequestHandler):
 
 @dataclass(frozen=True)
 class _ServingEngine:
-    """One live native serving subprocess and its access facts."""
+    """One live native serving subprocess and its access facts.
+
+    Attributes:
+        port: Local listener port assigned to the fixture.
+        raw_key: One-time key material to deliver to the authorized caller.
+        root: Local artifact storage root.
+    """
 
     port: int
     raw_key: str
@@ -1705,6 +1711,7 @@ def test_count_tokens_answers_anthropic_shape_from_the_gateway_estimate(
     """
 
     def counted_requests() -> int:
+        """Read the identity-scoped count of accepted Messages requests."""
         report = httpx.get(
             f"{engine.base}/usage.json", headers={"x-api-key": engine.raw_key}, timeout=10.0
         ).json()
@@ -1778,10 +1785,13 @@ def test_native_serves_an_effort_on_a_reasoning_less_route_by_dropping_it(
 def test_native_drops_unsupported_top_k_with_disclosure(
     engine: _ServingEngine,
 ) -> None:
-    """A route without top-k support serves the request with top_k dropped and disclosed,
+    """Disclose omitted top-k sampling.
+
+    A route without top-k support serves the request with top_k dropped and disclosed,
     not a hard field-error reject (the owner-approved adapt-on-disagreement policy): top_k
     is a sampling preference whose absence still returns a valid answer, and the /v1/messages
-    envelope discloses the drop the same way the Chat path does."""
+    envelope discloses the drop the same way the Chat path does.
+    """
     payload = {**_messages_body("fast-token"), "top_k": 3}
     headers = {"x-api-key": engine.raw_key}
     native = httpx.post(
@@ -2822,10 +2832,13 @@ def test_provider_400_keeps_the_generic_message_for_a_body_dump(
 def test_custom_tool_calls_round_trip_through_the_native_responses_lane(
     responses_engine: _ServingEngine,
 ) -> None:
-    """Codex-native custom tools serve end to end: the additional_tools input
+    """Round-trip custom tool calls through native Responses.
+
+    Codex-native custom tools serve end to end: the additional_tools input
     item forwards byte-for-byte to the provider, and the provider's freeform
     custom_tool_call streams back to the caller with its native event names
-    (all shapes captured live 2026-08-30)."""
+    (all shapes captured live 2026-08-30).
+    """
     with _ResponsesUpstream.payloads_lock:
         _ResponsesUpstream.payloads.clear()
     additional_tools = {
@@ -2879,13 +2892,16 @@ def test_hosted_web_search_serves_and_continues_through_the_native_responses_lan
     responses_engine: _ServingEngine,
     stream: bool,
 ) -> None:
-    """Hosted web search serves end to end: the native web_search declaration
+    """Continue a native Responses turn after hosted search.
+
+    Hosted web search serves end to end: the native web_search declaration
     forwards verbatim, the provider's web_search_call item and its lifecycle
     frames reach the caller intact with the answer's URL citation attached,
     and a previous_response_id continuation replays the verbatim item.
 
     Production incident (2026-09-04): the web_search_call output item killed
-    the stream as malformed_response post-dispatch across three orgs."""
+    the stream as malformed_response post-dispatch across three orgs.
+    """
     with _ResponsesUpstream.payloads_lock:
         _ResponsesUpstream.payloads.clear()
     headers = {"authorization": f"Bearer {responses_engine.raw_key}"}
@@ -3612,8 +3628,11 @@ def test_responses_max_tool_calls_reaches_the_native_responses_provider(
 def test_responses_max_tool_calls_is_gateway_enforced_on_a_compatible_provider(
     engine: _ServingEngine,
 ) -> None:
-    """Off the native wire no provider runs a hosted tool, so the budget is honored
-    by the gateway: served, never sent, and nothing disclosed."""
+    """Limit tool calls even when the provider has no native cap.
+
+    Off the native wire no provider runs a hosted tool, so the budget is honored
+    by the gateway: served, never sent, and nothing disclosed.
+    """
     with _SseUpstream.payloads_lock:
         before = len(_SseUpstream.payloads)
     response = httpx.post(

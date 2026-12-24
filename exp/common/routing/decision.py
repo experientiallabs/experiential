@@ -19,7 +19,17 @@ class RouterDecisionError(ValueError):
 
 @dataclass(frozen=True)
 class _CandidateEstimate:
-    """One cheaper candidate's paired-neighbor guard result."""
+    """One cheaper candidate's paired-neighbor guard result.
+
+    Attributes:
+        alias: Public name used to select the configured model.
+        cost: Estimated charge for this candidate.
+        paired_count: Number of observations paired with the baseline.
+        mean_difference: Average paired quality difference.
+        uncertainty: Uncertainty in the estimated quality difference.
+        conservative_difference: Quality difference after applying the uncertainty margin.
+        rejection: Reason the candidate was excluded, if any.
+    """
 
     alias: str
     cost: float

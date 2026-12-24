@@ -21,14 +21,30 @@ from exp.runtime.gateway.execution_snapshot import ExecutionSnapshot
 
 
 class GatewayControlStore(Protocol):
-    """Persistence seam for identities, grants, aliases, and immutable revisions."""
+    """Authority for identities, grants, aliases, and immutable revisions.
+
+    Use the shared failures in ``exp.runtime.gateway.store_errors`` for storage and
+    credential failures. Reserve ``InvalidVirtualKeyError`` for an unknown, expired,
+    revoked or disabled credential. A host can refuse a valid key on a particular
+    route with a caller-safe ``GatewayProtocolError`` from ``exp.runtime.gateway.contracts``.
+    """
 
     def authenticate_key(self, *, raw_key: str) -> None:
-        """Validate a virtual key before parsing a full content-bearing request."""
+        """Validate a virtual key before parsing a full content-bearing request.
+
+        Raises:
+            InvalidVirtualKeyError: The key or its owning authority is invalid.
+            GatewayProtocolError: The host explicitly refused the request for this key.
+        """
         ...
 
     def authenticated_identity(self, *, raw_key: str) -> tuple[str, str]:
-        """Return the organization and identity IDs owning one valid key."""
+        """Return the organization and identity IDs owning one valid key.
+
+        Raises:
+            InvalidVirtualKeyError: The key is invalid, including revocation since validation.
+            GatewayProtocolError: The host explicitly refused the request for this key.
+        """
         ...
 
     def authorize_request(
@@ -49,6 +65,12 @@ class GatewayControlStore(Protocol):
         ``client_ip`` is the caller IP from the TRUSTED proxy hop (``X-Real-IP``, else the
         rightmost ``X-Forwarded-For`` entry), frozen onto the snapshot for the hosted
         authority's per-key IP allow/deny enforcement; ``None`` when unavailable.
+
+        Raises:
+            InvalidVirtualKeyError: The key or its owning authority is invalid.
+            AliasNotGrantedError: The authenticated identity lacks an active grant.
+            ZdrRoutingUnavailableError: The requested retention guarantee cannot be verified.
+            GatewayStoreError: A store invariant prevents confirmation of serving authority.
         """
         ...
 

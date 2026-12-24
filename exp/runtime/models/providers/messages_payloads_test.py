@@ -1,5 +1,8 @@
-"""Anthropic builder tool-selection and strict-schema preflight; the rest of the
-Messages-family builders are exercised in streaming_requests_test.py."""
+"""Tests for Messages tool choices and schema handling.
+
+Anthropic builder tool-selection and strict-schema preflight; the rest of the
+Messages-family builders are exercised in streaming_requests_test.py.
+"""
 
 from __future__ import annotations
 
@@ -126,8 +129,11 @@ def test_model_declines_a_forced_tool_choice_before_dispatch(
 
 
 def test_other_releases_force_tools_verbatim_under_adaptive_thinking() -> None:
-    """opus-5 (and every non-5.1 release probed live) carries ``any``/``tool``
-    verbatim, including beside the adaptive thinking config the rung emits."""
+    """Preserve forced tool choices on supported adaptive releases.
+
+    opus-5 (and every non-5.1 release probed live) carries ``any``/``tool``
+    verbatim, including beside the adaptive thinking config the rung emits.
+    """
     payload = anthropic_messages_stream_payload(
         "claude-opus-5",
         _tool_request(tool_choice="required", reasoning_effort="high"),
@@ -145,10 +151,13 @@ def test_other_releases_force_tools_verbatim_under_adaptive_thinking() -> None:
 
 
 def test_budgeted_thinking_cannot_ride_beside_a_forced_choice() -> None:
-    """Every model answers a forced choice plus ``thinking: enabled`` with
+    """Reject incompatible forced tools and explicit thinking budgets.
+
+    Every model answers a forced choice plus ``thinking: enabled`` with
     "Thinking may not be enabled when tool_choice forces tool use" (live
     2026-09-05), whether the caller sent the budget or the rung derived one
-    from an effort on a budgeted-only model."""
+    from an effort on a budgeted-only model.
+    """
     with pytest.raises(ProviderCapabilityError) as caller_budget:
         anthropic_messages_stream_payload(
             "claude-sonnet-4-6",
@@ -189,9 +198,12 @@ _ARRAY_WITH_MAX_ITEMS: JsonObject = {
 
 
 def test_strict_tools_with_unsupported_keywords_decline_as_strict_tools() -> None:
-    """A strict schema the strict validator cannot compile (``maxItems``, live
+    """Identify strict tool keywords that cannot be honored.
+
+    A strict schema the strict validator cannot compile (``maxItems``, live
     2026-09-05 on every current model) is declined as ``strict_tools`` with the
-    schema untouched, so admission drops only ``strict`` when no rung can honor it."""
+    schema untouched, so admission drops only ``strict`` when no rung can honor it.
+    """
     strict = GatewayToolDefinition(name="list", parameters=_ARRAY_WITH_MAX_ITEMS, strict=True)
     with pytest.raises(ProviderCapabilityError) as raised:
         anthropic_messages_stream_payload(
@@ -218,10 +230,13 @@ def test_strict_tools_with_unsupported_keywords_decline_as_strict_tools() -> Non
 
 
 def test_system_prompts_with_no_readable_text_are_omitted() -> None:
-    """The wire rejects an empty system text block and an all-whitespace
+    """Omit empty system instructions.
+
+    The wire rejects an empty system text block and an all-whitespace
     system prompt ("system: text content blocks must be non-empty" / "must
     contain non-whitespace text", live 2026-09-05); a prompt with nothing to
-    read is omitted, and a readable one keeps its exact bytes."""
+    read is omitted, and a readable one keeps its exact bytes.
+    """
 
     def payload_for(*system: GatewayMessage) -> JsonObject:
         """Build the Anthropic payload for ``system`` turns plus one user turn."""
@@ -274,10 +289,13 @@ def test_system_prompts_with_no_readable_text_are_omitted() -> None:
 
 
 def test_a_marker_on_a_collapsed_assistant_turn_moves_to_a_neighboring_block() -> None:
-    """A whitespace-only assistant run that carried a cache breakpoint has no
+    """Keep cache boundaries when collapsing assistant turns.
+
+    A whitespace-only assistant run that carried a cache breakpoint has no
     block of its own once it dispatches as an empty array, so the marker lands
     on the closest retained block before it, or on the first block after it
-    when nothing precedes, and never on a thinking block."""
+    when nothing precedes, and never on a thinking block.
+    """
     marked_blank: tuple[JsonObject, ...] = (
         {"type": "text", "text": " \n", "cache_control": {"type": "ephemeral"}},
     )

@@ -22,13 +22,14 @@ from exp.runtime.models.budget import RequestBudget
 from exp.runtime.models.call_evidence import canonical_call
 from exp.runtime.models.providers.openai_compatible import OpenAICompatibleClient
 from exp.runtime.models.providers.openai_compatible_test import _snapshot
-from exp.runtime.models.providers.transport import JsonHttpResponse, ScriptedJsonTransport
 from exp.runtime.models.spend_ceiling_test import _ceiling, _transport
 from exp.runtime.models.structured_completion import (
     CompletionPlan,
     ReturnedOutputRejected,
     StructuredCompletion,
 )
+from exp.runtime.transport.contracts import JsonHttpResponse
+from exp.runtime.transport.scripted import ScriptedJsonTransport
 
 
 class _Client:
@@ -106,13 +107,13 @@ def test_unknown_tariff_cannot_start_a_capped_run(tmp_path: Path) -> None:
     assert not client.requests
 
 
-def test_actor_uses_same_retained_client_and_replays_its_turn(tmp_path: Path) -> None:
-    """Native tool calls are actor output, while the JSON proposal adapter rejects them."""
+def test_typed_calls_replay_tool_responses_under_the_same_request_identity(tmp_path: Path) -> None:
+    """A typed call can replay tool calls while structured JSON requests reject them."""
     output = AssistantAction(tool_calls=(ToolCall(call_id="call", name="list", arguments={}),))
     complete, client, budget = setup(tmp_path, output)
     request = ModelRequest(messages=(ModelMessage(role="user", content="list"),))
-    first = complete.as_model_client("episode").complete(request)
-    repeated = complete.as_model_client("episode").complete(request)
+    first = complete.complete_request(request, "tool-request")
+    repeated = complete.complete_request(request, "tool-request")
     assert first == repeated and first.output == output
     assert len(client.requests) == 1 and budget.accounted_usd == 1
     with pytest.raises(ValueError, match="cannot execute provider tools"):
@@ -328,6 +329,7 @@ def test_physical_structured_intent_preserves_caller_and_protected_source_ancest
     )
 
     def source(identity: str, inputs: tuple[ArtifactInput, ...] = ()) -> ArtifactInput:
+        """Publish source evidence and return its verified input reference."""
         return artifact_input(
             project.artifacts.write_json(
                 artifact_id=identity,

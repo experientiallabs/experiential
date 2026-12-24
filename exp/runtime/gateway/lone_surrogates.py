@@ -1,4 +1,4 @@
-"""Lone UTF-16 surrogates in request JSON: replaced in content, refused in names.
+r"""Lone UTF-16 surrogates in request JSON: replaced in content, refused in names.
 
 JavaScript's well-formed ``JSON.stringify`` writes a string cut inside a
 surrogate pair (an emoji sliced by length) as a lone ``\\udXXX`` escape. That
@@ -213,7 +213,7 @@ class LoneSurrogateRefusal(ValueError):
 
 
 def may_hold_lone_surrogate(body: str) -> bool:
-    """Whether raw JSON ``body`` can decode to a lone surrogate at any nesting level.
+    r"""Whether raw JSON ``body`` can decode to a lone surrogate at any nesting level.
 
     False only when no JSON string, at any layer of nested JSON text (a tool
     call's ``arguments``, double-encoded or not), can hold an unpaired
@@ -280,7 +280,7 @@ def repaired_text(text: str) -> tuple[str, bool]:
 
 
 def repaired_escapes(json_text: str) -> tuple[str, bool]:
-    """Replace each lone surrogate ESCAPE inside JSON text with ``\\ufffd``.
+    r"""Replace each lone surrogate ESCAPE inside JSON text with ``\\ufffd``.
 
     A tool call's ``arguments`` is JSON text the decoders parse again, so a
     lone escape inside it survives the outer decode as six ASCII characters
@@ -661,7 +661,7 @@ def _repaired_arguments(
 
 
 def _repaired_layered_escapes(json_text: str) -> str:
-    """Replace each lone surrogate escape one JSON string layer down, textually.
+    r"""Replace each lone surrogate escape one JSON string layer down, textually.
 
     In a JSON string, each inner backslash is an escaped backslash (or its
     ``\\\\u005c`` spelling). Within a run of them, inner backslashes pair up,

@@ -19,6 +19,7 @@ _CHAT = GatewayWireProfile(
 
 
 def _request() -> GatewayRequest:
+    """Build an annotated Anthropic tool call for translation."""
     call = ToolCall(
         call_id="toolu_1",
         name="Bash",

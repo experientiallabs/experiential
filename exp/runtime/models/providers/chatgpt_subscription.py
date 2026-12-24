@@ -29,7 +29,6 @@ import httpx
 from exp.common.auth import StoredOAuthTokens
 from exp.common.core.artifacts import ContractModel, JsonObject
 from exp.common.models import ModelRequest, ModelResponse, ModelSnapshot, ReasoningEffort
-from exp.runtime.models.providers.async_transport import AsyncJsonHttpTransport, RequestDeadline
 from exp.runtime.models.providers.base import DEFAULT_TIMEOUT_SECONDS, GatewayWireProfile
 from exp.runtime.models.providers.errors import ProviderCapabilityError
 from exp.runtime.models.providers.openai import OpenAIClient
@@ -38,7 +37,7 @@ from exp.runtime.models.providers.subscription_tokens import (
     SubscriptionTokenSource,
     TokenRefresher,
 )
-from exp.runtime.models.providers.transport import JsonHttpTransport
+from exp.runtime.transport.contracts import ProviderTransport, RequestDeadline
 
 logger = logging.getLogger(__name__)
 
@@ -64,7 +63,12 @@ class ChatGptSignInError(SubscriptionSignInError):
 
 
 class ChatGptAccountClaims(ContractModel):
-    """Content-free plan identity read from a sign-in token."""
+    """Content-free plan identity read from a sign-in token.
+
+    Attributes:
+        account_id: Account associated with the subscription.
+        plan_type: Subscription plan used by the connection.
+    """
 
     account_id: str
     plan_type: str | None = None
@@ -333,7 +337,7 @@ class ChatGptSubscriptionClient(OpenAIClient):
         *,
         model: ModelSnapshot,
         tokens: SubscriptionTokenSource,
-        transport: AsyncJsonHttpTransport | JsonHttpTransport | None = None,
+        transport: ProviderTransport | None = None,
         timeout_seconds: float = DEFAULT_TIMEOUT_SECONDS,
         supports_temperature: bool = True,
         supports_top_p: bool | None = None,

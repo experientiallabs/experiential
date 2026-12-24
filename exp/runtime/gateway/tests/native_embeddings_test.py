@@ -61,6 +61,7 @@ class _EmbeddingsUpstream(BaseHTTPRequestHandler):
     payloads_lock = threading.Lock()
 
     def _answer(self, status: int, body: JsonObject) -> None:
+        """Write a JSON embeddings response with the requested status."""
         encoded = json.dumps(body).encode()
         self.send_response(status)
         self.send_header("content-type", "application/json")

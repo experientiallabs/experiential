@@ -86,14 +86,16 @@ from exp.runtime.gateway.native_decode import (
 )
 from exp.runtime.gateway.native_dispatch import frozen_dispatch
 from exp.runtime.gateway.native_execution import (
-    MAXIMUM_SAME_DEPLOYMENT_ATTEMPTS,
-    MAXIMUM_TOTAL_ATTEMPTS,
     FrozenDispatchBinding,
     InflightRequest,
     NativeDialectUnavailableError,
     deployment_wire_entry,
     dispatchable_route_profiles,
     select_route_deployments,
+)
+from exp.runtime.gateway.native_retry import (
+    MAXIMUM_SAME_DEPLOYMENT_ATTEMPTS,
+    MAXIMUM_TOTAL_ATTEMPTS,
 )
 from exp.runtime.gateway.native_settlement import gateway_updating_failure
 from exp.runtime.gateway.routing import GatewayRoutingError
@@ -135,7 +137,9 @@ class _ImagesPlane(Protocol):
     _request_timeout_seconds: float
     _guardrails: GuardrailEngine | None
 
-    def _escalate_accepted(self, authorization: AuthorizationSnapshot, reason: str) -> str: ...
+    def _escalate_accepted(self, authorization: AuthorizationSnapshot, reason: str) -> str:
+        """Escalate a request that was accepted but cannot be dispatched."""
+        ...
 
 
 def not_an_image_model_error(alias: str) -> OpenAIProtocolError:

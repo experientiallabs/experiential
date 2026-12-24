@@ -197,8 +197,11 @@ def test_a_kept_rung_holds_the_most_exact_tier_that_contains_it() -> None:
 
 
 def test_a_kept_rung_that_cannot_serve_leaves_the_preferences_in_force() -> None:
-    """A ``keep`` rung that rejects the request outright ranks exactly as unkept: the
-    grammar-enforcing rung still outranks translation instead of sharing a route with it."""
+    """Keep preferences active after the preferred deployment declines.
+
+    A ``keep`` rung that rejects the request outright ranks exactly as unkept: the
+    grammar-enforcing rung still outranks translation instead of sharing a route with it.
+    """
     plain = GatewayWireProfile(dialect="openai_compatible", url="https://p.test", model_id="m")
     azure = GatewayWireProfile(
         dialect="openai_compatible",

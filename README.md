@@ -6,7 +6,7 @@ Experiential is an open source gateway and router for agent workflows:
 
 1. Use hosted, BYOK, and local models through one OpenAI-compatible API.
 2. Control which users and agents can use which models, for which use cases, and how much they can spend.
-3. Turn production traffic into a custom router or model optimized for quality, speed, and cost.
+3. Compare models on real tasks from your production traffic.
 
 <p align="center">
   <a href="#exp-code-cli">exp-code CLI</a> |
@@ -77,7 +77,7 @@ collects four prompts:
 ## Using the API
 
 Start the local gateway with `exp` (or `exp run`); the compiled native data plane
-serves every route on loopback. From Python, load a fitted project router as an
+serves every route on loopback. From Python, load a frozen project router as an
 official OpenAI client backed by its own private gateway:
 
 ```python
@@ -106,30 +106,10 @@ Use Experiential's gateway as middleware to control costs, enforce guardrails, a
 costs, and speed. Leave the terminal open while you work. Press Ctrl+C to stop capture.
 View your [capture telemetry](https://platform.experientiallabs.ai/api-keys?section=capture).
 
-## Optimize from Traffic
+## Build Evaluations from Traffic
 
-First, collect OpenTelemetry traces from your current agent. If you just want to try it out, grab
-the public [terminal-tasks OTLP dataset](https://huggingface.co/datasets/experiential-labs/wmo-terminal-tasks-traces):
-
-```bash
-curl -L -o traces.otel.jsonl \
-  https://huggingface.co/datasets/experiential-labs/wmo-terminal-tasks-traces/resolve/540883e451dc13d34fb50fdd36b143cb0f1fb0db/traces.otel.jsonl
-```
-
-Then build a project. The build command walks you through providers,
-models, and budget, and asks for your trace file:
-
-```bash
-# Build simulation from your agent traces and optimize a router against it
-exp build support-agent
-```
-
-After collecting traces from your router, fine-tune an open source model you own using
-[Tinker](https://tinker.thinkingmachines.ai/).
-
-```bash
-exp optimize model support-agent
-```
+[`exp build`](./docs/usage.md#staged-environment-build) turns your agent's traces into runnable Harbor tasks.
+Use [`exp eval run`](./docs/usage.md#evaluate-harbor-tasks) to see which models solve them and at what cost.
 
 ## Telemetry
 

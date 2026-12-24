@@ -6,10 +6,9 @@ from urllib.parse import urlsplit
 
 from exp.common.models import BillingSource, ModelRequest, ModelResponse, ModelSnapshot
 from exp.runtime.gateway.organization_tag import organization_tag_key
-from exp.runtime.models.providers.async_transport import AsyncJsonHttpTransport
 from exp.runtime.models.providers.base import GatewayWireProfile
 from exp.runtime.models.providers.errors import ProviderCapabilityError
-from exp.runtime.models.providers.transport import JsonHttpTransport
+from exp.runtime.transport.contracts import ProviderTransport
 
 TYPESAFE_BASE_URL = "https://api.typesafe.ai/v1"
 TYPESAFE_IMAGES_HEADER = "TypeSafe-Danger-Zone-Images"
@@ -30,7 +29,7 @@ class TypeSafeClient:
         model: ModelSnapshot,
         api_key: str,
         base_url: str = TYPESAFE_BASE_URL,
-        transport: AsyncJsonHttpTransport | JsonHttpTransport | None = None,
+        transport: ProviderTransport | None = None,
     ) -> None:
         """Bind one explicit, authenticated SystemOne connection without network work.
 

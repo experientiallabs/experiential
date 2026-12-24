@@ -12,8 +12,7 @@ from exp.common.models.pricing import (
     ProviderPricingUnavailableError as ProviderPricingUnavailableError,
 )
 from exp.runtime.gateway.contracts import GatewayFailure, GatewayFailureClass
-from exp.runtime.models.providers.async_transport import ProviderDeadlineExceeded
-from exp.runtime.models.providers.transport import ProviderTransportError
+from exp.runtime.transport.contracts import ProviderDeadlineExceeded, ProviderTransportError
 
 
 class ProviderResponseError(ValueError):
@@ -36,9 +35,6 @@ def has_unbounded_response_liability(error: BaseException) -> bool:
 
 class ProviderTruncatedResponseError(ProviderResponseError):
     """A length-terminated tool response ended inside JSON, with no HTTP retry authority.
-
-    An explicitly uncapped evaluation may retain this invalid attempt and start a new bounded
-    rollout generation. The same request must not be resent by the provider client.
 
     Attributes:
         response_body: Successful decoded HTTP body retained by the owning client boundary,

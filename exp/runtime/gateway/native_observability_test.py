@@ -54,6 +54,7 @@ def test_strict_lane_share_counters_reach_the_public_accessor_and_metrics() -> N
     key = ("deployment-a", "c" * 64)
 
     def reserve(organization_id: str) -> object:
+        """Reserve capacity for the selected organization's metrics."""
         return accounting.loads.reserve(
             key, organization_id=organization_id, weight=1, bound=4, fair_share=True
         )

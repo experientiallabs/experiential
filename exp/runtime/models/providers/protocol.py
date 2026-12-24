@@ -10,16 +10,14 @@ from exp.common.models import ModelCapabilities, ModelClient, ModelRequest, Mode
 from exp.common.models.catalog import GatewayDeploymentCapabilities
 from exp.runtime.gateway.contracts import GatewayRequest
 from exp.runtime.gateway.surfaces import stop_parameter
-from exp.runtime.models.providers.async_transport import (
-    RequestDeadline,
-    run_then_close_pooled_client,
-)
 from exp.runtime.models.providers.base import GatewayWireProfile
 from exp.runtime.models.providers.errors import (
     ProviderCapabilityError,
     ProviderParameterError,
 )
 from exp.runtime.models.providers.media_handles import preflight_media_handles
+from exp.runtime.transport.contracts import RequestDeadline
+from exp.runtime.transport.factory import run_then_close_pooled_client
 
 
 class AsyncCompletedModelClient(Protocol):
@@ -105,7 +103,7 @@ class BoundedSyncModelClientAdapter:
         self._permits = asyncio.Semaphore(maximum_outstanding_calls)
 
     def complete(self, request: ModelRequest) -> ModelResponse:
-        """Preserve the existing synchronous completion contract for optimizer callers.
+        """Execute a provider request through the synchronous client.
 
         Args:
             request: Existing provider-independent model request.

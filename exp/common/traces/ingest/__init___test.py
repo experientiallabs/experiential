@@ -30,7 +30,7 @@ assert all(trace.tools[0].name == "lookup" for trace in restored.traces)
 assert not any(
     name == prefix or name.startswith(prefix + ".")
     for name in sys.modules
-    for prefix in ("exp.runtime", "exp.simulation", "exp.optimize", "exp.cli", "exp_gateway_native")
+    for prefix in ("exp.runtime", "exp.build", "exp.cli", "exp_gateway_native")
 )
 """,
             str(_source(tmp_path)),

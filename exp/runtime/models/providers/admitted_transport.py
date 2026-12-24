@@ -19,19 +19,14 @@ from exp.common.core.artifacts import (
 )
 from exp.common.models import ModelCatalog
 from exp.common.project import ArtifactStore, ArtifactStoreError, artifact_input
-from exp.common.project.request_budget import validate_provider_response
+from exp.common.project.request_budget import validate_provider_response, validate_recorded_request
 from exp.runtime.models.call_evidence import current_call_intent, current_consumer
+from exp.runtime.models.dispatch_ledger import DispatchLedger
 from exp.runtime.models.providers.attempt_timeouts import ATTEMPT_TIMEOUT_PROTOCOL
 from exp.runtime.models.providers.backpressure import (
     AdmissionSlot,
     HostProviderAdmission,
     ProviderRoute,
-)
-from exp.runtime.models.providers.transport import (
-    JsonHttpResponse,
-    JsonHttpTransport,
-    ProviderTransportError,
-    public_error_code,
 )
 from exp.runtime.models.spend_ceiling import (
     OperationSpendCeiling,
@@ -39,7 +34,12 @@ from exp.runtime.models.spend_ceiling import (
     current_spend_ceiling,
     is_embedding_endpoint,
 )
-from exp.runtime.sessions.dispatch_ledger import DispatchLedger
+from exp.runtime.transport.contracts import (
+    JsonHttpResponse,
+    JsonHttpTransport,
+    ProviderTransportError,
+    public_error_code,
+)
 
 ADMITTED_TRANSPORT_PROVIDERS = frozenset(
     {"anthropic", "azure", "gemini", "openai", "openai-compatible", "openrouter"}
@@ -48,8 +48,8 @@ ADMITTED_TRANSPORT_PROVIDERS = frozenset(
 
 The registry builds these clients on its ``transport_factory``, so wrapping that factory in
 :class:`AdmittedJsonTransport` admits, bounds and retains each physical request. The other
-registry providers fall outside it: ``bedrock`` and ``tinker`` dispatch through their own SDK
-runtimes, ``typesafe``, ``elevenlabs`` and ``deepgram`` serve no completion (the native gateway
+registry providers have other execution paths. ``bedrock`` uses its own SDK,
+ ``typesafe``, ``elevenlabs`` and ``deepgram`` serve no completion (the native gateway
 owns their wire), and ``vertex`` mints its OAuth bearer token over Google's own HTTP client.
 """
 
@@ -136,6 +136,7 @@ class AdmittedJsonTransport(JsonHttpTransport):
         admission: HostProviderAdmission | None = None,
         route: ProviderRoute | None = None,
         spend_ceiling: OperationSpendCeiling | None = None,
+        recorded_gateway_input: bool = False,
     ) -> None:
         """Bind physical capacity, immutable receipts and an aware global deadline.
 
@@ -145,6 +146,8 @@ class AdmittedJsonTransport(JsonHttpTransport):
         the provider and alias scopes; the registry binds it per client with :meth:`for_route`,
         and an unbound transport is scoped by its endpoint host. ``spend_ceiling`` defaults to
         the ceiling installed in the current operation scope when the transport is built.
+        For recorded gateway inputs, validate the recorded-evidence boundary
+        and retain only the request digest alongside its dispatch receipt.
         """
         if deadline.tzinfo is None:
             raise ValueError("transport deadline must be timezone-aware")
@@ -156,6 +159,13 @@ class AdmittedJsonTransport(JsonHttpTransport):
         self._clock = clock or _utc_now
         self._ceiling = spend_ceiling or current_spend_ceiling()
         self._priced_alias: str | None = None
+        self._recorded_gateway_input = recorded_gateway_input
+        self._settled_usd: float | None = None
+
+    @property
+    def settled_usd(self) -> float | None:
+        """Return this transport view's last settled request charge."""
+        return self._settled_usd
 
     @property
     def spend_ceiling(self) -> OperationSpendCeiling | None:
@@ -170,12 +180,14 @@ class AdmittedJsonTransport(JsonHttpTransport):
         """
         view = copy(self)
         view._priced_alias = alias
+        view._settled_usd = None
         return view
 
     def for_route(self, route: ProviderRoute) -> AdmittedJsonTransport:
         """Return a view sharing this ledger, deadline and admission, scoped to ``route``."""
         view = copy(self)
         view._route = route
+        view._settled_usd = None
         return view
 
     def _route_for(self, url: str) -> ProviderRoute:
@@ -217,7 +229,13 @@ class AdmittedJsonTransport(JsonHttpTransport):
         """
         if not math.isfinite(timeout_seconds) or timeout_seconds <= 0:
             raise ValueError("physical request timeout must be finite and positive")
-        retained = _retained_request(url, payload)
+        if self._recorded_gateway_input and payload is not None:
+            if urlsplit(url).path not in ("/v1/chat/completions", "/v1/systemone"):
+                raise ValueError("Use recorded input only on gateway chat or SystemOne routes.")
+            validate_recorded_request(payload)
+            retained = None
+        else:
+            retained = _retained_request(url, payload)
         try:
             validate_provider_response(json.dumps(retained, ensure_ascii=False, allow_nan=False))
         except ArtifactStoreError as error:
@@ -331,7 +349,7 @@ class AdmittedJsonTransport(JsonHttpTransport):
             )
             raise
         if reservation is not None and ceiling is not None:
-            ceiling.settle(reservation, response)
+            self._settled_usd = ceiling.settle(reservation, response)
         slot.record(
             status_code=response.status_code,
             retry_after_seconds=response.retry_after_seconds,

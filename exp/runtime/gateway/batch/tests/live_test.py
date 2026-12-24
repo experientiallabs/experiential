@@ -5,7 +5,7 @@ poll to completion, retrieve, and per-line accounting assertions. A missing
 provider key skips with a note per house norms; these tests spend real money
 in the smallest possible amounts and run only when explicitly selected:
 
-    EXP_LIVE_BATCH=1 OPENAI_API_KEY=... uv run pytest exp/runtime/gateway/batch/live_test.py -q
+    EXP_LIVE_BATCH=1 OPENAI_API_KEY=... uv run pytest exp/runtime/gateway/batch/tests/live_test.py
 """
 
 from __future__ import annotations
@@ -13,10 +13,11 @@ from __future__ import annotations
 import asyncio
 import os
 import time
-from datetime import UTC
+from datetime import UTC, datetime, timedelta
 
 import pytest
 
+from exp.common.core.artifacts import JsonObject
 from exp.runtime.gateway.batch.contracts import (
     TERMINAL_STATUSES,
     BatchCounts,
@@ -25,22 +26,16 @@ from exp.runtime.gateway.batch.contracts import (
     BatchStatus,
     BatchSurface,
 )
-from exp.runtime.gateway.batch.providers import (
-    AnthropicBatchClient,
-    OpenAIBatchClient,
-    OpenRouterBatchClient,
-    ProviderBatchClient,
-)
+from exp.runtime.gateway.batch.providers import ProviderBatchClient
+from exp.runtime.gateway.batch.registry import default_batch_clients
 
 _LIVE = os.environ.get("EXP_LIVE_BATCH") == "1"
 _POLL_SECONDS = 30.0
 _DEADLINE_SECONDS = 30 * 60.0
 
 
-def _job(provider: str, surface: BatchSurface, provider_model: str, body: dict) -> BatchJob:
+def _job(provider: str, surface: BatchSurface, provider_model: str, body: JsonObject) -> BatchJob:
     """Build one two-line live job for the given provider."""
-    from datetime import datetime, timedelta
-
     created = datetime.now(UTC)
     lines = tuple(
         BatchLine(
@@ -73,6 +68,7 @@ def _run(client: ProviderBatchClient, job: BatchJob, api_key: str) -> None:
     """Drive one live job to a terminal state and assert per-line results."""
 
     async def flow() -> None:
+        """Submit the live batch and verify the provider's response."""
         provider_batch_id = await client.submit(job=job, api_key=api_key)
         assert provider_batch_id
         live = job.model_copy(update={"provider_batch_id": provider_batch_id})
@@ -101,7 +97,7 @@ def _run(client: ProviderBatchClient, job: BatchJob, api_key: str) -> None:
 def test_live_openai_chat_batch() -> None:
     """One real two-line gpt-4.1-nano chat batch completes and settles."""
     _run(
-        OpenAIBatchClient(),
+        default_batch_clients()["openai"],
         _job(
             "openai",
             "/v1/chat/completions",
@@ -119,7 +115,7 @@ def test_live_openai_chat_batch() -> None:
 def test_live_anthropic_messages_batch() -> None:
     """One real two-line haiku message batch completes and settles."""
     _run(
-        AnthropicBatchClient(),
+        default_batch_clients()["anthropic"],
         _job(
             "anthropic",
             "/v1/messages",
@@ -137,7 +133,7 @@ def test_live_anthropic_messages_batch() -> None:
 def test_live_openrouter_chat_batch() -> None:
     """One real two-line batch through OpenRouter's beta batches completes."""
     _run(
-        OpenRouterBatchClient(),
+        default_batch_clients()["openrouter"],
         _job(
             "openrouter",
             "/v1/chat/completions",

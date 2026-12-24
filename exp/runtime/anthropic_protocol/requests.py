@@ -149,7 +149,13 @@ def _is_empty_prefill(message: _Message) -> bool:
 
 
 class _ToolChoice(AnthropicWireModel):
-    """Anthropic tool-choice selector."""
+    """Anthropic tool-choice selector.
+
+    Attributes:
+        type: Tool selection strategy for the next assistant turn.
+        name: Tool name as declared on the request. Minimum length 1, maximum length 256.
+        disable_parallel_tool_use: Whether the model must issue at most one tool call per turn.
+    """
 
     type: Literal["auto", "any", "tool", "none"]
     name: str | None = Field(default=None, min_length=1, max_length=256)
@@ -157,7 +163,11 @@ class _ToolChoice(AnthropicWireModel):
 
 
 class _Metadata(AnthropicWireModel):
-    """Request metadata; only ``user_id`` is defined by the public API."""
+    """Request metadata; only ``user_id`` is defined by the public API.
+
+    Attributes:
+        user_id: End-user identifier included in the request metadata. Maximum length 256.
+    """
 
     user_id: str | None = Field(default=None, max_length=256)
 
@@ -195,7 +205,38 @@ class _ThinkingConfig(AnthropicWireModel):
 
 
 class _MessagesRequest(AnthropicWireModel):
-    """Closed gateway Anthropic Messages request profile."""
+    """Closed gateway Anthropic Messages request profile.
+
+    Attributes:
+        model: Public model alias supplied by the caller, 1 to 256 characters.
+        messages: Conversation turns in request order. Minimum length 1.
+        max_tokens: Upper bound on tokens to generate. Above 0.
+        system: System instructions applied before the conversation.
+        temperature: Sampling temperature requested by the caller. At least 0, at most 2.
+        top_p: Probability mass retained for nucleus sampling. At least 0, at most 1.
+        top_k: Number of candidates retained before sampling. At least 0.
+        stop_sequences: Caller-supplied sequences that terminate generation.
+        stream: Whether to deliver incremental output. Defaults to False.
+        tools: Definitions of tools available to the assistant. Empty by default.
+        tool_choice: Constraint on the tool the model may invoke.
+        metadata: Request metadata supplied by the caller.
+        thinking: Provider-specific configuration for thinking.
+        reasoning: Reasoning data or generation controls for this request.
+        context_management: Instructions for editing the model context.
+        output_config: Requested output and reasoning controls.
+        diagnostics: Provider diagnostic settings.
+        speed: Fast-mode selector, forwarded verbatim (Claude Code sends "fast"; accepted live
+            behind its beta header, 2026-08-30). Bounded but deliberately not enumerated: the value
+            set is an evolving provider surface.
+        cache_control: Top-level automatic prompt-caching marker (accepted live without a beta,
+            2026-08-30). Validated closed, forwarded verbatim on Anthropic rungs, and dropped with
+            disclosure elsewhere: a cache hint changes cost, not semantics.
+        inference_geo: Optional region forwarded verbatim. The provider defines the valid
+            regions. A supplied selector must contain 1 to 64 characters.
+        safeguards: Requested provider safeguards.
+        provider: Caller preferences for upstream routing.
+        gateway: The gateway's cross-surface ZDR demand / OpenRouter routing preferences.
+    """
 
     model: str = Field(min_length=1, max_length=256)
     messages: tuple[_Message, ...] = Field(min_length=1)
@@ -215,24 +256,12 @@ class _MessagesRequest(AnthropicWireModel):
     output_config: JsonObject | None = None
     diagnostics: JsonObject | None = None
     speed: str | None = Field(default=None, min_length=1, max_length=64)
-    """Fast-mode selector, forwarded verbatim (Claude Code sends "fast";
-    accepted live behind its beta header, 2026-08-30). Bounded but
-    deliberately not enumerated: the value set is an evolving provider
-    surface."""
     cache_control: CacheControl | None = None
-    """Top-level automatic prompt-caching marker (accepted live without a
-    beta, 2026-08-30). Validated closed, forwarded verbatim on Anthropic
-    rungs, and dropped with disclosure elsewhere: a cache hint changes
-    cost, not semantics."""
     inference_geo: str | None = Field(default=None, min_length=1, max_length=64)
     # Claude Code auto mode: opaque objects, carried verbatim from the payload.
     safeguards: tuple[JsonObject, ...] | None = None
     provider: ProviderRoutingPreferences | None = None
     gateway: GatewayRequestPolicy | None = None
-    """The gateway's cross-surface ZDR demand / OpenRouter routing preferences."""
-    """Inference-region selector, forwarded verbatim (accepted live without
-    a beta, 2026-08-30). Bounded but deliberately not enumerated: the
-    region set is an evolving provider surface."""
 
 
 class _CountTokensRequest(_MessagesRequest):
@@ -242,19 +271,30 @@ class _CountTokensRequest(_MessagesRequest):
     ``messages``, ``system``, ``tools``, ``tool_choice``, ``thinking``) and
     no ``max_tokens``; a body that carries one is still counted, since the
     budget changes nothing about the prompt.
+
+    Attributes:
+        max_tokens: Upper bound on tokens to generate. Above 0.
     """
 
     max_tokens: int | None = Field(default=None, gt=0)
 
 
 class _TaggedMessagesRequest(_MessagesRequest):
-    """``_MessagesRequest`` validated through :class:`TaggedMessage` (the fast path)."""
+    """``_MessagesRequest`` validated through :class:`TaggedMessage` (the fast path).
+
+    Attributes:
+        messages: Conversation turns in request order. Minimum length 1.
+    """
 
     messages: tuple[TaggedMessage, ...] = Field(min_length=1)
 
 
 class _TaggedCountTokensRequest(_CountTokensRequest):
-    """``_CountTokensRequest`` validated through :class:`TaggedMessage` (the fast path)."""
+    """``_CountTokensRequest`` validated through :class:`TaggedMessage` (the fast path).
+
+    Attributes:
+        messages: Conversation turns in request order. Minimum length 1.
+    """
 
     messages: tuple[TaggedMessage, ...] = Field(min_length=1)
 

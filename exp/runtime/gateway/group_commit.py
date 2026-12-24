@@ -111,6 +111,8 @@ class _PendingWrite:
     Attributes:
         prepare: Optional pretransaction context retaining proof handles through the write;
             None applies the queued operation directly.
+        apply: Operation to execute inside the writer transaction.
+        future: Result delivered to the caller after the transaction.
     """
 
     apply: Callable[[sqlite3.Connection], object]
@@ -249,6 +251,9 @@ class GroupCommitAttemptLedger:
             fallback_reason: Optional embedding or router fallback reason code.
             dispatch_reason: Optional policy-dispatch disclosure code.
             preferred_deployment: The route's bypassed preferred rung, when divergent.
+            reserved_input_tokens: Input token allowance reserved before dispatch.
+            reserved_output_tokens: Output token allowance reserved before dispatch.
+            service_tier: Processing tier metadata used to select the applicable price schedule.
 
         Returns:
             Stable new attempt ID.
@@ -315,6 +320,7 @@ class GroupCommitAttemptLedger:
             upstream_provider: The upstream an aggregator rung named as serving.
             web_search_requests: Gateway-executed web searches billed to the attempt.
             tool_search_requests: Gateway-executed tool-search rounds billed to the attempt.
+            service_tier: Processing tier metadata used to select the applicable price schedule.
         """
         # The host's apply hook is the object this facade forwards to, so it is
         # the one probed for the settle keywords; a hook that predates one gets
@@ -586,6 +592,7 @@ class GroupCommitAttemptLedger:
 
         Args:
             apply: Operation run on the writer connection inside the batch transaction.
+            prepare: Work to complete before entering the serialized write transaction.
 
         Returns:
             Future resolved only after the operation's batch has committed.
@@ -635,6 +642,14 @@ class SyncGroupCommitLedger:
         """
         self._writer = writer
 
+    def writable(self) -> bool:
+        """Check the shared writer's liveness and retry a failed transaction probe."""
+        return self._writer.writable()
+
+    def close(self) -> None:
+        """Drain and stop the shared writer once all callers have finished."""
+        self._writer.close()
+
     def accept_request(self, *, authorization: AuthorizationSnapshot) -> None:
         """Durably persist accepted authority before route selection or dispatch.
 
@@ -677,6 +692,9 @@ class SyncGroupCommitLedger:
             fallback_reason: Optional embedding or router fallback reason code.
             dispatch_reason: Optional policy-dispatch disclosure code.
             preferred_deployment: The route's bypassed preferred rung, when divergent.
+            reserved_input_tokens: Input token allowance reserved before dispatch.
+            reserved_output_tokens: Output token allowance reserved before dispatch.
+            service_tier: Processing tier metadata used to select the applicable price schedule.
 
         Returns:
             Stable new attempt ID.
@@ -739,6 +757,7 @@ class SyncGroupCommitLedger:
             upstream_provider: The upstream an aggregator rung named as serving.
             web_search_requests: Gateway-executed web searches billed to the attempt.
             tool_search_requests: Gateway-executed tool-search rounds billed to the attempt.
+            service_tier: Processing tier metadata used to select the applicable price schedule.
         """
         # Same probe as the async facade: the host hook decides the keywords.
         apply = cast("Callable[..., None]", self._writer.core.apply_finish_attempt)

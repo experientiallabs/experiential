@@ -162,9 +162,12 @@ def test_decode_drops_only_nonsemantic_cache_control() -> None:
 
 
 def test_output_config_is_carried_verbatim_and_maps_canonical_effort() -> None:
-    """The caller's output_config survives byte-for-byte and its effort rides
+    """Preserve the full output configuration alongside normalized effort.
+
+    The caller's output_config survives byte-for-byte and its effort rides
     the shared reasoning_effort field (Claude Code sends {"effort": ...} by
-    default; accepted live without a beta, 2026-08-30)."""
+    default; accepted live without a beta, 2026-08-30).
+    """
     decoded = decode_messages(_body(output_config={"effort": "high"}))
     assert decoded.request.provider_output_config == {"effort": "high"}
     assert decoded.request.reasoning_effort == "high"
@@ -227,10 +230,13 @@ def test_between_tools_rejects_every_additional_field(
 
 
 def test_interleaved_thinking_turn_keeps_its_block_order_for_replay() -> None:
-    """A thinking turn carries its blocks in the caller's order alongside the
+    """Retain the original order of text and thinking blocks.
+
+    A thinking turn carries its blocks in the caller's order alongside the
     flattened fields, so the Anthropic wire can replay it byte-for-byte:
     interleaved thinking puts thinking between tool_use blocks, and the
-    provider refuses a reordered latest assistant message."""
+    provider refuses a reordered latest assistant message.
+    """
     blocks: list[JsonObject] = [
         {"type": "thinking", "thinking": "plan", "signature": "sig-a"},
         {"type": "tool_use", "id": "call-1", "name": "read", "input": {"path": "a"}},
@@ -724,9 +730,12 @@ def test_document_blocks_inside_tool_results_ride_the_tool_message_parts() -> No
 
 
 def test_a_plain_text_document_inside_a_tool_result_stays_text() -> None:
-    """A text-source document in a tool result is the caller's text, exactly
+    """Keep textual tool documents in the text channel.
+
+    A text-source document in a tool result is the caller's text, exactly
     as on a user turn: no parts when the result is text-only, a text part
-    beside a screenshot when it is not."""
+    beside a screenshot when it is not.
+    """
     text_document: JsonObject = {
         "type": "document",
         "title": "notes.txt",
@@ -812,8 +821,11 @@ def test_document_citations_inside_a_tool_result_are_rejected_at_their_path() ->
 
 
 def test_citations_on_a_text_only_tool_result_document_are_refused_not_dropped() -> None:
-    """A text-source document is flattened to text, and its enabled citations
-    are refused exactly as on a user turn rather than silently dropped."""
+    """Refuse citations that cannot survive tool document conversion.
+
+    A text-source document is flattened to text, and its enabled citations
+    are refused exactly as on a user turn rather than silently dropped.
+    """
     with pytest.raises(OpenAIProtocolError) as excinfo:
         decode_messages(
             _body(
@@ -1380,9 +1392,12 @@ def test_context_management_is_carried_verbatim_and_shallow_validated() -> None:
 
 
 def test_thinking_display_is_carried_verbatim() -> None:
-    """The adaptive display disposition rides the verbatim thinking config
+    """Carry the caller's thinking display settings unchanged.
+
+    The adaptive display disposition rides the verbatim thinking config
     (Claude Code sends {"type": "adaptive", "display": "omitted"} by
-    default; accepted live without a beta, 2026-08-30)."""
+    default; accepted live without a beta, 2026-08-30).
+    """
     config: JsonObject = {"type": "adaptive", "display": "omitted"}
     decoded = decode_messages(_body(thinking=config))
     assert decoded.request.provider_thinking_config == config
@@ -1697,9 +1712,12 @@ def test_mid_conversation_system_turn_decodes_positionally() -> None:
 
 
 def test_the_captured_claude_code_request_shape_decodes_losslessly() -> None:
-    """Regression fixture: the field shapes real Claude Code (2.1.251) sends
+    """Preserve the full Claude Code request shape.
+
+    Regression fixture: the field shapes real Claude Code (2.1.251) sends
     by default, trimmed from a live capture (2026-08-29). Every top-level
-    field and block shape from the capture appears here."""
+    field and block shape from the capture appears here.
+    """
     decoded = decode_messages(
         {
             "model": "claude-fable-5",
@@ -1883,8 +1901,11 @@ def test_claude_code_safeguards_decode_verbatim_and_bind_their_beta_token() -> N
     ["dangerous_tool_use", {"type": "dangerous_tool_use"}, ["dangerous_tool_use"], [1], [[]]],
 )
 def test_malformed_safeguards_are_refused_on_the_field(value: JsonValue) -> None:
-    """``safeguards`` must be an array of objects; the shape inside each
-    object is the provider's and stays unvalidated."""
+    """Identify malformed safeguards at their input path.
+
+    ``safeguards`` must be an array of objects; the shape inside each
+    object is the provider's and stays unvalidated.
+    """
     with pytest.raises(OpenAIProtocolError) as raised:
         decode_messages(_body(safeguards=value))
     assert raised.value.detail.param is not None
@@ -1946,10 +1967,13 @@ def test_tool_descriptions_are_preserved_without_a_per_field_limit(length: int) 
 
 
 def test_decode_accepts_the_live_eager_input_streaming_tool_shape() -> None:
-    """Live-captured 2026-08-30: a production Claude Code session sent a tool
+    """Accept the eager tool streaming flag.
+
+    Live-captured 2026-08-30: a production Claude Code session sent a tool
     carrying ``eager_input_streaming`` and got "Invalid value for
     'tools.0.eager_input_streaming'" while api.anthropic.com accepts the field
-    bare (no beta header). The exact wire shape stays accepted."""
+    bare (no beta header). The exact wire shape stays accepted.
+    """
     decoded = decode_messages(
         _body(
             stream=True,
@@ -1973,8 +1997,11 @@ def test_decode_accepts_the_live_eager_input_streaming_tool_shape() -> None:
 
 
 def test_decode_carries_every_provider_native_tool_annotation() -> None:
-    """The provider-native tool annotations land on the canonical tool
-    (each accepted bare by the live API, verified 2026-08-30)."""
+    """Keep each native tool annotation with its declaration.
+
+    The provider-native tool annotations land on the canonical tool
+    (each accepted bare by the live API, verified 2026-08-30).
+    """
     decoded = decode_messages(
         _body(
             tools=[
@@ -2017,8 +2044,11 @@ def test_decode_carries_every_provider_native_tool_annotation() -> None:
 
 
 def test_decode_carries_top_level_cache_control_and_inference_geo() -> None:
-    """Top-level auto-caching and the inference region ride their carriers
-    verbatim (both accepted bare by the live API, verified 2026-08-30)."""
+    """Retain top-level caching and geographic constraints.
+
+    Top-level auto-caching and the inference region ride their carriers
+    verbatim (both accepted bare by the live API, verified 2026-08-30).
+    """
     decoded = decode_messages(_body(cache_control={"type": "ephemeral"}, inference_geo="us"))
     assert decoded.request.provider_cache_control == {"type": "ephemeral"}
     assert decoded.request.inference_geo == "us"
@@ -2036,8 +2066,11 @@ def test_decode_carries_top_level_cache_control_and_inference_geo() -> None:
     ["user_profile_id", "fallbacks", "fallback_credit_token", "betas"],
 )
 def test_route_identity_and_delegation_fields_stay_consciously_rejected(field: str) -> None:
-    """Fallback model swaps, body-borne beta opt-ins, and third-party
-    attribution are recorded rejections, each answered by its named 400."""
+    """Reject unsupported route and delegation controls.
+
+    Fallback model swaps, body-borne beta opt-ins, and third-party
+    attribution are recorded rejections, each answered by its named 400.
+    """
     with pytest.raises(OpenAIProtocolError) as excinfo:
         decode_messages(_body(**{field: "x"}))
     assert excinfo.value.status_code == 400
@@ -2058,406 +2091,15 @@ def test_validation_errors_state_the_expectation_not_only_the_field() -> None:
     assert "bool" in invalid.value.detail.message
 
 
-def test_the_prod_failing_web_search_tool_shape_decodes() -> None:
-    """The exact Claude Code WebSearch entry decodes and carries verbatim.
-
-    Production incident (2026-08-31 class): the strict custom-tool model
-    400d every session with WebSearch enabled because the server tool entry
-    carries no input_schema.
-    """
-    server_entry: JsonObject = {
-        "type": "web_search_20250305",
-        "name": "web_search",
-        "max_uses": 8,
-    }
-    decoded = decode_messages(
-        _body(
-            tools=[
-                {"name": "Bash", "description": "run", "input_schema": {"type": "object"}},
-                server_entry,
-            ],
-            tool_choice={"type": "auto"},
-        )
-    )
-    request = decoded.request
-    assert tuple(tool.name for tool in request.tools) == ("Bash",)
-    # The carried entry equals the raw payload object byte-for-byte.
-    assert request.provider_server_tools == (server_entry,)
-
-
-def test_every_verified_web_search_version_decodes() -> None:
-    """All live-verified web_search versions pass the accept table."""
-    for tool_type in ("web_search_20250305", "web_search_20260209", "web_search_20260318"):
-        decoded = decode_messages(_body(tools=[{"type": tool_type, "name": "web_search"}]))
-        entries = decoded.request.provider_server_tools
-        assert len(entries) == 1 and entries[0]["type"] == tool_type
-
-
-def test_unserved_server_tool_types_are_rejected_by_name() -> None:
-    """A classified-but-unserved or unknown server tool type 400s loudly."""
-    for tool_type in ("web_fetch_20250910", "code_execution_20250522", "someday_20990101"):
-        with pytest.raises(OpenAIProtocolError) as error:
-            decode_messages(_body(tools=[{"type": tool_type, "name": "t"}]))
-        assert error.value.status_code == 400
-        assert tool_type in error.value.detail.message
-        assert "web_search_20250305" in error.value.detail.message
-
-
-def test_malformed_server_tool_entries_are_rejected() -> None:
-    """A non-pattern type or a nameless server entry stays a validation error."""
-    for entry in (
-        {"type": "Web Search!", "name": "web_search"},
-        {"type": "web_search_20250305"},
-    ):
-        with pytest.raises(OpenAIProtocolError) as error:
-            decode_messages(_body(tools=[entry]))
-        assert error.value.status_code == 400
-
-
-def _echoed_web_search_turn() -> list[JsonObject]:
-    """The assistant blocks a served WebSearch turn echoes back (live shape)."""
-    return [
-        {
-            "type": "server_tool_use",
-            "id": "srvtoolu_fixture",
-            "name": "web_search",
-            "input": {"query": "current stable Python"},
-        },
-        {
-            "type": "web_search_tool_result",
-            "tool_use_id": "srvtoolu_fixture",
-            "content": [
-                {
-                    "type": "web_search_result",
-                    "title": "Python versions",
-                    "url": "https://www.python.org/doc/versions/",
-                    "encrypted_content": "Et8QCioIExgC",
-                    "page_age": "March 12, 2026",
-                }
-            ],
-            "caller": {"type": "direct"},
-        },
-        {
-            "citations": [
-                {
-                    "type": "web_search_result_location",
-                    "cited_text": "Python 3.14.7, released on 5 August 2026",
-                    "url": "https://www.python.org/doc/versions/",
-                    "title": "Python versions",
-                    "encrypted_index": "Eo8BCioIExgC",
-                }
-            ],
-            "type": "text",
-            "text": "The current stable Python version is 3.14.7.",
-        },
-    ]
-
-
-def test_echoed_server_tool_turn_rides_the_verbatim_block_carrier() -> None:
-    """A turn-2 echo decodes into ordered verbatim per-block messages.
-
-    The echoed turn (server_tool_use, web_search_tool_result, cited text)
-    must round-trip byte-faithfully: every block, extras and provider-issued
-    encrypted payloads included, becomes one whole-message carrier at its
-    position.
-    """
-    blocks = _echoed_web_search_turn()
-    decoded = decode_messages(
-        _body(
-            messages=[
-                {"role": "user", "content": "search please"},
-                {"role": "assistant", "content": blocks},
-                {"role": "user", "content": "thanks, just the version"},
-            ],
-            tools=[{"type": "web_search_20250305", "name": "web_search", "max_uses": 2}],
-        )
-    )
-    messages = decoded.request.messages
-    assert [message.role for message in messages] == [
-        "user",
-        "assistant",
-        "assistant",
-        "assistant",
-        "user",
-    ]
-    carried = [
-        message.provider_anthropic_block
-        for message in messages
-        if message.provider_anthropic_block is not None
-    ]
-    assert carried == blocks
-    assert messages[-1].content == "thanks, just the version"
-
-
-def _echoed_advisor_turn(result_content: JsonObject) -> list[JsonObject]:
-    """The assistant blocks an advisor consult echoes back (documented shape)."""
-    return [
-        {"type": "text", "text": "Let me consult the advisor on this."},
-        {"type": "server_tool_use", "id": "srvtoolu_adv", "name": "advisor", "input": {}},
-        {"type": "advisor_tool_result", "tool_use_id": "srvtoolu_adv", "content": result_content},
-        {"type": "text", "text": "Here is the implementation."},
-    ]
-
-
-_ADVISOR_RESULT_VARIANTS: tuple[JsonObject, ...] = (
-    {"type": "advisor_result", "text": "Close the input channel first.", "stop_reason": "end_turn"},
-    {"type": "advisor_redacted_result", "encrypted_content": "EqQBCkYIBRgCIiQ5ZjE0"},
-    {"type": "advisor_tool_result_error", "error_code": "overloaded"},
-)
-
-
-@pytest.mark.parametrize("result_content", _ADVISOR_RESULT_VARIANTS)
-def test_echoed_advisor_turn_rides_the_verbatim_block_carrier(result_content: JsonObject) -> None:
-    """Advisor history decodes like any echoed server-tool turn, every result variant.
-
-    A client that consulted the advisor resends its ``advisor_tool_result``
-    on every later turn. Anthropic keeps the block valid after the tool
-    leaves ``tools`` (the case here: no ``advisor_20260301`` tool is
-    declared) and tells callers to round-trip it verbatim, encrypted
-    variant included.
-    """
-    from exp.runtime.models.providers.wire_messages import (
-        ANTHROPIC_ADVISOR_TOOL_BETA,
-        anthropic_request_headers,
-    )
-
-    blocks = _echoed_advisor_turn(result_content)
-    decoded = decode_messages(
-        _body(
-            messages=[
-                {"role": "user", "content": "build a worker pool"},
-                {"role": "assistant", "content": blocks},
-                {"role": "user", "content": "now add tests"},
-            ]
-        ),
-        anthropic_beta=f"claude-code-20250219,{ANTHROPIC_ADVISOR_TOOL_BETA}",
-    ).request
-    messages = decoded.messages
-    assert [message.role for message in messages] == [
-        "user",
-        "assistant",
-        "assistant",
-        "assistant",
-        "assistant",
-        "user",
-    ]
-    assert messages[1].content == "Let me consult the advisor on this."
-    assert [message.provider_anthropic_block for message in messages[2:4]] == blocks[1:3]
-    assert messages[4].content == "Here is the implementation."
-    # The caller's token is field-bound: neither relayed as sent nor disclosed
-    # as dropped, and the dispatch adds it beside the history that needs it.
-    assert ANTHROPIC_ADVISOR_TOOL_BETA not in decoded.provider_beta_tokens
-    assert f"anthropic-beta.{ANTHROPIC_ADVISOR_TOOL_BETA}" not in decoded.ignored_parameters
-    headers = anthropic_request_headers({"x-api-key": "k"}, decoded)
-    assert headers["anthropic-beta"] == ANTHROPIC_ADVISOR_TOOL_BETA
-
-    # A caller that omits the token still gets it on the dispatch.
-    bare = decode_messages(
-        _body(
-            messages=[
-                {"role": "user", "content": "hi"},
-                {"role": "assistant", "content": blocks[1:3]},
-                {"role": "user", "content": "next"},
-            ]
-        )
-    ).request
-    assert anthropic_request_headers({"x-api-key": "k"}, bare)["anthropic-beta"] == (
-        ANTHROPIC_ADVISOR_TOOL_BETA
-    )
-
-
-def test_advisor_token_without_advisor_history_is_a_no_op() -> None:
-    """Echoed web search alone, or the bare token, never adds the advisor beta."""
-    from exp.runtime.models.providers.wire_messages import (
-        ANTHROPIC_ADVISOR_TOOL_BETA,
-        anthropic_request_headers,
-    )
-
-    bare = decode_messages(_body(), anthropic_beta=ANTHROPIC_ADVISOR_TOOL_BETA).request
-    assert bare.provider_beta_tokens == ()
-    assert bare.ignored_parameters == ()
-    assert "anthropic-beta" not in anthropic_request_headers({"x-api-key": "k"}, bare)
-    search = decode_messages(
-        _body(
-            messages=[
-                {"role": "user", "content": "search please"},
-                {"role": "assistant", "content": _echoed_web_search_turn()},
-                {"role": "user", "content": "thanks"},
-            ],
-            tools=[{"type": "web_search_20250305", "name": "web_search"}],
-        )
-    ).request
-    assert "anthropic-beta" not in anthropic_request_headers({"x-api-key": "k"}, search)
-
-
-def test_the_advisor_tool_declaration_decodes_and_forwards_with_its_beta() -> None:
-    """Claude Code's advisor declaration decodes, carries verbatim, and gets its token.
-
-    Claude Code declares ``advisor_20260301`` on every request once a user
-    enables the advisor. The entry rides the verbatim server-tool carrier
-    like web_search, and the dispatch adds ``advisor-tool-2026-03-01``
-    whether or not the caller sent it.
-    """
-    from exp.runtime.models.providers.wire_messages import (
-        ANTHROPIC_ADVISOR_TOOL_BETA,
-        anthropic_request_headers,
-    )
-
-    advisor: JsonObject = {
-        "type": "advisor_20260301",
-        "name": "advisor",
-        "model": "claude-opus-5-5",
-        "max_uses": 3,
-        "max_tokens": 2048,
-        "caching": {"type": "ephemeral", "ttl": "5m"},
-    }
-    for beta in (ANTHROPIC_ADVISOR_TOOL_BETA, None):
-        decoded = decode_messages(
-            _body(
-                tools=[
-                    {"name": "Bash", "description": "run", "input_schema": {"type": "object"}},
-                    advisor,
-                ]
-            ),
-            anthropic_beta=beta,
-        ).request
-        assert tuple(tool.name for tool in decoded.tools) == ("Bash",)
-        assert decoded.provider_server_tools == (advisor,)
-        assert decoded.ignored_parameters == ()
-        headers = anthropic_request_headers({"x-api-key": "k"}, decoded)
-        assert headers["anthropic-beta"] == ANTHROPIC_ADVISOR_TOOL_BETA
-
-
-def test_a_minimal_advisor_declaration_with_unknown_fields_forwards_verbatim() -> None:
-    """Only ``type``, ``name`` and ``model`` are required; extra provider fields ride along."""
-    advisor: JsonObject = {
-        "type": "advisor_20260301",
-        "name": "advisor",
-        "model": "claude-opus-5-5",
-        "cache_control": {"type": "ephemeral"},
-        "defer_loading": False,
-        "some_future_field": {"x": 1},
-    }
-    decoded = decode_messages(_body(tools=[advisor])).request
-    assert decoded.provider_server_tools == (advisor,)
-
-
-@pytest.mark.parametrize(
-    ("entry", "param"),
-    [
-        ({"type": "advisor_20260301", "name": "advisor"}, "tools.0.model"),
-        ({"type": "advisor_20260301", "name": "advisor", "model": ""}, "tools.0.model"),
-        ({"type": "advisor_20260301", "name": "advisor", "model": 5}, "tools.0.model"),
-        ({"type": "advisor_20260301", "name": "consult", "model": "m"}, "tools.0.name"),
-        (
-            {"type": "advisor_20260301", "name": "advisor", "model": "m", "max_uses": 0},
-            "tools.0.max_uses",
-        ),
-        (
-            {"type": "advisor_20260301", "name": "advisor", "model": "m", "max_uses": "2"},
-            "tools.0.max_uses",
-        ),
-        (
-            {"type": "advisor_20260301", "name": "advisor", "model": "m", "max_tokens": 512},
-            "tools.0.max_tokens",
-        ),
-        (
-            {
-                "type": "advisor_20260301",
-                "name": "advisor",
-                "model": "m",
-                "caching": {"type": "ephemeral", "ttl": "10m"},
-            },
-            "tools.0.caching.ttl",
-        ),
-        (
-            {"type": "advisor_20260301", "name": "advisor", "model": "m", "caching": "on"},
-            "tools.0.caching",
-        ),
-    ],
-)
-def test_a_malformed_advisor_declaration_is_rejected_by_field(
-    entry: JsonObject, param: str
-) -> None:
-    """A malformed advisor entry is a named 400 here, never a provider error."""
-    with pytest.raises(OpenAIProtocolError) as error:
-        decode_messages(_body(tools=[entry]))
-    assert error.value.status_code == 400
-    assert error.value.detail.param == param
-
-
-def test_cited_text_splits_around_plain_assistant_text_in_order() -> None:
-    """Plain text merges as content while cited text carries verbatim."""
-    decoded = decode_messages(
-        _body(
-            messages=[
-                {"role": "user", "content": "hi"},
-                {
-                    "role": "assistant",
-                    "content": [
-                        {"type": "text", "text": "Let me check."},
-                        {
-                            "type": "text",
-                            "text": "It is 3.14.7.",
-                            "citations": [{"type": "web_search_result_location"}],
-                        },
-                        {"type": "text", "text": "Anything else?"},
-                    ],
-                },
-                {"role": "user", "content": "no"},
-            ]
-        )
-    )
-    assistant = decoded.request.messages[1:4]
-    assert assistant[0].content == "Let me check."
-    assert assistant[1].provider_anthropic_block == {
-        "type": "text",
-        "text": "It is 3.14.7.",
-        "citations": [{"type": "web_search_result_location"}],
-    }
-    assert assistant[2].content == "Anything else?"
-
-
-def test_uncited_citation_shapes_stay_on_the_plain_text_path() -> None:
-    """The SDK accumulator's null and empty citations decode as plain text."""
-    for citations in (None, []):
-        decoded = decode_messages(
-            _body(
-                messages=[
-                    {"role": "user", "content": "hi"},
-                    {
-                        "role": "assistant",
-                        "content": [{"type": "text", "text": "ok", "citations": citations}],
-                    },
-                    {"role": "user", "content": "next"},
-                ]
-            )
-        )
-        assistant = decoded.request.messages[1]
-        assert assistant.content == "ok"
-        assert assistant.provider_anthropic_block is None
-
-
-def test_server_tool_blocks_and_citations_are_assistant_only() -> None:
-    """Server-tool output shapes in a user turn are rejected with the field."""
-    for content in (
-        [{"type": "server_tool_use", "id": "srvtoolu_1", "name": "web_search", "input": {}}],
-        [{"type": "web_search_tool_result", "tool_use_id": "srvtoolu_1", "content": []}],
-        [{"type": "advisor_tool_result", "tool_use_id": "srvtoolu_1", "content": {}}],
-        [{"type": "text", "text": "hi", "citations": [{"type": "char_location"}]}],
-    ):
-        with pytest.raises(OpenAIProtocolError) as error:
-            decode_messages(_body(messages=[{"role": "user", "content": content}]))
-        assert error.value.status_code == 400
-        assert "assistant" in error.value.detail.message
-
-
 def test_decode_carries_block_level_cache_markers_like_a_live_claude_code_turn() -> None:
-    """P0 (captured live 2026-09-01): Claude Code marks two of its three
+    """Keep cache boundaries attached to the original blocks.
+
+    P0 (captured live 2026-09-01): Claude Code marks two of its three
     system blocks and the last text block of the last user turn; agent loops
     also mark tool_result breakpoints. Flattening dropped every marker, so
     nothing through the gateway was ever cacheable (measured cache_read=0
-    across whole sessions, ~10x input billing)."""
+    across whole sessions, ~10x input billing).
+    """
     decoded = decode_messages(
         _body(
             system=[
@@ -2850,8 +2492,11 @@ def test_tool_use_caller_in_ordered_thinking_replay_is_carried_verbatim() -> Non
 
 
 def test_tool_use_caller_drops_with_disclosure_on_a_chat_route() -> None:
-    """A Chat Completions rung has no slot for ``caller``: the call is kept, the
-    attribution is dropped, and the drop is disclosed."""
+    """Report the loss of tool caller attribution on Chat.
+
+    A Chat Completions rung has no slot for ``caller``: the call is kept, the
+    attribution is dropped, and the drop is disclosed.
+    """
     decoded = decode_messages(
         _body(
             messages=_caller_history({"type": "code_execution_20260120", "tool_id": "srvtoolu_x"}),
@@ -2889,8 +2534,11 @@ def test_tool_use_caller_drops_with_disclosure_on_a_chat_route() -> None:
     ),
 )
 def test_malformed_tool_use_caller_is_still_rejected(caller: JsonValue, param: str) -> None:
-    """``caller`` is typed closed: an unknown type, a missing ``tool_id``, an
-    extra key, or a non-object stays a field-specific 400."""
+    """Reject invalid caller metadata before translation.
+
+    ``caller`` is typed closed: an unknown type, a missing ``tool_id``, an
+    extra key, or a non-object stays a field-specific 400.
+    """
     with pytest.raises(OpenAIProtocolError) as rejected:
         decode_messages(_body(messages=_caller_history(caller), tools=[_BASH_TOOL]))
     assert rejected.value.status_code == 400
@@ -2908,8 +2556,11 @@ def test_caller_is_not_admitted_on_tool_result_blocks() -> None:
 
 
 def test_forced_tool_choice_decodes_to_the_canonical_forced_forms() -> None:
-    """``any`` and a named ``tool`` reach the canonical forced forms admission
-    narrows and coerces on; ``auto`` and ``none`` stay open selectors."""
+    """Normalize forced tool choices without losing the named tool.
+
+    ``any`` and a named ``tool`` reach the canonical forced forms admission
+    narrows and coerces on; ``auto`` and ``none`` stay open selectors.
+    """
     tools = [{"name": "lookup", "input_schema": {"type": "object"}}]
     forced_any = decode_messages(_body(tool_choice={"type": "any"}, tools=tools))
     assert forced_any.request.tool_choice == "required"
@@ -3329,104 +2980,6 @@ def test_provider_zdr_demand_decodes_on_the_messages_surface() -> None:
     plain = decode_messages(_body())
     assert plain.request.zdr_requested is False
     assert plain.request.provider_preferences is None
-
-
-def test_web_search_server_tool_also_normalizes_into_a_gateway_search() -> None:
-    """The verbatim carrier stays for Anthropic rungs; other routes get the gateway search."""
-    decoded = decode_messages(
-        _body(
-            tools=[
-                {
-                    "type": "web_search_20250305",
-                    "name": "web_search",
-                    "max_uses": 3,
-                    "blocked_domains": ["spam.example"],
-                    "user_location": {"type": "approximate", "city": "Bern"},
-                }
-            ]
-        )
-    )
-    search = decoded.request.web_search
-    assert search is not None
-    assert search.declared_as == "messages_server_tool"
-    assert search.max_uses == 3
-    assert search.blocked_domains == ("spam.example",)
-    assert search.user_location == {"type": "approximate", "city": "Bern"}
-    assert decoded.request.provider_server_tools[0]["type"] == "web_search_20250305"
-    plain = decode_messages(_body())
-    assert plain.request.web_search is None
-    with pytest.raises(OpenAIProtocolError) as error:
-        decode_messages(
-            _body(
-                tools=[
-                    {
-                        "type": "web_search_20250305",
-                        "name": "web_search",
-                        "allowed_domains": ["a.com"],
-                        "blocked_domains": ["b.com"],
-                    }
-                ]
-            )
-        )
-    assert error.value.detail.param == "tools.0"
-
-
-def test_tool_search_server_tools_are_accepted_and_normalized() -> None:
-    """Anthropic's tool-search declarations are served (natively or by the gateway)."""
-    decoded = decode_messages(
-        _body(
-            tools=[
-                {"name": "deferred", "input_schema": {"type": "object"}, "defer_loading": True},
-                {"type": "tool_search_tool_regex_20251119", "name": "tool_search_tool_regex"},
-            ]
-        )
-    )
-    search = decoded.request.tool_search
-    assert search is not None
-    assert search.declared_as == "messages_server_tool"
-    assert search.mode == "regex"
-    assert search.tool_type == "tool_search_tool_regex_20251119"
-    assert search.tool_name == "tool_search_tool_regex"
-    assert decoded.request.tools[0].defer_loading is True
-    assert decoded.request.provider_server_tools[0]["type"] == "tool_search_tool_regex_20251119"
-    bm25 = decode_messages(
-        _body(tools=[{"type": "tool_search_tool_bm25", "name": "tool_search_tool_bm25"}])
-    )
-    assert bm25.request.tool_search is not None and bm25.request.tool_search.mode == "bm25"
-
-
-def test_tool_search_result_blocks_in_history_are_accepted() -> None:
-    decoded = decode_messages(
-        _body(
-            messages=[
-                {"role": "user", "content": "find a weather tool"},
-                {
-                    "role": "assistant",
-                    "content": [
-                        {
-                            "type": "server_tool_use",
-                            "id": "srvtoolu_1",
-                            "name": "tool_search_tool_bm25",
-                            "input": {"query": "weather"},
-                        },
-                        {
-                            "type": "tool_search_tool_result",
-                            "tool_use_id": "srvtoolu_1",
-                            "content": {
-                                "type": "tool_search_tool_search_result",
-                                "tool_references": [
-                                    {"type": "tool_reference", "tool_name": "get_weather"}
-                                ],
-                            },
-                        },
-                        {"type": "text", "text": "Found it."},
-                    ],
-                },
-                {"role": "user", "content": "Use it."},
-            ]
-        )
-    )
-    assert len(decoded.request.messages) >= 3
 
 
 def test_plain_text_document_source_decodes_as_the_callers_text() -> None:
@@ -3946,33 +3499,6 @@ def test_a_tool_definition_may_not_carry_a_second_cache_marker() -> None:
             )
         )
     assert excinfo.value.detail.param == "messages.1.content.0.cache_control"
-
-
-def test_a_tool_definition_reusing_a_server_tool_name_is_refused() -> None:
-    """A definition may not take a server tool's name (``tool_name_conflict``)."""
-    with pytest.raises(OpenAIProtocolError) as excinfo:
-        decode_messages(
-            _body(
-                tools=[{"type": "web_search_20250305", "name": "web_search"}],
-                messages=[
-                    {"role": "user", "content": "hi"},
-                    {
-                        "role": "system",
-                        "content": [
-                            {
-                                "type": "tool_addition",
-                                "tool": {
-                                    "type": "tool_definition",
-                                    "definition": _tool("web_search"),
-                                },
-                            }
-                        ],
-                    },
-                ],
-            )
-        )
-    assert excinfo.value.detail.param == "messages.1.content.0.tool.definition.name"
-    assert "is already used by a server tool" in excinfo.value.detail.message
 
 
 @pytest.mark.parametrize(

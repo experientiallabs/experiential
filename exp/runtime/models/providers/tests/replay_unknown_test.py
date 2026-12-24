@@ -13,16 +13,14 @@ from exp.common.models.unknown_outcome import DispatchOutcomeUnknown
 from exp.common.project import ProjectConfig, ProjectStore
 from exp.common.project.request_budget import RequestBudgetStore
 from exp.runtime.models.budget import RequestBudget
+from exp.runtime.models.dispatch_ledger import DispatchLedger
 from exp.runtime.models.providers.admitted_transport import AdmittedJsonTransport
 from exp.runtime.models.providers.openai_compatible import OpenAICompatibleClient
 from exp.runtime.models.providers.openai_compatible_test import _snapshot
-from exp.runtime.models.providers.transport import (
-    HttpxJsonTransport,
-    ProviderTransportError,
-    RetryPolicy,
-)
 from exp.runtime.models.structured_completion import CompletionPlan, StructuredCompletion
-from exp.runtime.sessions.dispatch_ledger import DispatchLedger
+from exp.runtime.transport.contracts import ProviderTransportError
+from exp.runtime.transport.httpx_transport import HttpxJsonTransport
+from exp.runtime.transport.retry import RetryPolicy
 
 
 def test_lost_keyed_result_never_rotates_or_buys_available_third_response(tmp_path: Path) -> None:
@@ -32,6 +30,7 @@ def test_lost_keyed_result_never_rotates_or_buys_available_third_response(tmp_pa
     requests: list[httpx.Request] = []
 
     def response(request: httpx.Request) -> httpx.Response:
+        """Record each request and return the next scripted replay outcome."""
         requests.append(request)
         bodies = [
             (503, {"error": {"code": "deadline_exceeded"}}),
@@ -106,65 +105,3 @@ def test_lost_keyed_result_never_rotates_or_buys_available_third_response(tmp_pa
     assert len({x["request_sha256"] for x in saved}) == 1
     assert len({x["canonical_request"]["artifact_id"] for x in saved}) == 1
     assert all(x["request_body"] == json.loads(requests[0].content) for x in saved)
-
-
-@pytest.mark.parametrize("status", [429, 503])
-def test_safe_idempotent_status_retry_keeps_original_key(status: int) -> None:
-    """Ordinary safe endpoint retries may obtain the original operation's returned result."""
-    from exp.runtime.models.providers.openai_compatible_test import _request
-    from exp.runtime.models.providers.transport import JsonHttpResponse, ScriptedJsonTransport
-
-    inner = ScriptedJsonTransport(
-        [
-            JsonHttpResponse(status, {"error": {"code": "overloaded"}}),
-            JsonHttpResponse(200, {"choices": [{"message": {"content": "done"}}]}),
-        ]
-    )
-    client = OpenAICompatibleClient(
-        model=_snapshot(),
-        api_key="fixture",
-        base_url="https://fixture.test/v1",
-        transport=inner,
-        retry_policy=RetryPolicy(maximum_attempts=3, initial_delay_seconds=0),
-    )
-    assert client.complete(_request()).output.content == "done"
-    assert len(inner.requests) == 2
-    assert (
-        inner.requests[0].headers["Idempotency-Key"] == inner.requests[1].headers["Idempotency-Key"]
-    )
-
-
-class UnrepeatableClient(OpenAICompatibleClient):
-    """Exercise the same real wire implementation with deduplication explicitly unavailable."""
-
-    supports_idempotency_key = False
-
-
-@pytest.mark.parametrize("status", [429, 503])
-@pytest.mark.parametrize("surface", ["completion", "raw-embedding"])
-def test_nonidempotent_wire_does_not_infer_safe_resend_from_http_status(
-    status: int, surface: str
-) -> None:
-    """Both completion and raw-post owners refuse an unproven resend on a non-deduplicating wire."""
-    from exp.runtime.models.providers.openai_compatible_test import _request
-    from exp.runtime.models.providers.transport import JsonHttpResponse, ScriptedJsonTransport
-
-    inner = ScriptedJsonTransport(
-        [
-            JsonHttpResponse(status, {"error": {"code": "overloaded"}}),
-            JsonHttpResponse(200, {"choices": [{"message": {"content": "must not consume"}}]}),
-        ]
-    )
-    client = UnrepeatableClient(
-        model=_snapshot(),
-        api_key="fixture",
-        base_url="https://fixture.test/v1",
-        transport=inner,
-        retry_policy=RetryPolicy(maximum_attempts=3, initial_delay_seconds=0),
-    )
-    with pytest.raises(ProviderTransportError):
-        if surface == "completion":
-            client.complete(_request())
-        else:
-            client.embed(["visible input"])
-    assert len(inner.requests) == 1

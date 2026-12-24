@@ -56,15 +56,7 @@ from exp.runtime.gateway.native_accounting_recovery import (
 from exp.runtime.gateway.native_attempt_pricing import deployment_priced_at, priced_attempt
 from exp.runtime.gateway.native_commit_observation import commit_observation_kwargs
 from exp.runtime.gateway.native_components import SyncWriteLedger
-from exp.runtime.gateway.native_execution import (
-    THROTTLE_BACKOFF,
-    THROTTLE_FAILOVER_COLD,
-    THROTTLE_SURFACED_CACHE_PRESERVING,
-    InflightRequest,
-    ThrottleDisposition,
-    deployment_health_key,
-    dispatch_disclosure,
-)
+from exp.runtime.gateway.native_execution import InflightRequest, deployment_health_key
 from exp.runtime.gateway.native_fallback_rules import eligible_ladder, rule_fallback_reason
 from exp.runtime.gateway.native_recovery import (
     observe_reserved_attempt,
@@ -75,6 +67,13 @@ from exp.runtime.gateway.native_recovery import (
 )
 from exp.runtime.gateway.native_request_policy import unclaimed_route_failure
 from exp.runtime.gateway.native_request_settlement import RequestSettlements
+from exp.runtime.gateway.native_retry import (
+    THROTTLE_BACKOFF,
+    THROTTLE_FAILOVER_COLD,
+    THROTTLE_SURFACED_CACHE_PRESERVING,
+    ThrottleDisposition,
+    dispatch_disclosure,
+)
 from exp.runtime.gateway.native_rung_policy import (
     bind_sticky_dispatch,
     ejection_disclosure,
@@ -151,6 +150,7 @@ class NativeAttemptAccounting:
             cache_sample_gate: Predicate admitting a settled attempt to the cache-priority
                 EWMA. Hosts exclude promo-funded samples so subsidized replay cannot buy
                 fair-share weight. ``None`` admits every sample; exceptions skip it.
+            recovery_host: Host callbacks for recovery of unfinished accounting operations.
         """
         self._write_ledger = write_ledger
         self._clock = clock
@@ -765,8 +765,8 @@ class NativeAttemptAccounting:
             with self._lock:
                 self._active_settlements -= 1
 
+    # Quote the decided settlement before its terminal frame without writing it.
     price = quote_settlement
-    """Let the host price one decided settlement before its terminal frame; nothing is written."""
 
     def _settle(self, argument: str) -> str:
         """Commit one observed outcome while the caller retains shutdown ownership."""

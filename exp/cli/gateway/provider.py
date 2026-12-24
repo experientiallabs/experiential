@@ -70,7 +70,20 @@ _CODEX_AUTH_FILE_OPTION = typer.Option(
 
 
 class GatewayProviderView(ContractModel):
-    """One provider connection with only its environment reference."""
+    """One provider connection with only its environment reference.
+
+    Attributes:
+        name: Connection name used by model declarations.
+        provider: Provider identifier selecting the protocol and credentials.
+        subscription: Subscription type when using plan authentication.
+        credential_env: Name of the environment variable holding the credential.
+        access_key_id_env: Environment variable containing the AWS access key ID.
+        bedrock_auth_mode: Bedrock credential mode for this connection.
+        base_url: Provider endpoint override, if configured.
+        api_version: Provider API version sent with requests.
+        azure_api_surface: Azure API family selected for this endpoint.
+        region: Cloud deployment region.
+    """
 
     name: str
     provider: str

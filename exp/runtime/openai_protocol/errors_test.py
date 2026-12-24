@@ -138,8 +138,11 @@ def test_refusal_failure_is_a_request_error_not_a_routing_failure() -> None:
 
 
 def test_refusal_error_carries_its_bounded_category() -> None:
-    """A classified refusal names its category on the public error and body,
-    while the status, code, and type stay the same for every existing client."""
+    """Include the provider refusal category when available.
+
+    A classified refusal names its category on the public error and body,
+    while the status, code, and type stay the same for every existing client.
+    """
     for reason, wire in [
         (GatewayRefusalReason.CYBER_POLICY, "cyber_policy"),
         (GatewayRefusalReason.CBRN, "cbrn"),
@@ -162,8 +165,11 @@ def test_refusal_error_carries_its_bounded_category() -> None:
 
 
 def test_non_refusal_error_omits_the_refusal_reason_field() -> None:
-    """The refusal_reason field is additive: every other error keeps its exact
-    envelope shape with no refusal_reason key at all."""
+    """Omit refusal metadata on unrelated failures.
+
+    The refusal_reason field is additive: every other error keeps its exact
+    envelope shape with no refusal_reason key at all.
+    """
     error = public_failure_error(
         GatewayFailure(
             failure_class=GatewayFailureClass.THROTTLED,
@@ -364,6 +370,7 @@ def test_a_context_window_overflow_carries_openais_code_on_every_path() -> None:
 
 
 def test_a_repeatedly_broken_tool_call_is_a_400_no_sdk_retries() -> None:
+    """Stop SDK retries after repeated invalid tool output."""
     broken = public_failure_error(
         GatewayFailure(
             failure_class=GatewayFailureClass.MALFORMED_RESPONSE,

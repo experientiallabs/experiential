@@ -295,6 +295,7 @@ def test_a_replay_the_ledger_permanently_refuses_is_dropped_and_clears_the_fence
     calls = 0
 
     def finish_request(**_fields: object) -> bool:
+        """Count settlement attempts and raise the next scripted response."""
         nonlocal calls
         calls += 1
         raise replies.pop(0)
@@ -319,6 +320,7 @@ def test_a_first_write_the_ledger_permanently_refuses_is_never_retained() -> Non
     accounting, ledger, entry = _registry()
 
     def refuse(**_fields: object) -> bool:
+        """Reject settlement because no acceptance record exists."""
         raise GatewayLedgerError("request was not durably accepted")
 
     with patch.object(ledger, "finish_request", refuse):
@@ -348,6 +350,7 @@ def test_replayable_failures_stay_retained_and_fence(error: Exception) -> None:
     accounting, ledger, entry = _registry()
 
     def fail(**_fields: object) -> bool:
+        """Raise the selected settlement failure."""
         raise error
 
     with patch.object(ledger, "finish_request", fail):

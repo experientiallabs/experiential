@@ -72,19 +72,26 @@ class GatewayToolSearch(ContractModel):
     Present only when the caller declared a tool-search tool. It changes what
     the model can see and call, so it joins replay identity through
     :func:`exp.runtime.gateway.replay_identity.canonical_request_sha256`.
+
+    Attributes:
+        declared_as: Wire spelling used to declare the search tool.
+        mode: Query syntax accepted by the declared search tool. Defaults to 'any'.
+        tool_type: The caller's verbatim declaration ``type`` (rendered back in results).
+        tool_name: The caller's ``name`` for the declaration when the surface carries one.
+        max_rounds: Maximum search rounds available to this request. At least 1, at most 8.
+            Defaults to DEFAULT_TOOL_SEARCH_ROUNDS.
+        default_limit: Results per search when the model names no ``limit`` (OpenRouter
+            ``max_results``).
     """
 
     declared_as: ToolSearchDeclaredAs
     mode: ToolSearchMode = "any"
     tool_type: str = Field(min_length=1, max_length=64)
-    """The caller's verbatim declaration ``type`` (rendered back in results)."""
     tool_name: str | None = Field(default=None, max_length=256)
-    """The caller's ``name`` for the declaration when the surface carries one."""
     max_rounds: int = Field(default=DEFAULT_TOOL_SEARCH_ROUNDS, ge=1, le=8)
     default_limit: int = Field(
         default=DEFAULT_TOOL_SEARCH_LIMIT, ge=1, le=MAXIMUM_TOOL_SEARCH_LIMIT
     )
-    """Results per search when the model names no ``limit`` (OpenRouter ``max_results``)."""
 
 
 def gateway_tool_search_definition(name: str, mode: ToolSearchMode) -> JsonObject:

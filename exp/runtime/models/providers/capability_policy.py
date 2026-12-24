@@ -1,16 +1,9 @@
-"""Capability-preservation policy for one certified gateway route.
+"""Preserve caller settings where possible and disclose any necessary substitutions.
 
-Admission prefers a rung that preserves every caller semantic verbatim; that
-preference already exists in three layers (operational deadness skipping in
-``native_execution.dispatchable_route_profiles``, per-rung generation-control
-narrowing in ``generation_route_compat``, and the per-deployment capability
-preflight plus payload build in the control plane's admit loop). This module
-owns the step AFTER all three fail: the minimal COERCE-WITH-DISCLOSURE that
-keeps a request servable when semantics allow; when they do not, the rung's
-own field-scoped rejection stays the answer. A coercion is never silent:
-every substitution is disclosed through ``ignored_parameters`` in
-``path->effective`` form, logged, and counted by the control plane's
-admission metrics.
+After route filtering, generation checks and payload construction have ruled out every
+exact match, admission may retry with the smallest permitted change. Each change enters
+the request's ``ignored_parameters`` as ``path->effective`` and is logged and counted.
+If no substitution is valid, the original field-specific error reaches the caller.
 """
 
 from __future__ import annotations
@@ -146,7 +139,12 @@ SERVICE_TIER_DROP_DISCLOSURE = "service_tier"
 
 @dataclass(frozen=True)
 class RequestCoercion:
-    """One disclosed request substitution admission may retry with."""
+    """One disclosed request substitution admission may retry with.
+
+    Attributes:
+        request: Adjusted request to probe after the original route failed.
+        disclosures: Caller-visible descriptions of applied substitutions.
+    """
 
     request: GatewayRequest
     disclosures: tuple[str, ...]

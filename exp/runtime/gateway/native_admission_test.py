@@ -641,6 +641,7 @@ def test_mixed_waterfall_drops_the_tier_to_serve_the_preserving_rung() -> None:
         recorded = 0
 
         def record_admission_coercions(self, count: int) -> None:
+            """Record the number of changes made to this request."""
             self.recorded += count
 
     accounting = _CoercionCounter()
@@ -785,6 +786,7 @@ def test_disabled_thinking_keeps_the_opus_rung_that_honors_it() -> None:
         recorded = 0
 
         def record_admission_coercions(self, count: int) -> None:
+            """Accumulate substitutions reported by the admission probe."""
             self.recorded += count
 
     accounting = _CoercionCounter()
@@ -878,9 +880,11 @@ class _AdmissionCoercionCounter:
     recovery_host = None
 
     def __init__(self) -> None:
+        """Start with no recorded admission substitutions."""
         self.recorded = 0
 
     def record_admission_coercions(self, count: int) -> None:
+        """Add the reported substitutions to the admission total."""
         self.recorded += count
 
 
@@ -1262,10 +1266,13 @@ def test_tool_result_pdf_degrades_with_disclosure_on_a_pdf_incapable_route(strea
 
 @pytest.mark.parametrize("stream", [True, False])
 def test_a_chat_tool_screenshot_is_admitted_and_folded_on_a_vision_chat_route(stream: bool) -> None:
-    """The Copilot/Codex repro (an ``image_url`` part inside a ``role: "tool"``
+    """Fold tool screenshots into a supported vision message.
+
+    The Copilot/Codex repro (an ``image_url`` part inside a ``role: "tool"``
     message on /v1/chat/completions) decodes, admits on an image-capable Chat
     rung with the image intact, and the route discloses the user-turn fold
-    the Chat payload applies; nothing is coerced."""
+    the Chat payload applies; nothing is coerced.
+    """
     from exp.runtime.models.providers.dialect_dispatch import (
         TOOL_RESULT_IMAGE_FOLD_DISCLOSURE,
     )
@@ -1331,8 +1338,11 @@ def test_a_chat_tool_screenshot_is_admitted_and_folded_on_a_vision_chat_route(st
 
 
 def test_an_explicit_thinking_budget_snaps_onto_an_effort_dial_disclosed() -> None:
-    """The full admit loop serves a budget an OpenAI effort dial cannot carry at the
-    nearest tier, disclosed (owner decision 2026-10-19: refusing it ended sessions)."""
+    """Disclose the translation from thinking tokens to an effort level.
+
+    The full admit loop serves a budget an OpenAI effort dial cannot carry at the
+    nearest tier, disclosed (owner decision 2026-10-19: refusing it ended sessions).
+    """
     from exp.runtime.gateway.native_accounting import NativeAttemptAccounting
 
     request = GatewayRequest(
@@ -1380,9 +1390,12 @@ def test_an_explicit_thinking_budget_snaps_onto_an_effort_dial_disclosed() -> No
 
 
 def test_named_processing_tier_fails_closed_when_no_rung_offers_it() -> None:
-    """A flex request rejects fail-closed before reservation when no rung can
+    """Refuse processing tiers unavailable across the route.
+
+    A flex request rejects fail-closed before reservation when no rung can
     honor it (a host lane without per-tier pass-through pricing and no BYOK
-    rung); priority runs at standard with disclosure; auto/default never reject."""
+    rung); priority runs at standard with disclosure; auto/default never reject.
+    """
     from exp.runtime.gateway.native_accounting import NativeAttemptAccounting
 
     route = _mixed_route(
@@ -1577,8 +1590,11 @@ def test_fast_asks_for_the_priority_tier_and_never_falls_back_to_standard() -> N
 
 
 def test_tier_priced_host_lane_admits_the_named_tier() -> None:
-    """A host rung whose model carries per-tier pricing forwards the tier, so a
-    flex request is admitted (not rejected)."""
+    """Admit the requested tier on a priced host deployment.
+
+    A host rung whose model carries per-tier pricing forwards the tier, so a
+    flex request is admitted (not rejected).
+    """
     from exp.runtime.gateway.native_accounting import NativeAttemptAccounting
 
     route = _mixed_route(
@@ -1631,10 +1647,13 @@ def test_tier_priced_host_lane_admits_the_named_tier() -> None:
 
 
 def test_tier_without_a_card_rejects_while_byok_forwards_any_tier() -> None:
-    """The reject keys on the SPECIFIC requested tier's card, not just the lane:
+    """Check tier prices for host-managed credentials.
+
+    The reject keys on the SPECIFIC requested tier's card, not just the lane:
     a house model carded for flex only rejects a priority request (no card ->
     would underbill), while a BYOK rung forwards any tier with no platform card
-    (the customer pays the provider directly)."""
+    (the customer pays the provider directly).
+    """
     from exp.runtime.gateway.native_accounting import NativeAttemptAccounting
 
     accounting = cast(NativeAttemptAccounting, _CoercionCounter())
@@ -1919,9 +1938,12 @@ def _strict_tool_request(parameters: JsonObject) -> GatewayRequest:
 
 
 def test_a_strict_schema_the_anthropic_validator_rejects_prefers_a_strict_capable_rung() -> None:
-    """``maxItems`` under ``strict`` is a known Anthropic 400 (18 requests in
+    """Prefer a provider that can preserve strict schema enforcement.
+
+    ``maxItems`` under ``strict`` is a known Anthropic 400 (18 requests in
     6h in production), so the waterfall narrows to the OpenAI-compatible rung
-    that honors strict verbatim and nothing is disclosed."""
+    that honors strict verbatim and nothing is disclosed.
+    """
     deployments = (
         _deployment("native", provider="anthropic", gateway=_TOOL_CAPABLE),
         _deployment("shim", gateway=_TOOL_CAPABLE),
@@ -1943,8 +1965,11 @@ def test_a_strict_schema_the_anthropic_validator_rejects_prefers_a_strict_capabl
 
 
 def test_a_strict_schema_no_rung_can_honor_drops_strict_and_keeps_the_schema() -> None:
-    """On an all-Anthropic route the disclosed degrade drops only ``strict``;
-    the schema, ``maxItems`` included, still reaches the model as guidance."""
+    """Retain the schema when strict enforcement is unavailable.
+
+    On an all-Anthropic route the disclosed degrade drops only ``strict``;
+    the schema, ``maxItems`` included, still reaches the model as guidance.
+    """
     deployments = (_deployment("native", provider="anthropic", gateway=_TOOL_CAPABLE),)
     route = _mixed_route("maximize_availability", deployments, GatewayApiSurface.CHAT_COMPLETIONS)
     accounting = _CoercionCounter()
@@ -1963,9 +1988,12 @@ def test_a_strict_schema_no_rung_can_honor_drops_strict_and_keeps_the_schema() -
 
 
 def test_an_open_strict_schema_is_closed_for_the_anthropic_rung_with_disclosure() -> None:
-    """A strict tool whose objects leave ``additionalProperties`` open is a
+    """Disclose object closure for strict Anthropic schemas.
+
+    A strict tool whose objects leave ``additionalProperties`` open is a
     400 by name on Anthropic ("must be explicitly set to false"); admission
-    closes the objects, keeps ``strict``, and discloses the tightening."""
+    closes the objects, keeps ``strict``, and discloses the tightening.
+    """
     deployments = (_deployment("native", provider="anthropic", gateway=_TOOL_CAPABLE),)
     route = _mixed_route("maximize_availability", deployments, GatewayApiSurface.CHAT_COMPLETIONS)
     accounting = _CoercionCounter()
@@ -2515,10 +2543,13 @@ def test_an_image_refusal_is_never_blamed_on_the_thinking_field() -> None:
 
 
 def test_a_tiny_max_tokens_on_a_default_reasoning_lane_dispatches_without_thinking() -> None:
-    """Through the admit loop: hy4's shape at ``max_tokens: 32`` with no
+    """Disable default thinking when the response budget is too small.
+
+    Through the admit loop: hy4's shape at ``max_tokens: 32`` with no
     reasoning signal dispatches at ``reasoning_effort: none`` with the headroom
     disclosure recorded and counted, so the caller gets text instead of a
-    thinking block truncated at the ceiling."""
+    thinking block truncated at the ceiling.
+    """
     reasoning = GatewayDeploymentMetadata(
         capabilities=GatewayDeploymentCapabilities(supports_streaming=True)
     )
@@ -2575,10 +2606,13 @@ def test_a_tiny_max_tokens_on_a_default_reasoning_lane_dispatches_without_thinki
 
 
 def test_the_headroom_rule_reads_the_rungs_that_survive_narrowing() -> None:
-    """A rung with no reasoning default that narrowing removes (its output
+    """Check reasoning headroom after narrowing the route.
+
+    A rung with no reasoning default that narrowing removes (its output
     ceiling is below the caller's ``max_tokens``) must not veto the headroom
     coercion for the default-on rung that actually serves; and a surviving
-    rung without a default still does, because it already answers in text."""
+    rung without a default still does, because it already answers in text.
+    """
     plain = GatewayDeploymentMetadata(
         capabilities=GatewayDeploymentCapabilities(supports_streaming=True)
     )

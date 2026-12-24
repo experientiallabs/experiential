@@ -45,8 +45,9 @@ banned = (
     "sklearn",
     "scipy",
     "uvicorn",
-    "exp.simulation.serving.server",
-    "exp.optimize.model",
+    "exp.runtime.gateway.native_server",
+    "exp.build",
+    "exp.eval",
     "exp.cli.route_app",
 )
 roots = {k.split(".")[0] for k in sys.modules}
@@ -61,8 +62,8 @@ assert not bad, f"heavy modules loaded for exp --help: {bad}"
     )
 
 
-def test_config_does_not_load_router_runtime_or_optimizer() -> None:
-    """Telemetry configuration stays independent of router product owners."""
+def test_config_does_not_load_router_runtime_or_build() -> None:
+    """Config help and telemetry leave the gateway command tree and router unloaded."""
     _run(
         """
 import sys
@@ -70,10 +71,13 @@ from typer.testing import CliRunner
 from exp.cli.app import app
 
 runner = CliRunner()
+assert runner.invoke(app, ["config", "--help"]).exit_code == 0
 assert runner.invoke(app, ["config", "telemetry", "status"]).exit_code == 0
 banned = (
+    "exp.cli.gateway.app",
     "exp.runtime.router",
-    "exp.optimize.router",
+    "exp.build",
+    "exp.eval",
     "fastapi",
     "sklearn",
     "uvicorn",
@@ -90,58 +94,56 @@ assert not bad, f"light commands pulled: {bad}"
     )
 
 
-def test_runtime_rag_refresh_public_imports_resolve_without_eager_router_import() -> None:
-    """Resolve runtime refresh services without loading router application code eagerly."""
+def test_build_stage_help_does_not_import_execution() -> None:
+    """All stage help is declaration-only and leaves provider-backed services unloaded."""
     _run(
         """
 import sys
-import exp.simulation.retrieval as retrieval
-names = {"RuntimeRAGRefresh", "RuntimeTraceStitchingError", "refresh_runtime_trace_rag"}
-assert names.issubset(dir(retrieval))
-assert "exp.runtime.router" not in sys.modules
-try:
-    getattr(retrieval, "unknown_retrieval_export")
-except AttributeError:
-    pass
-else:
-    raise AssertionError("unknown retrieval export resolved")
-from exp.simulation.retrieval import RuntimeRAGRefresh, refresh_runtime_trace_rag
-from exp.simulation.retrieval.refresh import RuntimeRAGRefresh as nested_refresh_type
-from exp.simulation.retrieval.refresh import refresh_runtime_trace_rag as nested_refresh
-assert RuntimeRAGRefresh is nested_refresh_type
-assert refresh_runtime_trace_rag is nested_refresh
+from typer.testing import CliRunner
+from exp.cli.app import app
+for stage in ("prepare", "analyze", "ground", "sample", "export", "run"):
+    result = CliRunner().invoke(app, ["build", stage, "--help"])
+    assert result.exit_code == 0, result.output
+assert "exp.cli.build.execute" not in sys.modules
+assert "exp.build.service" not in sys.modules
+assert "exp.build.prepare.service" not in sys.modules
+assert "exp.eval" not in sys.modules
 """
     )
 
 
-def test_world_model_public_import_resolves_after_lazy_package_import() -> None:
-    """Resolve the public world-model loader through the lazy package export."""
+def test_eval_help_does_not_load_execution() -> None:
+    """No evaluation help path needs the Harbor runner or a provider client."""
     _run(
         """
-from exp.simulation.world_model import load_world_model
-assert callable(load_world_model)
-assert load_world_model.__module__ == "exp.simulation.world_model.application"
+import sys
+from typer.testing import CliRunner
+from exp.cli.app import app
+for command in ([], ["run"], ["judge"]):
+    assert CliRunner().invoke(app, ["eval", *command, "--help"]).exit_code == 0
+for name in ("exp.cli.eval.execute", "exp.eval", "exp.build", "exp.runtime.harbor", "harbor"):
+    assert name not in sys.modules, name
 """
     )
 
 
-def test_router_selection_and_optimizer_activation_imports_resolve_lazily() -> None:
+def test_router_selection_imports_resolve_lazily() -> None:
     """Expose selection activation without restoring a router HTTP server."""
     _run(
         """
 import exp.runtime.router as router
-import exp.optimize.router as optimizer
+import exp
 assert not {"create_router_endpoint", "create_project_router_app"}.intersection(dir(router))
-assert {"load_project_router", "load_router"}.issubset(dir(optimizer))
+assert {"load_project_router", "load_router"}.issubset(dir(exp))
 try:
     getattr(router, "p17_unknown_router_export")
 except AttributeError:
     pass
 else:
     raise AssertionError("unknown router export resolved")
-from exp.optimize.router import load_router
-from exp.optimize.router.activation import load_router as nested_load_router
-assert load_router.__module__ == "exp.optimize.router.activation"
+from exp import load_router
+from exp.runtime.router.application import load_router as nested_load_router
+assert load_router.__module__ == "exp.runtime.router.application"
 assert load_router is nested_load_router
 """
     )

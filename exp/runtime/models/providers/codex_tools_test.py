@@ -82,6 +82,7 @@ def _request(
     provider_native_tools: tuple[GatewayProviderNativeTool, ...] = (),
     messages: tuple[GatewayMessage, ...] | None = None,
 ) -> GatewayRequest:
+    """Build a Responses request for translating native tools."""
     return GatewayRequest(
         surface=GatewayApiSurface.RESPONSES,
         messages=messages if messages is not None else (GatewayMessage(role="user", content="hi"),),
@@ -91,6 +92,7 @@ def _request(
 
 
 def test_translate_hoists_functions_converts_custom_drops_hosted() -> None:
+    """Hoist functions, adapt custom tools and omit hosted declarations."""
     request = _request(
         tools=(GatewayToolDefinition(name="exec_command", parameters={"type": "object"}),),
         provider_native_tools=(
@@ -119,6 +121,7 @@ def test_translate_hoists_functions_converts_custom_drops_hosted() -> None:
 
 
 def test_mangled_name_collision_is_suffixed() -> None:
+    """Disambiguate translated names with a stable suffix."""
     request = _request(
         tools=(
             GatewayToolDefinition(
@@ -138,6 +141,7 @@ def test_mangled_name_collision_is_suffixed() -> None:
 
 
 def test_convert_history_custom_tool_call_roundtrips() -> None:
+    """Restore custom tool names and inputs on history replay."""
     request = _request(
         messages=(
             GatewayMessage(
@@ -188,6 +192,7 @@ def test_convert_history_additional_tools_dropped() -> None:
 
 
 def test_convert_history_replays_a_gateway_tool_search_round_as_a_function_pair() -> None:
+    """Translate gateway tool search history into a paired function exchange."""
     request = _request(
         messages=(
             GatewayMessage(
@@ -226,7 +231,6 @@ def test_convert_history_replays_a_gateway_tool_search_round_as_a_function_pair(
 
 def test_custom_history_reuses_allocated_name_without_overwriting_plain_function() -> None:
     """Custom history follows its declaration even when a plain name is identical."""
-
     for tools in [
         [{"type": "function", "name": "apply_patch", "parameters": {"type": "object"}}, _CUSTOM],
         [_CUSTOM, {"type": "function", "name": "apply_patch", "parameters": {"type": "object"}}],
@@ -269,7 +273,6 @@ def test_custom_history_reuses_allocated_name_without_overwriting_plain_function
 
 def test_namespaced_history_uses_full_origin_and_reserves_plain_history_suffixes() -> None:
     """Flattened collisions retain exact origins and reserve genuine plain history names."""
-
     request = decode_responses(
         {
             "model": "coding",
@@ -468,7 +471,6 @@ def test_result_attribution_is_not_invented_or_inferred_from_ambiguous_ids(
 
 def test_history_only_native_names_do_not_claim_ordinary_declarations() -> None:
     """Historical tools keep unique replay names without inventing current declarations."""
-
     request = decode_responses(
         {
             "model": "coding",
@@ -496,7 +498,6 @@ def test_history_only_native_names_do_not_claim_ordinary_declarations() -> None:
 
 def test_collision_shaping_preserves_public_identity_and_is_idempotent() -> None:
     """Repeated provider shaping preserves its map and never mutates public replay identity."""
-
     request = decode_responses(
         {
             "model": "coding",
@@ -544,7 +545,6 @@ def test_collision_shaping_preserves_public_identity_and_is_idempotent() -> None
 
 def test_duplicate_native_origin_fails_typed_before_dispatch() -> None:
     """Ambiguous duplicate declarations fail before any provider dispatch."""
-
     request = _request(
         provider_native_tools=(
             GatewayProviderNativeTool(index=0, tool=_CUSTOM),
@@ -560,7 +560,6 @@ def test_duplicate_native_origin_fails_typed_before_dispatch() -> None:
 
 def test_inverse_mapping_never_overwrites_a_different_origin() -> None:
     """An occupied wire identity cannot be rebound to another caller tool."""
-
     mapping = NativeToolMapping({"wire": ("a", "namespace", False)})
     with pytest.raises(ProviderParameterError):
         mapping.record("wire", "b", None, True)
@@ -1109,9 +1108,12 @@ def test_an_unpaired_function_output_becomes_a_user_turn_on_a_foreign_wire(
 
 
 def test_a_history_of_only_provider_owned_items_narrows_out_a_foreign_rung() -> None:
-    """Dropping every turn would dispatch an empty conversation, so a foreign
+    """Require a compatible route for provider-only history.
+
+    Dropping every turn would dispatch an empty conversation, so a foreign
     rung is excluded: a mixed route keeps the OpenAI rung alone and a route
-    without one refuses before dispatch."""
+    without one refuses before dispatch.
+    """
     request = decode_responses(
         {
             "model": "coding",
@@ -1152,8 +1154,11 @@ def test_a_configuration_only_history_narrows_out_a_foreign_rung() -> None:
 
 
 def test_a_dropped_trailing_native_item_exposing_assistant_prefill_narrows_the_rung() -> None:
-    """Dropping a trailing provider-owned item leaves an assistant turn last, which a
-    prefill-refusing model rejects, so its rung narrows out before dispatch."""
+    """Avoid exposing an unsupported assistant prefill.
+
+    Dropping a trailing provider-owned item leaves an assistant turn last, which a
+    prefill-refusing model rejects, so its rung narrows out before dispatch.
+    """
     request = decode_responses(
         {
             "model": "coding",

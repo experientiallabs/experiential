@@ -215,8 +215,11 @@ def test_claude_code_history_the_lane_cannot_carry_degrades_disclosed(
 
 
 def test_user_image_a_text_only_lane_cannot_see_becomes_a_disclosed_notice() -> None:
-    """An image beside caller text is never silently dropped: the latest turn's
-    image becomes a notice asking the model to tell the user, disclosed."""
+    """Tell the caller when a deployment cannot process an image.
+
+    An image beside caller text is never silently dropped: the latest turn's
+    image becomes a notice asking the model to tell the user, disclosed.
+    """
     block: JsonObject = {
         "type": "image",
         "source": {"type": "base64", "media_type": "image/png", "data": _PNG},

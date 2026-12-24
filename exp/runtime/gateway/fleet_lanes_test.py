@@ -34,6 +34,7 @@ class _Gate:
     """A scripted gate: sheds while ``shed`` is set, records every call."""
 
     def __init__(self, shed: FleetLaneShed | None = None) -> None:
+        """Configure the optional refusal and initialize the lease log."""
         self.shed = shed
         self.acquired: list[FleetLane] = []
         self.reserved: list[int] = []
@@ -48,6 +49,7 @@ class _Gate:
     def acquire(
         self, lane: FleetLane, *, reserved_tokens: int, deadline_seconds: float
     ) -> str | FleetLaneShed:
+        """Record the acquisition and return a lease or the configured refusal."""
         self.deadlines.append(deadline_seconds)
         if self.raise_on_acquire:
             raise ConnectionError("store unreachable")
@@ -68,6 +70,7 @@ class _Gate:
         output_tokens: int | None,
         first_token_seconds: float | None,
     ) -> None:
+        """Observe the usage and timing returned with a lease."""
         if self.raise_on_release:
             raise ConnectionError("store unreachable")
         self.released.append((lease, duration_seconds, throttled))
@@ -77,10 +80,14 @@ class _Gate:
 
 
 class _Clock:
+    """Provide controllable time for lease acquisition and release."""
+
     def __init__(self) -> None:
+        """Start the fixture at a nonzero instant."""
         self.now = 100.0
 
     def __call__(self) -> float:
+        """Return the current simulated time."""
         return self.now
 
 
@@ -156,6 +163,7 @@ def test_without_a_gate_the_fleet_rate_is_inert() -> None:
 
 
 def _ladder(capped: GatewayRungDispatchPolicy) -> tuple[ExactModelDeployment, ...]:
+    """Place the capped deployment in an ordered route."""
     return (
         _deployment("deployment-a", connection_sha256="b" * 64, dispatch=capped),
         _deployment(
@@ -409,9 +417,12 @@ def test_a_queued_admission_restamps_the_local_window() -> None:
     clock = _Clock()
 
     class _SlowGate(_Gate):
+        """Delay acquisition to exercise the remaining deadline."""
+
         def acquire(
             self, lane: FleetLane, *, reserved_tokens: int, deadline_seconds: float
         ) -> str | FleetLaneShed:
+            """Advance the test clock while acquiring the lane."""
             clock.now += 10.0
             return super().acquire(
                 lane, reserved_tokens=reserved_tokens, deadline_seconds=deadline_seconds

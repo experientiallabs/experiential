@@ -78,7 +78,13 @@ type PickerKeyReader = Callable[[], PickerKey | PickerEvent]
 
 @dataclass(frozen=True)
 class PickerOption:
-    """One selectable row with its stable value and readable presentation."""
+    """One selectable row with its stable value and readable presentation.
+
+    Attributes:
+        value: Value returned when the option is selected.
+        label: Short text displayed in the picker.
+        detail: Supplementary text displayed with the option. Empty by default.
+    """
 
     value: str
     label: str
@@ -87,7 +93,12 @@ class PickerOption:
 
 @dataclass(frozen=True)
 class PickerResult:
-    """Either the values the user chose, or the navigation they requested."""
+    """Either the values the user chose, or the navigation they requested.
+
+    Attributes:
+        values: Selected option values in picker order. Empty by default.
+        action: Navigation action selected instead of returning values.
+    """
 
     values: tuple[str, ...] = ()
     action: PickerAction | None = None

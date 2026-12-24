@@ -136,6 +136,7 @@ class TestGrants:
         seen: list[tuple[str, JsonObject]] = []
 
         def endpoint(url: str, payload: JsonObject) -> JsonObject:
+            """Record the OAuth request and return a scripted token response."""
             seen.append((url, payload))
             return {
                 "access_token": "a1",

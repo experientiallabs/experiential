@@ -2,8 +2,11 @@
 
 from __future__ import annotations
 
+import json
+
 import pytest
 
+from exp.common.core.decoded_json import TRUST_DECODED_JSON_ENV
 from exp.runtime.gateway.contracts import GatewayApiSurface
 from exp.runtime.gateway.native_decode import (
     NativeDecodeError,
@@ -11,6 +14,7 @@ from exp.runtime.gateway.native_decode import (
     decode_native_count_tokens_body,
     decode_native_embeddings_body,
 )
+from exp.runtime.gateway.replay_identity import canonical_request_sha256
 
 
 def test_decode_native_body_accepts_chat_and_responses() -> None:
@@ -37,8 +41,11 @@ def test_invalid_json_is_a_native_decode_error() -> None:
 
 
 def test_messages_surface_threads_the_caller_beta_header() -> None:
-    """The Messages decode receives the caller anthropic-beta header so
-    allowlisted tokens (the 1M context window) survive to dispatch."""
+    """Pass caller beta headers through the Messages surface.
+
+    The Messages decode receives the caller anthropic-beta header so
+    allowlisted tokens (the 1M context window) survive to dispatch.
+    """
     decoded = decode_native_body(
         '{"model":"public-model","max_tokens":8,"messages":[{"role":"user","content":"hi"}]}',
         surface="messages",
@@ -136,7 +143,7 @@ def test_surfaces_without_a_disclosure_channel_refuse_lone_surrogates() -> None:
 
 
 def test_an_escaped_backslash_spelling_a_nested_escape_is_still_repaired() -> None:
-    """``\\u005c`` spells the backslash of a nested escape the raw body never shows."""
+    r"""``\\u005c`` spells the backslash of a nested escape the raw body never shows."""
     arguments = '"{\\"q\\":\\"\\u005cud83d\\"}"'
     body = (
         '{"model":"m","messages":[{"role":"user","content":"hi"},'
@@ -152,6 +159,7 @@ def test_an_escaped_backslash_spelling_a_nested_escape_is_still_repaired() -> No
 
 
 def _deep_schema(depth: int) -> dict[str, object]:
+    """Build a nested tool schema with numeric and Unicode edge cases."""
     if depth == 0:
         return {"type": "number", "maximum": 1e308, "multipleOf": 0.5, "big": 10**30, "x": None}
     return {
@@ -167,11 +175,6 @@ def test_trusted_decode_is_identical_to_the_validated_decode(
     surface: str, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """The switched-on fast path decodes to the same request and the same digest."""
-    import json
-
-    from exp.common.core.decoded_json import TRUST_DECODED_JSON_ENV
-    from exp.runtime.gateway.replay_identity import canonical_request_sha256
-
     schema = _deep_schema(3)
     match surface:
         case "chat":

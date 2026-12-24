@@ -12,14 +12,24 @@ from exp.common.core.json_schema import expand_local_references
 
 
 class Effect(BaseModel):
-    """Nested object that pydantic emits behind a reference."""
+    """Nested object that pydantic emits behind a reference.
+
+    Attributes:
+        kind: Discriminator selecting the payload variant.
+        state: Proposed key and value assignments.
+    """
 
     kind: str
     state: dict[str, int]
 
 
 class Proposal(BaseModel):
-    """Root model with a referenced nested object."""
+    """Root model with a referenced nested object.
+
+    Attributes:
+        effect: Primary state change proposed by the fixture.
+        others: Additional state changes in the fixture. Empty by default.
+    """
 
     effect: Effect
     others: list[Effect] = []
@@ -178,37 +188,15 @@ def _mutations(value: object, rng: random.Random, depth: int = 0) -> object:
     return value
 
 
-def test_production_schemas_keep_validation_under_random_mutation() -> None:
-    """Transition, investigation and judge wire schemas agree on 1,500 perturbed instances."""
-    from exp.common.evaluations.reconstruction import default_judge, judge_wire_schema
-    from exp.simulation.world_model.grounded_session import _GroundedJsonProposal
-    from exp.simulation.world_model.session_research import Investigation
-
-    judge = default_judge("fixture-v1", protocol="keyed-v3")
-    axis = {
-        "status": "assessed",
-        "score": 3,
-        "rationale": "r",
-        "evidence_refs": ["step-0"],
-        "critical_flags": [],
-    }
+def test_nested_schemas_keep_validation_under_random_mutation() -> None:
+    """Perturb nested object and array instances while preserving schema semantics."""
     cases: list[tuple[JsonObject, JsonObject]] = [
+        (Proposal.model_json_schema(), {"effect": {"kind": "replace", "state": {"a": 1}}}),
         (
-            _GroundedJsonProposal.model_json_schema(),
-            {
-                "observations": [{"call_id": "c", "reply": {"a": [1]}, "encoding": "json"}],
-                "effect": {"kind": "edits", "edits": [{"op": "set", "path": ["x"], "value": 1}]},
-                "terminal": False,
-            },
+            Proposal.model_json_schema(),
+            {"effect": {"kind": "add", "state": {}}, "others": [{"kind": "x", "state": {"x": 2}}]},
         ),
-        (
-            Investigation.model_json_schema(),
-            {"discrepancy": "d", "hypothesis": "h", "scope": "s", "uncertainty": "u"},
-        ),
-        (
-            judge_wire_schema(judge),
-            {"axes": {d.dimension_id: dict(axis) for d in judge.definition.dimensions}},
-        ),
+        (Effect.model_json_schema(), {"kind": "set", "state": {"count": 42}}),
     ]
     rng = random.Random(20261015)
     for schema, valid in cases:

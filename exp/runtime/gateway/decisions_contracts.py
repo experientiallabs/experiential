@@ -71,6 +71,7 @@ class DecisionRequestError(ValueError):
     """
 
     def __init__(self, param: str, message: str) -> None:
+        """Retain the offending decision field alongside its diagnostic."""
         super().__init__(message)
         self.param = param
         self.message = message
@@ -128,6 +129,10 @@ class NoulCriteria(ContractModel):
 
     Each outcome is text or structured JSON, so it can carry example images by
     asset reference (for example ``{"description": ..., "examples": [...]}``).
+
+    Attributes:
+        true: Condition for an affirmative answer.
+        false: Condition for a negative answer.
     """
 
     true: JsonValue = None
@@ -147,7 +152,13 @@ class NoulCriteria(ContractModel):
 
 
 class NoulQuestion(ContractModel):
-    """Ask for the probability of a proposition."""
+    """Ask for the probability of a proposition.
+
+    Attributes:
+        type: Fixed discriminator 'noul'.
+        instructions: Instructions supplied to the decision model.
+        criteria: Conditions used to determine the answer.
+    """
 
     type: Literal["noul"] = "noul"
     instructions: JsonValue
@@ -155,7 +166,14 @@ class NoulQuestion(ContractModel):
 
 
 class ChoiceQuestion(ContractModel):
-    """Choose among explicitly named, unordered categories."""
+    """Choose among explicitly named, unordered categories.
+
+    Attributes:
+        type: Fixed discriminator 'choice'.
+        instructions: Instructions supplied to the decision model.
+        criteria: Conditions used to determine the answer. Minimum length 2, maximum length
+            max_decision_criteria.
+    """
 
     type: Literal["choice"] = "choice"
     instructions: JsonValue
@@ -180,7 +198,14 @@ class ChoiceQuestion(ContractModel):
 
 
 class ScoreQuestion(ContractModel):
-    """Rate state against an ordered list of criteria."""
+    """Rate state against an ordered list of criteria.
+
+    Attributes:
+        type: Fixed discriminator 'score'.
+        instructions: Instructions supplied to the decision model.
+        criteria: Conditions used to determine the answer. Minimum length 2, maximum length
+            max_score_criteria.
+    """
 
     type: Literal["score"] = "score"
     instructions: JsonValue
@@ -209,6 +234,11 @@ class ImageAsset(ContractModel):
     Images arrive as base64 JSON only. Multipart file parts are not accepted on
     this surface, and the provider enforces its own per-image format and pixel
     limits.
+
+    Attributes:
+        type: Fixed discriminator 'image'.
+        format: Encoding of the submitted image.
+        data_base64: Base64-encoded asset payload. Minimum length 1.
     """
 
     type: Literal["image"] = "image"
@@ -253,6 +283,14 @@ class DecisionRequest(ContractModel):
     bytes upper-bound visible text tokens and the per-question allowance covers
     protocol instructions. Providers exceeding that estimate still report their
     actual usage at settlement; no usage is invented from decision values.
+
+    Attributes:
+        surface: Public API surface on which the operation was submitted. Fixed at
+            GatewayApiSurface.DECISIONS.
+        state: Caller-supplied state on which to evaluate the questions.
+        questions: Questions indexed by the identifiers supplied by the caller. Minimum length 1,
+            maximum length max_decision_questions.
+        assets: Assets available to the decision model.
     """
 
     surface: Literal[GatewayApiSurface.DECISIONS] = GatewayApiSurface.DECISIONS
@@ -399,7 +437,12 @@ class DecisionRequest(ContractModel):
 
 
 class DecisionUsage(ContractModel):
-    """Provider-reported token counts required to settle a decision request."""
+    """Provider-reported token counts required to settle a decision request.
+
+    Attributes:
+        input_tokens: Input token count reported by the provider. At least 0.
+        output_tokens: Generated token count reported by the provider. At least 0.
+    """
 
     input_tokens: StrictInt = Field(ge=0)
     output_tokens: StrictInt = Field(ge=0)
@@ -481,7 +524,7 @@ def decode_decision_request(body: str, byte_length: int | None = None) -> Decode
 def _replace_lone_surrogates(
     raw: dict[str, JsonValue],
 ) -> tuple[dict[str, JsonValue], tuple[str, ...]]:
-    """Replace lone UTF-16 surrogates in decision content with U+FFFD, disclosed.
+    r"""Replace lone UTF-16 surrogates in decision content with U+FFFD, disclosed.
 
     JavaScript's well-formed ``JSON.stringify`` writes a string cut inside a
     surrogate pair (an emoji sliced by length) as a lone ``\\udXXX`` escape:

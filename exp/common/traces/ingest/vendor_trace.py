@@ -76,6 +76,7 @@ from exp.common.traces.ingest.vendor_records import (
 
 VENDOR_ATTRIBUTE = "exp.source.vendor"
 SOURCE_TRACE_ATTRIBUTE = "exp.source.trace.id"
+DECLARED_TRACE_ATTRIBUTE = "exp.source.trace.declared_id"
 SOURCE_SPAN_ATTRIBUTE = "exp.source.span.id"
 SOURCE_STARTED_ATTRIBUTE = "exp.source.span.started_at"
 SOURCE_ENDED_ATTRIBUTE = "exp.source.span.ended_at"
@@ -106,6 +107,10 @@ class _PendingToolCall:
     Args:
         call_id: Canonical call identity stamped on the model-call span.
         span_id: Canonical span ID of the model call.
+
+    Attributes:
+        call_id: Identifier linking the invocation to its result.
+        span_id: Span identifier within the trace.
     """
 
     call_id: str
@@ -122,6 +127,13 @@ class _SpanEmission:
         source_parent_span_id: Vendor parent span key declared by the source record.
         paired_call_id: Canonical tool-call identity carried by this span, when any.
         paired_parent_span_id: Canonical model-call span paired with a tool result.
+
+    Attributes:
+        span: Canonical span emitted by the converter.
+        source_span_id: Original span identifier before normalization.
+        source_parent_span_id: Original parent span identifier, when present.
+        paired_call_id: Tool invocation matched to this result.
+        paired_parent_span_id: Parent span selected through call pairing.
     """
 
     span: TraceSpan
@@ -469,15 +481,19 @@ def _agent_span(
         One canonical agent-level span emission.
     """
     attributes = _base_attributes(observation, vendor=vendor)
-    attributes["gen_ai.operation.name"] = "invoke_agent"
-    attributes["gen_ai.prompt"] = task
+    observed_request = observation.input_history_prefix is not None
+    if observed_request:
+        attributes[INPUT_HISTORY_PREFIX_KEY] = observation.input_history_prefix
+    else:
+        attributes["gen_ai.prompt"] = task
+    attributes["gen_ai.operation.name"] = "user_request" if observed_request else "invoke_agent"
     if observation.completion_text:
         attributes["gen_ai.completion"] = observation.completion_text
     return _emission(
         observation,
         trace_id=trace_id,
         vendor=vendor,
-        name="agent.trace",
+        name="agent.user_request" if observed_request else "agent.trace",
         attributes=attributes,
         suffix="agent",
         model=None,

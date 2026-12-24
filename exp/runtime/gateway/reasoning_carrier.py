@@ -58,12 +58,20 @@ _EXACT_INTEGER_LIMIT = 2**53
 
 @dataclass(frozen=True)
 class ReasoningCarrierScheme:
-    """Per-provider carrier identity: a public prefix plus two DISTINCT domain
+    """Provider-specific identifiers for sealed reasoning history.
+
+    Per-provider carrier identity: a public prefix plus two DISTINCT domain
     separators for the AEAD key and credential fingerprint.
 
     Two providers must NEVER share a key-derivation or credential-identity
     domain: the domain separation is what makes a carrier sealed under one
     provider's credential unable to authenticate on another provider's route.
+
+    Attributes:
+        prefix: Public prefix that identifies the carrier encoding.
+        key_derivation_domain: Domain separator used to derive the sealing key.
+        credential_identity_domain: Domain separator for the credential identity hash.
+        route_sha256_field: Claim field identifying the authorized route.
     """
 
     prefix: str
@@ -114,8 +122,7 @@ def scheme_for_carrier(value: str) -> ReasoningCarrierScheme | None:
 
 
 def scheme_for_profile(profile: GatewayWireProfile) -> ReasoningCarrierScheme | None:
-    """Return the carrier scheme a rung authorizes, or None if it is not a
-    reasoning-carrier rung.
+    """Return the carrier scheme a rung authorizes, or None if it is not a reasoning-carrier rung.
 
     At most one per-provider route gate is set on a rung, so this selects the
     exact scheme whose key domain and prefix the rung's carriers use — a Hunyuan
@@ -129,7 +136,40 @@ def scheme_for_profile(profile: GatewayWireProfile) -> ReasoningCarrierScheme | 
 
 
 class ReasoningCarrierClaims(ContractModel):
-    """Authenticated plaintext held only while issuing or validating a carrier."""
+    """Authenticated plaintext held only while issuing or validating a carrier.
+
+    Attributes:
+        schema_version: Serialized format version, fixed at 3.
+        organization_id: Organization owning the resource. Minimum length 1, maximum length 256.
+        identity_id: Identity granted access to the gateway. Minimum length 1, maximum length 256.
+        virtual_key_id: Virtual key authorizing the request. Minimum length 1, maximum length 256.
+        alias: Public name used to select the configured model. Minimum length 1, maximum length
+            256.
+        exact_model_id: Exact model identity shared by equivalent deployments. Minimum length 1,
+            maximum length 256.
+        pool_id: Identifier of the exact-model pool. Minimum length 1, maximum length 256.
+        deployment_id: Identifier of a concrete serving deployment. Minimum length 1, maximum
+            length 256.
+        source_alias: Catalog alias from which this deployment was derived. Minimum length 1,
+            maximum length 256.
+        provider: Provider identifier selecting the protocol and credentials. Minimum length 1,
+            maximum length 128.
+        provider_model: Model name sent to the upstream endpoint. Minimum length 1, maximum length
+            2048.
+        model_revision: Revision of the model that issued the reasoning. Maximum length 256.
+        connection_id: Stable identifier of the provider connection. Minimum length 1, maximum
+            length 256.
+        connection_authority_sha256: Digest of the connection authority used at issue time.
+        credential_identity_sha256: Digest binding replay to the issuing credential.
+        reasoning_route_sha256: Digest of the reasoning-compatible route.
+        issuing_request_id: Request under which the carrier was issued. Minimum length 1, maximum
+            length 256.
+        issuing_route_depth: Route position of the issuing deployment. At least 0.
+        issuing_history_sha256: Digest of the history preceding the issuing turn.
+        issuing_turn_sha256: Digest of the turn containing the carrier.
+        tool_call_ids: Ordered call identifiers bound to this turn. Minimum length 1.
+        content: Reasoning text sealed for the authorized issuer. Minimum length 1.
+    """
 
     schema_version: Literal[3] = 3
     organization_id: str = Field(min_length=1, max_length=256)
@@ -157,7 +197,27 @@ class ReasoningCarrierClaims(ContractModel):
 
 @dataclass(frozen=True)
 class ReasoningCarrierAuthority:
-    """Exact route authority and ephemeral AEAD key for one Fireworks rung."""
+    """Exact route authority and ephemeral AEAD key for one Fireworks rung.
+
+    Attributes:
+        organization_id: Organization owning the resource.
+        identity_id: Identity granted access to the gateway.
+        virtual_key_id: Virtual key authorizing the request.
+        alias: Public name used to select the configured model.
+        exact_model_id: Exact model identity shared by equivalent deployments.
+        pool_id: Identifier of the exact-model pool.
+        deployment_id: Identifier of a concrete serving deployment.
+        source_alias: Catalog alias from which this deployment was derived.
+        provider: Provider identifier selecting the protocol and credentials.
+        provider_model: Model name sent to the upstream endpoint.
+        model_revision: Revision of the model that issued the reasoning.
+        connection_id: Stable identifier of the provider connection.
+        connection_authority_sha256: Digest of the connection authority used at issue time.
+        credential_identity_sha256: Digest binding replay to the issuing credential.
+        reasoning_route_sha256: Digest of the reasoning-compatible route.
+        aead_key: Key for authenticated encryption of the carrier.
+        scheme: Encoding and cryptographic domain of the issuer. Defaults to FIREWORKS_SCHEME.
+    """
 
     organization_id: str
     identity_id: str
@@ -426,6 +486,7 @@ def reasoning_history_sha256(messages: tuple[GatewayMessage, ...]) -> Sha256:
 
 
 def _history_item(message: GatewayMessage) -> dict[str, object]:
+    """Build the normalized history representation bound to the reasoning carrier."""
     item = message.model_dump(mode="json")
     item["content"] = _normalized_content(message.content)
     item["provider_reasoning"] = [

@@ -166,6 +166,7 @@ def require_served_server_tool_types(tools: Sequence[object]) -> None:
 
 
 def _string_tuple(value: object) -> tuple[str, ...]:
+    """Keep string entries from a list of server tool options."""
     if not isinstance(value, list):
         return ()
     return tuple(entry for entry in value if isinstance(entry, str))

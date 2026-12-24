@@ -166,7 +166,7 @@ _RESET_SEARCH_NEWLINES = 4_096
 
 
 def _pretokenizer_reset(text: str, limit: int) -> int:
-    """Return the largest reset index at or below ``limit``, or 0 when none is near.
+    r"""Return the largest reset index at or below ``limit``, or 0 when none is near.
 
     A reset is an index ``i`` with ``text[i - 1] == "\\n"`` and ``text[i]`` a
     letter: no o200k pattern alternative matches a newline followed by a letter

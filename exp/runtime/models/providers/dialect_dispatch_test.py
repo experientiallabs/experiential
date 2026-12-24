@@ -21,9 +21,13 @@ from exp.runtime.gateway.contracts import (
 from exp.runtime.models.providers.base import GatewayWireProfile
 from exp.runtime.models.providers.dialect_dispatch import (
     CACHE_CONTROL_NOT_FORWARDED_SUFFIX,
+    _apply_vertex_anthropic_envelope,
     dialect_stream_payload,
 )
 from exp.runtime.models.providers.errors import ProviderCapabilityError
+from exp.runtime.models.providers.vertex import (
+    VERTEX_ANTHROPIC_VERSION,
+)
 
 
 def test_cache_control_disclosure_names_where_cache_reads_show_up() -> None:
@@ -451,11 +455,14 @@ def test_huawei_thinking_rules_are_scoped_to_huawei_glm_5_1_and_deepseek_v4(
 
 @pytest.mark.parametrize("choice", ("required", "named"))
 def test_deepseek_origin_declines_a_forced_tool_choice_while_thinking(choice: str) -> None:
-    """DeepSeek's own API thinks by default and answers a forced choice with
+    """Decline forced tools on a thinking DeepSeek deployment.
+
+    DeepSeek's own API thinks by default and answers a forced choice with
     "Thinking mode does not support this tool_choice" (14 requests across 7
     organizations, 2026-10-18). The rung declines it as ``forced_tool_choice`` so
     admission prefers a capable rung or discloses ``auto``; with thinking off the
-    forced choice travels."""
+    forced choice travels.
+    """
     from exp.runtime.gateway.contracts import GatewayNamedToolChoice
 
     profile = GatewayWireProfile(
@@ -589,9 +596,12 @@ def test_novita_claude_display_follows_the_kill_switch(monkeypatch: pytest.Monke
 
 
 def test_novita_claude_open_tool_loop_keeps_thinking_off() -> None:
-    """After a tool call in the current user turn the chat history cannot carry the signed
+    """Keep thinking disabled during an open tool loop.
+
+    After a tool call in the current user turn the chat history cannot carry the signed
     thinking Anthropic requires before that call, so the follow-up turn sends no thinking;
-    the next user turn reasons again."""
+    the next user turn reasons again.
+    """
     from exp.common.models.model import ToolCall
 
     call = GatewayMessage(
@@ -656,8 +666,11 @@ def test_novita_claude_thinking_rule_is_scoped_to_novita_adaptive_claude(
 def test_novita_claude_sampling_anthropic_forbids_beside_thinking_keeps_thinking_off(
     sampling: dict[str, float | int],
 ) -> None:
-    """Anthropic refuses temperature other than 1, top_k, or top_p below 0.95 with thinking on;
-    such a request keeps today's body (sampling honored, no thinking) instead of failing."""
+    """Preserve sampling when it precludes thinking.
+
+    Anthropic refuses temperature other than 1, top_k, or top_p below 0.95 with thinking on;
+    such a request keeps today's body (sampling honored, no thinking) instead of failing.
+    """
     payload = dialect_stream_payload(_novita_profile(), _chat("high", **sampling))
     assert "thinking" not in payload
     assert "output_config" not in payload
@@ -665,3 +678,57 @@ def test_novita_claude_sampling_anthropic_forbids_beside_thinking_keeps_thinking
         _novita_profile(), _chat("high", temperature=1.0, top_p=0.95)
     )
     assert compatible["thinking"] == {"type": "adaptive", "display": "summarized"}
+
+
+def test_dispatch_refuses_an_anthropic_files_handle() -> None:
+    """A Files handle (no Files API on Vertex) fails clearly so admission reroutes."""
+    with pytest.raises(ProviderCapabilityError):
+        _apply_vertex_anthropic_envelope(
+            {
+                "model": "claude-opus-4-5@20250514",
+                "messages": [
+                    {
+                        "role": "user",
+                        "content": [
+                            {"type": "document", "source": {"type": "file", "file_id": "file_x"}}
+                        ],
+                    }
+                ],
+            },
+            VERTEX_ANTHROPIC_VERSION,
+        )
+
+
+def test_dispatch_allows_tool_calls_whose_args_mention_file_keys() -> None:
+    """Caller JSON in tool_use.input / tool_result is NOT a Files handle; allowed."""
+    payload: JsonObject = {
+        "model": "claude-opus-4-5@20250514",
+        "messages": [
+            {
+                "role": "assistant",
+                "content": [
+                    {
+                        "type": "tool_use",
+                        "id": "tu_1",
+                        "name": "lookup",
+                        "input": {"file_id": "abc", "nested": {"type": "file"}},
+                    }
+                ],
+            },
+            {
+                "role": "user",
+                "content": [
+                    {
+                        "type": "tool_result",
+                        "tool_use_id": "tu_1",
+                        "content": [{"type": "text", "text": '{"file_id": "abc"}'}],
+                    }
+                ],
+            },
+        ],
+    }
+
+    _apply_vertex_anthropic_envelope(payload, VERTEX_ANTHROPIC_VERSION)
+
+    assert "model" not in payload
+    assert payload["anthropic_version"] == VERTEX_ANTHROPIC_VERSION

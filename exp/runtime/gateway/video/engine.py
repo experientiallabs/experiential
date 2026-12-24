@@ -56,6 +56,7 @@ from exp.runtime.gateway.stream_contracts import (
 from exp.runtime.gateway.video.contracts import (
     VIDEO_JOB_SETTLEMENT_SECONDS,
     VIDEO_LEDGER_DEADLINE_SLACK_SECONDS,
+    VideoContentFetch,
     VideoJob,
     VideoRequest,
     VideoStatus,
@@ -69,12 +70,10 @@ from exp.runtime.gateway.video.errors import (
 )
 from exp.runtime.gateway.video.output import VideoOutputStore
 from exp.runtime.gateway.video.providers import (
-    VideoContentFetch,
     VideoProviderClient,
     VideoProviderSnapshot,
     VideoSubmission,
     VideoSubmitRejected,
-    default_video_clients,
     video_dialect,
 )
 from exp.runtime.gateway.video.settlement import (
@@ -120,8 +119,8 @@ class VideoEngine:
         components: NativeGatewayComponents,
         ledger: SyncWriteLedger,
         jobs: VideoJobStore,
+        clients: Mapping[str, VideoProviderClient],
         guardrails: GuardrailEngine | None = None,
-        clients: Mapping[str, VideoProviderClient] | None = None,
         clock: Callable[[], datetime] = _now,
         poll_interval_seconds: float = POLL_INTERVAL_SECONDS,
         outputs: VideoOutputStore | None = None,
@@ -133,8 +132,8 @@ class VideoEngine:
             components: Authority store, routes, and runtime catalogs.
             ledger: The synchronous write ledger every surface settles through.
             jobs: Durable job persistence.
-            guardrails: Policy engine; a guarded identity is refused this surface.
             clients: Provider clients keyed by video dialect.
+            guardrails: Policy engine. A guarded identity is refused this surface.
             clock: Injectable wall clock.
             poll_interval_seconds: Minimum spacing between polls of one job.
             outputs: Host storage rendered videos upload into; when set, every
@@ -147,7 +146,7 @@ class VideoEngine:
         self._request_settlements = RequestSettlements(ledger)
         self._jobs = jobs
         self._guardrails = guardrails
-        self._clients = dict(clients) if clients is not None else default_video_clients()
+        self._clients = dict(clients)
         self._clock = clock
         self._poll_interval = timedelta(seconds=max(0.0, poll_interval_seconds))
         self._outputs = outputs

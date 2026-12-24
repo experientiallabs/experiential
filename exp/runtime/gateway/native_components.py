@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from collections.abc import Mapping
 from datetime import datetime
-from typing import Protocol, runtime_checkable
+from typing import TYPE_CHECKING, Protocol, runtime_checkable
 
 from exp.common.models.gateway_catalog import ExactModelDeployment
 from exp.runtime.gateway.contracts import (
@@ -12,16 +12,18 @@ from exp.runtime.gateway.contracts import (
     AuthorizationSnapshot,
     GatewayEvent,
     GatewayFailure,
+    GatewayRequest,
     GatewayServiceTierAdmission,
     GatewayServiceTierSettlement,
 )
 from exp.runtime.gateway.execution_snapshot import ExecutionSnapshot
-from exp.runtime.gateway.group_commit import GroupCommitAttemptLedger
 from exp.runtime.gateway.interfaces import GatewayControlStore
 from exp.runtime.gateway.response_extensions import GatewayResponseExtensions
-from exp.runtime.gateway.routing import CatalogRouteResolver
 from exp.runtime.gateway.video.store import VideoJobStore
-from exp.runtime.models import RuntimeModelCatalog
+
+if TYPE_CHECKING:
+    from exp.runtime.gateway.routing import GatewayRoute
+    from exp.runtime.models.registry import ResolvedModel
 
 
 class SyncWriteLedger(Protocol):
@@ -115,6 +117,15 @@ class SyncWriteLedger(Protocol):
 
 
 @runtime_checkable
+class LedgerCallbackCleanup(Protocol):
+    """Optional cleanup for resources the ledger retains between worker callbacks."""
+
+    def release_callback_resources(self) -> None:
+        """Discard idle resources while keeping active and future operations valid."""
+        ...
+
+
+@runtime_checkable
 class SettlementPricer(Protocol):
     """Optional ledger capability: price a decided settlement before terminal bytes flush.
 
@@ -178,6 +189,93 @@ class ResponseExtensionSource(Protocol):
         ...
 
 
+class BatchPlane(Protocol):
+    """Synchronous batch callbacks for the native worker threads.
+
+    Each request carries the caller's key. Authenticate it before serving files
+    or jobs and return a JSON envelope with the status and body on success or
+    failure. The host owns polling and shutdown independently of the relay.
+    """
+
+    def batch_create(self, argument: str) -> str:
+        """Submit an encoded job and return its receipt."""
+        ...
+
+    def batch_retrieve(self, argument: str) -> str:
+        """Read the authorized job identified by the encoded request."""
+        ...
+
+    def batch_list(self, argument: str) -> str:
+        """List jobs visible to the encoded caller."""
+        ...
+
+    def batch_cancel(self, argument: str) -> str:
+        """Request cancellation of the selected job."""
+        ...
+
+    def file_create(self, argument: str) -> str:
+        """Store the submitted batch input and return its file metadata."""
+        ...
+
+    def file_retrieve(self, argument: str) -> str:
+        """Read metadata for the selected batch file."""
+        ...
+
+    def file_content(self, argument: str) -> str:
+        """Read the contents of an authorized batch file."""
+        ...
+
+    def is_batch_model(self, *, alias: str) -> bool:
+        """Return whether the alias accepts batch requests."""
+        ...
+
+
+class NativeRouteResolver(Protocol):
+    """Resolve only the caller's authorized revision without provider dispatch.
+
+    Concurrent workers may hold authorizations across a catalog refresh. Resolve
+    each one against its pinned digest or raise GatewayRoutingError.
+    """
+
+    def requires_model_chain_authority(self, authorization: AuthorizationSnapshot) -> bool:
+        """Classify the selected root in the normalized catalog before routing."""
+        ...
+
+    def resolve_direct(self, authorization: AuthorizationSnapshot) -> GatewayRoute:
+        """Return the ordered direct pool or reject a project target."""
+        ...
+
+    def resolve_project_blocking(
+        self,
+        *,
+        authorization: AuthorizationSnapshot,
+        request: GatewayRequest,
+        episode_namespace: tuple[str, str, str, str],
+    ) -> GatewayRoute:
+        """Select within the caller's episode and raise ProviderDeadlineExceeded on timeout."""
+        ...
+
+    def resolve_deployment_hint(
+        self,
+        authorization: AuthorizationSnapshot,
+        deployment_id: str,
+    ) -> GatewayRoute:
+        """Pin an authorized issuer or raise ReasoningCarrierIssuerUnavailableError if gone."""
+        ...
+
+
+class NativeRuntimeCatalog(Protocol):
+    """Read one frozen runtime catalog without dispatching inference."""
+
+    def requires_model_chain_authority(self, *, pool_id: str) -> bool:
+        """Classify the authored pool or raise ValueError for an unknown root."""
+        ...
+
+    def resolve(self, alias: str) -> ResolvedModel:
+        """Bind a deployment's client or raise a connection or credential error."""
+        ...
+
+
 class NativeGatewayComponents(Protocol):
     """Engine-neutral components required by the native control plane."""
 
@@ -190,32 +288,26 @@ class NativeGatewayComponents(Protocol):
     def ledger(self) -> SyncWriteLedger:
         """Return the synchronous durable ledger.
 
-        The control plane reads content-free reports through this object and,
-        when :attr:`write_ledger` is ``None``, also settles through it, so a
-        hosted implementation must be thread-safe for data-plane callers.
+        The control plane settles through this thread-safe ledger when no
+        separate writer is supplied. A ledger serving native usage reports
+        also provides a content-free usage snapshot.
         """
         ...
 
     @property
-    def write_ledger(self) -> GroupCommitAttemptLedger | None:
-        """Return the local engine's shared group-commit writer, if any.
+    def write_ledger(self) -> SyncWriteLedger | None:
+        """Return a dedicated synchronous writer, or None to write through ``ledger``.
 
-        The local composition provides the batching writer so both engines
-        share fsync batches. Hosted compositions over their own stores return
-        ``None`` (or omit the attribute); the control plane then settles
-        directly through :attr:`ledger`.
+        The composition owns the writer and keeps it available until the
+        control plane drains. A host without this attribute uses ``ledger``.
         """
         ...
 
     @property
-    def batches(self) -> object | None:
-        """Return the optional batch control plane serving /v1/batches.
+    def batches(self) -> BatchPlane | None:
+        """Return batch callbacks, or None to disable batch and file routes.
 
-        Hosts without the batch lane return ``None`` (or omit the attribute);
-        the control plane then answers every batch route with a uniform
-        not-enabled error. The returned object is a
-        ``exp.runtime.gateway.batch.BatchControlPlane``; the loose annotation
-        keeps the synchronous components importable without the batch package.
+        A host without this attribute receives the same disabled response.
         """
         ...
 
@@ -233,8 +325,8 @@ class NativeGatewayComponents(Protocol):
         ...
 
     @property
-    def routes(self) -> CatalogRouteResolver:
-        """Return the direct-route resolver."""
+    def routes(self) -> NativeRouteResolver:
+        """Return the resolver for authorized direct, project and continuation routes."""
         ...
 
     @property
@@ -259,8 +351,8 @@ class NativeGatewayComponents(Protocol):
         ...
 
     @property
-    def runtime_catalogs(self) -> Mapping[tuple[str, str], RuntimeModelCatalog]:
-        """Return runtime catalogs keyed by alias revision and digest."""
+    def runtime_catalogs(self) -> Mapping[tuple[str, str], NativeRuntimeCatalog]:
+        """Return the current generation's catalogs keyed by alias revision and digest."""
         ...
 
     @property

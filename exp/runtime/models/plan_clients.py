@@ -29,7 +29,6 @@ from exp.runtime.models.providers.antigravity_subscription import (
     antigravity_refresher,
     antigravity_user_agent,
 )
-from exp.runtime.models.providers.async_transport import AsyncJsonHttpTransport
 from exp.runtime.models.providers.chatgpt_subscription import (
     ChatGptSubscriptionClient,
     chatgpt_re_sign_in_hint,
@@ -40,7 +39,7 @@ from exp.runtime.models.providers.subscription_tokens import (
     SubscriptionTokenSource,
     SubscriptionTokenSourceFactory,
 )
-from exp.runtime.models.providers.transport import JsonHttpTransport
+from exp.runtime.transport.contracts import ProviderTransport
 
 PlanClient = ChatGptSubscriptionClient | AnthropicSubscriptionClient | AntigravitySubscriptionClient
 """The client a plan connection resolves to."""
@@ -118,7 +117,7 @@ def plan_client(
     connection: ConnectionConfig,
     snapshot: ModelSnapshot,
     capabilities: ModelCapabilities,
-    transport: AsyncJsonHttpTransport | JsonHttpTransport,
+    transport: ProviderTransport,
 ) -> PlanClient:
     """Build the per-dispatch-bearer client for one alias on a plan connection.
 

@@ -17,37 +17,16 @@ from exp.common.models import (
     ModelResponse,
     ModelSnapshot,
     NumericMeasurement,
-    OperationEconomics,
     RawEmbedding,
     RawEmbeddingBatch,
     RoutedCandidateSnapshot,
     ToolCall,
     ToolChoice,
-    Usage,
-    combine_economics,
 )
 from exp.common.models.content import ImageContentPart, TextContentPart, VideoContentPart
 from exp.common.tasks import ToolSchema
 
 _CAPABILITIES_DIGEST = "a" * 64
-
-
-def test_absent_unbilled_counter_preserves_existing_economics_serialization() -> None:
-    """Adding admission evidence does not change the canonical bytes of existing receipts."""
-    legacy = {"provider_attempts": 1, "usage": None, "cost_usd": None, "latency_seconds": None}
-    economics = OperationEconomics.model_validate(legacy)
-    assert economics.unbilled_attempts == 0
-    assert economics.model_dump(mode="json") == legacy
-    assert sha256_json(economics) == sha256_json(legacy)
-
-
-@pytest.mark.parametrize("attempts,unbilled", [(None, 1), (1, 2), (2, -1)])
-def test_unbilled_attempts_require_a_complete_consistent_wire_count(
-    attempts: int | None, unbilled: int
-) -> None:
-    """Incomplete or contradictory counters cannot release retry reservations."""
-    with pytest.raises(ValidationError):
-        OperationEconomics(provider_attempts=attempts, unbilled_attempts=unbilled)
 
 
 def test_actions_need_payload_and_measurements_are_finite() -> None:
@@ -311,33 +290,6 @@ def test_a_treated_tool_call_keeps_raw_text_beside_its_object_stand_in() -> None
         ToolCall(call_id="call-1", name="lookup", arguments={}, raw_arguments="not json")
 
 
-def test_combine_economics_reports_partial_totals_only_when_asked() -> None:
-    """Aggregation never presents a partial usage, cost, or provenance as complete."""
-    priced = OperationEconomics(
-        usage=Usage(input_tokens=10, output_tokens=2, cached_input_tokens=4),
-        cost_usd=NumericMeasurement(value=0.5, provenance="observed"),
-        latency_seconds=NumericMeasurement(value=1.0, provenance="observed"),
-    )
-    estimated = OperationEconomics(
-        usage=Usage(input_tokens=5, output_tokens=1),
-        cost_usd=NumericMeasurement(value=0.25, provenance="estimated"),
-    )
-    unmetered = OperationEconomics()
-
-    complete = combine_economics((priced, estimated))
-    partial = combine_economics((priced, unmetered), require_complete_usage=False)
-    strict = combine_economics((priced, unmetered))
-
-    assert combine_economics(()) == OperationEconomics()
-    assert complete.usage == Usage(input_tokens=15, output_tokens=3, cached_input_tokens=None)
-    assert complete.cost_usd == NumericMeasurement(value=0.75, provenance="estimated")
-    assert complete.latency_seconds is None
-    assert partial.usage == priced.usage
-    assert partial.cost_usd is None
-    assert strict.usage is None
-    assert combine_economics((unmetered,), require_complete_usage=False).usage is None
-
-
 def test_embeddings_require_nonempty_finite_vectors() -> None:
     """Embedding output cannot hide empty or non-finite provider data."""
     assert Embedding(values=(1.0, 0.0)).values == (1.0, 0.0)
@@ -367,126 +319,6 @@ def test_raw_embeddings_preserve_magnitude_but_still_reject_bad_vectors() -> Non
         RawEmbeddingBatch(embeddings=(), prompt_tokens=0)
     with pytest.raises(ValidationError, match="greater than or equal to 0"):
         RawEmbeddingBatch(embeddings=(RawEmbedding(values=(1.0,)),), prompt_tokens=-1)
-
-
-def test_combine_economics_sums_present_usage_and_complete_measurements() -> None:
-    """Usage sums when present. Cost and latency stay unknown unless every call reports them."""
-    observed = NumericMeasurement(value=0.4, provenance="observed")
-    estimated = NumericMeasurement(value=0.1, provenance="estimated")
-    combined = combine_economics(
-        (
-            OperationEconomics(
-                usage=Usage(input_tokens=3, output_tokens=1, cached_input_tokens=1),
-                cost_usd=observed,
-                latency_seconds=observed,
-            ),
-            OperationEconomics(
-                usage=Usage(input_tokens=2, output_tokens=4),
-                cost_usd=estimated,
-            ),
-        )
-    )
-
-    assert combined.usage == Usage(input_tokens=5, output_tokens=5, cached_input_tokens=None)
-    assert combined.cost_usd == NumericMeasurement(value=0.5, provenance="estimated")
-    assert combined.latency_seconds is None
-    assert combine_economics(()) == OperationEconomics()
-
-
-def test_combine_economics_preserves_cache_write_when_every_record_reports_it() -> None:
-    """Aggregated usage keeps cache-write counts only when every record carries them."""
-    first = OperationEconomics(
-        usage=Usage(
-            input_tokens=100,
-            output_tokens=10,
-            cached_input_tokens=20,
-            cache_write_input_tokens=30,
-        ),
-        cost_usd=NumericMeasurement(value=0.2, provenance="observed"),
-        latency_seconds=NumericMeasurement(value=0.4, provenance="observed"),
-    )
-    second = OperationEconomics(
-        usage=Usage(
-            input_tokens=50,
-            output_tokens=5,
-            cached_input_tokens=10,
-            cache_write_input_tokens=15,
-        ),
-        cost_usd=NumericMeasurement(value=0.1, provenance="observed"),
-        latency_seconds=NumericMeasurement(value=0.2, provenance="observed"),
-    )
-    partial = OperationEconomics(
-        usage=Usage(input_tokens=20, output_tokens=2, cached_input_tokens=5),
-        cost_usd=NumericMeasurement(value=0.05, provenance="observed"),
-    )
-
-    complete = combine_economics((first, second))
-    mixed = combine_economics((first, partial))
-    zero_write = combine_economics(
-        (
-            OperationEconomics(
-                usage=Usage(
-                    input_tokens=10,
-                    output_tokens=1,
-                    cached_input_tokens=2,
-                    cache_write_input_tokens=0,
-                ),
-            ),
-            OperationEconomics(
-                usage=Usage(
-                    input_tokens=10,
-                    output_tokens=1,
-                    cached_input_tokens=3,
-                    cache_write_input_tokens=0,
-                ),
-            ),
-        )
-    )
-
-    assert complete.usage == Usage(
-        input_tokens=150,
-        output_tokens=15,
-        cached_input_tokens=30,
-        cache_write_input_tokens=45,
-    )
-    assert mixed.usage == Usage(
-        input_tokens=120,
-        output_tokens=12,
-        cached_input_tokens=25,
-        cache_write_input_tokens=None,
-    )
-    assert zero_write.usage == Usage(
-        input_tokens=20,
-        output_tokens=2,
-        cached_input_tokens=5,
-        cache_write_input_tokens=0,
-    )
-    assert zero_write.usage is not None
-    assert zero_write.usage.cache_write_input_tokens == 0
-
-
-def test_combine_economics_cache_write_partial_mode_keeps_only_complete_subset() -> None:
-    """Partial aggregation keeps cache-write totals only from the present subset."""
-    priced = OperationEconomics(
-        usage=Usage(
-            input_tokens=10,
-            output_tokens=2,
-            cached_input_tokens=4,
-            cache_write_input_tokens=2,
-        ),
-        cost_usd=NumericMeasurement(value=0.5, provenance="observed"),
-    )
-    unmetered = OperationEconomics()
-
-    strict = combine_economics((priced, unmetered))
-    relaxed = combine_economics((priced, unmetered), require_complete_usage=False)
-    empty_relaxed = combine_economics((unmetered,), require_complete_usage=False)
-
-    assert strict.usage is None
-    assert relaxed.usage == priced.usage
-    assert relaxed.usage is not None
-    assert relaxed.usage.cache_write_input_tokens == 2
-    assert empty_relaxed.usage is None
 
 
 def test_unknown_support_flags_change_the_frozen_capability_identity_digest() -> None:
@@ -576,13 +408,22 @@ def test_nesting_a_tool_call_parses_its_raw_arguments_once(
     adapter = model_module._JSON_OBJECT_ADAPTER
 
     class Counting:
+        """Record raw argument parsing while using the real JSON adapter."""
+
         def validate_json(self, raw: str) -> object:
+            """Record each input before forwarding it to the argument parser."""
             parses.append(raw)
             return adapter.validate_json(raw)
 
     monkeypatch.setattr(model_module, "_JSON_OBJECT_ADAPTER", Counting())
 
     class Holder(BaseModel):
+        """Revalidate tool calls inside a parent model.
+
+        Attributes:
+            calls: Invocations validated again by the enclosing model.
+        """
+
         calls: tuple[ToolCall, ...]
 
     Holder(calls=(call,))
@@ -594,6 +435,12 @@ def test_a_nested_tool_call_still_refuses_arguments_that_no_longer_match() -> No
     """The memo skips only the parse; the comparison with ``arguments`` runs on every pass."""
 
     class Holder(BaseModel):
+        """Exercise nested validation after a tool call is modified.
+
+        Attributes:
+            calls: Invocations validated again by the enclosing model.
+        """
+
         calls: tuple[ToolCall, ...]
 
     call = ToolCall(call_id="c1", name="f", arguments={"a": 1}, raw_arguments='{"a":1}')

@@ -18,7 +18,13 @@ from exp.common.core.artifacts import (
 
 
 class ArtifactFile(ContractModel):
-    """A digest-addressed data file owned by one completed immutable artifact."""
+    """A digest-addressed data file owned by one completed immutable artifact.
+
+    Attributes:
+        path: Path of the referenced file. Minimum length 1.
+        sha256: SHA-256 digest used to verify the referenced content.
+        size_bytes: Exact byte length used to verify the file. At least 0.
+    """
 
     path: str = Field(min_length=1)
     sha256: Sha256
@@ -27,11 +33,18 @@ class ArtifactFile(ContractModel):
     @field_validator("path")
     @classmethod
     def _require_safe_relative_path(cls, value: str) -> str:
+        """Reject file paths that escape the artifact directory."""
         return validate_artifact_file_path(value).as_posix()
 
 
 class ArtifactManifest(ArtifactEnvelope):
-    """The single immutable manifest for a completed local artifact directory."""
+    """The single immutable manifest for a completed local artifact directory.
+
+    Attributes:
+        artifact_id: Content-derived identifier of the saved artifact.
+        artifact_type: Domain schema of the stored artifact.
+        files: Files covered by the manifest.
+    """
 
     artifact_id: ArtifactId
     artifact_type: ArtifactId
@@ -42,6 +55,7 @@ class ArtifactManifest(ArtifactEnvelope):
     def _require_sorted_unique_files(
         cls, value: tuple[ArtifactFile, ...]
     ) -> tuple[ArtifactFile, ...]:
+        """Require distinct file references in canonical order."""
         if not value:
             raise ValueError("completed artifacts need at least one data file")
         paths = tuple(file.path for file in value)

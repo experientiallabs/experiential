@@ -56,12 +56,17 @@ class ReasoningConfig(AnthropicWireModel):
     OpenRouter's own rule applies: ``effort`` and ``max_tokens`` are exclusive.
     ``effort`` is the engine-owned ladder (OpenRouter's values are a subset),
     so an unknown tier is a named 400 rather than a provider guess.
+
+    Attributes:
+        effort: Reasoning effort selected by the caller.
+        max_tokens: A thinking budget; Anthropic's floor applies (1024), so a smaller budget is a
+            named 400 here instead of a provider rejection downstream.
+        exclude: Whether to exclude reasoning from visible output.
+        enabled: Whether the caller enabled reasoning.
     """
 
     effort: ReasoningEffort | None = None
     max_tokens: int | None = Field(default=None, ge=MINIMUM_THINKING_BUDGET_TOKENS)
-    """A thinking budget; Anthropic's floor applies (1024), so a smaller budget
-    is a named 400 here instead of a provider rejection downstream."""
     exclude: bool | None = None
     enabled: bool | None = None
 
@@ -74,14 +79,21 @@ class ReasoningConfig(AnthropicWireModel):
 
 
 class ReasoningChannels(BaseModel):
-    """The canonical reasoning signals one Messages body resolves to."""
+    """The canonical reasoning signals one Messages body resolves to.
+
+    Attributes:
+        effort: Reasoning effort selected by the caller.
+        effort_parameter: The caller field that named the effort, when the decoder must record it
+            (``None`` leaves the surface default, ``output_config.effort``).
+        thinking_config: Provider settings for generating reasoning.
+        output_config: Requested output and reasoning controls.
+        disclosures: Caller-visible descriptions of applied substitutions.
+    """
 
     model_config = ConfigDict(frozen=True)
 
     effort: ReasoningEffort | None
     effort_parameter: Literal["reasoning.effort", "output_config.effort"] | None
-    """The caller field that named the effort, when the decoder must record it
-    (``None`` leaves the surface default, ``output_config.effort``)."""
     thinking_config: JsonObject | None
     output_config: JsonObject | None
     disclosures: tuple[str, ...]

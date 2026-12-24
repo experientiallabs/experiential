@@ -29,6 +29,7 @@ _DIGEST = "a" * 64
 
 
 def _trace() -> Trace:
+    """Build a deterministic trace for identity and serialization checks."""
     started_at = datetime(2026, 8, 11, tzinfo=UTC)
     return Trace(
         trace_id="0123456789abcdef0123456789abcdef",

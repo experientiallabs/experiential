@@ -1,5 +1,8 @@
-"""Tests for pydantic-to-protocol error rendering; the decoders' end-to-end
-messages are exercised in requests_test.py."""
+"""Tests for field-scoped validation errors.
+
+Tests for pydantic-to-protocol error rendering; the decoders' end-to-end
+messages are exercised in requests_test.py.
+"""
 
 from __future__ import annotations
 
@@ -21,51 +24,85 @@ class _Closed(BaseModel):
 
 
 class _Function(_Closed):
-    """A function declaration with one optional defined key."""
+    """A function declaration with one optional defined key.
+
+    Attributes:
+        name: Required name used to identify the function.
+        strict: Optional strictness switch, disabled by default.
+    """
 
     name: str
     strict: bool = False
 
 
 class _Tool(_Closed):
-    """A tool wrapping one function declaration."""
+    """A tool wrapping one function declaration.
+
+    Attributes:
+        function: Declaration whose errors should name the nested field.
+    """
 
     function: _Function
 
 
 class _Tools(_Closed):
-    """A body carrying a list of tools."""
+    """A body carrying a list of tools.
+
+    Attributes:
+        tools: Declarations indexed by their original position in the request.
+    """
 
     tools: list[_Tool]
 
 
 class _Search(_Closed):
-    """A search action branch."""
+    """A search action branch.
+
+    Attributes:
+        query: Text required by the search branch.
+    """
 
     query: str
 
 
 class _Fetch(_Closed):
-    """A fetch action branch that defines ``limit``."""
+    """A fetch action branch that defines ``limit``.
+
+    Attributes:
+        url: Required resource address.
+        limit: Integer bound used to test a known field with an invalid value.
+    """
 
     url: str
     limit: int
 
 
 class _Action(_Closed):
-    """A body whose ``action`` is an undiscriminated union."""
+    """A body whose ``action`` is an undiscriminated union.
+
+    Attributes:
+        action: Search or fetch payload validated without a discriminator.
+    """
 
     action: _Search | _Fetch
 
 
 class _Gateway(_Closed):
-    """A gateway extension object with one defined key."""
+    """A gateway extension object with one defined key.
+
+    Attributes:
+        retry: Optional retry flag, disabled by default.
+    """
 
     retry: bool = False
 
 
 class _Body(_Closed):
-    """A body carrying the gateway extension object."""
+    """A body carrying the gateway extension object.
+
+    Attributes:
+        gateway: Extension whose unknown members are reported by path.
+    """
 
     gateway: _Gateway
 

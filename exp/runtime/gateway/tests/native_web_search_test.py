@@ -32,10 +32,12 @@ _ANSWER = f"Rust 1.99 shipped this week ([rust-lang.org]({_URL}))."
 
 
 def _frame(payload: JsonObject) -> bytes:
+    """Frame a search result as a server-sent event."""
     return f"data: {json.dumps(payload)}\n\n".encode()
 
 
 def _provider_body() -> bytes:
+    """Stream the fixture answer in Chat format."""
     return (
         _frame({"choices": [{"index": 0, "delta": {"content": _ANSWER}, "finish_reason": "stop"}]})
         + _frame({"choices": [], "usage": {"prompt_tokens": 120, "completion_tokens": 9}})
@@ -47,12 +49,16 @@ class _Fixtures:
     """Loopback Exa and provider servers recording what the gateway sent them."""
 
     def __init__(self) -> None:
+        """Start the search and model fixtures with empty request histories."""
         self.search_requests: list[JsonObject] = []
         self.provider_requests: list[JsonObject] = []
         fixtures = self
 
         class Exa(BaseHTTPRequestHandler):
+            """Record queries sent to the simulated search engine."""
+
             def do_POST(self) -> None:  # noqa: N802
+                """Capture the search request and return the fixture hits."""
                 fixtures.search_requests.append(
                     json.loads(self.rfile.read(int(self.headers["content-length"])))
                 )
@@ -76,10 +82,14 @@ class _Fixtures:
                 self.wfile.write(body)
 
             def log_message(self, format: str, *args: object) -> None:
+                """Suppress access logs from the search fixture."""
                 del format, args
 
         class Provider(BaseHTTPRequestHandler):
+            """Record the conversation delivered to the model."""
+
             def do_POST(self) -> None:  # noqa: N802
+                """Capture the model request and return the scripted response."""
                 fixtures.provider_requests.append(
                     json.loads(self.rfile.read(int(self.headers["content-length"])))
                 )
@@ -91,6 +101,7 @@ class _Fixtures:
                 self.wfile.write(body)
 
             def log_message(self, format: str, *args: object) -> None:
+                """Suppress access logs from the model fixture."""
                 del format, args
 
         self.exa = ThreadingHTTPServer(("127.0.0.1", 0), Exa)
@@ -103,6 +114,7 @@ class _Fixtures:
             thread.start()
 
     def close(self) -> None:
+        """Stop both local servers and wait for their threads."""
         for server in (self.exa, self.provider):
             server.shutdown()
             server.server_close()
@@ -149,6 +161,7 @@ def _configure(root: Path, base_url: str) -> str:
 
 
 def _injected_instruction(provider_request: JsonObject) -> str:
+    """Find the search instruction inserted into the provider conversation."""
     messages = provider_request["messages"]
     assert isinstance(messages, list)
     instructions = [
@@ -164,6 +177,7 @@ def _injected_instruction(provider_request: JsonObject) -> str:
 def test_chat_web_search_injects_results_and_cites_sources(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, stream: bool
 ) -> None:
+    """Inject search results into Chat and retain source citations."""
     fixtures = _Fixtures()
     monkeypatch.setenv("TEST_PROVIDER_KEY", "synthetic-provider-key")
     monkeypatch.setenv("EXA_API_KEY", "exa-fixture-key")
@@ -240,6 +254,7 @@ def test_chat_web_search_injects_results_and_cites_sources(
 def test_responses_web_search_tool_is_served_by_the_gateway_on_a_foreign_rung(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    """Serve Responses search through the gateway on a foreign deployment."""
     fixtures = _Fixtures()
     monkeypatch.setenv("TEST_PROVIDER_KEY", "synthetic-provider-key")
     monkeypatch.setenv("EXA_API_KEY", "exa-fixture-key")
@@ -287,6 +302,7 @@ def test_responses_web_search_tool_is_served_by_the_gateway_on_a_foreign_rung(
 def test_messages_web_search_server_tool_is_served_by_the_gateway_on_a_foreign_rung(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    """Serve Messages search through the gateway on a foreign deployment."""
     fixtures = _Fixtures()
     monkeypatch.setenv("TEST_PROVIDER_KEY", "synthetic-provider-key")
     monkeypatch.setenv("EXA_API_KEY", "exa-fixture-key")
@@ -331,6 +347,7 @@ def test_messages_web_search_server_tool_is_served_by_the_gateway_on_a_foreign_r
 def test_without_a_backend_the_ask_is_dropped_with_disclosure(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    """Disclose that search was unavailable without a configured backend."""
     fixtures = _Fixtures()
     monkeypatch.setenv("TEST_PROVIDER_KEY", "synthetic-provider-key")
     monkeypatch.delenv("EXA_API_KEY", raising=False)

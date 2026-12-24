@@ -48,7 +48,13 @@ class ProviderAuthStoreError(ValueError):
 
 
 class StoredCredentialBinding(ContractModel):
-    """Secret-free provider endpoint identity bound to one stored API key."""
+    """Secret-free provider endpoint identity bound to one stored API key.
+
+    Attributes:
+        provider: Provider identifier selecting the protocol and credentials.
+        endpoint_sha256: Digest of the endpoint the credential may authenticate.
+        credential_locator_sha256: Digest of the configured credential location.
+    """
 
     provider: str
     endpoint_sha256: Sha256
@@ -109,7 +115,12 @@ class StoredOAuthTokens:
 
 @dataclass(frozen=True)
 class _StoredApiRecord:
-    """One connection's API key plus optional endpoint binding."""
+    """One connection's API key plus optional endpoint binding.
+
+    Attributes:
+        key: Stored secret used to authenticate provider calls.
+        binding: Provider and endpoint restrictions on reuse.
+    """
 
     key: str
     binding: StoredCredentialBinding | None = None
@@ -117,7 +128,12 @@ class _StoredApiRecord:
 
 @dataclass(frozen=True)
 class _StoredOAuthRecord:
-    """One connection's subscription sign-in plus optional endpoint binding."""
+    """One connection's subscription sign-in plus optional endpoint binding.
+
+    Attributes:
+        tokens: OAuth tokens retained for the next session.
+        binding: Provider and endpoint restrictions on reuse.
+    """
 
     tokens: StoredOAuthTokens
     binding: StoredCredentialBinding | None = None

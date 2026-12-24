@@ -13,6 +13,7 @@ from exp.runtime.openai_protocol.requests import decode_chat
 
 
 def _decode(**overrides: object) -> GatewayRequest:
+    """Decode a minimal Chat request with selected reasoning controls."""
     body: dict[str, object] = {
         "model": "coding",
         "messages": [{"role": "user", "content": "hi"}],
@@ -22,6 +23,7 @@ def _decode(**overrides: object) -> GatewayRequest:
 
 
 def test_nested_reasoning_effort_translates_to_flat_effort() -> None:
+    """Normalize nested effort to the canonical field."""
     request = _decode(reasoning={"effort": "high"})
     assert request.reasoning_effort == "high"
     assert request.thinking_default_enable is False
@@ -29,6 +31,7 @@ def test_nested_reasoning_effort_translates_to_flat_effort() -> None:
 
 
 def test_thinking_enabled_defers_to_the_model_default() -> None:
+    """Use the model default when thinking is enabled without an effort."""
     request = _decode(thinking={"type": "enabled"})
     assert request.reasoning_effort is None
     assert request.thinking_default_enable is True
@@ -128,6 +131,7 @@ def test_thinking_unknown_type_names_the_members_not_the_json_type() -> None:
 
 
 def test_chat_template_kwargs_enable_defers_to_the_model_default() -> None:
+    """Use the model default for an enabled chat template."""
     request = _decode(chat_template_kwargs={"enable_thinking": True})
     assert request.reasoning_effort is None
     assert request.thinking_default_enable is True
@@ -142,6 +146,7 @@ def test_chat_template_kwargs_enable_defers_to_the_model_default() -> None:
     ],
 )
 def test_disable_shapes_translate_to_reasoning_none(field: str, value: object) -> None:
+    """Map each supported disable spelling to the off level."""
     request = _decode(**{field: value})
     assert request.reasoning_effort == "none"
     assert request.thinking_default_enable is False
@@ -149,6 +154,7 @@ def test_disable_shapes_translate_to_reasoning_none(field: str, value: object) -
 
 
 def test_explicit_flat_reasoning_effort_wins_over_translate_fields() -> None:
+    """Prioritize the explicit effort over alternate controls."""
     request = _decode(
         reasoning_effort="low",
         thinking={"type": "enabled"},
@@ -231,11 +237,13 @@ def test_unknown_flat_effort_beside_an_off_switch_is_still_refused(effort: str) 
 
 
 def test_conflicting_enable_and_disable_fields_are_rejected() -> None:
+    """Reject contradictory thinking toggles."""
     with pytest.raises(OpenAIProtocolError):
         _decode(thinking={"type": "enabled"}, chat_template_kwargs={"enable_thinking": False})
 
 
 def test_agreeing_enable_fields_prefer_the_nested_level() -> None:
+    """Use the nested level when both controls enable thinking."""
     request = _decode(reasoning={"effort": "medium"}, thinking={"type": "enabled"})
     assert request.reasoning_effort == "medium"
     assert request.thinking_default_enable is False
@@ -298,6 +306,7 @@ def test_openrouter_reasoning_object_rejects_internal_contradictions_by_field() 
 
 
 def test_explicit_flat_effort_reports_every_present_alternate_spelling() -> None:
+    """Report every redundant effort spelling alongside an explicit value."""
     request = _decode(reasoning_effort="low", reasoning={"enabled": True}, enable_thinking=True)
     assert request.reasoning_effort == "low"
     assert request.ignored_parameters == (

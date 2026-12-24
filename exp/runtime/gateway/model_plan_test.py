@@ -29,13 +29,13 @@ from exp.runtime.gateway.execution_snapshot import ExecutionSnapshot
 from exp.runtime.gateway.health import DeploymentHealthRegistry
 from exp.runtime.gateway.model_plan import model_execution_snapshot, project_stage_selection
 from exp.runtime.gateway.native_execution import (
-    MAXIMUM_TOTAL_ATTEMPTS,
     InflightRequest,
     deployment_health_key,
     deployment_wire_entry,
     reorder_route_deployments,
 )
 from exp.runtime.gateway.native_execution_test import _route
+from exp.runtime.gateway.native_retry import MAXIMUM_TOTAL_ATTEMPTS
 from exp.runtime.gateway.native_rung_policy import (
     failed_dispatch_candidate,
     throttle_redial_budgets,

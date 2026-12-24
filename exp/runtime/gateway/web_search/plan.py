@@ -114,14 +114,17 @@ def sanitize_result_text(value: str, *, limit: int) -> str:
 
 @dataclass(frozen=True)
 class WebSearchPlan:
-    """The request to dispatch and, when the gateway searched, the admission facts."""
+    """The request to dispatch and, when the gateway searched, the admission facts.
+
+    Attributes:
+        request: Request after applying the search plan.
+        admission: ``{"query", "requests", "results": [{"url", "title"}]}`` for the data plane.
+            Plus ``cost_nano_usd`` only when the backend reported the vendor's own price for the
+            search.
+    """
 
     request: GatewayRequest
     admission: JsonObject | None
-    """``{"query", "requests", "results": [{"url", "title"}]}`` for the data plane.
-
-    Plus ``cost_nano_usd`` only when the backend reported the vendor's own
-    price for the search."""
 
 
 def natively_served(search: GatewayWebSearch, dialects: Sequence[str]) -> bool:
@@ -320,6 +323,7 @@ def inject_results(request: GatewayRequest, text: str) -> GatewayRequest:
 
 
 def _disclosed(request: GatewayRequest, disclosure: str) -> WebSearchPlan:
+    """Strip web search fields and record the disclosure only once."""
     stripped = strip_search_carriers(request)
     if disclosure in stripped.ignored_parameters:
         return WebSearchPlan(stripped, None)

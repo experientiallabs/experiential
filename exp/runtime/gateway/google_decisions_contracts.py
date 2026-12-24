@@ -72,6 +72,7 @@ class GoogleDecisionTranslationError(ValueError):
     """
 
     def __init__(self, param: str, message: str) -> None:
+        """Retain the offending Gemini decision field and diagnostic."""
         super().__init__(message)
         self.param = param
         self.message = message

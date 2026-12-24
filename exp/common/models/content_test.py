@@ -501,12 +501,20 @@ def test_placing_a_part_in_another_model_does_not_decode_it_again(
     original = binascii.a2b_base64
 
     def counted(data: str | bytes, /, *, strict_mode: bool = False) -> bytes:
+        """Count each binary decode and forward the original validation flags."""
         decodes.append(1)
         return original(data, strict_mode=strict_mode)
 
     monkeypatch.setattr(binascii, "a2b_base64", counted)
 
     class Holder(BaseModel):
+        """Wrap already validated media in a second model.
+
+        Attributes:
+            parts: Previously parsed content parts.
+            audio: Additional audio used to check cross-field validation.
+        """
+
         parts: tuple[MessageContentPart, ...]
         audio: AudioContentPart
 
@@ -544,6 +552,12 @@ def test_a_copy_with_another_payload_is_checked_again() -> None:
     swapped = proved.model_copy(update={"data": "not base64!"})
 
     class Holder(BaseModel):
+        """Wrap one content part to exercise nested validation.
+
+        Attributes:
+            part: One part subject to nested validation.
+        """
+
         part: MessageContentPart
 
     with pytest.raises(ValidationError, match="inline image data must be base64"):

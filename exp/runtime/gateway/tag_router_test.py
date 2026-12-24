@@ -58,7 +58,7 @@ from exp.runtime.gateway.tag_router import (
     tag_rules_policy_id,
 )
 from exp.runtime.models import RuntimeModelCatalog
-from exp.runtime.models.providers.async_transport import ProviderDeadlineExceeded, RequestDeadline
+from exp.runtime.transport.contracts import ProviderDeadlineExceeded, RequestDeadline
 
 _ALIASES = ("coder", "secure", "generalist")
 _THRESHOLDS = {"coding": 0.7, "cyber": 0.8}

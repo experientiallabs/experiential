@@ -18,12 +18,9 @@ import tomllib
 import zipfile
 from email.parser import Parser
 from pathlib import Path, PurePosixPath
-from typing import Any, cast
+from typing import cast
 from unittest.mock import Mock
 
-from click import unstyle
-
-from exp.common.core.artifacts import canonical_json_bytes
 from exp.runtime.gateway.client_apps import CLIENT_APP_LABELS, ClientApp
 
 if sys.platform != "win32":
@@ -79,13 +76,24 @@ REQUIRED_CAPTURE_REQUIREMENTS = frozenset(
 )
 REQUIRED_WHEEL_MODULES = frozenset(
     {
+        "exp/cli/build/app.py",
+        "exp/build/service.py",
+        "exp/build/prepare/service.py",
+        "exp/build/prepare/contracts.py",
+        "exp/eval/__init__.py",
+        "exp/eval/runs.py",
+        "exp/cli/eval/app.py",
+        "exp/cli/eval/execute.py",
+        "exp/eval/evidence.py",
+        "exp/eval/judge.py",
+        "exp/eval/harbor.py",
+        "exp/runtime/harbor/runner.py",
+        "exp/runtime/harbor/bridge.py",
+        "exp/eval/report.py",
+        "exp/eval/export.py",
         "exp/cli/gateway/app.py",
         "exp/cli/gateway/budget.py",
-        "exp/common/judging/calibration.py",
-        "exp/common/judging/labels.py",
-        "exp/common/judging/review.py",
         "exp/common/models/model.py",
-        "exp/runtime/environments/local.py",
         "exp/runtime/gateway/lifecycle.py",
         "exp/runtime/gateway/budgets.py",
         "exp/runtime/gateway/ledger.py",
@@ -94,21 +102,7 @@ REQUIRED_WHEEL_MODULES = frozenset(
         "exp/runtime/gateway/usage.py",
         "exp/runtime/models/registry.py",
         "exp/runtime/router/application.py",
-        "exp/simulation/comparison.py",
-        "exp/common/evaluations/reconstruction.py",
         "exp/runtime/models/providers/admitted_transport.py",
-        "exp/runtime/sessions/store.py",
-        "exp/simulation/reconstruction/workflow.py",
-        "exp/simulation/reconstruction/prompts/reconstruct.txt",
-        "exp/simulation/world_model/durable.py",
-        "exp/simulation/engines/sandbox.py",
-        "exp/optimize/router/automatic/service.py",
-        "exp/optimize/router/composition.py",
-        "exp/optimize/router/evaluation/setup.py",
-        "exp/optimize/router/fit/workflow.py",
-        "exp/optimize/router/judging/service.py",
-        "exp/optimize/router/judging/review.py",
-        "exp/optimize/router/judgment_budget.py",
     }
 )
 REQUIRED_SDIST_MEMBERS = frozenset(
@@ -121,41 +115,22 @@ REQUIRED_SDIST_MEMBERS = frozenset(
         "docs/reference/gateway-request-policy.md",
         "docs/release-scope.md",
         "docs/usage.md",
+        "exp/build/prepare/service.py",
         "pyproject.toml",
-        "exp/optimize/router/automatic/service.py",
-        "exp/optimize/router/composition.py",
-        "exp/optimize/router/evaluation/setup.py",
-        "exp/optimize/router/fit/workflow.py",
-        "exp/optimize/router/judging/service.py",
-        "exp/optimize/router/judging/review.py",
-        "exp/optimize/router/judgment_budget.py",
     }
 )
-FORBIDDEN_FLAT_ROUTER_MODULES = frozenset(
-    {
-        "exp/optimize/router/automatic_router.py",
-        "exp/optimize/router/automatic_router_artifacts.py",
-        "exp/optimize/router/automatic_router_judge.py",
-        "exp/optimize/router/automatic_router_preflight.py",
-        "exp/optimize/router/automatic_router_replay.py",
-        "exp/optimize/router/automatic_router_reservations.py",
-        "exp/optimize/router/completed_build.py",
-        "exp/optimize/router/manual_judge.py",
-        "exp/optimize/router/manual_judge_artifacts.py",
-        "exp/optimize/router/manual_judge_contracts.py",
-        "exp/optimize/router/manual_judge_protocol.py",
-        "exp/optimize/router/manual_judge_selection.py",
-        "exp/optimize/router/optimizer.py",
-        "exp/optimize/router/persistence.py",
-        "exp/optimize/router/report.py",
-        "exp/optimize/router/router_attribution.py",
-        "exp/optimize/router/router_execution_contract.py",
-        "exp/optimize/router/router_setup.py",
-        "exp/optimize/router/router_simulation_spec.py",
-        "exp/optimize/router/simulation_spend.py",
-        "exp/optimize/router/spec.py",
-        "exp/optimize/router/workflow.py",
-    }
+FORBIDDEN_WORKFLOW_PREFIXES = (
+    "exp/cli/optimize/",
+    "exp/cli/evaluation/",
+    "exp/cli/judge/",
+    "exp/optimize/",
+    "exp/evaluation/",
+    "exp/simulation/",
+    "exp/common/evaluations/",
+    "exp/common/judging/",
+    "exp/common/rollouts/",
+    "exp/runtime/environments/",
+    "exp/runtime/agents/",
 )
 _TEST_RELEASE_REVISION = "1" * 40
 
@@ -247,12 +222,7 @@ def _assert_allowed_requirements(metadata: str) -> None:
     """
     for name, marker in _metadata_requirements(metadata):
         allowed_dev_sdk = name == "anthropic" and re.fullmatch(r"extra\s*==\s*(['\"])dev\1", marker)
-        # SFT pins the cookbook's tokenizer dependency to a security-patched release.
-        # Hatch also flattens dev's experiential[sft] self-reference into dev metadata.
-        allowed_sft_tokenizer = name == "transformers" and re.fullmatch(
-            r"extra\s*==\s*(['\"])(?:sft|dev)\1", marker
-        )
-        assert name not in FORBIDDEN_REQUIREMENTS or allowed_dev_sdk or allowed_sft_tokenizer, (
+        assert name not in FORBIDDEN_REQUIREMENTS or allowed_dev_sdk, (
             f"forbidden release requirement: {name}; {marker}"
         )
 
@@ -290,10 +260,7 @@ def _assert_core_requirements(metadata: str) -> None:
     for value in headers.get_all("Requires-Dist", []):
         requirement = Requirement(re.sub(r"\s+", " ", value))
         name = requirement.name.casefold()
-        if name == "experiential":
-            # The dev extra's experiential[sft] names this same release.
-            assert not requirement.specifier, f"self-reference carries a version: {value}"
-            continue
+        assert name != "experiential", f"unexpected self-reference: {value}"
         if name == "openai":
             # Callers' own code imports the SDK, so it alone stays a certified range.
             assert requirement.specifier == SpecifierSet(">=3.0,<4"), (
@@ -324,9 +291,7 @@ def test_core_dependency_markers_preserve_sdk_python_312() -> None:
     for marker in ("", '; python_version >= "3.13"'):
         with pytest.raises(AssertionError, match="forbidden release requirement"):
             _assert_core_requirements(metadata + f"\nRequires-Dist: anthropic>=1.2{marker}")
-    _assert_core_requirements(metadata + '\nRequires-Dist: transformers==5.17.0; extra == "sft"')
-    _assert_core_requirements(metadata + '\nRequires-Dist: transformers==5.17.0; extra == "dev"')
-    for marker in ("", '; extra == "other"', '; extra == "sft" or python_version >= "3.12"'):
+    for marker in ("", '; extra == "dev"', '; extra == "sft"'):
         with pytest.raises(AssertionError, match="forbidden release requirement"):
             _assert_core_requirements(metadata + f"\nRequires-Dist: transformers==5.17.0{marker}")
 
@@ -358,8 +323,8 @@ def test_release_requirements_reject_ranges_wildcards_and_versioned_self_referen
     _assert_core_requirements("\n".join(f"Requires-Dist: {value}" for value in published))
     cases = (
         ("filelock==", "filelock==3.*", "not an exact pin"),
-        ("tinker==", 'tinker>=0.23; extra == "sft"', "not an exact pin"),
-        ("experiential[sft]", 'experiential[sft]==0.7.216; extra == "dev"', "self-reference"),
+        ("pytest==", 'pytest>=9.1; extra == "dev"', "not an exact pin"),
+        ("pytest==", 'experiential==0.7.216; extra == "dev"', "self-reference"),
     )
     for original, replacement, message in cases:
         values = list(published)
@@ -386,10 +351,10 @@ def _assert_current_archive_members(
     removed_package = PurePosixPath("exp", "workflow").as_posix() + "/"
     removed_members = sorted(name for name in file_names if name.startswith(removed_package))
     assert not removed_members, f"archive contains removed package: {removed_members}"
-    flat_router_members = sorted(file_names & FORBIDDEN_FLAT_ROUTER_MODULES)
-    assert not flat_router_members, (
-        f"archive contains flat router implementation modules: {flat_router_members}"
+    workflow_members = sorted(
+        name for name in file_names if name.startswith(FORBIDDEN_WORKFLOW_PREFIXES)
     )
+    assert not workflow_members, f"archive contains unsupported modules: {workflow_members}"
     assert required.issubset(file_names), (
         f"archive is missing current members: {required - file_names}"
     )
@@ -416,6 +381,7 @@ def _tracked_sdist_members() -> frozenset[str]:
             "docs/reference/gateway-request-policy.md",
             "docs/release-scope.md",
             "docs/usage.md",
+            "exp/build/prepare/service.py",
             "pyproject.toml",
             "conftest.py",
             "exp",
@@ -643,7 +609,6 @@ def _installed_release_driver() -> None:
     import numpy as np
     import openai
     from openai import AsyncOpenAI, OpenAI
-    from openai.types.responses import FunctionToolParam
 
     import exp
     from exp.cli.gateway.key_output import key_output_marker_path
@@ -675,8 +640,6 @@ def _installed_release_driver() -> None:
         bank_bytes,
     )
     from exp.common.routing.features import ROUTER_FEATURE_SCHEMA_SHA256
-    from exp.optimize.router.judging.contracts import ManualJudgeTraceReviewArtifact
-    from exp.optimize.router.judging.service import prepare_manual_judge_calibration
     from exp.runtime.gateway.catalog_authority import (
         apply_certified_pool_update,
         plan_certified_pool_update,
@@ -693,7 +656,7 @@ def _installed_release_driver() -> None:
         ResolvedModel,
         RuntimeModelCatalog,
     )
-    from exp.runtime.router import RouterRuntime, RuntimeInteractionJournal
+    from exp.runtime.router import RouterRuntime
 
     release_revision = os.environ["EXP_RELEASE_REVISION"]
     assert re.fullmatch(r"[0-9a-f]{40}", release_revision), release_revision
@@ -932,11 +895,7 @@ def _installed_release_driver() -> None:
             self.wfile.write(body)
 
         def do_POST(self) -> None:
-            """Serve deterministic embeddings and chat completions on loopback only.
-
-            Raises:
-                AssertionError: A structured judge request is missing required score fields.
-            """
+            """Serve deterministic model responses on loopback only."""
             length = int(self.headers.get("Content-Length", "0"))
             payload = json.loads(self.rfile.read(length))
             if not isinstance(payload, dict):
@@ -982,34 +941,8 @@ def _installed_release_driver() -> None:
             else:
                 prompt = json.dumps(payload, sort_keys=True)
                 model = str(payload.get("model"))
-                if model == "core-model" and (
-                    "optional nullable rationale" in prompt or "Rationale is optional" in prompt
-                ):
-                    content = json.dumps(
-                        {
-                            "dimensions": [
-                                {
-                                    "dimension_id": "task-success",
-                                    "raw_score": 1,
-                                    "rationale": "Deterministic loopback evidence.",
-                                }
-                            ]
-                        }
-                    )
-                    message: dict[str, object] = {"role": "assistant", "content": content}
-                    finish_reason = "stop"
-                elif model == "core-model" and "terminal" in prompt:
-                    message = {
-                        "role": "assistant",
-                        "content": json.dumps(
-                            {
-                                "message": "P17 generated world observation",
-                                "terminal": True,
-                            }
-                        ),
-                    }
-                    finish_reason = "stop"
-                elif payload.get("tools"):
+                message: dict[str, object]
+                if payload.get("tools"):
                     tool = payload["tools"][0]
                     function = tool["function"]
                     message = {
@@ -1291,8 +1224,6 @@ def _installed_release_driver() -> None:
     server_thread.start()
     provider_url = f"http://127.0.0.1:{server.server_port}/v1"
     azure_endpoint = provider_url.removesuffix("/v1")
-    provider_embeddings_path = "/openai/v1/embeddings"
-    provider_chat_path = "/openai/v1/chat/completions"
     azure_connection_sha256 = ConnectionConfig(
         provider="azure",
         base_url=azure_endpoint,
@@ -1324,7 +1255,6 @@ def _installed_release_driver() -> None:
 
     root = execution_root / ".exp"
     traces = execution_root / "support.otel.jsonl"
-    one_trace = execution_root / "one.otel.jsonl"
     executable = Path(sys.executable).with_name("exp")
     child_environment = os.environ.copy()
     child_environment.update(
@@ -1464,7 +1394,6 @@ def _installed_release_driver() -> None:
         return tuple(trace_ids)
 
     support_trace_ids = write_traces(traces, 10, terminal_last_trace=True)
-    write_traces(one_trace, 1)
     cli_transcripts: list[str] = []
 
     def run_cli(*arguments: str, expected: int = 0) -> subprocess.CompletedProcess[str]:
@@ -2675,7 +2604,7 @@ def _installed_release_driver() -> None:
         if isinstance(value, dict):
             for key, item in value.items():
                 if key == "code_revision":
-                    assert item == release_revision
+                    assert item == expected_revision
                 assert_embedded_revision(item)
         elif isinstance(value, list):
             for item in value:
@@ -2738,446 +2667,91 @@ def _installed_release_driver() -> None:
         ("Cache write cost per million tokens in USD", "0"),
         ("Reasoning effort", enter),
         ("core-model", (down * 2) + enter),
-        ("World model", enter),
-        ("Judge", enter),
-        ("Embedder", enter),
         ("Save this configuration?", "y"),
     ]
     try:
         assert not root.exists()
-        build_output = run_tty(
-            ["build", "support-agent", "--traces", str(traces), "--root", str(root)],
-            setup_answers,
+        run_cli("eval", "run", "--help")
+        policy_path = execution_root / "policy.json"
+        attempt_path = execution_root / "attempt.json"
+        grade_dir = execution_root / "judged"
+        policy_path.write_text(
+            '{"checks":[{"check_id":"status","label":"Status","question":"Complete?",'
+            '"rule":{"kind":"equals","value":"done"}}]}',
+            encoding="utf-8",
         )
-        plain_build_output = unstyle(build_output)
-        assert "Model setup is required" in plain_build_output
-        assert "Candidate aliases" not in plain_build_output
-        assert "Complete" in build_output
-        support_store = ProjectStore(root, "support-agent")
-        support_project = support_store.load_project()
-        assert support_project.build is not None
-        assert support_project.models is not None
-        assert support_project.models.candidates == ()
+        attempt_path.write_text('{"rollout_id":"trial","final_answer":"done"}', encoding="utf-8")
+        judge_args = (
+            "eval",
+            "judge",
+            "--offline",
+            "--rubric",
+            str(policy_path),
+            "--rollout",
+            str(attempt_path),
+            "--out",
+            str(grade_dir),
+        )
+        run_cli(*judge_args, "--dry-run")
+        assert not grade_dir.exists()
+        run_cli(*judge_args)
+        grade = json.loads((grade_dir / "judgments.jsonl").read_bytes())
+        assert grade["reward"] == 1 and grade["cost_usd"] == 0
+        assert not root.exists()
+        for stage in ("prepare", "analyze", "ground", "sample", "export", "run"):
+            result = run_cli(
+                "build", stage, "support-agent", "--root", str(root), "--dry-run", expected=1
+            )
+            missing = "requires --traces" if stage in ("prepare", "run") else "requires --input"
+            assert missing in result.stdout
+            free = stage in ("prepare", "run", "sample", "export")
+            assert (
+                "Estimated cost: $0.000000" if free else "Estimated cost: unavailable"
+            ) in result.stdout
+            assert not root.exists()
+        prepare_root = execution_root / "prepare-stage"
+        provider_before_prepare = state.snapshot()
+        prepare_arguments = (
+            "build",
+            "prepare",
+            "source-evidence",
+            "--root",
+            str(prepare_root),
+            "--traces",
+            str(traces),
+            "--source",
+            "otlp",
+        )
+        preview = run_cli(*prepare_arguments, "--dry-run")
+        assert "Estimated cost: $0.000000" in preview.stdout
+        assert not prepare_root.exists()
+        prepared = run_cli(*prepare_arguments)
+        assert "Checkpoint:" in prepared.stdout and "Report:" in prepared.stdout
+        assert run_cli(*prepare_arguments).stdout == prepared.stdout
+        assert state.snapshot() == provider_before_prepare
+        run_tty(["config", "providers", "--root", str(root)], setup_answers)
         catalog_text = (root / "models.toml").read_text(encoding="utf-8")
         assert "deterministic-loopback-placeholder" not in catalog_text
         assert "AZURE_OPENAI_API_KEY" in catalog_text
-        build_counts = state.counts()
-        assert build_counts[provider_embeddings_path] > 0
-        assert build_counts[provider_chat_path] == 0
-        for expected in (
-            "Build preflight",
-            "traces",
-            "split",
-            "world model  core-model (core-model)",
-            "embedder     core-model (core-model)",
-            "embedding    at most $0.000000",
-            "budget       $5.000000",
-        ):
-            assert expected in plain_build_output, build_output
-        assert "Proceed?" not in plain_build_output
-        provider_after_build = state.snapshot()
-        selected_build = support_project.build
-        replay_output = run_cli(
-            "build",
-            "support-agent",
-            "--traces",
-            str(traces),
-            "--root",
-            str(root),
-            "--no-interactive",
-        )
-        assert "reuse exact completed indexes, $0.000000 new spend" in replay_output.stdout
-        assert "Proceed?" not in replay_output.stdout
-        assert state.snapshot() == provider_after_build
-        assert support_store.load_project().build == selected_build
-        dry_run_output = run_cli(
-            "build",
-            "dry-run-agent",
-            "--traces",
-            str(traces),
-            "--root",
-            str(root),
-            "--dry-run",
-            "--no-interactive",
-        )
-        assert "Build preflight" in dry_run_output.stdout
-        assert "dry run complete" in dry_run_output.stdout
-        assert "Proceed?" not in dry_run_output.stdout
-        assert state.snapshot() == provider_after_build
-        dry_run_store = ProjectStore(root, "dry-run-agent")
-        assert dry_run_store.load_project().build is None
-        assert dry_run_store.read_review() is None
-        world_model = exp.load_world_model(
-            "support-agent",
-            root=root,
-            environment={"AZURE_OPENAI_API_KEY": "deterministic-loopback-placeholder"},
-        )
-        session = world_model.new_session(task="Help a customer reset their password")
-        observation = world_model.step(
-            session.id,
-            {"role": "assistant", "content": "What account email is associated?"},
-        )
-        assert observation.messages[0] == {
-            "role": "user",
-            "content": "P17 generated world observation",
-        }
-        assert observation.terminal is True
-        world_requests = state.snapshot()[sum(build_counts.values()) :]
-        assert [item["path"] for item in world_requests] == [
-            provider_embeddings_path,
-            provider_chat_path,
-        ]
-        world_prompt = json.dumps(world_requests[-1]["payload"], sort_keys=True)
-        assert "What account email?" in world_prompt
-        assert "customer-" in world_prompt
-        setup_call_count = sum(state.counts().values())
-        setup_result = run_cli(
-            "config",
-            "judge",
-            "setup",
-            "support-agent",
-            "--root",
-            str(root),
-            "--preview-count",
-            "10",
-            "--approve",
-            "--non-interactive",
-        )
-        assert "Saved judge setup" in setup_result.stdout
-        assert sum(state.counts().values()) == setup_call_count
-        calibration_plan = prepare_manual_judge_calibration(support_store)
-        assert len(calibration_plan.previews) == 5
-        assert len(calibration_plan.previews) >= 2
-        calibration_arguments = [
-            "config",
-            "judge",
-            "calibrate",
-            "support-agent",
-            "--root",
-            str(root),
-        ]
-        for preview in calibration_plan.previews:
-            calibration_arguments.extend(["--label", f"{preview.trace_id}:task-success=1"])
-        calibration_arguments.extend(
-            [
-                "--maximum-cost-usd",
-                "0.000001",
-                "--yes",
-                "--approve",
-                "--non-interactive",
-            ]
-        )
-        calibration_result = run_cli(*calibration_arguments)
-        assert "Approved judge calibration" in calibration_result.stdout
-        assert "Trace 1 of 5" in calibration_result.stdout
-        assert "Original user request:" in calibration_result.stdout
-        assert "Configured judge proposals" in calibration_result.stdout
-        assert "Description: The agent successfully completed" in calibration_result.stdout
-        assert "Numeric range: 0 to 1" in calibration_result.stdout
-        assert "Proposed score: 1" in calibration_result.stdout
-        assert "Proposed judgment:" in calibration_result.stdout
-        assert sum(state.counts().values()) - setup_call_count == len(calibration_plan.previews)
-        review = support_store.read_review()
-        assert isinstance(review, dict)
-        manual_judge = review.get("manual_judge")
-        assert isinstance(manual_judge, dict)
-        assert manual_judge.get("approved_calibration") is not None
-        trace_review_pointers = manual_judge.get("trace_reviews")
-        assert isinstance(trace_review_pointers, list)
-        assert len(trace_review_pointers) == 5
-        for pointer in trace_review_pointers:
-            assert isinstance(pointer, dict)
-            review_id = pointer.get("artifact_id")
-            assert isinstance(review_id, str)
-            trace_review = ManualJudgeTraceReviewArtifact.model_validate_json(
-                support_store.artifacts.read_bytes(review_id, "review.json")
-            )
-            assert trace_review.provenance.proposal_author == "configured_judge"
-            assert trace_review.provenance.decision_author == "human"
-            assert trace_review.axes[0].human_correction is None
-            assert trace_review.axes[0].final_accepted_label.score_source == "configured_judge"
-        optimize_arguments = [
-            "optimize",
-            "router",
-            "support-agent",
-            "--root",
-            str(root),
-            "--maximum-provider-cost-usd",
-            "0.000001",
-            "--maximum-judgments",
-            "100",
-            "--maximum-model-calls",
-            "1",
-            "--simulation-maximum-output-tokens",
-            "8000",
-            "--maximum-concurrency",
-            "1",
-            "--candidate",
-            "candidate-b",
-            "--candidate",
-            "core-model",
-            "--incumbent",
-            "core-model",
-            "--candidate-model",
-            json.dumps(
-                {
-                    "alias": "candidate-b",
-                    "connection": "azure",
-                    "model": "candidate-b-model",
-                    "capabilities": {
-                        "supports_completions": True,
-                        "supports_tools": True,
-                        "context_window_tokens": 128_000,
-                        "maximum_output_tokens": 32_000,
-                        "input_cost_per_million_tokens_usd": 0,
-                        "output_cost_per_million_tokens_usd": 0,
-                        "cached_input_cost_per_million_tokens_usd": 0,
-                        "cache_write_cost_per_million_tokens_usd": 0,
-                    },
-                }
-            ),
-            "--yes",
-        ]
-        # Router optimization runs every fit and held-out cell before its prompt; allow it
-        # the time that takes on a loaded machine instead of the short default.
-        optimization_output = run_tty(
-            optimize_arguments,
-            [("Save these router candidates?", "y")],
-            timeout=180,
-        )
-        assert "candidates: candidate-b, core-model" in optimization_output
-        assert "incumbent: core-model" in optimization_output
-        assert "Complete" in optimization_output
-        optimized_artifacts = tuple(
-            (artifact_id, support_store.artifacts.read(artifact_id))
-            for artifact_id in support_store.artifacts.list_ids()
-        )
-        optimized_catalog = (root / "models.toml").read_bytes()
-        optimized_project = canonical_json_bytes(support_store.load_project())
-        optimized_review = canonical_json_bytes(support_store.read_review())
-        optimized_provider_requests = state.snapshot()
-        replay_result = run_cli(
-            *optimize_arguments[:-1],
-            "--non-interactive",
-        )
-        assert "replay: verified completed optimization" in replay_result.stdout
-        assert state.snapshot() == optimized_provider_requests
-        assert (root / "models.toml").read_bytes() == optimized_catalog
-        assert canonical_json_bytes(support_store.load_project()) == optimized_project
-        assert canonical_json_bytes(support_store.read_review()) == optimized_review
-        assert (
-            tuple(
-                (artifact_id, support_store.artifacts.read(artifact_id))
-                for artifact_id in support_store.artifacts.list_ids()
-            )
-            == optimized_artifacts
-        )
-
-        router_port = unused_loopback_port()
-        provider_calls_before_run = state.snapshot()
-        router_process = subprocess.Popen(
-            [
-                str(executable),
-                "--project",
-                "support-agent",
-                "--root",
-                str(root),
-                "--port",
-                str(router_port),
-            ],
-            cwd=execution_root,
-            env=child_environment,
-            stdout=subprocess.PIPE,
-            stderr=subprocess.STDOUT,
-            text=True,
-        )
-        try:
-            wait_for_loopback(router_port, router_process)
-            assert state.snapshot() == provider_calls_before_run
-            compatibility_key_directory = root / "gateway" / "compatibility-keys"
-            compatibility_key_files = tuple(compatibility_key_directory.glob("*.txt"))
-            assert len(compatibility_key_files) == 1
-            compatibility_key_file = compatibility_key_files[0]
-            compatibility_key = compatibility_key_file.read_text(encoding="utf-8").strip()
-            assert compatibility_key.startswith("exp_vk_")
-            assert stat.S_IMODE(compatibility_key_file.stat().st_mode) == 0o600
-            assert not key_output_marker_path(compatibility_key_file).exists()
-            assert (
-                tuple(compatibility_key_directory.glob(f".{compatibility_key_file.name}.*.reserve"))
-                == ()
-            )
-            client = OpenAI(
-                base_url=f"http://127.0.0.1:{router_port}/v1",
-                api_key=compatibility_key,
-            )
-            chat = client.chat.completions.create(
-                model="support-agent",
-                messages=[{"role": "user", "content": "Look up ticket 42"}],
-                tools=[
-                    {
-                        "type": "function",
-                        "function": {
-                            "name": "lookup_ticket",
-                            "description": "Look up one support ticket.",
-                            "parameters": {
-                                "type": "object",
-                                "properties": {"ticket_id": {"type": "string"}},
-                                "required": ["ticket_id"],
-                                "additionalProperties": False,
-                            },
-                        },
-                    }
-                ],
-            )
-            assert chat.choices[0].message.tool_calls
-            response_calls_before = state.counts()
-            response_tool = FunctionToolParam(
-                type="function",
-                name="lookup_ticket",
-                description="Look up one support ticket.",
-                parameters={
-                    "type": "object",
-                    "properties": {"ticket_id": {"type": "string"}},
-                    "required": ["ticket_id"],
-                    "additionalProperties": False,
-                },
-                strict=None,
-            )
-            first_response = client.responses.create(
-                model="support-agent",
-                input="Look up ticket 42 through the Responses API",
-                tools=[response_tool],
-            )
-            function_call = next(
-                item for item in first_response.output if item.type == "function_call"
-            )
-            first_response_counts = state.counts()
-            second_response = client.responses.create(
-                model="support-agent",
-                previous_response_id=first_response.id,
-                input=[
-                    {
-                        "type": "function_call_output",
-                        "call_id": function_call.call_id,
-                        "output": "Ticket 42 is ready for reset.",
-                    }
-                ],
-                tools=[response_tool],
-            )
-            assert second_response.previous_response_id == first_response.id
-            second_response_counts = state.counts()
-            assert first_response_counts[provider_embeddings_path] == (
-                response_calls_before[provider_embeddings_path] + 1
-            )
-            assert (
-                second_response_counts[provider_embeddings_path]
-                == first_response_counts[provider_embeddings_path]
-            )
-            keyed_chat = client.chat.completions.create(
-                model="support-agent",
-                messages=[{"role": "user", "content": "Durable keyed request"}],
-                extra_headers={"Idempotency-Key": "p17-durable-request"},
-            )
-            assert keyed_chat.id
-            client.close()
-        finally:
-            router_process.terminate()
-            try:
-                router_process.wait(timeout=10)
-            except subprocess.TimeoutExpired:
-                router_process.kill()
-                router_process.wait(timeout=5)
-        journal = RuntimeInteractionJournal(support_store.paths)
-        events_before_public_replay = journal.read_events()
-        provider_before_public_replay = state.snapshot()
-        gateway_database = root / "gateway" / "gateway.db"
-        artifacts_before_public_replay = tuple(
-            (artifact_id, support_store.artifacts.read(artifact_id))
-            for artifact_id in support_store.artifacts.list_ids()
-        )
-        project_before_public_replay = canonical_json_bytes(support_store.load_project())
-        with sqlite3.connect(gateway_database) as connection:
-            gateway_requests_before_public_replay = connection.execute(
-                "SELECT COUNT(*) FROM gateway_requests"
-            ).fetchone()[0]
-            gateway_attempts_before_public_replay = connection.execute(
-                "SELECT COUNT(*) FROM gateway_attempts"
-            ).fetchone()[0]
-        with exp.load_router(
-            "support-agent",
-            root=root,
-            environment={"AZURE_OPENAI_API_KEY": "deterministic-loopback-placeholder"},
-        ) as loaded_router:
-            try:
-                loaded_router.chat.completions.create(
-                    model="support-agent",
-                    messages=[{"role": "user", "content": "Durable keyed request"}],
-                    extra_headers={"Idempotency-Key": "p17-durable-request"},
-                )
-            except openai.ConflictError as error:
-                assert error.status_code == 409
-                assert "idempotency_replay_unavailable" in str(error)
-            else:
-                raise AssertionError("restarted project gateway replay must fail closed")
-            assert state.snapshot() == provider_before_public_replay
-            public_response = loaded_router.responses.create(
-                model="support-agent",
-                input="Programmatic router response",
-            )
-            assert public_response.output
-            duplicate_first = loaded_router.chat.completions.create(
-                model="support-agent",
-                messages=[{"role": "user", "content": "Duplicate routed example"}],
-            )
-            duplicate_second = loaded_router.chat.completions.create(
-                model="support-agent",
-                messages=[{"role": "user", "content": "Duplicate routed example"}],
-            )
-            assert duplicate_first.choices[0].message.content == "Duplicate routed target"
-            assert duplicate_second.choices[0].message.content == "Duplicate routed target"
-        assert journal.read_events() == events_before_public_replay
-        assert state.snapshot() != provider_before_public_replay
-        assert canonical_json_bytes(support_store.load_project()) == project_before_public_replay
-        assert tuple(
-            (artifact_id, support_store.artifacts.read(artifact_id))
-            for artifact_id in support_store.artifacts.list_ids()
-        ) == (artifacts_before_public_replay)
-        with sqlite3.connect(gateway_database) as connection:
-            gateway_requests_after_public_replay = connection.execute(
-                "SELECT COUNT(*) FROM gateway_requests"
-            ).fetchone()[0]
-            gateway_attempts_after_public_replay = connection.execute(
-                "SELECT COUNT(*) FROM gateway_attempts"
-            ).fetchone()[0]
-        assert gateway_requests_after_public_replay == gateway_requests_before_public_replay + 3
-        assert gateway_attempts_after_public_replay == gateway_attempts_before_public_replay + 3
-        one_result = run_cli(
-            "build",
-            "one-trace",
-            "--traces",
-            str(one_trace),
-            "--root",
-            str(root),
-            "--no-interactive",
-        )
-        assert "100 to 1,000 traces is the usual starting range" in one_result.stdout
-        one_store = ProjectStore(root, "one-trace")
-        assert one_store.load_project().build is not None
+        assert state.snapshot() == provider_before_prepare
         assert support_trace_ids
-        for project_store in (support_store, one_store):
-            for artifact_id in project_store.artifacts.list_ids():
-                manifest = project_store.artifacts.read(artifact_id).manifest
-                assert manifest.code_revision == release_revision
-                for file in manifest.files:
-                    if not (file.path.endswith(".json") or file.path.endswith(".jsonl")):
-                        continue
-                    payload = project_store.artifacts.read_bytes(artifact_id, file.path)
-                    for line in payload.decode("utf-8").splitlines():
+        store = ProjectStore(prepare_root, "source-evidence")
+        from exp.common.release_revision import installed_execution_revision
+
+        expected_revision = installed_execution_revision()
+        assert expected_revision.startswith(release_revision + ";source-sha256=")
+        identifiers = store.artifacts.list_ids()
+        assert len(identifiers) == 2
+        for identifier in identifiers:
+            manifest = store.artifacts.read(identifier).manifest
+            assert manifest.code_revision == expected_revision
+            for file in manifest.files:
+                if file.path.endswith((".json", ".jsonl")):
+                    for line in store.artifacts.read_bytes(identifier, file.path).splitlines():
                         if line.strip():
                             assert_embedded_revision(json.loads(line))
-                for input_item in manifest.inputs:
-                    input_manifest = project_store.artifacts.read(input_item.artifact_id).manifest
-                    assert artifact_input(input_manifest) == input_item
+            for item in manifest.inputs:
+                assert artifact_input(store.artifacts.read(item.artifact_id).manifest) == item
         assert_key_and_canaries_confined()
     finally:
         server.shutdown()
@@ -3419,7 +2993,7 @@ def test_windows_authority_gate_executes_kernel_cases_without_weakening_capture(
     repository = Path(__file__).resolve().parent.parent.parent
     workflow = (repository / ".github" / "workflows" / "gate.yml").read_text()
     windows = workflow.split("  windows-snapshot-authority:\n", 1)[1].split(
-        "  w16-darwin-evidence:\n", 1
+        "  darwin-capture:\n", 1
     )[0]
     assert "runs-on: windows-latest" in windows
     assert 'UV_PYTHON: "3.12"' in windows
@@ -3449,7 +3023,7 @@ def test_windows_authority_gate_executes_kernel_cases_without_weakening_capture(
     assert "exp/cli/" not in windows, "Windows authority proof does not import the Unix-only CLI"
     assert "assert len(kernel) == 25" in windows
     assert '("skipped", "failure", "error")' in windows
-    for job in ("  gate:\n", "  w16-darwin-evidence:\n"):
+    for job in ("  gate:\n", "  darwin-capture:\n"):
         assert 'UV_PYTHON: "3.13"' in workflow.split(job, 1)[1].split("    steps:", 1)[0]
     assert "uv run pytest -q exp/runtime/capture exp/cli/capture" in workflow
 
@@ -3649,21 +3223,6 @@ def test_built_archives_match_current_package_contract() -> None:
         _assert_core_requirements(metadata)
 
 
-def test_w16_public_evidence_apis_resolve_from_release_owners() -> None:
-    """W16 customer and comparison workflows resolve without test-only API owners."""
-    from exp.common.judging import HumanScoreReview, JudgeCalibrationService, RubricReview
-    from exp.runtime.environments import LocalProcessEnvironmentRuntime
-    from exp.simulation import compare_text_and_sandbox
-    from exp.simulation.engines import SandboxSimulator
-
-    assert callable(HumanScoreReview.open)
-    assert callable(JudgeCalibrationService)
-    assert callable(RubricReview.open)
-    assert callable(compare_text_and_sandbox)
-    assert SandboxSimulator.__module__ == "exp.simulation.engines.sandbox"
-    assert LocalProcessEnvironmentRuntime.__module__ == "exp.runtime.environments.local"
-
-
 def test_documentation_index_commands_and_release_scope_are_current() -> None:
     """Every indexed doc exists and release docs name current commands and explicit exclusions."""
     repository = Path(__file__).resolve().parent.parent.parent
@@ -3674,15 +3233,23 @@ def test_documentation_index_commands_and_release_scope_are_current() -> None:
     assert not [path for path in indexed_paths if not (docs / path).is_file()]
 
     usage = (docs / "usage.md").read_text(encoding="utf-8")
-    assert "exp optimize router" in usage
-    assert "exp optimize model" in usage
+    assert all(command not in usage for command in ("exp optimize", "exp config judge"))
+    assert "exp eval run DATASET" in usage
+    assert "exp eval judge --rubric" in usage
+    for stage in ("prepare", "analyze", "ground", "sample", "export", "run"):
+        assert f"exp build {stage} PROJECT" in usage
+    assert "Preparation is deterministic and provider-free" in usage
+    assert "--input ANALYZE_CHECKPOINT" in usage
+    assert "--input GROUND_CHECKPOINT" in usage
+    assert "--input SAMPLE_CHECKPOINT" in usage
+    assert "--input PREPARE_CHECKPOINT" in usage
+    assert "--traces FILE --source FORMAT" in usage
     assert "exp config gateway" in usage
     assert "exp config gateway pool certify" in usage
     assert "exp --root ROOT" in usage
     assert "OpenAI `3.0.0`" in usage
     assert "schema-v3" in usage
     assert "by_billing_source" in usage
-    assert "exp optimize route" not in usage.replace("exp optimize router", "")
     assert "exp auth" not in usage
     assert "exp login" in usage
     assert "exp config credentials" not in usage
@@ -3691,13 +3258,7 @@ def test_documentation_index_commands_and_release_scope_are_current() -> None:
     assert "local gateway" in scope
     assert "Gateway provider evidence matrix" in scope
     assert "not_run_requires_credentials" in scope
-    for exclusion in (
-        "No paid E2B or Harbor cloud smoke ran",
-        "No real Tinker training ran",
-        "No trained-versus-base behavioral comparison ran",
-        "exactly $0.00 observed service spend",
-    ):
-        assert exclusion in scope
+    assert "Model training and router fitting are not supported" in scope
 
     architecture = (docs / "reference" / "gateway-architecture.md").read_text(encoding="utf-8")
     assert "GET /v1/models" in architecture
@@ -3735,53 +3296,11 @@ def test_buffer_advisory_exception_is_bound_to_the_reviewed_source() -> None:
     )
 
 
-_ORJSON_ADVISORIES = frozenset({"PYSEC-2026-4403", "PYSEC-2026-4405", "PYSEC-2026-4406"})
-
-
-def _locked_closure(packages: dict[str, Any], starts: list[Any]) -> set[str]:
-    """Every locked package reachable from ``starts``, following requested extras.
-
-    ``packages`` and ``starts`` are raw ``tomllib`` data from ``uv.lock``.
-    """
-    seen: set[tuple[str, tuple[str, ...]]] = set()
-    stack = list(starts)
-    while stack:
-        dependency = stack.pop()
-        name = str(dependency["name"])
-        extras = tuple(str(extra) for extra in dependency.get("extra", ()))
-        if (name, extras) in seen:
-            continue
-        seen.add((name, extras))
-        package = packages.get(name, {})
-        stack.extend(package.get("dependencies", []))
-        optional = package.get("optional-dependencies", {})
-        for extra in extras:
-            stack.extend(optional.get(extra, []))
-    return {name for name, _ in seen}
-
-
-def test_orjson_advisory_exception_covers_only_the_optional_tinker_extra() -> None:
-    """The orjson exception holds only while no required install path can reach orjson."""
+def test_orjson_is_absent_from_lock_and_advisory_exceptions() -> None:
+    """Keep the vulnerable JSON library and its advisory exceptions out of all installs."""
     root = Path(__file__).resolve().parents[2]
     policy = tomllib.loads((root / ".gitlab/ci/osv-scanner.toml").read_text())
     ignored = {item["id"] for item in policy["IgnoredVulns"]}
-    if not ignored & _ORJSON_ADVISORIES:
-        return
-    assert _ORJSON_ADVISORIES <= ignored, "the three orjson advisories are one exception"
+    assert ignored.isdisjoint({"PYSEC-2026-4403", "PYSEC-2026-4405", "PYSEC-2026-4406"})
     lock = tomllib.loads((root / "uv.lock").read_text())
-    packages = {package["name"]: package for package in lock["package"]}
-    project = packages["experiential"]
-    # The gateway, the CLI and every plain install get the required closure only.
-    assert "orjson" not in _locked_closure(packages, project["dependencies"])
-    dependents = {
-        package["name"]
-        for package in lock["package"]
-        if any(dependency["name"] == "orjson" for dependency in package.get("dependencies", []))
-    }
-    assert dependents == {"tinker"}
-    reaching = {
-        extra
-        for extra, dependencies in project["optional-dependencies"].items()
-        if "orjson" in _locked_closure(packages, dependencies)
-    }
-    assert reaching <= {"sft", "dev"}
+    assert "orjson" not in {package["name"] for package in lock["package"]}

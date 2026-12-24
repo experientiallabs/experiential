@@ -82,7 +82,15 @@ def _wav(seconds: float) -> bytes:
 
 @dataclass(frozen=True)
 class _Record:
-    """What the gateway sent the provider for one audio call."""
+    """What the gateway sent the provider for one audio call.
+
+    Attributes:
+        route: Provider route selected for the request.
+        speech: Observed speech synthesis request. Empty by default.
+        fields: Multipart form fields received by the stub. Empty by default.
+        audio_bytes: Length of the uploaded audio in bytes. Defaults to 0.
+        audio_header: Audio header received by the test server. Defaults to b''.
+    """
 
     route: str
     speech: JsonObject = field(default_factory=dict)
@@ -503,8 +511,11 @@ def test_token_priced_transcription_and_json_base64_upload(engine: _ServingEngin
 def test_wrong_surface_unsupported_fields_and_unknown_keys_are_refused(
     engine: _ServingEngine,
 ) -> None:
-    """Field-specific 400s for a wrong-surface alias, an unsupported field, or a URL
-    source; the uniform 401 for an unknown key whatever the body."""
+    """Reject unknown fields and parameters for a different surface.
+
+    Field-specific 400s for a wrong-surface alias, an unsupported field, or a URL
+    source; the uniform 401 for an unknown key whatever the body.
+    """
     auth = {"authorization": f"Bearer {engine.raw_key}"}
     chat = httpx.post(
         f"{engine.base}/v1/audio/speech",
@@ -571,8 +582,11 @@ def test_wrong_surface_unsupported_fields_and_unknown_keys_are_refused(
 def test_oversized_or_repeated_audio_request_parts_are_refused_before_the_bridge(
     engine: _ServingEngine,
 ) -> None:
-    """A second file or repeated field, or a text field past its byte cap, is a 400
-    on that field; a speech body past its cap is a 413."""
+    """Validate audio part sizes and multiplicity before dispatch.
+
+    A second file or repeated field, or a text field past its byte cap, is a 400
+    on that field; a speech body past its cap is a 413.
+    """
     auth = {"authorization": f"Bearer {engine.raw_key}"}
     twice = httpx.post(
         f"{engine.base}/v1/audio/transcriptions",

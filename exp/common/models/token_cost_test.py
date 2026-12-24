@@ -7,7 +7,7 @@ from exp.common.models.catalog_prices import (
     GatewayServiceTierPrices,
     GatewayTokenPrices,
 )
-from exp.common.models.model import Usage
+from exp.common.models.economics import Usage
 from exp.common.models.token_cost import (
     schedule_maximum_cost_nano_usd,
     schedule_usage_cost_nano_usd,

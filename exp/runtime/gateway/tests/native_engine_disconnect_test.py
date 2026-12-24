@@ -403,7 +403,15 @@ def _serve_quiet(handler: _SseUpstream, prompt: str) -> None:
 
 @dataclass(frozen=True)
 class _ServingEngine:
-    """One live native serving subprocess and its access facts."""
+    """One live native serving subprocess and its access facts.
+
+    Attributes:
+        port: Local listener port assigned to the fixture.
+        raw_key: One-time key material to deliver to the authorized caller.
+        database_path: SQLite file used by the test gateway.
+        settlement_log: File recording observed settlements.
+        stderr_log: Diagnostic stream captured from the worker.
+    """
 
     port: int
     raw_key: str

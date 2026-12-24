@@ -23,12 +23,12 @@ from typing import Literal
 
 from exp.common.core.artifacts import JsonObject
 from exp.common.models.model import ReasoningEffort
+from exp.runtime.openai_protocol.chat_wire import _ChatRequest
 from exp.runtime.openai_protocol.client_field_repairs import (
     OUTPUT_CONFIG_EFFORT_TRANSLATED,
     chat_output_cap,
 )
 from exp.runtime.openai_protocol.errors import invalid_field, unsupported_field
-from exp.runtime.openai_protocol.wire_models import _ChatRequest
 
 # Disclosure tokens (unified path->action(reason) vocabulary).
 _TRANSLATED = "{path}->translated(reasoning_effort)"

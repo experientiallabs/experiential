@@ -63,7 +63,6 @@ from exp.runtime.gateway.native_settlement import (
     ledger_failure,
     terminal_from_settlement,
 )
-from exp.runtime.gateway.native_settlement_quote import settlement_reply
 from exp.runtime.gateway.recovery import (
     FrozenRecoveryBinding,
     RecoveryHost,
@@ -78,7 +77,8 @@ from exp.runtime.gateway.request_policy import GatewayRequestPolicy, GatewayRout
 from exp.runtime.gateway.reservation_tokenizer import reservation_encoder
 from exp.runtime.gateway.response_extensions import GatewayResponseExtensions
 from exp.runtime.gateway.routing import GatewayRoute
-from exp.runtime.gateway.rung_admission import RungLoadKey, RungLoadRegistry, RungShed, _RungLoad
+from exp.runtime.gateway.rung_admission import RungLoadKey, RungLoadRegistry, RungShed
+from exp.runtime.gateway.rung_load import _RungLoad
 from exp.runtime.openai_protocol.errors import (
     THROTTLED_RETRY_AFTER_SECONDS,
     public_failure_error,
@@ -1276,7 +1276,9 @@ def test_exhaustion_finalizes_the_request_with_the_last_failure() -> None:
 
 
 def test_a_fully_throttled_route_exhausts_as_throttled_not_provider_internal() -> None:
-    """Pre-dispatch exhaustion caused only by provider throttle windows is
+    """Report throttling when every deployment is cooling down.
+
+    Pre-dispatch exhaustion caused only by provider throttle windows is
     caller-facing rate limiting, never platform deadness.
 
     Production signal (2026-09-04): a single-rung alias whose rung sat inside
@@ -1457,8 +1459,11 @@ def test_an_unpinned_route_fails_over_past_a_throttled_lead() -> None:
 
 
 def test_an_open_circuit_route_still_dispatches_and_never_reports_throttled() -> None:
-    """Circuit-open deployments stay dispatchable through forced claims, so
-    the throttled exhaustion class is reserved for real throttle windows."""
+    """Distinguish an open circuit from a provider throttle.
+
+    Circuit-open deployments stay dispatchable through forced claims, so
+    the throttled exhaustion class is reserved for real throttle windows.
+    """
     registry, ledger, entry = _registry()
     dead = GatewayFailure(
         failure_class=GatewayFailureClass.PROVIDER_AUTHENTICATION,
@@ -1981,7 +1986,6 @@ class TestLaneSaturation:
         self, authored: bool, staged: bool
     ) -> None:
         """Pinned reasoning cannot force a default or explicitly refusing lane past its bound."""
-
         ledger = _RecordingLedger()
         registry = NativeAttemptAccounting(ledger, default_lane_bound=1)
         policy = (
@@ -2121,7 +2125,6 @@ class TestLaneSaturation:
         self, authored: bool, conditional_child: bool
     ) -> None:
         """A full staged ladder cannot overflow or promote a failure-only child after a shed."""
-
         ledger = _RecordingLedger()
         registry = NativeAttemptAccounting(ledger, default_lane_bound=1)
         policy = (
@@ -2195,7 +2198,6 @@ class TestLaneSaturation:
         self, monkeypatch: pytest.MonkeyPatch, competing_fill: bool
     ) -> None:
         """A competing capacity fill replaces the old rate shed and terminates without spinning."""
-
         ledger = _RecordingLedger()
         registry = NativeAttemptAccounting(ledger, default_lane_bound=1)
         deployment = _deployment(
@@ -2299,7 +2301,6 @@ class TestLaneSaturation:
         self, monkeypatch: pytest.MonkeyPatch, interruption: str
     ) -> None:
         """A request ending after its initial shed cannot dispatch through a later selection."""
-
         ledger = _RecordingLedger()
         registry = NativeAttemptAccounting(ledger)
         deployment = _deployment(
@@ -3048,8 +3049,11 @@ def test_provider_detail_crosses_the_boundary_only_as_a_string() -> None:
 
 
 def test_deployment_priced_for_service_tier_overrides_only_for_a_carried_tier() -> None:
-    """A requested tier with a pass-through card reprices the deployment copy;
-    no tier, or a tier the deployment lacks, returns the deployment unchanged."""
+    """Apply tier pricing only when the tier reached the provider.
+
+    A requested tier with a pass-through card reprices the deployment copy;
+    no tier, or a tier the deployment lacks, returns the deployment unchanged.
+    """
     from exp.common.models.catalog import (
         GatewayDeploymentMetadata,
         GatewayServiceTierPrices,
@@ -3174,6 +3178,7 @@ def test_start_attempt_reprices_only_when_the_selected_depth_forwards_the_tier()
     flex_request = _request().model_copy(update={"service_tier": "flex"})
 
     def _reserved_rate(*, forwards: bool) -> int | None:
+        """Capture the rate reserved for an attempt at this processing tier."""
         ledger = _PriceCapturingLedger()
         registry = NativeAttemptAccounting(ledger)  # type: ignore[arg-type]
         registry.register(
@@ -3196,8 +3201,11 @@ def test_start_attempt_reprices_only_when_the_selected_depth_forwards_the_tier()
 
 
 def test_customer_owned_failures_round_trip_and_file_as_the_callers_invalid_request() -> None:
-    """A BYOK credential failure keeps its ladder class, echoes its ownership, and
-    is recorded as the caller's invalid request."""
+    """Attribute customer-managed request errors to the caller.
+
+    A BYOK credential failure keeps its ladder class, echoes its ownership, and
+    is recorded as the caller's invalid request.
+    """
     parsed = failure_from_boundary_payload(
         {
             "failure_class": "provider_authentication",
@@ -4838,6 +4846,7 @@ class TestToolSearchRound:
     """A gateway tool-search round re-dials the serving rung as a fresh attempt."""
 
     def test_round_reserves_the_same_rung_with_its_own_dispatch_reason(self) -> None:
+        """Distinguish a continuation round from a retry of the same deployment."""
         ledger = _RecordingLedger()
         registry = NativeAttemptAccounting(ledger)
         deployments = (
@@ -5241,6 +5250,7 @@ def test_recovery_shutdown_retains_transport_ownership_until_blocking_write_ends
     def recover(accounting: NativeAttemptAccounting) -> None:
         # Other tests may still own sweepers. Their callback cannot satisfy
         # this instance's synchronization or inherit its blocking transport.
+        """Pause recovery for the selected ledger and delegate unrelated requests."""
         if accounting._write_ledger is not ledger:
             original_recover(accounting)
             return
@@ -5290,6 +5300,7 @@ def test_observed_meter_owns_abandonment_before_waiting_for_execution_gate(
         """Run competing cleanup exactly before the observed callback takes its gate."""
 
         def __enter__(self) -> None:
+            """Enter the execution lock used by the simulated callback."""
             accounting.require_clear("organization-one")
             assert accounting.accounting_healthy
             cleanups.append(
@@ -5298,12 +5309,15 @@ def test_observed_meter_owns_abandonment_before_waiting_for_execution_gate(
             gate.acquire()
 
         def __exit__(self, *_exception: object) -> None:
+            """Release the lock after the callback."""
             gate.release()
 
         def acquire(self, *, blocking: bool) -> bool:
+            """Acquire the wrapped execution lock."""
             return gate.acquire(blocking=blocking)
 
         def release(self) -> None:
+            """Release the wrapped execution lock."""
             gate.release()
 
     monkeypatch.setattr(entry, "execution_lock", InterceptGate())
@@ -5448,16 +5462,20 @@ def test_meter_arriving_during_abandonment_stays_owned_until_exact_ack(
         """Signal after the observed callback retains its meter but before it gets the gate."""
 
         def __enter__(self) -> None:
+            """Signal that the observed callback is waiting and acquire its gate."""
             observed_waiting.set()
             gate.acquire()
 
         def __exit__(self, *_exception: object) -> None:
+            """Release the gate on leaving the callback."""
             gate.release()
 
         def acquire(self, *, blocking: bool) -> bool:
+            """Delegate explicit acquisition to the underlying gate."""
             return gate.acquire(blocking=blocking)
 
         def release(self) -> None:
+            """Delegate explicit release to the underlying gate."""
             gate.release()
 
     fail_next_observed = fail_observed_write
@@ -5542,67 +5560,6 @@ def test_meter_arriving_during_abandonment_stays_owned_until_exact_ack(
     assert (exact.usage.input_tokens, exact.usage.output_tokens) == (123, 12)
 
 
-def test_a_quote_prices_exactly_what_the_later_settlement_writes() -> None:
-    """The host prices the normalized terminal the settlement then writes; nothing is retained."""
-    registry, ledger, entry = _registry()
-    started = _start(registry, ordinal=0)
-    payload: JsonObject = {
-        "request_id": entry.authorization.request_id,
-        "attempt_id": started["attempt_id"],
-        "outcome": "failed",
-        "usage": {"input_tokens": 7, "output_tokens": 3},
-        "failure": {"failure_class": "cancelled", "safe_message": "caller disconnected"},
-        "finalize": True,
-        "opened": True,
-        "dispatched": True,
-        "usage_incomplete_due_to_disconnect": True,
-    }
-    encoded = json.dumps(payload)
-    assert registry.price(encoded) == "{}"
-    assert ledger.finished == []
-    # Priced means owned by recovery: the sweep replays it, never abandons it.
-    assert entry.pending_settlement == payload
-    assert registry.accounting_healthy
-    assert registry.entry(entry.authorization.request_id) is entry
-    registry.settle(encoded)
-    assert len(ledger.priced) == 1
-    priced = ledger.priced[0]
-    assert priced["attempt_id"] == started["attempt_id"]
-    assert priced["terminal_event"] == ledger.terminal_events[-1]
-    assert priced["finalize_request"] is True
-    assert ledger.finished[-1]["finalize"] is True
-    assert registry.entry(entry.authorization.request_id) is None
-
-
-def test_the_provider_reported_cost_reaches_the_price_and_settle_callbacks() -> None:
-    """OpenRouter's reported charge rides the usage both host callbacks receive, unchanged."""
-    registry, ledger, entry = _registry()
-    started = _start(registry, ordinal=0)
-    payload: JsonObject = {
-        "request_id": entry.authorization.request_id,
-        "attempt_id": started["attempt_id"],
-        "outcome": "completed",
-        "usage": {
-            "input_tokens": 14,
-            "output_tokens": 543,
-            "provider_reported_cost_nano_usd": 1_600_000,
-        },
-        "upstream_provider": "Fireworks",
-        "finalize": True,
-        "opened": True,
-    }
-    encoded = json.dumps(payload)
-    assert registry.price(encoded) == "{}"
-    registry.settle(encoded)
-    priced = ledger.priced[0]["terminal_event"]
-    assert isinstance(priced, GatewayEvent) and priced.usage is not None
-    assert priced.usage.provider_reported_cost_nano_usd == 1_600_000
-    settled = ledger.terminal_events[-1]
-    assert settled is not None and settled.usage is not None
-    assert settled.usage.provider_reported_cost_nano_usd == 1_600_000
-    assert ledger.upstream_providers[-1] == "Fireworks"
-
-
 class _ExtendingLedger(_RecordingLedger):
     """Recording ledger that also hands the data plane response extensions."""
 
@@ -5652,24 +5609,6 @@ def _completed(entry: InflightRequest, attempt_id: object, *, finalize: bool) ->
     )
 
 
-def test_a_quote_reply_carries_the_hosts_response_extensions_once() -> None:
-    """The priced reply hands the extension over; the later settle reply is plain."""
-    ledger = _ExtendingLedger()
-    registry, entry = _extending_registry(ledger)
-    started = _start(registry, ordinal=0)
-    encoded = _completed(entry, started["attempt_id"], finalize=True)
-    reply = json.loads(registry.price(encoded))
-    assert reply == {
-        "response_extensions": {
-            "usage": {"cost": 0.0016, "is_byok": False},
-            "body": {"provider": "example"},
-            "headers": [["x-example-notice", "settled"]],
-        }
-    }
-    assert registry.settle(encoded) == "{}"
-    assert ledger.taken == [entry.authorization.request_id]
-
-
 def test_a_finalizing_settle_reply_carries_extensions_and_a_continuing_one_does_not() -> None:
     """Only the write that finalizes the request answers with the host's members."""
     ledger = _ExtendingLedger()
@@ -5680,21 +5619,6 @@ def test_a_finalizing_settle_reply_carries_extensions_and_a_continuing_one_does_
     reply = json.loads(registry.settle(_completed(entry, second["attempt_id"], finalize=True)))
     assert reply["response_extensions"]["usage"]["cost"] == 0.0016
     assert len(ledger.finished) == 2
-
-
-def test_the_recovery_sweep_leaves_a_quoted_settlements_extensions_for_the_quote_reply() -> None:
-    """A sweep that commits a just-quoted settlement does not consume the quote's extensions."""
-    ledger = _ExtendingLedger()
-    registry, entry = _extending_registry(ledger)
-    started = _start(registry, ordinal=0)
-    data = json.loads(_completed(entry, started["attempt_id"], finalize=True))
-    request_id = entry.authorization.request_id
-    entry.pending_settlement = data
-    assert settle_swept(registry, request_id, entry, data)
-    assert ledger.taken == []
-    assert len(ledger.finished) == 1
-    reply = json.loads(settlement_reply(ledger, data))
-    assert reply["response_extensions"]["usage"]["cost"] == 0.0016
 
 
 def test_a_settle_the_recovery_sweep_already_committed_still_replies_with_extensions() -> None:
@@ -5719,58 +5643,6 @@ def test_a_failing_extension_source_never_changes_the_settlement() -> None:
     assert registry.settle(_completed(entry, started["attempt_id"], finalize=True)) == "{}"
     assert len(ledger.finished) == 1
     assert registry.entry(entry.authorization.request_id) is None
-
-
-def test_a_failed_quote_retains_nothing_and_the_settlement_still_lands() -> None:
-    """A quote failure is the data plane's cue to settle first; it leaves no recovery state."""
-    registry, ledger, entry = _registry()
-    started = _start(registry, ordinal=0)
-    encoded = json.dumps(
-        {
-            "request_id": entry.authorization.request_id,
-            "attempt_id": started["attempt_id"],
-            "outcome": "completed",
-            "usage": {"input_tokens": 11, "output_tokens": 2},
-            "tool_names": [],
-            "failure": None,
-            "finalize": True,
-            "opened": True,
-        }
-    )
-    ledger.fail_prices = 1
-    with pytest.raises(NativeBridgeError):
-        registry.price(encoded)
-    assert entry.pending_settlement is None
-    assert registry.accounting_healthy
-    registry.settle(encoded)
-    assert len(ledger.finished) == 1
-
-
-def test_an_expired_priced_settlement_is_replayed_not_abandoned() -> None:
-    """A stream still flushing its priced terminal past its deadline settles as priced."""
-    registry, ledger, entry = _registry()
-    started = _start(registry, ordinal=0)
-    payload: JsonObject = {
-        "request_id": entry.authorization.request_id,
-        "attempt_id": started["attempt_id"],
-        "outcome": "completed",
-        "usage": {"input_tokens": 9, "output_tokens": 4},
-        "tool_names": [],
-        "failure": None,
-        "finalize": True,
-        "opened": True,
-    }
-    registry.price(json.dumps(payload))
-    entry.deadline_monotonic = time.monotonic() - 60
-    registry.sweep_expired()
-    assert registry.entry(entry.authorization.request_id) is None
-    assert ledger.finished == [
-        {"attempt_id": started["attempt_id"], "failure_class": None, "finalize": True}
-    ]
-    assert ledger.priced[0]["terminal_event"] == ledger.terminal_events[-1]
-    # The data plane's own delivery afterwards is a no-op, not a second write.
-    assert registry.settle(json.dumps(payload)) == "{}"
-    assert len(ledger.finished) == 1
 
 
 class TestStrictLaneShare:

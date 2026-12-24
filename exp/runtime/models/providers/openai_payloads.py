@@ -186,6 +186,12 @@ def openai_responses_stream_payload(
             ``prompt_cache_options.mode`` and ``prompt_cache_breakpoint``. A
             marked instruction then rides an input item, since top-level
             ``instructions`` cannot hold a breakpoint.
+        forwards_prompt_cache_key: Whether to include the caller cache key in the provider payload.
+        forwards_service_tier: Whether the endpoint accepts the requested processing tier.
+        sampling_requires_reasoning_none: Whether sampling controls require disabling reasoning.
+        supports_logprobs: Whether token log probabilities may be requested.
+        supports_top_k: Whether the upstream model accepts top-k sampling.
+        supports_top_p: Whether the upstream model accepts nucleus sampling.
 
     Returns:
         Native Responses request with storage disabled and streaming enabled.
@@ -478,6 +484,19 @@ def openai_compatible_stream_payload(
         forwards_prompt_cache_options: Whether this origin carries
             ``prompt_cache_options.mode`` and ``prompt_cache_breakpoint``; caller
             breakpoints then re-emit in that spelling instead of ``cache_control``.
+        fireworks_reasoning_route_sha256: Digest authorizing replay of Fireworks reasoning on this
+            route.
+        forwards_cache_control: Whether the endpoint honors explicit cache markers.
+        forwards_prompt_cache_key: Whether to include the caller cache key in the provider payload.
+        forwards_service_tier: Whether the endpoint accepts the requested processing tier.
+        hunyuan_reasoning_route_sha256: Digest authorizing replay of Hunyuan reasoning on this
+            route.
+        sampling_requires_reasoning_none: Whether sampling controls require disabling reasoning.
+        supports_frequency_penalty: Whether token frequency penalties can be forwarded.
+        supports_logprobs: Whether token log probabilities may be requested.
+        supports_presence_penalty: Whether token presence penalties can be forwarded.
+        supports_top_k: Whether the upstream model accepts top-k sampling.
+        supports_top_p: Whether the upstream model accepts nucleus sampling.
 
     Returns:
         Chat Completions request that always asks the provider for terminal usage.

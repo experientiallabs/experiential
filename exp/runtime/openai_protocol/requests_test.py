@@ -53,7 +53,6 @@ from exp.runtime.openai_protocol.nullable_params import (
 from exp.runtime.openai_protocol.requests import (
     DecodedGatewayRequest,
     decode_chat,
-    decode_embeddings,
     decode_responses,
 )
 
@@ -141,8 +140,11 @@ def test_chat_decoder_preserves_every_supported_semantic_field() -> None:
 
 
 def test_chat_decoder_carries_json_object_as_its_own_mode() -> None:
-    """response_format json_object rides json_object_output, not a permissive schema,
-    and is not disclosed as a translation."""
+    """Represent Chat JSON object mode independently from schemas.
+
+    response_format json_object rides json_object_output, not a permissive schema,
+    and is not disclosed as a translation.
+    """
     request = decode_chat(
         {
             "model": "coding",
@@ -156,8 +158,11 @@ def test_chat_decoder_carries_json_object_as_its_own_mode() -> None:
 
 
 def test_chat_decoder_admits_sampling_penalties() -> None:
-    """frequency_penalty/presence_penalty are admitted at the ingress (adapted per rung
-    downstream) rather than rejected as unsupported fields."""
+    """Accept supported Chat sampling penalties.
+
+    frequency_penalty/presence_penalty are admitted at the ingress (adapted per rung
+    downstream) rather than rejected as unsupported fields.
+    """
     request = decode_chat(
         {
             "model": "coding",
@@ -1086,7 +1091,7 @@ def test_chat_decoder_rejects_store_true_retention_request() -> None:
 
 
 def test_chat_decoder_accepts_verbosity_as_the_chat_spelling_of_text_verbosity() -> None:
-    """opencode sends ``verbosity`` on every Chat request (2026-09-10 400s).
+    """OpenCode sends ``verbosity`` on every Chat request (2026-09-10 400s).
 
     It decodes onto the same canonical carrier as Responses ``text.verbosity``
     with no disclosure at decode; the route step decides forward-or-drop.
@@ -1441,67 +1446,6 @@ def test_responses_decoder_rejects_input_of_only_unresolvable_reasoning() -> Non
 
     assert raised.value.status_code == 400
     assert raised.value.detail.param == "input"
-
-
-def test_responses_decoder_replays_output_message_in_provider_order() -> None:
-    """A stateless output transcript keeps reasoning, message, and call order."""
-    decoded = decode_responses(
-        {
-            "model": "coding",
-            "input": [
-                {
-                    "type": "reasoning",
-                    "id": "rs_0",
-                    "status": "completed",
-                    "summary": [],
-                    "encrypted_content": "opaque",
-                },
-                {
-                    "type": "message",
-                    "id": "msg_1",
-                    "role": "assistant",
-                    "status": "completed",
-                    "content": [
-                        {
-                            "type": "output_text",
-                            "text": "I will look that up.",
-                            "annotations": [],
-                            "logprobs": [],
-                        }
-                    ],
-                },
-                {
-                    "type": "function_call",
-                    "id": "fc_2",
-                    "call_id": "call-2",
-                    "name": "lookup",
-                    "arguments": '{ "q" : "x" }',
-                    "status": "completed",
-                },
-                {"type": "function_call_output", "call_id": "call-2", "output": "found"},
-            ],
-        }
-    )
-    payload = openai_responses_stream_payload(
-        "gpt-fixture",
-        decoded.request,
-        supports_temperature=False,
-        supports_reasoning=True,
-    )
-    payload_input = cast(list[JsonObject], payload["input"])
-    assert [(item["type"], item.get("id")) for item in payload_input[:3]] == [
-        ("reasoning", None),
-        ("message", "msg_1"),
-        ("function_call", "fc_2"),
-    ]
-    message_content = cast(list[JsonObject], payload_input[1]["content"])
-    assert message_content[0]["text"] == "I will look that up."
-    # A replayed reasoning item never carries status (the provider rejects
-    # it: "Unknown parameter", verified live 2026-08-29); other item types
-    # keep it.
-    assert "status" not in payload_input[0]
-    assert payload_input[2]["arguments"] == '{ "q" : "x" }'
-    assert payload_input[2]["status"] == "completed"
 
 
 def test_responses_decoder_preserves_multiple_official_output_message_phases() -> None:
@@ -2189,10 +2133,13 @@ def test_empty_tool_call_arguments_decode_as_the_canonical_empty_object() -> Non
 
 
 def test_an_empty_additional_tools_item_forwards_natively() -> None:
-    """Codex's Apps integration ships ``additional_tools`` with ``tools: []``
+    """Permit an additional tools item with an empty list.
+
+    Codex's Apps integration ships ``additional_tools`` with ``tools: []``
     when the connected app exposes no tools (live capture 2026-09-07, after
     an app reconnect); the provider accepts it, so the gateway must forward
-    the item byte-for-byte instead of refusing the turn with a 400."""
+    the item byte-for-byte instead of refusing the turn with a 400.
+    """
     additional_tools = {
         "type": "additional_tools",
         "id": "at_empty",
@@ -2221,10 +2168,13 @@ def test_an_empty_additional_tools_item_forwards_natively() -> None:
 
 
 def test_the_captured_codex_request_shape_decodes_losslessly() -> None:
-    """Regression fixture: the field shapes real Codex (0.151.0) sends by
+    """Decode the full Codex request shape.
+
+    Regression fixture: the field shapes real Codex (0.151.0) sends by
     default, trimmed from a live capture (2026-08-29). Native items carry
     byte-for-byte; non-assistant message ids are accepted and dropped;
-    assistant echoes carry id+phase without status."""
+    assistant echoes carry id+phase without status.
+    """
     additional_tools = {
         "type": "additional_tools",
         "id": "at_fixture",
@@ -2322,11 +2272,14 @@ def test_the_captured_codex_request_shape_decodes_losslessly() -> None:
 
 
 def test_the_captured_codex_reasoning_echo_with_null_content_decodes() -> None:
-    """Regression fixture: the third request of a real Codex (0.151.0)
+    """Accept null content in a reasoning echo.
+
+    Regression fixture: the third request of a real Codex (0.151.0)
     session, trimmed from a live capture (2026-08-29). After a
     custom_tool_call round Codex echoes the reasoning output item with an
     explicit ``content: null``; the provider accepts that request, so the
-    gateway must decode it instead of rejecting ``input.N.content``."""
+    gateway must decode it instead of rejecting ``input.N.content``.
+    """
     reasoning_echo = {
         "type": "reasoning",
         "id": "rs_fixture",
@@ -2383,8 +2336,11 @@ def test_the_captured_codex_reasoning_echo_with_null_content_decodes() -> None:
 
 
 def test_decode_errors_name_the_expected_shape_against_the_arriving_type() -> None:
-    """Union rejections say what shape the field expected and what arrived,
-    at type level only, matching the provider's own error style."""
+    """Report the expected and received input shapes.
+
+    Union rejections say what shape the field expected and what arrived,
+    at type level only, matching the provider's own error style.
+    """
     with pytest.raises(OpenAIProtocolError) as content:
         decode_responses(
             {
@@ -2865,8 +2821,11 @@ def test_documents_change_the_canonical_request_digest() -> None:
 def test_unservable_chat_file_parts_are_rejected_at_their_field(
     part: JsonObject, param: str
 ) -> None:
-    """A part the gateway cannot forward names its real field (the union tag
-    that doubles as the payload key is reported once), never drops."""
+    """Identify unsupported files at their Chat field.
+
+    A part the gateway cannot forward names its real field (the union tag
+    that doubles as the payload key is reported once), never drops.
+    """
     with pytest.raises(OpenAIProtocolError) as error:
         decode_chat({"model": "coding", "messages": [{"role": "user", "content": [part]}]})
     assert error.value.detail.param == param
@@ -2911,81 +2870,13 @@ def test_too_many_chat_files_are_rejected() -> None:
         )
 
 
-def test_non_function_tool_declarations_carry_verbatim_at_their_positions() -> None:
-    """Regression fixture: the top-level tools array real Codex (0.151.0)
-    sends by default on gpt-5.x models, trimmed from a live capture
-    (2026-09-01). Every non-function declaration type api.openai.com accepts
-    with a plain key (custom, namespace, web_search, tool_search; each
-    verified live 2026-09-01) carries byte-for-byte with its position;
-    function declarations keep the strict typed profile."""
-    function_tool = {
-        "type": "function",
-        "name": "exec_command",
-        "description": "Execute shell commands",
-        "strict": False,
-        "parameters": {"type": "object", "properties": {}},
-    }
-    custom_tool = {
-        "type": "custom",
-        "name": "apply_patch",
-        "description": "Use the `apply_patch` tool to edit files.",
-        "format": {
-            "type": "grammar",
-            "syntax": "lark",
-            "definition": 'start: begin_patch hunk+ end_patch\nbegin_patch: "*** Begin Patch"',
-        },
-    }
-    namespace_tool = {
-        "type": "namespace",
-        "name": "multi_agent_v1",
-        "description": "Tools for spawning and managing sub-agents.",
-        "tools": [
-            {
-                "type": "function",
-                "name": "close_agent",
-                "description": "Close an agent.",
-                "strict": False,
-                "parameters": {"type": "object", "properties": {}},
-            }
-        ],
-    }
-    web_search_tool = {"type": "web_search", "external_web_access": False}
-    tool_search_tool = {
-        "type": "tool_search",
-        "description": "Search for additional tools.",
-        "parameters": {"type": "object", "properties": {}},
-        "execution": {"type": "server"},
-    }
-    decoded = decode_responses(
-        {
-            "model": "gpt-5.2",
-            "store": False,
-            "stream": True,
-            "tool_choice": "required",
-            "input": "Run ls.",
-            "tools": [
-                function_tool,
-                custom_tool,
-                namespace_tool,
-                web_search_tool,
-                tool_search_tool,
-            ],
-        }
-    )
-    request = decoded.request
-    assert [tool.name for tool in request.tools] == ["exec_command"]
-    assert [(entry.index, entry.tool) for entry in request.provider_native_tools] == [
-        (1, custom_tool),
-        (2, namespace_tool),
-        (3, web_search_tool),
-        (4, tool_search_tool),
-    ]
-
-
 def test_a_malformed_function_tool_declaration_still_fails_closed() -> None:
-    """The opaque carrier accepts only non-function types; a function
+    """Reject malformed function schemas alongside native tools.
+
+    The opaque carrier accepts only non-function types; a function
     declaration missing its name is a named validation error, never an
-    opaque forward."""
+    opaque forward.
+    """
     with pytest.raises(OpenAIProtocolError) as rejection:
         decode_responses(
             {
@@ -3100,110 +2991,6 @@ def test_the_defined_function_tool_keys_still_decode_on_both_surfaces() -> None:
     )
     assert chat.request.tools[0].strict is True
     assert responses.request.tools[0].strict is True
-
-
-def test_embeddings_decoder_preserves_supported_fields() -> None:
-    """Embeddings conversion keeps the alias, inputs, dimensions, encoding, and attribution."""
-    decoded = decode_embeddings(
-        {
-            "model": "text-embedding-3-small",
-            "input": "hello world",
-            "dimensions": 256,
-            "encoding_format": "float",
-            "user": "end-user-7",
-        }
-    )
-
-    assert decoded.alias == "text-embedding-3-small"
-    assert decoded.request.surface == GatewayApiSurface.EMBEDDINGS
-    assert decoded.request.inputs == ("hello world",)
-    assert decoded.request.dimensions == 256
-    assert decoded.request.encoding_format == "float"
-    assert decoded.request.user == "end-user-7"
-
-
-def test_embeddings_decoder_accepts_a_list_of_inputs() -> None:
-    """An array of texts decodes in order with defaults for the optional fields."""
-    decoded = decode_embeddings({"model": "m", "input": ["first", "second"]})
-
-    assert decoded.request.inputs == ("first", "second")
-    assert decoded.request.dimensions is None
-    assert decoded.request.encoding_format is None
-    assert decoded.request.user is None
-
-
-def test_embeddings_decoder_rejects_unknown_and_streaming_fields() -> None:
-    """A field outside the closed embeddings manifest is a named 400, never silently dropped."""
-    with pytest.raises(OpenAIProtocolError) as rejection:
-        decode_embeddings({"model": "m", "input": "x", "stream": True})
-    assert rejection.value.status_code == 400
-    assert "stream" in rejection.value.detail.message
-
-
-@pytest.mark.parametrize(
-    ("value", "expected"),
-    [([0, 42, 100257], ((0, 42, 100257),)), ([[1, 2], [3]], ((1, 2), (3,)))],
-)
-def test_embeddings_decoder_accepts_token_inputs(
-    value: JsonValue, expected: tuple[tuple[int, ...], ...]
-) -> None:
-    """A flat token sequence is one input; a token batch retains its item order."""
-    decoded = decode_embeddings({"model": "m", "input": value})
-    assert decoded.request.inputs == expected
-    assert len(decoded.request.inputs) == len(expected)
-
-
-def test_embeddings_decoder_accepts_explicit_nonstreaming() -> None:
-    """An explicit false is equivalent to omitting stream, not a streaming request."""
-    ordinary = decode_embeddings({"model": "m", "input": [[1, 2], [3]]})
-    explicit = decode_embeddings({"model": "m", "input": [[1, 2], [3]], "stream": False})
-    assert explicit == ordinary
-
-
-@pytest.mark.parametrize("value", [0, 1, "false", None])
-def test_embeddings_decoder_rejects_nonboolean_stream(value: JsonValue) -> None:
-    """Only the JSON boolean false can spell the non-streaming compatibility option."""
-    with pytest.raises(OpenAIProtocolError) as rejection:
-        decode_embeddings({"model": "m", "input": "hello", "stream": value})
-    assert rejection.value.status_code == 400
-    assert rejection.value.detail.param == "stream"
-
-
-@pytest.mark.parametrize(
-    "value",
-    [[True], [False, 2], [1.0], [-1], [[1], []], [[True]], [[1.5]], ["a", 1], ["a", [1]], [1, [2]]],
-)
-def test_embeddings_decoder_rejects_malformed_token_inputs(value: JsonValue) -> None:
-    """Token inputs never coerce booleans, floats, negative IDs, or heterogeneous batches."""
-    with pytest.raises(OpenAIProtocolError) as rejection:
-        decode_embeddings({"model": "m", "input": value})
-    assert rejection.value.status_code == 400
-    assert (rejection.value.detail.param or "").startswith("input")
-
-
-@pytest.mark.parametrize("field", ["temperature", "tools", "prompt_cache_key", "gateway", "typo"])
-def test_embeddings_decoder_retains_strict_unknown_fields(field: str) -> None:
-    """Accepting stream false does not make unrelated request fields silently disappear."""
-    with pytest.raises(OpenAIProtocolError) as rejection:
-        decode_embeddings({"model": "m", "input": "hello", field: False})
-    assert rejection.value.status_code == 400
-    assert rejection.value.detail.param == field
-
-
-def test_embeddings_decoder_rejects_empty_and_malformed_inputs() -> None:
-    """Empty strings, an empty array, a missing input, and bad options each fail with a param."""
-    cases: tuple[tuple[JsonObject, str], ...] = (
-        ({"model": "m", "input": ""}, "input"),
-        ({"model": "m", "input": []}, "input"),
-        ({"model": "m"}, "input"),
-        ({"model": "m", "input": "x", "dimensions": 0}, "dimensions"),
-        ({"model": "m", "input": "x", "encoding_format": "weird"}, "encoding_format"),
-    )
-    for payload, param in cases:
-        with pytest.raises(OpenAIProtocolError) as rejection:
-            decode_embeddings(payload)
-        assert rejection.value.status_code == 400
-        assert param in (rejection.value.detail.param or "")
 
 
 _MP4_BASE64 = "AAAAIGZ0eXBpc29tAAACAGlzb21pc28yYXZjMW1wNDE="
@@ -3954,144 +3741,6 @@ def test_a_malformed_function_call_namespace_names_its_field() -> None:
     assert error.value.detail.param == "input.0.namespace"
 
 
-def test_hosted_tool_item_echoes_decode_as_verbatim_native_items() -> None:
-    """A stateless turn-2 request echoes prior hosted-tool output items
-    (web_search_call, mcp_call, ...) and their caller-authored outputs; each
-    decodes as a shallow native item carried byte-for-byte at its position,
-    with provider-authored items on the assistant role and caller-authored
-    outputs on the tool role."""
-    web_search = {
-        "type": "web_search_call",
-        "id": "ws_1",
-        "status": "completed",
-        "action": {"type": "search", "query": "current stable Python"},
-    }
-    mcp_call = {
-        "type": "mcp_call",
-        "id": "mcp_1",
-        "server_label": "deepwiki",
-        "name": "ask_question",
-        "arguments": '{"q": "pi"}',
-        "output": "3.14159",
-        "status": "completed",
-    }
-    computer_output = {
-        "type": "computer_call_output",
-        "call_id": "call_c1",
-        "output": {"type": "computer_screenshot", "image_url": "https://example.com/shot.png"},
-    }
-    decoded = decode_responses(
-        {
-            "model": "gpt-5.6-sol",
-            "input": [
-                {"role": "user", "content": "search then act"},
-                web_search,
-                mcp_call,
-                computer_output,
-                {"role": "user", "content": "continue"},
-            ],
-        }
-    )
-    messages = decoded.request.messages
-    assert [message.role for message in messages] == [
-        "user",
-        "assistant",
-        "assistant",
-        "tool",
-        "user",
-    ]
-    natives = [
-        message.provider_native_item
-        for message in messages
-        if message.provider_native_item is not None
-    ]
-    assert natives == [web_search, mcp_call, computer_output]
-
-    payload = openai_responses_stream_payload(
-        "gpt-5.6-sol", decoded.request, supports_temperature=False
-    )
-    assert payload["input"] == [
-        {"role": "user", "content": "search then act"},
-        web_search,
-        mcp_call,
-        computer_output,
-        {"role": "user", "content": "continue"},
-    ]
-
-
-def test_annotation_bearing_assistant_echoes_decode_and_drop_on_replay() -> None:
-    """A cited web-search answer served by this gateway carries populated
-    ``annotations`` on its ``output_text`` part; the caller resends it
-    verbatim on turn 2 and the echo must decode (a 400 here wedges every
-    later turn of the session). The display-only annotations are validated
-    and dropped on replay, like echoed reasoning summary parts."""
-    decoded = decode_responses(
-        {
-            "model": "gpt-5.6-sol",
-            "input": [
-                {"role": "user", "content": "search"},
-                {
-                    "type": "message",
-                    "id": "msg_1",
-                    "role": "assistant",
-                    "status": "completed",
-                    "content": [
-                        {
-                            "type": "output_text",
-                            "text": "Python 3.14.7.",
-                            "annotations": [
-                                {
-                                    "type": "url_citation",
-                                    "url": "https://www.python.org/doc/versions/",
-                                    "title": "Python versions",
-                                    "start_index": 0,
-                                    "end_index": 14,
-                                }
-                            ],
-                            "logprobs": [],
-                        }
-                    ],
-                },
-            ],
-        }
-    )
-    echo = decoded.request.messages[1]
-    assert echo.role == "assistant"
-    assert echo.content == "Python 3.14.7."
-    payload = openai_responses_stream_payload(
-        "gpt-5.6-sol", decoded.request, supports_temperature=False
-    )
-    replayed = cast("list[JsonObject]", payload["input"])[1]
-    content = cast("list[JsonObject]", replayed["content"])
-    assert content[0]["annotations"] == []
-
-
-def test_hosted_tool_echo_annotations_require_a_typed_object() -> None:
-    """Malformed annotation echoes stay a named 400, never a silent accept."""
-    with pytest.raises(OpenAIProtocolError) as rejected:
-        decode_responses(
-            {
-                "model": "gpt-5.6-sol",
-                "input": [
-                    {
-                        "type": "message",
-                        "id": "msg_1",
-                        "role": "assistant",
-                        "status": "completed",
-                        "content": [
-                            {
-                                "type": "output_text",
-                                "text": "x",
-                                "annotations": [{"url": "https://example.com"}],
-                            }
-                        ],
-                    },
-                ],
-            }
-        )
-    assert rejected.value.status_code == 400
-
-
 def test_responses_decoder_names_a_duplicate_call_id_instead_of_crashing() -> None:
     """A canonical-contract violation in replayed history is a named 400.
 
@@ -4210,187 +3859,6 @@ def test_a_caller_free_function_call_keeps_its_exact_wire_shape() -> None:
     payload_input = cast(list[JsonObject], payload["input"])
     assert "caller" not in payload_input[-2]
     assert "caller" not in payload_input[-1]
-
-
-def test_a_list_valued_function_output_maps_onto_canonical_tool_parts() -> None:
-    """A tool that returns an image beside text serves instead of a 400.
-
-    The SDK types ``function_call_output.output`` as a union of plain text
-    and a content-part list; the list form decodes onto the canonical tool
-    message (text and image parts) and re-emits as the typed list, so the
-    history round-trips on the native Responses wire.
-    """
-    image_url = "data:image/png;base64,aGk="
-    decoded = decode_responses(
-        {
-            "model": "coding",
-            "input": [
-                {"type": "function_call", "call_id": "call_s", "name": "shot", "arguments": "{}"},
-                {
-                    "type": "function_call_output",
-                    "call_id": "call_s",
-                    "output": [
-                        {"type": "input_text", "text": "screenshot:"},
-                        {"type": "input_image", "image_url": image_url},
-                    ],
-                },
-            ],
-        }
-    )
-    tool_message = decoded.request.messages[-1]
-    assert tool_message.content == "screenshot:"
-    assert [part.kind for part in tool_message.content_parts] == ["text", "image"]
-
-    payload = openai_responses_stream_payload(
-        "gpt-fixture", decoded.request, supports_temperature=False
-    )
-    payload_input = cast(list[JsonObject], payload["input"])
-    assert payload_input[-1]["type"] == "function_call_output"
-    output_value = cast(list[JsonObject], payload_input[-1]["output"])
-    assert output_value[0] == {"type": "input_text", "text": "screenshot:"}
-    assert output_value[1]["type"] == "input_image"
-    assert output_value[1]["image_url"] == image_url
-
-
-def test_an_image_only_function_output_keeps_its_detail_and_list_shape() -> None:
-    """One image tool result stays a typed list, including its detail hint.
-
-    Codex serializes a single text tool result as a string and every other
-    body, including one ``input_image``, as an array. Detail ``high`` is the
-    level Codex sends when the model cannot request ``original``. The list
-    decodes onto the canonical tool message and re-emits with the same part
-    and detail, beside an ordinary string result from an earlier shell call.
-    """
-    image_url = "data:image/png;base64,aGk="
-    decoded = decode_responses(
-        {
-            "model": "gpt-6-astra",
-            "stream": True,
-            "store": False,
-            "tool_choice": "auto",
-            "include": ["reasoning.encrypted_content"],
-            "reasoning": {"effort": "xhigh"},
-            "instructions": "You are a coding agent.",
-            "input": [
-                {"role": "user", "content": "Inspect the screenshot."},
-                {
-                    "type": "function_call",
-                    "call_id": "call_shell",
-                    "name": "exec_command",
-                    "arguments": "{}",
-                },
-                {
-                    "type": "function_call_output",
-                    "call_id": "call_shell",
-                    "output": "exit 0",
-                },
-                {
-                    "type": "function_call",
-                    "call_id": "call_image",
-                    "name": "view_image",
-                    "arguments": '{"path":"shot.png"}',
-                },
-                {
-                    "type": "function_call_output",
-                    "call_id": "call_image",
-                    "output": [
-                        {"type": "input_image", "image_url": image_url, "detail": "high"},
-                    ],
-                },
-            ],
-        }
-    )
-    image_message = decoded.request.messages[-1]
-    assert image_message.content == ""
-    image_part = image_message.content_parts[0]
-    assert isinstance(image_part, ImageContentPart)
-    assert image_part.detail == "high"
-    assert image_part.data_url() == image_url
-    assert decoded.request.reasoning_effort == "xhigh"
-
-    payload = openai_responses_stream_payload(
-        "gpt-6-astra", decoded.request, supports_temperature=False
-    )
-    payload_input = cast(list[JsonObject], payload["input"])
-    outputs = [
-        item["output"] for item in payload_input if item.get("type") == "function_call_output"
-    ]
-    assert outputs[0] == "exit 0"
-    assert outputs[1] == [
-        {"type": "input_image", "image_url": image_url, "detail": "high"},
-    ]
-
-
-def test_an_all_text_list_function_output_flattens_to_the_plain_string_form() -> None:
-    """A text-only part list keeps the exact pre-list message and wire shape."""
-    decoded = decode_responses(
-        {
-            "model": "coding",
-            "input": [
-                {"type": "function_call", "call_id": "call_t", "name": "f", "arguments": "{}"},
-                {
-                    "type": "function_call_output",
-                    "call_id": "call_t",
-                    "output": [
-                        {"type": "input_text", "text": "part one "},
-                        {"type": "input_text", "text": "part two"},
-                    ],
-                },
-            ],
-        }
-    )
-    tool_message = decoded.request.messages[-1]
-    assert tool_message.content == "part one part two"
-    assert tool_message.content_parts == ()
-    payload = openai_responses_stream_payload(
-        "gpt-fixture", decoded.request, supports_temperature=False
-    )
-    payload_input = cast(list[JsonObject], payload["input"])
-    assert payload_input[-1]["output"] == "part one part two"
-
-
-def test_a_file_part_inside_a_function_output_is_rejected_by_name() -> None:
-    """The canonical tool message carries text and image parts only."""
-    with pytest.raises(OpenAIProtocolError) as error:
-        decode_responses(
-            {
-                "model": "coding",
-                "input": [
-                    {"type": "function_call", "call_id": "call_f", "name": "f", "arguments": "{}"},
-                    {
-                        "type": "function_call_output",
-                        "call_id": "call_f",
-                        "output": [
-                            {
-                                "type": "input_file",
-                                "file_data": "data:application/pdf;base64,aGk=",
-                            }
-                        ],
-                    },
-                ],
-            }
-        )
-    assert error.value.status_code == 400
-    assert error.value.detail.param == "input.1.output"
-
-
-def test_a_custom_tool_call_output_list_carries_verbatim() -> None:
-    """The freeform result item is opaque: a list output rides the raw item."""
-    output_value = [{"type": "input_text", "text": "raw"}]
-    decoded = decode_responses(
-        {
-            "model": "coding",
-            "input": [
-                {
-                    "type": "custom_tool_call_output",
-                    "call_id": "call_free",
-                    "output": output_value,
-                }
-            ],
-        }
-    )
-    native = decoded.request.messages[-1].provider_native_item
-    assert native is not None and native["output"] == output_value
 
 
 def test_a_tool_message_name_round_trips_on_both_openai_wires() -> None:
@@ -4645,8 +4113,11 @@ def test_a_forged_carrier_prefix_on_a_tool_turn_never_decodes_as_plaintext() -> 
 
 
 def test_forced_tool_choice_decodes_canonically_on_both_openai_surfaces() -> None:
-    """Chat ``required``/named-function and Responses ``required``/named-function
-    both reach the canonical forced forms admission narrows and coerces on."""
+    """Normalize forced choices on Chat and Responses.
+
+    Chat ``required``/named-function and Responses ``required``/named-function
+    both reach the canonical forced forms admission narrows and coerces on.
+    """
     tools_chat = [
         {"type": "function", "function": {"name": "lookup", "parameters": {"type": "object"}}}
     ]
@@ -5019,11 +4490,15 @@ def test_responses_decoder_accepts_an_assistant_history_message_without_an_item_
 
 
 def test_responses_assistant_input_text_parts_keep_decoding() -> None:
-    """An assistant ``input_text`` part decoded before the probe typed assistant
+    """Accept input text parts in Responses assistant history.
+
+    An assistant ``input_text`` part decoded before the probe typed assistant
     history as an output item, and the wire re-emits text parts by role, so the
-    acceptance is kept: the canonical request equals the ``output_text`` form."""
+    acceptance is kept: the canonical request equals the ``output_text`` form.
+    """
 
     def body(part_type: str) -> JsonObject:
+        """Build a Responses body for the selected input variant."""
         return {
             "model": "coding",
             "input": [
@@ -5136,8 +4611,11 @@ def test_responses_unknown_content_part_type_names_the_accepted_vocabulary() -> 
 
 
 def test_vocabulary_rejections_name_the_members_and_a_bad_tag_names_the_tag() -> None:
-    """A literal member fault names the members (never the arriving JSON type);
-    a discriminated part's wrong tag additionally names the tag pydantic reports."""
+    """Identify invalid vocabulary members and tags precisely.
+
+    A literal member fault names the members (never the arriving JSON type);
+    a discriminated part's wrong tag additionally names the tag pydantic reports.
+    """
     with pytest.raises(OpenAIProtocolError) as detail:
         decode_responses(
             {
@@ -5181,6 +4659,7 @@ def test_chat_decoder_drops_the_streaming_index_on_replayed_tool_calls() -> None
     """
 
     def body(with_index: bool) -> JsonObject:
+        """Create a request containing a controlled function call."""
         call: JsonObject = {
             "id": "call_1",
             "type": "function",
@@ -5510,67 +4989,6 @@ def test_responses_decoder_normalizes_the_hosted_web_search_tool() -> None:
     assert suffix_only.request.web_search.declared_as == "model_suffix"
 
 
-def test_chat_decoder_accepts_openrouter_tool_search_and_deferred_tools() -> None:
-    """OpenRouter's server tool rides the tools array beside deferred function tools."""
-    decoded = decode_chat(
-        {
-            "model": "coding",
-            "messages": [{"role": "user", "content": "hi"}],
-            "tools": [
-                {
-                    "type": "function",
-                    "function": {"name": "loaded", "parameters": {"type": "object"}},
-                },
-                {
-                    "type": "function",
-                    "defer_loading": True,
-                    "function": {"name": "deferred", "parameters": {"type": "object"}},
-                },
-                {"type": "openrouter:tool_search", "max_results": 3},
-            ],
-        }
-    )
-    assert [tool.name for tool in decoded.request.tools] == ["loaded", "deferred"]
-    assert decoded.request.tools[0].defer_loading is None
-    assert decoded.request.tools[1].defer_loading is True
-    assert [entry.tool["type"] for entry in decoded.request.provider_native_tools] == [
-        "openrouter:tool_search"
-    ]
-    assert decoded.request.tool_search is not None
-    assert decoded.request.tool_search.declared_as == "openrouter_tool"
-    with pytest.raises(OpenAIProtocolError):
-        decode_chat(
-            {
-                "model": "coding",
-                "messages": [{"role": "user", "content": "hi"}],
-                "tools": [{"type": "openrouter:tool_search", "function": {"name": "x"}}],
-            }
-        )
-
-
-def test_responses_decoder_normalizes_tool_search_and_deferred_tools() -> None:
-    decoded = decode_responses(
-        {
-            "model": "coding",
-            "input": "hi",
-            "tools": [
-                {"type": "function", "name": "loaded", "parameters": {"type": "object"}},
-                {
-                    "type": "function",
-                    "name": "deferred",
-                    "parameters": {"type": "object"},
-                    "defer_loading": True,
-                },
-                {"type": "tool_search"},
-            ],
-        }
-    )
-    assert [tool.defer_loading for tool in decoded.request.tools] == [None, True]
-    assert decoded.request.tool_search is not None
-    assert decoded.request.tool_search.declared_as == "responses_tool"
-    assert decoded.request.tool_search.tool_type == "tool_search"
-
-
 @pytest.mark.parametrize(
     "payload",
     [
@@ -5860,7 +5278,9 @@ def test_malformed_replayed_web_search_items_are_still_refused(
     ],
 )
 def test_codex_web_search_echoes_with_omitted_fields_forward_verbatim(item: JsonObject) -> None:
-    """Codex 0.118 to 0.145 echoes ``web_search_call`` items without ``id``,
+    """Preserve partially populated search history.
+
+    Codex 0.118 to 0.145 echoes ``web_search_call`` items without ``id``,
     ``status``, ``action``, or a find action's ``pattern`` (all optional in
     ``ResponseItem::WebSearchCall``), and openai-python 3.37 adds the
     ``incomplete`` status. The item decodes, never refused against the
@@ -6272,11 +5692,14 @@ def _codex_history(*tail: JsonObject) -> list[JsonValue]:
 
 
 def test_codex_agent_and_compaction_items_decode_as_verbatim_native_items() -> None:
-    """Codex 0.162/0.163 replays ``agent_message`` items and ends a remote
+    """Keep agent and compaction history in provider order.
+
+    Codex 0.162/0.163 replays ``agent_message`` items and ends a remote
     compaction with ``compaction_trigger``. Neither falls into the message
     branch (which would refuse it at ``input.N.role``). Each decodes as a
     native item carried byte-for-byte at its position on the user role, and
-    the native OpenAI wire receives the history unchanged."""
+    the native OpenAI wire receives the history unchanged.
+    """
     trigger: JsonObject = {"type": "compaction_trigger"}
     decoded = decode_responses(
         {"model": "gpt-5.6-sol", "input": _codex_history(_CODEX_AGENT_MESSAGE, trigger)}
@@ -6314,7 +5737,9 @@ def test_codex_agent_and_compaction_items_decode_as_verbatim_native_items() -> N
     ],
 )
 def test_other_valid_openai_input_items_decode_as_native_items(item: JsonObject) -> None:
-    """Positional configuration, compacted history, stored references and an
+    """Recognize supported OpenAI items outside the message schema.
+
+    Positional configuration, compacted history, stored references and an
     encrypted agent message are valid OpenAI input the SDK schema (beta or
     Codex-only) does not fully enumerate; the strict wire model owns them.
 
@@ -6327,9 +5752,12 @@ def test_other_valid_openai_input_items_decode_as_native_items(item: JsonObject)
 
 
 def test_an_id_only_item_is_an_item_reference() -> None:
-    """The SDK's ``ItemReference`` makes ``type`` optional (the AI SDK sends
+    """Resolve a bare item ID as a reference.
+
+    The SDK's ``ItemReference`` makes ``type`` optional (the AI SDK sends
     stored reasoning as ``{"id": ...}``), never read as a message without a
-    role. It decodes as a tagged reference, with nothing disclosed."""
+    role. It decodes as a tagged reference, with nothing disclosed.
+    """
     decoded = decode_responses(
         {"model": "gpt-5.6-sol", "input": [{"role": "user", "content": "hi"}, {"id": "rs_9"}]}
     )
@@ -6342,9 +5770,12 @@ def test_an_id_only_item_is_an_item_reference() -> None:
 
 
 def test_an_unknown_input_item_type_names_the_type_not_the_message_role() -> None:
-    """An item whose ``type`` no branch accepts is reported at its ``type`` with
+    """Report the type of an unfamiliar item.
+
+    An item whose ``type`` no branch accepts is reported at its ``type`` with
     the whole accepted vocabulary, instead of the message branch's complaint
-    about a ``role`` the caller never meant to send."""
+    about a ``role`` the caller never meant to send.
+    """
     with pytest.raises(OpenAIProtocolError) as refused:
         decode_responses(
             {"model": "gpt-5.6-sol", "input": _codex_history({"type": "future_item", "x": 1})}
@@ -6392,9 +5823,12 @@ def test_a_malformed_known_item_names_its_own_field(item: JsonObject, param: str
 
 
 def test_a_probe_fault_after_an_sdk_unknown_item_names_its_real_index() -> None:
-    """The official probe holds an SDK-unknown item's position, so a later
+    """Report the correct position after an unknown SDK item.
+
+    The official probe holds an SDK-unknown item's position, so a later
     malformed item is refused at its own index rather than at the agent
-    message before it."""
+    message before it.
+    """
     with pytest.raises(OpenAIProtocolError) as refused:
         decode_responses(
             {
@@ -6411,8 +5845,11 @@ def test_a_probe_fault_after_an_sdk_unknown_item_names_its_real_index() -> None:
 
 
 def test_a_typeless_reference_carrying_client_metadata_is_still_a_reference() -> None:
-    """Codex Desktop's bookkeeping key is removed before the reference shape is
-    judged, so the id-only item still decodes as a tagged reference."""
+    """Preserve reference semantics alongside client metadata.
+
+    Codex Desktop's bookkeeping key is removed before the reference shape is
+    judged, so the id-only item still decodes as a tagged reference.
+    """
     decoded = decode_responses(
         {
             "model": "gpt-5.6-sol",
@@ -6430,8 +5867,11 @@ def test_a_typeless_reference_carrying_client_metadata_is_still_a_reference() ->
 
 
 def test_many_malformed_items_are_refused_without_quadratic_error_shaping() -> None:
-    """Shaping the refusal stays linear in the number of failing items: a body
-    of thousands of malformed calls is refused at its first fault promptly."""
+    """Bound error formatting work for malformed histories.
+
+    Shaping the refusal stays linear in the number of failing items: a body
+    of thousands of malformed calls is refused at its first fault promptly.
+    """
     item: JsonObject = {"type": "function_call", "call_id": "c", "name": "f", "arguments": 5}
     started = time.perf_counter()
     with pytest.raises(OpenAIProtocolError) as refused:
@@ -6452,10 +5892,13 @@ _CODEX_UNPAIRED_OUTPUT: JsonObject = {
 
 
 def test_an_unpaired_function_output_decodes_as_a_verbatim_native_item() -> None:
-    """Codex 0.162+ starts or steers a turn with a ``function_call_output`` that
+    """Preserve unmatched function output as a native item.
+
+    Codex 0.162+ starts or steers a turn with a ``function_call_output`` that
     carries ``name``/``namespace`` but no ``call_id`` (openai-python 3.37 makes
     the field optional). It decodes as a native item on the user role and the
-    native OpenAI wire receives it unchanged."""
+    native OpenAI wire receives it unchanged.
+    """
     decoded = decode_responses(
         {
             "model": "gpt-5.6-sol",
@@ -6652,8 +6095,11 @@ def test_a_non_string_chat_model_is_named_not_reported_as_a_missing_stream() -> 
 
 
 def test_a_function_output_without_call_id_or_name_is_refused_at_call_id() -> None:
-    """An output that answers no call must name its tool; an anonymous one is
-    malformed history, refused before any provider sees it."""
+    """Identify a missing call identifier at its source.
+
+    An output that answers no call must name its tool; an anonymous one is
+    malformed history, refused before any provider sees it.
+    """
     with pytest.raises(OpenAIProtocolError) as refused:
         decode_responses(
             {

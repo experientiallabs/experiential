@@ -66,6 +66,11 @@ class StreamSegment(ContractModel):
     ``release`` is redacted text the caller may send immediately. ``pending``
     is the tail the caller must keep buffered and present again with the next
     delta. Neither field is ever logged or persisted.
+
+    Attributes:
+        release: Checked text that may be emitted. Empty by default.
+        pending: Withheld suffix awaiting the next segment. Empty by default.
+        flagged: Whether a guardrail flagged the segment. Defaults to False.
     """
 
     release: str = ""

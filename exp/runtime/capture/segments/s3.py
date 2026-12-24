@@ -93,6 +93,7 @@ class S3SegmentStorageSettings(BaseModel):
         """
 
         def read(name: str) -> str | None:
+            """Treat blank storage settings as absent after trimming whitespace."""
             return environ.get(name, "").strip() or None
 
         bucket = read(BUCKET_ENV)

@@ -36,12 +36,8 @@ from exp.runtime.models.providers.errors import (
 from exp.runtime.models.providers.openai_compatible import normalize_embedding_vector
 from exp.runtime.models.providers.protocol import BoundedSyncModelClientAdapter
 from exp.runtime.models.providers.reasoning_compat import bedrock_adaptive_thinking_model
-from exp.runtime.models.providers.transport import (
-    ProviderTransportError,
-    RetryPolicy,
-    classify_unrepeatable_retry,
-    run_with_retry,
-)
+from exp.runtime.transport.contracts import ProviderTransportError
+from exp.runtime.transport.retry import RetryPolicy, classify_unrepeatable_retry, run_with_retry
 
 AWS_REGION_ENV = "AWS_REGION"
 AWS_DEFAULT_REGION_ENV = "AWS_DEFAULT_REGION"
@@ -187,6 +183,9 @@ def create_bedrock_runtime_client(
 
     Args:
         region_name: Already-resolved AWS region passed as ``region_name``.
+        aws_access_key_id: Explicit AWS access key identifier, paired with its secret.
+        aws_secret_access_key: Secret paired with an explicit AWS access key identifier.
+        bearer_token: Optional token used for Bedrock bearer authentication.
 
     Returns:
         The constructed boto client typed to the execute-only protocol.
@@ -266,6 +265,7 @@ class _PinnedBearerToken:
     __slots__ = ("_token",)
 
     def __init__(self, token: str) -> None:
+        """Retain the bearer token for request authentication."""
         self._token = token
 
     def get_frozen_token(self) -> object:
@@ -406,6 +406,10 @@ class BedrockClient:
             reasoning_effort: The deployment's configured default effort.
             cache_point_positions: Positions where the deployment accepts a
                 Converse ``cachePoint`` block; ``None`` keeps every checkpoint.
+            supports_logprobs: Whether token log probabilities may be requested.
+            supports_temperature: Whether the upstream request accepts temperature.
+            supports_top_k: Whether the upstream model accepts top-k sampling.
+            supports_top_p: Whether the upstream model accepts nucleus sampling.
         """
         self._model = model
         self._configured_region = region

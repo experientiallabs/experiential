@@ -292,7 +292,9 @@ def test_optional_int_preserves_null_and_narrows_values() -> None:
 
 
 def test_nano_usd_cost_is_the_micro_usd_cost_at_three_more_digits() -> None:
-    """The nano-USD ledger prices the same tokens at rates a thousand times
+    """Preserve exact costs while increasing the precision of the unit.
+
+    The nano-USD ledger prices the same tokens at rates a thousand times
     finer, so where a micro-USD cost was exact (the numerator divisible by one
     million) the nano cost is exactly a thousand times it; at every other
     numerator the two differ by at most half a micro-USD, because each rounds
@@ -329,8 +331,11 @@ def test_nano_usd_cost_is_the_micro_usd_cost_at_three_more_digits() -> None:
 
 
 def test_nano_usd_cost_never_exceeds_the_int8_ledger_column() -> None:
-    """A cost past the signed 64-bit ledger column raises a named error instead
-    of being stored as a wrapped or coerced value."""
+    """Keep the total charge within the signed ledger range.
+
+    A cost past the signed 64-bit ledger column raises a named error instead
+    of being stored as a wrapped or coerced value.
+    """
     usage = GatewayUsage(input_tokens=10**13, output_tokens=0)
     with pytest.raises(NanoUsdOverflowError):
         estimated_cost_nano_usd(
@@ -344,10 +349,13 @@ def test_nano_usd_cost_never_exceeds_the_int8_ledger_column() -> None:
 
 
 def test_max_authored_rate_and_million_token_context_fit_the_int8_column() -> None:
-    """Headroom pin: the highest authored rate today is $600 per million tokens
+    """Exercise the token ceiling at the maximum allowed rate.
+
+    Headroom pin: the highest authored rate today is $600 per million tokens
     (6e11 nano-USD per million); at the rate CEILING on every dimension of a
     1M-context request with the full output ceiling, both the pre-division
-    numerator and the settled cost stay far inside the int8 ledger column."""
+    numerator and the settled cost stay far inside the int8 ledger column.
+    """
     tokens_per_dimension = 1_050_000
     dimensions = 4
     numerator = tokens_per_dimension * MAXIMUM_RATE_NANO_USD_PER_MILLION_TOKENS * dimensions

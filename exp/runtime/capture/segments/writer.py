@@ -453,8 +453,11 @@ class SegmentWriter[H: SegmentHeader]:
             logger.warning("Capture segments left on disk at shutdown: %d", len(left))
 
     def _count_shutdown(self, segment_id: str, headers: list[H]) -> None:
-        """The one place shutdown losses are counted: once per segment, by whichever
-        path (drain, lane handed back, late seal, late retry) reaches it first."""
+        """Count each segment lost during shutdown once.
+
+        The one place shutdown losses are counted: once per segment, by whichever
+        path (drain, lane handed back, late seal, late retry) reaches it first.
+        """
         with self._lock:
             if segment_id in self._shutdown_counted:
                 return

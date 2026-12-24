@@ -663,7 +663,6 @@ def test_mixed_catalog_classifies_exact_selected_alias_and_retains_floor(
 
 def test_test_host_receipt_checks_are_durable_and_epoch_bound(tmp_path: Path) -> None:
     """The positive chain fixture cannot accept copied, stale, expired or retargeted authority."""
-
     # Native bridge tests import this fixture, so defer the reciprocal test-helper import.
     from exp.runtime.gateway.native_bridge_test import _chat_body, _configured_pool_gateway
 

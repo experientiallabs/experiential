@@ -57,8 +57,9 @@ from exp.runtime.gateway.video.contracts import (
     VideoStatus,
 )
 from exp.runtime.gateway.video.engine import DISPATCH_GRACE_SECONDS, VideoEngine
-from exp.runtime.gateway.video.output import InMemoryVideoOutputStore, VideoUploadTarget
-from exp.runtime.gateway.video.providers import VeoVideoClient, XaiVideoClient
+from exp.runtime.gateway.video.memory_output import InMemoryVideoOutputStore
+from exp.runtime.gateway.video.output import VideoOutputStore, VideoUploadTarget
+from exp.runtime.gateway.video.registry import default_video_clients
 from exp.runtime.openai_protocol.errors import OpenAIProtocolError
 
 _KEY = "provider-secret-canary"
@@ -136,7 +137,11 @@ class _Provider:
 
 @dataclass
 class _Clock:
-    """A settable wall clock."""
+    """A settable wall clock.
+
+    Attributes:
+        now: Current value of the controlled clock.
+    """
 
     now: datetime = field(default_factory=lambda: datetime(2026, 10, 18, 12, tzinfo=UTC))
 
@@ -147,7 +152,16 @@ class _Clock:
 
 @dataclass(frozen=True)
 class _Setup:
-    """The seeded components, key, engine, and its scripted provider."""
+    """The seeded components, key, engine, and its scripted provider.
+
+    Attributes:
+        components: Gateway services used by the test.
+        raw_key: One-time key material to deliver to the authorized caller.
+        engine: Video job engine under test.
+        provider: Upstream service simulated by the fixture.
+        clock: Clock controlling the timing of test events.
+        database: Test database holding job state.
+    """
 
     components: LocalGatewayComponents
     raw_key: str
@@ -282,7 +296,7 @@ def _setup(tmp_path: Path) -> Iterator[_Setup]:
         components=components,
         ledger=components.ledger,
         jobs=components.video_jobs,
-        clients={"veo": VeoVideoClient(http=http), "xai_videos": XaiVideoClient(http=http)},
+        clients=default_video_clients(http=http),
         clock=clock,
         poll_interval_seconds=0,
     )
@@ -450,12 +464,7 @@ def test_a_request_rejection_is_the_callers_and_never_fails_over(setup: _Setup) 
 
 
 def test_a_team_budget_refusal_is_the_hosts_quota_answer_not_a_500(setup: _Setup) -> None:
-    """A money limit that refuses the reservation answers like chat, never the boundary 500.
-
-    Production 2026-12-19: one caller over its budget got fifty 500 internal_error
-    in ten minutes ("unclassified BudgetReservationRejected"). Without a host
-    mapping the engine's own quota error answers; nothing reaches the provider.
-    """
+    """Return the host or gateway quota error before submitting an over-budget video."""
     budgets = SQLiteBudgetStore(setup.database)
     budgets.set_limit(
         organization_id=setup.components.organization_id,
@@ -475,6 +484,7 @@ def test_a_team_budget_refusal_is_the_hosts_quota_answer_not_a_500(setup: _Setup
     keys: list[str] = []
 
     def factory(raw_key: str) -> NativeBridgeError:
+        """Record the key used to select the host's quota error."""
         keys.append(raw_key)
         return mapped
 
@@ -1545,7 +1555,7 @@ def test_shutdown_joins_active_poll_and_does_not_start_the_next_job(setup: _Setu
 
 
 def test_xai_bills_the_rendered_seconds_never_more_than_requested(setup: _Setup) -> None:
-    """xAI reports the rendered length: a shorter render bills only its seconds."""
+    """Verify xAI reports the rendered length: a shorter render bills only its seconds."""
     job = _create(setup, alias="grok-video", seconds=6)
     assert job.dialect == "xai_videos"
     assert setup.provider.posts == ["https://api.x.ai/v1/videos/generations"]
@@ -1615,7 +1625,7 @@ class _BrokenOutputs(InMemoryVideoOutputStore):
 
 
 def _stored_engine(
-    setup: _Setup, outputs: InMemoryVideoOutputStore, *, poll_interval_seconds: float = 0
+    setup: _Setup, outputs: VideoOutputStore, *, poll_interval_seconds: float = 0
 ) -> VideoEngine:
     """A second engine over the same seams with host output storage installed."""
 
@@ -1628,7 +1638,7 @@ def _stored_engine(
         components=setup.components,
         ledger=setup.components.ledger,
         jobs=setup.components.video_jobs,
-        clients={"veo": VeoVideoClient(http=http), "xai_videos": XaiVideoClient(http=http)},
+        clients=default_video_clients(http=http),
         clock=setup.clock,
         poll_interval_seconds=poll_interval_seconds,
         outputs=outputs,

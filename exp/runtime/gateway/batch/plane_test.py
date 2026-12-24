@@ -20,7 +20,8 @@ from exp.runtime.gateway.batch.engine_test import (
     _chat_line,
 )
 from exp.runtime.gateway.batch.plane import BatchControlPlane
-from exp.runtime.gateway.sqlite.store import InvalidVirtualKeyError
+from exp.runtime.gateway.batch.registry import default_batch_clients
+from exp.runtime.gateway.store_errors import InvalidVirtualKeyError
 from exp.runtime.openai_protocol.errors import OpenAIProtocolError
 
 
@@ -80,6 +81,7 @@ def _plane(*, control: MemoryControl | None = None) -> BatchControlPlane:
         catalog=MemoryCatalog(),
         ledger=MemoryLedger(),
         secrets_resolver=MemorySecrets(),
+        clients=default_batch_clients(),
     )
     return BatchControlPlane(engine=engine, control=control or MemoryControl())
 
@@ -115,12 +117,29 @@ def test_key_lookup_outage_is_an_internal_error_not_a_key_verdict() -> None:
     }
 
 
-def test_a_hosts_typed_key_refusal_answers_as_written_not_as_an_outage() -> None:
-    """A host's 4xx refusal of the key on this surface keeps its status, code and message.
+@pytest.mark.parametrize(
+    ("failure", "status", "code"),
+    [(InvalidVirtualKeyError, 401, "invalid_key"), (RuntimeError, 500, "internal_error")],
+)
+def test_identity_failure_after_authentication_uses_the_store_contract(
+    monkeypatch: pytest.MonkeyPatch, failure: type[Exception], status: int, code: str
+) -> None:
+    """Distinguish revocation after successful authentication from a failed identity read."""
 
-    Production 2026-12-20: keys limited to selected models read 500
-    internal_error on GET /v1/batches and /v1/files instead of the host's 403.
-    """
+    def fail_lookup(self: MemoryControl, *, raw_key: str) -> NoReturn:
+        """Fail only the second lookup for an initially valid key."""
+        assert raw_key == "xpl_good"
+        raise failure("private store diagnostic")
+
+    monkeypatch.setattr(MemoryControl, "authenticated_identity", fail_lookup)
+    observed, body = _call(_plane(), "batch_list")
+    assert observed == status
+    assert body["error"]["code"] == code
+    assert "private store diagnostic" not in body["error"]["message"]
+
+
+def test_a_hosts_typed_key_refusal_answers_as_written_not_as_an_outage() -> None:
+    """Preserve a host's 403 for files and batches and sanitize a failed host lookup."""
     plane = _plane()
     for method, payload in (("batch_list", {}), ("file_retrieve", {"file_id": "file_x"})):
         argument = json.dumps({"bearer_key": "xpl_allowlist", **payload})

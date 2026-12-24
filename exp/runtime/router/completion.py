@@ -7,7 +7,7 @@ from typing import Protocol
 from exp.common.core.artifacts import StructuredFailure
 from exp.common.models import ModelRequest
 from exp.runtime.router.economics import RoutedSpendLedger
-from exp.runtime.router.journal import (
+from exp.runtime.router.journal_events import (
     RuntimeIdempotencyConflictError,
     RuntimeInteractionFailedError,
     RuntimeInteractionInProgressError,

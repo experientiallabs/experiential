@@ -13,6 +13,7 @@ from exp.runtime.openai_protocol.errors import OpenAIProtocolError
 
 
 def _rejection(kind: BudgetScopeKind) -> BudgetReservationRejected:
+    """Create a budget limit rejection for the specified scope."""
     return BudgetReservationRejected(scope_kind=kind, reason="limit")
 
 
@@ -31,6 +32,7 @@ def test_a_wider_refusal_answers_through_the_host_mapping_or_the_engine_quota() 
     keys: list[str] = []
 
     def factory(raw_key: str) -> NativeBridgeError:
+        """Record which key the gateway passes to the host's error mapper."""
         keys.append(raw_key)
         return mapped
 

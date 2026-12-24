@@ -143,8 +143,11 @@ def test_opaque_items_and_image_only_requests_are_not_refused() -> None:
 
 
 def test_caller_input_carried_as_a_native_item_is_classified() -> None:
-    """An agent message or an unpaired tool output is input the model reads, so
-    its text is the latest user text rather than an opaque item."""
+    """Classify caller input even when wrapped in a native item.
+
+    An agent message or an unpaired tool output is input the model reads, so
+    its text is the latest user text rather than an opaque item.
+    """
     agent = _request(
         GatewayMessage(
             role="user",

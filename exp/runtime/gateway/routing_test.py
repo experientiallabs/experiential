@@ -423,8 +423,11 @@ def _single_pool_catalog() -> NormalizedGatewayCatalog:
 
 
 def test_index_rejects_a_same_version_catalog_under_the_wrong_digest() -> None:
-    """A same-version catalog that does not reproduce its key digest is
-    corruption and still fails closed when the resolver indexes it."""
+    """Reject content mismatches in a current catalog.
+
+    A same-version catalog that does not reproduce its key digest is
+    corruption and still fails closed when the resolver indexes it.
+    """
     with pytest.raises(ValueError, match="wrong digest"):
         CatalogRouteResolver({(_REVISION, "b" * 64): _single_pool_catalog()})
 
@@ -444,6 +447,7 @@ def test_index_hashes_a_shared_catalog_object_once_and_shares_its_view() -> None
     original = type(catalog).identity_sha256
 
     def counting(self: NormalizedGatewayCatalog) -> str:
+        """Count computations while delegating to the real implementation."""
         nonlocal calls
         calls += 1
         return original(self)
@@ -460,10 +464,13 @@ def test_index_hashes_a_shared_catalog_object_once_and_shares_its_view() -> None
 
 
 def test_index_serves_a_cross_version_catalog_under_its_pinned_digest() -> None:
-    """Roll-safety guard: a snapshot authored by a newer engine build (a higher
+    """Serve a supported foreign snapshot under its stored identity.
+
+    Roll-safety guard: a snapshot authored by a newer engine build (a higher
     schema_version, a digest this build cannot recompute) is indexed under its
     pinned digest and resolves rather than hard-failing route admission, so a
-    rolling deploy never turns a route lookup into a fleet-wide error."""
+    rolling deploy never turns a route lookup into a fleet-wide error.
+    """
     foreign = _single_pool_catalog().model_copy(
         update={"schema_version": SNAPSHOT_SCHEMA_VERSION + 1}
     )

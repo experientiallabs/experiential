@@ -6,7 +6,7 @@ from collections.abc import Mapping, Sequence
 from functools import cache
 from typing import NamedTuple, Protocol, cast
 
-from exp.runtime.models.providers.transport import ProviderTransportError
+from exp.runtime.transport.contracts import ProviderTransportError
 
 
 class BotocoreLoader(Protocol):

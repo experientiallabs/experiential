@@ -33,6 +33,20 @@ class GatewayLongContextTier(ContractModel):
     base rates for every dimension of the whole request, not just excess tokens.
     This models Gemini and Anthropic's long-context premium schedules. A ``None``
     tier rate stays unknown; it never inherits the base rate.
+
+    Attributes:
+        input_threshold_tokens: Input token boundary for the long-context schedule. Above 0.
+        input_nano_usd_per_million_tokens: Nano-USD per million uncached input tokens.
+        cached_input_nano_usd_per_million_tokens: Nano-USD per million cache-read tokens.
+        cache_creation_input_nano_usd_per_million_tokens: Nano-USD per million cache-write tokens.
+        cache_creation_1h_input_nano_usd_per_million_tokens: Nano-USD per million one-hour cache
+            writes.
+        cache_creation_12h_input_nano_usd_per_million_tokens: Nano-USD per million twelve-hour
+            cache writes.
+        output_nano_usd_per_million_tokens: Nano-USD per million output tokens.
+        reasoning_nano_usd_per_million_tokens: Nano-USD per million reasoning tokens.
+        image_output_nano_usd_per_million_tokens: Nano-USD per million generated image tokens.
+        image_input_nano_usd_per_million_tokens: Nano-USD per million input image tokens.
     """
 
     input_threshold_tokens: int = Field(gt=0)
@@ -55,6 +69,20 @@ class GatewayServiceTierPrices(ContractModel):
     dimension at cost, no markup. ``None`` on a dimension is unknown exactly as
     on the base schedule (never the base rate). Its own long-context schedule
     applies independently of the standard processing schedule.
+
+    Attributes:
+        input_nano_usd_per_million_tokens: Nano-USD per million uncached input tokens.
+        cached_input_nano_usd_per_million_tokens: Nano-USD per million cache-read tokens.
+        cache_creation_input_nano_usd_per_million_tokens: Nano-USD per million cache-write tokens.
+        cache_creation_1h_input_nano_usd_per_million_tokens: Nano-USD per million one-hour cache
+            writes.
+        cache_creation_12h_input_nano_usd_per_million_tokens: Nano-USD per million twelve-hour
+            cache writes.
+        output_nano_usd_per_million_tokens: Nano-USD per million output tokens.
+        reasoning_nano_usd_per_million_tokens: Nano-USD per million reasoning tokens.
+        image_output_nano_usd_per_million_tokens: Nano-USD per million generated image tokens.
+        image_input_nano_usd_per_million_tokens: Nano-USD per million input image tokens.
+        long_context: Alternate rates for requests above the context threshold.
     """
 
     input_nano_usd_per_million_tokens: NanoUsdRatePerMillionTokens = None
@@ -368,21 +396,10 @@ class GatewayTokenPrices(ContractModel):
     image_output_nano_usd_per_million_tokens: NanoUsdRatePerMillionTokens = None
     image_input_nano_usd_per_million_tokens: NanoUsdRatePerMillionTokens = None
     long_context: GatewayLongContextTier | None = None
-    """Whole-request premium schedule for long-context input, when one exists.
-
-    Verified against the providers' published schedules (2026-08-30):
-    Gemini prices ``prompts > 200k tokens`` at a higher whole-request rate
-    for input, output, and cache reads; Anthropic's Claude 4.6+ models serve
-    the full 1M window at standard pricing (no tier), so current Anthropic
-    deployments leave this ``None``.
-    """
     flex: GatewayServiceTierPrices | None = None
-    """Pass-through rates when the caller requests ``service_tier='flex'``."""
     priority: GatewayServiceTierPrices | None = None
-    """Pass-through rates when the caller requests ``service_tier='priority'``."""
     units: GatewayUnitPrices | None = None
     off_peak: GatewayOffPeakPrices | None = None
-    """Off-peak replacement card and its UTC schedule; resolve it with :meth:`effective_at`."""
 
     @model_validator(mode="after")
     def _off_peak_bounded_by_base(self) -> Self:

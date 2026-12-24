@@ -29,7 +29,7 @@ from exp.runtime.openai_protocol.responses_input_items import (
     HostedToolItemEcho,
     ItemReferenceItem,
 )
-from exp.runtime.openai_protocol.wire_models import _AdditionalToolsItem
+from exp.runtime.openai_protocol.responses_wire import _AdditionalToolsItem
 
 NativeInputRole = Literal["developer", "user", "assistant", "tool"]
 """The canonical role a verbatim-carried input item holds its place under."""
@@ -141,7 +141,12 @@ class ReplayedReasoning:
 
 @dataclass(frozen=True)
 class ReplayedMessage:
-    """One validated canonical Responses message item."""
+    """One validated canonical Responses message item.
+
+    Attributes:
+        index: Position of this entry in the ordered sequence.
+        message: Canonical message reconstructed from the input.
+    """
 
     index: int
     message: GatewayMessage
@@ -149,7 +154,12 @@ class ReplayedMessage:
 
 @dataclass(frozen=True)
 class ReplayedFunctionCall:
-    """One validated assistant function call."""
+    """One validated assistant function call.
+
+    Attributes:
+        index: Position of this entry in the ordered sequence.
+        call: Invocation replayed at this position.
+    """
 
     index: int
     call: ToolCall
@@ -157,7 +167,13 @@ class ReplayedFunctionCall:
 
 @dataclass(frozen=True)
 class ReplayedNativeItem:
-    """One input item carried byte-for-byte (see ``NATIVE_INPUT_ITEMS``)."""
+    """One input item carried byte-for-byte (see ``NATIVE_INPUT_ITEMS``).
+
+    Attributes:
+        index: Position of this entry in the ordered sequence.
+        role: Participant that contributed this message.
+        item: Original native item retained for replay.
+    """
 
     index: int
     role: NativeInputRole
@@ -172,6 +188,16 @@ class ReplayedFunctionOutput:
     serializes on outputs of namespaced calls, re-emitted verbatim; ``caller``
     is SDK 3.0's opaque programmatic tool-calling attribution, re-emitted the
     same way.
+
+    Attributes:
+        index: Position of this entry in the ordered sequence.
+        call_id: Identifier linking the invocation to its result.
+        output: Result returned for the matching tool invocation.
+        name: Tool name as declared on the request.
+        namespace: Namespace qualifying the tool name.
+        caller: Provider attribution for the tool caller.
+        content_parts: Ordered canonical parts when the SDK list form carried an image beside text;
+            empty for the plain-text form, whose message shape is unchanged.
     """
 
     index: int
@@ -181,9 +207,6 @@ class ReplayedFunctionOutput:
     namespace: str | None = None
     caller: JsonObject | None = None
     content_parts: tuple[MessageContentPart, ...] = ()
-    """Ordered canonical parts when the SDK list form carried an image
-    beside text; empty for the plain-text form, whose message shape is
-    unchanged."""
 
 
 ReplayedInput = (

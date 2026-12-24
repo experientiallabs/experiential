@@ -23,9 +23,9 @@ from exp.common.models import (
 )
 
 
-def test_optimizer_provider_setup_still_requires_all_build_roles() -> None:
-    """The new runtime authoring seam does not weaken build and optimize role validation."""
-    with pytest.raises(ValidationError, match="world_model"):
+def test_provider_setup_requires_model_aliases() -> None:
+    """A connection alone is insufficient for model selection."""
+    with pytest.raises(ValidationError, match="available model alias"):
         ProviderSetup.model_validate(
             {
                 "connections": (

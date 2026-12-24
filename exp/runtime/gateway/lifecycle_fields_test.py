@@ -3,7 +3,7 @@
 import pytest
 
 from exp.runtime.gateway import lifecycle, lifecycle_fields
-from exp.runtime.gateway.management import GatewayAliasView
+from exp.runtime.gateway.management_views import GatewayAliasView
 
 
 def test_lifecycle_field_exports_retain_the_same_classes_and_callables() -> None:

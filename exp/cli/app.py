@@ -8,11 +8,11 @@ from pathlib import Path
 import typer
 
 from exp.cli.auth import login
-from exp.cli.build.app import build
+from exp.cli.build.app import build_app
 from exp.cli.capture.app import capture_app
 from exp.cli.code.app import CODE_CONTEXT_SETTINGS, CODE_HELP, code
 from exp.cli.config.app import config_app
-from exp.cli.evaluation.app import evaluate
+from exp.cli.eval.app import eval_app
 from exp.cli.gateway.home import default_gateway
 from exp.cli.gateway.serve import (
     DEFAULT_GATEWAY_PORT,
@@ -20,27 +20,18 @@ from exp.cli.gateway.serve import (
     DEFAULT_MAX_ACTIVE_REQUESTS,
     run,
 )
-from exp.cli.shared.defer import add_deferred_typer
 from exp.cli.shared.options import ROOT_OPTION
 from exp.common.config import load_env_file
 from exp.common.core.host_scope import HostScopeError
 
 app = typer.Typer(
-    help="Build grounded simulations, optimize model use, and serve routers locally.",
+    help="Build environments, evaluate models, run the coding agent, and serve models locally.",
     invoke_without_command=True,
 )
 app.add_typer(config_app, name="config")
 app.add_typer(capture_app, name="capture")
-add_deferred_typer(
-    app,
-    name="optimize",
-    module="exp.cli.optimize.app",
-    attr="optimize_app",
-    help="Optimize supported frozen project artifacts.",
-    known_names=("router", "model"),
-)
-app.command("eval", help="Evaluate models on a project and inspect saved results.")(evaluate)
-app.command("build", help="Import traces, mine scenarios, and build a grounded world model.")(build)
+app.add_typer(build_app, name="build")
+app.add_typer(eval_app, name="eval")
 app.command("run", help="Run the local gateway, optionally with one project-backed alias.")(run)
 app.command("code", help=CODE_HELP, context_settings=CODE_CONTEXT_SETTINGS, add_help_option=False)(
     code
@@ -110,6 +101,8 @@ def root_callback(
         graceful_timeout: Gateway shutdown drain bound in seconds.
         max_active_requests: Concurrent-admission bound for the data plane.
     """
+    if ctx.invoked_subcommand != "eval":
+        load_env_file()
     if ctx.invoked_subcommand is not None:
         return
     default_gateway(
@@ -133,7 +126,7 @@ def _quiet_http_logs() -> None:
 
 
 def main() -> None:
-    """Load local environment settings, quiet HTTP logs, and dispatch the CLI.
+    """Quiet HTTP logs and dispatch the CLI.
 
     The explicit entrypoint keeps environment loading out of import time, so library imports
     cannot mutate an operator's process environment.
@@ -141,7 +134,6 @@ def main() -> None:
     A project shared with another machine is refused by every coordinated write; that refusal is
     an operator decision, not a defect, so it prints its explanation instead of a traceback.
     """
-    load_env_file()
     _quiet_http_logs()
     try:
         app()

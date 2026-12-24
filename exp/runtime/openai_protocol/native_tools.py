@@ -17,6 +17,10 @@ class NativeResponseTool(BaseModel):
     provider stays the authority on each declaration's internal shape. A
     ``web_search*`` declaration additionally normalizes into the gateway's
     own web-search request (see ``openai_protocol.web_search``).
+
+    Attributes:
+        type: Wire discriminator selecting the payload variant. Minimum length 1, maximum length
+            64.
     """
 
     model_config = ConfigDict(extra="allow")

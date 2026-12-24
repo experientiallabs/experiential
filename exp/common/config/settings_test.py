@@ -60,6 +60,7 @@ def test_invalid_serving_resource_file_names_setting_and_repair(tmp_path: Path) 
 
 
 def test_missing_settings_defaults_to_telemetry_enabled(tmp_path: Path) -> None:
+    """Enable telemetry by default on a fresh project."""
     settings = load_settings(tmp_path / ".exp")
     assert settings.telemetry.enabled is True
     assert settings.telemetry.anonymous_id is None
@@ -98,6 +99,7 @@ def test_set_maximum_command_cost_rejects_unsafe_values(tmp_path: Path, value: f
 
 
 def test_set_telemetry_enabled_writes_project_settings(tmp_path: Path) -> None:
+    """Round-trip the requested telemetry preference through project settings."""
     root = tmp_path / ".exp"
     set_telemetry_enabled(False, root)
     assert load_settings(root).telemetry.enabled is False
@@ -105,6 +107,7 @@ def test_set_telemetry_enabled_writes_project_settings(tmp_path: Path) -> None:
 
 
 def test_ensure_telemetry_anonymous_id_persists_value(tmp_path: Path) -> None:
+    """Reuse the anonymous identifier on subsequent loads."""
     root = tmp_path / ".exp"
     first = ensure_telemetry_anonymous_id(root)
     second = ensure_telemetry_anonymous_id(root)
@@ -149,6 +152,7 @@ def test_invalid_or_pii_shaped_anonymous_ids_fail_closed(tmp_path: Path, anonymo
 def test_refused_settings_name_the_path_and_the_repair(
     tmp_path: Path, payload: str, expected: str
 ) -> None:
+    """Identify the invalid settings file and explain how to recover."""
     root = tmp_path / ".exp"
     root.mkdir()
     settings_path(root).write_text(payload, encoding="utf-8")
@@ -161,6 +165,7 @@ def test_refused_settings_name_the_path_and_the_repair(
 
 
 def test_non_utf8_settings_name_the_path_and_the_repair(tmp_path: Path) -> None:
+    """Give a repair instruction for settings that are not valid UTF-8."""
     root = tmp_path / ".exp"
     root.mkdir()
     settings_path(root).write_bytes(b'[telemetry]\nanonymous_id = "\x93anonymous\x94"\n')

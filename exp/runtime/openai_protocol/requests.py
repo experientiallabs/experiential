@@ -3,9 +3,9 @@
 from __future__ import annotations
 
 from collections.abc import Sequence
-from typing import Literal, cast
+from typing import cast
 
-from pydantic import Field, JsonValue, ValidationError, field_validator
+from pydantic import Field, JsonValue, ValidationError
 
 from exp.common.core.artifacts import ContractModel, JsonObject
 from exp.common.models.model import ToolCall
@@ -19,11 +19,6 @@ from exp.runtime.gateway.contracts import (
     GatewayToolDefinition,
     SealedReasoningContentBlock,
 )
-from exp.runtime.gateway.embeddings_contracts import (
-    EmbeddingInputs,
-    EmbeddingsRequest,
-    EmbeddingTokenIds,
-)
 from exp.runtime.gateway.reasoning_carrier import (
     parse_reasoning_content_carrier,
     scheme_for_carrier,
@@ -35,6 +30,7 @@ from exp.runtime.openai_protocol.cache_control import (
     restore_chat_cache_control,
     restore_chat_tool_cache_control,
 )
+from exp.runtime.openai_protocol.chat_wire import _ChatRequest, _ChatTool
 from exp.runtime.openai_protocol.client_field_repairs import (
     chat_output_cap,
     repair_chat,
@@ -64,7 +60,6 @@ from exp.runtime.openai_protocol.history_media import degrade_chat_media, degrad
 from exp.runtime.openai_protocol.litellm_carriers import litellm_carrier_disclosures
 from exp.runtime.openai_protocol.manifest import (
     CHAT_MANIFEST,
-    EMBEDDINGS_MANIFEST,
     RESPONSES_MANIFEST,
     responses_include_options,
     validate_manifest,
@@ -77,9 +72,7 @@ from exp.runtime.openai_protocol.nullable_params import (
 )
 from exp.runtime.openai_protocol.official_schema import (
     CHAT_OFFICIAL,
-    EMBEDDINGS_OFFICIAL,
     RESPONSES_OFFICIAL,
-    stream_requested,
     streaming_branch,
     validate_official,
     validate_wire,
@@ -113,6 +106,13 @@ from exp.runtime.openai_protocol.responses_probe import (
     require_responses_text_spelling,
 )
 from exp.runtime.openai_protocol.responses_thinking import translate_responses_thinking
+from exp.runtime.openai_protocol.responses_wire import (
+    _ResponseFunctionCall,
+    _ResponseReasoningItem,
+    _ResponsesInputItem,
+    _ResponsesRequest,
+    _ResponseTool,
+)
 from exp.runtime.openai_protocol.structured_text import (
     chat_json_object_output,
     chat_structured_text,
@@ -131,93 +131,27 @@ from exp.runtime.openai_protocol.web_search import (
 )
 from exp.runtime.openai_protocol.wire_models import (
     _AssistantToolCall,
-    _ChatRequest,
-    _ChatTool,
     _FunctionCall,
     _Message,
-    _ResponseFunctionCall,
     _ResponseMessage,
-    _ResponseReasoningItem,
-    _ResponsesInputItem,
-    _ResponsesRequest,
-    _ResponseTool,
-    _WireModel,
 )
-
-
-class _EmbeddingsRequest(_WireModel):
-    """Closed OpenAI embeddings profile with text and pre-tokenized inputs.
-
-    Attributes:
-        model: Public model alias requested by the caller.
-        input: One text/token input or a homogeneous batch of either form.
-        dimensions: Optional positive vector width requested from the provider.
-        encoding_format: Optional float or base64 response encoding.
-        user: Optional gateway-only attribution, at most 1,024 characters.
-        stream: Literal false convenience, validated and omitted upstream.
-    """
-
-    model: str = Field(min_length=1, max_length=256)
-    input: str | EmbeddingTokenIds | EmbeddingInputs
-    dimensions: int | None = Field(default=None, gt=0)
-    encoding_format: Literal["float", "base64"] | None = None
-    user: str | None = Field(default=None, max_length=1024)
-    stream: Literal[False] = False
-
-    @field_validator("stream", mode="before")
-    @classmethod
-    def _require_nonstreaming(cls, value: JsonValue) -> Literal[False]:
-        """Accept only literal false, without coercing zero or string values."""
-        if value is not False:
-            raise ValueError("embeddings do not stream; omit stream or set it to false")
-        return False
-
-    @field_validator("input")
-    @classmethod
-    def _require_nonempty_input(
-        cls, value: str | EmbeddingTokenIds | EmbeddingInputs
-    ) -> str | EmbeddingTokenIds | EmbeddingInputs:
-        """Reject empty texts or batches without treating token ID zero as empty."""
-        if isinstance(value, str):
-            if not value:
-                raise ValueError("input must not be an empty string")
-            return value
-        if not value:
-            raise ValueError("input must not be an empty array")
-        if any(not item for item in value if not isinstance(item, int)):
-            raise ValueError("input array must not contain empty inputs")
-        return value
-
-    def batch_inputs(self) -> EmbeddingInputs:
-        """Normalize one string or flat token sequence to one logical batch item."""
-        if isinstance(self.input, str):
-            return (self.input,)
-        if isinstance(self.input[0], int):
-            # The validated union is homogeneous; a flat sequence contains only token IDs.
-            return (cast(EmbeddingTokenIds, self.input),)
-        return cast(EmbeddingInputs, self.input)
-
 
 _TEXT_PART_TYPES = frozenset({"text", "input_text", "output_text"})
 
 
 class DecodedGatewayRequest(ContractModel):
-    """Public alias plus its canonical provider-neutral request."""
+    """Public alias plus its canonical provider-neutral request.
+
+    Attributes:
+        alias: Public name used to select the configured model. Minimum length 1, maximum length
+            256.
+        request: Canonical serving request decoded from the caller payload.
+        developer_messages_param: Original field path used to attribute developer messages.
+    """
 
     alias: str = Field(min_length=1, max_length=256)
     request: GatewayRequest
     developer_messages_param: str | None = None
-
-
-class DecodedEmbeddingsRequest(ContractModel):
-    """Public alias plus its canonical embeddings request.
-
-    Distinct from :class:`DecodedGatewayRequest` because the embeddings surface
-    carries its own message-less, non-streaming request contract.
-    """
-
-    alias: str = Field(min_length=1, max_length=256)
-    request: EmbeddingsRequest
 
 
 _CHAT_MESSAGE_EXTENSION_KEYS = frozenset(
@@ -423,39 +357,6 @@ def decode_chat(
     except ValidationError as exc:
         raise validation_protocol_error(exc) from exc
     return DecodedGatewayRequest(alias=alias, request=canonical)
-
-
-def decode_embeddings(payload: JsonObject) -> DecodedEmbeddingsRequest:
-    """Decode one Embeddings body into the canonical embeddings surface.
-
-    The embeddings surface has no idempotency protocol yet: keyed replay is a
-    future add, so an inbound ``Idempotency-Key`` header is ignored upstream
-    rather than keying this decode (which therefore takes no header arguments).
-
-    Args:
-        payload: Parsed JSON request body.
-
-    Returns:
-        Public alias and canonical embeddings request.
-
-    Raises:
-        OpenAIProtocolError: The body is invalid, unknown, or unsupported.
-    """
-    validate_manifest(payload, EMBEDDINGS_MANIFEST)
-    if stream_requested(payload):
-        raise unsupported_field("stream")
-    validate_official(EMBEDDINGS_OFFICIAL, payload, extension_fields={"stream"})
-    request = validate_wire(_EmbeddingsRequest, payload)
-    try:
-        canonical = EmbeddingsRequest(
-            inputs=request.batch_inputs(),
-            dimensions=request.dimensions,
-            encoding_format=request.encoding_format,
-            user=request.user,
-        )
-    except ValidationError as exc:
-        raise validation_protocol_error(exc) from exc
-    return DecodedEmbeddingsRequest(alias=request.model, request=canonical)
 
 
 def decode_responses(
@@ -785,7 +686,8 @@ def _messages(messages: tuple[_Message, ...], prefix: str) -> tuple[GatewayMessa
 def _tool_call(call: _AssistantToolCall) -> ToolCall:
     """Parse one replayed call, keeping its exact text; text naming no object gets a stand-in.
 
-    Each rung's wire then takes the raw text or the stand-in (``history_tool_arguments``)."""
+    Each rung's wire then takes the raw text or the stand-in (``history_tool_arguments``).
+    """
     # Some SDK stacks echo a zero-argument call as an empty string; the
     # canonical empty object mirrors the streaming completion seed, since no
     # provider wire accepts empty argument bytes.

@@ -18,18 +18,3 @@ reason = "brotli 1.2.0, capture on Python 3.13+. exp-mitmproxy 12.2.3.post2 caps
 id = "PYSEC-2026-4322"
 ignoreUntil = 2026-11-07
 reason = "Same brotli 1.2.0 advisory as GHSA-9v8h-qqgm-4m35, published separately by PyPA."
-
-[[IgnoredVulns]]
-id = "PYSEC-2026-4403"
-ignoreUntil = 2027-01-13
-reason = "orjson 3.11.9 (no fixed release) is in uv.lock only as a dependency of the optional Tinker fine-tuning SDK (tinker==0.35.0, the sft and dev extras; tinker 0.43.0 still requires orjson>=3.10.0). It is outside experiential's required dependency closure, so the gateway and every non-extra install never get it, and the platform lock has no orjson. release_test.py fails if orjson enters the required closure or gains another dependent while this entry exists. Remove when tinker drops orjson or a fixed orjson ships."
-
-[[IgnoredVulns]]
-id = "PYSEC-2026-4405"
-ignoreUntil = 2027-01-13
-reason = "orjson 3.11.9 (no fixed release) is in uv.lock only as a dependency of the optional Tinker fine-tuning SDK (tinker==0.35.0, the sft and dev extras; tinker 0.43.0 still requires orjson>=3.10.0). It is outside experiential's required dependency closure, so the gateway and every non-extra install never get it, and the platform lock has no orjson. release_test.py fails if orjson enters the required closure or gains another dependent while this entry exists. Remove when tinker drops orjson or a fixed orjson ships."
-
-[[IgnoredVulns]]
-id = "PYSEC-2026-4406"
-ignoreUntil = 2027-01-13
-reason = "orjson 3.11.9 (no fixed release) is in uv.lock only as a dependency of the optional Tinker fine-tuning SDK (tinker==0.35.0, the sft and dev extras; tinker 0.43.0 still requires orjson>=3.10.0). It is outside experiential's required dependency closure, so the gateway and every non-extra install never get it, and the platform lock has no orjson. release_test.py fails if orjson enters the required closure or gains another dependent while this entry exists. Remove when tinker drops orjson or a fixed orjson ships."
