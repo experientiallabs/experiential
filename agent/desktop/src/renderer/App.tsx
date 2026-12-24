@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { UnavailableConnectors } from "./components/connector-fixes.js";
 import { ArrowUp, X } from "lucide-react";
 import type { Conversation, DesktopState, DropEdge, FilePreview, FollowUp, SkillRef, Turn } from "../shared.js";
 import { mergeTurns } from "./events.js";
@@ -356,6 +357,7 @@ export function App() {
       <button className="button" onClick={() => void window.desktop.takeBrowserControl(selectedId).catch((failure: Error) => setError(failure.message))}>{t("classic.app.takeControl")}</button>
     </div>}
     {error && <div role="alert" className="mx-6 mt-4 flex items-start gap-3 rounded-surface border border-danger/20 p-3 text-sm text-danger"><span>{error}</span><button className="ms-auto" aria-label={t("classic.app.dismissError")} onClick={() => setError(null)}><X size={16} /></button></div>}
+    <UnavailableConnectors reconnected={async (conversationId) => { if (conversationId) await window.desktop.refreshConnectors(conversationId); await refresh(); }} />
     {state.connected && state.problem && <p role="alert" className="mx-6 mt-4 text-sm text-muted">{state.problem}</p>}
   </>;
   const workspacePanel = <WorkspacePanel id={selectedId} files={files} changed={changedFiles} live={running}

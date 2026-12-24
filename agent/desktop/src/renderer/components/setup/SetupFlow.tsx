@@ -2,8 +2,8 @@ import { useEffect, useState, type DragEvent } from "react";
 import type { ApplyResult, Choice, DetectedSource, SetupPlan } from "../../../main/setup/types.js";
 import { Button, Dialog } from "../../ui/index.js";
 import { useT } from "../../crew/locales/use-locale.js";
-import { openSettings } from "../SettingsDialog.js";
 import { AskAi, droppedFile } from "./AskAi.js";
+import { ConnectRows } from "./ConnectRows.js";
 import { initialChoices, Review } from "./Review.js";
 import { StartList, type StartChoice } from "./StartList.js";
 
@@ -106,17 +106,9 @@ export function SetupFlow({ crew = false, fresh, onFresh, onClose, onDone, onImp
   </Dialog>;
 }
 
-/** What came in, and the connectors that need a sign-in or a key, each with Connect. */
+/** What came in, and the connectors that need a sign-in or a key, each fixed in its row (ConnectRows). */
 function Done({ result }: { result: ApplyResult }) {
   const t = useT();
-  const [connecting, setConnecting] = useState<string | null>(null);
-  async function connect(id: string) {
-    const status = (await window.desktop.connectors()).find((entry) => entry.id === id);
-    // A directory connector signs in at once; a custom server needs its key in its settings.
-    if (!status || status.custom) { openSettings("connectors"); return; }
-    setConnecting(id);
-    try { await window.desktop.connect(id); } catch { openSettings("connectors"); } finally { setConnecting(null); }
-  }
   const added = result.added.length + result.replaced.length;
   return <div className="setup-done">
     <p className="setup-line" data-result="added">{t("setup.done.added", { count: added })}</p>
@@ -124,9 +116,6 @@ function Done({ result }: { result: ApplyResult }) {
       <p className="setup-line" data-result="skipped">{t("setup.done.notAdded", { count: result.skipped.length })}</p>
       {result.skipped.slice(0, 6).map((entry) => <p key={`${entry.group}:${entry.name}`} className="setup-line">{entry.name}: {entry.reason}</p>)}
     </>}
-    {result.needsSignIn.map((entry) => <div key={entry.id} className="setup-connect">
-      <span>{entry.name}</span>
-      <Button size="sm" disabled={connecting === entry.id} onClick={() => void connect(entry.id)}>{t("setup.done.connect")}</Button>
-    </div>)}
+    <ConnectRows entries={result.needsSignIn} />
   </div>;
 }

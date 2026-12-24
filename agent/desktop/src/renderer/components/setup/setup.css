@@ -38,3 +38,6 @@
   background: var(--color-surface); font-size: var(--text-body); line-height: var(--text-body--line-height); color: var(--color-ink); resize: vertical; }
 .setup-instructions:focus { outline: none; border-color: var(--color-line-focus); }
 .crew-field-error { display: block; margin-top: 4px; font-size: var(--text-meta); line-height: var(--text-meta--line-height); font-weight: 400; color: var(--color-danger); }
+.setup-connect-row { display: flex; flex-direction: column; }
+.setup-connect > .setup-connect-state { flex: none; font-size: var(--text-meta); color: var(--color-muted); }
+.setup-connect-state[data-done] { color: var(--color-accent); }

@@ -1,4 +1,6 @@
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { UnavailableConnectors } from "../components/connector-fixes.js";
+import { regrantAfterReconnect } from "./features/connect/regrant.js";
 import { X } from "lucide-react";
 import type { CrewBot, CrewChannel, CrewChat, CrewChatKind, CrewFolder, CrewQueueItem, CrewRoster, CrewSendMode, CrewSettings, DesktopState, SkillRef, Turn } from "../../shared.js";
 import { mergeTurns, withApproval } from "../events.js";
@@ -400,6 +402,7 @@ function CrewWindow() {
   </>;
   const notices = <>
     {error && <div role="alert" className="mx-6 mt-4 flex items-start gap-3 rounded-surface border border-danger/20 p-3 text-sm text-danger"><span>{error}</span><button className="ms-auto" aria-label={t("crew.app.dismissError")} onClick={() => setError(null)}><X size={16} /></button></div>}
+    <UnavailableConnectors reconnected={(conversationId, id) => regrantAfterReconnect(conversationId, id).then(() => refresh())} />
     {state.connected && state.problem && <p role="alert" className="mx-6 mt-4 text-sm text-muted">{state.problem}</p>}
     {windowNotices.entries().map((notice) => <Fragment key={notice.id}>{notice.render(view)}</Fragment>)}
   </>;
