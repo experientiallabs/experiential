@@ -400,6 +400,14 @@ which the dispatch also adds whenever `thinking.display` is `updates`, since the
 and drop with disclosure elsewhere. Chat `verbosity` accepts `low`, `medium`, or `high` as the
 same hint: forwarded as `text.verbosity` on native Responses routes and omitted with a
 `verbosity` disclosure on other routes. Invalid values remain named parameter errors. Responses `max_tool_calls` (a non-negative integer; null reads as absent) forwards its unspent remainder on all-native Responses routes that declare hosted tools (capped at OpenRouter's own maximum of 30; a ChatGPT plan rung, which refuses the field, narrows out) and is enforced by the gateway elsewhere, where only the gateway runs built-in tools: its one web search counts against the budget and tool-search rounds are capped by the remainder (each search call counts; calls past the budget are answered as not run, and none left drops the search with a `tool_search->dropped(max_tool_calls)` disclosure). A spent budget (zero, or used up by the gateway's own search) on an all-native route withholds the hosted tools with `tools.<type>->dropped(max_tool_calls)` rather than sending zero, and a zero budget also skips the gateway's own search (`web_search->dropped(max_tool_calls)`); a tool choice that excludes every hosted tool needs no cap on the wire. The accepted value is reflected on the response object. Chat defines no such field.
+Underscore-prefixed top-level Chat fields (`_omnirouteSkipContextRelay` and the like) are
+bookkeeping private to a router in front of the gateway, not controls any provider honors. They
+are dropped before manifest validation and disclosed as `<field>->dropped(vendor_private)`,
+matched as a class so a new router spelling is not a fresh rejection. The disclosure is bounded
+in both name length and count, since a streaming response repeats the whole list on every chunk
+and the names are caller-chosen; fields past the limit are reported as a trailing
+`vendor_private->dropped(<n>_more)` count rather than named. Every other unknown top-level field
+stays rejected by name.
 Codex-native input items (`additional_tools` tool namespaces,
 `custom_tool_call`/`custom_tool_call_output` freeform history) and non-function top-level tool
 declarations (`custom` freeform-grammar tools, `namespace` tool trees, `web_search`,
