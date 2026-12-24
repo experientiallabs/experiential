@@ -1,4 +1,5 @@
 import { defineSlot } from "./registry.js";
+import type { ReactNode } from "react";
 import type { CrewChat } from "../../../shared.js";
 import type { SidebarSection } from "./types.js";
 
@@ -20,3 +21,10 @@ export const rowNotes = defineSlot<RowNote>("sidebar row note");
  */
 export interface ThreadChip { id: string; order?: number; useChip(conversationId: string): { label: string; title: string; tone?: "working" | "problem" | "done" } | null }
 export const threadChips = defineSlot<ThreadChip>("thread row chip");
+
+/**
+ * A quiet mark at a bot row's end from a feature (a cloud bot's cloud and its machine's state), beside
+ * the pin. `useMark` is a hook, called on every bot row; every mark that answers is drawn.
+ */
+export interface RowMark { id: string; order?: number; useMark(chat: CrewChat): { label: string; node: ReactNode } | null }
+export const rowMarks = defineSlot<RowMark>("sidebar row mark");

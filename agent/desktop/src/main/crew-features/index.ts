@@ -41,6 +41,7 @@ import { health } from "./health.js";
  * See `renderer/crew/EXTENDING.md`.
  */
 import { starters } from "./starters.js";
+import { cloud } from "./cloud.js";
 
 export const crewFeatures: readonly CrewFeature[] = [
   shellFeature,
@@ -79,4 +80,5 @@ export const crewFeatures: readonly CrewFeature[] = [
   help,
   appModels,
   health,
+  cloud,
 ];

@@ -27,7 +27,8 @@ export interface WorkspaceEntry {
 export const workspaceEntries = defineSlot<WorkspaceEntry>("workspace entry");
 
 /** One item of the sidebar's single "+" menu (New department, New automation, Import…). `order` 80 and up is a way to bring things in (Import…), listed with Templates after the creates. */
-export interface NewItem { id: string; order?: number; label(): string; run(view: CrewView): void }
+/** `hidden` leaves the item out of the menu for now (a surface the account does not have). */
+export interface NewItem { id: string; order?: number; label(): string; run(view: CrewView): void; hidden?(): boolean }
 export const newItems = defineSlot<NewItem>("new item");
 
 /**
