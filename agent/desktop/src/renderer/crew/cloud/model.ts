@@ -38,6 +38,7 @@ export function cloudProblem(failure: CloudFailure): CloudProblem {
     case "key_has_no_owner": return { text: t("cloud.problem.noOwner"), fix: "signIn" };
     case "key_required": case "not_signed_in": return { text: t("cloud.problem.signIn"), fix: "signIn" };
     case "customer_plan_key_scope": return { text: t("cloud.problem.planKey"), fix: "signIn" };
+    case "model_api_only_key": return { text: t("cloud.problem.agentKey"), fix: "signIn" };
     case "offline": case "timeout": return { text: t("cloud.problem.offline"), fix: "retry" };
     case "no_host_capacity": return { text: t("cloud.problem.capacity"), fix: "retry" };
     case "run_active": return { text: t("cloud.problem.runActive"), fix: null };
@@ -130,4 +131,10 @@ export function turnOf(turn: CloudTurn, index: number): { turn: Turn; unsupporte
     events.unshift({ seq: 0, ts: Date.parse(turn.run.startedAt) || 0, type: "run_start", runId: turn.run.runId, model: turn.run.model, prompt: turn.run.prompt, attachments: [], restored: false });
   }
   return { turn: { id: turn.run.runId, index, events }, unsupported };
+}
+
+/** Whether a turn's events show this message arriving mid-turn (a delivered steer). */
+export function steerDelivered(turns: readonly CloudTurn[], runId: string, text: string): boolean {
+  const turn = turns.find((entry) => entry.run.runId === runId);
+  return !!turn?.events.some((event) => event.type === "user_message" && event.text.trim() === text.trim());
 }

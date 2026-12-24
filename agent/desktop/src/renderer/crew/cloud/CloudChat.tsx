@@ -14,7 +14,7 @@ import { useT } from "../locales/use-locale.js";
 import { cloudState, cloudStateWord, lastRunLine, scheduleSummary, turnOf } from "./model.js";
 import { CloudMark, ProblemLine, whenText } from "./parts.js";
 import { useCloudMenu, type CloudMenuOptions } from "./menu.js";
-import { cloudCall, CloudError, loadCloud, loadEarlier, openSession, rememberAgent, sendToSession, useCloudSession, useCloudStore } from "./store.js";
+import { cloudCall, CloudError, loadCloud, loadEarlier, openSession, rememberAgent, sendToSession, steerLanded, useCloudSession, useCloudStore } from "./store.js";
 
 /** About how long a sleeping machine takes to wake; the bar fills toward it and then waits near the end. */
 const WAKE_EXPECTED_MS = 30_000;
@@ -85,7 +85,12 @@ export function CloudChat({ agentId, menuOptions = {}, bar = true }: {
     try { await cloudCall(window.desktop.cloud.steer(agent!.agentId, liveRunId, text)); }
     catch (error) {
       // The turn ended before the message arrived: it starts the next turn instead.
-      if ((error as CloudError).code === "run_ended") { await send(text); return; }
+      // The turn ended before the message arrived: it starts the next turn instead, unless the
+      // platform delivered it (a steer sent while waking is queued and delivered): never twice.
+      if ((error as CloudError).code === "run_ended") {
+        if (!await steerLanded(agent!.agentId, liveRunId, text)) await send(text);
+        return;
+      }
       setPrompt((current) => current || text); setProblem(error as CloudError);
     }
   }

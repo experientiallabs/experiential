@@ -906,6 +906,7 @@ export const nlLate: Record<string, string> = {
   "cloud.problem.noOwner": "Deze inlogsleutel hoort bij geen enkel lid. Log opnieuw in om je eigen sleutel te krijgen.",
   "cloud.problem.signIn": "Log in om cloudsessies te gebruiken.",
   "cloud.problem.planKey": "Deze sleutel kan geen cloudsessies gebruiken. Log in met je eigen account.",
+  "cloud.problem.agentKey": "Dit is de eigen sleutel van een cloudagent, die alleen modellen bereikt. Log in met je eigen account.",
   "cloud.problem.offline": "Experiential is niet bereikbaar. Controleer de verbinding.",
   "cloud.problem.capacity": "Er is nu geen cloudmachine met ruimte. Probeer het over een paar minuten opnieuw.",
   "cloud.problem.runActive": "Nog bezig met het laatste bericht. Stuur er iets in of stop het.",

@@ -125,6 +125,7 @@ export const cloudEn = {
   "cloud.problem.noOwner": "This sign-in key belongs to no member. Sign in again to make your own.",
   "cloud.problem.signIn": "Sign in to use cloud sessions.",
   "cloud.problem.planKey": "This key cannot use cloud sessions. Sign in with your own account.",
+  "cloud.problem.agentKey": "This is a cloud agent's own key, which only reaches models. Sign in with your own account.",
   "cloud.problem.offline": "Cannot reach Experiential. Check the connection.",
   "cloud.problem.capacity": "No cloud machine has room right now. Try again in a few minutes.",
   "cloud.problem.runActive": "Still working on the last message. Send into it or stop it.",

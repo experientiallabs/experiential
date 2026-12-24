@@ -322,6 +322,29 @@ describe("runs", () => {
     expect((await client.startRun(agent.agentId, "go")).state).toBe("starting");
   });
 
+  it("keeps the contract's newer refusal codes: 402 no_credits and 403 model_api_only_key", async () => {
+    const { fake, client } = await setup();
+    const agent = await newAgent(client);
+    fake.failNext("POST", "/api/cloud-agents/*/runs", 402, { error: "Add credits, then send it again.", code: "no_credits" });
+    expect(await refusalOf(client.startRun(agent.agentId, "go"))).toMatchObject({ status: 402, code: "no_credits" });
+    fake.failNext("GET", "/api/cloud-agents", 403, { error: "This key calls only the model API.", code: "model_api_only_key" });
+    expect(await refusalOf(client.list())).toMatchObject({ status: 403, code: "model_api_only_key" });
+  });
+
+  it("shows an event a reconnect delivers again (at-least-once) once, by seq", async () => {
+    const { fake, client } = await setup();
+    const agent = await newAgent(client);
+    fake.scriptNextRun(agent.agentId, [{ type: "text", delta: "a" }, { closeStream: true }, { type: "text", delta: "b" }]);
+    const run = await client.startRun(agent.agentId, "go");
+    const seen: number[] = [];
+    // Resume from before the last event seen: the replay overlaps, and nothing shows twice.
+    await client.streamRun(agent.agentId, run.runId, { backoffMs: 5, onEvent: (event) => seen.push(event.seq) });
+    const again: number[] = [];
+    await client.streamRun(agent.agentId, run.runId, { after: 1, backoffMs: 5, onEvent: (event) => again.push(event.seq) });
+    expect(new Set(seen).size).toBe(seen.length);
+    expect(again).toEqual(seen.filter((seq) => seq > 1));
+  }, 15_000);
+
   it("ends a forced run with the given status and error event", async () => {
     const { fake, client } = await setup();
     const agent = await newAgent(client);

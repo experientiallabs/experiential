@@ -5,6 +5,7 @@
  */
 import { useEffect, useSyncExternalStore } from "react";
 import type { CloudAgent, CloudCapabilities, CloudFailure, CloudModel, CloudResult, CloudRunEvent, CloudTurn } from "../../../cloud-types.js";
+import { steerDelivered } from "./model.js";
 
 /** A cloud call that failed, with the server's code. */
 export class CloudError extends Error {
@@ -197,3 +198,18 @@ export function resetCloudStore(next: Partial<Snapshot> = {}): void {
 
 /** Opens "New cloud session" in whichever variant is showing (the start screen's "Make a cloud agent"). */
 export function requestCloudCreate(): void { set({ createRequests: snapshot.createRequests + 1 }); }
+
+/**
+ * After a steer answered `run_ended`: whether the ended turn shows it delivered anyway (a steer the
+ * platform queued while the machine woke). Reads the turn's whole log first, so a message is never
+ * both delivered and sent again as the next turn.
+ */
+export async function steerLanded(agentId: string, runId: string, text: string): Promise<boolean> {
+  if (steerDelivered(snapshot.sessions[agentId]?.turns ?? [], runId, text)) return true;
+  try {
+    const page = await cloudCall(window.desktop.cloud.history(agentId));
+    const turn = page.turns.find((entry) => entry.run.runId === runId);
+    if (turn) patchSession(agentId, (current) => ({ ...current, turns: mergeEvents(current.turns, runId, turn.events) }));
+    return steerDelivered(page.turns, runId, text);
+  } catch { return false; }
+}
