@@ -362,7 +362,7 @@ pub(crate) fn classify_stream_error_with_raw_message(
     if NOT_FOUND_CODES.contains(&code_ref) {
         return StreamErrorKind::ProviderNotFound;
     }
-    if let Some(reason) = crate::relayed_gemini_block::relayed_gemini_refusal(code, raw_message) {
+    if let Some(reason) = crate::relayed_refusal::relayed_refusal(code, raw_message) {
         return StreamErrorKind::Refusal(reason);
     }
     let numeric_class = code_ref

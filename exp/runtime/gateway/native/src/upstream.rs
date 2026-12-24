@@ -939,8 +939,8 @@ pub(crate) fn transport_error_detail(phase: &str, error: &reqwest::Error) -> Str
 /// Longest provider error body read for parameter attribution.
 const ERROR_BODY_READ_LIMIT: usize = 16 * 1024;
 
-/// The refusal for a relay's HTTP body that is exactly Gemini's block
-/// verdict (`relayed_gemini_block`), marked as a provider filter when it is a
+/// The refusal for a relay's HTTP body that is exactly a relayed provider
+/// verdict (`relayed_refusal`), marked as a provider filter when it is a
 /// content-policy one, with the raw sentence as ledger-only detail.
 fn relayed_gemini_refusal(dialect: Dialect, body: Option<&str>) -> Option<Failure> {
     if !matches!(
@@ -949,7 +949,7 @@ fn relayed_gemini_refusal(dialect: Dialect, body: Option<&str>) -> Option<Failur
     ) {
         return None;
     }
-    let (reason, message) = crate::relayed_gemini_block::relayed_gemini_refusal_body(body?)?;
+    let (reason, message) = crate::relayed_refusal::relayed_refusal_body(body?)?;
     Some(
         crate::content_filter::mark(Failure::refusal(reason))
             .with_provider_detail(sanitized_detail(&message, &[])),
