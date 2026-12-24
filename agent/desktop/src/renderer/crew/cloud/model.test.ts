@@ -1,0 +1,67 @@
+import { describe, expect, it } from "vitest";
+import type { CloudAgent, CloudTurn } from "../../../cloud-types.js";
+import { formFor } from "../automations/schedule-form.js";
+import { cloudProblem, cloudState, formOfSchedule, lastRunLine, scheduleBody, scheduleSummary, turnOf } from "./model.js";
+import { mergeEvents } from "./store.js";
+
+const agent = (change: Partial<CloudAgent> = {}): CloudAgent => ({
+  agentId: "a1", sessionId: "s1", ownerUserId: "u1", name: "Digest", model: "claude-fable-5.1", desired: "running", process: null, container: "stopped",
+  hostOnline: true, keepOn: false, activeRunId: null, lastError: null, stoppedForCredits: false, schedule: null, createdAt: "2026-12-20T10:00:00Z", updatedAt: "2026-12-20T10:00:00Z", ...change,
+});
+const base = formFor(undefined, "Europe/Amsterdam", Date.UTC(2026, 11, 24, 9));
+
+describe("cloud sessions model", () => {
+  it("names the machine's state, most pressing first", () => {
+    expect(cloudState(agent())).toBe("sleeping");
+    expect(cloudState(agent({ container: "starting" }))).toBe("waking");
+    expect(cloudState(agent({ container: "running", activeRunId: "r" }))).toBe("working");
+    expect(cloudState(agent({ container: "running", keepOn: true }))).toBe("keptOn");
+    expect(cloudState(agent({ container: "running" }))).toBe("running");
+    expect(cloudState(agent({ desired: "stopped" }))).toBe("off");
+    expect(cloudState(agent({ hostOnline: false }))).toBe("offline");
+    expect(cloudState(agent({ stoppedForCredits: true, desired: "stopped" }))).toBe("noCredits");
+  });
+
+  it("turns refusals into one line with a fix", () => {
+    expect(cloudProblem({ code: "key_has_no_owner", status: 403, message: "x" }).fix).toBe("signIn");
+    expect(cloudProblem({ code: "whatever", status: 402, message: "x" })).toEqual({ text: "Out of credits.", fix: "buyCredits" });
+    expect(cloudProblem({ code: "offline", status: 0, message: "x" }).fix).toBe("retry");
+    expect(cloudProblem({ code: "agent_stopped", status: 409, message: "x" }).fix).toBe("turnOn");
+    expect(cloudProblem({ code: "invalid_schedule", status: 422, message: "Interval too short." })).toEqual({ text: "Interval too short.", fix: null });
+  });
+
+  it("maps the form to the API's schedule and back", () => {
+    expect(scheduleBody({ ...base, repeat: "interval", everyMinutes: 90 }, "UTC", "go", true)).toEqual({ intervalSeconds: 5400, prompt: "go", enabled: true });
+    expect(scheduleBody({ ...base, repeat: "weekdays", time: "08:05" }, "Europe/Amsterdam", "go", true)).toEqual({ cron: "5 8 * * 1-5", timezone: "Europe/Amsterdam", prompt: "go", enabled: true });
+    expect(scheduleBody({ ...base, repeat: "weekly", time: "18:00", days: [5, 1] }, "UTC", "go", false)).toMatchObject({ cron: "0 18 * * 1,5", enabled: false });
+    expect(() => scheduleBody({ ...base, repeat: "interval", everyMinutes: 0.5 }, "UTC", "go", true)).toThrow(/between 1 and 10,080 minutes/);
+    expect(() => scheduleBody({ ...base, repeat: "cron", cron: "0 8 * *" }, "UTC", "go", true)).toThrow(/five fields/);
+    const common = { prompt: "go", enabled: true, nextAt: null, lastRun: null };
+    expect(formOfSchedule({ kind: "cron", cron: "5 8 * * 1-5", timezone: "Asia/Tokyo", ...common }, base)).toMatchObject({ form: { repeat: "weekdays", time: "08:05" }, timeZone: "Asia/Tokyo" });
+    expect(formOfSchedule({ kind: "cron", cron: "0 7 * * 0,6", timezone: "UTC", ...common }, base).form).toMatchObject({ repeat: "weekly", days: [0, 6] });
+    expect(formOfSchedule({ kind: "cron", cron: "*/15 9-17 * * 1-5", timezone: "UTC", ...common }, base).form).toMatchObject({ repeat: "cron", cron: "*/15 9-17 * * 1-5" });
+    expect(formOfSchedule({ kind: "interval", intervalSeconds: 3600, ...common }, base).form).toMatchObject({ repeat: "interval", everyMinutes: 60 });
+    expect(scheduleSummary({ kind: "interval", intervalSeconds: 7200, ...common })).toBe("Every 2 hours");
+    expect(scheduleSummary({ kind: "cron", cron: "0 8 * * *", timezone: "UTC", ...common })).toBe("Daily at 08:00 (UTC)");
+  });
+
+  it("says the last slot's outcome in plain words", () => {
+    expect(lastRunLine({ at: "", outcome: "skipped_busy", runStatus: null }, "Tue 08:00")).toBe("Skipped Tue 08:00: still working on the previous turn");
+    expect(lastRunLine({ at: "", outcome: "started", runStatus: "complete" }, "Tue 08:00")).toBe("Last run Tue 08:00: finished");
+    expect(lastRunLine({ at: "", outcome: "skipped_new_reason", runStatus: null }, "Tue")).toBe("Last run Tue: skipped_new_reason");
+  });
+
+  it("merges history and the live stream by seq, and counts unsupported steps", () => {
+    const run = { runId: "r1", state: "running", prompt: "hi", source: null, model: "m", startedAt: "2026-12-24T09:00:00Z", endedAt: null, turns: 0, costCredits: 0, live: true };
+    let turns: CloudTurn[] = [{ run, events: [{ seq: 1, ts: 1, type: "run_start", runId: "r1", model: "m", prompt: "hi", attachments: [], restored: false }] }];
+    turns = mergeEvents(turns, "r1", [{ seq: 2, ts: 2, type: "text", delta: "a" }, { seq: 1, ts: 1, type: "run_start", runId: "r1", model: "m", prompt: "hi", attachments: [], restored: false }]);
+    turns = mergeEvents(turns, "r1", [{ seq: 2, ts: 2, type: "text", delta: "a" }, { seq: 3, ts: 3, type: "unsupported", kind: "new" }, { seq: 4, ts: 4, type: "run_end", status: "complete", turns: 1, costUsd: 0, durationMs: 5 }]);
+    expect(turns[0]!.events.map((event) => event.seq)).toEqual([1, 2, 3, 4]);
+    expect(turns[0]!.run).toMatchObject({ state: "complete", live: false });
+    const view = turnOf(turns[0]!, 0);
+    expect(view.unsupported).toBe(1);
+    expect(view.turn.events.map((event) => event.type)).toEqual(["run_start", "text", "run_end"]);
+    // A turn just sent shows its message before its first event.
+    expect(turnOf({ run, events: [] }, 1).turn.events[0]).toMatchObject({ type: "run_start", prompt: "hi" });
+  });
+});

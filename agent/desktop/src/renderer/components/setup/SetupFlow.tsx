@@ -6,6 +6,7 @@ import { openSettings } from "../SettingsDialog.js";
 import { AskAi, droppedFile } from "./AskAi.js";
 import { initialChoices, Review } from "./Review.js";
 import { StartList, type StartChoice } from "./StartList.js";
+import { requestCloudCreate } from "../../crew/cloud/store.js";
 
 type Screen =
   | { kind: "start" }
@@ -63,6 +64,8 @@ export function SetupFlow({ crew = false, fresh, onFresh, onClose, onDone, onImp
       case "detected": review(await run(() => window.desktop.setup.planDetected(choice.id))); return;
       case "file": review(await run(() => window.desktop.setup.chooseFile())); return;
       case "folder": review(await run(() => window.desktop.setup.chooseFolder())); return;
+      // A cloud agent is made in its own dialog; it lands in its chat (crew/cloud).
+      case "cloud": onClose(); requestCloudCreate(); return;
     }
   }
   async function dropped(file: { name: string; bytes: Uint8Array }) { review(await run(() => window.desktop.setup.planBytes(file.name, file.bytes))); }
