@@ -1,4 +1,5 @@
 import type { sharingBaseEn } from "./sharing.js";
+import { credentialsPacks } from "./credentials.js";
 import { sharingMorePacks } from "./sharing-more.js";
 import { sharingPacks1 } from "./sharing-packs-1.js";
 import { sharingPacks2 } from "./sharing-packs-2.js";
@@ -15,5 +16,5 @@ export type SharingPack = Record<keyof typeof sharingBaseEn, string> & { readonl
 /** Sharing, plugins, backup, bot API, connect and data text in each translated language; every pack spreads its own. */
 const sharingBasePacks = { ...sharingPacks1, ...sharingPacks2, ...sharingPacks3, ...sharingPacks4, ...sharingPacks5, ...sharingPacks6, ...sharingPacks7, ...sharingPacks8, ...sharingPacks9 };
 type Code = keyof typeof sharingBasePacks;
-export const sharingPacks = Object.fromEntries((Object.keys(sharingBasePacks) as Code[]).map((code) => [code, { ...sharingBasePacks[code], ...sharingMorePacks[code] }])) as
-  Record<Code, (typeof sharingBasePacks)[Code] & (typeof sharingMorePacks)[Code]>;
+export const sharingPacks = Object.fromEntries((Object.keys(sharingBasePacks) as Code[]).map((code) => [code, { ...sharingBasePacks[code], ...sharingMorePacks[code], ...credentialsPacks[code] }])) as
+  Record<Code, (typeof sharingBasePacks)[Code] & (typeof sharingMorePacks)[Code] & (typeof credentialsPacks)[Code]>;

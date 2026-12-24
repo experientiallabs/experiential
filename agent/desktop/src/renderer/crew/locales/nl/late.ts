@@ -1,5 +1,8 @@
+import { credentialsNl } from "../areas/credentials.js";
+
 /** Dutch text of keys added after the Dutch pack was first written (an area file's `PackLocale` packs leave Dutch out). */
 export const nlLate: Record<string, string> = {
+  ...credentialsNl,
   "teams.board.threadChip": "Bordkaart \"{title}\": {status}",
   "teams.board.resultFile": "Resultaatbestand",
   "teams.board.openResultFile": "{name} openen",
