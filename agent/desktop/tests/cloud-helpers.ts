@@ -1,0 +1,172 @@
+/**
+ * Shared launch and steps for the cloud sessions e2e (cloud-classic*.spec.ts, cloud-crew*.spec.ts):
+ * Exp Desktop, classic or Crew, headless with the mock keychain, signed in to the fake gateway and
+ * reading the cloud agents API from the fake cloud server (never a real Experiential API).
+ */
+import { _electron as electron, expect, type ElectronApplication, type Locator, type Page } from "@playwright/test";
+import { mkdtemp, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join, resolve } from "node:path";
+import { startFakeGateway, type FakeGateway } from "../../src/testing/fake-gateway.js";
+import { startFakeCloudAgents, type CloudAgentsRequest, type FakeCloudAgents, type FakeCloudAgentsOptions } from "../../src/testing/fake-cloud-agents.js";
+import { encryptTestCredentials, holdTestCredentials, installTestEncryption } from "./credentials.js";
+import { MODELS } from "./crew-helpers.js";
+
+export const KEY = "xpl_test_cloud_sessions";
+
+export interface CloudRun {
+  app: ElectronApplication;
+  page: Page;
+  cloud: FakeCloudAgents;
+  gateway: FakeGateway;
+  root: string;
+}
+
+export interface CloudLaunch {
+  variant: "classic" | "crew";
+  /** Opens the first-run start screen ("How do you want to start?") instead of turning onboarding off. */
+  firstRun?: boolean;
+  /** Fake cloud server options. */
+  cloud?: FakeCloudAgentsOptions;
+  /** Runs against the fake cloud before the app starts (pre-created agents, their states, scripts). */
+  before?(cloud: FakeCloudAgents): Promise<void>;
+}
+
+/** Launches the app, runs `body`, then asserts no page error and cleans everything up. */
+export async function withCloud(options: CloudLaunch, body: (run: CloudRun) => Promise<void>): Promise<void> {
+  const root = await mkdtemp(join(tmpdir(), `exp-cloud-${options.variant}-`));
+  const gateway = await startFakeGateway([], MODELS);
+  const cloud = await startFakeCloudAgents(options.cloud);
+  let app: ElectronApplication | undefined;
+  try {
+    await options.before?.(cloud);
+    const saved = await holdTestCredentials(root);
+    app = await electron.launch({ chromiumSandbox: true,
+      ...(process.env.EXP_DESKTOP_EXECUTABLE ? { executablePath: process.env.EXP_DESKTOP_EXECUTABLE, args: ["--use-mock-keychain"] } : { args: [resolve("."), "--use-mock-keychain"] }),
+      env: { PATH: process.env.PATH ?? "/usr/bin:/bin", EXP_CODE_DESKTOP_HEADLESS: "1", HOME: root, TMPDIR: tmpdir(),
+        ...(process.env.DISPLAY ? { DISPLAY: process.env.DISPLAY } : {}), ...(process.env.XAUTHORITY ? { XAUTHORITY: process.env.XAUTHORITY } : {}),
+        EXP_CODE_HOME: join(root, "config"), EXP_CODE_DESKTOP_DATA: join(root, "app"), EXP_CODE_DESKTOP_GATEWAY_URL: gateway.baseUrl,
+        EXP_CODE_DESKTOP_CLOUD_ORIGIN: cloud.origin,
+        ...(options.variant === "crew" ? { EXP_CODE_DESKTOP_VARIANT: "crew" } : {}),
+        ...(options.firstRun ? {} : { EXP_CODE_DESKTOP_ONBOARDING: "off" }) },
+    });
+    await installTestEncryption(app, root, saved ?? encryptTestCredentials({ hostedKey: KEY, baseUrl: gateway.baseUrl, savedAt: new Date().toISOString(), keyName: "test" }));
+    const page = await app.firstWindow();
+    const errors: string[] = [];
+    page.on("pageerror", (error) => errors.push(error.message));
+    await page.getByRole("button", { name: "Refresh connection", exact: true }).click();
+    await body({ app, page, cloud, gateway, root });
+    expect(errors).toEqual([]);
+  } finally {
+    await app?.close();
+    await gateway.close();
+    await cloud.close();
+    await rm(root, { recursive: true, force: true });
+  }
+}
+
+/** Creates an agent through the fake's HTTP API, as another window or the web would. */
+export async function createAgent(cloud: FakeCloudAgents, body: Record<string, unknown>): Promise<string> {
+  const response = await fetch(`${cloud.origin}/api/cloud-agents`, {
+    method: "POST", headers: { authorization: `Bearer ${KEY}`, "content-type": "application/json" },
+    body: JSON.stringify({ model: "claude-fable-5.1", ...body }),
+  });
+  if (response.status !== 201) throw new Error(`create answered ${response.status}: ${await response.text()}`);
+  return ((await response.json()) as { agent: { agentId: string } }).agent.agentId;
+}
+
+/** Waits until the app has read the capabilities (so a hidden surface is hidden for the right reason). */
+export async function capabilitiesRead(cloud: FakeCloudAgents): Promise<void> {
+  await expect.poll(() => cloud.calls("GET", "/api/cloud-agents/capabilities").length).toBeGreaterThan(0);
+}
+
+/** Requests whose path matches, with this method. */
+export function callsMatching(cloud: FakeCloudAgents, method: string, pattern: RegExp): CloudAgentsRequest[] {
+  return cloud.requests.filter((request) => request.method === method && pattern.test(request.path));
+}
+
+/** The one agent the fake holds with this name. */
+export function agentNamed(cloud: FakeCloudAgents, name: string): Record<string, unknown> & { agentId: string } {
+  const agent = cloud.agents().find((entry) => entry.name === name);
+  if (!agent) throw new Error(`No cloud agent named ${name}.`);
+  return agent as Record<string, unknown> & { agentId: string };
+}
+
+export const chat = (page: Page): Locator => page.getByTestId("cloud-chat");
+export const composerBox = (page: Page): Locator => page.getByTestId("cloud-composer").getByRole("textbox");
+export const stopButton = (page: Page): Locator => page.getByTestId("cloud-composer").getByRole("button", { name: "Stop", exact: true });
+
+export async function sendCloud(page: Page, text: string): Promise<void> {
+  await composerBox(page).fill(text);
+  await composerBox(page).press("Enter");
+}
+
+/** Opens the open session's menu (the chat bar's "…") and returns it. */
+export async function cloudMenu(page: Page, name: string): Promise<Locator> {
+  await chat(page).getByRole("button", { name: `Actions for ${name}`, exact: true }).click();
+  const menu = page.getByRole("menu", { name: `Actions for ${name}` });
+  await expect(menu).toBeVisible();
+  return menu;
+}
+
+/** Picks a menu entry by its label (Keep on carries a hint, so it is matched at the start). */
+export async function cloudMenuItem(page: Page, name: string, item: string | RegExp): Promise<void> {
+  const menu = await cloudMenu(page, name);
+  await menu.locator("[role^=menuitem]").filter({ hasText: item }).first().click();
+}
+
+/** Chooses a Repeat option in an open schedule form. */
+export async function chooseRepeat(page: Page, dialog: Locator, option: string): Promise<void> {
+  await dialog.getByRole("button", { name: /^Repeat: / }).click();
+  await page.getByRole("menu", { name: "Repeat" }).getByRole("menuitemcheckbox", { name: option, exact: true }).click();
+}
+
+/** Types a time into the schedule form's Time field. */
+export async function chooseTime(page: Page, dialog: Locator, time: string): Promise<void> {
+  await dialog.getByRole("button", { name: /^Time: / }).click();
+  const picker = page.getByRole("dialog", { name: "Time" });
+  await picker.getByRole("textbox", { name: "Time" }).fill(time);
+  await picker.getByRole("textbox", { name: "Time" }).press("Enter");
+  await expect(picker).toHaveCount(0);
+}
+
+/** Chooses a time zone in the schedule form. */
+export async function chooseZone(page: Page, dialog: Locator, zone: string): Promise<void> {
+  await dialog.getByRole("button", { name: /^Time zone: / }).click();
+  await page.getByRole("menu", { name: "Time zone" }).getByRole("menuitemcheckbox", { name: zone, exact: true }).click();
+}
+
+/** A run script showing every kind the turn view draws, plus one kind this app does not know. */
+export const RICH_SCRIPT = [
+  { type: "thinking", delta: "Planning the digest quietly." },
+  { type: "tool_start", id: "t1", name: "bash", args: { command: "ls issues" } },
+  { type: "tool_end", id: "t1", name: "bash", isError: false, output: "issue-1.md", durationMs: 5 },
+  { type: "todo", items: [{ content: "Read the new issues", status: "completed" }, { content: "Write the digest", status: "pending" }] },
+  { type: "brand_new_kind", sparkle: true },
+  { type: "text", delta: "The digest is ready." },
+  { type: "turn", model: "", inputTokens: 100, cachedInputTokens: 0, outputTokens: 10, costUsd: null, durationMs: 20, stopReason: "end_turn" },
+  { type: "run_end", status: "complete", turns: 1, costUsd: 0, durationMs: 0 },
+];
+
+/** Asserts a turn drew the rich script: reasoning collapsed, one step, the todo list, the quiet unknown-kind row. */
+export async function expectRichTurn(page: Page): Promise<void> {
+  const view = chat(page);
+  await expect(view.getByText("The digest is ready.")).toBeVisible({ timeout: 15_000 });
+  const reasoning = view.locator("details", { has: page.locator("summary", { hasText: "Reasoning" }) });
+  await expect(reasoning).toHaveCount(1);
+  await expect(reasoning).not.toHaveAttribute("open", /.*/);
+  await expect(view.getByText("Planning the digest quietly.")).toBeHidden();
+  await expect(view.getByText("1 step", { exact: true })).toBeVisible();
+  await expect(view.getByText("Work completed")).toBeVisible();
+  await expect(view.getByText("Read the new issues")).toBeVisible();
+  await expect(view.getByText("Write the digest")).toBeVisible();
+  await expect(view.getByTestId("cloud-unsupported")).toHaveText("1 step this app cannot show yet");
+  await expect(view.getByRole("alert")).toHaveCount(0);
+}
+
+/** The id of the run the session last started. */
+export function lastRunId(cloud: FakeCloudAgents, agentId: string): string {
+  const run = cloud.runs(agentId).at(-1);
+  if (!run) throw new Error("No run yet.");
+  return String(run.run.runId);
+}
