@@ -597,9 +597,9 @@ another folder. Sign-in, credentials, connectors, skills, tool approvals and the
 - **Language.** **Settings → Language** follows the system or picks one of 19 languages; Persian turns
   the window right to left. Crew's text lives in `renderer/crew/locales/`, English first; a unit test
   fails on hard-coded English under `renderer/crew/` and on a pack missing a key or a placeholder.
-- **First run and diagnostics.** On an empty profile Crew asks your name (bots use it), helps make a
-  first bot or the ready crew, and sets notifications and keep-awake, then opens the chat
-  (`EXP_CODE_DESKTOP_ONBOARDING=off` skips it).
+- **First run and diagnostics.** On an empty profile Crew asks your name and sets notifications on one
+  screen, then makes a first bot (named already) or the ready crew; an import with bots skips that, and
+  its Done screen offers the other tools found here (`EXP_CODE_DESKTOP_ONBOARDING=off` skips it all).
 - **Progressive exposure.** A new profile starts with the basics: talk to a bot, approve, see what
   changed. Each surface appears the first time it can mean something, from facts in your own data: the
   right panel opens on Files after a bot's first real work; the call button, New automation and Work
