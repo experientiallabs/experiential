@@ -7,6 +7,7 @@ import { rosterGuardsPacks } from "./areas/roster-guards.js";
 import { rosterRowsPacks } from "./areas/roster-rows.js";
 import { chatActionsPacks } from "./areas/chat-actions.js";
 import { progressivePacks } from "./areas/progressive.js";
+import { onboardXpPacks } from "./areas/onboard-xp.js";
 import { helpShellPacks } from "./areas/help-shell.js";
 import { navigationPacks } from "./areas/navigation.js";
 import { appModelsPacks } from "./areas/app-models.js";
@@ -46,6 +47,7 @@ export const fa: Messages = {
   ...rosterRowsPacks["fa"],
   ...chatActionsPacks["fa"],
   ...progressivePacks["fa"],
+  ...onboardXpPacks["fa"],
   ...helpShellPacks["fa"],
   ...navigationPacks["fa"],
   ...appModelsPacks["fa"],
@@ -301,7 +303,7 @@ export const fa: Messages = {
 
   "onboarding.step": "{step} از {total}",
   "onboarding.welcome": "به Crew خوش آمدید",
-  "onboarding.welcomeLine": "تیمی از بات‌ها روی رایانه شما. هر کدام مدل، پوشه و مهارت‌های خودش را دارد.",
+  "onboarding.welcomeLine": "تیمی از بات‌ها که روی این رایانه برای شما کار می‌کنند.",
   "onboarding.nameLabel": "بات‌ها شما را چه صدا بزنند؟",
   "onboarding.namePlaceholder": "نام شما",
   "onboarding.botTitle": "اولین بات شما",
@@ -312,7 +314,7 @@ export const fa: Messages = {
   "onboarding.readyCrewLine": "{names}، و کانالی که در آن با هم کار می‌کنند.",
   "onboarding.botName": "نام",
   "onboarding.botRole": "نقش",
-  "onboarding.botRolePlaceholder": "مهندس، پژوهشگر، نویسنده...",
+  "onboarding.botRolePlaceholder": "دستیار، پژوهشگر، نویسنده...",
   "onboarding.botModel": "مدل",
   "onboarding.createBot": "ساخت بات",
   "onboarding.createCrew": "ساخت خدمه",

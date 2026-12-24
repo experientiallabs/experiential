@@ -5,6 +5,7 @@ import { openPage } from "../automations/store.js";
 import { useT } from "../locales/use-locale.js";
 import type { CrewView } from "../slots/types.js";
 import { exposed, useDiscovery } from "./store.js";
+import { newAutomationPrompt } from "../automations/NewAutomation.js";
 import { LANGUAGES, packOf, type LocaleCode } from "../locales/index.js";
 
 /** Languages written without spaces between words: their phrases match anywhere in the text. */
@@ -29,6 +30,8 @@ export function promptOf(turn: Turn): string {
 /** Whether a finished turn asked for something repeating and did not set it up already. */
 export function asksToRepeat(turn: Turn): boolean {
   const prompt = promptOf(turn);
+  // The message "Make it an automation" itself sent is already the request to set it up.
+  if (prompt.startsWith(newAutomationPrompt(""))) return false;
   return repeatingPhrases().some((phrase) => phrase.test(prompt)) && !turn.events.some((event) => event.type === "tool_end" && event.name === "trigger" && !event.isError);
 }
 

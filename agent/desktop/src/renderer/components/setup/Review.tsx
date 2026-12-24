@@ -20,7 +20,10 @@ export function Review({ plan, choices, setChoices }: { plan: SetupPlan; choices
   const set = (changes: Record<string, Choice>) => setChoices({ ...choices, ...changes });
   const groups = ITEM_GROUPS.map((group) => ({ group, items: plan.items.filter((item) => item.group === group && !item.unsupported) })).filter((entry) => entry.items.length);
   const unsupported = plan.items.some((item) => item.unsupported);
-  const name = (item: PlanItem) => item.name === "about" && (item.id.endsWith(":-1")) ? t("setup.review.about") : item.name;
+  // Instructions from an answer or a file carry where they came from, in the window's words.
+  const origins: Record<string, string> = { assistant: t("setup.review.fromAi"), file: t("setup.review.fromFile") };
+  const name = (item: PlanItem) => item.name === "about" && (item.id.endsWith(":-1")) ? t("setup.review.about")
+    : item.group === "instructions" && origins[item.name] ? origins[item.name]! : item.name;
   const detail = (item: PlanItem) => item.group === "memory" && /^\d+$/.test(item.detail) ? t("setup.review.notes", { count: Number(item.detail) }) : item.detail;
   if (!groups.length && !unsupported) return <p className="setup-line">{t("setup.review.empty")}</p>;
   return <div>

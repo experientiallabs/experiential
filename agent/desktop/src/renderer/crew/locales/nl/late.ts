@@ -792,4 +792,10 @@ export const nlLate: Record<string, string> = {
   "teams.feed.noPinned": "Geen vastgezette gesprekken.",
   "teams.rooms.faceElsewhere": "{name} werkt in een ander gesprek",
   "chatui.composer.openingThread": "Nieuwe thread openen",
+  // Onboarding fixes (areas/onboard-xp.ts).
+  "setup.note.unknownConnectors": "Weggelaten, niet in de lijst met connectors: {names}.",
+  "setup.note.commandsLeftOut": "Weggelaten, ze zouden een programma op deze computer starten: {names}.",
+  "setup.review.fromAi": "Van je AI",
+  "setup.review.fromFile": "Uit het bestand",
+  // End of onboarding fixes.
 };

@@ -74,7 +74,10 @@ function checkSetupBot(value: unknown, index: number): BundleBot & { ownSkills: 
     ...(color ? { color: color as CrewColor } : {}), ...(model ? { model } : {}), connectors: [...new Set(connectors)], ...(memory ? { memory } : {}), ownSkills };
 }
 
-function checkConnector(value: unknown, index: number, trust: SetupTrust): BundleConnector {
+/** A connector a file names that cannot come in: left out with a note, so the rest of the setup still arrives. */
+interface LeftOut { leftOut: "unknown" | "command"; name: string }
+
+function checkConnector(value: unknown, index: number, trust: SetupTrust): BundleConnector | LeftOut {
   const where = `Connector ${index + 1}`;
   if (!isObject(value)) return fail(`${where} must be a mapping.`);
   onlyKeys(value, ["name", "catalog", "url", "transport", "command", "args", "needs"], where);
@@ -87,7 +90,8 @@ function checkConnector(value: unknown, index: number, trust: SetupTrust): Bundl
   const base = { name, origin: "file", needs };
   if (value.catalog !== undefined) {
     const id = str(value.catalog, 32, `${name}'s catalog`);
-    if (!catalogIds.has(id)) fail(`${name} names a connector this app does not have: "${id}".`);
+    // Assistants guess at names ("hubspot"); one unknown name must not throw the whole answer away.
+    if (!catalogIds.has(id)) return { leftOut: "unknown", name };
     return { ...base, catalogId: id };
   }
   if (value.url !== undefined) {
@@ -97,8 +101,8 @@ function checkConnector(value: unknown, index: number, trust: SetupTrust): Bundl
     return { ...base, spec: { name, transport, url, ...(needs.length ? { headers: Object.fromEntries(needs.map((need) => [need, ""])) } : {}) } };
   }
   if (value.command !== undefined) {
-    // An assistant's answer adds no command to run on this computer, even switched off.
-    if (trust === "ai") fail(`${name} asks to run a command; only connectors with a catalog name or an https url can come from an assistant.`);
+    // An assistant's answer adds no command to run on this computer, even switched off: it is left out, and said so.
+    if (trust === "ai") return { leftOut: "command", name };
     const command = str(value.command, 1024, `${name}'s command`);
     const args = list(value.args, SETUP_LIMITS.connectorArgs, `${name}'s args`).map((arg) => str(arg, 1024, `${name}'s args`));
     return { ...base, spec: { name, transport: "stdio", command, ...(args.length ? { args } : {}), ...(needs.length ? { env: Object.fromEntries(needs.map((need) => [need, ""])) } : {}) } };
@@ -183,7 +187,12 @@ export function parseSetupText(text: string, source: SetupSource, trust: SetupTr
     for (const skill of ownSkills) bundle.skills.push({ draft: skill, origin: bot.name, leftOut: 0, bot: bot.name });
   }
   for (const [at, skill] of list(data.skills, SETUP_LIMITS.skills, "Skills").entries()) bundle.skills.push({ draft: checkSkill(skill, `Skill ${at + 1}`), origin: "file", leftOut: 0 });
-  const connectors = list(data.connectors, SETUP_LIMITS.connectors, "Connectors").map((value, at) => checkConnector(value, at, trust));
+  const checked = list(data.connectors, SETUP_LIMITS.connectors, "Connectors").map((value, at) => checkConnector(value, at, trust));
+  const connectors = checked.filter((entry): entry is BundleConnector => !("leftOut" in entry));
+  const unknown = checked.filter((entry): entry is LeftOut => "leftOut" in entry && entry.leftOut === "unknown").map((entry) => entry.name);
+  const commands = checked.filter((entry): entry is LeftOut => "leftOut" in entry && entry.leftOut === "command").map((entry) => entry.name);
+  if (unknown.length) bundle.notes.push({ key: "setup.note.unknownConnectors", params: { count: unknown.length, names: unknown.slice(0, 5).join(", ") } });
+  if (commands.length) bundle.notes.push({ key: "setup.note.commandsLeftOut", params: { count: commands.length, names: commands.slice(0, 5).join(", ") } });
   if (new Set(connectors.map((entry) => entry.name)).size !== connectors.length) fail("Two connectors have the same name.");
   bundle.connectors = connectors;
   bundle.automations = list(data.automations, SETUP_LIMITS.automations, "Automations").map(checkAutomation);

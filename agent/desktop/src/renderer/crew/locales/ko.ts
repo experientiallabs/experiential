@@ -7,6 +7,7 @@ import { rosterGuardsPacks } from "./areas/roster-guards.js";
 import { rosterRowsPacks } from "./areas/roster-rows.js";
 import { chatActionsPacks } from "./areas/chat-actions.js";
 import { progressivePacks } from "./areas/progressive.js";
+import { onboardXpPacks } from "./areas/onboard-xp.js";
 import { helpShellPacks } from "./areas/help-shell.js";
 import { navigationPacks } from "./areas/navigation.js";
 import { appModelsPacks } from "./areas/app-models.js";
@@ -46,6 +47,7 @@ export const ko: Messages = {
   ...rosterRowsPacks["ko"],
   ...chatActionsPacks["ko"],
   ...progressivePacks["ko"],
+  ...onboardXpPacks["ko"],
   ...helpShellPacks["ko"],
   ...navigationPacks["ko"],
   ...appModelsPacks["ko"],
@@ -301,7 +303,7 @@ export const ko: Messages = {
 
   "onboarding.step": "{step}/{total}",
   "onboarding.welcome": "Crew에 오신 것을 환영합니다",
-  "onboarding.welcomeLine": "내 컴퓨터에서 일하는 봇 팀. 각 봇은 자신만의 모델, 폴더, 스킬을 가집니다.",
+  "onboarding.welcomeLine": "이 컴퓨터에서 당신을 위해 일하는 봇 팀.",
   "onboarding.nameLabel": "봇이 나를 뭐라고 부를까요?",
   "onboarding.namePlaceholder": "내 이름",
   "onboarding.botTitle": "첫 번째 봇",
@@ -312,7 +314,7 @@ export const ko: Messages = {
   "onboarding.readyCrewLine": "{names}, 그리고 함께 일하는 채널.",
   "onboarding.botName": "이름",
   "onboarding.botRole": "역할",
-  "onboarding.botRolePlaceholder": "엔지니어, 리서처, 작가...",
+  "onboarding.botRolePlaceholder": "어시스턴트, 리서처, 작가...",
   "onboarding.botModel": "모델",
   "onboarding.createBot": "봇 만들기",
   "onboarding.createCrew": "크루 만들기",

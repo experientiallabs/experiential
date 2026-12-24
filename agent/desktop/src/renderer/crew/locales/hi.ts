@@ -7,6 +7,7 @@ import { rosterGuardsPacks } from "./areas/roster-guards.js";
 import { rosterRowsPacks } from "./areas/roster-rows.js";
 import { chatActionsPacks } from "./areas/chat-actions.js";
 import { progressivePacks } from "./areas/progressive.js";
+import { onboardXpPacks } from "./areas/onboard-xp.js";
 import { helpShellPacks } from "./areas/help-shell.js";
 import { navigationPacks } from "./areas/navigation.js";
 import { appModelsPacks } from "./areas/app-models.js";
@@ -46,6 +47,7 @@ export const hi: Messages = {
   ...rosterRowsPacks["hi"],
   ...chatActionsPacks["hi"],
   ...progressivePacks["hi"],
+  ...onboardXpPacks["hi"],
   ...helpShellPacks["hi"],
   ...navigationPacks["hi"],
   ...appModelsPacks["hi"],
@@ -301,7 +303,7 @@ export const hi: Messages = {
 
   "onboarding.step": "{total} में से {step}",
   "onboarding.welcome": "Crew में आपका स्वागत है",
-  "onboarding.welcomeLine": "आपके कंप्यूटर पर बॉट की एक टीम। हर एक का अपना मॉडल, फ़ोल्डर और स्किल हैं।",
+  "onboarding.welcomeLine": "बॉट की एक टीम जो इस कंप्यूटर पर आपके लिए काम करती है।",
   "onboarding.nameLabel": "आपके बॉट आपको क्या कहकर बुलाएँ?",
   "onboarding.namePlaceholder": "आपका नाम",
   "onboarding.botTitle": "आपका पहला बॉट",
@@ -312,7 +314,7 @@ export const hi: Messages = {
   "onboarding.readyCrewLine": "{names}, और एक चैनल जहाँ वे साथ काम करते हैं।",
   "onboarding.botName": "नाम",
   "onboarding.botRole": "भूमिका",
-  "onboarding.botRolePlaceholder": "इंजीनियर, शोधकर्ता, लेखक...",
+  "onboarding.botRolePlaceholder": "सहायक, शोधकर्ता, लेखक...",
   "onboarding.botModel": "मॉडल",
   "onboarding.createBot": "बॉट बनाएँ",
   "onboarding.createCrew": "क्रू बनाएँ",

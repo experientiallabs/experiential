@@ -42,6 +42,9 @@ export function SetupFlow({ crew = false, fresh, onFresh, onClose, onDone, onImp
   const [choices, setChoices] = useState<Record<string, Choice>>({});
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState("");
+  // Found sources already brought in this time, and the one under review, so Done can offer the rest.
+  const [brought, setBrought] = useState<string[]>([]);
+  const [reviewing, setReviewing] = useState<string | null>(null);
   useEffect(() => { void window.desktop.setup.detect().then(setDetected, () => setDetected([])); }, []);
 
   async function run<T>(action: () => Promise<T>): Promise<T | undefined> {
@@ -58,11 +61,11 @@ export function SetupFlow({ crew = false, fresh, onFresh, onClose, onDone, onImp
   async function choose(choice: StartChoice) {
     switch (choice.kind) {
       case "fresh": onFresh?.(); return;
-      case "ai": setAnswer(""); setScreen({ kind: "ask" }); return;
-      case "askBot": setAnswer(""); setScreen({ kind: "ask", bot: choice.name }); return;
-      case "detected": review(await run(() => window.desktop.setup.planDetected(choice.id))); return;
-      case "file": review(await run(() => window.desktop.setup.chooseFile())); return;
-      case "folder": review(await run(() => window.desktop.setup.chooseFolder())); return;
+      case "ai": setReviewing(null); setAnswer(""); setScreen({ kind: "ask" }); return;
+      case "askBot": setReviewing(null); setAnswer(""); setScreen({ kind: "ask", bot: choice.name }); return;
+      case "detected": setReviewing(choice.id); review(await run(() => window.desktop.setup.planDetected(choice.id))); return;
+      case "file": setReviewing(null); review(await run(() => window.desktop.setup.chooseFile())); return;
+      case "folder": setReviewing(null); review(await run(() => window.desktop.setup.chooseFolder())); return;
     }
   }
   async function dropped(file: { name: string; bytes: Uint8Array }) { review(await run(() => window.desktop.setup.planBytes(file.name, file.bytes))); }
@@ -70,6 +73,7 @@ export function SetupFlow({ crew = false, fresh, onFresh, onClose, onDone, onImp
     const result = await run(() => window.desktop.setup.apply({ token: plan.token, choices }));
     if (!result) return;
     await onImported?.(result);
+    if (reviewing) setBrought((current) => [...current, reviewing]);
     setScreen({ kind: "done", result });
   }
   async function dropOnStart(event: DragEvent) {
@@ -101,6 +105,9 @@ export function SetupFlow({ crew = false, fresh, onFresh, onClose, onDone, onImp
       {screen.kind === "ask" && <AskAi bot={screen.bot} answer={answer} setAnswer={setAnswer} dropped={(file) => void dropped(file)} />}
       {screen.kind === "review" && <Review plan={screen.plan} choices={choices} setChoices={setChoices} />}
       {screen.kind === "done" && <Done result={screen.result} />}
+      {/* Several tools on this computer: the next one is one click from here, not a trip to Settings. */}
+      {screen.kind === "done" && <StartList detected={(detected ?? []).filter((entry) => entry.source.kind === "tool" && !brought.includes(entry.id) && entry.id !== reviewing)}
+        fresh={false} crew={crew} only="found" choose={(choice) => void choose(choice)} />}
       {problem && <p role="alert" className="setup-problem">{problem}</p>}
     </div>
   </Dialog>;
