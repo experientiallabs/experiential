@@ -1,30 +1,36 @@
 import { describe, expect, it } from "vitest";
 import type { CloudAgent, CloudTurn } from "../../../cloud-types.js";
 import { formFor } from "../automations/schedule-form.js";
-import { cloudProblem, cloudState, formOfSchedule, lastRunLine, scheduleBody, scheduleSummary, turnOf } from "./model.js";
+import { cloudProblem, cloudState, formOfSchedule, lastRunLine, scheduleBody, scheduleSummary, steerDelivered, turnOf } from "./model.js";
 import { mergeEvents } from "./store.js";
 
 const agent = (change: Partial<CloudAgent> = {}): CloudAgent => ({
   agentId: "a1", sessionId: "s1", ownerUserId: "u1", name: "Digest", model: "claude-fable-5.1", desired: "running", process: null, container: "stopped",
-  hostOnline: true, keepOn: false, activeRunId: null, lastError: null, stoppedForCredits: false, schedule: null, createdAt: "2026-12-20T10:00:00Z", updatedAt: "2026-12-20T10:00:00Z", ...change,
+  hostOnline: true, keepOn: false, activeRunId: null, lastError: null, stoppedForCredits: false, outOfCredits: false, schedule: null, createdAt: "2026-12-20T10:00:00Z", updatedAt: "2026-12-20T10:00:00Z", ...change,
 });
 const base = formFor(undefined, "Europe/Amsterdam", Date.UTC(2026, 11, 24, 9));
 
 describe("cloud sessions model", () => {
-  it("names the machine's state, most pressing first", () => {
-    expect(cloudState(agent())).toBe("sleeping");
-    expect(cloudState(agent({ container: "starting" }))).toBe("waking");
-    expect(cloudState(agent({ container: "running", activeRunId: "r" }))).toBe("working");
-    expect(cloudState(agent({ container: "running", keepOn: true }))).toBe("keptOn");
-    expect(cloudState(agent({ container: "running" }))).toBe("running");
-    expect(cloudState(agent({ desired: "stopped" }))).toBe("off");
-    expect(cloudState(agent({ hostOnline: false }))).toBe("offline");
-    expect(cloudState(agent({ stoppedForCredits: true, desired: "stopped" }))).toBe("noCredits");
+  // One assertion per row of the platform's precedence table.
+  it.each([
+    ["out of credits (reported while running)", { outOfCredits: true, container: "running", keepOn: true }, "noCredits"],
+    ["out of credits (stopped for credits)", { stoppedForCredits: true, desired: "stopped" }, "noCredits"],
+    ["turned off", { desired: "stopped", container: "running" }, "off"],
+    ["waking", { container: "starting" }, "waking"],
+    ["kept on", { container: "running", keepOn: true, process: "busy" }, "keptOn"],
+    ["working", { container: "running", process: "busy" }, "working"],
+    ["running", { container: "running", process: "idle" }, "running"],
+    ["sleeping (stopped)", { container: "stopped" }, "sleeping"],
+    ["sleeping (not reported)", { container: null, keepOn: true }, "sleeping"],
+  ] as const)("state: %s", (_row, change, state) => {
+    expect(cloudState(agent(change as Partial<CloudAgent>))).toBe(state);
   });
 
   it("turns refusals into one line with a fix", () => {
     expect(cloudProblem({ code: "key_has_no_owner", status: 403, message: "x" }).fix).toBe("signIn");
     expect(cloudProblem({ code: "whatever", status: 402, message: "x" })).toEqual({ text: "Out of credits.", fix: "buyCredits" });
+    expect(cloudProblem({ code: "no_credits", status: 402, message: "x" }).fix).toBe("buyCredits");
+    expect(cloudProblem({ code: "model_api_only_key", status: 403, message: "x" })).toMatchObject({ fix: "signIn", text: expect.stringMatching(/cloud agent's own key/) });
     expect(cloudProblem({ code: "offline", status: 0, message: "x" }).fix).toBe("retry");
     expect(cloudProblem({ code: "agent_stopped", status: 409, message: "x" }).fix).toBe("turnOn");
     expect(cloudProblem({ code: "invalid_schedule", status: 422, message: "Interval too short." })).toEqual({ text: "Interval too short.", fix: null });
@@ -63,5 +69,22 @@ describe("cloud sessions model", () => {
     expect(view.turn.events.map((event) => event.type)).toEqual(["run_start", "text", "run_end"]);
     // A turn just sent shows its message before its first event.
     expect(turnOf({ run, events: [] }, 1).turn.events[0]).toMatchObject({ type: "run_start", prompt: "hi" });
+  });
+
+  it("knows a steer the platform delivered, so run_ended never sends it twice", () => {
+    const run = { runId: "r1", state: "complete", prompt: "go", source: null, model: "m", startedAt: "2026-12-24T09:00:00Z", endedAt: null, turns: 1, costCredits: 0, live: false };
+    const turns: CloudTurn[] = [{ run, events: [{ seq: 2, ts: 2, type: "user_message", text: "also this" }] }];
+    expect(steerDelivered(turns, "r1", " also this ")).toBe(true);
+    expect(steerDelivered(turns, "r1", "something else")).toBe(false);
+    expect(steerDelivered(turns, "r2", "also this")).toBe(false);
+  });
+
+  it("shows an event the host sent twice (at-least-once) only once, by seq", () => {
+    const run = { runId: "r1", state: "running", prompt: "go", source: null, model: "m", startedAt: "2026-12-24T09:00:00Z", endedAt: null, turns: 0, costCredits: 0, live: true };
+    let turns: CloudTurn[] = [{ run, events: [] }];
+    const steer = { seq: 3, ts: 3, type: "user_message" as const, text: "again" };
+    turns = mergeEvents(turns, "r1", [steer]);
+    turns = mergeEvents(turns, "r1", [steer, { seq: 4, ts: 4, type: "text", delta: "ok" }]);
+    expect(turns[0]!.events.filter((event) => event.type === "user_message")).toHaveLength(1);
   });
 });

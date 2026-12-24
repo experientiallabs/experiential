@@ -258,8 +258,20 @@ a 404 reads as disabled). Everything else stays hidden: no group, no menu item, 
   a bot's menu, More, "Move to cloud…" moves an existing bot, carrying its name, model, persona and
   memory file, and sending its recent conversation as the first message (the API cannot seed a
   conversation yet). A cloud bot keeps its row with a cloud mark and its state, and opens the cloud
-  chat; schedules use the automation editor's Repeat fields. Removing the bot deletes its cloud agent
-  once the removal is final (after the undo window).
+  chat with a cloud header (no call, folder or other local actions) and a cloud panel (state, Keep
+  on, schedule with its next and last run, usage in credits, the session's menu); schedules use the
+  automation editor's Repeat fields. Cloud agents no bot stands for (made in the classic app or on
+  another device) are listed under **Cloud** in the sidebar, each one **Add** away from the roster; a
+  bot whose agent was deleted elsewhere offers to become a local bot again. Removing the bot deletes
+  its cloud agent once the removal is final (after the undo window).
+- **Cloud bots never run on this computer.** A message that reaches one another way (an automation,
+  the Bot API, a thread) is sent to its cloud machine. Other bots ask it with the `cloud_bot_ask`
+  tool, which runs its turn in the cloud and returns its answer; it is never a local teammate. A
+  cloud bot cannot be in a channel yet (a channel's rounds run here): adding one is refused with a
+  one-line reason, and Move to cloud asks first to take the bot out of its channels.
+- Create actions show only when the key may create (`canCreate`); the list always shows. With a
+  price per container minute, the create dialog, Keep on and the schedule say "about N credits a
+  minute while running", and "sleeps after N minutes idle" from `idleStopSeconds`.
 - **First run**: "How do you want to start?" offers "Make a cloud agent" with early access.
 
 The app uses the signed-in member's key (`Bearer xpl_...`); the key and every stream stay in the

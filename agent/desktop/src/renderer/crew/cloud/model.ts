@@ -5,16 +5,22 @@ import type { Repeat, ScheduleForm } from "../automations/schedule-form.js";
 import { t } from "../locales/use-locale.js";
 
 /** What the sidebar and the chat say about an agent's machine. */
-export type CloudState = "sleeping" | "waking" | "running" | "keptOn" | "working" | "off" | "offline" | "noCredits";
+export type CloudState = "sleeping" | "waking" | "running" | "keptOn" | "working" | "off" | "noCredits";
 
+/**
+ * The platform's state precedence, row by row: out of credits; turned off (desired stopped); waking
+ * (container starting); kept on, working (process busy) or running while the container runs; else
+ * sleeping (container stopped, stopping or not reported while the agent is on).
+ */
 export function cloudState(agent: CloudAgent): CloudState {
-  if (agent.stoppedForCredits) return "noCredits";
+  if (agent.outOfCredits || agent.stoppedForCredits) return "noCredits";
   if (agent.desired === "stopped") return "off";
-  if (!agent.hostOnline) return "offline";
-  if (agent.container === "starting" || agent.process === "starting") return "waking";
-  if (agent.activeRunId !== null || agent.process === "busy") return "working";
-  if (agent.keepOn) return "keptOn";
-  if (agent.container === "running" || agent.container === "stopping") return "running";
+  if (agent.container === "starting") return "waking";
+  if (agent.container === "running") {
+    if (agent.keepOn) return "keptOn";
+    if (agent.process === "busy") return "working";
+    return "running";
+  }
   return "sleeping";
 }
 export const cloudStateWord = (state: CloudState): string => t(`cloud.state.${state}`);
@@ -23,7 +29,7 @@ export const cloudStateWord = (state: CloudState): string => t(`cloud.state.${st
 export type CloudFix = "buyCredits" | "signIn" | "retry" | "turnOn" | "pickModel" | null;
 export interface CloudProblem { text: string; fix: CloudFix }
 
-const CREDIT_CODES = new Set(["insufficient_credits", "payment_required", "out_of_credits", "credits_exhausted", "skipped_no_credits"]);
+const CREDIT_CODES = new Set(["no_credits", "insufficient_credits", "payment_required", "out_of_credits", "credits_exhausted", "skipped_no_credits"]);
 
 /** A refusal in one line with its fix. Codes the contract names get their own words; anything else keeps the server's sentence. */
 export function cloudProblem(failure: CloudFailure): CloudProblem {
@@ -32,6 +38,7 @@ export function cloudProblem(failure: CloudFailure): CloudProblem {
     case "key_has_no_owner": return { text: t("cloud.problem.noOwner"), fix: "signIn" };
     case "key_required": case "not_signed_in": return { text: t("cloud.problem.signIn"), fix: "signIn" };
     case "customer_plan_key_scope": return { text: t("cloud.problem.planKey"), fix: "signIn" };
+    case "model_api_only_key": return { text: t("cloud.problem.agentKey"), fix: "signIn" };
     case "offline": case "timeout": return { text: t("cloud.problem.offline"), fix: "retry" };
     case "no_host_capacity": return { text: t("cloud.problem.capacity"), fix: "retry" };
     case "run_active": return { text: t("cloud.problem.runActive"), fix: null };
@@ -124,4 +131,10 @@ export function turnOf(turn: CloudTurn, index: number): { turn: Turn; unsupporte
     events.unshift({ seq: 0, ts: Date.parse(turn.run.startedAt) || 0, type: "run_start", runId: turn.run.runId, model: turn.run.model, prompt: turn.run.prompt, attachments: [], restored: false });
   }
   return { turn: { id: turn.run.runId, index, events }, unsupported };
+}
+
+/** Whether a turn's events show this message arriving mid-turn (a delivered steer). */
+export function steerDelivered(turns: readonly CloudTurn[], runId: string, text: string): boolean {
+  const turn = turns.find((entry) => entry.run.runId === runId);
+  return !!turn?.events.some((event) => event.type === "user_message" && event.text.trim() === text.trim());
 }

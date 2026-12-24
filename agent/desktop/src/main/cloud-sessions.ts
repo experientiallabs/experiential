@@ -48,7 +48,7 @@ export function transitional(agent: CloudAgent): boolean {
 export class CloudSessions {
   private cached?: { key: string; origin: string; client: CloudAgentsClient };
   private capability?: { key: string; value: CloudCapabilities };
-  private readonly streams = new Map<string, { runId: string; controller: AbortController }>();
+  private readonly streams = new Map<string, { runId: string; controller: AbortController; reply: Promise<string> }>();
   private agents: CloudAgent[] = [];
   private timer: ReturnType<typeof setTimeout> | null = null;
   private disposed = false;
@@ -123,32 +123,51 @@ export class CloudSessions {
     this.timer.unref?.();
   }
 
-  /** Streams a run's events to the window from after `after`, once per agent; a newer run replaces an older stream. */
-  private follow(agentId: string, runId: string, after: number): void {
+  /**
+   * Streams a run's events to the window from after `after`, once per agent; a newer run replaces an
+   * older stream. Resolves with the run's reply text once it ends (rejects when the stream gives up).
+   */
+  private follow(agentId: string, runId: string, after: number): Promise<string> {
     const current = this.streams.get(agentId);
-    if (current?.runId === runId) return;
+    if (current?.runId === runId) return current.reply;
     current?.controller.abort();
     const controller = new AbortController();
-    this.streams.set(agentId, { runId, controller });
-    const emit = (events: CloudRunEvent[]) => this.options.emit({ type: "cloud-events", agentId, runId, events });
+    const parts: string[] = [];
     const done = (state: "ended" | "failed", error?: unknown) => {
       if (this.streams.get(agentId)?.controller !== controller) return;
       this.streams.delete(agentId);
       this.options.emit({ type: "cloud-stream", agentId, runId, state, ...error === undefined ? {} : { error: failureOf(error) } });
       void this.list().catch(() => {});
     };
-    void this.client().then((client) => client.streamRun(agentId, runId, {
+    const reply = this.client().then((client) => client.streamRun(agentId, runId, {
       after, signal: controller.signal, backoffMs: this.options.backoffMs,
       onEvent: (event) => {
         if (event.type === "unsupported") this.options.log?.(`Cloud sessions: an event of kind "${event.kind}" was shown as an unsupported step.`);
-        emit([event]);
+        if (event.type === "text") parts.push(event.delta);
+        this.options.emit({ type: "cloud-events", agentId, runId, events: [event] });
       },
-    })).then(() => done("ended"), (error: unknown) => {
-      if (controller.signal.aborted) return;
-      done("failed", error);
+    })).then(() => { done("ended"); return parts.join(""); }, (error: unknown) => {
+      if (!controller.signal.aborted) done("failed", error);
+      throw error;
     });
+    reply.catch(() => {});
+    this.streams.set(agentId, { runId, controller, reply });
     this.schedulePoll(BUSY_POLL_MS);
+    return reply;
   }
+
+  /**
+   * One turn on a cloud agent from another bot (Crew's teammates): starts it, streams it to the
+   * window like any turn, and resolves with its reply. A turn already working there is refused
+   * by the API (`run_active`).
+   */
+  async ask(agentId: string, prompt: string): Promise<string> {
+    const run = await (await this.client()).startRun(agentId, prompt);
+    return this.follow(agentId, run.runId, 0);
+  }
+
+  /** The agents as last read (Crew's host checks links and names against them). */
+  known(): CloudAgent[] { return this.agents; }
 
   /** The API the window reaches (`window.desktop.cloud`). */
   api(): CloudApi {
@@ -164,7 +183,7 @@ export class CloudSessions {
         if (typeof firstMessage === "string" && firstMessage.trim() !== "") {
           const run = await client.startRun(agent.agentId, firstMessage);
           runId = run.runId;
-          this.follow(agent.agentId, run.runId, 0);
+          void this.follow(agent.agentId, run.runId, 0);
         }
         return { agent, runId };
       }),
@@ -181,7 +200,7 @@ export class CloudSessions {
       send: (agentId, prompt) => result(async () => {
         const id = text(agentId, "agent");
         const run = await (await this.client()).startRun(id, text(prompt, "message"));
-        this.follow(id, run.runId, 0);
+        void this.follow(id, run.runId, 0);
         return run;
       }),
       steer: (agentId, runId, value) => result(async () => { await (await this.client()).steer(text(agentId, "agent"), text(runId, "run"), text(value, "message")); return null; }),
@@ -189,7 +208,7 @@ export class CloudSessions {
       history: (agentId, before) => result(async () => (await this.client()).history(text(agentId, "agent"), { limit: 10, before: typeof before === "string" ? before : null })),
       usage: (agentId, window) => result(async () => (await this.client()).usage(text(agentId, "agent"), window === "24h" || window === "7d" ? window : "30d")),
       watch: (agentId, runId, after) => result(async () => {
-        this.follow(text(agentId, "agent"), text(runId, "run"), typeof after === "number" && Number.isInteger(after) && after >= 0 ? after : 0);
+        void this.follow(text(agentId, "agent"), text(runId, "run"), typeof after === "number" && Number.isInteger(after) && after >= 0 ? after : 0);
         return null;
       }),
     };

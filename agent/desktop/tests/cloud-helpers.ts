@@ -101,17 +101,23 @@ export async function sendCloud(page: Page, text: string): Promise<void> {
   await composerBox(page).press("Enter");
 }
 
-/** Opens the open session's menu (the chat bar's "…") and returns it. */
-export async function cloudMenu(page: Page, name: string): Promise<Locator> {
-  await chat(page).getByRole("button", { name: `Actions for ${name}`, exact: true }).click();
+/** Crew's right-hand panel for a cloud bot (its state, Keep on, schedule, usage and the session menu). */
+export const panel = (page: Page): Locator => page.getByTestId("cloud-panel");
+
+/**
+ * Opens the open session's menu and returns it: the chat bar's "…" in classic, the cloud panel's "…"
+ * in Crew (a cloud bot's chat has no bar of its own there).
+ */
+export async function cloudMenu(page: Page, name: string, host: Locator = chat(page)): Promise<Locator> {
+  await host.getByRole("button", { name: `Actions for ${name}`, exact: true }).click();
   const menu = page.getByRole("menu", { name: `Actions for ${name}` });
   await expect(menu).toBeVisible();
   return menu;
 }
 
 /** Picks a menu entry by its label (Keep on carries a hint, so it is matched at the start). */
-export async function cloudMenuItem(page: Page, name: string, item: string | RegExp): Promise<void> {
-  const menu = await cloudMenu(page, name);
+export async function cloudMenuItem(page: Page, name: string, item: string | RegExp, host?: Locator): Promise<void> {
+  const menu = await cloudMenu(page, name, host);
   await menu.locator("[role^=menuitem]").filter({ hasText: item }).first().click();
 }
 
@@ -169,4 +175,14 @@ export function lastRunId(cloud: FakeCloudAgents, agentId: string): string {
   const run = cloud.runs(agentId).at(-1);
   if (!run) throw new Error("No run yet.");
   return String(run.run.runId);
+}
+
+/** Crew's roster row of a bot (its button in the sidebar). */
+export const crewBotRow = (page: Page, name: string): Locator =>
+  page.getByRole("navigation", { name: "Crew" }).getByRole("button", { name: new RegExp(`^${name}`) }).first();
+
+/** A local Crew bot outside every channel (Move to cloud refuses a channel member), saved the way the roster's editor saves one. */
+export async function localBot(page: Page, name: string): Promise<void> {
+  await page.evaluate((botName) => window.desktop.crew.saveBot(null, { name: botName, role: "Analyst", personality: "You read the numbers and say what changed.", model: "experiential-large", color: "teal" }), name);
+  await expect(crewBotRow(page, name)).toBeVisible();
 }

@@ -15,6 +15,7 @@ const share = crewFeature<ShareApi>("share");
 import { botTemplates, nextFreeName, templateCategories } from "./gallery/templates.js";
 import { categoryLabel, localTemplate } from "./gallery/template-text.js";
 import { AvatarPicker } from "./settings-panel/AvatarPicker.js";
+import { CLOUD_FEATURE_ID } from "../../cloud-types.js";
 
 /** A Crew form in the shared Dialog: the first field takes focus, a failed save shows its message under the fields. */
 function CrewDialog({ title, close, submit, busy, blocked, action, dirty, children }: {
@@ -159,18 +160,21 @@ const responders = [
   { value: "auto", label: "crew.editor.responder.auto", hint: "crew.editor.responder.autoHint" },
 ] as const;
 
+const localBots = (bots: CrewBot[]) => bots.filter((bot) => !bot.extensions?.[CLOUD_FEATURE_ID]);
+
 export function ChannelEditor({ channel, bots, close, saved }: {
   channel: CrewChannel | null; bots: CrewBot[]; close: () => void; saved: (channel: CrewChannel) => void;
 }) {
   const t = useT();
   const [draft, setDraft] = useState<CrewChannelDraft & Required<Pick<CrewChannelDraft, "instructions" | "folder" | "responder">>>(channel
     ? { name: channel.name, leadId: channel.leadId, memberIds: [...channel.memberIds], instructions: channel.instructions, folder: channel.folder, responder: channel.responder }
-    : { name: "", leadId: bots[0]?.id ?? "", memberIds: bots.slice(1).map((bot) => bot.id), instructions: "", folder: { kind: "private" }, responder: "lead" });
+    // A new channel starts with the local bots: a cloud bot cannot be in a channel (features/cloud).
+    : { name: "", leadId: localBots(bots)[0]?.id ?? "", memberIds: localBots(bots).slice(1).map((bot) => bot.id), instructions: "", folder: { kind: "private" }, responder: "lead" });
   const [busy, setBusy] = useState(false);
   const [more, setMore] = useState(false);
   const [problem, setProblem] = useState("");
   // A new channel: the ticked bots (every bot at first), its name from them unless one is typed, and its lead one of them.
-  const [picked, setPicked] = useState<string[]>(() => bots.map((bot) => bot.id));
+  const [picked, setPicked] = useState<string[]>(() => localBots(bots).map((bot) => bot.id));
   const autoName = bots.filter((bot) => picked.includes(bot.id)).map((bot) => bot.name).join(", ").slice(0, 60);
   const lead = picked.includes(draft.leadId) ? draft.leadId : picked[0] ?? "";
   const set = (change: Partial<typeof draft>) => setDraft((current) => ({ ...current, ...change }));

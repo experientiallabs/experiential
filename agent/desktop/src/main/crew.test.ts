@@ -92,6 +92,18 @@ describe("Crew roster", () => {
     expect(conversations.size).toBe(3);
   });
 
+  it("keeps a cloud bot out of channels and out of the Chief of Staff's local teammates", async () => {
+    const store = new CrewRosterStore(root, host);
+    const nova = await store.saveBot(null, bot("Nova"));
+    const owl = await store.saveBot(null, bot("Owl"));
+    await store.setExtension({ kind: "bot", id: owl.id }, "cloud", { agentId: "agent-1" });
+    await expect(store.saveChannel(null, { name: "Night", leadId: nova.id, memberIds: [owl.id] })).rejects.toThrow(/Owl runs in the cloud and cannot be in a channel yet/);
+    await expect(store.saveChannel(null, { name: "Night", leadId: owl.id, memberIds: [nova.id] })).rejects.toThrow(/Owl runs in the cloud/);
+    const orin = await store.saveBot(null, bot("Orin"));
+    await store.setChief(nova.id);
+    expect(store.plan({ kind: "bot", id: nova.id }, "hi").teammates.map((entry) => entry.id)).toEqual([orin.id]);
+  });
+
   it("refuses a channel save whose members changed since the editor opened, and saves against the current ones", async () => {
     const store = new CrewRosterStore(root, host);
     const nova = await store.saveBot(null, bot("Nova"));

@@ -5,6 +5,7 @@
  */
 import { useEffect, useSyncExternalStore } from "react";
 import type { CloudAgent, CloudCapabilities, CloudFailure, CloudModel, CloudResult, CloudRunEvent, CloudTurn } from "../../../cloud-types.js";
+import { steerDelivered } from "./model.js";
 
 /** A cloud call that failed, with the server's code. */
 export class CloudError extends Error {
@@ -38,11 +39,13 @@ interface Snapshot {
   /** The last list or capabilities read failed. */
   problem: CloudError | null;
   sessions: Record<string, CloudSessionTurns>;
+  /** The agent list was read at least once for this account (an agent missing from it is gone). */
+  listed: boolean;
   /** Bumped when something outside the views asks for "New cloud session" (the start screen). */
   createRequests: number;
 }
 
-let snapshot: Snapshot = { capabilities: null, agents: [], models: null, problem: null, sessions: {}, createRequests: 0 };
+let snapshot: Snapshot = { capabilities: null, agents: [], models: null, problem: null, sessions: {}, createRequests: 0, listed: false };
 const listeners = new Set<() => void>();
 const set = (change: Partial<Snapshot>) => { snapshot = { ...snapshot, ...change }; for (const listener of listeners) listener(); };
 const subscribe = (listener: () => void) => { listeners.add(listener); return () => listeners.delete(listener); };
@@ -52,6 +55,9 @@ export function useCloudStore(): Snapshot { return useSyncExternalStore(subscrib
 /** Whether cloud sessions show at all: the account has early access (`capabilities.enabled`). */
 export function cloudEnabled(): boolean { return snapshot.capabilities?.enabled === true; }
 export function useCloudEnabled(): boolean { return useCloudStore().capabilities?.enabled === true; }
+/** Whether this key may make a cloud agent: create actions hide otherwise (the list still shows). */
+export function cloudCanCreate(): boolean { return cloudEnabled() && snapshot.capabilities?.canCreate === true; }
+export function useCloudCanCreate(): boolean { const store = useCloudStore(); return store.capabilities?.enabled === true && store.capabilities.canCreate; }
 export function agentOf(agentId: string | null | undefined): CloudAgent | undefined {
   return agentId ? snapshot.agents.find((agent) => agent.agentId === agentId) : undefined;
 }
@@ -81,7 +87,7 @@ function wire(): void {
   if (wired || typeof window === "undefined" || !window.desktop?.onEvent) return;
   wired = true;
   window.desktop.onEvent((event) => {
-    if (event.type === "cloud-agents") set({ agents: event.agents });
+    if (event.type === "cloud-agents") set({ agents: event.agents, listed: true });
     if (event.type === "cloud-events") patchSession(event.agentId, (current) => ({
       ...current, turns: mergeEvents(current.turns, event.runId, event.events), stream: { runId: event.runId, state: "live" } }));
     if (event.type === "cloud-stream") patchSession(event.agentId, (current) => ({
@@ -101,7 +107,7 @@ export function loadCloud(refresh = false): Promise<void> {
       set({ capabilities, problem: null });
       if (!capabilities.enabled) { set({ agents: [], models: null }); return; }
       const [agents, models] = await Promise.all([cloudCall(window.desktop.cloud.list()), cloudCall(window.desktop.cloud.models()).catch(() => null)]);
-      set({ agents, models: models ?? snapshot.models });
+      set({ agents, models: models ?? snapshot.models, listed: true });
     } catch (error) {
       const failure = error instanceof CloudError ? error : new CloudError({ code: "failed", status: 0, message: (error as Error).message });
       // Signed out or not on the hosted gateway: nothing to show, nothing to complain about.
@@ -186,9 +192,24 @@ export function forgetAgent(agentId: string): void {
 }
 /** For tests of components that read the store. */
 export function resetCloudStore(next: Partial<Snapshot> = {}): void {
-  snapshot = { capabilities: null, agents: [], models: null, problem: null, sessions: {}, createRequests: 0, ...next };
+  snapshot = { capabilities: null, agents: [], models: null, problem: null, sessions: {}, createRequests: 0, listed: false, ...next };
   for (const listener of listeners) listener();
 }
 
 /** Opens "New cloud session" in whichever variant is showing (the start screen's "Make a cloud agent"). */
 export function requestCloudCreate(): void { set({ createRequests: snapshot.createRequests + 1 }); }
+
+/**
+ * After a steer answered `run_ended`: whether the ended turn shows it delivered anyway (a steer the
+ * platform queued while the machine woke). Reads the turn's whole log first, so a message is never
+ * both delivered and sent again as the next turn.
+ */
+export async function steerLanded(agentId: string, runId: string, text: string): Promise<boolean> {
+  if (steerDelivered(snapshot.sessions[agentId]?.turns ?? [], runId, text)) return true;
+  try {
+    const page = await cloudCall(window.desktop.cloud.history(agentId));
+    const turn = page.turns.find((entry) => entry.run.runId === runId);
+    if (turn) patchSession(agentId, (current) => ({ ...current, turns: mergeEvents(current.turns, runId, turn.events) }));
+    return steerDelivered(page.turns, runId, text);
+  } catch { return false; }
+}

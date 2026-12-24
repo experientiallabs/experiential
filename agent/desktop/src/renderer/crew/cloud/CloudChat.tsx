@@ -14,7 +14,7 @@ import { useT } from "../locales/use-locale.js";
 import { cloudState, cloudStateWord, lastRunLine, scheduleSummary, turnOf } from "./model.js";
 import { CloudMark, ProblemLine, whenText } from "./parts.js";
 import { useCloudMenu, type CloudMenuOptions } from "./menu.js";
-import { cloudCall, CloudError, loadCloud, loadEarlier, openSession, rememberAgent, sendToSession, useCloudSession, useCloudStore } from "./store.js";
+import { cloudCall, CloudError, loadCloud, loadEarlier, openSession, rememberAgent, sendToSession, steerLanded, useCloudSession, useCloudStore } from "./store.js";
 
 /** About how long a sleeping machine takes to wake; the bar fills toward it and then waits near the end. */
 const WAKE_EXPECTED_MS = 30_000;
@@ -36,7 +36,11 @@ function WakeBar({ since }: { since: number }) {
   </div>;
 }
 
-export function CloudChat({ agentId, menuOptions = {} }: { agentId: string; menuOptions?: Omit<CloudMenuOptions, "failed"> }) {
+export function CloudChat({ agentId, menuOptions = {}, bar = true }: {
+  agentId: string; menuOptions?: Omit<CloudMenuOptions, "failed">;
+  /** The state bar with the menu (Crew's cloud header and panel carry these instead). */
+  bar?: boolean;
+}) {
   const t = useT();
   const store = useCloudStore();
   const agent: CloudAgent | undefined = store.agents.find((entry) => entry.agentId === agentId);
@@ -81,17 +85,22 @@ export function CloudChat({ agentId, menuOptions = {} }: { agentId: string; menu
     try { await cloudCall(window.desktop.cloud.steer(agent!.agentId, liveRunId, text)); }
     catch (error) {
       // The turn ended before the message arrived: it starts the next turn instead.
-      if ((error as CloudError).code === "run_ended") { await send(text); return; }
+      // The turn ended before the message arrived: it starts the next turn instead, unless the
+      // platform delivered it (a steer sent while waking is queued and delivered): never twice.
+      if ((error as CloudError).code === "run_ended") {
+        if (!await steerLanded(agent!.agentId, liveRunId, text)) await send(text);
+        return;
+      }
       setPrompt((current) => current || text); setProblem(error as CloudError);
     }
   }
   const stop = () => { if (liveRunId) void cloudCall(window.desktop.cloud.stop(agent.agentId, liveRunId)).catch((error: CloudError) => setProblem(error)); };
   const schedule = agent.schedule;
-  const credits = agent.stoppedForCredits ? new CloudError({ code: "out_of_credits", status: 402, message: "" }) : null;
+  const credits = agent.stoppedForCredits || agent.outOfCredits ? new CloudError({ code: "out_of_credits", status: 402, message: "" }) : null;
   const shown = problem ?? credits ?? session?.problem ?? null;
   const placeholder = agent.desired === "stopped" ? t("cloud.chat.placeholderOff") : running ? t("cloud.chat.placeholderSteer", { name: agent.name }) : t("cloud.chat.placeholder", { name: agent.name });
   return <div className="cloud-chat" data-testid="cloud-chat" data-agent={agent.agentId}>
-    <div className="cloud-bar">
+    {bar && <div className="cloud-bar">
       <CloudMark agent={agent} word />
       {schedule && <span className="cloud-bar-schedule" data-testid="cloud-next-run" title={schedule.lastRun ? lastRunLine(schedule.lastRun, whenText(schedule.lastRun.at)) : undefined}>
         {scheduleSummary(schedule)}{schedule.enabled && schedule.nextAt ? ` · ${t("cloud.schedule.next", { when: whenText(schedule.nextAt) })}` : !schedule.enabled ? ` · ${t("cloud.schedule.paused")}` : ""}
@@ -99,7 +108,7 @@ export function CloudChat({ agentId, menuOptions = {} }: { agentId: string; menu
       <IconButton size={28} className="ms-auto" label={t("cloud.menu.label", { name: agent.name })} aria-haspopup="menu" aria-expanded={menuAnchor.anchor !== null}
         onClick={(event) => menuAnchor.toggle(event.currentTarget)} icon={<MoreHorizontal size={16} aria-hidden="true" />} />
       {menuAnchor.anchor && <Menu entries={menu.entries} anchor={menuAnchor.anchor} label={t("cloud.menu.label", { name: agent.name })} close={menuAnchor.close} align="end" />}
-    </div>
+    </div>}
     <div className="cloud-scroll">
       <div className={turns.length ? "cloud-column py-8" : "cloud-column flex min-h-full flex-col justify-end py-8"}>
         {session?.hasEarlier && <button type="button" className="mb-6 self-center text-xs text-muted hover:text-ink" onClick={() => void loadEarlier(agent.agentId).catch(setProblem)}>{t("cloud.chat.earlier")}</button>}

@@ -2,7 +2,7 @@
 import { Cloud, X } from "lucide-react";
 import type { CloudAgent } from "../../../cloud-types.js";
 import { Button } from "../../ui/index.js";
-import { currentLocale, useT } from "../locales/use-locale.js";
+import { currentLocale, t, useT } from "../locales/use-locale.js";
 import { cloudProblem, cloudState, cloudStateWord, type CloudFix } from "./model.js";
 import type { CloudError } from "./store.js";
 
@@ -12,6 +12,17 @@ export function whenText(iso: string | null | undefined): string {
   const at = Date.parse(iso);
   if (Number.isNaN(at)) return iso;
   return new Intl.DateTimeFormat(currentLocale(), { weekday: "short", day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" }).format(at);
+}
+
+/** "About 2 credits a minute while running", or null while container time is free. */
+export function priceLine(credits: number | null | undefined): string | null {
+  if (!credits || credits <= 0) return null;
+  return t("cloud.price.perMinute", { credits: new Intl.NumberFormat(currentLocale(), { maximumFractionDigits: 2 }).format(credits) });
+}
+/** "Sleeps after 5 minutes idle" from the platform's idle stop, or null when unknown. */
+export function idleLine(seconds: number | null | undefined): string | null {
+  if (!seconds || seconds <= 0) return null;
+  return t("cloud.idle.sleeps", { count: Math.max(1, Math.round(seconds / 60)) });
 }
 
 /** The small cloud mark, with the machine's state as its accessible name (and as text when `word`). */

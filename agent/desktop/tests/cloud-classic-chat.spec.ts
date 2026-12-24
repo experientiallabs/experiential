@@ -115,7 +115,7 @@ test("classic chat: a sleeping machine shows Waking up with a progress bar until
 test("classic chat: out of credits names the fix, Buy credits, and keeps the message", async () => {
   await withCloud({ variant: "classic", before: digest() }, async ({ page, cloud }) => {
     await openDigest(page);
-    cloud.failNext("POST", "/api/cloud-agents/*/runs", 402, { error: "Not enough credits", code: "insufficient_credits" });
+    cloud.failNext("POST", "/api/cloud-agents/*/runs", 402, { error: "The organization has no credit left.", code: "no_credits" });
     await sendCloud(page, "Spend something");
     const line = chat(page).getByRole("alert");
     await expect(line).toContainText("Out of credits.");
@@ -142,24 +142,14 @@ test("classic chat: an unreachable server says so with Try again, and the next s
   });
 });
 
-test("classic chat: a session stopped for credits shows the credits line without Dismiss", async () => {
-  await withCloud({ variant: "classic", before: digest({ stoppedForCredits: true }) }, async ({ page }) => {
-    await page.getByTestId("cloud-sidebar").getByRole("button", { name: `${NAME}, cloud session, Out of credits` }).click();
-    const line = chat(page).getByRole("alert");
-    await expect(line).toContainText("Out of credits.");
-    await expect(line.getByRole("button", { name: "Buy credits" })).toBeVisible();
-    await expect(line.getByRole("button", { name: "Dismiss" })).toHaveCount(0);
+for (const [label, state] of [["stopped for credits", { stoppedForCredits: true, desired: "stopped" as const }], ["out of credits while running", { outOfCredits: true, container: "running" }]] as const) {
+  test(`classic chat: a session ${label} shows the credits line without Dismiss`, async () => {
+    await withCloud({ variant: "classic", before: digest(state) }, async ({ page }) => {
+      await page.getByTestId("cloud-sidebar").getByRole("button", { name: `${NAME}, cloud session, Out of credits` }).click();
+      const line = chat(page).getByRole("alert");
+      await expect(line).toContainText("Out of credits.");
+      await expect(line.getByRole("button", { name: "Buy credits" })).toBeVisible();
+      await expect(line.getByRole("button", { name: "Dismiss" })).toHaveCount(0);
+    });
   });
-});
-
-test("classic: a key with no member shows the one-line problem and Create stays off", async () => {
-  await withCloud({ variant: "classic", cloud: { createBlockedReason: "key_has_no_owner" } }, async ({ page, cloud }) => {
-    await expect(page.getByTestId("cloud-sidebar")).toBeVisible({ timeout: 15_000 });
-    await page.getByRole("button", { name: "New cloud session" }).click();
-    const dialog = page.getByRole("dialog", { name: "New cloud session" });
-    await expect(dialog.getByRole("alert")).toHaveText("This sign-in key belongs to no member. Sign in again to make your own.");
-    await dialog.getByLabel("Name").fill("Blocked");
-    await expect(dialog.getByRole("button", { name: "Create" })).toBeDisabled();
-    expect(cloud.calls("POST", "/api/cloud-agents")).toEqual([]);
-  });
-});
+}

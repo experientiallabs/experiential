@@ -10,6 +10,10 @@ import { checkedBot, checkedFolder, checkedSettings, checkedShared, newBotSettin
 import type { RunAdditions } from "./service.js";
 import { checkedId, writeJson } from "./storage.js";
 import { appBackupModel } from "./crew-features/app-models.js";
+import { CLOUD_FEATURE_ID } from "../cloud-types.js";
+
+/** A bot that is a cloud agent (`extensions.cloud`, features/cloud): it never runs on this computer. */
+const isCloudBot = (bot: CrewBot): boolean => !!bot.extensions?.[CLOUD_FEATURE_ID];
 
 export { MAX_CHANNEL_MEMBERS };
 
@@ -598,6 +602,9 @@ export class CrewRosterStore {
     if (!Array.isArray(draft.memberIds)) throw new Error("Choose the channel's members.");
     const memberIds = [...new Set(draft.memberIds.map((member) => this.bot(checkedId(member)).id))].filter((member) => member !== leadId);
     if (!memberIds.length) throw new Error("Add at least one member besides the lead.");
+    // A cloud bot answers on its own machine: a channel's rounds would run it here, so it stays out (features/cloud).
+    const cloudBot = [leadId, ...memberIds].map((id) => this.bot(id)).find((bot) => isCloudBot(bot));
+    if (cloudBot) throw new Error(`${cloudBot.name} runs in the cloud and cannot be in a channel yet. Ask it from a bot's chat instead.`);
     if (memberIds.length > MAX_CHANNEL_MEMBERS) throw new Error(`A channel has at most ${MAX_CHANNEL_MEMBERS} members besides its lead.`);
     const responder = draft.responder ?? current?.responder ?? "lead";
     if (!crewResponders.includes(responder)) throw new Error("Choose who answers in the channel.");
@@ -772,9 +779,10 @@ export class CrewRosterStore {
       if (this.shared.chiefId !== bot.id) return { chat: own, conversationId, prompt, speaker: bot, teammates: [] };
       // The Chief of Staff hands work to every other bot that is not paused or archived, or, when the
       // crew has departments, to each department's chief (the departments feature decides).
-      const others = this.bots.filter((other) => other.id !== bot.id && other.archivedAt === null && !other.paused);
+      // Cloud bots are reached through their own machine (the cloud feature's tool), never run here as a teammate.
+      const others = this.bots.filter((other) => other.id !== bot.id && other.archivedAt === null && !other.paused && !isCloudBot(other));
       const team = this.hooks?.chiefTeam?.(bot, others) ?? null;
-      return team ? { chat: own, conversationId, prompt, speaker: bot, teammates: team.teammates, chiefTeam: { departments: team.departments } }
+      return team ? { chat: own, conversationId, prompt, speaker: bot, teammates: team.teammates.filter((other) => !isCloudBot(other)), chiefTeam: { departments: team.departments } }
         : { chat: own, conversationId, prompt, speaker: bot, teammates: others };
     }
     if (chat?.kind !== "channel") throw new Error("Choose a bot or a channel.");
