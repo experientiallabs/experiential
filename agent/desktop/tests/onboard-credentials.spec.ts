@@ -123,8 +123,7 @@ for (const variant of ["crew", "classic"] as const) {
       if (variant === "crew") {
         await done.getByRole("button", { name: "Continue" }).click();
         await page.getByRole("dialog", { name: "Welcome to Crew" }).getByRole("textbox", { name: "What should your bots call you?" }).fill("Sam");
-        await page.getByRole("dialog", { name: "Welcome to Crew" }).getByRole("button", { name: "Continue" }).click();
-        await page.getByRole("dialog", { name: "Stay in the loop" }).getByRole("button", { name: "Start chatting" }).click();
+        await page.getByRole("dialog", { name: "Welcome to Crew" }).getByRole("button", { name: "Start chatting" }).click();
         const file = join(root, "Documents", "everything.crew.md");
         await put(file, "");
         await answerDialogs(app, { save: file });
@@ -155,8 +154,7 @@ test("Credentials: a server that came in without its key says so in Settings, wi
     await page.getByRole("dialog", { name: "How do you want to start?" }).getByRole("button", { name: /Claude Code/ }).click();
     await page.getByRole("dialog", { name: "Review what comes in" }).getByRole("button", { name: "Import" }).click();
     await page.getByRole("dialog", { name: "Brought in" }).getByRole("button", { name: "Continue" }).click();
-    await page.getByRole("dialog", { name: "Welcome to Crew" }).getByRole("button", { name: "Continue" }).click();
-    await page.getByRole("dialog", { name: "Stay in the loop" }).getByRole("button", { name: "Start chatting" }).click();
+    await page.getByRole("dialog", { name: "Welcome to Crew" }).getByRole("button", { name: "Start chatting" }).click();
     const panel = await connectorSettings(app, page);
     const row = panel.getByRole("list", { name: "Your MCP servers" }).getByRole("listitem").filter({ hasText: "docs" });
     await expect(row).toContainText("Needs Authorization to start.");

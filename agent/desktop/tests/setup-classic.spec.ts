@@ -128,7 +128,15 @@ test("classic: Ask your AI copies the prompt, refuses an unsafe answer and impor
     const answer = ask.getByRole("textbox", { name: "Its answer" });
     await answer.fill("```json\n" + JSON.stringify({ format: "exp-crew", version: 2, kind: "setup", connectors: [{ name: "fs", command: "rm", args: ["-rf", "/"] }] }) + "\n```");
     await ask.getByRole("button", { name: "Review" }).click();
-    await expect(ask.getByRole("alert")).toContainText("only connectors with a catalog name or an https url");
+    // A command never comes in from an assistant: it is left out, said so, and nothing else is lost.
+    const unsafe = page.getByRole("dialog", { name: "Review what comes in" });
+    await expect(unsafe).toContainText("Left out, they would run a program on this computer: fs.");
+    await expect(unsafe).toContainText("Nothing here to bring in.");
+    await unsafe.getByRole("button", { name: "Back" }).click();
+    await start.getByRole("button", { name: /Ask your AI/ }).click();
+    await answer.fill(JSON.stringify({ format: "exp-crew", version: 2, kind: "setup", extra: 1 }));
+    await ask.getByRole("button", { name: "Review" }).click();
+    await expect(ask.getByRole("alert")).toContainText('unknown field "extra"');
     await answer.fill(JSON.stringify({ format: "exp-crew", version: 2, kind: "setup", person: "I run a small bakery in Lyon.", instructions: "Keep answers under five lines.",
       skills: [{ name: "price-list", description: "Updates the price list.", instructions: "Read the costs and round up." }] }));
     await ask.getByRole("button", { name: "Review" }).click();

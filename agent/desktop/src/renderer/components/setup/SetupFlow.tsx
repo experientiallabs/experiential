@@ -1,5 +1,5 @@
 import { useEffect, useState, type DragEvent } from "react";
-import type { ApplyResult, Choice, DetectedSource, SetupPlan } from "../../../main/setup/types.js";
+import { ITEM_GROUPS, type ApplyResult, type Choice, type DetectedSource, type SetupPlan } from "../../../main/setup/types.js";
 import { Button, Dialog } from "../../ui/index.js";
 import { useT } from "../../crew/locales/use-locale.js";
 import { AskAi, droppedFile } from "./AskAi.js";
@@ -119,6 +119,9 @@ function Done({ result }: { result: ApplyResult }) {
   const added = result.added.length + result.replaced.length;
   return <div className="setup-done">
     <p className="setup-line" data-result="added">{t("setup.done.added", { count: added })}</p>
+    {/* What the count is made of, in the review's own group names ("Bots 2, Memory 1"). */}
+    {added > 0 && <p className="setup-line" data-result="groups">{ITEM_GROUPS.map((group) => [group, [...result.added, ...result.replaced].filter((entry) => entry.group === group).length] as const)
+      .filter(([, count]) => count > 0).map(([group, count]) => `${t(`setup.group.${group}`)} ${count}`).join(", ")}</p>}
     {result.skipped.length > 0 && <>
       <p className="setup-line" data-result="skipped">{t("setup.done.notAdded", { count: result.skipped.length })}</p>
       {result.skipped.slice(0, 6).map((entry) => <p key={`${entry.group}:${entry.name}`} className="setup-line">{entry.name}: {entry.reason}</p>)}

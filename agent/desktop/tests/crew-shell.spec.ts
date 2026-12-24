@@ -144,16 +144,14 @@ test("Crew shell: first-run setup walks the name, a first bot and permissions, t
     await expect(dialog).toBeVisible();
     await page.screenshot({ path: testInfo.outputPath("crew-onboarding-name-light.png") });
     await dialog.getByRole("textbox", { name: "What should your bots call you?" }).fill("Sam");
+    // The welcome screen also holds the permissions; the bot step is last.
+    await expect(dialog.getByRole("switch", { name: "Notifications" })).toBeChecked();
     await dialog.getByRole("button", { name: "Continue" }).click();
     const bot = page.getByRole("dialog", { name: "Your first bot" });
     await bot.getByRole("textbox", { name: "Name" }).fill("Kit");
     await bot.getByRole("textbox", { name: "Role" }).fill("Helper");
     await page.screenshot({ path: testInfo.outputPath("crew-onboarding-bot-light.png") });
     await bot.getByRole("button", { name: "Create bot" }).click();
-    const permissions = page.getByRole("dialog", { name: "Stay in the loop" });
-    await expect(permissions.getByRole("switch", { name: "Notifications" })).toBeChecked();
-    await page.screenshot({ path: testInfo.outputPath("crew-onboarding-permissions-light.png") });
-    await permissions.getByRole("button", { name: "Start chatting" }).click();
     await expect(page.getByRole("heading", { name: "Say hi to Kit" })).toBeVisible();
     await expect(page.getByRole("dialog")).toHaveCount(0);
     // The bots know the person's name.

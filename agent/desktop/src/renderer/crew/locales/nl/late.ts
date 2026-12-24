@@ -800,5 +800,6 @@ export const nlLate: Record<string, string> = {
   "setup.note.commandsLeftOut": "Weggelaten, ze zouden een programma op deze computer starten: {names}.",
   "setup.review.fromAi": "Van je AI",
   "setup.review.fromFile": "Uit het bestand",
+  "onboard.signIn.crewLede": "Je bots draaien op modellen van Experiential. Meld je aan of maak een account aan in je browser.",
   // End of onboarding fixes.
 };

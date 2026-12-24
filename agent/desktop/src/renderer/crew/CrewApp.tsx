@@ -428,7 +428,7 @@ function CrewWindow() {
       <div className="crew-window">
       <PlacesRail />
       <DesktopLayout navigation={navigation} iconNavigation={<IconColumn />} heading={heading} notices={notices} workspace={profile} revealWorkspace={reveal} rightHeld={panelHeld}>
-        {signedOut ? <WelcomeScreen checking={checking} signingIn={signingIn} problem={state.problem} signIn={() => void signIn()}
+        {signedOut ? <WelcomeScreen crew checking={checking} signingIn={signingIn} problem={state.problem} signIn={() => void signIn()}
           reset={state.loginUnreadable ? () => void window.desktop.logout().then(() => refresh(true)).catch((failure) => setError(message(failure))) : undefined} cancel={() => void window.desktop.cancelLogin()} retry={() => { setChecking(true); void refresh(true).catch((failure) => setError(message(failure))); }} />
           : !selected && roster.bots.length > 0 ? <CrewHome openInbox={() => { setInboxOpen(true); showPanel(); }} />
           // The first-run setup stands in for the empty page; it is not drawn behind it.

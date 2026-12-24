@@ -39,7 +39,8 @@
 .setup-instructions:focus { outline: none; border-color: var(--color-line-focus); }
 .crew-field-error { display: block; margin-top: 4px; font-size: var(--text-meta); line-height: var(--text-meta--line-height); font-weight: 400; color: var(--color-danger); }
 /* After an import: the other tools found on this computer, under a hairline. */
-.setup-list[data-list="found"] { margin-top: 12px; padding-top: 8px; border-top: 1px solid var(--color-line); }
+.setup-list[data-list="found"] { margin-top: 12px; }
+.setup-list[data-list="found"]::before { content: ""; height: 1px; margin: 0 8px 8px; background: var(--color-line); }
 .setup-connect-row { display: flex; flex-direction: column; }
 .setup-connect > .setup-connect-state { flex: none; font-size: var(--text-meta); color: var(--color-muted); }
 .setup-connect-state[data-done] { color: var(--color-accent); }
