@@ -147,6 +147,21 @@ const api: DesktopApi = {
       return ipcRenderer.invoke(`desktop:crew-${feature}:${name}`, ...args);
     },
   },
+  cloud: {
+    capabilities: (refresh) => ipcRenderer.invoke("desktop:cloud-capabilities", refresh),
+    list: () => ipcRenderer.invoke("desktop:cloud-list"),
+    get: (agentId) => ipcRenderer.invoke("desktop:cloud-get", agentId),
+    models: () => ipcRenderer.invoke("desktop:cloud-models"),
+    create: (body, firstMessage) => ipcRenderer.invoke("desktop:cloud-create", body, firstMessage),
+    update: (agentId, patch) => ipcRenderer.invoke("desktop:cloud-update", agentId, patch),
+    remove: (agentId) => ipcRenderer.invoke("desktop:cloud-remove", agentId),
+    send: (agentId, prompt) => ipcRenderer.invoke("desktop:cloud-send", agentId, prompt),
+    steer: (agentId, runId, text) => ipcRenderer.invoke("desktop:cloud-steer", agentId, runId, text),
+    stop: (agentId, runId) => ipcRenderer.invoke("desktop:cloud-stop", agentId, runId),
+    history: (agentId, before) => ipcRenderer.invoke("desktop:cloud-history", agentId, before),
+    usage: (agentId, window) => ipcRenderer.invoke("desktop:cloud-usage", agentId, window),
+    watch: (agentId, runId, after) => ipcRenderer.invoke("desktop:cloud-watch", agentId, runId, after),
+  },
   onEvent: (callback) => {
     const listener = (_event: Electron.IpcRendererEvent, value: DesktopEvent) => callback(value);
     ipcRenderer.on("desktop:event", listener);

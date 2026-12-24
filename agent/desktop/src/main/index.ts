@@ -16,6 +16,7 @@ import { HostBrowserAccess } from "./host-browser-access.js";
 import { ShellConfinement } from "./shell-confinement.js";
 import { connectHostBrowser } from "./host-browser-driver.js";
 import { DesktopService } from "./service.js";
+import { CloudSessions, cloudSessionsNow, setCloudSessions } from "./cloud-sessions.js";
 import { ConversationStore, workspaceFile, writeJson } from "./storage.js";
 import { FollowUps } from "./follow-ups.js";
 import { projectFacts } from "./home-facts.js";
@@ -277,6 +278,12 @@ if (ownsLock) void app.whenReady().then(async () => {
   if (process.platform === "darwin" || process.platform === "linux") process.env.PATH = mergePath(await readLoginPath(process.env.SHELL), process.env.PATH);
   service = new DesktopService(new ConversationStore(join(app.getPath("userData"), "conversations")), join(__dirname, "runtime", "desktop-runner.mjs"), process.env, emit, () => credentials.read(), process.execPath, browser, connectors);
   service.confinement = confinement;
+  // Cloud sessions: the host holds the key and the streams; the window asks through `window.desktop.cloud`.
+  const cloud = new CloudSessions({ gateway: () => service.gatewayConfig(), emit, env: process.env, log: (message) => console.warn(message) });
+  setCloudSessions(cloud);
+  const cloudApi = cloud.api();
+  for (const name of Object.keys(cloudApi) as (keyof typeof cloudApi)[]) handle(`desktop:cloud-${name}`, (...args: unknown[]) => (cloudApi[name] as (...values: unknown[]) => unknown)(...args));
+  app.on("before-quit", () => cloud.dispose());
   await service.initialize();
   // "Always allow" grants are kept per conversation; in Crew a bot's conversation is the bot.
   await service.approvals.persistTo(join(app.getPath("userData"), "tool-grants.json"), variant === "crew" ? "bot" : "conversation")
@@ -735,7 +742,7 @@ if (ownsLock) void app.whenReady().then(async () => {
     browser.endAll();
     service.approvals.clear();
     try { await connectors.reset(); await credentials.clear(); }
-    finally { emit({ type: "connectors-changed" }); emit({ type: "connection-changed" }); }
+    finally { cloudSessionsNow()?.reset(); emit({ type: "connectors-changed" }); emit({ type: "connection-changed" }); }
   });
   // The application menu in the window's language, built again when the language or Open at Login changes.
   let menuKey = "";

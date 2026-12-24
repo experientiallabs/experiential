@@ -5,6 +5,7 @@ import type { HomeFacts } from "./home.js";
 import type { ConnectorTransport, CustomServerSpec } from "./connector-spec.js";
 import type { CapabilityChange, ToolChanges } from "./connector-capabilities.js";
 import type { SetupApi } from "./main/setup/service.js";
+import type { CloudApi, CloudEvent } from "./cloud-types.js";
 
 export * from "./crew-types.js";
 
@@ -279,6 +280,7 @@ export type DesktopEvent =
   | { type: "crew-holds"; channelId: string }
   /** An event a Crew feature's host module sent to its renderer module. */
   | { type: "crew-feature"; feature: string; name: string; payload: unknown }
+  | CloudEvent
   | { type: "error"; message: string };
 /** Which renderer the app opens: the classic chat app or Crew, a team of bots in a chat app. */
 export type DesktopVariant = "classic" | "crew";
@@ -381,6 +383,8 @@ export interface DesktopApi {
   };
   onEvent(callback: (event: DesktopEvent) => void): () => void;
   crew: CrewApi;
+  /** Cloud sessions (cloud agents), both variants; hidden unless the account has early access. */
+  cloud: CloudApi;
 }
 declare global {
   interface Window { desktop: DesktopApi }
