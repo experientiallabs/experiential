@@ -1,7 +1,7 @@
 /** A cloud bot's session in Crew: the turn view, steering and stopping, and its menu (schedules, Keep on, Usage, Rename, Delete). */
 import { expect, test, type Locator, type Page } from "@playwright/test";
 import {
-  agentNamed, chat, chooseRepeat, cloudMenu, cloudMenuItem, composerBox, expectRichTurn, lastRunId, RICH_SCRIPT, sendCloud, stopButton, withCloud,
+  agentNamed, chat, chooseRepeat, cloudMenuItem, composerBox, expectRichTurn, lastRunId, panel, RICH_SCRIPT, sendCloud, stopButton, withCloud,
 } from "./cloud-helpers.js";
 import { newFromMenu, starterCrew } from "./crew-helpers.js";
 import type { FakeCloudAgents } from "../../src/testing/fake-cloud-agents.js";
@@ -64,22 +64,24 @@ test("Crew cloud chat: the turn view, then Enter steers a working turn and Stop 
 test("Crew cloud menu: interval and cron schedules with the next run, a skipped slot, and Keep on", async () => {
   await withCloud({ variant: "crew" }, async ({ page, cloud }) => {
     await cloudBot(page);
-    await cloudMenuItem(page, NAME, "Schedule…");
+    await cloudMenuItem(page, NAME, "Schedule…", panel(page));
     let dialog = page.getByRole("dialog", { name: `Schedule for ${NAME}` });
     await dialog.getByLabel("Each run asks").fill("Triage the overnight queue");
     await chooseRepeat(page, dialog, "Every few minutes");
     await dialog.getByLabel("Every (minutes)").fill("120");
     await dialog.getByRole("button", { name: "Save" }).click();
-    await expect(chat(page).getByTestId("cloud-next-run")).toContainText("Every 2 hours · Next run");
+    await expect(panel(page)).toContainText("Every 2 hours");
+    await expect(panel(page).getByTestId("cloud-panel-next")).toContainText("Next run");
     expect(patches(cloud).at(-1)).toEqual({ schedule: { intervalSeconds: 7200, prompt: "Triage the overnight queue", enabled: true } });
 
-    await cloudMenuItem(page, NAME, "Edit schedule…");
+    await cloudMenuItem(page, NAME, "Edit schedule…", panel(page));
     dialog = page.getByRole("dialog", { name: `Schedule for ${NAME}` });
     await chooseRepeat(page, dialog, "Custom (cron)");
     await dialog.getByLabel("Cron (minute hour day month weekday)").fill("0 */4 * * *");
     await dialog.getByRole("button", { name: "Save" }).click();
     await expect(dialog).toHaveCount(0);
-    await expect(chat(page).getByTestId("cloud-next-run")).toContainText("0 */4 * * * (");
+    await expect(panel(page)).toContainText("0 */4 * * * (");
+    await expect(panel(page).getByTestId("cloud-panel-next")).toContainText("Next run");
     expect((patches(cloud).at(-1) as { schedule: Record<string, unknown> }).schedule).toMatchObject({ cron: "0 */4 * * *", prompt: "Triage the overnight queue", enabled: true });
 
     // A slot due while the previous turn still works is skipped, in words.
@@ -89,16 +91,17 @@ test("Crew cloud menu: interval and cron schedules with the next run, a skipped 
     expect(cloud.fireSchedule(id(cloud))).toBeNull();
     cloud.release(id(cloud));
     await expect(stopButton(page)).toHaveCount(0, { timeout: 15_000 });
-    await expect(chat(page).getByTestId("cloud-next-run")).toHaveAttribute("title", /still working on the previous turn$/, { timeout: 15_000 });
-    await cloudMenuItem(page, NAME, "Edit schedule…");
+    // The panel says it right away; the dialog too.
+    await expect(panel(page).locator('[data-cloud-outcome="skipped_busy"]')).toHaveText(/^Skipped .+: still working on the previous turn$/, { timeout: 15_000 });
+    await cloudMenuItem(page, NAME, "Edit schedule…", panel(page));
     dialog = page.getByRole("dialog", { name: `Schedule for ${NAME}` });
     await expect(dialog.locator('[data-cloud-outcome="skipped_busy"]')).toHaveText(/^Skipped .+: still working on the previous turn$/);
     await dialog.getByRole("button", { name: "Cancel" }).click();
 
-    await cloudMenuItem(page, NAME, /^Keep on/);
+    await cloudMenuItem(page, NAME, /^Keep on/, panel(page));
     await expect(botRow(page).locator('[role=img][aria-label="Cloud session, Kept on"]')).toHaveCount(1);
-    await expect(chat(page).locator(".cloud-bar")).toContainText("Kept on");
-    await cloudMenuItem(page, NAME, /^Keep on/);
+    await expect(page.getByTestId("cloud-header")).toContainText("Kept on");
+    await cloudMenuItem(page, NAME, /^Keep on/, panel(page));
     await expect(botRow(page).locator('[role=img][aria-label="Cloud session, Kept on"]')).toHaveCount(0);
     expect(patches(cloud).slice(-2)).toEqual([{ keepOn: true }, { keepOn: false }]);
   });
@@ -108,16 +111,17 @@ test("Crew cloud menu: Usage per period, and Rename renames the agent and the ro
   await withCloud({ variant: "crew" }, async ({ page, cloud }) => {
     await cloudBot(page);
     cloud.setUsage(id(cloud), { container: { seconds: 300, billedMinutes: 5, credits: 12.5, segments: 1, openSegments: 0, pricePerMinuteCredits: 2.5 } });
-    await cloudMenuItem(page, NAME, "Usage…");
+    await cloudMenuItem(page, NAME, "Usage…", panel(page));
     const usage = page.getByRole("dialog", { name: `Usage of ${NAME}` });
     await expect(usage.getByTestId("cloud-usage")).toContainText("5 minutes");
     await expect(usage.getByTestId("cloud-usage")).toContainText("12.5 credits");
     await expect(usage.getByTestId("cloud-usage")).toContainText("388 requests");
     await usage.getByRole("radio", { name: "7 days" }).click();
-    await expect.poll(() => cloud.calls("GET", `/api/cloud-agents/${id(cloud)}/usage`).map((call) => call.query.window)).toEqual(["30d", "7d"]);
+    // The panel reads the last 30 days on its own; the dialog starts at 30 days too, then 7.
+    await expect.poll(() => cloud.calls("GET", `/api/cloud-agents/${id(cloud)}/usage`).map((call) => call.query.window).at(-1)).toBe("7d");
     await usage.getByRole("button", { name: "Done" }).click();
 
-    await cloudMenuItem(page, NAME, "Rename…");
+    await cloudMenuItem(page, NAME, "Rename…", panel(page));
     const rename = page.getByRole("dialog", { name: "Rename cloud session" });
     await rename.getByLabel("Name").fill("Early bird");
     await rename.getByRole("button", { name: "Save" }).click();
@@ -133,12 +137,12 @@ test("Crew cloud menu: Delete removes the bot from the roster, and the agent is 
   await withCloud({ variant: "crew" }, async ({ page, cloud }) => {
     await cloudBot(page);
     const agentId = id(cloud);
-    await cloudMenuItem(page, NAME, "Delete…");
+    await cloudMenuItem(page, NAME, "Delete…", panel(page));
     let confirm = page.getByRole("alertdialog", { name: `Delete ${NAME}?` });
     await confirm.getByRole("button", { name: "Cancel" }).click();
     await expect(botRow(page)).toBeVisible();
 
-    await cloudMenuItem(page, NAME, "Delete…");
+    await cloudMenuItem(page, NAME, "Delete…", panel(page));
     confirm = page.getByRole("alertdialog", { name: `Delete ${NAME}?` });
     await confirm.getByRole("button", { name: "Delete" }).click();
     await expect(crewNav(page).getByRole("button", { name: new RegExp(`^${NAME}`) })).toHaveCount(0);

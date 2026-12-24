@@ -17,16 +17,21 @@ async function open(page: Page): Promise<void> {
 test("classic menu: Keep on toggles, and Turn off / Turn on change the state and the message box", async () => {
   await withCloud({ variant: "classic", before: async (cloud) => { await createAgent(cloud, { name: NAME }); } }, async ({ page, cloud }) => {
     await open(page);
+    // Kept on is a running machine's state: the first message starts it.
+    await sendCloud(page, "wake");
+    await expect(chat(page).getByText("Done: wake")).toBeVisible({ timeout: 15_000 });
+    await expect(bar(page)).toContainText("Running");
     const menu = await cloudMenu(page, NAME);
     await expect(menu.getByRole("menuitemcheckbox", { name: /^Keep on/ })).toHaveAttribute("aria-checked", "false");
-    await expect(menu.getByRole("menuitemcheckbox", { name: /^Keep on/ })).toContainText("Never sleeps; billed every minute");
+    // Container time is free here, so the hint says only that it never sleeps.
+    await expect(menu.getByRole("menuitemcheckbox", { name: /^Keep on/ })).toContainText("Never sleeps");
     await menu.getByRole("menuitemcheckbox", { name: /^Keep on/ }).click();
     await expect(bar(page)).toContainText("Kept on");
     await expect(row(page)).toHaveAccessibleName(`${NAME}, cloud session, Kept on`);
     await expect(await cloudMenu(page, NAME).then((again) => again.getByRole("menuitemcheckbox", { name: /^Keep on/ }))).toHaveAttribute("aria-checked", "true");
     await page.keyboard.press("Escape");
     await cloudMenuItem(page, NAME, /^Keep on/);
-    await expect(bar(page)).toContainText("Sleeping");
+    await expect(bar(page)).toContainText("Running");
     expect(patches(cloud)).toEqual([{ keepOn: true }, { keepOn: false }]);
 
     await cloudMenuItem(page, NAME, "Turn off");
@@ -39,6 +44,7 @@ test("classic menu: Keep on toggles, and Turn off / Turn on change the state and
     expect(patches(cloud).slice(2)).toEqual([{ desired: "stopped" }, { desired: "running" }]);
     await composerBox(page).press("Enter");
     await expect(chat(page).getByText("Done: hello")).toBeVisible({ timeout: 15_000 });
+    await expect(bar(page)).toContainText("Running");
   });
 });
 

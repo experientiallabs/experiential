@@ -11,8 +11,8 @@ import { CLOUD_FEATURE_ID, type CloudAgent, type CloudBotLink } from "../../../.
 import { crewColors, type CrewBot } from "../../../../shared.js";
 import { CloudChat } from "../../cloud/CloudChat.js";
 import { CreateCloudDialog, type CloudDraft } from "../../cloud/CreateCloud.js";
-import { cloudState, cloudStateWord } from "../../cloud/model.js";
-import { cloudCanCreate, cloudEnabled, CloudError, loadCloud, useCloudBoot, useCloudStore } from "../../cloud/store.js";
+import { cloudProblem, cloudState, cloudStateWord } from "../../cloud/model.js";
+import { cloudCall, cloudCanCreate, cloudEnabled, CloudError, loadCloud, useCloudBoot, useCloudStore } from "../../cloud/store.js";
 import { CloudMark, ProblemLine } from "../../cloud/parts.js";
 import { CloudHeader, CloudPanel } from "./panel.js";
 import { Section } from "../../sidebar/Section.js";
@@ -121,8 +121,9 @@ function UnlinkedCloud({ view }: { view: CrewView }) {
   if (!loose.length && !blocked) return null;
   async function add(agent: CloudAgent) {
     setAdding(agent.agentId);
-    try { const bot = await addCloudBot(agent, view); await view.refresh(); view.select({ kind: "bot", id: bot.id }); }
-    catch (error) { view.report((error as Error).message); }
+    // The list carries no instructions (only hasInstructions): read the agent itself for the bot's persona.
+    try { const full = await cloudCall(window.desktop.cloud.get(agent.agentId)); const bot = await addCloudBot(full, view); await view.refresh(); view.select({ kind: "bot", id: bot.id }); }
+    catch (error) { view.report(error instanceof CloudError ? cloudProblem(error.failure).text : (error as Error).message); }
     finally { setAdding(null); }
   }
   return <Section title={t("cloud.sidebar.heading")}>
