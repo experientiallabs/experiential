@@ -615,6 +615,7 @@ def test_a_worker_polling_concurrently_with_another_never_polls_the_same_job(
     def during_poll(
         polled: VideoJob, resolved: tuple[GatewayWireProfile, VideoProviderClient]
     ) -> VideoProviderSnapshot:
+        """Run the other worker's pass once, while this poll is in flight."""
         if not arrived:
             arrived.append(True)
             second.refresh(job)  # the other worker's pass lands while this poll is in flight
