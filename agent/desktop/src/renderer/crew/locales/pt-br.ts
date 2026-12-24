@@ -36,6 +36,7 @@ import { knowledgePanesPacks } from "./areas/knowledge-panes.js";
 import { knowledgePacks } from "./areas/knowledge-packs.js";
 import { automationsPacks } from "./areas/automations-packs.js";
 import { setupPacks } from "./areas/setup-packs.js";
+import { cloudPacks } from "./areas/cloud-packs.js";
 
 export const ptBr: Messages = {
   ...reportReviewPacks["pt-br"],
@@ -74,6 +75,7 @@ export const ptBr: Messages = {
   ...knowledgePacks["pt-br"],
   ...automationsPacks["pt-br"],
   ...setupPacks["pt-br"],
+  ...cloudPacks["pt-br"],
   "common.back": "Voltar",
   "common.cancel": "Cancelar",
   "common.continue": "Continuar",

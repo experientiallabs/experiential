@@ -36,6 +36,7 @@ import { knowledgePanesPacks } from "./areas/knowledge-panes.js";
 import { knowledgePacks } from "./areas/knowledge-packs.js";
 import { automationsPacks } from "./areas/automations-packs.js";
 import { setupPacks } from "./areas/setup-packs.js";
+import { cloudPacks } from "./areas/cloud-packs.js";
 
 export const vi: Messages = {
   ...reportReviewPacks["vi"],
@@ -74,6 +75,7 @@ export const vi: Messages = {
   ...knowledgePacks["vi"],
   ...automationsPacks["vi"],
   ...setupPacks["vi"],
+  ...cloudPacks["vi"],
   "common.back": "Quay lại",
   "common.cancel": "Hủy",
   "common.continue": "Tiếp tục",

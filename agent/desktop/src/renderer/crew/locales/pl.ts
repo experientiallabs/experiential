@@ -36,6 +36,7 @@ import { knowledgePanesPacks } from "./areas/knowledge-panes.js";
 import { knowledgePacks } from "./areas/knowledge-packs.js";
 import { automationsPacks } from "./areas/automations-packs.js";
 import { setupPacks } from "./areas/setup-packs.js";
+import { cloudPacks } from "./areas/cloud-packs.js";
 
 export const pl: Messages = {
   ...reportReviewPacks["pl"],
@@ -74,6 +75,7 @@ export const pl: Messages = {
   ...knowledgePacks["pl"],
   ...automationsPacks["pl"],
   ...setupPacks["pl"],
+  ...cloudPacks["pl"],
   "common.back": "Wstecz",
   "common.cancel": "Anuluj",
   "common.continue": "Dalej",
