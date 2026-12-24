@@ -56,10 +56,16 @@ from exp.runtime.gateway.video.contracts import (
     VideoRequest,
     VideoStatus,
 )
-from exp.runtime.gateway.video.engine import DISPATCH_GRACE_SECONDS, VideoEngine
+from exp.runtime.gateway.video.engine import (
+    DISPATCH_GRACE_SECONDS,
+    POLL_INTERVAL_SECONDS,
+    VideoEngine,
+)
 from exp.runtime.gateway.video.memory_output import InMemoryVideoOutputStore
 from exp.runtime.gateway.video.output import VideoOutputStore, VideoUploadTarget
+from exp.runtime.gateway.video.providers import VideoProviderClient, VideoProviderSnapshot
 from exp.runtime.gateway.video.registry import default_video_clients
+from exp.runtime.models.providers.base import GatewayWireProfile
 from exp.runtime.openai_protocol.errors import OpenAIProtocolError
 
 _KEY = "provider-secret-canary"
@@ -585,6 +591,49 @@ def test_a_transient_poll_failure_keeps_the_job_open(setup: _Setup) -> None:
     assert _attempts(setup)[0]["state"] == "dispatched"
 
 
+def test_a_worker_polling_concurrently_with_another_never_polls_the_same_job(
+    setup: _Setup,
+) -> None:
+    """Workers share the job store: a second worker arriving mid-poll does not poll again.
+
+    The poll's own save lands only after the provider answers, so a read-only
+    interval check let every worker that passed the job during that call poll
+    it too (production 2026-12-24: ~4 polls a second per xAI video across ~40
+    workers). The atomic claim makes it one poll per interval.
+    """
+    setup.provider.done = False
+    job = _create(setup, alias="grok-video", seconds=6)
+    first = _stored_engine(
+        setup, InMemoryVideoOutputStore(), poll_interval_seconds=POLL_INTERVAL_SECONDS
+    )
+    second = _stored_engine(
+        setup, InMemoryVideoOutputStore(), poll_interval_seconds=POLL_INTERVAL_SECONDS
+    )
+    original = first._poll_snapshot  # noqa: SLF001 - the provider call under test
+    arrived: list[bool] = []
+
+    def during_poll(
+        polled: VideoJob, resolved: tuple[GatewayWireProfile, VideoProviderClient]
+    ) -> VideoProviderSnapshot:
+        if not arrived:
+            arrived.append(True)
+            second.refresh(job)  # the other worker's pass lands while this poll is in flight
+        return original(polled, resolved)
+
+    try:
+        before = len(setup.provider.polls)
+        with patch.object(first, "_poll_snapshot", side_effect=during_poll):
+            first.refresh(job)
+        assert arrived
+        assert len(setup.provider.polls) == before + 1
+        setup.clock.now += timedelta(seconds=POLL_INTERVAL_SECONDS)
+        second.refresh(job)
+        assert len(setup.provider.polls) == before + 2
+    finally:
+        assert first.close(5)
+        assert second.close(5)
+
+
 def test_racing_settlements_bill_once(setup: _Setup) -> None:
     """Two observers of the same terminal state settle the attempt exactly once."""
     job = _create(setup)
@@ -633,9 +682,14 @@ def _unpublished_terminal(setup: _Setup, *, failed: bool = False) -> VideoJob:
     # only the durable open job and the independently committed ledger terminal.
     lost = setup.engine._pending.pop(job.video_id)
     assert lost.ledger_written
-    assert jobs.load_any(video_id=job.video_id) == job
+    # The durable row is the created job plus the poll claim's time (the claim
+    # is its own write, so it landed although the job write failed).
+    durable = jobs.load_any(video_id=job.video_id)
+    assert durable is not None
+    assert durable.last_polled_at == setup.clock.now
+    assert durable.model_copy(update={"last_polled_at": job.last_polled_at}) == job
     setup.clock.now += timedelta(seconds=VIDEO_JOB_SETTLEMENT_SECONDS + 1)
-    return job
+    return durable
 
 
 @pytest.mark.parametrize("failed", [False, True])

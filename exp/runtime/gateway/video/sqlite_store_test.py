@@ -94,3 +94,30 @@ def test_open_jobs_are_the_unsettled_ones_oldest_first(store: VideoJobStore) -> 
     store.create(job=base.model_copy(update={"video_id": "video_done", "settled": True}))
     assert [job.video_id for job in store.open_jobs(limit=10)] == ["video_old", "video_new"]
     assert [job.video_id for job in store.open_jobs(limit=1)] == ["video_old"]
+
+
+def test_one_poll_claim_wins_per_interval(store: VideoJobStore) -> None:
+    """The first claim wins; a claim inside the interval loses; an older last poll is claimable."""
+    job = job_fixture()
+    store.create(job=job)
+    now = job.created_at + timedelta(minutes=1)
+    interval = timedelta(seconds=5)
+    assert store.claim_poll(video_id=job.video_id, polled_at=now, stale_before=now - interval)
+    claimed = store.load_any(video_id=job.video_id)
+    assert claimed is not None and claimed.last_polled_at == now
+    later = now + timedelta(seconds=2)
+    assert not store.claim_poll(
+        video_id=job.video_id, polled_at=later, stale_before=later - interval
+    )
+    after = now + interval
+    assert store.claim_poll(video_id=job.video_id, polled_at=after, stale_before=after - interval)
+
+
+def test_a_settled_or_absent_job_is_never_claimed(store: VideoJobStore) -> None:
+    """Only an unsettled job can be claimed for a poll."""
+    job = job_fixture()
+    store.create(job=job)
+    assert store.save_open(job=job.model_copy(update={"settled": True}))
+    now = job.created_at + timedelta(minutes=1)
+    assert not store.claim_poll(video_id=job.video_id, polled_at=now, stale_before=now)
+    assert not store.claim_poll(video_id="video_absent", polled_at=now, stale_before=now)
