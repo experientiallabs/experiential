@@ -29,7 +29,14 @@ def _upload(**overrides: object) -> TranscriptionRequest:
 
 def test_openai_voice_names_map_and_voice_ids_pass_through() -> None:
     """The six classic names resolve; a twenty-character id is used as given."""
-    assert set(ELEVENLABS_OPENAI_VOICES) == {"alloy", "echo", "fable", "onyx", "nova", "shimmer"}
+    assert ELEVENLABS_OPENAI_VOICES == {
+        "alloy": "dvbL7qkNGZY1IqPGZAjM",
+        "echo": "l7kNoIfnJKPg7779LI2t",
+        "fable": "6WwXjDDEMyNmFG95zycZ",
+        "onyx": "8dEUmyPMdDdK91vboYih",
+        "nova": "hpp4J3VqNfWAUOO0d1Us",
+        "shimmer": "OZ0L6eISlOejga3XjDFt",
+    }
     assert all(len(voice_id) == 20 for voice_id in ELEVENLABS_OPENAI_VOICES.values())
     assert elevenlabs_voice_id("Nova") == ELEVENLABS_OPENAI_VOICES["nova"]
     assert elevenlabs_voice_id("JBFqnCBsd6RMkjVDRZzb") == "JBFqnCBsd6RMkjVDRZzb"
