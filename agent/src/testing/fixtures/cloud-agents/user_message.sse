@@ -1,0 +1,27 @@
+: Event kind user_message: a steer while a bash call ran (golden steer, real run).
+retry: 1000
+
+id: 1
+data: {"seq":1,"ts":1000000,"type":"run_start","runId":"00000000-0000-4000-8000-0000000000a1","model":"claude-haiku-5.5","prompt":"prompt","attachments":[],"restored":false}
+
+id: 2
+data: {"seq":2,"ts":1000080,"type":"user_message","text":"Also, at the end of your reply, add the word banana."}
+
+id: 3
+data: {"seq":3,"ts":1000170,"type":"tool_start","id":"toolu_01EdoUVwyB68P3fcWzDgSL3s","name":"bash","args":{"command":"sleep 4 && echo first"}}
+
+id: 4
+data: {"seq":4,"ts":1000200,"type":"turn","model":"claude-haiku-5.5","inputTokens":23920,"cachedInputTokens":11531,"outputTokens":89,"costUsd":null,"durationMs":200,"stopReason":"tool_use"}
+
+id: 5
+data: {"seq":5,"ts":1000230,"type":"tool_end","id":"toolu_01EdoUVwyB68P3fcWzDgSL3s","name":"bash","isError":false,"output":"first","durationMs":60}
+
+id: 6
+data: {"seq":6,"ts":1000370,"type":"text","delta":"The command printed `first`.\n\nbanana"}
+
+id: 7
+data: {"seq":7,"ts":1000370,"type":"turn","model":"claude-haiku-5.5","inputTokens":24116,"cachedInputTokens":23916,"outputTokens":76,"costUsd":null,"durationMs":140,"stopReason":"end_turn"}
+
+id: 8
+data: {"seq":8,"ts":1000380,"type":"run_end","status":"complete","turns":2,"costUsd":0,"durationMs":7734}
+

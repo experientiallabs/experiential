@@ -37,6 +37,7 @@ import { knowledgePanesPacks } from "./areas/knowledge-panes.js";
 import { knowledgePacks } from "./areas/knowledge-packs.js";
 import { automationsPacks } from "./areas/automations-packs.js";
 import { setupPacks } from "./areas/setup-packs.js";
+import { cloudPacks } from "./areas/cloud-packs.js";
 
 export const th: Messages = {
   ...reportReviewPacks["th"],
@@ -76,6 +77,7 @@ export const th: Messages = {
   ...knowledgePacks["th"],
   ...automationsPacks["th"],
   ...setupPacks["th"],
+  ...cloudPacks["th"],
   "common.back": "ย้อนกลับ",
   "common.cancel": "ยกเลิก",
   "common.continue": "ดำเนินการต่อ",

@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { ChevronDown, ChevronRight } from "lucide-react";
 import { CREW_ONLY_GROUPS, type DetectedSource, type ItemGroup, type ToolId } from "../../../main/setup/types.js";
 import { useT } from "../../crew/locales/use-locale.js";
+import { useCloudEnabled } from "../../crew/cloud/store.js";
 
 /** The coding tools by their own names (product names, not translated), in the order the list offers them. */
 export const TOOL_NAMES: Record<ToolId, string> = {
@@ -17,7 +18,7 @@ export function countsLine(counts: DetectedSource["counts"], t: (key: string) =>
 
 export type StartChoice =
   | { kind: "fresh" } | { kind: "detected"; id: string } | { kind: "askBot"; name: string }
-  | { kind: "ai" } | { kind: "file" } | { kind: "folder" };
+  | { kind: "ai" } | { kind: "file" } | { kind: "folder" } | { kind: "cloud" };
 
 /** "How do you want to start?": one line per way in; tools and bots show only when found on this computer. */
 export function StartList({ detected, fresh, crew, choose, only }: {
@@ -27,6 +28,8 @@ export function StartList({ detected, fresh, crew, choose, only }: {
 }) {
   const t = useT();
   const [more, setMore] = useState(false);
+  // "Make a cloud agent" shows only with early access to cloud sessions.
+  const cloud = useCloudEnabled();
   const [openApp, setOpenApp] = useState<string | null>(null);
   const tools = (detected ?? []).filter((entry) => entry.source.kind === "tool");
   const botApps = (detected ?? []).filter((entry) => entry.source.kind === "botApp");
@@ -55,7 +58,7 @@ export function StartList({ detected, fresh, crew, choose, only }: {
     {only !== "found" && <>
       {row("ai", t("setup.start.askAi"), "ChatGPT, Claude", () => choose({ kind: "ai" }))}
       {row("file", t("setup.start.file"), "", () => choose({ kind: "file" }))}
-      {/* Slot: "Make a cloud agent" joins here as one more row when cloud agents ship. */}
+      {cloud && row("cloud", t("cloud.start.row"), "", () => choose({ kind: "cloud" }))}
       {row("more", t("setup.start.more"), "", () => setMore(!more), { expanded: more })}
     </>}
     {more && <div className="setup-sub">

@@ -37,6 +37,7 @@ import { knowledgePanesPacks } from "./areas/knowledge-panes.js";
 import { knowledgePacks } from "./areas/knowledge-packs.js";
 import { automationsPacks } from "./areas/automations-packs.js";
 import { setupPacks } from "./areas/setup-packs.js";
+import { cloudPacks } from "./areas/cloud-packs.js";
 
 export const zh: Messages = {
   ...reportReviewPacks["zh"],
@@ -76,6 +77,7 @@ export const zh: Messages = {
   ...knowledgePacks["zh"],
   ...automationsPacks["zh"],
   ...setupPacks["zh"],
+  ...cloudPacks["zh"],
   "common.back": "返回",
   "common.cancel": "取消",
   "common.continue": "继续",

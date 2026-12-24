@@ -5,6 +5,7 @@ import type { HomeFacts } from "./home.js";
 import type { ConnectorTransport, CustomServerSpec } from "./connector-spec.js";
 import type { CapabilityChange, ToolChanges } from "./connector-capabilities.js";
 import type { SetupApi } from "./main/setup/service.js";
+import type { CloudApi, CloudEvent } from "./cloud-types.js";
 
 export * from "./crew-types.js";
 
@@ -288,6 +289,7 @@ export type DesktopEvent =
    * The chat offers to reconnect each one in place.
    */
   | { type: "connectors-unavailable"; conversationId: string | null; connectors: { id: ConnectorId; name: string; signedOut: boolean }[] }
+  | CloudEvent
   | { type: "error"; message: string };
 /** Which renderer the app opens: the classic chat app or Crew, a team of bots in a chat app. */
 export type DesktopVariant = "classic" | "crew";
@@ -390,6 +392,8 @@ export interface DesktopApi {
   };
   onEvent(callback: (event: DesktopEvent) => void): () => void;
   crew: CrewApi;
+  /** Cloud sessions (cloud agents), both variants; hidden unless the account has early access. */
+  cloud: CloudApi;
 }
 declare global {
   interface Window { desktop: DesktopApi }

@@ -49,3 +49,4 @@ import "./swarm/index.js";
 import "./refine/index.js";
 import "./drafts.js";
 import "./roster-recovery.js";
+import "./cloud/index.js";

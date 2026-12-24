@@ -1,0 +1,12 @@
+: Event kind error: a gateway 403 surfaced by Claude Code (golden api-error, real run).
+retry: 1000
+
+id: 1
+data: {"seq":1,"ts":1000000,"type":"run_start","runId":"00000000-0000-4000-8000-0000000000a1","model":"claude-haiku-5.5","prompt":"prompt","attachments":[],"restored":false}
+
+id: 2
+data: {"seq":2,"ts":1000030,"type":"error","message":"API Error: 403 The requested model alias is not granted to this identity. GET /v1/models lists the model aliases available to this key. (param: model)"}
+
+id: 3
+data: {"seq":3,"ts":1000030,"type":"run_end","status":"error","turns":1,"costUsd":0,"durationMs":624}
+

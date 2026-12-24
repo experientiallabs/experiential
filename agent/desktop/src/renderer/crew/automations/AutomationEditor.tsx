@@ -10,7 +10,7 @@ import { Attachments, ScriptFields, scriptForm, type ScriptForm } from "./Extras
 import { BudgetFields, boundedBudget } from "./Goals.js";
 import { appEventChoices } from "./app-catalog.js";
 import { chatChoices, parseArgs, problemText, runnerOf } from "./logic.js";
-import { REPEATS, formFor, repeatLabel, preview, scheduleOf, timeZones, type ScheduleForm } from "./schedule-form.js";
+import { REPEATS, formFor, repeatLabel, preview, scheduleOf, timeZones, type Repeat, type ScheduleForm } from "./schedule-form.js";
 import { act, api, setPage } from "./store.js";
 import { webhookDraft, WebhookFields, webhookForm, type WebhookForm } from "./WebhookFields.js";
 import { areaClass, ChatSelect, Dialog, Field, fieldClass, Segmented, Switch } from "./ui.js";
@@ -21,28 +21,35 @@ const KINDS = ["schedule", "webhook", "app", "event", "arrival"] as const;
 const weekdayShort = (day: number) => new Intl.DateTimeFormat(currentLocale(), { weekday: "short", timeZone: "UTC" }).format(Date.UTC(2024, 0, 7 + day));
 const DAY_ORDER = [1, 2, 3, 4, 5, 6, 0];
 
-function ScheduleFields({ form, set, timeZone, setTimeZone, now }: { form: ScheduleForm; set: (change: Partial<ScheduleForm>) => void; timeZone: string; setTimeZone: (zone: string) => void; now: number }) {
+/**
+ * The schedule's fields. `repeats` narrows the Repeat choices and `cloud` draws them for a cloud
+ * session's schedule (an interval repeats from when it last ran: no start, window or days; no
+ * placement line).
+ */
+export function ScheduleFields({ form, set, timeZone, setTimeZone, now, repeats = REPEATS, cloud = false }: { form: ScheduleForm; set: (change: Partial<ScheduleForm>) => void; timeZone: string; setTimeZone: (zone: string) => void; now: number;
+  repeats?: readonly Repeat[]; cloud?: boolean }) {
   const t = useT();
   const zones = useMemo(() => timeZones(timeZone), [timeZone]);
   let checked: { text: string; next: number[] } | { error: string };
   try { const schedule = scheduleOf(form, timeZone, now); checked = { text: describeSchedule(schedule, timeZone), next: preview(schedule, timeZone, now) }; }
   catch (error) { checked = { error: problemText(error) }; }
-  const needsDate = form.repeat === "once" || form.repeat === "interval" || form.repeat === "yearly";
+  const needsDate = form.repeat === "once" || (form.repeat === "interval" && !cloud) || form.repeat === "yearly";
+  const intervalExtras = form.repeat === "interval" && !cloud;
   const timeLabel = t(form.repeat === "interval" ? "automations.editor.startingAt" : "automations.editor.time");
   const dateLabel = t(form.repeat === "yearly" ? "automations.editor.dateEachYear" : form.repeat === "interval" ? "automations.editor.firstDay" : "automations.editor.date");
   return <>
     <div className="flex flex-wrap gap-3">
       <Field label={t("automations.editor.repeat")}><Select label={t("automations.editor.repeat")} value={form.repeat} onChange={(repeat) => set({ repeat })}
-        options={REPEATS.map((repeat) => ({ value: repeat, label: repeatLabel(repeat) }))} /></Field>
-      {form.repeat === "interval" && <Field label={t("automations.editor.everyMinutes")}><input type="number" className={fieldClass} min={5} max={10080} value={form.everyMinutes} onChange={(event) => set({ everyMinutes: Number(event.target.value) })} /></Field>}
-      {form.repeat !== "cron" && <Field label={timeLabel}><DateTimeField mode="time" label={timeLabel} value={form.time} onChange={(time) => set({ time })} /></Field>}
+        options={repeats.map((repeat) => ({ value: repeat, label: repeatLabel(repeat) }))} /></Field>
+      {form.repeat === "interval" && <Field label={t("automations.editor.everyMinutes")}><input type="number" className={fieldClass} min={cloud ? 1 : 5} max={10080} value={form.everyMinutes} onChange={(event) => set({ everyMinutes: Number(event.target.value) })} /></Field>}
+      {form.repeat !== "cron" && (form.repeat !== "interval" || !cloud) && <Field label={timeLabel}><DateTimeField mode="time" label={timeLabel} value={form.time} onChange={(time) => set({ time })} /></Field>}
       {/* GP-58: "Last day" is the 31st, which every month runs on its own last day. */}
       {form.repeat === "monthly" && <Field label={t("automations.editor.monthDay")}><Select label={t("automations.editor.monthDay")} value={String(form.monthDay)} onChange={(value) => set({ monthDay: Number(value) })}
         options={[...Array.from({ length: 30 }, (_, index) => ({ value: String(index + 1), label: String(index + 1) })), { value: "31", label: t("automations.editor.lastDay") }]} /></Field>}
-      {form.repeat === "interval" && <Field label={t("automations.editor.until")}><input type="time" className={fieldClass} value={form.until} aria-label={t("automations.editor.until")} onChange={(event) => set({ until: event.target.value })} /></Field>}
+      {intervalExtras && <Field label={t("automations.editor.until")}><input type="time" className={fieldClass} value={form.until} aria-label={t("automations.editor.until")} onChange={(event) => set({ until: event.target.value })} /></Field>}
       {needsDate && <Field label={dateLabel}><DateTimeField mode="date" label={dateLabel} value={form.date} onChange={(date) => set({ date })} /></Field>}
     </div>
-    {form.repeat === "interval" && <fieldset><legend className="mb-1.5 text-xs font-medium text-ink-soft">{t("automations.editor.onDays")}</legend>
+    {intervalExtras && <fieldset><legend className="mb-1.5 text-xs font-medium text-ink-soft">{t("automations.editor.onDays")}</legend>
       <div className="flex flex-wrap gap-1">{DAY_ORDER.map((day) => {
         const on = form.intervalDays.includes(day);
         return <button key={day} type="button" aria-pressed={on} onClick={() => set({ intervalDays: on ? form.intervalDays.filter((entry) => entry !== day) : [...form.intervalDays, day] })}
@@ -56,10 +63,10 @@ function ScheduleFields({ form, set, timeZone, setTimeZone, now }: { form: Sched
       })}</div></fieldset>}
     {form.repeat === "cron" && <Field label={t("automations.editor.cron")}><input className={`${fieldClass} font-mono text-[12px]`} value={form.cron} spellCheck={false} onChange={(event) => set({ cron: event.target.value })} placeholder="0 9 * * 1-5" /></Field>}
     <Field label={t("automations.editor.timeZone")}><Select label={t("automations.editor.timeZone")} value={timeZone} onChange={setTimeZone} options={zones.map((zone) => ({ value: zone, label: zone }))} /></Field>
-    {"error" in checked ? <p role="alert" className="text-xs text-danger">{checked.error}</p>
+    {cloud && form.repeat === "interval" ? null : "error" in checked ? <p role="alert" className="text-xs text-danger">{checked.error}</p>
       : <p className="text-xs text-muted"><span className="font-medium text-ink">{checked.text}</span>{checked.next.length > 0 && ` · ${t("automations.editor.nextRuns", { times: checked.next.map((at) => formatInstant(at, timeZone, now)).join(", ") })}`}</p>}
     {/* GP-19: where and when it can run, in one line. */}
-    <p data-placement-note className="text-xs text-muted">{t("automations.editor.placementNote")}</p>
+    {!cloud && <p data-placement-note className="text-xs text-muted">{t("automations.editor.placementNote")}</p>}
   </>;
 }
 

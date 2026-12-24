@@ -1,0 +1,48 @@
+: Event kind todo: TodoWrite (golden todo-write.synthetic, hand written: Claude Code -p does not list TodoWrite).
+retry: 1000
+
+id: 1
+data: {"seq":1,"ts":1000000,"type":"run_start","runId":"00000000-0000-4000-8000-0000000000a1","model":"claude-haiku-5.5","prompt":"prompt","attachments":[],"restored":false}
+
+id: 2
+data: {"seq":2,"ts":1000010,"type":"tool_start","id":"toolu_todo_1","name":"todo_write","args":{"todos":[{"content":"Write notes.txt","status":"in_progress","activeForm":"Writing notes.txt"},{"content":"Read it back","status":"pending","activeForm":"Reading it back"}]}}
+
+id: 3
+data: {"seq":3,"ts":1000010,"type":"todo","items":[{"content":"Write notes.txt","status":"in_progress"},{"content":"Read it back","status":"pending"}]}
+
+id: 4
+data: {"seq":4,"ts":1000020,"type":"turn","model":"claude-haiku-5.5","inputTokens":20104,"cachedInputTokens":20000,"outputTokens":20,"costUsd":null,"durationMs":20,"stopReason":"tool_use"}
+
+id: 5
+data: {"seq":5,"ts":1000020,"type":"tool_end","id":"toolu_todo_1","name":"todo_write","isError":false,"output":"Todos have been modified successfully. Ensure that you continue to use the todo list to track your progress.","durationMs":10}
+
+id: 6
+data: {"seq":6,"ts":1000030,"type":"tool_start","id":"toolu_write_1","name":"write","args":{"file_path":"/srv/cloud-agents/00000000-0000-4000-8000-000000000001/work/notes.txt","content":"hi","path":"/srv/cloud-agents/00000000-0000-4000-8000-000000000001/work/notes.txt"}}
+
+id: 7
+data: {"seq":7,"ts":1000040,"type":"turn","model":"claude-haiku-5.5","inputTokens":20104,"cachedInputTokens":20000,"outputTokens":20,"costUsd":null,"durationMs":20,"stopReason":"tool_use"}
+
+id: 8
+data: {"seq":8,"ts":1000040,"type":"tool_end","id":"toolu_write_1","name":"write","isError":false,"output":"File created successfully at: /srv/cloud-agents/00000000-0000-4000-8000-000000000001/work/notes.txt","durationMs":10}
+
+id: 9
+data: {"seq":9,"ts":1000050,"type":"tool_start","id":"toolu_todo_2","name":"todo_write","args":{"todos":[{"content":"Write notes.txt","status":"completed","activeForm":"Writing notes.txt"},{"content":"Read it back","status":"completed","activeForm":"Reading it back"}]}}
+
+id: 10
+data: {"seq":10,"ts":1000050,"type":"todo","items":[{"content":"Write notes.txt","status":"completed"},{"content":"Read it back","status":"completed"}]}
+
+id: 11
+data: {"seq":11,"ts":1000060,"type":"turn","model":"claude-haiku-5.5","inputTokens":20104,"cachedInputTokens":20000,"outputTokens":20,"costUsd":null,"durationMs":20,"stopReason":"tool_use"}
+
+id: 12
+data: {"seq":12,"ts":1000060,"type":"tool_end","id":"toolu_todo_2","name":"todo_write","isError":false,"output":"Todos have been modified successfully.","durationMs":10}
+
+id: 13
+data: {"seq":13,"ts":1000070,"type":"text","delta":"done"}
+
+id: 14
+data: {"seq":14,"ts":1000080,"type":"turn","model":"claude-haiku-5.5","inputTokens":20104,"cachedInputTokens":20000,"outputTokens":2,"costUsd":null,"durationMs":20,"stopReason":"end_turn"}
+
+id: 15
+data: {"seq":15,"ts":1000080,"type":"run_end","status":"complete","turns":4,"costUsd":0,"durationMs":4000}
+

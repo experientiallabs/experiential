@@ -1,4 +1,4 @@
-import { useState, type DragEvent } from "react";
+import { type ReactNode, useState, type DragEvent } from "react";
 import { Archive, ChevronDown, ChevronRight, Folder, FolderOpen, GitFork, MoreHorizontal, Plus, RefreshCw, SquarePen, Trash2 } from "lucide-react";
 import type { ChatDraft, ConnectorStatus, Conversation, DropEdge } from "../../shared.js";
 import { sidebarOrder } from "../../conversation-order.js";
@@ -55,7 +55,10 @@ function dismissThreadPopover(container: Element | null) {
   container?.querySelector<HTMLElement>(".thread-action-popover:popover-open")?.hidePopover();
 }
 
-export function ProjectList({ projects, conversations, connectors, selectedId, draft, runningId, onOpen, onCreate, onFocusDraft, onSelect, onAction, onMove }: Props) {
+export function ProjectList({ projects, conversations, connectors, selectedId, draft, runningId, onOpen, onCreate, onFocusDraft, onSelect, onAction, onMove, after }: Props & {
+  /** More groups under Chats in the same list (Cloud). */
+  after?: ReactNode;
+}) {
   const t = useT();
   const [expanded, setExpanded] = useState({ projects: true, chats: true });
   const [collapsedProjects, setCollapsedProjects] = useState<Set<string>>(() => new Set());
@@ -216,6 +219,7 @@ export function ProjectList({ projects, conversations, connectors, selectedId, d
           </ul>}
         </div>
       </section>
+      {after}
     </nav>
     {draggedThread && draggedThread.id !== runningId && <section className="thread-actions" aria-label={t("classic.projects.conversationActionsFor", { title: draggedThread.title })}>
       <div className="thread-action-heading"><span>{draggedThread.title}</span></div>

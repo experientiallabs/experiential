@@ -239,6 +239,37 @@ and Enter. A `:free` row sends that exact model ID.
 The app does not start a gateway or download model weights. Prompts and the context the
 agent reads are sent to the remote gateway. Local tool execution does not mean offline inference.
 
+### Cloud sessions (early access)
+
+A cloud session is an agent that runs on a machine Experiential operates, with one conversation,
+so it keeps working while this computer sleeps. Both variants show cloud sessions only when the
+signed-in account has early access (`GET /api/cloud-agents/capabilities` answers `enabled: true`;
+a 404 reads as disabled). Everything else stays hidden: no group, no menu item, no command.
+
+- **Classic**: a **Cloud** group under Chats lists the sessions with a cloud mark and the
+  machine's state (Sleeping, Waking up, Running, Working, Kept on, Turned off). **+** makes a new one
+  (name, what it should do, On demand / Always on / On a schedule, and the model, preset to the
+  catalog's recommended one). The chat is the same turn view as a local chat, without a terminal:
+  Enter steers a working turn, Stop stops it. The session's menu has Keep on (never sleeps, billed
+  every minute), Schedule (every N minutes, or daily, weekdays, weekly or a cron line at a time in a
+  time zone; the next run and the last run's outcome, skipped reasons included, in plain words),
+  Usage (cloud machine minutes and model spend, in credits), Turn off, Rename and Delete.
+- **Crew**: a bot can be a cloud bot. "New cloud bot…" (the sidebar's **+** menu and ⌘K) makes one;
+  a bot's menu, More, "Move to cloud…" moves an existing bot, carrying its name, model, persona and
+  memory file, and sending its recent conversation as the first message (the API cannot seed a
+  conversation yet). A cloud bot keeps its row with a cloud mark and its state, and opens the cloud
+  chat; schedules use the automation editor's Repeat fields. Removing the bot deletes its cloud agent
+  once the removal is final (after the undo window).
+- **First run**: "How do you want to start?" offers "Make a cloud agent" with early access.
+
+The app uses the signed-in member's key (`Bearer xpl_...`); the key and every stream stay in the
+main process (`main/cloud-sessions.ts`), and the window reaches them through
+`window.desktop.cloud`. A key that acts for no member answers `key_has_no_owner`: the app says to
+sign in again, which mints the member's own key. Run event streams resume after the edge's
+100-second bound with `Last-Event-ID`, silently. `EXP_CODE_DESKTOP_CLOUD_ORIGIN` points the app at
+another platform origin (tests use the fake server `agent/src/testing/fake-cloud-agents.ts`). The
+typed client is `agent/src/platform/cloud-agents.ts`, shared with the CLI.
+
 ### Use a browser from chat
 
 Open the account menu in exp-code, turn on **Settings → General → Browser access**, and choose **Get the Chrome extension**.

@@ -31,6 +31,7 @@ import { currentLocale, t } from "./crew/locales/use-locale.js";
 import { enterIntent } from "./steering.js";
 import { useHomeFacts } from "./home-facts.js";
 import { homeCopy, type Starter } from "../home.js";
+import { useClassicCloud } from "./crew/cloud/ClassicCloud.js";
 
 const WRITING_TOOLS = new Set(["write", "edit"]);
 
@@ -88,7 +89,9 @@ export function App() {
   const previewDialog = useRef<HTMLDialogElement>(null);
   const previewBackdrop = useBackdropClose(() => previewDialog.current?.close());
   const selected = state.conversations.find((item) => item.id === selectedId);
-  const title = selected?.title ?? (draft ? t("classic.app.newConversation") : null);
+  // An open cloud session takes the conversation area; picking a local conversation closes it.
+  const cloud = useClassicCloud(state.connected);
+  const title = cloud.openId ? cloud.title : selected?.title ?? (draft ? t("classic.app.newConversation") : null);
   const inProject = selected ? !selected.temporary : !!draft?.project;
   const turns = selectedId ? cache[selectedId] ?? [] : [];
   // The classic app runs one conversation at a time; the host can run several for Crew.
@@ -178,6 +181,7 @@ export function App() {
     if (selection === null && value) setView((current) => ({ ...current, selection: chatsDraft }));
   }
   function selectConversation(conversation: Conversation) {
+    cloud.close();
     navigation.current += 1;
     setView((current) => reconcileSelection({ ...current, selection: conversation.id }, current.state));
     setError(null);
@@ -199,6 +203,7 @@ export function App() {
     } catch (failure) { setError((failure as Error).message); return null; }
   }
   function newConversation(project?: string) {
+    cloud.close();
     navigation.current += 1;
     setView((current) => ({ ...current, selection: { project: project ?? null } }));
     setError(null);
@@ -341,8 +346,8 @@ export function App() {
     onOpenCredits: () => void window.desktop.openCredits().catch(() => setError(t("classic.app.creditsFailed"))), text: accountWords() };
   const sidebarContent = <>
     <div className="flex items-center gap-2 px-2 py-3"><BrandMark /><span className="text-[13px] font-semibold">Exp Desktop</span></div>
-    <ProjectList projects={state.projects} conversations={state.conversations} connectors={connectors.rows} selectedId={selectedId} draft={draft} runningId={activeRun?.conversationId}
-      onOpen={openProject} onCreate={newConversation} onFocusDraft={() => composer.current?.focus()} onSelect={selectConversation} onAction={changeConversation} onMove={moveConversation} />
+    <ProjectList projects={state.projects} conversations={state.conversations} connectors={connectors.rows} selectedId={cloud.openId ? null : selectedId} draft={draft} runningId={activeRun?.conversationId}
+      onOpen={openProject} onCreate={newConversation} onFocusDraft={() => composer.current?.focus()} onSelect={selectConversation} onAction={changeConversation} onMove={moveConversation} after={cloud.sidebar} />
     {/* One account row, as in Crew; credits and the daily plan show on its hover. */}
     <AccountMenu {...accountProps} peek={!signingIn && (state.connected || state.account) ? (open) => <AccountUsageCard key={state.account?.label} open={open}
       completedRuns={completedRuns} text={accountProps.text} locale={currentLocale()} onOpen={accountProps.onOpenCredits} /> : undefined} />
@@ -363,8 +368,8 @@ export function App() {
   const workspacePanel = <WorkspacePanel id={selectedId} files={files} changed={changedFiles} live={running}
     openFile={(path) => void openFile(path)} canRun={canSend} launch={(skill) => void send(skill)} />;
   return <UiText.Provider value={uiWords}><ModelNames.Provider value={namer}>
-    <DesktopLayout navigation={sidebarContent} heading={heading} notices={notices} workspace={workspacePanel}>
-      {!showChat ? <WelcomeScreen checking={checking} signingIn={signingIn} problem={state.problem} signIn={() => void signIn()} cancel={() => void window.desktop.cancelLogin()} retry={() => { setChecking(true); void refresh(true).catch((failure: Error) => setError(failure.message)); }} /> : <>
+    <DesktopLayout navigation={sidebarContent} heading={heading} notices={notices} workspace={cloud.openId ? null : workspacePanel}>
+      {cloud.chat ?? (!showChat ? <WelcomeScreen checking={checking} signingIn={signingIn} problem={state.problem} signIn={() => void signIn()} cancel={() => void window.desktop.cancelLogin()} retry={() => { setChecking(true); void refresh(true).catch((failure: Error) => setError(failure.message)); }} /> : <>
           <div ref={scrolling} className="min-h-0 flex-1 overflow-y-auto px-7" onScroll={() => { const node = scrolling.current; if (node) follows.current = node.scrollHeight - node.scrollTop - node.clientHeight < 100; }}>
             <div className={turns.length ? "mx-auto max-w-[760px] py-8" : "mx-auto flex min-h-full max-w-[760px] flex-col justify-end py-8"}>
               {!turns.length ? <div className="w-full pb-6" data-testid="home" aria-busy={homeFacts === undefined}>
@@ -410,8 +415,9 @@ export function App() {
               // The message box stays quiet: what the turn is doing shows in the transcript and the send slot; screen readers still hear it.
               status={<span className="sr-only">{chatReview ? `${t("chatui.approval.label")}: ${approvalTitle(chatReview)}` : busy ? t("classic.app.starting") : steeringHere.length ? t("classic.app.steering") : running ? t("classic.app.workingLocally") : ""}</span>} />
           </div>
-      </>}
+      </>)}
     </DesktopLayout>
+    {cloud.dialog}
     <SettingsHost {...accountProps} connectors={connectors.rows} connectorProblem={connectors.problem} conversations={state.conversations} onAction={changeConversation} words={settingsWords()}
       extraSections={[
         { id: "personalization", label: t("setup.instructions.section"), render: () => <ClassicInstructions />, rows: [t("setup.instructions.title")] },

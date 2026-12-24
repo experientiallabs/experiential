@@ -37,6 +37,7 @@ import { knowledgePanesPacks } from "./areas/knowledge-panes.js";
 import { knowledgePacks } from "./areas/knowledge-packs.js";
 import { automationsPacks } from "./areas/automations-packs.js";
 import { setupPacks } from "./areas/setup-packs.js";
+import { cloudPacks } from "./areas/cloud-packs.js";
 
 export const fa: Messages = {
   ...reportReviewPacks["fa"],
@@ -76,6 +77,7 @@ export const fa: Messages = {
   ...knowledgePacks["fa"],
   ...automationsPacks["fa"],
   ...setupPacks["fa"],
+  ...cloudPacks["fa"],
   "common.back": "بازگشت",
   "common.cancel": "لغو",
   "common.continue": "ادامه",

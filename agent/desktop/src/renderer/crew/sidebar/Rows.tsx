@@ -3,7 +3,7 @@ import { ChevronRight, MoreHorizontal, Phone, Pin } from "lucide-react";
 import { isMac, shortTime, type CrewChatStatus } from "../shell.js";
 import { shortcutFor } from "../palette/shortcuts.js";
 import { lastLineText, rowLabelSuffix, rowLine, rowMeta, rowTone } from "./model.js";
-import { rowNotes } from "../slots/sidebar.js";
+import { rowMarks, rowNotes } from "../slots/sidebar.js";
 import { ThreadChipMark } from "../slots/ThreadChip.js";
 import { t, useT } from "../locales/use-locale.js";
 
@@ -82,6 +82,7 @@ export function ChatRow(props: RowProps) {
   const { title, status, selected, renaming, threads } = props;
   const wrap = useRef<HTMLDivElement>(null);
   const note = useRowNote(props.rowKey, status);
+  const marks = useRowMarks(props.rowKey);
   const line = note ?? rowLine(status, props.fallback);
   const openMenu = (event: MouseEvent | KeyboardEvent) => { event.preventDefault(); props.menu(menuAt(event, wrap.current!)); };
   function keys(event: KeyboardEvent) {
@@ -101,7 +102,7 @@ export function ChatRow(props: RowProps) {
             screen readers hear it as the row's description. */}
         {line === lastLineText(status) ? <span className="crew-row-last" data-line={line} /> : <span data-tone={note ? "failed" : rowTone(status, line)}>{line}</span>}
       </span>
-      <RowMeta status={status} selected={selected} pinned={props.pinned} onCall={props.onCall} />
+      <RowMeta status={status} selected={selected} pinned={props.pinned} onCall={props.onCall} marks={marks} />
     </button>
     <button className="crew-row-more icon-button" aria-label={t("crew.sidebar.actions", { name: title })} aria-haspopup="menu" onClick={openMenu}><MoreHorizontal size={14} /></button>
     {threads && <button className="crew-sb-chevron" aria-label={t(threads.expanded ? "shellui.row.hideThreads" : "shellui.row.showThreads", { name: title })} aria-expanded={threads.expanded}
@@ -120,12 +121,20 @@ function useRowNote(rowKey: string, status: CrewChatStatus): string | null {
   return busy || (kind !== "bot" && kind !== "channel") ? null : notes.find((note) => note) ?? null;
 }
 
-/** A row's end: its call and pin marks, then the queue behind its work or its last line's time, then the unread dot. */
-function RowMeta({ status, selected, pinned, onCall }: { status: CrewChatStatus; selected: boolean; pinned?: boolean; onCall?: boolean }) {
+/** Features' marks for a bot row (`rowMarks`); hooks in registration order on every row. */
+function useRowMarks(rowKey: string): { label: string; node: ReactNode }[] {
+  const [kind, id] = rowKey.split(":");
+  const chat = { kind: "bot", id: kind === "bot" ? id ?? "" : "" } as const;
+  return rowMarks.entries().map((entry) => entry.useMark(chat)).filter((mark): mark is { label: string; node: ReactNode } => !!mark);
+}
+
+/** A row's end: features' marks, its call and pin marks, then the queue behind its work or its last line's time, then the unread dot. */
+function RowMeta({ status, selected, pinned, onCall, marks = [] }: { status: CrewChatStatus; selected: boolean; pinned?: boolean; onCall?: boolean; marks?: { label: string; node: ReactNode }[] }) {
   const meta = rowMeta(status);
   const unread = status.unread && !selected;
-  if (!meta.text && !unread && !pinned && !onCall) return null;
+  if (!meta.text && !unread && !pinned && !onCall && !marks.length) return null;
   return <span className="crew-sb-meta">
+    {marks.map((mark) => <span key={mark.label} className="crew-sb-mark" role="img" aria-label={mark.label} title={mark.label}>{mark.node}</span>)}
     {onCall && <span className="crew-sb-mark" role="img" aria-label={t("roster.row.onCall")} title={t("roster.row.onCall")}><Phone size={12} aria-hidden="true" /></span>}
     {pinned && <span className="crew-sb-mark" role="img" aria-label={t("roster.row.pinned")} title={t("roster.row.pinned")}><Pin size={12} aria-hidden="true" /></span>}
     {meta.text && <span className="crew-sb-time" data-tone={meta.queued ? "queued" : undefined}>{meta.text}</span>}

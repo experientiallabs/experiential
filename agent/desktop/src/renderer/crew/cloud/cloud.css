@@ -1,0 +1,19 @@
+/* Cloud sessions (crew/cloud): the chat column, its state bar, the waking bar and the one-line problem. */
+.cloud-chat { display: flex; flex: 1; flex-direction: column; min-height: 0; min-width: 0; }
+.cloud-bar { display: flex; align-items: center; gap: 12px; min-height: 40px; padding: 4px 16px 4px 28px; border-bottom: 1px solid var(--color-line); font-size: var(--text-meta); color: var(--color-muted); }
+.cloud-bar-schedule { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.cloud-scroll { flex: 1; min-height: 0; overflow-y: auto; padding-inline: 28px; }
+.cloud-column { margin-inline: auto; max-width: 760px; }
+.cloud-foot { display: flex; flex-direction: column; gap: 8px; margin-inline: auto; width: 100%; max-width: 816px; flex-shrink: 0; padding: 12px 28px 20px; }
+.cloud-mark { display: inline-flex; align-items: center; gap: 6px; color: var(--color-muted); white-space: nowrap; }
+.cloud-mark-word { font-size: var(--text-meta); line-height: var(--text-meta--line-height); }
+.cloud-mark[data-cloud-state="working"], .cloud-mark[data-cloud-state="keptOn"], .cloud-mark[data-cloud-state="running"] { color: var(--color-accent); }
+.cloud-mark[data-cloud-state="working"] .cloud-mark-word, .cloud-mark[data-cloud-state="keptOn"] .cloud-mark-word, .cloud-mark[data-cloud-state="running"] .cloud-mark-word { color: var(--color-ink-soft); }
+.cloud-mark[data-cloud-state="noCredits"], .cloud-mark[data-cloud-state="offline"] { color: var(--color-warning); }
+.cloud-problem { display: flex; align-items: center; gap: 8px; min-height: 32px; padding: 4px 4px 4px 12px; border-radius: var(--radius-control); background: var(--color-danger-soft); color: var(--color-ink); font-size: var(--text-body); }
+.cloud-wake { display: flex; align-items: center; gap: 12px; font-size: var(--text-meta); color: var(--color-muted); }
+.cloud-wake-track { position: relative; flex: 1; height: 2px; overflow: hidden; background: var(--color-line); }
+.cloud-wake-fill { position: absolute; inset-block: 0; inset-inline-start: 0; background: var(--color-accent); transition: inline-size .5s linear; }
+@media (prefers-reduced-motion: reduce) { .cloud-wake-fill { transition: none; } }
+.cloud-row { gap: 8px; }
+.cloud-row-state { flex: none; font-size: 11px; color: var(--color-muted-2); }

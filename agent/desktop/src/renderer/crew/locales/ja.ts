@@ -37,6 +37,7 @@ import { knowledgePanesPacks } from "./areas/knowledge-panes.js";
 import { knowledgePacks } from "./areas/knowledge-packs.js";
 import { automationsPacks } from "./areas/automations-packs.js";
 import { setupPacks } from "./areas/setup-packs.js";
+import { cloudPacks } from "./areas/cloud-packs.js";
 
 export const ja: Messages = {
   ...reportReviewPacks["ja"],
@@ -76,6 +77,7 @@ export const ja: Messages = {
   ...knowledgePacks["ja"],
   ...automationsPacks["ja"],
   ...setupPacks["ja"],
+  ...cloudPacks["ja"],
   "common.back": "戻る",
   "common.cancel": "キャンセル",
   "common.continue": "続ける",

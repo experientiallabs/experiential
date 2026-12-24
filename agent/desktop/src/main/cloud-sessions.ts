@@ -1,0 +1,207 @@
+/**
+ * Cloud sessions in the host: the one place the app talks to the cloud agents API. It holds the
+ * signed-in key (never handed to the renderer), streams the runs the window watches, and polls the
+ * agent list so container states (sleeping, waking, running, kept on) and scheduled turns show up.
+ *
+ * Every renderer call answers a `CloudResult`: a refusal keeps the server's machine code
+ * (`key_has_no_owner`, `run_active`, ...) so the window can say what to do in one line.
+ */
+import type { GatewayConfig } from "../../../src/gateway/config.js";
+import { platformOrigin } from "../../../src/platform/client.js";
+import {
+  CloudAgentsClient, CloudAgentsError, type CloudAgent, type CloudCapabilities, type CloudRunEvent
+} from "../../../src/platform/cloud-agents.js";
+import type { CloudApi, CloudEvent, CloudFailure, CloudResult } from "../cloud-types.js";
+
+/** Overrides the platform origin the cloud agents API is read from (tests, a staff preview). */
+export const CLOUD_ORIGIN_ENV = "EXP_CODE_DESKTOP_CLOUD_ORIGIN";
+/** How often the list is read while nothing is changing, and while something is waking or working. */
+const IDLE_POLL_MS = 30_000;
+const BUSY_POLL_MS = 2_000;
+
+export interface CloudSessionsOptions {
+  /** The signed-in gateway; throws when signed out. */
+  gateway(): Promise<GatewayConfig>;
+  emit(event: CloudEvent): void;
+  env: NodeJS.ProcessEnv;
+  fetch?: typeof globalThis.fetch;
+  /** Stream reconnect backoff (tests shorten it). */
+  backoffMs?: number;
+  log?(message: string): void;
+}
+
+export function failureOf(error: unknown): CloudFailure {
+  if (error instanceof CloudAgentsError) return { code: error.code ?? `http_${error.status}`, status: error.status, message: error.message };
+  return { code: "failed", status: 0, message: (error as Error)?.message ?? String(error) };
+}
+
+async function result<T>(action: () => Promise<T>): Promise<CloudResult<T>> {
+  try { return { ok: true, value: await action() }; }
+  catch (error) { return { ok: false, error: failureOf(error) }; }
+}
+
+/** Waking, starting or working: worth reading again soon. */
+export function transitional(agent: CloudAgent): boolean {
+  return agent.activeRunId !== null || agent.container === "starting" || agent.container === "stopping" || agent.process === "starting";
+}
+
+export class CloudSessions {
+  private cached?: { key: string; origin: string; client: CloudAgentsClient };
+  private capability?: { key: string; value: CloudCapabilities };
+  private readonly streams = new Map<string, { runId: string; controller: AbortController }>();
+  private agents: CloudAgent[] = [];
+  private timer: ReturnType<typeof setTimeout> | null = null;
+  private disposed = false;
+
+  constructor(private readonly options: CloudSessionsOptions) {}
+
+  private async client(): Promise<CloudAgentsClient> {
+    let gateway: GatewayConfig;
+    try { gateway = await this.options.gateway(); }
+    catch (error) { throw new CloudAgentsError((error as Error).message, 0, "not_signed_in"); }
+    const origin = this.options.env[CLOUD_ORIGIN_ENV]?.trim() || platformOrigin(gateway);
+    if (!origin) throw new CloudAgentsError("Cloud sessions need the hosted Experiential gateway.", 0, "not_available");
+    const key = `${origin}\n${gateway.apiKey}`;
+    if (this.cached?.key !== key) {
+      this.stopStreams();
+      this.capability = undefined;
+      this.cached = { key, origin, client: new CloudAgentsClient({ origin, apiKey: gateway.apiKey, fetch: this.options.fetch }) };
+    }
+    return this.cached.client;
+  }
+
+  /** Forgets the client and every stream (signed out, or another key). */
+  reset(): void {
+    this.stopStreams();
+    this.cached = undefined;
+    this.capability = undefined;
+    this.agents = [];
+    if (this.timer) clearTimeout(this.timer);
+    this.timer = null;
+  }
+
+  dispose(): void { this.disposed = true; this.reset(); }
+
+  private stopStreams(): void {
+    for (const stream of this.streams.values()) stream.controller.abort();
+    this.streams.clear();
+  }
+
+  async capabilities(refresh = false): Promise<CloudCapabilities> {
+    const client = await this.client();
+    const key = this.cached!.key;
+    if (!refresh && this.capability?.key === key) return this.capability.value;
+    const value = await client.capabilities();
+    this.capability = { key, value };
+    if (value.enabled) this.schedulePoll(0);
+    return value;
+  }
+
+  private async list(): Promise<CloudAgent[]> {
+    const agents = await (await this.client()).list();
+    this.agents = agents;
+    this.options.emit({ type: "cloud-agents", agents });
+    this.schedulePoll();
+    return agents;
+  }
+
+  private changed(agent: CloudAgent): CloudAgent {
+    this.agents = [agent, ...this.agents.filter((entry) => entry.agentId !== agent.agentId)];
+    this.options.emit({ type: "cloud-agents", agents: this.agents });
+    this.schedulePoll();
+    return agent;
+  }
+
+  private schedulePoll(delay?: number): void {
+    if (this.disposed || this.capability?.value.enabled !== true) return;
+    if (this.timer) clearTimeout(this.timer);
+    const wait = delay ?? (this.agents.some(transitional) || this.streams.size > 0 ? BUSY_POLL_MS : IDLE_POLL_MS);
+    this.timer = setTimeout(() => {
+      this.timer = null;
+      void this.list().catch((error) => { this.options.log?.(`Cloud sessions: the list could not be read: ${failureOf(error).message}`); this.schedulePoll(IDLE_POLL_MS); });
+    }, wait);
+    this.timer.unref?.();
+  }
+
+  /** Streams a run's events to the window from after `after`, once per agent; a newer run replaces an older stream. */
+  private follow(agentId: string, runId: string, after: number): void {
+    const current = this.streams.get(agentId);
+    if (current?.runId === runId) return;
+    current?.controller.abort();
+    const controller = new AbortController();
+    this.streams.set(agentId, { runId, controller });
+    const emit = (events: CloudRunEvent[]) => this.options.emit({ type: "cloud-events", agentId, runId, events });
+    const done = (state: "ended" | "failed", error?: unknown) => {
+      if (this.streams.get(agentId)?.controller !== controller) return;
+      this.streams.delete(agentId);
+      this.options.emit({ type: "cloud-stream", agentId, runId, state, ...error === undefined ? {} : { error: failureOf(error) } });
+      void this.list().catch(() => {});
+    };
+    void this.client().then((client) => client.streamRun(agentId, runId, {
+      after, signal: controller.signal, backoffMs: this.options.backoffMs,
+      onEvent: (event) => {
+        if (event.type === "unsupported") this.options.log?.(`Cloud sessions: an event of kind "${event.kind}" was shown as an unsupported step.`);
+        emit([event]);
+      },
+    })).then(() => done("ended"), (error: unknown) => {
+      if (controller.signal.aborted) return;
+      done("failed", error);
+    });
+    this.schedulePoll(BUSY_POLL_MS);
+  }
+
+  /** The API the window reaches (`window.desktop.cloud`). */
+  api(): CloudApi {
+    return {
+      capabilities: (refresh) => result(() => this.capabilities(refresh === true)),
+      list: () => result(() => this.list()),
+      get: (agentId) => result(async () => this.changed(await (await this.client()).get(text(agentId, "agent")))),
+      models: () => result(async () => (await this.client()).models()),
+      create: (body, firstMessage) => result(async () => {
+        const client = await this.client();
+        const agent = this.changed(await client.create(body));
+        let runId: string | null = null;
+        if (typeof firstMessage === "string" && firstMessage.trim() !== "") {
+          const run = await client.startRun(agent.agentId, firstMessage);
+          runId = run.runId;
+          this.follow(agent.agentId, run.runId, 0);
+        }
+        return { agent, runId };
+      }),
+      update: (agentId, patch) => result(async () => this.changed(await (await this.client()).update(text(agentId, "agent"), patch))),
+      remove: (agentId) => result(async () => {
+        const id = text(agentId, "agent");
+        this.streams.get(id)?.controller.abort();
+        this.streams.delete(id);
+        await (await this.client()).remove(id);
+        this.agents = this.agents.filter((entry) => entry.agentId !== id);
+        this.options.emit({ type: "cloud-agents", agents: this.agents });
+        return null;
+      }),
+      send: (agentId, prompt) => result(async () => {
+        const id = text(agentId, "agent");
+        const run = await (await this.client()).startRun(id, text(prompt, "message"));
+        this.follow(id, run.runId, 0);
+        return run;
+      }),
+      steer: (agentId, runId, value) => result(async () => { await (await this.client()).steer(text(agentId, "agent"), text(runId, "run"), text(value, "message")); return null; }),
+      stop: (agentId, runId) => result(async () => { await (await this.client()).stop(text(agentId, "agent"), text(runId, "run")); return null; }),
+      history: (agentId, before) => result(async () => (await this.client()).history(text(agentId, "agent"), { limit: 10, before: typeof before === "string" ? before : null })),
+      usage: (agentId, window) => result(async () => (await this.client()).usage(text(agentId, "agent"), window === "24h" || window === "7d" ? window : "30d")),
+      watch: (agentId, runId, after) => result(async () => {
+        this.follow(text(agentId, "agent"), text(runId, "run"), typeof after === "number" && Number.isInteger(after) && after >= 0 ? after : 0);
+        return null;
+      }),
+    };
+  }
+}
+
+function text(value: unknown, what: string): string {
+  if (typeof value !== "string" || value === "") throw new CloudAgentsError(`Choose a ${what} first.`, 0, "invalid_argument");
+  return value;
+}
+
+let current: CloudSessions | null = null;
+/** The app's one cloud sessions host, for Crew's cloud feature (null before the app is up). */
+export function cloudSessionsNow(): CloudSessions | null { return current; }
+export function setCloudSessions(sessions: CloudSessions | null): void { current = sessions; }

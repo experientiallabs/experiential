@@ -32,7 +32,7 @@ export function NewMenu({ archived }: { archived: number }) {
   const bot = view.selected?.kind === "bot" ? view.bot : undefined;
   const discovery = useDiscovery();
   // A channel waits for a second bot, a department for a crew big enough to group (discovery/gates.ts).
-  const features = newItems.entries().filter((item) => newItemShows(discovery, item.id)).map((item) => ({ order: item.order ?? 50, action: { id: item.id, label: item.label(), run: () => item.run(view) } }));
+  const features = newItems.entries().filter((item) => newItemShows(discovery, item.id) && !item.hidden?.()).map((item) => ({ order: item.order ?? 50, action: { id: item.id, label: item.label(), run: () => item.run(view) } }));
   const bringIn = features.filter((item) => item.order >= BRING_IN_ORDER).map((item) => item.action);
   const actions: MenuAction[] = [
     // New chat finds a bot or channel by name: there is something to find once there are two.
