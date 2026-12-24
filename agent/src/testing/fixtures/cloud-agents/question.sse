@@ -1,0 +1,27 @@
+: Event kind question: SYNTHETIC. Shared vocabulary; cloud agents do not emit it today. Clients must tolerate it.
+retry: 1000
+
+id: 1
+data: {"seq":1,"ts":1000000,"type":"run_start","runId":"00000000-0000-4000-8000-0000000000a1","model":"claude-haiku-5.5","prompt":"prompt","attachments":[],"restored":false}
+
+id: 2
+data: {"seq":2,"ts":1000130,"type":"tool_start","id":"toolu_01NG1TMW4nyXo4PvLoCDWWfC","name":"bash","args":{"command":"echo hello"}}
+
+id: 3
+data: {"seq":3,"ts":1000160,"type":"turn","model":"claude-haiku-5.5","inputTokens":23917,"cachedInputTokens":0,"outputTokens":76,"costUsd":null,"durationMs":160,"stopReason":"tool_use"}
+
+id: 4
+data: {"seq":4,"ts":1000170,"type":"tool_end","id":"toolu_01NG1TMW4nyXo4PvLoCDWWfC","name":"bash","isError":false,"output":"hello","durationMs":40}
+
+id: 5
+data: {"seq":5,"ts":1000245,"type":"question","id":"q1","question":"Which branch should I use?","options":["main","develop"]}
+
+id: 6
+data: {"seq":6,"ts":1000250,"type":"text","delta":"done"}
+
+id: 7
+data: {"seq":7,"ts":1000250,"type":"turn","model":"claude-haiku-5.5","inputTokens":24000,"cachedInputTokens":23913,"outputTokens":3,"costUsd":null,"durationMs":80,"stopReason":"end_turn"}
+
+id: 8
+data: {"seq":8,"ts":1000260,"type":"run_end","status":"complete","turns":2,"costUsd":0,"durationMs":3643}
+

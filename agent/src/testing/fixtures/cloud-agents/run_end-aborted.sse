@@ -1,0 +1,18 @@
+: run_end status aborted after a stop during a bash call (golden interrupt, real run).
+retry: 1000
+
+id: 1
+data: {"seq":1,"ts":1000000,"type":"run_start","runId":"00000000-0000-4000-8000-0000000000a1","model":"claude-haiku-5.5","prompt":"sleep then report","attachments":[],"restored":false}
+
+id: 2
+data: {"seq":2,"ts":1000180,"type":"tool_start","id":"toolu_0115axXC1ebHrJQyXxnTUWgT","name":"bash","args":{"command":"sleep 30 && echo finished"}}
+
+id: 3
+data: {"seq":3,"ts":1000210,"type":"turn","model":"claude-haiku-5.5","inputTokens":23921,"cachedInputTokens":11531,"outputTokens":91,"costUsd":null,"durationMs":210,"stopReason":"tool_use"}
+
+id: 4
+data: {"seq":4,"ts":1000230,"type":"tool_end","id":"toolu_0115axXC1ebHrJQyXxnTUWgT","name":"bash","isError":true,"output":"The user doesn't want to proceed with this tool use. The tool use was rejected (eg. if it was a file edit, the new_string was NOT written to the file). STOP what you are doing and wait for the user to tell you how to proceed. Correction to the text above: this call was stopped while running, not refused before it ran. It may have run in part or in full, and its changes may have been written. No permission prompt was involved. Work it started elsewhere (a remote command, a background process) may still be running, so check before starting the same work again. The instruction to stop and wait still stands.","durationMs":50}
+
+id: 5
+data: {"seq":5,"ts":1000250,"type":"run_end","status":"aborted","turns":3,"costUsd":0,"durationMs":4478}
+
