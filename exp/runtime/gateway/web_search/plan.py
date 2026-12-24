@@ -68,6 +68,8 @@ DROPPED_TOOL_CALL_BUDGET: Final = "web_search->dropped(max_tool_calls)"
 """A Responses ``max_tool_calls`` of zero forbids the gateway's search (a built-in call)."""
 TOOL_CHOICE_CLEARED: Final = "tool_choice->cleared(no_serviceable_tool)"
 DROPPED_NOT_ALLOWED: Final = "web_search->dropped(not_in_allowed_tools)"
+DROPPED_TOOL_CHOICE_NONE: Final = "web_search->dropped(tool_choice_none)"
+"""A search TOOL declared on a turn whose ``tool_choice`` of ``none`` forbids every tool."""
 DROPPED_TOOL_LOOP: Final = "web_search->dropped(tool_loop)"
 """A search TOOL declared on a turn that answers a tool call: the agent is mid-loop.
 
@@ -371,6 +373,9 @@ def plan_web_search(
         # The caller declared the search tool but did not allow it this turn:
         # the gateway must not search on its behalf.
         return _disclosed(request, DROPPED_NOT_ALLOWED)
+    if search.declared_as in _TOOL_DECLARATIONS and choice == "none":
+        # ``none`` forbids every tool this turn, the declared search included.
+        return _disclosed(request, DROPPED_TOOL_CHOICE_NONE)
     if search.declared_as in _TOOL_DECLARATIONS and answers_tool_call(request):
         return _disclosed(request, DROPPED_TOOL_LOOP)
     if request.max_tool_calls == 0:
