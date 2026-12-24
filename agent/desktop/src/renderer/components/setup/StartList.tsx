@@ -2,7 +2,7 @@ import { useEffect, useState } from "react";
 import { ChevronDown, ChevronRight } from "lucide-react";
 import { CREW_ONLY_GROUPS, type DetectedSource, type ItemGroup, type ToolId } from "../../../main/setup/types.js";
 import { useT } from "../../crew/locales/use-locale.js";
-import { useCloudEnabled } from "../../crew/cloud/store.js";
+import { useCloudCanCreate } from "../../crew/cloud/store.js";
 
 /** The coding tools by their own names (product names, not translated), in the order the list offers them. */
 export const TOOL_NAMES: Record<ToolId, string> = {
@@ -25,7 +25,7 @@ export function StartList({ detected, fresh, crew, choose }: { detected: Detecte
   const t = useT();
   const [more, setMore] = useState(false);
   // "Make a cloud agent" shows only with early access to cloud sessions.
-  const cloud = useCloudEnabled();
+  const cloud = useCloudCanCreate();
   const [openApp, setOpenApp] = useState<string | null>(null);
   const tools = (detected ?? []).filter((entry) => entry.source.kind === "tool");
   const botApps = (detected ?? []).filter((entry) => entry.source.kind === "botApp");

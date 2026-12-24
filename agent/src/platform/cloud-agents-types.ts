@@ -78,6 +78,8 @@ export interface CloudAgent {
   activeRunId: string | null;
   lastError: string | null;
   stoppedForCredits: boolean;
+  /** The organization cannot pay for this agent right now (a running agent reports it too). */
+  outOfCredits: boolean;
   schedule: CloudSchedule | null;
   createdAt: string;
   updatedAt: string;
@@ -198,7 +200,7 @@ export function parseAgent(value: unknown): CloudAgent {
     agentId: v.agentId, sessionId: v.sessionId, ownerUserId: str(v.ownerUserId) ? v.ownerUserId : "", name: v.name, model: v.model, desired: v.desired,
     process: (v.process as string | null | undefined) ?? null, container: (v.container as string | null | undefined) ?? null,
     hostOnline: v.hostOnline !== false, keepOn: v.keepOn, activeRunId: (v.activeRunId as string | null | undefined) ?? null,
-    lastError: (v.lastError as string | null | undefined) ?? null, stoppedForCredits: v.stoppedForCredits === true,
+    lastError: (v.lastError as string | null | undefined) ?? null, stoppedForCredits: v.stoppedForCredits === true, outOfCredits: v.outOfCredits === true,
     schedule: parseSchedule(v.schedule), createdAt: v.createdAt, updatedAt: v.updatedAt,
   };
   if (v.instructions !== undefined) agent.instructions = v.instructions as string | null;

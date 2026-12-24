@@ -7,6 +7,7 @@ import { areaClass, Dialog, Field, fieldClass } from "../automations/ui.js";
 import { useT } from "../locales/use-locale.js";
 import { CloudScheduleFields, freshScheduleForm } from "./dialogs.js";
 import { cloudProblem, scheduleBody } from "./model.js";
+import { idleLine, priceLine } from "./parts.js";
 import { cloudCall, CloudError, loadCloud, rememberAgent, useCloudStore } from "./store.js";
 
 export type CloudRunMode = "demand" | "always" | "scheduled";
@@ -65,6 +66,9 @@ export function CreateCloudDialog({ close, created, draft = {}, title, action }:
       throw error instanceof CloudError ? new Error(cloudProblem(error.failure).text) : error;
     } finally { setBusy(false); }
   }
+  // What the choice costs and when it sleeps, in one line, from the platform's own numbers.
+  const runsLine = [mode === "always" ? t("cloud.idle.never") : idleLine(store.capabilities?.idleStopSeconds), priceLine(store.capabilities?.pricePerMinuteCredits)]
+    .filter(Boolean).join(" · ");
   const blocked = store.capabilities?.canCreate === false && store.capabilities.createBlockedReason
     ? cloudProblem({ code: store.capabilities.createBlockedReason, status: 403, message: "" }).text : null;
   return <Dialog title={title ?? t("cloud.create.title")} close={close} action={action ?? t("cloud.create.action")} busy={busy || !!blocked} dirty={!!name || !!task} submit={submit}>
@@ -77,6 +81,7 @@ export function CreateCloudDialog({ close, created, draft = {}, title, action }:
     <div className="flex min-w-0 flex-col gap-1.5">
       <span className="text-xs font-medium text-ink-soft" aria-hidden="true">{t("cloud.create.runs")}</span>
       <Segmented<CloudRunMode> label={t("cloud.create.runs")} value={mode} onChange={setMode} options={MODES.map((value) => ({ value, label: t(`cloud.create.mode.${value}`) }))} />
+      {runsLine && <span className="text-xs text-muted" data-testid="cloud-runs-line">{runsLine}</span>}
     </div>
     {mode === "scheduled" && <CloudScheduleFields form={form} set={(change) => setForm((current) => ({ ...current, ...change }))} timeZone={timeZone} setTimeZone={setTimeZone} />}
     <Field label={t("cloud.create.model")}>

@@ -166,7 +166,13 @@ export interface ChatMenuItem {
  * A view that takes the place of the open chat's transcript and message box (a channel's feed of
  * threads, for example). The first entry that applies wins.
  */
-export interface MainView { id: string; order?: number; applies(view: CrewView): boolean; render(view: CrewView): ReactNode }
+export interface MainView {
+  id: string; order?: number; applies(view: CrewView): boolean; render(view: CrewView): ReactNode;
+  /** Draws the window header's chat part instead of the chat's own heading and the header actions (a chat that is not local). */
+  header?(view: CrewView): ReactNode;
+  /** Draws the right-hand panel instead of the bot's or channel's own (the Inbox still wins). */
+  panel?(view: CrewView): ReactNode;
+}
 /** Anything drawn over the whole window: a dialog, a panel, a toast. */
 export interface Overlay { id: string; order?: number; render(view: CrewView): ReactNode }
 

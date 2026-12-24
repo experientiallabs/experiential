@@ -6,25 +6,30 @@ import { mergeEvents } from "./store.js";
 
 const agent = (change: Partial<CloudAgent> = {}): CloudAgent => ({
   agentId: "a1", sessionId: "s1", ownerUserId: "u1", name: "Digest", model: "claude-fable-5.1", desired: "running", process: null, container: "stopped",
-  hostOnline: true, keepOn: false, activeRunId: null, lastError: null, stoppedForCredits: false, schedule: null, createdAt: "2026-12-20T10:00:00Z", updatedAt: "2026-12-20T10:00:00Z", ...change,
+  hostOnline: true, keepOn: false, activeRunId: null, lastError: null, stoppedForCredits: false, outOfCredits: false, schedule: null, createdAt: "2026-12-20T10:00:00Z", updatedAt: "2026-12-20T10:00:00Z", ...change,
 });
 const base = formFor(undefined, "Europe/Amsterdam", Date.UTC(2026, 11, 24, 9));
 
 describe("cloud sessions model", () => {
-  it("names the machine's state, most pressing first", () => {
-    expect(cloudState(agent())).toBe("sleeping");
-    expect(cloudState(agent({ container: "starting" }))).toBe("waking");
-    expect(cloudState(agent({ container: "running", activeRunId: "r" }))).toBe("working");
-    expect(cloudState(agent({ container: "running", keepOn: true }))).toBe("keptOn");
-    expect(cloudState(agent({ container: "running" }))).toBe("running");
-    expect(cloudState(agent({ desired: "stopped" }))).toBe("off");
-    expect(cloudState(agent({ hostOnline: false }))).toBe("offline");
-    expect(cloudState(agent({ stoppedForCredits: true, desired: "stopped" }))).toBe("noCredits");
+  // One assertion per row of the platform's precedence table.
+  it.each([
+    ["out of credits (reported while running)", { outOfCredits: true, container: "running", keepOn: true }, "noCredits"],
+    ["out of credits (stopped for credits)", { stoppedForCredits: true, desired: "stopped" }, "noCredits"],
+    ["turned off", { desired: "stopped", container: "running" }, "off"],
+    ["waking", { container: "starting" }, "waking"],
+    ["kept on", { container: "running", keepOn: true, process: "busy" }, "keptOn"],
+    ["working", { container: "running", process: "busy" }, "working"],
+    ["running", { container: "running", process: "idle" }, "running"],
+    ["sleeping (stopped)", { container: "stopped" }, "sleeping"],
+    ["sleeping (not reported)", { container: null, keepOn: true }, "sleeping"],
+  ] as const)("state: %s", (_row, change, state) => {
+    expect(cloudState(agent(change as Partial<CloudAgent>))).toBe(state);
   });
 
   it("turns refusals into one line with a fix", () => {
     expect(cloudProblem({ code: "key_has_no_owner", status: 403, message: "x" }).fix).toBe("signIn");
     expect(cloudProblem({ code: "whatever", status: 402, message: "x" })).toEqual({ text: "Out of credits.", fix: "buyCredits" });
+    expect(cloudProblem({ code: "no_credits", status: 402, message: "x" }).fix).toBe("buyCredits");
     expect(cloudProblem({ code: "offline", status: 0, message: "x" }).fix).toBe("retry");
     expect(cloudProblem({ code: "agent_stopped", status: 409, message: "x" }).fix).toBe("turnOn");
     expect(cloudProblem({ code: "invalid_schedule", status: 422, message: "Interval too short." })).toEqual({ text: "Interval too short.", fix: null });

@@ -71,6 +71,8 @@ export interface FakeLastRun { at: string; outcome: string; runStatus: string | 
 export interface FakeAgentState {
   name: string; model: string; desired: "running" | "stopped"; process: string | null; container: string | null; hostOnline: boolean;
   keepOn: boolean; lastError: string | null; stoppedForCredits: boolean;
+  /** The organization cannot pay for this agent right now (reported while running too). */
+  outOfCredits: boolean;
 }
 
 export interface FakeCloudAgents {
@@ -211,7 +213,7 @@ function agentView(agent: FakeAgent, single: boolean): Record<string, unknown> {
   const view: Record<string, unknown> = {
     agentId: agent.agentId, sessionId: agent.sessionId, ownerUserId: FAKE_OWNER_USER_ID, name: agent.name, model: agent.model,
     desired: agent.desired, process: agent.process, container: agent.container, hostOnline: agent.hostOnline, keepOn: agent.keepOn,
-    activeRunId: agent.activeRunId, lastError: agent.lastError, stoppedForCredits: agent.stoppedForCredits,
+    activeRunId: agent.activeRunId, lastError: agent.lastError, stoppedForCredits: agent.stoppedForCredits, outOfCredits: agent.outOfCredits,
     schedule: scheduleView(agent, Date.now()), createdAt: iso(agent.createdAt), updatedAt: iso(agent.updatedAt),
   };
   if (single) { view.instructions = agent.instructions; view.memory = agent.memory; } else {
@@ -393,7 +395,7 @@ export async function startFakeCloudAgents(options: FakeCloudAgentsOptions = {})
     if (caps.createBlockedReason !== null) throw refuse(403, caps.createBlockedReason, `Cannot create an agent: ${caps.createBlockedReason}.`);
     const agent: FakeAgent = {
       agentId: randomUUID(), sessionId: randomUUID(), name, model: fields.model, desired: "running", process: null, container: "stopped",
-      hostOnline: true, keepOn: fields.keepOn === true, lastError: null, stoppedForCredits: false, activeRunId: null, schedule, lastRun: null,
+      hostOnline: true, keepOn: fields.keepOn === true, lastError: null, stoppedForCredits: false, outOfCredits: false, activeRunId: null, schedule, lastRun: null,
       createdAt: now, updatedAt: now, instructions, memory, runs: [], usage: structuredClone(DEFAULT_USAGE), scripts: [],
     };
     agents.set(agent.agentId, agent);

@@ -5,16 +5,22 @@ import type { Repeat, ScheduleForm } from "../automations/schedule-form.js";
 import { t } from "../locales/use-locale.js";
 
 /** What the sidebar and the chat say about an agent's machine. */
-export type CloudState = "sleeping" | "waking" | "running" | "keptOn" | "working" | "off" | "offline" | "noCredits";
+export type CloudState = "sleeping" | "waking" | "running" | "keptOn" | "working" | "off" | "noCredits";
 
+/**
+ * The platform's state precedence, row by row: out of credits; turned off (desired stopped); waking
+ * (container starting); kept on, working (process busy) or running while the container runs; else
+ * sleeping (container stopped, stopping or not reported while the agent is on).
+ */
 export function cloudState(agent: CloudAgent): CloudState {
-  if (agent.stoppedForCredits) return "noCredits";
+  if (agent.outOfCredits || agent.stoppedForCredits) return "noCredits";
   if (agent.desired === "stopped") return "off";
-  if (!agent.hostOnline) return "offline";
-  if (agent.container === "starting" || agent.process === "starting") return "waking";
-  if (agent.activeRunId !== null || agent.process === "busy") return "working";
-  if (agent.keepOn) return "keptOn";
-  if (agent.container === "running" || agent.container === "stopping") return "running";
+  if (agent.container === "starting") return "waking";
+  if (agent.container === "running") {
+    if (agent.keepOn) return "keptOn";
+    if (agent.process === "busy") return "working";
+    return "running";
+  }
   return "sleeping";
 }
 export const cloudStateWord = (state: CloudState): string => t(`cloud.state.${state}`);
@@ -23,7 +29,7 @@ export const cloudStateWord = (state: CloudState): string => t(`cloud.state.${st
 export type CloudFix = "buyCredits" | "signIn" | "retry" | "turnOn" | "pickModel" | null;
 export interface CloudProblem { text: string; fix: CloudFix }
 
-const CREDIT_CODES = new Set(["insufficient_credits", "payment_required", "out_of_credits", "credits_exhausted", "skipped_no_credits"]);
+const CREDIT_CODES = new Set(["no_credits", "insufficient_credits", "payment_required", "out_of_credits", "credits_exhausted", "skipped_no_credits"]);
 
 /** A refusal in one line with its fix. Codes the contract names get their own words; anything else keeps the server's sentence. */
 export function cloudProblem(failure: CloudFailure): CloudProblem {

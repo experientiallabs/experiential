@@ -386,7 +386,8 @@ function CrewWindow() {
       onOpen={() => void window.desktop.openCredits().catch(() => setError(t("crew.app.openCreditsFailed")))} /> : undefined} />
   </>;
   // The open chat's name and menu, then its actions; the sidebar's brand already says Crew.
-  const heading = <>
+  const mainView = selected ? mainViews.entries().find((entry) => entry.applies(view)) : undefined;
+  const heading = mainView?.header ? mainView.header(view) : <>
     {(bot || channel) && <>
       <span className="flex min-w-0 flex-1 items-center gap-2">
         <ChatHeading bot={bot} channel={channel} turns={turns} />
@@ -406,6 +407,7 @@ function CrewWindow() {
   const settingsExtras = { conversation: bot ? state.conversations.find((entry) => entry.id === bot.conversationId) : undefined, connectors: connectors.rows,
     changed: (problem?: string) => problem ? setError(problem) : void refresh().catch(() => {}) };
   const profile = inboxOpen ? <InboxPanel close={() => setInboxOpen(false)} />
+    : mainView?.panel ? <>{mainView.panel(view)}</>
     : bot && settingsPage?.kind === "bot" && settingsPage.id === bot.id ? <BotSettingsPanel key={`${bot.id}:${settingsPage.at}`} bot={bot} section={settingsPage.section} close={() => setSettingsPage(null)} extras={settingsExtras} />
     : bot ? <BotPanel bot={bot} tab={panelTab} setTab={setPanelTab} />
     : channel && settingsPage?.kind === "channel" && settingsPage.id === channel.id ? <ChannelSettingsPanel key={`${channel.id}:${settingsPage.at}`} channel={channel} section={settingsPage.section}
@@ -413,7 +415,6 @@ function CrewWindow() {
     : channel ? <ChannelProfile channel={channel} bots={roster.bots} tab={panelTab} setTab={setPanelTab} />
     : null;
   const signedOut = !state.connected && (roster.bots.length === 0 || leftAccount);
-  const mainView = mainViews.entries().find((entry) => entry.applies(view));
   const statusLine = review ? <span className="sr-only">{t("crew.app.approvalFor", { tool: review.tool })}</span>
     // Waiting messages count themselves in the message box's queue strip.
     : queued || (startingHere && !running && state.active.length >= state.limit) ? t("crew.app.queued", { count: state.active.length })

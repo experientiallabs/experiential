@@ -7,7 +7,7 @@ import { formFor, type ScheduleForm } from "../automations/schedule-form.js";
 import { areaClass, Dialog, Field, fieldClass } from "../automations/ui.js";
 import { useT } from "../locales/use-locale.js";
 import { CLOUD_REPEATS, cloudProblem, formOfSchedule, lastRunLine, scheduleBody } from "./model.js";
-import { whenText } from "./parts.js";
+import { idleLine, priceLine, whenText } from "./parts.js";
 import { cloudCall, cloudSnapshot, CloudError, rememberAgent } from "./store.js";
 
 const localZone = () => Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC";
@@ -60,6 +60,8 @@ export function ScheduleDialog({ agent, close }: { agent: CloudAgent; close(): v
       <textarea className={areaClass()} rows={3} value={prompt} onChange={(event) => setPrompt(event.target.value)} placeholder={t("cloud.schedule.promptPlaceholder")} />
     </Field>
     <CloudScheduleFields form={form} set={(change) => setForm((current) => ({ ...current, ...change }))} timeZone={timeZone} setTimeZone={setTimeZone} />
+    {(() => { const line = [idleLine(cloudSnapshot().capabilities?.idleStopSeconds), priceLine(cloudSnapshot().capabilities?.pricePerMinuteCredits)].filter(Boolean).join(" · ");
+      return line && <p className="text-xs text-muted" data-testid="cloud-schedule-cost">{line}</p>; })()}
     <label className="flex items-center justify-between gap-3 text-[13px]"><span>{t("cloud.schedule.enabled")}</span>
       <Switch checked={enabled} onChange={(event) => setEnabled(event.target.checked)} label={t("cloud.schedule.enabled")} /></label>
   </Dialog>;

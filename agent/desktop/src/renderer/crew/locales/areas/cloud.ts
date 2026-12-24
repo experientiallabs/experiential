@@ -6,7 +6,6 @@ export const cloudEn = {
   "cloud.state.keptOn": "Kept on",
   "cloud.state.working": "Working",
   "cloud.state.off": "Turned off",
-  "cloud.state.offline": "Not reachable",
   "cloud.state.noCredits": "Out of credits",
   "cloud.mark.label": "Cloud session, {state}",
 
@@ -29,7 +28,7 @@ export const cloudEn = {
 
   "cloud.menu.label": "Actions for {name}",
   "cloud.menu.keepOn": "Keep on",
-  "cloud.menu.keepOnHint": "Never sleeps; billed every minute",
+  "cloud.menu.keepOnHint": "Never sleeps",
   "cloud.menu.schedule": "Schedule…",
   "cloud.menu.editSchedule": "Edit schedule…",
   "cloud.menu.usage": "Usage…",
@@ -136,6 +135,25 @@ export const cloudEn = {
   "cloud.problem.stream": "The live view stopped. Try again to catch up.",
   "cloud.problem.generic": "Something went wrong in the cloud.",
   "cloud.problem.dismiss": "Dismiss",
+
+  "cloud.price.perMinute": "About {credits} credits a minute while running",
+  "cloud.idle.never": "Never sleeps",
+  "cloud.idle.sleeps.one": "Sleeps after {count} minute idle",
+  "cloud.idle.sleeps.other": "Sleeps after {count} minutes idle",
+
+  "cloud.panel.label": "{name} in the cloud",
+  "cloud.panel.state": "State",
+  "cloud.panel.sleepsWhenIdle": "Sleeps when idle",
+  "cloud.panel.schedule": "Schedule",
+  "cloud.panel.edit": "Edit",
+  "cloud.panel.add": "Add",
+  "cloud.panel.noSchedule": "No schedule",
+  "cloud.panel.usage": "Usage, last 30 days",
+  "cloud.panel.details": "Details",
+
+  "cloud.crew.makeLocal": "Make it a local bot again",
+  "cloud.crew.addNamed": "Add {name} to the crew",
+  "cloud.crew.inChannel": "{name} is in a channel. Take it out of its channels before moving it to the cloud.",
 
   "cloud.palette.new": "New cloud bot",
   "cloud.palette.keywords": "cloud agent remote always on schedule",
