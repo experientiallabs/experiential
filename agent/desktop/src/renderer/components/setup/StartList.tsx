@@ -58,7 +58,8 @@ export function StartList({ detected, fresh, crew, choose, only }: {
     {only !== "found" && <>
       {row("ai", t("setup.start.askAi"), "ChatGPT, Claude", () => choose({ kind: "ai" }))}
       {row("file", t("setup.start.file"), "", () => choose({ kind: "file" }))}
-      {cloud && row("cloud", t("cloud.start.row"), "", () => choose({ kind: "cloud" }))}
+      {/* The meta says why to pick it over Start fresh: it keeps working while this computer sleeps. */}
+      {cloud && row("cloud", t("cloud.start.row"), t("onboard.start.cloudMeta"), () => choose({ kind: "cloud" }))}
       {row("more", t("setup.start.more"), "", () => setMore(!more), { expanded: more })}
     </>}
     {more && <div className="setup-sub">

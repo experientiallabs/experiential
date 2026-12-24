@@ -3,6 +3,7 @@ import { mkdtemp, readFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { startFakeGateway, type FakeGateway } from "../../src/testing/fake-gateway.js";
+import { startFakeCloudAgents } from "../../src/testing/fake-cloud-agents.js";
 import { MODELS } from "./crew-helpers.js";
 import { approveSignIn, launchFirstRun, Walk } from "./onboard-walk.js";
 import { allText, answerDialogs, put, TEST_BOT_APP } from "./setup-helpers.js";
@@ -85,6 +86,31 @@ test("Onboarding, a founder with nothing installed (classic): sign in, Start fre
     await walk.summary();
   } finally { await app.close(); }
 }));
+
+for (const variant of ["crew", "classic"] as const) {
+  test(`Onboarding, a founder with cloud agents (${variant}): the start screen says why to pick a cloud agent, and a weekday morning briefing is four clicks away`, async () => withRun(`founder-cloud-${variant}`, async (root, gateway) => {
+    const cloud = await startFakeCloudAgents();
+    const { app, page } = await launchFirstRun(root, gateway, variant, { signedIn: false, env: { EXP_CODE_DESKTOP_CLOUD_ORIGIN: cloud.origin } });
+    try {
+      const walk = new Walk(page, app, `founder-cloud-${variant}`);
+      await walk.look("signed out");
+      await walk.click(page.getByRole("button", { name: "Sign in with Experiential" }));
+      await approveSignIn(app);
+      const row = page.getByRole("dialog", { name: "How do you want to start?" }).getByRole("button", { name: /Make a cloud agent/ });
+      await expect(row).toContainText("Works while this computer sleeps", { timeout: 15_000 });
+      await walk.click(row);
+      const dialog = page.getByRole("dialog", { name: variant === "crew" ? "New cloud bot" : "New cloud session" });
+      await walk.fill(dialog.getByLabel("Name"), "Morning briefing");
+      await walk.fill(dialog.getByLabel("What it should do"), "My meetings today and the emails that need a reply.");
+      await walk.click(dialog.getByRole("radio", { name: "On a schedule" }), "schedule");
+      await walk.click(dialog.getByRole("button", { name: "Create" }), "created");
+      await expect(page.getByText(/Next run/).first()).toBeVisible();
+      budget(walk, 4, 4);
+      expect(cloud.agents().map((agent) => agent.name)).toEqual(["Morning briefing"]);
+      await walk.summary();
+    } finally { await app.close(); await cloud.close(); }
+  }));
+}
 
 /** A developer's home: Claude Code with instructions, three subagents, skills and servers (one with a token), and Codex with its own. */
 async function developerHome(root: string): Promise<void> {
