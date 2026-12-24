@@ -12,8 +12,8 @@ from exp.common.models.model import Embedding, ModelRequest, ModelResponse
 class RequestAdmissionRefused(BaseException):
     """A model request was locally stopped before provider dispatch or possible billing.
 
-    Budget stops deliberately bypass generic exception handlers that would mark a rollout
-    failed. Evaluation boundaries may retain an explicit not-run outcome instead.
+    Budget stops bypass generic exception handlers so callers can record a refusal
+    separately from a failed dispatch.
     """
 
 

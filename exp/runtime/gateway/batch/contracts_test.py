@@ -141,8 +141,11 @@ def test_line_result_failure_reason_reads_the_provider_message_or_type() -> None
 
 
 def test_line_result_carries_the_usage_subsets_by_their_sync_lane_names() -> None:
-    """The cached, cache-creation, and reasoning subsets ride the result, optional and named
-    exactly as the synchronous usage contract names them."""
+    """Use the same usage subset names for batch and synchronous calls.
+
+    The cached, cache-creation, and reasoning subsets ride the result, optional and named
+    exactly as the synchronous usage contract names them.
+    """
     result = BatchLineResult(
         custom_id="a",
         status_code=200,

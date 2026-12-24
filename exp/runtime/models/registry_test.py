@@ -1,4 +1,4 @@
-"""Tests for explicit model construction, capability preflight, and resolved identity."""
+"""Tests for explicit model construction and resolved identity."""
 
 from __future__ import annotations
 
@@ -17,7 +17,6 @@ import pytest
 from exp.common.auth import ProviderAuthStore, StoredCredentialBinding, StoredOAuthTokens
 from exp.common.core.artifacts import sha256_json
 from exp.common.models import (
-    AssistantAction,
     BillingSource,
     ConnectionConfig,
     ModelCapabilities,
@@ -26,47 +25,30 @@ from exp.common.models import (
     ModelRecord,
     ModelRequest,
     ModelRoles,
-    ModelSnapshot,
     ToolChoice,
-    Usage,
 )
 from exp.common.models.catalog import GatewayDeploymentMetadata, GatewayTokenPrices
-from exp.common.models.gateway_catalog import normalize_gateway_catalog
+from exp.common.models.gateway_catalog import NormalizedGatewayCatalog, normalize_gateway_catalog
+from exp.common.models.gateway_catalog_test import unavailable_child_catalog
 from exp.common.models.pricing import completion_cost_reservation
 from exp.common.models.token_cost_test import prices
 from exp.common.tasks import ToolSchema
 from exp.runtime.gateway.execution_resolution import _resolved_wire_profile
+from exp.runtime.models import registry
 from exp.runtime.models.credentials import (
     CredentialResolution,
     DispatchCredentialReceipt,
     ModelCredentialError,
 )
 from exp.runtime.models.credentials_test import AtomicEnvironment
-from exp.runtime.models.preflight import CapabilityRequirement, ModelCapabilityError
-from exp.runtime.models.providers import async_transport
 from exp.runtime.models.providers.anthropic import AnthropicClient
 from exp.runtime.models.providers.anthropic_subscription import AnthropicSubscriptionClient
 from exp.runtime.models.providers.antigravity_subscription import AntigravitySubscriptionClient
-from exp.runtime.models.providers.async_transport import (
-    HttpxAsyncJsonTransport,
-    ScriptedAsyncJsonTransport,
-)
 from exp.runtime.models.providers.azure import AzureClient, AzureResponsesClient
 from exp.runtime.models.providers.base import ProviderHttpClient
 from exp.runtime.models.providers.chatgpt_subscription import ChatGptSubscriptionClient
 from exp.runtime.models.providers.openai import OpenAIClient
 from exp.runtime.models.providers.openai_compatible import OpenAICompatibleClient
-from exp.runtime.models.providers.tinker_sampling import (
-    TinkerOptionalDependencyError,
-    TinkerSample,
-    TinkerSampler,
-)
-from exp.runtime.models.providers.transport import (
-    JsonHttpResponse,
-    ProviderTransportError,
-    ScriptedJsonTransport,
-    is_known_unbilled_failure,
-)
 from exp.runtime.models.providers.typesafe import TYPESAFE_BASE_URL, TypeSafeClient
 from exp.runtime.models.providers.vertex import VertexTokenProvider
 from exp.runtime.models.registry import (
@@ -74,6 +56,11 @@ from exp.runtime.models.registry import (
     ModelConnectionError,
     RuntimeModelCatalog,
 )
+from exp.runtime.transport import httpx_transport
+from exp.runtime.transport.contracts import JsonHttpResponse, ProviderTransportError
+from exp.runtime.transport.httpx_transport import HttpxAsyncJsonTransport
+from exp.runtime.transport.retry import is_known_unbilled_failure
+from exp.runtime.transport.scripted import ScriptedAsyncJsonTransport, ScriptedJsonTransport
 
 _DEFAULT_CAPABILITIES = ModelCapabilities(
     supports_tools=True,
@@ -269,18 +256,6 @@ def test_native_vertex_retains_atomic_source_receipt_across_bearer_refresh_and_r
     assert str(first.binding_id) not in repr(original)
 
 
-class _FakeTinkerSampler:
-    """A completed-model sampler returned by the injected factory."""
-
-    def sample(self, request: ModelRequest) -> TinkerSample:
-        """Return a fixed action without invoking a Tinker service."""
-        del request
-        return TinkerSample(
-            output=AssistantAction(content="sampled"),
-            usage=Usage(input_tokens=2, output_tokens=1),
-        )
-
-
 def _catalog(
     *,
     provider: str = "openai",
@@ -318,7 +293,7 @@ def _catalog(
     )
 
 
-@pytest.mark.parametrize("role", ["world_model", "judge", "candidate"])
+@pytest.mark.parametrize("role", [None, "candidate"])
 @pytest.mark.parametrize(
     "base_url,explicit_transport,expected",
     [
@@ -332,7 +307,7 @@ def _catalog(
 )
 def test_default_catalog_trusts_only_official_authenticated_gateway(
     monkeypatch: pytest.MonkeyPatch,
-    role: CatalogRoleName,
+    role: CatalogRoleName | None,
     base_url: str,
     explicit_transport: bool,
     expected: bool,
@@ -348,7 +323,7 @@ def test_default_catalog_trusts_only_official_authenticated_gateway(
         )
 
     http_client = httpx.AsyncClient(transport=httpx.MockTransport(handler))
-    monkeypatch.setattr(async_transport, "_pooled_client", lambda: http_client)
+    monkeypatch.setattr(httpx_transport, "_pooled_client", lambda: http_client)
     catalog = _catalog(provider="openai-compatible", base_url=base_url)
     if explicit_transport:
         runtime = RuntimeModelCatalog(
@@ -457,9 +432,12 @@ def test_foundry_catalog_resolution_uses_model_inference_token_field() -> None:
 
 
 def test_azure_foundry_routes_a_known_anthropic_model_over_the_native_messages_wire() -> None:
-    """A known Anthropic model on an Azure (Foundry) connection dispatches over the
+    """Route supported Azure Claude deployments through Messages.
+
+    A known Anthropic model on an Azure (Foundry) connection dispatches over the
     NATIVE Anthropic Messages API at /anthropic/v1 with Bearer auth, not the
-    OpenAI-deployments wire (which 404s api_not_supported for Claude on Foundry)."""
+    OpenAI-deployments wire (which 404s api_not_supported for Claude on Foundry).
+    """
     # A `/models`-spelled Foundry endpoint must still collapse to the resource
     # root's /anthropic/v1, never `/models/anthropic/v1`.
     catalog = ModelCatalog(
@@ -502,8 +480,11 @@ def test_azure_foundry_routes_a_known_anthropic_model_over_the_native_messages_w
 
 
 def test_azure_non_anthropic_model_keeps_the_openai_deployments_wire() -> None:
-    """A non-Anthropic model on the SAME Azure connection still uses AzureClient,
-    so the mixed Foundry connection (glm/kimi/deepseek + Claude) routes per model."""
+    """Keep other Azure deployments on the OpenAI endpoint.
+
+    A non-Anthropic model on the SAME Azure connection still uses AzureClient,
+    so the mixed Foundry connection (glm/kimi/deepseek + Claude) routes per model.
+    """
     catalog = ModelCatalog(
         connections={
             "primary": ConnectionConfig(
@@ -684,21 +665,6 @@ def test_snapshot_connection_digest_is_normalized_and_endpoint_specific() -> Non
     assert "FIXTURE_API_KEY" not in serialized
 
 
-def test_preflight_rejects_capability_before_reading_missing_credentials() -> None:
-    """A known unsupported requirement fails locally and cannot trigger a paid request."""
-    catalog = RuntimeModelCatalog(
-        _catalog(provider="anthropic", capabilities=ModelCapabilities(supports_embeddings=False)),
-        environment={},
-        transport_factory=ScriptedJsonTransport,
-    )
-
-    with pytest.raises(ModelCapabilityError, match="declares no embedding support"):
-        catalog.preflight(
-            "fixture-model",
-            CapabilityRequirement(requires_embeddings=True),
-        )
-
-
 def test_resolution_requires_named_credential_without_exposing_its_value() -> None:
     """A missing local key reports only the configured environment variable name."""
     catalog = RuntimeModelCatalog(
@@ -801,118 +767,6 @@ def test_resolution_carries_the_cataloged_served_model_identity() -> None:
     )
 
     assert default.resolve("fixture-model").served_model_id is None
-
-
-def test_model_capability_snapshot_has_exact_limits_and_stays_permissive_when_absent() -> None:
-    """Explicit declarations bound preflight while an undeclared model stays usable."""
-    capabilities = ModelCapabilities(
-        supports_tools=True,
-        context_window_tokens=32_768,
-        maximum_output_tokens=16_000,
-    )
-    catalog = RuntimeModelCatalog(
-        _catalog(capabilities=capabilities),
-        environment={"FIXTURE_API_KEY": "fixture-key"},
-        transport_factory=ScriptedJsonTransport,
-    )
-
-    catalog.preflight(
-        "fixture-model",
-        CapabilityRequirement(
-            requires_tools=True,
-            minimum_context_window_tokens=32_768,
-            minimum_output_tokens=16_000,
-        ),
-    )
-    with pytest.raises(ModelCapabilityError, match="below required 16001"):
-        catalog.preflight(
-            "fixture-model",
-            CapabilityRequirement(minimum_output_tokens=16_001),
-        )
-    with pytest.raises(ModelCapabilityError, match="below required 32769"):
-        catalog.preflight(
-            "fixture-model",
-            CapabilityRequirement(minimum_context_window_tokens=32_769),
-        )
-
-    unknown = RuntimeModelCatalog(
-        _catalog(capabilities=None),
-        environment={"FIXTURE_API_KEY": "fixture-key"},
-        transport_factory=ScriptedJsonTransport,
-    )
-    assert unknown.snapshot("fixture-model")[1] == ModelCapabilities()
-    assert unknown.resolve("fixture-model").embedding_client is not None
-    unknown.preflight("fixture-model", CapabilityRequirement(requires_tools=True))
-    unknown.preflight(
-        "fixture-model",
-        CapabilityRequirement(minimum_context_window_tokens=1),
-    )
-
-    declared_unsupported = RuntimeModelCatalog(
-        _catalog(capabilities=ModelCapabilities(supports_tools=False)),
-        environment={"FIXTURE_API_KEY": "fixture-key"},
-        transport_factory=ScriptedJsonTransport,
-    )
-    with pytest.raises(ModelCapabilityError, match="declares no tool call support"):
-        declared_unsupported.preflight("fixture-model", CapabilityRequirement(requires_tools=True))
-
-
-def test_tinker_resolution_uses_runtime_owned_default_construction(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    """A cataloged Tinker handle resolves normally while tests can replace only its SDK seam."""
-    constructed: list[tuple[str, str]] = []
-
-    def runtime_sampler(
-        model: ModelSnapshot,
-        api_key: str,
-        base_url: str | None,
-    ) -> TinkerSampler:
-        constructed.append((model.model_id, api_key))
-        assert base_url is None
-        return _FakeTinkerSampler()
-
-    monkeypatch.setattr("exp.runtime.models.registry.create_tinker_sampler", runtime_sampler)
-    catalog = RuntimeModelCatalog(
-        _catalog(provider="tinker"),
-        environment={"FIXTURE_API_KEY": "fixture-tinker-key"},
-        transport_factory=ScriptedJsonTransport,
-    )
-
-    resolved = catalog.resolve("fixture-model")
-
-    assert constructed == [("fixture-model", "fixture-tinker-key")]
-    assert resolved.embedding_client is None
-    assert (
-        resolved.client.complete(
-            ModelRequest(messages=(ModelMessage(role="user", content="hello"),))
-        ).output.content
-        == "sampled"
-    )
-
-
-def test_tinker_resolution_reports_a_missing_optional_dependency(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    """A normal catalog construction explains how to install the sampling-only dependency."""
-
-    def missing_tinker(
-        model: ModelSnapshot,
-        api_key: str,
-        base_url: str | None,
-    ) -> TinkerSampler:
-        del model, api_key, base_url
-        raise TinkerOptionalDependencyError("install with uv sync --extra sft")
-
-    monkeypatch.setattr("exp.runtime.models.registry.create_tinker_sampler", missing_tinker)
-    catalog = RuntimeModelCatalog(
-        _catalog(provider="tinker"),
-        environment={"FIXTURE_API_KEY": "fixture-tinker-key"},
-        transport_factory=ScriptedJsonTransport,
-    )
-
-    with pytest.raises(ModelConnectionError, match="uv sync --extra sft"):
-        catalog.resolve("fixture-model")
 
 
 def test_resolution_threads_reasoning_content_native_to_compatible_rungs() -> None:
@@ -1388,6 +1242,7 @@ def test_transport_wrapper_preserves_original_resolver_and_credentials() -> None
     seen: list[object] = []
 
     def wrapper(transport: object) -> ScriptedJsonTransport:
+        """Check that the configured transport reaches the wrapper unchanged."""
         seen.append(transport)
         assert transport is inner
         return inner
@@ -1465,3 +1320,40 @@ def test_catalog_forced_tool_choice_declaration_reaches_every_anthropic_client(
     )
 
     assert payload["tool_choice"] == wire
+
+
+def test_a_supplied_normalized_catalog_is_used_without_normalizing_again(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Chain classification reads the supplied catalog; normalize is never called."""
+    authored = unavailable_child_catalog()
+    normalized = normalize_gateway_catalog(authored)
+
+    def refuse(_catalog: ModelCatalog) -> NormalizedGatewayCatalog:
+        """Fail if the supplied normalized catalog is rebuilt."""
+        raise AssertionError("the supplied normalized catalog must be used")
+
+    monkeypatch.setattr(registry, "normalize_gateway_catalog", refuse)
+    runtime = RuntimeModelCatalog(authored, environment={}, normalized=normalized)
+    assert runtime.requires_model_chain_authority(pool_id="pool-a")
+    assert not runtime.requires_model_chain_authority(pool_id="c1")
+
+
+def test_without_a_normalized_catalog_the_first_classification_normalizes_once(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The default path is unchanged: one lazy normalization, then the cached result."""
+    authored = unavailable_child_catalog()
+    calls: list[int] = []
+    real = registry.normalize_gateway_catalog
+
+    def counting(catalog: ModelCatalog) -> NormalizedGatewayCatalog:
+        """Count normalizations while preserving the catalog contents."""
+        calls.append(1)
+        return real(catalog)
+
+    monkeypatch.setattr(registry, "normalize_gateway_catalog", counting)
+    runtime = RuntimeModelCatalog(authored, environment={})
+    assert runtime.requires_model_chain_authority(pool_id="pool-a")
+    assert not runtime.requires_model_chain_authority(pool_id="c1")
+    assert calls == [1]

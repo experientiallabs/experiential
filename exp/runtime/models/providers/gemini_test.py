@@ -11,12 +11,30 @@ import pytest
 from pydantic import JsonValue
 
 from exp.common.core.artifacts import JsonObject
-from exp.common.models import BillingSource, ModelMessage, ModelRequest, ModelSnapshot, Usage
+from exp.common.models import (
+    BillingSource,
+    EmbeddingClient,
+    ModelClient,
+    ModelMessage,
+    ModelRequest,
+    ModelSnapshot,
+    ToolCall,
+    ToolChoice,
+    Usage,
+)
 from exp.common.models.catalog_prices import GatewayTokenPrices
 from exp.common.models.token_cost import schedule_usage_cost_nano_usd
-from exp.runtime.models.providers.async_transport import run_then_close_pooled_client
-from exp.runtime.models.providers.errors import ProviderResponseError
+from exp.runtime.models.providers.errors import (
+    ProviderRefusalError,
+    ProviderRefusalSignal,
+    ProviderResponseError,
+)
 from exp.runtime.models.providers.gemini import GeminiClient, gemini_generate_response
+from exp.runtime.models.providers.openai_compatible_test import _request
+from exp.runtime.models.providers.openai_compatible_test import _snapshot as _provider_snapshot
+from exp.runtime.transport.contracts import JsonHttpResponse
+from exp.runtime.transport.factory import run_then_close_pooled_client
+from exp.runtime.transport.scripted import ScriptedJsonTransport
 
 
 def _snapshot() -> ModelSnapshot:
@@ -326,3 +344,129 @@ def test_gateway_wire_profile_exposes_googles_decisions_endpoint() -> None:
     assert profile.openai_decisions_url is None
     assert profile.decisions_url is None
     assert profile.headers["x-goog-api-key"] == "secret-canary"
+
+
+def test_gemini_uses_native_function_calls_usage_identity_and_embeddings() -> None:
+    """Gemini retains its content parts, model version, and batch embedding shape."""
+    transport = ScriptedJsonTransport(
+        [
+            JsonHttpResponse(
+                status_code=200,
+                body={
+                    "modelVersion": "gemini-2.5-pro-001",
+                    "candidates": [
+                        {
+                            "content": {
+                                "parts": [
+                                    {"text": "Working."},
+                                    {
+                                        "functionCall": {
+                                            "id": "call-new",
+                                            "name": "create_ticket",
+                                            "args": {"priority": "urgent"},
+                                        }
+                                    },
+                                ]
+                            }
+                        }
+                    ],
+                    "usageMetadata": {
+                        "promptTokenCount": 12,
+                        "candidatesTokenCount": 6,
+                        "thoughtsTokenCount": 14,
+                        "cachedContentTokenCount": 4,
+                    },
+                },
+            ),
+            JsonHttpResponse(
+                status_code=200,
+                body={
+                    "embeddings": [
+                        {"values": [3.0, 4.0]},
+                        {"values": [0.0, 2.0]},
+                    ]
+                },
+            ),
+        ]
+    )
+    client = GeminiClient(
+        model=_provider_snapshot("gemini", "gemini-2.5-pro"),
+        api_key="fixture-gemini-key",
+        base_url="https://gemini.fixture/v1beta",
+        transport=transport,
+    )
+
+    response = client.complete(_request(tool_choice=ToolChoice(name="create_ticket")))
+    embeddings = client.embed(("first", "second"))
+
+    assert isinstance(client, ModelClient)
+    assert isinstance(client, EmbeddingClient)
+    assert response.model.model_id == "gemini-2.5-pro-001"
+    assert response.output.content == "Working."
+    assert response.output.tool_calls == (
+        ToolCall(call_id="call-new", name="create_ticket", arguments={"priority": "urgent"}),
+    )
+    assert response.economics.usage == Usage(
+        input_tokens=12,
+        output_tokens=20,
+        cached_input_tokens=4,
+        reasoning_tokens=14,
+    )
+    assert tuple(item.values for item in embeddings) == ((0.6, 0.8), (0.0, 1.0))
+    generate_url, headers, generate_payload = transport.requests[0]
+    assert generate_url == "https://gemini.fixture/v1beta/models/gemini-2.5-pro:generateContent"
+    assert headers["x-goog-api-key"] == "fixture-gemini-key"
+    assert generate_payload["toolConfig"] == {
+        "functionCallingConfig": {"mode": "ANY", "allowedFunctionNames": ["create_ticket"]}
+    }
+    assert transport.requests[1][0].endswith(":batchEmbedContents")
+
+
+def test_gemini_prompt_block_is_a_refusal_not_a_malformed_response() -> None:
+    """Treat a blocked prompt with no candidates as a refusal."""
+    blocked: JsonObject = {
+        "promptFeedback": {
+            "blockReason": "PROHIBITED_CONTENT",
+            "safetyRatings": [
+                {"category": "HARM_CATEGORY_DANGEROUS_CONTENT", "probability": "HIGH"}
+            ],
+        },
+        "usageMetadata": {"promptTokenCount": 42, "totalTokenCount": 42},
+    }
+    with pytest.raises(ProviderRefusalError) as blocked_error:
+        gemini_generate_response(
+            blocked,
+            configured_model=_provider_snapshot("gemini", "gemini-fixture"),
+            latency_seconds=0.1,
+        )
+    assert blocked_error.value.signal is ProviderRefusalSignal.SAFETY
+    with pytest.raises(ProviderRefusalError) as other_error:
+        gemini_generate_response(
+            {"promptFeedback": {"blockReason": "OTHER"}},
+            configured_model=_provider_snapshot("gemini", "gemini-fixture"),
+            latency_seconds=0.1,
+        )
+    assert other_error.value.signal is ProviderRefusalSignal.PROVIDER_REFUSAL
+    # Ratings-only feedback and the enum default are not blocks: the
+    # candidate contract still applies to those responses.
+    for feedback in (
+        {"safetyRatings": [{"category": "HARM_CATEGORY_HATE_SPEECH", "probability": "LOW"}]},
+        {"blockReason": "BLOCK_REASON_UNSPECIFIED"},
+    ):
+        with pytest.raises(ProviderResponseError, match="no candidates"):
+            gemini_generate_response(
+                {"promptFeedback": feedback, "candidates": []},
+                configured_model=_provider_snapshot("gemini", "gemini-fixture"),
+                latency_seconds=0.1,
+            )
+
+
+def test_gemini_prompt_block_reason_must_be_text() -> None:
+    """Reject malformed non-text block reasons."""
+    for bad in ([], {}, 3):
+        with pytest.raises(ProviderResponseError, match="blockReason must be a non-empty string"):
+            gemini_generate_response(
+                {"promptFeedback": {"blockReason": bad}},
+                configured_model=_provider_snapshot("gemini", "gemini-fixture"),
+                latency_seconds=0.1,
+            )

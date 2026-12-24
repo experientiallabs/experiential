@@ -389,6 +389,7 @@ def test_refresh_oauth_refuses_keys_and_other_endpoints_before_refreshing(tmp_pa
     store.put_oauth("plan", _TOKENS, binding=_BINDING)
 
     def never(_tokens: StoredOAuthTokens) -> StoredOAuthTokens:
+        """Fail immediately if the store tries to refresh an unexpired grant."""
         raise AssertionError("refresh must not run")
 
     with pytest.raises(StoredCredentialKindMismatch):
@@ -404,6 +405,7 @@ def test_a_refresh_in_flight_never_blocks_another_connections_write(tmp_path: Pa
     rotated = StoredOAuthTokens(access_token="a2", refresh_token="r2", expires_at_ms=2)
 
     def slow_grant(_stored: StoredOAuthTokens) -> StoredOAuthTokens:
+        """Write another credential while the refresh call is in progress."""
         store.put("other", _SECRET, binding=_BINDING)
         return rotated
 
@@ -420,6 +422,7 @@ def test_a_refresh_keeps_a_sign_in_replaced_while_it_ran(tmp_path: Path) -> None
     rotated = StoredOAuthTokens(access_token="a2", refresh_token="r2", expires_at_ms=2)
 
     def grant_while_replaced(_stored: StoredOAuthTokens) -> StoredOAuthTokens:
+        """Install a newer grant before the original refresh completes."""
         store.put_oauth("plan", newer, binding=_BINDING)
         return rotated
 
@@ -427,6 +430,7 @@ def test_a_refresh_keeps_a_sign_in_replaced_while_it_ran(tmp_path: Path) -> None
     assert store.get_oauth("plan", binding=_BINDING) == newer
 
     def grant_while_removed(_stored: StoredOAuthTokens) -> StoredOAuthTokens:
+        """Remove the grant while the provider is refreshing it."""
         store.remove("plan")
         return rotated
 

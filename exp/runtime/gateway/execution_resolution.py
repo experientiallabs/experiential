@@ -8,8 +8,9 @@ from exp.common.models.catalog_prices import BilledUnitKind
 from exp.common.models.gateway_catalog import ExactModelDeployment, NormalizedGatewayCatalog
 from exp.common.models.model import BillingSource
 from exp.runtime.gateway.audio_billing import AudioSurface, billing_mode
+from exp.runtime.gateway.native_components import NativeRuntimeCatalog
 from exp.runtime.gateway.video.providers import video_dialect
-from exp.runtime.models import ResolvedModel, RuntimeModelCatalog
+from exp.runtime.models import ResolvedModel
 from exp.runtime.models.providers.base import GatewayWireProfile
 from exp.runtime.models.providers.deepgram_audio import (
     DEEPGRAM_AUDIO_DIALECT,
@@ -158,7 +159,7 @@ def _require_deployment_identity(
 def alias_native_blockers(
     alias: str,
     normalized: NormalizedGatewayCatalog,
-    runtime_catalog: RuntimeModelCatalog,
+    runtime_catalog: NativeRuntimeCatalog,
 ) -> tuple[str, ...]:
     """Name why the native engine cannot serve one alias, or ``()`` if it can.
 

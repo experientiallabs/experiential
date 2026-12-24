@@ -16,7 +16,6 @@ import exp.common.project.artifact_sqlite as artifact_sqlite
 import exp.common.project.store as project_store_module
 from exp.common.core.artifacts import (
     ArtifactEnvelope,
-    SourceIdentity,
     canonical_json_bytes,
     canonical_jsonl_bytes,
 )
@@ -25,10 +24,8 @@ from exp.common.project import (
     ArtifactCorruptionError,
     ArtifactStoreError,
     ProjectConfig,
-    ProjectProviderFreeStage,
     ProjectStore,
     ProjectStoreError,
-    ProjectTracePreparationSettings,
     artifact_input,
 )
 from exp.common.project.database import project_connection
@@ -37,6 +34,7 @@ from exp.common.project.testing import RawArtifact
 
 
 def _envelope() -> ArtifactEnvelope:
+    """Create the immutable artifact envelope used by the store fixture."""
     return ArtifactEnvelope(
         schema_version=1,
         created_at=datetime(2026, 8, 11, tzinfo=UTC),
@@ -49,157 +47,6 @@ def _store(tmp_path: Path) -> ProjectStore:
     store = ProjectStore(tmp_path / ".exp", "support-project")
     store.initialize(ProjectConfig(project_id="support-project"))
     return store
-
-
-def _provider_free_store(tmp_path: Path) -> ProjectStore:
-    """Return one initialized trace-first Project store."""
-    store = ProjectStore(tmp_path / ".exp", "support-project")
-    store.initialize(
-        ProjectConfig(
-            project_id="support-project",
-            trace_preparation=ProjectTracePreparationSettings(source_kind="chat-json"),
-            retrieval=None,
-            budgets=None,
-        )
-    )
-    return store
-
-
-def _write_provider_free_stage(
-    store: ProjectStore,
-    *,
-    suffix: str,
-    source_id: str = "platform-source:upload",
-    source_sha256: str | None = "a" * 64,
-    trace_revision: str = "producer-revision",
-    task_revision: str = "producer-revision",
-    bind_trace: bool = True,
-) -> ProjectProviderFreeStage:
-    """Write one candidate trace/task graph and return its exact pointer stage.
-
-    Args:
-        store: Project store receiving the immutable fixtures.
-        suffix: Safe suffix distinguishing fixture artifact IDs.
-        source_id: Manifest-owned durable source label.
-        source_sha256: Optional source byte digest.
-        trace_revision: Trace manifest producer revision.
-        task_revision: Task manifest producer revision.
-        bind_trace: Whether the task manifest binds the exact trace input.
-
-    Returns:
-        Minimal exact trace and task pointer graph.
-    """
-    trace_manifest = store.artifacts.write_json(
-        artifact_id=f"trace-stage-{suffix}",
-        artifact_type="trace-dataset",
-        envelope=ArtifactEnvelope(
-            schema_version=1,
-            created_at=datetime(2026, 8, 11, tzinfo=UTC),
-            code_revision=trace_revision,
-            source=SourceIdentity(
-                kind="file",
-                source_id=source_id,
-                sha256=source_sha256,
-            ),
-        ),
-        files={"trace-dataset.json": {"dataset_id": f"trace-stage-{suffix}"}},
-    )
-    trace_input = artifact_input(trace_manifest)
-    task_manifest = store.artifacts.write_json(
-        artifact_id=f"task-stage-{suffix}",
-        artifact_type="task-set",
-        envelope=ArtifactEnvelope(
-            schema_version=1,
-            created_at=datetime(2026, 8, 11, tzinfo=UTC),
-            inputs=(trace_input,) if bind_trace else (),
-            code_revision=task_revision,
-        ),
-        files={"task-set.json": {"task_set_id": f"task-stage-{suffix}"}},
-    )
-    return ProjectProviderFreeStage(
-        trace_dataset=trace_input,
-        task_set=artifact_input(task_manifest),
-    )
-
-
-def test_provider_free_stage_binding_is_verified_write_once_and_replayable(
-    tmp_path: Path,
-) -> None:
-    """ProjectStore owns exact verification, idempotent replay, and conflicting rejection."""
-    store = _provider_free_store(tmp_path)
-    selected = _write_provider_free_stage(store, suffix="selected")
-
-    first = store.bind_provider_free_stage(selected)
-    replay = store.bind_provider_free_stage(selected)
-
-    assert first.provider_free_stage == selected
-    assert replay == first
-    assert store.load_project().provider_free_stage == selected
-    conflicting = _write_provider_free_stage(store, suffix="conflicting")
-    with pytest.raises(ProjectStoreError, match="different provider-free stage"):
-        store.bind_provider_free_stage(conflicting)
-    assert store.load_project().provider_free_stage == selected
-
-
-@pytest.mark.parametrize(
-    (
-        "source_id",
-        "source_sha256",
-        "trace_revision",
-        "task_revision",
-        "bind_trace",
-        "message",
-    ),
-    [
-        ("tmp/upload.json", "a" * 64, "revision", "revision", True, "worker-local"),
-        ("C:upload.json", "a" * 64, "revision", "revision", True, "worker-local"),
-        ("platform-source:upload", None, "revision", "revision", True, "byte digest"),
-        ("platform-source:upload", "a" * 64, "trace", "task", True, "revision"),
-        (
-            "platform-source:upload",
-            "a" * 64,
-            "revision",
-            "revision",
-            False,
-            "does not bind",
-        ),
-    ],
-)
-def test_provider_free_stage_binding_derives_and_validates_manifest_provenance(
-    source_id: str,
-    source_sha256: str | None,
-    trace_revision: str,
-    task_revision: str,
-    bind_trace: bool,
-    message: str,
-    tmp_path: Path,
-) -> None:
-    """Source, revision, and task lineage are verified from manifests, not stage duplicates.
-
-    Args:
-        source_id: Candidate manifest-owned source label.
-        source_sha256: Candidate manifest-owned source digest.
-        trace_revision: Trace manifest producer revision.
-        task_revision: Task manifest producer revision.
-        bind_trace: Whether the task names the exact trace manifest input.
-        message: Expected verification failure fragment.
-        tmp_path: Isolated Project root.
-    """
-    store = _provider_free_store(tmp_path)
-    stage = _write_provider_free_stage(
-        store,
-        suffix="invalid",
-        source_id=source_id,
-        source_sha256=source_sha256,
-        trace_revision=trace_revision,
-        task_revision=task_revision,
-        bind_trace=bind_trace,
-    )
-
-    with pytest.raises(ProjectStoreError, match=message):
-        store.bind_provider_free_stage(stage)
-
-    assert store.load_project().provider_free_stage is None
 
 
 def test_artifact_round_trip_is_digest_verified_and_immutable(tmp_path: Path) -> None:
@@ -341,6 +188,7 @@ def test_read_bytes_rechecks_the_exact_file_snapshot_after_full_verification(
     verified_read = store.artifacts.read
 
     def replace_after_verification(artifact_id: str) -> project_store_module.StoredArtifact:
+        """Swap the underlying artifact after the original read is verified."""
         stored = verified_read(artifact_id)
         target.write_bytes(b'{"task_ids":["task-replaced"]}')
         return stored
@@ -430,8 +278,8 @@ def test_invalid_json_is_not_reported_as_a_secret_violation(
     assert "private-incomplete-value" not in str(raised.value)
 
 
-def test_secret_boundary_review_draft_and_write_once_model_config_binding(tmp_path: Path) -> None:
-    """Artifacts reject credentials; review is mutable and the SFT config pointer is write-once."""
+def test_secret_boundary_mutable_review_and_immutable_config(tmp_path: Path) -> None:
+    """Artifacts reject credentials and only the review can change after initialization."""
     store = _store(tmp_path)
     with pytest.raises(ArtifactStoreError, match="api_key_env"):
         store.artifacts.write_json(
@@ -469,34 +317,6 @@ def test_secret_boundary_review_draft_and_write_once_model_config_binding(tmp_pa
     with pytest.raises(ProjectStoreError, match="different immutable"):
         store.initialize(
             ProjectConfig(project_id="support-project", redacted_field_names=("email",))
-        )
-    manifest = store.artifacts.write_json(
-        artifact_id="sft-model-optimization-config-a",
-        artifact_type="sft-model-optimization-config",
-        envelope=_envelope(),
-        files={"config.json": {"config_id": "sft-model-optimization-config-a"}},
-    )
-    config_input = artifact_input(manifest)
-    assert store.bind_model_optimization_config(
-        config_input, artifact_type="sft-model-optimization-config"
-    ) == (
-        ProjectConfig(
-            project_id="support-project",
-            model_optimization_config=config_input,
-        )
-    )
-    assert store.bind_model_optimization_config(
-        config_input, artifact_type="sft-model-optimization-config"
-    ).project_id == ("support-project")
-    different_manifest = store.artifacts.write_json(
-        artifact_id="sft-model-optimization-config-b",
-        artifact_type="sft-model-optimization-config",
-        envelope=_envelope(),
-        files={"config.json": {"config_id": "sft-model-optimization-config-b"}},
-    )
-    with pytest.raises(ProjectStoreError, match="different immutable model optimization config"):
-        store.bind_model_optimization_config(
-            artifact_input(different_manifest), artifact_type="sft-model-optimization-config"
         )
 
 

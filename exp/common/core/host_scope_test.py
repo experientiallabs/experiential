@@ -52,6 +52,7 @@ def become(
 def test_first_write_binds_the_directory_and_the_same_host_proceeds(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    """Allow repeated writes by the machine that initialized the directory."""
     become(monkeypatch, "machine-a")
     require_host_scope(tmp_path)
     marker = json.loads((tmp_path / MARKER_NAME).read_text())
@@ -67,6 +68,7 @@ def test_first_write_binds_the_directory_and_the_same_host_proceeds(
 def test_a_foreign_host_is_refused_with_what_to_do(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    """Explain how to handle a directory owned by a different host."""
     become(monkeypatch, "machine-a")
     require_host_scope(tmp_path)
     before = (tmp_path / MARKER_NAME).read_bytes()
@@ -82,6 +84,7 @@ def test_a_foreign_host_is_refused_with_what_to_do(
 def test_an_unrecognized_or_torn_marker_fails_closed(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    """Reject damaged or unknown ownership markers."""
     become(monkeypatch, "machine-a")
     monkeypatch.setattr(host_scope, "_CREATION_WINDOW_S", 0.02)
     (tmp_path / MARKER_NAME).write_bytes(b"")
@@ -96,6 +99,7 @@ def test_an_unrecognized_or_torn_marker_fails_closed(
 def test_network_filesystems_are_refused_unless_declared_single_writer(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, kind: str
 ) -> None:
+    """Require explicit single-writer mode on a network filesystem."""
     become(monkeypatch, "machine-a")
     monkeypatch.setattr(host_scope, "filesystem_type", lambda _directory: kind)
     with pytest.raises(HostScopeError, match=f"{kind} network filesystem") as refused:
@@ -115,6 +119,7 @@ def test_network_filesystems_are_refused_unless_declared_single_writer(
 def test_local_filesystems_and_ambiguous_declarations(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    """Distinguish local mounts from ambiguous single-writer declarations."""
     become(monkeypatch, "machine-a")
     monkeypatch.setattr(host_scope, "filesystem_type", lambda _directory: "nfs")
     monkeypatch.setenv(SINGLE_WRITER_ENV, "yes")
@@ -127,6 +132,7 @@ def test_local_filesystems_and_ambiguous_declarations(
 def test_mount_table_parsing_picks_the_innermost_latest_mount(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    """Select the latest mount covering the most specific path."""
     mountinfo = "\n".join(
         (
             "22 1 8:1 / / rw,relatime shared:1 - ext4 /dev/sda1 rw",
@@ -162,6 +168,7 @@ def without_machine_id(monkeypatch: pytest.MonkeyPatch, tmp_path: Path, user: st
 def test_a_host_without_machine_id_generates_one_stable_identity(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    """Persist a generated host identity when the system lacks one."""
     without_machine_id(monkeypatch, tmp_path, "user-a")
     script = (
         "import sys; from pathlib import Path; from exp.common.core import host_scope; "
@@ -191,6 +198,7 @@ def test_a_host_without_machine_id_generates_one_stable_identity(
 def test_the_machine_id_override_wins_over_platform_and_generated_ids(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    """Prefer an explicit host ID to all discovered identities."""
     become(monkeypatch, "platform-id")
     platform = current_host().machine
     monkeypatch.setenv(MACHINE_ID_ENV, "pinned-id")
@@ -213,6 +221,7 @@ def test_the_machine_id_override_wins_over_platform_and_generated_ids(
 def test_the_generated_identity_ignores_environment_selected_profiles(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    """Keep generated machine identity independent of profile selection."""
     import pwd
 
     monkeypatch.setenv("HOME", str(tmp_path / "another-profile"))
@@ -224,6 +233,7 @@ def test_the_generated_identity_ignores_environment_selected_profiles(
 def test_two_generated_identities_on_one_marker_are_refused(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    """Reject conflicting generated identities for a shared directory."""
     project = tmp_path / "project"
     project.mkdir()
     without_machine_id(monkeypatch, tmp_path, "container-1")
@@ -241,6 +251,7 @@ def test_two_generated_identities_on_one_marker_are_refused(
 def test_an_unusable_generated_identity_names_the_override_and_the_path(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    """Identify the unusable host ID file and the available override."""
     without_machine_id(monkeypatch, tmp_path, "not-a-directory")
     (tmp_path / "not-a-directory").write_text("")
     with pytest.raises(HostScopeError, match="cannot be created or read") as refused:
@@ -261,6 +272,7 @@ def test_an_unusable_generated_identity_names_the_override_and_the_path(
 def test_linux_identity_reads_machine_and_boot(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    """Read both machine identity and boot identity on Linux."""
     (tmp_path / "machine-id").write_text("abc\n")
     (tmp_path / "boot_id").write_text("def\n")
     monkeypatch.setattr(host_scope, "_LINUX_MACHINE_ID_PATHS", (tmp_path / "machine-id",))
@@ -271,6 +283,7 @@ def test_linux_identity_reads_machine_and_boot(
 
 
 def test_leases_from_another_machine_are_never_judged(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Reject lease checks across machine boundaries."""
     become(monkeypatch, "machine-a")
     require_same_host(current_host().machine, what="the lease")
     with pytest.raises(HostScopeError, match="the lease is held by a process on another machine"):

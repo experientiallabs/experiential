@@ -87,7 +87,13 @@ class RouterModelCapabilityError(ValueError):
 
 
 class RoutedModelResponse(ContractModel):
-    """One exact routing decision and the response produced by its selected model."""
+    """One exact routing decision and the response produced by its selected model.
+
+    Attributes:
+        decision: Frozen model selection for this request.
+        response: Canonical response returned by the selected model.
+        economics: Usage, charge and latency for the operation.
+    """
 
     decision: RoutingDecision
     response: ModelResponse
@@ -101,7 +107,7 @@ _PreparedSelection = PreparedSelection
 
 
 class RouterRuntime:
-    """Select and call pinned model aliases without importing offline optimizer code."""
+    """Select and call pinned model aliases for a frozen gateway policy."""
 
     def __init__(
         self,
@@ -119,6 +125,26 @@ class RouterRuntime:
         decision_ttl_seconds: float = 24 * 60 * 60,
         clock: Callable[[], float] = time.monotonic,
     ) -> None:
+        """Bind a verified routing policy and initialize the bounded decision cache.
+
+        Args:
+            policy: Frozen candidate selection and guard rules.
+            manifest: Identifiers and digests bound to the evidence bank.
+            bank: Evidence arrays to seal for this runtime.
+            catalog: Source of model metadata and execution clients.
+            pricing_snapshot_id: Identifier of the pinned pricing snapshot.
+            pricing_snapshot_sha256: Digest of the pricing evidence.
+            pricing_candidate_aliases: Candidate order used by the price table.
+            pricing_candidate_prices: Optional per-candidate rates for runtime cost estimates.
+            decision_sink: Called before publishing a decision to the cache.
+            decision_capacity: Positive upper bound on retained decisions.
+            decision_ttl_seconds: Positive lifetime of a cached selection.
+            clock: Monotonic time source for cache expiry.
+
+        Raises:
+            ValueError: A cache bound is nonpositive.
+            RouterRuntimeIntegrityError: The supplied evidence disagrees with the policy.
+        """
         if decision_capacity < 1 or decision_ttl_seconds <= 0:
             raise ValueError("router decision bounds must be positive")
         self.policy = policy
@@ -677,6 +703,16 @@ class RouterRuntime:
         pricing_snapshot_sha256: Sha256,
         pricing_candidate_aliases: tuple[ModelAlias, ...],
     ) -> None:
+        """Check pricing, feature identity, policy inputs and evidence against the frozen manifest.
+
+        Args:
+            pricing_snapshot_id: Snapshot selected for this activation.
+            pricing_snapshot_sha256: Digest of the selected price table.
+            pricing_candidate_aliases: Candidate aliases in pricing order.
+
+        Raises:
+            RouterRuntimeIntegrityError: The runtime configuration differs from the policy.
+        """
         if pricing_snapshot_id != self.policy.pricing_snapshot_id:
             raise RouterRuntimeIntegrityError("runtime pricing snapshot differs from fit time")
         if pricing_snapshot_sha256 != self.policy.pricing_snapshot_sha256:
@@ -742,6 +778,7 @@ class RouterRuntime:
         self._require_bank_integrity()
 
     def _require_bank_integrity(self) -> None:
+        """Reject a bank whose current bytes differ from the pinned digest."""
         current = hashlib.sha256(bank_bytes(self.bank)).hexdigest()
         if current != self._bank_sha256 or current != self.policy.bank_sha256:
             raise RouterRuntimeIntegrityError("router bank content has mutated from fit time")
@@ -916,6 +953,7 @@ class RouterRuntime:
             self._request_embedding_dispositions.pop(key, None)
 
     def _record(self, decision: RoutingDecision) -> RoutingDecision:
+        """Publish the selection to the configured sink before returning it."""
         if self._decision_sink is not None:
             self._decision_sink(decision)
         return decision

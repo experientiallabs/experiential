@@ -36,6 +36,7 @@ from exp.runtime.models.providers.errors import ProviderParameterError
 
 
 def _deployment(deployment_id: str, context_window_tokens: int | None) -> ExactModelDeployment:
+    """Create the deployment used for prompt size checks."""
     return ExactModelDeployment(
         deployment_id=deployment_id,
         source_alias=deployment_id,
@@ -54,6 +55,7 @@ def _deployment(deployment_id: str, context_window_tokens: int | None) -> ExactM
 
 
 def _route(*deployments: ExactModelDeployment) -> GatewayRoute:
+    """Bind the supplied deployments to a single authorized route."""
     authorization = AuthorizationSnapshot(
         request_id="request-one",
         organization_id="organization-one",
@@ -87,6 +89,7 @@ def _request(
     *,
     max_tokens: int | None = None,
 ) -> GatewayRequest:
+    """Construct a prompt for the selected public protocol."""
     return GatewayRequest(
         surface=surface,
         messages=(GatewayMessage(role="user", content=text),),

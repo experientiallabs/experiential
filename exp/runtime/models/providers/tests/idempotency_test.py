@@ -16,15 +16,11 @@ from exp.runtime.models.providers.openai_compatible import (
     OpenRouterClient,
 )
 from exp.runtime.models.providers.openai_compatible_test import _request, _snapshot
-from exp.runtime.models.providers.transport import (
-    JsonHttpResponse,
-    ProviderTransportError,
-    RetryPolicy,
-    ScriptedJsonTransport,
-)
+from exp.runtime.transport.contracts import JsonHttpResponse, ProviderTransportError
+from exp.runtime.transport.retry import RetryPolicy
+from exp.runtime.transport.scripted import ScriptedJsonTransport
 
 _INTENT = ArtifactInput(artifact_id="structured-intent-fixture", sha256="1" * 64)
-_OTHER_INTENT = ArtifactInput(artifact_id="structured-intent-other", sha256="2" * 64)
 _ONCE = RetryPolicy(maximum_attempts=1, initial_delay_seconds=0, maximum_delay_seconds=0)
 _CHAT_OK: JsonObject = {
     "choices": [{"message": {"content": "ok"}}],
@@ -77,20 +73,6 @@ def test_resend_after_an_ambiguous_failure_reuses_the_intent_key(
         derived = intent_idempotency_key(first.requests[0].url, first.requests[0].payload)
     assert keys[0] == derived
     assert keys[0].startswith("exp-intent-") and len(keys[0]) == len("exp-intent-") + 48
-
-
-def test_intent_keys_differ_by_intent_and_by_request_and_need_an_intent() -> None:
-    """Different intents or bodies never share a key; outside an intent none is derived."""
-    url = "https://compatible.fixture/v1/chat/completions"
-    assert intent_idempotency_key(url, {"model": "m"}) is None
-    with canonical_call(_INTENT):
-        base = intent_idempotency_key(url, {"model": "m"})
-        other_body = intent_idempotency_key(url, {"model": "n"})
-        other_url = intent_idempotency_key(url + "?v=2", {"model": "m"})
-    with canonical_call(_OTHER_INTENT):
-        other_intent = intent_idempotency_key(url, {"model": "m"})
-    assert base is not None
-    assert len({base, other_body, other_url, other_intent}) == 4
 
 
 def test_explicit_caller_key_wins_over_the_intent_key() -> None:

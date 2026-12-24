@@ -19,7 +19,12 @@ _LOOKUP_SCRIPT = "import socket, sys; socket.getaddrinfo(sys.argv[1], 443, type=
 
 @dataclass(frozen=True)
 class CaptureHealthFailure:
-    """Describe an unavailable system lookup without retaining resolver output."""
+    """Describe an unavailable system lookup without retaining resolver output.
+
+    Attributes:
+        host: Endpoint associated with the failed health check.
+        kind: Discriminator selecting the payload variant.
+    """
 
     host: str
     kind: Literal["dns", "monitor"]

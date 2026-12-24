@@ -189,6 +189,7 @@ def test_fair_share_is_always_on_for_every_bounded_rung() -> None:
     """Tier weighting applies on every bounded rung, whatever the persisted flag says."""
 
     def second_free_request(dispatch: GatewayRungDispatchPolicy | None) -> str | RungShed | None:
+        """Check whether another request can enter the constrained deployment."""
         loads = RungLoadRegistry(default_bound=4)
         deployment = _deployment("deployment-a", connection_sha256="b" * 64, dispatch=dispatch)
         sticky = StickySpillRegistry()
@@ -796,6 +797,7 @@ def test_a_refuse_lane_holds_regular_to_three_of_four_and_keeps_one_for_fast() -
     sticky = StickySpillRegistry()
 
     def reserve(item: InflightRequest, *, force: bool = False) -> str | RungShed | None:
+        """Request a deployment slot with the supplied admission policy."""
         return reserve_rung_slot(loads, sticky, item, deployment, reserved_tokens=10, force=force)
 
     for _ in range(3):
@@ -817,6 +819,7 @@ def test_an_overflow_lane_never_turns_the_reserve_into_a_refusal() -> None:
     sticky = StickySpillRegistry()
 
     def reserve(item: InflightRequest, *, force: bool = False) -> str | RungShed | None:
+        """Reserve the selected rung using the fixture's sticky placement."""
         return reserve_rung_slot(loads, sticky, item, deployment, reserved_tokens=10, force=force)
 
     for _ in range(3):

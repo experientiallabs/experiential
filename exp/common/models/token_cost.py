@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from exp.common.models.catalog_prices import GatewayLongContextTier, GatewayTokenPrices
-from exp.common.models.model import Usage
+from exp.common.models.economics import Usage
 
 
 def twelve_hour_write_rate(explicit_rate: int | None, input_rate: int | None) -> int | None:

@@ -110,7 +110,7 @@ def borrow_ceiling(bound: int) -> int:
 
 
 class ShareLoad(Protocol):
-    """The per-organization rung state strict share reads (``rung_admission``)."""
+    """Per-organization state read by the strict share calculation from ``rung_load``."""
 
     inflight: int
     fast: int

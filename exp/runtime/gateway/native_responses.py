@@ -48,6 +48,7 @@ ProviderPhase = Literal["commentary", "final_answer"]
 
 
 def _provider_status(value: object, *, default: ProviderStatus) -> ProviderStatus:
+    """Validate the replay status or use the default for an omitted value."""
     if value is None:
         return default
     if value not in ("in_progress", "completed", "incomplete"):
@@ -56,6 +57,7 @@ def _provider_status(value: object, *, default: ProviderStatus) -> ProviderStatu
 
 
 def _provider_phase(value: object) -> ProviderPhase | None:
+    """Validate the optional phase of an assistant message."""
     if value is None:
         return None
     if value not in ("commentary", "final_answer"):
@@ -236,6 +238,7 @@ def remember_turn(
         data: Boundary JSON with aggregated ``text``, ``refusal`` presence,
             and completed ``tool_calls`` (each with ``call_id``, ``name``,
             and raw JSON ``arguments``).
+        route_binding: Exact provider route on which the saved response may be continued.
 
     Raises:
         OpenAIProtocolError: The continuation exceeds the bounded store.
@@ -501,6 +504,7 @@ def remember_turn(
     segment_message: GatewayMessage | None = None
 
     def flush_segment() -> None:
+        """Commit accumulated text and reasoning to the retained response history."""
         nonlocal segment_message
         if segment_message is None and not segment_reasoning and not segment_calls:
             return

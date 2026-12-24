@@ -36,7 +36,13 @@ class RouterRuntimeCapabilityError(ValueError):
 
 
 class RuntimeCandidateCapability(ContractModel):
-    """One candidate's provider identity and separately frozen routing capabilities."""
+    """One candidate's provider identity and separately frozen routing capabilities.
+
+    Attributes:
+        candidate_alias: Model alias whose results are summarized.
+        model: Frozen model identity and connection digests.
+        routing_capabilities_sha256: Digest of the capabilities relevant to route selection.
+    """
 
     candidate_alias: ArtifactId
     model: ModelSnapshot
@@ -44,7 +50,13 @@ class RuntimeCandidateCapability(ContractModel):
 
 
 class RouterRuntimeCapabilityContract(ArtifactEnvelope):
-    """Versioned completion-capability scope for one automatic router plan."""
+    """Versioned completion-capability scope for one automatic router plan.
+
+    Attributes:
+        schema_version: Serialized format version, fixed at 1.
+        capability_contract_id: Identifier of the verified capability contract.
+        candidates: Ordered candidate model snapshots.
+    """
 
     schema_version: Literal[1] = 1
     capability_contract_id: ArtifactId

@@ -32,7 +32,14 @@ STANDARD_REQUIRED_CAPABILITIES: Final[frozenset[GuardrailCapabilityKind]] = froz
 
 
 class StandardPresetStep(ContractModel):
-    """One documented check in the standard pack, in expansion order."""
+    """One documented check in the standard pack, in expansion order.
+
+    Attributes:
+        check_id: Identifier used to attribute this check's verdict.
+        capability: Kind of content the check evaluates.
+        stage: Point in request or response processing at which to check.
+        action: Response to a positive classification.
+    """
 
     check_id: ArtifactId
     capability: GuardrailCapabilityKind

@@ -22,6 +22,7 @@ from exp.common.core.locks import CoordinationLock, FileLockTimeout, file_write_
 
 
 def test_file_write_lock_reports_a_stuck_holder_instead_of_hanging(tmp_path: Path) -> None:
+    """Return a bounded lock timeout identifying the blocked resource."""
     path = tmp_path / "roster.toml"
     holder = FileLock(path.with_name("roster.toml.lock"))
     holder.acquire()
@@ -61,6 +62,7 @@ def test_file_write_lock_serializes_a_read_modify_write(tmp_path: Path) -> None:
     write_text_atomic(path, "")
 
     def _append(line: str) -> None:
+        """Append one entry while holding the roster lock for the full update."""
         with file_write_lock(path, what="the roster"):
             current = path.read_text(encoding="utf-8")
             time.sleep(0.05)  # hold the section open so an unlocked version would interleave

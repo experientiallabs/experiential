@@ -188,13 +188,16 @@ def test_concurrent_requests_share_one_wire_budget() -> None:
         """Admit every request and record what it handed off."""
 
         def claim_relay(self, request_id: str) -> bool:
+            """Accept the request's capture claim."""
             return True
 
         def finish_relay(self, request_id: str, metadata_json: str, payload: bytes) -> bool:
+            """Record the request ID, metadata and bytes supplied on completion."""
             collectors.append((request_id, json.loads(metadata_json), payload))
             return True
 
     async def run() -> CaptureRelay:
+        """Exercise relay submission and collection under concurrent requests."""
         relay: CaptureRelay
 
         async def app(
@@ -224,10 +227,14 @@ def test_concurrent_requests_share_one_wire_budget() -> None:
         )
 
         async def one(index: int) -> None:
+            """Send one numbered request through the relay."""
+
             async def receive() -> object:
+                """Return the complete request body to the application."""
                 return {"type": "http.request", "body": body}
 
             async def send(_event: object) -> None:
+                """Discard the response event after the relay has processed it."""
                 return None
 
             scope: dict[str, object] = {

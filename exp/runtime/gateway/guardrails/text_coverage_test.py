@@ -388,6 +388,7 @@ def test_actual_observation_records_coverage_and_tool_errors_truthfully(
             outcome: GuardrailOutcome,
             latency_seconds: float,
         ) -> None:
+            """Record the classifier observation for the selected policy."""
             observed.append(outcome)
             recorded.set()
 
@@ -398,6 +399,7 @@ def test_actual_observation_records_coverage_and_tool_errors_truthfully(
             action: GuardrailAction,
             latency_seconds: float,
         ) -> None:
+            """Retain the policy result for the text coverage assertion."""
             enforced.append(action)
 
     policy = GuardrailPolicy(

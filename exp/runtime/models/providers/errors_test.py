@@ -7,7 +7,6 @@ import asyncio
 import pytest
 
 from exp.runtime.gateway.contracts import GatewayFailureClass
-from exp.runtime.models.providers.async_transport import ProviderDeadlineExceeded
 from exp.runtime.models.providers.errors import (
     ProviderCapabilityError,
     ProviderParameterError,
@@ -16,7 +15,7 @@ from exp.runtime.models.providers.errors import (
     ProviderResponseError,
     normalized_provider_failure,
 )
-from exp.runtime.models.providers.transport import ProviderTransportError
+from exp.runtime.transport.contracts import ProviderDeadlineExceeded, ProviderTransportError
 
 
 @pytest.mark.parametrize(

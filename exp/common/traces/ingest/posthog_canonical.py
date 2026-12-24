@@ -79,6 +79,11 @@ class _PostHogEvent:
         event: Decoded PostHog event object.
         ordinal: Source order position across the export.
         source_order_key: Stable event identity used for timestamp-tie ordering.
+
+    Attributes:
+        event: Source event before conversion into a canonical span.
+        ordinal: Position in source order used to resolve ties.
+        source_order_key: Stable ordering key for events with equal timestamps.
     """
 
     event: JsonObject

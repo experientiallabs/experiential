@@ -26,17 +26,21 @@ class _Stream(httpcore.NetworkStream):
     """A socket stand-in that records TLS and request bytes and answers one 200."""
 
     def __init__(self, record: _Backend) -> None:
+        """Initialize the transport with a fixed response and shared observations."""
         self._record = record
         self._pending = _RESPONSE
 
     def read(self, max_bytes: int, timeout: float | None = None) -> bytes:
+        """Consume at most the requested number of response bytes."""
         chunk, self._pending = self._pending[:max_bytes], self._pending[max_bytes:]
         return chunk
 
     def write(self, buffer: bytes, timeout: float | None = None) -> None:
+        """Append sent bytes to the connection record."""
         self._record.written += buffer
 
     def close(self) -> None:
+        """Close the in-memory transport without releasing external resources."""
         return None
 
     def start_tls(
@@ -45,10 +49,12 @@ class _Stream(httpcore.NetworkStream):
         server_hostname: str | None = None,
         timeout: float | None = None,
     ) -> httpcore.NetworkStream:
+        """Remember the TLS server name and continue on the same fixture stream."""
         self._record.server_hostnames.append(server_hostname)
         return self
 
     def get_extra_info(self, info: str) -> object:
+        """Indicate that no additional transport metadata is available."""
         return None
 
 
@@ -56,6 +62,7 @@ class _Backend(httpcore.NetworkBackend):
     """An inner backend that records every connect and never touches the network."""
 
     def __init__(self) -> None:
+        """Initialize the connection and TLS observation lists."""
         self.connected: list[tuple[str, int]] = []
         self.server_hostnames: list[str | None] = []
         self.written = b""
@@ -68,6 +75,7 @@ class _Backend(httpcore.NetworkBackend):
         local_address: str | None = None,
         socket_options: Iterable[httpcore.SOCKET_OPTION] | None = None,
     ) -> httpcore.NetworkStream:
+        """Record the selected endpoint and return the simulated network stream."""
         self.connected.append((host, port))
         return _Stream(self)
 
@@ -78,6 +86,7 @@ def _client(answers: Sequence[str]) -> tuple[httpx.Client, _Backend, list[str]]:
     asked: list[str] = []
 
     def resolver(host: str, port: int) -> Sequence[str]:
+        """Record the requested hostname and supply the configured addresses."""
         asked.append(host)
         return answers
 
@@ -152,6 +161,8 @@ def test_a_refused_address_falls_through_to_the_next_vetted_one() -> None:
     """A vetted address that does not accept moves to the next vetted address only."""
 
     class _FirstRefuses(_Backend):
+        """Network backend that refuses the first connection attempt."""
+
         def connect_tcp(
             self,
             host: str,
@@ -160,6 +171,7 @@ def test_a_refused_address_falls_through_to_the_next_vetted_one() -> None:
             local_address: str | None = None,
             socket_options: Iterable[httpcore.SOCKET_OPTION] | None = None,
         ) -> httpcore.NetworkStream:
+            """Refuse the first address and try the ordinary backend for subsequent calls."""
             if not self.connected:
                 self.connected.append((host, port))
                 raise httpcore.ConnectError("refused")
@@ -242,6 +254,7 @@ def test_a_poller_thread_sees_the_policy_a_later_serve_requires() -> None:
     public_egress.require_public_upstreams()
 
     def poll() -> None:
+        """Issue the provider request through the scoped HTTP client."""
         with public_egress.provider_client(timeout=httpx.Timeout(5.0)) as client:
             seen.append(isinstance(client._transport, PublicOnlyTransport))
 
@@ -259,6 +272,7 @@ def test_tls_trust_honors_operator_ca_overrides_but_not_proxies(
     real = httpx.create_ssl_context
 
     def record(*, trust_env: bool = True) -> ssl.SSLContext:
+        """Observe environment trust settings during client construction."""
         calls.append(trust_env)
         return real(trust_env=trust_env)
 

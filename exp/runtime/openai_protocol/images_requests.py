@@ -22,7 +22,24 @@ from exp.runtime.openai_protocol.wire_models import _WireModel
 
 
 class _ImagesRequest(_WireModel):
-    """Closed gateway image-generation request profile (OpenAI Images API)."""
+    """Closed gateway image-generation request profile (OpenAI Images API).
+
+    Attributes:
+        model: Public model alias supplied by the caller, 1 to 256 characters.
+        prompt: Text describing the image to generate. Minimum length 1, maximum length 32000.
+        n: Number of requested images. At least 1, at most 10.
+        size: Dimensions requested for the generated image.
+        quality: Requested rendering quality.
+        background: Background transparency setting.
+        output_format: Image encoding requested for delivery.
+        output_compression: Compression setting for the output encoder. At least 0, at most 100.
+        moderation: Requested content moderation level.
+        response_format: Representation of generated images in the response.
+        style: Requested rendering style.
+        user: End-user identifier supplied by the caller. Maximum length 1024.
+        safety_identifier: Opaque caller identifier for provider safety attribution. Maximum length
+            128.
+    """
 
     model: str = Field(min_length=1, max_length=256)
     prompt: str = Field(min_length=1, max_length=32_000)
@@ -55,7 +72,13 @@ _IMAGES_OFFICIAL: TypeAdapter[object] = TypeAdapter[object](ImageGenerateParamsN
 
 
 class DecodedImagesRequest(ContractModel):
-    """Public alias plus its canonical image-generation request."""
+    """Public alias plus its canonical image-generation request.
+
+    Attributes:
+        alias: Public name used to select the configured model. Minimum length 1, maximum length
+            256.
+        request: Normalized image prompt and generation settings.
+    """
 
     alias: str = Field(min_length=1, max_length=256)
     request: ImagesRequest

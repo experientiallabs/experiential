@@ -103,6 +103,18 @@ class BatchLine(ContractModel):
     provider serves the surface natively and translated where it does not.
     ``maximum_output_tokens`` is the output ceiling the line was reserved
     at: the caller's own value, else the deployment default.
+
+    Attributes:
+        custom_id: Caller-supplied correlation ID for one batch line. Minimum length 1, maximum
+            length 256.
+        surface: Public API surface on which the operation was submitted.
+        model: Model alias specified for the batch line. Minimum length 1, maximum length 256.
+        provider_model: Model name sent to the upstream endpoint. Minimum length 1, maximum length
+            2048.
+        body: Request or response payload in the selected wire format.
+        estimated_input_tokens: Estimated prompt size used to reserve spend. At least 0.
+        maximum_output_tokens: Upper bound on generated tokens. At least 0.
+        reserved_nano_usd: Upper bound held for this work in nano-USD. At least 0. Defaults to 0.
     """
 
     custom_id: str = Field(min_length=1, max_length=256)
@@ -116,7 +128,14 @@ class BatchLine(ContractModel):
 
 
 class BatchLineError(ContractModel):
-    """One line rejected at submit validation, reported per line, never fatal."""
+    """One line rejected at submit validation, reported per line, never fatal.
+
+    Attributes:
+        line_number: Position of the record in the input file. At least 1.
+        custom_id: Caller-supplied correlation ID for one batch line.
+        code: Machine-readable failure category. Minimum length 1, maximum length 128.
+        message: Diagnostic describing the failure. Minimum length 1, maximum length 2048.
+    """
 
     line_number: int = Field(ge=1)
     custom_id: str | None = None
@@ -137,6 +156,18 @@ class BatchLineResult(ContractModel):
     (zero usage), or one the provider served whose result the engine could
     not render in the caller's surface (the provider's reported usage rides
     the result and bills like a served line's); ``failure_reason`` names why.
+
+    Attributes:
+        custom_id: Caller-supplied correlation ID for one batch line.
+        status_code: HTTP status returned for this operation. At least 100, at most 599.
+        response: Provider response for the completed request.
+        error: Sanitized error for an unsuccessful line.
+        input_tokens: Input token count reported by the provider. At least 0. Defaults to 0.
+        output_tokens: Generated token count reported by the provider. At least 0. Defaults to 0.
+        cached_input_tokens: Input tokens served from cache. At least 0.
+        cache_creation_input_tokens: Input tokens written to the prompt cache. At least 0.
+        reasoning_tokens: Generated tokens attributed to reasoning. At least 0.
+        settled_nano_usd: Amount charged at settlement in nano-USD. At least 0. Defaults to 0.
     """
 
     custom_id: str
@@ -190,7 +221,13 @@ class BatchLineResult(ContractModel):
 
 
 class BatchCounts(ContractModel):
-    """Line counts mirrored into the public batch object."""
+    """Line counts mirrored into the public batch object.
+
+    Attributes:
+        total: Number of lines in the batch. At least 0. Defaults to 0.
+        completed: Number of lines completed successfully. At least 0. Defaults to 0.
+        failed: Number of lines ending in failure. At least 0. Defaults to 0.
+    """
 
     total: int = Field(default=0, ge=0)
     completed: int = Field(default=0, ge=0)
@@ -202,6 +239,34 @@ class BatchJob(ContractModel):
 
     The job is content-free beyond the input/output file references: line
     bodies live in the host's file store, never in the job record.
+
+    Attributes:
+        batch_id: Gateway identifier of the batch job. Minimum length 1, maximum length 128.
+        organization_id: Organization owning the resource. Minimum length 1, maximum length 128.
+        identity_id: Identity granted access to the gateway. Minimum length 1, maximum length 128.
+        surface: Public API surface on which the operation was submitted.
+        provider: Provider identifier selecting the protocol and credentials. Minimum length 1,
+            maximum length 128.
+        credential_reference: Opaque locator resolved when dispatch needs a credential. Minimum
+            length 1, maximum length 512.
+        dispatch_started: Whether the job has entered provider dispatch. Defaults to False.
+        provider_batch_id: Identifier assigned by the upstream batch service. Maximum length 256.
+        input_file_id: File containing the submitted requests. Minimum length 1, maximum length
+            128.
+        output_file_id: File containing completed results, if published. Maximum length 128.
+        error_file_id: File containing rejected or failed lines, if published. Maximum length 128.
+        status: Current stage in the batch lifecycle. Defaults to BatchStatus.VALIDATING.
+        counts: Progress totals by line outcome.
+        lines: Validated requests in submission order. Empty by default.
+        line_errors: Failures attributable to individual input lines. Empty by default.
+        reserved_nano_usd: Upper bound held for this work in nano-USD. At least 0. Defaults to 0.
+        settled_nano_usd: Amount charged at settlement in nano-USD. At least 0. Defaults to 0.
+        failure_message: Diagnostic recorded for an unsuccessful operation. Maximum length 2048.
+        metadata: Caller metadata retained with the job. Empty by default.
+        created_at: Creation time recorded by the producer.
+        expires_at: Time after which the credential is invalid, if limited.
+        finalized_at: Time the terminal result became final.
+        settled: Whether accounting has completed for this job. Defaults to False.
     """
 
     batch_id: str = Field(min_length=1, max_length=128)
@@ -286,14 +351,29 @@ class BatchJob(ContractModel):
 
 
 class BatchJobPage(ContractModel):
-    """One page of an organization's jobs plus whether a further page exists."""
+    """One page of an organization's jobs plus whether a further page exists.
+
+    Attributes:
+        jobs: Jobs returned in the current page.
+        has_more: Whether another page is available.
+    """
 
     jobs: tuple[BatchJob, ...]
     has_more: bool
 
 
 class BatchFile(ContractModel):
-    """Metadata for one stored batch input or output file."""
+    """Metadata for one stored batch input or output file.
+
+    Attributes:
+        file_id: Identifier used to retrieve the stored file. Minimum length 1, maximum length 128.
+        organization_id: Organization owning the resource. Minimum length 1, maximum length 128.
+        filename: Filename associated with the uploaded content. Minimum length 1, maximum length
+            512.
+        purpose: Operation for which the file was uploaded. Defaults to 'batch'.
+        size_bytes: Exact byte length used to verify the file. At least 0.
+        created_at: Creation time recorded by the producer.
+    """
 
     file_id: str = Field(min_length=1, max_length=128)
     organization_id: str = Field(min_length=1, max_length=128)
@@ -320,6 +400,20 @@ class BatchDeployment(ContractModel):
     Prices are batch list prices in nano-USD per million tokens: the owner
     policy passes the provider batch discount through to the caller, so the
     host authors these rates on the batch catalog rows directly.
+
+    Attributes:
+        model: Model alias specified for the batch line. Minimum length 1, maximum length 256.
+        provider: Provider identifier selecting the protocol and credentials. Minimum length 1,
+            maximum length 128.
+        provider_model: Model name sent to the upstream endpoint. Minimum length 1, maximum length
+            2048.
+        credential_reference: Opaque locator resolved when dispatch needs a credential. Minimum
+            length 1, maximum length 512.
+        surfaces: API surfaces covered by this contract. Minimum length 1.
+        input_nano_usd_per_million_tokens: Nano-USD per million uncached input tokens. At least 0.
+        output_nano_usd_per_million_tokens: Nano-USD per million output tokens. At least 0.
+        default_maximum_output_tokens: Output ceiling used when the caller omits a limit. Above 0.
+            Defaults to 4096.
     """
 
     model: str = Field(min_length=1, max_length=256)
@@ -338,8 +432,13 @@ class BatchSubmitError(Exception):
     def __init__(
         self, message: str, *, code: str = "invalid_request_error", status: int | None = None
     ) -> None:
-        """Bind the public message, the stable error code and, for a host's own
-        typed refusal, its status (None maps the code)."""
+        """Describe a batch rejection for the public error response.
+
+        Args:
+            message: Text safe to return to the caller.
+            code: Stable error code used to select the default HTTP status.
+            status: Explicit HTTP status for a host refusal. Defaults to the code's mapping.
+        """
         super().__init__(message)
         self.code = code
         self.message = message

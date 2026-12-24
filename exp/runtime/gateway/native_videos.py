@@ -28,6 +28,7 @@ from exp.runtime.gateway.native_components import NativeGatewayComponents, SyncW
 from exp.runtime.gateway.video.contracts import render_deleted_object, render_video_object
 from exp.runtime.gateway.video.engine import VideoEngine
 from exp.runtime.gateway.video.output import VideoOutputStore
+from exp.runtime.gateway.video.registry import default_video_clients
 from exp.runtime.gateway.video.store import ListOrder, VideoJobStore
 from exp.runtime.openai_protocol.errors import OpenAIProtocolError
 from exp.runtime.openai_protocol.video_requests import decode_video_create
@@ -110,6 +111,7 @@ class NativeVideosMixin:
                 components=self._components,
                 ledger=self._write_ledger,
                 jobs=jobs,
+                clients=default_video_clients(),
                 guardrails=self._guardrails,
                 outputs=outputs,
                 budget_error_factory=getattr(self, "_budget_error_factory", None),

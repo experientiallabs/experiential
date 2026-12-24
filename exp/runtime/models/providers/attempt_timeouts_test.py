@@ -13,7 +13,7 @@ from exp.runtime.models.providers.attempt_timeouts import (
     completion_timeout_seconds,
     request_timeout_seconds,
 )
-from exp.runtime.models.providers.transport import RetryPolicy
+from exp.runtime.transport.retry import RetryPolicy
 
 
 def test_a_pilot_actor_request_no_longer_gets_only_its_output_allowance() -> None:

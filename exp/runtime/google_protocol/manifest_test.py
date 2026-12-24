@@ -10,7 +10,7 @@ from pydantic import BaseModel
 from exp.runtime.gateway.compatibility import CompatibilityDisposition
 from exp.runtime.gateway.contracts import GatewayApiSurface
 from exp.runtime.google_protocol.manifest import GENERATE_CONTENT_MANIFEST
-from exp.runtime.google_protocol.requests import _GenerateContentRequest, _GenerationConfig
+from exp.runtime.google_protocol.wire_models import _GenerateContentRequest, _GenerationConfig
 
 
 def test_manifest_binds_the_surface_with_unique_fields() -> None:

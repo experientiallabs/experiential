@@ -86,8 +86,11 @@ _ANTHROPIC_MESSAGE: JsonObject = {
 
 
 def test_chat_line_becomes_messages_params_through_the_sync_builder() -> None:
-    """System rides top-level, tools become input_schema, required is any, stop maps,
-    the model is the provider id, and the streaming flag is gone."""
+    """Use the synchronous Messages builder for each batch line.
+
+    System rides top-level, tools become input_schema, required is any, stop maps,
+    the model is the provider id, and the streaming flag is gone.
+    """
     params = anthropic_line_params(_line("/v1/chat/completions", _CHAT_BODY))
     assert params["model"] == "claude-haiku-4-5"
     assert params["system"] == "Answer tersely."
@@ -181,8 +184,11 @@ def test_untranslatable_chat_lines_are_submit_rejections(body: JsonObject, match
 def test_controls_the_messages_wire_cannot_carry_are_submit_rejections(
     surface: BatchSurface, body: JsonObject, match: str
 ) -> None:
-    """logprobs and native Responses tools are refused per line at submit, as the
-    synchronous lane refuses them before dispatch, never silently dropped."""
+    """Reject unsupported Messages parameters during batch submission.
+
+    logprobs and native Responses tools are refused per line at submit, as the
+    synchronous lane refuses them before dispatch, never silently dropped.
+    """
     with pytest.raises(BatchSubmitError, match=match):
         anthropic_line_params(_line(surface, body))
 
@@ -196,8 +202,11 @@ def test_responses_continuation_is_refused_in_a_batch() -> None:
 
 
 def test_message_result_renders_as_a_chat_completion_with_cached_usage() -> None:
-    """Text and tool_use become choices[0].message, finish_reason is tool_calls, and the
-    usage is chat-shaped with the cache legs folded into prompt_tokens."""
+    """Preserve cache usage when rendering a Chat result.
+
+    Text and tool_use become choices[0].message, finish_reason is tool_calls, and the
+    usage is chat-shaped with the cache legs folded into prompt_tokens.
+    """
     body = anthropic_result_body(
         _line("/v1/chat/completions", _CHAT_BODY),
         _ANTHROPIC_MESSAGE,
@@ -244,8 +253,11 @@ def test_message_result_maps_max_tokens_and_refusal_finish_reasons() -> None:
 
 
 def test_server_tool_blocks_render_as_the_cited_answer_not_a_failure() -> None:
-    """Provider-run web search blocks are not client tool calls: the chat completion
-    carries the answer text, no tool_calls, and finish_reason stop."""
+    """Render cited text from server tool responses.
+
+    Provider-run web search blocks are not client tool calls: the chat completion
+    carries the answer text, no tool_calls, and finish_reason stop.
+    """
     message = {
         **_ANTHROPIC_MESSAGE,
         "content": [
@@ -294,8 +306,11 @@ def test_message_result_renders_as_a_response_object_on_the_responses_surface() 
 
 
 def test_thinking_blocks_render_as_reasoning_on_responses_and_vanish_on_chat() -> None:
-    """A thinking block's text reaches a Responses caller as a reasoning summary (what
-    they paid for); the chat shape has no slot for it and carries only the answer."""
+    """Expose thinking only on surfaces that can represent it.
+
+    A thinking block's text reaches a Responses caller as a reasoning summary (what
+    they paid for); the chat shape has no slot for it and carries only the answer.
+    """
     message = {
         **_ANTHROPIC_MESSAGE,
         "content": [
@@ -332,8 +347,11 @@ def test_thinking_blocks_render_as_reasoning_on_responses_and_vanish_on_chat() -
 
 
 def test_anthropic_usage_without_cache_legs_reports_a_zero_cached_leg() -> None:
-    """The Anthropic wire always has a cache-read leg; when nothing was read the
-    rendered chat usage says cached_tokens: 0, as the synchronous normalizer does."""
+    """Report zero cached input when Messages omits cache counters.
+
+    The Anthropic wire always has a cache-read leg; when nothing was read the
+    rendered chat usage says cached_tokens: 0, as the synchronous normalizer does.
+    """
     plain = line_usage({"usage": {"input_tokens": 9, "output_tokens": 2}})
     assert (plain.input_tokens, plain.output_tokens) == (9, 2)
     assert plain.cached_input_tokens == 0 and plain.cache_creation_input_tokens is None
@@ -404,8 +422,11 @@ def test_line_usage_reads_every_wire_shape() -> None:
 
 
 def test_line_without_an_output_ceiling_carries_the_reserved_ceiling() -> None:
-    """A body naming no max_tokens sends the line's reserved ceiling, never the
-    payload builder's generic default, so the wire cannot exceed the reservation."""
+    """Apply the reservation ceiling to lines without an explicit limit.
+
+    A body naming no max_tokens sends the line's reserved ceiling, never the
+    payload builder's generic default, so the wire cannot exceed the reservation.
+    """
     body: JsonObject = {"messages": [{"role": "user", "content": "hi"}]}
     line = _line("/v1/chat/completions", body)
     assert anthropic_line_params(line)["max_tokens"] == line.maximum_output_tokens == 64
@@ -414,8 +435,11 @@ def test_line_without_an_output_ceiling_carries_the_reserved_ceiling() -> None:
 
 
 def test_unsupported_reasoning_effort_is_a_submit_rejection() -> None:
-    """An effort no Anthropic model carries is reported per line at submit, never
-    raised past the engine as an unclassified error."""
+    """Check reasoning effort before submitting a line.
+
+    An effort no Anthropic model carries is reported per line at submit, never
+    raised past the engine as an unclassified error.
+    """
     body: JsonObject = {
         "messages": [{"role": "user", "content": "hi"}],
         "reasoning_effort": "ultra",
@@ -430,9 +454,12 @@ def test_unsupported_reasoning_effort_is_a_submit_rejection() -> None:
 
 
 def test_refusal_with_partial_text_renders_content_free_on_both_surfaces() -> None:
-    """A refusal stop after some text is the whole visible turn: the chat message
+    """Remove partial answer text when rendering refusals.
+
+    A refusal stop after some text is the whole visible turn: the chat message
     carries the provider's refusal text and no content, and the Responses object
-    carries one refusal part (text and refusal never mix on that wire)."""
+    carries one refusal part (text and refusal never mix on that wire).
+    """
     message = {
         **_ANTHROPIC_MESSAGE,
         "content": [
@@ -464,8 +491,11 @@ def test_refusal_with_partial_text_renders_content_free_on_both_surfaces() -> No
 
 
 def test_unknown_block_kinds_are_skipped_not_rejected() -> None:
-    """Block kinds with no output on these surfaces (MCP tool traffic, future
-    kinds) are skipped exactly as the streaming normalizer skips them."""
+    """Skip unfamiliar output blocks safely.
+
+    Block kinds with no output on these surfaces (MCP tool traffic, future
+    kinds) are skipped exactly as the streaming normalizer skips them.
+    """
     message = {
         **_ANTHROPIC_MESSAGE,
         "content": [
@@ -483,9 +513,12 @@ def test_unknown_block_kinds_are_skipped_not_rejected() -> None:
 
 
 def test_malformed_blocks_are_a_typed_rendering_failure() -> None:
-    """A tool_use with an empty id (or a non-text refusal) is reported as a
+    """Distinguish malformed blocks from unknown block types.
+
+    A tool_use with an empty id (or a non-text refusal) is reported as a
     provider response error, never as a bare validation error the results
-    parser cannot classify."""
+    parser cannot classify.
+    """
     empty_id = {
         **_ANTHROPIC_MESSAGE,
         "content": [{"type": "tool_use", "id": "", "name": "lookup", "input": {}}],

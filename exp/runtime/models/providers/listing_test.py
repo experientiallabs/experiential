@@ -13,13 +13,13 @@ from exp.runtime.models.providers.listing import (
     ProviderEndpoint,
     ProviderListingError,
 )
-from exp.runtime.models.providers.transport import (
+from exp.runtime.transport.contracts import (
     JsonHttpResponse,
     JsonHttpTransport,
     ProviderTransportError,
-    RetryPolicy,
-    ScriptedJsonTransport,
 )
+from exp.runtime.transport.retry import RetryPolicy
+from exp.runtime.transport.scripted import ScriptedJsonTransport
 
 
 def _transport(*responses: JsonHttpResponse | Exception) -> ScriptedJsonTransport:
@@ -309,7 +309,7 @@ def test_openai_compatible_listing_reads_validated_exp_gateway_metadata() -> Non
     assert model.cache_write_cost_per_million_tokens_usd is None
     resolved = resolve_discovered_model(model)
     assert resolved.capabilities.reasoning_effort == "low"
-    assert served_roles(resolved.capabilities) == (SetupRole.WORLD_MODEL, SetupRole.JUDGE)
+    assert served_roles(resolved.capabilities) == (SetupRole.COMPLETION,)
 
 
 def test_openai_compatible_listing_preserves_unknowns_for_absent_or_invalid_fields() -> None:

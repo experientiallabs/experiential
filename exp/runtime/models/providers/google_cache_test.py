@@ -648,7 +648,6 @@ def test_plain_assistant_history_after_prefix_is_retained_verbatim() -> None:
 
 def test_automatic_vertex_plans_preserve_changed_suffix_and_schema() -> None:
     """Whole-message caches share exact prefix bytes while schemas stay per request."""
-
     profile = _profile(
         f"https://aiplatform.us.rep.googleapis.com/v1/projects/fruit-project/locations/us/"
         f"publishers/google/models/{_MODEL}:streamGenerateContent?alt=sse"
@@ -733,7 +732,6 @@ def test_jurisdictional_endpoint_requires_exact_host_and_location(location: str)
 @pytest.mark.parametrize("shape", ["history", "single", "oversized"])
 def test_automatic_cache_skips_unsupported_shapes(shape: str) -> None:
     """Automatic selection never invents message boundaries or caches history."""
-
     profile = _profile(
         f"https://aiplatform.us.rep.googleapis.com/v1/projects/fruit-project/locations/us/publishers/google/models/{_MODEL}:streamGenerateContent"
     )
@@ -824,12 +822,14 @@ def test_automatic_studio_plans_offer_a_lone_system_prefix() -> None:
 
 
 def _vertex_profile() -> GatewayWireProfile:
+    """Build a wire profile for the regional Vertex endpoint."""
     return _profile(
         f"https://aiplatform.us.rep.googleapis.com/v1/projects/fruit-project/locations/us/publishers/google/models/{_MODEL}:streamGenerateContent"
     )
 
 
 def _tool_request(*tools: GatewayToolDefinition, tool_choice: str | None = None) -> GatewayRequest:
+    """Attach tool history to the base cache request."""
     return _request().model_copy(
         update={
             "messages": (
@@ -873,6 +873,7 @@ def test_automatic_tool_caches_are_keyed_by_the_toolset() -> None:
     profile = _vertex_profile()
 
     def digests(request: GatewayRequest) -> set[str]:
+        """Return the automatic cache identities for the selected profiles."""
         plans = build_automatic_google_cache_plans(profile, request, _payload(request))
         assert plans
         return {plan.prefix_sha256 for plan in plans}

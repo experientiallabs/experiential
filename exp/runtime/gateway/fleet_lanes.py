@@ -267,6 +267,14 @@ class FleetLeases:
     def _release(
         self, held: _Held, *, dispatched: bool, throttled: bool, usage: FleetUsage
     ) -> None:
+        """Return the lease with observed timing and usage, recording host failures for expiry.
+
+        Args:
+            held: Lane and lease acquired for this attempt.
+            dispatched: Whether the request reached transport.
+            throttled: Whether the upstream reported a rate limit.
+            usage: Terminal timing and token counts reported by the caller.
+        """
         duration = max(0.0, self._clock() - held.acquired_at) if dispatched else None
         first = usage.first_token_at
         first_token_seconds = (

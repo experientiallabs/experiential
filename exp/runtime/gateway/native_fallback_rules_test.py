@@ -18,10 +18,7 @@ from exp.runtime.gateway.contracts import (
 )
 from exp.runtime.gateway.execution_snapshot import ExecutionSnapshot
 from exp.runtime.gateway.health import DeploymentHealthRegistry, claim_route_from
-from exp.runtime.gateway.native_execution import (
-    deployment_health_key,
-    next_route_candidate,
-)
+from exp.runtime.gateway.native_execution import deployment_health_key
 from exp.runtime.gateway.native_fallback_rules import (
     FALLBACK_REASON_PREFIX,
     PROVIDER_REFUSAL_FALLBACK_REASON,
@@ -41,10 +38,12 @@ from exp.runtime.gateway.native_fallback_rules import (
     rung_family_index,
     untried_depths,
 )
+from exp.runtime.gateway.native_retry import next_route_candidate
 from exp.runtime.gateway.routing import GatewayRoute
 
 
 def _deployment(name: str, tokens: tuple[FailoverToken, ...] | None = None) -> ExactModelDeployment:
+    """Create a deployment with the specified fallback eligibility."""
     return ExactModelDeployment(
         deployment_id=name,
         source_alias=name,
@@ -63,6 +62,7 @@ def _deployment(name: str, tokens: tuple[FailoverToken, ...] | None = None) -> E
 
 
 def _route(*deployments: ExactModelDeployment, fallback_reason: str | None = None) -> GatewayRoute:
+    """Build an authorized route from the fixture deployments."""
     authorization = AuthorizationSnapshot(
         request_id="request-one",
         organization_id="organization-one",
@@ -109,12 +109,14 @@ _INVALID = GatewayFailure(
 
 
 def test_failure_tokens_spell_the_class_or_the_refusal_reason() -> None:
+    """Distinguish general failure tokens from refusal-specific tokens."""
     assert failure_token(_THROTTLE) == "throttled"
     assert failure_token(_CYBER) == "refusal:cyber_policy"
     assert failure_token(_UNNAMED_REFUSAL) == "refusal:unspecified"
 
 
 def test_matched_token_honors_exact_tokens_and_the_bare_refusal() -> None:
+    """Match both exact failure tokens and the general refusal token."""
     exact = frozenset({"refusal:cyber_policy"})
     assert matched_token(exact, _CYBER) == "refusal:cyber_policy"
     assert matched_token(exact, _UNNAMED_REFUSAL) is None
@@ -130,6 +132,7 @@ def test_matched_token_honors_exact_tokens_and_the_bare_refusal() -> None:
 
 
 def test_route_rules_and_eligible_depths_follow_the_authored_sets() -> None:
+    """Derive eligible route depths from the configured fallback rules."""
     route = _route(
         _deployment("house"),
         _deployment("byok", ("refusal:cyber_policy",)),
@@ -153,11 +156,13 @@ def test_route_rules_and_eligible_depths_follow_the_authored_sets() -> None:
 
 
 def test_next_route_candidate_claims_a_rule_rung_only_on_a_matching_failure() -> None:
+    """Claim a restricted fallback only after a matching failure."""
     route = _route(_deployment("house"), _deployment("byok", ("refusal:cyber_policy",)))
     rules = route_fallback_rules(route)
     keys = tuple(deployment_health_key(route.snapshot.authorization, d) for d in route.deployments)
 
     def candidate(failure: GatewayFailure, *, refusal_failover: bool = False) -> int | None:
+        """Select the next eligible deployment for the supplied failure."""
         return next_route_candidate(
             health=DeploymentHealthRegistry(),
             keys=keys,
@@ -192,6 +197,7 @@ def test_next_route_candidate_claims_a_rule_rung_only_on_a_matching_failure() ->
 
 
 def test_claim_route_from_stays_inside_the_given_depths() -> None:
+    """Keep health claims inside the supplied candidate depths."""
     route = _route(_deployment("a"), _deployment("b"), _deployment("c"))
     keys = tuple(deployment_health_key(route.snapshot.authorization, d) for d in route.deployments)
     health = DeploymentHealthRegistry()
@@ -202,6 +208,7 @@ def test_claim_route_from_stays_inside_the_given_depths() -> None:
 
 
 def test_rule_fallback_reason_names_the_token_only_for_a_matched_successor() -> None:
+    """Expose a fallback token only when it selected the successor."""
     route = _route(
         _deployment("house"),
         _deployment("byok", ("refusal",)),
@@ -256,6 +263,7 @@ def test_a_provider_refusal_successor_records_provider_refusal() -> None:
 
 
 def test_every_rung_restricted_fails_closed_at_admission() -> None:
+    """Refuse admission without an unrestricted first deployment."""
     require_unrestricted_rung(_route(_deployment("house"), _deployment("byok", ("refusal",))))
     with pytest.raises(FailoverRulesError, match="failover_only_on"):
         require_unrestricted_rung(

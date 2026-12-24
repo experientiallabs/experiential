@@ -7,45 +7,15 @@ from pathlib import Path
 
 import pytest
 
-from exp.common.core.artifacts import SourceIdentity
+from exp.common.core.artifacts import (
+    canonical_json_bytes,
+    canonical_jsonl_bytes,
+    sha256_bytes,
+)
 from exp.common.project import ArtifactCorruptionError, ArtifactStore, ProjectPaths
 from exp.common.project.testing import RawArtifact
-from exp.common.tasks import TaskCase, TaskSet, ToolSchema
+from exp.common.tasks import TaskCase, TaskSet
 from exp.common.tasks.store import load_task_set
-from exp.common.traces import Trace, TraceSource, TraceSpan
-from exp.simulation.mining.descriptors import HashingDescriptorEmbedder
-from exp.simulation.mining.service import MiningSpec, mine_tasks, persist_task_set
-
-
-def _trace(index: int) -> Trace:
-    """Return one deterministic canonical trace for a task-set artifact fixture."""
-    source = TraceSource(
-        identity=SourceIdentity(kind="production", source_id="fixture", sha256="0" * 64),
-        semantic_convention_version="1.37.0",
-    )
-    return Trace(
-        trace_id=f"trace-{index}",
-        conversation_id=f"conversation-{index}",
-        task=f"Handle support request {index}",
-        initial_context={"channel": "email"},
-        tools=(
-            ToolSchema(
-                name="lookup_order",
-                description="Look up one customer order.",
-                input_schema={"type": "object"},
-            ),
-        ),
-        spans=(
-            TraceSpan(
-                span_id=f"span-{index}",
-                name="agent.model_call",
-                started_at=datetime(2026, 8, 11, 0, index, tzinfo=UTC),
-                ended_at=datetime(2026, 8, 11, 0, index, 1, tzinfo=UTC),
-                attributes={"gen_ai.tool.name": "lookup_order"},
-            ),
-        ),
-        source=source,
-    )
 
 
 def _task_set_store(
@@ -54,18 +24,32 @@ def _task_set_store(
 ) -> tuple[ArtifactStore, TaskSet]:
     """Create one persisted representative task set for loader checks."""
     store = ArtifactStore(ProjectPaths(root=tmp_path, project_id="support"))
-    result = mine_tasks(
-        (_trace(1), _trace(2)),
-        MiningSpec(fit_task_budget=1, held_out_task_budget=1),
-        embedder=HashingDescriptorEmbedder(),
+    cases = tuple(
+        TaskCase(
+            task_id=f"task-{index}",
+            lineage_group_id=f"group-{index}",
+            partition="fit",
+            instruction=f"Handle request {index}",
+            workload_weight=0.5,
+            source_trace_ids=(f"trace-{index}",),
+        )
+        for index in (1, 2)
     )
-    task_set = persist_task_set(
-        result,
-        store,
+    payload = canonical_jsonl_bytes(cases)
+    task_set = TaskSet(
+        schema_version=1,
         task_set_id=task_set_id,
         created_at=datetime.now(UTC),
         code_revision="test",
-        source=SourceIdentity(kind="production", source_id="fixture", sha256="0" * 64),
+        task_ids=tuple(case.task_id for case in cases),
+        tasks_path="tasks.jsonl",
+        tasks_sha256=sha256_bytes(payload),
+    )
+    store.write(
+        artifact_id=task_set_id,
+        artifact_type="task-set",
+        envelope=task_set,
+        files={"task-set.json": canonical_json_bytes(task_set), "tasks.jsonl": payload},
     )
     return store, task_set
 

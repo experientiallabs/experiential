@@ -39,6 +39,17 @@ class ExecutionSnapshot(ContractModel):
             attempts and settlement keep the real provider.
         model_stages: Frozen ordered stage segments; empty for an unstaged exact-model route.
         traversal_events: Immutable expansion provenance, not mutable runtime visitation state.
+        authorization: Frozen identity, route and request authority.
+        exact_model_id: Exact model identity shared by equivalent deployments.
+        pool_id: Identifier of the exact-model pool.
+        deployment_ids: Deployment identifiers in dispatch order. Minimum length 1.
+        failover_mode: Policy for advancing to another deployment after failure. Defaults to
+            'maximize_availability'.
+        throttle_cache_threshold: Cache-hit fraction at which a throttle preserves affinity. At
+            least 0, at most 1.
+        throttle_redial: Bounded schedule for retrying a throttled deployment.
+        zdr_constrained_deployment_ids: Deployments subject to zero data retention constraints.
+            Empty by default.
     """
 
     authorization: AuthorizationSnapshot

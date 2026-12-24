@@ -1,4 +1,4 @@
-"""Strict private field schemas; request translation and SDK checks live in requests."""
+"""Shared OpenAI wire validation, message and media part schemas."""
 
 from __future__ import annotations
 
@@ -8,16 +8,12 @@ from pydantic import (
     BaseModel,
     ConfigDict,
     Field,
-    StrictBool,
-    StrictInt,
     ValidationInfo,
     field_validator,
     model_validator,
 )
-from pydantic.types import JsonValue
 
 from exp.common.core.artifacts import JsonObject
-from exp.common.core.decoded_json import DecodedJsonObject
 from exp.common.models.content import (
     MAXIMUM_AUDIO_BASE64_BYTES,
     MAXIMUM_DOCUMENT_BASE64_BYTES,
@@ -27,32 +23,17 @@ from exp.common.models.content import (
     ImageDetail,
     ImageMediaType,
 )
-from exp.common.models.model import MAXIMUM_TOOL_CALL_ID_CHARACTERS, ReasoningEffort
+from exp.common.models.model import MAXIMUM_TOOL_CALL_ID_CHARACTERS
 from exp.runtime.gateway.reasoning_carrier import MAXIMUM_REASONING_CARRIER_BYTES
-from exp.runtime.gateway.request_policy import GatewayRequestPolicy
-from exp.runtime.gateway.sampling_extras import SamplingExtraFields
-from exp.runtime.gateway.service_tiers import ServiceTier
-from exp.runtime.models.providers.openrouter_routing import ProviderRoutingPreferences
 from exp.runtime.openai_protocol import litellm_carriers as _litellm
-from exp.runtime.openai_protocol import responses_input_items as _extra_items
 from exp.runtime.openai_protocol.cache_control import EphemeralCacheControl
-from exp.runtime.openai_protocol.custom_tool_wire import ChatCustomTool, ChatCustomToolCall
-from exp.runtime.openai_protocol.custom_tool_wire import CustomToolCallItem as _CustomToolCall
-from exp.runtime.openai_protocol.custom_tool_wire import (
-    CustomToolCallOutputItem as _CustomToolCallOutput,
-)
+from exp.runtime.openai_protocol.custom_tool_wire import ChatCustomToolCall
 from exp.runtime.openai_protocol.custom_tool_wire import EchoedItemStatus as _EchoedItemStatus
-from exp.runtime.openai_protocol.native_tools import NativeResponseTool
-from exp.runtime.openai_protocol.prompt_cache_controls import (
-    ChatPromptCacheOptions,
-    ResponsesPromptCacheOptions,
-)
 from exp.runtime.openai_protocol.reasoning_replay import ReasoningDetail
 from exp.runtime.openai_protocol.tool_call_extra_content import (
     ThoughtSignature,
     ToolCallExtraContent,
 )
-from exp.runtime.openai_protocol.web_search import ChatPlugin, WebSearchOptions
 
 
 class _WireModel(BaseModel):
@@ -101,6 +82,11 @@ class _ChatImageUrl(_WireModel):
     Copilot includes ``media_type`` as a MIME hint for uploaded images. It
     is validated and discarded: the URL or its embedded data-URL media type
     defines the image, so the hint never rewrites content or replay identity.
+
+    Attributes:
+        url: Remote location of the media, when supplied by URL. Minimum length 1.
+        detail: Requested image detail level.
+        media_type: MIME type used to interpret the content.
     """
 
     url: str = Field(min_length=1, max_length=_MAXIMUM_IMAGE_URL_CHARACTERS)
@@ -109,7 +95,12 @@ class _ChatImageUrl(_WireModel):
 
 
 class _ChatImagePart(_WireModel):
-    """One Chat Completions ``image_url`` content part."""
+    """One Chat Completions ``image_url`` content part.
+
+    Attributes:
+        type: Fixed discriminator 'image_url'.
+        image_url: Image location and detail settings.
+    """
 
     type: Literal["image_url"]
     image_url: _ChatImageUrl
@@ -124,7 +115,14 @@ _MAXIMUM_FORMAT_DESCRIPTION_CHARACTERS = 65_536
 
 
 class _ResponsesImagePart(_WireModel):
-    """Responses ``input_image`` with exactly one ``image_url`` or uploaded ``file_id``."""
+    """Responses ``input_image`` with exactly one ``image_url`` or uploaded ``file_id``.
+
+    Attributes:
+        type: Fixed discriminator 'input_image'.
+        image_url: Image location and detail settings. Minimum length 1.
+        detail: Requested image detail level.
+        file_id: Identifier used to retrieve the stored file. Minimum length 1.
+    """
 
     type: Literal["input_image"]
     image_url: str | None = Field(
@@ -146,7 +144,11 @@ _MAXIMUM_VIDEO_URL_CHARACTERS = MAXIMUM_VIDEO_BASE64_BYTES + 128
 
 
 class _ChatVideoUrl(_WireModel):
-    """Chat Completions video reference: a remote URL or a base64 data URL."""
+    """Chat Completions video reference: a remote URL or a base64 data URL.
+
+    Attributes:
+        url: Remote location of the media, when supplied by URL. Minimum length 1.
+    """
 
     url: str = Field(min_length=1, max_length=_MAXIMUM_VIDEO_URL_CHARACTERS)
 
@@ -156,6 +158,10 @@ class _ChatVideoPart(_WireModel):
 
     This is the OpenAI-compatible shape OpenRouter and Fireworks document.
     The Responses surface defines no video part, so none is accepted there.
+
+    Attributes:
+        type: Fixed discriminator 'video_url'.
+        video_url: Video location accepted by the provider.
     """
 
     type: Literal["video_url"]
@@ -167,6 +173,11 @@ class _ChatInputAudio(_WireModel):
 
     The format is validated as free text here so the decoder can name the
     exact field when a value outside ``wav``/``mp3`` is refused.
+
+    Attributes:
+        data: Inline base64-encoded media bytes. Minimum length 1, maximum length
+            MAXIMUM_AUDIO_BASE64_BYTES.
+        format: Encoding of the supplied audio. Minimum length 1, maximum length 16.
     """
 
     data: str = Field(min_length=1, max_length=MAXIMUM_AUDIO_BASE64_BYTES)
@@ -179,6 +190,10 @@ class _ChatAudioPart(_WireModel):
     The Responses surface's official request schema defines no audio part on
     an input message and the live Responses API refuses audio input, so the
     part is decoded on the Chat surface only.
+
+    Attributes:
+        type: Fixed discriminator 'input_audio'.
+        input_audio: Encoded audio and its format.
     """
 
     type: Literal["input_audio"]
@@ -194,6 +209,11 @@ class _ChatFile(_WireModel):
 
     Exactly one of the inline bytes or the OpenAI Files handle is present;
     the optional filename accompanies either.
+
+    Attributes:
+        file_data: Inline document data. Minimum length 1.
+        filename: Name of the supplied document.
+        file_id: Identifier used to retrieve the stored file. Minimum length 1.
     """
 
     file_data: str | None = Field(
@@ -211,7 +231,12 @@ class _ChatFile(_WireModel):
 
 
 class _ChatFilePart(_WireModel):
-    """One Chat Completions ``file`` content part."""
+    """One Chat Completions ``file`` content part.
+
+    Attributes:
+        type: Fixed discriminator 'file'.
+        file: Document content or reference.
+    """
 
     type: Literal["file"]
     file: _ChatFile
@@ -223,6 +248,13 @@ class _ResponsesFilePart(_WireModel):
     Exactly one of inline ``file_data``, a remote ``file_url``, or the
     ``file_id`` of a file the caller already uploaded to OpenAI Files is
     present.
+
+    Attributes:
+        type: Fixed discriminator 'input_file'.
+        file_data: Inline document data. Minimum length 1.
+        file_url: Location from which to fetch the document. Minimum length 1, maximum length 8192.
+        filename: Name of the supplied document.
+        file_id: Identifier used to retrieve the stored file. Minimum length 1.
     """
 
     type: Literal["input_file"]
@@ -256,7 +288,12 @@ _ContentPart = Annotated[
 
 
 class _FunctionCall(_WireModel):
-    """Function name and raw JSON argument string."""
+    """Function name and raw JSON argument string.
+
+    Attributes:
+        name: Tool name as declared on the request. Minimum length 1, maximum length 256.
+        arguments: Serialized JSON arguments for this invocation. Maximum length 4000000.
+    """
 
     name: str = Field(min_length=1, max_length=256)
     arguments: str = Field(max_length=4_000_000)
@@ -272,6 +309,19 @@ class _AssistantToolCall(_WireModel):
     Gemini's thought signature back with the call it was issued for;
     ``thought_signature`` is the same signature as some Gemini bridges spell
     it, directly on the call (see ``tool_call_extra_content``).
+
+    Attributes:
+        id: Identifier carried on the provider item. Minimum length 1.
+        type: Fixed discriminator 'function'.
+        function: Function declaration or invocation carried by this item.
+        cache_control: Cache directive attached to the associated content.
+        extra_content: Provider extensions attached to the call.
+        thought_signature: Opaque signature retained when replaying a signed turn.
+        index: Streaming delta ordinal, validated and dropped. Accumulators that assemble an
+            assistant message from ``tool_calls`` stream deltas keep the delta's ``index`` on the
+            finished call and replay it with the message; OpenAI ignores it on a request (2,069
+            rejections across 99 organizations in the 7 days to 2026-09-15). It orders nothing
+            here: the array position already does.
     """
 
     id: str = Field(min_length=1, max_length=MAXIMUM_TOOL_CALL_ID_CHARACTERS)
@@ -281,14 +331,6 @@ class _AssistantToolCall(_WireModel):
     extra_content: ToolCallExtraContent | None = None
     thought_signature: ThoughtSignature | None = None
     index: int | None = Field(default=None, ge=0)
-    """Streaming delta ordinal, validated and dropped.
-
-    Accumulators that assemble an assistant message from ``tool_calls``
-    stream deltas keep the delta's ``index`` on the finished call and replay
-    it with the message; OpenAI ignores it on a request (2,069 rejections
-    across 99 organizations in the 7 days to 2026-09-15). It orders nothing
-    here: the array position already does.
-    """
 
     @field_validator("thought_signature")
     @classmethod
@@ -324,6 +366,32 @@ class _Message(_WireModel):
     ``thinking_blocks`` / ``reasoning_items`` (LiteLLM's documented shapes, see
     ``litellm_carriers``) are accepted, never forwarded, and disclosed as
     dropped when populated; ``images`` is accepted only empty.
+
+    Attributes:
+        role: Participant that contributed this message.
+        content: Text or ordered content blocks sent by the participant.
+        tool_calls: Tool invocations in assistant order.
+        tool_call_id: Identifier joining a tool call to its result. Minimum length 1.
+        name: Tool function name on a ``role: "tool"`` message. The legacy ``role: "function"``
+            attribution many agent frameworks (hermes-agent among them) still send on every tool
+            result; the provider serves it (probed live 2026-09-05, api.openai.com), and the field
+            is baked into caller history, so rejecting it wedges whole sessions. It round-trips
+            verbatim on OpenAI-family wires and drops with disclosure elsewhere. Other roles keep
+            the named rejection.
+        refusal: Refusal slot, required to be null.
+        annotations: Provider annotations associated with this content.
+        audio: Audio history slot, required to be null.
+        function_call: Legacy function call slot, required to be null.
+        provider_specific_fields: Additional message fields specific to the provider.
+        thinking_blocks: Thinking blocks preserved in source order.
+        reasoning_items: Reasoning items associated with this turn.
+        images: Empty image list accepted on a replayed turn.
+        reasoning_content: Provider reasoning text associated with this turn.
+        reasoning: OpenRouter's plaintext reasoning on a replayed assistant turn. OpenRouter
+            returns the model's reasoning as ``message.reasoning`` and documents passing it back on
+            the next turn; the gateway folds it onto the same plaintext replay path as
+            ``reasoning_content`` (:mod:`exp.runtime.openai_protocol.reasoning_replay`).
+        reasoning_details: OpenRouter's structured reasoning blocks on a replayed assistant turn.
     """
 
     role: Literal["system", "developer", "user", "assistant", "tool"]
@@ -333,15 +401,6 @@ class _Message(_WireModel):
         default=None, min_length=1, max_length=MAXIMUM_TOOL_CALL_ID_CHARACTERS
     )
     name: str | None = Field(default=None, min_length=1, max_length=256)
-    """Tool function name on a ``role: "tool"`` message.
-
-    The legacy ``role: "function"`` attribution many agent frameworks
-    (hermes-agent among them) still send on every tool result; the provider
-    serves it (probed live 2026-09-05, api.openai.com), and the field is
-    baked into caller history, so rejecting it wedges whole sessions. It
-    round-trips verbatim on OpenAI-family wires and drops with disclosure
-    elsewhere. Other roles keep the named rejection.
-    """
     refusal: None = None
     annotations: tuple[JsonObject, ...] | None = None
     audio: None = None
@@ -355,15 +414,7 @@ class _Message(_WireModel):
         max_length=MAXIMUM_REASONING_CARRIER_BYTES,
     )
     reasoning: str | None = Field(default=None, max_length=MAXIMUM_REASONING_CARRIER_BYTES)
-    """OpenRouter's plaintext reasoning on a replayed assistant turn.
-
-    OpenRouter returns the model's reasoning as ``message.reasoning`` and
-    documents passing it back on the next turn; the gateway folds it onto
-    the same plaintext replay path as ``reasoning_content``
-    (:mod:`exp.runtime.openai_protocol.reasoning_replay`).
-    """
     reasoning_details: tuple[ReasoningDetail, ...] | None = None
-    """OpenRouter's structured reasoning blocks on a replayed assistant turn."""
 
     @property
     def image_capable_parts(self) -> tuple[_ContentPart, ...]:
@@ -432,6 +483,12 @@ class _ResponseMessage(_Message):
     echoes assistant output items with id and phase but WITHOUT status
     (captured live 2026-08-29). Non-assistant identity is accepted and
     dropped; assistant identity is retained for replay.
+
+    Attributes:
+        type: Fixed discriminator 'message'.
+        id: Identifier carried on the provider item. Minimum length 1, maximum length 256.
+        status: Provider item lifecycle state retained for replay.
+        phase: Phase of the assistant response.
     """
 
     type: Literal["message"] = "message"
@@ -447,484 +504,3 @@ class _ResponseMessage(_Message):
         if self.phase is not None and self.id is None:
             raise ValueError("Responses output message phase requires output identity")
         return self
-
-
-class _FunctionDefinition(_WireModel):
-    """One function schema offered through Chat Completions.
-
-    Attributes:
-        name: Required nonempty name, at most 256 characters.
-        description: Optional verbatim instructions within the aggregate request limit.
-        parameters: Input JSON Schema, empty by default.
-        strict: Whether strict schema mode is requested, false by default.
-    """
-
-    name: str = Field(min_length=1, max_length=256)
-    description: str | None = None
-    parameters: DecodedJsonObject = Field(default_factory=dict)
-    strict: bool = False
-
-
-class _ChatTool(_WireModel):
-    """Chat Completions function or custom tool wrapper.
-
-    OpenRouter's ``openrouter:tool_search`` server tool rides the same array
-    without a ``function`` body; ``defer_loading`` (OpenRouter's spelling of
-    Anthropic's deferred-loading marker) makes a function tool searchable
-    instead of loaded up front. An OpenAI ``custom`` (freeform) tool carries
-    its own ``custom`` body instead.
-    """
-
-    type: Literal["function", "custom", "openrouter:tool_search"] = "function"
-    function: _FunctionDefinition | None = None
-    custom: ChatCustomTool | None = None
-    defer_loading: bool | None = None
-    max_results: int | None = Field(default=None, ge=1, le=10)
-
-    @model_validator(mode="after")
-    def _require_function_body(self) -> _ChatTool:
-        """Each tool type carries exactly its own body; a server tool carries none."""
-        if (self.type == "function") != (self.function is not None):
-            raise ValueError("a function object is required exactly on a function tool")
-        if (self.type == "custom") != (self.custom is not None):
-            raise ValueError("a custom object is required exactly on a custom tool")
-        return self
-
-
-class _StructuredSchema(_WireModel):
-    """Named strict JSON Schema in a Chat response format.
-
-    Attributes:
-        name: Required nonempty format name, at most 256 characters.
-        description: Optional format instructions, at most 65,536 characters.
-        schema_: Required JSON Schema carried as the public schema field.
-        strict: Whether strict output validation is requested, true by default.
-    """
-
-    name: str = Field(min_length=1, max_length=256)
-    description: str | None = Field(default=None, max_length=_MAXIMUM_FORMAT_DESCRIPTION_CHARACTERS)
-    schema_: JsonObject = Field(alias="schema")
-    strict: bool = True
-
-
-class _ChatResponseFormat(_WireModel):
-    """Supported Chat text, JSON-object, or strict structured-text format.
-
-    ``json_object`` is the schema-free JSON mode; each wire dialect honors it
-    natively or through an injected instruction. It carries no ``json_schema``
-    details, exactly like ``text``.
-    """
-
-    type: Literal["text", "json_object", "json_schema"]
-    json_schema: _StructuredSchema | None = None
-
-    @model_validator(mode="after")
-    def _require_schema(self) -> _ChatResponseFormat:
-        """Require schema details only for the JSON Schema format."""
-        if (self.type == "json_schema") != (self.json_schema is not None):
-            raise ValueError("json_schema details must match response_format.type")
-        return self
-
-
-class _ChatStreamOptions(_WireModel):
-    """Supported Chat streaming options."""
-
-    include_usage: bool = False
-
-
-class _ChatReasoning(_WireModel):
-    """Nested ``reasoning`` object on a Chat request.
-
-    The Responses-style ``effort`` some clients send on /v1/chat/completions,
-    plus OpenRouter's unified reasoning object (``enabled``, ``max_tokens``,
-    ``exclude``; docs "Reasoning Tokens", read 2026-09-15). All are translated
-    to the canonical reasoning control at decode; ``effort`` and ``max_tokens``
-    are mutually exclusive there as on OpenRouter.
-    """
-
-    effort: ReasoningEffort | None = None
-    enabled: bool | None = None
-    max_tokens: int | None = Field(default=None, gt=0)
-    exclude: bool | None = None
-
-    @model_validator(mode="after")
-    def _require_one_depth_control(self) -> _ChatReasoning:
-        """Reject an effort tier beside a token budget (OpenRouter's own rule)."""
-        if self.effort is not None and self.max_tokens is not None:
-            raise ValueError("reasoning.effort and reasoning.max_tokens are mutually exclusive")
-        return self
-
-
-class _ThinkingConfig(_WireModel):
-    """Anthropic-style ``thinking`` config on a Chat request.
-
-    Attributes:
-        type: Required enabled/adaptive or disabled mode, mapped to reasoning controls.
-        budget_tokens: Optional strict integer of at least 1,024; preserved only on qualified wires.
-    """
-
-    type: Literal["enabled", "disabled", "adaptive"]
-    budget_tokens: int | None = Field(default=None, ge=1024, strict=True)
-
-
-class _ChatTemplateKwargs(_WireModel):
-    """vLLM/Hunyuan-native ``chat_template_kwargs`` on a Chat request.
-
-    Only ``enable_thinking`` is recognized and translated to the canonical
-    reasoning control; the field is never forwarded verbatim to any wire.
-    ``preserve_thinking`` (Qwen's keep-prior-reasoning template switch) is
-    accepted and disclosed as ignored, because no wire receives the object."""
-
-    enable_thinking: bool | None = None
-    preserve_thinking: bool | None = None
-
-
-class _ChatRequest(SamplingExtraFields, _WireModel):
-    """Closed gateway Chat Completions request profile.
-
-    Attributes:
-        max_output_tokens: Optional positive strict integer, normalized as a caller output cap.
-        logprobs: Optional strict boolean requesting token probabilities.
-        top_logprobs: Optional strict integer from zero through twenty; requires logprobs=true.
-        thinking_budget: Optional strict numeric budget of at least -1; provider owns sentinels.
-        n: Optional completion count, accepted only at the supported value of one.
-        store: Optional provider retention selector, accepted only when false.
-        enable_thinking: Optional DashScope switch normalized to the canonical reasoning control.
-    """
-
-    model: str = Field(min_length=1, max_length=256)
-    messages: tuple[_Message, ...] = Field(min_length=1)
-    tools: tuple[_ChatTool, ...] = ()
-    tool_choice: JsonValue = None
-    parallel_tool_calls: bool | None = None
-    max_tokens: int | None = Field(default=None, gt=0)
-    max_completion_tokens: int | None = Field(default=None, gt=0)
-    max_output_tokens: int | None = Field(default=None, gt=0, strict=True)
-    stop: str | tuple[str, ...] | None = None
-    n: int | None = None
-
-    @field_validator("n")
-    @classmethod
-    def _require_single_completion(cls, value: int | None) -> int | None:
-        """Accept the completion count only as already satisfied."""
-        if value is not None and value != 1:
-            raise ValueError(
-                "supported only at its default of 1: this gateway serves "
-                "exactly one completion per request"
-            )
-        return value
-
-    store: bool | None = None
-
-    @field_validator("store")
-    @classmethod
-    def _require_no_retention(cls, value: bool | None) -> bool | None:
-        """Accept retention only as already satisfied (the gateway retains nothing)."""
-        if value:
-            raise ValueError(
-                "supported only at false: this gateway does not retain Chat completions output"
-            )
-        return value
-
-    temperature: float | None = Field(default=None, ge=0, le=2)
-    top_p: float | None = Field(default=None, ge=0, le=1)
-    top_k: int | None = Field(default=None, ge=0)
-    frequency_penalty: float | None = Field(default=None, ge=-2, le=2)
-    presence_penalty: float | None = Field(default=None, ge=-2, le=2)
-    logprobs: StrictBool | None = None
-    top_logprobs: StrictInt | None = Field(default=None, ge=0, le=20)
-    reasoning_effort: ReasoningEffort | None = None
-    reasoning: _ChatReasoning | None = None
-    thinking: _ThinkingConfig | None = None
-    chat_template_kwargs: _ChatTemplateKwargs | None = None
-    thinking_budget: int | None = Field(default=None, ge=-1, strict=True)
-    enable_thinking: bool | None = None
-    response_format: _ChatResponseFormat | None = None
-    stream: bool = False
-    stream_options: _ChatStreamOptions | None = None
-    metadata: JsonObject = Field(default_factory=dict)
-    # Direct OpenAI attempts can forward the explicit safety identifier.
-    safety_identifier: str | None = Field(default=None, max_length=1024)
-    user: str | None = Field(default=None, max_length=1024)
-    prompt_cache_key: str | None = Field(default=None, max_length=1024)
-    prompt_cache_options: ChatPromptCacheOptions | None = None
-    service_tier: ServiceTier | None = None
-    provider: ProviderRoutingPreferences | None = None
-    gateway: GatewayRequestPolicy | None = None
-    """Provider processing tier, forwarded only on BYOK OpenAI-family rungs."""
-    web_search_options: WebSearchOptions | None = None
-    plugins: tuple[ChatPlugin, ...] = ()
-    verbosity: Literal["low", "medium", "high"] | None = None
-    """Output-length hint (GPT-5 family), the Chat spelling of Responses ``text.verbosity``.
-
-    Forwarded on native Responses rungs and dropped with disclosure elsewhere;
-    the value itself stays validated so a typo is still a named 400.
-    """
-
-    @model_validator(mode="after")
-    def _require_coherent_options(self) -> _ChatRequest:
-        """Reject orphaned logprob options.
-
-        Several output-limit spellings together are reconciled after validation
-        (``client_field_repairs.chat_output_cap``), and ``stream_options`` on a
-        non-streaming call is removed with disclosure before it."""
-        if self.top_logprobs is not None and self.logprobs is not True:
-            raise ValueError("top_logprobs requires logprobs=true")
-        return self
-
-
-class _ResponseTool(_WireModel):
-    """Responses API function tool declaration.
-
-    Attributes:
-        type: Function discriminator, default function.
-        name: Required nonempty name, at most 256 characters.
-        description: Optional verbatim instructions within the aggregate request limit.
-        parameters: Input JSON Schema, empty by default.
-        strict: Optional strict-schema selector, preserving caller omission.
-        defer_loading: Optional marker making the function available through tool search.
-    """
-
-    type: Literal["function"] = "function"
-    name: str = Field(min_length=1, max_length=256)
-    description: str | None = None
-    parameters: DecodedJsonObject = Field(default_factory=dict)
-    strict: bool | None = None
-    defer_loading: bool | None = None
-
-
-class _ResponseFunctionCall(_WireModel):
-    """Completed Responses function call included as assistant history.
-
-    Attributes:
-        type: Required function-call discriminator.
-        id: Optional nonempty echoed output-item identity, at most 256 characters.
-        call_id: Required bounded linkage to the corresponding tool result.
-        name: Required nonempty tool name, at most 256 characters.
-        namespace: Optional nonempty tool-tree owner, preserved verbatim for provider replay.
-        caller: Optional opaque programmatic-call attribution, preserved verbatim.
-        arguments: Required JSON argument text, at most four million characters.
-        status: Optional echoed lifecycle marker retained for exact replay.
-        extra_content: Optional echoed vendor block carrying Gemini's thought
-            signature, replayed with the call on Gemini wires.
-    """
-
-    type: Literal["function_call"]
-    id: str | None = Field(default=None, min_length=1, max_length=256)
-    call_id: str = Field(min_length=1, max_length=MAXIMUM_TOOL_CALL_ID_CHARACTERS)
-    name: str = Field(min_length=1, max_length=256)
-    namespace: str | None = Field(default=None, min_length=1, max_length=256)
-    caller: JsonObject | None = None
-    arguments: str = Field(max_length=4_000_000)
-    status: _EchoedItemStatus | None = None
-    extra_content: ToolCallExtraContent | None = None
-
-
-class _ResponseFunctionOutput(_WireModel):
-    """Text function result included as Responses tool history.
-
-    Attributes:
-        type: Required function-result discriminator.
-        call_id: Bounded linkage to the assistant call; absent on an unpaired output.
-        name: Optional nonempty tool name, at most 256 characters and preserved verbatim.
-        namespace: Optional nonempty tool-tree owner, at most 256 characters and retained on replay.
-        caller: Optional opaque programmatic-call attribution, preserved verbatim.
-        output: Required text or ordered text/image parts; unsupported part kinds are rejected.
-        id: Optional nonempty echoed item identity, at most 256 characters, accepted and dropped.
-        status: Optional echoed lifecycle marker, accepted and dropped.
-    """
-
-    type: Literal["function_call_output"]
-    call_id: str | None = Field(
-        default=None, min_length=1, max_length=MAXIMUM_TOOL_CALL_ID_CHARACTERS
-    )
-    name: str | None = Field(default=None, min_length=1, max_length=256)
-    namespace: str | None = Field(default=None, min_length=1, max_length=256)
-    caller: JsonObject | None = None
-    output: str | tuple[_ContentPart, ...]
-    id: str | None = Field(default=None, min_length=1, max_length=256)
-    status: _EchoedItemStatus | None = None
-
-
-class _ReasoningSummaryPart(_WireModel):
-    """One display-only summary part replayed inside a reasoning input item."""
-
-    type: Literal["summary_text"]
-    text: str
-
-
-class _ReasoningTextPart(_WireModel):
-    """One display-only reasoning text part replayed inside a reasoning item."""
-
-    type: Literal["reasoning_text"]
-    text: str
-
-
-class _ResponseReasoningItem(_WireModel):
-    """One opaque reasoning item a stateless caller replays with its input.
-
-    Attributes:
-        type: Required reasoning-item discriminator.
-        id: Optional nonempty provider item handle, at most 256 characters. The encrypted
-            payload can be replayed without it.
-        encrypted_content: Optional nonempty opaque payload; native routes may resolve the id alone.
-        summary: Display-only summary parts, empty by default and dropped from provider history.
-        content: Optional display-only reasoning parts; explicit null is accepted and dropped.
-        status: Optional echoed lifecycle marker, validated and dropped.
-    """
-
-    type: Literal["reasoning"]
-    id: str | None = Field(default=None, min_length=1, max_length=256)
-    encrypted_content: str | None = Field(default=None, min_length=1)
-    summary: tuple[_ReasoningSummaryPart, ...] = ()
-    content: tuple[_ReasoningTextPart, ...] | None = None
-    status: _EchoedItemStatus | None = None
-
-
-class _ResponseFormat(_WireModel):
-    """Supported Responses text format.
-
-    ``json_object`` is the schema-free JSON mode, carried like the Chat
-    ``response_format`` spelling; it takes no name or schema.
-
-    Attributes:
-        type: Required text, JSON-object, or JSON-schema discriminator.
-        name: Optional nonempty name, required for structured output and at most 256 characters.
-        description: Optional format instructions, at most 65,536 characters.
-        schema_: Optional public schema object, required for structured output.
-        strict: Whether strict output validation is requested, true by default.
-    """
-
-    type: Literal["text", "json_object", "json_schema"]
-    name: str | None = Field(default=None, min_length=1, max_length=256)
-    description: str | None = Field(default=None, max_length=_MAXIMUM_FORMAT_DESCRIPTION_CHARACTERS)
-    schema_: JsonObject | None = Field(default=None, alias="schema")
-    strict: bool = True
-
-    @model_validator(mode="after")
-    def _require_schema(self) -> _ResponseFormat:
-        """Require named schema details only for structured output."""
-        structured = self.type == "json_schema"
-        if structured != (self.name is not None and self.schema_ is not None):
-            raise ValueError("name and schema must match text.format.type")
-        return self
-
-
-class _ResponseText(_WireModel):
-    """Responses text-output configuration."""
-
-    format: _ResponseFormat | None = None
-    verbosity: Literal["low", "medium", "high"] | None = None
-
-
-class _ResponseReasoning(_WireModel):
-    """Responses reasoning controls accepted at the public boundary.
-
-    The deprecated ``generate_summary`` alias is normalized to the current
-    ``summary`` field before route capability shaping.
-    """
-
-    effort: ReasoningEffort | None = None
-    context: Literal["auto", "current_turn", "all_turns"] | None = None
-    generate_summary: Literal["auto", "concise", "detailed"] | None = None
-    summary: Literal["auto", "concise", "detailed"] | None = None
-
-    @model_validator(mode="after")
-    def _require_matching_summary_aliases(self) -> _ResponseReasoning:
-        """Reject two aliases that request different summary behavior."""
-        if (
-            self.generate_summary is not None
-            and self.summary is not None
-            and self.generate_summary != self.summary
-        ):
-            raise ValueError("reasoning summary and generate_summary must match")
-        return self
-
-
-class _AdditionalToolsItem(_WireModel):
-    """Codex-native input item shipping tool definitions in the input stream.
-
-    The nested tool tree (namespaces containing custom and function tools)
-    has no cross-wire representation, so validation is deliberately shallow
-    and the raw item forwards byte-for-byte on native Responses rungs only
-    (captured live from Codex 0.151.0 and accepted by the provider with a
-    plain API key, 2026-08-29). ``tools`` may be EMPTY: Codex's Apps
-    integration ships the item with ``tools: []`` when the connected app
-    exposes no tools (observed 2026-09-07 after an app reconnect), and the
-    provider accepts that shape; requiring one entry turned every such turn
-    into a 400 that no other wire produces.
-    """
-
-    type: Literal["additional_tools"]
-    id: str | None = Field(default=None, min_length=1, max_length=256)
-    role: str | None = Field(default=None, max_length=64)
-    tools: tuple[JsonValue, ...]
-
-
-_ResponsesOutputItem = Annotated[
-    _ResponseFunctionCall
-    | _ResponseFunctionOutput
-    | _ResponseReasoningItem
-    | _AdditionalToolsItem
-    | _CustomToolCall
-    | _CustomToolCallOutput
-    | _extra_items.HostedToolItemEcho
-    | _extra_items.AgentMessageItem
-    | _extra_items.CompactionTriggerItem
-    | _extra_items.ContextCompactionItem
-    | _extra_items.ConfigurationUpdateItem
-    | _extra_items.ItemReferenceItem,
-    Field(discriminator="type"),
-]
-_ResponsesInputItem = _ResponseMessage | _ResponsesOutputItem
-
-
-class _ResponsesRequest(_WireModel):
-    """Closed gateway Responses request profile.
-
-    Attributes:
-        top_logprobs: Optional strict integer from zero through twenty for alternative tokens.
-        truncation: Optional context policy, accepted only as disabled; no input is dropped.
-        max_tool_calls: Optional strict non-negative integer bounding built-in (provider- or
-            gateway-run) tool calls per response (0 allows none, at most 2**31 - 1); null is absent.
-    """
-
-    model: str = Field(min_length=1, max_length=256)
-    input: str | tuple[_ResponsesInputItem, ...]
-    instructions: str | None = None
-    previous_response_id: str | None = Field(default=None, min_length=1, max_length=256)
-    store: bool | None = None
-    include: tuple[str, ...] | None = None
-    tools: tuple[_ResponseTool | NativeResponseTool, ...] = ()
-    tool_choice: JsonValue = None
-    parallel_tool_calls: bool | None = None
-    max_tool_calls: StrictInt | None = Field(default=None, ge=0, le=2_147_483_647)
-    max_output_tokens: int | None = Field(default=None, gt=0)
-    temperature: float | None = Field(default=None, ge=0, le=2)
-    top_p: float | None = Field(default=None, ge=0, le=1)
-    top_k: int | None = Field(default=None, ge=0)
-    top_logprobs: StrictInt | None = Field(default=None, ge=0, le=20)
-    reasoning: _ResponseReasoning | None = None
-    text: _ResponseText | None = None
-    truncation: str | None = Field(default=None, max_length=64)
-
-    @field_validator("truncation")
-    @classmethod
-    def _require_no_truncation(cls, value: str | None) -> str | None:
-        """Accept the truncation selector only as already satisfied."""
-        if value is not None and value != "disabled":
-            raise ValueError("supported only as 'disabled': this gateway never truncates context")
-        return value
-
-    prompt_cache_options: ResponsesPromptCacheOptions | None = None
-    stream: bool = False
-    client_metadata: JsonObject | None = None
-    metadata: JsonObject = Field(default_factory=dict)
-    # Direct OpenAI attempts can forward the explicit safety identifier.
-    safety_identifier: str | None = Field(default=None, max_length=1024)
-    user: str | None = Field(default=None, max_length=1024)
-    prompt_cache_key: str | None = Field(default=None, max_length=1024)
-    service_tier: ServiceTier | None = None
-    provider: ProviderRoutingPreferences | None = None
-    gateway: GatewayRequestPolicy | None = None
-    """Provider processing tier, forwarded only on BYOK OpenAI-family rungs."""

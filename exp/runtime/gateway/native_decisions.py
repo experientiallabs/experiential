@@ -42,13 +42,13 @@ from exp.runtime.gateway.native_admission import (
 from exp.runtime.gateway.native_components import NativeGatewayComponents, SyncWriteLedger
 from exp.runtime.gateway.native_dead_rungs import UNAVAILABLE_AT_ADMISSION
 from exp.runtime.gateway.native_execution import (
-    MAXIMUM_TOTAL_ATTEMPTS,
     InflightRequest,
     NativeDialectUnavailableError,
     deployment_wire_entry,
     dispatchable_route_profiles,
     select_route_deployments,
 )
+from exp.runtime.gateway.native_retry import MAXIMUM_TOTAL_ATTEMPTS
 from exp.runtime.gateway.native_settlement import gateway_updating_failure, optional_text
 from exp.runtime.gateway.organization_tag import tagged_headers
 from exp.runtime.gateway.routing import GatewayRoutingError

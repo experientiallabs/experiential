@@ -762,7 +762,6 @@ def test_actual_child_collision_uses_its_own_declared_and_inverse_names(
     engine: _ServingEngine, stream: bool
 ) -> None:
     """Failed-root inverse metadata cannot rename any selected child's colliding tool."""
-
     response = httpx.post(
         f"{engine.base}/v1/responses",
         headers={"authorization": f"Bearer {engine.raw_key}"},

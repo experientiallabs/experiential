@@ -67,11 +67,10 @@ def segment_memo_enabled(environ: Mapping[str, str] | None = None) -> bool:
 def segments(text: str, size: int = SEGMENT_CHARACTERS) -> Iterator[str]:
     """Yield ``text`` cut at pre-tokenization resets into pieces of about ``size``.
 
-    Every cut is an index ``i`` with ``text[i - 1] == "\\n"`` and ``text[i]`` a
-    letter, so the BPE counts of the pieces sum to the count of ``text``. A cut
-    is the last such index in ``(start, start + size]``; with none there the
-    rest of the text is one piece. Each boundary depends only on the text
-    before it, so two texts sharing a prefix share its leading pieces.
+    Each cut falls between a newline and a letter so the BPE counts of the
+    pieces sum to the count of ``text``. Search backwards from the target
+    length for the nearest such boundary. If the bounded search finds none,
+    yield the remaining text as one piece.
     """
     start = 0
     while len(text) - start > size:

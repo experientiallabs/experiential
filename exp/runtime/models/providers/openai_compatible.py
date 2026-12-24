@@ -31,7 +31,6 @@ from exp.common.models.usage_observability import (
 )
 from exp.common.traces.ingest.json_strict import reject_duplicate_json_keys
 from exp.runtime.gateway.images_contracts import ImagesRequest
-from exp.runtime.models.providers.async_transport import AsyncJsonHttpTransport
 from exp.runtime.models.providers.base import (
     DEFAULT_RETRY_POLICY,
     DEFAULT_TIMEOUT_SECONDS,
@@ -73,8 +72,9 @@ from exp.runtime.models.providers.reasoning_compat import (
     openai_reasoning_effort,
     require_sampling_reasoning_compatibility,
 )
-from exp.runtime.models.providers.transport import JsonHttpTransport, RetryPolicy
 from exp.runtime.models.providers.xai import xai_videos_url
+from exp.runtime.transport.contracts import ProviderTransport
+from exp.runtime.transport.retry import RetryPolicy
 
 OPENROUTER_BASE_URL = "https://openrouter.ai/api/v1"
 OPENROUTER_REFERER = "https://github.com/experientiallabs/experiential"
@@ -120,6 +120,7 @@ def openai_compatible_request(
             for DeepSeek thinking, matching ``openai_chat_message`` in the streaming builder.
         system_messages_leading_only: Fold non-leading instruction turns into user text,
             matching ``fold_instruction_turns_after_the_first`` in the streaming builder.
+        sampling_requires_reasoning_none: Whether sampling controls require disabling reasoning.
 
     Returns:
         A JSON object for ``/chat/completions``.
@@ -579,7 +580,7 @@ class OpenAICompatibleClient(OpenAIEmbeddingMixin):
         model: ModelSnapshot,
         api_key: str,
         base_url: str,
-        transport: AsyncJsonHttpTransport | JsonHttpTransport | None = None,
+        transport: ProviderTransport | None = None,
         retry_policy: RetryPolicy = DEFAULT_RETRY_POLICY,
         timeout_seconds: float = DEFAULT_TIMEOUT_SECONDS,
         supports_temperature: bool = True,

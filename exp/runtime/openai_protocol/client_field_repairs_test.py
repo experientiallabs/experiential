@@ -306,6 +306,7 @@ def test_chat_include_reasoning_false_merges_into_the_reasoning_object() -> None
 
 
 def test_chat_include_reasoning_false_fills_a_null_reasoning_object() -> None:
+    """Apply an explicit reasoning opt-out to an empty reasoning object."""
     repaired, _ = translate_chat_include_reasoning(
         {**_CHAT_BASE, "include_reasoning": False, "reasoning": None}
     )
@@ -328,6 +329,7 @@ def test_chat_include_reasoning_contradicting_reasoning_exclude_is_refused(
 
 @pytest.mark.parametrize("include", (True, False))
 def test_chat_include_reasoning_agreeing_with_reasoning_exclude_is_served(include: bool) -> None:
+    """Accept equivalent reasoning visibility controls."""
     decoded = decode_chat(
         {**_CHAT_BASE, "include_reasoning": include, "reasoning": {"exclude": not include}}
     )
@@ -336,6 +338,7 @@ def test_chat_include_reasoning_agreeing_with_reasoning_exclude_is_served(includ
 
 @pytest.mark.parametrize("value", ("false", 0, {"exclude": True}))
 def test_chat_include_reasoning_non_boolean_is_a_named_400(value: JsonValue) -> None:
+    """Identify an invalid reasoning visibility flag by name."""
     with pytest.raises(OpenAIProtocolError) as error:
         decode_chat({**_CHAT_BASE, "include_reasoning": value})
     assert error.value.detail.code == "invalid_parameter"
@@ -343,6 +346,7 @@ def test_chat_include_reasoning_non_boolean_is_a_named_400(value: JsonValue) -> 
 
 
 def test_chat_include_reasoning_beside_explicit_reasoning_effort_is_served() -> None:
+    """Keep explicit reasoning effort alongside the visibility flag."""
     decoded = decode_chat({**_CHAT_BASE, "include_reasoning": False, "reasoning_effort": "low"})
     assert decoded.request.reasoning_effort == "low"
     assert INCLUDE_REASONING_TRANSLATED in decoded.request.ignored_parameters
@@ -520,6 +524,7 @@ def test_chat_usage_accounting_is_accepted_and_never_decoded(include: bool) -> N
 def test_chat_usage_accounting_asking_for_nothing_is_consumed_silently(
     value: JsonValue,
 ) -> None:
+    """Consume an empty usage accounting request without disclosure."""
     repaired, disclosures = accept_chat_usage_accounting({**_CHAT_BASE, "usage": value})
     assert "usage" not in repaired
     assert disclosures == ()
@@ -541,6 +546,7 @@ def test_chat_usage_accounting_on_a_stream_turns_on_the_usage_chunk() -> None:
 
 
 def test_chat_usage_accounting_false_on_a_stream_is_the_default() -> None:
+    """Treat an explicit streaming usage opt-out as the default."""
     decoded = decode_chat({**_CHAT_BASE, "stream": True, "usage": {"include": False}})
     assert decoded.request.include_usage is False
     assert decoded.request.ignored_parameters == ()
@@ -565,6 +571,7 @@ def test_chat_usage_accounting_yields_to_explicit_stream_options(
 
 @pytest.mark.parametrize("include", (True, False))
 def test_chat_usage_accounting_agreeing_with_stream_options_is_silent(include: bool) -> None:
+    """Accept matching usage settings across both input spellings."""
     decoded = decode_chat(
         {
             **_CHAT_BASE,
@@ -579,6 +586,7 @@ def test_chat_usage_accounting_agreeing_with_stream_options_is_silent(include: b
 
 @pytest.mark.parametrize("value", (True, "include", 1, [True]))
 def test_chat_usage_accounting_non_object_is_a_named_400(value: JsonValue) -> None:
+    """Reject a non-object usage configuration at its field."""
     with pytest.raises(OpenAIProtocolError) as error:
         decode_chat({**_CHAT_BASE, "usage": value})
     assert error.value.status_code == 400
@@ -589,6 +597,7 @@ def test_chat_usage_accounting_non_object_is_a_named_400(value: JsonValue) -> No
 
 @pytest.mark.parametrize("value", ("true", 1, {"all": True}))
 def test_chat_usage_accounting_non_boolean_include_is_a_named_400(value: JsonValue) -> None:
+    """Identify an invalid usage inclusion flag."""
     with pytest.raises(OpenAIProtocolError) as error:
         decode_chat({**_CHAT_BASE, "usage": {"include": value}})
     assert error.value.detail.code == "invalid_parameter"
@@ -596,6 +605,7 @@ def test_chat_usage_accounting_non_boolean_include_is_a_named_400(value: JsonVal
 
 
 def test_chat_usage_accounting_unknown_key_is_a_named_400() -> None:
+    """Report the unknown usage option by name."""
     with pytest.raises(OpenAIProtocolError) as error:
         decode_chat({**_CHAT_BASE, "usage": {"include": True, "cost": True}})
     assert error.value.detail.code == "invalid_parameter"
@@ -620,12 +630,14 @@ def test_chat_reasoning_summary_is_dropped_with_disclosure(summary: str) -> None
 
 
 def test_chat_reasoning_summary_null_is_removed_silently() -> None:
+    """Drop a null reasoning summary without a warning."""
     decoded = decode_chat({**_CHAT_BASE, "reasoning": {"summary": None}})
     assert decoded.request.ignored_parameters == ()
 
 
 @pytest.mark.parametrize("summary", ("verbose", 3, True, ["auto"]))
 def test_chat_reasoning_summary_garbage_is_a_typed_400(summary: JsonValue) -> None:
+    """Reject an unsupported reasoning summary with a typed error."""
     with pytest.raises(OpenAIProtocolError) as caught:
         decode_chat({**_CHAT_BASE, "reasoning": {"summary": summary}})
     assert caught.value.detail.param == "reasoning.summary"

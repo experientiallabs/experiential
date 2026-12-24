@@ -47,6 +47,7 @@ _SECRET_FIELD_NAMES = frozenset(
 )
 _SECRET_VALUE_RULES = (
     ("sk-", re.compile(r"\bsk-[A-Za-z0-9_-]{20,}\b")),
+    ("xpl_", re.compile(r"\bxpl_[A-Za-z0-9_-]{12,}\b")),
     ("AKIA", re.compile(r"\bAKIA[0-9A-Z]{16}\b")),
     ("xox", re.compile(r"\bxox[baprs]-[A-Za-z0-9-]{10,}\b")),
     ("bearer", re.compile(r"\bBearer\s+[A-Za-z0-9._~+/=-]{12,}\b", re.IGNORECASE)),
@@ -112,7 +113,16 @@ class FailureAttribution(StrEnum):
 
 
 class StructuredFailure(ContractModel):
-    """A non-secret, machine-readable description of one failed operation."""
+    """A non-secret, machine-readable description of one failed operation.
+
+    Attributes:
+        code: Machine-readable failure category.
+        message: Diagnostic describing the failure. Minimum length 1.
+        retryable: Whether the caller may retry the operation. Defaults to False.
+        exception_type: Exception class that produced the failure, if known.
+        attribution: Component responsible for the failure.
+        details: Structured diagnostic context. Empty by default.
+    """
 
     code: FailureCode
     message: str = Field(min_length=1)
@@ -138,7 +148,12 @@ class SourceIdentity(ContractModel):
 
 
 class ArtifactInput(ContractModel):
-    """An immutable artifact consumed to produce another artifact."""
+    """An immutable artifact consumed to produce another artifact.
+
+    Attributes:
+        artifact_id: Content-derived identifier of the saved artifact.
+        sha256: SHA-256 digest used to verify the referenced content.
+    """
 
     artifact_id: ArtifactId
     sha256: Sha256
@@ -153,6 +168,14 @@ class ArtifactEnvelope(ContractModel):
         inputs: Sorted immutable artifacts used to produce this artifact.
         code_revision: Exact code revision that wrote the artifact.
         source: Direct external source identity, when the artifact has one.
+
+    Attributes:
+        schema_version: Version of the serialized record format. At least 1.
+        created_at: Creation time recorded by the producer.
+        inputs: Exact upstream artifact references in canonical order. Empty by default.
+        code_revision: Producer revision bound to the artifact. Minimum length 1, maximum length
+            256.
+        source: Provenance of the original input.
     """
 
     schema_version: int = Field(ge=1)
@@ -166,6 +189,7 @@ class ArtifactEnvelope(ContractModel):
     def _require_unique_sorted_inputs(
         cls, value: tuple[ArtifactInput, ...]
     ) -> tuple[ArtifactInput, ...]:
+        """Require unique upstream inputs in canonical order."""
         input_ids = tuple(item.artifact_id for item in value)
         if len(set(input_ids)) != len(input_ids):
             raise ValueError("artifact inputs must not repeat an artifact_id")
@@ -349,11 +373,13 @@ def validate_artifact_file_path(value: str) -> PurePosixPath:
 
 
 def assert_secret_free(value: BaseModel | JsonValue) -> None:
-    """Reject secret values and credential configuration fields in structured artifacts.
+    """Reject secret values and unredacted credential configuration fields in artifacts.
 
     Public credential-variable names in recorded prose or code are ordinary text, not secret
     values. Structured fields such as ``api_key_env`` and ``credential_ref`` still cannot carry
-    local provider configuration into evidence.
+    local provider configuration into evidence. Credential fields permit only the exact
+    recorded-redaction placeholder. Explicit named tool input-schema slots preserve parameter
+    names; credential literals in those schemas must use the same placeholder.
 
     Args:
         value: The structured content about to enter an immutable artifact.
@@ -396,12 +422,8 @@ def assert_prose_secret_free(value: str) -> None:
     Raises:
         SecretBoundaryError: The prose assigns a credential or includes a secret-like value.
     """
-    for pattern in (_SECRET_REFERENCE_PATTERN, _SECRET_ENVIRONMENT_NAME_PATTERN):
-        for match in pattern.finditer(value):
-            if _SECRET_ASSIGNMENT_SUFFIX_PATTERN.match(value, match.end()):
-                raise SecretBoundaryError(
-                    "immutable artifacts cannot contain credential assignments"
-                )
+    if _has_credential_assignment(value):
+        raise SecretBoundaryError("immutable artifacts cannot contain credential assignments")
     if _has_secret_value(value):
         raise SecretBoundaryError("immutable artifacts cannot contain secret-like values")
 
@@ -487,9 +509,15 @@ def _assert_json_value_secret_free(value: JsonValue, *, path: str) -> None:
         for key, nested_value in value.items():
             normalized_key = key.lower().replace("-", "_")
             nested_path = f"{path}.{key}"
-            if normalized_key in _SECRET_FIELD_NAMES:
+            if (
+                normalized_key in _SECRET_FIELD_NAMES
+                and nested_value != SECRET_REDACTION_PLACEHOLDER
+            ):
                 raise SecretBoundaryError(f"immutable artifacts cannot contain {nested_path}")
-            _assert_json_value_secret_free(nested_value, path=nested_path)
+            if _tool_schema_field(value, key):
+                _assert_recorded_schema(nested_value)
+            else:
+                _assert_json_value_secret_free(nested_value, path=nested_path)
         return
     if isinstance(value, list):
         for index, nested_value in enumerate(value):
@@ -515,3 +543,254 @@ def strict_equal(actual: JsonValue, expected: JsonValue) -> bool:
             strict_equal(a, b) for a, b in zip(actual, expected, strict=True)
         )
     return actual == expected
+
+
+def redact_recorded_json(value: JsonValue) -> tuple[JsonValue, int]:
+    """Redact recorded evidence using the immutable artifact secret-boundary owners.
+
+    Credential fields retain their names and use the exact redaction placeholder.
+    Keys whose own text contains secret values become deterministic opaque field labels.
+    JSON encoded inside string leaves receives the same recursive treatment, preserving
+    the original string when unchanged. Recognized tokens use ``redact_secret_text``;
+    remaining credential assignments redact the whole string rather than guessing the
+    end of an unknown credential. This is explicit evidence redaction, not schema repair.
+    Names and paths without credential evidence remain unchanged.
+
+    Args:
+        value: Recorded JSON, including diagnostics and embedded JSON tool arguments.
+
+    Returns:
+        Sanitized evidence and the count of replaced fields or text occurrences.
+
+    Raises:
+        SecretBoundaryError: Redaction would collide with an existing object key.
+    """
+    if isinstance(value, dict):
+        result: JsonObject = {}
+        count = 0
+        for key, item in value.items():
+            if _tool_schema_field(value, key):
+                result[key], replaced = _redact_recorded_schema(item)
+                count += replaced
+                continue
+            try:
+                assert_key_secret_free(key)
+            except SecretBoundaryError:
+                label = (
+                    "redacted-field-" + sha256_bytes(key.encode())[:16]
+                    if _has_secret_value(key) or _has_credential_assignment(key)
+                    else key
+                )
+                if label != key and (label in value or label in result):
+                    raise SecretBoundaryError("recorded redaction field labels collide") from None
+                result[label] = SECRET_REDACTION_PLACEHOLDER
+                count += int(item != SECRET_REDACTION_PLACEHOLDER or label != key)
+            else:
+                result[key], replaced = redact_recorded_json(item)
+                count += replaced
+        return result, count
+    if isinstance(value, list):
+        items: list[JsonValue] = []
+        count = 0
+        for item in value:
+            sanitized, replaced = redact_recorded_json(item)
+            items.append(sanitized)
+            count += replaced
+        return items, count
+    if not isinstance(value, str):
+        return value, 0
+    try:
+        decoded: JsonValue = json.loads(value)
+    except (ValueError, RecursionError):
+        decoded = None
+    if isinstance(decoded, dict | list):
+        sanitized, count = redact_recorded_json(decoded)
+        if count:
+            return canonical_json_bytes(sanitized).decode(), count
+    if _has_credential_assignment(value):
+        return SECRET_REDACTION_PLACEHOLDER, 1
+    sanitized, count = redact_secret_text(value)
+    try:
+        assert_prose_secret_free(sanitized)
+    except SecretBoundaryError:
+        return SECRET_REDACTION_PLACEHOLDER, count + 1
+    return sanitized, count
+
+
+_SCHEMA_MAPS = frozenset(
+    {"properties", "patternProperties", "$defs", "definitions", "dependentSchemas"}
+)
+_SCHEMA_VALUES = frozenset(
+    {
+        "items",
+        "additionalItems",
+        "additionalProperties",
+        "unevaluatedProperties",
+        "unevaluatedItems",
+        "contains",
+        "propertyNames",
+        "not",
+        "if",
+        "then",
+        "else",
+        "contentSchema",
+    }
+)
+_SCHEMA_ARRAYS = frozenset({"allOf", "anyOf", "oneOf", "prefixItems"})
+_SCHEMA_LITERALS = frozenset({"default", "const", "enum", "examples"})
+
+
+def _has_credential_assignment(value: str) -> bool:
+    """Recognize assignments before redaction can erase their credential field names."""
+    return any(
+        _SECRET_ASSIGNMENT_SUFFIX_PATTERN.match(value, match.end()) is not None
+        for pattern in (_SECRET_REFERENCE_PATTERN, _SECRET_ENVIRONMENT_NAME_PATTERN)
+        for match in pattern.finditer(value)
+    )
+
+
+def _tool_schema_field(value: JsonObject, key: str) -> bool:
+    """Recognize schema slots only inside explicit canonical or function tool definitions.
+
+    An arbitrary object containing ``properties`` or ``type`` is ordinary data. Only
+    a named tool's declared input-schema slot receives schema-name handling; all other
+    fields, including unknown extra fields, retain the ordinary artifact boundary.
+    """
+    if not isinstance(value.get("name"), str):
+        return False
+    if key == "input_schema":
+        return set(value) <= {"name", "description", "input_schema", "type"}
+    if key == "parameters":
+        return set(value) <= {"name", "description", "parameters", "strict"}
+    return False
+
+
+def _credential_name(name: str) -> bool:
+    """Classify schema parameter names with the existing credential-key boundary."""
+    try:
+        assert_key_secret_free(name)
+    except SecretBoundaryError:
+        return True
+    return False
+
+
+def _redact_recorded_schema(value: JsonValue, *, sensitive: bool = False) -> tuple[JsonValue, int]:
+    """Preserve parameter names and schema structure while censoring credential literals."""
+    if not isinstance(value, dict):
+        return redact_recorded_json(value)
+    result: JsonObject = {}
+    count = 0
+    for key, item in value.items():
+        if sensitive and key in _SCHEMA_LITERALS:
+            replacement: JsonValue = (
+                [SECRET_REDACTION_PLACEHOLDER]
+                if key in {"enum", "examples"}
+                else SECRET_REDACTION_PLACEHOLDER
+            )
+            result[key] = replacement
+            count += int(item != replacement)
+        elif key in _SCHEMA_MAPS and isinstance(item, dict):
+            declarations: JsonObject = {}
+            for name, schema in item.items():
+                if not isinstance(schema, dict | bool):
+                    ordinary, replaced = redact_recorded_json({name: schema})
+                    assert isinstance(ordinary, dict)
+                    declarations.update(ordinary)
+                    count += replaced
+                    continue
+                if _has_secret_value(name):
+                    raise SecretBoundaryError("tool schema parameter names contain secret values")
+                declarations[name], replaced = _redact_recorded_schema(
+                    schema, sensitive=sensitive or (key == "properties" and _credential_name(name))
+                )
+                count += replaced
+            result[key] = declarations
+        elif key in _SCHEMA_VALUES:
+            result[key], replaced = _redact_recorded_schema(item, sensitive=sensitive)
+            count += replaced
+        elif key in _SCHEMA_ARRAYS and isinstance(item, list):
+            schemas: list[JsonValue] = []
+            for schema in item:
+                sanitized, replaced = _redact_recorded_schema(schema, sensitive=sensitive)
+                schemas.append(sanitized)
+                count += replaced
+            result[key] = schemas
+        elif _schema_label_collection(key, item):
+            # These are declared parameter labels, not credential values or assignments.
+            _assert_schema_labels(item)
+            result[key] = item
+        else:
+            sanitized, replaced = redact_recorded_json({key: item})
+            assert isinstance(sanitized, dict)
+            result.update(sanitized)
+            count += replaced
+    return result, count
+
+
+def _schema_label_collection(keyword: str, value: JsonValue) -> bool:
+    """Recognize only correctly shaped collections of declared property labels.
+
+    Args:
+        keyword: Schema keyword whose value might contain property names.
+        value: Recorded keyword value, potentially malformed ordinary data.
+
+    Returns:
+        Whether the value is a string array for required, or a mapping of string
+        arrays for dependentRequired. Other shapes receive the ordinary boundary.
+    """
+    if keyword == "required":
+        return isinstance(value, list) and all(isinstance(label, str) for label in value)
+    if keyword == "dependentRequired" and isinstance(value, dict):
+        return all(
+            isinstance(labels, list) and all(isinstance(label, str) for label in labels)
+            for labels in value.values()
+        )
+    return False
+
+
+def _assert_schema_labels(value: JsonValue) -> None:
+    """Check declared schema labels for known secret values without rejecting public field names."""
+    if isinstance(value, dict):
+        for name, item in value.items():
+            if _has_secret_value(name):
+                raise SecretBoundaryError("schema labels cannot contain secret values")
+            _assert_schema_labels(item)
+    elif isinstance(value, list):
+        for item in value:
+            _assert_schema_labels(item)
+    elif isinstance(value, str) and _has_secret_value(value):
+        raise SecretBoundaryError("schema labels cannot contain secret values")
+
+
+def _assert_recorded_schema(value: JsonValue, *, sensitive: bool = False) -> None:
+    """Verify the explicit tool-schema context, including credential-valued schema keywords."""
+    if not isinstance(value, dict):
+        _assert_json_value_secret_free(value, path="$.tool_schema")
+        return
+    for key, item in value.items():
+        if sensitive and key in _SCHEMA_LITERALS:
+            expected: JsonValue = (
+                [SECRET_REDACTION_PLACEHOLDER]
+                if key in {"enum", "examples"}
+                else SECRET_REDACTION_PLACEHOLDER
+            )
+            if item != expected:
+                raise SecretBoundaryError("credential schema literals require recorded redaction")
+        elif key in _SCHEMA_MAPS and isinstance(item, dict):
+            for name, schema in item.items():
+                if not isinstance(schema, dict | bool):
+                    _assert_json_value_secret_free({name: schema}, path="$.tool_schema")
+                    continue
+                _assert_schema_labels(name)
+                _assert_recorded_schema(
+                    schema, sensitive=sensitive or (key == "properties" and _credential_name(name))
+                )
+        elif key in _SCHEMA_VALUES:
+            _assert_recorded_schema(item, sensitive=sensitive)
+        elif key in _SCHEMA_ARRAYS and isinstance(item, list):
+            for schema in item:
+                _assert_recorded_schema(schema, sensitive=sensitive)
+        elif _schema_label_collection(key, item):
+            _assert_schema_labels(item)
+        else:
+            _assert_json_value_secret_free({key: item}, path="$.tool_schema")

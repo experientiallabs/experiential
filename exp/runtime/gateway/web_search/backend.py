@@ -143,6 +143,7 @@ class ExaWebSearchBackend:
         self._environ = environ
 
     def _api_key(self) -> str:
+        """Resolve the configured search credential or fail before issuing a request."""
         environ = os.environ if self._environ is None else self._environ
         value = environ.get(self._api_key_env, "")
         if not value:

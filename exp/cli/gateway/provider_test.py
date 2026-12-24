@@ -796,6 +796,7 @@ def test_a_failed_activation_removes_the_new_plan_sign_in(
     monkeypatch.setenv("XDG_DATA_HOME", str(tmp_path / "data"))
 
     def refuse(self: GatewayManagement, **_kwargs: object) -> tuple[bool, object]:
+        """Reject the provider mutation at the authority boundary."""
         raise ValueError("authority refused the connection")
 
     monkeypatch.setattr(GatewayManagement, "upsert_provider_connection", refuse)
@@ -836,6 +837,7 @@ def test_a_failed_replace_puts_back_the_sign_in_the_connection_had(
     assert before is not None
 
     def refuse(self: GatewayManagement, **_kwargs: object) -> tuple[bool, object]:
+        """Simulate an authority failure after credential preparation."""
         raise ValueError("authority refused the connection")
 
     monkeypatch.setattr(GatewayManagement, "upsert_provider_connection", refuse)
@@ -898,6 +900,7 @@ def test_a_rejected_add_leaves_a_concurrent_adds_sign_in_alone(
     winner = StoredOAuthTokens(access_token="winner", refresh_token="winner-r", expires_at_ms=1)
 
     def lose_the_race(self: GatewayManagement, **_kwargs: object) -> tuple[bool, object]:
+        """Replace the credential before the losing setup operation rolls back."""
         ProviderAuthStore().put_oauth("plan-a", winner)
         raise ValueError("another add activated this connection first")
 
@@ -920,6 +923,7 @@ def test_removal_leaves_a_plan_added_under_the_name_meanwhile(
     disable = GatewayManagement.disable_provider_connection
 
     def disable_then_race(self: GatewayManagement, *, connection_id: str) -> bool:
+        """Disable the connection and simulate a concurrent credential change."""
         changed = disable(self, connection_id=connection_id)
         ProviderAuthStore().put_oauth(connection_id, newcomer)
         return changed

@@ -13,7 +13,6 @@ from typing import Literal, Protocol
 from urllib.parse import urlsplit
 
 from exp.common.auth import ProviderAuthStore
-from exp.common.core.artifacts import JsonObject, sha256_json
 from exp.common.models import (
     ConnectionConfig,
     EmbeddingClient,
@@ -42,10 +41,6 @@ from exp.runtime.models.providers.admitted_transport import AdmittedJsonTranspor
 from exp.runtime.models.providers.anthropic import ANTHROPIC_BASE_URL, AnthropicClient
 from exp.runtime.models.providers.anthropic_subscription import AnthropicOAuthApp
 from exp.runtime.models.providers.antigravity_subscription import AntigravityOAuthApp
-from exp.runtime.models.providers.async_transport import (
-    AsyncJsonHttpTransport,
-    HttpxAsyncJsonTransport,
-)
 from exp.runtime.models.providers.azure import (
     AzureClient,
     AzureResponsesClient,
@@ -72,13 +67,6 @@ from exp.runtime.models.providers.openai_compatible import (
     OpenRouterClient,
 )
 from exp.runtime.models.providers.subscription_tokens import SubscriptionTokenSourceFactory
-from exp.runtime.models.providers.tinker_sampling import (
-    TinkerOptionalDependencyError,
-    TinkerSampler,
-    TinkerSamplingClient,
-    create_tinker_sampler,
-)
-from exp.runtime.models.providers.transport import JsonHttpTransport
 from exp.runtime.models.providers.typesafe import TYPESAFE_BASE_URL, TypeSafeClient
 from exp.runtime.models.providers.vertex import (
     VertexAnthropicClient,
@@ -87,10 +75,10 @@ from exp.runtime.models.providers.vertex import (
     VertexTokenProviderFactory,
     vertex_wire_for_model,
 )
+from exp.runtime.transport.contracts import ProviderTransport
+from exp.runtime.transport.httpx_transport import HttpxAsyncJsonTransport
 
-ProviderTransport = AsyncJsonHttpTransport | JsonHttpTransport
-
-CatalogRoleName = Literal["world_model", "judge", "candidate"]
+CatalogRoleName = Literal["candidate"]
 """Completion role whose catalog-configured reasoning effort shapes resolved requests."""
 
 
@@ -98,26 +86,18 @@ class ModelConnectionError(ValueError):
     """Local catalog metadata could not construct a focused approved runtime client."""
 
 
-class TinkerSamplerFactory(Protocol):
-    """Builds a completed trained-model sampler from explicit local connection metadata."""
-
-    def __call__(
-        self,
-        model: ModelSnapshot,
-        api_key: str,
-        base_url: str | None,
-    ) -> TinkerSampler:
-        """Return a sampler for one completed trained-model handle.
-
-        Args:
-            model: Resolved model identity, including the trained handle model ID.
-            api_key: Credential read from the connection's named environment variable.
-            base_url: Optional explicit Tinker API base URL for this connection.
-
-        Returns:
-            A completed-handle sampler with no training lifecycle behavior.
-        """
-        ...
+def gateway_admission_origin(base_url: str) -> str | None:
+    """Trust pre-dispatch receipts only for the official HTTPS gateway origin."""
+    endpoint = urlsplit(base_url)
+    if (
+        endpoint.scheme == "https"
+        and endpoint.hostname == "api.experientiallabs.ai"
+        and endpoint.port in (None, 443)
+        and endpoint.username is None
+        and endpoint.password is None
+    ):
+        return "https://api.experientiallabs.ai"
+    return None
 
 
 class _HttpClientFactory(Protocol):
@@ -156,6 +136,12 @@ class ResolvedModel:
             when the credential source cannot establish recovery or cache evidence scope.
         tenant_origin: The alias's connection is a customer-addressed origin
             (``ConnectionConfig.tenant_origin``), held to the tenant dispatch policy.
+        alias: Public name used to select the configured model.
+        snapshot: Frozen identity for the resolved model.
+        capabilities: Declared features and limits for this model.
+        client: Client bound to the resolved deployment.
+        embedding_client: Embedding client when this deployment supports vector output.
+        served_model_id: Expected model identifier in the provider response.
     """
 
     alias: str
@@ -179,7 +165,6 @@ class RuntimeModelCatalog:
         environment: Mapping[str, str] | None = None,
         transport_factory: Callable[[], ProviderTransport] = HttpxAsyncJsonTransport,
         http_timeout_seconds: float = DEFAULT_TIMEOUT_SECONDS,
-        tinker_sampler_factory: TinkerSamplerFactory | None = None,
         bedrock_runtime_factory: BedrockRuntimeFactory | None = None,
         vertex_token_provider_factory: VertexTokenProviderFactory | None = None,
         auth_store: ProviderAuthStore | None = None,
@@ -207,10 +192,8 @@ class RuntimeModelCatalog:
             http_timeout_seconds: Finite positive request-timeout floor for HTTP completion
                 and embedding clients, including injected transport work. Completions retain
                 their output-derived allowance when larger. Defaults to 60 seconds; does not
-                configure Bedrock, Tinker, or native-only TypeSafe execution. Cannot exceed
+                configure Bedrock or native-only TypeSafe execution. Cannot exceed
                 the operating system's ``threading.TIMEOUT_MAX`` representation limit.
-            tinker_sampler_factory: Optional deterministic test override for completed-handle
-                sampling. Omit it to use the runtime-owned Tinker SDK construction seam.
             bedrock_runtime_factory: Optional deterministic Bedrock runtime factory used by tests.
             vertex_token_provider_factory: Optional deterministic Vertex bearer-token seam used
                 by tests. Omit it to mint tokens from the connection's service-account JSON.
@@ -237,7 +220,6 @@ class RuntimeModelCatalog:
         self._environment = os.environ if environment is None else environment
         self._transport_factory = transport_factory
         self._http_timeout_seconds = http_timeout_seconds
-        self._tinker_sampler_factory = tinker_sampler_factory
         self._bedrock_runtime_factory = bedrock_runtime_factory
         self._vertex_token_provider_factory = vertex_token_provider_factory
         self._plan_settings = PlanClientSettings(
@@ -327,31 +309,6 @@ class RuntimeModelCatalog:
         role_effort = self._role_reasoning_effort(alias, role)
         if role_effort is not None and capabilities.reasoning_effort is not None:
             capabilities = capabilities.model_copy(update={"reasoning_effort": role_effort})
-        provenance = record.sft_provenance
-        if provenance is not None:
-            current_connection: JsonObject = {
-                "provider": connection.provider,
-                "base_url": connection.base_url,
-                "api_key_env": connection.api_key_env,
-            }
-            if connection.api_version is not None:
-                current_connection["api_version"] = connection.api_version
-            if connection.azure_api_surface is not None:
-                current_connection["azure_api_surface"] = connection.azure_api_surface
-            if connection.region is not None:
-                current_connection["region"] = connection.region
-            if connection.aws_access_key_id_env is not None:
-                current_connection["aws_access_key_id_env"] = connection.aws_access_key_id_env
-            if connection.bedrock_auth_mode is not None:
-                current_connection["bedrock_auth_mode"] = connection.bedrock_auth_mode
-            if connection.subscription is not None:
-                current_connection["subscription"] = connection.subscription
-            current_connection_sha256 = sha256_json(current_connection)
-            if provenance.connection_config_sha256 != current_connection_sha256:
-                raise ModelConnectionError(
-                    f"trained model alias {alias!r} connection metadata drifted from its "
-                    "verified SFT provenance"
-                )
         provider = connection.provider
         if connection.subscription is not None:
             return self._resolve_subscription(
@@ -656,26 +613,6 @@ class RuntimeModelCatalog:
                 client if capabilities.supports_embeddings is not False else None,
                 served_model_id=record.served_model_id,
             )
-        if provider == "tinker":
-            sampler_factory = self._tinker_sampler_factory or _runtime_tinker_sampler
-            try:
-                sampler = sampler_factory(snapshot, api_key, connection.base_url)
-            except TinkerOptionalDependencyError as exc:
-                raise ModelConnectionError(
-                    f"Tinker alias {alias!r} cannot be constructed: {exc}"
-                ) from exc
-            client = TinkerSamplingClient(
-                model=snapshot,
-                sampler=sampler,
-            )
-            return ResolvedModel(
-                alias,
-                snapshot,
-                capabilities,
-                client,
-                None,
-                served_model_id=record.served_model_id,
-            )
         entry = _HTTP_PROVIDERS.get(provider)
         if entry is None:
             raise ModelConnectionError(f"unsupported provider {provider!r}")
@@ -685,20 +622,14 @@ class RuntimeModelCatalog:
             raise ModelConnectionError(
                 f"OpenAI-compatible alias {alias!r} needs connection.base_url"
             )
-        transport = self._bound_transport(provider, alias)
-        endpoint = urlsplit(base_url)
         if (
             self._transport_factory is HttpxAsyncJsonTransport
             and provider == "openai-compatible"
-            and endpoint.scheme == "https"
-            and endpoint.hostname == "api.experientiallabs.ai"
-            and endpoint.port in (None, 443)
-            and endpoint.username is None
-            and endpoint.password is None
+            and (origin := gateway_admission_origin(base_url)) is not None
         ):
-            transport = HttpxAsyncJsonTransport(
-                trusted_admission_origin="https://api.experientiallabs.ai"
-            )
+            transport = HttpxAsyncJsonTransport(trusted_admission_origin=origin)
+        else:
+            transport = self._bound_transport(provider, alias)
         http_kwargs: dict[str, object] = {
             "model": snapshot,
             "api_key": api_key,
@@ -840,10 +771,6 @@ class RuntimeModelCatalog:
             The configured effort when the alias currently holds the requested role.
         """
         roles = self._catalog.roles
-        if role == "world_model" and alias == roles.world_model:
-            return roles.world_model_reasoning_effort
-        if role == "judge" and alias == roles.judge:
-            return roles.judge_reasoning_effort
         if role == "candidate":
             return roles.candidate_reasoning_efforts.get(alias)
         return None
@@ -870,7 +797,6 @@ class RuntimeModelCatalog:
             environment=self._environment,
             transport_factory=self._transport_factory,
             http_timeout_seconds=self._http_timeout_seconds,
-            tinker_sampler_factory=self._tinker_sampler_factory,
             bedrock_runtime_factory=self._bedrock_runtime_factory,
             vertex_token_provider_factory=self._vertex_token_provider_factory,
         )
@@ -890,7 +816,6 @@ SUPPORTED_PROVIDERS = frozenset(_HTTP_PROVIDERS) | {
     "azure",
     "bedrock",
     "openai",
-    "tinker",
     "vertex",
 }
 """Every provider identifier the runtime registry can construct a client for."""
@@ -923,12 +848,3 @@ def _supports_top_p(capabilities: ModelCapabilities) -> bool:
     """Resolve top-p support, deriving it from temperature for old catalog records."""
     declared = getattr(capabilities, "supports_top_p", None)
     return capabilities.supports_temperature if declared is None else bool(declared)
-
-
-def _runtime_tinker_sampler(
-    model: ModelSnapshot,
-    api_key: str,
-    base_url: str | None,
-) -> TinkerSampler:
-    """Build the runtime-owned sampling seam for one cataloged Tinker handle."""
-    return create_tinker_sampler(model=model, api_key=api_key, base_url=base_url)

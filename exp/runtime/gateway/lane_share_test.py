@@ -331,6 +331,7 @@ def test_switch_off_reproduces_every_pre_strict_decision(seed: int, explicit_off
     """Strict share off (default or explicit) makes byte-identical decisions to before."""
 
     def factory(clock: Callable[[], float]) -> RungLoadRegistry:
+        """Create a load registry with the selected share policy."""
         if explicit_off:
             return RungLoadRegistry(clock=clock, default_bound=4, strict_share=False)
         return RungLoadRegistry(clock=clock, default_bound=4)

@@ -42,9 +42,9 @@ from exp.common.core.host_scope import current_host
 from exp.common.models.catalog_prices import GatewayTokenPrices
 from exp.common.models.client import RequestAdmissionRefused
 from exp.common.models.token_cost import schedule_maximum_cost_nano_usd, schedule_prices_complete
-from exp.common.sqlite.connection import connect_database
+from exp.common.sqlite.connection import connect_database, read_database_snapshot
 from exp.runtime.models.providers.backpressure import holder_alive, process_start
-from exp.runtime.models.providers.transport import JsonHttpResponse
+from exp.runtime.transport.contracts import JsonHttpResponse
 
 SCHEMA_VERSION: Final = 1
 """Ledger schema identity stored in ``PRAGMA user_version``."""
@@ -137,6 +137,8 @@ class AliasTariff:
         repeated_input: Times the provider may bill the whole input in one request, such as
             every question of a native decision.
         input_framing_tokens: Extra input tokens per repetition added by the provider.
+        accounting_alias: Public model alias for a batch-size-specific tariff,
+            defaulting to the alias used to find the tariff.
     """
 
     schedule: GatewayTokenPrices | None = None
@@ -149,6 +151,7 @@ class AliasTariff:
     output_uses_context_bound: bool = False
     repeated_input: int = 1
     input_framing_tokens: int = 0
+    accounting_alias: str | None = None
 
     def cost_usd(self, input_tokens: int, output_tokens: int) -> float | None:
         """Return the highest known charge for these token counts, or None when unpriced.
@@ -457,7 +460,11 @@ class OperationSpendCeiling:
                 accounted = _accounted(connection)
                 if accounted + cost <= ceiling + _TOLERANCE_USD:
                     return self._insert(
-                        connection, alias, tariff, cost, embedding=is_embedding_endpoint(url)
+                        connection,
+                        (tariff.accounting_alias or alias) if tariff else alias,
+                        tariff,
+                        cost,
+                        embedding=is_embedding_endpoint(url),
                     )
                 pending = int(
                     connection.execute(
@@ -607,69 +614,102 @@ class OperationSpendCeiling:
         """Return the ledger's accounting after resolving dead holders' in-flight rows."""
         with self._transaction() as connection:
             self._recover(connection)
-            ceiling, allowance = _authorized(connection)
-            authorizations = tuple(
-                SpendAuthorization(
-                    stage=row[0],
-                    ceiling_usd=row[1],
-                    unpriced_attempts=row[2],
-                    authorized_at=row[3],
-                )
-                for row in connection.execute(
-                    "SELECT stage, ceiling_usd, unpriced_attempts, authorized_at"
-                    " FROM authorizations ORDER BY seq"
-                )
-            )
-            rows = connection.execute(
-                "SELECT role, priced, state, charge_usd, overrun FROM reservations ORDER BY seq"
-            ).fetchall()
-        roles: dict[str, dict[str, float]] = {}
-        released = overruns = 0
-        for role, priced, state, charge, overrun in rows:
-            if state == "released":
-                released += 1
-                continue
-            line = roles.setdefault(
-                role,
-                {"attempts": 0, "settled": 0.0, "unknown": 0.0, "in_flight": 0.0, "unpriced": 0},
-            )
-            line["attempts"] += 1
-            overruns += int(overrun)
-            if not priced:
-                line["unpriced"] += 1
-            elif state == "settled":
-                line["settled"] += charge
-            elif state == "unknown":
-                line["unknown"] += charge
-            else:
-                line["in_flight"] += charge
-        spend = tuple(
-            RoleSpend(
-                role=role,
-                attempts=int(line["attempts"]),
-                settled_usd=line["settled"],
-                unknown_usd=line["unknown"],
-                in_flight_usd=line["in_flight"],
-                unpriced_attempts=int(line["unpriced"]),
-            )
-            for role, line in sorted(roles.items())
+            return _summary(connection)
+
+
+def read_spend_summary(path: Path) -> SpendSummary | None:
+    """Read a consistent accounting snapshot before authorization, without recovery.
+
+    A missing ledger has no spend history. A closed WAL database is opened
+    immutably so SQLite cannot create journal sidecars during dry-run. Active
+    writers require a live WAL index for a consistent read-only transaction.
+
+    Args:
+        path: Operation ledger file.
+
+    Returns:
+        The last committed spend including outstanding reservations, or None
+        for a new operation.
+
+    Raises:
+        ValueError: A ledger is unreadable or has an incompatible schema.
+    """
+    if not path.exists():
+        return None
+    try:
+        with read_database_snapshot(path) as connection:
+            if connection.execute("PRAGMA user_version").fetchone()[0] != SCHEMA_VERSION:
+                raise ValueError("Unexpected spend ledger version. Verify the operation path.")
+            return _summary(connection)
+    except sqlite3.Error as exc:
+        raise ValueError("Cannot read the spend ledger. Verify the operation path.") from exc
+
+
+def _summary(connection: sqlite3.Connection) -> SpendSummary:
+    """Compute a snapshot inside the caller's transaction."""
+    ceiling, allowance = _authorized(connection)
+    authorizations = tuple(
+        SpendAuthorization(
+            stage=row[0],
+            ceiling_usd=row[1],
+            unpriced_attempts=row[2],
+            authorized_at=row[3],
         )
-        settled = math.fsum(row.settled_usd for row in spend)
-        unknown = math.fsum(row.unknown_usd for row in spend)
-        in_flight = math.fsum(row.in_flight_usd for row in spend)
-        return SpendSummary(
-            ceiling_usd=ceiling or 0.0,
-            unpriced_attempt_ceiling=allowance,
-            accounted_usd=settled + unknown + in_flight,
-            settled_usd=settled,
-            unknown_usd=unknown,
-            in_flight_usd=in_flight,
-            unpriced_attempts=sum(row.unpriced_attempts for row in spend),
-            released_attempts=released,
-            overrun_attempts=overruns,
-            authorizations=authorizations,
-            roles=spend,
+        for row in connection.execute(
+            "SELECT stage, ceiling_usd, unpriced_attempts, authorized_at"
+            " FROM authorizations ORDER BY seq"
         )
+    )
+    rows = connection.execute(
+        "SELECT role, priced, state, charge_usd, overrun FROM reservations ORDER BY seq"
+    ).fetchall()
+    roles: dict[str, dict[str, float]] = {}
+    released = overruns = 0
+    for role, priced, state, charge, overrun in rows:
+        if state == "released":
+            released += 1
+            continue
+        line = roles.setdefault(
+            role,
+            {"attempts": 0, "settled": 0.0, "unknown": 0.0, "in_flight": 0.0, "unpriced": 0},
+        )
+        line["attempts"] += 1
+        overruns += int(overrun)
+        if not priced:
+            line["unpriced"] += 1
+        elif state == "settled":
+            line["settled"] += charge
+        elif state == "unknown":
+            line["unknown"] += charge
+        else:
+            line["in_flight"] += charge
+    spend = tuple(
+        RoleSpend(
+            role=role,
+            attempts=int(line["attempts"]),
+            settled_usd=line["settled"],
+            unknown_usd=line["unknown"],
+            in_flight_usd=line["in_flight"],
+            unpriced_attempts=int(line["unpriced"]),
+        )
+        for role, line in sorted(roles.items())
+    )
+    settled = math.fsum(row.settled_usd for row in spend)
+    unknown = math.fsum(row.unknown_usd for row in spend)
+    in_flight = math.fsum(row.in_flight_usd for row in spend)
+    return SpendSummary(
+        ceiling_usd=ceiling or 0.0,
+        unpriced_attempt_ceiling=allowance,
+        accounted_usd=settled + unknown + in_flight,
+        settled_usd=settled,
+        unknown_usd=unknown,
+        in_flight_usd=in_flight,
+        unpriced_attempts=sum(row.unpriced_attempts for row in spend),
+        released_attempts=released,
+        overrun_attempts=overruns,
+        authorizations=authorizations,
+        roles=spend,
+    )
 
 
 def _validate_authorization(ceiling_usd: float, unpriced_attempts: int) -> None:

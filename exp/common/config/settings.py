@@ -19,7 +19,13 @@ DEFAULT_COMMAND_BUDGET_USD = 50.0
 
 
 class TelemetrySettings(BaseModel):
-    """Usage telemetry preferences for this harness project."""
+    """Usage telemetry preferences for this harness project.
+
+    Attributes:
+        enabled: Whether usage telemetry is enabled. Defaults to True.
+        anonymous_id: Anonymous identifier used to group telemetry events. Minimum length 32,
+            maximum length 32.
+    """
 
     enabled: bool = True
     anonymous_id: str | None = Field(
@@ -31,7 +37,12 @@ class TelemetrySettings(BaseModel):
 
 
 class CommandBudgetSettings(BaseModel):
-    """User-owned authorization ceiling shared by every paid CLI command."""
+    """User-owned authorization ceiling shared by every paid CLI command.
+
+    Attributes:
+        maximum_cost_usd: Per-command warning threshold in USD. None uses the shared default.
+            At least 0.
+    """
 
     maximum_cost_usd: float | None = Field(default=None, ge=0)
 
@@ -78,6 +89,8 @@ class ProjectSettings(BaseModel):
 
     Attributes:
         gateway: Local snapshot resource limits, defaulting to bounded gateway settings.
+        telemetry: Local preference for usage reporting.
+        commands: Local warning threshold for paid commands.
     """
 
     telemetry: TelemetrySettings = Field(default_factory=TelemetrySettings)

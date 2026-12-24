@@ -31,7 +31,23 @@ class ProviderCertificationResult(StrEnum):
 
 
 class ProviderCertificationCell(ContractModel):
-    """One dated provider-capability result with reviewable local evidence."""
+    """One dated provider-capability result with reviewable local evidence.
+
+    Attributes:
+        provider: Provider identifier selecting the protocol and credentials. Minimum length 1,
+            maximum length 64.
+        provider_api_surface: Upstream API exercised by the verification. Minimum length 1, maximum
+            length 128.
+        client_sdk: Client SDK used for the check. Minimum length 1, maximum length 64.
+        gateway_api_surfaces: Public gateway surfaces covered by this observation. Minimum length
+            1.
+        capability: Specific provider feature covered by this check.
+        result: Recorded outcome of the capability check.
+        evaluated_at: Time the provider capability was evaluated.
+        evidence: Supporting observation for the verdict. Minimum length 1.
+        limitation: Known constraint on the verified behavior. Minimum length 1, maximum length
+            512.
+    """
 
     provider: str = Field(min_length=1, max_length=64)
     provider_api_surface: str = Field(min_length=1, max_length=128)
@@ -96,7 +112,12 @@ def _audio_provider_cells(
 
 
 class ProviderCertificationMatrix(ContractModel):
-    """Complete later-provider matrix that cannot omit an unsupported capability."""
+    """Complete later-provider matrix that cannot omit an unsupported capability.
+
+    Attributes:
+        schema_version: Version of the serialized record format. Defaults to 1.
+        cells: Capability observations grouped into this report.
+    """
 
     schema_version: int = Field(default=1, frozen=True)
     cells: tuple[ProviderCertificationCell, ...]

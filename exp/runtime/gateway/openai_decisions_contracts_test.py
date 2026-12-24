@@ -35,8 +35,11 @@ def test_decoder_round_trips_string_input_and_provider_body() -> None:
 
 
 def test_every_optional_schema_field_is_accepted_and_forwarded() -> None:
-    """Unnamed questions, typed boolean values, absent descriptions, the message
-    discriminator, original image detail, and safety_identifier all cross unchanged."""
+    """Forward each supported optional schema field.
+
+    Unnamed questions, typed boolean values, absent descriptions, the message
+    discriminator, original image detail, and safety_identifier all cross unchanged.
+    """
     body: JsonObject = {
         "model": "luna-decisions",
         "input": [
@@ -125,6 +128,7 @@ def test_image_parts_are_capped_across_messages() -> None:
     image = {"type": "input_image", "image_url": "data:image/png;base64,iVBORw0KGgo="}
 
     def body(images: int) -> str:
+        """Serialize a user request for the decision endpoint."""
         return json.dumps(
             {
                 "model": "m",
@@ -143,6 +147,7 @@ def test_message_arrays_are_capped_and_reserve_per_message_framing() -> None:
     question = [{"type": "predicate", "name": "a", "instructions": "i"}]
 
     def reservation(messages: int) -> int:
+        """Calculate the reservation for a decoded decision request."""
         decoded = decode_openai_decision_request(
             json.dumps(
                 {

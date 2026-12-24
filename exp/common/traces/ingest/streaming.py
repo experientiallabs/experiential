@@ -156,10 +156,34 @@ class NormalizedSource:
         except (VendorTraceFormatError, OtlpTraceFormatError) as exc:
             self.issues.append(TraceNormalizationIssue(f"record-{document}", str(exc)))
 
-    def file(self, path: Path) -> None:
-        """Parse a stable private snapshot and group interleaved records on disk."""
+    def file(
+        self,
+        path: Path,
+        *,
+        record_transform: Callable[[JsonValue, int], JsonValue | None] | None = None,
+        record_observer: Callable[[int, tuple[str, ...]], None] | None = None,
+        content_identity: bool = False,
+    ) -> None:
+        """Parse a stable private snapshot and group interleaved records on disk.
+
+        Args:
+            path: Explicit local source export, snapshotted before parsing.
+            record_transform: Optional deterministic per-record cleanup; None results skip
+                that record. Ordinals identify decoded records, not emitted observations.
+            record_observer: Optional audit callback receiving the canonical adapter's
+                actual source-trace grouping identities for each retained record.
+            content_identity: Use format plus original-byte digest as source identity,
+                keeping local file paths out of immutable preparation evidence.
+        """
         archive = JsonArchive(path, self.directory, self.database, self.source_format)
+        if record_observer is not None:
+            self.database.execute("CREATE INDEX observation_ordinal ON observations(ordinal)")
         self.source = archive.source
+        if content_identity:
+            self.source = archive.source.model_copy(
+                update={"source_id": f"{self.source_format}:sha256:{archive.source.sha256}"}
+            )
+        record_index = 0
         self.issues.extend(archive.issues)
         profile_eligible = True
         for index, node in enumerate(archive.documents(), 1):
@@ -178,7 +202,22 @@ class NormalizedSource:
             ordinal, issue_count = self.ordinal, len(self.issues)
             try:
                 for payload in source_records(self.source_format, node):
-                    self.record(payload, index)
+                    record_index += 1
+                    if record_transform is not None:
+                        payload = record_transform(payload, record_index)
+                    if payload is not None:
+                        before = self.ordinal
+                        self.record(payload, record_index if record_transform else index)
+                        if record_observer is not None:
+                            identities = tuple(
+                                row[0]
+                                for row in self.database.execute(
+                                    "SELECT DISTINCT trace_id FROM observations "
+                                    "WHERE ordinal>=? AND ordinal<? ORDER BY trace_id",
+                                    (before, self.ordinal),
+                                )
+                            )
+                            record_observer(record_index, identities)
             except (VendorTraceFormatError, OtlpTraceFormatError) as exc:
                 self.database.execute("ROLLBACK TO source_document")
                 self.ordinal = ordinal
@@ -281,7 +320,7 @@ class NormalizedSource:
                         "INSERT INTO normalized VALUES (?,?,?)",
                         (order, trace.trace_id, trace.model_dump_json()),
                     )
-            except (OtlpTraceFormatError, VendorTraceFormatError) as exc:
+            except ValueError as exc:
                 self.issues.append(TraceNormalizationIssue(f"trace-{identity}", str(exc)))
         self.database.commit()
 

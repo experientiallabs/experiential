@@ -44,7 +44,23 @@ class ProviderSetupError(ValueError):
 
 
 class ProviderConnection(ContractModel):
-    """One named, secret-free provider connection collected during setup."""
+    """One named, secret-free provider connection collected during setup.
+
+    Attributes:
+        name: Configured name used for lookup. Minimum length 1, maximum length 128.
+        provider: Provider identifier selecting the protocol and credentials. Minimum length 1,
+            maximum length 128.
+        api_key_env: Environment variable holding the provider secret. Maximum length 256.
+        base_url: Provider endpoint override, if configured. Maximum length 2048.
+        api_version: Provider API version sent with requests. Maximum length 64.
+        azure_api_surface: Azure API family selected for this endpoint.
+        region: Cloud deployment region. Maximum length 64.
+        aws_access_key_id_env: Environment variable containing the AWS access key ID. Maximum
+            length 256.
+        bedrock_auth_mode: Bedrock credential mode for this connection.
+        trusted_custom_origin: Whether this custom endpoint is trusted for native requests.
+            Defaults to False.
+    """
 
     name: str = Field(min_length=1, max_length=128)
     provider: str = Field(min_length=1, max_length=128)
@@ -61,6 +77,7 @@ class ProviderConnection(ContractModel):
 
     @model_validator(mode="after")
     def _require_supported_connection_shape(self) -> ProviderConnection:
+        """Validate the provider-specific combination of endpoint and authentication fields."""
         if self.provider != "bedrock" and (
             self.aws_access_key_id_env is not None or self.bedrock_auth_mode is not None
         ):
@@ -168,6 +185,15 @@ class ProviderModelSelection(ContractModel):
     Attributes:
         supported_reasoning_efforts: Discovery choices retained for future setup screens.
         discovery: Published flags and prices retained without losing explicit false values.
+        alias: Public name used to select the configured model. Minimum length 1, maximum length
+            128.
+        connection: Name of the provider connection. Minimum length 1, maximum length 128.
+        model: Provider model identifier. Minimum length 1, maximum length 2048.
+        served_model_id: Expected model identifier in the provider response. Minimum length 1,
+            maximum length 2048.
+        billing_source: Party responsible for the provider charge. Defaults to
+            BillingSource.CUSTOMER_MANAGED.
+        capabilities: Declared features and limits for this model.
     """
 
     alias: str = Field(min_length=1, max_length=128)
@@ -234,27 +260,30 @@ class ProviderModelSelection(ContractModel):
 
 
 class ProviderSetup(ContractModel):
-    """Collected connections, available model aliases, and independent build roles."""
+    """Collected provider connections and available model aliases.
+
+    Attributes:
+        connections: Connections supplied for catalog setup. Empty by default.
+        models: Model assignments to add to the catalog. Empty by default.
+        known_existing_connections: Connection names present before the setup change. Empty by
+            default.
+        known_existing_aliases: Model aliases present before the setup change. Empty by default.
+    """
 
     connections: tuple[ProviderConnection, ...] = ()
     models: tuple[ProviderModelSelection, ...] = ()
     known_existing_connections: tuple[str, ...] = ()
     known_existing_aliases: tuple[str, ...] = ()
-    world_model: str = Field(min_length=1, max_length=128)
-    judge: str = Field(min_length=1, max_length=128)
-    embedder: str = Field(min_length=1, max_length=128)
-    world_model_reasoning_effort: ReasoningEffort | None = None
-    judge_reasoning_effort: ReasoningEffort | None = None
 
     @model_validator(mode="after")
-    def _require_unique_references_and_role_capabilities(self) -> ProviderSetup:
-        """Validate collected identities and the three independently selected roles.
+    def _require_unique_references(self) -> ProviderSetup:
+        """Validate collected identities and the model references to their connections.
 
         Returns:
             The complete validated provider setup.
 
         Raises:
-            ValueError: Connections, aliases, references, or role capabilities are invalid.
+            ValueError: Connections, aliases, or references are invalid.
         """
         connection_names = tuple(connection.name for connection in self.connections)
         if len(set(connection_names)) != len(connection_names):
@@ -274,16 +303,6 @@ class ProviderSetup(ContractModel):
             raise ValueError(
                 "model aliases name unknown connections: " + ", ".join(sorted(unknown_connections))
             )
-        known_aliases = set(aliases).union(self.known_existing_aliases)
-        unknown_roles = {self.world_model, self.judge, self.embedder}.difference(known_aliases)
-        if unknown_roles:
-            raise ValueError(
-                "build roles name unknown model aliases: " + ", ".join(sorted(unknown_roles))
-            )
-        by_alias = {model.alias: model for model in self.models}
-        selected = by_alias.get(self.embedder)
-        if selected is not None and not selected.capabilities.supports_embeddings:
-            raise ValueError(f"embedder alias {self.embedder!r} must declare embedding support")
         return self
 
 
@@ -310,7 +329,7 @@ def configure_provider_catalog(
     replace: bool = False,
     expected_state_sha256: str | None = None,
 ) -> ModelCatalog:
-    """Atomically merge collected connections, model aliases, and build roles.
+    """Atomically merge collected connections and model aliases.
 
     Existing unrelated aliases and router candidate assignments are preserved. The optional
     expected digest protects a prompt session from overwriting catalog edits made while answers
@@ -318,7 +337,7 @@ def configure_provider_catalog(
 
     Args:
         path: Local ``.exp/models.toml`` path.
-        setup: Fully collected connections, model aliases, and role selections.
+        setup: Fully collected connections and model aliases.
         replace: Whether conflicting collected entries may be replaced.
         expected_state_sha256: Exact catalog state observed before interactive collection.
 
@@ -355,7 +374,7 @@ def _merge_provider_setup(
         replace: Whether unequal unprotected records may be replaced.
 
     Returns:
-        Complete merged catalog with updated build roles.
+        Complete merged catalog with preserved assignments.
 
     Raises:
         ProviderSetupError: A collected record conflicts with preserved or protected state.
@@ -365,11 +384,6 @@ def _merge_provider_setup(
     roles = existing.roles if existing is not None else ModelRoles()
     proposed_models = {selection.alias: selection.catalog_record() for selection in setup.models}
     protected_aliases = set(roles.candidates)
-    protected_aliases.update(
-        alias
-        for alias in (roles.incumbent, roles.rubric_proposer, roles.teacher)
-        if alias is not None
-    )
 
     for selected in setup.connections:
         proposed = selected.catalog_config()
@@ -399,30 +413,17 @@ def _merge_provider_setup(
             raise ProviderSetupError(f"model alias {alias!r} already differs; rerun with --replace")
         if current is not None and current != proposed and alias in protected_aliases:
             raise ProviderSetupError(
-                f"model alias {alias!r} is assigned to a router or training role and cannot be "
+                f"model alias {alias!r} is assigned to a router role and cannot be "
                 "replaced during provider setup"
             )
         models[alias] = proposed
 
-    role_values = roles.model_dump()
-    role_values.update(
-        world_model=setup.world_model,
-        judge=setup.judge,
-        embedder=setup.embedder,
-        world_model_reasoning_effort=setup.world_model_reasoning_effort,
-        judge_reasoning_effort=setup.judge_reasoning_effort,
-    )
     catalog = ModelCatalog(
         schema_version=(
             existing.schema_version if existing is not None else MODEL_CATALOG_SCHEMA_VERSION
         ),
         connections=connections,
         models=models,
-        roles=ModelRoles.model_validate(role_values),
+        roles=roles,
     )
-    embedder = catalog.models[catalog.roles.embedder or ""]
-    if embedder.capabilities is None or not embedder.capabilities.supports_embeddings:
-        raise ProviderSetupError(
-            f"embedder alias {catalog.roles.embedder!r} must declare embedding support"
-        )
     return catalog

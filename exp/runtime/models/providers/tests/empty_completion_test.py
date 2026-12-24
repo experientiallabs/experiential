@@ -1,6 +1,5 @@
-"""Empty completed Chat responses receive bounded retries without accepting malformed tools."""
+"""Verify the attempt ledger and receipts for an empty response at the output limit."""
 
-import asyncio
 import json
 from copy import deepcopy
 from datetime import UTC, datetime, timedelta
@@ -10,95 +9,14 @@ import pytest
 
 from exp.common.core.artifacts import JsonObject
 from exp.common.project import ProjectConfig, ProjectStore
+from exp.runtime.models.dispatch_ledger import DispatchLedger
 from exp.runtime.models.providers.admitted_transport import AdmittedJsonTransport
 from exp.runtime.models.providers.errors import ProviderRetryableResponseError
 from exp.runtime.models.providers.openai_compatible import OpenAICompatibleClient
 from exp.runtime.models.providers.openai_compatible_test import _request, _snapshot
-from exp.runtime.models.providers.transport import (
-    JsonHttpResponse,
-    ProviderTransportError,
-    RetryPolicy,
-    ScriptedJsonTransport,
-)
-from exp.runtime.sessions.dispatch_ledger import DispatchLedger
-
-
-@pytest.mark.parametrize(
-    "empty",
-    [
-        {"choices": []},
-        {"choices": [{"finish_reason": "stop", "message": {"content": None}}]},
-    ],
-)
-def test_empty_chat_response_retries_then_returns_real_output(empty: JsonObject) -> None:
-    """Empty output without a known allowance stop may retry within its finite policy."""
-    transport = ScriptedJsonTransport(
-        [
-            JsonHttpResponse(status_code=200, body=empty),
-            JsonHttpResponse(status_code=200, body={"choices": [{"message": {"content": "done"}}]}),
-        ]
-    )
-    client = OpenAICompatibleClient(
-        model=_snapshot(),
-        base_url="https://example.test/v1",
-        api_key="fixture",
-        transport=transport,
-        retry_policy=RetryPolicy(maximum_attempts=2, initial_delay_seconds=0),
-    )
-    assert client.complete(_request()).output.content == "done"
-    assert len(transport.requests) == 2
-    assert (
-        transport.requests[0].headers["Idempotency-Key"]
-        != transport.requests[1].headers["Idempotency-Key"]
-    )
-
-
-@pytest.mark.parametrize("explicit_key", [None, "caller-owned-operation"])
-def test_lost_completed_replay_stops_without_rotating_any_key(explicit_key: str | None) -> None:
-    """A lost completed result is unknown; neither generated nor explicit keys authorize redraw."""
-    transport = ScriptedJsonTransport(
-        [
-            JsonHttpResponse(
-                status_code=409, body={"error": {"code": "idempotency_replay_unavailable"}}
-            ),
-            JsonHttpResponse(status_code=200, body={"choices": [{"message": {"content": "done"}}]}),
-        ]
-    )
-    client = OpenAICompatibleClient(
-        model=_snapshot(),
-        base_url="https://example.test/v1",
-        api_key="fixture",
-        transport=transport,
-        retry_policy=RetryPolicy(maximum_attempts=2, initial_delay_seconds=0),
-    )
-    with pytest.raises(ProviderTransportError) as failure:
-        if explicit_key is None:
-            client.complete(_request())
-        else:
-            asyncio.run(client.complete_async(_request(), idempotency_key=explicit_key))
-    assert failure.value.error_code == "idempotency_replay_unavailable"
-    assert len(transport.requests) == 1
-    if explicit_key is not None:
-        assert transport.requests[0].headers["Idempotency-Key"] == explicit_key
-
-
-def test_empty_chat_response_stops_at_the_retry_bound() -> None:
-    """Repeated emptiness remains invalid and cannot cause an unbounded provider loop."""
-    transport = ScriptedJsonTransport(
-        [JsonHttpResponse(status_code=200, body={"choices": []}) for _ in range(2)]
-    )
-    client = OpenAICompatibleClient(
-        model=_snapshot(),
-        base_url="https://example.test/v1",
-        api_key="fixture",
-        transport=transport,
-        retry_policy=RetryPolicy(maximum_attempts=2, initial_delay_seconds=0),
-    )
-    with pytest.raises(ProviderRetryableResponseError) as raised:
-        client.complete(_request())
-    assert raised.value.hit_length_limit is False
-    assert raised.value.response_body is None
-    assert len(transport.requests) == 2
+from exp.runtime.transport.contracts import JsonHttpResponse
+from exp.runtime.transport.retry import RetryPolicy
+from exp.runtime.transport.scripted import ScriptedJsonTransport
 
 
 @pytest.mark.parametrize("idempotent_wire", [True, False])

@@ -203,6 +203,7 @@ def test_off_peak_selection_uses_the_utc_instant_in_any_zone_and_across_dst() ->
     prices = _deepseek_flash()
 
     def is_peak(instant: datetime) -> bool:
+        """Check whether the supplied timestamp selects the peak rate card."""
         return prices.effective_at(instant).input_nano_usd_per_million_tokens == 300_000_000
 
     # 2026-11-01 is the US DST end; 05:59 UTC there is 01:59 EDT / 00:59 EST.

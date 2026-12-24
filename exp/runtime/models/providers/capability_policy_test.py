@@ -228,10 +228,12 @@ def test_effort_snaps_to_the_nearest_route_level_with_disclosure() -> None:
 
 
 def test_effort_snap_lands_on_the_nearer_rung_and_drops_what_it_cannot_carry() -> None:
-    """The snap is the nearest level that actually serves. A rung carrying the
-    closer effort no longer dead-ends on a sampling control it cannot carry:
-    since 2026-09-06 an unsupported temperature is dropped with disclosure
-    rather than refused, so the nearer rung admits the request."""
+    """The snap is the nearest level that actually serves.
+
+    A rung carrying the closer effort no longer dead-ends on a sampling control it cannot carry:
+    since 2026-09-06 an unsupported temperature is dropped with disclosure rather than refused, so
+    the nearer rung admits the request.
+    """
     xhigh_only_no_temperature = GatewayWireProfile(
         dialect="openai_compatible",
         url="https://a.test",
@@ -386,10 +388,13 @@ def test_route_wide_capability_requires_unanimous_rejection() -> None:
 
 
 def test_effort_snap_requires_route_wide_construction_to_survive() -> None:
-    """The snapped candidate must survive route-wide construction, not just
+    """Validate the full route before selecting a nearby effort.
+
+    The snapped candidate must survive route-wide construction, not just
     per-rung admission: the narrowed rung set changes with the candidate, and
     the homogeneous encrypted-reasoning gate rejects a mixed Responses and
-    Fireworks set that a farther candidate narrows past."""
+    Fireworks set that a farther candidate narrows past.
+    """
     responses_medium = GatewayWireProfile(
         dialect="openai_responses",
         url="https://a.test",
@@ -423,9 +428,12 @@ def test_effort_snap_requires_route_wide_construction_to_survive() -> None:
 
 
 def test_effort_snap_honors_the_admission_probe() -> None:
-    """A candidate the downstream pipeline rejects must not block a farther
+    """Respect the admission probe when translating effort.
+
+    A candidate the downstream pipeline rejects must not block a farther
     one: the policy layer sees only wire profiles, so admission probes each
-    candidate through deployment preflight before the snap is offered."""
+    candidate through deployment preflight before the snap is offered.
+    """
     profile = GatewayWireProfile(
         dialect="openai_compatible",
         url="https://a.test",
@@ -532,8 +540,11 @@ def test_open_structured_output_schema_closes_for_an_anthropic_rung() -> None:
 
 
 def test_non_strict_schema_is_left_open_for_an_anthropic_rung() -> None:
-    """A permissive (non-strict) schema — notably a translated json_object "any JSON
-    object" — is NOT force-closed, which would invert it into "no properties allowed"."""
+    """Leave non-strict object schemas open.
+
+    A permissive (non-strict) schema, including a translated json_object "any JSON
+    object", is never force-closed, which would invert it into "no properties allowed".
+    """
     request = _request(
         structured_text=StructuredTextFormat(
             name="json_object", json_schema={"type": "object"}, strict=False
@@ -692,8 +703,11 @@ def test_adaptive_thinking_beside_an_effort_serves_as_the_budget_on_a_budgeted_r
 
 
 def test_adaptive_thinking_with_a_legal_caller_budget_keeps_that_budget() -> None:
-    """The model rejects ``adaptive`` by name, so a budget-carrying adaptive
-    config still translates to enabled — honoring the caller's own depth."""
+    """Preserve legal adaptive thinking budgets.
+
+    The model rejects ``adaptive`` by name, so a budget-carrying adaptive
+    config still translates to enabled, honoring the caller's own depth.
+    """
     request = _messages_request(
         provider_thinking_config={"type": "adaptive", "budget_tokens": 2_048},
         maximum_output_tokens=8_000,
@@ -863,9 +877,12 @@ def _tool_image_request(*, user_image: bool = False) -> GatewayRequest:
 
 
 def test_tool_result_images_degrade_with_placeholder_on_a_non_vision_route() -> None:
-    """A route-wide image_input rejection coerces when every image is a tool
+    """Mark omitted screenshots on text-only routes.
+
+    A route-wide image_input rejection coerces when every image is a tool
     screenshot: the block is baked into history, so a rejection wedges the
-    caller's whole session while a disclosed placeholder keeps it alive."""
+    caller's whole session while a disclosed placeholder keeps it alive.
+    """
     from exp.runtime.models.providers.streaming_requests import (
         TOOL_RESULT_IMAGE_DROP_DISCLOSURE,
         TOOL_RESULT_IMAGE_PLACEHOLDER,
@@ -1092,9 +1109,12 @@ def _tool_document_request(*, user_document: bool = False) -> GatewayRequest:
 def test_tool_result_documents_degrade_with_placeholder_on_a_pdf_incapable_route(
     capability: str,
 ) -> None:
-    """A tool-returned PDF is baked into history like a screenshot: a route with
+    """Mark omitted documents when PDF input is unsupported.
+
+    A tool-returned PDF is baked into history like a screenshot: a route with
     no PDF input serves it as a disclosed placeholder instead of refusing the
-    request (which would wedge the session), and the screenshot beside it stays."""
+    request (which would wedge the session), and the screenshot beside it stays.
+    """
     from exp.runtime.models.providers.dialect_dispatch import (
         TOOL_RESULT_DOCUMENT_DROP_DISCLOSURE,
     )
@@ -1234,8 +1254,11 @@ def test_an_explicit_effort_beside_a_thinking_config_wins_verbatim() -> None:
 
 
 def test_a_thinking_config_drops_with_disclosure_on_a_non_reasoning_route() -> None:
-    """A route with no reasoning rung cannot honor any depth, so every
-    reasoning signal drops with disclosure instead of a named 400."""
+    """Report dropped thinking on a non-reasoning route.
+
+    A route with no reasoning rung cannot honor any depth, so every
+    reasoning signal drops with disclosure instead of a named 400.
+    """
     coercion = coerce_generation_parameters(
         (GatewayWireProfile(dialect="openai_compatible", url="https://plain.test"),),
         _messages_request(provider_thinking_config={"type": "enabled"}),
@@ -1248,9 +1271,12 @@ def test_a_thinking_config_drops_with_disclosure_on_a_non_reasoning_route() -> N
 
 
 def test_an_active_thinking_config_never_snaps_to_none() -> None:
-    """A route whose only effort level is 'none' takes the disclosed drop:
+    """Keep an active thinking request enabled.
+
+    A route whose only effort level is 'none' takes the disclosed drop:
     snapping an active config to 'none' would silently disable reasoning
-    while calling it a translation."""
+    while calling it a translation.
+    """
     coercion = coerce_generation_parameters(
         (_openai_reasoning_profile(efforts=("none",)),),
         _messages_request(provider_thinking_config={"type": "enabled"}),
@@ -1305,10 +1331,13 @@ def test_the_thinking_translation_tries_farther_tiers_when_the_nearest_cannot_se
 
 
 def test_a_disabled_thinking_config_takes_the_off_tier_else_the_lowest() -> None:
-    """A disabled config takes an exact off tier; a route that cannot turn
+    """Prefer disabled reasoning over the lowest enabled tier.
+
+    A disabled config takes an exact off tier; a route that cannot turn
     reasoning off serves it at its lowest tier, exactly like an explicit
     ``none`` effort, and says so (glm-5.3-flash-uncensored refused Claude Code's
-    off switch on every side call, 2026-10-18)."""
+    off switch on every side call, 2026-10-18).
+    """
     coercion = coerce_generation_parameters(
         (_openai_reasoning_profile(efforts=("low", "medium", "high")),),
         _messages_request(provider_thinking_config={"type": "disabled"}),
@@ -1331,9 +1360,12 @@ def test_a_disabled_thinking_config_takes_the_off_tier_else_the_lowest() -> None
 def test_disabled_config_cannot_be_erased_by_another_effort_channel(
     effort: ReasoningEffort | None,
 ) -> None:
-    """An effort beside the off switch never turns it on: on an off tier the
+    """Preserve the explicit off switch across effort channels.
+
+    An effort beside the off switch never turns it on: on an off tier the
     off switch wins and the effort yields with disclosure, and an empty ladder
-    (an always-reasoning rung of unknown depth) keeps the refusal."""
+    (an always-reasoning rung of unknown depth) keeps the refusal.
+    """
     request = _messages_request(
         provider_thinking_config={"type": "disabled"}, reasoning_effort=effort
     )
@@ -1348,14 +1380,17 @@ def test_disabled_config_cannot_be_erased_by_another_effort_channel(
 
 
 def test_a_mixed_route_whose_anthropic_rung_declined_translates_onto_the_foreign_ladder() -> None:
-    """The coercion runs only after EVERY rung declined verbatim, so on a mixed
+    """Try the remaining reasoning levels after a Messages refusal.
+
+    The coercion runs only after EVERY rung declined verbatim, so on a mixed
     route the Anthropic rung that would have honored the config is already
     out (here: its output ceiling is below the caller's ``max_tokens``), and
     the foreign rung's named ``thinking`` rejection is what the caller would
     otherwise see. The config translates onto the ladder the surviving rung
     speaks instead; the caller is told the tier and what named it. Narrowing
     preference is untouched: with an Anthropic rung that accepts the config,
-    admission never reaches this layer."""
+    admission never reaches this layer.
+    """
     from exp.runtime.models.providers.generation_route_compat import (
         compatible_generation_parameter_profile_indexes,
     )
@@ -1392,9 +1427,12 @@ def test_a_mixed_route_whose_anthropic_rung_declined_translates_onto_the_foreign
 
 
 def test_replayed_thinking_blocks_never_block_the_translation() -> None:
-    """Replayed thinking blocks are signed provider state route shaping drops
+    """Allow thinking translation with replayed reasoning history.
+
+    Replayed thinking blocks are signed provider state route shaping drops
     from a foreign wire with disclosure, so the live config still translates
-    to the route's effort ladder and the blocks stay on the request."""
+    to the route's effort ladder and the blocks stay on the request.
+    """
     with_blocks = _messages_request(
         provider_thinking_config={"type": "enabled"},
         messages=(
@@ -1439,9 +1477,12 @@ def test_forced_tool_choice_relaxes_to_auto_only_as_a_disclosed_coercion() -> No
 
 
 def test_strict_tool_schemas_close_their_objects_for_a_closing_dialect() -> None:
-    """Strict tool objects gain ``additionalProperties: false`` on an Anthropic
+    """Close strict tool schemas only where required.
+
+    Strict tool objects gain ``additionalProperties: false`` on an Anthropic
     route (the strict validator requires it, live 2026-09-05); non-strict tools,
-    already-closed schemas, and routes with no such rung are left alone."""
+    already-closed schemas, and routes with no such rung are left alone.
+    """
     from exp.runtime.models.providers.capability_policy import coerce_strict_tool_schemas
 
     anthropic = GatewayWireProfile(dialect="anthropic_messages", url="https://anthropic.test")
@@ -1534,11 +1575,14 @@ def test_thinking_translates_to_an_effort_on_the_hy4_tencent_openrouter_route() 
 
 
 def test_bare_thinking_on_the_openrouter_failover_rung_alone_runs_at_its_lane_default() -> None:
-    """With the Tencent rung dead (skipped before admission), the OpenRouter
+    """Use the selected deployment's reasoning default.
+
+    With the Tencent rung dead (skipped before admission), the OpenRouter
     rung is the whole live route: a bare think-mode config must still coerce
     onto its ladder at the catalog default (high), never 400 as an unsupported
     parameter, and the coerced request reaches the OpenRouter payload as the
-    ``reasoning`` object."""
+    ``reasoning`` object.
+    """
     from exp.runtime.models.providers.streaming_requests import (
         dialect_stream_payload,
         route_generation_parameter_requests,
@@ -1560,10 +1604,13 @@ def test_bare_thinking_on_the_openrouter_failover_rung_alone_runs_at_its_lane_de
 
 
 def test_bare_thinking_skips_a_rung_whose_default_is_none_and_reads_the_next_lane_default() -> None:
-    """A ``none`` default is not a depth: the rung reasons only when asked, so
+    """Skip a disabled default when enabling thinking.
+
+    A ``none`` default is not a depth: the rung reasons only when asked, so
     an active config reads the next rung's default rather than turning into
     no reasoning. With no rung pinning an active default, medium stands in and
-    the disclosure says the gateway (not the lane) chose it."""
+    the disclosure says the gateway (not the lane) chose it.
+    """
     off_by_default = GatewayWireProfile(
         dialect="openai_compatible",
         url="https://off.test/v1",
@@ -1589,9 +1636,12 @@ def test_bare_thinking_skips_a_rung_whose_default_is_none_and_reads_the_next_lan
 
 
 def test_output_config_effort_low_beside_bare_thinking_wins_on_the_hy4_route() -> None:
-    """The caller's own effort supersedes the lane default: ``output_config.effort:
+    """Honor explicit low effort over a default thinking request.
+
+    The caller's own effort supersedes the lane default: ``output_config.effort:
     low`` beside a bare config dispatches at low with the named supersession,
-    not at the lane's high."""
+    not at the lane's high.
+    """
     coercion = coerce_generation_parameters(
         _hy4_route(),
         _messages_request(
@@ -1607,12 +1657,15 @@ def test_output_config_effort_low_beside_bare_thinking_wins_on_the_hy4_route() -
 
 
 def test_a_reasoning_route_that_can_state_no_tier_drops_thinking_with_its_own_disclosure() -> None:
-    """A route that reasons but serves none of its tiers beside the request's
+    """Disclose missing effort levels separately from missing support.
+
+    A route that reasons but serves none of its tiers beside the request's
     other controls drops the config as ``no_servable_tier``, distinct from the
     no-reasoning route's ``unsupported_by_route``, so the caller can tell
     "this model never thinks" from "this request could not state a depth".
     The drop is offered only when the admission probe accepts it; a probe
-    that refuses it leaves the original rejection standing."""
+    that refuses it leaves the original rejection standing.
+    """
     rung = _openai_reasoning_profile(efforts=("low", "high"))
     request = _messages_request(provider_thinking_config={"type": "enabled"})
 
@@ -1645,10 +1698,13 @@ def test_output_config_effort_high_beside_thinking_keeps_high_on_the_hy4_route()
 
 
 def test_default_on_reasoning_turns_off_when_max_tokens_cannot_hold_thinking() -> None:
-    """A tiny Messages ceiling on a lane that thinks by default dispatches at
+    """Leave room for an answer when reasoning is optional.
+
+    A tiny Messages ceiling on a lane that thinks by default dispatches at
     ``none``, disclosed, instead of returning thinking cut off at ``max_tokens``
     with no text. The rule reads only the catalog default and the ladder, and
-    never second-guesses a caller who stated a reasoning signal."""
+    never second-guesses a caller who stated a reasoning signal.
+    """
     from exp.runtime.models.providers.capability_policy import reserve_thinking_headroom
 
     route = _hy4_route()
@@ -1704,11 +1760,14 @@ def test_default_on_reasoning_turns_off_when_max_tokens_cannot_hold_thinking() -
 
 
 def test_temperature_forwards_beside_a_translated_thinking_config_on_an_effort_rung() -> None:
-    """Anthropic refuses sampling controls beside an enabled thinking config;
+    """Keep temperature when translating thinking into effort.
+
+    Anthropic refuses sampling controls beside an enabled thinking config;
     an effort rung has no such rule, so the translated request carries the
     caller's temperature to the provider untouched and nothing is disclosed
     about it: a constraint of Anthropic's wire is not a constraint of the
-    route that serves the request."""
+    route that serves the request.
+    """
     from exp.runtime.models.providers.streaming_requests import (
         dialect_stream_payload,
         route_generation_parameter_requests,
@@ -1734,9 +1793,12 @@ def test_temperature_forwards_beside_a_translated_thinking_config_on_an_effort_r
 def test_an_effort_beside_thinking_snaps_onto_the_ladder(
     effort: ReasoningEffort, snapped: ReasoningEffort
 ) -> None:
-    """Claude Code sends adaptive thinking beside ``output_config.effort``; the
+    """Choose a supported effort alongside a thinking configuration.
+
+    Claude Code sends adaptive thinking beside ``output_config.effort``; the
     effort wins, and on a ladder that skips it (glm-5.3: low, high, max) it now
-    snaps like a bare effort instead of refusing (16 refusals, 2026-10-18)."""
+    snaps like a bare effort instead of refusing (16 refusals, 2026-10-18).
+    """
     profile = _openai_reasoning_profile(efforts=("low", "high", "max"))
     request = _messages_request(
         provider_thinking_config={"type": "adaptive"},
@@ -1754,9 +1816,12 @@ def test_an_effort_beside_thinking_snaps_onto_the_ladder(
 
 
 def test_an_active_effort_never_snaps_down_to_off() -> None:
-    """glm-5.1's zai rung offers only none and high: "medium" used to snap down to
+    """Keep active effort above the off setting.
+
+    glm-5.1's zai rung offers only none and high: "medium" used to snap down to
     ``none`` and serve with no reasoning at all. It now rises to the nearest active
-    tier, disclosed."""
+    tier, disclosed.
+    """
     profile = _openai_reasoning_profile(efforts=("none", "high"))
     coercion = coerce_generation_parameters(
         (profile,), _request(reasoning_effort="medium"), admits=lambda _candidate: True
@@ -1800,8 +1865,11 @@ def test_degraded_images_keep_every_cache_marker_on_their_blocks() -> None:
 
 
 def test_a_tool_screenshot_degrades_and_the_pdf_beside_it_keeps_its_place() -> None:
-    """Only the image part of a tool result is replaced; its document stays for a
-    route that carries PDFs, and the placeholder keeps the image's cache marker."""
+    """Preserve document order when a neighboring screenshot is dropped.
+
+    Only the image part of a tool result is replaced; its document stays for a
+    route that carries PDFs, and the placeholder keeps the image's cache marker.
+    """
     marker: JsonObject = {"type": "ephemeral"}
     pdf = DocumentContentPart(media_type="application/pdf", data="JVBERi0xLjQK")
     request = GatewayRequest(

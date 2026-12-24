@@ -351,7 +351,13 @@ class _SecondaryUpstream(BaseHTTPRequestHandler):
 
 @dataclass(frozen=True)
 class _ServingEngine:
-    """One live native serving subprocess and its access facts."""
+    """One live native serving subprocess and its access facts.
+
+    Attributes:
+        port: Local listener port assigned to the fixture.
+        raw_key: One-time key material to deliver to the authorized caller.
+        database_path: SQLite file used by the test gateway.
+    """
 
     port: int
     raw_key: str

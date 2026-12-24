@@ -68,6 +68,10 @@ class _PhoenixRecord:
     Args:
         raw: Undecoded span record.
         otlp: Whether the record came from an OTLP envelope rather than a native export.
+
+    Attributes:
+        raw: Original record before canonical conversion.
+        otlp: Normalized OpenTelemetry representation.
     """
 
     raw: JsonObject
@@ -87,6 +91,16 @@ class _PhoenixSpan:
         started_at: Source start instant.
         ended_at: Source end instant.
         error: Declared error message, if the span declares a failure.
+
+    Attributes:
+        trace_id: Identifier of the enclosing trace.
+        span_id: Span identifier within the trace.
+        parent_id: Parent span identifier, if available.
+        name: Name of the observed span.
+        attributes: Attributes attached to the span.
+        started_at: Start time recorded for this observation.
+        ended_at: Completion time when available.
+        error: Error information reported by the source.
     """
 
     trace_id: str

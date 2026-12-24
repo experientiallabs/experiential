@@ -1,9 +1,4 @@
-"""Operator-declared capability and price metadata for discovered model identities.
-
-Discovery may list an OpenAI-compatible identity before any capability or price is proven.
-This module collects only missing fields a selected build role needs, reuses published values,
-and never guesses tools, structured output, token limits, or prices.
-"""
+"""Collect missing provider capabilities and prices for selected model aliases."""
 
 from __future__ import annotations
 
@@ -11,7 +6,6 @@ from rich.console import Console
 from rich.prompt import Confirm, IntPrompt
 
 from exp.cli.providers.provider_picker import (
-    UNKNOWN_METADATA_LABEL,
     AvailableModel,
     SetupCancelled,
     SetupSession,
@@ -27,8 +21,6 @@ from exp.common.models import (
     SetupRole,
     derive_model_alias,
     resolve_discovered_model,
-    served_roles,
-    serves_role,
 )
 
 _NO_REASONING_EFFORT = "__unset_reasoning_effort__"
@@ -39,89 +31,6 @@ _COMPLETION_PRICE_FIELDS = (
     ("cached_input_cost_per_million_tokens_usd", "Cached input cost per million tokens in USD"),
     ("cache_write_cost_per_million_tokens_usd", "Cache write cost per million tokens in USD"),
 )
-
-
-def role_row_detail(item: AvailableModel) -> str:
-    """Annotate one role row without claiming unverified capabilities.
-
-    Args:
-        item: Model offered for a build role.
-
-    Returns:
-        A retain-only note, an unknown-metadata label, or an empty verified marker.
-    """
-    if item.capabilities is None or not served_roles(item.capabilities):
-        roles = ", ".join(sorted(role.value for role in item.retainable_roles))
-        return f"retain only: {roles}" if roles else UNKNOWN_METADATA_LABEL
-    return ""
-
-
-def can_declare_role(item: AvailableModel, role: SetupRole) -> bool:
-    """Report whether the operator may declare the minimum metadata for one role.
-
-    Args:
-        item: Discovered or already configured model.
-        role: Build role the operator selected.
-
-    Returns:
-        ``True`` only for OpenAI-compatible identities that do not already prove the role.
-    """
-    if item.provider != "openai-compatible" or _role_denied(item, role):
-        return False
-    return item.capabilities is None or not serves_role(item.capabilities, role)
-
-
-def eligible_for_role(item: AvailableModel, role: SetupRole) -> bool:
-    """Report whether a model can be assigned a role now or after operator declaration.
-
-    Args:
-        item: Model offered for assignment.
-        role: Build role being filled.
-
-    Returns:
-        ``True`` when verified metadata serves the role, the exact prior binding retains it,
-        or the operator can declare the missing fields.
-    """
-    return not _role_denied(item, role) and (
-        (item.capabilities is not None and serves_role(item.capabilities, role))
-        or role in item.retainable_roles
-        or can_declare_role(item, role)
-    )
-
-
-def _role_denied(item: AvailableModel, role: SetupRole) -> bool:
-    """Reject roles whose required protocol is explicitly denied by published metadata."""
-    required = (
-        ("supports_embeddings",)
-        if role is SetupRole.EMBEDDER
-        else ("supports_completions", "supports_structured_output")
-        if role is SetupRole.JUDGE
-        else ("supports_completions",)
-    )
-    return any(_known_bool(item, field) is False for field in required)
-
-
-def merge_declared_models(
-    pool: tuple[AvailableModel, ...],
-    declared: tuple[AvailableModel, ...],
-) -> tuple[AvailableModel, ...]:
-    """Replace pool rows with operator-declared metadata for the same alias.
-
-    Args:
-        pool: Models visible before declaration.
-        declared: Models whose capabilities the operator just confirmed.
-
-    Returns:
-        The pool with declared aliases replaced in their original order, then any new aliases.
-    """
-    by_alias = {item.alias: item for item in pool}
-    extra: list[AvailableModel] = []
-    for item in declared:
-        if item.alias in by_alias:
-            by_alias[item.alias] = item
-        else:
-            extra.append(item)
-    return tuple(by_alias[item.alias] for item in pool) + tuple(extra)
 
 
 def declare_role_metadata(
@@ -137,7 +46,7 @@ def declare_role_metadata(
 
     Args:
         item: Identity-only or incomplete model selected for ``role``.
-        role: Build role that needs explicit metadata.
+        role: Requested model capability.
         console: Terminal used for confirmation and numeric prompts.
 
     Returns:
@@ -162,7 +71,6 @@ def declare_role_metadata(
         capabilities=capabilities,
         pricing_source=PricingSource.CONFIGURED,
         configured=item.configured,
-        retainable_roles=item.retainable_roles,
         published=item.published,
         supported_reasoning_efforts=item.supported_reasoning_efforts,
     )
@@ -276,7 +184,7 @@ def _capabilities_for_role(
 
     Args:
         item: Selected model, including any published or earlier declared fields.
-        role: Build role being filled.
+        role: Requested model capability.
         console: Terminal used for prompts.
 
     Returns:
@@ -314,29 +222,8 @@ def _capabilities_for_role(
         console=console,
     )
     updates["supports_completions"] = True
-    if role is SetupRole.JUDGE:
-        _require_flag(
-            item,
-            field="supports_structured_output",
-            question="Supports structured output?",
-            console=console,
-        )
-        updates["supports_structured_output"] = True
     for field, label in _COMPLETION_PRICE_FIELDS:
         updates[field] = _require_price(item, field=field, label=label, console=console)
-    if role is SetupRole.ROUTER_CANDIDATE:
-        updates["context_window_tokens"] = _require_positive_int(
-            item,
-            field="context_window_tokens",
-            label="Context window tokens",
-            console=console,
-        )
-        updates["maximum_output_tokens"] = _require_positive_int(
-            item,
-            field="maximum_output_tokens",
-            label="Maximum output tokens",
-            console=console,
-        )
     return base.model_copy(update=updates)
 
 
@@ -399,41 +286,6 @@ def _require_price(
     if published is not None:
         return published
     return ask_price(label, console=console)
-
-
-def _require_positive_int(
-    item: AvailableModel,
-    *,
-    field: str,
-    label: str,
-    console: Console,
-) -> int:
-    """Reuse a known positive limit or read a new one.
-
-    Args:
-        item: Selected model.
-        field: Limit field name.
-        label: Prompt text.
-        console: Terminal used for the prompt.
-
-    Returns:
-        The confirmed or newly declared positive integer.
-
-    Raises:
-        SetupCancelled: The operator cancelled setup.
-        _DeclarationRejected: The entered value is not a positive integer.
-    """
-    published = _known_positive_int(item, field)
-    if published is not None:
-        return published
-    try:
-        value = IntPrompt.ask(label, console=console)
-    except (EOFError, KeyboardInterrupt) as exc:
-        raise SetupCancelled from exc
-    if value <= 0:
-        console.print(f"[yellow]{label} must be a positive integer.[/yellow]")
-        raise _DeclarationRejected
-    return value
 
 
 def _optional_positive_int(label: str, *, console: Console) -> int | None:
@@ -527,15 +379,3 @@ def _known_price(item: AvailableModel, field: str) -> float | None:
     if isinstance(value, int | float) and not isinstance(value, bool):
         return float(value)
     return None
-
-
-def _known_positive_int(item: AvailableModel, field: str) -> int | None:
-    """Return a previously declared or provider-published positive limit, if one exists."""
-    if item.capabilities is not None:
-        value = getattr(item.capabilities, field)
-        if isinstance(value, int) and value > 0:
-            return value
-    if item.published is None:
-        return None
-    value = getattr(item.published, field)
-    return value if isinstance(value, int) and value > 0 else None

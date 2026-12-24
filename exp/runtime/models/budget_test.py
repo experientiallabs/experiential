@@ -9,16 +9,16 @@ import pytest
 
 from exp.common.project import ProjectStore
 from exp.runtime.models.budget import RequestBudget, SpendLimitReached
-from exp.runtime.models.providers.async_transport import (
+from exp.runtime.transport.contracts import (
     ProviderDeadlineExceeded,
-    RequestDeadline,
-    run_with_retry_async,
-)
-from exp.runtime.models.providers.transport import (
     ProviderTransportError,
+    RequestDeadline,
+)
+from exp.runtime.transport.retry import (
     RetryPolicy,
     is_known_unbilled_failure,
     known_unbilled_attempts,
+    run_with_retry_async,
 )
 
 

@@ -24,19 +24,10 @@ from exp.common.core.locks import FileLockTimeout
 config_app = typer.Typer(help="Manage project-local exp settings.", no_args_is_help=True)
 add_deferred_typer(
     config_app,
-    name="judge",
-    module="exp.cli.judge.app",
-    attr="judge_app",
-    help="Set up and manually calibrate a project judge.",
-    known_names=("setup", "calibrate"),
-)
-add_deferred_typer(
-    config_app,
     name="gateway",
     module="exp.cli.gateway.app",
     attr="gateway_app",
     help="Manage the local authenticated model gateway.",
-    known_names=("init", "status", "provider", "identity", "key", "alias", "grant", "usage"),
 )
 _console = Console(theme=EXP_THEME)
 _CONNECTION_JSON_OPTION = typer.Option(
@@ -114,19 +105,12 @@ def config_telemetry(
     _console.print(f"telemetry {state} ({settings_path(root)})")
 
 
-@config_app.command("providers", help="Configure model providers and build-time model roles.")
+@config_app.command("providers", help="Configure provider connections and model aliases.")
 def config_providers(
     root: Path = ROOT_OPTION,
     provider: list[str] | None = _PROVIDER_OPTION,
     connection_json: list[str] | None = _CONNECTION_JSON_OPTION,
     model_json: list[str] | None = _MODEL_JSON_OPTION,
-    world_model: str | None = typer.Option(
-        None, "--world-model", help="Configured alias for grounded world-model calls."
-    ),
-    judge: str | None = typer.Option(None, "--judge", help="Configured judge alias."),
-    embedder: str | None = typer.Option(
-        None, "--embedder", help="Configured embedding-capable alias."
-    ),
     non_interactive: bool = typer.Option(
         False,
         "--non-interactive",
@@ -135,23 +119,20 @@ def config_providers(
     replace: bool = typer.Option(
         False,
         "--replace",
-        help="Replace conflicting provider connections or build-time role aliases.",
+        help="Replace conflicting provider connections or model aliases.",
     ),
 ) -> None:
-    """Configure provider connections before selecting exact build-time role models.
+    """Configure provider connections and select model aliases.
 
     Catalog writes stay secret-free. Interactive setup pastes API keys into the user-data
     credential store and can replace or remove a stored key when that provider is edited.
     Environment variables remain the override. Repeatable ``--provider`` flags skip the
-    opening list. Router candidates remain untouched until ``exp optimize router``.
+    opening list.
     """
     options = ProviderSetupOptions(
         providers=tuple(provider or ()),
         connection_json=tuple(connection_json or ()),
         model_json=tuple(model_json or ()),
-        world_model=world_model,
-        judge=judge,
-        embedder=embedder,
     )
     with usage_error(ValueError, FileLockTimeout):
         catalog = run_provider_setup(
@@ -161,8 +142,4 @@ def config_providers(
             replace=replace,
             console=_console,
         )
-    roles = catalog.roles
-    _console.print(
-        f"configured providers at {root / 'models.toml'} "
-        f"(world_model={roles.world_model}, judge={roles.judge}, embedder={roles.embedder})"
-    )
+    _console.print(f"Configured {len(catalog.models)} model aliases at {root / 'models.toml'}")

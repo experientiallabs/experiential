@@ -31,7 +31,6 @@ from exp.runtime.gateway.contracts import (
     GatewayRequest,
     GatewayToolDefinition,
 )
-from exp.runtime.models.providers.async_transport import RequestDeadline
 from exp.runtime.models.providers.errors import (
     ProviderCapabilityError,
     ProviderParameterError,
@@ -46,6 +45,7 @@ from exp.runtime.models.providers.protocol import (
     preflight_gateway_request,
     require_gateway_provider,
 )
+from exp.runtime.transport.contracts import RequestDeadline
 
 
 def _request() -> ModelRequest:
@@ -312,7 +312,7 @@ def test_emulated_stop_sequences_follow_the_dialect_and_the_request() -> None:
 
 
 def test_tinker_is_explicitly_excluded_from_gateway_execution() -> None:
-    """Tinker remains optimizer-only until it has a cancellable stream contract."""
+    """A Tinker handle cannot become a gateway upstream."""
     with pytest.raises(ProviderCapabilityError, match="tinker_gateway_execution"):
         require_gateway_provider("tinker")
 

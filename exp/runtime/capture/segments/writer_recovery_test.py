@@ -26,6 +26,7 @@ NOW = datetime(2026, 11, 16, 12, 0, tzinfo=UTC)
 
 
 def _segment(path: Path) -> bytes:
+    """Write a recoverable segment and return its bytes."""
     payload = b"payload"
     header = SegmentRecordHeader(
         kind=RecordKind.SPAN_BATCH,
@@ -41,6 +42,7 @@ def _segment(path: Path) -> bytes:
 
 
 def _reseal(path: Path, directory: Path) -> tuple[Path | None, bool]:
+    """Run the recovery pass on the supplied segment."""
     return reseal_torn_segment(
         path,
         target=directory / f"{'9' * 32}.xseg",

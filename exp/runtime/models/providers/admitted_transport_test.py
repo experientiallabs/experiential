@@ -7,10 +7,11 @@ from pathlib import Path
 
 import pytest
 
-from exp.common.core.artifacts import JsonObject
+from exp.common.core.artifacts import JsonObject, sha256_json
 from exp.common.models import ConnectionConfig, ModelCatalog, ModelRecord
 from exp.common.models.client import RequestAdmissionRefused
 from exp.common.project import ArtifactStoreError, ProjectConfig, ProjectStore
+from exp.runtime.models.dispatch_ledger import DispatchCapExhaustedError, DispatchLedger
 from exp.runtime.models.providers.admitted_transport import (
     ADMITTED_TRANSPORT_PROVIDERS,
     AdmittedJsonTransport,
@@ -24,14 +25,10 @@ from exp.runtime.models.providers.backpressure import (
     ProviderRoute,
 )
 from exp.runtime.models.providers.openai_compatible_test import _request
-from exp.runtime.models.providers.transport import (
-    JsonHttpResponse,
-    ProviderTransportError,
-    ScriptedJsonTransport,
-)
 from exp.runtime.models.registry import SUPPORTED_PROVIDERS, RuntimeModelCatalog
 from exp.runtime.models.registry_test import _catalog as _registry_catalog
-from exp.runtime.sessions.dispatch_ledger import DispatchCapExhaustedError, DispatchLedger
+from exp.runtime.transport.contracts import JsonHttpResponse, ProviderTransportError
+from exp.runtime.transport.scripted import ScriptedJsonTransport
 
 
 def test_raw_response_is_retained_before_model_parsing_and_cap_blocks_second_send(
@@ -188,7 +185,6 @@ def test_final_transport_body_is_saved_without_headers_or_endpoint_secrets(tmp_p
     """The receipt describes the actual provider-protocol input, not a reconstructed prompt."""
     import json
 
-    from exp.common.core.artifacts import sha256_json
     from exp.runtime.models.call_evidence import call_consumer
 
     project = ProjectStore(tmp_path, "attempt")
@@ -204,7 +200,7 @@ def test_final_transport_body_is_saved_without_headers_or_endpoint_secrets(tmp_p
         "messages": [{"role": "user", "content": "post-hook input"}],
         "model": "x",
     }
-    with call_consumer("actor"):
+    with call_consumer("selector"):
         transport.post(
             "https://fixture.invalid/?key=inert-url-secret",
             headers={"Authorization": "inert-header-secret"},
@@ -216,8 +212,41 @@ def test_final_transport_body_is_saved_without_headers_or_endpoint_secrets(tmp_p
     saved = json.loads(encoded)
     assert saved["request_body"] == inner.requests[0].payload == payload
     assert saved["request_sha256"] == sha256_json(saved["request_body"])
-    assert saved["consumer"] == "actor"
+    assert saved["consumer"] == "selector"
     assert b"inert-url-secret" not in encoded and b"inert-header-secret" not in encoded
+
+
+def test_gateway_digest_only_mode_validates_before_admission(tmp_path: Path) -> None:
+    """Persist only exact digests for verified recorded inputs and block unsafe bodies."""
+    project = ProjectStore(tmp_path, "attempt")
+    inner = ScriptedJsonTransport([JsonHttpResponse(status_code=200, body={})])
+    ledger = DispatchLedger(tmp_path / "calls.sqlite", 1, "b" * 64)
+    transport = AdmittedJsonTransport(
+        inner,
+        ledger=ledger,
+        artifacts=project.artifacts,
+        code_revision="test",
+        deadline=datetime.now(UTC) + timedelta(minutes=1),
+        recorded_gateway_input=True,
+    )
+    url = "https://fixture.invalid/v1/systemone"
+    payload: JsonObject = {"state": {"password": "[REDACTED]", "content": "a private recording"}}
+    with pytest.raises(ValueError, match="Unsafe recorded"):
+        transport.post(
+            url, headers={}, payload={"state": '{"password":"do-not-send"}'}, timeout_seconds=1
+        )
+    with pytest.raises(ValueError, match="only on gateway"):
+        transport.post(
+            "https://fixture.invalid/other", headers={}, payload=payload, timeout_seconds=1
+        )
+    assert ledger.used() == 0 and not inner.requests
+    transport.post(url, headers={}, payload=payload, timeout_seconds=1)
+    assert inner.requests[0].payload == payload
+    identity = next(x for x in project.artifacts.list_ids() if x.endswith("-intent"))
+    encoded = project.artifacts.read_bytes(identity, "receipt.json")
+    saved = json.loads(encoded)
+    assert b"private recording" not in encoded and saved["request_body"] is None
+    assert saved["request_sha256"] == sha256_json(payload)
 
 
 def test_credential_bearing_request_refuses_before_claim_and_io(tmp_path: Path) -> None:
@@ -262,7 +291,7 @@ def test_embedding_text_is_retained_by_digest_so_quoted_credentials_still_dispat
     tmp_path: Path, url: str, payload: JsonObject, texts: list[str]
 ) -> None:
     """Embedding inputs quote trace evidence; the receipt cites them, the wire gets them whole."""
-    from exp.common.core.artifacts import sha256_bytes, sha256_json
+    from exp.common.core.artifacts import sha256_bytes
 
     project = ProjectStore(tmp_path, "attempt")
     inner = ScriptedJsonTransport([JsonHttpResponse(status_code=200, body={})])
@@ -386,7 +415,6 @@ def test_every_registry_provider_is_classified_for_admission() -> None:
         "bedrock",
         "deepgram",
         "elevenlabs",
-        "tinker",
         "typesafe",
         "vertex",
     }

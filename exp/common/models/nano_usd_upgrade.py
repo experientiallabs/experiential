@@ -75,19 +75,6 @@ def upgrade_legacy_billing_source(raw_catalog: JsonObject) -> JsonObject:
                         "schema-v1 model record must not declare current billing_source"
                     )
                 record["billing_source"] = BillingSource.CUSTOMER_MANAGED.value
-                provenance = record.get("sft_provenance")
-                if isinstance(provenance, dict):
-                    migrated_provenance = cast(JsonObject, dict(provenance))
-                    base_model = provenance.get("base_model")
-                    if isinstance(base_model, dict):
-                        migrated_base = cast(JsonObject, dict(base_model))
-                        if "billing_source" in migrated_base:
-                            raise ValueError(
-                                "schema-v1 SFT base model must not declare current billing_source"
-                            )
-                        migrated_base["billing_source"] = BillingSource.CUSTOMER_MANAGED.value
-                        migrated_provenance["base_model"] = migrated_base
-                    record["sft_provenance"] = migrated_provenance
                 migrated_models[str(alias)] = record
             else:
                 migrated_models[str(alias)] = value
@@ -172,6 +159,7 @@ def _visit_record(record: JsonValue, *, where: str, upgrade: bool) -> JsonValue:
 
 
 def _schema_version(raw: JsonObject, *, default: int, what: str) -> int:
+    """Read the integer schema version, using the supplied default when absent."""
     version = raw.get("schema_version", default)
     if isinstance(version, bool) or not isinstance(version, int):
         raise CatalogSnapshotUnitError(f"{what} schema_version must be an integer")

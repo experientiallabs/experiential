@@ -19,11 +19,8 @@ from pydantic import JsonValue
 from exp.common.core.artifacts import JsonObject
 from exp.runtime.openai_protocol.errors import invalid_field, unsupported_field
 from exp.runtime.openai_protocol.responses_input_items import SDK_UNKNOWN_INPUT_ITEM_TYPES
-from exp.runtime.openai_protocol.wire_models import (
-    _ResponseMessage,
-    _ResponsesRequest,
-    _TextPart,
-)
+from exp.runtime.openai_protocol.responses_wire import _ResponsesRequest
+from exp.runtime.openai_protocol.wire_models import _ResponseMessage, _TextPart
 
 PROBE_OUTPUT_ITEM_ID = "msg_gateway_probe"
 """Placeholder item id the official probe sees on an id-less assistant message."""

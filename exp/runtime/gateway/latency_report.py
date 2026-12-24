@@ -63,7 +63,18 @@ _ARM_TABLE_DIVIDER = "|---|---:|---:|---:|---:|---:|---:|---:|"
 
 
 class LatencyArmStats(ContractModel):
-    """Aggregated latency, throughput, and failure counts for one measured arm."""
+    """Aggregated latency, throughput, and failure counts for one measured arm.
+
+    Attributes:
+        requests: Number of requests in the measurement. At least 0.
+        failures: Number of requests that failed. At least 0.
+        failure_rate: Fraction of measured requests that failed. At least 0.0, at most 1.0.
+        rps: Completed requests per second. At least 0.0.
+        mean_ms: Mean elapsed time in milliseconds. At least 0.0.
+        p50_ms: Median elapsed time in milliseconds. At least 0.0.
+        p95_ms: 95th percentile latency in milliseconds. At least 0.0.
+        p99_ms: 99th percentile latency in milliseconds. At least 0.0.
+    """
 
     requests: int = Field(ge=0)
     failures: int = Field(ge=0)
@@ -76,7 +87,13 @@ class LatencyArmStats(ContractModel):
 
 
 class GatewayAddedLatency(ContractModel):
-    """Client-observed gateway overhead as gateway minus mock-direct percentiles."""
+    """Client-observed gateway overhead as gateway minus mock-direct percentiles.
+
+    Attributes:
+        p50_ms: Median elapsed time in milliseconds.
+        p95_ms: 95th percentile latency in milliseconds.
+        p99_ms: 99th percentile latency in milliseconds.
+    """
 
     p50_ms: float
     p95_ms: float
@@ -84,7 +101,19 @@ class GatewayAddedLatency(ContractModel):
 
 
 class LatencyRunConfig(ContractModel):
-    """Fixed request schedule used by every arm in one report."""
+    """Fixed request schedule used by every arm in one report.
+
+    Attributes:
+        warmup_requests: Requests excluded from the initial measurements. At least 0.
+        measured_requests: Requests included in the latency measurements. At least 1.
+        concurrency: Number of concurrent callers. At least 1.
+        repeats: Number of times to repeat the benchmark. At least 1.
+        stream_warmup_requests: Streaming warm-up requests excluded from the sample. At least 0.
+        stream_measured_requests: Streaming requests included in the sample. At least 1.
+        stream_concurrency: Number of concurrent streaming clients. At least 1.
+        timeout_s: Per-request timeout in seconds. Above 0.0.
+        measure_streaming_ttft: Whether to measure streaming time to first token.
+    """
 
     warmup_requests: int = Field(ge=0)
     measured_requests: int = Field(ge=1)
@@ -98,7 +127,19 @@ class LatencyRunConfig(ContractModel):
 
 
 class RunnerContext(ContractModel):
-    """Host and runtime facts recorded beside the measurements."""
+    """Host and runtime facts recorded beside the measurements.
+
+    Attributes:
+        commit_sha: Git revision measured by this run. Minimum length 1.
+        python_version: Python interpreter version used by the runner. Minimum length 1.
+        platform_name: Operating system and platform description. Minimum length 1.
+        runner_name: Name of the benchmark runner. Minimum length 1.
+        gateway_engine: Gateway implementation under measurement. Minimum length 1.
+        runner_os: Operating system reported by the runner. Minimum length 1. Defaults to
+            'unknown'.
+        cpu_count: Number of CPUs available to the benchmark. At least 0. Defaults to 0.
+        cpu_model: Processor model reported by the host. Minimum length 1. Defaults to 'unknown'.
+    """
 
     commit_sha: str = Field(min_length=1)
     python_version: str = Field(min_length=1)
@@ -111,7 +152,17 @@ class RunnerContext(ContractModel):
 
 
 class LatencyMeasuredRun(ContractModel):
-    """One complete sequential pass of mock-direct and gateway arms."""
+    """One complete sequential pass of mock-direct and gateway arms.
+
+    Attributes:
+        run_index: Position of this run in the repeated measurements. At least 1.
+        mock_direct: Latency measured against the mock upstream directly.
+        gateway: Latency observations for requests sent through the gateway.
+        gateway_added: Additional latency observed through the gateway.
+        mock_direct_ttft: Time to first token from the mock upstream.
+        gateway_ttft: Time to first token through the gateway.
+        gateway_added_ttft: Additional time to first token attributable to the gateway.
+    """
 
     run_index: int = Field(ge=1)
     mock_direct: LatencyArmStats
@@ -123,7 +174,18 @@ class LatencyMeasuredRun(ContractModel):
 
 
 class LatencyReport(ContractModel):
-    """Versioned machine-readable gateway overhead report."""
+    """Versioned machine-readable gateway overhead report.
+
+    Attributes:
+        schema_name: Name of the serialized benchmark format. Fixed at SCHEMA_NAME.
+        schema_version: Serialized format version, fixed at 1.
+        measured_at: Time the measurement was recorded.
+        caveat: Qualification needed to interpret the measurements. Defaults to CAVEAT.
+        config: Benchmark settings shared by the runs.
+        runner: Environment in which the measurements were taken.
+        representative_run: Run chosen to summarize the repeated measurements.
+        runs: Individual measurements in execution order.
+    """
 
     schema_name: Literal["exp.gateway.latency_report"] = SCHEMA_NAME
     schema_version: Literal[1] = SCHEMA_VERSION

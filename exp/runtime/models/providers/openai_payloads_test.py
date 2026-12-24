@@ -1,5 +1,8 @@
-"""Instruction-role emission per OpenAI-family wire; the rest of the builders
-are exercised in streaming_requests_test.py."""
+"""Tests for OpenAI instruction roles and output shaping.
+
+Instruction-role emission per OpenAI-family wire; the rest of the builders
+are exercised in streaming_requests_test.py.
+"""
 
 from __future__ import annotations
 
@@ -66,8 +69,11 @@ def test_chat_wire_emits_developer_instructions_as_system() -> None:
 
 
 def test_responses_wire_keeps_the_developer_role_it_defines() -> None:
-    """The native Responses wire owns the ``developer`` role: leading instructions
-    ride ``instructions`` and a later developer turn keeps its role verbatim."""
+    """Keep developer instructions on the Responses wire.
+
+    The native Responses wire owns the ``developer`` role: leading instructions
+    ride ``instructions`` and a later developer turn keeps its role verbatim.
+    """
     payload = openai_responses_stream_payload(
         "gpt-5.4", _developer_conversation(), supports_temperature=True
     )
@@ -148,9 +154,12 @@ def test_unaffected_responses_wires_keep_their_instruction_field(
 
 
 def test_replayed_responses_items_drop_the_output_only_status_field() -> None:
-    """A replayed input MESSAGE loses the output-only ``status`` a client copied
+    """Remove output-only status when replaying reasoning.
+
+    A replayed input MESSAGE loses the output-only ``status`` a client copied
     from a prior response (OpenAI: "Unknown parameter: 'input[N].status'");
-    every other item, hosted tool echoes included, re-emits verbatim."""
+    every other item, hosted tool echoes included, re-emits verbatim.
+    """
     replayed: JsonObject = {
         "type": "message",
         "role": "user",
@@ -183,9 +192,12 @@ def test_replayed_responses_items_drop_the_output_only_status_field() -> None:
 
 
 def test_replayed_items_with_foreign_ids_are_repaired_for_the_openai_wire() -> None:
-    """An ``item_``-prefixed id (another gateway's emulation) is dropped from a
+    """Repair item IDs originating on another provider.
+
+    An ``item_``-prefixed id (another gateway's emulation) is dropped from a
     replayed message and function call, a reasoning item carrying one is dropped
-    whole, and OpenAI's own ids pass untouched."""
+    whole, and OpenAI's own ids pass untouched.
+    """
     foreign_message: JsonObject = {
         "type": "message",
         "role": "assistant",
@@ -271,6 +283,7 @@ def _agent_loop(*, reasoning: tuple[str | None, ...]) -> GatewayRequest:
 
 
 def _assistant_turns(payload: JsonObject) -> list[JsonObject]:
+    """Extract the assistant messages from the generated payload."""
     messages = cast("list[JsonObject]", payload["messages"])
     return [message for message in messages if message["role"] == "assistant"]
 
@@ -440,6 +453,7 @@ def test_deepseek_rungs_fold_a_trailing_system_turn_into_the_user_turn() -> None
 
 
 def test_deepseek_origin_folds_too_and_other_rungs_keep_the_trailing_system_turn() -> None:
+    """Scope trailing system message folding to the applicable provider."""
     folded = openai_compatible_stream_payload(
         "deepseek-chat", _claude_code_shape(), deepseek_reasoning_history=True
     )
@@ -710,9 +724,12 @@ def test_client_minted_item_ids_never_reach_the_openai_wire() -> None:
 
 
 def test_strict_schemas_close_only_in_the_responses_payload() -> None:
-    """OpenAI's strict Responses validator refuses open objects, so that payload
+    """Limit schema closure to the Responses payload.
+
+    OpenAI's strict Responses validator refuses open objects, so that payload
     closes strict schemas; a compatible rung of the same route keeps the
-    caller's schema verbatim, a typed ``additionalProperties`` map included."""
+    caller's schema verbatim, a typed ``additionalProperties`` map included.
+    """
     from exp.runtime.gateway.contracts import StructuredTextFormat
 
     schema: JsonObject = {

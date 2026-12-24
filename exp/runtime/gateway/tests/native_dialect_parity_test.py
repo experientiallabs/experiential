@@ -600,7 +600,9 @@ def test_native_responses_preserves_multi_message_status_phase_and_idless_call()
 
 
 def test_native_responses_serves_hosted_tool_items_end_to_end() -> None:
-    """Hosted-tool output items (web_search_call, mcp_call) pass through the
+    """Round-trip hosted tool items through native Responses.
+
+    Hosted-tool output items (web_search_call, mcp_call) pass through the
     normalizer, the aggregated body, and the public stream verbatim, with
     URL-citation annotations attached to the answer's text part.
 
@@ -784,7 +786,9 @@ def test_native_responses_serves_hosted_tool_items_end_to_end() -> None:
 
 
 def test_native_responses_serves_a_budget_truncated_function_call_as_incomplete() -> None:
-    """A function call the provider itself cut at max_output_tokens serves as
+    """Report truncated tool calls as incomplete.
+
+    A function call the provider itself cut at max_output_tokens serves as
     an incomplete response with the truncated item intact, never a 502.
 
     Frame shapes captured live from api.openai.com (gpt-6-astra, 2026-09-05):

@@ -229,6 +229,7 @@ def test_gemini_generate_request_replays_every_function_call_with_the_bypass_sig
 
 
 def _function_responses(content: JsonObject) -> list[tuple[str, object]]:
+    """Extract the function response parts from a Gemini turn."""
     parts = cast("list[JsonObject]", content["parts"])
     responses = [cast("JsonObject", part["functionResponse"]) for part in parts]
     return [
@@ -238,6 +239,7 @@ def _function_responses(content: JsonObject) -> list[tuple[str, object]]:
 
 
 def _parallel_calls() -> AssistantAction:
+    """Build an assistant action containing concurrent calls."""
     return AssistantAction(
         tool_calls=(
             ToolCall(call_id="call-1", name="write", arguments={"path": "a"}),
@@ -410,7 +412,7 @@ def test_gemini_generate_request_inlines_documents_in_caller_order() -> None:
 
 
 def test_gemini_folds_a_mid_conversation_system_turn_into_user_text_in_place() -> None:
-    """systemInstruction hoists only the leading run; a later instruction keeps its position.
+    """Hoist leading system instructions and keep later ones in place.
 
     Claude Code on the Chat wire injects a system turn after the first user
     turn and after every tool result; the gateway used to refuse the whole

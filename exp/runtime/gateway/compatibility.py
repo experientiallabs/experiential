@@ -31,7 +31,14 @@ class CompatibilityDisposition(StrEnum):
 
 
 class CompatibilityField(ContractModel):
-    """One explicit public-field decision in a versioned compatibility manifest."""
+    """One explicit public-field decision in a versioned compatibility manifest.
+
+    Attributes:
+        field_path: Location of the field in the public request. Minimum length 1, maximum length
+            512.
+        disposition: How the gateway handles this field.
+        capability: Capability required to serve the field. Minimum length 1, maximum length 256.
+    """
 
     field_path: str = Field(min_length=1, max_length=512)
     disposition: CompatibilityDisposition
@@ -39,7 +46,13 @@ class CompatibilityField(ContractModel):
 
 
 class CompatibilityManifest(ContractModel):
-    """Closed field-classification contract for one public API surface."""
+    """Closed field-classification contract for one public API surface.
+
+    Attributes:
+        schema_version: Version of the serialized record format. At least 1.
+        surface: Public API surface on which the operation was submitted.
+        fields: Field declarations covered by the manifest.
+    """
 
     schema_version: int = Field(ge=1)
     surface: GatewayApiSurface

@@ -8,6 +8,7 @@ from exp.common.config.dotenv import load_env_file
 
 
 def test_load_env_file_sets_only_unset_vars(tmp_path, monkeypatch) -> None:  # noqa: ANN001
+    """Load missing variables while preserving the caller's environment."""
     env = tmp_path / ".env"
     env.write_text(
         "# comment\nEXP_TEST_NEW=from-file\nEXP_TEST_KEPT='quoted'\nEXP_TEST_SET=ignored\nbroken\n",

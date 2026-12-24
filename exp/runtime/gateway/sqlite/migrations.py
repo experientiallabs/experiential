@@ -774,7 +774,7 @@ _MIGRATIONS: dict[int, tuple[MigrationStep, ...]] = {
         "ALTER TABLE gateway_attempts ADD COLUMN billed_unit_rate INTEGER CHECK ("
         "billed_unit_rate IS NULL OR billed_unit_rate >= 0)",
     ),
-    30: (  # asynchronous video jobs (exp.runtime.gateway.video.store)
+    30: (  # asynchronous video jobs (exp.runtime.gateway.video.sqlite_store)
         "PRAGMA writable_schema = ON",
         "UPDATE sqlite_master SET sql = replace(sql, "
         "'''speech'', ''transcription'')', '''speech'', ''transcription'', ''video'')') "

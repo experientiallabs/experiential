@@ -11,6 +11,12 @@ from exp.common.core.decoded_json import DecodedJsonObject, decoded_json_scope, 
 
 
 class _Holder(BaseModel):
+    """Exercise decoded JSON validation on a required field.
+
+    Attributes:
+        schema_: Object to validate under the active decode policy.
+    """
+
     schema_: DecodedJsonObject
 
 

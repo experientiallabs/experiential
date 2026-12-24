@@ -31,15 +31,18 @@ def _control_plane(root: Path, *, images: bool) -> tuple[NativeControlPlane, str
 
 
 def _admit(control: NativeControlPlane, raw_key: str, body: JsonObject) -> JsonObject:
+    """Submit a serialized image request for native admission."""
     argument = json.dumps({"raw_key": raw_key, "body": json.dumps(body)})
     return json.loads(control.admit_images(argument))
 
 
 def _public_error(exc: NativeBridgeError) -> JsonObject:
+    """Decode the public error envelope from the bridge exception."""
     return json.loads(exc.public_error_json)
 
 
 def _request_row(control: NativeControlPlane, request_id: str) -> tuple[str, str | None]:
+    """Read the persisted request state for the admitted image."""
     ledger = cast("SQLiteAttemptLedger", control._components.ledger)  # noqa: SLF001
     with sqlite3.connect(ledger.database_path) as connection:
         row = connection.execute(
@@ -408,7 +411,7 @@ def test_a_non_gpt_openai_compatible_image_rung_does_not_edit(tmp_path: Path) ->
 
 
 def test_an_xai_edit_converts_the_upload_to_json_and_bills_both_legs(tmp_path: Path) -> None:
-    """xAI gets data URIs as JSON; the attempt bills edited and source images."""
+    """Send xAI data URIs as JSON; the attempt bills edited and source images."""
     control, raw_key = _edit_plane(
         tmp_path,
         provider="openai-compatible",
@@ -485,7 +488,7 @@ def test_an_xai_edit_rung_without_both_rates_is_not_admitted(
 
 
 def test_an_xai_edit_refuses_a_mask_by_name(tmp_path: Path) -> None:
-    """xAI edits take no mask; the rung is excluded naming it."""
+    """Reject masks on xAI edits and identify the unsupported field."""
     control, raw_key = _edit_plane(
         tmp_path,
         provider="openai-compatible",

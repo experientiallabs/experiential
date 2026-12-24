@@ -28,9 +28,12 @@ def test_nested_objects_close_and_unchanged_schemas_are_returned_as_is() -> None
 
 
 def test_strict_request_schemas_close_with_disclosure_and_non_strict_stay_open() -> None:
-    """Strict structured output and strict tools close and are disclosed; a
+    """Disclose closure of strict objects and preserve open schemas.
+
+    Strict structured output and strict tools close and are disclosed; a
     non-strict schema stays open, and only a route with a Responses rung
-    discloses the closing that rung's payload applies."""
+    discloses the closing that rung's payload applies.
+    """
     from exp.runtime.gateway.contracts import (
         GatewayApiSurface,
         GatewayMessage,

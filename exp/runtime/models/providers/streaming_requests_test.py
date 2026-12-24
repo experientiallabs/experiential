@@ -229,8 +229,11 @@ def _json_object_request() -> GatewayRequest:
 
 
 def test_openai_compatible_payload_passes_json_object_through_natively() -> None:
-    """json_object mode is the native Chat response_format on OpenAI-compatible rungs
-    (OpenAI, Azure, OpenRouter, Fireworks); no schema is invented."""
+    """Send JSON object mode directly to compatible Chat providers.
+
+    json_object mode is the native Chat response_format on OpenAI-compatible rungs
+    (OpenAI, Azure, OpenRouter, Fireworks); no schema is invented.
+    """
     payload = openai_compatible_stream_payload("exact-model", _json_object_request())
 
     assert payload["response_format"] == {"type": "json_object"}
@@ -264,8 +267,11 @@ def test_responses_payload_keeps_json_object_format_beside_text_verbosity() -> N
 
 
 def test_anthropic_payload_carries_json_object_as_a_trailing_system_instruction() -> None:
-    """Anthropic has no JSON mode: the caller's system prompt is preserved first and the
-    JSON-object instruction is appended; no output_config schema is emitted."""
+    """Express JSON object mode in the final Messages instruction.
+
+    Anthropic has no JSON mode: the caller's system prompt is preserved first and the
+    JSON-object instruction is appended; no output_config schema is emitted.
+    """
     payload = anthropic_messages_stream_payload(
         "claude", _json_object_request(), maximum_output_tokens=128_000
     )
@@ -296,8 +302,11 @@ def test_gemini_payload_requests_json_mime_type_without_a_schema() -> None:
 
 
 def test_bedrock_payload_carries_json_object_as_a_trailing_system_instruction() -> None:
-    """Converse has no JSON mode: the instruction trails the caller's system blocks and no
-    outputConfig textFormat schema is emitted."""
+    """Express JSON object mode in the final Bedrock instruction.
+
+    Converse has no JSON mode: the instruction trails the caller's system blocks and no
+    outputConfig textFormat schema is emitted.
+    """
     payload = bedrock_converse_stream_payload("anthropic.claude", _json_object_request())
 
     assert payload["system"] == [
@@ -326,9 +335,12 @@ def test_json_object_mode_is_absent_from_every_dialect_without_the_flag() -> Non
 
 
 def test_json_object_mode_is_admitted_on_every_supported_dialect() -> None:
-    """Route admission keeps json_object off the strict-schema check: a mixed route of
+    """Accept JSON object mode on every supported wire.
+
+    Route admission keeps json_object off the strict-schema check: a mixed route of
     Anthropic, Gemini, Bedrock and OpenAI-compatible rungs is fully compatible and the
-    provider request keeps the mode."""
+    provider request keeps the mode.
+    """
     profiles = (
         GatewayWireProfile(
             dialect="anthropic_messages",
@@ -353,8 +365,11 @@ def test_json_object_mode_is_admitted_on_every_supported_dialect() -> None:
 
 
 def test_json_object_mode_rejection_names_response_format_type() -> None:
-    """A route with a dialect that cannot honor json_object fails on the public field the
-    caller sent, never on an internal strict-schema path."""
+    """Attribute a rejected JSON mode to the format type.
+
+    A route with a dialect that cannot honor json_object fails on the public field the
+    caller sent, never on an internal strict-schema path.
+    """
     # Every implemented dialect honors json_object, so the profile validator has to be
     # bypassed to reach the defensive route check.
     unknown = GatewayWireProfile(dialect="openai_compatible", url="https://u.test", model_id="m")
@@ -868,10 +883,13 @@ def _tool_image_message() -> GatewayMessage:
 
 
 def test_a_mixed_route_keeps_tool_result_images_and_discloses_the_chat_fold() -> None:
-    """A Chat rung beside an Anthropic rung no longer degrades the screenshot:
+    """Disclose Chat image folding on mixed routes.
+
+    A Chat rung beside an Anthropic rung no longer degrades the screenshot:
     the shared provider request keeps the image (the Anthropic rung emits it
     natively, the Chat rung folds it into a following user turn at payload
-    build) and the route discloses the fold, never the placeholder."""
+    build) and the route discloses the fold, never the placeholder.
+    """
     request = GatewayRequest(
         surface=GatewayApiSurface.CHAT_COMPLETIONS,
         messages=(GatewayMessage(role="user", content="go"), _tool_image_message()),
@@ -911,10 +929,13 @@ def test_a_mixed_route_keeps_tool_result_images_and_discloses_the_chat_fold() ->
 
 
 def test_the_chat_fold_lands_after_the_last_result_of_a_parallel_batch() -> None:
-    """Two results of one parallel tool batch stay contiguous: the user turn
+    """Place images after the final parallel tool result.
+
+    Two results of one parallel tool batch stay contiguous: the user turn
     carrying both screenshots follows the LAST tool message (a user message
     between them would break the provider's tool-call linkage), and the
-    images are numbered across the batch in caller order."""
+    images are numbered across the batch in caller order.
+    """
     second = GatewayMessage(
         role="tool",
         tool_call_id="call-2",
@@ -964,8 +985,11 @@ def test_the_chat_fold_lands_after_the_last_result_of_a_parallel_batch() -> None
 
 
 def test_a_gemini_route_folds_tool_result_images_into_a_following_user_content() -> None:
-    """Gemini's functionResponse is JSON text; the screenshot rides the next
-    user content as inline_data and the route discloses the fold."""
+    """Attach tool images to the next Gemini user turn.
+
+    Gemini's functionResponse is JSON text; the screenshot rides the next
+    user content as inline_data and the route discloses the fold.
+    """
     request = GatewayRequest(
         surface=GatewayApiSurface.CHAT_COMPLETIONS,
         messages=(
@@ -1014,8 +1038,11 @@ def _tool_document_message(*, with_image: bool = False) -> GatewayMessage:
 
 
 def test_an_anthropic_route_carries_tool_result_documents_inside_the_tool_result() -> None:
-    """Anthropic Messages serves a document inside a tool_result natively: the
-    PDF re-emits as the caller's exact block run with nothing disclosed."""
+    """Keep documents within Messages tool results.
+
+    Anthropic Messages serves a document inside a tool_result natively: the
+    PDF re-emits as the caller's exact block run with nothing disclosed.
+    """
     request = GatewayRequest(
         surface=GatewayApiSurface.MESSAGES,
         messages=(
@@ -1050,8 +1077,11 @@ def test_an_anthropic_route_carries_tool_result_documents_inside_the_tool_result
 
 
 def test_a_chat_route_folds_tool_result_documents_into_a_following_user_message() -> None:
-    """Chat tool messages are text-only, so a tool-returned PDF rides the next
-    user turn as a ``file`` part with the fold disclosed."""
+    """Move tool documents to a Chat user turn.
+
+    Chat tool messages are text-only, so a tool-returned PDF rides the next
+    user turn as a ``file`` part with the fold disclosed.
+    """
     request = GatewayRequest(
         surface=GatewayApiSurface.MESSAGES,
         messages=(
@@ -1078,9 +1108,12 @@ def test_a_chat_route_folds_tool_result_documents_into_a_following_user_message(
 
 
 def test_a_responses_route_folds_documents_but_keeps_tool_result_images() -> None:
-    """The Responses function_call_output list carries text and image parts
+    """Keep images in Responses results while relocating documents.
+
+    The Responses function_call_output list carries text and image parts
     only, so a tool-returned PDF folds into the next user turn while the
-    screenshot stays inside the tool output."""
+    screenshot stays inside the tool output.
+    """
     request = GatewayRequest(
         surface=GatewayApiSurface.RESPONSES,
         messages=(
@@ -1126,9 +1159,12 @@ def test_a_responses_route_folds_documents_but_keeps_tool_result_images() -> Non
 
 
 def test_a_bedrock_route_folds_documents_but_keeps_tool_result_images() -> None:
-    """Converse carries a screenshot inside the toolResult natively, while a
+    """Keep images in Bedrock results while relocating documents.
+
+    Converse carries a screenshot inside the toolResult natively, while a
     tool-returned PDF folds into the following user content as a document
-    block (the same Converse user message, merged block order)."""
+    block (the same Converse user message, merged block order).
+    """
     request = GatewayRequest(
         surface=GatewayApiSurface.MESSAGES,
         messages=(
@@ -1175,8 +1211,11 @@ def test_a_bedrock_route_folds_documents_but_keeps_tool_result_images() -> None:
 
 
 def test_a_gemini_route_folds_tool_result_documents_into_a_following_user_content() -> None:
-    """Gemini's functionResponse is JSON text; a tool-returned PDF rides the
-    next user content as inline_data and the route discloses the fold."""
+    """Carry tool documents in a Gemini user turn.
+
+    Gemini's functionResponse is JSON text; a tool-returned PDF rides the
+    next user content as inline_data and the route discloses the fold.
+    """
     request = GatewayRequest(
         surface=GatewayApiSurface.MESSAGES,
         messages=(
@@ -1237,8 +1276,11 @@ def test_a_gemini_route_discloses_the_placeholder_for_an_unanswered_call() -> No
 
 
 def test_a_bedrock_route_carries_tool_result_images_inside_the_tool_result() -> None:
-    """Converse documents ``ToolResultContentBlock.image``, so the screenshot
-    re-emits inside the toolResult beside its text with nothing disclosed."""
+    """Keep Bedrock tool images in their original result.
+
+    Converse documents ``ToolResultContentBlock.image``, so the screenshot
+    re-emits inside the toolResult beside its text with nothing disclosed.
+    """
     request = GatewayRequest(
         surface=GatewayApiSurface.CHAT_COMPLETIONS,
         messages=(
@@ -1386,8 +1428,11 @@ def test_route_generation_controls_use_the_whole_waterfall_intersection(
 
 
 def test_top_k_narrows_to_a_supporting_rung_then_drops_when_none_support() -> None:
-    """top_k prefers a rung that carries it, and is dropped+disclosed (not rejected)
-    only when no rung on the committed route accepts it."""
+    """Prefer native top-k support before dropping the parameter.
+
+    top_k prefers a rung that carries it, and is dropped+disclosed (not rejected)
+    only when no rung on the committed route accepts it.
+    """
     supporting = GatewayWireProfile(
         dialect="openai_compatible",
         url="https://first.test",
@@ -1420,8 +1465,11 @@ def test_top_k_narrows_to_a_supporting_rung_then_drops_when_none_support() -> No
 
 
 def test_penalties_honor_where_supported_and_drop_with_disclosure_otherwise() -> None:
-    """Sampling penalties are honored (emitted) where every rung supports them, and
-    dropped+disclosed (a soft preference) where a rung does not — never rejected."""
+    """Report penalties that cannot be honored.
+
+    Sampling penalties are honored (emitted) where every rung supports them, and
+    dropped+disclosed (a soft preference) where support is missing.
+    """
     supporting = GatewayWireProfile(
         dialect="openai_compatible",
         url="https://p.test",
@@ -1461,9 +1509,12 @@ def test_penalties_honor_where_supported_and_drop_with_disclosure_otherwise() ->
 
 
 def test_penalty_flag_on_a_non_emitting_dialect_still_drops_and_discloses() -> None:
-    """A supports_*_penalty flag stamped on a dialect that cannot EMIT penalties
+    """Require a wire that actually serializes penalties.
+
+    A supports_*_penalty flag stamped on a dialect that cannot EMIT penalties
     (only openai_compatible does) must NOT claim honored — it drops+discloses, never a
-    silent undisclosed omission (a catalog could mis-stamp e.g. an openai_responses rung)."""
+    silent undisclosed omission (a catalog could mis-stamp e.g. an openai_responses rung).
+    """
     responses_rung = GatewayWireProfile(
         dialect="openai_responses",
         url="https://r.test",
@@ -1746,8 +1797,11 @@ def test_generation_parameter_selection_uses_each_default_for_sampling() -> None
 
 
 def test_generation_parameter_selection_serves_with_drop_when_no_rung_honors() -> None:
-    """When every rung is a reasoning route that blocks sampling at this effort, all
-    rungs stay selectable (they serve by dropping+disclosing), not rejected."""
+    """Disclose generation controls unavailable on the route.
+
+    When every rung is a reasoning route that blocks sampling at this effort, all
+    rungs stay selectable (they serve by dropping+disclosing), not rejected.
+    """
     profiles = tuple(
         GatewayWireProfile(
             dialect="openai_compatible",
@@ -1770,9 +1824,12 @@ def test_generation_parameter_selection_serves_with_drop_when_no_rung_honors() -
 
 
 def test_non_strict_json_schema_narrows_away_from_a_schema_closing_rung() -> None:
-    """A real non-strict json_schema narrows to a rung that serves open schemas, and
+    """Prefer open-schema support when strictness is disabled.
+
+    A real non-strict json_schema narrows to a rung that serves open schemas, and
     rejects on the strict path only when every rung is a schema-closing (Anthropic)
-    dialect. This check is reserved for actual schemas; json_object mode never reaches it."""
+    dialect. This check is reserved for actual schemas; json_object mode never reaches it.
+    """
     open_request = GatewayRequest(
         surface=GatewayApiSurface.CHAT_COMPLETIONS,
         messages=(GatewayMessage(role="user", content="hi"),),
@@ -1846,10 +1903,13 @@ def test_route_shaping_omits_tool_controls_when_no_tools_exist() -> None:
 
 
 def test_mixed_route_keeps_the_prompt_cache_marker_when_any_rung_is_anthropic() -> None:
-    """The cache marker survives a mixed waterfall so the winning Anthropic rung
+    """Preserve prompt cache markers for eligible Messages deployments.
+
+    The cache marker survives a mixed waterfall so the winning Anthropic rung
     still caches; only an all-non-Anthropic route drops it. Dropping it the
     moment one fallback rung was non-Anthropic billed every turn's full context
-    uncached (~10x on a large system prompt)."""
+    uncached (~10x on a large system prompt).
+    """
     request = _chat_request().model_copy(update={"provider_cache_control": {"type": "ephemeral"}})
     anthropic = GatewayWireProfile(
         dialect="anthropic_messages",
@@ -2020,8 +2080,11 @@ def test_route_rejects_out_of_range_provider_controls() -> None:
 
 
 def test_srn_sampling_drops_and_discloses_instead_of_rejecting() -> None:
-    """On a reasoning route (srn), temperature/top_p sent with reasoning on is dropped
-    and disclosed, not rejected: the model accepts sampling, just not at this effort."""
+    """Report sampling changes required by reasoning settings.
+
+    On a reasoning route (srn), temperature/top_p sent with reasoning on is dropped
+    and disclosed, not rejected: the model accepts sampling, just not at this effort.
+    """
     profile = GatewayWireProfile(
         dialect="openai_responses",
         url="https://provider.test",
@@ -2075,9 +2138,12 @@ def test_srn_sampling_is_honored_at_explicit_none_reasoning() -> None:
 
 
 def test_temperature_narrows_to_a_honoring_rung_over_an_srn_rung() -> None:
-    """A mixed route [srn rung + a plain rung that honors sampling] narrows temperature/
+    """Prefer a deployment that respects the supplied temperature.
+
+    A mixed route [srn rung + a plain rung that honors sampling] narrows temperature/
     top_p to the honoring rung rather than dropping them on the srn rung — preserving the
-    caller's value when a rung can serve it."""
+    caller's value when a rung can serve it.
+    """
     srn_rung = GatewayWireProfile(
         dialect="openai_responses",
         url="https://srn.test",
@@ -2104,9 +2170,12 @@ def test_temperature_narrows_to_a_honoring_rung_over_an_srn_rung() -> None:
 
 
 def test_genuinely_unsupported_sampling_drops_with_its_own_disclosure() -> None:
-    """A route that never declares temperature (Anthropic constrained [1,1]) drops it
+    """Identify sampling controls unsupported independently of reasoning.
+
+    A route that never declares temperature (Anthropic constrained [1,1]) drops it
     and says so — there is nothing to honor at any effort, so the disclosure names
-    the provider, not a reasoning-effort remedy, and the model still answers."""
+    the provider, not a reasoning-effort remedy, and the model still answers.
+    """
     profile = GatewayWireProfile(
         dialect="anthropic_messages",
         url="https://provider.test",
@@ -2145,10 +2214,13 @@ def test_thinking_default_enable_resolves_the_required_default_effort() -> None:
 
 
 def test_thinking_default_enable_reads_the_lane_default_before_the_lowest_tier() -> None:
-    """A catalog default the lane pins without REQUIRING it on the wire still
+    """Use the configured default before the lowest effort.
+
+    A catalog default the lane pins without REQUIRING it on the wire still
     names the think-mode depth (production Claude lanes carry
     ``reasoning_default_effort`` with ``reasoning_effort_required: false``);
-    the lowest portable tier is only the fallback for a route with no default."""
+    the lowest portable tier is only the fallback for a route with no default.
+    """
     profile = GatewayWireProfile(
         dialect="anthropic_messages",
         url="https://anthropic.test",
@@ -2167,8 +2239,11 @@ def test_thinking_default_enable_reads_the_lane_default_before_the_lowest_tier()
 
 
 def test_thinking_default_enable_skips_a_lane_default_a_fallback_cannot_serve() -> None:
-    """A lead default outside a fallback's ladder is not portable, so the route
-    falls back to the shared rule instead of dispatching an effort one rung rejects."""
+    """Skip defaults incompatible with fallback deployments.
+
+    A lead default outside a fallback's ladder is not portable, so the route
+    falls back to the shared rule instead of dispatching an effort one rung rejects.
+    """
     profiles = (
         GatewayWireProfile(
             dialect="openai_compatible",
@@ -2213,7 +2288,9 @@ def test_thinking_default_enable_falls_back_to_the_lowest_non_none_effort() -> N
 
 
 def test_chat_adaptive_thinking_dispatches_natively_on_a_mixed_claude_route() -> None:
-    """``thinking: {type: adaptive}`` on the Chat wire reaches an Anthropic rung
+    """Send adaptive thinking directly to a supporting Messages route.
+
+    ``thinking: {type: adaptive}`` on the Chat wire reaches an Anthropic rung
     as the adaptive object plus the lane's default effort, and the OpenRouter
     fallback of the same production-shaped pool as a plain reasoning effort.
 
@@ -2283,8 +2360,11 @@ def test_chat_adaptive_thinking_dispatches_natively_on_a_mixed_claude_route() ->
 
 
 def test_chat_adaptive_thinking_maps_to_effort_on_a_non_anthropic_reasoner() -> None:
-    """A MiniMax-style effort route reads Anthropic's adaptive object as
-    "think at the lane default" rather than refusing the value by name."""
+    """Translate adaptive thinking for an effort-based provider.
+
+    A MiniMax-style effort route reads Anthropic's adaptive object as
+    "think at the lane default" rather than refusing the value by name.
+    """
     decoded = decode_chat(
         cast(
             JsonObject,
@@ -2325,9 +2405,12 @@ def test_thinking_default_enable_on_a_non_reasoning_route_surfaces() -> None:
 
 
 def test_thinking_default_enable_on_an_always_reasoning_route_is_a_disclosed_no_op() -> None:
-    """A route whose every rung reasons intrinsically (no effort ladder to pin)
+    """Report redundant requests to enable mandatory reasoning.
+
+    A route whose every rung reasons intrinsically (no effort ladder to pin)
     already satisfies "turn thinking on": the enable is disclosed, never a 400
-    telling the caller to pick a reasoning model about a reasoning model."""
+    telling the caller to pick a reasoning model about a reasoning model.
+    """
     profiles = tuple(
         GatewayWireProfile(
             dialect="openai_compatible",
@@ -2350,8 +2433,11 @@ def test_thinking_default_enable_on_an_always_reasoning_route_is_a_disclosed_no_
 
 
 def test_thinking_default_enable_on_optional_reasoning_rungs_with_no_shared_tier_rejects() -> None:
-    """Rungs that CAN be off (``none`` on the ladder) but share no on-tier still
-    reject: clearing the enable could serve the request without reasoning."""
+    """Require a shared level for optional reasoning.
+
+    Rungs that CAN be off (``none`` on the ladder) but share no on-tier still
+    reject: clearing the enable could serve the request without reasoning.
+    """
     profiles = tuple(
         GatewayWireProfile(
             dialect="openai_compatible",
@@ -2772,8 +2858,11 @@ def test_tool_error_state_folds_with_disclosure_off_the_anthropic_wire() -> None
 
 
 def test_gemini_stream_payload_matches_the_provider_client_builder() -> None:
-    """The gemini dialect payload is the exact generateContent body the python
-    provider client sends, built through the same shared converter."""
+    """Check Gemini streaming and synchronous payload parity.
+
+    The gemini dialect payload is the exact generateContent body the python
+    provider client sends, built through the same shared converter.
+    """
     request = _chat_request(temperature=0.3)
     payload = gemini_generate_content_stream_payload("gemini-2.5-pro", request)
 
@@ -2852,9 +2941,12 @@ def test_dialect_dispatch_builds_the_gemini_payload() -> None:
 
 
 def test_bedrock_stream_payload_matches_the_provider_builder_without_model_id() -> None:
-    """The bedrock dialect body is the shared Converse payload with the
+    """Check Bedrock request parity apart from the URL model ID.
+
+    The bedrock dialect body is the shared Converse payload with the
     ``modelId`` routing key removed: on the REST route the model travels in
-    the URL path, not the body."""
+    the URL path, not the body.
+    """
     request = _chat_request(temperature=0.2)
     payload = bedrock_converse_stream_payload("us.anthropic.claude-sonnet-4-5", request)
 
@@ -3002,11 +3094,14 @@ def test_anthropic_payload_replays_thinking_blocks_first_and_verbatim() -> None:
 
 
 def test_route_shaping_rejects_thinking_by_name_so_admission_can_coerce() -> None:
-    """A live thinking config rejects at SHAPING on a non-Anthropic route: the
+    """Identify the thinking field that needs admission handling.
+
+    A live thinking config rejects at SHAPING on a non-Anthropic route: the
     config's named rejection is what lets the admit loop offer the disclosed
     thinking->reasoning_effort coercion without stealing narrowing preference
     from an Anthropic rung (coverage for the coercion itself lives in
-    capability_policy_test)."""
+    capability_policy_test).
+    """
     anthropic = GatewayWireProfile(
         dialect="anthropic_messages",
         url="https://anthropic.test",
@@ -3342,10 +3437,13 @@ def test_reasoning_context_passes_through_verbatim_and_narrows_per_rung() -> Non
 
 
 def test_union_tool_schemas_are_reshaped_on_anthropic_rungs_and_disclosed() -> None:
-    """A root oneOf tool schema is flattened on the Anthropic wire (Anthropic
+    """Disclose changes to union schemas on Messages deployments.
+
+    A root oneOf tool schema is flattened on the Anthropic wire (Anthropic
     refuses root combinators; a dozen orgs hit that 400 after dispatch in the
     week to 2026-09-08), left verbatim on the OpenAI wires, and the reshaping
-    is disclosed only when the route has an Anthropic-family rung."""
+    is disclosed only when the route has an Anthropic-family rung.
+    """
     union: JsonObject = {
         "oneOf": [
             {"type": "object", "properties": {"a": {"type": "string"}}, "required": ["a"]},
@@ -3485,10 +3583,13 @@ def test_enabled_thinking_stays_verbatim_on_budget_capable_models() -> None:
 
 
 def test_disabled_thinking_on_always_reasoning_models_is_disclosed_lowest_adaptive() -> None:
-    """Thinking cannot be turned off on an always-reasoning model, so the
+    """Map disabled thinking to the lowest mandatory adaptive level.
+
+    Thinking cannot be turned off on an always-reasoning model, so the
     off switch dispatches the provider's own substitute (adaptive at effort
     low, reasoning withheld) and discloses it, never silently thinking at the
-    caller's depth."""
+    caller's depth.
+    """
     request = _thinking_config_request({"type": "disabled"})
     public, provider = route_generation_parameter_requests(
         (_anthropic_profile("claude-fable-5-1"),), request
@@ -3582,9 +3683,12 @@ def test_tool_call_cache_hint_forwards_to_anthropic_and_discloses_elsewhere() ->
 
 
 def test_context_management_forwards_on_anthropic_and_discloses_elsewhere() -> None:
-    """Anthropic-native context editing forwards verbatim with its beta
+    """Disclose context controls outside Anthropic.
+
+    Anthropic-native context editing forwards verbatim with its beta
     header; any other route drops it with disclosure, never a rejection
-    (Claude Code sends the field by default)."""
+    (Claude Code sends the field by default).
+    """
     from exp.runtime.models.providers.wire_messages import (
         ANTHROPIC_CONTEXT_MANAGEMENT_BETA,
         anthropic_request_headers,
@@ -3637,9 +3741,12 @@ def test_context_management_forwards_on_anthropic_and_discloses_elsewhere() -> N
 
 
 def test_tool_names_the_anthropic_wire_rejects_narrow_out_before_dispatch() -> None:
-    """A dotted tool name is refused by name on Anthropic and Bedrock rungs
+    """Exclude Messages routes with incompatible tool names.
+
+    A dotted tool name is refused by name on Anthropic and Bedrock rungs
     (the provider's own 400 named tools.0.custom.name after dispatch, one
-    org, 2026-09-07) and passes untouched on wires that accept it."""
+    org, 2026-09-07) and passes untouched on wires that accept it.
+    """
     request = _chat_request().model_copy(
         update={
             "tools": (
@@ -3670,9 +3777,12 @@ def test_tool_names_the_anthropic_wire_rejects_narrow_out_before_dispatch() -> N
 
 
 def test_assistant_prefill_narrows_out_rungs_whose_model_rejects_it() -> None:
-    """A trailing assistant turn is refused BEFORE dispatch on the Anthropic
+    """Skip deployments that disallow an assistant prefill.
+
+    A trailing assistant turn is refused BEFORE dispatch on the Anthropic
     releases that 400 it (live 2026-09-07: 4.6+ and every 5-generation
-    release), in any id spelling, and passes everywhere else."""
+    release), in any id spelling, and passes everywhere else.
+    """
     request = GatewayRequest(
         surface=GatewayApiSurface.MESSAGES,
         messages=(
@@ -3727,12 +3837,15 @@ def test_assistant_prefill_narrows_out_rungs_whose_model_rejects_it() -> None:
 
 
 def test_mid_conversation_system_stays_positional_on_capable_wires() -> None:
-    """A system turn after conversation start keeps its position: as user text
+    """Keep system instructions in position where supported.
+
+    A system turn after conversation start keeps its position: as user text
     on the Anthropic wire (a `system` role inside `messages` is refused there
     unless it directly precedes an assistant turn or ends the array, and
     haiku-4-5 refuses it outright; live 2026-09-07), verbatim on the OpenAI
     wires, and on the instruction-hoisting rungs (Gemini, Bedrock) it rides
-    as user text at its position with the fold disclosed."""
+    as user text at its position with the fold disclosed.
+    """
     request = GatewayRequest(
         surface=GatewayApiSurface.MESSAGES,
         messages=(
@@ -3799,9 +3912,12 @@ def test_mid_conversation_system_stays_positional_on_capable_wires() -> None:
 
 
 def test_output_config_seeds_the_payload_and_engine_keys_fill_gaps() -> None:
-    """The caller's output_config wins byte-for-byte; the engine's derived
+    """Merge caller output configuration with engine overrides.
+
+    The caller's output_config wins byte-for-byte; the engine's derived
     effort and format only fill absent keys, so the two sources cannot
-    fight (accepted live without a beta, 2026-08-30)."""
+    fight (accepted live without a beta, 2026-08-30).
+    """
     caller = GatewayRequest(
         surface=GatewayApiSurface.MESSAGES,
         messages=(GatewayMessage(role="user", content="go"),),
@@ -3839,8 +3955,11 @@ def test_output_config_seeds_the_payload_and_engine_keys_fill_gaps() -> None:
 
 
 def test_output_config_discloses_on_routes_that_cannot_honor_it() -> None:
-    """An effort-only canonical config rides reasoning_effort everywhere; any
-    richer config drops with disclosure when a rung is not Anthropic."""
+    """Report unsupported output configuration.
+
+    An effort-only canonical config rides reasoning_effort everywhere; any
+    richer config drops with disclosure when a rung is not Anthropic.
+    """
     anthropic = GatewayWireProfile(
         dialect="anthropic_messages",
         url="https://anthropic.test",
@@ -3877,9 +3996,12 @@ def test_output_config_discloses_on_routes_that_cannot_honor_it() -> None:
 
 
 def test_native_items_reemit_verbatim_natively_and_translate_on_a_foreign_route() -> None:
-    """Codex-native input items forward byte-for-byte on native Responses
+    """Translate native history only when the route requires it.
+
+    Codex-native input items forward byte-for-byte on native Responses
     rungs at their exact position; on any foreign rung they are translated to
-    ordinary tool-call messages so the turn serves instead of being rejected."""
+    ordinary tool-call messages so the turn serves instead of being rejected.
+    """
     native_item: JsonObject = {
         "type": "custom_tool_call",
         "id": "ctc_1",
@@ -3913,8 +4035,11 @@ def test_native_items_reemit_verbatim_natively_and_translate_on_a_foreign_route(
 
 
 def test_client_metadata_and_verbosity_forward_native_and_disclose_elsewhere() -> None:
-    """Codex's telemetry object and verbosity hint ride the native Responses
-    wire verbatim and drop with disclosure on any other route."""
+    """Honor client metadata and verbosity on compatible routes.
+
+    Codex's telemetry object and verbosity hint ride the native Responses
+    wire verbatim and drop with disclosure on any other route.
+    """
     request = GatewayRequest(
         surface=GatewayApiSurface.RESPONSES,
         messages=(GatewayMessage(role="user", content="go"),),
@@ -3966,9 +4091,12 @@ def test_chat_verbosity_forwards_native_responses_and_discloses_elsewhere(mixed:
 
 
 def test_diagnostics_speed_and_betas_forward_on_anthropic_and_disclose_elsewhere() -> None:
-    """The conditional Claude Code carriers ride Anthropic rungs verbatim
+    """Scope diagnostics, speed and beta tokens to Anthropic.
+
+    The conditional Claude Code carriers ride Anthropic rungs verbatim
     with their required beta tokens merged into one header; a route with
-    any other rung drops each with disclosure, never a rejection."""
+    any other rung drops each with disclosure, never a rejection.
+    """
     from exp.runtime.models.providers.wire_messages import (
         ANTHROPIC_DIAGNOSTICS_BETA,
         ANTHROPIC_FAST_MODE_BETA,
@@ -4086,12 +4214,15 @@ def test_safeguards_forward_per_anthropic_attempt_and_drop_silently_elsewhere() 
 
 
 def test_tool_annotations_and_top_carriers_forward_on_anthropic_and_disclose_elsewhere() -> None:
-    """Provider-native tool annotations and inference region reach only the
+    """Preserve tool annotations and request-level Messages fields.
+
+    Provider-native tool annotations and inference region reach only the
     Anthropic wire; any other rung drops each with a per-field disclosure,
     never a rejection (a production Claude Code session sent
     ``eager_input_streaming`` and was 400ed). The top-level cache marker is the
     exception: it is cost-only and honored on any Anthropic rung, so a mixed
-    waterfall keeps it rather than billing every turn uncached."""
+    waterfall keeps it rather than billing every turn uncached.
+    """
     from exp.runtime.gateway.contracts import GatewayToolDefinition
 
     request = GatewayRequest(
@@ -4335,9 +4466,12 @@ def test_anthropic_payload_reemits_echoed_server_blocks_in_order() -> None:
 
 
 def test_block_cache_markers_reach_the_anthropic_wire_and_survive_mixed_routes() -> None:
-    """The caller's block structure re-emits exactly where markers exist and
+    """Preserve block cache markers through route selection.
+
+    The caller's block structure re-emits exactly where markers exist and
     only there; markerless payloads stay byte-identical, and per the #699
-    rule a mixed waterfall keeps the markers for its Anthropic rung."""
+    rule a mixed waterfall keeps the markers for its Anthropic rung.
+    """
     request = GatewayRequest(
         surface=GatewayApiSurface.MESSAGES,
         messages=(
@@ -4565,6 +4699,7 @@ def test_marked_system_prompt_keeps_the_exact_unmarked_text_bytes() -> None:
     """
 
     def request(marked: bool) -> GatewayRequest:
+        """Supply ordered text blocks for the cache control scenario."""
         blocks: tuple[JsonObject, ...] = (
             (
                 {"type": "text", "text": "You are Claude Code."},
@@ -4611,11 +4746,14 @@ def test_marked_system_prompt_keeps_the_exact_unmarked_text_bytes() -> None:
 
 
 def test_native_tool_declarations_reemit_natively_and_translate_on_a_foreign_route() -> None:
-    """Non-function tool declarations (custom, namespace, web_search,
+    """Translate provider-native tool declarations on foreign wires.
+
+    Non-function tool declarations (custom, namespace, web_search,
     tool_search) forward byte-for-byte at their caller positions on native
     Responses rungs; on a foreign rung they are translated into ordinary
     function tools (custom -> single-input function) with hosted tools dropped,
-    so the turn serves instead of being rejected."""
+    so the turn serves instead of being rejected.
+    """
     custom_tool: JsonObject = {
         "type": "custom",
         "name": "apply_patch",
@@ -4670,8 +4808,11 @@ def test_native_tool_declarations_reemit_natively_and_translate_on_a_foreign_rou
 
 
 def test_native_tool_declarations_count_as_tools_for_capability_preflight() -> None:
-    """A rung that declares no tool support rejects a native-tools-only
-    request locally instead of dispatching a known-unsupported call."""
+    """Include native tool declarations in capability checks.
+
+    A rung that declares no tool support rejects a native-tools-only
+    request locally instead of dispatching a known-unsupported call.
+    """
     from exp.common.models import GatewayDeploymentCapabilities, ModelCapabilities
     from exp.runtime.models.providers.protocol import preflight_gateway_request
 
@@ -5475,6 +5616,7 @@ def _exposed_reasoning_request(
 def _exposed_profile(
     *, exposed: bool, url: str = "https://tokenhub-intl.tencentcloudmaas.com/v1"
 ) -> GatewayWireProfile:
+    """Build a profile that exposes reasoning on the selected route."""
     return GatewayWireProfile(
         dialect="openai_compatible",
         url=url,
@@ -5670,11 +5812,14 @@ def test_plaintext_reasoning_keeps_the_sampling_rule_hard() -> None:
 
 
 def test_hosted_tool_echoes_reemit_natively_and_drop_with_disclosure_on_a_foreign_route() -> None:
-    """Echoed hosted-tool items (web_search_call, mcp_call, their outputs)
+    """Disclose hosted history omitted on foreign routes.
+
+    Echoed hosted-tool items (web_search_call, mcp_call, their outputs)
     forward byte-for-byte on native Responses rungs at their exact position;
     on a foreign rung they have no representation and drop with disclosure so
     the turn still serves (the provider-executed result is already in the
-    transcript text)."""
+    transcript text).
+    """
     hosted_item: JsonObject = {
         "type": "web_search_call",
         "id": "ws_1",
@@ -5712,9 +5857,12 @@ def test_hosted_tool_echoes_reemit_natively_and_drop_with_disclosure_on_a_foreig
 
 
 def test_route_rejects_max_output_tokens_below_the_responses_minimum() -> None:
-    """A sub-16 output ceiling on a homogeneous native Responses route fails
+    """Enforce the minimum Responses output budget.
+
+    A sub-16 output ceiling on a homogeneous native Responses route fails
     at admission with the documented minimum named, instead of dispatching a
-    request the provider will 400 opaquely post-commit."""
+    request the provider will 400 opaquely post-commit.
+    """
     request = GatewayRequest(
         surface=GatewayApiSurface.RESPONSES,
         messages=(GatewayMessage(role="user", content="go"),),
@@ -5744,9 +5892,12 @@ def test_route_rejects_max_output_tokens_below_the_responses_minimum() -> None:
 
 
 def test_an_all_responses_route_keeps_tool_result_images() -> None:
-    """The native Responses wire carries tool-result images itself (the SDK
+    """Keep tool screenshots on Responses-only routes.
+
+    The native Responses wire carries tool-result images itself (the SDK
     function_call_output part list), so a homogeneous Responses route keeps
-    the screenshot verbatim like an all-Anthropic route does."""
+    the screenshot verbatim like an all-Anthropic route does.
+    """
     request = GatewayRequest(
         surface=GatewayApiSurface.RESPONSES,
         messages=(GatewayMessage(role="user", content="go"), _tool_image_message()),
@@ -5760,9 +5911,12 @@ def test_an_all_responses_route_keeps_tool_result_images() -> None:
 
 
 def test_a_responses_and_chat_route_keeps_tool_result_images() -> None:
-    """A chat fallback rung folds the screenshot into a user turn, so the
+    """Preserve screenshots on mixed Responses and Chat routes.
+
+    A chat fallback rung folds the screenshot into a user turn, so the
     mixed route keeps the image on the shared request and discloses the fold
-    instead of degrading every rung to the placeholder."""
+    instead of degrading every rung to the placeholder.
+    """
     request = GatewayRequest(
         surface=GatewayApiSurface.RESPONSES,
         messages=(GatewayMessage(role="user", content="go"), _tool_image_message()),
@@ -5809,10 +5963,13 @@ def _attributed_history_request() -> GatewayRequest:
 
 
 def test_tool_call_attribution_drops_with_disclosure_off_the_responses_wire() -> None:
-    """A chat rung rebuilds the call without its namespace/caller attribution;
+    """Disclose tool caller metadata omitted outside Responses.
+
+    A chat rung rebuilds the call without its namespace/caller attribution;
     the call still executes with its exact name and arguments, so the route
     discloses the per-field drop instead of rejecting a history the caller
-    cannot rewrite."""
+    cannot rewrite.
+    """
     profiles = (GatewayWireProfile(dialect="openai_compatible", url="https://c.test"),)
 
     public_request, _provider = route_generation_parameter_requests(
@@ -5911,11 +6068,14 @@ def test_a_messages_effort_from_the_openrouter_channel_is_rejected_by_its_own_na
 
 
 def test_route_refuses_a_whole_empty_user_turn_before_an_anthropic_dispatch() -> None:
-    """The Anthropic wire rejects empty text content blocks post-dispatch
+    """Reject an entirely empty user turn on a Messages-only route.
+
+    The Anthropic wire rejects empty text content blocks post-dispatch
     ("text content blocks must be non-empty"; 2026-09-05, six orgs on
     claude-fable routes); a user turn that is entirely empty has nothing to
     send and dropping the whole message would change conversation structure,
-    so it is refused by name pre-dispatch."""
+    so it is refused by name pre-dispatch.
+    """
     request = GatewayRequest(
         surface=GatewayApiSurface.MESSAGES,
         messages=(
@@ -6401,8 +6561,7 @@ def test_a_bare_enabled_thinking_config_gets_a_derived_budget_on_an_anthropic_ro
 
 
 def test_claude_code_beta_tokens_disclose_without_dropping_the_request_on_a_foreign_route() -> None:
-    """Forwarded-class beta tokens are disclosed no-ops off the Anthropic wire; nothing else
-    moves."""
+    """Disclose unsupported beta tokens without changing the rest of the request."""
     request = _messages_request(maximum_output_tokens=4096).model_copy(
         update={
             "provider_beta_tokens": (

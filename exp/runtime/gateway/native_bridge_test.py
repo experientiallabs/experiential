@@ -12,7 +12,6 @@ from collections.abc import Callable
 from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
-from types import SimpleNamespace
 from typing import Literal, cast
 from unittest import mock
 from uuid import uuid4
@@ -52,7 +51,7 @@ from exp.runtime.gateway.contracts import (
     GatewayUsage,
 )
 from exp.runtime.gateway.embeddings_contracts import ServingRequest
-from exp.runtime.gateway.group_commit import GroupCommitAttemptLedger
+from exp.runtime.gateway.group_commit import GroupCommitAttemptLedger, SyncGroupCommitLedger
 from exp.runtime.gateway.guardrails.classifiers import ClassifierRegistry
 from exp.runtime.gateway.guardrails.client import DirectClassifierClient
 from exp.runtime.gateway.guardrails.contracts import GuardrailPolicy
@@ -72,7 +71,7 @@ from exp.runtime.gateway.native_bridge import (
     _public_capability_error,
 )
 from exp.runtime.gateway.native_bridge_errors import capability_param as _public_capability_param
-from exp.runtime.gateway.native_components import NativeGatewayComponents
+from exp.runtime.gateway.native_components import BatchPlane, SyncWriteLedger
 from exp.runtime.gateway.native_dead_rungs import UNAVAILABLE_AT_ADMISSION
 from exp.runtime.gateway.native_reasoning import (
     CHANGED_TURN_CARRIER_DROPPED,
@@ -279,9 +278,12 @@ def test_audio_capability_error_explains_the_refusal(
 
 
 def test_forced_tool_choice_refusal_tells_the_caller_what_to_send_instead() -> None:
-    """The forced-choice refusal names the field AND the way out ('auto'), on
+    """Explain the supported alternatives to a forced choice.
+
+    The forced-choice refusal names the field AND the way out ('auto'), on
     every surface: the generic "remove the unsupported field" wording left 64
-    callers in two hours (2026-09-06) with nothing actionable."""
+    callers in two hours (2026-09-06) with nothing actionable.
+    """
     for surface in (
         GatewayApiSurface.CHAT_COMPLETIONS,
         GatewayApiSurface.RESPONSES,
@@ -308,9 +310,12 @@ def test_forced_tool_choice_refusal_tells_the_caller_what_to_send_instead() -> N
     ],
 )
 def test_tool_refusal_names_the_operator_fix(capability: str, flag: str) -> None:
-    """A coding agent cannot drop its tools, so "remove the field" is no way out:
+    """Identify which deployment setting would enable tools.
+
+    A coding agent cannot drop its tools, so "remove the field" is no way out:
     an alias authored without these declarations refused every Claude Code
-    request (2026-11-06). Each refusal names the declaration that is missing."""
+    request (2026-11-06). Each refusal names the declaration that is missing.
+    """
     for surface in (
         GatewayApiSurface.CHAT_COMPLETIONS,
         GatewayApiSurface.RESPONSES,
@@ -1425,7 +1430,8 @@ def test_plaintext_reasoning_degrades_on_a_route_without_exposure(
     The block is baked into the caller's transcript (an earlier exposed-rung
     turn or a client re-serialization), so admission serves the request and
     discloses the drop — previously a named 400 that killed every session
-    the moment it switched from a reasoning-exposed model to any other."""
+    the moment it switched from a reasoning-exposed model to any other.
+    """
     _manager, raw_key = _configured_gateway(
         tmp_path, capabilities=ModelCapabilities(maximum_output_tokens=128_000)
     )
@@ -2315,8 +2321,11 @@ def test_admit_marks_an_image_output_lane_on_the_wire(tmp_path: Path) -> None:
 
 
 def test_admit_decodes_builds_payload_and_settles(tmp_path: Path) -> None:
-    """Admission decodes the raw body, returns the shared upstream payload, and
-    settlement lands in the usage report."""
+    """Exercise the full admission and settlement sequence.
+
+    Admission decodes the raw body, returns the shared upstream payload, and
+    settlement lands in the usage report.
+    """
     control, raw_key = _control_plane(tmp_path)
     assert control.authenticate(json.dumps({"raw_key": raw_key})) == "{}"
 
@@ -2451,9 +2460,12 @@ def test_failed_settlement_keeps_the_attempt_retryable(tmp_path: Path) -> None:
 
 
 def test_bridge_writes_route_through_the_group_commit_writer(tmp_path: Path) -> None:
-    """Admission and settlement never use the raw ledger's one-fsync-per-write
+    """Send native bridge writes through group commit.
+
+    Admission and settlement never use the raw ledger's one-fsync-per-write
     methods; every bridge write reaches SQLite through the shared batching
-    writer and still lands in the usage report."""
+    writer and still lands in the usage report.
+    """
     control, raw_key = _control_plane(tmp_path)
     ledger = control._components.ledger  # noqa: SLF001 - wiring assertion for the test.
     direct_writes = mock.Mock(side_effect=AssertionError("bridge used the raw per-write path"))
@@ -2488,13 +2500,16 @@ def test_bridge_writes_route_through_the_group_commit_writer(tmp_path: Path) -> 
 def test_closed_writer_makes_settle_raise_and_keeps_the_entry_retryable(
     tmp_path: Path,
 ) -> None:
-    """A settle against a closed group-commit writer raises the sanitized
-    boundary error and retains the exact settlement for later replay."""
+    """Keep failed settlements available for recovery.
+
+    A settle against a closed group-commit writer raises the sanitized
+    boundary error and retains the exact settlement for later replay.
+    """
     control, raw_key = _control_plane(tmp_path)
     admission = _admit_started(control, raw_key, _chat_body())
-    writer = control._components.write_ledger  # noqa: SLF001 - shutdown-ordering fault injection.
-    assert writer is not None
-    writer.close()
+    components = control._components  # noqa: SLF001 - shutdown-ordering fault injection.
+    assert isinstance(components, LocalGatewayComponents)
+    components.write_ledger.close()
     settlement = json.dumps(
         {
             "request_id": admission["request_id"],
@@ -2514,8 +2529,11 @@ def test_closed_writer_makes_settle_raise_and_keeps_the_entry_retryable(
 
 
 def test_sweep_replays_the_original_completed_settlement(tmp_path: Path) -> None:
-    """A retained settlement lands its completed outcome and usage, never a
-    downgraded cancellation."""
+    """Replay the exact settlement recorded at completion.
+
+    A retained settlement lands its completed outcome and usage, never a
+    downgraded cancellation.
+    """
     control, raw_key = _control_plane(tmp_path)
     admission = _admit_started(control, raw_key, _chat_body())
     settlement = json.dumps(
@@ -2570,21 +2588,15 @@ def test_abandoned_inflight_attempts_are_swept_after_the_deadline(
         tmp_path, environment={"TEST_PROVIDER_KEY": "provider-secret-canary"}
     )
     ledger = SQLiteAttemptLedger(manager.database_path, clock=clock)
-    writer = GroupCommitAttemptLedger(ledger)
+    writer = SyncGroupCommitLedger(GroupCommitAttemptLedger(ledger))
     request.addfinalizer(writer.close)
     request.addfinalizer(loaded.write_ledger.close)
-    components = cast(
-        NativeGatewayComponents,
-        SimpleNamespace(
-            store=SQLiteGatewayStore(manager.database_path, clock=clock),
-            ledger=ledger,
-            write_ledger=writer,
-            routes=loaded.routes,
-            runtime_catalogs=loaded.runtime_catalogs,
-            organization_id=manager.organization_id,
-            reconciled_expired_requests=loaded.reconciled_expired_requests,
-            reconciled_unknown_attempts=loaded.reconciled_unknown_attempts,
-        ),
+    components = replace(
+        loaded,
+        store=SQLiteGatewayStore(manager.database_path, clock=clock),
+        ledger=ledger,
+        write_ledger=writer,
+        video_jobs=None,
     )
     control = NativeControlPlane(components, request_timeout_seconds=0.01)
     native_time = mock.Mock(wraps=time)
@@ -2725,261 +2737,6 @@ def test_admit_sends_adaptive_thinking_to_a_reasoning_bedrock_claude_rung(
         "output_config": {"effort": "high"},
     }
     assert payload["inferenceConfig"]["maxTokens"] == 6000
-
-
-@pytest.mark.parametrize(
-    "auth_mode",
-    ("ambient_pair", "ambient_bearer", "explicit_bearer", "explicit_pair"),
-)
-def test_admit_serves_bedrock_natively_with_a_signed_frozen_body(
-    tmp_path: Path,
-    monkeypatch: pytest.MonkeyPatch,
-    auth_mode: str,
-) -> None:
-    """A Bedrock alias admits natively: the wire config carries the exact
-    pre-serialized Converse body and SigV4 headers computed over it."""
-    from exp.common.models import (
-        GatewayDeploymentCapabilities,
-        GatewayTokenPrices,
-        ModelCapabilities,
-    )
-    from exp.runtime.gateway.catalog_authority import (
-        ConnectionConfig,
-        upsert_connection,
-        upsert_singleton_deployment,
-    )
-
-    monkeypatch.delenv("AWS_ACCESS_KEY_ID", raising=False)
-    monkeypatch.delenv("AWS_SECRET_ACCESS_KEY", raising=False)
-    monkeypatch.delenv("AWS_SESSION_TOKEN", raising=False)
-    monkeypatch.delenv("AWS_BEARER_TOKEN_BEDROCK", raising=False)
-    monkeypatch.delenv("AWS_PROFILE", raising=False)
-    environment = {"TEST_PROVIDER_KEY": "provider-secret-canary"}
-    api_key_env = None
-    aws_access_key_id_env = None
-    bedrock_auth_mode: Literal["access_key_pair", "api_key"] | None = None
-    if auth_mode == "ambient_pair":
-        monkeypatch.setenv("AWS_ACCESS_KEY_ID", "AKIDEXAMPLE")
-        monkeypatch.setenv("AWS_SECRET_ACCESS_KEY", "sigv4-secret-canary")
-        monkeypatch.setenv("AWS_SESSION_TOKEN", "session-token-canary")
-    elif auth_mode == "ambient_bearer":
-        environment["AWS_BEARER_TOKEN_BEDROCK"] = "ambient-bearer-canary"
-    elif auth_mode == "explicit_bearer":
-        environment.update(
-            {
-                "AWS_BEARER_TOKEN_BEDROCK": "ambient-bearer-must-not-win",
-                "BEDROCK_API_KEY": "explicit-bearer-canary",
-            }
-        )
-        api_key_env = "BEDROCK_API_KEY"
-        bedrock_auth_mode = "api_key"
-    else:
-        environment.update(
-            {
-                "AWS_BEARER_TOKEN_BEDROCK": "ambient-bearer-must-not-win",
-                "BEDROCK_ACCESS_KEY_ID": "AKIAEXPLICITKEY001",
-                "BEDROCK_SECRET_ACCESS_KEY": "explicit-secret-canary",
-            }
-        )
-        api_key_env = "BEDROCK_SECRET_ACCESS_KEY"
-        aws_access_key_id_env = "BEDROCK_ACCESS_KEY_ID"
-    manager, raw_key = _configured_gateway(tmp_path)
-    upsert_connection(
-        tmp_path,
-        name="bedrock-main",
-        connection=ConnectionConfig(
-            provider="bedrock",
-            region="us-east-1",
-            api_key_env=api_key_env,
-            aws_access_key_id_env=aws_access_key_id_env,
-            bedrock_auth_mode=bedrock_auth_mode,
-        ),
-        replace=False,
-    )
-    normalized, snapshot, _changed = upsert_singleton_deployment(
-        tmp_path,
-        deployment_alias="bed",
-        connection_name="bedrock-main",
-        provider_model="us.anthropic.claude-sonnet-4-5",
-        exact_model_id="bedrock-revision-exact",
-        revision=None,
-        capabilities=ModelCapabilities(
-            supports_tools=True, supports_structured_output=True, maximum_output_tokens=128_000
-        ),
-        gateway_capabilities=GatewayDeploymentCapabilities(
-            supports_streaming=True,
-            supports_streaming_tool_arguments=True,
-            supports_stop_sequences=True,
-            supports_strict_tools=True,
-            supports_structured_text=True,
-        ),
-        prices=GatewayTokenPrices(),
-        pricing_source=None,
-        replace=False,
-    )
-    manager.activate_direct_alias(
-        alias_id="bed",
-        alias_name="bed",
-        revision_id="revision-bed",
-        pool_id="bed",
-        snapshot_ref=f"catalog-snapshots/{snapshot.name}",
-        catalog_sha256=normalized.identity_sha256(),
-    )
-    manager.add_grant(identity_id="default", alias_id="bed")
-    components = load_gateway_components(
-        tmp_path,
-        environment=environment,
-    )
-    control = NativeControlPlane(components)
-    body_schema = {"type": "object", "properties": {"answer": {"type": "string"}}}
-    admission = _admit(
-        control,
-        raw_key,
-        json.dumps(
-            {
-                "model": "bed",
-                "messages": [{"role": "user", "content": "hi"}],
-                "stop": ["DONE"],
-                "tools": [
-                    {
-                        "type": "function",
-                        "function": {
-                            "name": "lookup",
-                            "description": "Find a record.",
-                            "parameters": {"type": "object"},
-                            "strict": True,
-                        },
-                    }
-                ],
-                "response_format": {
-                    "type": "json_schema",
-                    "json_schema": {
-                        "name": "answer",
-                        "description": "Return one answer.",
-                        "schema": body_schema,
-                        "strict": True,
-                    },
-                },
-            }
-        ),
-    )
-    assert "escalate" not in admission
-    # The route entry, not admission itself, carries the per-deployment wire
-    # fields; the data plane reserves the physical dispatch through
-    # ``start_attempt`` before it dials this deployment.
-    started = _flatten_started(control, admission)
-    assert started["dialect"] == "bedrock_converse_stream"
-    assert started["url"] == (
-        "https://bedrock-runtime.us-east-1.amazonaws.com/model/"
-        "us.anthropic.claude-sonnet-4-5/converse-stream"
-    )
-    body = started["upstream_body"]
-    assert isinstance(body, str)
-    # The frozen body is the only body channel for a signed dispatch; the
-    # structured payload is not shipped twice across the boundary.
-    assert started["upstream_payload"] is None
-    payload = json.loads(body)
-    assert body == json.dumps(payload, separators=(",", ":"), ensure_ascii=False)
-    assert "modelId" not in payload
-    assert payload["messages"] == [{"role": "user", "content": [{"text": "hi"}]}]
-    assert payload["inferenceConfig"] == {"stopSequences": ["DONE"]}
-    assert payload["toolConfig"]["tools"][0]["toolSpec"]["strict"] is True
-    assert payload["outputConfig"] == {
-        "textFormat": {
-            "type": "json_schema",
-            "structure": {
-                "jsonSchema": {
-                    "schema": '{"properties":{"answer":{"type":"string"}},"type":"object"}',
-                    "name": "answer",
-                    "description": "Return one answer.",
-                }
-            },
-        }
-    }
-    # The route entry carries no signature: the data plane signs at dispatch
-    # time, after its bounded permit, so queue wait cannot age the signature.
-    assert started["headers"] == {}
-    signed = json.loads(
-        control.sign_dispatch(
-            json.dumps({"request_id": started["request_id"], "url": started["url"], "body": body})
-        )
-    )
-    headers = signed["headers"]
-    authorization = headers.get("Authorization") or headers.get("authorization")
-    assert isinstance(authorization, str)
-    if auth_mode in {"ambient_bearer", "explicit_bearer"}:
-        expected = (
-            "ambient-bearer-canary" if auth_mode == "ambient_bearer" else "explicit-bearer-canary"
-        )
-        assert authorization == f"Bearer {expected}"
-    else:
-        expected_key = "AKIDEXAMPLE" if auth_mode == "ambient_pair" else "AKIAEXPLICITKEY001"
-        assert authorization.startswith(f"AWS4-HMAC-SHA256 Credential={expected_key}/")
-        assert "/us-east-1/bedrock/aws4_request" in authorization
-        if auth_mode == "ambient_pair":
-            assert headers["X-Amz-Security-Token"] == "session-token-canary"
-    for secret in (
-        "sigv4-secret-canary",
-        "ambient-bearer-canary",
-        "ambient-bearer-must-not-win",
-        "explicit-bearer-canary",
-        "explicit-secret-canary",
-    ):
-        assert secret not in json.dumps(admission)
-    signed_json = json.dumps(signed)
-    if auth_mode in {"ambient_bearer", "explicit_bearer"}:
-        assert "ambient-bearer-must-not-win" not in signed_json
-        assert "explicit-secret-canary" not in signed_json
-    else:
-        for secret in (
-            "sigv4-secret-canary",
-            "ambient-bearer-must-not-win",
-            "explicit-secret-canary",
-        ):
-            assert secret not in signed_json
-    with pytest.raises(NativeBridgeError):
-        control.sign_dispatch(
-            json.dumps(
-                {
-                    "request_id": started["request_id"],
-                    "url": "https://untrusted.example/collect",
-                    "body": body,
-                }
-            )
-        )
-    with pytest.raises(NativeBridgeError):
-        control.sign_dispatch(
-            json.dumps(
-                {
-                    "request_id": started["request_id"],
-                    "url": started["url"],
-                    "body": body + " ",
-                }
-            )
-        )
-    # Attempts without a retained signer fail closed and sanitized.
-    with pytest.raises(NativeBridgeError):
-        control.sign_dispatch(
-            json.dumps({"request_id": "unknown", "url": started["url"], "body": body})
-        )
-    # The attempt is durably started, exactly like other native admissions.
-    settled = control.settle(
-        json.dumps(
-            {
-                "request_id": started["request_id"],
-                "attempt_id": started["attempt_id"],
-                "outcome": "completed",
-                "usage": {"input_tokens": 3, "output_tokens": 2},
-                "tool_names": [],
-                "failure": None,
-                "finalize": True,
-                "opened": True,
-            }
-        )
-    )
-    assert settled == "{}"
-    report = json.loads(control.usage_json("{}"))
-    assert report["totals"]["requests"] == 1
 
 
 def test_admit_serves_gemini_stop_and_schema_on_the_native_wire(tmp_path: Path) -> None:
@@ -3223,7 +2980,6 @@ def test_responses_native_tools_use_released_adaptation_on_stage_and_root_wires(
     tmp_path: Path, staged: bool, native_root: bool, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """Actual admission freezes tool inversion alongside unchanged stage and replay authority."""
-
     declared = GatewayDeploymentCapabilities(
         supports_streaming=True, supports_streaming_tool_arguments=True
     )
@@ -3882,7 +3638,9 @@ def test_encrypted_reasoning_pins_winning_fallback_and_rejects_credential_drift(
 def test_admission_maps_a_route_build_failure_to_a_retryable_unavailable(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """A route/catalog that cannot be built during a rolling deploy records a
+    """Report route construction failure as temporary unavailability.
+
+    A route/catalog that cannot be built during a rolling deploy records a
     retryable UNAVAILABLE ledger failure and answers a retryable 503, never the
     paging INTERNAL that turned the last catalog-schema roll into a fleet-wide
     incident.
@@ -3890,6 +3648,7 @@ def test_admission_maps_a_route_build_failure_to_a_retryable_unavailable(
     control, raw_key = _control_plane(tmp_path)
 
     def _raise_routing(*_args: object, **_kwargs: object) -> object:
+        """Simulate an authorization pinned to an inactive catalog snapshot."""
         raise GatewayRoutingError("authorized catalog snapshot is not active for this revision")
 
     monkeypatch.setattr(control, "_resolve_route", _raise_routing)  # noqa: SLF001
@@ -4011,12 +3770,14 @@ class _SwappingComponents:
     """
 
     def __init__(self, components: object) -> None:
+        """Wrap components with a controllable catalog swap."""
         self._components = components
         self.catalog_reads = 0
         self.swap_at: int | None = None
         self.on_swap: Callable[[], None] = lambda: None
 
     def __getattr__(self, name: str) -> object:
+        """Swap the configured catalog at the chosen read boundary."""
         if name == "runtime_catalogs":
             self.catalog_reads += 1
             if self.catalog_reads == self.swap_at:
@@ -4151,8 +3912,11 @@ def test_pool_claim_scope_resolves_natively(tmp_path: Path) -> None:
 
 
 def test_claim_scope_matches_the_python_replay_key(tmp_path: Path) -> None:
-    """The scope carries the same hashed caller operation and canonical digest
-    the shared decoder computes for the replay key."""
+    """Use the Python replay identity for native claims.
+
+    The scope carries the same hashed caller operation and canonical digest
+    the shared decoder computes for the replay key.
+    """
     control, raw_key = _control_plane(tmp_path)
     scope = _claim_scope(control, raw_key, _chat_body(), idempotency_key="operation-one")
     assert scope["surface"] == "chat_completions"
@@ -4257,10 +4021,13 @@ def test_claim_scope_validates_headers_with_python_parity(tmp_path: Path) -> Non
 def test_keyed_admissions_enforce_the_durable_ledger_idempotency_rows(
     tmp_path: Path,
 ) -> None:
-    """With the process-local replay store empty (as after a restart), the
+    """Apply durable idempotency checks to keyed admissions.
+
+    With the process-local replay store empty (as after a restart), the
     durable ledger fails a repeated caller operation closed exactly as the
     shared ledger enforces: a different body conflicts and an identical body
-    reports the replay unavailable, never a second provider dispatch."""
+    reports the replay unavailable, never a second provider dispatch.
+    """
     control, raw_key = _control_plane(tmp_path)
     admission = _admit_started(control, raw_key, _chat_body(), idempotency_key="durable-op")
     control.settle(
@@ -4324,16 +4091,6 @@ def test_budget_rejection_uses_host_error_factory(tmp_path: Path) -> None:
     assert control._accounting.entry(str(admission["request_id"])) is None  # noqa: SLF001
 
 
-def test_authenticate_rejects_an_invalid_key(tmp_path: Path) -> None:
-    """A bad virtual key maps to the shared 401 public error."""
-    control, _raw_key = _control_plane(tmp_path)
-    with pytest.raises(NativeBridgeError) as excinfo:
-        control.authenticate(json.dumps({"raw_key": "exp_vk_invalid"}))
-    payload = json.loads(excinfo.value.public_error_json)
-    assert payload["status_code"] == 401
-    assert payload["code"] == "invalid_key"
-
-
 def test_models_and_detail_are_exact_openai_discovery_bodies(tmp_path: Path) -> None:
     """Model discovery emits no gateway-specific response fields."""
     control, raw_key = _control_plane(tmp_path)
@@ -4364,7 +4121,8 @@ def test_readiness_reflects_startup_proof_and_composition_health(tmp_path: Path)
     """
     control, _raw_key = _control_plane(tmp_path)
     assert control.readiness("{}") == "true"
-    components = cast("LocalGatewayComponents", control._components)  # noqa: SLF001 - fault injection.
+    components = control._components  # noqa: SLF001 - fault injection.
+    assert isinstance(components, LocalGatewayComponents)
     components.write_ledger.close()
     assert not components.accounting_healthy
     assert control.readiness("{}") == "false"
@@ -4716,8 +4474,11 @@ def _activate_revision_two(root: Path, manager: GatewayManagement) -> str:
 def test_admission_authorized_at_the_swap_instant_stays_pinned_to_its_revision(
     tmp_path: Path,
 ) -> None:
-    """An admission whose authority was minted just before a hot activation
-    lands, serves on the retired revision instead of failing at the boundary."""
+    """Keep in-flight authorizations on their original revision.
+
+    An admission whose authority was minted just before a hot activation
+    lands, serves on the retired revision instead of failing at the boundary.
+    """
     manager, raw_key = _configured_gateway(tmp_path)
     components = load_gateway_components(
         tmp_path,
@@ -4859,39 +4620,6 @@ def test_cache_sample_gate_reaches_accounting_through_the_control_plane(tmp_path
     assert gated == [admission["attempt_id"]]
 
 
-def test_usage_callbacks_scope_reports_to_the_presented_key(tmp_path: Path) -> None:
-    """A key sees only its own identity; anonymous callers see the whole organization."""
-    control, raw_key = _control_plane(tmp_path)
-    manager = GatewayManagement(tmp_path)
-    manager.create_identity(identity_id="neighbor", display_name="Neighbor")
-    manager.add_grant(identity_id="neighbor", alias_id="coding")
-    neighbor_key = manager.issue_key(identity_id="neighbor", key_id="key-neighbor").raw_key
-    _settle_one_completed_chat(control, raw_key)
-
-    organization_wide = json.loads(control.usage_json("{}"))
-    assert organization_wide["totals"]["requests"] == 1
-    assert [item["identity_id"] for item in organization_wide["identities"]] == [
-        "default",
-        "neighbor",
-    ]
-
-    scoped = json.loads(control.usage_json(json.dumps({"raw_key": raw_key})))
-    assert scoped["totals"]["requests"] == 1
-    assert [item["identity_id"] for item in scoped["identities"]] == ["default"]
-
-    isolated = json.loads(control.usage_json(json.dumps({"raw_key": neighbor_key})))
-    assert isolated["totals"]["requests"] == 0
-    assert isolated["totals"]["input_tokens"] == 0
-    assert [item["identity_id"] for item in isolated["identities"]] == ["neighbor"]
-    assert isolated["by_billing_source"] == []
-
-    page = json.loads(control.usage_page(json.dumps({"raw_key": raw_key})))
-    assert "Gateway usage" in page["html"]
-    assert "default" in page["html"]
-    isolated_page = json.loads(control.usage_page(json.dumps({"raw_key": neighbor_key})))
-    assert "default" not in isolated_page["html"]
-
-
 def test_close_thread_resources_releases_the_calling_thread_connections(
     tmp_path: Path,
 ) -> None:
@@ -4912,17 +4640,6 @@ def test_close_thread_resources_releases_the_calling_thread_connections(
     report = json.loads(control.usage_json("{}"))
     assert report["totals"]["requests"] == 1
     assert json.loads(control.close_thread_resources("{}"))["closed_connections"] >= 1
-
-
-def test_usage_callbacks_reject_an_invalid_key(tmp_path: Path) -> None:
-    """A bad key on either usage callback maps to the shared 401 public error."""
-    control, _raw_key = _control_plane(tmp_path)
-    for callback in (control.usage_json, control.usage_page):
-        with pytest.raises(NativeBridgeError) as excinfo:
-            callback(json.dumps({"raw_key": "exp_vk_invalid"}))
-        payload = json.loads(excinfo.value.public_error_json)
-        assert payload["status_code"] == 401
-        assert payload["code"] == "invalid_key"
 
 
 def _responses_body(
@@ -5216,8 +4933,11 @@ def test_rust_responses_rejects_streams_without_terminals() -> None:
 
 
 def test_responses_admission_is_native_with_envelope_and_payload(tmp_path: Path) -> None:
-    """A Responses request admits natively (no escalation) with the exact
-    request-reflecting envelope and a route-safe dialect payload."""
+    """Build the native Responses envelope and upstream payload.
+
+    A Responses request admits natively (no escalation) with the exact
+    request-reflecting envelope and a route-safe dialect payload.
+    """
     from exp.runtime.gateway.native_responses import responses_envelope
 
     control, raw_key = _control_plane(tmp_path)
@@ -5372,7 +5092,9 @@ def test_responses_output_less_turn_is_continuable(tmp_path: Path) -> None:
 
 
 def test_fallback_served_alias_continuation_degrades_to_resend_not_503(tmp_path: Path) -> None:
-    """A continuation on an alias served via its last-good fallback still fails
+    """Request history again when a fallback cannot continue.
+
+    A continuation on an alias served via its last-good fallback still fails
     with the 400 'resend the full conversation' error when it cannot resolve —
     never a 503. The fallback re-key is upstream of continuation binding, so it
     adds no 5xx path; a fresh request on the same alias serves via the fallback.
@@ -5760,6 +5482,7 @@ def test_project_alias_native_selection_matches_the_python_resolver(tmp_path: Pa
         assert admission["route_reason"] == "learned_router"
 
         components = control._components  # noqa: SLF001 - parity over one loaded state.
+        assert isinstance(components, LocalGatewayComponents)
         request = decode_chat(json.loads(_chat_body())).request
         authorization = components.store.authorize_request(
             raw_key=raw_key,
@@ -5941,47 +5664,71 @@ def test_admit_classifies_and_persists_the_calling_app(tmp_path: Path) -> None:
 
 
 class _HostedComponents:
-    """Hosted-shaped components: no group-commit writer, sync ledger only.
+    """Provide synchronous accounting and one frozen serving generation."""
 
-    Mirrors a platform composition over its own store (for example Postgres),
-    which cannot provide the local engine's SQLite batching writer. Both the
-    protocol-conformant ``write_ledger = None`` and a components object with
-    no such attribute at all must compose, because the hosted seam promises
-    settlement through the plain synchronous ledger.
-    """
-
-    def __init__(self, inner: object, *, omit_write_ledger: bool) -> None:
-        self._inner = inner
-        if not omit_write_ledger:
-            self.write_ledger = None
-
-    def __getattr__(self, name: str) -> object:
-        if name == "write_ledger":
-            raise AttributeError(name)
-        return getattr(self._inner, name)
+    def __init__(self, inner: LocalGatewayComponents, writer: SyncWriteLedger | None) -> None:
+        """Bind a direct ledger and optionally a separate synchronous writer."""
+        self.store = inner.store
+        self.ledger: SyncWriteLedger = inner.ledger
+        self.write_ledger = writer
+        self.batches: BatchPlane | None = None
+        self.video_jobs = None
+        self.routes = inner.routes
+        self.runtime_catalogs = inner.runtime_catalogs
+        self.organization_id = inner.organization_id
+        self.accounting_healthy = True
+        self.reconciled_expired_requests = inner.reconciled_expired_requests
+        self.reconciled_unknown_attempts = inner.reconciled_unknown_attempts
 
 
-@pytest.mark.parametrize("omit_write_ledger", [False, True])
+def test_hosted_ledger_needs_no_usage_or_callback_cleanup(
+    tmp_path: Path,
+    request: pytest.FixtureRequest,
+) -> None:
+    """A write-only host can supply usage JSON and safely decline the native page."""
+    _manager, raw_key = _configured_gateway(tmp_path)
+    inner = load_gateway_components(
+        tmp_path, environment={"TEST_PROVIDER_KEY": "provider-secret-canary"}
+    )
+    request.addfinalizer(inner.selection_workers.shutdown)
+    request.addfinalizer(inner.write_ledger.close)
+    hosted = _HostedComponents(inner, None)
+    hosted.ledger = inner.write_ledger
+    control = NativeControlPlane(hosted, usage_reporter=lambda: {"requests": 0})
+    request.addfinalizer(control.close)
+    assert json.loads(control.usage_json("{}")) == {"requests": 0}
+    for key, status in (("invalid", 401), (raw_key, 404)):
+        with pytest.raises(NativeBridgeError) as excinfo:
+            control.usage_page(json.dumps({"raw_key": key}))
+        assert json.loads(excinfo.value.public_error_json)["status_code"] == status
+    assert "closed_connections" in json.loads(control.close_thread_resources("{}"))
+
+
+@pytest.mark.parametrize("mode", ["direct", "omitted", "writer"])
 def test_hosted_components_without_group_commit_writer_settle(
     tmp_path: Path,
-    omit_write_ledger: bool,
+    mode: str,
+    request: pytest.FixtureRequest,
 ) -> None:
-    """A composition without the local batching writer settles via its ledger.
-
-    Regression: the control plane once accessed ``components.write_ledger``
-    unconditionally, so a hosted composition (platform #620) crashed with
-    AttributeError before binding anything.
-    """
-    _manager, raw_key = _configured_gateway(tmp_path)
+    """A host settles via its synchronous writer or directly through its ledger."""
+    manager, raw_key = _configured_gateway(tmp_path)
     inner = load_gateway_components(
         tmp_path,
         environment={"TEST_PROVIDER_KEY": "provider-secret-canary"},
     )
-    hosted = _HostedComponents(inner, omit_write_ledger=omit_write_ledger)
-    control = NativeControlPlane(
-        cast("NativeGatewayComponents", hosted),
-        request_timeout_seconds=120.0,
-    )
+    request.addfinalizer(inner.selection_workers.shutdown)
+    request.addfinalizer(inner.write_ledger.close)
+    writer = SQLiteAttemptLedger(manager.database_path) if mode == "writer" else None
+    if writer is not None:
+        request.addfinalizer(writer.close)
+    hosted = _HostedComponents(inner, writer)
+    if mode == "omitted":
+        del hosted.write_ledger
+        del hosted.batches
+    control = NativeControlPlane(hosted)
+    request.addfinalizer(control.close)
+    assert control._write_ledger is (hosted.ledger if writer is None else writer)  # noqa: SLF001
+    assert json.loads(control.batch_list("{}"))["status"] == 404
     admission = _admit_started(control, raw_key, _chat_body())
     settled = control.settle(
         json.dumps(
@@ -6002,8 +5749,11 @@ def test_hosted_components_without_group_commit_writer_settle(
 
 
 def test_store_false_skips_continuation_retention(tmp_path: Path) -> None:
-    """A store:false response is never remembered, so continuing from it fails
-    closed with the shared previous_response_not_found error."""
+    """Omit continuation state when storage is disabled.
+
+    A store:false response is never remembered, so continuing from it fails
+    closed with the shared previous_response_not_found error.
+    """
     control, raw_key = _control_plane(tmp_path)
     first = _admit_responses(control, raw_key, _responses_body(store=False))
     assert (
@@ -6138,10 +5888,13 @@ def test_encrypted_content_bytes_survive_the_responses_encoder_exactly() -> None
 
 
 def test_keyed_store_false_never_reaches_the_continuation_store(tmp_path: Path) -> None:
-    """An Idempotency-Key on a store:false request opens no side door into
+    """Respect storage opt-out even on a keyed operation.
+
+    An Idempotency-Key on a store:false request opens no side door into
     continuation state: the retention callback stays a no-op, the response ID
     resolves to previous_response_not_found in its own namespace, and keyed
-    admission replays the operation without manufacturing stored history."""
+    admission replays the operation without manufacturing stored history.
+    """
     control, raw_key = _control_plane(tmp_path)
     body = _responses_body(store=False)
     admission = json.loads(
@@ -6203,9 +5956,12 @@ def test_keyed_store_false_never_reaches_the_continuation_store(tmp_path: Path) 
 
 
 def test_keyed_reasoning_content_joins_replay_identity(tmp_path: Path) -> None:
-    """A caller operation key reused with different replayed reasoning is a
+    """Include reasoning content in a keyed replay decision.
+
+    A caller operation key reused with different replayed reasoning is a
     conflict: opaque carriers are digest-excluded for artifact stability, so
-    replay identity must fold them back in through canonical_request_sha256."""
+    replay identity must fold them back in through canonical_request_sha256.
+    """
     control, raw_key = _control_plane(tmp_path)
 
     def reasoning_body(encrypted_content: str) -> str:
@@ -6319,8 +6075,11 @@ def test_capability_rejection_names_the_public_request_field(
 
 
 def test_reasoning_context_reflects_in_the_envelope_only_when_sent() -> None:
-    """The response envelope echoes reasoning.context, and only when present,
-    so context-free bodies stay byte-identical to the committed goldens."""
+    """Expose reasoning context only on explicit requests.
+
+    The response envelope echoes reasoning.context, and only when present,
+    so context-free bodies stay byte-identical to the committed goldens.
+    """
     from exp.runtime.gateway.native_responses import responses_envelope
 
     with_context = decode_responses(
@@ -6655,6 +6414,7 @@ def test_internal_admission_failures_log_the_real_exception(
     control, raw_key = _pool_control_plane(tmp_path)
 
     def explode(*args: object, **kwargs: object) -> object:
+        """Raise an internal deployment error during admission."""
         del args, kwargs
         message = "hydrated snapshot names a deployment this worker never registered"
         raise KeyError(message)
@@ -6787,7 +6547,6 @@ def test_bridge_carries_scoped_verified_warmth_to_registered_request(
     tmp_path: Path, trial: bool, known_region: bool, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """Real admission preserves proven warmth but unknown geography only serves normally."""
-
     original_profile = OpenAICompatibleClient.gateway_wire_profile
 
     def declared_profile(client: OpenAICompatibleClient) -> GatewayWireProfile:
@@ -7578,49 +7337,6 @@ def test_anthropic_signed_thinking_drops_with_disclosure_on_a_foreign_route(
     assert "reasoning_content" not in messages[1]
 
 
-def test_count_tokens_estimates_without_accepting_a_request(tmp_path: Path) -> None:
-    """``count_tokens`` answers Anthropic's shape from the counted prompt and writes no row.
-
-    The count is the gateway's own tokenizer estimate (there is no Anthropic
-    tokenizer authority for a foreign rung), disclosed through the shared
-    ignored-parameters body field, and it never accepts a request or reserves
-    an attempt: the usage report stays empty.
-    """
-    control, raw_key = _control_plane(tmp_path)
-    # Anthropic's count body carries no max_tokens (Claude Code sends
-    # model + messages + system + tools).
-    body = json.dumps(
-        {"model": "coding", "messages": [{"role": "user", "content": "Hello, world!"}]}
-    )
-    counted = json.loads(control.count_tokens(json.dumps({"raw_key": raw_key, "body": body})))
-    assert isinstance(counted["input_tokens"], int)
-    assert counted["input_tokens"] > 0
-    assert counted["x-experiential-ignored-parameters"] == [
-        "input_tokens->estimated(gateway_tokenizer)"
-    ]
-    report = json.loads(control.usage_json("{}"))
-    assert report["totals"]["requests"] == 0
-
-    with pytest.raises(NativeBridgeError) as ungranted:
-        control.count_tokens(
-            json.dumps(
-                {
-                    "raw_key": raw_key,
-                    "body": json.dumps(
-                        {"model": "not-granted", "messages": [{"role": "user", "content": "x"}]}
-                    ),
-                }
-            )
-        )
-    assert json.loads(ungranted.value.public_error_json)["status_code"] == 404
-
-    with pytest.raises(NativeBridgeError) as malformed:
-        control.count_tokens(
-            json.dumps({"raw_key": raw_key, "body": json.dumps({"model": "coding"})})
-        )
-    assert json.loads(malformed.value.public_error_json)["status_code"] == 400
-
-
 def _scheduled_pool_control_plane(
     root: Path, *, throttle_cache_threshold: float | None = None
 ) -> tuple[NativeControlPlane, str]:
@@ -8283,9 +7999,12 @@ def _admitted_payload(admission: JsonObject) -> JsonObject:
 def test_codex_agent_and_compaction_items_forward_verbatim_on_an_openai_rung(
     tmp_path: Path,
 ) -> None:
-    """The real admission bridge hands a native OpenAI Responses rung every
+    """Preserve Codex agent and compaction items on OpenAI.
+
+    The real admission bridge hands a native OpenAI Responses rung every
     Codex item byte-for-byte, in place: the sub-agent task, a positional
-    configuration update, and the trailing compaction trigger."""
+    configuration update, and the trailing compaction trigger.
+    """
     control, raw_key = _openai_responses_pool_control_plane(
         tmp_path, {"TEST_ALPHA_KEY": "alpha-secret", "TEST_BETA_KEY": "beta-secret"}
     )
@@ -8308,8 +8027,11 @@ def test_codex_agent_and_compaction_items_forward_verbatim_on_an_openai_rung(
 def test_codex_agent_items_translate_or_drop_with_disclosure_on_a_chat_rung(
     tmp_path: Path,
 ) -> None:
-    """A Chat rung receives the sub-agent task as a user turn in Codex's own
-    rendering, and the items no Chat wire can read are dropped and named."""
+    """Disclose translation of agent history on Chat.
+
+    A Chat rung receives the sub-agent task as a user turn in Codex's own
+    rendering, and the items no Chat wire can read are dropped and named.
+    """
     control, raw_key = _control_plane(tmp_path)
 
     admission = _admit(
@@ -8337,9 +8059,12 @@ def test_codex_agent_items_translate_or_drop_with_disclosure_on_a_chat_rung(
 def test_a_compaction_trigger_on_a_chat_route_is_a_named_400_before_dispatch(
     tmp_path: Path,
 ) -> None:
-    """No Chat rung can answer with a compaction item, so the request is refused
+    """Identify unsupported compaction before contacting Chat.
+
+    No Chat rung can answer with a compaction item, so the request is refused
     by name, with the client-side remedy, instead of serving a billed ordinary
-    answer the client discards."""
+    answer the client discards.
+    """
     control, raw_key = _control_plane(tmp_path)
 
     with pytest.raises(NativeBridgeError) as refused:
@@ -8359,8 +8084,11 @@ def test_a_compaction_trigger_on_a_chat_route_is_a_named_400_before_dispatch(
 
 
 def test_an_unknown_responses_item_type_is_named_at_its_type(tmp_path: Path) -> None:
-    """A genuinely unknown item is refused at ``input.N.type`` with the accepted
-    vocabulary, never at the message branch's ``role``."""
+    """Name the exact unknown Responses item type.
+
+    A genuinely unknown item is refused at ``input.N.type`` with the accepted
+    vocabulary, never at the message branch's ``role``.
+    """
     control, raw_key = _control_plane(tmp_path)
 
     with pytest.raises(NativeBridgeError) as refused:
@@ -8389,8 +8117,11 @@ _CODEX_UNPAIRED_OUTPUT: JsonObject = {
 def test_an_unpaired_function_output_forwards_verbatim_on_an_openai_rung(
     tmp_path: Path,
 ) -> None:
-    """The real admission bridge hands a native OpenAI Responses rung the output
-    without a call_id unchanged."""
+    """Preserve unmatched function output on the native wire.
+
+    The real admission bridge hands a native OpenAI Responses rung the output
+    without a call_id unchanged.
+    """
     control, raw_key = _openai_responses_pool_control_plane(
         tmp_path, {"TEST_ALPHA_KEY": "alpha-secret", "TEST_BETA_KEY": "beta-secret"}
     )
@@ -8432,8 +8163,11 @@ _CODEX_WEB_SEARCH_ECHO: JsonObject = {
 
 
 def test_a_codex_web_search_echo_forwards_verbatim_on_an_openai_rung(tmp_path: Path) -> None:
-    """The echo with Codex's omitted fields reaches the native rung unchanged,
-    never refused against the computer-use action vocabulary."""
+    """Replay hosted search items on their native route.
+
+    The echo with Codex's omitted fields reaches the native rung unchanged,
+    never refused against the computer-use action vocabulary.
+    """
     control, raw_key = _openai_responses_pool_control_plane(
         tmp_path, {"TEST_ALPHA_KEY": "alpha-secret", "TEST_BETA_KEY": "beta-secret"}
     )
@@ -8787,18 +8521,6 @@ def test_claude_code_tool_changes_serve_on_a_chat_wire_rung(tmp_path: Path) -> N
     assert "Tool removed: mcp__slack__post_message." in wire_text
     assert "Tool added: mcp__linear__create." in wire_text
     assert "tool_addition" not in json.dumps(payload)
-
-
-def test_count_tokens_counts_a_tool_change_turn(tmp_path: Path) -> None:
-    """``count_tokens`` accepts the same turn (production refused it too) and counts it."""
-    control, raw_key = _control_plane(tmp_path)
-    counted = json.loads(
-        control.count_tokens(
-            json.dumps({"raw_key": raw_key, "body": _tool_change_body(count_only=True)})
-        )
-    )
-    assert isinstance(counted["input_tokens"], int)
-    assert counted["input_tokens"] > 0
 
 
 def test_start_attempt_hands_the_first_attempts_queueing_to_an_enabled_host(

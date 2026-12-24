@@ -21,14 +21,14 @@ from exp.runtime.gateway.ledger import (
 from exp.runtime.gateway.ledger_errors import AccountingRefusedError
 from exp.runtime.gateway.model_chain_authority import ModelChainAuthorityError
 from exp.runtime.gateway.routing import GatewayRoutingError
-from exp.runtime.gateway.sqlite.store import (
+from exp.runtime.gateway.store_errors import (
     AliasNotGrantedError,
     GatewayStoreError,
     InvalidVirtualKeyError,
     ZdrRoutingUnavailableError,
 )
-from exp.runtime.models.providers.async_transport import ProviderDeadlineExceeded
 from exp.runtime.openai_protocol.errors import OpenAIProtocolError, public_failure_error
+from exp.runtime.transport.contracts import ProviderDeadlineExceeded
 
 _DRAINING_RETRY_AFTER_SECONDS = 10
 _AUTHORITY_RETRY_AFTER_SECONDS = 5

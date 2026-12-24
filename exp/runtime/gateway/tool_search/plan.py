@@ -100,12 +100,17 @@ class ToolSearchState:
 
 @dataclass(frozen=True)
 class ToolSearchPlan:
-    """The request to dispatch plus the per-request state when the gateway searches."""
+    """The request to dispatch plus the per-request state when the gateway searches.
+
+    Attributes:
+        request: Request after applying the search plan.
+        state: Search state retained for subsequent tool rounds.
+        admission: ``{"tool_name", "max_rounds", "deferred", "surface_shape"}`` for the data plane.
+    """
 
     request: GatewayRequest
     state: ToolSearchState | None
     admission: JsonObject | None
-    """``{"tool_name", "max_rounds", "deferred", "surface_shape"}`` for the data plane."""
 
 
 def natively_served(search: GatewayToolSearch, dialects: Sequence[str]) -> bool:
@@ -169,6 +174,7 @@ def strip_search_carriers(request: GatewayRequest) -> GatewayRequest:
 
 
 def _disclosed(request: GatewayRequest, disclosure: str) -> GatewayRequest:
+    """Strip unsupported search fields and record the disclosure only once."""
     stripped = strip_search_carriers(request)
     if disclosure in stripped.ignored_parameters:
         return stripped

@@ -6,7 +6,11 @@ from threading import Barrier
 import pytest
 
 from exp.common.core.artifacts import ArtifactInput
-from exp.runtime.models.call_evidence import canonical_call, current_call_intent
+from exp.runtime.models.call_evidence import (
+    canonical_call,
+    current_call_intent,
+    intent_idempotency_key,
+)
 
 
 def test_nested_call_restores_context_after_failure() -> None:
@@ -23,7 +27,7 @@ def test_nested_call_restores_context_after_failure() -> None:
 
 
 def test_parallel_call_evidence_never_crosses_consumers() -> None:
-    """Concurrent actor and simulator sessions retain distinct physical parentage."""
+    """Concurrent selector and build calls retain distinct physical parentage."""
     barrier = Barrier(2)
 
     def run(name: str) -> ArtifactInput | None:
@@ -33,5 +37,21 @@ def test_parallel_call_evidence_never_crosses_consumers() -> None:
             return current_call_intent()
 
     with ThreadPoolExecutor(max_workers=2) as pool:
-        results = list(pool.map(run, ("actor", "simulator")))
-    assert [row.artifact_id for row in results if row is not None] == ["actor", "simulator"]
+        results = list(pool.map(run, ("selector", "build")))
+    assert [row.artifact_id for row in results if row is not None] == ["selector", "build"]
+
+
+def test_intent_keys_differ_by_intent_and_by_request_and_need_an_intent() -> None:
+    """Different intents or bodies never share a key; outside an intent none is derived."""
+    intent = ArtifactInput(artifact_id="structured-intent-fixture", sha256="1" * 64)
+    other = ArtifactInput(artifact_id="structured-intent-other", sha256="2" * 64)
+    url = "https://compatible.fixture/v1/chat/completions"
+    assert intent_idempotency_key(url, {"model": "m"}) is None
+    with canonical_call(intent):
+        base = intent_idempotency_key(url, {"model": "m"})
+        other_body = intent_idempotency_key(url, {"model": "n"})
+        other_url = intent_idempotency_key(url + "?v=2", {"model": "m"})
+    with canonical_call(other):
+        other_intent = intent_idempotency_key(url, {"model": "m"})
+    assert base is not None
+    assert len({base, other_body, other_url, other_intent}) == 4

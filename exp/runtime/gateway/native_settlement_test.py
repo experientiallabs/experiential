@@ -278,6 +278,7 @@ def test_first_token_at_parses_the_native_plane_rfc3339_wire_format() -> None:
     # `system_time_to_rfc3339`): explicit +00:00 offset, millisecond fraction.
     # This pins the producer/consumer contract so a format drift on either side
     # fails loudly instead of silently dropping time-to-first-token.
+    """Decode the RFC 3339 timestamp emitted for the first token."""
     parsed = first_token_at_from_settlement({"first_token_at": "2023-11-14T22:13:20.500+00:00"})
     assert parsed == datetime(2023, 11, 14, 22, 13, 20, 500_000, tzinfo=UTC)
 
@@ -285,6 +286,7 @@ def test_first_token_at_parses_the_native_plane_rfc3339_wire_format() -> None:
 def test_first_token_at_is_none_when_absent_or_malformed() -> None:
     # A non-streaming attempt observes no first token, so the field is absent;
     # a malformed value never crashes accounting.
+    """Ignore absent or malformed first-token timestamps."""
     assert first_token_at_from_settlement({}) is None
     assert first_token_at_from_settlement({"first_token_at": None}) is None
     assert first_token_at_from_settlement({"first_token_at": 1_700_000_000}) is None
@@ -536,8 +538,11 @@ def test_terminal_from_settlement_carries_the_provider_detail() -> None:
 
 
 def test_terminal_from_settlement_carries_the_refusal_reason() -> None:
-    """A refusal settlement threads the bounded category through, and an
-    unknown token fails closed to None instead of raising."""
+    """Keep the provider refusal category through settlement.
+
+    A refusal settlement threads the bounded category through, and an
+    unknown token fails closed to None instead of raising.
+    """
     _terminal, failure = terminal_from_settlement(
         {
             "outcome": "failed",
@@ -696,15 +701,19 @@ def test_accepts_keyword_reads_named_and_variadic_signatures() -> None:
     """Named, keyword-only, ``**kwargs`` accept; absent and unreadable do not."""
 
     def named(*, upstream_provider: str | None = None) -> None:
+        """Declare an explicit upstream provider argument."""
         del upstream_provider
 
     def positional(upstream_provider: str | None = None) -> None:
+        """Expose the provider argument as positional input."""
         del upstream_provider
 
     def variadic(**kwargs: object) -> None:
+        """Accept provider metadata through arbitrary keyword arguments."""
         del kwargs
 
     def absent(*, other: int = 0) -> None:
+        """Omit the provider keyword from the callback signature."""
         del other
 
     assert accepts_keyword(named, "upstream_provider")
@@ -830,12 +839,15 @@ def test_web_search_requests_kwarg_is_withheld_at_zero_and_from_a_legacy_ledger(
     """Same seam as ``upstream_provider_kwarg``, plus: a zero count sends nothing at all."""
 
     def named(*, web_search_requests: int = 0) -> None:
+        """Accept an explicit count of web searches."""
         del web_search_requests
 
     def variadic(**kwargs: object) -> None:
+        """Accept web search counts through the keyword interface."""
         del kwargs
 
     def absent(*, upstream_provider: str | None = None) -> None:
+        """Model a callback that accepts only provider attribution."""
         del upstream_provider
 
     assert web_search_requests_kwarg(named, 2) == {"web_search_requests": 2}
@@ -917,12 +929,15 @@ def test_tool_search_requests_kwarg_is_withheld_at_zero_and_from_a_legacy_ledger
     """Same seam as ``web_search_requests_kwarg``: zero or a pre-meter ledger gets nothing."""
 
     def named(*, tool_search_requests: int = 0) -> None:
+        """Declare the tool search counter explicitly."""
         del tool_search_requests
 
     def variadic(**kwargs: object) -> None:
+        """Accept tool search counts by keyword."""
         del kwargs
 
     def pre_tool_search(*, web_search_requests: int = 0) -> None:
+        """Model a callback that supports only web search counts."""
         del web_search_requests
 
     assert tool_search_requests_kwarg(named, 2) == {"tool_search_requests": 2}

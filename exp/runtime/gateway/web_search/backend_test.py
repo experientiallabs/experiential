@@ -22,6 +22,7 @@ from exp.runtime.gateway.web_search.contracts import GatewayWebSearchResult
 
 
 def test_default_backend_binds_exa_only_when_the_key_is_present() -> None:
+    """Enable the default search backend only with a configured API key."""
     assert default_web_search_backend({}) is None
     assert default_web_search_backend({EXA_API_KEY_ENV: ""}) is None
     backend = default_web_search_backend({EXA_API_KEY_ENV: "secret-value"})
@@ -30,6 +31,7 @@ def test_default_backend_binds_exa_only_when_the_key_is_present() -> None:
 
 
 def test_static_backend_records_queries_and_truncates() -> None:
+    """Record each static query and respect the requested result limit."""
     hits = tuple(
         GatewayWebSearchResult(url=f"https://example.com/{index}", title=str(index))
         for index in range(4)
@@ -45,6 +47,7 @@ def test_static_backend_records_queries_and_truncates() -> None:
 
 
 def test_exa_parse_normalizes_and_skips_malformed_entries() -> None:
+    """Keep valid search hits while discarding malformed records."""
     raw = json.dumps(
         {
             "results": [
@@ -73,9 +76,11 @@ def test_exa_parse_normalizes_and_skips_malformed_entries() -> None:
 
 
 def test_exa_backend_posts_the_documented_body_and_reads_hits() -> None:
+    """Check the Exa wire request and normalized results."""
     seen: dict[str, object] = {}
 
     def handler(request: httpx.Request) -> httpx.Response:
+        """Capture the outbound headers and query before returning test results."""
         seen["headers"] = dict(request.headers)
         seen["body"] = json.loads(request.content)
         return httpx.Response(
@@ -90,6 +95,7 @@ def test_exa_backend_posts_the_documented_body_and_reads_hits() -> None:
     transport = httpx.MockTransport(handler)
 
     async def run() -> tuple[GatewayWebSearchResult, ...]:
+        """Run a search against the injected HTTP transport."""
         import exp.runtime.gateway.web_search.backend as module
 
         loop = asyncio.get_running_loop()
@@ -115,7 +121,10 @@ def test_exa_backend_posts_the_documented_body_and_reads_hits() -> None:
 
 
 def test_exa_backend_maps_transport_and_status_failures() -> None:
+    """Translate HTTP failures into search backend errors."""
+
     async def run(status: int) -> None:
+        """Execute one simulated failing backend request."""
         import exp.runtime.gateway.web_search.backend as module
 
         loop = asyncio.get_running_loop()
@@ -138,6 +147,7 @@ def test_exa_backend_maps_transport_and_status_failures() -> None:
 
 
 def test_default_backend_honors_a_loopback_or_https_url_override() -> None:
+    """Accept local and secure overrides of the default search endpoint."""
     backend = default_web_search_backend(
         {EXA_API_KEY_ENV: "k", "EXA_SEARCH_URL": "http://127.0.0.1:9/search"}
     )
@@ -158,7 +168,10 @@ def test_default_backend_honors_a_loopback_or_https_url_override() -> None:
 
 
 def test_exa_parse_reads_cost_dollars_total_as_the_vendor_cost() -> None:
+    """Read the vendor's reported total search cost."""
+
     def parse(cost: object) -> int | None:
+        """Parse one result set with controlled cost metadata."""
         body: dict[str, object] = {"results": [{"url": "https://a.example/x", "title": "A"}]}
         if cost is not None:
             body["costDollars"] = cost
@@ -175,7 +188,10 @@ def test_exa_parse_reads_cost_dollars_total_as_the_vendor_cost() -> None:
 
 
 def test_exa_backend_returns_the_vendor_cost_with_the_hits() -> None:
+    """Pair the normalized hits with the vendor's charge."""
+
     async def run() -> WebSearchHits:
+        """Exercise the backend response with a reported cost."""
         import exp.runtime.gateway.web_search.backend as module
 
         loop = asyncio.get_running_loop()

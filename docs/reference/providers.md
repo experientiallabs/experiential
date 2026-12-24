@@ -11,10 +11,10 @@ is 60 seconds; completion requests keep a longer output-derived allowance when n
 Values above the operating system's `threading.TIMEOUT_MAX` are rejected before resolution,
 so configured timeouts remain representable in Python and native dispatch.
 `with_catalog()` preserves the setting. A transport that needs a shorter network deadline
-must enforce that deadline separately. Bedrock, Tinker, and native-only TypeSafe execution
+must enforce that deadline separately. Bedrock and native-only TypeSafe execution
 retain their own timeout policies.
 
-Configure connections with `exp config providers` or the first `exp build` on a clean checkout.
+Configure connections with `exp config providers`.
 An interactive terminal opens a provider list: Up and Down move focus, Enter selects or deselects
 the focused provider, and the Complete row submits the selection. Agents skip that list with
 repeatable `--provider` flags (`experiential-cloud`, `openai`, `anthropic`, `gemini`, `openrouter`,
@@ -33,9 +33,8 @@ not rebuild a local gateway authority for that hosted path. Login also registers
 identity returned for the authenticated account. Local gateway setup can then select that
 provider without a second provider-configuration command.
 
-`exp config providers --provider experiential-cloud` remains available when roles need to be
-assigned, or when an explicit refresh or replacement workflow is preferred. When that setup flow
-has no environment or stored key, it can also open the same Platform approval flow as a
+`exp config providers --provider experiential-cloud` opens the hosted provider setup.
+If the session has no environment or stored key, it can also open the same Platform approval flow as a
 convenience. Set `EXP_PLATFORM_URL` for a preview or staging Platform web origin. Headless and CI
 setup should provide `EXPLABS_API_KEY` instead.
 
@@ -75,7 +74,7 @@ unchanged: it uses the AWS credential chain and has no stored API key.
 | Azure OpenAI / Foundry | `azure` | `api_key_env` plus explicit resource endpoint and `api_version` | Endpoint and API version |
 | Amazon Bedrock | `bedrock` | AWS credential chain. No `api_key_env` | Optional catalog `region` |
 | Vertex AI | `vertex` | `api_key_env` holding service-account JSON | Project-and-location `base_url` |
-| Tinker sampling | `tinker` | `api_key_env` | Official Tinker origin |
+
 | TypeSafe SystemOne | `typesafe` | `api_key_env` (suggested `TYPESAFE_API_KEY`) | `https://api.typesafe.ai/v1/systemone`, native decisions only |
 
 Native fixed-origin providers reject a custom `base_url`. Use `openai-compatible` for a trusted
@@ -199,8 +198,8 @@ billing header (`x-anthropic-billing-header: cc_version=...; cc_entrypoint=...;`
 with one, keeping the caller's system prompt and cache markers after it. Chat Completions,
 Responses and Messages callers are served alike; Claude Code's own requests pass unchanged.
 A plan rung pre-serializes its body for the per-dispatch bearer, so the engine's
-encrypted-reasoning replay repair does not run on it. Plan connections serve the gateway only;
-`exp config providers`, build, and optimize keep using API keys.
+encrypted-reasoning replay repair does not run on it. Plan connections serve the gateway. Use `exp config gateway
+provider add` to configure them.
 
 ### Antigravity plans
 
@@ -395,52 +394,7 @@ raise ProviderPricingUnavailableError(
 )
 ```
 
-This error does not retry the HTTP request or permit the unpriceable answer to execute. A text
-evaluation using an explicitly uncapped `RequestBudget` records infrastructure-invalid evidence
-and may create a fresh rollout generation for the same task, model, and repeat. The existing
-three-generation limit includes the initial attempt. Every generation has new request coordinates;
-prior responses, invalid rollouts, and unknown liabilities remain saved. Persistent failure stays
-invalid after the final generation. Evaluation orchestration retries eligible cells after the
-current simulation phase completes.
-
-Finite budgets and simulations without a shared request ledger do not enable this retry.
-Reopening a retryable pricing failure rechecks the current budget before allocating a new
-generation. A finite cap preserves the original failure and receipt for a later uncapped retry;
-already completed generations still replay without spending under a finite cap.
-Generic `ValueError` failures, including previously saved ones, remain nonretryable. Identity,
-reservation-bound, and persistence failures must not be translated into the pricing-unavailable
-type. Missing usage is never replaced with zero or a measured charge.
-
-The same bounded fresh-generation policy applies when a paid cell's execution is interrupted
-before saving its rollout. Existing ownership checks must first prove the lease owner stopped.
-An uncapped shared ledger then permits a new generation while retaining the old lease tombstone,
-all paid responses, and any unknown request liabilities. The interrupted generation is recorded
-as infrastructure invalidity, not a model-quality or spending-limit failure. Its requests are
-never resent at the old coordinates.
-
-Catalog-backed evaluation supplies its shared ledger through `EvaluationServices.request_budget`.
-That current authority also permits recovery of saved stale-lease outcomes classified as budget
-failures by older executions, without rewriting those artifacts or their original selection.
-Finite budgets and callers without that ledger keep their existing stale-lease behavior. Completed
-successors replay for free even if the caller later lowers its cap. Interruptions count toward
-the same three-generation ceiling; an exhausted cell remains invalid.
-
-An unbounded paid-response liability, or an interrupted ancestor without a retained whole-cell
-reservation, leaves aggregate simulation spend and total execution cost unknown. A numeric
-reservation estimate is not a verified upper bound. Lineage and receipts are still verified,
-and valid successor rollouts determine report costs. A completed report may replay under a lower
-cap; missing judgments with unknown prior liability require explicit uncapped authorization.
-Invalid usage remains nonretryable even when its owning receipt records unbounded liability.
-
-A Chat response with retained `finish_reason="length"` whose tool arguments form an unfinished
-JSON object prefix raises `ProviderTruncatedResponseError`. Partial strings, literals, numbers
-and Unicode escapes qualify only when the preceding grammar is valid. A length label alone does
-not upgrade structural tool errors or malformed complete values. This error never retries the
-HTTP request. Catalog-backed evaluation saves the decoded HTTP body before rejection; exact
-replay raises from that saved body without contacting the provider. Explicitly uncapped
-evaluations may instead use the same bounded fresh-generation policy, retaining prior raw
-receipts and invalid evidence. Malformed ordinary stop responses keep their existing behavior,
-and a valid length response retains its length flag.
+The adapter records unknown liability and stops. The exception cannot authorize a retry.
 
 ## OpenAI-compatible listing metadata
 
@@ -455,12 +409,11 @@ fields, setup copies only values that match the declared types. Absent or wrongl
 stay unknown. No context window or cache-write price is inferred from a neighboring value.
 
 Identity-only rows remain visible and selectable. Setup labels them `unknown capabilities/prices`
-and does not assign a build role until the operator declares the minimum fields that role needs.
+and prompts for missing capabilities and prices.
 The interactive flow confirms published values and asks only for missing required fields. The
 deterministic equivalent is `exp config providers --non-interactive` with `--connection-json` and
 `--model-json`, or a hand-authored `.exp/models.toml` record. Those declarations become configured
-catalog metadata. Downstream cost and router-candidate preflights stay fail-closed while a
-required price or limit remains unknown.
+catalog metadata. An absent price or limit stays unknown.
 
 | Field | Type | Meaning |
 |---|---|---|
@@ -475,10 +428,8 @@ required price or limit remains unknown.
 
 Nano-USD prices convert to catalog USD-per-million-token prices by dividing by `1_000_000_000`
 (one nano-USD is a billionth of a dollar; `1_250_000_000` is $1.25 per million tokens).
-When a trusted third-party compatible host publishes these fields, completion, tool,
-structured-output, and input/output price declarations can assign world-model and judge roles
-without a questionnaire. Router-candidate setup still requires a published or
-operator-declared context window and both cache prices. Setup never invents missing values.
+Setup uses published fields from trusted compatible hosts and asks for any required
+capability or price that the host omitted.
 
 The hosted gateway `/v1/models` response is the strict OpenAI discovery surface. Its list
 envelope contains only `object` and `data`; each model contains only `id`, `object`,
@@ -706,8 +657,7 @@ answers. Retry and failover ceilings per request are the `gateway.retry` object
 
 ## Host-wide admission, backoff and idempotency
 
-Every request sent through the admitted transport (the evaluation, analysis and review commands
-that record physical attempts) first passes a host-wide admission shared by all `exp` processes
+Requests sent through the admitted transport share one host-wide limit across all processes
 on the machine. Its state is `provider-admission.sqlite` in the same user-data directory as
 `auth.json`:
 
@@ -721,14 +671,11 @@ on the machine. Its state is `provider-admission.sqlite` in the same user-data d
   sent: a definite non-overload response closes the breaker, anything else reopens it. A 503
   that refuses one exact request (a gateway `invalid_provider_stream`) is not overload.
 - **Refusals are resumable.** Both refusals happen before a dispatch-ledger slot is claimed and
-  before any network I/O. They are recorded as not dispatched; the run stops incomplete and
-  resumes in place. They are never scored as misses.
+  before any network I/O. The receipt records that no dispatch took place.
 - **Attempt receipts.** Each admitted request leaves an intent receipt holding the request body
   and the digest of the exact body sent. Bodies are kept whole and must pass the credential
-  boundary, except embedding requests: their input texts are chunks of the project's own stored
-  evidence, so the receipt cites each by SHA-256 and length instead. Agent traces routinely quote
-  placeholder credentials, such as `Authorization: token ${GITHUB_TOKEN}`, and copying them
-  would refuse the build. Any other embedding field still passes the boundary.
+  boundary. Embedding receipts store input digests and lengths so they can refer to trace
+  content without copying it. The remaining fields must pass the credential checks.
 
 Override the limits in `provider-admission.toml` beside the database:
 
@@ -741,7 +688,7 @@ breaker_cooldown_seconds = 30
 [providers.openrouter]
 max_in_flight = 16
 
-[aliases."judge"]
+[aliases."assistant"]
 max_in_flight = 2
 ```
 
@@ -813,6 +760,39 @@ letters, digits, underscores or hyphens. The gateway adds it to
 `labels.safety_identifier` on Gemini API v1beta and Vertex AI generation requests,
 including cache hits. Caller labels and OpenAI overrides alone never opt a request
 into Google attribution. Custom proxies, Code Assist and Google Decisions are excluded.
+
+## Batch providers for embedded gateways
+
+An application that enables `/v1/batches` and `/v1/files` supplies its own job
+store, file store, catalog, ledger and secret resolver. Pass the provider clients
+explicitly when constructing the engine. Each call to `default_batch_clients()`
+creates fresh OpenAI, Anthropic and OpenRouter clients without making a request.
+
+```python
+from exp.runtime.gateway.batch import BatchControlPlane, BatchEngine
+from exp.runtime.gateway.batch.registry import default_batch_clients
+
+engine = BatchEngine(
+    store=jobs,
+    files=files,
+    catalog=catalog,
+    ledger=ledger,
+    secrets_resolver=secrets,
+    clients=default_batch_clients(),
+)
+batches = BatchControlPlane(engine=engine, control=control_store)
+```
+
+Expose `batches` on the native gateway components and run one poller per job
+store. The poller calls `await engine.poll_once()` to dispatch, poll and settle
+jobs. Keep clients available for every provider with an unsettled job.
+
+To supply a custom `ProviderBatchClient`, pass a mapping such as
+`clients={"openai": my_client}`. Only the named providers are enabled.
+`clients={}` rejects all new submissions. Import individual adapters from
+`exp.runtime.gateway.batch.openai` (`OpenAIBatchClient`),
+`exp.runtime.gateway.batch.anthropic` (`AnthropicBatchClient`) or
+`exp.runtime.gateway.batch.openrouter` (`OpenRouterBatchClient`).
 
 ## End-user policy blocks (OpenRouter, OpenAI)
 

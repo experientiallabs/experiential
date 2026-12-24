@@ -15,6 +15,7 @@ _DIGEST = "a" * 64
 
 
 def _candidate(alias: str) -> RoutedCandidateSnapshot:
+    """Bind a candidate alias to a frozen model snapshot."""
     return RoutedCandidateSnapshot(
         alias=alias,
         model=ModelSnapshot(
@@ -28,6 +29,7 @@ def _candidate(alias: str) -> RoutedCandidateSnapshot:
 
 
 def _policy() -> KnnRouterPolicy:
+    """Build a policy with consistent candidate and evidence references."""
     return KnnRouterPolicy(
         schema_version=1,
         created_at=datetime(2026, 8, 11, tzinfo=UTC),

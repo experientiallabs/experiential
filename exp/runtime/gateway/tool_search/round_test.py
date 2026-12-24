@@ -15,6 +15,7 @@ from exp.runtime.gateway.tool_search.round import WithheldSearchCall, parse_call
 
 
 def _tool(name: str, description: str, *, deferred: bool = True) -> GatewayToolDefinition:
+    """Construct a candidate tool for a search round."""
     return GatewayToolDefinition(
         name=name,
         description=description,
@@ -24,6 +25,7 @@ def _tool(name: str, description: str, *, deferred: bool = True) -> GatewayToolD
 
 
 def _planned(mode: ToolSearchMode = "any", max_rounds: int = 3) -> ToolSearchPlan:
+    """Prepare a Chat turn with gateway-managed tool discovery."""
     request = GatewayRequest(
         surface=GatewayApiSurface.CHAT_COMPLETIONS,
         messages=(GatewayMessage(role="user", content="What's the weather in Bern?"),),
@@ -46,6 +48,7 @@ def _planned(mode: ToolSearchMode = "any", max_rounds: int = 3) -> ToolSearchPla
 
 
 def test_parse_calls_skips_malformed_entries() -> None:
+    """Ignore malformed entries while parsing search invocations."""
     calls = parse_calls(
         [
             {"call_id": "c1", "name": "tool_search", "arguments": '{"query":"weather"}'},
@@ -60,6 +63,7 @@ def test_parse_calls_skips_malformed_entries() -> None:
 
 
 def test_round_loads_matches_and_extends_the_conversation() -> None:
+    """Add matching definitions and the search result to the conversation."""
     plan = _planned()
     state = plan.state
     assert state is not None
@@ -91,6 +95,7 @@ def test_round_loads_matches_and_extends_the_conversation() -> None:
 
 
 def test_regex_and_error_results_are_reported() -> None:
+    """Return both regex matches and useful search errors."""
     plan = _planned()
     state = plan.state
     assert state is not None
@@ -112,6 +117,7 @@ def test_regex_and_error_results_are_reported() -> None:
 
 
 def test_last_round_removes_the_search_tool() -> None:
+    """Remove search once the last permitted round is complete."""
     plan = _planned(max_rounds=1)
     state = plan.state
     assert state is not None

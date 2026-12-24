@@ -98,6 +98,10 @@ class PromptCacheBreakpoint(_StrictModel):
     The documented shape is ``{"mode": "explicit"}`` ("Always explicit") with an
     optional ``ttl`` of ``"30m"`` or ``"12h"``. An explicit ``ttl: null`` is not in
     that set and is refused, like any other value or unknown key.
+
+    Attributes:
+        mode: How the cache boundary was declared.
+        ttl: Cache lifetime requested for this breakpoint.
     """
 
     mode: Literal["explicit"]

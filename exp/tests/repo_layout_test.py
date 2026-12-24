@@ -114,18 +114,39 @@ def test_top_level_paths_are_allowlisted() -> None:
     assert actual_files == ALLOWED_TOP_FILES
 
 
-def test_package_wide_tests_live_in_tests_directories() -> None:
+def test_production_modules_have_adjacent_test_files() -> None:
+    """Pair each Python application module with a tracked test file in the same directory.
+
+    Package initializers, pytest configuration and package-wide test suites are outside
+    the module pairing rule. A test file may contain just its module docstring.
+    """
+    tracked = {Path(name) for name in _tracked_files()}
+    missing = sorted(
+        path.as_posix()
+        for path in tracked
+        if path.parts[0] == "exp"
+        and path.suffix == ".py"
+        and path.name not in {"__init__.py", "conftest.py"}
+        and "tests" not in path.parts
+        and not path.name.endswith("_test.py")
+        and path.with_name(f"{path.stem}_test.py") not in tracked
+    )
+    assert not missing, f"add a sibling <module>_test.py for each module: {missing}"
+
+
+def test_package_wide_tests_belong_in_tests_directories() -> None:
     """Keep tests without a same-stem production module in package test directories."""
     offenders: list[str] = []
-    for relative_path in _tracked_files():
-        relative = Path(relative_path)
+    tracked = {Path(name) for name in _tracked_files()}
+    for relative in tracked:
         if not relative.name.endswith("_test.py"):
             continue
         module_name = relative.name.removesuffix("_test.py") + ".py"
         module_path = relative.with_name(module_name)
-        if relative.parent.name == "tests" or (REPO_ROOT / module_path).is_file():
+        if relative.parent.name == "tests":
             continue
-        offenders.append(relative_path)
+        if module_path not in tracked or not (REPO_ROOT / module_path).is_file():
+            offenders.append(relative.as_posix())
     assert not offenders, (
         "package-wide tests without a same-stem module must live in a tests directory: "
         f"{sorted(offenders)}"

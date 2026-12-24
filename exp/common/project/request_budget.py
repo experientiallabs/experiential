@@ -17,8 +17,10 @@ from exp.common.core.artifacts import (
     SecretBoundaryError,
     assert_key_secret_free,
     assert_prose_secret_free,
+    assert_secret_free,
     assert_text_secret_free,
     canonical_json_bytes,
+    redact_recorded_json,
     stable_id,
 )
 from exp.common.project.errors import ArtifactStoreError
@@ -58,12 +60,12 @@ def validate_provider_response(payload: str) -> None:
         raise ArtifactStoreError(
             "provider response violates the secret boundary (credential-like content). "
             "Remove credential-bearing fields, assignments, and secret values from the output, "
-            "then start a fresh evaluation. The rejected response was not saved."
+            "then start a fresh operation. The rejected response was not saved."
         ) from exc
     except RecursionError as exc:
         raise ArtifactStoreError(
             "provider response exceeds the JSON nesting supported by the decoder. "
-            "Simplify the nested JSON output, then start a fresh evaluation. "
+            "Simplify the nested JSON output, then start a fresh operation. "
             "The rejected response was not saved."
         ) from exc
 
@@ -75,7 +77,7 @@ def _response_object(pairs: list[tuple[str, JsonValue]]) -> dict[str, JsonValue]
         if key in value:
             raise ArtifactStoreError(
                 "provider response violates the secret boundary (duplicate JSON keys). "
-                "Remove duplicate keys from the encoded output, then start a fresh evaluation. "
+                "Remove duplicate keys from the encoded output, then start a fresh operation. "
                 "The rejected response was not saved."
             )
         value[key] = nested
@@ -113,6 +115,34 @@ def _response_json(payload: str, *, preserve_nested_duplicates: bool = False) ->
     )
 
 
+def has_duplicate_recorded_json_keys(value: str) -> bool:
+    """Detect ambiguous JSON keys in an encoded string and its nested string values.
+
+    Malformed non-JSON text remains ordinary recorded evidence. This uses the
+    same strict decoder as request admission, without retaining decoded data.
+    """
+    if not value.lstrip().startswith(("{", "[", '"')):
+        return False
+    try:
+        decoded = _response_json(value)
+    except ArtifactStoreError:
+        return True
+    except (json.JSONDecodeError, RecursionError):
+        return False
+    if decoded == value:
+        return False
+    pending: list[JsonValue] = [decoded]
+    while pending:
+        item = pending.pop()
+        if isinstance(item, dict):
+            pending.extend(item.values())
+        elif isinstance(item, list):
+            pending.extend(item)
+        elif isinstance(item, str) and has_duplicate_recorded_json_keys(item):
+            return True
+    return False
+
+
 def _validate_response_values(value: JsonValue) -> None:
     """Check credential fields and assignments, including JSON encoded inside string leaves."""
     pending = [value]
@@ -132,6 +162,44 @@ def _validate_response_values(value: JsonValue) -> None:
                 continue
             if nested != current:
                 pending.append(nested)
+
+
+def _unpack_recording(value: JsonValue) -> JsonValue:
+    """Expose embedded JSON tool schemas and arguments to the recorded-data boundary."""
+    if isinstance(value, dict):
+        return {key: _unpack_recording(item) for key, item in value.items()}
+    if isinstance(value, list):
+        return [_unpack_recording(item) for item in value]
+    if isinstance(value, str) and value.lstrip().startswith(("{", "[", '"')):
+        try:
+            decoded = _response_json(value)
+        except json.JSONDecodeError:
+            return value
+        return _unpack_recording(decoded)
+    return value
+
+
+def validate_recorded_request(value: JsonValue) -> None:
+    """Require an already sanitized recording before digest-only gateway admission.
+
+    Args:
+        value: Complete recorded-evidence request before the HTTP transport.
+
+    Raises:
+        ValueError: Sanitization would change the supplied evidence, or an
+            embedded document has duplicate keys or cannot be safely inspected.
+    """
+    try:
+        assert_secret_free(value)
+        unpacked = _unpack_recording(value)
+        assert_secret_free(unpacked)
+        _, changes = redact_recorded_json(unpacked)
+        if changes:
+            raise SecretBoundaryError("recorded request requires redaction")
+    except (ValueError, ArtifactStoreError, RecursionError):
+        raise ValueError(
+            "Unsafe recorded gateway request. Redact credentials and remove duplicate JSON keys."
+        ) from None
 
 
 class RequestReceipt(ContractModel):

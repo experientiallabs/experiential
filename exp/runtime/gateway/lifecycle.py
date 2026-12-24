@@ -38,7 +38,7 @@ from exp.runtime.gateway.contracts import (
 )
 from exp.runtime.gateway.embeddings_contracts import ServingRequest
 from exp.runtime.gateway.execution_snapshot import ExecutionSnapshot
-from exp.runtime.gateway.group_commit import GroupCommitAttemptLedger
+from exp.runtime.gateway.group_commit import GroupCommitAttemptLedger, SyncGroupCommitLedger
 from exp.runtime.gateway.interfaces import GatewayControlStore
 from exp.runtime.gateway.ledger import SQLiteAttemptLedger
 from exp.runtime.gateway.ledger_crash_recovery import CrashReconcileFollowUp
@@ -51,11 +51,13 @@ from exp.runtime.gateway.lifecycle_fields import (
 from exp.runtime.gateway.lifecycle_fields import (
     required_revision as _required_revision,
 )
-from exp.runtime.gateway.management import GatewayAliasView, GatewayManagement
+from exp.runtime.gateway.management import GatewayManagement
+from exp.runtime.gateway.management_views import GatewayAliasView
 from exp.runtime.gateway.model_chain_authority import (
     ModelChainAuthorityError,
     refuse_unenforced_model_chains,
 )
+from exp.runtime.gateway.native_components import BatchPlane
 from exp.runtime.gateway.project_activation import (
     ProjectActivationError,
     ProjectActivationRepository,
@@ -69,7 +71,8 @@ from exp.runtime.gateway.routing import (
     project_selector,
 )
 from exp.runtime.gateway.sqlite.store import SQLiteGatewayStore
-from exp.runtime.gateway.video.store import SQLiteVideoJobStore, VideoJobStore
+from exp.runtime.gateway.video.sqlite_store import SQLiteVideoJobStore
+from exp.runtime.gateway.video.store import VideoJobStore
 from exp.runtime.models import ModelConnectionError, RuntimeModelCatalog
 from exp.runtime.models.credentials import MissingModelCredentialError, ModelCredentialError
 from exp.runtime.router.runtime import DecisionSink, RouterRuntimeIntegrityError
@@ -133,7 +136,12 @@ def _serve_or_fallback(
 
 @dataclass(frozen=True)
 class _ReadyControlStore:
-    """Filter public authority through the current hot-reloadable ready generation."""
+    """Filter public authority through the current hot-reloadable ready generation.
+
+    Attributes:
+        store: Persistence interface for gateway authority.
+        reloader: Owner of catalog refreshes.
+    """
 
     store: SQLiteGatewayStore
     reloader: _AliasAuthorityReloader
@@ -249,19 +257,32 @@ class LocalGatewayComponents:
     The native engine's control-plane bridge uses these directly for
     admission and settlement over shared SQLite state and hot-reloadable
     authority generations.
+
+    Attributes:
+        manager: Local management service for this gateway.
+        store: Persistence interface for gateway authority.
+        ledger: Accounting interface for provider attempts.
+        write_ledger: Synchronous writer owning the local group-commit thread.
+        routes: Resolver for authorized serving targets.
+        reloader: Owner of catalog refreshes.
+        selection_workers: Worker pool for bounded model selection.
+        reconciled_expired_requests: Expired requests reconciled during startup.
+        reconciled_unknown_attempts: Attempts recovered with an unknown outcome.
+        batches: Batch processing service when enabled.
+        video_jobs: Video generation service when configured.
+        crash_follow_up: Worker that follows up on outstanding crash recovery.
     """
 
     manager: GatewayManagement
     store: GatewayControlStore
     ledger: SQLiteAttemptLedger
-    write_ledger: GroupCommitAttemptLedger
+    write_ledger: SyncGroupCommitLedger
     routes: CatalogRouteResolver
     reloader: _AliasAuthorityReloader
     selection_workers: SelectionWorkerPool
     reconciled_expired_requests: int
     reconciled_unknown_attempts: int
-    # Hosted compositions supply a BatchControlPlane (/v1/batches); the local launch has none.
-    batches: object | None = None
+    batches: BatchPlane | None = None
     video_jobs: VideoJobStore | None = None  # /v1/videos jobs, in the gateway database
     # One deferred reconcile of rows open at startup; the owner closes it at shutdown.
     crash_follow_up: CrashReconcileFollowUp | None = None
@@ -331,7 +352,7 @@ def load_gateway_components(
         serving_snapshot_max_bytes=manager.serving_snapshot_max_bytes,
         classification_memo=manager.classification_memo,
     )
-    write_ledger = GroupCommitAttemptLedger(ledger)
+    write_ledger = SyncGroupCommitLedger(GroupCommitAttemptLedger(ledger))
     expired, unknown = ledger.reconcile_crashed_requests(cleanup_grace=_CRASH_CLEANUP_GRACE)
 
     def loader() -> _AliasAuthorityState:

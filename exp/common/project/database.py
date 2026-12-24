@@ -70,8 +70,8 @@ def _create_database(path: Path) -> None:
         raise ValueError("Content database must be a private regular file.")
 
 
-PROJECT_BUSY_TIMEOUT_S = 5.0
-"""Registered SQLite lock wait of one project transaction admission attempt."""
+PROJECT_BUSY_TIMEOUT_S = 30.0
+"""Bounded writer wait across concurrent model responses sharing the project store."""
 
 PROJECT_LOCK_ATTEMPTS = 4
 """Admission attempts before a project transaction reports the database as busy."""

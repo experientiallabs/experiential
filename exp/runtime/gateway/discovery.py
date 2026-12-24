@@ -19,6 +19,42 @@ class PublishedAliasMetadata:
 
     Every optional field is omitted from the wire object when the active catalog does not
     declare it. The gateway never invents a context window or a cache-write price.
+
+    Attributes:
+        supports_completions: Whether the model supports text completions. None means support is
+            unknown.
+        supports_image_input: Whether this deployment accepts images. None means support is
+            unknown.
+        supports_video_input: Whether this deployment accepts video. None means support is unknown.
+        supports_audio_input: Whether this deployment accepts audio. None means support is unknown.
+        supports_pdf_input: Whether this deployment accepts PDF documents. None means support is
+            unknown.
+        supports_tools: Whether the model accepts tool definitions and calls. None means support is
+            unknown.
+        supports_structured_output: Whether the model supports schema-constrained output. None
+            means support is unknown.
+        supports_temperature: Whether the model accepts a temperature setting. None means support
+            is unknown.
+        supports_top_p: Whether nucleus sampling is available. None means support is unknown.
+        supports_top_k: Whether top-k sampling is available. None means support is unknown.
+        supports_logprobs: Whether token log probabilities can be returned. None means support is
+            unknown.
+        supports_reasoning: Whether the model accepts reasoning controls. None means support is
+            unknown.
+        reasoning_effort: Requested reasoning level when explicitly selected.
+        sampling_requires_reasoning_none: Whether sampling requires reasoning to be disabled.
+        chat_max_tokens_field: Chat parameter used to transmit the output limit.
+        minimum_temperature: Lowest accepted temperature.
+        maximum_temperature: Highest accepted temperature.
+        minimum_top_p: Lowest accepted nucleus sampling probability.
+        maximum_top_p: Highest accepted nucleus sampling probability.
+        minimum_top_k: Smallest accepted top-k candidate count.
+        maximum_top_k: Largest accepted top-k candidate count.
+        maximum_output_tokens: Upper bound on generated tokens.
+        context_window_tokens: Maximum number of tokens in the context window.
+        input_nano_usd_per_million_tokens: Nano-USD per million uncached input tokens.
+        output_nano_usd_per_million_tokens: Nano-USD per million output tokens.
+        cached_input_nano_usd_per_million_tokens: Nano-USD per million cache-read tokens.
     """
 
     supports_completions: bool | None = None

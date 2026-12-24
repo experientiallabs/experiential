@@ -14,6 +14,35 @@ from exp.common.traces.ingest.vendor_records import VendorTraceFormatError
 from exp.common.traces.ingest.vendor_trace import SYNTHETIC_TIME_ATTRIBUTE
 
 
+def test_unanswered_messages_are_source_evidence_without_an_invented_model_call() -> None:
+    """A prompt alone and a prompt trailing an exchange survive in the shared history."""
+    first: JsonObject = {"role": "user", "content": "First?"}
+    answer: JsonObject = {"role": "assistant", "content": "Yes"}
+    last: JsonObject = {"role": "user", "content": "What about now?"}
+    result = CHAT_JSON_SOURCE.normalize(
+        [
+            {"id": "a", "conversation_id": "c", "messages": [first]},
+            {"id": "b", "conversation_id": "c", "messages": [first, answer, last]},
+        ],
+        source=SourceIdentity(kind="manual", source_id="sample"),
+    )
+    assert not result.issues
+    assert len(result.traces) == 2
+    alone, trailing = sorted(result.traces, key=lambda t: len(t.spans))
+    assert alone.conversation_id == trailing.conversation_id == "c"
+    assert alone.message_history == (first,)
+    assert trailing.message_history == (first, answer, last)
+    assert trailing.input_messages(trailing.spans[0]) == [first]
+    for trace in (alone, trailing):
+        observation = trace.spans[-1]
+        assert observation.name == "agent.user_request"
+        assert trace.input_messages(observation) == list(trace.message_history)
+        assert observation.attributes["gen_ai.prompt"] == trace.message_history[-1]["content"]
+        assert observation.model is None and observation.usage is None
+        assert "gen_ai.completion" not in observation.attributes
+        assert "gen_ai.output.messages" not in observation.attributes
+
+
 def _conversation() -> dict[str, object]:
     """Return one tool-using conversation with declared model identity."""
     return {
@@ -169,8 +198,8 @@ def test_model_spans_reference_one_shared_history(tmp_path: Path) -> None:
     assert trace.input_messages(result) is None
 
 
-def test_tool_names_resolved_from_calls_appear_in_the_shared_history(tmp_path: Path) -> None:
-    """A tool message named only by its call ID gains that name in the stored history."""
+def test_inferred_tool_names_do_not_rewrite_model_inputs(tmp_path: Path) -> None:
+    """Pair results by ID without adding fields to the actor's observed inputs."""
     conversation = json.loads(json.dumps(_conversation()))
     del conversation["messages"][3]["name"]
     path = tmp_path / "chat.json"
@@ -178,7 +207,10 @@ def test_tool_names_resolved_from_calls_appear_in_the_shared_history(tmp_path: P
 
     (trace,) = CHAT_JSON_SOURCE.load(path).traces
 
-    assert trace.message_history[3]["name"] == "get_weather"
+    result = trace.spans[1]
+    assert result.attributes["gen_ai.tool.name"] == "get_weather"
+    assert result.attributes["gen_ai.output.messages"] == [conversation["messages"][3]]
+    assert trace.input_messages(trace.spans[2]) == conversation["messages"][:4]
 
 
 def test_import_size_grows_linearly_with_transcript_length(tmp_path: Path) -> None:

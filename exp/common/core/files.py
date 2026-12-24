@@ -1,9 +1,7 @@
 """Atomic writes for the small files exp owns: a reader sees the old file or the whole new one.
 
-Every file this covers is durable state that a later command reads back: project configuration,
-the model catalog, telemetry settings, review state, SFT run manifests, fitted policies, and paid
-simulation outcomes. They share one failure mode: a TRUNCATED or EMPTY file behind an apparently
-successful write, leaving the next command unable to parse state nobody edited.
+A crash during a write can leave an empty or truncated model catalog, telemetry setting
+or review. Publish completed files atomically so a later command sees a complete record.
 
 This is only half the problem. Rename atomicity means a reader never sees half a file, but two
 writers doing read-modify-write still overwrite each other with both reporting success. A file
@@ -44,8 +42,7 @@ def write_bytes_atomic(path: Path, payload: bytes, *, follow_symlinks: bool = Tr
       name is a uuid rather than the pid because two THREADS of one process collide on a pid.
     - **fsync on the payload and then on its parent directory.** Without both, a power loss can
       persist the rename while the data blocks are lost, leaving an empty file behind a write that
-      reported success. These files are small and written rarely: measured at 0.08 ms per write,
-      about 0.1 s across a 200-step SFT run whose steps are minutes of paid work.
+      reported success.
     - **The destination's mode is carried over.** `replace` installs a NEW inode, so without this
       a file an operator or an installer had restricted comes back as 0644 on the first write.
       The mode is read without following symlinks and only from a regular file, so a destination
@@ -61,6 +58,7 @@ def write_bytes_atomic(path: Path, payload: bytes, *, follow_symlinks: bool = Tr
         path: The destination file, or a symlink to it. Its parent directory is created when
             missing.
         payload: The complete file contents.
+        follow_symlinks: Write through a symlink when true. False replaces the link itself.
 
     Raises:
         OSError: The write or the rename failed, which means the destination is untouched and the

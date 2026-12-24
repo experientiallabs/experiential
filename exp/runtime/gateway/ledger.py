@@ -49,7 +49,7 @@ from exp.runtime.gateway.ledger_errors import (
     IdempotencyReplayUnavailableError as IdempotencyReplayUnavailableError,
 )
 from exp.runtime.gateway.ledger_reconciliation import reconcile_terminal_attempt, record_recovery
-from exp.runtime.gateway.ledger_requests import finish_request
+from exp.runtime.gateway.ledger_requests import finish_request, record_request
 from exp.runtime.gateway.ledger_service_tiers import (
     long_context_values,
     record_tier_admission,
@@ -113,6 +113,10 @@ class SQLiteAttemptLedger(LocalSnapshotMemoOwner):
         self._clock = SystemGatewayClock() if clock is None else clock
         self._busy_timeout_ms = busy_timeout_ms
         initialize_database(database_path, busy_timeout_ms=busy_timeout_ms)
+
+    def release_callback_resources(self) -> None:
+        """Evict cached snapshot handles without closing the shared memo or active proofs."""
+        self.classification_memo.clear()
 
     @contextmanager
     def prepare_chain_authority(
@@ -203,82 +207,7 @@ class SQLiteAttemptLedger(LocalSnapshotMemoOwner):
         now = self._clock.now()
         remaining = max(0.0, authorization.deadline_monotonic - self._clock.monotonic())
         deadline_at = now + timedelta(seconds=remaining)
-        if authorization.caller_operation_sha256 is not None:
-            prior = connection.execute(
-                """
-                SELECT canonical_request_sha256, terminal_state, failed_without_effects,
-                  NOT EXISTS (SELECT 1 FROM gateway_attempts AS a
-                    WHERE a.request_id = gateway_requests.request_id) AS no_dispatch
-                FROM gateway_requests
-                WHERE organization_id = ? AND identity_id = ?
-                  AND alias_revision_id = ? AND api_surface = ?
-                  AND caller_operation_sha256 = ?
-                ORDER BY rowid DESC LIMIT 1
-                """,
-                (
-                    authorization.organization_id,
-                    authorization.identity_id,
-                    authorization.alias_revision_id,
-                    authorization.surface.value,
-                    authorization.caller_operation_sha256,
-                ),
-            ).fetchone()
-            if prior is not None:
-                if str(prior["canonical_request_sha256"]) != (
-                    authorization.canonical_request_sha256
-                ):
-                    # A failed request never authorizes different content under the same key.
-                    raise IdempotencyConflictError(
-                        "caller operation key was reused with different request content"
-                    )
-                if not (
-                    str(prior["terminal_state"])
-                    in {"expired_before_dispatch", "unknown_after_crash"}
-                    or (
-                        prior["terminal_state"] == "failed"
-                        and prior["failed_without_effects"]
-                        and prior["no_dispatch"]
-                    )
-                ):
-                    raise IdempotencyReplayUnavailableError(
-                        "matching keyed request exists but durable content replay is unavailable"
-                    )
-        alias_row = connection.execute(
-            """
-            SELECT alias_id FROM alias_revisions
-            WHERE organization_id = ? AND revision_id = ?
-            """,
-            (authorization.organization_id, authorization.alias_revision_id),
-        ).fetchone()
-        if alias_row is None:
-            raise GatewayLedgerError("authorized alias revision is not present in the ledger")
-        connection.execute(
-            """
-            INSERT INTO gateway_requests (
-                request_id, organization_id, identity_id, key_id, alias_id,
-                alias_revision_id, api_surface, canonical_request_sha256,
-                caller_operation_sha256, accepted_at, deadline_at,
-                app_referer, app_title, client_app, user_agent
-            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-            """,
-            (
-                authorization.request_id,
-                authorization.organization_id,
-                authorization.identity_id,
-                authorization.virtual_key_id,
-                str(alias_row["alias_id"]),
-                authorization.alias_revision_id,
-                authorization.surface.value,
-                authorization.canonical_request_sha256,
-                authorization.caller_operation_sha256,
-                utc_text(now),
-                utc_text(deadline_at),
-                authorization.app_referer,
-                authorization.app_title,
-                authorization.client_app,
-                authorization.user_agent,
-            ),
-        )
+        record_request(connection, authorization=authorization, now=now, deadline_at=deadline_at)
 
     def start_attempt(
         self,
@@ -310,6 +239,9 @@ class SQLiteAttemptLedger(LocalSnapshotMemoOwner):
             preferred_deployment: The route's bypassed preferred rung, given
                 only when it differs from ``deployment``; its base rates are
                 frozen for the settle-time counterfactual cost.
+            reserved_input_tokens: Input token allowance reserved before dispatch.
+            reserved_output_tokens: Output token allowance reserved before dispatch.
+            service_tier: Processing tier metadata used to select the applicable price schedule.
 
         Returns:
             Stable new attempt ID.
@@ -372,6 +304,9 @@ class SQLiteAttemptLedger(LocalSnapshotMemoOwner):
             preferred_deployment: The route's bypassed preferred rung, given
                 only when it differs from ``deployment``; its base rates are
                 frozen for the settle-time counterfactual cost.
+            reserved_input_tokens: Input token allowance reserved before dispatch.
+            reserved_output_tokens: Output token allowance reserved before dispatch.
+            service_tier: Processing tier metadata used to select the applicable price schedule.
 
         Returns:
             Stable new attempt ID.
@@ -566,6 +501,7 @@ class SQLiteAttemptLedger(LocalSnapshotMemoOwner):
             web_search_requests: Gateway-executed web searches billed to the attempt.
             tool_search_requests: Gateway-executed tool-search rounds billed to the attempt.
                 Both meters are priced by the hosted ledger; not yet persisted or priced locally.
+            service_tier: Processing tier metadata used to select the applicable price schedule.
         """
         with self._transaction() as connection:
             self.apply_finish_attempt(
@@ -622,6 +558,7 @@ class SQLiteAttemptLedger(LocalSnapshotMemoOwner):
             upstream_provider: The upstream an aggregator rung (OpenRouter) named as serving.
             web_search_requests: Accepted for the shared settle signature (see ``finish_attempt``).
             tool_search_requests: Accepted alongside ``web_search_requests``; same local status.
+            service_tier: Processing tier metadata used to select the applicable price schedule.
         """
         del web_search_requests, tool_search_requests  # Hosted ledger prices both meters.
         state, normalized_failure, failure_message, usage = _terminal_values(

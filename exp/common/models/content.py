@@ -215,15 +215,17 @@ class MediaHandle(ContractModel):
     means nothing to Gemini, and an ``s3://`` object is readable only by the
     caller's Bedrock identity. The gateway forwards a handle verbatim to a
     route on the same provider and never uploads, fetches, or mints one.
+
+    Attributes:
+        provider: Provider identifier selecting the protocol and credentials.
+        reference: The provider's own identifier: an OpenAI or Anthropic file id, a Gemini Files
+            API URI, a ``gs://bucket/object`` URI, or an ``s3://bucket/key`` URI.
+        bucket_owner: AWS account id that owns a cross-account S3 bucket (Bedrock only).
     """
 
     provider: MediaHandleProvider
     reference: str = Field(min_length=1, max_length=8_192)
-    """The provider's own identifier: an OpenAI or Anthropic file id, a Gemini
-    Files API URI, a ``gs://bucket/object`` URI, or an ``s3://bucket/key``
-    URI."""
     bucket_owner: str | None = None
-    """AWS account id that owns a cross-account S3 bucket (Bedrock only)."""
 
     @model_validator(mode="after")
     def _validate_shape(self) -> MediaHandle:
@@ -327,16 +329,20 @@ def _carrier_count(*carriers: str | MediaHandle | None) -> int:
 
 
 class TextContentPart(ContractModel):
-    """One text run of a message that also carries images or videos."""
+    """One text run of a message that also carries images or videos.
+
+    Attributes:
+        kind: Fixed discriminator 'text'.
+        text: Text carried by this part.
+        cache_control: Prompt-cache breakpoint the caller placed on this text block, re-emitted
+            verbatim when the block run itself re-emits (a tool_result's inner blocks on Anthropic
+            rungs) and dropped elsewhere: a cache hint changes cost, not semantics. Like the other
+            cache carriers it joins neither serialization nor replay identity.
+    """
 
     kind: Literal["text"] = "text"
     text: str
     cache_control: JsonObject | None = Field(default=None, exclude=True)
-    """Prompt-cache breakpoint the caller placed on this text block, re-emitted
-    verbatim when the block run itself re-emits (a tool_result's inner blocks
-    on Anthropic rungs) and dropped elsewhere: a cache hint changes cost, not
-    semantics. Like the other cache carriers it joins neither serialization
-    nor replay identity."""
 
 
 _BASE64_CHECKED = "_exp_base64_checked"
@@ -373,6 +379,19 @@ class ImageContentPart(ContractModel):
     Exactly one carrier is present. Inline images hold standard base64 of
     the image bytes with their declared media type; remote images hold the
     caller's URL and are forwarded only on wires that fetch it themselves.
+
+    Attributes:
+        kind: Fixed discriminator 'image'.
+        media_type: MIME type used to interpret the content.
+        data: Inline base64-encoded media bytes. Maximum length MAXIMUM_IMAGE_BASE64_BYTES.
+        url: Remote location of the media, when supplied by URL. Maximum length 8192.
+        handle: Reference to media stored by a provider.
+        detail: Requested image detail level.
+        cache_control: Prompt-cache breakpoint the caller placed on this image, re-emitted verbatim
+            on wires that cache a marked block natively and dropped elsewhere: a cache hint changes
+            cost, not semantics. Like the other cache carriers it joins neither serialization nor
+            replay identity, so two otherwise identical requests differing only here are one
+            request.
     """
 
     kind: Literal["image"] = "image"
@@ -382,11 +401,6 @@ class ImageContentPart(ContractModel):
     handle: MediaHandle | None = None
     detail: ImageDetail | None = None
     cache_control: JsonObject | None = Field(default=None, exclude=True)
-    """Prompt-cache breakpoint the caller placed on this image, re-emitted
-    verbatim on wires that cache a marked block natively and dropped
-    elsewhere: a cache hint changes cost, not semantics. Like the other
-    cache carriers it joins neither serialization nor replay identity, so
-    two otherwise identical requests differing only here are one request."""
 
     @model_validator(mode="after")
     def _require_one_carrier(self) -> ImageContentPart:
@@ -431,6 +445,13 @@ class VideoContentPart(ContractModel):
     caller's http(s) URL and are forwarded only on wires whose provider
     fetches it itself. Unlike images, no wire caches a video block, so the
     part carries no cache marker.
+
+    Attributes:
+        kind: Fixed discriminator 'video'.
+        media_type: MIME type used to interpret the content.
+        data: Inline base64-encoded media bytes. Maximum length MAXIMUM_VIDEO_BASE64_BYTES.
+        url: Remote location of the media, when supplied by URL. Maximum length 8192.
+        handle: Reference to media stored by a provider.
     """
 
     kind: Literal["video"] = "video"
@@ -479,6 +500,12 @@ class AudioContentPart(ContractModel):
     always present because every audio wire requires the format alongside
     the bytes. No wire caches an audio block, so the part carries no cache
     marker.
+
+    Attributes:
+        kind: Fixed discriminator 'audio'.
+        media_type: MIME type used to interpret the content.
+        data: Inline base64-encoded media bytes. Minimum length 1, maximum length
+            MAXIMUM_AUDIO_BASE64_BYTES.
     """
 
     kind: Literal["audio"] = "audio"
@@ -511,6 +538,17 @@ class DocumentContentPart(ContractModel):
     only on wires that fetch it themselves. The optional name is the
     caller's filename or title: providers show it to the model, so it is
     part of what the model sees and joins request identity.
+
+    Attributes:
+        kind: Fixed discriminator 'document'.
+        media_type: MIME type used to interpret the content. Defaults to 'application/pdf'.
+        data: Inline base64-encoded media bytes. Maximum length MAXIMUM_DOCUMENT_BASE64_BYTES.
+        url: Remote location of the media, when supplied by URL. Maximum length 8192.
+        handle: Reference to media stored by a provider.
+        name: Filename associated with the supplied document. Minimum length 1.
+        cache_control: Prompt-cache breakpoint the caller placed on this document, re-emitted
+            verbatim on wires that cache a marked block natively and dropped elsewhere. Cost, not
+            semantics: never in serialization or replay identity.
     """
 
     kind: Literal["document"] = "document"
@@ -522,10 +560,6 @@ class DocumentContentPart(ContractModel):
         default=None, min_length=1, max_length=MAXIMUM_DOCUMENT_NAME_CHARACTERS
     )
     cache_control: JsonObject | None = Field(default=None, exclude=True)
-    """Prompt-cache breakpoint the caller placed on this document, re-emitted
-    verbatim on wires that cache a marked block natively and dropped
-    elsewhere. Cost, not semantics: never in serialization or replay
-    identity."""
 
     @model_validator(mode="after")
     def _require_one_carrier(self) -> DocumentContentPart:

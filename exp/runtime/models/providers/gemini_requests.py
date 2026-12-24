@@ -324,6 +324,7 @@ class _CallTurn:
     """
 
     def __init__(self) -> None:
+        """Start a Gemini turn with no pending calls or matching responses."""
         self._calls: tuple[tuple[str, str, bool], ...] = ()
         self._responses: dict[str, JsonObject] = {}
         self._others: list[JsonObject] = []

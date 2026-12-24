@@ -2,10 +2,14 @@
 
 from __future__ import annotations
 
+import json
+
+import pydantic.types
 import pytest
 
 from exp.runtime.gateway import contracts, tool_contracts
 from exp.runtime.gateway.contracts import GatewayApiSurface, GatewayMessage, GatewayRequest
+from exp.runtime.gateway.native_decode import decode_native_body
 from exp.runtime.gateway.replay_identity import canonical_request_sha256
 
 
@@ -67,6 +71,7 @@ def test_reexported_tools_produce_the_same_replay_identity() -> None:
 
 
 def _schema(depth: int) -> dict[str, object]:
+    """Build a branching tool schema with a predictable number of JSON values."""
     if depth == 0:
         return {"type": "string", "enum": ["a", "b"], "maximum": 1.5, "nullable": None}
     return {
@@ -122,15 +127,10 @@ def test_checked_parameters_build_still_validates_every_other_field() -> None:
 
 def test_decoding_a_tool_walks_its_schema_once(monkeypatch: pytest.MonkeyPatch) -> None:
     """Decode validates each schema node once (the wire model), not again canonically."""
-    import json
-
-    import pydantic.types
-
-    from exp.runtime.gateway.native_decode import decode_native_body
-
     parameters = _schema(3)
 
     def nodes(value: object) -> int:
+        """Count containers and leaf values in a single schema traversal."""
         if isinstance(value, dict):
             return 1 + sum(nodes(item) for item in value.values())
         if isinstance(value, list):
@@ -141,6 +141,7 @@ def test_decoding_a_tool_walks_its_schema_once(monkeypatch: pytest.MonkeyPatch) 
     real = pydantic.types._get_type_name
 
     def counting(value: object) -> str:
+        """Count each JSON type check while preserving Pydantic's result."""
         nonlocal calls
         calls += 1
         return real(value)

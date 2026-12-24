@@ -9,36 +9,16 @@ forwards strings: all batch semantics live in the batch package's
 from __future__ import annotations
 
 import json
-from typing import Protocol
 
 from exp.runtime.gateway.native_accounting import NativeBridgeError
+from exp.runtime.gateway.native_components import BatchPlane
 from exp.runtime.openai_protocol.errors import OpenAIProtocolError
-
-
-class _BatchPlane(Protocol):
-    """The duck-typed surface the relay forwards to."""
-
-    def batch_create(self, argument: str) -> str: ...
-
-    def batch_retrieve(self, argument: str) -> str: ...
-
-    def batch_list(self, argument: str) -> str: ...
-
-    def batch_cancel(self, argument: str) -> str: ...
-
-    def file_create(self, argument: str) -> str: ...
-
-    def file_retrieve(self, argument: str) -> str: ...
-
-    def file_content(self, argument: str) -> str: ...
-
-    def is_batch_model(self, *, alias: str) -> bool: ...
 
 
 class NativeBatchRelayMixin:
     """Relay the batch route methods onto an optionally injected plane."""
 
-    _batches: _BatchPlane | None
+    _batches: BatchPlane | None
 
     def _batch_pointer_error(self, *, alias: str, mapped: Exception) -> Exception | None:
         """Return the did-you-mean pointer for an authorized batch-only miss.

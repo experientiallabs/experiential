@@ -20,7 +20,10 @@ from exp.common.core.files import write_bytes_atomic, write_text_atomic
 
 
 def _fail_fsync(monkeypatch: pytest.MonkeyPatch, message: str = "disk full") -> None:
+    """Inject a filesystem synchronization failure with a chosen diagnostic."""
+
     def _boom(fd: int) -> None:
+        """Fail the attempted sync with the injected error."""
         raise OSError(message)
 
     monkeypatch.setattr(os, "fsync", _boom)
@@ -79,6 +82,7 @@ def test_failed_staging_cleanup_does_not_mask_publication_error(
 
 
 def test_write_text_atomic_writes_the_file_and_creates_its_parent(tmp_path: Path) -> None:
+    """Create missing parents before publishing text."""
     path = tmp_path / "nested" / "state.json"
 
     write_text_atomic(path, '{"run": 1}')
@@ -87,6 +91,7 @@ def test_write_text_atomic_writes_the_file_and_creates_its_parent(tmp_path: Path
 
 
 def test_write_text_atomic_replaces_existing_contents_whole(tmp_path: Path) -> None:
+    """Replace the entire previous file in one publication."""
     path = tmp_path / "state.json"
     write_text_atomic(path, "a much longer previous payload")
 
@@ -108,6 +113,7 @@ def test_write_text_atomic_uses_a_staging_name_unique_per_call(
     real_replace = Path.replace
 
     def _record(self: Path, target: object) -> Path:
+        """Record each staging name before forwarding the rename."""
         renamed.append(self.name)
         return real_replace(self, target)  # ty: ignore[invalid-argument-type]
 
@@ -131,6 +137,7 @@ def test_write_text_atomic_staging_name_differs_across_threads(tmp_path: Path) -
     torn: list[str] = []
 
     def _hammer(name: str) -> None:
+        """Publish the designated payload repeatedly from a competing writer."""
         for _ in range(20):
             write_text_atomic(path, payloads[name])
             seen = path.read_text(encoding="utf-8")
@@ -148,6 +155,7 @@ def test_write_text_atomic_staging_name_differs_across_threads(tmp_path: Path) -
 
 
 def test_write_bytes_atomic_round_trips_bytes(tmp_path: Path) -> None:
+    """Preserve arbitrary bytes across an atomic write."""
     path = tmp_path / "policy.json"
 
     write_bytes_atomic(path, b'{"weights": [1, 2]}')
@@ -183,6 +191,7 @@ def test_write_text_atomic_cleans_up_after_a_keyboard_interrupt(
     path = tmp_path / "policy.json"
 
     def _interrupt(fd: int) -> None:
+        """Interrupt the write during synchronization."""
         raise KeyboardInterrupt
 
     monkeypatch.setattr(os, "fsync", _interrupt)
@@ -238,6 +247,7 @@ def test_a_directory_fsync_failure_does_not_fail_a_write_that_landed(
     calls: list[int] = []
 
     def _fail_the_directory(fd: int) -> None:
+        """Fail the directory sync after the payload has been flushed."""
         calls.append(fd)
         if len(calls) == 2:  # 1 is the payload, 2 is the parent directory
             raise OSError("directory fsync unsupported")
@@ -259,6 +269,7 @@ def test_a_directory_fsync_failure_is_logged_rather_than_swallowed(
     calls: list[int] = []
 
     def _fail_the_directory(fd: int) -> None:
+        """Allow the file sync and reject synchronization of its parent."""
         calls.append(fd)
         if len(calls) == 2:
             raise OSError("directory fsync unsupported")
@@ -288,12 +299,14 @@ def test_a_directory_close_failure_does_not_fail_a_write_that_landed(
     directory_fds: set[int] = set()
 
     def _record_open(target: object, flags: int, *args: int) -> int:
+        """Remember which descriptors correspond to opened directories."""
         fd = real_open(target, flags, *args)  # ty: ignore[invalid-argument-type]
         if target == path.parent:
             directory_fds.add(fd)
         return fd
 
     def _fail_close(fd: int) -> None:
+        """Report an error after closing the directory descriptor."""
         real_close(fd)
         if fd in directory_fds:
             raise OSError("close reported a deferred write error")
@@ -389,6 +402,7 @@ def test_write_text_atomic_stages_beside_the_symlink_target_not_the_link(tmp_pat
     real_replace = Path.replace
 
     def _record(self: Path, destination: object) -> Path:
+        """Capture the staging path before the atomic replacement."""
         staged.append(self)
         return real_replace(self, destination)  # ty: ignore[invalid-argument-type]
 

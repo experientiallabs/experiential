@@ -20,7 +20,6 @@ from pydantic import (
 
 from exp.common.core.artifacts import (
     ArtifactId,
-    ArtifactInput,
     ContractModel,
     JsonObject,
     SecretBoundaryError,
@@ -62,7 +61,6 @@ from exp.common.models.gateway_pools import GatewayPoolRecord
 from exp.common.models.model import (
     BillingSource,
     ModelCapabilities,
-    ModelSnapshot,
     ReasoningEffort,
 )
 from exp.common.models.nano_usd_upgrade import (
@@ -130,7 +128,33 @@ class ModelCatalogError(ValueError):
 
 
 class ConnectionConfig(ContractModel):
-    """Local provider connection metadata, with an optional credential environment name only."""
+    """Local provider connection metadata, with an optional credential environment name only.
+
+    Attributes:
+        provider: Provider identifier selecting the protocol and credentials. Minimum length 1,
+            maximum length 128.
+        base_url: Provider endpoint override, if configured. Maximum length 2048.
+        api_key_env: Environment variable holding the provider secret. Maximum length 256.
+        api_version: Provider API version sent with requests. Maximum length 64.
+        azure_api_surface: Azure API family selected for this endpoint.
+        region: Cloud deployment region. Maximum length 64.
+        inference_geo: Operator-enforced Anthropic inference geography, independent of caller
+            input.
+        aws_access_key_id_env: Environment variable containing the AWS access key ID. Maximum
+            length 256.
+        bedrock_auth_mode: Bedrock credential mode for this connection.
+        trusted_custom_origin: Whether this custom endpoint is trusted for native requests.
+            Defaults to False.
+        tenant_origin: The base_url is a customer-addressed origin, so the data plane collapses
+            every upstream failure into one opaque error and holds its socket to the tenant
+            destination policy.
+        subscription: Consumer plan sign-in this connection dispatches on, instead of an API key.
+        code_assist_project: An Antigravity plan's Cloud Code Assist project id, sent on every
+            dispatch.
+        code_assist_user_agent: An Antigravity plan's full ``User-Agent`` header; ``None`` uses the
+            operator default. The lane's provider model id is the plan's own model id, dispatched
+            verbatim.
+    """
 
     provider: str = Field(min_length=1, max_length=128)
     base_url: str | None = Field(default=None, max_length=2_048)
@@ -139,25 +163,19 @@ class ConnectionConfig(ContractModel):
     azure_api_surface: AzureApiSurface | None = None
     region: str | None = Field(default=None, max_length=64)
     inference_geo: Literal["us"] | None = None
-    """Operator-enforced Anthropic inference geography, independent of caller input."""
     aws_access_key_id_env: str | None = Field(default=None, max_length=256)
     bedrock_auth_mode: Literal["access_key_pair", "api_key"] | None = None
     # Opt-in: native provider via a trusted https base_url in its own dialect (default-off).
     trusted_custom_origin: bool = False
     tenant_origin: bool = False
-    """The base_url is a customer-addressed origin, so the data plane collapses every upstream
-    failure into one opaque error and holds its socket to the tenant destination policy."""
     subscription: SubscriptionKind | None = None
-    """Consumer plan sign-in this connection dispatches on, instead of an API key."""
     code_assist_project: str | None = Field(default=None, max_length=128)
-    """An Antigravity plan's Cloud Code Assist project id, sent on every dispatch."""
     code_assist_user_agent: str | None = Field(default=None, max_length=512)
-    """An Antigravity plan's full ``User-Agent`` header; ``None`` uses the operator default.
-    The lane's provider model id is the plan's own model id, dispatched verbatim."""
 
     @field_validator("api_key_env", "aws_access_key_id_env")
     @classmethod
     def _require_environment_variable_name(cls, value: str | None) -> str | None:
+        """Reject credential locators that cannot name environment variables."""
         if value is not None and not _ENVIRONMENT_NAME.fullmatch(value):
             raise ValueError("credential environment fields must name environment variables")
         return value
@@ -165,6 +183,7 @@ class ConnectionConfig(ContractModel):
     @field_validator("base_url")
     @classmethod
     def _reject_embedded_credentials(cls, value: str | None) -> str | None:
+        """Check the endpoint scheme and reject credentials embedded in the URL."""
         if value is None:
             return value
         parsed = urlsplit(value)
@@ -179,6 +198,7 @@ class ConnectionConfig(ContractModel):
 
     @model_validator(mode="after")
     def _require_secret_free_connection_metadata(self) -> ConnectionConfig:
+        """Validate provider-specific authentication settings without resolving credentials."""
         require_plan_connection_shape(
             subscription=self.subscription,
             provider=self.provider,
@@ -402,27 +422,11 @@ class ConnectionConfig(ContractModel):
         return serialized
 
 
-class SFTModelProvenance(ContractModel):
-    """Immutable W12, W13, and base-model bindings for one registered SFT sampling handle."""
-
-    source_dataset: ArtifactInput
-    optimization_config: ArtifactInput
-    training_spec_sha256: Sha256
-    run_id: str = Field(min_length=1, max_length=128)
-    model_id: str = Field(min_length=1, max_length=128)
-    model_sha256: Sha256
-    result_id: str = Field(min_length=1, max_length=128)
-    result_sha256: Sha256
-    base_model: ModelSnapshot
-    connection_config_sha256: Sha256
-    sampling_handle_sha256: Sha256
-
-
 class GatewayDeploymentCapabilities(ContractModel):
     """Gateway protocol capabilities declared for one provider deployment.
 
     These fields are intentionally separate from ``ModelCapabilities``. The latter participates
-    in frozen optimizer and runtime identities, while this declaration can evolve with the
+    in frozen router identities, while this declaration can evolve with the
     gateway protocol without invalidating existing router artifacts.
 
     Attributes:
@@ -686,6 +690,13 @@ class GatewayDeploymentMetadata(ContractModel):
     Attributes:
         cache_retention_seconds: Declared positive cache lifetime, at most one hour;
             None supplies no plausible warmth claim.
+        exact_model_id: Exact model identity shared by equivalent deployments.
+        capabilities: Declared features and limits for this model.
+        prices: Token prices for this deployment.
+        pricing_source: Origin of the rates used to price the model. Minimum length 1, maximum
+            length 512.
+        pricing_effective_at: Instant from which these prices apply.
+        dispatch: Dispatch limits and scheduling policy for this deployment.
     """
 
     exact_model_id: ArtifactId | None = None
@@ -708,6 +719,18 @@ class ModelRecord(ContractModel):
     ``None`` means the listing did not declare them. ``discovery`` retains published tri-state
     flags so explicit denials survive reload. Capability-only gateway metadata has no authored
     tariff; an explicitly supplied empty price card retains unknown pricing authority.
+
+    Attributes:
+        connection: Name of the provider connection. Minimum length 1, maximum length 128.
+        model: Provider model identifier. Minimum length 1, maximum length 2048.
+        revision: Provider revision recorded for this model, if available. Maximum length 256.
+        served_model_id: Expected model identifier in the provider response. Minimum length 1,
+            maximum length 2048.
+        billing_source: Party responsible for the provider charge.
+        capabilities: Declared features and limits for this model.
+        supported_reasoning_efforts: Reasoning levels explicitly supported by the deployment.
+        discovery: Metadata retained from provider discovery.
+        gateway: Serving configuration for this model.
     """
 
     connection: str = Field(min_length=1, max_length=128)
@@ -719,7 +742,6 @@ class ModelRecord(ContractModel):
     supported_reasoning_efforts: tuple[ReasoningEffort, ...] | None = None
     discovery: DiscoveredModel | None = None
     gateway: GatewayDeploymentMetadata | None = None
-    sft_provenance: SFTModelProvenance | None = None
 
     @property
     def token_prices(self) -> GatewayTokenPrices | None:
@@ -760,12 +782,6 @@ class ModelRecord(ContractModel):
             raise ValueError(
                 "gateway reasoning metadata requires model capabilities.supports_reasoning=true"
             )
-        if (
-            self.sft_provenance is not None
-            and self.sft_provenance.sampling_handle_sha256
-            != sha256_json({"sampling_handle": self.model})
-        ):
-            raise ValueError("SFT provenance does not bind this model sampling handle")
         try:
             assert_secret_free(
                 {
@@ -785,11 +801,6 @@ class ModelRecord(ContractModel):
                     "discovery": (
                         self.discovery.model_dump(mode="json")
                         if self.discovery is not None
-                        else None
-                    ),
-                    "sft_provenance": (
-                        self.sft_provenance.model_dump(mode="json")
-                        if self.sft_provenance is not None
                         else None
                     ),
                 }
@@ -816,27 +827,26 @@ class ModelCatalog(ContractModel):
 
     Attributes:
         gateway_model_chains: Authored chains keyed by canonical model ID; empty by default.
+        schema_version: Authored catalog contract revision. Deliberately NOT a ``Literal``. Schema
+            3 prices in integer nano-USD; schema 2 (micro-USD) documents are upgraded at every read
+            boundary by ``upgrade_model_catalog_document``. Every cross-version hydration parses
+            the authored document first, and a changed ``Literal`` value on a known field raises
+            ``literal_error``, which the forward-compatible read path cannot drop, so a literal
+            here makes any future authored revision warm-fatal on every older pod (the same outage
+            class as the 09-02 catalog incident). A newer stamp within the sane range parses under
+            this build's semantics instead. That makes additive revisions safe by construction; a
+            revision that REINTERPRETS existing fields must not reuse this channel, it needs a new
+            field name or a fleet-first tolerance release. Version 1 stays rejected here: it is
+            only readable through ``upgrade_legacy_billing_source`` on the TOML load path.
+        connections: Provider connections indexed by configured name.
+        models: Catalog records indexed by model alias.
+        gateway_pools: Certified pools of equivalent deployments. Empty by default.
+        roles: Model assignments for each catalog role.
     """
 
     schema_version: int = Field(
         default=MODEL_CATALOG_SCHEMA_VERSION, ge=2, le=SANE_MAX_MODEL_CATALOG_SCHEMA_VERSION
     )
-    """Authored catalog contract revision. Deliberately NOT a ``Literal``.
-
-    Schema 3 prices in integer nano-USD; schema 2 (micro-USD) documents are
-    upgraded at every read boundary by ``upgrade_model_catalog_document``.
-
-    Every cross-version hydration parses the authored document first, and a
-    changed ``Literal`` value on a known field raises ``literal_error``, which
-    the forward-compatible read path cannot drop — so a literal here makes any
-    future authored revision warm-fatal on every older pod (the same outage
-    class as the 09-02 catalog incident). A newer stamp within the sane range
-    parses under this build's semantics instead. That makes additive revisions
-    safe by construction; a revision that REINTERPRETS existing fields must not
-    reuse this channel — it needs a new field name or a fleet-first tolerance
-    release. Version 1 stays rejected here: it is only readable through
-    ``upgrade_legacy_billing_source`` on the TOML load path.
-    """
     connections: dict[str, ConnectionConfig]
     models: dict[str, ModelRecord]
     gateway_pools: dict[str, GatewayPoolRecord] = Field(default_factory=dict)
@@ -856,6 +866,7 @@ class ModelCatalog(ContractModel):
     def _require_valid_connection_names(
         cls, value: dict[str, ConnectionConfig]
     ) -> dict[str, ConnectionConfig]:
+        """Require at least one connection and validate all connection names."""
         if not value:
             raise ValueError("models.toml needs at least one connection")
         for connection_name in value:
@@ -865,6 +876,7 @@ class ModelCatalog(ContractModel):
     @field_validator("models")
     @classmethod
     def _require_valid_model_aliases(cls, value: dict[str, ModelRecord]) -> dict[str, ModelRecord]:
+        """Validate each model alias as an artifact identifier."""
         for alias in value:
             validate_artifact_id(alias)
         return value
@@ -881,6 +893,7 @@ class ModelCatalog(ContractModel):
 
     @model_validator(mode="after")
     def _require_referenced_connections_and_roles(self) -> ModelCatalog:
+        """Resolve connection and role references and reject inconsistent provider declarations."""
         for alias, record in self.models.items():
             if record.connection not in self.connections:
                 raise ValueError(
@@ -895,18 +908,7 @@ class ModelCatalog(ContractModel):
                     f"{connection.provider} model alias {alias!r} needs an explicit capabilities "
                     "declaration because provider names do not imply protocol support or prices"
                 )
-        assigned_aliases = self.roles.candidates + tuple(
-            alias
-            for alias in (
-                self.roles.incumbent,
-                self.roles.world_model,
-                self.roles.judge,
-                self.roles.rubric_proposer,
-                self.roles.embedder,
-                self.roles.teacher,
-            )
-            if alias is not None
-        )
+        assigned_aliases = self.roles.candidates
         unknown_aliases = sorted(set(assigned_aliases).difference(self.models))
         if unknown_aliases:
             raise ValueError(f"roles name unknown model aliases: {', '.join(unknown_aliases)}")
@@ -926,7 +928,7 @@ class ModelCatalog(ContractModel):
                         f"gateway pool {pool_id!r} names unknown model alias {alias!r}"
                     )
                 connection = self.connections[record.connection]
-                if connection.provider == "tinker" or record.sft_provenance is not None:
+                if connection.provider == "tinker":
                     raise ValueError(
                         f"gateway pool {pool_id!r} cannot contain training handle {alias!r}"
                     )

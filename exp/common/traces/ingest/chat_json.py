@@ -8,6 +8,7 @@ message array, or JSONL with one conversation or message array per line.
 Message mapping follows the roles the conversation already declares:
 
 - the first ``user`` or ``human`` message supplies the trace request text,
+- a final unanswered user message retains its observed history in a request span,
 - an ``assistant`` message with ``tool_calls`` becomes one model call per requested tool,
 - an ordinary ``assistant`` message becomes a model call carrying its completion text,
 - a ``tool`` message becomes the tool result paired with the earlier call,
@@ -53,7 +54,8 @@ from exp.common.traces.ingest.vendor_trace import approved_extensions
 
 VENDOR = "chat-json"
 
-_TRACE_ID_KEYS = ("trace_id", "conversation_id", "session_id", "thread_id", "id")
+_CONVERSATION_KEYS = ("conversation_id", "session_id", "thread_id")
+CHAT_TRACE_ID_KEYS = ("trace_id", "id", *_CONVERSATION_KEYS)
 _MODEL_KEYS = ("model", "model_id")
 _PROVIDER_KEYS = ("provider", "system")
 _TIMESTAMP_KEYS = ("timestamp", "created_at", "created", "time")
@@ -118,6 +120,8 @@ def _conversation_observations(
         raise VendorTraceFormatError("chat JSON messages must be objects")
     source_trace_id = _source_trace_id(conversation)
     extensions = _extensions(conversation)
+    if session := first_text(conversation, _CONVERSATION_KEYS):
+        extensions.setdefault("exp.conversation.id", session)
     if "tools" in conversation:
         extensions["exp.request.tools"] = conversation["tools"]
     initial_messages: list[JsonValue] = []
@@ -133,21 +137,12 @@ def _conversation_observations(
         if not isinstance(context, dict):
             raise VendorTraceFormatError("initial context must be an object")
         extensions["exp.request.context"] = {**context, "instruction_messages": initial_messages}
-    names_by_id: dict[str, str] = {}
-    for message in messages:
-        if message_role(message) == "assistant":
-            for call in declared_tool_calls(message):
-                if call.call_id is not None:
-                    names_by_id[call.call_id] = call.name
-        elif message_role(message) == "tool" and not message.get("name"):
-            call_id = first_text(message, ("tool_call_id", "call_id", "id"))
-            if call_id in names_by_id:
-                message["name"] = names_by_id[call_id]
     model = _model_identity(conversation)
     request_text = _first_user_message(messages)
     if request_text is None:
         raise VendorTraceFormatError("chat JSON conversation has no user message")
     observations: list[VendorObservation] = []
+    names_by_id: dict[str, str] = {}
     for index, message in enumerate(messages):
         role = message_role(message)
         timestamp, synthetic = _message_timestamp(message, index)
@@ -162,10 +157,39 @@ def _conversation_observations(
             request_text=request_text if not observations else None,
             model=model,
             extensions=extensions,
+            names_by_id=names_by_id,
         )
+        for item in emitted:
+            for call in item.tool_calls:
+                if call.call_id is not None:
+                    names_by_id[call.call_id] = call.name
         observations.extend(emitted)
+    # A recorded user turn can be the last observation. Keep its position
+    # even when no model was ever called, including in prompt-only exports.
+    for index in reversed(range(len(messages))):
+        role = message_role(messages[index])
+        if role in ("assistant", "tool"):
+            break
+        if role in _USER_ROLES:
+            timestamp, synthetic = _message_timestamp(messages[index], index)
+            observations.append(
+                VendorObservation(
+                    source_trace_id=source_trace_id,
+                    source_span_id=f"message-{index}",
+                    ordinal=ordinal + len(observations),
+                    started_at=timestamp,
+                    ended_at=timestamp,
+                    kind="agent",
+                    request_text=request_text if not observations else None,
+                    input_history_prefix=index + 1,
+                    declared_attributes={"gen_ai.prompt": _exact_message_text(messages[index])},
+                    extensions=extensions,
+                    synthetic_time=synthetic,
+                )
+            )
+            break
     if not observations:
-        raise VendorTraceFormatError("chat JSON conversation has no assistant or tool message")
+        raise VendorTraceFormatError("chat JSON conversation has no recorded observations")
     return (replace(observations[0], message_history=tuple(messages)), *observations[1:])
 
 
@@ -181,6 +205,7 @@ def _message_observations(
     request_text: str | None,
     model: VendorModelIdentity | None,
     extensions: JsonObject,
+    names_by_id: dict[str, str],
 ) -> tuple[VendorObservation, ...]:
     """Convert one chat message into zero or more declared observations.
 
@@ -195,6 +220,7 @@ def _message_observations(
         request_text: Trace request text, supplied only on the first emitted observation.
         model: Declared conversation model identity.
         extensions: Approved EXP extension attributes for the conversation.
+        names_by_id: Earlier action names for resolving results without rewriting messages.
 
     Returns:
         Declared observations for this message.
@@ -203,6 +229,7 @@ def _message_observations(
         VendorTraceFormatError: A tool message declares no resolvable tool name.
     """
     if role == "tool":
+        call_id = first_text(message, ("tool_call_id", "call_id", "id"))
         return (
             VendorObservation(
                 source_trace_id=source_trace_id,
@@ -213,11 +240,11 @@ def _message_observations(
                 kind="tool_result",
                 request_text=request_text,
                 tool_name=required_text(
-                    message.get("name", message.get("tool_name")),
+                    first_text(message, ("name", "tool_name")) or names_by_id.get(call_id or ""),
                     "chat JSON tool message name",
                 ),
                 tool_message=_exact_message_text(message),
-                tool_call_id=first_text(message, ("tool_call_id", "call_id", "id")),
+                tool_call_id=call_id,
                 declared_attributes={
                     "gen_ai.output.messages": [message],
                     "gen_ai.tool.is_error": message.get("tool_is_error", False),
@@ -298,7 +325,7 @@ def _source_trace_id(conversation: JsonObject) -> str:
     Returns:
         Declared conversation key, or a content digest when the export declares none.
     """
-    declared = first_text(conversation, _TRACE_ID_KEYS)
+    declared = first_text(conversation, CHAT_TRACE_ID_KEYS)
     if declared is not None:
         return declared
     digest = hashlib.sha256(canonical_json_bytes(conversation)).hexdigest()
@@ -381,7 +408,7 @@ def attach_request_context(
     def annotate(document: JsonValue) -> None:
         """Add the entry to every matched conversation of one decoded document."""
         for conversation in _conversations(document):
-            declared = first_text(conversation, _TRACE_ID_KEYS)
+            declared = first_text(conversation, CHAT_TRACE_ID_KEYS)
             if declared is None or declared not in entries:
                 continue
             if declared in matched:
