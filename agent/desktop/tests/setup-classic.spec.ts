@@ -110,7 +110,7 @@ test("classic first run: Skip closes it for good, and Settings opens Import and 
   }
 });
 
-test("classic: Ask your AI copies the prompt, refuses an unsafe answer and imports a good one; Import a file reads a Claude export", async () => {
+test("classic: Ask your AI copies the prompt, leaves out a command it may not add, refuses an answer out of shape and imports a good one; Import a file reads a Claude export", async () => {
   const root = await mkdtemp(join(tmpdir(), "exp-desktop-setup-ai-"));
   const gateway = await startFakeGateway([], MODELS);
   let app: ElectronApplication | undefined;
